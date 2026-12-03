@@ -560,6 +560,143 @@ test("a stop and take over whose viewport_takeover append fails is refused and s
   ]);
 });
 
+const interruptedRows = async () =>
+  (await events()).filter((e) => e.type === "viewport_turn_interrupted");
+const interrupts = () => h.driver.last.controls.filter((c) => c.cmd === "interrupt");
+
+test("a self-started turn under a held takeover is interrupted and recorded", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.emit(ev.cron("c1", { humanSchedule: "every 5 minutes" }));
+  await h.rt.settled();
+  expect(await take()).toMatchObject({ phase: "held" });
+  expect(interrupts()).toHaveLength(0);
+
+  h.driver.last.emit(ev.turn()); // the cron fired
+  await h.rt.settled();
+  expect(interrupts()).toHaveLength(1);
+  expect(await interruptedRows()).toEqual([
+    {
+      type: "viewport_turn_interrupted",
+      cause: "cron",
+      by: BY,
+      cron: { id: "c1", humanSchedule: "every 5 minutes" },
+    },
+  ]);
+  expect(h.rt.live().status).toBe("paused");
+  h.driver.last.emit(ev.end({ terminalReason: "aborted_streaming", originKind: "cron" }));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "held" });
+  expect(h.rt.live().status).toBe("paused");
+  expect(await interruptedRows()).toHaveLength(1); // once per interrupted turn
+  expect(h.driver.last.sent).toHaveLength(1); // nothing written to the agent
+});
+
+test("a self-started turn with no cron and no finished task is recorded as unknown", async () => {
+  await h.makeRuntime();
+  await idle();
+  await take();
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+  expect(interrupts()).toHaveLength(1);
+  expect(await interruptedRows()).toEqual([
+    { type: "viewport_turn_interrupted", cause: "unknown", by: BY },
+  ]);
+  expect(h.rt.live().status).toBe("paused");
+});
+
+test("with more than one cron live, the cron isn't named", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.emit(ev.cron("c1"), ev.cron("c2", { humanSchedule: "hourly" }));
+  await h.rt.settled();
+  await take();
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+  expect(await interruptedRows()).toEqual([
+    { type: "viewport_turn_interrupted", cause: "cron", by: BY },
+  ]);
+});
+
+test("a task's notification turn opened while the takeover is still pausing is interrupted and recorded as task", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.emit(ev.cron("c1"), ev.background(TWO_TASKS));
+  await h.rt.settled();
+  await take({ stopBackground: true });
+  h.driver.last.emit(ev.taskFinished("t1", "stopped"));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "pausing", pausingFor: "tasks" });
+
+  h.driver.last.emit(ev.turn()); // t1's notification turn, t2 still stopping
+  await h.rt.settled();
+  expect(interrupts()).toHaveLength(1);
+  expect(await interruptedRows()).toEqual([
+    { type: "viewport_turn_interrupted", cause: "task", by: BY },
+  ]);
+  expect(h.rt.live().status).toBe("paused");
+  h.driver.last.emit(
+    ev.end({ terminalReason: "aborted_streaming", originKind: "task-notification" }),
+    ev.taskFinished("t2", "stopped"),
+  );
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "held" });
+
+  // t2's notification turn, now held: still a task's.
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+  expect(interrupts()).toHaveLength(2);
+  h.driver.last.emit(
+    ev.end({ terminalReason: "aborted_streaming", originKind: "task-notification" }),
+  );
+  await h.rt.settled();
+  // No task finished since: the next one is the cron's.
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+  expect(interrupts()).toHaveLength(3);
+  expect(
+    (await interruptedRows()).map((e) => e.type === "viewport_turn_interrupted" && e.cause),
+  ).toEqual(["task", "task", "cron"]);
+  expect(h.rt.live().status).toBe("paused");
+});
+
+test("the turn of a batch written before the takeover is interrupted but not recorded as self-started", async () => {
+  await h.makeRuntime();
+  await idle();
+  await h.send("before");
+  await h.rt.settled();
+  expect(await take()).toMatchObject({ phase: "pausing", pausingFor: "turn" });
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+  expect(interrupts()).toHaveLength(1);
+  expect(await interruptedRows()).toEqual([]);
+});
+
+test("a command written before the takeover whose turn opens once held is interrupted and not recorded; the next self-started turn is", async () => {
+  await h.makeRuntime();
+  await idle();
+  await h.rt.rawInput({ text: "/code-review secret-arg", userId: "u1", by: "<@or>" });
+  await h.rt.settled();
+  expect(h.driver.last.writes.filter((w) => w.kind === "raw")).toHaveLength(1);
+  expect(await take()).toMatchObject({ phase: "held" }); // the command's barrier ended at Take over
+
+  h.driver.last.emit(ev.turn()); // the command's turn, late
+  await h.rt.settled();
+  expect(interrupts()).toHaveLength(1);
+  expect(await interruptedRows()).toEqual([]);
+  expect(h.rt.live().status).toBe("paused");
+  h.driver.last.emit(ev.end({ terminalReason: "aborted_streaming" }));
+  await h.rt.settled();
+
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+  expect(interrupts()).toHaveLength(2);
+  expect(await interruptedRows()).toEqual([
+    { type: "viewport_turn_interrupted", cause: "unknown", by: BY },
+  ]);
+  expect(JSON.stringify(await interruptedRows())).not.toContain("secret-arg");
+});
+
 test("Codex: take over with an open turn sends turn interrupt", async () => {
   const fake = createFakeCodex({ scenario: "interrupt" });
   onTestFinished(() => fake.cleanup());

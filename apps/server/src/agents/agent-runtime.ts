@@ -724,6 +724,13 @@ export class AgentRuntime {
   private stopCronsPending: { by: string } | undefined;
   private stopCheckQueued = false;
   private owedNotifications = 0;
+  /** Viewport spec §5.3: a background task finished since the last turn opened (a self-started turn's `cause`). */
+  private taskFinishedSinceTurn = false;
+  /**
+   * Viewport spec §5.2: Take over ended the barrier of a written command whose turn hadn't opened. Its late turn is the
+   * factory's, not self-started: interrupted but not recorded. Consumed by the next turn (or an origin-less turn end).
+   */
+  private rawAbandoned = false;
   private owedTimer: ReturnType<typeof setTimeout> | undefined;
   private warmTimer: ReturnType<typeof setTimeout> | undefined;
   /** Viewport spec §5.2: the bound on a Stop and take over's `stop_task`s (`STOP_TASK_WAIT_MS`). */
@@ -1335,6 +1342,7 @@ export class AgentRuntime {
       // A raw command whose turn never opened ends as Stop ends it (U3 §13.3); an open turn takes the interrupt hold.
       if (this.proc && this.rawInFlight && !this.openTurnId) {
         this.rawInFlight = false;
+        this.rawAbandoned = true;
         await this.append(null, { type: "control", cmd: "interrupt", by: t.by });
       }
       await this.interruptForTakeover(t.by);
@@ -1446,15 +1454,36 @@ export class AgentRuntime {
     this.publishStatus();
   }
 
-  /** An open turn under a pausing takeover gets the interrupt hold; a compaction is never interrupted (D5). */
-  private async interruptForTakeover(by: string) {
-    if (!this.liveProc() || !this.openTurnId || this.hold || this.compactInFlight) return;
+  /**
+   * An open turn under a takeover gets the interrupt hold; a compaction is never interrupted (D5). True when the
+   * interrupt was sent.
+   */
+  private async interruptForTakeover(by: string): Promise<boolean> {
+    if (!this.liveProc() || !this.openTurnId || this.hold || this.compactInFlight) return false;
     try {
       await this.beginInterruptHold(by);
+      return true;
     } catch (err) {
       // The process is going away: its exit makes the agent quiet.
       if (!(err instanceof ProcessNotRunningError)) throw err;
+      return false;
     }
+  }
+
+  /**
+   * Viewport spec §5.3 (D33): what a self-started turn under a takeover is recorded as. `cron` when a cron is live and no
+   * task finished since the last turn, named only when exactly one is live (Claude's `turn_started` carries no input that
+   * names the cron); `task` after a task finished; else `unknown`.
+   */
+  private selfStartedCause(taskFinished: boolean): {
+    cause: "cron" | "task" | "unknown";
+    cron?: { id: string; humanSchedule: string };
+  } {
+    if (taskFinished) return { cause: "task" };
+    if (this.crons.size === 0) return { cause: "unknown" };
+    const [only] = this.crons;
+    if (this.crons.size !== 1 || !only) return { cause: "cron" };
+    return { cause: "cron", cron: { id: only[0], humanSchedule: only[1].humanSchedule } };
   }
 
   /**
@@ -3261,6 +3290,8 @@ export class AgentRuntime {
     this.clearProgressTimer();
     this.crons = new Map();
     this.owedNotifications = 0;
+    this.taskFinishedSinceTurn = false;
+    this.rawAbandoned = false;
     this.clearOwedBound();
     this.lastActivityAt = Date.now();
     // Pump first: its jobs queue behind this one, and if the append below fails the stop's `exited` is still consumed.
@@ -3662,7 +3693,13 @@ export class AgentRuntime {
         );
         break;
       }
-      case "turn_started":
+      case "turn_started": {
+        // Viewport spec §5.3: a turn the factory wrote nothing for (no batch, not a command's late turn) is
+        // self-started. Read before the state below is reset.
+        const selfStarted = this.awaiting.length === 0 && !this.rawAbandoned;
+        const taskFinished = this.taskFinishedSinceTurn;
+        this.taskFinishedSinceTurn = false;
+        this.rawAbandoned = false;
         this.clearOwedBound(); // the bound only runs while no turn is open
         this.openTurnId = await this.d.store.openTurn(this.agent.id, this.procCredentialId ?? null);
         this.lastUsage = undefined;
@@ -3675,10 +3712,16 @@ export class AgentRuntime {
         this.carriedRequests = [];
         this.turnStartedAt = (await this.append(this.openTurnId, e)).at;
         this.chatChanged(sendersOf(this.awaiting));
-        // Viewport spec §5.2: the turn of a batch written before the takeover began has started now; stop it, as an
-        // open turn at Take over is.
-        if (this.takeover?.phase === "pausing" && !this.restartNowPending)
-          await this.interruptForTakeover(this.takeover.by);
+        // Viewport spec §5.2-§5.3: no turn runs while a human drives, pausing or held. The turn of a batch (or command)
+        // written before the takeover began is stopped as an open turn at Take over is; a self-started one (a cron, a
+        // task's notification) is also recorded, once, for the hand-back notice (D33). A cut restart stops its own.
+        const t = this.takeover;
+        if (t && !this.restartNowPending && (await this.interruptForTakeover(t.by)) && selfStarted)
+          await this.append(this.openTurnId, {
+            type: "viewport_turn_interrupted",
+            by: t.by,
+            ...this.selfStartedCause(taskFinished),
+          });
         // I7 §9.2.1 step 2: the turn of a batch written before the cut restart began has started now.
         if (this.restartNowPending && !this.hold && !this.stopping) {
           await this.markTurnCut(); // Task 15b, as in cutRestartSteps
@@ -3690,6 +3733,7 @@ export class AgentRuntime {
           }
         }
         break;
+      }
       case "usage":
         this.lastUsage = e;
         await this.append(this.openTurnId, e);
@@ -3755,7 +3799,10 @@ export class AgentRuntime {
           if (own) await this.addNotice("compact_continue", notices.compactContinue(own));
         }
         // U3 §13.3: the command's turn (the first origin-less one after the write) ends its barrier.
-        if (!e.originKind) this.rawInFlight = false;
+        if (!e.originKind) {
+          this.rawInFlight = false;
+          this.rawAbandoned = false; // a command that ends with no turn_started (a local one) won't open one now
+        }
         if (e.originKind === "task-notification")
           this.owedNotifications = Math.max(0, this.owedNotifications - 1);
         this.armOwedBound();
@@ -3813,6 +3860,7 @@ export class AgentRuntime {
         break;
       case "background_task_finished":
         this.owedNotifications += 1;
+        this.taskFinishedSinceTurn = true;
         this.armOwedBound();
         await this.append(this.openTurnId, e);
         break;
@@ -4004,6 +4052,8 @@ export class AgentRuntime {
     this.clearProgressTimer();
     this.crons = new Map();
     this.owedNotifications = 0;
+    this.taskFinishedSinceTurn = false;
+    this.rawAbandoned = false;
     this.clearOwedBound();
     // Reset the in-memory state first, so the runtime can restart even if recording the exit fails (DB down).
     const rolledBack = this.inFlight.splice(0);

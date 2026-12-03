@@ -719,6 +719,27 @@ test.each([
   expect(within(menu).queryByRole("menuitem", { name: "Restart now" }) !== null).toBe(offered);
 });
 
+test("a taken-over agent's Restart now is held with the reason", async () => {
+  const takeover = {
+    by: "<@orref01>",
+    name: "Or Levi",
+    since: "2026-12-03T10:00:00.000Z",
+    paused: true,
+  } as unknown as AgentSummary["takeover"];
+  setup({ agent: agentSummary({ status: "paused", takeover }), context: "session" });
+  const menu = await openMenu(userEvent.setup());
+  const item = within(menu).getByRole("menuitem", { name: /^Restart now/ });
+  expect(item).toHaveAttribute("aria-disabled", "true");
+  expect(item).toHaveTextContent("Or Levi has its browser");
+});
+
+test("Restart now stays enabled for a running agent nobody has taken over", async () => {
+  setup({ agent: agentSummary({ status: "idle", takeover: null }), context: "session" });
+  const menu = await openMenu(userEvent.setup());
+  const item = within(menu).getByRole("menuitem", { name: "Restart now" });
+  expect(item).not.toHaveAttribute("aria-disabled");
+});
+
 test("Restart now posts without force and toasts the outcome", async () => {
   const api = mockApi({
     [`POST /api/agents/${refFor("dev")}/restart`]: () => json({ status: "restarted_idle" }, 202),

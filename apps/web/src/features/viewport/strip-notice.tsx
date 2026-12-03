@@ -98,7 +98,7 @@ const isError = (n: ViewportNotice) =>
 /**
  * The strip's transient line: a refusal or a race, a moved drive, or a hand-back and why. Inline, never
  * a toast (spec §8.2). The live region stays mounted (empty when there is nothing to say), so each new
- * line is announced.
+ * line is announced, and its line is reserved, so a notice never pushes the frame down.
  */
 export function StripNotice({
   notice,
@@ -112,7 +112,7 @@ export function StripNotice({
   return (
     <p
       role="status"
-      className={`basis-full text-[0.8125rem] empty:sr-only ${notice && isError(notice) ? "text-destructive" : "text-muted-foreground"}`}
+      className={`-mt-1 min-h-[1.125rem] basis-full text-[0.8125rem] leading-[1.125rem] ${notice && isError(notice) ? "text-destructive" : "text-muted-foreground"}`}
     >
       {notice && <NoticeText key={notice.id} notice={notice} agent={agent} selfRef={selfRef} />}
     </p>

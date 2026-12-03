@@ -69,19 +69,25 @@ function HeldTakeOver({ reason }: { reason: string }) {
   );
 }
 
-/** The status side of the strip: one line, wrapping on a phone. */
+/** The status side of the strip: one line, wrapping on a phone. There its basis is its own width, so a
+ *  status that doesn't fit beside the actions takes a row of its own and the actions wrap under it,
+ *  never squeezing the text into a column (from 640px it shares the row and wraps inside). */
 function Status({ children }: { children?: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm max-sm:basis-auto">
       {children}
     </div>
   );
 }
 
-/** The primary slot: it keeps its width across states, so the button never moves (design 10). */
+/** The primary slot: it keeps its width across states, so the button never moves (design 10). On a
+ *  phone it fills what its row leaves (its own row once the status wrapped), its buttons at the end. */
 function Primary({ children }: { children?: ReactNode }) {
   return (
-    <div data-strip-primary="" className="flex min-w-28 shrink-0 justify-end gap-2">
+    <div
+      data-strip-primary=""
+      className="flex min-w-28 shrink-0 flex-wrap justify-end gap-2 max-sm:grow"
+    >
       {children}
     </div>
   );
@@ -217,7 +223,8 @@ export function StripPausing({
           <span
             aria-hidden="true"
             data-strip-placeholder=""
-            className={buttonVariants({ className: "invisible" })}
+            // On a phone the actions have their own row, end-aligned: Cancel stays put without it.
+            className={buttonVariants({ className: "invisible max-sm:hidden" })}
           >
             Stop and take over…
           </span>

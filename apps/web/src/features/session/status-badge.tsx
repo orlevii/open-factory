@@ -88,6 +88,7 @@ export function StatusBadge({
   holder,
   size,
   labelClassName,
+  className,
 }: ResetInput & {
   status: AgentStatus;
   /** A paused agent's takeover holder: the long label names them. */
@@ -95,10 +96,17 @@ export function StatusBadge({
   size: "long" | "short";
   /** Classes for the label alone (the Agents tree hides it below md, keeping the shape). */
   labelClassName?: string;
+  /** Classes for the badge (the header lets a long one shrink and truncate its label). */
+  className?: string;
 }) {
   const label = statusLabel(status, size, { rateLimitedUntil, rateLimitExact, holder });
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 text-[0.8125rem] leading-[1.125rem] whitespace-nowrap">
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 text-[0.8125rem] leading-[1.125rem] whitespace-nowrap",
+        className,
+      )}
+    >
       <span aria-hidden="true" className="inline-flex size-3 items-center justify-center">
         {status === "terminated" ? null : TOKEN_REST.has(status) ? (
           <span

@@ -82,8 +82,9 @@ export function ViewSwitch({
 
 /**
  * The three views as one ghost group in a fixed order, Chat · Session · Browser (amendment A): the
- * current one in steel-selected with medium weight and `aria-current="page"`. Labels show from a 40rem
- * header; below, icons with tooltips (the label stays the accessible name); below 22rem the group
+ * current one in steel-selected with medium weight and `aria-current="page"`. Labels show from a 52rem
+ * header (with the badge, Configure, Agent details and ⋯ beside them, a 1280px window with Agent details
+ * open has a 45rem header); below, icons with tooltips (the label stays the accessible name); below 22rem the group
  * leaves the header and the ⋯ menu carries the views.
  */
 export function ViewNav({ agentRef, view }: { agentRef: string; view: AgentView }) {
@@ -100,7 +101,7 @@ export function ViewNav({ agentRef, view }: { agentRef: string; view: AgentView 
                 variant="ghost"
                 size="default"
                 className={cn(
-                  "@max-[40rem]:px-0 @max-[40rem]:w-8",
+                  "@max-[52rem]:px-0 @max-[52rem]:w-8",
                   current ? "bg-selected font-medium hover:bg-selected" : "font-normal",
                 )}
               >
@@ -112,7 +113,7 @@ export function ViewNav({ agentRef, view }: { agentRef: string; view: AgentView 
                   activeProps={{ "aria-current": current ? "page" : undefined }}
                 >
                   <Icon aria-hidden="true" />
-                  <span className="@max-[40rem]:sr-only">{label}</span>
+                  <span className="@max-[52rem]:sr-only">{label}</span>
                 </Link>
               </Button>
             </TooltipTrigger>

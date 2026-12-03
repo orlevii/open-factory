@@ -198,7 +198,8 @@ test("driving outside the Browser view, the header reads Paused: you have the br
   expect(within(banner()).queryByText("Paused: you have the browser")).toBeNull();
   await toChat(router);
   const line = await within(banner()).findByText("Paused: you have the browser");
-  expect(line).toBeInTheDocument();
+  // The words may truncate in a tight header (Return never does): the whole line is in their title.
+  expect(line).toHaveAttribute("title", "Paused: you have the browser");
   const back = within(banner()).getByRole("link", { name: "Return" });
   expect(back).toHaveAttribute("href", `/agents/${refFor("dev")}/browser`);
   await act(async () => back.click());

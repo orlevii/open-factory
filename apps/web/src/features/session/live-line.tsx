@@ -194,19 +194,23 @@ export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf
 }
 
 /** While this window drives an agent's browser from another view (spec §8.1): the agent is paused for
- *  you, and Return goes back to the Browser view. It takes the live line's place. */
+ *  you, and Return goes back to the Browser view. It takes the live line's place. In a tight header the
+ *  words truncate and Return stays: the line never gets narrower than " · Return". */
 export function DrivingLine({ agentRef }: { agentRef: string }) {
   return (
     <span
       role="status"
-      className="hidden min-w-0 grow basis-0 truncate text-[0.8125rem] text-muted-foreground sm:block"
+      // An explicit floor wider than " · Return": the words' own width never counts towards it.
+      className="hidden min-w-16 grow basis-0 items-baseline text-[0.8125rem] whitespace-nowrap text-muted-foreground sm:flex"
     >
-      <span>Paused: you have the browser</span>
-      {" · "}
+      <span className="min-w-0 truncate" title="Paused: you have the browser">
+        Paused: you have the browser
+      </span>
+      <span className="shrink-0 whitespace-pre"> · </span>
       <Link
         to="/agents/$ref/browser"
         params={{ ref: agentRef }}
-        className="font-medium text-foreground underline-offset-2 hover:underline"
+        className="shrink-0 font-medium text-foreground underline-offset-2 hover:underline"
       >
         Return
       </Link>

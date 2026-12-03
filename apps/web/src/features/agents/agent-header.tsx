@@ -100,23 +100,30 @@ export const AgentHeader = memo(function AgentHeader({
         ? fact.text
         : backgroundHead(agent.status, backgroundCounts(tasks));
   // Both sizes only when they differ (rate-limited carries its reset time in the long one).
-  const sameLabel =
-    statusLabel(agent.status, "long", { ...agent, holder }) ===
-    statusLabel(agent.status, "short", agent);
+  const longLabel = statusLabel(agent.status, "long", { ...agent, holder });
+  const sameLabel = longLabel === statusLabel(agent.status, "short", agent);
+  // With the three views the header is full: the long label ("Paused · Ada Lovelace has its browser")
+  // shows only from a 60rem header (1280px with Agent details closed), and even there it may truncate,
+  // its full text in a title, rather than paint over the view switch.
+  const threeViews = hasThreeViews(agent, view);
   const badges = sameLabel ? (
     <StatusBadge status={agent.status} size="short" />
   ) : (
     <>
-      <span className="max-md:hidden">
+      <span
+        className={threeViews ? "flex min-w-0 @max-[60rem]:hidden" : "max-md:hidden"}
+        title={threeViews ? longLabel : undefined}
+      >
         <StatusBadge
           status={agent.status}
           rateLimitedUntil={agent.rateLimitedUntil}
           rateLimitExact={agent.rateLimitExact}
           holder={holder}
           size="long"
+          {...(threeViews ? { className: "min-w-0 shrink", labelClassName: "truncate" } : {})}
         />
       </span>
-      <span className="md:hidden">
+      <span className={threeViews ? "@min-[60rem]:hidden" : "md:hidden"}>
         <StatusBadge status={agent.status} size="short" />
       </span>
     </>
@@ -156,7 +163,14 @@ export const AgentHeader = memo(function AgentHeader({
               {badges}
             </StatusBadgeTrigger>
           ) : (
-            <span className="shrink-0">{badges}</span>
+            // The short badge never shrinks; from 60rem the long one may, its words truncating.
+            <span
+              className={
+                threeViews ? "flex shrink-0 @min-[60rem]:min-w-0 @min-[60rem]:shrink" : "shrink-0"
+              }
+            >
+              {badges}
+            </span>
           )}
           <LocalRiskSubtitle agent={agent} />
           <HeaderLiveLine agentRef={agent.ref} view={view} fact={fact} />

@@ -11,12 +11,19 @@ import { useViewport } from "./viewport-context";
 
 /** The strip's Hand back while driving: F6 moves focus there. */
 export const handBackId = (agentRef: string) => `viewport-hand-back-${agentRef}`;
+/** The hand-back note's field, which replaces Hand back while it is open: F6 goes there instead. */
+export const handBackNoteId = (agentRef: string) => `viewport-hand-back-note-${agentRef}`;
+/** The most characters (code points) one paste sends; the strip says when a paste was cut. */
+export const PASTE_MAX = 2000;
+/** Messages sent per task while a paste goes out (200 key pairs), so a long paste doesn't freeze the tab. */
+const SEND_BATCH = 400;
 /** The muted "Typing goes to the browser · F6 to leave" hint that describes the driven frame. */
 export const keysHintId = (agentRef: string) => `viewport-keys-hint-${agentRef}`;
 
 type Key = Extract<ViewportInput, { type: "key" }>;
 type Mouse = Extract<ViewportInput, { type: "mouse" }>;
 type Mods = Pick<KeyboardEvent, "altKey" | "ctrlKey" | "metaKey" | "shiftKey">;
+type KeyEv = Mods & Pick<KeyboardEvent, "key" | "code" | "getModifierState">;
 
 /** The modifiers as CDP's bitmask: Alt 1, Ctrl 2, Meta 4, Shift 8. */
 export function modifierBits(e: Mods): number {
@@ -25,11 +32,32 @@ export function modifierBits(e: Mods): number {
 
 const withMods = (n: number) => (n ? { modifiers: n } : {});
 
-/** The `text` a key types, if any: one character with no Ctrl/Meta chord; Enter types a carriage return. */
-function typedText(key: string, e: Mods): string | undefined {
+const oneChar = (key: string) => Array.from(key).length === 1;
+
+/** The character a key would type with no modifier but Shift, for letter and digit keys. */
+function plainChar(code: string): string | undefined {
+  const m = /^(?:Key([A-Z])|Digit(\d))$/.exec(code);
+  return m ? (m[1]?.toLowerCase() ?? m[2]) : undefined;
+}
+
+/**
+ * AltGr typed this key: the browser says so (`AltGraph`), or, as Windows reports AltGr, Ctrl+Alt gave a
+ * character its letter or digit key doesn't plainly type (`@` on Q in German, `ą` on A in Polish, `\` on
+ * ß). Ctrl+Alt+A stays a chord. The cost: Ctrl+Alt on a punctuation key types it.
+ */
+function isAltGr(e: KeyEv): boolean {
+  if (e.getModifierState?.("AltGraph")) return true;
+  if (!(e.ctrlKey && e.altKey) || e.metaKey || !oneChar(e.key)) return false;
+  return e.key.toLowerCase() !== plainChar(e.code);
+}
+
+/** The `text` a key types, if any: one character with no Ctrl/Meta chord (AltGr isn't one); Enter types a
+ *  carriage return. */
+function typedText(e: KeyEv, altGr: boolean): string | undefined {
+  if (altGr) return oneChar(e.key) ? e.key : undefined;
   if (e.ctrlKey || e.metaKey) return undefined;
-  if (key === "Enter") return "\r";
-  return Array.from(key).length === 1 ? key : undefined;
+  if (e.key === "Enter") return "\r";
+  return oneChar(e.key) ? e.key : undefined;
 }
 
 /**
@@ -54,11 +82,15 @@ export function textToKeyPairs(text: string): Key[] {
   return out;
 }
 
-/** ⌘K / Ctrl+K stays with the app (the palette), and ⌘V / Ctrl+V becomes the `paste` event. */
+/**
+ * ⌘K / Ctrl+K stays with the app (the palette), and ⌘V / Ctrl+V and Shift+Insert become the `paste`
+ * event. V is matched by its key or its place (`KeyV`), so Ctrl+V on a Cyrillic or Greek layout pastes too.
+ */
 function leftToTheApp(e: KeyboardEvent): boolean {
+  if (e.shiftKey && e.key === "Insert") return true;
   if (!(e.metaKey || e.ctrlKey)) return false;
   const k = e.key.toLowerCase();
-  return k === "k" || k === "v";
+  return k === "k" || k === "v" || e.code === "KeyV";
 }
 
 type Button = NonNullable<Mouse["button"]>;
@@ -77,9 +109,16 @@ const clampCoord = (n: number) => Math.max(-COORD_MAX, Math.min(COORD_MAX, n));
 export function DesktopInput() {
   const { state, actions, meta } = useViewport();
   const driving = state.you === "driver" && state.phase === "driving";
-  const live = useRef({ driving, send: actions.send });
-  live.current = { driving, send: actions.send };
+  const live = useRef({ driving, send: actions.send, notify: actions.notify });
+  live.current = { driving, send: actions.send, notify: actions.notify };
   const { boxRef, frameRef, agent } = meta;
+  /** Forgets what the last drive held or still had to send: set by the listeners' effect. */
+  const forget = useRef<() => void>(undefined);
+
+  // The drive ended: what it held is gone with it, so nothing is released later in another drive.
+  useEffect(() => {
+    if (!driving) forget.current?.();
+  }, [driving]);
 
   // A granted takeover focuses the frame: typing goes to the browser at once.
   useEffect(() => {
@@ -90,7 +129,23 @@ export function DesktopInput() {
     const box = boxRef.current;
     const canvas = frameRef.current;
     if (!box || !canvas) return;
-    const send = (m: ViewportInput) => live.current.send(m);
+    /** Input waiting behind a paste that is still going out: sent in batches, in order. */
+    let queue: ViewportInput[] = [];
+    let drainTimer: ReturnType<typeof setTimeout> | null = null;
+    const drain = () => {
+      drainTimer = null;
+      for (const m of queue.splice(0, SEND_BATCH)) live.current.send(m);
+      if (queue.length > 0) drainTimer = setTimeout(drain, 0);
+    };
+    const send = (m: ViewportInput) => {
+      if (queue.length > 0) queue.push(m);
+      else live.current.send(m);
+    };
+    const sendAll = (ms: ViewportInput[]) => {
+      const idle = queue.length === 0;
+      queue = queue.concat(ms);
+      if (idle) drain();
+    };
     /** Keys sent down and not yet up, by code (or key): released when focus leaves the frame. */
     const held = new Map<string, Key>();
 
@@ -101,18 +156,25 @@ export function DesktopInput() {
       e.preventDefault();
       e.stopPropagation();
       if (e.key === "F6") {
-        document.getElementById(handBackId(agent.ref))?.focus();
+        // While the hand-back note is open its field stands in for Hand back: F6 always leaves the frame.
+        (
+          document.getElementById(handBackId(agent.ref)) ??
+          document.getElementById(handBackNoteId(agent.ref))
+        )?.focus();
         return;
       }
       if (e.key.length > VIEWPORT_KEY_MAX || e.code.length > VIEWPORT_CODE_MAX) return;
-      const text = typedText(e.key, e);
+      const altGr = isAltGr(e);
+      const text = typedText(e, altGr);
+      // AltGr is how the character is typed, not a chord: its Ctrl and Alt don't go remote.
+      const mods = modifierBits(e) & (altGr ? ~3 : ~0);
       const down: Key = {
         type: "key",
         event: "down",
         key: e.key,
         ...(e.code ? { code: e.code } : {}),
         ...(text !== undefined && text.length <= VIEWPORT_TEXT_MAX ? { text } : {}),
-        ...withMods(modifierBits(e)),
+        ...withMods(mods),
       };
       held.set(e.code || e.key, down);
       send(down);
@@ -132,20 +194,18 @@ export function DesktopInput() {
       key: down.key,
       ...(down.code ? { code: down.code } : {}),
     });
-    // Focus leaving the frame (F6, a click elsewhere, the window) releases what is still held remotely.
-    const onBlur = () => {
-      const keys = [...held.values()];
-      held.clear();
-      if (live.current.driving) for (const k of keys) send(up(k));
-    };
     const onPaste = (e: ClipboardEvent) => {
       if (e.target !== box || !live.current.driving) return;
       e.preventDefault();
       e.stopPropagation();
-      for (const m of textToKeyPairs(e.clipboardData?.getData("text") ?? "")) send(m);
+      const chars = Array.from(e.clipboardData?.getData("text") ?? "");
+      if (chars.length > PASTE_MAX) live.current.notify({ kind: "paste_truncated" });
+      sendAll(textToKeyPairs(chars.slice(0, PASTE_MAX).join("")));
     };
 
     // --- mouse ---
+    // `rect` is the canvas's own box, unzoomed. Once Task 2.9 puts a CSS transform on the canvas, pass the
+    // frame box's rect instead (the zoom is translate-then-scale from the box's top-left, see `mapPoint`).
     const point = (e: MouseEvent) =>
       mapPoint(
         e.clientX,
@@ -229,6 +289,28 @@ export function DesktopInput() {
       if (live.current.driving) e.preventDefault();
     };
 
+    // Focus leaving the frame (F6, a click elsewhere, the window) releases what is still held remotely:
+    // keys, and mouse buttons at the last point.
+    const onBlur = () => {
+      const keys = [...held.values()];
+      const buttons = [...pressed];
+      held.clear();
+      pressed.clear();
+      if (!live.current.driving) return;
+      for (const k of keys) send(up(k));
+      if (last)
+        for (const b of buttons)
+          send({ type: "mouse", event: "release", x: last.x, y: last.y, button: b, clicks: 1 });
+    };
+    forget.current = () => {
+      held.clear();
+      pressed.clear();
+      queue = [];
+      pendingMove = null;
+      if (drainTimer !== null) clearTimeout(drainTimer);
+      drainTimer = null;
+    };
+
     box.addEventListener("keydown", onKeyDown);
     box.addEventListener("keyup", onKeyUp);
     box.addEventListener("blur", onBlur);
@@ -249,7 +331,8 @@ export function DesktopInput() {
       canvas.removeEventListener("contextmenu", onContextMenu);
       window.removeEventListener("mouseup", onUp);
       if (raf !== null) cancelAnimationFrame(raf);
-      held.clear();
+      forget.current?.();
+      forget.current = undefined;
     };
   }, [boxRef, frameRef, agent.ref]);
 

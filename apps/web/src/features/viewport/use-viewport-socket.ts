@@ -355,6 +355,7 @@ export function useViewportSocket(o: {
       },
       dismissRefusal: () =>
         setState((s) => (s.backgroundRefusal ? { ...s, backgroundRefusal: undefined } : s)),
+      notify: (n) => setState((s) => withNotice(s, n)),
       handBack: (note) => post({ type: "hand_back", ...(note !== undefined && { note }) }),
       retry: () => setNonce((n) => n + 1),
       keepalive: () => post({ type: "keepalive" }),

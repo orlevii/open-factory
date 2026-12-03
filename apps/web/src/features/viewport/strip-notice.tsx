@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { formatTime } from "@/features/session/format";
+import { PASTE_MAX } from "./desktop-input";
 import type { ViewportNotice } from "./viewport-context";
 
 /** Why the drive ended, said to everyone (spec §8.2): `your` when the signed-in person drove. */
@@ -59,11 +60,15 @@ function NoticeText({
       return <>{`Moved to another window · ${formatTime(notice.at)}`}</>;
     case "handed_back":
       return <>{handedBackText(notice, agent, selfRef)}</>;
+    case "paste_truncated":
+      return <>{`Pasted the first ${PASTE_MAX.toLocaleString("en-US")} characters`}</>;
   }
 }
 
 const isError = (n: ViewportNotice) =>
-  n.kind !== "moved" && !(n.kind === "handed_back" && n.reason === "handed_back");
+  n.kind !== "moved" &&
+  n.kind !== "paste_truncated" &&
+  !(n.kind === "handed_back" && n.reason === "handed_back");
 
 /**
  * The strip's transient line: a refusal or a race, a moved drive, or a hand-back and why. Inline, never

@@ -73,6 +73,7 @@ export function Strip() {
   const selfRef = useQuery({ ...sessionQueryOptions, select: toSelfRef }).data;
   const [handingBack, setHandingBack] = useState(false);
   const [stopFrom, setStopFrom] = useState<StopFrom | null>(null);
+  const closeStop = useCallback(() => setStopFrom(null), []);
   const returnFocus = useRef(false);
   const driving = state.you === "driver" && state.phase === "driving";
   // The note closes when the drive ends some other way (idle, the factory, another window).
@@ -109,7 +110,7 @@ export function Strip() {
         handBackRef={handBackRef}
         onStop={setStopFrom}
       />
-      <StopConfirm from={stopFrom} onClose={() => setStopFrom(null)} />
+      <StopConfirm from={stopFrom} onClose={closeStop} />
       <StripNotice notice={state.notice} agent={agentName(meta.agent)} selfRef={selfRef} />
     </section>
   );

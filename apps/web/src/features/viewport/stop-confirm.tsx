@@ -1,5 +1,6 @@
 import type { AgentDetail, BackgroundTask } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { agentDetailQueryOptions, summaryFromAgentsList } from "@/features/session/api";
@@ -32,15 +33,25 @@ export type StopFrom = "watching" | "pausing";
  * the server's tasks when a take over was refused with `background_work`, otherwise the live summary's.
  * Confirming sends `take_over{stopBackground: true}`; from a takeover already pausing, that one is
  * cancelled first (the relay starts a Stop only from watching). Cancel drops the refusal.
+ *
+ * It never asks to stop no tasks: when both lists are empty (a refusal naming none, or the tasks finished
+ * while it was open) it closes, and the strip's Take over is a plain one again.
  */
 export function StopConfirm({ from, onClose }: { from: StopFrom | null; onClose(): void }) {
   const { state, actions, meta } = useViewport();
   const live = useLiveTasks(meta.agent.ref);
   const refused = state.backgroundRefusal?.tasks ?? [];
   const tasks: RefusedTask[] = refused.length > 0 ? refused : live;
-  const open = from !== null || state.backgroundRefusal !== undefined;
-  const name = meta.agent.name || meta.agent.ref;
   const n = tasks.length;
+  const asked = from !== null || state.backgroundRefusal !== undefined;
+  const open = asked && n > 0;
+  const name = meta.agent.name || meta.agent.ref;
+  const { dismissRefusal } = actions;
+  useEffect(() => {
+    if (!asked || n > 0) return;
+    dismissRefusal();
+    onClose();
+  }, [asked, n, dismissRefusal, onClose]);
   return (
     <ConfirmDialog
       open={open}

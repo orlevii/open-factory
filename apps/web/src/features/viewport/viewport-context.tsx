@@ -26,6 +26,8 @@ export type NoticeBody =
   | { kind: "pausing" }
   // This window drove and the same person took the drive to another window ("Drive here").
   | { kind: "moved" }
+  // This window's paste was longer than the cap: only its first `PASTE_MAX` characters went.
+  | { kind: "paste_truncated" }
   // The drive ended; `driver` is who drove (from the control before it), for "your" vs "their".
   | {
       kind: "handed_back";
@@ -77,6 +79,8 @@ export type ViewportActions = {
   send(i: ViewportInput): void;
   /** Drops the pending `background_work` refusal (the Stop confirm was dismissed). */
   dismissRefusal(): void;
+  /** Shows a line of this window's own making in the strip's notice (a cut paste). */
+  notify(n: NoticeBody): void;
 };
 
 export type ViewportMeta = {

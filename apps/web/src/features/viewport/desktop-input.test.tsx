@@ -122,11 +122,68 @@ test("a held modifier goes with the key as the CDP bitmask (Alt 1, Ctrl 2, Meta 
   ]);
 });
 
+test.each([
+  ["AltGraph", { modifierAltGraph: true }],
+  ["Ctrl+Alt without AltGraph (Windows)", {}],
+])("an AltGr character types its text without Ctrl and Alt: %s", (_, extra) => {
+  setup();
+  drive();
+  const box = frameBox();
+  const altGr = { ctrlKey: true, altKey: true, ...extra };
+  fireEvent.keyDown(box, { key: "@", code: "KeyQ", ...altGr });
+  fireEvent.keyDown(box, { key: "Ą", code: "KeyA", shiftKey: true, ...altGr });
+  fireEvent.keyDown(box, { key: "\\", code: "Minus", ...altGr });
+  expect(input()).toEqual([
+    { type: "key", event: "down", key: "@", code: "KeyQ", text: "@" },
+    { type: "key", event: "down", key: "Ą", code: "KeyA", text: "Ą", modifiers: 8 },
+    { type: "key", event: "down", key: "\\", code: "Minus", text: "\\" },
+  ]);
+});
+
+test("a real Ctrl chord types nothing", () => {
+  setup();
+  drive();
+  fireEvent.keyDown(frameBox(), { key: "a", code: "KeyA", ctrlKey: true });
+  fireEvent.keyDown(frameBox(), { key: "1", code: "Digit1", ctrlKey: true, altKey: true });
+  expect(input()).toEqual([
+    { type: "key", event: "down", key: "a", code: "KeyA", modifiers: 2 },
+    { type: "key", event: "down", key: "1", code: "Digit1", modifiers: 3 },
+  ]);
+});
+
+test("a key name longer than the wire allows is dropped", () => {
+  setup();
+  drive();
+  expect(fireEvent.keyDown(frameBox(), { key: "x".repeat(33), code: "KeyX" })).toBe(false);
+  expect(input()).toEqual([]);
+});
+
+test("a key on a control inside the frame (Retry) isn't sent", async () => {
+  setup();
+  drive();
+  serve({ type: "source", connected: false });
+  const retry = within(frameBox()).getByRole("button", { name: "Retry" });
+  act(() => retry.focus());
+  expect(fireEvent.keyDown(retry, { key: "Enter", code: "Enter" })).toBe(true);
+  expect(input()).toEqual([]);
+});
+
 test("F6 moves focus to Hand back", () => {
   setup();
   drive();
   expect(fireEvent.keyDown(frameBox(), { key: "F6", code: "F6" })).toBe(false);
   expect(within(strip()).getByRole("button", { name: "Hand back" })).toHaveFocus();
+  expect(input()).toEqual([]);
+});
+
+test("F6 leaves the frame for the note field while the hand-back note is open", async () => {
+  setup();
+  drive();
+  await userEvent.click(within(strip()).getByRole("button", { name: "Hand back" }));
+  const note = within(strip()).getByRole("textbox", { name: "Note for Dev (optional)" });
+  act(() => frameBox().focus());
+  expect(fireEvent.keyDown(frameBox(), { key: "F6", code: "F6" })).toBe(false);
+  expect(note).toHaveFocus();
   expect(input()).toEqual([]);
 });
 
@@ -149,6 +206,18 @@ test.each([
   expect(fireEvent.keyDown(box, init)).toBe(true);
   window.removeEventListener("keydown", seen);
   expect(seen).toHaveBeenCalledTimes(1);
+  expect(input()).toEqual([]);
+});
+
+test.each([
+  ["Ctrl+V", { key: "v", code: "KeyV", ctrlKey: true }],
+  ["⌘V", { key: "v", code: "KeyV", metaKey: true }],
+  ["Ctrl+V on a Cyrillic layout", { key: "м", code: "KeyV", ctrlKey: true }],
+  ["Shift+Insert", { key: "Insert", code: "Insert", shiftKey: true }],
+])("%s is left to the browser's paste: not sent, default not prevented", (_, init) => {
+  setup();
+  drive();
+  expect(fireEvent.keyDown(frameBox(), init)).toBe(true);
   expect(input()).toEqual([]);
 });
 
@@ -226,6 +295,46 @@ test("a paste longer than any wire limit is split into valid key messages, in or
       .map((m) => m.key)
       .join(""),
   ).toBe(long);
+});
+
+const letters = (n: number) =>
+  Array.from({ length: n }, (_, i) => String.fromCharCode(97 + (i % 26))).join("");
+
+test("a paste is cut at 2,000 characters, sent in batches, and the strip says so", async () => {
+  setup();
+  drive();
+  const text = letters(5000);
+  fireEvent.paste(frameBox(), { clipboardData: { getData: () => text } });
+  // The first batch goes at once; the rest follow without freezing the tab.
+  expect(input()).toHaveLength(400);
+  expect(within(strip()).getByRole("status")).toHaveTextContent(
+    "Pasted the first 2,000 characters",
+  );
+  await vi.waitFor(() => expect(input()).toHaveLength(4000));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(input()).toHaveLength(4000);
+  expect(
+    input()
+      .filter((m) => m.event === "down")
+      .map((m) => m.key)
+      .join(""),
+  ).toBe(text.slice(0, 2000));
+});
+
+test("a short paste says nothing in the strip", () => {
+  setup();
+  drive();
+  fireEvent.paste(frameBox(), { clipboardData: { getData: () => letters(2000) } });
+  expect(within(strip()).getByRole("status")).toBeEmptyDOMElement();
+});
+
+test("a key typed while a paste is still going out follows it", async () => {
+  setup();
+  drive();
+  fireEvent.paste(frameBox(), { clipboardData: { getData: () => letters(1000) } });
+  fireEvent.keyDown(frameBox(), { key: "Z", code: "KeyZ", shiftKey: true });
+  await vi.waitFor(() => expect(input()).toHaveLength(2001));
+  expect(input().at(-1)).toMatchObject({ event: "down", key: "Z" });
 });
 
 test("typing writes nothing to the console or to storage", () => {
@@ -320,6 +429,76 @@ test("mouse moves are throttled to animation frames: many in one frame send the 
   expect(input().at(-1)).toEqual({ type: "mouse", event: "move", x: 60, y: 60 });
 });
 
+const press = { type: "mouse", event: "press", x: 200, y: 100, button: "left", clicks: 1 };
+const release = { ...press, event: "release" };
+
+test("a release outside the image still lets go of the button at the last point", async () => {
+  setup();
+  drive();
+  const canvas = await liveCanvas();
+  fireEvent.mouseDown(canvas, { clientX: 100, clientY: 50, button: 0, detail: 1 });
+  fireEvent.mouseUp(window, { clientX: 5000, clientY: 5000, button: 0, detail: 1 });
+  fireEvent.mouseUp(window, { clientX: 5000, clientY: 5000, button: 0, detail: 1 });
+  expect(input()).toEqual([press, release]);
+});
+
+test("a press drops a move still waiting for its frame", async () => {
+  setup();
+  drive();
+  const canvas = await liveCanvas();
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+  fireEvent.mouseMove(canvas, { clientX: 10, clientY: 10 });
+  fireEvent.mouseDown(canvas, { clientX: 100, clientY: 50, button: 0, detail: 1 });
+  act(() => frames.shift()?.(0));
+  expect(input()).toEqual([press]);
+});
+
+test("the click count is kept between 1 and 10", async () => {
+  setup();
+  drive();
+  const canvas = await liveCanvas();
+  fireEvent.mouseDown(canvas, { clientX: 100, clientY: 50, button: 0, detail: 0 });
+  fireEvent.mouseUp(canvas, { clientX: 100, clientY: 50, button: 0, detail: 15 });
+  expect(input()).toEqual([press, { ...release, clicks: 10 }]);
+});
+
+test("the context menu is suppressed only while driving", async () => {
+  setup();
+  drive();
+  const canvas = await liveCanvas();
+  expect(fireEvent.contextMenu(canvas)).toBe(false);
+  watch();
+  expect(fireEvent.contextMenu(canvas)).toBe(true);
+});
+
+test("leaving the frame releases a held mouse button", async () => {
+  setup();
+  drive();
+  const canvas = await liveCanvas();
+  fireEvent.mouseDown(canvas, { clientX: 100, clientY: 50, button: 0, detail: 1 });
+  act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
+  expect(input()).toEqual([press, release]);
+  fireEvent.mouseUp(window, { clientX: 100, clientY: 50, button: 0, detail: 1 });
+  expect(input()).toEqual([press, release]);
+});
+
+test("a button or key held when the drive ended sends no lone release in the next drive", async () => {
+  setup();
+  drive();
+  const canvas = await liveCanvas();
+  fireEvent.mouseDown(canvas, { clientX: 100, clientY: 50, button: 0, detail: 1 });
+  fireEvent.keyDown(frameBox(), { key: "a", code: "KeyA" });
+  watch();
+  drive();
+  fireEvent.mouseUp(window, { clientX: 100, clientY: 50, button: 0, detail: 1 });
+  fireEvent.keyUp(frameBox(), { key: "a", code: "KeyA" });
+  expect(input()).toEqual([
+    press,
+    { type: "key", event: "down", key: "a", code: "KeyA", text: "a" },
+  ]);
+});
+
 test("a viewer's mouse is never sent", async () => {
   setup();
   watch();
@@ -391,6 +570,38 @@ test("a refusal's confirm says Stop 1 task for one task and sends stopBackground
   const dialog = await screen.findByRole("alertdialog");
   await userEvent.click(within(dialog).getByRole("button", { name: "Stop 1 task and take over" }));
   expect(sent()).toEqual([{ type: "take_over", stopBackground: true }]);
+});
+
+test("a refusal naming no task with no live task doesn't open a Stop 0 tasks confirm", async () => {
+  setup({ tasks: [] });
+  watch();
+  await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  serve({ type: "refused", code: "background_work", background: [] });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(sent()).toEqual([{ type: "take_over" }]);
+});
+
+test("the confirm closes when the tasks finish while it is open", async () => {
+  const { qc } = setup({ tasks: LIVE });
+  watch();
+  await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  const liveTasks = (tasks: ReturnType<typeof task>[]) =>
+    act(() =>
+      qc.setQueryData(agentDetailQueryOptions(agent.ref).queryKey, {
+        agent: { ref: agent.ref, background: { tasks, crons: 0 } },
+      } as never),
+    );
+  liveTasks([]);
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(sent()).toEqual([]);
+  // Closed for good: new tasks later don't bring it back on their own.
+  liveTasks(LIVE);
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  liveTasks([]);
+  await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  expect(sent()).toEqual([{ type: "take_over" }]);
 });
 
 const pausingForTasks = (you: "driver" | "viewer") =>

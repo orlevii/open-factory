@@ -23,6 +23,8 @@ Open the agent's page and switch to the Browser view. Everyone signed in can wat
 - **Take over** pauses the agent: its open turn is interrupted and anything sent to it is held. You then drive the browser with mouse and keyboard.
 - **Stop and take over** appears when the agent has background tasks running. Takeover is refused while they run. This button stops them, and they can't be restarted. The agent is told you stopped them. If one of them started the browser, the browser stops too.
 - Everyone watching sees whatever the page shows while you type, so a password you type is hidden only if the page masks it.
+- A Firefox-based browser, such as Camoufox, shows no text cursor in the view: its frames are screenshots, and Firefox screenshots never draw the cursor. The field's focus highlight shows where typing goes. Chrome and Chromium show the cursor.
+- Paste (⌘V, Ctrl+V or Shift+Insert) types the clipboard into the browser while the view has focus, up to 2,000 characters.
 - **Hand back** ends the takeover. You can add a note ("logged in"), which the agent reads when it wakes. Held messages follow it.
 - The takeover also ends by itself after 10 minutes without input, or when the driver's connection has been gone for 2 minutes. The agent is told which.
 - If the factory restarts during a takeover, the takeover ends and the agent is told.

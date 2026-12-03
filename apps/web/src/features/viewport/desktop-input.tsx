@@ -205,6 +205,12 @@ export function DesktopInput() {
     /** Keys sent down and not yet up, by code (or key): released when focus leaves the frame. */
     const held = new Map<string, Key>();
 
+    const up = (down: Key): Key => ({
+      type: "key",
+      event: "up",
+      key: down.key,
+      ...(down.code ? { code: down.code } : {}),
+    });
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target !== box || !live.current.driving) return;
       if (e.isComposing || e.keyCode === 229) return;
@@ -252,17 +258,25 @@ export function DesktopInput() {
       held.delete(e.code || e.key);
       if (live.current.driving) send(up(down));
     };
-    const up = (down: Key): Key => ({
-      type: "key",
-      event: "up",
-      key: down.key,
-      ...(down.code ? { code: down.code } : {}),
-    });
+    /**
+     * On the document: with no editable focus, Firefox and Safari aim `paste` at the body, not the frame.
+     * Focus says where it belongs: the frame's paste goes remote, any other field's stays with it.
+     *
+     * The keys held here (the ⌘ or Ctrl of ⌘V) are down remotely too, and would make each pasted
+     * character a chord: on a Firefox browser (WebDriver BiDi keeps key state) a digit under Ctrl types
+     * nothing. So they come up for the text and go down again after it: the remote keys keep mirroring
+     * the held ones, so a chord that follows (⌘A) has its modifier there, and the local release still
+     * goes. Never a bitmask alone: agent-browser's Firefox path presses a modifier the bitmask names and
+     * leaves it down.
+     */
     const onPaste = (e: ClipboardEvent) => {
-      if (e.target !== box || !live.current.driving) return;
+      if (document.activeElement !== box || !live.current.driving) return;
       e.preventDefault();
       e.stopPropagation();
+      const keys = [...held.values()];
+      for (const k of keys) send(up(k));
       sendText(e.clipboardData?.getData("text") ?? "");
+      for (const k of keys) send(k);
     };
 
     // --- mouse ---
@@ -377,7 +391,7 @@ export function DesktopInput() {
     box.addEventListener("keydown", onKeyDown);
     box.addEventListener("keyup", onKeyUp);
     box.addEventListener("blur", onBlur);
-    box.addEventListener("paste", onPaste);
+    document.addEventListener("paste", onPaste);
     canvas.addEventListener("mousemove", onMove);
     canvas.addEventListener("mousedown", onDown);
     canvas.addEventListener("wheel", onWheel, { passive: false });
@@ -387,7 +401,7 @@ export function DesktopInput() {
       box.removeEventListener("keydown", onKeyDown);
       box.removeEventListener("keyup", onKeyUp);
       box.removeEventListener("blur", onBlur);
-      box.removeEventListener("paste", onPaste);
+      document.removeEventListener("paste", onPaste);
       canvas.removeEventListener("mousemove", onMove);
       canvas.removeEventListener("mousedown", onDown);
       canvas.removeEventListener("wheel", onWheel);

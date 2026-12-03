@@ -134,7 +134,7 @@ export default {
     shot("pane-handed-back-by-name", pane("byName"), "text=Handed back by"),
     shot("pane-handed-back-by-factory", pane("byFactory"), "text=Handed back ·"),
     shot("pane-replaced", pane("replaced"), "text=Replaced by a newer request"),
-    shot("pane-ended", pane("ended"), "text=was terminated"),
+    shot("pane-ended", pane("ended"), "text=was archived or terminated"),
     shot("pane-markdown-literal", pane("markdown"), "text=Replaced by a newer request"),
     {
       // The request line above a live strip: Scout asked Dana.

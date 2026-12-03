@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { applyStatusFrames } from "@/features/agents/status-frames";
 import { agentDetailQueryOptions } from "@/features/session/api";
 import { type Session, sessionQueryOptions } from "@/lib/session";
 import { endAnimation } from "@/test/end-animation";
@@ -1317,12 +1318,23 @@ test("a request to someone else names them", () => {
   expect(line("Dev asked Ada Lovelace: Log in to X\u00a0· 14:32")).toBeInTheDocument();
 });
 
-test("no request, no line; a status frame that clears it removes it", async () => {
+test("no request, no line; a status frame without the request removes it", async () => {
   setupRequest(request());
   expect(screen.getByText("Log in to X")).toBeInTheDocument();
-  // React Query tells its observers on the next tick.
+  // The hand-back's agent_status frame leaves the request out; React Query tells its observers on
+  // the next tick.
   await act(async () => {
-    setHandoff(null);
+    applyStatusFrames(qc, [
+      {
+        type: "agent_status",
+        agent: agent.ref,
+        status: "idle",
+        turnOpen: false,
+        restartPending: false,
+        restartWaitingOn: 0,
+        restartChanges: [],
+      },
+    ]);
     await new Promise((r) => setTimeout(r, 0));
   });
   expect(screen.queryByText("Log in to X")).toBeNull();

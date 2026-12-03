@@ -29,7 +29,7 @@ type Handoff = {
   at: string;
 };
 /** A `handoff_requested` notice as GET /api/inbox sends it (viewport spec §6.3). */
-const handoffItem = (o: Partial<Handoff> = {}) => ({
+const handoffItem = (o: Partial<Handoff> = {}, item: Record<string, unknown> = {}) => ({
   id: "i1",
   messageId: "m-i1",
   kind: "notice",
@@ -49,6 +49,7 @@ const handoffItem = (o: Partial<Handoff> = {}) => ({
     ...o,
   },
   link: { kind: "session", agentRef: refFor("ada") },
+  ...item,
 });
 
 let items: unknown[];
@@ -68,8 +69,8 @@ afterEach(() => {
 });
 
 const pane = () => screen.getByRole("region", { name: "Reading pane" });
-async function open(o: Partial<Handoff> = {}, width = 1280) {
-  items = [handoffItem(o)];
+async function open(o: Partial<Handoff> = {}, width = 1280, item: Record<string, unknown> = {}) {
+  items = [handoffItem(o, item)];
   fakeMatchMedia.installWidth(width);
   renderApp("/inbox?item=i1", alice);
   await within(await screen.findByRole("region", { name: "Reading pane" })).findByText(
@@ -117,7 +118,7 @@ test.each([
     "Handed back · 14:32",
   ],
   ["replaced", { state: "replaced" as const }, "Replaced by a newer request"],
-  ["ended", { state: "ended" as const }, "Ended: @ada was terminated"],
+  ["ended", { state: "ended" as const }, "Ended: @ada was archived or terminated"],
 ])("%s: the state line reads its live state", async (_name, o, line) => {
   await open(o);
   const state = within(pane()).getByRole("status");
@@ -136,9 +137,34 @@ test("a request handed back yesterday shows its date with the time, the full tim
   expect(within(state).getByText("Yesterday 09:05")).toHaveAttribute("title", at.toLocaleString());
 });
 
-test("only an open request has Open browser as the primary; an ended agent's has none", async () => {
-  await open({ state: "ended" });
-  expect(within(pane()).queryByRole("link", { name: "Open browser" })).toBeNull();
+test.each([
+  ["open", { state: "open" as const }, "default"],
+  [
+    "handed back",
+    { state: "handed_back" as const, resolvedBy: { ref: refFor("sam"), handle: "sam" } },
+    "outline",
+  ],
+  ["replaced", { state: "replaced" as const }, "outline"],
+  ["ended", { state: "ended" as const }, null],
+])(
+  "%s: Open browser is the primary only while open, an outline after, gone once ended",
+  async (_name, o, variant) => {
+    await open(o);
+    const link = within(pane()).queryByRole("link", { name: "Open browser" });
+    if (variant === null) expect(link).toBeNull();
+    else expect(link).toHaveAttribute("data-variant", variant);
+  },
+);
+
+test("without the agent's handle the pane says the agent, lowercase mid-sentence", async () => {
+  await open({ state: "ended" }, 1280, { about: undefined });
+  const p = pane();
+  expect(within(p).getByText(/asked you to take over its browser/)).toHaveTextContent(
+    /^The agent asked you to take over its browser\.$/,
+  );
+  expect(within(p).getByRole("status")).toHaveTextContent(
+    /^Ended: the agent was archived or terminated$/,
+  );
 });
 
 test("markdown in the reason is shown literally", async () => {

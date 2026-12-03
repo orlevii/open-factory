@@ -26,7 +26,7 @@ function When({ at }: { at: string }) {
 }
 
 /** The live state, from the item's `handoff.state` only (the request's row; viewport spec §6.3, §8.5). */
-function StateLine({ handoff, agent }: { handoff: Handoff; agent: string }) {
+function StateLine({ handoff, about }: { handoff: Handoff; about: string | undefined }) {
   const selfRef = useSelfRef();
   const by = handoff.resolvedBy;
   let line: ReactNode;
@@ -55,9 +55,11 @@ function StateLine({ handoff, agent }: { handoff: Handoff; agent: string }) {
       line = "Replaced by a newer request";
       break;
     case "ended":
+      // `agent_ended` covers an archive and a termination alike: the item can't tell which.
       line = (
         <>
-          Ended: <span className="font-mono">{agent}</span> was terminated
+          Ended: {about ? <span className="font-mono">@{about}</span> : "the agent"} was archived or
+          terminated
         </>
       );
       break;
@@ -75,18 +77,18 @@ function StateLine({ handoff, agent }: { handoff: Handoff; agent: string }) {
  */
 export function HandoffPane({ item, handoff }: { item: InboxItem; handoff: Handoff }) {
   const agentRef = item.link.kind === "session" ? item.link.agentRef : undefined;
-  const agent = item.about ? `@${item.about}` : "The agent";
   const open = handoff.state === "open";
   return (
     <div data-pane-body className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6">
       <div className="grid max-w-[52rem] justify-items-start gap-3">
         <p className="text-sm [overflow-wrap:anywhere]">
-          <span className="font-mono">{agent}</span> asked you to take over its browser.
+          {item.about ? <span className="font-mono">@{item.about}</span> : "The agent"} asked you to
+          take over its browser.
         </p>
         <p className="text-sm">
           <UntrustedReason text={handoff.reason} />
         </p>
-        <StateLine handoff={handoff} agent={agent} />
+        <StateLine handoff={handoff} about={item.about} />
         {agentRef && handoff.state !== "ended" && (
           <Button asChild variant={open ? "default" : "outline"} className="mt-1">
             <Link to="/agents/$ref/browser" params={{ ref: agentRef }}>

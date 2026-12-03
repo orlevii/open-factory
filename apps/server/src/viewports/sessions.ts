@@ -329,11 +329,13 @@ export class ViewportSessions {
     v: ViewerHandle,
     msg: Extract<ViewportClientMessage, { type: "take_over" }>,
   ) {
+    // Told apart by socket and phase, never by user alone (§4.3).
     const d = s.driver;
     if (d) {
       if (d.user.id !== v.user.id) return v.send({ type: "refused", code: "driver_present" });
-      if (d.socketId === v.socketId) return v.send(this.control(s, v.socketId));
-      return this.move(s, d, v, msg.device);
+      if (d.socketId !== v.socketId) return this.move(s, d, v, msg.device);
+      if (!d.held && msg.stopBackground) return this.upgrade(s, d, v);
+      return v.send(this.control(s, v.socketId));
     }
     const rt = await this.subscribe(s);
     // The runtime could not be loaded (gone, or a load error, already logged): the wire has no better code than this.
@@ -372,6 +374,29 @@ export class ViewportSessions {
     this.armIdle(s, nd);
     s.viewersKey = undefined;
     this.broadcast(s);
+  }
+
+  /**
+   * Stop and take over from the driver's own socket while pausing (§4.3, §5.2): the runtime upgrades the open takeover
+   * in place, so the drive stays as it is (same driver, `pausing`); `held` or a `stop_failed` end comes through the
+   * runtime's events. A refusal (it was held meanwhile) changes nothing here: the drive goes on.
+   */
+  private async upgrade(s: Session, d: Driver, v: ViewerHandle) {
+    let state: TakeoverState;
+    try {
+      if (!s.runtime) throw new Error("no runtime for a pausing takeover");
+      state = await s.runtime.beginTakeover({
+        by: mentionOf(d.user.ref),
+        name: d.user.name,
+        stopBackground: true,
+      });
+    } catch (err) {
+      if (!(err instanceof TakeoverRefusedError))
+        this.d.log.error({ err, agent: s.agentId }, "viewport stop and take over failed");
+      v.send(this.control(s, v.socketId));
+      return;
+    }
+    if (s.driver === d) this.applyState(s, d, state);
   }
 
   /** "Drive here": the driver's own user takes the drive to another socket. No hand-back; both timers restart. */
@@ -472,8 +497,12 @@ export class ViewportSessions {
       this.release(s);
       return;
     }
-    // A phase change of the current takeover (pausing → held, or what it waits for).
-    if (!state || !d || state.by !== mentionOf(d.user.ref)) return;
+    if (state && d) this.applyState(s, d, state);
+  }
+
+  /** A phase change of the current takeover (pausing → held, or what it waits for) reaches every socket. */
+  private applyState(s: Session, d: Driver, state: TakeoverState) {
+    if (state.by !== mentionOf(d.user.ref)) return;
     const held = state.phase === "held";
     if (held === d.held && state.pausingFor === d.pausingFor) return;
     d.held = held;

@@ -32,6 +32,10 @@ class FakeRuntime implements SessionRuntime {
   readonly moves: Parameters<SessionRuntime["recordDriverMoved"]>[0][] = [];
   /** What the next beginTakeover does: hold at once, stay pausing, or throw (a refusal or a failed job). */
   next: "held" | "pausing" | Error = "held";
+  /** What a takeover that stays pausing waits for. */
+  nextPausingFor: NonNullable<TakeoverState["pausingFor"]> = "turn";
+  /** Stop and take over upgrades the runtime accepted (§5.2): the same driver, stopBackground, while pausing. */
+  readonly upgrades: Parameters<SessionRuntime["beginTakeover"]>[0][] = [];
   /** When set, beginTakeover waits for it (a slow runtime job). */
   gate?: Deferred;
   /** When set, endTakeover waits for it. */
@@ -43,13 +47,19 @@ class FakeRuntime implements SessionRuntime {
     this.begins.push(t);
     if (this.gate) await this.gate.promise;
     if (this.next instanceof Error) throw this.next;
-    if (this.takeover) throw new TakeoverRefusedError("driver_present", "taken");
+    const on = this.takeover;
+    if (on && on.by === t.by && t.stopBackground && on.phase === "pausing") {
+      // The runtime upgrades in place and answers with the existing state (no event).
+      this.upgrades.push(t);
+      return { ...on };
+    }
+    if (on) throw new TakeoverRefusedError("driver_present", "taken");
     const s: TakeoverState = {
       by: t.by,
       name: t.name,
       since: new Date(),
       phase: this.next === "held" ? "held" : "pausing",
-      ...(this.next === "pausing" ? { pausingFor: "turn" as const } : {}),
+      ...(this.next === "pausing" ? { pausingFor: this.nextPausingFor } : {}),
       skipped: [],
     };
     this.takeover = s;
@@ -316,6 +326,137 @@ describe("take over", () => {
     expect(bob.of("refused")).toEqual([]);
     expect(bob.of("handed_back")).toEqual([]);
     expect(bob.control()).toMatchObject({ phase: "watching", driver: null });
+  });
+});
+
+describe("Stop and take over while pausing (upgrade)", () => {
+  const WATCHER = [{ taskId: "t1", description: "watcher", kind: "monitor" as const }];
+
+  /** Ada's plain take over is waiting on a background task the interrupted turn started. */
+  const pausingForTasks = async () => {
+    rt.next = "pausing";
+    rt.nextPausingFor = "tasks";
+    const ada = await attach(ADA);
+    const bob = await attach(BOB);
+    await send(ada, { type: "take_over", device: "MacBook · Chrome" });
+    expect(ada.control()).toMatchObject({ phase: "pausing", pausingFor: "tasks", you: "driver" });
+    return { ada, bob };
+  };
+
+  test("stopBackground from the driver's own socket upgrades the takeover with no hand-back", async () => {
+    const { ada, bob } = await pausingForTasks();
+    await send(ada, { type: "take_over", stopBackground: true });
+
+    expect(rt.begins).toHaveLength(2);
+    expect(rt.begins[1]).toMatchObject({ by: mention(ADA), stopBackground: true });
+    expect(rt.upgrades).toHaveLength(1);
+    expect(rt.ends).toEqual([]);
+    expect(rt.moves).toEqual([]);
+    for (const v of [ada, bob]) expect(v.of("handed_back")).toEqual([]);
+    expect(ada.of("refused")).toEqual([]);
+    expect(ada.control()).toMatchObject({
+      phase: "pausing",
+      pausingFor: "tasks",
+      you: "driver",
+      driver: { ref: "adaref", since: T0.toISOString() },
+    });
+
+    // Held once the tasks stop, through the existing events.
+    rt.hold();
+    await sessions.settled(AGENT);
+    expect(ada.control()).toMatchObject({ phase: "driving", you: "driver" });
+    expect(bob.control()).toMatchObject({ phase: "driving", you: "viewer" });
+  });
+
+  test("a repeated upgrade changes nothing", async () => {
+    const { ada, bob } = await pausingForTasks();
+    await send(ada, { type: "take_over", stopBackground: true });
+    await send(ada, { type: "take_over", stopBackground: true });
+
+    expect(rt.ends).toEqual([]);
+    expect(rt.moves).toEqual([]);
+    expect(ada.of("refused")).toEqual([]);
+    expect(bob.of("handed_back")).toEqual([]);
+    expect(ada.control()).toMatchObject({ phase: "pausing", pausingFor: "tasks", you: "driver" });
+  });
+
+  test("take_over without stopBackground from the driver while pausing changes nothing", async () => {
+    const { ada } = await pausingForTasks();
+    await send(ada, { type: "take_over" });
+
+    expect(rt.begins).toHaveLength(1);
+    expect(ada.of("refused")).toEqual([]);
+    expect(ada.control()).toMatchObject({ phase: "pausing", pausingFor: "tasks", you: "driver" });
+  });
+
+  test("stopBackground from another socket of the driver's user is Drive here, not an upgrade", async () => {
+    const { ada } = await pausingForTasks();
+    const phone = await attach(ADA);
+    await send(phone, { type: "take_over", stopBackground: true, device: "iPhone · Safari" });
+
+    expect(rt.begins).toHaveLength(1);
+    expect(rt.moves).toEqual([
+      { by: mention(ADA), from: "MacBook · Chrome", to: "iPhone · Safari" },
+    ]);
+    expect(phone.control()).toMatchObject({ phase: "pausing", you: "driver" });
+    expect(ada.control()).toMatchObject({ phase: "pausing", you: "viewer" });
+
+    // That socket can then upgrade with a second one.
+    await send(phone, { type: "take_over", stopBackground: true });
+    expect(rt.upgrades).toEqual([
+      expect.objectContaining({ by: mention(ADA), stopBackground: true }),
+    ]);
+  });
+
+  test("stopBackground from another user while pausing is refused driver_present", async () => {
+    const { ada, bob } = await pausingForTasks();
+    await send(bob, { type: "take_over", stopBackground: true });
+
+    expect(bob.last("refused")).toEqual({ type: "refused", code: "driver_present" });
+    expect(rt.begins).toHaveLength(1);
+    expect(ada.control()).toMatchObject({ phase: "pausing", you: "driver" });
+  });
+
+  test("an upgrade's stop_failed refuses the driver and goes back to watching", async () => {
+    const { ada, bob } = await pausingForTasks();
+    await send(ada, { type: "take_over", stopBackground: true });
+    rt.endFromRuntime({ refused: "stop_failed", background: WATCHER });
+    await sessions.settled(AGENT);
+
+    expect(ada.of("refused")).toEqual([
+      {
+        type: "refused",
+        code: "stop_failed",
+        background: [{ taskId: "t1", kind: "monitor", description: "watcher" }],
+      },
+    ]);
+    expect(bob.of("refused")).toEqual([]);
+    for (const v of [ada, bob]) {
+      expect(v.of("handed_back")).toEqual([]);
+      expect(v.control()).toMatchObject({ phase: "watching", driver: null, you: "viewer" });
+    }
+    // The drive's timers went with it: nothing hands back later.
+    await advance(15 * MIN);
+    expect(rt.ends).toEqual([]);
+  });
+
+  test("an upgrade the runtime refuses keeps the drive as it was", async () => {
+    const { ada, bob } = await pausingForTasks();
+    rt.next = new TakeoverRefusedError("driver_present", "held meanwhile");
+    await send(ada, { type: "take_over", stopBackground: true });
+
+    expect(ada.of("refused")).toEqual([]);
+    expect(rt.ends).toEqual([]);
+    expect(ada.control()).toMatchObject({ phase: "pausing", you: "driver" });
+    expect(bob.control()).toMatchObject({ phase: "pausing", driver: { ref: "adaref" } });
+  });
+
+  test("input stays refused pausing after an upgrade, until held", async () => {
+    const { ada } = await pausingForTasks();
+    await send(ada, { type: "take_over", stopBackground: true });
+    await send(ada, KEY);
+    expect(ada.of("error")).toEqual([{ type: "error", code: "pausing" }]);
+    expect(ada.inputs).toEqual([]);
   });
 });
 

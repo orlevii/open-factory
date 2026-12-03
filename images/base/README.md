@@ -51,7 +51,9 @@ RUN npx -y playwright install --with-deps chromium && chmod -R a+rwX /opt/playwr
 
 `ghcr.io/orlevii/open-factory/base:browser` is the base plus `agent-browser` and a headless Chromium (from Playwright, in `/opt/ms-playwright`), so an agent can share a browser as a [viewport](https://orlevii.github.io/open-factory/self-hosting/viewports/). It is about 1.2 GB larger than `base`, and the default base image has no browser. Set it as the agent's `image:`.
 
-Trust: `agent-browser` and Playwright are npm packages installed by exact version, so npm's registry integrity covers them. The Chromium and ffmpeg archives are not: the pinned Playwright release names their revision and downloads them from Playwright's CDN over TLS, and this repo keeps no sha256 for them. Chromium runs without its own sandbox inside the container, so the container is the only isolation boundary around the browser.
+The published browser image is built from the exact published base digest of the same run, so `browser-sha-<short>` is `sha-<short>` plus the browser layers.
+
+Trust: `agent-browser` and Playwright are npm packages installed by exact version, so npm's registry integrity covers them. The Chromium and ffmpeg archives are not npm packages: the build asks the pinned Playwright for their URLs, downloads them itself and checks each against the committed `chromium.sha256` / `ffmpeg.sha256` before extracting it; a mismatch fails the build. Chromium runs without its own sandbox inside the container, so the container is the only isolation boundary around the browser.
 
 ## Tags
 
@@ -77,6 +79,10 @@ The browser image is the `browser` stage of the same Dockerfile. It also needs t
 docker build --target browser -t open-factory-base:browser-test --build-arg CLAUDE_CODE_VERSION=$v --build-arg CODEX_VERSION=$(cat images/base/codex-version) --build-arg AGENT_BROWSER_VERSION=$(cat images/base/agent-browser-version) --build-arg PLAYWRIGHT_VERSION=$(cat images/base/playwright-version) images/base
 ```
 
+Without a build context the `browser` stage builds the base stage from the Dockerfile. To build it on an existing base image instead (as CI does with the published base digest), add `--build-context base=docker-image://<image>`.
+
 A plain `docker build` with no `--target` builds the base too. The contract checks need GNU coreutils `timeout` on PATH (on macOS: `brew install coreutils`; `gtimeout` alone is not enough unless aliased).
 
 Hand-pinned versions (`YQ_VERSION`, `RUSTUP_VERSION`, `UV_VERSION`, `NVM_VERSION`, `PNPM_VERSION` + `PNPM_SHA512`, `OHMYZSH_COMMIT`) are `ARG`s in the Dockerfile. When bumping, pick a release at least 7 days old; `PNPM_SHA512` is the hex form of `npm view pnpm@<version> dist.integrity`.
+
+Bumping `playwright-version` (same 7-day rule) also means new Chromium and ffmpeg hashes: run `images/base/playwright-sha256.sh` (needs node/npm and curl, for example inside the base image), which asks that Playwright release for its linux x86_64 and aarch64 archive URLs, downloads them and rewrites `chromium.sha256` and `ffmpeg.sha256`. Review the diff; until the files match, the browser build fails at the checksum.

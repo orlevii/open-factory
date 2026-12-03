@@ -12,7 +12,8 @@ export type NoticeType =
   | "config_changed"
   | "report_config_changed"
   | "loop_held"
-  | "turn_cut_off";
+  | "turn_cut_off"
+  | "viewport_tasks_stopped";
 
 /**
  * Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn without new input, and a killed
@@ -175,6 +176,13 @@ export const notices = {
    */
   reportConfigChanged(i: { by: string; report: string; lines: readonly string[] }): string {
     return renderConfigNotice(i.lines, `${i.by} changed ${i.report}'s configuration:`);
+  },
+  /**
+   * Viewport spec §5.2: passive, after a Stop and take over that failed (`stop_failed`), naming the tasks that did stop.
+   * `name` is the driver's display name.
+   */
+  viewportTasksStopped(i: { name: string; tasks: string[] }): string {
+    return `${i.name} stopped ${i.tasks.map((t) => `\`${t}\``).join(", ")} to take over your browser; the takeover didn't go ahead.`;
   },
   /** `at` only when the reset time was exact. */
   rateLimitReset(i: { credential: string; at?: Date }): string {

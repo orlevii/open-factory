@@ -159,6 +159,17 @@ test("a queued report_config_changed never wakes the manager: not deliverable, n
   expect((await store.bootWakes()).map((w) => w.id)).not.toContain(id);
 });
 
+test("a queued viewport_tasks_stopped never wakes the agent: not deliverable, no boot wake", async () => {
+  await store.createNotice({
+    toAgentId: id,
+    notice: "viewport_tasks_stopped",
+    body: notices.viewportTasksStopped({ name: "Or", tasks: ["npm run dev"] }),
+  });
+  await rt.init();
+  expect(rt.hasDeliverable()).toBe(false);
+  expect((await store.bootWakes()).map((w) => w.id)).not.toContain(id);
+});
+
 test("recordReportNotice on a running idle manager queues the notice without sending it", async () => {
   await runIdle();
   await insertAgent(t.sql, { id: `rep${n}`, handle: `rep${n}`, reportsTo: id });

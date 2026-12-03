@@ -1,4 +1,5 @@
-import type { PausingFor } from "@open-factory/shared";
+import type { HandbackReason, PausingFor } from "@open-factory/shared";
+import type { TakeoverRefusal } from "./errors.ts";
 
 /**
  * A viewport takeover (spec §5.1-§5.2), in memory only: a human holds the agent's browser. `pausing` until the agent is
@@ -12,9 +13,14 @@ export type TakeoverState = {
   since: Date;
   phase: "pausing" | "held";
   pausingFor?: PausingFor;
-  /** The task ids a Stop and take over is stopping (Task 1.4). */
-  stopping?: string[];
+  /** The non-ambient tasks a Stop and take over is stopping (`stop_task`), until it is held or refused `stop_failed`. */
+  stopping?: { taskId: string; description: string }[];
   /** The handoff request this takeover answers. */
   requestId?: string;
   device?: string;
 };
+
+/** How a takeover ended: a hand-back, or a refusal after it began (a Stop and take over whose tasks didn't stop). */
+export type TakeoverEnded =
+  | { reason: HandbackReason }
+  | { refused: Extract<TakeoverRefusal, "stop_failed"> };

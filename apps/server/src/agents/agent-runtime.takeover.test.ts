@@ -310,6 +310,119 @@ test("an ambient task does not refuse", async () => {
   expect(await take()).toMatchObject({ phase: "held" });
 });
 
+const TWO_TASKS = [
+  { taskId: "t1", kind: "shell" as const, description: "npm run dev" },
+  { taskId: "t2", kind: "monitor" as const, description: "tail logs" },
+];
+const stopTasks = () =>
+  h.driver.last.controls.filter((c) => c.kind === "control" && c.cmd === "stop_task");
+const pendingNotices = () =>
+  h.t.sql<{ notice: string; body: string }[]>`
+    select notice, body from messages where to_id = ${h.agentId} and kind = 'system' and state = 'pending'`;
+
+test("stop and take over sends stop_task for each live task and holds once they finish", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.emit(ev.cron("c1"), ev.background(TWO_TASKS));
+  await h.rt.settled();
+  const crons = h.rt.live().crons;
+  expect(crons).toHaveLength(1);
+
+  expect(await take({ stopBackground: true })).toMatchObject({
+    phase: "pausing",
+    pausingFor: "tasks",
+  });
+  expect(stopTasks()).toEqual([
+    { kind: "control", cmd: "stop_task", arg: "t1" },
+    { kind: "control", cmd: "stop_task", arg: "t2" },
+  ]);
+  h.driver.last.emit(ev.taskFinished("t1", "stopped"));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "pausing", pausingFor: "tasks" });
+  h.driver.last.emit(ev.taskFinished("t2", "stopped"));
+  await h.rt.settled();
+
+  expect(takeover()).toMatchObject({ phase: "held" });
+  expect(takeover()?.pausingFor).toBeUndefined();
+  expect((await events()).filter((e) => e.type === "viewport_takeover")).toEqual([
+    { type: "viewport_takeover", by: BY, stoppedBackground: ["npm run dev", "tail logs"] },
+  ]);
+  expect(h.driver.last.stopped).toBe(false);
+  expect(h.driver.starts).toHaveLength(1);
+  expect(h.rt.live().crons).toEqual(crons);
+});
+
+test("a task that doesn't finish in 10s refuses stop_failed and clears the takeover", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await h.makeRuntime();
+    await idle();
+    h.driver.last.emit(ev.background(TWO_TASKS));
+    await h.rt.settled();
+    const seen: unknown[] = [];
+    h.rt.onTakeover((_s, ended) => {
+      if (ended) seen.push(ended);
+    });
+    await take({ stopBackground: true });
+    await h.send("while stopping");
+    await h.rt.settled();
+    const written = h.driver.last.sent.length;
+
+    await vi.advanceTimersByTimeAsync(9_000);
+    await h.rt.settled();
+    expect(h.rt.takenOver()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_500);
+    await h.rt.settled();
+
+    expect(seen).toEqual([{ refused: "stop_failed" }]);
+    expect(h.rt.takenOver()).toBe(false);
+    expect(takeover()).toBeUndefined();
+    expect(h.rt.live().status).not.toBe("paused");
+    expect(h.driver.last.sent.length).toBe(written + 1); // the held message is written now
+    expect(JSON.stringify(h.driver.last.sent.at(-1))).toContain("while stopping");
+    const evs = await events();
+    expect(evs.some((e) => e.type === "viewport_takeover")).toBe(false);
+    expect(evs.some((e) => e.type === "viewport_tasks_stopped")).toBe(false); // none stopped
+    expect(await pendingNotices()).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("on stop_failed the tasks that did stop are recorded and the agent is told", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await h.makeRuntime();
+    await idle();
+    h.driver.last.emit(ev.background(TWO_TASKS));
+    await h.rt.settled();
+    await take({ stopBackground: true });
+    h.driver.last.emit(ev.taskFinished("t1", "stopped"));
+    await h.rt.settled();
+    await vi.advanceTimersByTimeAsync(10_500);
+    await h.rt.settled();
+
+    expect(h.rt.takenOver()).toBe(false);
+    expect((await events()).filter((e) => e.type === "viewport_tasks_stopped")).toEqual([
+      { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev"] },
+    ]);
+    const body =
+      "Or stopped `npm run dev` to take over your browser; the takeover didn't go ahead.";
+    expect(await pendingNotices()).toEqual([{ notice: "viewport_tasks_stopped", body }]);
+    // Passive: it isn't written on its own, and rides along with the next delivery.
+    const written = h.driver.last.sent.length;
+    await h.rt.settled();
+    expect(h.driver.last.sent.length).toBe(written);
+    await h.send("next");
+    await h.rt.settled();
+    const batch = JSON.stringify(h.driver.last.sent.at(-1));
+    expect(batch).toContain("Or stopped `npm run dev` to take over your browser");
+    expect(batch).toContain("next");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("Codex: take over with an open turn sends turn interrupt", async () => {
   const fake = createFakeCodex({ scenario: "interrupt" });
   onTestFinished(() => fake.cleanup());

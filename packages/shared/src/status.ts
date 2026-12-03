@@ -13,12 +13,15 @@ export interface StatusInputs {
   agentTasks: boolean;
   /** A live, non-ambient shell, monitor or other background task not awaited while a turn is open. */
   otherTasks: boolean;
+  /** A human holds the agent's browser (a viewport takeover), pausing or held. */
+  takeover: boolean;
 }
 
 /** The one owner of status precedence (spec §8.1). */
 export function statusOf(i: StatusInputs): AgentStatus {
   if (i.terminated) return "terminated";
   if (i.errored && !i.attempting) return "errored";
+  if (i.takeover) return "paused";
   if (i.working || (i.processRunning && i.agentTasks)) return "working";
   if (i.credentialPaused && (i.processRunning || i.hasPendingWork || i.queuedWake))
     return "rate_limited";

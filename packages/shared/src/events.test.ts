@@ -163,3 +163,24 @@ describe("neutral harness events", () => {
     ).toBe(false);
   });
 });
+
+describe("viewport_handback", () => {
+  const ok = {
+    type: "viewport_handback",
+    by: "<@abc|orlevi>",
+    driver: "<@abc|orlevi>",
+    from: "2026-12-03T10:00:00.000Z",
+    to: "2026-12-03T10:04:00.000Z",
+    reason: "handed_back",
+  };
+
+  test("a viewport_handback with an unknown reason is refused", () => {
+    expect(anyEventSchema.safeParse(ok).success).toBe(true);
+    expect(anyEventSchema.safeParse({ ...ok, reason: "bored" }).success).toBe(false);
+  });
+
+  test("a viewport_handback note over 500 chars is refused", () => {
+    expect(anyEventSchema.safeParse({ ...ok, note: "x".repeat(500) }).success).toBe(true);
+    expect(anyEventSchema.safeParse({ ...ok, note: "x".repeat(501) }).success).toBe(false);
+  });
+});

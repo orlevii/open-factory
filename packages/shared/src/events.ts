@@ -208,6 +208,16 @@ export const harnessEventSchema = z.discriminatedUnion("type", [
 ]);
 export type HarnessEvent = z.infer<typeof harnessEventSchema>;
 
+export const handbackReasonSchema = z.enum([
+  "handed_back",
+  "cancelled",
+  "idle",
+  "disconnected",
+  "server_restart",
+  "agent_ended",
+]);
+export type HandbackReason = z.infer<typeof handbackReasonSchema>;
+
 /** Appended by the server, never produced by a driver. */
 export const factoryEventSchema = z.discriminatedUnion("type", [
   z.object({
@@ -308,6 +318,34 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("restart_applied"), cause: z.literal("credential") }),
   z.object({ type: z.literal("mcp_unavailable"), status: z.string() }),
   z.object({ type: z.literal("interrupt_unconfirmed") }),
+  z.object({
+    type: z.literal("viewport_takeover"),
+    by: z.string(),
+    device: z.string().optional(),
+    requestId: z.string().optional(),
+    stoppedBackground: z.array(z.string()).optional(),
+  }),
+  z.object({
+    type: z.literal("viewport_handback"),
+    by: z.string(),
+    driver: z.string(),
+    from: z.string(),
+    to: z.string(),
+    reason: handbackReasonSchema,
+    note: z.string().max(500).optional(),
+    requestId: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("viewport_turn_interrupted"),
+    cause: z.enum(["cron", "task", "unknown"]),
+    by: z.string(),
+    cron: z.object({ id: z.string(), humanSchedule: z.string() }).optional(),
+  }),
+  z.object({
+    type: z.literal("viewport_tasks_stopped"),
+    by: z.string(),
+    tasks: z.array(z.string()),
+  }),
 ]);
 
 export const anyEventSchema = z.discriminatedUnion("type", [

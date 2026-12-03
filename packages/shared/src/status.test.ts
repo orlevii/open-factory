@@ -13,6 +13,7 @@ const base: StatusInputs = {
   processRunning: false,
   agentTasks: false,
   otherTasks: false,
+  takeover: false,
 };
 test.each<[string, Partial<StatusInputs>, AgentStatus]>([
   ["nothing", {}, "hibernated"],
@@ -72,4 +73,15 @@ test.each<[Partial<StatusInputs>, AgentStatus]>([
   [{ terminated: false, errored: true, attempting: false }, "errored"],
 ])("terminated precedence %#", (partial, want) => {
   expect(statusOf({ ...base, ...partial })).toBe(want);
+});
+
+test.each<[string, Partial<StatusInputs>, AgentStatus]>([
+  ["working", { working: true, processRunning: true }, "paused"],
+  ["a background subagent", { agentTasks: true, processRunning: true }, "paused"],
+  ["a credential pause with a process", { credentialPaused: true, processRunning: true }, "paused"],
+  ["a queued wake", { queuedWake: true }, "paused"],
+  ["errored, not attempting", { errored: true, attempting: false }, "errored"],
+  ["terminated", { terminated: true }, "terminated"],
+])("a takeover beats %s unless the agent is errored or terminated", (_n, over, want) => {
+  expect(statusOf({ ...base, takeover: true, ...over })).toBe(want);
 });

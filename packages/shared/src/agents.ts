@@ -31,6 +31,7 @@ export const agentStatusSchema = z.enum([
   "waiting",
   "idle",
   "rate_limited",
+  "paused",
   "errored",
   "terminated",
 ]);
@@ -45,6 +46,21 @@ export const errorKindSchema = z.enum([
   "internal",
 ]);
 export type ErrorKind = z.infer<typeof errorKindSchema>;
+
+/** What a takeover is waiting for before the driver gets the browser. */
+export const pausingForSchema = z.enum(["turn", "compaction", "start", "stop", "tasks"]);
+export type PausingFor = z.infer<typeof pausingForSchema>;
+
+/** A viewport takeover in progress: who holds the agent's browser and whether the agent has paused yet. */
+export const takeoverLiveSchema = z.object({
+  /** The driver's `<@ref>` mention. */
+  by: z.string(),
+  name: z.string(),
+  since: z.string(),
+  phase: z.enum(["pausing", "held"]),
+  pausingFor: pausingForSchema.optional(),
+});
+export type TakeoverLive = z.infer<typeof takeoverLiveSchema>;
 
 /** Live fields shared by the agent summary and the `agent_status` frame. */
 export const agentLiveShape = {
@@ -61,6 +77,8 @@ export const agentLiveShape = {
   compacting: z.boolean().optional(),
   /** I2 §7.3: the config change lines a pending restart applies (empty when none is pending). */
   restartChanges: z.array(z.string()),
+  /** A viewport takeover of the agent's browser (null or absent when none). */
+  takeover: takeoverLiveSchema.nullable().optional(),
 };
 
 /** I9 §4.5: who an agent reports to; never null. A persistent agent's manager is an agent or a human, an ephemeral agent's its spawner. `handle` is bare. */
@@ -139,7 +157,7 @@ export const queueItemSchema = z.object({
   body: z.string().optional(),
   /** S9: a scheduled row's due time. */
   dueAt: z.string().optional(),
-  waitReason: z.enum(["turn", "stopping"]).optional(),
+  waitReason: z.enum(["turn", "stopping", "paused"]).optional(),
   clientMessageId: z.string().uuid().optional(),
   focus: z.string().optional(),
   urgent: z.boolean().optional(),

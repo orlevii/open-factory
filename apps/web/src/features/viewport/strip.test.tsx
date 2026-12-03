@@ -519,6 +519,30 @@ test.each([
     line: "Can't reach the browser",
     retry: true,
   },
+  {
+    source: "unreachable (the server's reason, after frames)",
+    to: async () => {
+      serve(frameMessage(1));
+      await act(async () => {});
+      serve({ type: "source", connected: false, reason: "unreachable" });
+    },
+    line: "Can't reach the browser",
+    retry: true,
+  },
+  {
+    source: "stopped (the server's reason, before any frame)",
+    to: () => serve({ type: "source", connected: false, reason: "stopped" }),
+    line: "The browser stopped",
+    retry: true,
+  },
+  {
+    // A Docker agent with no container running: a Retry couldn't wake it (watching never starts one), and its
+    // re-registration on the next wake reconnects the viewer by itself.
+    source: "hibernated",
+    to: () => serve({ type: "source", connected: false, reason: "hibernated" }),
+    line: "Dev is hibernated; its browser stopped with it.",
+    retry: false,
+  },
 ])("source $source: the frame reads $line", async (c) => {
   setup(<Viewport.Frame />);
   await c.to();
@@ -526,6 +550,7 @@ test.each([
   const retry = screen.queryByRole("button", { name: "Retry" });
   if (!c.retry) {
     expect(retry).toBeNull();
+    expect(screen.queryByText(/It comes back when/)).toBeNull();
     return;
   }
   expect(screen.getByText("It comes back when Dev opens its browser again")).toBeInTheDocument();
@@ -1152,6 +1177,11 @@ test.each([
       serve({ type: "source", connected: false });
     },
     word: "Not live",
+  },
+  {
+    source: "hibernated",
+    to: () => serve({ type: "source", connected: false, reason: "hibernated" }),
+    word: "Hibernated",
   },
 ])("with no source ($source) the strip says $word and holds Take over", async (c) => {
   setup(<Viewport.Strip />);

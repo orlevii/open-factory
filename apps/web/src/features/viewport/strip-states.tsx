@@ -176,6 +176,7 @@ const NOT_LIVE: Record<Exclude<ViewportState["source"], "live">, string> = {
   reconnecting: "Reconnecting…",
   stopped: "Not live",
   unreachable: "Not live",
+  hibernated: "Hibernated",
 };
 
 /** Someone else has the browser: Take over stays in its slot, held. The duration is settled (minutes,

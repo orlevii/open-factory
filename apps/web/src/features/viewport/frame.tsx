@@ -42,7 +42,9 @@ export const holdsKeys = (s: { you: string; phase: string }): boolean =>
   s.you === "driver" && (s.phase === "driving" || s.phase === "grace");
 
 /** The frame: a canvas the socket draws into. Non-live states replace the image with one plain muted
- *  line in the same box, never a frozen frame; a stopped or unreachable browser offers Retry. */
+ *  line in the same box, never a frozen frame; a stopped or unreachable browser offers Retry. A hibernated
+ *  agent's doesn't: watching never starts its container, so a Retry would only say the same, and its next
+ *  registration (on its next wake) reconnects this view by itself. */
 export function Frame() {
   const { state, actions, meta } = useViewport();
   const name = agentName(meta.agent);
@@ -52,6 +54,7 @@ export function Frame() {
     reconnecting: "Reconnecting…",
     stopped: "The browser stopped",
     unreachable: "Can't reach the browser",
+    hibernated: `${name} is hibernated; its browser stopped with it.`,
   }[state.source];
   const gone = state.source === "stopped" || state.source === "unreachable";
   const title = state.page?.title ? labelTitle(state.page.title) : "";

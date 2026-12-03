@@ -46,5 +46,14 @@ export default function setup() {
   }
   const dir = mkdtempSync(path.join(root, `${PREFIX}${process.pid}-`));
   process.env.TMPDIR = dir;
-  return () => remove(dir);
+  return () => {
+    // #249: a fake Codex's wrapper holds the test env in plaintext, and runs outside this folder (a vitest run from a
+    // package directory, without this setup) leave it in the OS temp dir: every test removes its own (`cleanup()`).
+    const left = readdirSync(dir).filter((name) => name.startsWith("fake-codex-"));
+    remove(dir);
+    if (left.length)
+      throw new Error(
+        `${left.length} fake-codex-* director${left.length === 1 ? "y was" : "ies were"} left behind: call the createFakeCodex result's cleanup() in the test that made it.`,
+      );
+  };
 }

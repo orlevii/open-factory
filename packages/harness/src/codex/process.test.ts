@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HarnessEvent } from "@open-factory/shared";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { createFakeCodex, FakeTransport } from "../../testing/index.ts";
 import { renderEnvelopes } from "../envelope.ts";
 import type { DriverLog } from "../process-support.ts";
@@ -680,6 +680,7 @@ test("RpcClient: requests get ids and their answers, errors reject as RpcError, 
 
 test("the real fake app-server over the local transport: a reply turn end to end", async () => {
   const fake = createFakeCodex({ scenario: "reply" });
+  onTestFinished(fake.cleanup);
   const cwd = mkdtempSync(path.join(tmpdir(), "codex-agent-"));
   const p = createCodexDriver({
     log: quiet(),

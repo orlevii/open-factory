@@ -513,10 +513,17 @@ describe("concurrency", () => {
       await tx.execute(sql`select pg_advisory_xact_lock(${key})`);
       await gate;
     });
-    await vi.waitFor(async () => {
-      const [l] =
-        await t.sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and granted`;
-      expect(l?.n).toBeGreaterThan(0);
+    // pg_locks is cluster-wide: other test files' databases share the server, so count this database's locks only.
+    // Each send needs its own connection to reach the lock, which a busy CI runner can take seconds to give.
+    const advisory = async (granted: boolean) => {
+      const [l] = await t.sql`
+        select count(*)::int as n from pg_locks
+        where locktype = 'advisory' and granted = ${granted}
+          and database = (select oid from pg_database where datname = current_database())`;
+      return l?.n;
+    };
+    await vi.waitFor(async () => expect(await advisory(true)).toBeGreaterThan(0), {
+      timeout: 10_000,
     });
     const send = () =>
       t.db.transaction(async (tx) => {
@@ -526,11 +533,7 @@ describe("concurrency", () => {
         return r;
       });
     const sends = [send(), send()];
-    await vi.waitFor(async () => {
-      const [l] =
-        await t.sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`;
-      expect(l?.n).toBe(2);
-    });
+    await vi.waitFor(async () => expect(await advisory(false)).toBe(2), { timeout: 10_000 });
     release();
     await holder;
     const results = await Promise.all(sends);

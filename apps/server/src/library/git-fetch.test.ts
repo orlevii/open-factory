@@ -92,7 +92,9 @@ test("fetchCommit returns date and subject and checks out the commit", async () 
   });
   const co = path.join(tmp, "co");
   const r = await fetchCommit(f.url, f.shas[0] as string, co, o);
-  expect(r).toEqual({ committedAt: "2026-01-01T00:00:00Z", subject: "commit 1" });
+  expect(r.subject).toBe("commit 1");
+  // #217: git's %cI prints UTC as "Z" or "+00:00" depending on the version: compare the instant.
+  expect(Date.parse(r.committedAt)).toBe(Date.parse("2026-01-01T00:00:00Z"));
   expect(readFileSync(path.join(co, "s/SKILL.md"), "utf8")).toBe("one");
 });
 

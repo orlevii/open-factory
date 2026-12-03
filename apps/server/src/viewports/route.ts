@@ -60,7 +60,7 @@ const CONTAINER_LOOK_EVERY_MS = 250;
 
 /**
  * What the Docker agent's container is seen as within `CONTAINER_LOOK_MS`: `stopped` (none, or not running),
- * `foreign` (a container under its name with another agent-id label, or none: an open would say unreachable), or
+ * `foreign` (a container under its name with another agent-id label: an open would say unreachable), or
  * `running` when it still runs then or the daemon can't tell.
  */
 async function containerAfterEnd(

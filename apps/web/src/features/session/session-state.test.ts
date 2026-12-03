@@ -260,6 +260,35 @@ test("an agent_status frame with a handoff request sets it; one without it clear
   expect(s.agent?.handoff ?? null).toBeNull();
 });
 
+test("an agent_status frame with a viewport sets it; one without it clears it", () => {
+  const viewport = { kind: "agent-browser" as const };
+  let s = loadedLatest();
+  s = sessionReducer(
+    s,
+    frame({
+      type: "agent_status",
+      agent: refFor("dev"),
+      status: "idle",
+      turnOpen: false,
+      viewport,
+      ...noRestart,
+    }),
+  );
+  expect(s.agent?.viewport).toEqual(viewport);
+  // A spread keeps a field the frame leaves out: the reducer must clear it.
+  s = sessionReducer(
+    s,
+    frame({
+      type: "agent_status",
+      agent: refFor("dev"),
+      status: "idle",
+      turnOpen: false,
+      ...noRestart,
+    }),
+  );
+  expect(s.agent?.viewport ?? null).toBeNull();
+});
+
 test("highestSeq of empty state is 0", () => {
   expect(highestSeq(initialSessionState)).toBe(0);
 });

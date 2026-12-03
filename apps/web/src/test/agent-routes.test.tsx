@@ -1,4 +1,5 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import type { AgentSummary } from "@open-factory/shared";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readViewPosition, writeViewPosition } from "@/features/agents/view-memory";
@@ -48,14 +49,17 @@ const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 const emptyChat = { entries: [], nextCursor: null, newerCursor: null, working: null };
 let chatRequests: string[];
+let over: Partial<AgentSummary>;
 beforeEach(() => {
   chatRequests = [];
+  over = {};
   header.renders = 0;
   header.mounts = 0;
   const routes: Record<string, () => Response> = {
-    [`/api/agents/${refFor("dev")}`]: () => json(detail()),
+    [`/api/agents/${refFor("dev")}`]: () => json(detail(over)),
     [`/api/agents/${refFor("dev")}/events?`]: () => json(conversation()),
-    "/api/agents?": () => json({ agents: [agentSummary()], more: false, running: { count: 0 } }),
+    "/api/agents?": () =>
+      json({ agents: [agentSummary(over)], more: false, running: { count: 0 } }),
   };
   vi.stubGlobal(
     "fetch",
@@ -116,6 +120,60 @@ test("the tab title names the view: Chat and Session, status prefix kept", async
   await waitFor(() => expect(document.title).toBe("Idle · Dev agent · Chat · Open Factory"));
   await toSession(router);
   await waitFor(() => expect(document.title).toBe("Idle · Dev agent · Session · Open Factory"));
+});
+
+test("the Browser view is a route: its tab title names it and the sidebar row stays active", async () => {
+  renderApp(`/agents/${refFor("dev")}/browser`, alice);
+  await waitFor(() => expect(document.title).toBe("Idle · Dev agent · Browser · Open Factory"));
+  await waitFor(() =>
+    expect(document.querySelector(`[data-agent-row="${refFor("dev")}"]`)).toHaveAttribute(
+      "aria-current",
+      "page",
+    ),
+  );
+});
+
+test("the empty state reads <agent> hasn't shared a browser and offers no Take over", async () => {
+  renderApp(`/agents/${refFor("dev")}/browser`, alice);
+  expect(await screen.findByText("Dev agent hasn't shared a browser")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+});
+
+test("without a viewport the header keeps the binary Chat ↔ Session switch", async () => {
+  const banner = () => screen.getByRole("banner");
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  // Without a viewport: the binary switch to the Session, and no Browser link.
+  await waitFor(() =>
+    expect(within(banner()).getByRole("link", { name: "Session" })).toBeInTheDocument(),
+  );
+  expect(within(banner()).queryByRole("link", { name: "Browser" })).toBeNull();
+  expect(within(banner()).queryByRole("link", { name: "Chat" })).toBeNull();
+});
+
+test("three views show only with a viewport: Chat, Session and Browser, the current one marked", async () => {
+  vi.stubGlobal(
+    "WebSocket",
+    class {
+      readyState = 0;
+      send() {}
+      close() {}
+    },
+  );
+  over = { viewport: { kind: "agent-browser" } };
+  const banner = () => screen.getByRole("banner");
+  const { router } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const views = await waitFor(() => within(banner()).getByRole("navigation", { name: "Views" }));
+  const links = within(views).getAllByRole("link");
+  expect(links.map((l) => l.textContent)).toEqual(["Chat", "Session", "Browser"]);
+  expect(within(views).getByRole("link", { name: "Chat" })).toHaveAttribute("aria-current", "page");
+  await act(() => router.navigate({ to: "/agents/$ref/browser", params: { ref: refFor("dev") } }));
+  await waitFor(() =>
+    expect(within(views).getByRole("link", { name: "Browser" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    ),
+  );
+  expect(within(views).getByRole("link", { name: "Chat" })).not.toHaveAttribute("aria-current");
 });
 
 test("the sidebar row links to the chat and is active on both views", async () => {

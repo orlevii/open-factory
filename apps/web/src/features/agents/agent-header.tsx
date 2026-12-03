@@ -40,9 +40,13 @@ import type { StopCrons } from "@/features/session/stop-crons";
 import { sessionQueryOptions } from "@/lib/session";
 import { isTerminated } from "./is-terminated";
 import type { AgentView } from "./view-memory";
-import { ViewSwitch } from "./view-switch";
+import { hasThreeViews, ViewNav, ViewSwitch } from "./view-switch";
 
-const VIEW_TITLE: Record<AgentView, string> = { chat: "Chat", session: "Session" };
+const VIEW_TITLE: Record<AgentView, string> = {
+  chat: "Chat",
+  session: "Session",
+  browser: "Browser",
+};
 
 /** The header both views share (U3 §11.4, M1): memoized on the agent and stable handlers, so a live
  *  frame, a chat refetch or a `?event=` change (none of which touch these props) never re-renders it. */
@@ -233,7 +237,11 @@ function AgentActions({
         <PinButton agent={agent} onAgent={onAgent} onOutcome={onPinOutcome} header />
       )}
       {live && <RecoveryActions agent={agent} />}
-      <ViewSwitch agentRef={agent.ref} view={view} inMenu />
+      {view === "browser" || hasThreeViews(agent, view) ? (
+        <ViewNav agentRef={agent.ref} view={view} />
+      ) : (
+        <ViewSwitch agentRef={agent.ref} view={view} inMenu />
+      )}
       {!isTerminated(agent) && <ConfigureButton agent={agent} />}
       <Tooltip>
         <TooltipTrigger asChild>

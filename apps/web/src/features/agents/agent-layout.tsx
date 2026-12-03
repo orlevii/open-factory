@@ -67,10 +67,10 @@ export const useAgentActions = () => need(useContext(ActionsContext));
 export const useAgentShell = () => need(useContext(ShellContext));
 
 const viewOf = (routeId: string | undefined): AgentView =>
-  routeId?.endsWith("/session") ? "session" : "chat";
+  routeId?.endsWith("/session") ? "session" : routeId?.endsWith("/browser") ? "browser" : "chat";
 
 /** The layout of `/agents/$ref`: the header, Agent details and its sheet, the notices, and the view
- *  (Outlet). It stays mounted across a Chat/Session switch and across `?event=` and `?message=`
+ *  (Outlet). It stays mounted across a Chat/Session/Browser switch and across `?event=` and `?message=`
  *  (which remount the views only), so the header never remounts for them. */
 export function AgentLayout({
   agentRef,
@@ -84,9 +84,7 @@ export function AgentLayout({
   const agent = useAgentSummary(agentRef);
   const handle = useHandle(agentRef);
   const view = useRouterState({ select: (s) => viewOf(s.matches.at(-1)?.routeId) });
-  const browserView = useRouterState({
-    select: (s) => s.matches.at(-1)?.routeId?.endsWith("/browser") ?? false,
-  });
+  const browserView = view === "browser";
   // Agent details' state and its sheet live here, above the views, so an open panel stays open
   // across agents and the sheet swaps its content in place (U2 §8.1).
   const panel = useAgentDetailsPanel(agentRef);

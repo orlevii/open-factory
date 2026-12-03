@@ -118,10 +118,12 @@ const nav = [
 /** A section stays highlighted on its detail routes (/agents/foo). "/" redirects to the Inbox. */
 const isActive = (pathname: string, to: string) => pathname === to || pathname.startsWith(`${to}/`);
 
-/** The ref of an agent's Chat, Session, Configuration or Files page (its sidebar row is active on each, DA6), not of its
+/** The ref of an agent's Chat, Session, Browser, Configuration or Files page (its sidebar row is active on each, DA6), not of its
  *  Usage page. */
 export function matchSession(pathname: string): string | undefined {
-  const m = /^\/agents\/([^/]+)(?:\/(?:chat|session|config|files(?:\/.*)?))?\/?$/.exec(pathname);
+  const m = /^\/agents\/([^/]+)(?:\/(?:chat|session|browser|config|files(?:\/.*)?))?\/?$/.exec(
+    pathname,
+  );
   const agentRef = m?.[1];
   if (!agentRef || agentRef === "new") return undefined;
   // A typed or copied ref (any case, i/l/o) names the same agent the route's does.

@@ -1,0 +1,59 @@
+import { VIEWPORT_NOTE_MAX } from "@open-factory/shared";
+import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useViewport } from "./viewport-context";
+
+/**
+ * Hand back, inline (design 12; no dialog): the strip expands in place to a one-line note for the agent.
+ * Focus goes to the field, so keys leave the frame. Enter hands back with the note, Esc cancels. The
+ * note is at most 500 characters, the wire's limit.
+ */
+export function StripHandBack({ onClose }: { onClose(): void }) {
+  const { actions, meta } = useViewport();
+  const name = meta.agent.name || meta.agent.ref;
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const [note, setNote] = useState("");
+  useEffect(() => field.current?.focus(), []);
+  return (
+    <form
+      className="flex min-w-0 flex-1 flex-wrap items-end gap-x-2 gap-y-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const text = note.trim().slice(0, VIEWPORT_NOTE_MAX);
+        actions.handBack(text === "" ? undefined : text);
+        onClose();
+      }}
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <label htmlFor={id} className="text-[0.8125rem] font-medium">
+          {`Note for ${name} (optional)`}
+        </label>
+        <Input
+          ref={field}
+          id={id}
+          value={note}
+          maxLength={VIEWPORT_NOTE_MAX}
+          placeholder="e.g. Logged in"
+          aria-describedby={`${id}-reads`}
+          onChange={(e) => setNote(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            onClose();
+          }}
+        />
+        <p id={`${id}-reads`} className="text-[0.8125rem] text-muted-foreground">
+          {`${name} reads this note.`}
+        </p>
+      </div>
+      <div className="flex shrink-0 gap-2 pb-6">
+        <Button type="button" variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit">Hand back</Button>
+      </div>
+    </form>
+  );
+}

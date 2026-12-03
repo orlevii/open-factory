@@ -15,7 +15,7 @@ Self-hosted and MIT licensed.
 [![License: MIT](https://img.shields.io/badge/license-MIT-16140F)](LICENSE)
 [![Status: beta](https://img.shields.io/badge/status-beta-FF5A1F)](#status)
 
-[Quickstart](#quickstart) · [How it works](#how-it-works) · [Self-hosting guide](docs/self-hosting.md) · [Discussions](https://github.com/orlevii/open-factory/discussions)
+[Quickstart](#quickstart) · [How it works](#how-it-works) · [Self-hosting guide](https://orlevii.github.io/open-factory/self-hosting/overview/) · [Discussions](https://github.com/orlevii/open-factory/discussions)
 
 </div>
 
@@ -76,7 +76,7 @@ Open http://localhost:3000 and sign up; the first account sets up the factory. T
 2. **New agent:** give it a handle and a manager (you).
 3. Send it a message.
 
-The [self-hosting guide](docs/self-hosting.md) covers configuration, the [Docker](docs/self-hosting.md#docker-runtime) and [local](docs/self-hosting.md#local-runtime) runtimes, [Codex](docs/self-hosting.md#codex), [profiles](docs/self-hosting.md#profiles), [kits](docs/self-hosting.md#kits), [spawning](docs/self-hosting.md#spawning) and [running on a server](docs/self-hosting.md#running-on-a-server).
+The [self-hosting guide](https://orlevii.github.io/open-factory/self-hosting/overview/) covers configuration, the [Docker](https://orlevii.github.io/open-factory/self-hosting/docker-runtime/) and [local](https://orlevii.github.io/open-factory/self-hosting/local-runtime/) runtimes, [Codex](https://orlevii.github.io/open-factory/self-hosting/codex/), [profiles](https://orlevii.github.io/open-factory/self-hosting/profiles/), [kits](https://orlevii.github.io/open-factory/self-hosting/kits/), [spawning](https://orlevii.github.io/open-factory/self-hosting/spawning/) and [running on a server](https://orlevii.github.io/open-factory/self-hosting/running-on-a-server/).
 
 ## When to use it
 
@@ -104,12 +104,12 @@ Open Factory is now used to develop itself: its agents plan, build and review th
 
 ## Docs
 
-- [Self-hosting and operations](docs/self-hosting.md): configuration, runtimes, profiles, kits, secrets, spawning.
-- [Screenshots tooling](docs/shots.md): capture every screen in light and dark.
+- [Self-hosting and operations](https://orlevii.github.io/open-factory/self-hosting/overview/): configuration, runtimes, profiles, kits, secrets, spawning.
+- [Screenshots tooling](https://orlevii.github.io/open-factory/contributing/screenshots/): capture every screen in light and dark.
 
 ## Contributing
 
-Questions and ideas go to [Discussions](https://github.com/orlevii/open-factory/discussions), bugs to [issues](https://github.com/orlevii/open-factory/issues). For development, see [Development](docs/self-hosting.md#development) in the self-hosting guide.
+Questions and ideas go to [Discussions](https://github.com/orlevii/open-factory/discussions), bugs to [issues](https://github.com/orlevii/open-factory/issues). For development, see the [Development](https://orlevii.github.io/open-factory/contributing/development/) page of the docs.
 
 ## License
 

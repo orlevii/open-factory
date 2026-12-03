@@ -165,6 +165,8 @@ Shown by the service worker when a **navigation** fails (no network or factory u
 ## 4. App icon, splash, manifest
 
 ### Icons
+These PNGs are not in the repo: `apps/web/vite/pwa-icons.ts` renders them from `brand/horizontal-color.svg` at build time (and serves them in dev) at the same `/icons/<file>` URLs.
+
 `brand/USAGE.md` already states the rule: **orange mark on an ink tile**. The mark is centred in its viewBox (bounding box centre at 128, 127.7), so no optical nudging is needed.
 
 | File | Size | Background | Mark | Use |

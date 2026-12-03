@@ -75,6 +75,21 @@ test("unchanged agents keep their object identity", () => {
   expect(after.find((a) => a.handle === "cy")).toBe(before.find((a) => a.handle === "cy"));
 });
 
+test("a frame that changes nothing keeps the agent's object, whether its takeover is absent or null", () => {
+  qc.setQueryData(
+    ["agents", "exclude"],
+    [...list(), agentSummary({ handle: "cy", status: "idle", takeover: null })],
+  );
+  qc.setQueryData(["agent", refFor("ada")], { agent: list()[0] });
+  const before = list();
+  const detail = () => qc.getQueryData<{ agent: AgentSummary }>(["agent", refFor("ada")])?.agent;
+  const ada = detail();
+  // ada's takeover is absent, cy's null; neither frame carries one.
+  applyStatusFrames(qc, [frame("ada", "idle"), frame("cy", "idle")]);
+  expect(list()).toBe(before);
+  expect(detail()).toBe(ada);
+});
+
 test("entering terminated is computed against the state before the batch; ['agents'] invalidated once per batch", () => {
   const spy = vi.spyOn(qc, "invalidateQueries");
   applyStatusFrames(qc, [

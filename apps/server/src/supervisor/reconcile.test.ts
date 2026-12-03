@@ -923,7 +923,11 @@ test("boot's skipped turns start after the later of the previous hand-back and t
       at,
     );
   const tasksStopped = (id: string, at: Date) =>
-    appendAt(id, { type: "viewport_tasks_stopped", by: OR, tasks: ["npm run dev"] }, at);
+    appendAt(
+      id,
+      { type: "viewport_tasks_stopped", by: OR, tasks: ["npm run dev"], tookOver: false },
+      at,
+    );
   const stopPathAt = minutesAgo(31);
   // `stopped`: a refused stop_failed takeover (its row) after the last hand-back; its interrupted turn isn't counted.
   const stopped = await agent();
@@ -963,7 +967,7 @@ test("boot's notice for an upgraded takeover names what its stop stopped and kee
   // The driver's Stop and take over while pausing: the stop's own row, after the takeover's.
   await appendAt(
     id,
-    { type: "viewport_tasks_stopped", by: OR, tasks: ["npm run dev", "tail logs"] },
+    { type: "viewport_tasks_stopped", by: OR, tasks: ["npm run dev", "tail logs"], tookOver: true },
     minutesAgo(24),
   );
   const afterAt = minutesAgo(10);

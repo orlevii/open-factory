@@ -20,7 +20,7 @@ export type TakeoverState = {
   /**
    * A takeover begun without Stop and take over that its driver then upgraded while pausing: its `viewport_takeover`
    * was recorded at begin, so what it stops is recorded as `viewport_tasks_stopped` once held, and a `stop_failed`
-   * closes it with `viewport_handback{cancelled}`.
+   * closes it with `viewport_handback{stop_failed}`.
    */
   upgraded?: boolean;
   /**

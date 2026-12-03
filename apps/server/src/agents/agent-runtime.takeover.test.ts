@@ -563,7 +563,7 @@ test("on stop_failed the tasks that did stop are recorded and the agent is told"
       },
     ]);
     expect((await events()).filter((e) => e.type === "viewport_tasks_stopped")).toEqual([
-      { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev"] },
+      { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev"], tookOver: false },
     ]);
     const body =
       "Or stopped `npm run dev` to take over your browser; the takeover didn't go ahead.";
@@ -612,7 +612,12 @@ test("a stop and take over whose viewport_takeover append fails is refused and s
   const evs = await events();
   expect(evs.some((e) => e.type === "viewport_takeover")).toBe(false);
   expect(evs.filter((e) => e.type === "viewport_tasks_stopped")).toEqual([
-    { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev", "tail logs"] },
+    {
+      type: "viewport_tasks_stopped",
+      by: BY,
+      tasks: ["npm run dev", "tail logs"],
+      tookOver: false,
+    },
   ]);
   expect(await pendingNotices()).toEqual([
     {
@@ -660,7 +665,7 @@ test("an upgrade while pausing stops the tasks and reaches held with no cancel n
   // One takeover row; the stop is recorded by its own row. No hand-back.
   expect(await takeoverRows()).toEqual([
     { type: "viewport_takeover", by: BY },
-    { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev", "tail logs"] },
+    { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev", "tail logs"], tookOver: true },
   ]);
   expect(await pendingNotices()).toEqual([]);
   expect(h.driver.last.sent.length).toBe(written); // nothing flushed
@@ -733,14 +738,72 @@ test("stop_failed after an upgrade ends the takeover as a fresh one, and closes 
     ]);
     expect(await takeoverRows()).toMatchObject([
       { type: "viewport_takeover", by: BY },
-      { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev"] },
-      { type: "viewport_handback", by: BY, driver: BY, reason: "cancelled" },
+      { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev"], tookOver: false },
+      { type: "viewport_handback", by: BY, driver: BY, reason: "stop_failed" },
     ]);
     expect(await pendingNotices()).toEqual([
       {
         notice: "viewport_tasks_stopped",
         body: "Or stopped `npm run dev` to take over your browser; the takeover didn't go ahead.",
       },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+/** An upgrade whose stop fails (t2 never stops), with `failing` rows' appends rejected. */
+async function upgradeStopFailsWith(failing: string) {
+  await pausingOnTasks();
+  const seen = endedSeen();
+  await take({ stopBackground: true });
+  h.driver.last.emit(ev.taskFinished("t1", "stopped"));
+  await h.rt.settled();
+  const real = h.store.append.bind(h.store);
+  const append = vi
+    .spyOn(h.store, "append")
+    .mockImplementation((agentId, turnId, event, tx) =>
+      event.type === failing
+        ? Promise.reject(new Error("db down"))
+        : real(agentId, turnId, event, tx),
+    );
+  try {
+    await vi.advanceTimersByTimeAsync(10_500);
+    await h.rt.settled();
+  } finally {
+    append.mockRestore();
+  }
+  return seen;
+}
+
+test("a failed closing row after an upgrade's stop_failed is best effort: the agent isn't errored", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    const seen = await upgradeStopFailsWith("viewport_handback");
+    expect(h.rt.takenOver()).toBe(false);
+    expect(seen).toHaveLength(1);
+    expect(h.rt.live().status).not.toBe("errored");
+    expect(h.driver.last.stopped).toBe(false);
+    // Left open for boot to close.
+    expect(await takeoverRows()).toMatchObject([
+      { type: "viewport_takeover" },
+      { type: "viewport_tasks_stopped", tasks: ["npm run dev"], tookOver: false },
+    ]);
+    expect(await pendingNotices()).toMatchObject([{ notice: "viewport_tasks_stopped" }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a failed tasks-stopped row after an upgrade's stop_failed still closes the takeover's row", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    const seen = await upgradeStopFailsWith("viewport_tasks_stopped");
+    expect(h.rt.takenOver()).toBe(false);
+    expect(seen).toHaveLength(1);
+    expect(await takeoverRows()).toMatchObject([
+      { type: "viewport_takeover" },
+      { type: "viewport_handback", reason: "stop_failed" },
     ]);
   } finally {
     vi.useRealTimers();
@@ -766,7 +829,7 @@ test("an upgrade while the interrupt is still pending stops the tasks and holds 
   expect(takeover()).toMatchObject({ phase: "held" });
   expect(await takeoverRows()).toEqual([
     { type: "viewport_takeover", by: BY },
-    { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev", "tail logs"] },
+    { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev", "tail logs"], tookOver: true },
   ]);
 });
 
@@ -811,7 +874,7 @@ test("an upgrade racing the tasks' own end leaves no task live and records the s
   expect(stopTasks()).toHaveLength(2);
   expect(await takeoverRows()).toEqual([
     { type: "viewport_takeover", by: BY },
-    { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev", "tail logs"] },
+    { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev", "tail logs"], tookOver: true },
   ]);
 });
 
@@ -1353,7 +1416,7 @@ test("cancel during a Stop and take over's stop clears its timer and names what 
         ["viewport_takeover", "viewport_tasks_stopped", "viewport_handback"].includes(e.type),
       ),
     ).toMatchObject([
-      { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev"] },
+      { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev"], tookOver: false },
       { type: "viewport_handback", reason: "cancelled" },
     ]);
     const [first] = bodies(h.driver.last.sent.at(-1));

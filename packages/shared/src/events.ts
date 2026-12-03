@@ -332,7 +332,8 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
     driver: z.string(),
     from: z.string(),
     to: z.string(),
-    reason: handbackReasonSchema,
+    /** Also `stop_failed`, row only: an upgraded takeover whose stop failed, closed by the runtime (viewport spec §5.2). */
+    reason: z.enum([...handbackReasonSchema.options, "stop_failed"]),
     note: z.string().max(500).optional(),
     requestId: z.string().optional(),
   }),
@@ -346,6 +347,8 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
     type: z.literal("viewport_tasks_stopped"),
     by: z.string(),
     tasks: z.array(z.string()),
+    /** Set by the writer: true only for an upgrade's stop that reached held (viewport spec §5.2, §7). */
+    tookOver: z.boolean(),
   }),
 ]);
 

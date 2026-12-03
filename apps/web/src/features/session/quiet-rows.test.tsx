@@ -272,6 +272,13 @@ test("a cancelled takeover and an ended agent read plainly", () => {
   ]);
 });
 
+test("the row closing an upgraded takeover whose stop failed says it didn't go ahead, not that they cancelled", () => {
+  show([handback({ reason: "stop_failed" })]);
+  expect(rowText()).toBe(
+    "@or's takeover of the browser didn't go ahead: its background work didn't stop",
+  );
+});
+
 const warned = () => document.querySelector("[data-row] svg.lucide-triangle-alert") !== null;
 
 test.each([
@@ -293,7 +300,7 @@ test.each([
 );
 
 test("stopped tasks with an empty list read without a double space", () => {
-  show([ev({ type: "viewport_tasks_stopped", by: OR, tasks: [] })]);
+  show([ev({ type: "viewport_tasks_stopped", by: OR, tasks: [], tookOver: false })]);
   expect(rowText()).toMatch(
     /stopped background tasks to take over the browser; the takeover didn't go ahead$/,
   );
@@ -320,16 +327,26 @@ test.each([
   [["nightly build", "docs crawler"], "“nightly build” and “docs crawler”"],
   [["a", "b", "c"], "“a”, “b” and “c”"],
 ])("stopped tasks %j are quoted and joined: %s", (tasks, joined) => {
-  show([ev({ type: "viewport_tasks_stopped", by: OR, tasks })]);
+  show([ev({ type: "viewport_tasks_stopped", by: OR, tasks, tookOver: false })]);
   expect(rowText()).toBe(
     `@or stopped ${joined} to take over the browser; the takeover didn't go ahead`,
   );
 });
 
 test("stopped tasks that didn't lead to a takeover are a warning row", () => {
-  show([ev({ type: "viewport_tasks_stopped", by: OR, tasks: ["pnpm dev", "tail"] })]);
+  show([
+    ev({ type: "viewport_tasks_stopped", by: OR, tasks: ["pnpm dev", "tail"], tookOver: false }),
+  ]);
   expect(rowText()).toMatch(
     /stopped “pnpm dev” and “tail” to take over the browser; the takeover didn't go ahead$/,
   );
   expect(warned()).toBe(true);
+});
+
+test("stopped tasks that let a takeover go ahead say so plainly", () => {
+  show([
+    ev({ type: "viewport_tasks_stopped", by: OR, tasks: ["pnpm dev", "tail"], tookOver: true }),
+  ]);
+  expect(rowText()).toBe("@or stopped “pnpm dev” and “tail” to take over the browser");
+  expect(warned()).toBe(false);
 });

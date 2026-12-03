@@ -45,6 +45,8 @@ While you drive, the factory pauses the agent, but it can't stop a process the a
 4. The daemon exits after an hour without commands unless the agent sets `--idle-timeout 0`.
 5. A session cron that fires during a takeover is skipped.
 
+The rule that two local agents can't register the same port is a guard against accidents, not a boundary: an agent that can forward a port (with socat, or through host.docker.internal on Docker Desktop) could point its viewport at another browser. See limit 2.
+
 ## Security
 
 - Only signed-in people reach the stream, through the same auth as the app's WebSocket. Agents can't connect to it.

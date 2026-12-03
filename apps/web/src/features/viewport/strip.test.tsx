@@ -1281,7 +1281,7 @@ const request = (o: object = {}) => ({
   at: at(14, 32),
   ...o,
 });
-function setupRequest(handoff: object | null) {
+function setupRequest(handoff: object | null, who: { ref: string; name: string } = agent) {
   qc = new QueryClient();
   const session: Session = {
     user: { id: "u1", name: me.name, handle: "or", email: "or@example.com", ref: me.ref },
@@ -1291,7 +1291,7 @@ function setupRequest(handoff: object | null) {
   render(
     <QueryClientProvider client={qc}>
       <TooltipProvider>
-        <Viewport.Provider agent={agent} available browserView>
+        <Viewport.Provider agent={who} available browserView>
           <Viewport.RequestLine />
           <Viewport.Strip />
         </Viewport.Provider>
@@ -1339,6 +1339,24 @@ test("no request, no line; a status frame without the request removes it", async
   });
   expect(screen.queryByText("Log in to X")).toBeNull();
   expect(screen.queryByText(/asked you/)).toBeNull();
+});
+
+test("the agent's and the asked person's names are bidi-isolated: an RTL override can't reorder the line", () => {
+  const rtl = "\u202eRTL\u202c";
+  setupRequest(request({ to: { ref: "x", name: `Ada ${rtl}` } }), {
+    ref: agent.ref,
+    name: `Dev ${rtl}`,
+  });
+  const p = screen.getByText("Log in to X").closest("p") as HTMLElement;
+  const agentName = within(p).getByText(`Dev ${rtl}`);
+  const toName = within(p).getByText(`Ada ${rtl}`);
+  for (const el of [agentName, toName]) {
+    expect(el.tagName).toBe("BDI");
+    expect(el).toHaveAttribute("dir", "auto");
+  }
+  // The words around them stay outside the isolates.
+  expect(agentName.textContent).not.toMatch(/asked/);
+  expect(p).toHaveTextContent(/asked Ada .*: Log in to X/);
 });
 
 test("the reason in the request line is plain, bidi-isolated text: markdown shows literally", () => {

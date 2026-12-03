@@ -1,5 +1,5 @@
 import type { AgentSummary, HandoffLive } from "@open-factory/shared";
-import { UntrustedReason } from "@/components/untrusted-text";
+import { Isolated, UntrustedReason } from "@/components/untrusted-text";
 import { useAgentSummary } from "@/features/agents/use-agent-summary";
 import { formatTime } from "@/features/session/format";
 import { agentName, useSelfRef, useViewport } from "./viewport-context";
@@ -19,10 +19,11 @@ export function RequestLine() {
   const selfRef = useSelfRef();
   const handoff = agent ? handoffOf(agent) : null;
   if (!handoff) return null;
-  const who = handoff.to.ref === selfRef ? "you" : handoff.to.name;
+  // Names are bidi-isolated as the reason is: one can't reorder the words around it.
   return (
     <p className="text-sm [overflow-wrap:anywhere]">
-      {`${agentName(meta.agent)} asked ${who}: `}
+      <Isolated>{agentName(meta.agent)}</Isolated> asked{" "}
+      {handoff.to.ref === selfRef ? "you" : <Isolated>{handoff.to.name}</Isolated>}:{" "}
       <UntrustedReason text={handoff.reason} />
       {/* A no-break space: the dot never ends a line without its time. */}
       <span className="whitespace-nowrap text-muted-foreground">

@@ -265,6 +265,109 @@ describe("the relay", () => {
     w.ws.close();
   });
 
+  test("a port re-registered while nobody watches leaves no page for the next viewer", async () => {
+    const a = await agentWithViewport();
+    const v = await open(a.ref);
+    await v.until(connected);
+    a.fake.send({
+      type: "tabs",
+      tabs: [{ url: "https://old.example/", title: "Old", active: true }],
+    });
+    await v.until((m) => m.type === "page");
+    v.ws.close();
+    await expect.poll(() => a.fake.clients()).toBe(0);
+    const next = await fake();
+    await store.upsert(a.id, { kind: "agent-browser", port: next.port });
+    await (await runtimeOf(t.app, a.handle))?.viewportChanged({ kind: "agent-browser" });
+    const w = await open(a.ref, { cookie: ada.cookie, origin: TEST_ORIGIN });
+    await w.until(connected);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(w.msgs.some((m) => m.type === "page")).toBe(false);
+    w.ws.close();
+  });
+
+  test("when the last viewer leaves, the next viewer gets no page", async () => {
+    const a = await agentWithViewport();
+    const v = await open(a.ref);
+    await v.until(connected);
+    a.fake.send({
+      type: "tabs",
+      tabs: [{ url: "https://then.example/", title: "Then", active: true }],
+    });
+    await v.until((m) => m.type === "page");
+    v.ws.close();
+    await expect.poll(() => a.fake.clients()).toBe(0);
+    const w = await open(a.ref, { cookie: ada.cookie, origin: TEST_ORIGIN });
+    await w.until(connected);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(w.msgs.some((m) => m.type === "page")).toBe(false);
+    w.ws.close();
+  });
+
+  test("a closed upstream drops the page: a new viewer never gets it", async () => {
+    const a = await agentWithViewport();
+    const v = await open(a.ref);
+    await v.until(connected);
+    a.fake.send({
+      type: "tabs",
+      tabs: [{ url: "https://gone.example/", title: "Gone", active: true }],
+    });
+    await v.until((m) => m.type === "page");
+    // Over 8 MiB: the relay closes this upstream; the viewer stays open without one.
+    a.fake.send({ ...FRAME, data: "A".repeat(8 * 1024 * 1024) });
+    await v.until(disconnected);
+    await expect.poll(() => a.fake.clients()).toBe(0);
+    const w = await open(a.ref, { cookie: ada.cookie, origin: TEST_ORIGIN });
+    await w.until(connected);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(w.msgs.some((m) => m.type === "page")).toBe(false);
+    v.ws.close();
+    w.ws.close();
+  });
+
+  test("an archived and unarchived agent's next viewer gets no page from before", async () => {
+    const a = await agentWithViewport();
+    const v = await open(a.ref);
+    await v.until(connected);
+    a.fake.send({
+      type: "tabs",
+      tabs: [{ url: "https://before.example/", title: "Before", active: true }],
+    });
+    await v.until((m) => m.type === "page");
+    await t.app.agents.archive(a.ref, orActor());
+    await v.closed;
+    await t.app.agents.unarchive(a.ref, orActor());
+    await store.upsert(a.id, { kind: "agent-browser", port: a.fake.port });
+    const w = await open(a.ref);
+    await w.until(connected);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(w.msgs.some((m) => m.type === "page")).toBe(false);
+    w.ws.close();
+  });
+
+  test("the last page waits for the access re-check: an archive during the upgrade sends none", async () => {
+    const a = await agentWithViewport();
+    const v = await open(a.ref);
+    await v.until(connected);
+    a.fake.send({
+      type: "tabs",
+      tabs: [{ url: "https://secret.example/", title: "Secret", active: true }],
+    });
+    await v.until((m) => m.type === "page");
+    // The archive commits while the new viewer's upgrade runs; the viewer it closes keeps v's upstream, and so the
+    // page, alive until v's own close lands.
+    duringNextLoad(a.id, async () => {
+      await t.db
+        .update(schema.agents)
+        .set({ archivedAt: new Date() })
+        .where(eq(schema.agents.id, a.id));
+    });
+    const w = await open(a.ref, { cookie: ada.cookie, origin: TEST_ORIGIN });
+    expect(await w.closed).toBe(1000);
+    expect(w.msgs.some((m) => m.type === "page")).toBe(false);
+    v.ws.close();
+  });
+
   test("the viewer's ack and config go upstream", async () => {
     const a = await agentWithViewport();
     const v = await open(a.ref);
@@ -397,18 +500,23 @@ describe("the relay", () => {
     v2.ws.close();
   });
 
-  test("closing the viewer closes its upstream and drops its bus listeners", async () => {
+  test("an agent's viewers share one bus listener, dropped with the last; none is added per socket", async () => {
     const a = await agentWithViewport();
     const all = t.app.bus.listenerCount();
     const v = await open(a.ref);
+    const w = await open(a.ref, { cookie: ada.cookie, origin: TEST_ORIGIN });
     await v.until(connected);
-    expect(a.fake.clients()).toBe(1);
+    await w.until(connected);
+    expect(a.fake.clients()).toBe(2);
     expect(t.app.bus.listenerCount(a.id)).toBe(1);
-    expect(t.app.bus.listenerCount()).toBeGreaterThan(all);
+    expect(t.app.bus.listenerCount()).toBe(all);
     v.ws.close();
+    await expect.poll(() => a.fake.clients()).toBe(1);
+    expect(t.app.bus.listenerCount(a.id)).toBe(1);
+    w.ws.close();
     await expect.poll(() => a.fake.clients()).toBe(0);
     await expect.poll(() => t.app.bus.listenerCount(a.id)).toBe(0);
-    await expect.poll(() => t.app.bus.listenerCount()).toBeLessThanOrEqual(all);
+    expect(t.app.bus.listenerCount()).toBe(all);
   });
 
   test("a pong reaches the sessions' liveness check", async () => {

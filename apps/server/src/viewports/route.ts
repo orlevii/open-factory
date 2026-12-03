@@ -39,6 +39,22 @@ const querySchema = z.object({
 });
 
 type Target = { id: string; ref: string; port: number };
+type Page = { url: string; title: string };
+/** One viewer socket, as its agent's shared listeners see it. */
+type Member = { follow(): void; end(): void };
+/**
+ * Per agent with at least one viewer socket. `page` is what its browser last reported on a live upstream, kept only
+ * while one is live (`upstreams`); `epoch` is bumped when the browser changes, so a page an old upstream reports
+ * afterwards is never kept.
+ */
+type AgentViewers = {
+  ref: string;
+  members: Set<Member>;
+  upstreams: number;
+  page?: Page;
+  epoch: number;
+  off: () => void;
+};
 
 const notFound = (reply: FastifyReply) =>
   reply.code(404).send({ error: { code: "not_found", message: "No viewport here" } });
@@ -58,9 +74,53 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
     log: app.log,
   });
   const targets = new WeakMap<FastifyRequest, Target>();
-  /** Per agent: the page its browser last reported on any viewer's upstream. A new viewer gets it the moment its
-   *  socket opens, so the page line (the origin check) shows with the first frame, not at the next tab change. */
-  const lastPages = new Map<string, { url: string; title: string }>();
+  /** A new viewer gets its agent's last page once its access is re-checked, so the page line (the origin check) shows
+   *  with the first frame, not at the next tab change. */
+  const viewers = new Map<string, AgentViewers>();
+  /** A new or ended browser: its old page is never shown again. */
+  const forgetPage = (v: AgentViewers) => {
+    v.page = undefined;
+    v.epoch++;
+  };
+
+  function join(agentId: string, ref: string, member: Member) {
+    let v = viewers.get(agentId);
+    if (!v) {
+      const created: AgentViewers = {
+        ref,
+        members: new Set(),
+        upstreams: 0,
+        epoch: 0,
+        off: () => {},
+      };
+      // `register_viewport` records `viewport_registered` once the store has the new port: viewers follow it, reading
+      // the port from the store (the event carries the kind only: the port never reaches a client).
+      created.off = app.bus.subscribe(agentId, (m) => {
+        if (m.type !== "session_event" || m.event.event.type !== "viewport_registered") return;
+        forgetPage(created);
+        for (const s of [...created.members]) s.follow();
+      });
+      viewers.set(agentId, created);
+      v = created;
+    }
+    v.members.add(member);
+    const joined = v;
+    return () => {
+      joined.members.delete(member);
+      if (joined.members.size || viewers.get(agentId) !== joined) return;
+      joined.off();
+      viewers.delete(agentId);
+    };
+  }
+  // Archive and terminate clear the viewport (the status loses it): the sockets close, taken over or not.
+  app.bus.subscribeAll((m) => {
+    if (m.type !== "agent_status" || m.viewport) return;
+    for (const v of viewers.values()) {
+      if (v.ref !== m.agent) continue;
+      forgetPage(v);
+      for (const s of [...v.members]) s.end();
+    }
+  });
 
   /** Unknown, not an agent, terminated, archived or no viewport: the same 404, so existence doesn't leak (D9). */
   async function findViewport(request: FastifyRequest, reply: FastifyReply) {
@@ -102,6 +162,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
       let upstream:
         | { ws: WebSocket; stream: Duplex; timer: ReturnType<typeof setTimeout> }
         | undefined;
+      let shared: AgentViewers | undefined;
 
       // Parsed through the wire schema: a field the schema doesn't name (a port, a command) never goes out.
       const send = (m: ViewportServerMessage) => {
@@ -124,14 +185,23 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         const u = upstream;
         upstream = undefined;
         if (!u) return;
+        upstreamGone();
         clearTimeout(u.timer);
         u.ws.terminate();
         u.stream.destroy();
       };
 
+      /** The page lives only while some upstream of this agent does: with none, nobody sees the browser change. */
+      function upstreamGone() {
+        if (!shared) return;
+        shared.upstreams--;
+        if (shared.upstreams === 0) shared.page = undefined;
+      }
+
       async function connect(port: number) {
         const gen = ++generation;
         closeUpstream();
+        const epoch = shared?.epoch;
         let stream: Duplex;
         try {
           stream = await openViewportStream(await targetOf(agent), port);
@@ -153,6 +223,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
           send({ type: "source", connected: false });
         }, statusTimeoutMs);
         upstream = { ws, stream, timer };
+        if (shared) shared.upstreams++;
         ws.on("message", (data) => {
           if (upstream?.ws !== ws) return;
           let raw: unknown;
@@ -163,7 +234,8 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
           }
           for (const m of source.fromUpstream(raw)) {
             if (m.type === "source") clearTimeout(timer);
-            if (m.type === "page") lastPages.set(agentId, { url: m.url, title: m.title });
+            if (m.type === "page" && shared && shared.epoch === epoch)
+              shared.page = { url: m.url, title: m.title };
             send(m);
           }
         });
@@ -175,14 +247,13 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
           stream.destroy();
           if (upstream?.ws !== ws) return;
           upstream = undefined;
+          upstreamGone();
           send({ type: "source", connected: false });
         });
       }
       const reconnect = async () => {
         const v = await opts.viewports.get(agentId);
         if (closed) return;
-        // A new port is a new browser: its page is its own to report, never the old one's.
-        lastPages.delete(agentId);
         if (v) await connect(v.port);
         else socket.close(1000, "agent ended");
       };
@@ -200,26 +271,17 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         close: () => socket.close(1000, "closed"),
       };
 
-      // `register_viewport` records `viewport_registered` once the store has the new port: viewers follow it, reading
-      // the port from the store (the event carries the kind only: the port never reaches a client).
-      const offEvents = app.bus.subscribe(agentId, (m) => {
-        if (m.type === "session_event" && m.event.event.type === "viewport_registered")
+      const leave = join(agentId, agent, {
+        follow: () =>
           void reconnect().catch(() =>
             log.error({ agent, code: "viewport_reconnect_failed" }, "viewport reconnect failed"),
-          );
+          ),
+        end: () => closeWith(1000, "agent ended"),
       });
-      // Archive and terminate clear the viewport (the status loses it): the sockets close, taken over or not.
-      const offStatus = app.bus.subscribeAll((m) => {
-        if (m.type === "agent_status" && m.agent === agent && !m.viewport) {
-          lastPages.delete(agentId);
-          closeWith(1000, "agent ended");
-        }
-      });
+      shared = viewers.get(agentId);
       // S10 §9.4: disabling the user closes this socket, as on /api/ws.
       const offUser = app.bus.onUserClose(user.id, () => closeWith(1008, "user disabled"));
       const detach = sessions.attach(agentId, handle);
-      const page = lastPages.get(agentId);
-      if (page) send({ type: "page", ...page });
       // Once subscribed, one re-check: a disable, archive or terminate that committed between the upgrade's checks and
       // the listeners above was missed by them. Archive and terminate commit before they clear the viewport.
       void Promise.all([
@@ -231,6 +293,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
           if (disabled) closeWith(1008, "user disabled");
           else if (!row || row.terminatedAt || row.archivedAt || !viewport)
             closeWith(1000, "agent ended");
+          else if (shared?.page && !closed) send({ type: "page", ...shared.page });
         })
         .catch(() =>
           log.error({ agent, code: "viewport_recheck_failed" }, "viewport re-check failed"),
@@ -241,8 +304,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         closed = true;
         generation++;
         closeUpstream();
-        offEvents();
-        offStatus();
+        leave();
         offUser();
         detach();
       });

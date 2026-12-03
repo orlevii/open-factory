@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import websocket from "@fastify/websocket";
 import type { Db } from "@open-factory/db";
 import type { HarnessId } from "@open-factory/shared";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -119,11 +120,12 @@ import { UsageService } from "./usage/usage-service.ts";
 import { InviteService } from "./users/invites.ts";
 import { UserAdminService } from "./users/user-admin.ts";
 import { FACTORY_VERSION } from "./version.ts";
+import { viewportRoutes } from "./viewports/route.ts";
 import { ViewportStore } from "./viewports/store.ts";
 import { KeyedMutex } from "./workspace/lock.ts";
 import { dockerSocketPaths } from "./workspace/mounts.ts";
 import { Workspace } from "./workspace/workspace.ts";
-import { wsRoutes } from "./ws/route.ts";
+import { MAX_FRAME_BYTES, wsRoutes } from "./ws/route.ts";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -215,6 +217,8 @@ export interface AppDeps {
   passwordHasher?: PasswordHasher;
   /** Delivers Web Push messages; the real `web-push` sender unless a test injects a fake. */
   pushSender?: PushSender;
+  /** How long a viewport upstream has to send `status` (viewport spec §4.1); 5 s unless a test shortens it. */
+  viewportStatusTimeoutMs?: number;
 }
 
 export function loggerOptions(config: Config) {
@@ -741,7 +745,16 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(hostRoutes);
   await app.register(harnessRoutes, { harnesses });
   await app.register(libraryRoutes);
-  await app.register(wsRoutes);
+  // One `@fastify/websocket` for both WebSocket routes (a second registration would handle each upgrade twice). ws
+  // defaults to 100 MiB frames, each JSON.parsed whole; client messages are tiny.
+  await app.register(async (sockets) => {
+    await sockets.register(websocket, { options: { maxPayload: MAX_FRAME_BYTES } });
+    await sockets.register(wsRoutes);
+    await sockets.register(viewportRoutes, {
+      viewports,
+      ...(deps.viewportStatusTimeoutMs ? { statusTimeoutMs: deps.viewportStatusTimeoutMs } : {}),
+    });
+  });
   await app.register(agentsRoutes, { harnesses });
   await app.register(credentialsRoutes);
   await app.register(claudeSignInRoutes);

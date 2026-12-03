@@ -25,8 +25,11 @@ export type FakeStream = {
   close(): Promise<void>;
 };
 
-/** Test double for agent-browser's stream server: a ws server on 127.0.0.1 (ephemeral port). */
-export const startFakeStream = async (): Promise<FakeStream> => {
+/**
+ * Test double for agent-browser's stream server: a ws server on 127.0.0.1 (ephemeral port). It greets each client with
+ * `status` unless `status: false` (an upstream that never answers).
+ */
+export const startFakeStream = async (opts: { status?: boolean } = {}): Promise<FakeStream> => {
   const wss = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   await new Promise<void>((resolve, reject) => {
     wss.once("listening", resolve);
@@ -46,7 +49,7 @@ export const startFakeStream = async (): Promise<FakeStream> => {
         received.push(text);
       }
     });
-    ws.send(JSON.stringify(FAKE_STATUS));
+    if (opts.status !== false) ws.send(JSON.stringify(FAKE_STATUS));
   });
   return {
     port: (wss.address() as AddressInfo).port,

@@ -31,11 +31,14 @@ export type StopFrom = "watching" | "pausing";
 /**
  * Stop and take over (spec §8.4, design 13): a `ConfirmDialog`, because it ends work for good. It lists
  * the server's tasks when a take over was refused with `background_work`, otherwise the live summary's.
- * Confirming sends `take_over{stopBackground: true}`; from a takeover already pausing, that one is
- * cancelled first (the relay starts a Stop only from watching). Cancel drops the refusal.
+ * Confirming sends one `take_over{stopBackground: true}`: from watching it starts a Stop and take over;
+ * from this window's own takeover while pausing, the relay upgrades that takeover in place (§4.3), so
+ * nothing is handed back first. Cancel drops the refusal.
  *
- * It never asks to stop no tasks: when both lists are empty (a refusal naming none, or the tasks finished
- * while it was open) it closes, and the strip's Take over is a plain one again.
+ * It never asks to stop no tasks, nor to upgrade a takeover that has stopped pausing: when both lists are
+ * empty (a refusal naming none, or the tasks finished while it was open), or a confirm opened while
+ * pausing finds this window no longer pausing as the driver (held, ended, moved), it closes without
+ * sending anything.
  */
 export function StopConfirm({ from, onClose }: { from: StopFrom | null; onClose(): void }) {
   const { state, actions, meta } = useViewport();
@@ -44,14 +47,15 @@ export function StopConfirm({ from, onClose }: { from: StopFrom | null; onClose(
   const tasks: RefusedTask[] = refused.length > 0 ? refused : live;
   const n = tasks.length;
   const asked = from !== null || state.backgroundRefusal !== undefined;
-  const open = asked && n > 0;
+  const stale = from === "pausing" && !(state.phase === "pausing" && state.you === "driver");
+  const open = asked && n > 0 && !stale;
   const name = meta.agent.name || meta.agent.ref;
   const { dismissRefusal } = actions;
   useEffect(() => {
-    if (!asked || n > 0) return;
+    if (!asked || (n > 0 && !stale)) return;
     dismissRefusal();
     onClose();
-  }, [asked, n, dismissRefusal, onClose]);
+  }, [asked, n, stale, dismissRefusal, onClose]);
   return (
     <ConfirmDialog
       open={open}
@@ -78,8 +82,7 @@ export function StopConfirm({ from, onClose }: { from: StopFrom | null; onClose(
       confirmLabel={`Stop ${n} ${n === 1 ? "task" : "tasks"} and take over`}
       pendingLabel="Stopping…"
       onConfirm={() => {
-        if (from === "pausing") actions.handBack();
-        actions.takeOver({ stopBackground: true });
+        if (open) actions.takeOver({ stopBackground: true });
       }}
     />
   );

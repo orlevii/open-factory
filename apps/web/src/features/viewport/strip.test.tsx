@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { agentDetailQueryOptions } from "@/features/session/api";
 import { type Session, sessionQueryOptions } from "@/lib/session";
 import { Viewport } from "./index";
 import { stripVariant } from "./strip";
@@ -21,12 +22,32 @@ const at = (h: number, m: number) => {
 };
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
-function setup(parts: ReactNode) {
-  const qc = new QueryClient();
+type LiveTask = { taskId: string; kind: string; description: string; startedAt: string };
+const LIVE: LiveTask[] = [
+  { taskId: "t1", kind: "shell", description: "pnpm dev", startedAt: ago(60_000) },
+  { taskId: "t2", kind: "agent", description: "Review the diff", startedAt: ago(60_000) },
+];
+
+let qc: QueryClient;
+/** The agent's live summary as the agent layout fetched it: its non-ambient background tasks. */
+const setLiveTasks = (tasks: LiveTask[]) =>
+  qc.setQueryData(agentDetailQueryOptions(agent.ref).queryKey, {
+    agent: { ref: agent.ref, background: { tasks, crons: 0 } },
+  } as never);
+/** The summary changes; React Query tells its observers on the next tick. */
+const liveTasks = (tasks: LiveTask[]) =>
+  act(async () => {
+    setLiveTasks(tasks);
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
+function setup(parts: ReactNode, tasks?: LiveTask[]) {
+  qc = new QueryClient();
   const session: Session = {
     user: { id: "u1", name: me.name, handle: "or", email: "or@example.com", ref: me.ref },
   };
   qc.setQueryData(sessionQueryOptions.queryKey, session);
+  if (tasks) setLiveTasks(tasks);
   const view = render(
     <QueryClientProvider client={qc}>
       <TooltipProvider>
@@ -167,8 +188,8 @@ test.each([
   expect(buttons()).toEqual(["Cancel"]);
 });
 
-test("a viewer sees a takeover held by background work, with no buttons", () => {
-  setup(<Viewport.Strip />);
+test("viewers see the background-work line with no buttons", () => {
+  setup(<Viewport.Strip />, LIVE);
   control({
     phase: "pausing",
     driver: { ...ada, since: ago(1_000) },
@@ -591,4 +612,93 @@ test("a refusal for background work is no strip line: it opens the Stop confirm"
   expect(
     screen.getByRole("alertdialog", { name: "Stop Dev's background work?" }),
   ).toHaveTextContent("npm run dev");
+});
+
+// --- Stop and take over while pausing (spec §8.2, §8.4) ---
+
+const pausingForTasks = (who: "driver" | "viewer") =>
+  control({
+    phase: "pausing",
+    driver: { ...(who === "driver" ? me : ada), since: ago(1_000) },
+    you: who,
+    pausingFor: "tasks",
+  });
+const stopConfirm = () => screen.getByRole("alertdialog", { name: "Stop Dev's background work?" });
+const openStopConfirm = async () => {
+  await userEvent.click(within(strip()).getByRole("button", { name: "Stop and take over…" }));
+  return stopConfirm();
+};
+
+test("pausing for tasks offers Stop and take over only to the driver, while a non-ambient task is live", async () => {
+  setup(<Viewport.Strip />, LIVE);
+  pausingForTasks("driver");
+  expect(buttons()).toEqual(["Stop and take over…", "Cancel"]);
+  // Another person's takeover waiting on the same tasks: nothing to press.
+  pausingForTasks("viewer");
+  expect(buttons()).toEqual([]);
+  // The driver again, once the live summary lists no task: Cancel only.
+  pausingForTasks("driver");
+  await liveTasks([]);
+  expect(buttons()).toEqual(["Cancel"]);
+  // Waiting on something else, with tasks live: no Stop either.
+  await liveTasks(LIVE);
+  control({
+    phase: "pausing",
+    driver: { ...me, since: ago(1_000) },
+    you: "driver",
+    pausingFor: "turn",
+  });
+  expect(buttons()).toEqual(["Cancel"]);
+});
+
+test("confirming sends one take_over with stopBackground and no hand_back", async () => {
+  setup(<Viewport.Strip />, LIVE);
+  pausingForTasks("driver");
+  const dialog = await openStopConfirm();
+  expect(sent()).toEqual([]);
+  expect(within(dialog).getByText("pnpm dev")).toBeInTheDocument();
+  expect(within(dialog).getByText("Review the diff")).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Stop 2 tasks and take over" }));
+  expect(sent()).toEqual([{ type: "take_over", stopBackground: true }]);
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+});
+
+test.each([
+  {
+    when: "the takeover holds",
+    change: () =>
+      control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" }),
+  },
+  {
+    when: "the takeover ends",
+    change: () => control({ phase: "watching", driver: null, you: "viewer" }),
+  },
+  { when: "the tasks finish", change: () => liveTasks([]) },
+])("the Stop confirm closes itself when $when, and sends nothing", async (c) => {
+  setup(<Viewport.Strip />, LIVE);
+  pausingForTasks("driver");
+  await openStopConfirm();
+  await c.change();
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(sent()).toEqual([]);
+  // Closed for good: tasks coming back later don't reopen it.
+  await liveTasks(LIVE);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("a stop_failed while pausing says which task didn't stop, then the strip is watching", async () => {
+  setup(<Viewport.Strip />, LIVE);
+  pausingForTasks("driver");
+  const dialog = await openStopConfirm();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Stop 2 tasks and take over" }));
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  serve({
+    type: "refused",
+    code: "stop_failed",
+    background: [{ taskId: "t1", kind: "shell", description: "pnpm dev" }],
+  });
+  control({ phase: "watching", driver: null, you: "viewer" });
+  expect(notice().textContent).toBe("Couldn't stop pnpm dev");
+  expect(buttons()).toEqual(["Take over"]);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
 });

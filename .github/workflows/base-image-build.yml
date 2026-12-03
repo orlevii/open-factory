@@ -108,10 +108,13 @@ jobs:
           provenance: false
           sbom: false
           no-cache: ${{ inputs.no_cache }}
+          # browser: mode=min. Every browser-stage step is a layer of the final image, so min still
+          # caches all of them; max would only add intermediates outside the final image, which the
+          # base scope already holds. (GHA cache blobs are keyed by digest, not by scope.)
           cache-from: |
             type=gha,scope=base-${{ matrix.arch }}
             ${{ inputs.target != 'base' && format('type=gha,scope={0}-{1}', inputs.target, matrix.arch) || '' }}
-          cache-to: ${{ inputs.write_cache && format('type=gha,scope={0}-{1},mode=max', inputs.target, matrix.arch) || '' }}
+          cache-to: ${{ inputs.write_cache && format('type=gha,scope={0}-{1},mode={2}', inputs.target, matrix.arch, inputs.target == 'base' && 'max' || 'min') || '' }}
 
       - name: Build and push by digest
         id: push
@@ -134,7 +137,7 @@ jobs:
           cache-from: |
             ${{ inputs.base_image == '' && format('type=gha,scope=base-{0}', matrix.arch) || '' }}
             ${{ inputs.target != 'base' && format('type=gha,scope={0}-{1}', inputs.target, matrix.arch) || '' }}
-          cache-to: ${{ inputs.write_cache && format('type=gha,scope={0}-{1},mode=max', inputs.target, matrix.arch) || '' }}
+          cache-to: ${{ inputs.write_cache && format('type=gha,scope={0}-{1},mode={2}', inputs.target, matrix.arch, inputs.target == 'base' && 'max' || 'min') || '' }}
 
       - name: Smoke test
         env:

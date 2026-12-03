@@ -447,13 +447,12 @@ export function createCodexMapper(opts: { onUnmapped?: (type: string) => void } 
     return {
       type: "usage",
       model: model ?? "unknown",
-      // Codex's input includes the cached and cache-written tokens; the neutral input is the rest (as Claude's).
-      inputTokens: Math.max(
-        0,
-        n("inputTokens") - n("cachedInputTokens") - n("cacheWriteInputTokens"),
-      ),
+      // #248: unlike Claude, a Codex row shows what OpenAI bills. Codex's input includes the cached tokens and the
+      // cache-written ones, and the written ones are just the uncached input: input = cached + write + a few (3 in
+      // almost every recorded gpt-6-luna breakdown). OpenAI bills that input at the input rate with no write premium,
+      // so input is everything not cached, and there is no cache write.
+      inputTokens: Math.max(0, n("inputTokens") - n("cachedInputTokens")),
       cachedInputTokens: n("cachedInputTokens"),
-      cacheWriteTokens: n("cacheWriteInputTokens"),
       // Reasoning tokens are part of the output; `reasoningTokens` says how many.
       outputTokens: n("outputTokens"),
       reasoningTokens: n("reasoningOutputTokens"),

@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,6 +57,12 @@ export interface FakeCodex {
   log(): FakeCodexLogEntry[];
   /** Mark a thread id as resumable (as if a previous run created it). */
   knownThread(id: string): void;
+  /**
+   * Removes the directory this call created (its wrapper holds the test env in plaintext), idempotent. A `dir` the
+   * caller passed is the caller's to remove. Every test calls it (`onTestFinished`/`afterAll`): the run's teardown fails
+   * on a `fake-codex-*` directory left behind (#249).
+   */
+  cleanup(): void;
 }
 
 const FAKE = fileURLToPath(new URL("./fake-codex.mjs", import.meta.url));
@@ -95,6 +102,9 @@ export function createFakeCodex(opts: {
     codexHomeOf: () => opts.env?.CODEX_HOME ?? path.join(dir, "codex-home"),
     log: () => readLog(dir),
     knownThread: (id) => appendFileSync(path.join(threadsDir, id), ""),
+    cleanup: () => {
+      if (!opts.dir) rmSync(dir, { recursive: true, force: true });
+    },
   };
 }
 

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { localTransport } from "@open-factory/harness";
 import { createFakeCodex } from "@open-factory/harness/testing";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { FakeDriver } from "../../agents/testing/fake-driver.ts";
 import { buildInstructions } from "../../workspace/instructions.ts";
 import { createClaudeAdapter } from "../claude/index.ts";
@@ -34,10 +34,17 @@ test("a resume is unrecoverable only for a -32600 'no rollout found' resume erro
   expect(a.isResumeUnrecoverable(e({ message: "thread busy" }))).toBe(false);
 });
 
+/** A fake binary that answers the install probe, removed when the test ends (#249). */
+const fakeBin = () => {
+  const f = createFakeCodex({ scenario: "reply" });
+  onTestFinished(f.cleanup);
+  return f.bin;
+};
+
 const registry = (codexHost: string, label: string | undefined) =>
   buildHarnessRegistry({
     bins: {
-      claude: { host: createFakeCodex({ scenario: "reply" }).bin, docker: "claude" },
+      claude: { host: fakeBin(), docker: "claude" },
       codex: { host: codexHost, docker: "codex" },
     },
     stateDir: mkdtempSync(path.join(tmpdir(), "codex-state-")),
@@ -52,7 +59,7 @@ const registry = (codexHost: string, label: string | undefined) =>
   });
 
 test("Codex is registered, and installed when its binary answers and the image carries its label", async () => {
-  const r = registry(createFakeCodex({ scenario: "reply" }).bin, "0.172.0");
+  const r = registry(fakeBin(), "0.172.0");
   await r.probe();
   expect(r.all().map((a) => a.id)).toEqual(["claude", "codex"]);
   expect(r.installed("codex")).toBe(true);
@@ -62,7 +69,7 @@ test("Codex isn't installed when FACTORY_CODEX_BIN is a missing file, or the ima
   const missing = registry(path.join(tmpdir(), "no-such-dir", "codex"), "0.172.0");
   await missing.probe();
   expect(missing.installed("codex")).toBe(false);
-  const unlabelled = registry(createFakeCodex({ scenario: "reply" }).bin, undefined);
+  const unlabelled = registry(fakeBin(), undefined);
   await unlabelled.probe();
   expect(unlabelled.installed("codex")).toBe(false);
   expect(unlabelled.installed("claude")).toBe(true);

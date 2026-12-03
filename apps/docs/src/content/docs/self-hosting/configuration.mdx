@@ -4,6 +4,8 @@ title: Configuration
 
 Environment variables (`npm start` loads `.env` if present):
 
+<div class="env-table">
+
 | Var                  | Required | Default                    | Notes                                                                                                                                        |
 | -------------------- | -------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`       | yes      | none                       | Postgres URL                                                                                                                                 |
@@ -26,5 +28,7 @@ Environment variables (`npm start` loads `.env` if present):
 | `FACTORY_AGENT_PORT` | no | `PORT + 1` | port of the agent listener, the separate surface agents call (see "Agent listener") |
 | `FACTORY_AGENT_HOST` | no | loopback, plus the Docker bridge gateway on Linux | comma-separated IP addresses the agent listener binds; replaces the default list. The only way to bind `0.0.0.0` or `::` |
 | `FACTORY_AGENT_URL` | no | `http://host.docker.internal:${FACTORY_AGENT_PORT}` | how containers reach the agent listener (`OPEN_FACTORY_URL` in the container). Local agents always use `http://127.0.0.1:${FACTORY_AGENT_PORT}` |
+
+</div>
 
 The member-update debounce, the warm window and the loop guard are set in the app under Settings → Factory, not in the environment.

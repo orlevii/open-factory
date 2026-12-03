@@ -63,10 +63,37 @@ async function inboxAgent(handle, displayName) {
 /** The Inbox items the strip shots' requests made (to Dana): dropped before each Inbox shot, so every variant of
  *  the Inbox shows the same seeded rows. */
 const stripItems = [];
-async function stripRequest(agent, userId) {
+async function stripRequest(agent, userId, minutes = 3) {
   const id = await idOf(`ref = ${q(agent.ref)}`);
-  stripItems.push(await request(id, agent.ref, userId, { minutes: 3 }));
+  stripItems.push(await request(id, agent.ref, userId, { minutes }));
 }
+
+/** More than a day ago, so its time shows with the date ("2 Dec, 11:51"). */
+const PREVIOUS_DAY = 26 * 60;
+
+/** The request line, once its text is in: "<agent> asked <who> · <time>: …" (a no-break space before the dot). */
+const requestLine = (page, who) =>
+  page
+    .locator("p", { hasText: new RegExp(`^Scout asked ${who}\\s·`) })
+    .first()
+    .waitFor();
+
+/** A strip shot: a fresh Scout with an open request to `to` (made `minutes` ago), then `after` on the page. */
+const stripShot = (name, { to, who = "you", viewport = "live", minutes, widths, after }) => ({
+  name,
+  route: "/",
+  ...(widths ? { widths } : {}),
+  setup: [
+    async (page) => {
+      const a = await kit.agent(viewport);
+      await stripRequest(a, to(), minutes);
+      await kit.open(page, a.ref);
+      if (viewport === "live") await kit.live(page);
+      await requestLine(page, who);
+      if (after) await after(page);
+    },
+  ],
+});
 
 /** An Inbox shot: the strip shots' items dropped, then `path` (a function: the item ids are known after the seed). */
 const shot = (name, path, wait) => ({
@@ -93,7 +120,12 @@ export default {
     const ledger = await inboxAgent("ledger", "Ledger");
     const harbor = await inboxAgent("harbor", "Harbor");
     const relay = await inboxAgent("relay", "Relay");
+    const atlas = await inboxAgent("atlas", "Atlas");
     // Oldest first: the Inbox lists newest first, so the open request heads it.
+    items.openPreviousDay = await request(atlas.id, atlas.ref, dana, {
+      reason: "Confirm the wire transfer in the bank's app.",
+      minutes: PREVIOUS_DAY,
+    });
     items.ended = await request(relay.id, relay.ref, dana, {
       reason: "Approve the payout batch in the bank portal.",
       minutes: 240,
@@ -129,53 +161,35 @@ export default {
   },
   shots: kit.only([
     shot("inbox-rows", () => "/inbox", "text=asked you to take over its browser"),
-    shot("pane-open", pane("open"), "text=Open browser"),
+    shot("pane-open", pane("open"), "text=Open since"),
+    shot("pane-open-previous-day", pane("openPreviousDay"), "text=Open since"),
     shot("pane-handed-back-by-you", pane("byYou"), "text=You handed it back"),
     shot("pane-handed-back-by-name", pane("byName"), "text=Handed back by"),
     shot("pane-handed-back-by-factory", pane("byFactory"), "text=Handed back ·"),
     shot("pane-replaced", pane("replaced"), "text=Replaced by a newer request"),
     shot("pane-ended", pane("ended"), "text=was archived or terminated"),
     shot("pane-markdown-literal", pane("markdown"), "text=Replaced by a newer request"),
-    {
-      // The request line above a live strip: Scout asked Dana.
-      name: "strip-request-you",
-      route: "/",
-      setup: [
-        async (page) => {
-          const a = await kit.agent();
-          await stripRequest(a, dana);
-          await kit.open(page, a.ref);
-          await kit.live(page);
-          await page.getByText("Scout asked you:").waitFor();
-        },
-      ],
-    },
-    {
-      // Scout asked Ada: Dana sees her name.
-      name: "strip-request-other",
-      route: "/",
-      setup: [
-        async (page) => {
-          const a = await kit.agent();
-          await stripRequest(a, ada);
-          await kit.open(page, a.ref);
-          await kit.live(page);
-          await page.getByText("Scout asked Ada Lovelace:").waitFor();
-        },
-      ],
-    },
-    {
-      // An open request with no shared browser: the request line above the empty state.
-      name: "strip-request-no-browser",
-      route: "/",
-      setup: [
-        async (page) => {
-          const a = await kit.agent("none");
-          await stripRequest(a, dana);
-          await kit.open(page, a.ref);
-          await page.getByText("Scout asked you:").waitFor();
-        },
-      ],
-    },
+    // The request line above a live strip: Scout asked Dana (at 375 it clamps to two lines with Show all).
+    stripShot("strip-request-you", { to: () => dana }),
+    // Scout asked Ada: Dana sees her name.
+    stripShot("strip-request-other", { to: () => ada, who: "Ada Lovelace" }),
+    // An open request with no shared browser: the request line above the empty state.
+    stripShot("strip-request-no-browser", { to: () => dana, viewport: "none" }),
+    // A request from a previous day: the date before the time.
+    stripShot("strip-request-previous-day", { to: () => dana, minutes: PREVIOUS_DAY }),
+    // On a phone: the long reason clamped to two lines, then Show all expanded in place.
+    stripShot("strip-request-clamped", {
+      to: () => dana,
+      widths: [375],
+      after: (page) => page.getByRole("button", { name: "Show all" }).waitFor(),
+    }),
+    stripShot("strip-request-expanded", {
+      to: () => dana,
+      widths: [375],
+      after: async (page) => {
+        await page.getByRole("button", { name: "Show all" }).click();
+        await page.getByRole("button", { name: "Show all" }).waitFor({ state: "detached" });
+      },
+    }),
   ]),
 };

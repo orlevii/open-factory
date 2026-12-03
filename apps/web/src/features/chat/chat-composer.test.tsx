@@ -653,6 +653,8 @@ test("a held browser puts 'Waits until <name> hands back the browser' in the not
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   await box();
   await waitFor(() => expect(note()).toHaveTextContent(HELD));
+  // The slot is one line that may be cut on a narrow toolbar: the whole note is in its title.
+  expect(note()).toHaveAttribute("title", HELD);
 });
 
 test("a refusal beats the held-browser note", async () => {

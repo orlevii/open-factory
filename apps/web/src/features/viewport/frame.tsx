@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { visibleControls } from "@/components/untrusted-text";
 import { DesktopInput, keysHintId } from "./desktop-input";
 import { useKeyboardFit } from "./keyboard-fit";
@@ -13,6 +15,25 @@ const LABEL_TITLE_MAX = 120;
 export function labelTitle(title: string): string {
   const t = visibleControls(title).replace(/\s+/g, " ").trim();
   return t.length > LABEL_TITLE_MAX ? `${t.slice(0, LABEL_TITLE_MAX - 1)}…` : t;
+}
+
+/** The spinner beside "Connecting…" waits this long, so a quick connection never flashes one (spec §8.2). */
+const SPINNER_AFTER_MS = 200;
+
+/** "Connecting…", with a spinner once it has taken 200 ms. Mounted only while connecting, so each
+ *  connection starts its own wait. */
+function Connecting() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), SPINNER_AFTER_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <p data-connecting="" className="inline-flex items-center gap-2">
+      {slow && <Spinner size="text" />}
+      Connecting…
+    </p>
+  );
 }
 
 /** The frame: a canvas the socket draws into. Non-live states replace the image with one plain muted
@@ -67,7 +88,7 @@ export function Frame() {
       />
       {line !== null && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground">
-          <p>{line}</p>
+          {state.source === "connecting" ? <Connecting /> : <p>{line}</p>}
           {gone && (
             <>
               <p>

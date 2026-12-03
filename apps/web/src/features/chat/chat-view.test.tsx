@@ -297,6 +297,26 @@ test("a pending message waits for the agent's step and cancels in place, with Un
   ]);
 });
 
+test("a pending message to a paused agent waits for the browser's hand-back (spec §8.5)", async () => {
+  stubChatApi({
+    chat: () => page([mine(1, { state: "pending" })]),
+    agent: {
+      status: "paused",
+      takeover: {
+        by: "<@0ada0000|ada>",
+        name: "Ada Lovelace",
+        since: "2026-11-23T09:00:00.000Z",
+        phase: "held",
+      },
+    },
+  });
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const held = "Waits until Ada Lovelace hands back the browser";
+  expect(await screen.findByText(held, { selector: "[data-speaker-line] *" })).toBeInTheDocument();
+  expect(row("m1")).toHaveAccessibleDescription(held);
+  expect(screen.queryByText("Waiting for Dev agent's current step")).toBeNull();
+});
+
 test("a rejected message shows 'Not delivered: <reason>' and no Retry", async () => {
   stubChatApi({
     chat: () => page([mine(1, { state: "rejected", rejectReason: "the agent was terminated" })]),

@@ -113,6 +113,7 @@ export function ChatBody({
           messageId={messageId}
           pane={pane}
           agentName={agent?.displayName ?? `@${handle}`}
+          pendingNote={waitsNote}
           leaveWindow={leaveWindow}
         />
       </SpeakerProvider>
@@ -149,12 +150,15 @@ function Thread({
   messageId,
   pane,
   agentName,
+  pendingNote,
   leaveWindow,
 }: {
   agentRef: string;
   messageId: string | undefined;
   pane: PaneOptions | undefined;
   agentName: string;
+  /** Why your pending messages wait, when it isn't the agent's step (a human has its browser). */
+  pendingNote: string | undefined;
   leaveWindow(): void;
 }) {
   const chat = useChat(agentRef, { messageId });
@@ -344,6 +348,7 @@ function Thread({
               entry={e}
               agentRef={agentRef}
               agentName={agentName}
+              pendingNote={pendingNote}
               self={self}
               selfRef={selfRef}
               live={live.has(key)}
@@ -366,6 +371,7 @@ function Thread({
       live,
       agentRef,
       agentName,
+      pendingNote,
       self,
       selfRef,
       tabKey,
@@ -418,14 +424,15 @@ function Thread({
       next.set(entryKey(e), state);
       const was = before.get(entryKey(e));
       if (was === state || (was === undefined && state !== "pending")) continue;
-      if (state === "pending") note = `Waiting for ${agentName}'s current step.`;
+      if (state === "pending")
+        note = pendingNote ? `${pendingNote}.` : `Waiting for ${agentName}'s current step.`;
       else if (state === "rejected")
         note = e.rejectReason ? `Not delivered: ${e.rejectReason}` : "Not delivered.";
       else if (state === "delivered" && was === "pending") note = `Delivered to ${agentName}.`;
     }
     states.current = next;
     if (note) setStateNote(note);
-  }, [entries, agentName]);
+  }, [entries, agentName, pendingNote]);
 
   const speech = useMemo(() => {
     if (!seen) return 0;

@@ -486,6 +486,23 @@ test.each([
   expect(FakeWs.instances.length).toBe(before + 1);
 });
 
+test("Connecting… gets its spinner only after 200 ms (spec §8.2)", async () => {
+  vi.useFakeTimers();
+  setup(<Viewport.Frame />);
+  const frame = screen.getByRole("group", { name: "Dev's browser" });
+  const spinner = () => frame.querySelector("[data-connecting] svg");
+  expect(within(frame).getByText("Connecting…")).toBeInTheDocument();
+  expect(spinner()).toBeNull();
+  act(() => vi.advanceTimersByTime(199));
+  expect(spinner()).toBeNull();
+  act(() => vi.advanceTimersByTime(1));
+  expect(spinner()).not.toBeNull();
+  // The first frame replaces the line and its spinner.
+  serve(frameMessage(1));
+  await act(async () => {});
+  expect(within(frame).queryByText("Connecting…")).toBeNull();
+});
+
 const holding = { phase: "driving", driver: { ...ada, since: ago(60_000) }, you: "viewer" };
 const stopFailed = (background: object[]) => ({ type: "refused", code: "stop_failed", background });
 test.each([

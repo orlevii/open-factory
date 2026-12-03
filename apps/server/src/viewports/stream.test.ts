@@ -170,6 +170,37 @@ describe("openViewportStream for a Docker agent (the exec bridge)", () => {
     }
   });
 
+  it("a daemon that never answers is unreachable within the connect timeout", async () => {
+    const docker = dockerWith(true);
+    docker.findContainer = () => new Promise(() => {});
+    const started = Date.now();
+    await expect(openViewportStream(dockerTarget(docker), 35031)).rejects.toBeInstanceOf(
+      ViewportUnreachableError,
+    );
+    expect(Date.now() - started).toBeLessThan(4500);
+  });
+
+  it("an exec that arrives after the connect timeout is ended, and its bridge with it", async () => {
+    fake = await startFakeStream();
+    const docker = dockerWith(true);
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const execStream = docker.execStream.bind(docker);
+    docker.execStream = async (...args) => {
+      const exec = await execStream(...args);
+      await gate;
+      return exec;
+    };
+    await expect(openViewportStream(dockerTarget(docker), fake.port)).rejects.toBeInstanceOf(
+      ViewportUnreachableError,
+    );
+    expect(docker.live("c-box")).toHaveLength(1);
+    release();
+    await expect.poll(() => docker.live("c-box")).toHaveLength(0);
+  });
+
   it("an exec that fails is unreachable, and its message carries no port or container", async () => {
     const docker = dockerWith(true);
     docker.execError = new Error("exec of-agent-box 35031 failed");

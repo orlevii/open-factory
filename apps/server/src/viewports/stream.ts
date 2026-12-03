@@ -68,7 +68,7 @@ const statusOf = (err: unknown) => (err as { statusCode?: number } | null)?.stat
  * A Docker agent: `node -e VIEWPORT_BRIDGE <port>` exec'd in its container as `agent`, reaching the container's own
  * loopback. Only a running container is exec'd into; none (or a stopped one) is hibernated, and nothing is started.
  */
-const openDocker = async (
+const openDockerUnbounded = async (
   t: Extract<ViewportTarget, { runtime: "docker" }>,
   port: number,
 ): Promise<Duplex> => {
@@ -96,6 +96,32 @@ const openDocker = async (
     throw new ViewportUnreachableError();
   }
   return bridgeDuplex(exec, t.onStderr ?? (() => {}));
+};
+
+/**
+ * The Docker open within `CONNECT_TIMEOUT_MS`, as the local one: a daemon that doesn't answer is unreachable. A stream
+ * that arrives after that is destroyed (its stdin ends, so the bridge's socket ends before any upgrade).
+ */
+const openDocker = async (
+  t: Extract<ViewportTarget, { runtime: "docker" }>,
+  port: number,
+): Promise<Duplex> => {
+  const open = openDockerUnbounded(t, port);
+  let timer: NodeJS.Timeout | undefined;
+  const bound = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      open.then(
+        (late) => late.destroy(),
+        () => {},
+      );
+      reject(new ViewportUnreachableError());
+    }, CONNECT_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([open, bound]);
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 /**

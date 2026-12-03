@@ -723,9 +723,11 @@ export class AgentRuntime {
   /** S9 §10.3: a Stop crons waiting for the first moment the agent isn't busy; `by` is the human's `@handle`. */
   private stopCronsPending: { by: string } | undefined;
   private stopCheckQueued = false;
+  /**
+   * Notification turns owed: one per finished background task, paid by each task-notification turn end, zeroed by the
+   * 30 s bound. Viewport spec §5.3 also reads it as a self-started turn's `cause` (`task` while one is owed).
+   */
   private owedNotifications = 0;
-  /** Viewport spec §5.3: a background task finished since the last turn opened (a self-started turn's `cause`). */
-  private taskFinishedSinceTurn = false;
   /**
    * Viewport spec §5.2: Take over ended the barrier of a written command whose turn hadn't opened. Its late turn is the
    * factory's, not self-started: interrupted but not recorded. Consumed by the next turn (or an origin-less turn end).
@@ -1471,15 +1473,18 @@ export class AgentRuntime {
   }
 
   /**
-   * Viewport spec §5.3 (D33): what a self-started turn under a takeover is recorded as. `cron` when a cron is live and no
-   * task finished since the last turn, named only when exactly one is live (Claude's `turn_started` carries no input that
-   * names the cron); `task` after a task finished; else `unknown`.
+   * Viewport spec §5.3 (D33): what a self-started turn under a takeover is recorded as. `task` while a notification turn
+   * is owed (one per finished task, so two tasks that finish together make two `task` turns); else `cron` when a cron is
+   * live, named only when exactly one is (Claude's `turn_started` carries no input that names the cron); else `unknown`.
+   * A notification Claude never delivers as its own turn stays owed until the 30 s bound (`armOwedBound`), so a cron
+   * that fires within 30 s of the agent going idle then is recorded as `task`: the notice under-reports, never invents a
+   * cron.
    */
-  private selfStartedCause(taskFinished: boolean): {
+  private selfStartedCause(taskOwed: boolean): {
     cause: "cron" | "task" | "unknown";
     cron?: { id: string; humanSchedule: string };
   } {
-    if (taskFinished) return { cause: "task" };
+    if (taskOwed) return { cause: "task" };
     if (this.crons.size === 0) return { cause: "unknown" };
     const [only] = this.crons;
     if (this.crons.size !== 1 || !only) return { cause: "cron" };
@@ -3290,7 +3295,6 @@ export class AgentRuntime {
     this.clearProgressTimer();
     this.crons = new Map();
     this.owedNotifications = 0;
-    this.taskFinishedSinceTurn = false;
     this.rawAbandoned = false;
     this.clearOwedBound();
     this.lastActivityAt = Date.now();
@@ -3697,8 +3701,7 @@ export class AgentRuntime {
         // Viewport spec §5.3: a turn the factory wrote nothing for (no batch, not a command's late turn) is
         // self-started. Read before the state below is reset.
         const selfStarted = this.awaiting.length === 0 && !this.rawAbandoned;
-        const taskFinished = this.taskFinishedSinceTurn;
-        this.taskFinishedSinceTurn = false;
+        const taskOwed = this.owedNotifications > 0;
         this.rawAbandoned = false;
         this.clearOwedBound(); // the bound only runs while no turn is open
         this.openTurnId = await this.d.store.openTurn(this.agent.id, this.procCredentialId ?? null);
@@ -3720,7 +3723,7 @@ export class AgentRuntime {
           await this.append(this.openTurnId, {
             type: "viewport_turn_interrupted",
             by: t.by,
-            ...this.selfStartedCause(taskFinished),
+            ...this.selfStartedCause(taskOwed),
           });
         // I7 §9.2.1 step 2: the turn of a batch written before the cut restart began has started now.
         if (this.restartNowPending && !this.hold && !this.stopping) {
@@ -3860,7 +3863,6 @@ export class AgentRuntime {
         break;
       case "background_task_finished":
         this.owedNotifications += 1;
-        this.taskFinishedSinceTurn = true;
         this.armOwedBound();
         await this.append(this.openTurnId, e);
         break;
@@ -4052,7 +4054,6 @@ export class AgentRuntime {
     this.clearProgressTimer();
     this.crons = new Map();
     this.owedNotifications = 0;
-    this.taskFinishedSinceTurn = false;
     this.rawAbandoned = false;
     this.clearOwedBound();
     // Reset the in-memory state first, so the runtime can restart even if recording the exit fails (DB down).

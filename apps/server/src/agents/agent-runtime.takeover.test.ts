@@ -660,6 +660,57 @@ test("a task's notification turn opened while the takeover is still pausing is i
   expect(h.rt.live().status).toBe("paused");
 });
 
+test("when two tasks finish before the first notification turn opens, both notification turns are recorded as task", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.emit(ev.cron("c1", { humanSchedule: "every 5 minutes" }), ev.background(TWO_TASKS));
+  await h.rt.settled();
+  await take({ stopBackground: true });
+  h.driver.last.emit(ev.taskFinished("t1", "stopped"), ev.taskFinished("t2", "stopped"));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "held" });
+
+  for (let i = 0; i < 2; i++) {
+    h.driver.last.emit(ev.turn());
+    h.driver.last.emit(
+      ev.end({ terminalReason: "aborted_streaming", originKind: "task-notification" }),
+    );
+    await h.rt.settled();
+  }
+  h.driver.last.emit(ev.turn()); // both notifications delivered: the next one is the cron's
+  await h.rt.settled();
+
+  expect(interrupts()).toHaveLength(3);
+  expect(await interruptedRows()).toEqual([
+    { type: "viewport_turn_interrupted", cause: "task", by: BY },
+    { type: "viewport_turn_interrupted", cause: "task", by: BY },
+    {
+      type: "viewport_turn_interrupted",
+      cause: "cron",
+      by: BY,
+      cron: { id: "c1", humanSchedule: "every 5 minutes" },
+    },
+  ]);
+  expect(h.rt.live().status).toBe("paused");
+});
+
+test("a command written before the takeover that ends with no turn (a local one) leaves the next self-started turn recorded", async () => {
+  await h.makeRuntime();
+  await idle();
+  await h.rt.rawInput({ text: "/cost", userId: "u1", by: "<@or>" });
+  await h.rt.settled();
+  expect(await take()).toMatchObject({ phase: "held" });
+  h.driver.last.emit(ev.end({ command: "cost" })); // a local command: a turn end with no turn_started
+  await h.rt.settled();
+
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+  expect(interrupts()).toHaveLength(1);
+  expect(await interruptedRows()).toEqual([
+    { type: "viewport_turn_interrupted", cause: "unknown", by: BY },
+  ]);
+});
+
 test("the turn of a batch written before the takeover is interrupted but not recorded as self-started", async () => {
   await h.makeRuntime();
   await idle();

@@ -62,6 +62,17 @@ export const takeoverLiveSchema = z.object({
 });
 export type TakeoverLive = z.infer<typeof takeoverLiveSchema>;
 
+/**
+ * The agent's open handoff request (viewport spec §5.5, §6): who it asked and why. `reason` is the agent's own text:
+ * shown as plain text only (never markdown), and never in a push.
+ */
+export const handoffLiveSchema = z.object({
+  reason: z.string(),
+  to: z.object({ ref: z.string(), name: z.string() }),
+  at: z.string(),
+});
+export type HandoffLive = z.infer<typeof handoffLiveSchema>;
+
 /** Live fields shared by the agent summary and the `agent_status` frame. */
 export const agentLiveShape = {
   rateLimitedUntil: z.string().optional(),
@@ -79,6 +90,8 @@ export const agentLiveShape = {
   restartChanges: z.array(z.string()),
   /** A viewport takeover of the agent's browser (null or absent when none). */
   takeover: takeoverLiveSchema.nullable().optional(),
+  /** The open handoff request (null or absent when none). */
+  handoff: handoffLiveSchema.nullable().optional(),
   /** The browser the agent shares (null or absent when none); the port stays server-side. */
   viewport: z
     .object({ kind: z.literal("agent-browser") })

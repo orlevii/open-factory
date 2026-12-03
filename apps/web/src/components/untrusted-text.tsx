@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { codeTextClass } from "@/components/code-text";
 
 /** Bidi embeddings and isolates, zero-width and direction marks, tag characters, variation selectors, line and paragraph separators, Hangul fillers, soft hyphen, and C0/C1 controls other than tab and newline. */
@@ -139,3 +139,18 @@ export function UntrustedProse({ text }: { text: string }) {
     </span>
   );
 }
+
+/** Human- or agent-written text inside a line (a hand-back note, a cron schedule, a handoff reason): a `<bdi>`,
+ *  isolated from the line's direction and wrapping anywhere. Plain text only: pass agent text through
+ *  `visibleControls` (or use `UntrustedReason`) so a control character can't hide or reorder it. */
+export const Isolated = ({ children }: { children: ReactNode }) => (
+  <bdi dir="auto" className="[unicode-bidi:isolate] [overflow-wrap:anywhere]">
+    {children}
+  </bdi>
+);
+
+/** An agent's own words in a line (a handoff reason): plain, isolated, its controls shown as tokens; never
+ *  markdown or a link. */
+export const UntrustedReason = ({ text }: { text: string }) => (
+  <Isolated>{visibleControls(text)}</Isolated>
+);

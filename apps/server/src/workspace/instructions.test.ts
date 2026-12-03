@@ -585,9 +585,15 @@ test("the background notes need backgroundTasks or monitors: monitors alone keep
   expect(md).toContain("background tasks finished");
 });
 
-test("a local agent is told to share its browser; a Docker agent isn't (viewports are local-only for now)", () => {
-  const line =
-    "- Share your browser with `mcp__factory__register_viewport`, so people can watch it from your page.";
-  expect(build(input).split("\n")).toContain(line);
-  expect(build({ ...input, localRuntime: false })).not.toContain("register_viewport");
+test("a local agent is told to share its browser and how to ask for a person; a Docker agent isn't (viewports are local-only for now)", () => {
+  const lines = [
+    "- Share your browser with `mcp__factory__register_viewport`, so people can watch it from your page.",
+    "- When you need a human at the browser (a login, a 2FA code), call `mcp__factory__request_handoff` and end your turn.",
+  ];
+  const md = build(input).split("\n");
+  for (const line of lines) expect(md).toContain(line);
+  expect(md.indexOf(lines[1] as string)).toBe(md.indexOf(lines[0] as string) + 1);
+  const docker = build({ ...input, localRuntime: false });
+  expect(docker).not.toContain("register_viewport");
+  expect(docker).not.toContain("request_handoff");
 });

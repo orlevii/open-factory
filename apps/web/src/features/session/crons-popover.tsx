@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { browserZone } from "@/features/schedules/format";
 import { formatResetTime } from "./format";
-import type { StopCrons } from "./stop-crons";
+import { type StopCrons, stopWaitsFor } from "./stop-crons";
 
 const clip = (s: string) => (s.length > 60 ? `${s.slice(0, 60)}…` : s);
 const date = (iso: string) =>
@@ -46,7 +46,7 @@ export function CronsSegment({ agent, stop }: { agent: AgentSummary; stop: StopC
           className="text-muted-foreground underline-offset-4 hover:underline"
         >
           {n} {noun}
-          {agent.stopCronsPending && ` · stopping when @${agent.handle}'s current work finishes`}
+          {agent.stopCronsPending && ` · stopping when @${agent.handle}'s ${stopWaitsFor(agent)}`}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -71,7 +71,7 @@ export function CronsSegment({ agent, stop }: { agent: AgentSummary; stop: StopC
         </p>
         {agent.stopCronsPending ? (
           <p className="text-muted-foreground">
-            Stopping when @{agent.handle}'s current work finishes.
+            Stopping when @{agent.handle}'s {stopWaitsFor(agent)}.
           </p>
         ) : (
           <Button variant="ghost" className="justify-self-end" onClick={() => stop.openConfirm()}>

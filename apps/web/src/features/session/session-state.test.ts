@@ -227,6 +227,39 @@ test("an agent_status frame with a takeover sets it; one without it clears it", 
   expect(s.agent?.takeover ?? null).toBeNull();
 });
 
+test("an agent_status frame with a handoff request sets it; one without it clears it", () => {
+  const handoff = {
+    reason: "Log in to X",
+    to: { ref: "orref01", name: "Or" },
+    at: "2026-12-03T10:00:00.000Z",
+  };
+  let s = loadedLatest();
+  s = sessionReducer(
+    s,
+    frame({
+      type: "agent_status",
+      agent: refFor("dev"),
+      status: "idle",
+      turnOpen: false,
+      handoff,
+      ...noRestart,
+    }),
+  );
+  expect(s.agent?.handoff).toEqual(handoff);
+  // A spread keeps a field the frame leaves out: the reducer must clear it.
+  s = sessionReducer(
+    s,
+    frame({
+      type: "agent_status",
+      agent: refFor("dev"),
+      status: "idle",
+      turnOpen: false,
+      ...noRestart,
+    }),
+  );
+  expect(s.agent?.handoff ?? null).toBeNull();
+});
+
 test("an agent_status frame with a viewport sets it; one without it clears it", () => {
   const viewport = { kind: "agent-browser" as const };
   let s = loadedLatest();

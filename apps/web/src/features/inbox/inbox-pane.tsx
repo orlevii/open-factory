@@ -31,8 +31,16 @@ import { CommentBlock } from "@/features/tasks/comment-block";
 import { CommentComposer, type CommentComposerHandle } from "@/features/tasks/comment-composer";
 import { StatusLabel } from "@/features/tasks/status-label";
 import { INBOX_DWELL_MS, PREFETCH_REST_MS } from "@/lib/timing";
-import { chatRefOf, type InboxItem, inboxQueryOptions, useOpenItem, usePaneItem } from "./api";
+import {
+  chatRefOf,
+  type InboxItem,
+  inboxQueryOptions,
+  isFullWidthNotice,
+  useOpenItem,
+  usePaneItem,
+} from "./api";
 import { aboutOf } from "./credential-notice";
+import { HandoffPane } from "./handoff-pane";
 import { LoopHoldPane } from "./loop-hold-pane";
 
 /** Static plates where a pane body will be. */
@@ -397,6 +405,8 @@ function TaskContent({
 function PaneBody({ item }: { item: InboxItem }) {
   if (item.notice === "loop_held" && item.loopHold)
     return <LoopHoldPane item={item} hold={item.loopHold} />;
+  if (item.notice === "handoff_requested" && item.handoff)
+    return <HandoffPane item={item} handoff={item.handoff} />;
   const link = item.link;
   switch (link.kind) {
     case "session":
@@ -436,7 +446,7 @@ function PaneItem({
               {formatInboxTime(new Date(item.createdAt), new Date())}
             </time>
             <span className="ml-auto" />
-            {item.notice !== "loop_held" && <OpenLink item={item} />}
+            {!isFullWidthNotice(item) && <OpenLink item={item} />}
           </>
         )}
       </div>

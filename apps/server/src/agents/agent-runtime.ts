@@ -26,6 +26,7 @@ import {
   factoryZoneDefault,
   formatOffsetIso,
   type HandbackReason,
+  type HandoffLive,
   type HarnessEvent,
   type HarnessId,
   type LiveCron as LiveCronView,
@@ -54,6 +55,7 @@ import {
 } from "../runtime/docker/containers.ts";
 import { dockerStartError } from "../runtime/docker/errors.ts";
 import type { SlotPort, WakeReason } from "../supervisor/slots.ts";
+import type { HandoffPort, OpenHandoff } from "../viewports/handoffs.ts";
 import type { ViewportStore } from "../viewports/store.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import { BackgroundTasks } from "./background-tasks.ts";
@@ -107,6 +109,11 @@ export interface RuntimeDeps {
   store: EventStore;
   /** Archive and terminate clear the agent's registered viewport through it (viewport spec §3.3). */
   viewports?: Pick<ViewportStore, "clear">;
+  /**
+   * Viewport spec §6 (D38): the open handoff request, read when the runtime loads (the row is the one truth), and
+   * resolved by a hand-back, archive and terminate.
+   */
+  handoffs?: HandoffPort;
   bus: EventBus;
   /** The adapters: the driver, the binary paths and the resume check come from `harnesses.get(spec.harness.id)`. */
   harnesses: HarnessRegistry;
@@ -631,6 +638,11 @@ export class AgentRuntime {
   private takeover: TakeoverState | undefined;
   /** Viewport spec §3.3: whether the agent shares a browser (the port stays in the DB); loaded with the row. */
   private viewport: { kind: "agent-browser" } | null;
+  /**
+   * Viewport spec §5.1, §6 (D38): the agent's open handoff request, from its `handoff_requests` row: read at `init()`
+   * and kept by the handoff service (`handoffChanged`) after each commit, so a restart keeps the pin. It counts as busy.
+   */
+  private openHandoff: OpenHandoff | undefined;
   private readonly takeoverListeners = new Set<
     (s: TakeoverState | undefined, ended?: TakeoverEnded) => void
   >();
@@ -802,6 +814,7 @@ export class AgentRuntime {
       this.chatChanged(await this.d.store.rejectPending(this.agent.id));
       return;
     }
+    this.openHandoff = await this.d.handoffs?.open(this.agent.id);
     const pending = (await this.d.store.pendingQueue(this.agent.id)).map(entryOf);
     for (const e of pending) this.seen.add(e.row.id);
     // I9 §4.8, boot: pending member updates wait out their debounce again (the timer re-arms from the oldest, firing at
@@ -1359,7 +1372,10 @@ export class AgentRuntime {
         phase: "pausing",
         skipped: [],
         ...(t.device ? { device: t.device } : {}),
-        ...(t.requestId ? { requestId: t.requestId } : {}),
+        // The request this takeover answers: the one named, else the open one (viewport spec §6).
+        ...((t.requestId ?? this.openHandoff?.id)
+          ? { requestId: t.requestId ?? this.openHandoff?.id }
+          : {}),
       };
       const proc = this.proc;
       const recorded = !(t.stopBackground && this.liveProc() && this.nonAmbient() > 0);
@@ -1444,10 +1460,75 @@ export class AgentRuntime {
   /**
    * Viewport spec §5.6: archive and terminate end a takeover first, inside their own job, ahead of their `hibernated`
    * or `terminated` event: `viewport_handback{reason: agent_ended, by}`, with no notice, flush or wake (the agent gets
-   * its archive or terminate notices). A no-op without a takeover.
+   * its archive or terminate notices); a no-op without a takeover. Then the open handoff request, with or without a
+   * takeover, resolves as `agent_ended` (§6).
    */
-  private endTakeoverForEnd(by: string): Promise<void> {
-    return this.endTakeoverInJob({ by, reason: "agent_ended" });
+  private async endTakeoverForEnd(by: string): Promise<void> {
+    await this.endTakeoverInJob({ by, reason: "agent_ended" });
+    // With or without a takeover, the open request ends with the agent (viewport spec §5.6).
+    await this.resolveHandoff(by, "agent_ended");
+  }
+
+  /**
+   * Viewport spec §6.3: resolves the open handoff request through the service, which marks its Inbox item read and
+   * tells the runtime (`handoffChanged`). Asks the service even when none is known here: the row is the truth. A
+   * failure is logged and never holds a hand-back, archive or termination; the request then stays open.
+   */
+  private async resolveHandoff(by: string, resolution: "handed_back" | "agent_ended") {
+    if (!this.d.handoffs) return;
+    try {
+      await this.d.handoffs.resolveOpen(this.agent.id, { by, resolution });
+      this.openHandoff = undefined;
+    } catch (err) {
+      this.d.log.error({ err, agent: this.agent.handle }, "resolving the handoff request failed");
+    }
+  }
+
+  /**
+   * The handoff service, after each commit (viewport spec §6, D38): the agent's open request now, or none. Synchronous,
+   * so it can be called from inside one of this agent's jobs (a hand-back resolving the request): the warm timer is
+   * re-evaluated at once and the live status republished from a job of its own.
+   */
+  handoffChanged(open: OpenHandoff | undefined): void {
+    this.openHandoff = open;
+    this.updateWarmTimer();
+    void this.run(async () => this.publishStatus()).catch((err) =>
+      this.d.log.error({ err, agent: this.agent.handle }, "publishing the handoff change failed"),
+    );
+  }
+
+  /**
+   * `request_handoff` (viewport spec §6.1), in this agent's job: the service's writes and the `handoff_requested` event
+   * in one transaction (this job queue is the agent's only event writer), the event published after the commit.
+   * Refused `agent_ended` (nothing written) once the agent is archived or terminated: a request queued behind an
+   * archive's or a termination's stop would otherwise leave an open request on a dead agent. After the commit, still in
+   * the job, the runtime takes `opened(out)` as its open request (the busy pin, the live status): a stop queued behind
+   * it then resolves it, never the other way round.
+   */
+  recordHandoff<T>(
+    event: Extract<AnyEvent, { type: "handoff_requested" }>,
+    write: (tx: Tx) => Promise<T>,
+    opened?: (out: T) => OpenHandoff,
+  ): Promise<T> {
+    return this.run(async () => {
+      if (this.archived || this.terminated) throw new AgentEndedError(this.agent.handle);
+      const { out, dto } = await this.d.store.transaction(async (tx) => {
+        const out = await write(tx);
+        const dto = await this.append(this.openTurnId, event, tx);
+        return { out, dto };
+      });
+      this.d.bus.publish(this.agent.id, {
+        type: "session_event",
+        agent: this.agentRef,
+        event: dto,
+      });
+      if (opened) {
+        this.openHandoff = opened(out);
+        this.updateWarmTimer();
+        this.publishStatus();
+      }
+      return out;
+    });
   }
 
   /**
@@ -1585,7 +1666,10 @@ export class AgentRuntime {
       // Recorded as handed back, so the takeover ends regardless: a lost notice beats an agent held for good.
       this.d.log.error({ err, agent: this.agent.handle }, "hand-back notice failed");
     }
-    // The handoff request resolves here (spec §6.3, except on `cancelled`): PR 3.
+    // Spec §6.3: the open request resolves, except on `cancelled` (and `agent_ended`, which `endTakeoverForEnd`
+    // resolves with or without a takeover). A `stop_failed` close never comes here (D43): the request stays open.
+    if (e.reason !== "cancelled" && e.reason !== "agent_ended")
+      await this.resolveHandoff(e.by, "handed_back");
     this.clearStopTaskTimer();
     this.takeover = undefined;
     this.slots.takeoverEnded(this.agent.id); // a wake queued behind the takeover goes ahead
@@ -2868,6 +2952,7 @@ export class AgentRuntime {
     compacting?: boolean;
     takeover?: TakeoverLive;
     viewport?: { kind: "agent-browser" };
+    handoff?: HandoffLive;
   } {
     const pause = this.slots.pauseOf(this.agent.id);
     const t = this.takeover;
@@ -2885,6 +2970,15 @@ export class AgentRuntime {
           }
         : {}),
       ...(this.viewport ? { viewport: this.viewport } : {}),
+      ...(this.openHandoff
+        ? {
+            handoff: {
+              reason: this.openHandoff.reason,
+              to: this.openHandoff.to,
+              at: this.openHandoff.at,
+            },
+          }
+        : {}),
       turnOpen: Boolean(this.openTurnId),
       ...(this.openTurnId && this.turnStartedAt ? { turnStartedAt: this.turnStartedAt } : {}),
       compacting: this.compactInFlight,
@@ -2970,7 +3064,8 @@ export class AgentRuntime {
       Boolean(this.hold) ||
       this.nonAmbient() > 0 ||
       this.owedNotifications > 0 ||
-      this.takeover !== undefined // viewport spec §5.1: neither hibernated nor evicted while a human drives
+      this.takeover !== undefined || // viewport spec §5.1: neither hibernated nor evicted while a human drives
+      this.openHandoff !== undefined // §6 (D17, D38): nor while a human is on the way
     );
   }
 

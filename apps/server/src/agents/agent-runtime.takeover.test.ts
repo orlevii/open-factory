@@ -648,8 +648,8 @@ test("a stop and take over whose viewport_takeover append fails is refused and s
 });
 
 // A plain takeover pausing on tasks that started under it: begun mid-turn, the turn launched them before its interrupt.
-async function pausingOnTasks() {
-  await h.makeRuntime();
+async function pausingOnTasks(o: Parameters<typeof h.makeRuntime>[0] = {}) {
+  await h.makeRuntime(o);
   await openTurn();
   await take();
   h.driver.last.emit(ev.background(TWO_TASKS));
@@ -1900,4 +1900,77 @@ test("restart now of an errored agent is refused taken_over during a takeover", 
   await h.rt.settled();
   expect(h.driver.starts).toHaveLength(starts);
   expect(h.rt.live().errorKind).toBe("resume");
+});
+
+// ---------- Task 3.1: the open handoff request (viewport spec §6) ----------
+
+/** A handoff port over one open request, recording what the runtime resolves. */
+function openRequest() {
+  const resolved: { by: string; resolution: string }[] = [];
+  const open = {
+    id: "req-1",
+    reason: "Log in to X",
+    to: { ref: "orref01", name: "Or" },
+    at: new Date().toISOString(),
+  };
+  return {
+    resolved,
+    open,
+    port: {
+      open: async () => open,
+      resolveOpen: async (_agentId: string, o: { by: string; resolution: string }) => {
+        resolved.push(o);
+      },
+    },
+  };
+}
+
+test("a stop_failed hand-back leaves the handoff request open", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    const req = openRequest();
+    await pausingOnTasks({ handoffs: req.port });
+    expect(h.rt.live().handoff).toEqual({
+      reason: req.open.reason,
+      to: req.open.to,
+      at: req.open.at,
+    });
+    await take({ stopBackground: true });
+    await vi.advanceTimersByTimeAsync(10_500);
+    await h.rt.settled();
+
+    expect(h.rt.takenOver()).toBe(false);
+    // The closing row names the request, and it stays open: no takeover went ahead (D43).
+    expect(await takeoverRows()).toMatchObject([
+      { type: "viewport_takeover", by: BY, requestId: "req-1" },
+      { type: "viewport_handback", reason: "stop_failed", requestId: "req-1" },
+    ]);
+    expect(req.resolved).toEqual([]);
+    expect(h.rt.live().handoff).toMatchObject({ reason: "Log in to X" });
+    expect(h.rt.hibernatable()).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("archiving resolves the open request as agent_ended, with or without a takeover", async () => {
+  for (const taken of [false, true]) {
+    const req = openRequest();
+    await h.makeRuntime({ handoffs: req.port });
+    await idle();
+    if (taken) await take();
+    h.rt.markArchived(ENDER);
+    await h.rt.stop();
+    await h.rt.settled();
+    expect(req.resolved).toEqual([{ by: ENDER, resolution: "agent_ended" }]);
+  }
+});
+
+test("terminating resolves the open request as agent_ended", async () => {
+  const req = openRequest();
+  await h.makeRuntime({ handoffs: req.port });
+  h.rt.markTerminated({ committed: true });
+  await h.rt.terminateStop(ENDER);
+  await h.rt.settled();
+  expect(req.resolved).toEqual([{ by: ENDER, resolution: "agent_ended" }]);
 });

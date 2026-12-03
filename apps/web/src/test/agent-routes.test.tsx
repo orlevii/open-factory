@@ -4,7 +4,6 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readViewPosition, writeViewPosition } from "@/features/agents/view-memory";
-import { hasThreeViews } from "@/features/agents/view-switch";
 import { FakeWs, lastWs, stubViewportGlobals } from "@/features/viewport/testing/fake-ws";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
@@ -334,17 +333,39 @@ test("three views show with a takeover alone, without a viewport", async () => {
   ).toEqual(["Chat", "Session", "Browser"]);
 });
 
-// PR 3: `handoff` joins the shared schema (the detail's parse strips it today); then this becomes a route
-// test like the takeover's above.
-test("an open handoff request alone gives three views", () => {
-  const none = { viewport: null, takeover: null };
-  expect(hasThreeViews(none, "chat")).toBe(false);
-  const handoff = {
-    to: { ref: "ada", name: "Ada Lovelace" },
-    reason: "Log in",
-    at: "2026-12-03T14:32:00Z",
-  };
-  expect(hasThreeViews({ ...none, handoff } as typeof none, "chat")).toBe(true);
+const openRequest = () => ({
+  reason: "Log in to X",
+  to: { ref: alice.user.ref, name: alice.user.name },
+  at: new Date().toISOString(),
+});
+
+test("three views show with an open handoff request alone, without a viewport", async () => {
+  over = { handoff: openRequest() };
+  const banner = () => screen.getByRole("banner");
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const views = await waitFor(() => within(banner()).getByRole("navigation", { name: "Views" }));
+  expect(
+    within(views)
+      .getAllByRole("link")
+      .map((l) => l.textContent),
+  ).toEqual(["Chat", "Session", "Browser"]);
+});
+
+test("the Browser view shows the request line above the strip", async () => {
+  over = { viewport: { kind: "agent-browser" }, handoff: openRequest() };
+  renderApp(`/agents/${refFor("dev")}/browser`, alice);
+  const reason = await screen.findByText("“Log in to X”");
+  const strip = await screen.findByRole("region", { name: "Browser control" });
+  expect(reason.closest("p")).toHaveTextContent(/asked you · \d\d:\d\d: “Log in to X”$/);
+  // Above the strip, in document order.
+  expect(reason.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+});
+
+test("without a shared browser the Browser view still shows an open request", async () => {
+  over = { viewport: null, handoff: openRequest() };
+  renderApp(`/agents/${refFor("dev")}/browser`, alice);
+  expect(await screen.findByText("“Log in to X”")).toBeInTheDocument();
+  expect(screen.getByText(/hasn't shared a browser/)).toBeInTheDocument();
 });
 
 test("a status frame with a viewport brings the three views and the Browser, without a refetch; one without it takes them away", async () => {

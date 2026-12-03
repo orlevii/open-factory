@@ -25,6 +25,8 @@ Open the agent's page and switch to the Browser view. Everyone signed in can wat
 - The takeover also ends by itself after 10 minutes without input, or when the driver's connection has been gone for 2 minutes. The agent is told which.
 - If the factory restarts during a takeover, the takeover ends and the agent is told.
 
+An agent that needs a person at its browser calls `request_handoff` and ends its turn. The request goes to the person it names, or by default to the first person up its reporting line, as an Inbox item, and is resolved on hand back. Cancelling a takeover leaves the request open. An agent has one open request at a time: a new one replaces the old, whose Inbox item is marked read. Like registering a browser, requesting a handoff is for local agents only for now. While a request is open the agent doesn't hibernate, and Stop crons waits for the hand-back.
+
 ## Crons while paused
 
 A session cron that fires while a person has the browser is skipped, not replayed. So is any other turn the factory didn't start, such as a background task finishing. When the agent wakes, its notice lists what it skipped, so it can catch up. Messages, wakes, scheduled messages and task messages are not skipped. They are held and delivered after the notice.

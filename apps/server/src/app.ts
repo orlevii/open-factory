@@ -51,6 +51,7 @@ import { AgentTokens } from "./mcp/tokens.ts";
 import { listPeersTool } from "./mcp/tools/list-peers.ts";
 import { type OrgToolDeps, orgTools } from "./mcp/tools/org-tools.ts";
 import { registerViewportTool } from "./mcp/tools/register-viewport.ts";
+import { requestHandoffTool } from "./mcp/tools/request-handoff.ts";
 import { restartAgentTool } from "./mcp/tools/restart-agent.ts";
 import { scheduleTools } from "./mcp/tools/schedule-tools.ts";
 import { sendCommandTool } from "./mcp/tools/send-command.ts";
@@ -120,6 +121,7 @@ import { UsageService } from "./usage/usage-service.ts";
 import { InviteService } from "./users/invites.ts";
 import { UserAdminService } from "./users/user-admin.ts";
 import { FACTORY_VERSION } from "./version.ts";
+import { HandoffService } from "./viewports/handoffs.ts";
 import { viewportRoutes } from "./viewports/route.ts";
 import { ViewportStore } from "./viewports/store.ts";
 import { KeyedMutex } from "./workspace/lock.ts";
@@ -366,9 +368,20 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     memberUpdateDebounceMs: settings.memberUpdateDebounceMs,
   });
   const viewports = new ViewportStore(deps.db, (ref) => configStore.runtimeOf(ref));
+  const taskStore = new TaskStore({ db: deps.db, clock: () => store.clock() });
+  // Viewport spec §6: the runtimes read and resolve each agent's open request through it (built lazily, after them).
+  const handoffs = new HandoffService({
+    db: deps.db,
+    store,
+    bus,
+    viewports,
+    tasks: taskStore,
+    runtimes: () => runtimes,
+  });
   const runtimes = new AgentRuntimes({
     store,
     viewports,
+    handoffs,
     configs: configStore,
     bus,
     prepareStart,
@@ -627,7 +640,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     publishPrincipal: publishPrincipalFrame,
   });
   app.decorate("terminator", terminator);
-  const taskStore = new TaskStore({ db: deps.db, clock: () => store.clock() });
   const tasks = new TaskService({
     db: deps.db,
     store,
@@ -788,6 +800,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       tokens,
       store,
       viewports,
+      handoffs,
       router,
       neighborhood,
       runtimes,
@@ -827,6 +840,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       containers,
       supervisor: runtimes.supervisor,
       runtimes,
+      handoffs,
       forward: (f) => router.forward(f),
       log: app.log,
     });
@@ -868,6 +882,7 @@ async function listenForAgents(
     tokens: AgentTokens;
     store: EventStore;
     viewports: ViewportStore;
+    handoffs: HandoffService;
     router: Router;
     neighborhood: Neighborhood;
     runtimes: AgentRuntimes;
@@ -946,6 +961,7 @@ async function listenForAgents(
           viewports: d.viewports,
           runtimes: d.runtimes,
         }),
+        requestHandoffTool({ caller, handoffs: d.handoffs }),
         listPeersTool({
           neighborhood: d.neighborhood,
           statusOf: (a) => d.runtimes.statusOf(a),

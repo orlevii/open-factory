@@ -16,6 +16,7 @@ import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts
 import type { ProcessJournal } from "../runtime/local/journal.ts";
 import type { WakeReason } from "../supervisor/slots.ts";
 import { Supervisor } from "../supervisor/supervisor.ts";
+import type { HandoffPort } from "../viewports/handoffs.ts";
 import type { ViewportStore } from "../viewports/store.ts";
 import {
   AgentRuntime,
@@ -36,6 +37,8 @@ export interface RuntimesDeps {
   store: EventStore;
   /** Archive and terminate clear an agent's viewport through it. */
   viewports?: Pick<ViewportStore, "clear">;
+  /** Viewport spec §6 (D38): each runtime reads its open handoff request at load, and resolves it. */
+  handoffs?: HandoffPort;
   /** The runtime of record (agent.yaml's `runtime`), read when a runtime loads and for the next start's checks. */
   configs: Pick<AgentConfigStore, "runtimeOf">;
   bus: EventBus;
@@ -149,7 +152,7 @@ function terminationStuck(
 export type LiveFields = ReturnType<AgentRuntime["live"]>;
 
 export class AgentRuntimes {
-  private readonly byId = new Map<string, Promise<AgentRuntime>>();
+  private readonly inits = new Map<string, Promise<AgentRuntime>>();
   /** The runtimes whose init finished: the Supervisor's synchronous view. */
   private readonly loaded = new Map<string, AgentRuntime>();
   /** The one owner of the running set; every runtime starts through it. */
@@ -202,10 +205,15 @@ export class AgentRuntimes {
 
   /** `byRef` by id: the runtime, created and initialised on first use. */
   async load(agentId: string): Promise<AgentRuntime | undefined> {
-    const loaded = this.byId.get(agentId);
+    const loaded = this.inits.get(agentId);
     if (loaded) return loaded;
     const row = await this.d.store.agentById(agentId);
     return row ? this.runtimeOf(row) : undefined;
+  }
+
+  /** A runtime whose init finished, synchronously (the handoff service's `handoffChanged`); never creates one. */
+  byId(agentId: string): AgentRuntime | undefined {
+    return this.loaded.get(agentId);
   }
 
   /** The runtime of record of the agent with this ref (agent.yaml's `runtime`; unknown when it can't be read). */
@@ -214,20 +222,20 @@ export class AgentRuntimes {
   }
 
   private runtimeOf(row: AgentRecord): Promise<AgentRuntime> {
-    let rt = this.byId.get(row.id);
+    let rt = this.inits.get(row.id);
     if (!rt) {
       const pending: Promise<AgentRuntime> = this.d.configs
         .runtimeOf(row.ref)
         .then((recorded) => this.create(row, recorded))
         .then((runtime) => {
-          if (this.byId.get(row.id) === pending) this.loaded.set(row.id, runtime);
+          if (this.inits.get(row.id) === pending) this.loaded.set(row.id, runtime);
           return runtime;
         });
       rt = pending;
-      this.byId.set(row.id, pending);
+      this.inits.set(row.id, pending);
       // Evict a failed init (e.g. a DB blip) so a later lookup retries instead of failing forever.
       pending.catch(() => {
-        if (this.byId.get(row.id) === pending) this.byId.delete(row.id);
+        if (this.inits.get(row.id) === pending) this.inits.delete(row.id);
       });
     }
     return rt;
@@ -240,6 +248,7 @@ export class AgentRuntimes {
       runtime: recorded,
       store: this.d.store,
       ...(this.d.viewports ? { viewports: this.d.viewports } : {}),
+      ...(this.d.handoffs ? { handoffs: this.d.handoffs } : {}),
       bus: this.d.bus,
       harnesses: this.d.harnesses,
       // I2 §6.2: every start reads its spawner's running config through here, so no wiring can leave it out.
@@ -430,7 +439,7 @@ export class AgentRuntimes {
 
   /** The runtime if it already exists. Never creates one. */
   async get(agentId: string): Promise<AgentRuntime | undefined> {
-    return this.byId.get(agentId)?.catch(() => undefined);
+    return this.inits.get(agentId)?.catch(() => undefined);
   }
 
   /**
@@ -613,7 +622,7 @@ export class AgentRuntimes {
 
   /** Every runtime whose init succeeded, once every init in flight has settled. */
   private async all(): Promise<AgentRuntime[]> {
-    const inits = await Promise.allSettled(this.byId.values());
+    const inits = await Promise.allSettled(this.inits.values());
     return inits.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
   }
 }

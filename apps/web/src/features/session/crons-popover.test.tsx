@@ -131,6 +131,20 @@ test("while the stop is pending the segment says so and the popover has no Stop 
   expect(within(pop).queryByRole("button", { name: /^Stop/ })).toBeNull();
 });
 
+test("with an open handoff request or a takeover, the pending stop also waits for the hand-back", async () => {
+  const handoff = { reason: "Log in", to: { ref: "me", name: "Or" }, at: new Date().toISOString() };
+  strip({ stopCronsPending: true, handoff });
+  const btn = await screen.findByRole("button", { name: "2 crons: show and stop" });
+  expect(btn.textContent).toBe(
+    "2 crons · stopping when @dev's current work finishes and its browser is handed back",
+  );
+  await userEvent.setup().click(btn);
+  const pop = await screen.findByRole("dialog", { name: "Crons in this session" });
+  expect(pop.textContent).toContain(
+    "Stopping when @dev's current work finishes and its browser is handed back.",
+  );
+});
+
 test("Stop closes the popover, opens the confirmation with Cancel focused, then stops and announces it", async () => {
   const api = mockApi({
     [`POST /api/agents/${refFor("dev")}/stop-crons`]: () => json({ status: "stopped" }),

@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   atPhrase,
   formatBytes,
+  formatClockTime,
   formatDay,
   formatDuration,
   formatDurationShort,
@@ -81,3 +82,14 @@ test.each([
   [42_000, "42s"],
   [3_780_000, "1h 03m"],
 ])("formatDurationShort %i -> %s", (ms, text) => expect(formatDurationShort(ms)).toBe(text));
+
+test("formatClockTime today is hand-padded 24h HH:MM, independent of locale", () => {
+  const now = new Date(2026, 11, 3, 12, 0);
+  for (const [h, m, want] of [
+    [0, 5, "00:05"],
+    [9, 3, "09:03"],
+    [23, 59, "23:59"],
+  ] as const) {
+    expect(formatClockTime(new Date(2026, 11, 3, h, m).toISOString(), now)).toBe(want);
+  }
+});

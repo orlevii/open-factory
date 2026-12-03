@@ -2,6 +2,7 @@ import type { AnyEvent, FactoryEvent, SubagentProgress } from "@open-factory/sha
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
+import { Isolated, UntrustedReason } from "@/components/untrusted-text";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { LocalRuntimeWhy } from "./agent-details";
@@ -98,13 +99,6 @@ export function footerText(row: Extract<Row, { kind: "turn_footer" }>): string {
 function heldFor(from: string, to: string): string {
   return formatDurationShort(new Date(to).getTime() - new Date(from).getTime());
 }
-
-/** Human-written text (a hand-back note, a cron schedule): isolated from the row's direction and wrapping anywhere. */
-const Isolated = ({ children }: { children: ReactNode }) => (
-  <bdi dir="auto" className="[unicode-bidi:isolate] [overflow-wrap:anywhere]">
-    {children}
-  </bdi>
-);
 
 /** Why an automatic hand-back ended the driver's turn (viewport spec §7). The row can't tell a terminated
  *  agent from an archived one, so agent_ended stays general. */
@@ -290,6 +284,13 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
       );
     case "viewport_registered":
       return "Shared its browser";
+    case "handoff_requested":
+      // The reason is the agent's own text: plain, bidi-isolated, controls as tokens, never markdown (viewport spec §7).
+      return (
+        <>
+          Asked <Actor by={e.to} /> to take over its browser: <UntrustedReason text={e.reason} />
+        </>
+      );
     case "viewport_driver_moved":
       return (
         <>

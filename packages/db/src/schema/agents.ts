@@ -241,6 +241,8 @@ export const messages = pgTable(
     state: text("state").notNull().default("pending"),
     // Loop guard: the open loop hold this message is parked under (state 'loop_held').
     loopHoldId: text("loop_hold_id").references((): AnyPgColumn => loopHolds.id),
+    // Viewport spec §6.2: the handoff request a `handoff_requested` notice is about (like `loop_hold_id`).
+    handoffRequestId: text("handoff_request_id").references((): AnyPgColumn => handoffRequests.id),
     deliveredTurnId: text("delivered_turn_id").references(() => turns.id, { onDelete: "set null" }),
     // S8: task messages. (task_id, comment_id) is a composite foreign key to task_comments, added in SQL.
     taskId: text("task_id").references((): AnyPgColumn => tasks.id),
@@ -281,8 +283,51 @@ export const messages = pgTable(
     // I8: Resume's flip and the inbox's hold counts look rows up by hold.
     index("messages_loop_hold_idx").on(t.loopHoldId).where(sql`${t.loopHoldId} is not null`),
     check("messages_recipients", sql`${t.kind} <> 'message' OR ${t.recipientIds} IS NOT NULL`),
+    check(
+      "messages_handoff_request",
+      sql`${t.handoffRequestId} IS NULL OR (${t.kind} = 'system' AND ${t.notice} = 'handoff_requested')`,
+    ),
   ],
 );
+
+/**
+ * Viewport spec §6.2: an agent asks a human to take over its browser (`request_handoff`). At most one open request per
+ * agent; a new one resolves the old as `replaced`, a hand-back as `handed_back` (never a cancelled or `stop_failed`
+ * one), archive and terminate as `agent_ended`. `reason` is the agent's own text: shown as plain text only, never in a
+ * push. The open row is the one truth for the runtime's busy pin (D38).
+ */
+export const handoffRequests = pgTable(
+  "handoff_requests",
+  {
+    id: text("id").primaryKey(),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reason: text("reason").notNull(),
+    /** The Inbox item's message; set in the request's transaction, right after the insert. */
+    messageId: text("message_id").references((): AnyPgColumn => messages.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    /** The principal who resolved it (the replacing agent, the human who handed back); null for the factory. */
+    resolvedBy: text("resolved_by").references(() => principals.id),
+    resolution: text("resolution"),
+  },
+  (t) => [
+    uniqueIndex("handoff_requests_open_unique").on(t.agentId).where(sql`${t.resolvedAt} is null`),
+    check(
+      "handoff_requests_resolution",
+      sql`${t.resolution} IS NULL OR ${t.resolution} IN ('handed_back','replaced','agent_ended')`,
+    ),
+    check("handoff_requests_resolved", sql`(${t.resolvedAt} IS NULL) = (${t.resolution} IS NULL)`),
+    check("handoff_requests_reason", sql`char_length(${t.reason}) BETWEEN 1 AND 500`),
+  ],
+);
+export type HandoffRequestRow = typeof handoffRequests.$inferSelect;
 
 /** Loop guard: a held agent pair. At most one open hold per pair; resuming sets resumedAt. */
 export const loopHolds = pgTable(

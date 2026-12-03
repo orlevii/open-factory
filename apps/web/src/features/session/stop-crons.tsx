@@ -18,6 +18,14 @@ export type StopCrons = {
   returnFocus(): void;
 };
 
+/** What a pending Stop crons waits for: the agent's current work, and while a person is on the way to its browser
+ *  or has it (an open handoff request, a takeover: both count as busy, viewport spec §5.1), the hand-back too. */
+export function stopWaitsFor(agent: Pick<AgentSummary, "handoff" | "takeover">): string {
+  return agent.handoff || agent.takeover
+    ? "current work finishes and its browser is handed back"
+    : "current work finishes";
+}
+
 /** The Stop crons state, held by the session view (U2 §8.4): Agent details' segment and the ⋯ menu
  *  open it, and both can unmount while the dialog and outcome must not. `undefined` until the
  *  session has an agent. */
@@ -72,7 +80,7 @@ export function useStopCrons(agent: AgentSummary | undefined): StopCrons {
           text:
             r.status === "stopped"
               ? `Stopped @${agent.handle}'s crons.`
-              : `@${agent.handle}'s crons stop when its current work finishes.`,
+              : `@${agent.handle}'s crons stop when its ${stopWaitsFor(agent)}.`,
         });
       } catch (e) {
         // The crons ended, or are ending, meanwhile: the goal is met.

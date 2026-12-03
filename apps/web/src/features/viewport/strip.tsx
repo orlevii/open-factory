@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSelfRef } from "@/lib/session";
 import { holdsKeys } from "./frame";
 import { StripHandBack } from "./hand-back-form";
 import { StopConfirm, type StopFrom, useLiveTasks } from "./stop-confirm";
@@ -12,13 +13,7 @@ import {
   StripPausing,
   StripWatching,
 } from "./strip-states";
-import {
-  agentName,
-  onLocalClock,
-  useSelfRef,
-  useViewport,
-  type ViewportState,
-} from "./viewport-context";
+import { agentName, onLocalClock, useViewport, type ViewportState } from "./viewport-context";
 
 /** The one state the strip shows; each is its own component (explicit variants, no boolean props). */
 export type StripVariant =

@@ -29,7 +29,7 @@ export const otherViews = (view: AgentView) => ORDER.filter((v) => v !== view).m
 /** Whether the header offers three views: the agent shares a browser, has an open handoff request or is
  *  taken over (viewport spec §8.1). The Browser view itself always shows the three, so it has a way back. */
 export const hasThreeViews = (
-  agent: Pick<AgentSummary, "viewport" | "takeover">,
+  agent: Pick<AgentSummary, "viewport" | "takeover" | "handoff">,
   view: AgentView,
 ): boolean =>
   view === "browser" ||

@@ -329,4 +329,23 @@ export class TaskStore {
       select id from up where exists (select 1 from agents m where m.id = up.id) order by depth`);
     return (r as unknown as { id: string }[]).map((x) => x.id);
   }
+
+  /**
+   * Viewport spec §6.1: the user id of the first human on the agent's `reports_to` chain, nearest first, skipping a
+   * disabled user (in the caller's transaction). Null when there is none. A human ends the chain (it reports to no
+   * one), so a disabled first human leaves none. The walk stops after 32 hops, so a `reports_to` cycle among agents
+   * (the depth makes each row new, so `union` never dedupes it) ends with none instead of recursing for ever.
+   */
+  async firstHumanUp(tx: Exec, agentId: string): Promise<string | null> {
+    const r = await tx.execute(sql`
+      with recursive up(id, depth) as (
+        select reports_to, 1 from agents where id = ${agentId}
+        union
+        select a.reports_to, up.depth + 1 from up join agents a on a.id = up.id where up.depth < 32)
+      select up.id from up
+        join principals p on p.id = up.id and p.kind = 'human'
+        join users u on u.id = up.id and u.disabled_at is null
+      order by up.depth limit 1`);
+    return (r as unknown as { id: string }[])[0]?.id ?? null;
+  }
 }

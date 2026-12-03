@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createInputQueue } from "./desktop-input";
 import { KeyboardField } from "./keyboard-toggle";
 import { mapPoint } from "./map-point";
-import { useZoom } from "./use-zoom";
-import { useViewport } from "./viewport-context";
+import { useViewport, useZoom } from "./viewport-context";
 
 /**
  * Phone input on the frame (spec §8.3, design 3 and 14, amendment E), while this window drives:
@@ -12,13 +11,17 @@ import { useViewport } from "./viewport-context";
  *   the double-tap window first, so a double-tap never also clicks.
  * - **Double-tap**: toggles the local zoom, fit ↔ 2.5x at the tapped point. It is never sent.
  * - **Drag**: at fit, `mouse{wheel}` at the grab point, tracking the finger 1:1 (box pixels over the
- *   fit become frame pixels, as a desktop wheel's pixels already are); zoomed, it pans the local view
- *   and sends nothing.
+ *   fit become frame pixels, as a desktop wheel's pixels already are), summed into one wheel per
+ *   animation frame and flushed when the finger lifts; zoomed, it pans the local view and sends nothing.
  * - **Long press** (no movement for 500ms) does nothing: no remote right-click, no local menu.
  * - **Pinch and every multi-finger touch** are ignored until all fingers lift (continuous pinch is a
  *   follow-up, §13). `touch-action: none` on the frame keeps the page from zooming or scrolling.
  * - **Cancel**: a cancelled touch sends nothing. A tap's press and release go together, so no remote
  *   button is ever left down.
+ *
+ * The zoom is the provider's (`useZoom`), shared with the strip's Zoom toggle; a resized box keeps it,
+ * pulled back inside the image. Unmounting (leaving the Browser view) forgets what was still queued and
+ * puts the zoom back to fit, as the new canvas will be.
  *
  * The touch end's default is prevented, so no emulated mouse events follow (the desktop listeners would
  * click again, and a tap would take focus from the keyboard's field and drop the keyboard).
@@ -48,8 +51,7 @@ export function TouchInput() {
   const live = useRef({ driving, send: actions.send, notify: actions.notify });
   live.current = { driving, send: actions.send, notify: actions.notify };
   const [queue] = useState(() => createInputQueue(live));
-  const zoom = useZoom();
-  const { toggleAt, panBy, reset, ref: zoomRef } = zoom;
+  const { toggleAt, panBy, reset, reclamp, ref: zoomRef } = useZoom();
   const { boxRef, frameRef } = meta;
   /** Drops the gesture in progress and a tap still waiting: set by the listeners' effect. */
   const forget = useRef<() => void>(undefined);
@@ -62,6 +64,24 @@ export function TouchInput() {
     reset();
   }, [driving, queue, reset]);
 
+  // Gone with the frame: a paste still draining stops, and the zoom (on a canvas that goes too) is reset.
+  useEffect(
+    () => () => {
+      queue.forget();
+      reset();
+    },
+    [queue, reset],
+  );
+
+  // A resized box (a rotated phone, the keyboard coming up) keeps the zoom, pulled back inside the image.
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => reclamp());
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [boxRef, reclamp]);
+
   useEffect(() => {
     const box = boxRef.current;
     const canvas = frameRef.current;
@@ -71,6 +91,10 @@ export function TouchInput() {
     let ignored = false;
     let lastTap: { x: number; y: number; at: number } | null = null;
     let pendingTap: ReturnType<typeof setTimeout> | null = null;
+    /** The drag's wheel still to send: its deltas summed until the next animation frame. */
+    let wheel: { x: number; y: number; deltaX: number; deltaY: number } | null = null;
+    let frameAsked = false;
+    let raf: number | null = null;
 
     const frame = () => ({ width: canvas.width, height: canvas.height });
     const point = (x: number, y: number) =>
@@ -87,6 +111,30 @@ export function TouchInput() {
     const cancelTap = () => {
       if (pendingTap !== null) clearTimeout(pendingTap);
       pendingTap = null;
+    };
+    const flushWheel = () => {
+      const w = wheel;
+      wheel = null;
+      if (!w || !live.current.driving) return;
+      queue.send({
+        type: "mouse",
+        event: "wheel",
+        x: w.x,
+        y: w.y,
+        deltaX: clampCoord(w.deltaX),
+        deltaY: clampCoord(w.deltaY),
+      });
+    };
+    const onFrame = () => {
+      frameAsked = false;
+      raf = null;
+      flushWheel();
+    };
+    const dropWheel = () => {
+      wheel = null;
+      frameAsked = false;
+      if (raf !== null) cancelAnimationFrame(raf);
+      raf = null;
     };
 
     const onStart = (e: TouchEvent) => {
@@ -125,14 +173,14 @@ export function TouchInput() {
       const f = fit();
       if (!at || !(f > 0)) return;
       // The finger moves the page with it: up scrolls down.
-      queue.send({
-        type: "mouse",
-        event: "wheel",
-        x: at.x,
-        y: at.y,
-        deltaX: clampCoord(-dx / f),
-        deltaY: clampCoord(-dy / f),
-      });
+      if (wheel) {
+        wheel.deltaX -= dx / f;
+        wheel.deltaY -= dy / f;
+      } else wheel = { x: at.x, y: at.y, deltaX: -dx / f, deltaY: -dy / f };
+      if (!frameAsked) {
+        frameAsked = true;
+        raf = requestAnimationFrame(onFrame);
+      }
     };
     const onEnd = (e: TouchEvent) => {
       if (!live.current.driving) return;
@@ -143,6 +191,13 @@ export function TouchInput() {
       }
       const gesture = g;
       g = null;
+      if (wheel) {
+        // The rest of the drag goes now, not a frame after the finger lifted.
+        if (raf !== null) cancelAnimationFrame(raf);
+        raf = null;
+        frameAsked = false;
+        flushWheel();
+      }
       if (!gesture || gesture.dragging) return;
       const now = Date.now();
       if (now - gesture.at >= LONG_PRESS_MS) return;
@@ -180,6 +235,7 @@ export function TouchInput() {
       ignored = false;
       lastTap = null;
       cancelTap();
+      dropWheel();
     };
 
     box.addEventListener("touchstart", onStart, { passive: true });

@@ -7,6 +7,7 @@ import type {
 import { createContext, type ReactNode, type RefObject, useContext, useMemo, useRef } from "react";
 import type { z } from "zod";
 import { useViewportSocket } from "./use-viewport-socket";
+import { useZoomState, type Zoom } from "./use-zoom";
 
 export type ViewportSource = "connecting" | "live" | "stopped" | "unreachable" | "reconnecting";
 
@@ -106,6 +107,16 @@ export function useViewport(): ViewportContextValue {
   return v;
 }
 
+const ZoomContext = createContext<Zoom | null>(null);
+
+/** The frame's local phone zoom (`useZoomState`), one per provider: the strip's Zoom toggle and the
+ *  frame's touches share it. Its own context, so a zoom re-renders only the parts that read it. */
+export function useZoom(): Zoom {
+  const z = useContext(ZoomContext);
+  if (!z) throw new Error("Viewport parts must be inside a Viewport.Provider");
+  return z;
+}
+
 /** The viewport when inside a provider, else null: for parts that live outside the Browser view (the
  *  header's live line) and also render where no agent layout is mounted. */
 export function useViewportOptional(): ViewportContextValue | null {
@@ -143,5 +154,10 @@ export function ViewportProvider({
     [ref, name],
   );
   const value = useMemo(() => ({ state, actions, meta }), [state, actions, meta]);
-  return <ViewportContext.Provider value={value}>{children}</ViewportContext.Provider>;
+  const zoom = useZoomState(boxRef, frameRef);
+  return (
+    <ViewportContext.Provider value={value}>
+      <ZoomContext.Provider value={zoom}>{children}</ZoomContext.Provider>
+    </ViewportContext.Provider>
+  );
 }

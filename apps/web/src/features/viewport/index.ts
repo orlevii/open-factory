@@ -4,6 +4,7 @@ import { KeyboardToggle } from "./keyboard-toggle";
 import { PageLine } from "./page-line";
 import { Strip } from "./strip";
 import { useViewport, ViewportProvider } from "./viewport-context";
+import { ZoomToggle } from "./zoom-toggle";
 
 /** The viewport's compound parts; each reads the provider's context. */
 export const Viewport = {
@@ -12,6 +13,7 @@ export const Viewport = {
   PageLine,
   Strip,
   Keyboard: KeyboardToggle,
+  Zoom: ZoomToggle,
   Help: HelpLine,
   useViewport,
 };

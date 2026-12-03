@@ -1,7 +1,6 @@
 import { useAgentSummary } from "@/features/agents/use-agent-summary";
 import { Frame } from "./frame";
 import { HelpLine } from "./help-line";
-import { KeyboardToggle } from "./keyboard-toggle";
 import { PageLine } from "./page-line";
 import { handoffOf, RequestLine } from "./request-line";
 import { Strip } from "./strip";
@@ -21,7 +20,6 @@ export function BrowserView({ agentRef }: { agentRef: string }) {
       <PageLine />
       <RequestLine agentName={agent.displayName} handoff={handoffOf(agent)} />
       <Strip />
-      <KeyboardToggle />
       <HelpPlacement />
       <div className="overflow-hidden rounded-lg border border-border bg-sidebar">
         <Frame />

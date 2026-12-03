@@ -6,9 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import { formatTime } from "@/features/session/format";
+import { useMedia } from "@/lib/breakpoints";
 import { handBackId, keysHintId } from "./desktop-input";
+import { KeyboardToggle } from "./keyboard-toggle";
 import { useLiveTasks } from "./stop-confirm";
 import { useViewport, type ViewportState } from "./viewport-context";
+import { ZoomToggle } from "./zoom-toggle";
 
 /** A takeover held at `pausing` by the agent's background tasks (designer's copy, spec §8.2): the
  *  driver reads "Pausing <agent>… its background work is still running", viewers "<name> is taking over
@@ -187,7 +190,8 @@ export function StripPausing({ since, onStop }: { since: string; onStop(): void 
   );
 }
 
-/** Driving: the paused banner (of-cpo), who else watches, the idle countdown when it runs, and Hand back. */
+/** Driving: the paused banner (of-cpo), who else watches, the idle countdown when it runs, and Hand back.
+ *  On a touch screen the Zoom and Keyboard toggles sit before Hand back (spec §8.3, amendment E). */
 export function StripDriving({
   onHandBack,
   handBackRef,
@@ -197,6 +201,7 @@ export function StripDriving({
 }) {
   const { state, meta } = useViewport();
   const name = agentName(meta.agent);
+  const touch = useMedia("(pointer: coarse)");
   return (
     <>
       <Status>
@@ -213,6 +218,12 @@ export function StripDriving({
         </span>
       </Status>
       <Primary>
+        {touch && (
+          <>
+            <ZoomToggle />
+            <KeyboardToggle />
+          </>
+        )}
         <Button id={handBackId(meta.agent.ref)} ref={handBackRef} onClick={onHandBack}>
           Hand back
         </Button>

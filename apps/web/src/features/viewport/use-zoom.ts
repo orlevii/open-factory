@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import type { FrameZoom } from "./map-point";
-import { useViewport } from "./viewport-context";
 
-/** The one zoom step a double-tap toggles to (spec §8.3: fit or 2.5x). */
+/** The one zoom step a double-tap or the Zoom toggle switches to (spec §8.3: fit or 2.5x). */
 export const ZOOM_IN = 2.5;
 const FIT: FrameZoom = { scale: 1, x: 0, y: 0 };
 
@@ -30,18 +29,23 @@ export function clampZoom(z: FrameZoom, box: Size, frame: Size): FrameZoom {
 }
 
 /**
- * The frame's local zoom (spec §8.3, amendment E): fit or 2.5x, panned within the image. The zoom lives in
- * a ref and goes straight to the canvas as a CSS transform (`translate(x, y) scale(s)` from its top-left,
- * the convention `mapPoint` undoes); only `scale` is React state. `x` and `y` read the ref, and `ref`
- * is the zoom to hand `mapPoint` with the box's own (untransformed) rect.
+ * The frame's local zoom (spec §8.3, amendment E): fit or 2.5x, panned within the image. The provider
+ * owns it (`useZoom()` in `viewport-context`), so the strip's Zoom toggle and the frame's touches share
+ * one zoom. The zoom lives in a ref and goes straight to the canvas as a CSS transform
+ * (`translate(x, y) scale(s)` from its top-left, the convention `mapPoint` undoes); only `scale` is React
+ * state. `x` and `y` read the ref, and `ref` is the zoom to hand `mapPoint` with the box's own
+ * (untransformed) rect.
  *
  * - `toggleAt(point)`: fit → 2.5x keeping the client `point` where it is; 2.5x → fit.
+ * - `toggle()`: the same around the box's centre (the strip's Zoom toggle).
  * - `panBy(dx, dy)`: moves the zoomed image with the finger, clamped to its edges; nothing at fit.
+ * - `reclamp()`: pulls the zoom back inside the image after the box resized.
  * - `reset()`: back to fit.
  */
-export function useZoom() {
-  const { meta } = useViewport();
-  const { boxRef, frameRef } = meta;
+export function useZoomState(
+  boxRef: RefObject<HTMLDivElement | null>,
+  frameRef: RefObject<HTMLCanvasElement | null>,
+) {
   const ref = useRef<FrameZoom>(FIT);
   const [scale, setScale] = useState<1 | typeof ZOOM_IN>(1);
 
@@ -84,6 +88,11 @@ export function useZoom() {
     [set, sizes],
   );
 
+  const toggle = useCallback(() => {
+    const box = boxRef.current?.getBoundingClientRect();
+    if (box) toggleAt({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
+  }, [boxRef, toggleAt]);
+
   const panBy = useCallback(
     (dx: number, dy: number) => {
       const z = ref.current;
@@ -94,34 +103,34 @@ export function useZoom() {
     [set, sizes],
   );
 
+  const reclamp = useCallback(() => {
+    const z = ref.current;
+    const s = sizes();
+    if (z.scale !== 1 && s) set(clampZoom(z, s.box, s.frame));
+  }, [set, sizes]);
+
   const reset = useCallback(() => {
     if (ref.current !== FIT) set(FIT);
   }, [set]);
 
-  // A resized box (a rotated phone, the keyboard coming up) keeps the zoom, pulled back inside the image.
-  useEffect(() => {
-    const box = boxRef.current;
-    if (!box || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      const z = ref.current;
-      const s = sizes();
-      if (z.scale !== 1 && s) set(clampZoom(z, s.box, s.frame));
-    });
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, [boxRef, set, sizes]);
-
-  return {
-    scale,
-    get x() {
-      return ref.current.x;
-    },
-    get y() {
-      return ref.current.y;
-    },
-    ref,
-    toggleAt,
-    panBy,
-    reset,
-  };
+  return useMemo(
+    () => ({
+      scale,
+      get x() {
+        return ref.current.x;
+      },
+      get y() {
+        return ref.current.y;
+      },
+      ref,
+      toggleAt,
+      toggle,
+      panBy,
+      reclamp,
+      reset,
+    }),
+    [scale, toggleAt, toggle, panBy, reclamp, reset],
+  );
 }
+
+export type Zoom = ReturnType<typeof useZoomState>;

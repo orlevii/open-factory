@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { type Session, sessionQueryOptions } from "@/lib/session";
+import { fakeMatchMedia } from "@/test/fake-match-media";
 import { Viewport } from "./index";
 import { lastWs, stubViewportGlobals } from "./testing/fake-ws";
 
@@ -11,24 +12,27 @@ const agent = { ref: "agent-1", name: "Dev" };
 const me = { ref: "me", name: "Or Levi" };
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
+/** The strip and the frame on a touch screen; `dropFrame` unmounts the frame (the provider stays). */
 function setup() {
+  fakeMatchMedia.install(false, { coarse: true });
   const qc = new QueryClient();
   const session: Session = {
     user: { id: "u1", name: me.name, handle: "or", email: "or@example.com", ref: me.ref },
   };
   qc.setQueryData(sessionQueryOptions.queryKey, session);
-  render(
+  const tree = (frame: boolean) => (
     <QueryClientProvider client={qc}>
       <TooltipProvider>
         <Viewport.Provider agent={agent} available browserView>
           <Viewport.Strip />
-          <Viewport.Keyboard />
-          <Viewport.Frame />
+          {frame && <Viewport.Frame />}
         </Viewport.Provider>
       </TooltipProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(tree(true));
   act(() => lastWs().open());
+  return { dropFrame: () => view.rerender(tree(false)) };
 }
 const serve = (m: unknown) => act(() => lastWs().serve(m));
 const control = (o: object) => serve({ type: "control", viewers: { count: 0, names: [] }, ...o });
@@ -37,8 +41,8 @@ const drive = () =>
 const watch = () => control({ phase: "watching", driver: null, you: "viewer" });
 const input = () => lastWs().sent.filter((m) => m.type === "key" || m.type === "mouse");
 const toggle = () => screen.getByRole("button", { name: "Keyboard" });
-const field = () =>
-  screen.getByRole("textbox", { name: "Type in Dev's browser" }) as HTMLInputElement;
+// A password field has no role: it is found by its label.
+const field = () => screen.getByLabelText("Type in Dev's browser") as HTMLInputElement;
 const strip = () => screen.getByRole("region", { name: "Browser control" });
 
 /** A `beforeinput` as a phone keyboard fires it; `paste` is the text a paste or replacement carries in
@@ -87,8 +91,10 @@ const backspace = [
   { type: "key", event: "up", key: "Backspace", code: "Backspace" },
 ];
 
+const matchMedia = window.matchMedia;
 beforeEach(() => stubViewportGlobals());
 afterEach(() => {
+  window.matchMedia = matchMedia;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -135,6 +141,44 @@ test("the hidden field doesn't change what is typed", () => {
   expect(field()).toHaveAttribute("autocapitalize", "off");
   expect(field()).toHaveAttribute("autocorrect", "off");
   expect(field()).toHaveAttribute("spellcheck", "false");
+});
+
+test("the hidden field is a password field with autocomplete off and no name", () => {
+  setup();
+  drive();
+  // Keyboards commit a password field per character (no word sitting composed in it), iOS uses secure
+  // entry, and there is nothing to offer to save.
+  expect(field()).toHaveAttribute("type", "password");
+  expect(field()).toHaveAttribute("autocomplete", "off");
+  expect(field()).not.toHaveAttribute("name");
+  expect(field()).not.toHaveAttribute("id");
+});
+
+test("text an autofill writes straight into the field is sent, then wiped", () => {
+  setup();
+  drive();
+  act(() => field().focus());
+  // No beforeinput: the value is just there when `input` fires.
+  field().value = "hunter2😀";
+  fireEvent(field(), new Event("input", { bubbles: true }));
+  expect(input()).toEqual(pairs("hunter2😀"));
+  expect(field().value).toBe("");
+  // A handled (cancelled) beforeinput leaves nothing for a later autofill to be mistaken for.
+  beforeInput("insertText", { data: "a" });
+  field().value = "b";
+  fireEvent(field(), new Event("input", { bubbles: true }));
+  expect(input()).toEqual([...pairs("hunter2😀"), ...pairs("a"), ...pairs("b")]);
+});
+
+test("a replaced emoji is one Backspace", () => {
+  setup();
+  drive();
+  act(() => field().focus());
+  // An uncancellable insert left "a😀" in the field, all of it selected (3 UTF-16 units, 2 characters).
+  field().value = "a😀";
+  field().setSelectionRange(0, 3);
+  beforeInput("insertReplacementText", { paste: "b" });
+  expect(input()).toEqual([...backspace, ...backspace, ...pairs("b")]);
 });
 
 test("insertFromPaste of a password sends one pair per character and leaves the input empty", () => {
@@ -271,9 +315,20 @@ test("when the drive ends the keyboard and its field go, and nothing more is sen
   beforeInput("insertFromPaste", { data: letters(1000) });
   watch();
   expect(screen.queryByRole("button", { name: "Keyboard" })).toBeNull();
-  expect(screen.queryByRole("textbox", { name: "Type in Dev's browser" })).toBeNull();
+  expect(screen.queryByLabelText("Type in Dev's browser")).toBeNull();
   // A late event on the old field sends nothing either.
   el.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "q" }));
+  await new Promise((r) => setTimeout(r, 30));
+  expect(input()).toHaveLength(400);
+});
+
+test("leaving the Browser view stops the rest of a paste", async () => {
+  const { dropFrame } = setup();
+  drive();
+  act(() => field().focus());
+  beforeInput("insertFromPaste", { data: letters(1000) });
+  expect(input()).toHaveLength(400);
+  dropFrame();
   await new Promise((r) => setTimeout(r, 30));
   expect(input()).toHaveLength(400);
 });

@@ -10,8 +10,13 @@ import { useViewport } from "./viewport-context";
  * types into a field. So the frame holds a hidden field the Keyboard toggle focuses, and every edit to
  * it becomes key pairs for the remote browser and is wiped at once. The field is uncontrolled and its
  * value is cleared after each event: typed text never enters React state, the console, storage, a live
- * region or the DOM (an IME's unfinished composition is the one exception: it sits in the field until
- * `compositionend`, as the keyboard needs it to).
+ * region or the DOM.
+ *
+ * The field is a password field: Android keyboards (Gboard) then commit each character instead of
+ * composing words in the field, iOS turns on secure entry, and learning, suggestions and autocorrect
+ * stay off. So it is a credential-entry surface with no CJK, emoji-picker or voice IME (composition, if
+ * a keyboard still uses it, is a fallback that sends at `compositionend`), and password-manager fill
+ * through it is not supported (what an autofill writes straight into it is still sent, then wiped).
  */
 
 type Queue = ReturnType<typeof createInputQueue>;
@@ -24,23 +29,37 @@ const BACKSPACE: ViewportInput[] = [
 /** The text an edit inserts: `data` (Chrome), else its DataTransfer (Safari's paste and replacement). */
 const insertedText = (e: InputEvent) => e.data ?? e.dataTransfer?.getData("text/plain") ?? "";
 
-/** How many characters a replacement removes: its target ranges, else the field's own selection. */
+/**
+ * How many characters a replacement removes (its target ranges, else the field's own selection), in code
+ * points as the remote Backspace counts them: a span the field's text covers is counted with
+ * `Array.from`, so an emoji is one; a span past it (the field is usually empty) by its offsets.
+ */
 function replacedLength(e: InputEvent, field: HTMLInputElement): number {
   const ranges = e.getTargetRanges?.() ?? [];
-  if (ranges.length > 0)
-    return ranges.reduce((n, r) => n + Math.max(0, r.endOffset - r.startOffset), 0);
-  return Math.max(0, (field.selectionEnd ?? 0) - (field.selectionStart ?? 0));
+  const spans: [number, number][] =
+    ranges.length > 0
+      ? ranges.map((r) => [r.startOffset, r.endOffset])
+      : [[field.selectionStart ?? 0, field.selectionEnd ?? 0]];
+  return spans.reduce((n, [start, end]) => {
+    const units = Math.max(0, end - start);
+    const text = field.value.slice(start, end);
+    return n + (text.length === units ? Array.from(text).length : units);
+  }, 0);
 }
 
 /**
  * The hidden field, inside the frame box while this window drives: 1px, `opacity: 0` (never
  * `display: none`, which can't take focus), 16px so iOS doesn't zoom the page into it, and with
- * capitalisation, autocorrect and spellcheck off so a password goes as typed.
+ * capitalisation, autocorrect and spellcheck off so a password goes as typed. It is `type="password"`
+ * with `autocomplete="off"` and no name or id: keyboards commit per character, and with its value
+ * always empty there is nothing for a browser to offer to save.
  *
  * - `insertText`, `insertFromPaste` (and a drop): one key pair per character, through the queue's cap.
  * - `deleteContentBackward`: Backspace. `insertLineBreak`: Enter.
  * - `insertReplacementText`: Backspace for each replaced character, then the new text.
  * - `insertCompositionText`: left to the IME until `compositionend`, which sends the composed text.
+ * - Text that lands with no `beforeinput` before it (an autofill writing the value directly) is sent
+ *   from the value, through the same cap, then wiped.
  * - Backspace and Enter also come as keydowns: on an empty field no `beforeinput` follows them.
  * - Anything else (word deletes, undo) is dropped: the field has no text to say what they would remove.
  *
@@ -59,9 +78,12 @@ export function KeyboardField({
     const field = keyboardRef.current;
     if (!field) return;
     let composing = false;
+    /** The `input` about to fire was already sent from its `beforeinput` (one that couldn't be cancelled). */
+    let handled = false;
     const onBeforeInput = (e: InputEvent) => {
       if (e.inputType === "insertCompositionText" || composing) return;
       e.preventDefault();
+      handled = !e.defaultPrevented;
       if (live.current.driving)
         switch (e.inputType) {
           case "insertText":
@@ -83,9 +105,13 @@ export function KeyboardField({
         }
       field.value = "";
     };
-    // Whatever landed anyway (an uncancellable beforeinput) was sent above: only wipe it.
+    // What landed after an uncancellable beforeinput was sent above: only wipe it. What landed with no
+    // beforeinput at all (an autofill writing the value) is sent from the value first.
     const onInput = () => {
-      if (!composing) field.value = "";
+      if (composing) return;
+      if (!handled && field.value !== "" && live.current.driving) queue.sendText(field.value);
+      handled = false;
+      field.value = "";
     };
     const onCompositionStart = () => {
       composing = true;
@@ -124,7 +150,8 @@ export function KeyboardField({
   return (
     <input
       ref={keyboardRef}
-      type="text"
+      type="password"
+      autoComplete="off"
       tabIndex={-1}
       aria-label={`Type in ${meta.agent.name || meta.agent.ref}'s browser`}
       autoCapitalize="off"
@@ -136,7 +163,7 @@ export function KeyboardField({
 }
 
 /**
- * The 40px Keyboard toggle (`Viewport.Keyboard`), while this window drives on a touch screen. It focuses
+ * The 40px Keyboard toggle (`Viewport.Keyboard`), in the driving strip on a touch screen. It focuses
  * the hidden field inside the tap itself (iOS raises its keyboard only for a focus in the user's
  * gesture) and blurs it to put the keyboard away. `aria-pressed` is whether the field has focus, so it
  * stays true when the keyboard came up some other way and false when the field lost focus. Its label
@@ -176,7 +203,7 @@ export function KeyboardToggle() {
         if (document.activeElement === field) field.blur();
         else field.focus({ preventScroll: true });
       }}
-      className="h-10 self-end pointer-fine:hidden"
+      className="h-10"
     >
       <KeyboardIcon aria-hidden />
       Keyboard

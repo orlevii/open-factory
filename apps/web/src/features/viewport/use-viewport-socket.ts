@@ -5,7 +5,12 @@ import {
 } from "@open-factory/shared";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { isMobileNow } from "@/hooks/use-mobile";
-import type { ViewportActions, ViewportState } from "./viewport-context";
+import type {
+  NoticeBody,
+  ViewportActions,
+  ViewportNotice,
+  ViewportState,
+} from "./viewport-context";
 
 /** Reconnect backoff after an unexpected close: 500 ms doubling, capped at 15 s, no jitter (one socket
  *  per window, so there is no herd to spread). The attempt count resets only once a socket has stayed
@@ -47,11 +52,29 @@ const url = (ref: string) =>
     isMobileNow() ? MOBILE_FPS : DESKTOP_FPS
   }`;
 
+/** How long the strip's notice stays: "Handed back · 14:32" and "Moved to another window" about 4 s (spec
+ *  §8.2); a refusal, a race or an automatic hand-back's reason long enough to read. */
+export const NOTICE_MS = 4_000;
+export const NOTICE_READ_MS = 10_000;
+export const noticeMs = (n: ViewportNotice): number =>
+  n.kind === "moved" || (n.kind === "handed_back" && n.reason === "handed_back")
+    ? NOTICE_MS
+    : NOTICE_READ_MS;
+
+const withNotice = (prev: ViewportState, body: NoticeBody): ViewportState => ({
+  ...prev,
+  notice: {
+    ...body,
+    id: (prev.notice?.id ?? 0) + 1,
+    at: new Date().toISOString(),
+  } as ViewportNotice,
+});
+
 /** The one write each server message may make; nothing here is logged or persisted. */
-function apply(prev: ViewportState, m: ViewportServerMessage): ViewportState {
+export function apply(prev: ViewportState, m: ViewportServerMessage): ViewportState {
   switch (m.type) {
-    case "control":
-      return {
+    case "control": {
+      const next: ViewportState = {
         ...prev,
         phase: m.phase,
         you: m.you,
@@ -61,8 +84,45 @@ function apply(prev: ViewportState, m: ViewportServerMessage): ViewportState {
         graceUntil: m.graceUntil,
         viewers: m.viewers ?? { count: 0, names: [] },
       };
+      // This window drove, and the same person's drive now lives on another socket: a Drive here move.
+      const moved =
+        prev.you === "driver" &&
+        m.you === "viewer" &&
+        m.phase !== "watching" &&
+        m.driver !== null &&
+        m.driver.ref === prev.driver?.ref;
+      return moved ? withNotice(next, { kind: "moved" }) : next;
+    }
     case "page":
       return { ...prev, page: { url: m.url, title: m.title } };
+    case "refused":
+      switch (m.code) {
+        case "background_work":
+          return {
+            ...prev,
+            backgroundRefusal: { tasks: m.background ?? [], at: new Date().toISOString() },
+          };
+        case "driver_present":
+          return withNotice(prev, { kind: "driver_present", holder: prev.driver?.name ?? null });
+        case "stop_failed":
+          return withNotice(prev, { kind: "stop_failed", tasks: m.background ?? [] });
+        case "agent_ended":
+          return withNotice(prev, { kind: "agent_ended" });
+      }
+      return prev;
+    case "handed_back":
+      // A cancel is the person's own act, already visible as the strip's state change.
+      if (m.reason === "cancelled") return prev;
+      return withNotice(prev, {
+        kind: "handed_back",
+        reason: m.reason,
+        driver: prev.driver && { ref: prev.driver.ref, name: prev.driver.name },
+      });
+    case "error":
+      if (m.code === "bad_message") return prev;
+      // Input during a pause answers every move: one line, not one per event.
+      if (prev.notice?.kind === m.code) return prev;
+      return withNotice(prev, { kind: m.code });
     default:
       return prev;
   }
@@ -82,6 +142,7 @@ export function useViewportSocket(o: {
     viewers: { count: 0, names: [] },
     source: "connecting",
     aspect: readAspect(ref),
+    wasDriving: false,
   }));
   /** Whether the socket is open right now: `you` only reads "driver" while it is. */
   const [sockOpen, setSockOpen] = useState(false);
@@ -271,14 +332,29 @@ export function useViewportSocket(o: {
     };
   }, [wantOpen, ref, frameRef, nonce]);
 
+  // The notice clears itself; a newer one replaces it (and its timer).
+  const notice = state.notice;
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(
+      () => setState((s) => (s.notice?.id === notice.id ? { ...s, notice: undefined } : s)),
+      noticeMs(notice),
+    );
+    return () => clearTimeout(t);
+  }, [notice]);
+
   const actions = useMemo<ViewportActions>(() => {
     const post = (m: object) => {
       const ws = wsRef.current;
       if (ws?.readyState === 1) ws.send(JSON.stringify(m));
     };
     return {
-      takeOver: (opt) =>
-        post({ type: "take_over", ...(opt?.stopBackground && { stopBackground: true }) }),
+      takeOver: (opt) => {
+        setState((s) => (s.backgroundRefusal ? { ...s, backgroundRefusal: undefined } : s));
+        post({ type: "take_over", ...(opt?.stopBackground && { stopBackground: true }) });
+      },
+      dismissRefusal: () =>
+        setState((s) => (s.backgroundRefusal ? { ...s, backgroundRefusal: undefined } : s)),
       handBack: (note) => post({ type: "hand_back", ...(note !== undefined && { note }) }),
       retry: () => setNonce((n) => n + 1),
       keepalive: () => post({ type: "keepalive" }),
@@ -288,8 +364,13 @@ export function useViewportSocket(o: {
     };
   }, []);
 
+  // `you` reads "driver" only while this window's socket is open; a driver whose socket is down is
+  // `wasDriving` (the server's grace), which another window of the same person never is.
   const exposed = useMemo(
-    () => (sockOpen || state.you === "viewer" ? state : { ...state, you: "viewer" as const }),
+    () =>
+      sockOpen || state.you === "viewer"
+        ? state
+        : { ...state, you: "viewer" as const, wasDriving: true },
     [state, sockOpen],
   );
   return { state: exposed, actions };

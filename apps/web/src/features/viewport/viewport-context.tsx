@@ -1,9 +1,51 @@
-import type { ViewportInput, ViewportPhase, viewportPausingForSchema } from "@open-factory/shared";
+import type {
+  HandbackReason,
+  ViewportInput,
+  ViewportPhase,
+  viewportPausingForSchema,
+} from "@open-factory/shared";
 import { createContext, type ReactNode, type RefObject, useContext, useMemo, useRef } from "react";
 import type { z } from "zod";
 import { useViewportSocket } from "./use-viewport-socket";
 
 export type ViewportSource = "connecting" | "live" | "stopped" | "unreachable" | "reconnecting";
+
+/** A task the server named in a refusal: never its command. */
+export type RefusedTask = { taskId: string; kind: string; description: string };
+
+/** What a strip notice says, before the hook stamps it with `id` and `at`. */
+export type NoticeBody =
+  // Someone else got the browser first: `holder` is the driver of the latest control, when known.
+  | { kind: "driver_present"; holder: string | null }
+  // A Stop and take over's tasks didn't stop within 10 s: the server's list (may be empty).
+  | { kind: "stop_failed"; tasks: RefusedTask[] }
+  // The takeover was refused because the agent ended (archived, terminated or gone).
+  | { kind: "agent_ended" }
+  // The relay dropped this window's input or hand-back: it isn't the driver, or the agent isn't paused yet.
+  | { kind: "not_driver" }
+  | { kind: "pausing" }
+  // This window drove and the same person took the drive to another window ("Drive here").
+  | { kind: "moved" }
+  // The drive ended; `driver` is who drove (from the control before it), for "your" vs "their".
+  | {
+      kind: "handed_back";
+      reason: Exclude<HandbackReason, "cancelled">;
+      driver: { ref: string; name: string } | null;
+    };
+
+/**
+ * A transient line the strip shows inline (never a toast): a refusal or a race, a moved drive, or a
+ * hand-back and why. `at` is when it arrived (ISO); `id` tells two equal notices apart. The hook clears it
+ * after `noticeMs(notice)`.
+ */
+export type ViewportNotice = NoticeBody & { id: number; at: string };
+
+/**
+ * A take over refused with `background_work`: the agent has background tasks a plain Take over would wait
+ * on. It's not a strip line; Task 2.8's Stop confirm reads it (and `actions.takeOver({stopBackground:
+ * true})` or `actions.dismissRefusal()` clears it).
+ */
+export type BackgroundRefusal = { tasks: RefusedTask[]; at: string };
 
 export type ViewportState = {
   phase: ViewportPhase;
@@ -17,6 +59,12 @@ export type ViewportState = {
   source: ViewportSource;
   /** width / height of the last frame (or the remembered one): the only frame fact in React state. */
   aspect: number;
+  /** This window drove and its own socket is down (the raw `you` before the mask): the server's grace. */
+  wasDriving: boolean;
+  /** The strip's transient line, if any. */
+  notice?: ViewportNotice;
+  /** The latest `refused{background_work}`, for the Stop confirm (Task 2.8). */
+  backgroundRefusal?: BackgroundRefusal;
 };
 
 export type ViewportActions = {
@@ -27,10 +75,14 @@ export type ViewportActions = {
   retry(): void;
   /** Forwards input to the socket only while this window drives. */
   send(i: ViewportInput): void;
+  /** Drops the pending `background_work` refusal (the Stop confirm was dismissed). */
+  dismissRefusal(): void;
 };
 
 export type ViewportMeta = {
   frameRef: RefObject<HTMLCanvasElement | null>;
+  /** The frame's box: focusable, it takes focus when the strip's own control goes away (Hand back). */
+  boxRef: RefObject<HTMLDivElement | null>;
   agent: { ref: string; name: string };
 };
 
@@ -65,6 +117,7 @@ export function ViewportProvider({
   children: ReactNode;
 }) {
   const frameRef = useRef<HTMLCanvasElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
   const { state, actions } = useViewportSocket({
     ref: agent.ref,
     available,
@@ -72,7 +125,10 @@ export function ViewportProvider({
     frameRef,
   });
   const { ref, name } = agent;
-  const meta = useMemo<ViewportMeta>(() => ({ frameRef, agent: { ref, name } }), [ref, name]);
+  const meta = useMemo<ViewportMeta>(
+    () => ({ frameRef, boxRef, agent: { ref, name } }),
+    [ref, name],
+  );
   const value = useMemo(() => ({ state, actions, meta }), [state, actions, meta]);
   return <ViewportContext.Provider value={value}>{children}</ViewportContext.Provider>;
 }

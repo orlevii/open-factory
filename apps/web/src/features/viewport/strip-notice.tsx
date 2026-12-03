@@ -1,0 +1,90 @@
+import { Fragment } from "react";
+import { UntrustedProse } from "@/components/untrusted-text";
+import { formatTime } from "@/features/session/format";
+import type { ViewportNotice } from "./viewport-context";
+
+/** Why the drive ended, said to everyone (spec §8.2): `your` when the signed-in person drove. */
+function handedBackText(
+  n: Extract<ViewportNotice, { kind: "handed_back" }>,
+  agent: string,
+  selfRef: string | undefined,
+): string {
+  switch (n.reason) {
+    case "handed_back":
+      return `Handed back · ${formatTime(n.at)}`;
+    case "idle":
+      return "Handed back: no input for 10 minutes";
+    case "disconnected":
+      return `Handed back: ${n.driver && n.driver.ref === selfRef ? "your" : "their"} connection dropped`;
+    case "server_restart":
+      return "Handed back: the factory restarted";
+    case "agent_ended":
+      return `Handed back: ${agent} ended`;
+  }
+}
+
+/** The line itself; task descriptions are the agent's words, so they go through UntrustedProse. */
+function NoticeText({
+  notice,
+  agent,
+  selfRef,
+}: {
+  notice: ViewportNotice;
+  agent: string;
+  selfRef: string | undefined;
+}) {
+  switch (notice.kind) {
+    case "driver_present":
+      return <>{`${notice.holder ?? "Someone else"} took the browser first.`}</>;
+    case "stop_failed":
+      if (notice.tasks.length === 0) return <>Couldn't stop its background tasks</>;
+      return (
+        <>
+          {"Couldn't stop "}
+          {notice.tasks.map((t, i) => (
+            <Fragment key={t.taskId}>
+              {i > 0 && ", "}
+              <UntrustedProse text={t.description} />
+            </Fragment>
+          ))}
+        </>
+      );
+    case "agent_ended":
+      return <>{`${agent} has ended, so its browser can't be taken over.`}</>;
+    case "not_driver":
+      return <>You don't have the browser any more.</>;
+    case "pausing":
+      return <>{`${agent} isn't paused yet, so that input wasn't sent.`}</>;
+    case "moved":
+      return <>{`Moved to another window · ${formatTime(notice.at)}`}</>;
+    case "handed_back":
+      return <>{handedBackText(notice, agent, selfRef)}</>;
+  }
+}
+
+const isError = (n: ViewportNotice) =>
+  n.kind !== "moved" && !(n.kind === "handed_back" && n.reason === "handed_back");
+
+/**
+ * The strip's transient line: a refusal or a race, a moved drive, or a hand-back and why. Inline, never
+ * a toast (spec §8.2). The live region stays mounted (empty when there is nothing to say), so each new
+ * line is announced.
+ */
+export function StripNotice({
+  notice,
+  agent,
+  selfRef,
+}: {
+  notice: ViewportNotice | undefined;
+  agent: string;
+  selfRef: string | undefined;
+}) {
+  return (
+    <p
+      role="status"
+      className={`basis-full text-[0.8125rem] empty:sr-only ${notice && isError(notice) ? "text-destructive" : "text-muted-foreground"}`}
+    >
+      {notice && <NoticeText key={notice.id} notice={notice} agent={agent} selfRef={selfRef} />}
+    </p>
+  );
+}

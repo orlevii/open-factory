@@ -64,7 +64,9 @@ const TWO_PART_SUFFIXES = new Set([
 
 /** The host split into its muted head and its registrable domain (in ink): the last two labels, or
  *  three under a known two-part public suffix. An IP address or a one-label host is all registrable. */
-export function splitHost(host: string): { head: string; registrable: string } {
+export function splitHost(fqdn: string): { head: string; registrable: string } {
+  // A fully qualified host's trailing dot names the root, not a label: `paypal.com.evil.com.` is evil.com.
+  const host = fqdn.replace(/\.$/, "");
   const ip = /^\[.*\]$/.test(host) || /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
   const labels = host.split(".");
   if (ip || labels.length <= 2) return { head: "", registrable: host };
@@ -76,9 +78,12 @@ export function splitHost(host: string): { head: string; registrable: string } {
   };
 }
 
+/** The URL when it is http(s) with a host, else null: anything else renders nothing of the raw string
+ *  (which could carry a port or a look-alike). */
 function parse(url: string): URL | null {
   try {
-    return new URL(url);
+    const u = new URL(url);
+    return (u.protocol === "http:" || u.protocol === "https:") && u.hostname ? u : null;
   } catch {
     return null;
   }
@@ -96,9 +101,10 @@ export function PageLine() {
   const page = state.page;
   if (!page) return null;
   const u = parse(page.url);
+  // `hostname`, never `host`: the port never shows.
   const host = u?.hostname ?? "";
   const { head, registrable } = splitHost(host);
-  const path = host ? `${u?.pathname ?? ""}${u?.search ?? ""}` : page.url;
+  const path = u ? `${u.pathname}${u.search}` : "";
   return (
     <div className="flex min-h-8 min-w-0 items-center gap-2 text-[0.8125rem]">
       {u?.protocol === "http:" && (
@@ -118,9 +124,10 @@ export function PageLine() {
       {page.title && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <span className="min-w-0 flex-1 truncate max-md:sr-only">
+            {/* A button only so the tooltip opens from the keyboard too; pressing it does nothing. */}
+            <button type="button" className="min-w-0 flex-1 truncate text-left max-md:sr-only">
               <UntrustedProse text={page.title} />
-            </span>
+            </button>
           </TooltipTrigger>
           <TooltipContent className="max-w-sm">
             <UntrustedProse text={page.title} />

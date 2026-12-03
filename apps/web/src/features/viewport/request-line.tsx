@@ -16,6 +16,7 @@ export type HandoffLive = {
 
 /** The open request on an agent's live fields, or null. The one place that reads `live.handoff`, so
  *  PR 3 replaces this cast with the shared schema's field. */
+// PR 3: replace this cast with the shared schema's `handoff` field.
 export const handoffOf = (agent: object): HandoffLive | null =>
   (agent as { handoff?: HandoffLive | null }).handoff ?? null;
 

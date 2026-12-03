@@ -2,12 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { sessionQueryOptions } from "@/lib/session";
 import { StripHandBack } from "./hand-back-form";
+import { StripNotice } from "./strip-notice";
 import {
-  GRACE_MS,
+  agentName,
   StripDriveHere,
   StripDriving,
   StripGrace,
   StripOtherDriver,
+  StripOtherPausing,
   StripPausing,
   StripWatching,
 } from "./strip-states";
@@ -17,32 +19,44 @@ import { useViewport, type ViewportState } from "./viewport-context";
 export type StripVariant =
   | { kind: "watching" }
   | { kind: "other-driver"; driver: NonNullable<ViewportState["driver"]> }
+  | {
+      kind: "other-pausing";
+      driver: NonNullable<ViewportState["driver"]>;
+      pausingFor: ViewportState["pausingFor"];
+    }
   | { kind: "drive-here" }
   | { kind: "pausing"; since: string }
   | { kind: "driving" }
   | { kind: "grace"; holder: "you" | { name: string }; until?: string }
   | { kind: "hand-back" };
 
-/** Picks the strip's state from `phase`, `you` and who `driver` is (`selfRef`: the signed-in person). */
+/** Picks the strip's state from `phase`, `you`, `wasDriving` and who `driver` is (`selfRef`: the
+ *  signed-in person). */
 export function stripVariant(
-  state: Pick<ViewportState, "phase" | "you" | "driver" | "graceUntil" | "source">,
+  state: Pick<
+    ViewportState,
+    "phase" | "you" | "driver" | "graceUntil" | "pausingFor" | "wasDriving"
+  >,
   selfRef: string | undefined,
   handingBack: boolean,
 ): StripVariant {
   const { phase, you, driver } = state;
+  // This window drove and its own socket is down: the server holds the drive for it (grace). The clock
+  // time is the server's, once it arrives; another window of the same person never lands here.
+  if (state.wasDriving)
+    return {
+      kind: "grace",
+      holder: "you",
+      until: phase === "grace" ? state.graceUntil : undefined,
+    };
   if (phase === "watching" || !driver) return { kind: "watching" };
   if (you === "driver") {
     if (phase === "pausing") return { kind: "pausing", since: driver.since };
-    if (phase === "grace") return { kind: "grace", holder: "you", until: state.graceUntil };
     return handingBack ? { kind: "hand-back" } : { kind: "driving" };
   }
-  if (driver.ref === selfRef) {
-    // This person's drive while this window's own socket is down: the drive is theirs until the grace ends.
-    if (state.source === "reconnecting" && phase !== "pausing")
-      return { kind: "grace", holder: "you" };
-    return { kind: "drive-here" };
-  }
+  if (driver.ref === selfRef) return { kind: "drive-here" };
   if (phase === "grace") return { kind: "grace", holder: driver, until: state.graceUntil };
+  if (phase === "pausing") return { kind: "other-pausing", driver, pausingFor: state.pausingFor };
   return { kind: "other-driver", driver };
 }
 
@@ -50,10 +64,11 @@ const toSelfRef = (s: { user: { ref: string } } | null) => s?.user.ref;
 
 /**
  * The control strip (design 10, amendment C): one row on the ground with a rule under it, no plate or
- * tint. It shows exactly one state; the primary slot keeps its width across them.
+ * tint. It shows exactly one state, the primary slot keeping its width across them, and under it the
+ * transient notice line (a refusal, a race, a moved drive or a hand-back).
  */
 export function Strip() {
-  const { state } = useViewport();
+  const { state, meta } = useViewport();
   const selfRef = useQuery({ ...sessionQueryOptions, select: toSelfRef }).data;
   const [handingBack, setHandingBack] = useState(false);
   const returnFocus = useRef(false);
@@ -72,6 +87,13 @@ export function Strip() {
     returnFocus.current = true;
     setHandingBack(false);
   }, []);
+  // Handed back: Hand back is about to go away with the drive, so focus goes to the frame's box.
+  const { boxRef } = meta;
+  const noteSent = useCallback(() => {
+    returnFocus.current = false;
+    setHandingBack(false);
+    boxRef.current?.focus();
+  }, [boxRef]);
   return (
     <section
       aria-label="Browser control"
@@ -81,8 +103,10 @@ export function Strip() {
         variant={variant}
         onHandBack={() => setHandingBack(true)}
         onCloseNote={closeNote}
+        onNoteSent={noteSent}
         handBackRef={handBackRef}
       />
+      <StripNotice notice={state.notice} agent={agentName(meta.agent)} selfRef={selfRef} />
     </section>
   );
 }
@@ -91,11 +115,13 @@ function StripBody({
   variant,
   onHandBack,
   onCloseNote,
+  onNoteSent,
   handBackRef,
 }: {
   variant: StripVariant;
   onHandBack(): void;
   onCloseNote(): void;
+  onNoteSent(): void;
   handBackRef(el: HTMLButtonElement | null): void;
 }) {
   switch (variant.kind) {
@@ -103,6 +129,8 @@ function StripBody({
       return <StripWatching />;
     case "other-driver":
       return <StripOtherDriver driver={variant.driver} />;
+    case "other-pausing":
+      return <StripOtherPausing driver={variant.driver} pausingFor={variant.pausingFor} />;
     case "drive-here":
       return <StripDriveHere />;
     case "pausing":
@@ -110,15 +138,8 @@ function StripBody({
     case "driving":
       return <StripDriving onHandBack={onHandBack} handBackRef={handBackRef} />;
     case "grace":
-      return <GraceFor holder={variant.holder} until={variant.until} />;
+      return <StripGrace holder={variant.holder} until={variant.until} />;
     case "hand-back":
-      return <StripHandBack onClose={onCloseNote} />;
+      return <StripHandBack onCancel={onCloseNote} onSent={onNoteSent} />;
   }
-}
-
-/** The grace clock: the server's `graceUntil`, else (this window's own drop) two minutes from when it
- *  dropped, read once. */
-function GraceFor({ holder, until }: { holder: "you" | { name: string }; until?: string }) {
-  const [dropped] = useState(() => new Date(Date.now() + GRACE_MS).toISOString());
-  return <StripGrace holder={holder} until={until ?? dropped} />;
 }

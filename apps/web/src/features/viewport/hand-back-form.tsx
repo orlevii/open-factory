@@ -9,7 +9,7 @@ import { useViewport } from "./viewport-context";
  * Focus goes to the field, so keys leave the frame. Enter hands back with the note, Esc cancels. The
  * note is at most 500 characters, the wire's limit.
  */
-export function StripHandBack({ onClose }: { onClose(): void }) {
+export function StripHandBack({ onCancel, onSent }: { onCancel(): void; onSent(): void }) {
   const { actions, meta } = useViewport();
   const name = meta.agent.name || meta.agent.ref;
   const id = useId();
@@ -23,7 +23,7 @@ export function StripHandBack({ onClose }: { onClose(): void }) {
         e.preventDefault();
         const text = note.trim().slice(0, VIEWPORT_NOTE_MAX);
         actions.handBack(text === "" ? undefined : text);
-        onClose();
+        onSent();
       }}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -41,7 +41,7 @@ export function StripHandBack({ onClose }: { onClose(): void }) {
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;
             e.preventDefault();
-            onClose();
+            onCancel();
           }}
         />
         <p id={`${id}-reads`} className="text-[0.8125rem] text-muted-foreground">
@@ -49,7 +49,7 @@ export function StripHandBack({ onClose }: { onClose(): void }) {
         </p>
       </div>
       <div className="flex shrink-0 gap-2 pb-6">
-        <Button type="button" variant="ghost" onClick={onClose}>
+        <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit">Hand back</Button>

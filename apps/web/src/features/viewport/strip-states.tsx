@@ -1,17 +1,17 @@
 import type { ReactNode, Ref } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { StatusMark } from "@/components/agent-avatar";
 import { HumanAvatar } from "@/components/human-avatar";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
-import { formatDuration, formatTime } from "@/features/session/format";
+import { formatTime } from "@/features/session/format";
 import { useViewport, type ViewportState } from "./viewport-context";
 
-/** PROVISIONAL, needs designer confirmation: spec §8.2 has no copy for a takeover held at `pausing`
- *  by background tasks. It covers both ways there: a Stop and take over waiting for its tasks to stop,
- *  and a plain Take over a task started under, which Cancel ends. */
-export const PAUSING_FOR_TASKS = "waiting for its background work to end";
+/** A takeover held at `pausing` by the agent's background tasks (designer's copy, spec §8.2): the
+ *  driver reads "Pausing <agent>… its background work is still running", viewers "<name> is taking over
+ *  · <agent>'s background work is still running". */
+export const PAUSING_FOR_TASKS = "background work is still running";
 
 /** What a takeover waits for while `pausing`, after "Pausing <agent>…" (design 4). */
 export const PAUSING_REASON: Record<NonNullable<ViewportState["pausingFor"]>, string> = {
@@ -19,15 +19,19 @@ export const PAUSING_REASON: Record<NonNullable<ViewportState["pausingFor"]>, st
   compaction: "waiting for its compaction to finish",
   start: "waiting for it to start",
   stop: "waiting for it to stop",
-  tasks: PAUSING_FOR_TASKS,
+  tasks: `its ${PAUSING_FOR_TASKS}`,
 };
+
+/** Whole seconds as m:ss, for the pause's elapsed time and the idle countdown: "0:42", "1:05". */
+export function minSec(seconds: number): string {
+  const s = Math.max(0, seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
 
 /** The elapsed time of a pause shows from 10 s (design 4). */
 const ELAPSED_FROM_MS = 10_000;
 /** The idle countdown starts 60 s before the hand-back (design 8). */
 const COUNTDOWN_MS = 60_000;
-/** How long a dropped driver keeps the browser (the server's grace). */
-export const GRACE_MS = 2 * 60_000;
 
 /** The clock, re-read every `every` ms while given (null: read once). */
 function useNow(every: number | null): number {
@@ -41,7 +45,17 @@ function useNow(every: number | null): number {
   return now;
 }
 
-const agentName = (agent: { ref: string; name: string }) => agent.name || agent.ref;
+export const agentName = (agent: { ref: string; name: string }) => agent.name || agent.ref;
+
+/** Take over, held in its slot while someone else has the browser: focusable, `aria-disabled`, and the
+ *  line saying why is its description. Pressing it does nothing; there is never a force option. */
+function HeldTakeOver({ reason }: { reason: string }) {
+  return (
+    <Button aria-disabled="true" aria-describedby={reason}>
+      Take over
+    </Button>
+  );
+}
 
 /** The status side of the strip: one line, wrapping on a phone. */
 function Status({ children }: { children?: ReactNode }) {
@@ -77,25 +91,49 @@ export function StripWatching() {
   );
 }
 
-/** Someone else has the browser, or is taking it: Take over stays in its slot, disabled-shaped, and
- *  there is never a force option. The duration is settled (minutes, not a ticking clock). */
+/** Someone else has the browser: Take over stays in its slot, held. The duration is settled (minutes,
+ *  not a ticking clock). */
 export function StripOtherDriver({ driver }: { driver: NonNullable<ViewportState["driver"]> }) {
-  const { state, meta } = useViewport();
+  const id = useId();
   const now = useNow(30_000);
   const minutes = Math.max(1, Math.floor((now - Date.parse(driver.since)) / 60_000));
   return (
     <>
       <Status>
         <HumanAvatar name={driver.name} />
-        <span>
-          {state.phase === "pausing"
-            ? `${driver.name} is taking over · pausing ${agentName(meta.agent)}…`
-            : `${driver.name} has the browser · ${minutes} min`}
-        </span>
+        <span id={id}>{`${driver.name} has the browser · ${minutes} min`}</span>
       </Status>
       <Primary>
-        <Button disabled>Take over</Button>
+        <HeldTakeOver reason={id} />
       </Primary>
+    </>
+  );
+}
+
+/** Someone else is taking over. Waiting on the agent's background work, there is nothing to press
+ *  (designer); otherwise Take over stays in its slot, held. */
+export function StripOtherPausing({
+  driver,
+  pausingFor,
+}: {
+  driver: NonNullable<ViewportState["driver"]>;
+  pausingFor: ViewportState["pausingFor"];
+}) {
+  const { meta } = useViewport();
+  const id = useId();
+  const name = agentName(meta.agent);
+  const tasks = pausingFor === "tasks";
+  return (
+    <>
+      <Status>
+        <HumanAvatar name={driver.name} />
+        <span id={id}>
+          {tasks
+            ? `${driver.name} is taking over · ${name}'s ${PAUSING_FOR_TASKS}`
+            : `${driver.name} is taking over · pausing ${name}…`}
+        </span>
+      </Status>
+      <Primary>{!tasks && <HeldTakeOver reason={id} />}</Primary>
     </>
   );
 }
@@ -121,13 +159,14 @@ export function StripPausing({ since }: { since: string }) {
   const now = useNow(1_000);
   const elapsed = now - Date.parse(since);
   const reason = state.pausingFor ? ` ${PAUSING_REASON[state.pausingFor]}` : "";
-  const time = elapsed >= ELAPSED_FROM_MS ? ` · ${formatDuration(elapsed)}` : "";
+  const time = elapsed >= ELAPSED_FROM_MS ? ` · ${minSec(Math.floor(elapsed / 1000))}` : "";
   return (
     <>
       <Status>
         <Spinner size="text" />
         <span>{`Pausing ${agentName(meta.agent)}…${reason}${time}`}</span>
       </Status>
+      {/* Task 2.8 puts "Stop and take over…" here, before Cancel, while it waits for background work. */}
       <Primary>
         <Button variant="ghost" onClick={() => actions.handBack()}>
           Cancel
@@ -186,22 +225,33 @@ function Watchers({ count, names }: { count: number; names: string[] }) {
 }
 
 /** "Handing back in 0:59 without input" in whole seconds from 60 s out, with Keep the browser; a polite
- *  live region says it once (design 8, amendment F). */
+ *  live region says it once (design 8, amendment F). One timeout waits for the 60 s mark; only then does
+ *  the clock tick. The region mounts empty, so the line is announced even when `idleAt` arrives inside
+ *  the last minute. */
 function IdleCountdown({ idleAt }: { idleAt: string }) {
   const { actions } = useViewport();
-  const now = useNow(1_000);
-  const left = Date.parse(idleAt) - now;
-  const shown = left <= COUNTDOWN_MS && left > 0;
-  const s = Math.ceil(Math.max(0, left) / 1000);
+  const end = Date.parse(idleAt);
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    const wait = end - COUNTDOWN_MS - Date.now();
+    if (wait <= 0) {
+      setStarted(true);
+      return;
+    }
+    const t = setTimeout(() => setStarted(true), wait);
+    return () => clearTimeout(t);
+  }, [end]);
+  const now = useNow(started ? 1_000 : null);
+  const left = end - now;
+  const shown = started && left > 0;
   return (
     <>
-      {/* Mounted with the countdown and never changed, so it is announced once. */}
       <span role="status" className="sr-only">
-        {shown ? "Handing back in 1 minute without input" : ""}
+        {started ? "Handing back in 1 minute without input" : ""}
       </span>
       {shown && (
         <span className="inline-flex items-center gap-2">
-          <span className="tabular-nums">{`Handing back in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} without input`}</span>
+          <span className="tabular-nums">{`Handing back in ${minSec(Math.ceil(left / 1000))} without input`}</span>
           <Button variant="ghost" size="sm" onClick={() => actions.keepalive()}>
             Keep the browser
           </Button>
@@ -211,21 +261,31 @@ function IdleCountdown({ idleAt }: { idleAt: string }) {
   );
 }
 
-/** Grace: the driver's connection dropped, and the browser is theirs until a clock time (design 11).
- *  `holder` "you" is this person's own dropped connection; otherwise the driver's name. */
-export function StripGrace({ holder, until }: { holder: "you" | { name: string }; until: string }) {
-  const time = formatTime(until);
+/** Grace: the driver's connection dropped, and the browser is theirs until the server's clock time
+ *  (design 11). `holder` "you" is this window's own dropped drive: until the server's `graceUntil`
+ *  arrives it says only that it reconnects, never a guessed time. */
+export function StripGrace({
+  holder,
+  until,
+}: {
+  holder: "you" | { name: string };
+  until?: string;
+}) {
+  const id = useId();
+  const time = until ? formatTime(until) : null;
   return (
     <>
       <Status>
-        <span>
-          {holder === "you"
-            ? `Connection lost. Reconnecting… You keep the browser until ${time}.`
-            : `${holder.name}'s connection dropped. Handing back at ${time} unless they return.`}
+        <span id={id}>
+          {holder !== "you"
+            ? `${holder.name}'s connection dropped. ${time ? `Handing back at ${time} unless they return.` : "Handing back unless they return."}`
+            : time
+              ? `Connection lost. Reconnecting… You keep the browser until ${time}.`
+              : "Connection lost. Reconnecting…"}
         </span>
       </Status>
       {/* The slot stays: Take over held for a viewer; empty while this window reconnects. */}
-      <Primary>{holder !== "you" && <Button disabled>Take over</Button>}</Primary>
+      <Primary>{holder !== "you" && <HeldTakeOver reason={id} />}</Primary>
     </>
   );
 }

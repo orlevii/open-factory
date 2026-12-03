@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readViewPosition, writeViewPosition } from "@/features/agents/view-memory";
+import { hasThreeViews } from "@/features/agents/view-switch";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 import { agentSummary, conversation, detail, se } from "@/test/session-fixtures";
@@ -174,6 +175,38 @@ test("three views show only with a viewport: Chat, Session and Browser, the curr
     ),
   );
   expect(within(views).getByRole("link", { name: "Chat" })).not.toHaveAttribute("aria-current");
+});
+
+test("three views show with a takeover alone, without a viewport", async () => {
+  over = {
+    takeover: {
+      by: "<@ada>",
+      name: "Ada Lovelace",
+      since: new Date().toISOString(),
+      phase: "held",
+    },
+  };
+  const banner = () => screen.getByRole("banner");
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const views = await waitFor(() => within(banner()).getByRole("navigation", { name: "Views" }));
+  expect(
+    within(views)
+      .getAllByRole("link")
+      .map((l) => l.textContent),
+  ).toEqual(["Chat", "Session", "Browser"]);
+});
+
+// PR 3: `handoff` joins the shared schema (the detail's parse strips it today); then this becomes a route
+// test like the takeover's above.
+test("an open handoff request alone gives three views", () => {
+  const none = { viewport: null, takeover: null };
+  expect(hasThreeViews(none, "chat")).toBe(false);
+  const handoff = {
+    to: { ref: "ada", name: "Ada Lovelace" },
+    reason: "Log in",
+    at: "2026-12-03T14:32:00Z",
+  };
+  expect(hasThreeViews({ ...none, handoff } as typeof none, "chat")).toBe(true);
 });
 
 test("the sidebar row links to the chat and is active on both views", async () => {

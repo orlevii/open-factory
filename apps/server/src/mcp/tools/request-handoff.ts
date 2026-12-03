@@ -15,6 +15,17 @@ type RequestHandoffDeps = {
   handoffs: Pick<HandoffService, "request">;
 };
 
+/** Runs of whitespace and control characters (newlines included) in a reason. */
+const SPACING = /[\s\p{Cc}]+/gu;
+/** A visible character: neither whitespace, a control character nor a format one (U+200B-U+200D, U+2060, U+FEFF...). */
+const VISIBLE = /[^\s\p{Cc}\p{Cf}]/u;
+const BLANK_REASON = "Say what you need them to do at the browser.";
+
+/** The reason as stored: whitespace and control characters collapse to single spaces, trimmed (the cap applies after). */
+export function collapseReason(s: string): string {
+  return s.replace(SPACING, " ").trim();
+}
+
 const requestHandoffSchema = z.object({
   to: z
     .string()
@@ -24,8 +35,8 @@ const requestHandoffSchema = z.object({
     ),
   reason: z
     .string()
-    .trim()
-    .min(1)
+    .overwrite(collapseReason)
+    .refine((s) => VISIBLE.test(s), BLANK_REASON) // empty included: one error, whatever made it blank
     .max(500)
     .describe(
       "What you need them to do at the browser, e.g. Log in to X (plain text, up to 500 characters)",

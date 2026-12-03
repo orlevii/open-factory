@@ -182,17 +182,42 @@ test("no viewport is a tool error telling the agent to register first", async ()
   expect(await requests()).toEqual([]);
 });
 
-test.each(["x".repeat(501), "   "])(
-  "the reason %#: over 500 characters or blank is refused",
-  async (reason) => {
-    const r = await mcpCall(url, tok.a as string, "tools/call", {
+const refusal = async (reason: string) =>
+  (
+    await mcpCall(url, tok.a as string, "tools/call", {
       name: "request_handoff",
       arguments: { to: "@sam", reason },
-    });
-    expect(r.json.error ?? r.json.result?.isError).toBeTruthy();
+    })
+  ).json;
+test.each([
+  "x".repeat(501),
+  "   ",
+  "\n\t \r\n",
+  "\u200B",
+  "\u200C\u200D \u2060\uFEFF",
+  " \u0007\u200B ",
+])(
+  "the reason %#: over 500 characters, blank or invisible is refused like an empty one",
+  async (reason) => {
+    const empty = await refusal("");
+    expect(empty.error ?? empty.result?.isError).toBeTruthy();
+    const r = await refusal(reason);
+    if (reason.length > 500) expect(r.error ?? r.result?.isError).toBeTruthy();
+    else expect(r).toEqual({ ...empty, id: r.id });
     expect(await requests()).toEqual([]);
   },
 );
+
+test("the reason's whitespace, newlines and control characters collapse to single spaces", async () => {
+  await ask({ to: "@sam", reason: "  Log in\n\n to\t\u0007X\r\n  " });
+  expect((await requests())[0]?.reason).toBe("Log in to X");
+});
+
+test("the 500 cap applies after the reason is collapsed", async () => {
+  const reason = `${"x".repeat(250)}${" ".repeat(100)}${"y".repeat(249)}`;
+  expect((await ask({ to: "@sam", reason })).err).toBe(false);
+  expect((await requests())[0]?.reason).toHaveLength(500);
+});
 
 test("a second request replaces the first and marks its item read", async () => {
   await ask({ to: "@sam", reason: "first" });

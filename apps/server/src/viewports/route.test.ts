@@ -10,7 +10,12 @@ import { makeTestApp, runtimeOf, signUp, TEST_ORIGIN } from "../test/helpers.ts"
 import { UNKNOWN_REF } from "../test/principals.ts";
 import { ViewportSessions } from "./sessions.ts";
 import { ViewportStore } from "./store.ts";
-import { type FakeStream, startFakeStream } from "./testing/fake-stream.ts";
+import {
+  type FakeStream,
+  type HalfOpenStream,
+  startFakeStream,
+  startHalfOpenStream,
+} from "./testing/fake-stream.ts";
 
 const STATUS_TIMEOUT_MS = 1000;
 
@@ -21,6 +26,7 @@ let ada: Awaited<ReturnType<typeof signUp>>;
 let store: ViewportStore;
 const lines: string[] = [];
 const fakes: FakeStream[] = [];
+const halfOpens: HalfOpenStream[] = [];
 let seq = 0;
 /** The daemon Docker agents' containers live in. */
 const docker = new FakeDockerClient();
@@ -41,6 +47,7 @@ beforeAll(async () => {
 afterAll(async () => {
   docker.killAll();
   for (const f of fakes) await f.close();
+  for (const f of halfOpens) await f.close();
   await t.close();
 });
 
@@ -743,6 +750,75 @@ describe("a Docker agent", () => {
       docker.execError = undefined;
     }
     expect(lines.join("\n")).not.toContain(String(a.fake.port));
+  });
+});
+
+/** A running Docker agent whose stream server keeps a socket half-open after the client's FIN (`startHalfOpenStream`). */
+async function dockerAgentHalfOpen(o: { status?: boolean } = {}) {
+  seq += 1;
+  const row = await t.seedAgent({ handle: `half-${seq}`, yaml: { runtime: "docker" } });
+  const server = await startHalfOpenStream(o);
+  halfOpens.push(server);
+  await store.upsert(row.id, { kind: "agent-browser", port: server.port });
+  const name = containerName(row.ref);
+  const id = `c-half-${seq}`;
+  docker.containers.set(name, { id, name, running: true, labels: {}, opts: {} });
+  return { id: row.id, ref: row.ref, handle: row.handle, server, containerId: id };
+}
+
+describe("a Docker agent's bridge ends with its upstream, even when the stream server ignores a FIN", () => {
+  test("the viewer closing", async () => {
+    const a = await dockerAgentHalfOpen();
+    const v = await open(a.ref);
+    await v.until(connected);
+    expect(docker.live(a.containerId)).toHaveLength(1);
+    v.ws.close();
+    await expect.poll(() => docker.live(a.containerId), { timeout: 5000 }).toHaveLength(0);
+    expect(a.server.clients()).toBe(0);
+  });
+
+  test("the status timeout", async () => {
+    const a = await dockerAgentHalfOpen({ status: false });
+    const v = await open(a.ref);
+    await expect.poll(() => a.server.clients()).toBe(1);
+    expect(await v.until(disconnected)).toMatchObject({ reason: "unreachable" });
+    await expect.poll(() => docker.live(a.containerId), { timeout: 5000 }).toHaveLength(0);
+    expect(v.ws.readyState).toBe(WebSocket.OPEN);
+    v.ws.close();
+  });
+
+  test("a reconnect (a re-registration, or Retry)", async () => {
+    const a = await dockerAgentHalfOpen();
+    const v = await open(a.ref);
+    await v.until(connected);
+    await (await runtimeOf(t.app, a.handle))?.viewportChanged({ kind: "agent-browser" });
+    await expect.poll(() => v.msgs.filter(connected).length, { timeout: 5000 }).toBe(2);
+    await expect.poll(() => docker.live(a.containerId), { timeout: 5000 }).toHaveLength(1);
+    await expect.poll(() => a.server.clients()).toBe(1);
+    v.ws.close();
+    await expect.poll(() => docker.live(a.containerId), { timeout: 5000 }).toHaveLength(0);
+  });
+
+  test("the viewer leaving while its exec is being created", async () => {
+    const a = await dockerAgentHalfOpen();
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const execStream = docker.execStream.bind(docker);
+    const spy = vi.spyOn(docker, "execStream").mockImplementation(async (...args) => {
+      spy.mockRestore();
+      const exec = await execStream(...args);
+      await gate;
+      return exec;
+    });
+    const v = await open(a.ref);
+    await expect.poll(() => docker.live(a.containerId)).toHaveLength(1);
+    v.ws.close();
+    await v.closed;
+    release();
+    await expect.poll(() => docker.live(a.containerId), { timeout: 5000 }).toHaveLength(0);
+    expect(a.server.clients()).toBe(0);
   });
 });
 

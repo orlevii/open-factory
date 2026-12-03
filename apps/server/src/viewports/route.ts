@@ -28,6 +28,39 @@ import {
 /** Viewport spec §4.1: the upstream must send `status` within this, or the viewer is told and closed. */
 export const STATUS_TIMEOUT_MS = 5000;
 const DEFAULT_MAX_FPS = 10;
+/**
+ * How long a Docker upstream gets to finish its WebSocket close handshake before it is cut. The bridge exits only when
+ * its socket to the stream server closes, and a server may keep a socket half-open after the client's FIN (a plain
+ * http-upgrade server does): a close frame makes it close its end, a cut alone would leave the bridge running.
+ */
+export const UPSTREAM_CLOSE_GRACE_MS = 1000;
+
+/**
+ * Ends an upstream. Local: cut at once (the socket is ours). Docker: a close frame (1000) first, then the cut after
+ * `UPSTREAM_CLOSE_GRACE_MS` if the server hasn't closed by then. One still connecting is closed once open.
+ */
+function retireUpstream(ws: WebSocket, stream: Duplex, docker: boolean) {
+  const cut = () => {
+    ws.terminate();
+    stream.destroy();
+  };
+  if (!docker) return cut();
+  const timer = setTimeout(cut, UPSTREAM_CLOSE_GRACE_MS);
+  ws.once("close", () => clearTimeout(timer));
+  if (ws.readyState === ws.OPEN) ws.close(1000);
+  else if (ws.readyState === ws.CONNECTING) ws.once("open", () => ws.close(1000));
+}
+
+/**
+ * A Docker stream opened for a viewer that has gone (no ws on it yet): its stdin ends, so the bridge's socket ends
+ * before any upgrade and the server closes it; cut after the grace either way. Local: destroyed at once.
+ */
+function dropStream(stream: Duplex, docker: boolean) {
+  if (!docker) return void stream.destroy();
+  stream.end();
+  const timer = setTimeout(() => stream.destroy(), UPSTREAM_CLOSE_GRACE_MS);
+  stream.once("close", () => clearTimeout(timer));
+}
 
 export type ViewportRouteOptions = {
   viewports: Pick<ViewportStore, "get">;
@@ -170,7 +203,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
       /** Bumped by every (re)connect and the close: an open that resumes into a newer one is dropped. */
       let generation = 0;
       let upstream:
-        | { ws: WebSocket; stream: Duplex; timer: ReturnType<typeof setTimeout> }
+        | { ws: WebSocket; stream: Duplex; timer: ReturnType<typeof setTimeout>; docker: boolean }
         | undefined;
       let shared: AgentViewers | undefined;
 
@@ -197,8 +230,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         if (!u) return;
         upstreamGone();
         clearTimeout(u.timer);
-        u.ws.terminate();
-        u.stream.destroy();
+        retireUpstream(u.ws, u.stream, u.docker);
       };
 
       /** The page lives only while some upstream of this agent does: with none, nobody sees the browser change. */
@@ -213,8 +245,11 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         closeUpstream();
         const epoch = shared?.epoch;
         let stream: Duplex;
+        let docker = false;
         try {
-          stream = await openViewportStream(await targetOf(agent, log), port);
+          const t = await targetOf(agent, log);
+          docker = t.runtime === "docker";
+          stream = await openViewportStream(t, port);
         } catch (err) {
           if (gen !== generation) return;
           // A Docker agent with no running container: its browser stopped with it, and watching starts nothing.
@@ -228,7 +263,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         }
         // Errors surface through the ws client below (`error`, then `close`); this keeps an early one from throwing.
         stream.on("error", () => {});
-        if (gen !== generation) return void stream.destroy();
+        if (gen !== generation) return dropStream(stream, docker);
         const ws = connectUpstream(stream, port, source.path({ maxFps }));
         /** Whether this upstream ever said its browser is connected: its end is then `stopped`, not `unreachable`. */
         let wasLive = false;
@@ -239,7 +274,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
           closeUpstream();
           send({ type: "source", connected: false, reason: "unreachable" });
         }, statusTimeoutMs);
-        upstream = { ws, stream, timer };
+        upstream = { ws, stream, timer, docker };
         if (shared) shared.upstreams++;
         ws.on("message", (data) => {
           if (upstream?.ws !== ws) return;

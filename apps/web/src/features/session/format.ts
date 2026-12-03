@@ -30,7 +30,10 @@ export function formatTime(iso: string): string {
  *  another day ("2 Dec, 11:51", the Files format, the year when it isn't this one). */
 export function formatClockTime(iso: string, now: Date): string {
   const at = new Date(iso);
-  return at.toDateString() === now.toDateString() ? formatTime(iso) : formatModified(iso, now);
+  // Hand-padded 24h HH:MM, not toLocaleTimeString: that is locale-dependent ("11.51", "24:05").
+  return at.toDateString() === now.toDateString()
+    ? `${pad(at.getHours())}:${pad(at.getMinutes())}`
+    : formatModified(iso, now);
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

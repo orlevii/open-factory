@@ -36,8 +36,11 @@ function setup() {
 }
 const serve = (m: unknown) => act(() => lastWs().serve(m));
 const control = (o: object) => serve({ type: "control", viewers: { count: 0, names: [] }, ...o });
-const drive = () =>
+/** Driving a live browser (the Keyboard toggle is there only while one is). */
+const drive = () => {
+  serve({ type: "source", connected: true });
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
+};
 const watch = () => control({ phase: "watching", driver: null, you: "viewer" });
 const input = () => lastWs().sent.filter((m) => m.type === "key" || m.type === "mouse");
 const toggle = () => screen.getByRole("button", { name: "Keyboard" });

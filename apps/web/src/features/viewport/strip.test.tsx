@@ -542,21 +542,80 @@ test.each([
     to: () => serve({ type: "source", connected: false, reason: "hibernated" }),
     line: "Dev is hibernated; its browser stopped with it.",
     retry: false,
+    hint: "It comes back when Dev wakes up",
   },
-])("source $source: the frame reads $line", async (c) => {
+])(
+  "source $source: the frame reads $line",
+  async (c: { to(): unknown; line: string; retry: boolean; hint?: string }) => {
+    setup(<Viewport.Frame />);
+    await c.to();
+    expect(screen.getByText(c.line)).toBeInTheDocument();
+    const retry = screen.queryByRole("button", { name: "Retry" });
+    if (!c.retry) {
+      expect(retry).toBeNull();
+      if (c.hint) {
+        expect(screen.getByText(c.hint)).toBeInTheDocument();
+        expect(screen.getAllByText(/It comes back when/)).toHaveLength(1);
+      } else expect(screen.queryByText(/It comes back when/)).toBeNull();
+      return;
+    }
+    expect(screen.getByText("It comes back when Dev opens its browser again")).toBeInTheDocument();
+    const before = FakeWs.instances.length;
+    fireEvent.click(retry as HTMLElement);
+    expect(FakeWs.instances.length).toBe(before + 1);
+  },
+);
+
+test.each([
+  {
+    source: "stopped",
+    reason: "stopped",
+    line: "The browser stopped",
+    hint: "Hand back so Dev can reopen it",
+    retry: true,
+  },
+  {
+    source: "hibernated",
+    reason: "hibernated",
+    line: "Dev is hibernated; its browser stopped with it.",
+    hint: "Hand back so Dev can reopen it when it wakes up",
+    retry: false,
+  },
+])("driving with the source $source: $hint, and Retry only when it can help", (c) => {
   setup(<Viewport.Frame />);
-  await c.to();
+  serve({ type: "source", connected: true });
+  control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
+  serve({ type: "source", connected: false, reason: c.reason });
   expect(screen.getByText(c.line)).toBeInTheDocument();
-  const retry = screen.queryByRole("button", { name: "Retry" });
-  if (!c.retry) {
-    expect(retry).toBeNull();
-    expect(screen.queryByText(/It comes back when/)).toBeNull();
-    return;
-  }
-  expect(screen.getByText("It comes back when Dev opens its browser again")).toBeInTheDocument();
-  const before = FakeWs.instances.length;
-  fireEvent.click(retry as HTMLElement);
-  expect(FakeWs.instances.length).toBe(before + 1);
+  expect(screen.getByText(c.hint)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Retry" }) !== null).toBe(c.retry);
+});
+
+test.each([
+  { reason: "stopped", line: "The browser stopped" },
+  { reason: "unreachable", line: "Can't reach the browser" },
+  { reason: "hibernated", line: "Dev is hibernated; its browser stopped with it." },
+])("source $reason: the frame's title is in ink and its hint muted", ({ reason, line }) => {
+  setup(<Viewport.Frame />);
+  serve({ type: "source", connected: false, reason });
+  const title = screen.getByText(line);
+  expect(title).toHaveClass("text-foreground");
+  const hint = screen.getByText(/^(It comes back when|Hand back so)/);
+  expect(hint).toHaveClass("text-muted-foreground");
+  expect(hint).not.toHaveClass("text-foreground");
+});
+
+test("the driven frame's focus ring goes when the source drops, and comes back with it", () => {
+  setup(<Viewport.Frame />);
+  serve({ type: "source", connected: true });
+  control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
+  const frame = screen.getByRole("application", { name: "Dev's browser" });
+  expect(frame).toHaveClass("focus:outline-ring");
+  serve({ type: "source", connected: false, reason: "hibernated" });
+  expect(frame).not.toHaveClass("focus:outline-ring");
+  expect(frame.className).not.toMatch(/signal|ring/);
+  serve({ type: "source", connected: true });
+  expect(frame).toHaveClass("focus:outline-ring");
 });
 
 test("Connecting… gets its spinner only after 200 ms (spec §8.2)", async () => {

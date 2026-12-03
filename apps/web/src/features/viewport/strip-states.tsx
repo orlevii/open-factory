@@ -10,7 +10,7 @@ import { useMedia } from "@/lib/breakpoints";
 import { handBackId, keysHintId } from "./desktop-input";
 import { KeyboardToggle } from "./keyboard-toggle";
 import { useLiveTasks } from "./stop-confirm";
-import { useViewport, type ViewportState } from "./viewport-context";
+import { agentName, onLocalClock, useViewport, type ViewportState } from "./viewport-context";
 import { ZoomToggle } from "./zoom-toggle";
 
 /** A takeover held at `pausing` by the agent's background tasks (designer's copy, spec §8.2): the
@@ -58,8 +58,6 @@ function useNow(every: number | null): number {
   }, [every]);
   return now;
 }
-
-export const agentName = (agent: { ref: string; name: string }) => agent.name || agent.ref;
 
 /** Take over, held in its slot while someone else has the browser: focusable, `aria-disabled`, and the
  *  line saying why is its description. Pressing it does nothing; there is never a force option. */
@@ -250,7 +248,9 @@ export function StripDriving({
         <StatusMark status="paused" size={12} />
         <span>{`${name} is paused while you have the browser. Messages to it wait until you hand back.`}</span>
         <Watchers names={state.viewers.names} count={state.viewers.count} />
-        {state.idleAt && <IdleCountdown key={state.idleAt} idleAt={state.idleAt} />}
+        {state.idleAt && (
+          <IdleCountdown key={state.idleAt} idleAt={onLocalClock(state.idleAt, state.skew)} />
+        )}
         {/* Desktop only (the frame's description): a phone types through the Keyboard toggle. */}
         <span
           id={keysHintId(meta.agent.ref)}

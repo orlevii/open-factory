@@ -1,11 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
-import { sessionQueryOptions } from "@/lib/session";
 import { StripHandBack } from "./hand-back-form";
 import { StopConfirm, type StopFrom, useLiveTasks } from "./stop-confirm";
 import { StripNotice } from "./strip-notice";
 import {
-  agentName,
   StripDriveHere,
   StripDriving,
   StripGrace,
@@ -14,7 +11,13 @@ import {
   StripPausing,
   StripWatching,
 } from "./strip-states";
-import { useViewport, type ViewportState } from "./viewport-context";
+import {
+  agentName,
+  onLocalClock,
+  useSelfRef,
+  useViewport,
+  type ViewportState,
+} from "./viewport-context";
 
 /** The one state the strip shows; each is its own component (explicit variants, no boolean props). */
 export type StripVariant =
@@ -36,19 +39,22 @@ export type StripVariant =
 export function stripVariant(
   state: Pick<
     ViewportState,
-    "phase" | "you" | "driver" | "graceUntil" | "pausingFor" | "wasDriving"
+    "phase" | "you" | "driver" | "graceUntil" | "pausingFor" | "wasDriving" | "skew"
   >,
   selfRef: string | undefined,
   handingBack: boolean,
 ): StripVariant {
-  const { phase, you, driver } = state;
+  const { phase, you, skew } = state;
+  // The server's times, on this window's clock: the elapsed times and the grace's clock time never trust it.
+  const driver = state.driver && { ...state.driver, since: onLocalClock(state.driver.since, skew) };
+  const graceUntil = state.graceUntil && onLocalClock(state.graceUntil, skew);
   // This window drove and its own socket is down: the server holds the drive for it (grace). The clock
   // time is the server's, once it arrives; another window of the same person never lands here.
   if (state.wasDriving)
     return {
       kind: "grace",
       holder: "you",
-      until: phase === "grace" ? state.graceUntil : undefined,
+      until: phase === "grace" ? graceUntil : undefined,
     };
   if (phase === "watching" || !driver) return { kind: "watching" };
   if (you === "driver") {
@@ -56,12 +62,10 @@ export function stripVariant(
     return handingBack ? { kind: "hand-back" } : { kind: "driving" };
   }
   if (driver.ref === selfRef) return { kind: "drive-here" };
-  if (phase === "grace") return { kind: "grace", holder: driver, until: state.graceUntil };
+  if (phase === "grace") return { kind: "grace", holder: driver, until: graceUntil };
   if (phase === "pausing") return { kind: "other-pausing", driver, pausingFor: state.pausingFor };
   return { kind: "other-driver", driver };
 }
-
-const toSelfRef = (s: { user: { ref: string } } | null) => s?.user.ref;
 
 /** This window confirmed a Stop and take over: `sawPausing` once its takeover was seen pausing, the
  *  notice showing when it was sent (a newer one may be its answer), and when (the clock's start until a
@@ -97,7 +101,7 @@ function nextStopAsked(
  */
 export function Strip() {
   const { state, actions, meta } = useViewport();
-  const selfRef = useQuery({ ...sessionQueryOptions, select: toSelfRef }).data;
+  const selfRef = useSelfRef();
   const [handingBack, setHandingBack] = useState(false);
   const [stopFrom, setStopFrom] = useState<StopFrom | null>(null);
   const closeStop = useCallback(() => setStopFrom(null), []);

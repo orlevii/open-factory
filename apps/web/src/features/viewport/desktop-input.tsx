@@ -1,7 +1,7 @@
 import type { ViewportInput } from "@open-factory/shared";
 import { VIEWPORT_CODE_MAX, VIEWPORT_KEY_MAX, VIEWPORT_TEXT_MAX } from "@open-factory/shared";
 import { useEffect, useRef } from "react";
-import { mapPoint } from "./map-point";
+import { clampCoord, mapPoint } from "./map-point";
 import { useViewport, type ViewportActions } from "./viewport-context";
 
 /**
@@ -171,8 +171,6 @@ const BUTTON: Record<number, Button | undefined> = { 0: "left", 1: "middle", 2: 
 const LINE_PX = 16;
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-const COORD_MAX = 1e6;
-const clampCoord = (n: number) => Math.max(-COORD_MAX, Math.min(COORD_MAX, n));
 
 /**
  * The frame's desktop keyboard and mouse. Keys go to the browser only while this window drives and the

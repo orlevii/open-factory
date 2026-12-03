@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createInputQueue } from "./desktop-input";
 import { KeyboardField } from "./keyboard-toggle";
-import { mapPoint } from "./map-point";
+import { clampCoord, mapPoint } from "./map-point";
 import { useViewport, useZoom } from "./viewport-context";
 
 /**
@@ -34,8 +34,6 @@ export const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_SLOP = 30;
 /** A touch held this long is a long press: it does nothing. */
 export const LONG_PRESS_MS = 500;
-const COORD_MAX = 1e6;
-const clampCoord = (n: number) => Math.max(-COORD_MAX, Math.min(COORD_MAX, n)) || 0;
 
 type Gesture = {
   id: number;

@@ -276,7 +276,8 @@ test("typed text never reaches the console, storage or the page", () => {
 const letters = (n: number) =>
   Array.from({ length: n }, (_, i) => String.fromCharCode(97 + (i % 26))).join("");
 
-test("a huge paste is cut at 2,000 characters and the strip says so", async () => {
+test("a huge paste is cut at 2,000 characters and the strip says so", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   setup();
   drive();
   act(() => field().focus());
@@ -286,8 +287,8 @@ test("a huge paste is cut at 2,000 characters and the strip says so", async () =
   expect(within(strip()).getByRole("status")).toHaveTextContent(
     "Pasted the first 2,000 characters",
   );
-  await vi.waitFor(() => expect(input()).toHaveLength(4000));
-  await new Promise((r) => setTimeout(r, 20));
+  act(() => vi.runAllTimers());
+  expect(input()).toHaveLength(4000);
   expect(
     input()
       .filter((m) => m.event === "down")
@@ -296,18 +297,20 @@ test("a huge paste is cut at 2,000 characters and the strip says so", async () =
   ).toBe(text.slice(0, 2000));
 });
 
-test("the field losing focus stops the rest of a paste", async () => {
+test("the field losing focus stops the rest of a paste", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   setup();
   drive();
   act(() => field().focus());
   beforeInput("insertFromPaste", { data: letters(1000) });
   expect(input()).toHaveLength(400);
   act(() => field().blur());
-  await new Promise((r) => setTimeout(r, 30));
+  act(() => vi.runAllTimers());
   expect(input()).toHaveLength(400);
 });
 
-test("when the drive ends the keyboard and its field go, and nothing more is sent", async () => {
+test("when the drive ends the keyboard and its field go, and nothing more is sent", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   setup();
   drive();
   act(() => field().focus());
@@ -318,17 +321,63 @@ test("when the drive ends the keyboard and its field go, and nothing more is sen
   expect(screen.queryByLabelText("Type in Dev's browser")).toBeNull();
   // A late event on the old field sends nothing either.
   el.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "q" }));
-  await new Promise((r) => setTimeout(r, 30));
+  act(() => vi.runAllTimers());
   expect(input()).toHaveLength(400);
 });
 
-test("leaving the Browser view stops the rest of a paste", async () => {
+test("leaving the Browser view stops the rest of a paste", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const { dropFrame } = setup();
   drive();
   act(() => field().focus());
   beforeInput("insertFromPaste", { data: letters(1000) });
   expect(input()).toHaveLength(400);
   dropFrame();
-  await new Promise((r) => setTimeout(r, 30));
+  act(() => vi.runAllTimers());
   expect(input()).toHaveLength(400);
+});
+
+/** A phone's visual viewport: what the screen shows above the keyboard. */
+function fakeVisualViewport(height: number) {
+  const vv = Object.assign(new EventTarget(), { height, offsetTop: 0 });
+  Object.defineProperty(window, "visualViewport", { configurable: true, value: vv });
+  return {
+    resize(h: number) {
+      vv.height = h;
+      act(() => {
+        vv.dispatchEvent(new Event("resize"));
+      });
+    },
+    remove: () =>
+      Object.defineProperty(window, "visualViewport", { configurable: true, value: null }),
+  };
+}
+const box = () => screen.getByRole("application", { name: "Dev's browser" });
+
+test("with the keyboard up the frame fits the visual viewport, follows it, and lets go when it's down", () => {
+  const vv = fakeVisualViewport(700);
+  try {
+    setup();
+    drive();
+    expect(box()).not.toHaveAttribute("data-keyboard-fit");
+    act(() => fireEvent.click(toggle()));
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
+    expect(box()).toHaveAttribute("data-keyboard-fit", "700px");
+    vv.resize(380);
+    expect(box()).toHaveAttribute("data-keyboard-fit", "380px");
+    act(() => fireEvent.click(toggle()));
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
+    expect(box()).not.toHaveAttribute("data-keyboard-fit");
+    vv.resize(700);
+    expect(box()).not.toHaveAttribute("data-keyboard-fit");
+  } finally {
+    vv.remove();
+  }
+});
+
+test("without visualViewport the keyboard-up frame falls back to dvh", () => {
+  setup();
+  drive();
+  act(() => fireEvent.click(toggle()));
+  expect(box()).toHaveAttribute("data-keyboard-fit", "calc(100dvh - 0px)");
 });

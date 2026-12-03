@@ -233,11 +233,26 @@ test("actions send protocol messages; input only while driving", () => {
   act(() => api?.actions.send(input));
   act(() => api?.actions.handBack("done"));
   expect(last().sent).toEqual([
-    { type: "take_over", stopBackground: true },
+    { type: "take_over", stopBackground: true, device: expect.any(String) },
     { type: "keepalive" },
     input,
     { type: "hand_back", note: "done" },
   ]);
+});
+
+test("a take over names this browser for the audit, as Settings names devices", () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  );
+  let api: ReturnType<typeof useViewport> | undefined;
+  render(
+    <Viewport.Provider agent={agent} available browserView>
+      <Grab onApi={(a) => (api = a)} />
+    </Viewport.Provider>,
+  );
+  act(() => last().open());
+  act(() => api?.actions.takeOver());
+  expect(last().sent).toEqual([{ type: "take_over", device: "Mac · Chrome" }]);
 });
 
 test("an unexpected close reconnects with capped backoff and stops on agent_ended", async () => {

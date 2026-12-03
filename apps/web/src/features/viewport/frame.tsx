@@ -1,8 +1,9 @@
 import { Button } from "@/components/ui/button";
 import { visibleControls } from "@/components/untrusted-text";
 import { DesktopInput, keysHintId } from "./desktop-input";
+import { useKeyboardFit } from "./keyboard-fit";
 import { TouchInput } from "./touch-input";
-import { useViewport } from "./viewport-context";
+import { agentName, useViewport } from "./viewport-context";
 
 /** How much of the page title the frame's accessible name carries. */
 const LABEL_TITLE_MAX = 120;
@@ -18,7 +19,7 @@ export function labelTitle(title: string): string {
  *  line in the same box, never a frozen frame; a stopped or unreachable browser offers Retry. */
 export function Frame() {
   const { state, actions, meta } = useViewport();
-  const name = meta.agent.name || meta.agent.ref;
+  const name = agentName(meta.agent);
   const line = {
     live: null,
     connecting: "Connecting…",
@@ -29,6 +30,9 @@ export function Frame() {
   const gone = state.source === "stopped" || state.source === "unreachable";
   const title = state.page?.title ? labelTitle(state.page.title) : "";
   const driving = state.you === "driver" && state.phase === "driving";
+  // With the phone keyboard up the box fits what the screen still shows, keeping its aspect (so zoom and pan
+  // map as before): narrower, centred, never taller than the room above the keyboard.
+  const fit = useKeyboardFit(meta.boxRef, meta.keyboardRef);
   // The frame takes focus (tabindex 0, a click, a granted takeover); its focus ring is the only "keys go
   // here" cue. While this window drives it is the remote browser; otherwise a named group. Either way
   // `data-remote-frame` keeps the app's single-key shortcuts off while it has focus (amendment D).
@@ -42,7 +46,11 @@ export function Frame() {
       aria-describedby={driving ? keysHintId(meta.agent.ref) : undefined}
       data-remote-frame=""
       aria-label={`${name}'s browser`}
-      style={{ aspectRatio: state.aspect }}
+      data-keyboard-fit={fit ?? undefined}
+      style={{
+        aspectRatio: state.aspect,
+        ...(fit && { width: `min(100%, calc(${fit} * ${state.aspect}))`, marginInline: "auto" }),
+      }}
       // Zoomed, the canvas is scaled inside the box, which clips it. While driving, a touch on the frame is
       // the remote page's, never the app's scroll or zoom (amendment E).
       className={`relative w-full overflow-hidden outline-none focus:outline-2 focus:-outline-offset-2 focus:outline-ring ${driving ? "touch-none select-none [-webkit-touch-callout:none]" : ""}`}

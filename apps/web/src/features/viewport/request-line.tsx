@@ -1,7 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { formatTime } from "@/features/session/format";
-import { sessionQueryOptions } from "@/lib/session";
+import { useSelfRef } from "./viewport-context";
 
 /** An open handoff request: the agent asked a human to take over its browser (viewport spec §6).
  *  PR 3 adds `live.handoff` to the agent's live fields; until then it is always absent. */
@@ -20,8 +19,6 @@ export type HandoffLive = {
 export const handoffOf = (agent: object): HandoffLive | null =>
   (agent as { handoff?: HandoffLive | null }).handoff ?? null;
 
-const toSelfRef = (s: { user: { ref: string } } | null) => s?.user.ref;
-
 /** "<agent> asked <you|name>: <reason>" with the absolute clock time (design 7); nothing while there
  *  is no open request. */
 export function RequestLine({
@@ -31,7 +28,7 @@ export function RequestLine({
   agentName: string;
   handoff: HandoffLive | null;
 }) {
-  const selfRef = useQuery({ ...sessionQueryOptions, select: toSelfRef }).data;
+  const selfRef = useSelfRef();
   if (!handoff) return null;
   const who = handoff.to.ref === selfRef ? "you" : handoff.to.name;
   return (

@@ -4,8 +4,10 @@ import type {
   ViewportPhase,
   viewportPausingForSchema,
 } from "@open-factory/shared";
+import { useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, type RefObject, useContext, useMemo, useRef } from "react";
 import type { z } from "zod";
+import { sessionQueryOptions } from "@/lib/session";
 import { useViewportSocket } from "./use-viewport-socket";
 import { useZoomState, type Zoom } from "./use-zoom";
 
@@ -25,6 +27,8 @@ export type NoticeBody =
   // The relay dropped this window's input or hand-back: it isn't the driver, or the agent isn't paused yet.
   | { kind: "not_driver" }
   | { kind: "pausing" }
+  // The server couldn't hand the browser back: this window still drives and can try again.
+  | { kind: "hand_back_failed" }
   // This window drove and the same person took the drive to another window ("Drive here").
   | { kind: "moved" }
   // This window's paste was longer than the cap: only its first `PASTE_MAX` characters went.
@@ -59,6 +63,9 @@ export type ViewportState = {
   /** The server says a Stop and take over is stopping the agent's background work (while pausing). */
   stopping?: boolean;
   graceUntil?: string;
+  /** This window's clock minus the server's (ms), from the last control's `now`: the server's times (`since`,
+   *  `idleAt`, `graceUntil`) are read through `onLocalClock`, so a wrong client clock never moves a countdown. */
+  skew?: number;
   viewers: { count: number; names: string[] };
   page?: { url: string; title: string };
   source: ViewportSource;
@@ -71,6 +78,18 @@ export type ViewportState = {
   /** The latest `refused{background_work}`, for the Stop confirm (Task 2.8). */
   backgroundRefusal?: BackgroundRefusal;
 };
+
+/** The agent as the view names it in prose: its display name, else its ref. */
+export const agentName = (agent: { ref: string; name: string }) => agent.name || agent.ref;
+
+const toSelfRef = (s: { user: { ref: string } } | null) => s?.user.ref;
+/** The signed-in person's ref, to tell "you" from someone else. */
+export const useSelfRef = (): string | undefined =>
+  useQuery({ ...sessionQueryOptions, select: toSelfRef }).data;
+
+/** A server clock time (ISO) on this window's clock. */
+export const onLocalClock = (iso: string, skew: number | undefined): string =>
+  skew ? new Date(Date.parse(iso) + skew).toISOString() : iso;
 
 export type ViewportActions = {
   takeOver(o?: { stopBackground?: true }): void;

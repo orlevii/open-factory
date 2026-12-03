@@ -5,6 +5,7 @@ import {
 } from "@open-factory/shared";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { isMobileNow } from "@/hooks/use-mobile";
+import { viewportDevice } from "./device";
 import type {
   NoticeBody,
   ViewportActions,
@@ -83,6 +84,8 @@ export function apply(prev: ViewportState, m: ViewportServerMessage): ViewportSt
         pausingFor: m.pausingFor,
         stopping: m.stopping,
         graceUntil: m.graceUntil,
+        // Measured on arrival: the server's times are read on this window's clock from here on.
+        skew: m.now ? Date.now() - Date.parse(m.now) : prev.skew,
         viewers: m.viewers ?? { count: 0, names: [] },
       };
       // This window drove, and the same person's drive now lives on another socket: a Drive here move.
@@ -121,8 +124,8 @@ export function apply(prev: ViewportState, m: ViewportServerMessage): ViewportSt
       });
     case "error":
       if (m.code === "bad_message") return prev;
-      // Input during a pause answers every move: one line, not one per event.
-      if (prev.notice?.kind === m.code) return prev;
+      // Input during a pause answers every move: one line, not one per event. A failed hand-back is said again.
+      if (m.code !== "hand_back_failed" && prev.notice?.kind === m.code) return prev;
       return withNotice(prev, { kind: m.code });
     default:
       return prev;
@@ -352,7 +355,11 @@ export function useViewportSocket(o: {
     return {
       takeOver: (opt) => {
         setState((s) => (s.backgroundRefusal ? { ...s, backgroundRefusal: undefined } : s));
-        post({ type: "take_over", ...(opt?.stopBackground && { stopBackground: true }) });
+        post({
+          type: "take_over",
+          ...(opt?.stopBackground && { stopBackground: true }),
+          device: viewportDevice(),
+        });
       },
       dismissRefusal: () =>
         setState((s) => (s.backgroundRefusal ? { ...s, backgroundRefusal: undefined } : s)),

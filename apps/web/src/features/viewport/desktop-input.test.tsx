@@ -300,7 +300,8 @@ test("a paste longer than any wire limit is split into valid key messages, in or
 const letters = (n: number) =>
   Array.from({ length: n }, (_, i) => String.fromCharCode(97 + (i % 26))).join("");
 
-test("a paste is cut at 2,000 characters, sent in batches, and the strip says so", async () => {
+test("a paste is cut at 2,000 characters, sent in batches, and the strip says so", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   setup();
   drive();
   const text = letters(5000);
@@ -310,8 +311,8 @@ test("a paste is cut at 2,000 characters, sent in batches, and the strip says so
   expect(within(strip()).getByRole("status")).toHaveTextContent(
     "Pasted the first 2,000 characters",
   );
-  await vi.waitFor(() => expect(input()).toHaveLength(4000));
-  await new Promise((r) => setTimeout(r, 20));
+  // Every batch has gone, and nothing past the cut.
+  act(() => vi.runAllTimers());
   expect(input()).toHaveLength(4000);
   expect(
     input()
@@ -337,13 +338,14 @@ test("a key typed while a paste is still going out follows it", async () => {
   expect(input().at(-1)).toMatchObject({ event: "down", key: "Z" });
 });
 
-test("blur mid-paste stops the rest of the paste", async () => {
+test("blur mid-paste stops the rest of the paste", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   setup();
   drive();
   fireEvent.paste(frameBox(), { clipboardData: { getData: () => letters(1000) } });
   expect(input()).toHaveLength(400);
   act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
-  await new Promise((r) => setTimeout(r, 30));
+  act(() => vi.runAllTimers());
   // Nothing more was typed, and nothing was left down.
   expect(input()).toHaveLength(400);
 });
@@ -610,7 +612,7 @@ test("the confirm lists the tasks and Stop N tasks and take over sends take_over
     "If its browser was started by one of these, the browser stops too.",
   );
   await userEvent.click(within(dialog).getByRole("button", { name: "Stop 2 tasks and take over" }));
-  expect(sent()).toEqual([{ type: "take_over", stopBackground: true }]);
+  expect(sent()).toEqual([{ type: "take_over", stopBackground: true, device: expect.any(String) }]);
   await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
 
@@ -619,7 +621,7 @@ test("without live background work Take over sends a plain take_over", async () 
   watch();
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(sent()).toEqual([{ type: "take_over" }]);
+  expect(sent()).toEqual([{ type: "take_over", device: expect.any(String) }]);
 });
 
 test("a background_work refusal opens the confirm with the server's tasks, and Cancel dismisses it", async () => {
@@ -638,7 +640,7 @@ test("a background_work refusal opens the confirm with the server's tasks, and C
   // Dismissed: the refusal doesn't come back on the next render, and nothing more was sent.
   watch();
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(sent()).toEqual([{ type: "take_over" }]);
+  expect(sent()).toEqual([{ type: "take_over", device: expect.any(String) }]);
 });
 
 test("a refusal's confirm says Stop 1 task for one task and sends stopBackground", async () => {
@@ -651,7 +653,7 @@ test("a refusal's confirm says Stop 1 task for one task and sends stopBackground
   });
   const dialog = await screen.findByRole("alertdialog");
   await userEvent.click(within(dialog).getByRole("button", { name: "Stop 1 task and take over" }));
-  expect(sent()).toEqual([{ type: "take_over", stopBackground: true }]);
+  expect(sent()).toEqual([{ type: "take_over", stopBackground: true, device: expect.any(String) }]);
 });
 
 test("a refusal naming no task with no live task doesn't open a Stop 0 tasks confirm", async () => {
@@ -660,7 +662,7 @@ test("a refusal naming no task with no live task doesn't open a Stop 0 tasks con
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
   serve({ type: "refused", code: "background_work", background: [] });
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(sent()).toEqual([{ type: "take_over" }]);
+  expect(sent()).toEqual([{ type: "take_over", device: expect.any(String) }]);
 });
 
 test("the confirm closes when the tasks finish while it is open", async () => {
@@ -683,5 +685,5 @@ test("the confirm closes when the tasks finish while it is open", async () => {
   expect(screen.queryByRole("alertdialog")).toBeNull();
   liveTasks([]);
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
-  expect(sent()).toEqual([{ type: "take_over" }]);
+  expect(sent()).toEqual([{ type: "take_over", device: expect.any(String) }]);
 });

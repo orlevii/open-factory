@@ -3,7 +3,7 @@ import { KeyboardIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { createInputQueue } from "./desktop-input";
-import { useViewport } from "./viewport-context";
+import { agentName, useViewport } from "./viewport-context";
 
 /**
  * The phone keyboard (spec §8.3, design 14). A phone has no key events worth the name: the keyboard
@@ -153,7 +153,7 @@ export function KeyboardField({
       type="password"
       autoComplete="off"
       tabIndex={-1}
-      aria-label={`Type in ${meta.agent.name || meta.agent.ref}'s browser`}
+      aria-label={`Type in ${agentName(meta.agent)}'s browser`}
       autoCapitalize="off"
       autoCorrect="off"
       spellCheck={false}

@@ -86,7 +86,7 @@ test.each([
     text: "Live",
     button: "Take over",
     enabled: true,
-    sends: { type: "take_over" },
+    sends: { type: "take_over", device: expect.any(String) },
     buttons: ["Take over"],
   },
   {
@@ -115,7 +115,7 @@ test.each([
     text: "You have the browser in another window",
     button: "Drive here",
     enabled: true,
-    sends: { type: "take_over" },
+    sends: { type: "take_over", device: expect.any(String) },
     buttons: ["Drive here"],
   },
   {
@@ -659,7 +659,7 @@ test("confirming sends one take_over with stopBackground and no hand_back", asyn
   expect(within(dialog).getByText("pnpm dev")).toBeInTheDocument();
   expect(within(dialog).getByText("Review the diff")).toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole("button", { name: "Stop 2 tasks and take over" }));
-  expect(sent()).toEqual([{ type: "take_over", stopBackground: true }]);
+  expect(sent()).toEqual([{ type: "take_over", stopBackground: true, device: expect.any(String) }]);
   await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
 
@@ -813,7 +813,7 @@ test("a Stop and take over from watching reads as the stop under way from the mo
   await userEvent.click(
     within(stopConfirm()).getByRole("button", { name: "Stop 2 tasks and take over" }),
   );
-  expect(sent()).toEqual([{ type: "take_over", stopBackground: true }]);
+  expect(sent()).toEqual([{ type: "take_over", stopBackground: true, device: expect.any(String) }]);
   await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   // Before the server answers: the same line, Cancel, and focus on it.
   expect(within(strip()).getByText(stoppingLine)).toBeInTheDocument();
@@ -952,4 +952,51 @@ test("a stop_failed while pausing says which task didn't stop, then the strip is
   expect(screen.queryByRole("alertdialog")).toBeNull();
   await userEvent.click(within(strip()).getByRole("button", { name: "Stop and take over…" }));
   expect(stopConfirm()).toBeInTheDocument();
+});
+
+/** The server's clock, an hour behind this window's. */
+const SKEW = 60 * 60_000;
+const serverAgo = (ms: number) => new Date(Date.now() - SKEW - ms).toISOString();
+
+test("the idle countdown runs on the server's clock, not this window's", () => {
+  vi.useFakeTimers({
+    toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+  });
+  setup(<Viewport.Strip />);
+  control({
+    phase: "driving",
+    driver: { ...me, since: serverAgo(9 * 60_000) },
+    you: "driver",
+    now: serverAgo(0),
+    idleAt: serverAgo(-59_000),
+  });
+  expect(within(strip()).getByText("Handing back in 0:59 without input")).toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(1_000));
+  expect(within(strip()).getByText("Handing back in 0:58 without input")).toBeInTheDocument();
+});
+
+test("the pausing elapsed time counts on the server's clock, not this window's", () => {
+  setup(<Viewport.Strip />);
+  control({
+    phase: "pausing",
+    driver: { ...me, since: serverAgo(70_500) },
+    you: "driver",
+    now: serverAgo(0),
+    pausingFor: "turn",
+  });
+  expect(within(strip()).getByText("Pausing Dev… stopping its turn · 1:10")).toBeInTheDocument();
+});
+
+test("a hand back the server couldn't do says so inline and keeps the drive", async () => {
+  setup(<Viewport.Strip />);
+  control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
+  await userEvent.click(within(strip()).getByRole("button", { name: "Hand back" }));
+  await userEvent.type(
+    within(strip()).getByRole("textbox", { name: "Note for Dev (optional)" }),
+    "{Enter}",
+  );
+  serve({ type: "error", code: "hand_back_failed" });
+  control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
+  expect(notice()).toHaveTextContent("Couldn't hand back. Try again.");
+  expect(within(strip()).getByRole("button", { name: "Hand back" })).toBeInTheDocument();
 });

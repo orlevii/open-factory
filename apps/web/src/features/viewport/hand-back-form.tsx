@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { handBackNoteId } from "./desktop-input";
-import { useViewport } from "./viewport-context";
+import { agentName, useViewport } from "./viewport-context";
 
 /**
  * Hand back, inline (design 12; no dialog): the strip expands in place to a one-line note for the agent.
@@ -12,7 +12,7 @@ import { useViewport } from "./viewport-context";
  */
 export function StripHandBack({ onCancel, onSent }: { onCancel(): void; onSent(): void }) {
   const { actions, meta } = useViewport();
-  const name = meta.agent.name || meta.agent.ref;
+  const name = agentName(meta.agent);
   // F6 from the frame lands here while the note is open (Hand back is replaced by it).
   const id = handBackNoteId(meta.agent.ref);
   const field = useRef<HTMLInputElement>(null);

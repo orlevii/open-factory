@@ -1,4 +1,4 @@
-import { useViewport } from "./viewport-context";
+import { agentName, useViewport } from "./viewport-context";
 
 /** Where Learn more goes: the Viewports section of the self-hosting docs (its limits, D15). */
 export const VIEWPORT_DOCS_URL =
@@ -7,7 +7,7 @@ export const VIEWPORT_DOCS_URL =
 /** The help line (D15): the browser keeps what you sign in to, so only sign in for agents you trust. */
 export function HelpLine() {
   const { meta } = useViewport();
-  const name = meta.agent.name || meta.agent.ref;
+  const name = agentName(meta.agent);
   return (
     <p className="text-[0.8125rem] text-muted-foreground">
       {`${name} keeps this browser, and anything you sign in to, after you hand back. Only sign in for agents you trust. `}

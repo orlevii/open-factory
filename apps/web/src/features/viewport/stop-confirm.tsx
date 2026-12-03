@@ -5,7 +5,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { agentDetailQueryOptions, summaryFromAgentsList } from "@/features/session/api";
 import { TASK_ICON, titleOf } from "@/features/session/background-task-row";
-import { type RefusedTask, useViewport } from "./viewport-context";
+import { agentName, type RefusedTask, useViewport } from "./viewport-context";
 
 const NONE: BackgroundTask[] = [];
 const selectTasks = (d: AgentDetail) => d.agent.background.tasks;
@@ -61,7 +61,7 @@ export function StopConfirm({
   const asked = from !== null || state.backgroundRefusal !== undefined;
   const stale = from === "pausing" && !(state.phase === "pausing" && state.you === "driver");
   const open = asked && n > 0 && !stale;
-  const name = meta.agent.name || meta.agent.ref;
+  const name = agentName(meta.agent);
   const { dismissRefusal } = actions;
   useEffect(() => {
     if (!asked || (n > 0 && !stale)) return;

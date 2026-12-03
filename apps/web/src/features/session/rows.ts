@@ -176,7 +176,17 @@ export type Row =
     }
   /** The plan the agent keeps (`plan_updated`): the same checklist a plan call shows. */
   | { kind: "plan"; seq: number; at: string; steps: Ev<"plan_updated">["steps"]; key: string }
-  | { kind: "quiet"; seq: number; event: AnyEvent; key: string }
+  /** A factory event's quiet line. Consecutive `viewport_registered` events merge into the first's row (viewport spec
+   *  §7: "Shared its browser · 3 times · last 19:32"): `count`, `lastAt`, `seqs`. */
+  | {
+      kind: "quiet";
+      seq: number;
+      event: AnyEvent;
+      key: string;
+      count?: number;
+      lastAt?: string;
+      seqs?: number[];
+    }
   /** Raw input a human sent (I1 §5.1, `operator_input`): `text` as typed, `by` `@handle`. `pending`
    *  marks the tail block of a send that has no row yet. */
   | {
@@ -729,6 +739,18 @@ export function buildRows(events: SessionEvent[]): {
           key: `${se.seq}`,
         });
         break;
+      case "viewport_registered": {
+        // An agent re-registers whenever its browser's port changes: repeats are one row.
+        const prev = top.at(-1);
+        if (prev?.kind === "quiet" && prev.event.type === "viewport_registered") {
+          prev.count = (prev.count ?? 1) + 1;
+          prev.lastAt = se.at;
+          prev.seqs = [...(prev.seqs ?? [prev.seq]), se.seq];
+          break;
+        }
+        top.push({ kind: "quiet", seq: se.seq, event: e, key: `${se.seq}` });
+        break;
+      }
       default:
         top.push({ kind: "quiet", seq: se.seq, event: e, key: `${se.seq}` });
     }

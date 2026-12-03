@@ -25,7 +25,7 @@ function handedBackText(
   }
 }
 
-/** The alert icon before an error line that needs acting on (designer: a stop that failed). */
+/** The alert icon before an error line that needs acting on (designer: a stop that failed; a hand-back that failed). */
 function AlertIcon() {
   return (
     <CircleAlert
@@ -74,6 +74,13 @@ function NoticeText({
       return <>You don't have the browser any more.</>;
     case "pausing":
       return <>{`${agent} isn't paused yet, so that input wasn't sent.`}</>;
+    case "hand_back_failed":
+      return (
+        <>
+          <AlertIcon />
+          Couldn't hand back. Try again.
+        </>
+      );
     case "moved":
       return <>{`Moved to another window · ${formatTime(notice.at)}`}</>;
     case "handed_back":

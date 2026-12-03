@@ -1,3 +1,9 @@
+import { VIEWPORT_COORD_MAX } from "@open-factory/shared";
+
+/** A wheel delta inside the wire's bound (a NaN goes as 0), so the relay never refuses the message. */
+export const clampCoord = (n: number) =>
+  Math.max(-VIEWPORT_COORD_MAX, Math.min(VIEWPORT_COORD_MAX, n)) || 0;
+
 /** A local zoom on the frame: the fitted image is drawn `translate(x, y) scale(scale)` from the top-left
  *  of its box (CSS px). Fit is `{scale: 1, x: 0, y: 0}`. */
 export type FrameZoom = { scale: number; x: number; y: number };

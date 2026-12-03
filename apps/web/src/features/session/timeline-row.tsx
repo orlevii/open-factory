@@ -1,4 +1,4 @@
-import type { AnyEvent, SubagentProgress } from "@open-factory/shared";
+import type { AnyEvent, FactoryEvent, SubagentProgress } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
@@ -288,10 +288,31 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
           take over the browser{e.tookOver ? "" : "; the takeover didn't go ahead"}
         </>
       );
-    default:
-      return e.type;
+    case "viewport_registered":
+      return "Shared its browser";
+    case "viewport_driver_moved":
+      return (
+        <>
+          <Actor by={e.by} /> moved the browser to{" "}
+          {e.to ? <Isolated>{e.to}</Isolated> : "another window"}
+        </>
+      );
+    default: {
+      // Every factory event has its copy above (config_changed has its own line): a new one fails to compile here
+      // instead of showing its raw type. A harness event with no case keeps its type as a last resort.
+      const harnessEvent:
+        | Exclude<typeof e, FactoryEvent>
+        | Extract<typeof e, { type: "config_changed" }> = e;
+      return harnessEvent.type;
+    }
   }
 }
+
+/** Repeats merged into one quiet row (a re-registered browser): "· 3 times · last 19:32". */
+const repeats = (row: Extract<Row, { kind: "quiet" }>) =>
+  row.count !== undefined && row.lastAt !== undefined ? (
+    <span className="tabular-nums">{` · ${row.count} times · last ${formatLastAt(new Date(row.lastAt), new Date())}`}</span>
+  ) : null;
 
 /** Expandable detail for quiet lines that carry one (exit code and stderr tail, the raw auto-compact
  *  error). */
@@ -681,6 +702,7 @@ export function TimelineRow(props: TimelineRowProps) {
       return (
         <QuietLine rowProps={rp} icon={quietIcon(row.event)} detail={quietDetail(row.event)}>
           {quietText(row.event, interruptedEnds.has(row.seq))}
+          {repeats(row)}
         </QuietLine>
       );
   }

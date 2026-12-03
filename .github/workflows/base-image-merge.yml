@@ -1,0 +1,118 @@
+name: Base image merge
+
+# Reusable: tags one target's two tested per-arch digests as a manifest list. It downloads only
+# that target's digest artifacts and requires exactly one digest per arch (amd64 and arm64):
+# anything else, including none at all, fails this merge closed before anything is tagged.
+# Outputs the manifest list's digest, which the browser build uses as its base.
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      # Tag prefix: "" for base, "browser-" for browser.
+      prefix:
+        type: string
+        required: true
+      # The moving tag of main builds: latest for base, browser for browser.
+      latest:
+        type: string
+        required: true
+    outputs:
+      digest:
+        description: The pushed manifest list's digest (sha256:...)
+        value: ${{ jobs.merge.outputs.digest }}
+
+# No permissions block, as in base-image-build.yml: the caller's job grants packages: write.
+
+env:
+  IMAGE: ghcr.io/orlevii/open-factory/base
+
+jobs:
+  merge:
+    name: merge (${{ inputs.target }})
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Download tested digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-${{ inputs.target }}-*
+
+      # One directory per artifact (no merge-multiple), so each arch is checked on its own.
+      - name: Check the tested digests
+        id: digests
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          dir="$RUNNER_TEMP/digests"
+          shopt -s nullglob
+          artifacts=("$dir"/digest-"$TARGET"-*)
+          if [ "${#artifacts[@]}" -ne 2 ]; then
+            echo "::error::expected 2 tested ${TARGET} digest artifacts (amd64, arm64), got ${#artifacts[@]}: ${artifacts[*]}"
+            exit 1
+          fi
+          refs=()
+          for arch in amd64 arm64; do
+            files=("$dir/digest-$TARGET-$arch"/*)
+            if [ "${#files[@]}" -ne 1 ]; then
+              echo "::error::expected 1 tested ${TARGET} ${arch} digest, got ${#files[@]}: ${files[*]}"
+              exit 1
+            fi
+            d="$(basename "${files[0]}")"
+            [[ "$d" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::bad ${TARGET} ${arch} digest '$d'"; exit 1; }
+            refs+=("${IMAGE}@sha256:${d}")
+          done
+          echo "refs=${refs[*]}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Compute tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=${{ inputs.latest }},enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=${{ inputs.prefix }}sha-,format=short,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+            type=match,prefix=${{ inputs.prefix }},pattern=base-v(\d+\.\d+\.\d+),group=1
+            type=match,prefix=${{ inputs.prefix }},pattern=base-v(\d+\.\d+)\.\d+,group=1
+
+      # The manifest list is read back from the first tag and must hold exactly the two tested
+      # digests; its digest is this merge's output.
+      - name: Create and push the manifest list
+        id: push
+        env:
+          TARGET: ${{ inputs.target }}
+          REFS: ${{ steps.digests.outputs.refs }}
+          FIRST_TAG: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+        run: |
+          tags="$(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON")"
+          [ -n "$tags" ] || { echo "::error::no tags computed for $GITHUB_REF"; exit 1; }
+          # shellcheck disable=SC2086 # word splitting is intended for the tag and digest lists
+          docker buildx imagetools create $tags $REFS
+          manifest="$(docker buildx imagetools inspect "$FIRST_TAG" --format '{{json .Manifest}}')"
+          got="$(jq -r '[.manifests[].digest] | sort | join(" ")' <<< "$manifest")"
+          want="$(tr ' ' '\n' <<< "$REFS" | sed 's/.*@//' | sort | paste -sd' ')"
+          if [ "$got" != "$want" ]; then
+            echo "::error::$FIRST_TAG holds '$got', expected the tested ${TARGET} digests '$want'"
+            exit 1
+          fi
+          digest="$(jq -r '.digest' <<< "$manifest")"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad manifest list digest '$digest'"; exit 1; }
+          echo "${TARGET}: $FIRST_TAG = ${IMAGE}@${digest}"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Inspect
+        env:
+          FIRST_TAG: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+        run: docker buildx imagetools inspect "$FIRST_TAG"

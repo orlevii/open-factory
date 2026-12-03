@@ -99,7 +99,8 @@ export function MarkdownFile({
         </p>
       )}
       {view === "rendered" ? (
-        <div className="min-h-0 flex-1 overflow-y-auto pt-3 pb-2">
+        // `relative`: a mention's sr-only text is held here, never stretching the page (#210).
+        <div className="relative min-h-0 flex-1 overflow-y-auto pt-3 pb-2">
           <RenderedMarkdown path={path} text={text} />
         </div>
       ) : (

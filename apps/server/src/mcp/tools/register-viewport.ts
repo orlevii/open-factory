@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { AgentRuntimes } from "../../agents/runtimes.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
-import { LOCAL_ONLY } from "../../viewports/handoffs.ts";
 import type { ViewportStore } from "../../viewports/store.ts";
 import {
   callerOf,
@@ -30,10 +29,11 @@ const registerViewportSchema = z.object({
 
 /**
  * `register_viewport(kind, port)` (viewport spec §3.3), registered for every agent: stores the viewport, records
- * `viewport_registered` and tells the viewers. Only local agents may register for now (the relay can't reach into a
- * container until PR 4), and not while a person has the browser. A local agent can't take a port another live local
- * agent holds, which stops it from pointing its viewport at that agent's browser. The port is not probed: an
- * unreachable one shows as "Can't reach the browser" in the view.
+ * `viewport_registered` and tells the viewers. Local and Docker agents alike (a Docker agent's browser is reached
+ * through an exec bridge, §4.4), but not while a person has the browser. A local agent can't take a port another live
+ * local agent holds, which stops it from pointing its viewport at that agent's browser; a Docker agent's port is on its
+ * container's own loopback, so it isn't checked. The port is not probed: an unreachable one shows as "Can't reach the
+ * browser" in the view.
  */
 export function registerViewportTool(d: RegisterViewportDeps): ToolRegistration {
   return {
@@ -48,10 +48,8 @@ export function registerViewportTool(d: RegisterViewportDeps): ToolRegistration 
         async (args: z.infer<typeof registerViewportSchema>, tctx: ToolContext) => {
           const id = callerOf(tctx);
           if (id !== d.caller.id) throw new Error("register_viewport was built for another caller");
-          // Until the relay reaches into a container (PR 4), a Docker agent's browser could be registered but
-          // never shown: refused rather than a view that says "Can't reach the browser" forever.
-          if (!(await d.viewports.isLocal(id))) return toolError(LOCAL_ONLY);
-          if (await d.viewports.portHolder(args.port, id))
+          // Only a local agent shares the host's loopback: a Docker agent's port is its container's own.
+          if ((await d.viewports.isLocal(id)) && (await d.viewports.portHolder(args.port, id)))
             return toolError(
               "That port is another agent's browser on this machine. Use the port your own browser reports.",
             );

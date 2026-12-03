@@ -242,6 +242,79 @@ test("while someone else has the browser, the header outside the Browser view na
   expect(within(banner()).queryByText(/Paused ·/)).toBeNull();
 });
 
+test("an errored agent with a takeover keeps its error line and long badge: the browser line is for Paused only", async () => {
+  over = {
+    status: "errored",
+    lastError: "Claude exited with code 1\nstack trace",
+    takeover: {
+      by: "<@ada>",
+      name: "Ada Lovelace",
+      since: new Date().toISOString(),
+      phase: "held",
+    },
+  };
+  const banner = () => screen.getByRole("banner");
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await waitFor(() => within(banner()).getByText("Claude exited with code 1"));
+  expect(within(banner()).queryByText("Ada Lovelace has the browser")).toBeNull();
+  expect(within(banner()).queryByRole("link", { name: "Open browser" })).toBeNull();
+});
+
+test("a pending restart wins over the browser line of a paused agent", async () => {
+  over = {
+    status: "paused",
+    restartPending: true,
+    restartChanges: [],
+    takeover: {
+      by: "<@ada>",
+      name: "Ada Lovelace",
+      since: new Date().toISOString(),
+      phase: "held",
+    },
+  };
+  const banner = () => screen.getByRole("banner");
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await waitFor(() => within(banner()).getByText("Restarts when idle"));
+  expect(within(banner()).queryByText("Ada Lovelace has the browser")).toBeNull();
+});
+
+test("while this window's takeover is pausing, the header reads Taking the browser · Open browser, never Return", async () => {
+  stubViewportGlobals();
+  over = {
+    viewport: { kind: "agent-browser" },
+    status: "paused",
+    takeover: {
+      by: mentionOf(alice.user.ref),
+      name: alice.user.name,
+      since: new Date().toISOString(),
+      phase: "pausing",
+      pausingFor: "turn",
+    },
+  };
+  const banner = () => screen.getByRole("banner");
+  const { router } = renderApp(`/agents/${refFor("dev")}/browser`, alice);
+  await waitFor(() => expect(FakeWs.instances.length).toBeGreaterThan(0));
+  act(() => lastWs().open());
+  act(() =>
+    lastWs().serve({
+      type: "control",
+      phase: "pausing",
+      pausingFor: "turn",
+      driver: { ref: alice.user.ref, name: alice.user.name, since: new Date().toISOString() },
+      you: "driver",
+      viewers: { count: 0, names: [] },
+    }),
+  );
+  await toChat(router);
+  await within(banner()).findByText("Taking the browser");
+  expect(within(banner()).getByRole("link", { name: "Open browser" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("dev")}/browser`,
+  );
+  expect(within(banner()).queryByText("You have the browser")).toBeNull();
+  expect(within(banner()).queryByRole("link", { name: "Return" })).toBeNull();
+});
+
 test("three views show with a takeover alone, without a viewport", async () => {
   over = {
     takeover: {

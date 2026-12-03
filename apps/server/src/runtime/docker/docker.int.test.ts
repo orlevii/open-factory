@@ -993,7 +993,7 @@ docker("Viewport bridge (open-factory-base:dev, real exec)", { timeout: 180_000 
       silent.ws.close();
       await viewports.upsert(row.id, { kind: "agent-browser", port: STREAM_PORT });
 
-      // The container stops under the stream: the viewer is told, never left waiting.
+      // The container stops under the stream: the viewer is told it's hibernated, never left waiting.
       const last = view();
       await until(async () => expect(sources(last.msgs)).toHaveLength(1));
       await c.kill();
@@ -1001,7 +1001,7 @@ docker("Viewport bridge (open-factory-base:dev, real exec)", { timeout: 180_000 
         expect(sources(last.msgs).at(-1)).toEqual({
           type: "source",
           connected: false,
-          reason: "stopped",
+          reason: "hibernated",
         }),
       );
 

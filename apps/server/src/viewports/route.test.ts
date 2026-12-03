@@ -742,7 +742,7 @@ describe("a Docker agent", () => {
     v.ws.close();
   });
 
-  test("the container stopping mid-stream gives source disconnected stopped, and the viewer stays", async () => {
+  test("the container stopping mid-stream gives source disconnected hibernated, and the viewer stays", async () => {
     const a = await dockerAgentWithViewport({ running: true });
     const v = await open(a.ref);
     await v.until(connected);
@@ -750,10 +750,23 @@ describe("a Docker agent", () => {
     expect(await v.until(disconnected)).toEqual({
       type: "source",
       connected: false,
-      reason: "stopped",
+      reason: "hibernated",
     });
     await expect.poll(() => a.fake.clients()).toBe(0);
     expect(v.ws.readyState).toBe(WebSocket.OPEN);
+    v.ws.close();
+  });
+
+  test("the browser going away while the container keeps running is still stopped", async () => {
+    const a = await dockerAgentWithViewport({ running: true });
+    const v = await open(a.ref);
+    await v.until(connected);
+    await a.fake.close();
+    expect(await v.until(disconnected)).toEqual({
+      type: "source",
+      connected: false,
+      reason: "stopped",
+    });
     v.ws.close();
   });
 

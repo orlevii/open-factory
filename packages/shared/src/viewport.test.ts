@@ -116,6 +116,13 @@ describe("viewport server protocol", () => {
     expect(s.safeParse({ ...p, title: "t".repeat(513) }).success).toBe(false);
     expect(s.safeParse({ ...p, url: `${p.url}u` }).success).toBe(false);
   });
+  test("source carries an optional reason from a closed list, and nothing else (strict)", () => {
+    expect(s.safeParse({ type: "source", connected: true }).success).toBe(true);
+    for (const reason of ["hibernated", "unreachable", "stopped"])
+      expect(s.safeParse({ type: "source", connected: false, reason }).success).toBe(true);
+    expect(s.safeParse({ type: "source", connected: false, reason: "gone" }).success).toBe(false);
+    expect(s.safeParse({ type: "source", connected: false, port: 35031 }).success).toBe(false);
+  });
   test("a frame and an error parse", () => {
     expect(s.safeParse({ type: "frame", seq: 1, jpeg: "AA", width: 1, height: 2 }).success).toBe(
       true,

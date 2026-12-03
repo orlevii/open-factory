@@ -10,6 +10,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { WebSocket } from "ws";
 import { z } from "zod";
+import type { DockerClient } from "../runtime/docker/client.ts";
 import { containerName } from "../runtime/docker/containers.ts";
 import { checkUpgrade } from "../ws/upgrade-auth.ts";
 import { type ViewerHandle, ViewportSessions } from "./sessions.ts";
@@ -19,6 +20,7 @@ import type { ViewportStore } from "./store.ts";
 import {
   connectUpstream,
   openViewportStream,
+  ViewportHibernatedError,
   type ViewportTarget,
   ViewportUnreachableError,
 } from "./stream.ts";
@@ -29,6 +31,8 @@ const DEFAULT_MAX_FPS = 10;
 
 export type ViewportRouteOptions = {
   viewports: Pick<ViewportStore, "get">;
+  /** Reaches a Docker agent's browser through an exec (spec §4.4); never starts a container. */
+  docker: Pick<DockerClient, "findContainer" | "execStream">;
   /** Tests shorten it; `STATUS_TIMEOUT_MS` otherwise. */
   statusTimeoutMs?: number;
 };
@@ -135,10 +139,16 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
     targets.set(request, { id: row.id, ref: row.ref, port: viewport.port });
   }
 
-  const targetOf = async (ref: string): Promise<ViewportTarget> =>
+  const targetOf = async (ref: string, log: FastifyRequest["log"]): Promise<ViewportTarget> =>
     (await app.configStore.runtimeOf(ref)) === "local"
       ? { runtime: "local" }
-      : { runtime: "docker", containerId: containerName(ref) };
+      : {
+          runtime: "docker",
+          docker: opts.docker,
+          container: containerName(ref),
+          // The agent only: whatever the bridge wrote could hold page or input text.
+          onStderr: () => log.warn({ agent: ref }, "viewport bridge wrote to stderr"),
+        };
 
   app.get(
     "/api/agents/:ref/viewport",
@@ -204,23 +214,30 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         const epoch = shared?.epoch;
         let stream: Duplex;
         try {
-          stream = await openViewportStream(await targetOf(agent), port);
+          stream = await openViewportStream(await targetOf(agent, log), port);
         } catch (err) {
           if (gen !== generation) return;
+          // A Docker agent with no running container: its browser stopped with it, and watching starts nothing.
+          if (err instanceof ViewportHibernatedError) {
+            log.info({ agent, code: err.code }, "viewport agent hibernated");
+            return send({ type: "source", connected: false, reason: "hibernated" });
+          }
           const code = err instanceof ViewportUnreachableError ? err.code : "viewport_open_failed";
           log.warn({ agent, code }, "viewport upstream unreachable");
-          return send({ type: "source", connected: false });
+          return send({ type: "source", connected: false, reason: "unreachable" });
         }
         // Errors surface through the ws client below (`error`, then `close`); this keeps an early one from throwing.
         stream.on("error", () => {});
         if (gen !== generation) return void stream.destroy();
         const ws = connectUpstream(stream, port, source.path({ maxFps }));
+        /** Whether this upstream ever said its browser is connected: its end is then `stopped`, not `unreachable`. */
+        let wasLive = false;
         // Like an upstream close or an unreachable port: only the upstream closes, the viewer stays open for its Retry.
         const timer = setTimeout(() => {
           if (upstream?.ws !== ws) return;
           log.warn({ agent, code: "viewport_no_status" }, "viewport upstream sent no status");
           closeUpstream();
-          send({ type: "source", connected: false });
+          send({ type: "source", connected: false, reason: "unreachable" });
         }, statusTimeoutMs);
         upstream = { ws, stream, timer };
         if (shared) shared.upstreams++;
@@ -233,7 +250,10 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
             return;
           }
           for (const m of source.fromUpstream(raw)) {
-            if (m.type === "source") clearTimeout(timer);
+            if (m.type === "source") {
+              clearTimeout(timer);
+              if (m.connected) wasLive = true;
+            }
             if (m.type === "page" && shared && shared.epoch === epoch)
               shared.page = { url: m.url, title: m.title };
             send(m);
@@ -248,7 +268,8 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
           if (upstream?.ws !== ws) return;
           upstream = undefined;
           upstreamGone();
-          send({ type: "source", connected: false });
+          // A Docker container stopping mid-stream ends here too: its exec's end closes the upstream.
+          send({ type: "source", connected: false, reason: wasLive ? "stopped" : "unreachable" });
         });
       }
       const reconnect = async () => {

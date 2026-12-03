@@ -4,6 +4,8 @@ import type { ViewportServerMessage } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";
+import { containerName } from "../runtime/docker/containers.ts";
+import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp, runtimeOf, signUp, TEST_ORIGIN } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
 import { ViewportSessions } from "./sessions.ts";
@@ -20,12 +22,15 @@ let store: ViewportStore;
 const lines: string[] = [];
 const fakes: FakeStream[] = [];
 let seq = 0;
+/** The daemon Docker agents' containers live in. */
+const docker = new FakeDockerClient();
 
 beforeAll(async () => {
   t = await makeTestApp({
     logStream: { write: (s) => void lines.push(s) },
     logLevel: "debug",
     viewportStatusTimeoutMs: STATUS_TIMEOUT_MS,
+    docker,
   });
   or = await signUp(t.app, { handle: "or", name: "Or Levi" });
   ada = await signUp(t.app, { handle: "ada", name: "Ada" });
@@ -34,6 +39,7 @@ beforeAll(async () => {
   base = `ws://127.0.0.1:${(t.app.server.address() as AddressInfo).port}`;
 });
 afterAll(async () => {
+  docker.killAll();
   for (const f of fakes) await f.close();
   await t.close();
 });
@@ -603,7 +609,7 @@ describe("the upstream", () => {
     await expect.poll(() => a.fake.clients()).toBe(1);
     await v.until(disconnected);
     expect(v.msgs.filter((m) => m.type === "source")).toEqual([
-      { type: "source", connected: false },
+      { type: "source", connected: false, reason: "unreachable" },
     ]);
     await expect.poll(() => a.fake.clients()).toBe(0);
     expect(v.ws.readyState).toBe(WebSocket.OPEN);
@@ -615,7 +621,11 @@ describe("the upstream", () => {
     const v = await open(a.ref);
     await v.until(connected);
     await a.fake.close();
-    await v.until(disconnected);
+    expect(await v.until(disconnected)).toEqual({
+      type: "source",
+      connected: false,
+      reason: "stopped",
+    });
     expect(v.ws.readyState).toBe(WebSocket.OPEN);
     v.ws.close();
   });
@@ -624,7 +634,11 @@ describe("the upstream", () => {
     const a = await agentWithViewport();
     await a.fake.close();
     const v = await open(a.ref);
-    await v.until(disconnected);
+    expect(await v.until(disconnected)).toEqual({
+      type: "source",
+      connected: false,
+      reason: "unreachable",
+    });
     expect(v.ws.readyState).toBe(WebSocket.OPEN);
     v.ws.close();
   });
@@ -638,6 +652,97 @@ describe("the upstream", () => {
     await rt?.stop({ graceMs: 0, termWaitMs: 0 });
     await v.closed;
     await expect.poll(() => a.fake.clients()).toBe(0);
+  });
+});
+
+/** A fresh Docker agent with its viewport on a fresh fake stream, and its container in the fake daemon. */
+async function dockerAgentWithViewport(o: { running: boolean }) {
+  seq += 1;
+  const row = await t.seedAgent({ handle: `box-${seq}`, yaml: { runtime: "docker" } });
+  const f = await fake();
+  await store.upsert(row.id, { kind: "agent-browser", port: f.port });
+  const name = containerName(row.ref);
+  const id = `c-box-${seq}`;
+  docker.containers.set(name, { id, name, running: o.running, labels: {}, opts: {} });
+  return { id: row.id, ref: row.ref, handle: row.handle, fake: f, containerId: id };
+}
+/** The fake daemon's calls about one container since `from`. */
+const dockerCalls = (containerId: string, from = 0) =>
+  docker.calls.slice(from).filter((c) => c.args[0] === containerId);
+
+describe("a Docker agent", () => {
+  test("a viewer streams through the exec bridge, one exec per viewer, and the port never reaches it", async () => {
+    const a = await dockerAgentWithViewport({ running: true });
+    const v = await open(a.ref);
+    const w = await open(a.ref, { cookie: ada.cookie, origin: TEST_ORIGIN });
+    await v.until(connected);
+    await w.until(connected);
+    const execs = dockerCalls(a.containerId).filter((c) => c.op === "execStream");
+    expect(execs).toHaveLength(2);
+    for (const e of execs)
+      expect((e.args[1] as { cmd: string[]; user: string }).cmd.slice(3)).toEqual([
+        String(a.fake.port),
+      ]);
+    a.fake.send(FRAME);
+    await v.until((m) => m.type === "frame");
+    v.send({ type: "ack", seq: 1 });
+    await expect.poll(() => a.fake.received).toEqual([{ type: "ack", seq: 1 }]);
+    expect(JSON.stringify([...v.msgs, ...w.msgs])).not.toContain(String(a.fake.port));
+    v.ws.close();
+    w.ws.close();
+    await expect.poll(() => docker.live(a.containerId)).toHaveLength(0);
+    await expect.poll(() => a.fake.clients()).toBe(0);
+  });
+
+  test("a hibernated agent gives source disconnected hibernated and watching starts nothing", async () => {
+    const a = await dockerAgentWithViewport({ running: false });
+    const from = docker.calls.length;
+    const v = await open(a.ref);
+    await v.until(disconnected);
+    expect(v.msgs.filter((m) => m.type === "source")).toEqual([
+      { type: "source", connected: false, reason: "hibernated" },
+    ]);
+    const ops = docker.calls.slice(from).map((c) => c.op);
+    expect(ops).not.toContain("start");
+    expect(ops).not.toContain("create");
+    expect(ops).not.toContain("execStream");
+    expect([...docker.containers.values()].find((c) => c.id === a.containerId)?.running).toBe(
+      false,
+    );
+    expect(v.ws.readyState).toBe(WebSocket.OPEN);
+    v.ws.close();
+  });
+
+  test("the container stopping mid-stream gives source disconnected stopped, and the viewer stays", async () => {
+    const a = await dockerAgentWithViewport({ running: true });
+    const v = await open(a.ref);
+    await v.until(connected);
+    await docker.stop(a.containerId, 0);
+    expect(await v.until(disconnected)).toEqual({
+      type: "source",
+      connected: false,
+      reason: "stopped",
+    });
+    await expect.poll(() => a.fake.clients()).toBe(0);
+    expect(v.ws.readyState).toBe(WebSocket.OPEN);
+    v.ws.close();
+  });
+
+  test("a failing exec gives source disconnected unreachable and logs no port", async () => {
+    const a = await dockerAgentWithViewport({ running: true });
+    docker.execError = new Error(`exec failed on ${a.fake.port}`);
+    try {
+      const v = await open(a.ref);
+      expect(await v.until(disconnected)).toEqual({
+        type: "source",
+        connected: false,
+        reason: "unreachable",
+      });
+      v.ws.close();
+    } finally {
+      docker.execError = undefined;
+    }
+    expect(lines.join("\n")).not.toContain(String(a.fake.port));
   });
 });
 

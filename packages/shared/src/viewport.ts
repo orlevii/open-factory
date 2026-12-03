@@ -75,6 +75,9 @@ export const viewportRefusedCodeSchema = z.enum([
   "agent_ended",
 ]);
 
+export const viewportSourceReasonSchema = z.enum(["hibernated", "unreachable", "stopped"]);
+export type ViewportSourceReason = z.infer<typeof viewportSourceReasonSchema>;
+
 export const viewportServerMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("frame"),
@@ -88,7 +91,16 @@ export const viewportServerMessageSchema = z.discriminatedUnion("type", [
     url: z.string().max(VIEWPORT_URL_MAX),
     title: z.string().max(VIEWPORT_TITLE_MAX),
   }),
-  z.object({ type: z.literal("source"), connected: z.boolean() }),
+  z
+    .object({
+      type: z.literal("source"),
+      connected: z.boolean(),
+      /** Why there is no source, when the relay knows (spec §8.2): `hibernated` is a Docker agent with no running
+       *  container (watching never starts one), `stopped` an upstream that was live and ended, `unreachable` one that
+       *  never answered. Strict: nothing else (a port, a host) ever rides along. */
+      reason: viewportSourceReasonSchema.optional(),
+    })
+    .strict(),
   z.object({
     type: z.literal("control"),
     phase: viewportPhaseSchema,

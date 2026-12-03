@@ -1,8 +1,19 @@
 import net from "node:net";
 import type { Duplex } from "node:stream";
 import { WebSocket } from "ws";
+import type { DockerClient, ExecStream } from "../runtime/docker/client.ts";
+import { bridgeDuplex, VIEWPORT_BRIDGE } from "./bridge.ts";
 
-export type ViewportTarget = { runtime: "local" } | { runtime: "docker"; containerId: string };
+export type ViewportTarget =
+  | { runtime: "local" }
+  | {
+      runtime: "docker";
+      docker: Pick<DockerClient, "findContainer" | "execStream">;
+      /** The agent's container name (`containerName(ref)`). */
+      container: string;
+      /** The bridge wrote to stderr: told once per stream, never with what it wrote. */
+      onStderr?: () => void;
+    };
 
 /** The agent's stream port cannot be reached. The message never carries ports, hosts or container ids. */
 export class ViewportUnreachableError extends Error {
@@ -13,7 +24,19 @@ export class ViewportUnreachableError extends Error {
   }
 }
 
+/** A Docker agent with no running container (hibernated or stopped): watching never starts one (spec §4.4). */
+export class ViewportHibernatedError extends Error {
+  readonly code = "viewport_hibernated";
+  constructor() {
+    super("The agent's container isn't running");
+    this.name = "ViewportHibernatedError";
+  }
+}
+
 const CONNECT_TIMEOUT_MS = 3000;
+/** The port is the agent's: only an integer port goes anywhere (the bridge's argv included). */
+const isPort = (p: unknown): p is number =>
+  typeof p === "number" && Number.isInteger(p) && p >= 1 && p <= 65535;
 /**
  * The largest upstream message the relay reads (a frame's JPEG is far below it). The agent is untrusted at this
  * boundary: a bigger message fails the upstream (ws closes it with 1009), and the viewer is told the source is gone.
@@ -36,14 +59,46 @@ const openLocal = (port: number): Promise<Duplex> =>
     });
   });
 
+const statusOf = (err: unknown) => (err as { statusCode?: number } | null)?.statusCode;
+
+/**
+ * A Docker agent: `node -e VIEWPORT_BRIDGE <port>` exec'd in its container as `agent`, reaching the container's own
+ * loopback. Only a running container is exec'd into; none (or a stopped one) is hibernated, and nothing is started.
+ */
+const openDocker = async (
+  t: Extract<ViewportTarget, { runtime: "docker" }>,
+  port: number,
+): Promise<Duplex> => {
+  let info: Awaited<ReturnType<DockerClient["findContainer"]>>;
+  try {
+    info = await t.docker.findContainer(t.container);
+  } catch {
+    throw new ViewportUnreachableError();
+  }
+  if (!info?.running) throw new ViewportHibernatedError();
+  let exec: ExecStream;
+  try {
+    exec = await t.docker.execStream(info.id, {
+      cmd: ["node", "-e", VIEWPORT_BRIDGE, String(port)],
+      user: "agent",
+      workdir: "/",
+      env: [],
+    });
+  } catch (err) {
+    // 409: it stopped between the check and the exec.
+    if (statusOf(err) === 409) throw new ViewportHibernatedError();
+    throw new ViewportUnreachableError();
+  }
+  return bridgeDuplex(exec, t.onStderr ?? (() => {}));
+};
+
 /**
  * Viewport spec §4.4: one function for local and Docker agents (D13).
  * The 5 s "status within" rule is a session-layer concern, not handled here.
  */
 export const openViewportStream = async (target: ViewportTarget, port: number): Promise<Duplex> => {
-  if (target.runtime === "local") return openLocal(port);
-  // Docker support arrives in a later PR.
-  throw new ViewportUnreachableError();
+  if (!isPort(port)) throw new ViewportUnreachableError();
+  return target.runtime === "local" ? openLocal(port) : openDocker(target, port);
 };
 
 /**

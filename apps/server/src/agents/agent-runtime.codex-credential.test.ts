@@ -26,7 +26,11 @@ afterAll(() => h.close());
 
 async function runWith(scenario: string | FakeCodexScenario) {
   const fake = createFakeCodex({ scenario });
-  onTestFinished(fake.cleanup);
+  // The runtime (and so the fake) stops before the fake's folder goes, or the removal races its writes (#285).
+  onTestFinished(async () => {
+    await h.rt.stop();
+    fake.cleanup();
+  });
   const cwd = mkdtempSync(path.join(tmpdir(), "codex-rt-"));
   const real = createCodexAdapter({
     bins: { host: fake.bin, docker: fake.bin },

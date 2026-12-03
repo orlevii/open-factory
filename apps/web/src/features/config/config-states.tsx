@@ -5,6 +5,7 @@ import { ArchiveRestore, ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { restartAgentNow, restoreAgent, useRestartPending } from "@/features/agents/lifecycle";
+import { useRestartHold } from "@/features/agents/restart-hold";
 import { usePrincipal } from "@/features/principals/use-principal";
 import { instantOnKeyboard } from "@/features/session/quiet-line";
 import { cn } from "@/lib/utils";
@@ -51,7 +52,7 @@ export function ConfigStatusLine({
   archived,
   reserve,
 }: {
-  agent: Pick<AgentSummary, "ref" | "handle">;
+  agent: Pick<AgentSummary, "ref" | "handle" | "takeover">;
   status: AgentConfigResponse["status"];
   changes: readonly string[];
   rename?: RenameStatus | null;
@@ -165,21 +166,32 @@ function WhatChanged({ changes }: { changes: readonly string[] }) {
 }
 
 /** The status line's Restart: the agent's Restart now (its latch, lost-work confirm and toast). */
-function RestartButton({ agent }: { agent: Pick<AgentSummary, "ref" | "handle"> }) {
+function RestartButton({ agent }: { agent: Pick<AgentSummary, "ref" | "handle" | "takeover"> }) {
   const qc = useQueryClient();
   const pending = useRestartPending(agent.ref);
+  // A taken-over agent's restart is refused until the browser is handed back: held, the reason described.
+  const hold = useRestartHold(agent);
+  const reasonId = useId();
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="xs"
-      aria-disabled={pending || undefined}
-      onClick={() => {
-        if (!pending) void restartAgentNow(agent, qc);
-      }}
-    >
-      {pending ? CONFIG_PAGE_COPY.restarting : CONFIG_PAGE_COPY.restart}
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        aria-disabled={pending || hold !== undefined || undefined}
+        aria-describedby={hold ? reasonId : undefined}
+        onClick={() => {
+          if (!pending && !hold) void restartAgentNow(agent, qc);
+        }}
+      >
+        {pending ? CONFIG_PAGE_COPY.restarting : CONFIG_PAGE_COPY.restart}
+      </Button>
+      {hold && (
+        <span id={reasonId} className="sr-only">
+          {hold}
+        </span>
+      )}
+    </>
   );
 }
 

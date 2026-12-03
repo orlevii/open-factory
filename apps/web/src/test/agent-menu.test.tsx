@@ -15,6 +15,7 @@ import { resetRestartLatch, restoreAgent } from "@/features/agents/lifecycle";
 import { RestartConfirmHost } from "@/features/agents/restart-confirm";
 import { CronsStopLayer, useStopCrons } from "@/features/session/stop-crons";
 import { getSheetState, resetSheets } from "@/features/sheets/sheet-store";
+import { type Session, sessionQueryOptions } from "@/lib/session";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
@@ -72,7 +73,7 @@ function Harness({
   );
 }
 
-function setup(props: Parameters<typeof Harness>[0]) {
+function setup(props: Parameters<typeof Harness>[0], selfRef?: string) {
   const root = createRootRoute({ component: () => <Harness {...props} /> });
   const stub = (path: string) =>
     createRoute({ getParentRoute: () => root, path, component: () => null });
@@ -81,6 +82,8 @@ function setup(props: Parameters<typeof Harness>[0]) {
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (selfRef)
+    qc.setQueryData(sessionQueryOptions.queryKey, { user: { ref: selfRef } } as unknown as Session);
   return render(
     <QueryClientProvider client={qc}>
       <RouterProvider router={router} />
@@ -719,18 +722,43 @@ test.each([
   expect(within(menu).queryByRole("menuitem", { name: "Restart now" }) !== null).toBe(offered);
 });
 
+const heldTakeover = {
+  by: "<@orref01>",
+  name: "Or Levi",
+  since: "2026-12-03T10:00:00.000Z",
+  paused: true,
+} as unknown as AgentSummary["takeover"];
+
 test("a taken-over agent's Restart now is held with the reason", async () => {
-  const takeover = {
-    by: "<@orref01>",
-    name: "Or Levi",
-    since: "2026-12-03T10:00:00.000Z",
-    paused: true,
-  } as unknown as AgentSummary["takeover"];
+  const takeover = heldTakeover;
   setup({ agent: agentSummary({ status: "paused", takeover }), context: "session" });
   const menu = await openMenu(userEvent.setup());
   const item = within(menu).getByRole("menuitem", { name: /^Restart now/ });
   expect(item).toHaveAttribute("aria-disabled", "true");
   expect(item).toHaveTextContent("Or Levi has its browser");
+});
+
+test("a held Restart now makes no request on click or Enter", async () => {
+  const api = mockApi({});
+  setup({ agent: agentSummary({ status: "paused", takeover: heldTakeover }), context: "session" });
+  const u = userEvent.setup();
+  const menu = await openMenu(u);
+  const item = within(menu).getByRole("menuitem", { name: /^Restart now/ });
+  await u.click(item);
+  item.focus();
+  await u.keyboard("{Enter}");
+  expect(api.calls.filter((c) => c.url.endsWith("/restart"))).toEqual([]);
+});
+
+test("the driver's own held Restart now says you have its browser", async () => {
+  setup(
+    { agent: agentSummary({ status: "paused", takeover: heldTakeover }), context: "session" },
+    "orref01",
+  );
+  const menu = await openMenu(userEvent.setup());
+  expect(within(menu).getByRole("menuitem", { name: /^Restart now/ })).toHaveTextContent(
+    "you have its browser",
+  );
 });
 
 test("Restart now stays enabled for a running agent nobody has taken over", async () => {

@@ -28,7 +28,8 @@ export function StripHandBack({ onCancel, onSent }: { onCancel(): void; onSent()
         onSent();
       }}
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      {/* On a phone the field takes the row and the buttons wrap under it, end-aligned. */}
+      <div className="flex min-w-0 flex-1 flex-col gap-1 max-sm:basis-full">
         <label htmlFor={id} className="text-[0.8125rem] font-medium">
           {`Note for ${name} (optional)`}
         </label>
@@ -50,7 +51,7 @@ export function StripHandBack({ onCancel, onSent }: { onCancel(): void; onSent()
           {`${name} reads this note.`}
         </p>
       </div>
-      <div className="flex shrink-0 gap-2 pb-6">
+      <div className="flex shrink-0 gap-2 pb-6 max-sm:ml-auto max-sm:pb-0">
         <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>

@@ -97,7 +97,10 @@ function patchOf(m: AgentStatusFrame) {
 }
 type Patch = ReturnType<typeof patchOf>;
 
-const same = (a: unknown, b: unknown) => Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
+/** Absent and null both mean none (a summary without a takeover against a frame's `null`), so neither
+ *  makes a new agent: a frame that changes nothing must keep the object the header and crons read. */
+const same = (a: unknown, b: unknown) =>
+  Object.is(a, b) || (a == null && b == null) || JSON.stringify(a) === JSON.stringify(b);
 /** The agent with the patch applied; the same object when nothing in it changes. */
 function patched<T extends object>(a: T, p: Patch): T {
   const cur = a as Record<string, unknown>;

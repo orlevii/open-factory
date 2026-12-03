@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { sessionQueryOptions } from "@/lib/session";
 import { StripHandBack } from "./hand-back-form";
+import { StopConfirm, type StopFrom } from "./stop-confirm";
 import { StripNotice } from "./strip-notice";
 import {
   agentName,
@@ -71,6 +72,7 @@ export function Strip() {
   const { state, meta } = useViewport();
   const selfRef = useQuery({ ...sessionQueryOptions, select: toSelfRef }).data;
   const [handingBack, setHandingBack] = useState(false);
+  const [stopFrom, setStopFrom] = useState<StopFrom | null>(null);
   const returnFocus = useRef(false);
   const driving = state.you === "driver" && state.phase === "driving";
   // The note closes when the drive ends some other way (idle, the factory, another window).
@@ -105,7 +107,9 @@ export function Strip() {
         onCloseNote={closeNote}
         onNoteSent={noteSent}
         handBackRef={handBackRef}
+        onStop={setStopFrom}
       />
+      <StopConfirm from={stopFrom} onClose={() => setStopFrom(null)} />
       <StripNotice notice={state.notice} agent={agentName(meta.agent)} selfRef={selfRef} />
     </section>
   );
@@ -117,8 +121,11 @@ function StripBody({
   onCloseNote,
   onNoteSent,
   handBackRef,
+  onStop,
 }: {
   variant: StripVariant;
+  /** Opens the Stop confirm. */
+  onStop(from: StopFrom): void;
   onHandBack(): void;
   onCloseNote(): void;
   onNoteSent(): void;
@@ -126,7 +133,7 @@ function StripBody({
 }) {
   switch (variant.kind) {
     case "watching":
-      return <StripWatching />;
+      return <StripWatching onStop={() => onStop("watching")} />;
     case "other-driver":
       return <StripOtherDriver driver={variant.driver} />;
     case "other-pausing":
@@ -134,7 +141,7 @@ function StripBody({
     case "drive-here":
       return <StripDriveHere />;
     case "pausing":
-      return <StripPausing since={variant.since} />;
+      return <StripPausing since={variant.since} onStop={() => onStop("pausing")} />;
     case "driving":
       return <StripDriving onHandBack={onHandBack} handBackRef={handBackRef} />;
     case "grace":

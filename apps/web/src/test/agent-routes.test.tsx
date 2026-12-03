@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readViewPosition, writeViewPosition } from "@/features/agents/view-memory";
 import { hasThreeViews } from "@/features/agents/view-switch";
+import { FakeWs, lastWs, stubViewportGlobals } from "@/features/viewport/testing/fake-ws";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 import { agentSummary, conversation, detail, se } from "@/test/session-fixtures";
@@ -175,6 +176,36 @@ test("three views show only with a viewport: Chat, Session and Browser, the curr
     ),
   );
   expect(within(views).getByRole("link", { name: "Chat" })).not.toHaveAttribute("aria-current");
+});
+
+test("driving outside the Browser view, the header reads Paused: you have the browser · Return", async () => {
+  stubViewportGlobals();
+  over = { viewport: { kind: "agent-browser" } };
+  const banner = () => screen.getByRole("banner");
+  const { router } = renderApp(`/agents/${refFor("dev")}/browser`, alice);
+  await waitFor(() => expect(FakeWs.instances.length).toBeGreaterThan(0));
+  act(() => lastWs().open());
+  act(() =>
+    lastWs().serve({
+      type: "control",
+      phase: "driving",
+      driver: { ref: "alice", name: "Alice", since: new Date().toISOString() },
+      you: "driver",
+      viewers: { count: 0, names: [] },
+    }),
+  );
+  // In the Browser view itself the strip says it; the header line doesn't.
+  expect(within(banner()).queryByText("Paused: you have the browser")).toBeNull();
+  await toChat(router);
+  const line = await within(banner()).findByText("Paused: you have the browser");
+  expect(line).toBeInTheDocument();
+  const back = within(banner()).getByRole("link", { name: "Return" });
+  expect(back).toHaveAttribute("href", `/agents/${refFor("dev")}/browser`);
+  await act(async () => back.click());
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/agents/${refFor("dev")}/browser`),
+  );
+  expect(within(banner()).queryByText("Paused: you have the browser")).toBeNull();
 });
 
 test("three views show with a takeover alone, without a viewport", async () => {

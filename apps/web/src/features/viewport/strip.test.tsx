@@ -241,7 +241,8 @@ test("after the note is sent, focus goes to the frame, not the vanishing Hand ba
   await userEvent.click(within(strip()).getByRole("button", { name: "Hand back" }));
   await userEvent.keyboard("{Enter}");
   expect(sent()).toEqual([{ type: "hand_back" }]);
-  expect(screen.getByRole("group", { name: "Dev's browser" })).toHaveFocus();
+  // Still the driven frame until the relay's control arrives.
+  expect(screen.getByRole("application", { name: "Dev's browser" })).toHaveFocus();
 });
 
 test("Esc closes the inline note without handing back", async () => {
@@ -580,35 +581,14 @@ test("the old window of a Drive here says Moved to another window, then shows it
   expect(within(strip()).getByText("You have the browser in another window")).toBeInTheDocument();
 });
 
-test("a refusal for background work is no strip line: it waits for the Stop confirm", () => {
-  setup(
-    <>
-      <Viewport.Strip />
-      <RefusalProbe />
-    </>,
-  );
+test("a refusal for background work is no strip line: it opens the Stop confirm", () => {
+  setup(<Viewport.Strip />);
   const background = [{ taskId: "t1", kind: "shell", description: "npm run dev" }];
   serve({ type: "refused", code: "background_work", background });
-  expect(notice()).toHaveTextContent(/^$/);
-  expect(pendingRefusal()).toHaveTextContent(JSON.stringify(background));
-  fireEvent.click(screen.getByRole("button", { name: "Stop and take over" }));
-  expect(sent()).toEqual([{ type: "take_over", stopBackground: true }]);
-  expect(pendingRefusal()).toHaveTextContent(/^$/);
+  // Behind the modal confirm the strip is hidden from the tree: its notice line stays empty.
+  const behind = screen.getByRole("region", { name: "Browser control", hidden: true });
+  expect(within(behind).getAllByRole("status", { hidden: true }).at(-1)).toHaveTextContent(/^$/);
+  expect(
+    screen.getByRole("alertdialog", { name: "Stop Dev's background work?" }),
+  ).toHaveTextContent("npm run dev");
 });
-
-const pendingRefusal = () => screen.getByRole("status", { name: "Pending refusal" });
-
-/** Stands in for Task 2.8's Stop confirm: it reads the pending refusal and answers it. */
-function RefusalProbe() {
-  const { state, actions } = Viewport.useViewport();
-  return (
-    <>
-      <output aria-label="Pending refusal">
-        {state.backgroundRefusal ? JSON.stringify(state.backgroundRefusal.tasks) : ""}
-      </output>
-      <button type="button" onClick={() => actions.takeOver({ stopBackground: true })}>
-        Stop and take over
-      </button>
-    </>
-  );
-}

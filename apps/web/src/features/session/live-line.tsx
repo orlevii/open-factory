@@ -193,6 +193,27 @@ export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf
   );
 }
 
+/** While this window drives an agent's browser from another view (spec §8.1): the agent is paused for
+ *  you, and Return goes back to the Browser view. It takes the live line's place. */
+export function DrivingLine({ agentRef }: { agentRef: string }) {
+  return (
+    <span
+      role="status"
+      className="hidden min-w-0 grow basis-0 truncate text-[0.8125rem] text-muted-foreground sm:block"
+    >
+      <span>Paused: you have the browser</span>
+      {" · "}
+      <Link
+        to="/agents/$ref/browser"
+        params={{ ref: agentRef }}
+        className="font-medium text-foreground underline-offset-2 hover:underline"
+      >
+        Return
+      </Link>
+    </span>
+  );
+}
+
 export type PinOutcome = { tone: "success" | "error"; text: string };
 
 /** Whether a terminated agent's workspace can still be pinned or unpinned. */

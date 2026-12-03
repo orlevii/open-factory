@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import { formatTime } from "@/features/session/format";
+import { handBackId, keysHintId } from "./desktop-input";
+import { useLiveTasks } from "./stop-confirm";
 import { useViewport, type ViewportState } from "./viewport-context";
 
 /** A takeover held at `pausing` by the agent's background tasks (designer's copy, spec §8.2): the
@@ -71,9 +73,12 @@ function Primary({ children }: { children?: ReactNode }) {
   return <div className="flex min-w-28 shrink-0 justify-end gap-2">{children}</div>;
 }
 
-/** Watching: "Live" as a still 6px signal dot (never pulsing), and Take over. */
-export function StripWatching() {
-  const { state, actions } = useViewport();
+/** Watching: "Live" as a still 6px signal dot (never pulsing), and Take over. When the agent's live
+ *  summary already lists background work, Take over opens the Stop confirm directly (`onStop`); the
+ *  server's `background_work` refusal stays the guard. */
+export function StripWatching({ onStop }: { onStop(): void }) {
+  const { state, actions, meta } = useViewport();
+  const tasks = useLiveTasks(meta.agent.ref);
   return (
     <>
       <Status>
@@ -85,7 +90,9 @@ export function StripWatching() {
         )}
       </Status>
       <Primary>
-        <Button onClick={() => actions.takeOver()}>Take over</Button>
+        <Button onClick={() => (tasks.length > 0 ? onStop() : actions.takeOver())}>
+          Take over
+        </Button>
       </Primary>
     </>
   );
@@ -153,9 +160,13 @@ export function StripDriveHere() {
   );
 }
 
-/** Pausing: what the takeover waits for, the elapsed time after 10 s, and Cancel (design 4). */
-export function StripPausing({ since }: { since: string }) {
+/** Pausing: what the takeover waits for, the elapsed time after 10 s, and Cancel (design 4). Held by
+ *  the agent's background work (`tasks`), the primary slot offers Stop and take over… (designer) while
+ *  the live summary lists a task; it opens the Stop confirm (`onStop`). */
+export function StripPausing({ since, onStop }: { since: string; onStop(): void }) {
   const { state, actions, meta } = useViewport();
+  const tasks = useLiveTasks(meta.agent.ref);
+  const stoppable = state.pausingFor === "tasks" && tasks.length > 0;
   const now = useNow(1_000);
   const elapsed = now - Date.parse(since);
   const reason = state.pausingFor ? ` ${PAUSING_REASON[state.pausingFor]}` : "";
@@ -166,8 +177,8 @@ export function StripPausing({ since }: { since: string }) {
         <Spinner size="text" />
         <span>{`Pausing ${agentName(meta.agent)}…${reason}${time}`}</span>
       </Status>
-      {/* Task 2.8 puts "Stop and take over…" here, before Cancel, while it waits for background work. */}
       <Primary>
+        {stoppable && <Button onClick={onStop}>Stop and take over…</Button>}
         <Button variant="ghost" onClick={() => actions.handBack()}>
           Cancel
         </Button>
@@ -193,9 +204,16 @@ export function StripDriving({
         <span>{`${name} is paused while you have the browser. Messages to it wait until you hand back.`}</span>
         <Watchers names={state.viewers.names} count={state.viewers.count} />
         {state.idleAt && <IdleCountdown key={state.idleAt} idleAt={state.idleAt} />}
+        {/* Desktop only (the frame's description): a phone types through the Keyboard toggle. */}
+        <span
+          id={keysHintId(meta.agent.ref)}
+          className="text-[0.8125rem] text-muted-foreground pointer-coarse:hidden"
+        >
+          Typing goes to the browser · F6 to leave
+        </span>
       </Status>
       <Primary>
-        <Button ref={handBackRef} onClick={onHandBack}>
+        <Button id={handBackId(meta.agent.ref)} ref={handBackRef} onClick={onHandBack}>
           Hand back
         </Button>
       </Primary>

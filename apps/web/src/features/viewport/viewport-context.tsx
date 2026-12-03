@@ -100,6 +100,12 @@ export function useViewport(): ViewportContextValue {
   return v;
 }
 
+/** The viewport when inside a provider, else null: for parts that live outside the Browser view (the
+ *  header's live line) and also render where no agent layout is mounted. */
+export function useViewportOptional(): ViewportContextValue | null {
+  return useContext(ViewportContext);
+}
+
 /** Owns the viewport socket for one agent (mount it with `key={agent.ref}`). The socket is open while
  *  the Browser view is shown, or while this window drives, so a driver can read Chat and keep the drive.
  *  Frames never enter state: they are drawn straight into `meta.frameRef`. */

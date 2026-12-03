@@ -11,8 +11,9 @@ type Entry = { run: (e: KeyboardEvent) => void; allowInModal?: AllowInModal };
 /** Per key, a stack of registrations: the last added wins. */
 const registry = new Map<string, Entry[]>();
 
+/** A remote browser frame (`data-remote-frame`) counts as a text field: its keys are the remote page's. */
 const IGNORED_TARGETS =
-  "input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=menu],[role=menubar],[role=listbox],[role=tree],[role=grid],[role=radiogroup],[role=combobox],[role=textbox]";
+  "[data-remote-frame],input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=menu],[role=menubar],[role=listbox],[role=tree],[role=grid],[role=radiogroup],[role=combobox],[role=textbox]";
 /** Radix's modal Dialog renders `role="dialog"` without `aria-modal`. Non-modal layers (a peek
  *  sheet marks `data-modal="false"`, a popover is `popover-content`) leave the page usable. */
 export const MODAL_SELECTOR =

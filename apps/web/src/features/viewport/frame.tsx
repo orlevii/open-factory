@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { visibleControls } from "@/components/untrusted-text";
+import { DesktopInput, keysHintId } from "./desktop-input";
 import { useViewport } from "./viewport-context";
 
 /** How much of the page title the frame's accessible name carries. */
@@ -26,17 +27,24 @@ export function Frame() {
   }[state.source];
   const gone = state.source === "stopped" || state.source === "unreachable";
   const title = state.page?.title ? labelTitle(state.page.title) : "";
+  const driving = state.you === "driver" && state.phase === "driving";
+  // The frame takes focus (tabindex 0, a click, a granted takeover); its focus ring is the only "keys go
+  // here" cue. While this window drives it is the remote browser; otherwise a named group. Either way
+  // `data-remote-frame` keeps the app's single-key shortcuts off while it has focus (amendment D).
   return (
-    // Focusable from script: it takes focus when the strip's control goes away (Hand back sent).
-    // biome-ignore lint/a11y/useSemanticElements: the frame's box, not a form; the group names it for focus.
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-roledescription is global; set only as "application".
     <div
       ref={meta.boxRef}
-      tabIndex={-1}
-      role="group"
+      tabIndex={0}
+      role={driving ? "application" : "group"}
+      aria-roledescription={driving ? "remote browser" : undefined}
+      aria-describedby={driving ? keysHintId(meta.agent.ref) : undefined}
+      data-remote-frame=""
       aria-label={`${name}'s browser`}
       style={{ aspectRatio: state.aspect }}
-      className="relative w-full outline-none"
+      className="relative w-full outline-none focus:outline-2 focus:-outline-offset-2 focus:outline-ring"
     >
+      <DesktopInput />
       {/* Always mounted, so the first frame has a canvas to land on; hidden while not live. */}
       <canvas
         ref={meta.frameRef}

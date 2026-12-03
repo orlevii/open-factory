@@ -1,7 +1,10 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { closeSheet } from "@/features/sheets/sheet-store";
+import { Viewport } from "@/features/viewport";
+import { lastWs, stubViewportGlobals } from "@/features/viewport/testing/fake-ws";
 import { useShortcut } from "@/lib/shortcuts";
 import type { WsOptions } from "@/lib/ws";
 import { fakeMatchMedia } from "@/test/fake-match-media";
@@ -189,4 +192,64 @@ test("? does not toggle the sheet behind another modal", async () => {
   press("?", { shiftKey: true });
   act(() => {});
   expect(sheet()).toBeNull();
+});
+
+/** A Browser view frame beside the shell: watched, or driven by this window. */
+function remoteFrame(you: "viewer" | "driver") {
+  stubViewportGlobals();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Viewport.Provider agent={{ ref: "agent-1", name: "Dev" }} available browserView>
+        <Viewport.Frame />
+      </Viewport.Provider>
+    </QueryClientProvider>,
+  );
+  act(() => lastWs().open());
+  const driver = { ref: "me", name: "Alice", since: new Date().toISOString() };
+  act(() =>
+    lastWs().serve({
+      type: "control",
+      phase: you === "driver" ? "driving" : "watching",
+      driver: you === "driver" ? driver : null,
+      you,
+      viewers: { count: 0, names: [] },
+    }),
+  );
+  const frame = screen.getByRole(you === "driver" ? "application" : "group", {
+    name: "Dev's browser",
+  });
+  act(() => frame.focus());
+  return frame;
+}
+
+test.each(["viewer", "driver"] as const)(
+  "g and ? don't trigger app shortcuts while the frame has focus (%s)",
+  async (you) => {
+    const { router } = await shell();
+    try {
+      const frame = remoteFrame(you);
+      fireEvent.keyDown(frame, { key: "?", shiftKey: true });
+      fireEvent.keyDown(frame, { key: "g" });
+      fireEvent.keyDown(frame, { key: "t" });
+      fireEvent.keyDown(frame, { key: "c" });
+      act(() => {});
+      expect(sheet()).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "New task" })).toBeNull();
+      expect(router.state.location.pathname).toBe("/inbox");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+test("⌘K from the driven frame still opens the palette", async () => {
+  await shell();
+  try {
+    const frame = remoteFrame("driver");
+    fireEvent.keyDown(frame, { key: "k", ctrlKey: true });
+    expect(await screen.findByRole("dialog", { name: "Search" })).toBeInTheDocument();
+    expect(lastWs().sent.filter((m) => m.type === "key")).toEqual([]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

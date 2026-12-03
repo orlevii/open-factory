@@ -22,6 +22,8 @@ import {
   backgroundHead,
   backgroundSrCounts,
   canPin,
+  DrivingLine,
+  type LiveFact,
   LiveLine,
   liveFact,
   PinButton,
@@ -37,6 +39,7 @@ import {
   statusLabel,
 } from "@/features/session/status-badge";
 import type { StopCrons } from "@/features/session/stop-crons";
+import { useViewportOptional } from "@/features/viewport/viewport-context";
 import { sessionQueryOptions } from "@/lib/session";
 import { isTerminated } from "./is-terminated";
 import type { AgentView } from "./view-memory";
@@ -156,7 +159,7 @@ export const AgentHeader = memo(function AgentHeader({
             <span className="shrink-0">{badges}</span>
           )}
           <LocalRiskSubtitle agent={agent} />
-          <LiveLine fact={fact} sessionOf={view === "chat" ? agent.ref : undefined} />
+          <HeaderLiveLine agentRef={agent.ref} view={view} fact={fact} />
           <BackgroundTasks
             key={agent.ref}
             agent={agent}
@@ -296,4 +299,22 @@ function ConfigureButton({ agent }: { agent: AgentSummary }) {
       <TooltipContent>{name}</TooltipContent>
     </Tooltip>
   );
+}
+
+/** The header's live line. While this window drives the agent's browser from another view it reads
+ *  "Paused: you have the browser · Return" instead (spec §8.1). Its own component, so a viewport state
+ *  change renders only this line, never the header. */
+function HeaderLiveLine({
+  agentRef,
+  view,
+  fact,
+}: {
+  agentRef: string;
+  view: AgentView;
+  fact: LiveFact | null;
+}) {
+  const vp = useViewportOptional();
+  const driving = vp?.state.you === "driver" && vp.state.phase === "driving";
+  if (driving && view !== "browser") return <DrivingLine agentRef={agentRef} />;
+  return <LiveLine fact={fact} sessionOf={view === "chat" ? agentRef : undefined} />;
 }

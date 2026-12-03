@@ -1,0 +1,438 @@
+import { viewportClientMessageSchema } from "@open-factory/shared";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { agentDetailQueryOptions } from "@/features/session/api";
+import { type Session, sessionQueryOptions } from "@/lib/session";
+import { Viewport } from "./index";
+import { frameMessage, lastWs, stubViewportGlobals } from "./testing/fake-ws";
+
+const agent = { ref: "agent-1", name: "Dev" };
+const me = { ref: "me", name: "Or Levi" };
+const ada = { ref: "ada", name: "Ada Lovelace" };
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+const task = (taskId: string, kind: string, description: string) => ({
+  taskId,
+  kind,
+  description,
+  startedAt: ago(60_000),
+});
+
+function setup(o: { tasks?: ReturnType<typeof task>[]; parts?: ReactNode } = {}) {
+  const qc = new QueryClient();
+  const session: Session = {
+    user: { id: "u1", name: me.name, handle: "or", email: "or@example.com", ref: me.ref },
+  };
+  qc.setQueryData(sessionQueryOptions.queryKey, session);
+  if (o.tasks)
+    qc.setQueryData(agentDetailQueryOptions(agent.ref).queryKey, {
+      agent: { ref: agent.ref, background: { tasks: o.tasks, crons: 0 } },
+    } as never);
+  const view = render(
+    <QueryClientProvider client={qc}>
+      <TooltipProvider>
+        <Viewport.Provider agent={agent} available browserView>
+          {o.parts ?? (
+            <>
+              <Viewport.Strip />
+              <Viewport.Frame />
+            </>
+          )}
+        </Viewport.Provider>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  act(() => lastWs().open());
+  return { ...view, qc };
+}
+const serve = (m: unknown) => act(() => lastWs().serve(m));
+const control = (o: object) => serve({ type: "control", viewers: { count: 0, names: [] }, ...o });
+const drive = () =>
+  control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
+const watch = () => control({ phase: "watching", driver: null, you: "viewer" });
+/** What the window sent besides acks and take-overs: the input. */
+const input = () => lastWs().sent.filter((m) => m.type === "key" || m.type === "mouse");
+const sent = () => lastWs().sent.filter((m) => m.type !== "ack");
+const frameBox = () => screen.getByRole("application", { name: "Dev's browser" });
+const strip = () => screen.getByRole("region", { name: "Browser control" });
+
+beforeEach(() => stubViewportGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+test("keys go to the browser only while the frame has focus", () => {
+  setup();
+  drive();
+  const box = frameBox();
+  expect(box).toHaveFocus(); // a granted takeover focuses the frame
+  const hand = within(strip()).getByRole("button", { name: "Hand back" });
+  act(() => hand.focus());
+  fireEvent.keyDown(hand, { key: "a", code: "KeyA" });
+  fireEvent.keyDown(document.body, { key: "b", code: "KeyB" });
+  expect(input()).toEqual([]);
+  act(() => box.focus());
+  const notPrevented = fireEvent.keyDown(box, { key: "a", code: "KeyA" });
+  fireEvent.keyUp(box, { key: "a", code: "KeyA" });
+  expect(notPrevented).toBe(false);
+  expect(input()).toEqual([
+    { type: "key", event: "down", key: "a", code: "KeyA", text: "a" },
+    { type: "key", event: "up", key: "a", code: "KeyA" },
+  ]);
+});
+
+test.each([
+  ["Tab", "Tab", {}, 0],
+  ["Shift+Tab", "Tab", { shiftKey: true }, 8],
+  ["Esc", "Escape", {}, 0],
+])("%s goes to the browser, not to the page", (_, key, mods, modifiers) => {
+  setup();
+  drive();
+  const box = frameBox();
+  expect(fireEvent.keyDown(box, { key, code: key, ...mods })).toBe(false);
+  expect(box).toHaveFocus();
+  expect(input()).toEqual([
+    { type: "key", event: "down", key, code: key, ...(modifiers ? { modifiers } : {}) },
+  ]);
+});
+
+test("Enter goes to the browser as a carriage return", () => {
+  setup();
+  drive();
+  expect(fireEvent.keyDown(frameBox(), { key: "Enter", code: "Enter" })).toBe(false);
+  expect(input()).toEqual([
+    { type: "key", event: "down", key: "Enter", code: "Enter", text: "\r" },
+  ]);
+});
+
+test("a held modifier goes with the key as the CDP bitmask (Alt 1, Ctrl 2, Meta 4, Shift 8)", () => {
+  setup();
+  drive();
+  fireEvent.keyDown(frameBox(), { key: "A", code: "KeyA", shiftKey: true });
+  fireEvent.keyDown(frameBox(), { key: "a", code: "KeyA", ctrlKey: true, altKey: true });
+  expect(input()).toEqual([
+    { type: "key", event: "down", key: "A", code: "KeyA", text: "A", modifiers: 8 },
+    // A chord types nothing: no text.
+    { type: "key", event: "down", key: "a", code: "KeyA", modifiers: 3 },
+  ]);
+});
+
+test("F6 moves focus to Hand back", () => {
+  setup();
+  drive();
+  expect(fireEvent.keyDown(frameBox(), { key: "F6", code: "F6" })).toBe(false);
+  expect(within(strip()).getByRole("button", { name: "Hand back" })).toHaveFocus();
+  expect(input()).toEqual([]);
+});
+
+test("the driving frame is a remote browser described by the F6 hint", () => {
+  setup();
+  drive();
+  expect(frameBox()).toHaveAttribute("aria-roledescription", "remote browser");
+  expect(frameBox()).toHaveAccessibleDescription("Typing goes to the browser · F6 to leave");
+});
+
+test.each([
+  ["⌘K", { key: "k", code: "KeyK", metaKey: true }],
+  ["Ctrl+K", { key: "k", code: "KeyK", ctrlKey: true }],
+])("%s stays with the app: not sent, default not prevented", (_, init) => {
+  setup();
+  drive();
+  const box = frameBox();
+  const seen = vi.fn();
+  window.addEventListener("keydown", seen);
+  expect(fireEvent.keyDown(box, init)).toBe(true);
+  window.removeEventListener("keydown", seen);
+  expect(seen).toHaveBeenCalledTimes(1);
+  expect(input()).toEqual([]);
+});
+
+test("a viewer's keys are never sent, and Tab moves focus as usual", () => {
+  setup();
+  watch();
+  const box = screen.getByRole("group", { name: "Dev's browser" });
+  act(() => box.focus());
+  expect(fireEvent.keyDown(box, { key: "a", code: "KeyA" })).toBe(true);
+  expect(fireEvent.keyDown(box, { key: "Tab", code: "Tab" })).toBe(true);
+  // The relay would drop it anyway; the window never sends it.
+  expect(input()).toEqual([]);
+});
+
+test("another person driving: this window's keys are never sent", () => {
+  setup();
+  control({ phase: "driving", driver: { ...ada, since: ago(1_000) }, you: "viewer" });
+  const box = screen.getByRole("group", { name: "Dev's browser" });
+  act(() => box.focus());
+  fireEvent.keyDown(box, { key: "a", code: "KeyA" });
+  fireEvent.paste(box, { clipboardData: { getData: () => "secret" } });
+  expect(input()).toEqual([]);
+});
+
+test("IME composition keys never send", () => {
+  setup();
+  drive();
+  fireEvent.keyDown(frameBox(), { key: "Process", code: "KeyA", isComposing: true });
+  fireEvent.keyDown(frameBox(), { key: "Process", code: "KeyA", keyCode: 229 });
+  expect(input()).toEqual([]);
+});
+
+test("pasting P@ss w0rd!#é sends 12 key pairs in order", () => {
+  setup();
+  drive();
+  const box = frameBox();
+  const notPrevented = fireEvent.paste(box, {
+    clipboardData: { getData: (t: string) => (t === "text" ? "P@ss w0rd!#é" : "") },
+  });
+  expect(notPrevented).toBe(false);
+  const chars = Array.from("P@ss w0rd!#é");
+  expect(chars).toHaveLength(12);
+  expect(input()).toEqual(
+    chars.flatMap((c) => [
+      { type: "key", event: "down", key: c, text: c },
+      { type: "key", event: "up", key: c },
+    ]),
+  );
+});
+
+test("a pasted surrogate pair is one character, a newline is Enter, a tab is Tab", () => {
+  setup();
+  drive();
+  fireEvent.paste(frameBox(), { clipboardData: { getData: () => "😀\na\tb" } });
+  expect(input().filter((m) => m.event === "down")).toEqual([
+    { type: "key", event: "down", key: "😀", text: "😀" },
+    { type: "key", event: "down", key: "Enter", text: "\r" },
+    { type: "key", event: "down", key: "a", text: "a" },
+    { type: "key", event: "down", key: "Tab" },
+    { type: "key", event: "down", key: "b", text: "b" },
+  ]);
+});
+
+test("a paste longer than any wire limit is split into valid key messages, in order", () => {
+  setup();
+  drive();
+  const long = "x".repeat(40) + "é".repeat(40);
+  fireEvent.paste(frameBox(), { clipboardData: { getData: () => long } });
+  const sentInput = input();
+  expect(sentInput).toHaveLength(160);
+  for (const m of sentInput) expect(viewportClientMessageSchema.safeParse(m).success).toBe(true);
+  expect(
+    sentInput
+      .filter((m) => m.event === "down")
+      .map((m) => m.key)
+      .join(""),
+  ).toBe(long);
+});
+
+test("typing writes nothing to the console or to storage", () => {
+  const spies = [
+    vi.spyOn(console, "log"),
+    vi.spyOn(console, "info"),
+    vi.spyOn(console, "debug"),
+    vi.spyOn(console, "warn"),
+    vi.spyOn(console, "error"),
+    vi.spyOn(Storage.prototype, "setItem"),
+  ];
+  setup();
+  drive();
+  const box = frameBox();
+  for (const c of "hunter2") {
+    fireEvent.keyDown(box, { key: c, code: `Key${c.toUpperCase()}` });
+    fireEvent.keyUp(box, { key: c, code: `Key${c.toUpperCase()}` });
+  }
+  fireEvent.paste(box, { clipboardData: { getData: () => "P@ss w0rd!#é" } });
+  expect(input().length).toBeGreaterThan(0);
+  for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+});
+
+test("leaving the frame releases the keys still held", () => {
+  setup();
+  drive();
+  const box = frameBox();
+  fireEvent.keyDown(box, { key: "Shift", code: "ShiftLeft", shiftKey: true });
+  act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
+  expect(input()).toEqual([
+    { type: "key", event: "down", key: "Shift", code: "ShiftLeft", modifiers: 8 },
+    { type: "key", event: "up", key: "Shift", code: "ShiftLeft" },
+  ]);
+});
+
+/** The canvas at 640x400 on screen, drawn from a 1280x800 frame. */
+async function liveCanvas() {
+  await act(async () => lastWs().serve(frameMessage(1)));
+  const canvas = await screen.findByRole("img", { name: "Live view of Dev's browser" });
+  await vi.waitFor(() => expect((canvas as HTMLCanvasElement).width).toBe(1280));
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 640,
+    height: 400,
+    right: 640,
+    bottom: 400,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+  return canvas;
+}
+
+test("a click is a press and a release at the mapped point, and focuses the frame", async () => {
+  setup();
+  drive();
+  const canvas = await liveCanvas();
+  act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
+  fireEvent.mouseDown(canvas, { clientX: 100, clientY: 50, button: 0, detail: 1 });
+  fireEvent.mouseUp(canvas, { clientX: 100, clientY: 50, button: 0, detail: 1 });
+  expect(frameBox()).toHaveFocus();
+  expect(input()).toEqual([
+    { type: "mouse", event: "press", x: 200, y: 100, button: "left", clicks: 1 },
+    { type: "mouse", event: "release", x: 200, y: 100, button: "left", clicks: 1 },
+  ]);
+});
+
+test("a wheel goes to the browser at the mapped point, and the page doesn't scroll", async () => {
+  setup();
+  drive();
+  const canvas = await liveCanvas();
+  expect(fireEvent.wheel(canvas, { clientX: 10, clientY: 20, deltaX: 0, deltaY: 120 })).toBe(false);
+  expect(input()).toEqual([
+    { type: "mouse", event: "wheel", x: 20, y: 40, deltaX: 0, deltaY: 120 },
+  ]);
+});
+
+test("mouse moves are throttled to animation frames: many in one frame send the latest once", async () => {
+  setup();
+  drive();
+  const canvas = await liveCanvas();
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+  for (let i = 1; i <= 20; i++) fireEvent.mouseMove(canvas, { clientX: i, clientY: i });
+  expect(input()).toEqual([]);
+  expect(frames).toHaveLength(1);
+  act(() => frames.shift()?.(0));
+  expect(input()).toEqual([{ type: "mouse", event: "move", x: 40, y: 40 }]);
+  fireEvent.mouseMove(canvas, { clientX: 30, clientY: 30 });
+  act(() => frames.shift()?.(0));
+  expect(input().at(-1)).toEqual({ type: "mouse", event: "move", x: 60, y: 60 });
+});
+
+test("a viewer's mouse is never sent", async () => {
+  setup();
+  watch();
+  const canvas = await liveCanvas();
+  fireEvent.mouseDown(canvas, { clientX: 100, clientY: 50, button: 0, detail: 1 });
+  fireEvent.mouseMove(canvas, { clientX: 100, clientY: 50 });
+  fireEvent.wheel(canvas, { clientX: 10, clientY: 20, deltaY: 120 });
+  expect(input()).toEqual([]);
+});
+
+// --- Stop and take over (spec §8.4) ---
+
+const LIVE = [task("t1", "shell", "pnpm dev"), task("t2", "agent", "Review the diff")];
+
+test("the confirm lists the tasks and Stop N tasks and take over sends take_over with stopBackground", async () => {
+  setup({ tasks: LIVE });
+  watch();
+  await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  // The live summary lists background work: the confirm opens directly, nothing is sent yet.
+  expect(sent()).toEqual([]);
+  const dialog = screen.getByRole("alertdialog", { name: "Stop Dev's background work?" });
+  expect(dialog).toHaveTextContent("These stop and can't be restarted:");
+  expect(within(dialog).getByText("pnpm dev")).toBeInTheDocument();
+  expect(within(dialog).getByText("Review the diff")).toBeInTheDocument();
+  expect(dialog).toHaveTextContent("Dev is told you stopped them to take over its browser.");
+  expect(dialog).toHaveTextContent(
+    "If its browser was started by one of these, the browser stops too.",
+  );
+  await userEvent.click(within(dialog).getByRole("button", { name: "Stop 2 tasks and take over" }));
+  expect(sent()).toEqual([{ type: "take_over", stopBackground: true }]);
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+});
+
+test("without live background work Take over sends a plain take_over", async () => {
+  setup({ tasks: [] });
+  watch();
+  await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(sent()).toEqual([{ type: "take_over" }]);
+});
+
+test("a background_work refusal opens the confirm with the server's tasks, and Cancel dismisses it", async () => {
+  setup();
+  watch();
+  await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  serve({
+    type: "refused",
+    code: "background_work",
+    background: [{ taskId: "t9", kind: "monitor", description: "Watch the deploy" }],
+  });
+  const dialog = await screen.findByRole("alertdialog", { name: "Stop Dev's background work?" });
+  expect(within(dialog).getByText("Watch the deploy")).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  // Dismissed: the refusal doesn't come back on the next render, and nothing more was sent.
+  watch();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(sent()).toEqual([{ type: "take_over" }]);
+});
+
+test("a refusal's confirm says Stop 1 task for one task and sends stopBackground", async () => {
+  setup();
+  watch();
+  serve({
+    type: "refused",
+    code: "background_work",
+    background: [{ taskId: "t9", kind: "monitor", description: "Watch the deploy" }],
+  });
+  const dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Stop 1 task and take over" }));
+  expect(sent()).toEqual([{ type: "take_over", stopBackground: true }]);
+});
+
+const pausingForTasks = (you: "driver" | "viewer") =>
+  control({
+    phase: "pausing",
+    driver: { ...(you === "driver" ? me : ada), since: ago(1_000) },
+    you,
+    pausingFor: "tasks",
+  });
+const buttons = () =>
+  within(strip())
+    .queryAllByRole("button")
+    .map((b) => b.textContent);
+
+test("pausing for tasks offers the driver Stop and take over… while the summary lists a task", async () => {
+  setup({ tasks: LIVE });
+  pausingForTasks("driver");
+  expect(buttons()).toEqual(["Stop and take over…", "Cancel"]);
+  await userEvent.click(within(strip()).getByRole("button", { name: "Stop and take over…" }));
+  const dialog = screen.getByRole("alertdialog", { name: "Stop Dev's background work?" });
+  expect(within(dialog).getByText("pnpm dev")).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Stop 2 tasks and take over" }));
+  // The relay only starts a Stop from watching: the plain takeover is cancelled, then it starts over with the stop.
+  expect(sent()).toEqual([{ type: "hand_back" }, { type: "take_over", stopBackground: true }]);
+});
+
+test.each([
+  ["without a live task", "driver" as const, []],
+  ["for a viewer", "viewer" as const, LIVE],
+])("pausing for tasks has no Stop and take over… %s", (_, you, tasks) => {
+  setup({ tasks });
+  pausingForTasks(you);
+  expect(within(strip()).queryByRole("button", { name: "Stop and take over…" })).toBeNull();
+});
+
+test("pausing for a turn has no Stop and take over…, even with live tasks", () => {
+  setup({ tasks: LIVE });
+  control({
+    phase: "pausing",
+    driver: { ...me, since: ago(1_000) },
+    you: "driver",
+    pausingFor: "turn",
+  });
+  expect(buttons()).toEqual(["Cancel"]);
+});

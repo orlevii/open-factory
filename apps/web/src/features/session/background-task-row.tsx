@@ -14,7 +14,7 @@ import { CommandText, UntrustedProse } from "@/components/untrusted-text";
 import { formatTime } from "./format";
 import { SubagentProgressLine } from "./subagent-progress-line";
 
-const ICON = {
+export const TASK_ICON = {
   agent: Bot,
   shell: SquareTerminal,
   monitor: Activity,
@@ -35,7 +35,7 @@ const ENDED_WORD: Record<TaskEnded["outcome"], string> = {
 };
 
 /** The title: a shell whose description is just its command reads "Shell"; an empty one, the kind's noun. */
-function titleOf(task: BackgroundTask): string {
+export function titleOf(task: Pick<BackgroundTask, "kind" | "description" | "command">): string {
   if (task.kind === "shell" && (task.description === "" || task.description === task.command))
     return NOUN.shell;
   return task.description || NOUN[task.kind];
@@ -60,7 +60,7 @@ export const BackgroundTaskRow = memo(function BackgroundTaskRow({
   /** "View in session" navigated: the popover closes. Agent details passes nothing. */
   onNavigate?: (() => void) | undefined;
 }) {
-  const Icon = ICON[task.kind];
+  const Icon = TASK_ICON[task.kind];
   const { state, copy } = useCopy();
   const command = task.command;
   // A shell or monitor copies its stored text (for a ws monitor, the redacted URL), never a re-read of it.

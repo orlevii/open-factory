@@ -58,6 +58,9 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
     log: app.log,
   });
   const targets = new WeakMap<FastifyRequest, Target>();
+  /** Per agent: the page its browser last reported on any viewer's upstream. A new viewer gets it the moment its
+   *  socket opens, so the page line (the origin check) shows with the first frame, not at the next tab change. */
+  const lastPages = new Map<string, { url: string; title: string }>();
 
   /** Unknown, not an agent, terminated, archived or no viewport: the same 404, so existence doesn't leak (D9). */
   async function findViewport(request: FastifyRequest, reply: FastifyReply) {
@@ -160,6 +163,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
           }
           for (const m of source.fromUpstream(raw)) {
             if (m.type === "source") clearTimeout(timer);
+            if (m.type === "page") lastPages.set(agentId, { url: m.url, title: m.title });
             send(m);
           }
         });
@@ -177,6 +181,8 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
       const reconnect = async () => {
         const v = await opts.viewports.get(agentId);
         if (closed) return;
+        // A new port is a new browser: its page is its own to report, never the old one's.
+        lastPages.delete(agentId);
         if (v) await connect(v.port);
         else socket.close(1000, "agent ended");
       };
@@ -204,12 +210,16 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
       });
       // Archive and terminate clear the viewport (the status loses it): the sockets close, taken over or not.
       const offStatus = app.bus.subscribeAll((m) => {
-        if (m.type === "agent_status" && m.agent === agent && !m.viewport)
+        if (m.type === "agent_status" && m.agent === agent && !m.viewport) {
+          lastPages.delete(agentId);
           closeWith(1000, "agent ended");
+        }
       });
       // S10 §9.4: disabling the user closes this socket, as on /api/ws.
       const offUser = app.bus.onUserClose(user.id, () => closeWith(1008, "user disabled"));
       const detach = sessions.attach(agentId, handle);
+      const page = lastPages.get(agentId);
+      if (page) send({ type: "page", ...page });
       // Once subscribed, one re-check: a disable, archive or terminate that committed between the upgrade's checks and
       // the listeners above was missed by them. Archive and terminate commit before they clear the viewport.
       void Promise.all([

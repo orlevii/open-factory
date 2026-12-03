@@ -225,6 +225,46 @@ describe("the relay", () => {
     v.ws.close();
   });
 
+  test("a new viewer gets the browser's last page as soon as its socket opens", async () => {
+    const a = await agentWithViewport();
+    const first = await open(a.ref);
+    await first.until(connected);
+    a.fake.send({
+      type: "tabs",
+      tabs: [{ url: "https://b.example/login", title: "Sign in", active: true }],
+    });
+    await first.until((m) => m.type === "page");
+    // The stream reports the page only when it changes: the second viewer hears it from the relay.
+    const second = await open(a.ref, { cookie: ada.cookie, origin: TEST_ORIGIN });
+    expect(await second.until((m) => m.type === "page")).toEqual({
+      type: "page",
+      url: "https://b.example/login",
+      title: "Sign in",
+    });
+    first.ws.close();
+    second.ws.close();
+  });
+
+  test("after the port is re-registered a new viewer never gets the old browser's page", async () => {
+    const a = await agentWithViewport();
+    const v = await open(a.ref);
+    await v.until(connected);
+    a.fake.send({
+      type: "tabs",
+      tabs: [{ url: "https://old.example/", title: "Old", active: true }],
+    });
+    await v.until((m) => m.type === "page");
+    const next = await fake();
+    await store.upsert(a.id, { kind: "agent-browser", port: next.port });
+    await (await runtimeOf(t.app, a.handle))?.viewportChanged({ kind: "agent-browser" });
+    await expect.poll(() => next.clients()).toBe(1);
+    const w = await open(a.ref, { cookie: ada.cookie, origin: TEST_ORIGIN });
+    await w.until(connected);
+    expect(w.msgs.some((m) => m.type === "page")).toBe(false);
+    v.ws.close();
+    w.ws.close();
+  });
+
   test("the viewer's ack and config go upstream", async () => {
     const a = await agentWithViewport();
     const v = await open(a.ref);

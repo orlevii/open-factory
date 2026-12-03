@@ -403,6 +403,75 @@ test("a driver's pending draw is acked, with the rest queued behind it, when the
   expect(acks()).toEqual([1, 2, 3]);
 });
 
+test("the bitmap is closed when the tab hides while decoding", async () => {
+  const close = vi.fn();
+  let resolve: (b: { close: () => void }) => void = () => {};
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn(() => new Promise((r) => (resolve = r))),
+  );
+  const raf = deferRaf();
+  setup();
+  act(() => last().open());
+  act(() => last().serve(control("driver")));
+  act(() => last().serve(frame(1)));
+  await flush();
+  act(() => setHidden(true));
+  await act(async () => resolve({ close }));
+  await flush();
+  expect(raf.pending()).toBe(0);
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(acks()).toEqual([1]);
+});
+
+test("the bitmap is closed once when the tab hides while waiting for a frame", async () => {
+  const close = vi.fn();
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn(async () => ({ close })),
+  );
+  const raf = deferRaf();
+  setup();
+  act(() => last().open());
+  act(() => last().serve(control("driver")));
+  act(() => last().serve(frame(1)));
+  await flush();
+  act(() => setHidden(true));
+  await flush();
+  expect(close).toHaveBeenCalledTimes(1);
+  await raf.fire();
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(drawImage).not.toHaveBeenCalled();
+  expect(acks()).toEqual([1]);
+});
+
+test("teardown with a pending draw closes the bitmap and removes the visibility listener", async () => {
+  const close = vi.fn();
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn(async () => ({ close })),
+  );
+  const raf = deferRaf();
+  const add = vi.spyOn(document, "addEventListener");
+  const remove = vi.spyOn(document, "removeEventListener");
+  const count = (spy: typeof add) =>
+    spy.mock.calls.filter((c) => c[0] === "visibilitychange").length;
+  const view = setup();
+  act(() => last().open());
+  act(() => last().serve(frame(1)));
+  await flush();
+  expect(raf.pending()).toBe(1);
+  const removedBefore = count(remove);
+  view.unmount();
+  await flush();
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(count(remove)).toBeGreaterThan(removedBefore);
+  expect(count(add)).toBe(count(remove));
+  await raf.fire();
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(drawImage).not.toHaveBeenCalled();
+});
+
 test("a frame queued behind a pending draw does not touch the next connection after teardown", async () => {
   const raf = deferRaf();
   let api: ReturnType<typeof useViewport> | undefined;

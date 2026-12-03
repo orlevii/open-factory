@@ -117,6 +117,8 @@ export function useViewportSocket(o: {
     let chain: Promise<void> = Promise.resolve();
     let live = false;
     let ws: WebSocket | null = null;
+    /** Settles the draw waiting on a frame or a hidden tab, so teardown leaves no listener or bitmap behind. */
+    let pending: (() => void) | undefined;
 
     const markLive = () => {
       if (live) return;
@@ -149,22 +151,35 @@ export function useViewportSocket(o: {
         } catch {
           // A frame that doesn't decode is skipped, but still acked so the server keeps sending.
         }
-        if (closed) return bitmap?.close();
+        if (closed) {
+          bitmap?.close();
+          return;
+        }
         await new Promise<void>((done) => {
+          let settled = false;
+          // Runs once, on every exit (drawn, hidden, superseded, teardown): the bitmap is closed here and nowhere else.
           // rAF does not fire in a hidden tab: resolve on hiding too, or every later ack queues behind this one.
           const finish = () => {
+            if (settled) return;
+            settled = true;
+            pending = undefined;
             document.removeEventListener("visibilitychange", onVis);
+            bitmap?.close();
             done();
           };
           const onVis = () => {
             if (document.hidden) finish();
           };
+          pending = finish;
           document.addEventListener("visibilitychange", onVis);
-          if (document.hidden) return finish();
+          if (document.hidden) {
+            finish();
+            return;
+          }
           requestAnimationFrame(() => {
             try {
               const canvas = frameRef.current;
-              if (bitmap && canvas && latest === m.seq && !document.hidden) {
+              if (!settled && bitmap && canvas && latest === m.seq && !document.hidden) {
                 if (canvas.width !== m.width) canvas.width = m.width;
                 if (canvas.height !== m.height) canvas.height = m.height;
                 canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
@@ -172,7 +187,6 @@ export function useViewportSocket(o: {
             } catch {
               // A draw that throws costs this frame only.
             } finally {
-              bitmap?.close();
               finish();
             }
           });
@@ -248,6 +262,7 @@ export function useViewportSocket(o: {
     connect();
     return () => {
       closed = true;
+      pending?.();
       clearTimeout(timer);
       clearTimeout(stableTimer);
       setSockOpen(false);

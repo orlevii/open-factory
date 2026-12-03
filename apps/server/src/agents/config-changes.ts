@@ -348,8 +348,10 @@ export class ConfigChanges {
     const work: Promise<unknown>[] = [];
     // Viewport spec §3.3 (D11): a browser never survives a runtime switch, and a port registered under the old runtime
     // (a Docker agent's, never checked against local agents') must not reach another agent's browser under the new one.
+    // Pushed, never awaited: a loaded runtime clears in its queue, and a start in progress there waits on the config
+    // lock this save holds. Until it lands, the relay refuses a port the agent's runtime doesn't hold.
     if (before && before.doc.yaml.runtime !== after.doc.yaml.runtime)
-      await runtimes.clearViewport(agent.id);
+      work.push(runtimes.clearViewport(agent.id));
     const rt = await runtimes.get(agent.id);
     if (changes.length) {
       // Through the runtime when loaded, so it publishes in seq order; else straight to the store.

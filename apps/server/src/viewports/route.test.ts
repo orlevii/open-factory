@@ -757,6 +757,24 @@ describe("a Docker agent", () => {
     v.ws.close();
   });
 
+  test("a container under its name with another agent's id label when the stream ends is unreachable, as an open says", async () => {
+    const a = await dockerAgentWithViewport({ running: true });
+    const v = await open(a.ref);
+    await v.until(connected);
+    const c = docker.containers.get(containerName(a.ref));
+    if (!c) throw new Error("no container");
+    // Someone else's container now holds the name (the exec already running is unaffected), and it stops.
+    c.labels = { [LABEL_AGENT_ID]: "someone-else" };
+    await docker.stop(a.containerId, 0);
+    expect(await v.until(disconnected)).toEqual({
+      type: "source",
+      connected: false,
+      reason: "unreachable",
+    });
+    expect(v.ws.readyState).toBe(WebSocket.OPEN);
+    v.ws.close();
+  });
+
   test("the browser going away while the container keeps running is still stopped", async () => {
     const a = await dockerAgentWithViewport({ running: true });
     const v = await open(a.ref);

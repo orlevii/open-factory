@@ -11,7 +11,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { WebSocket } from "ws";
 import { z } from "zod";
 import type { DockerClient } from "../runtime/docker/client.ts";
-import { containerName } from "../runtime/docker/containers.ts";
+import { containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import { checkUpgrade } from "../ws/upgrade-auth.ts";
 import { type ViewerHandle, ViewportSessions } from "./sessions.ts";
 import { ackUpstream, agentBrowserSource, configUpstream } from "./sources/agent-browser.ts";
@@ -59,10 +59,13 @@ const CONTAINER_LOOK_MS = 2000;
 const CONTAINER_LOOK_EVERY_MS = 250;
 
 /**
- * Whether the Docker agent's container is seen not running (none, or stopped) within `CONTAINER_LOOK_MS`; false when
- * it still runs then, or the daemon can't tell.
+ * What the Docker agent's container is seen as within `CONTAINER_LOOK_MS`: `stopped` (none, or not running),
+ * `foreign` (a container under its name with another agent-id label, or none: an open would say unreachable), or
+ * `running` when it still runs then or the daemon can't tell.
  */
-async function stopsRunning(t: Extract<ViewportTarget, { runtime: "docker" }>): Promise<boolean> {
+async function containerAfterEnd(
+  t: Extract<ViewportTarget, { runtime: "docker" }>,
+): Promise<"stopped" | "foreign" | "running"> {
   const deadline = Date.now() + CONTAINER_LOOK_MS;
   for (;;) {
     const left = deadline - Date.now();
@@ -71,18 +74,26 @@ async function stopsRunning(t: Extract<ViewportTarget, { runtime: "docker" }>): 
       timer = setTimeout(() => resolve(undefined), Math.max(left, 0));
     });
     try {
-      const running = await Promise.race([
-        t.docker.findContainer(t.container).then((info) => info?.running === true),
+      const seen = await Promise.race([
+        t.docker
+          .findContainer(t.container)
+          .then((info) =>
+            info && info.labels[LABEL_AGENT_ID] !== t.agentId
+              ? ("foreign" as const)
+              : info?.running
+                ? ("running" as const)
+                : ("stopped" as const),
+          ),
         unknown,
       ]);
-      if (running === false) return true;
-      if (running === undefined) return false;
+      if (seen === undefined) return "running";
+      if (seen !== "running") return seen;
     } catch {
-      return false;
+      return "running";
     } finally {
       clearTimeout(timer);
     }
-    if (Date.now() + CONTAINER_LOOK_EVERY_MS > deadline) return false;
+    if (Date.now() + CONTAINER_LOOK_EVERY_MS > deadline) return "running";
     await new Promise((r) => setTimeout(r, CONTAINER_LOOK_EVERY_MS));
   }
 }
@@ -354,10 +365,16 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
           if (target?.runtime !== "docker")
             return send({ type: "source", connected: false, reason });
           // A Docker container stopping mid-stream ends here too (its exec's end closes the upstream): a container seen
-          // not running is hibernated, as a new open would say.
-          void stopsRunning(target).then((hibernated) => {
+          // not running is hibernated, and one under the agent's name that isn't the agent's unreachable, as a new
+          // open would say.
+          void containerAfterEnd(target).then((seen) => {
             if (gen !== generation || closed) return;
-            send({ type: "source", connected: false, reason: hibernated ? "hibernated" : reason });
+            send({
+              type: "source",
+              connected: false,
+              reason:
+                seen === "stopped" ? "hibernated" : seen === "foreign" ? "unreachable" : reason,
+            });
           });
         });
       }

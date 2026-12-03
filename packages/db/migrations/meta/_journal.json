@@ -330,6 +330,13 @@
       "when": 1796266961836,
       "tag": "0046_damp_ogun",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796270270970,
+      "tag": "0047_flashy_virginia_dare",
+      "breakpoints": true
     }
   ]
 }

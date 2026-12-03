@@ -320,6 +320,11 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("mcp_unavailable"), status: z.string() }),
   z.object({ type: z.literal("interrupt_unconfirmed") }),
   z.object({
+    type: z.literal("viewport_registered"),
+    kind: z.literal("agent-browser"),
+    port: z.number().int(),
+  }),
+  z.object({
     type: z.literal("viewport_takeover"),
     by: z.string(),
     device: z.string().optional(),

@@ -49,6 +49,7 @@ import { createFactoryMcp } from "./mcp/server.ts";
 import { AgentTokens } from "./mcp/tokens.ts";
 import { listPeersTool } from "./mcp/tools/list-peers.ts";
 import { type OrgToolDeps, orgTools } from "./mcp/tools/org-tools.ts";
+import { registerViewportTool } from "./mcp/tools/register-viewport.ts";
 import { restartAgentTool } from "./mcp/tools/restart-agent.ts";
 import { scheduleTools } from "./mcp/tools/schedule-tools.ts";
 import { sendCommandTool } from "./mcp/tools/send-command.ts";
@@ -118,6 +119,7 @@ import { UsageService } from "./usage/usage-service.ts";
 import { InviteService } from "./users/invites.ts";
 import { UserAdminService } from "./users/user-admin.ts";
 import { FACTORY_VERSION } from "./version.ts";
+import { ViewportStore } from "./viewports/store.ts";
 import { KeyedMutex } from "./workspace/lock.ts";
 import { dockerSocketPaths } from "./workspace/mounts.ts";
 import { Workspace } from "./workspace/workspace.ts";
@@ -359,8 +361,10 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     neighborhood,
     memberUpdateDebounceMs: settings.memberUpdateDebounceMs,
   });
+  const viewports = new ViewportStore(deps.db, (ref) => configStore.runtimeOf(ref));
   const runtimes = new AgentRuntimes({
     store,
+    viewports,
     configs: configStore,
     bus,
     prepareStart,
@@ -770,6 +774,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       docker,
       tokens,
       store,
+      viewports,
       router,
       neighborhood,
       runtimes,
@@ -849,6 +854,7 @@ async function listenForAgents(
     docker: ReturnType<typeof dockerodeClient>;
     tokens: AgentTokens;
     store: EventStore;
+    viewports: ViewportStore;
     router: Router;
     neighborhood: Neighborhood;
     runtimes: AgentRuntimes;
@@ -922,6 +928,11 @@ async function listenForAgents(
               }),
             ]
           : []),
+        registerViewportTool({
+          caller,
+          viewports: d.viewports,
+          runtimes: d.runtimes,
+        }),
         listPeersTool({
           neighborhood: d.neighborhood,
           statusOf: (a) => d.runtimes.statusOf(a),

@@ -350,6 +350,8 @@ export function buildInstructions(
         ]
       : ["- No projects are granted to you."]),
     "- To change code in a project, create your own git worktree under `<repo>/.worktrees/<ref>-<branch>` instead of editing the main checkout, so you never disturb the humans' or other agents' work.",
+    "- Share your browser with `mcp__factory__register_viewport`, so people can watch it from your page.",
+    "- When you need a human at the browser (a login, a 2FA code), call `mcp__factory__request_handoff` and end your turn.",
     ...(secretNames.length
       ? [
           `- Environment variables provided to you: ${secretNames.join(", ")}. Use them; never print their values.`,

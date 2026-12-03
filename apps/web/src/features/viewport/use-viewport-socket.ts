@@ -277,6 +277,7 @@ export function useViewportSocket(o: {
     };
 
     const onMessage = (socket: WebSocket, data: unknown) => {
+      if (closed || ws !== socket) return;
       let raw: unknown;
       try {
         raw = JSON.parse(String(data));
@@ -310,6 +311,7 @@ export function useViewportSocket(o: {
       wsRef.current = socket;
       let opened = false;
       socket.onopen = () => {
+        if (closed || ws !== socket) return;
         opened = true;
         setSockOpen(true);
         stableTimer = setTimeout(() => {
@@ -345,7 +347,12 @@ export function useViewportSocket(o: {
       clearTimeout(timer);
       clearTimeout(stableTimer);
       setSockOpen(false);
-      ws?.close();
+      if (ws) {
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onclose = null;
+        ws.close();
+      }
       if (wsRef.current === ws) wsRef.current = null;
     };
   }, [wantOpen, ref, frameRef, nonce]);

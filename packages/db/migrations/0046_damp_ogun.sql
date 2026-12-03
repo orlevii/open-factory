@@ -1,0 +1,1 @@
+CREATE INDEX "session_events_viewport_idx" ON "session_events" USING btree ("agent_id","seq") WHERE "session_events"."type" in ('viewport_takeover', 'viewport_handback');

@@ -211,7 +211,15 @@ export class ClaudeProcess implements HarnessProcess {
     });
   }
 
-  control(cmd: "compact" | "clear" | "interrupt", arg?: string): Promise<void> {
+  control(cmd: "compact" | "clear" | "interrupt" | "stop_task", arg?: string): Promise<void> {
+    if (cmd === "stop_task") {
+      if (!arg) return Promise.reject(new Error("stop_task needs a task id"));
+      return this.write({
+        type: "control_request",
+        request_id: randomUUID(),
+        request: { subtype: "stop_task", task_id: arg },
+      });
+    }
     if (cmd === "interrupt")
       return this.write({
         type: "control_request",

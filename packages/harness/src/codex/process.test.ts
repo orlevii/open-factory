@@ -510,6 +510,12 @@ test("a steer refused after its turn already ended starts a turn at once", async
   ]);
 });
 
+test("Codex refuses stop_task", async () => {
+  const server = new Server();
+  const { p } = start(server);
+  await expect(p.control("stop_task", "t1")).rejects.toThrow("stop_task is not supported by Codex");
+});
+
 test("interrupt is turn/interrupt on the active turn; compact is thread/compact/start", async () => {
   const server = new Server();
   server.turnIds = [SUB_TURN];

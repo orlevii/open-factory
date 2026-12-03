@@ -1,5 +1,6 @@
 import type { ChatEntry } from "@open-factory/shared";
 import { ApiError } from "@open-factory/shared";
+import { mentionOf } from "@open-factory/shared/mentions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
@@ -25,6 +26,7 @@ import { NETWORK_ERROR } from "@/features/session/composer";
 import { JumpPill } from "@/features/session/jump-pill";
 import { registerTimelineRepin } from "@/features/session/session-commands";
 import { SpeakerProvider } from "@/features/session/speaker-line";
+import { holderOf, waitsForHandback } from "@/features/session/status-badge";
 import { useStickToBottom } from "@/features/session/stick-to-bottom";
 import { useReadFrom } from "@/features/session/use-read-from";
 import { sessionQueryOptions } from "@/lib/session";
@@ -84,6 +86,8 @@ export function ChatBody({
   const session = useQuery({ ...sessionQueryOptions, select: toHandle }).data;
   const userId = useQuery({ ...sessionQueryOptions, select: toUserId }).data;
   const userRef = useQuery({ ...sessionQueryOptions, select: toUserRef }).data;
+  const holder = holderOf(agent?.takeover, userRef ? mentionOf(userRef) : undefined);
+  const waitsNote = holder ? waitsForHandback(holder) : undefined;
   const turn = useWorkingKey(agentRef, messageId === undefined);
   // From a `?message=` window the newest page is what a send lands in: the chat goes back to it.
   const navigate = useNavigate();
@@ -132,6 +136,7 @@ export function ChatBody({
           compacting={agent?.compacting === true}
           waiting={!turn.loaded || session === undefined}
           docked={!pane}
+          {...(waitsNote ? { waitsNote } : {})}
           {...(messageId !== undefined ? { onSend: leaveWindow } : {})}
         />
       )}

@@ -72,7 +72,7 @@ export interface HarnessProcess {
   readonly pid: number | undefined;
   /** One user turn. Resolves on the write callback; rejects with ProcessNotRunningError or the write error. */
   send(messages: FactoryMessage[]): Promise<void>;
-  control(cmd: "compact" | "clear" | "interrupt", arg?: string): Promise<void>;
+  control(cmd: "compact" | "clear" | "interrupt" | "stop_task", arg?: string): Promise<void>;
   /**
    * U3 §13.3: the command list from this process's `initialize`; undefined on an error or after 5 s. Never blocks a
    * send, and never enters the event log.

@@ -10,6 +10,7 @@ import {
   type ToolRegistration,
   textResult,
 } from "../server.ts";
+import { statusLabel } from "./status-label.ts";
 
 type Relation = "manager" | "peer" | "report" | "other";
 
@@ -62,7 +63,7 @@ export function listPeersTool(d: {
                   displayName: inline(a.displayName),
                   description: inline(renderMentions(a.description, lookup, "agent")),
                   relation,
-                  status: d.statusOf(a),
+                  status: statusLabel(d.statusOf(a)),
                   ...(background ? { background } : {}),
                 };
               }),

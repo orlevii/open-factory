@@ -304,3 +304,28 @@ test("a queued item's sender is read by the kind it carries: an agent is a chip,
   expect(lines[0]?.querySelector("[data-agent-avatar]")).not.toBeNull();
   expect(lines[1]?.querySelector("[data-agent-avatar]")).toBeNull();
 });
+
+const takeover = (by: string) =>
+  ({ by, name: "Or Levi", since: local(13, 50), phase: "held" }) as const;
+
+test("a message held for a takeover reads Waits until Or Levi hands back the browser", () => {
+  render(
+    <QueueItems
+      items={[msg({ id: "m1", waitReason: "paused" }), msg({ id: "m2", waitReason: "paused" })]}
+      agent={agentSummary({ status: "paused", takeover: takeover(mentionOf(refFor("or"))) })}
+      selfMention={ALICE}
+    />,
+  );
+  expect(screen.getAllByText("Waits until Or Levi hands back the browser")).toHaveLength(1);
+});
+
+test("the driver's own queue reads: until you hand back the browser", () => {
+  render(
+    <QueueItems
+      items={[msg({ id: "m1", waitReason: "paused" })]}
+      agent={agentSummary({ status: "paused", takeover: takeover(ALICE) })}
+      selfMention={ALICE}
+    />,
+  );
+  expect(screen.getByText("Waits until you hand back the browser")).toBeInTheDocument();
+});

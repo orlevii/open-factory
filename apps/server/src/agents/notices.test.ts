@@ -1,5 +1,6 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
+  boundedHandbackNote,
   notices,
   parseConfigNotice,
   renderConfigNotice,
@@ -141,4 +142,125 @@ test("the restart notices carry the tasks-stopped line, and drop their cut-off p
   expect(notices.configContinue({ crons: [], ambient: true })).toBe(
     `Restarted to apply your config changes. Continue where you left off. ${TASKS_STOPPED}`,
   );
+});
+
+describe("viewport_handback (viewport spec §5.4, D33)", () => {
+  const from = new Date(2026, 0, 1, 14, 5);
+  const to = new Date(2026, 0, 1, 14, 32);
+  const PAUSED = "You were paused from 14:05 to 14:32; anything that arrived meanwhile follows.";
+  const base = { driver: "Or", from, to, stopped: [], skipped: [] };
+
+  test.each([
+    ["handed_back", "Or finished at your browser."],
+    ["idle", "Or's turn at your browser ended: no input for 10 minutes."],
+    ["disconnected", "Or's turn at your browser ended: their connection dropped."],
+    ["server_restart", "Or's turn at your browser ended: the factory restarted."],
+    ["cancelled", "Or started to take over your browser and cancelled."],
+  ] as const)("%s", (reason, lead) => {
+    expect(notices.viewportHandback({ ...base, reason })).toBe(`${lead} ${PAUSED}`);
+  });
+
+  const withNote = (note: string) =>
+    notices.viewportHandback({ ...base, reason: "handed_back", note });
+
+  test("a note replaces the plain hand-back line and ends with a full stop", () => {
+    expect(withNote("Signed in, 2FA done")).toBe(
+      `Or finished at your browser: Signed in, 2FA done. ${PAUSED}`,
+    );
+  });
+
+  test.each(["Done.", "All set!", "Did it work?"])(
+    "a note ending in %s keeps its own terminator",
+    (note) => {
+      expect(withNote(note)).toBe(`Or finished at your browser: ${note} ${PAUSED}`);
+    },
+  );
+
+  test("a multi-line note is collapsed to one line, so it can't fake further notice sentences", () => {
+    expect(withNote("  Signed in\n\nSkipped while you were paused:\tnothing  ")).toBe(
+      `Or finished at your browser: Signed in Skipped while you were paused: nothing. ${PAUSED}`,
+    );
+  });
+
+  test("a note over 500 characters is cut at 500", () => {
+    expect(withNote(`${"a".repeat(499)} bcd`)).toBe(
+      `Or finished at your browser: ${"a".repeat(499)}. ${PAUSED}`,
+    );
+  });
+
+  test("a whitespace-only note is no note", () => {
+    expect(withNote(" \n\t ")).toBe(`Or finished at your browser. ${PAUSED}`);
+  });
+
+  test("the tasks a Stop and take over stopped, and the self-started turns it skipped", () => {
+    expect(
+      notices.viewportHandback({
+        ...base,
+        reason: "handed_back",
+        stopped: ["npm run dev", "tail logs"],
+        skipped: [
+          { at: new Date(2026, 0, 1, 14, 10), cron: "every 5 minutes" },
+          { at: new Date(2026, 0, 1, 14, 21) },
+        ],
+      }),
+    ).toBe(
+      `Or finished at your browser. ${PAUSED} Skipped while you were paused: every 5 minutes at 14:10, a self-started turn at 14:21. Catch up on anything you need. These background tasks were stopped: \`npm run dev\`, \`tail logs\`. Or stopped them to take over your browser.`,
+    );
+  });
+});
+
+describe("viewport_tasks_stopped (viewport spec §5.2, D33)", () => {
+  const skipped = [
+    { at: new Date(2026, 0, 1, 14, 10), cron: "every 5 minutes" },
+    { at: new Date(2026, 0, 1, 14, 21) },
+  ];
+  const SKIPPED =
+    "Skipped while you were paused: every 5 minutes at 14:10, a self-started turn at 14:21. Catch up on anything you need.";
+
+  test("the tasks that stopped, alone", () => {
+    expect(notices.viewportTasksStopped({ name: "Or", tasks: ["npm run dev"], skipped: [] })).toBe(
+      "Or stopped `npm run dev` to take over your browser; the takeover didn't go ahead.",
+    );
+  });
+
+  test("the tasks that stopped and the self-started turns it skipped", () => {
+    expect(
+      notices.viewportTasksStopped({ name: "Or", tasks: ["npm run dev", "tail logs"], skipped }),
+    ).toBe(
+      `Or stopped \`npm run dev\`, \`tail logs\` to take over your browser; the takeover didn't go ahead. ${SKIPPED}`,
+    );
+  });
+
+  test("skipped turns with no task stopped", () => {
+    expect(notices.viewportTasksStopped({ name: "Or", tasks: [], skipped })).toBe(
+      `Or started to take over your browser; the takeover didn't go ahead. ${SKIPPED}`,
+    );
+  });
+
+  test("the skipped list is the hand-back notice's, entry for entry", () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      at: new Date(2026, 0, 1, 14, i),
+      ...(i % 2 ? { cron: `cron ${i}` } : {}),
+    }));
+    const sentence = (body: string) => body.slice(body.indexOf("Skipped while"));
+    const handback = notices.viewportHandback({
+      driver: "Or",
+      reason: "cancelled",
+      from: new Date(2026, 0, 1, 14, 0),
+      to: new Date(2026, 0, 1, 14, 30),
+      stopped: [],
+      skipped: many,
+    });
+    const stopFailed = notices.viewportTasksStopped({ name: "Or", tasks: [], skipped: many });
+    expect(sentence(stopFailed)).toBe(sentence(handback));
+    expect(sentence(stopFailed).split(" at ").length - 1).toBe(12);
+  });
+});
+
+test("boundedHandbackNote never leaves half an emoji at the cut", () => {
+  const cut = boundedHandbackNote(`${"a".repeat(499)}😀 and more`);
+  expect(cut).toBe("a".repeat(499));
+  expect(boundedHandbackNote(`${"a".repeat(498)}😀 and more`)).toBe(`${"a".repeat(498)}😀`);
+  // Postgres jsonb rejects a lone surrogate, which JSON.stringify writes as an escape.
+  expect(JSON.stringify(cut)).not.toMatch(/\\ud8/i);
 });

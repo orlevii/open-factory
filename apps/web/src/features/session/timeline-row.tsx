@@ -10,7 +10,7 @@ import { CommandBlock, CommandOutput } from "./command-rows";
 import { CompactionMarker } from "./compaction-marker";
 import { ConfigChangedLine } from "./config-changed-line";
 import { groupOpen } from "./display-passes";
-import { formatDuration, formatLastAt, formatTokens } from "./format";
+import { formatDuration, formatDurationShort, formatLastAt, formatTokens } from "./format";
 import { MessageBlock } from "./message-block";
 import { OutgoingMessage } from "./outgoing-message";
 import { QuietLine } from "./quiet-line";
@@ -94,9 +94,80 @@ export function footerText(row: Extract<Row, { kind: "turn_footer" }>): string {
   return [head, ...parts].join(" · ");
 }
 
+/** "4m" for a takeover that lasted 4 minutes. */
+function heldFor(from: string, to: string): string {
+  return formatDurationShort(new Date(to).getTime() - new Date(from).getTime());
+}
+
+/** Human-written text (a hand-back note, a cron schedule): isolated from the row's direction and wrapping anywhere. */
+const Isolated = ({ children }: { children: ReactNode }) => (
+  <bdi dir="auto" className="[unicode-bidi:isolate] [overflow-wrap:anywhere]">
+    {children}
+  </bdi>
+);
+
+/** Why an automatic hand-back ended the driver's turn (viewport spec §7). The row can't tell a terminated
+ *  agent from an archived one, so agent_ended stays general. */
+const HANDBACK_END: Record<
+  Exclude<
+    Extract<AnyEvent, { type: "viewport_handback" }>["reason"],
+    "handed_back" | "cancelled" | "stop_failed"
+  >,
+  string
+> = {
+  idle: "no input for 10 minutes",
+  disconnected: "their connection dropped",
+  server_restart: "the factory restarted",
+  agent_ended: "the agent ended",
+};
+
+function handbackText(e: Extract<AnyEvent, { type: "viewport_handback" }>): ReactNode {
+  const driver = <Actor by={e.driver} />;
+  if (e.reason === "cancelled") return <>{driver} cancelled taking over the browser</>;
+  if (e.reason === "stop_failed")
+    return <>{driver}'s takeover of the browser didn't go ahead: its background work didn't stop</>;
+  if (e.reason === "handed_back")
+    return (
+      <>
+        {driver} handed the browser back after {heldFor(e.from, e.to)}
+        {e.note ? (
+          <>
+            : “<Isolated>{e.note}</Isolated>”
+          </>
+        ) : null}
+      </>
+    );
+  return (
+    <>
+      {driver}'s turn at the browser ended: {HANDBACK_END[e.reason]} · {heldFor(e.from, e.to)}
+    </>
+  );
+}
+
+/** What started a turn the takeover interrupted (D33): only what is known, never "a cron or a task" guessed. */
+function interruptedCause(e: Extract<AnyEvent, { type: "viewport_turn_interrupted" }>): ReactNode {
+  if (e.cause === "cron")
+    return e.cron ? (
+      <>
+        {" "}
+        (a cron: <Isolated>{e.cron.humanSchedule}</Isolated>)
+      </>
+    ) : (
+      " (a cron)"
+    );
+  if (e.cause === "task") return " (a finished task)";
+  return null;
+}
+
+/** Task names are agent-written: curly-quoted and joined "“a”, “b” and “c”". */
+function quotedList(names: string[]): string {
+  const q = names.map((n) => `“${n}”`);
+  return q.length < 2 ? q.join("") : `${q.slice(0, -1).join(", ")} and ${q[q.length - 1]}`;
+}
+
 /** Quiet-line copy, S3 UI design §4.1 and S5 UI design §3.3. Never pids, container ids, exit codes or
  *  signals: those stay in the expandable detail. */
-export function quietText(e: AnyEvent, interrupted = false): ReactNode {
+export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
   switch (e.type) {
     case "process_started":
       return startedText(e);
@@ -194,6 +265,29 @@ export function quietText(e: AnyEvent, interrupted = false): ReactNode {
       return "Factory tools didn't connect in this process, so it can't send messages until it restarts. Messages to it still arrive.";
     case "interrupt_unconfirmed":
       return "The turn didn't confirm the stop within 10 seconds, so held messages were sent anyway.";
+    case "viewport_takeover":
+      return (
+        <>
+          <Actor by={e.by} /> took over the browser
+          {e.stoppedBackground?.length ? " and stopped its background work" : ""}
+        </>
+      );
+    case "viewport_handback":
+      return handbackText(e);
+    case "viewport_turn_interrupted":
+      return (
+        <>
+          Stopped a turn it started on its own{interruptedCause(e)}: <Actor by={e.by} /> has the
+          browser.
+        </>
+      );
+    case "viewport_tasks_stopped":
+      return (
+        <>
+          <Actor by={e.by} /> stopped {e.tasks.length ? quotedList(e.tasks) : "background tasks"} to
+          take over the browser{e.tookOver ? "" : "; the takeover didn't go ahead"}
+        </>
+      );
     default:
       return e.type;
   }
@@ -220,6 +314,8 @@ const WARN = new Set([
   "restart_pending",
   "mcp_unavailable",
   "interrupt_unconfirmed",
+  "viewport_turn_interrupted",
+  "viewport_tasks_stopped",
 ]);
 
 function quietIcon(e: AnyEvent): ReactNode {
@@ -228,6 +324,7 @@ function quietIcon(e: AnyEvent): ReactNode {
     return <CircleAlert aria-hidden="true" className="text-destructive" />;
   if (e.type === "spawned") return <GitFork aria-hidden="true" />;
   if (e.type === "terminated") return <CircleX aria-hidden="true" />;
+  if (e.type === "viewport_tasks_stopped" && e.tookOver) return undefined; // an upgrade's stop: the takeover went ahead
   return WARN.has(e.type) ? <TriangleAlert aria-hidden="true" /> : undefined;
 }
 

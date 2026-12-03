@@ -636,3 +636,38 @@ test("sending from a ?message= window goes back to the newest messages", async (
   await waitFor(() => expect(router.state.location.search).toEqual({}));
   await waitFor(() => expect(sent).toHaveLength(1));
 });
+
+const HELD = "Waits until Or Levi hands back the browser";
+const held = () => ({
+  status: "paused" as const,
+  takeover: {
+    by: `<@${refFor("or")}|or>`,
+    name: "Or Levi",
+    since: "2026-11-18T10:00:00.000Z",
+    phase: "held" as const,
+  },
+});
+
+test("a held browser puts 'Waits until <name> hands back the browser' in the note slot", async () => {
+  agent = held();
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await box();
+  await waitFor(() => expect(note()).toHaveTextContent(HELD));
+});
+
+test("a refusal beats the held-browser note", async () => {
+  agent = held();
+  results = (b) => ({
+    results: (b.to as string[]).map((t) =>
+      HANDLE_OF[t] === "ops"
+        ? { to: mentioned("ops"), status: "refused", code: "terminated", reason: "x" }
+        : queued(t),
+    ),
+  });
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const input = await addRecipient("ops");
+  await waitFor(() => expect(note()).toHaveTextContent(HELD));
+  await userEvent.type(input, "hello{Enter}");
+  await waitFor(() => expect(note()).toHaveTextContent("Not sent to @ops: terminated."));
+  expect(note()).not.toHaveTextContent(HELD);
+});

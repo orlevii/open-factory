@@ -5,7 +5,7 @@ import { mentionOf } from "@open-factory/shared/mentions";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { AgentRuntime } from "../agents/agent-runtime.ts";
 import { EventBus } from "../agents/event-bus.ts";
-import { EventStore } from "../agents/event-store.ts";
+import { EventStore, OPEN_TAKEOVERS_SQL } from "../agents/event-store.ts";
 import { TASKS_STOPPED, TURN_CUT_OFF } from "../agents/notices.ts";
 import { AgentRuntimes } from "../agents/runtimes.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
@@ -811,4 +811,302 @@ test("boot clears write marks left on pending rows, so a firing replaces the row
   expect(written).toBe("pm");
   const [after] = await t.sql`select firings, body from messages where id = 'pm'`;
   expect(after).toEqual({ firings: 2, body: "later" });
+});
+
+// ---------- Viewport spec §5.7: a takeover open at the restart ----------
+
+/** The driver as the takeover row names them: user u1, "Or". */
+const OR = `<@${testRef("u1")}|or>`;
+const HHMM = "\\d\\d:\\d\\d";
+const hhmm = (d: Date) =>
+  `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+/** Appends `e` and dates it `at` (the row's time is the takeover's `since`). */
+const appendAt = async (id: string, e: AnyEvent, at: Date) => {
+  const { seq } = await store.append(id, null, e);
+  await t.sql`update session_events set at = ${at.toISOString()} where agent_id = ${id} and seq = ${seq}`;
+};
+const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000);
+const handbacks = async (id: string) =>
+  (await events(id)).filter((e) => e.type === "viewport_handback");
+
+test("boot closes an unpaired viewport_takeover with server_restart and wakes the agent", async () => {
+  const id = await agent();
+  // A turn interrupted under an earlier, handed-back takeover is not in this notice; one interrupted before the
+  // takeover's row (a Stop and take over records the row after its tasks stop) is.
+  await appendAt(id, { type: "viewport_takeover", by: OR }, minutesAgo(60));
+  await appendAt(
+    id,
+    { type: "viewport_turn_interrupted", by: OR, cause: "unknown" },
+    minutesAgo(59),
+  );
+  await appendAt(
+    id,
+    {
+      type: "viewport_handback",
+      by: OR,
+      driver: OR,
+      from: minutesAgo(60).toISOString(),
+      to: minutesAgo(58).toISOString(),
+      reason: "handed_back",
+    },
+    minutesAgo(58),
+  );
+  const stopPathAt = minutesAgo(31);
+  await appendAt(id, { type: "viewport_turn_interrupted", by: OR, cause: "task" }, stopPathAt);
+  const since = minutesAgo(30);
+  await appendAt(
+    id,
+    { type: "viewport_takeover", by: OR, stoppedBackground: ["pnpm test"] },
+    since,
+  );
+  const cronAt = minutesAgo(20);
+  await appendAt(
+    id,
+    {
+      type: "viewport_turn_interrupted",
+      by: OR,
+      cause: "cron",
+      cron: { id: "c1", humanSchedule: "every 5 minutes" },
+    },
+    cronAt,
+  );
+  const unknownAt = minutesAgo(10);
+  await appendAt(id, { type: "viewport_turn_interrupted", by: OR, cause: "unknown" }, unknownAt);
+  await pending(id, "held while paused");
+
+  boot = new Boot();
+  await boot.run();
+  expect((await handbacks(id)).at(-1)).toEqual({
+    type: "viewport_handback",
+    by: "@factory",
+    driver: OR,
+    from: since.toISOString(),
+    to: expect.any(String),
+    reason: "server_restart",
+  });
+  const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const body = [
+    "Or's turn at your browser ended: the factory restarted.",
+    `You were paused from ${hhmm(since)} to TO; anything that arrived meanwhile follows.`,
+    `Skipped while you were paused: a self-started turn at ${hhmm(stopPathAt)}, every 5 minutes at ${hhmm(cronAt)}, a self-started turn at ${hhmm(unknownAt)}. Catch up on anything you need.`,
+    "These background tasks were stopped: `pnpm test`. Or stopped them to take over your browser.",
+  ].join(" ");
+  const rows = await notices(id);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ notice: "viewport_handback", state: "pending" });
+  expect(rows[0]?.body).toMatch(new RegExp(`^${escapeRe(body).replace("TO", HHMM)}$`));
+
+  // Woken: the notice leads the first batch, then what was held.
+  await boot.settleAll([id]);
+  expect(boot.starts(id)).toHaveLength(1);
+  const p = boot.starts(id)[0] as FakeProcess;
+  expect(p.sent[0]?.map((m) => [handleOf(m.from), m.body])).toEqual([
+    ["@factory", rows[0]?.body],
+    ["@or", "held while paused"],
+  ]);
+});
+
+test("boot's skipped turns start after the later of the previous hand-back and the last viewport_tasks_stopped", async () => {
+  const interrupted = (id: string, at: Date) =>
+    appendAt(id, { type: "viewport_turn_interrupted", by: OR, cause: "unknown" }, at);
+  const handedBack = (id: string, at: Date) =>
+    appendAt(
+      id,
+      {
+        type: "viewport_handback",
+        by: OR,
+        driver: OR,
+        from: at.toISOString(),
+        to: at.toISOString(),
+        reason: "handed_back",
+      },
+      at,
+    );
+  const tasksStopped = (id: string, at: Date) =>
+    appendAt(
+      id,
+      { type: "viewport_tasks_stopped", by: OR, tasks: ["npm run dev"], tookOver: false },
+      at,
+    );
+  const stopPathAt = minutesAgo(31);
+  // `stopped`: a refused stop_failed takeover (its row) after the last hand-back; its interrupted turn isn't counted.
+  const stopped = await agent();
+  await appendAt(stopped, { type: "viewport_takeover", by: OR }, minutesAgo(70));
+  await interrupted(stopped, minutesAgo(65));
+  await handedBack(stopped, minutesAgo(60));
+  await interrupted(stopped, minutesAgo(45));
+  await tasksStopped(stopped, minutesAgo(44));
+  await interrupted(stopped, stopPathAt);
+  await appendAt(stopped, { type: "viewport_takeover", by: OR }, minutesAgo(30));
+  // `handed`: the hand-back is the later bound; the turn before it isn't counted.
+  const handed = await agent();
+  await interrupted(handed, minutesAgo(70));
+  await tasksStopped(handed, minutesAgo(65));
+  await appendAt(handed, { type: "viewport_takeover", by: OR }, minutesAgo(62));
+  await interrupted(handed, minutesAgo(45));
+  await handedBack(handed, minutesAgo(40));
+  await interrupted(handed, stopPathAt);
+  await appendAt(handed, { type: "viewport_takeover", by: OR }, minutesAgo(30));
+
+  boot = new Boot();
+  await boot.run();
+  for (const id of [stopped, handed]) {
+    const [row] = await notices(id);
+    expect(row?.body).toContain(
+      `Skipped while you were paused: a self-started turn at ${hhmm(stopPathAt)}. Catch up`,
+    );
+  }
+});
+
+test("boot doesn't re-list the turns a stop_failed notice listed: its closing stop_failed row bounds the list", async () => {
+  const interrupted = (id: string, at: Date) =>
+    appendAt(id, { type: "viewport_turn_interrupted", by: OR, cause: "unknown" }, at);
+  const stopFailed = (id: string, at: Date) =>
+    appendAt(
+      id,
+      {
+        type: "viewport_handback",
+        by: OR,
+        driver: OR,
+        from: at.toISOString(),
+        to: at.toISOString(),
+        reason: "stop_failed",
+      },
+      at,
+    );
+  // `laterAt` is after the open takeover's `at` though its row comes before it: boot bounds the list by seq alone, and
+  // `at` only names the turn in the notice, so a time no other row has lets the check below tell it apart.
+  const laterAt = minutesAgo(20);
+  // `fresh`: a refused Stop and take over that stopped nothing (no takeover row), closed by its own row.
+  const fresh = await agent();
+  await interrupted(fresh, minutesAgo(50));
+  await stopFailed(fresh, minutesAgo(49));
+  await interrupted(fresh, laterAt);
+  await appendAt(fresh, { type: "viewport_takeover", by: OR }, minutesAgo(30));
+  // `upgraded`: a takeover whose upgrade's stop failed, closed by its row.
+  const upgraded = await agent();
+  await appendAt(upgraded, { type: "viewport_takeover", by: OR }, minutesAgo(60));
+  await interrupted(upgraded, minutesAgo(50));
+  await stopFailed(upgraded, minutesAgo(49));
+  await interrupted(upgraded, laterAt);
+  await appendAt(upgraded, { type: "viewport_takeover", by: OR }, minutesAgo(30));
+  // A stop_failed row with no takeover after it leaves nothing open.
+  const closed = await agent();
+  await interrupted(closed, minutesAgo(50));
+  await stopFailed(closed, minutesAgo(49));
+
+  boot = new Boot();
+  await boot.run();
+  for (const id of [fresh, upgraded]) {
+    const [row] = await notices(id);
+    expect(row?.body).toContain(
+      `Skipped while you were paused: a self-started turn at ${hhmm(laterAt)}. Catch up`,
+    );
+  }
+  expect(await notices(closed)).toEqual([]);
+  expect(await handbacks(closed)).toHaveLength(1);
+});
+
+test("boot's notice for an upgraded takeover names what its stop stopped and keeps the turns before that row", async () => {
+  const id = await agent();
+  const since = minutesAgo(30);
+  await appendAt(id, { type: "viewport_takeover", by: OR }, since);
+  const beforeAt = minutesAgo(25);
+  await appendAt(id, { type: "viewport_turn_interrupted", by: OR, cause: "unknown" }, beforeAt);
+  // The driver's Stop and take over while pausing: the stop's own row, after the takeover's.
+  await appendAt(
+    id,
+    { type: "viewport_tasks_stopped", by: OR, tasks: ["npm run dev", "tail logs"], tookOver: true },
+    minutesAgo(24),
+  );
+  const afterAt = minutesAgo(10);
+  await appendAt(id, { type: "viewport_turn_interrupted", by: OR, cause: "unknown" }, afterAt);
+
+  boot = new Boot();
+  await boot.run();
+  const [row] = await notices(id);
+  expect(row?.body).toContain(
+    `Skipped while you were paused: a self-started turn at ${hhmm(beforeAt)}, a self-started turn at ${hhmm(afterAt)}. Catch up`,
+  );
+  expect(row?.body).toContain(
+    "These background tasks were stopped: `npm run dev`, `tail logs`. Or stopped them to take over your browser.",
+  );
+});
+
+test("boot leaves a handed-back takeover alone, and closing an open one is idempotent across boots", async () => {
+  const done = await agent();
+  await appendAt(done, { type: "viewport_takeover", by: OR }, minutesAgo(10));
+  await appendAt(
+    done,
+    {
+      type: "viewport_handback",
+      by: OR,
+      driver: OR,
+      from: minutesAgo(10).toISOString(),
+      to: minutesAgo(5).toISOString(),
+      reason: "handed_back",
+    },
+    minutesAgo(5),
+  );
+  const open = await agent({ status: "errored" });
+  await appendAt(open, { type: "viewport_takeover", by: OR }, minutesAgo(10));
+
+  boot = new Boot();
+  await boot.run();
+  expect(await handbacks(done)).toHaveLength(1);
+  expect(await notices(done)).toEqual([]);
+  expect(boot.starts(done)).toHaveLength(0);
+  // An errored agent's notice waits for the human's Restart (acceptsWake): not woken.
+  expect(await handbacks(open)).toMatchObject([{ reason: "server_restart" }]);
+  expect(await notices(open)).toMatchObject([{ notice: "viewport_handback", state: "pending" }]);
+  await boot.settleAll([open]);
+  expect(boot.starts(open)).toHaveLength(0);
+  await boot.runtimes.close();
+
+  boot = new Boot();
+  await boot.run();
+  expect(await handbacks(done)).toHaveLength(1);
+  expect(await handbacks(open)).toHaveLength(1);
+  expect(await notices(open)).toHaveLength(1);
+});
+
+test("boot closes an archived or terminated agent's open takeover as agent_ended, with no notice and no wake", async () => {
+  const archived = await agent();
+  await t.sql`update agents set archived_at = now() where id = ${archived}`;
+  const terminated = await terminatedAgent();
+  for (const id of [archived, terminated])
+    await appendAt(id, { type: "viewport_takeover", by: OR }, minutesAgo(10));
+  boot = new Boot();
+  await boot.run();
+  for (const id of [archived, terminated]) {
+    expect(await handbacks(id)).toMatchObject([
+      { by: "@factory", driver: OR, reason: "agent_ended" },
+    ]);
+    expect(await notices(id)).toEqual([]);
+    expect(boot.starts(id)).toHaveLength(0);
+  }
+  // The crash-window `terminated` event follows the hand-back.
+  expect((await events(terminated)).map((e) => e.type)).toEqual([
+    "viewport_takeover",
+    "viewport_handback",
+    "terminated",
+  ]);
+});
+
+test("the open-takeover lookup uses the partial index session_events_viewport_idx", async () => {
+  const id = await agent();
+  await t.sql`insert into session_events (agent_id, seq, type, payload)
+              select ${id}, g, 'text', '{}'::jsonb from generate_series(1, 5000) g`;
+  await appendAt(id, { type: "viewport_takeover", by: OR }, minutesAgo(1));
+  await t.sql`analyze session_events`;
+  const [plan] = await t.sql.begin(async (tx) => {
+    // A small table may be scanned whatever the index; this checks the index can serve the statement.
+    await tx`set local enable_seqscan = off`;
+    return [
+      (await tx.unsafe(`explain ${OPEN_TAKEOVERS_SQL}`))
+        .map((r) => String(r["QUERY PLAN"]))
+        .join("\n"),
+    ];
+  });
+  expect(plan).toContain("session_events_viewport_idx");
 });

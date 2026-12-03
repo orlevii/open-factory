@@ -1,4 +1,6 @@
 import { type AgentSummary, backgroundCounts } from "@open-factory/shared";
+import { mentionOf } from "@open-factory/shared/mentions";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { PanelRight, SlidersHorizontal } from "lucide-react";
 import { memo, type ReactNode, useCallback, useRef, useState } from "react";
@@ -28,8 +30,14 @@ import {
 } from "@/features/session/live-line";
 import { RecoveryActions } from "@/features/session/recovery-actions";
 import { RestartNowButton } from "@/features/session/restart-now-button";
-import { StatusBadge, StatusBadgeTrigger, statusLabel } from "@/features/session/status-badge";
+import {
+  holderOf,
+  StatusBadge,
+  StatusBadgeTrigger,
+  statusLabel,
+} from "@/features/session/status-badge";
 import type { StopCrons } from "@/features/session/stop-crons";
+import { sessionQueryOptions } from "@/lib/session";
 import { isTerminated } from "./is-terminated";
 import type { AgentView } from "./view-memory";
 import { ViewSwitch } from "./view-switch";
@@ -38,6 +46,8 @@ const VIEW_TITLE: Record<AgentView, string> = { chat: "Chat", session: "Session"
 
 /** The header both views share (U3 §11.4, M1): memoized on the agent and stable handlers, so a live
  *  frame, a chat refetch or a `?event=` change (none of which touch these props) never re-renders it. */
+const toUserRef = (s: { user: { ref: string } } | null) => s?.user.ref;
+
 export const AgentHeader = memo(function AgentHeader({
   agent,
   view,
@@ -60,6 +70,8 @@ export const AgentHeader = memo(function AgentHeader({
   /** Archive, its Undo, or Restore from the menu: the agent refetches. */
   onLifecycle(): void;
 }) {
+  const selfRef = useQuery({ ...sessionQueryOptions, select: toUserRef }).data;
+  const holder = holderOf(agent.takeover, selfRef ? mentionOf(selfRef) : undefined);
   const archived = agent.archivedAt !== null;
   const fact = liveFact(agent, { now: new Date() });
   // One popover, one trigger (the badge, which carries the tasks line from 640px). It is open for one
@@ -82,7 +94,8 @@ export const AgentHeader = memo(function AgentHeader({
         : backgroundHead(agent.status, backgroundCounts(tasks));
   // Both sizes only when they differ (rate-limited carries its reset time in the long one).
   const sameLabel =
-    statusLabel(agent.status, "long", agent) === statusLabel(agent.status, "short", agent);
+    statusLabel(agent.status, "long", { ...agent, holder }) ===
+    statusLabel(agent.status, "short", agent);
   const badges = sameLabel ? (
     <StatusBadge status={agent.status} size="short" />
   ) : (
@@ -92,6 +105,7 @@ export const AgentHeader = memo(function AgentHeader({
           status={agent.status}
           rateLimitedUntil={agent.rateLimitedUntil}
           rateLimitExact={agent.rateLimitExact}
+          holder={holder}
           size="long"
         />
       </span>

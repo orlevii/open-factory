@@ -98,3 +98,9 @@ export function formatDuration(ms: number): string {
   if (m > 0) return `${m}m ${pad(total % 60)}s`;
   return `${total}s`;
 }
+
+/** `formatDuration` without a trailing zero-seconds part, for spans that read as whole minutes:
+ *  "4m", "4m 30s", "42s". */
+export function formatDurationShort(ms: number): string {
+  return formatDuration(ms).replace(/ 00s$/, "");
+}

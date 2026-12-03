@@ -1,3 +1,4 @@
+import { scanMentions } from "@open-factory/shared/mentions";
 import { type RuntimeLog, stopFailedMessage } from "../agents/agent-runtime.ts";
 import type { EventStore } from "../agents/event-store.ts";
 import { notices } from "../agents/notices.ts";
@@ -25,6 +26,10 @@ export interface ReconcileDeps {
     | "clearStaleWriteMarks"
     | "terminatedWithoutEvent"
     | "principalMention"
+    | "openTakeovers"
+    | "viewportSinceTakeover"
+    | "principalNameByRef"
+    | "closeTakeoverAtBoot"
   >;
   journal: Pick<ProcessJournal, "reap">;
   /** Absent when the factory has no Docker runtime; step 2 is then skipped. */
@@ -84,6 +89,10 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
   const { stopped, listed } = rows.length
     ? await stopLeftoverContainers(d, rows)
     : { stopped: new Set<string>(), listed: true };
+
+  // Viewport spec §5.7: a takeover lives in memory only, so one the previous run left open is handed back now. Ahead of
+  // step 3, so a crash-window `terminated` event follows the hand-back as a live termination's does (§5.6).
+  await closeOpenTakeovers(d, rows);
 
   // 3. Dangling state: open turns closed, then per affected agent `reconciled` and the lost work its journal recorded.
   const dangling = new Set(await d.store.closeDanglingTurns());
@@ -195,6 +204,59 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
       await d.runtimes.load(id);
     } catch (err) {
       d.log.error({ err, agent: id }, "loading an agent with pending member updates failed");
+    }
+  }
+}
+
+/**
+ * Viewport spec §5.7, one path for a crash and a graceful restart alike: each open takeover gets
+ * `viewport_handback{reason: server_restart, by: @factory}` and the hand-back notice (first in the queue, as
+ * `toEnvelopes` orders it), which step 6's `bootWakes` then wakes the agent for; an errored agent's notice waits, as
+ * at a live hand-back. The notice's skipped turns are the `viewport_turn_interrupted` rows since the takeover began
+ * and its stopped tasks the row's `stoppedBackground` plus what an upgrade of it stopped (`viewportSinceTakeover`; the
+ * runtime's lists were in memory). An archived or terminated agent (its archive or termination cut short by the
+ * restart) gets `agent_ended`, with no notice (§5.6). A failure is logged and boot goes on: the takeover stays open in the log for the next boot, and
+ * nothing holds the agent meanwhile.
+ */
+async function closeOpenTakeovers(d: ReconcileDeps, rows: AgentRecord[]): Promise<void> {
+  const byId = new Map(rows.map((a) => [a.id, a]));
+  const to = new Date();
+  for (const o of await d.store.openTakeovers()) {
+    const a = byId.get(o.agentId);
+    if (!a) continue;
+    const ended = Boolean(a.archivedAt || a.terminatedAt);
+    const handback = {
+      type: "viewport_handback" as const,
+      by: "@factory",
+      driver: o.by,
+      from: o.since.toISOString(),
+      to: to.toISOString(),
+      reason: ended ? ("agent_ended" as const) : ("server_restart" as const),
+      ...(o.requestId ? { requestId: o.requestId } : {}),
+    };
+    // The handoff request resolves here (spec §6.3): PR 3.
+    try {
+      if (ended) {
+        await d.store.closeTakeoverAtBoot(a.id, handback);
+        continue;
+      }
+      const ref = scanMentions(o.by).tokens[0]?.ref;
+      const driver = (ref && (await d.store.principalNameByRef(ref))) || o.by;
+      const since = await d.store.viewportSinceTakeover(a.id, o.seq);
+      await d.store.closeTakeoverAtBoot(
+        a.id,
+        handback,
+        notices.viewportHandback({
+          driver,
+          reason: "server_restart",
+          from: o.since,
+          to,
+          stopped: [...o.stoppedBackground, ...since.stopped],
+          skipped: since.skipped,
+        }),
+      );
+    } catch (err) {
+      d.log.error({ err, agent: a.handle }, "closing a takeover left open by the restart failed");
     }
   }
 }

@@ -59,7 +59,10 @@ export class AgentTerminatedError extends Error {
   }
 }
 
-/** Why Restart or Start a new session is refused (spec §9.7); the route answers 409 with the code. */
+/**
+ * Why Restart or Start a new session is refused (spec §9.7); the route answers 409 with the code. `taken_over`: a human
+ * has the agent's browser (viewport spec §5.6).
+ */
 export type RecoveryRefusal =
   | "attempt_in_progress"
   | "starting"
@@ -68,7 +71,8 @@ export type RecoveryRefusal =
   | "lost_work"
   | "resume_unrecoverable"
   | "runtime_disabled"
-  | "reset_not_allowed";
+  | "reset_not_allowed"
+  | "taken_over";
 
 export class RecoveryRefusedError extends Error {
   constructor(
@@ -112,6 +116,24 @@ export class SelfCommandPendingError extends Error {
   constructor() {
     super("You already have a command queued for yourself.");
     this.name = "SelfCommandPendingError";
+  }
+}
+
+/** Why a viewport takeover is refused (spec §5.2), checked in this order. */
+export type TakeoverRefusal = "agent_ended" | "driver_present" | "background_work" | "stop_failed";
+
+/** A live non-ambient background task a takeover refusal names. */
+export type TakeoverBackgroundTask = { taskId: string; description: string; kind: string };
+
+/** Spec §5.2: Take over refused. `background_work` lists the live non-ambient tasks a Stop and take over would stop. */
+export class TakeoverRefusedError extends Error {
+  constructor(
+    readonly code: TakeoverRefusal,
+    message: string,
+    readonly background?: TakeoverBackgroundTask[],
+  ) {
+    super(message);
+    this.name = "TakeoverRefusedError";
   }
 }
 

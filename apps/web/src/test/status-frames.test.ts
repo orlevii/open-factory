@@ -75,6 +75,21 @@ test("unchanged agents keep their object identity", () => {
   expect(after.find((a) => a.handle === "cy")).toBe(before.find((a) => a.handle === "cy"));
 });
 
+test("a frame that changes nothing keeps the agent's object, whether its takeover is absent or null", () => {
+  qc.setQueryData(
+    ["agents", "exclude"],
+    [...list(), agentSummary({ handle: "cy", status: "idle", takeover: null })],
+  );
+  qc.setQueryData(["agent", refFor("ada")], { agent: list()[0] });
+  const before = list();
+  const detail = () => qc.getQueryData<{ agent: AgentSummary }>(["agent", refFor("ada")])?.agent;
+  const ada = detail();
+  // ada's takeover is absent, cy's null; neither frame carries one.
+  applyStatusFrames(qc, [frame("ada", "idle"), frame("cy", "idle")]);
+  expect(list()).toBe(before);
+  expect(detail()).toBe(ada);
+});
+
 test("entering terminated is computed against the state before the batch; ['agents'] invalidated once per batch", () => {
   const spy = vi.spyOn(qc, "invalidateQueries");
   applyStatusFrames(qc, [
@@ -170,6 +185,25 @@ test("a frame without lastError clears it, in the list and the detail", () => {
   expect(
     qc.getQueryData<{ agent: AgentSummary }>(["agent", refFor("ada")])?.agent.lastError,
   ).toBeUndefined();
+});
+
+test("a frame with a takeover sets it and a later frame without one clears it, in the list and the detail", () => {
+  const ada = agentSummary({ handle: "ada", status: "idle" });
+  qc.setQueryData(["agents", "exclude"], [ada]);
+  qc.setQueryData(["agent", refFor("ada")], { agent: ada });
+  const takeover = {
+    by: "<@orref01>",
+    name: "Or",
+    since: "2026-12-03T10:00:00.000Z",
+    phase: "held" as const,
+  };
+  const detail = () => qc.getQueryData<{ agent: AgentSummary }>(["agent", refFor("ada")])?.agent;
+  applyStatusFrames(qc, [frame("ada", "paused", { takeover })]);
+  expect(list()[0]?.takeover).toEqual(takeover);
+  expect(detail()?.takeover).toEqual(takeover);
+  applyStatusFrames(qc, [frame("ada", "idle")]);
+  expect(list()[0]?.takeover ?? null).toBeNull();
+  expect(detail()?.takeover ?? null).toBeNull();
 });
 
 test("a frame with background patches the agent's background", () => {

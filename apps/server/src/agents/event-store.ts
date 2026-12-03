@@ -65,6 +65,28 @@ export function isCursorInstant(at: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 19) === at.slice(0, 19);
 }
 
+/**
+ * Viewport spec §5.7: each agent's last takeover or hand-back row (`distinct on`, newest seq first), kept when it is a
+ * takeover: a takeover with no later hand-back. Read backwards along `session_events_viewport_idx`. Exported so the
+ * index test explains the statement boot sends.
+ */
+export const OPEN_TAKEOVERS_SQL = `select agent_id, seq, at, payload::text as payload from (
+  select distinct on (agent_id) agent_id, seq, type, at, payload from session_events
+  where type in ('viewport_takeover', 'viewport_handback')
+  order by agent_id desc, seq desc
+) last where type = 'viewport_takeover'`;
+
+/** A takeover the previous run left open (viewport spec §5.7): its row's seq and time (`since`), driver and stops. */
+export type OpenTakeover = {
+  agentId: string;
+  seq: number;
+  since: Date;
+  /** The driver's mention, as the row recorded it. */
+  by: string;
+  stoppedBackground: string[];
+  requestId?: string;
+};
+
 const {
   agents,
   credentials,
@@ -513,7 +535,7 @@ export class EventStore {
   }
   /** Pending rows that wake an agent at boot; member updates don't: their runtime's debounce timer does (I9 §4.8). */
   private deliverableWhere() {
-    return sql`(${messages.kind} in ('message', 'task_assigned', 'task_comment', 'task_update', 'scheduled') or (${messages.kind} = 'system' and ${messages.notice} not in ('crons_stopped', 'config_changed', 'report_config_changed')))`;
+    return sql`(${messages.kind} in ('message', 'task_assigned', 'task_comment', 'task_update', 'scheduled') or (${messages.kind} = 'system' and ${messages.notice} not in ('crons_stopped', 'config_changed', 'report_config_changed', 'viewport_tasks_stopped')))`;
   }
   /** Live (not archived, not terminated), non-errored agents with at least one pending member update. */
   async agentsWithPendingUpdates(): Promise<string[]> {
@@ -594,6 +616,107 @@ export class EventStore {
         by: await terminatorMention(this.db, terminatedBy),
       })),
     );
+  }
+  /**
+   * Boot (viewport spec §5.7): the takeovers the previous run left open, one per agent whose last takeover or hand-back
+   * row is a `viewport_takeover`. One statement (`OPEN_TAKEOVERS_SQL`), served by `session_events_viewport_idx`.
+   */
+  async openTakeovers(): Promise<OpenTakeover[]> {
+    const rows = await this.db.execute<{
+      agent_id: string;
+      seq: number;
+      at: Date;
+      payload: string;
+    }>(sql.raw(OPEN_TAKEOVERS_SQL));
+    return [...rows].map((r) => {
+      const p = JSON.parse(r.payload) as Extract<AnyEvent, { type: "viewport_takeover" }>;
+      return {
+        agentId: r.agent_id,
+        seq: Number(r.seq),
+        since: new Date(r.at),
+        by: p.by,
+        stoppedBackground: p.stoppedBackground ?? [],
+        ...(p.requestId ? { requestId: p.requestId } : {}),
+      };
+    });
+  }
+  /**
+   * Boot (viewport spec §5.4, §5.7): for the hand-back notice of the open takeover whose row is `takeoverSeq`, as the
+   * live lists hold them, in order:
+   * - `skipped`, the self-started turns interrupted since it began. A Stop and take over writes its row after its tasks
+   *   stop, so the turns it interrupted come before the row and count. The window starts after the later of the previous
+   *   `viewport_handback` (an earlier takeover's turns, or a refused stop_failed's closing row, whose notice listed
+   *   them) and the last `viewport_tasks_stopped` before the takeover's row (written by a refused stop_failed takeover,
+   *   or by a cancel or agent_ended during a Stop and take over's stop; it always precedes its own takeover's hand-back
+   *   row); else at the start of the log.
+   * - `stopped`, what an upgrade of this takeover (its driver's Stop and take over while pausing) stopped: the
+   *   `viewport_tasks_stopped` rows after the takeover's row. A fresh Stop and take over's are on the row itself.
+   * One statement: the hand-back bound from `session_events_viewport_idx`, then one range of the agent's log from it on
+   * `(agent_id, seq)`; the `viewport_tasks_stopped` bound and split are applied here.
+   */
+  async viewportSinceTakeover(
+    agentId: string,
+    takeoverSeq: number,
+  ): Promise<{ skipped: { at: Date; cron?: string }[]; stopped: string[] }> {
+    const handbackSeq = sql`coalesce((select max(h.seq) from ${sessionEvents} h
+      where h.agent_id = ${agentId} and h.type = 'viewport_handback' and h.seq < ${takeoverSeq}), 0)`;
+    const rows = await this.db
+      .select({
+        seq: sessionEvents.seq,
+        type: sessionEvents.type,
+        at: sessionEvents.at,
+        cron: sql<string | null>`${sessionEvents.payload}->'cron'->>'humanSchedule'`,
+        tasks: sql<string | null>`(${sessionEvents.payload}->'tasks')::text`,
+      })
+      .from(sessionEvents)
+      .where(
+        and(
+          eq(sessionEvents.agentId, agentId),
+          gt(sessionEvents.seq, handbackSeq),
+          inArray(sessionEvents.type, ["viewport_turn_interrupted", "viewport_tasks_stopped"]),
+        ),
+      )
+      .orderBy(asc(sessionEvents.seq));
+    const isStop = (r: (typeof rows)[number]) => r.type === "viewport_tasks_stopped";
+    const lastStopped = rows.findLastIndex((r) => isStop(r) && Number(r.seq) < takeoverSeq);
+    const since = rows.slice(lastStopped + 1);
+    return {
+      skipped: since
+        .filter((r) => !isStop(r))
+        .map((r) => ({ at: r.at, ...(r.cron ? { cron: r.cron } : {}) })),
+      stopped: since
+        .filter(isStop)
+        .flatMap((r) => (r.tasks ? (JSON.parse(r.tasks) as string[]) : [])),
+    };
+  }
+  /** A principal's display name by ref (a person's name, an agent's display name, else the handle); undefined if none. */
+  async principalNameByRef(ref: string): Promise<string | undefined> {
+    const [r] = await this.db
+      .select({ handle: principals.handle, user: users.name, agent: agents.displayName })
+      .from(principals)
+      .leftJoin(users, eq(users.id, principals.id))
+      .leftJoin(agents, eq(agents.id, principals.id))
+      .where(eq(principals.ref, ref));
+    return r ? (r.user ?? r.agent ?? r.handle) : undefined;
+  }
+  /**
+   * Boot (viewport spec §5.7): an open takeover's `viewport_handback` and, for a live agent, its hand-back notice, in one
+   * transaction: a crash between them never leaves a notice for a takeover still open (the next boot would add a second)
+   * or a hand-back that lost its notice. No runtime exists at boot, so this append is the agent's only writer.
+   */
+  async closeTakeoverAtBoot(
+    agentId: string,
+    handback: Extract<AnyEvent, { type: "viewport_handback" }>,
+    notice?: string,
+  ): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      if (notice !== undefined)
+        await this.insertNotice(
+          { toAgentId: agentId, notice: "viewport_handback", body: notice },
+          tx,
+        );
+      await this.append(agentId, null, handback, tx);
+    });
   }
   /** The `terminated` event's `by` for who ended `agentId`: its mention, or `@factory` when the TTL did. */
   async terminatorMentionOf(terminatedBy: string | null): Promise<string> {
@@ -1293,6 +1416,11 @@ export class EventStore {
    * running (the runtime holds such rows for the next process). Serialised per agent and type (and subject, for
    * `report_config_changed`: one row per manager and report), so two concurrent merges never create two rows. The
    * merged body keeps the newest header.
+   *
+   * `viewport_handback` and `viewport_tasks_stopped` always insert: each hand-back is its own notice (viewport spec §5.4),
+   * so a second one before the first is delivered keeps the first's pause window, skips and note; likewise each failed
+   * Stop and take over's (§5.2), whose row bounds what a later boot lists, so its stopped tasks and skips must reach the
+   * agent. Rows are read in `createdAt` order, so two of them reach the agent in the order they happened.
    */
   async createNotice(
     m: { toAgentId: string; notice: NoticeType; body: string; subjectAgentId?: string },
@@ -1301,6 +1429,8 @@ export class EventStore {
       inFlightIds?: string[];
     } = {},
   ): Promise<MessageRow> {
+    if (m.notice === "viewport_handback" || m.notice === "viewport_tasks_stopped")
+      return this.insertNotice(m, this.db);
     const inFlightIds = o.inFlightIds ?? [];
     const pendingOne = and(
       eq(messages.toId, m.toAgentId),

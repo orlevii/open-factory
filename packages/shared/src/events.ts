@@ -208,6 +208,16 @@ export const harnessEventSchema = z.discriminatedUnion("type", [
 ]);
 export type HarnessEvent = z.infer<typeof harnessEventSchema>;
 
+export const handbackReasonSchema = z.enum([
+  "handed_back",
+  "cancelled",
+  "idle",
+  "disconnected",
+  "server_restart",
+  "agent_ended",
+]);
+export type HandbackReason = z.infer<typeof handbackReasonSchema>;
+
 /** Appended by the server, never produced by a driver. */
 export const factoryEventSchema = z.discriminatedUnion("type", [
   z.object({
@@ -224,6 +234,7 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
         "boot",
         "boot_resume",
         "rate_limit_reset",
+        "viewport_handback",
         "queued_items",
         "apply_changes",
         "member_updates",
@@ -308,6 +319,40 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("restart_applied"), cause: z.literal("credential") }),
   z.object({ type: z.literal("mcp_unavailable"), status: z.string() }),
   z.object({ type: z.literal("interrupt_unconfirmed") }),
+  z.object({
+    type: z.literal("viewport_takeover"),
+    by: z.string(),
+    device: z.string().optional(),
+    requestId: z.string().optional(),
+    stoppedBackground: z.array(z.string()).optional(),
+  }),
+  z.object({
+    type: z.literal("viewport_handback"),
+    by: z.string(),
+    driver: z.string(),
+    from: z.string(),
+    to: z.string(),
+    /**
+     * Also `stop_failed`, row only: an upgraded takeover whose stop failed, or a fresh one that skipped turns and wrote no
+     * `viewport_tasks_stopped` row (no `viewport_takeover` before it), closed by the runtime (viewport spec §5.2).
+     */
+    reason: z.enum([...handbackReasonSchema.options, "stop_failed"]),
+    note: z.string().max(500).optional(),
+    requestId: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("viewport_turn_interrupted"),
+    cause: z.enum(["cron", "task", "unknown"]),
+    by: z.string(),
+    cron: z.object({ id: z.string(), humanSchedule: z.string() }).optional(),
+  }),
+  z.object({
+    type: z.literal("viewport_tasks_stopped"),
+    by: z.string(),
+    tasks: z.array(z.string()),
+    /** Set by the writer: true only for an upgrade's stop that reached held (viewport spec §5.2, §7). */
+    tookOver: z.boolean(),
+  }),
 ]);
 
 export const anyEventSchema = z.discriminatedUnion("type", [

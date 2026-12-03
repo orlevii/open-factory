@@ -151,6 +151,8 @@ type SessionComposerProps = {
   recall?: () => string | undefined;
   /** Bottom-docked: its height lifts the toasts above it. */
   docked?: boolean;
+  /** While a human has the agent's browser: "Waits until <name> hands back the browser" (spec §8.5). */
+  waitsNote?: string;
 };
 
 /** The props compared by identity: every prop but `agent` (keep this list in step with the type). */
@@ -167,6 +169,7 @@ const IDENTITY_KEYS = [
   "onTerminated",
   "recall",
   "docked",
+  "waitsNote",
 ] as const satisfies readonly Exclude<keyof SessionComposerProps, "agent">[];
 
 /** Only the agent fields the composer reads: a status frame that changes nothing here (a new
@@ -207,6 +210,7 @@ export const Composer = memo(function SessionComposer({
   landed = NO_LANDED,
   recall,
   docked = false,
+  waitsNote,
 }: SessionComposerProps) {
   const inner = useRef<ComposerHandle>(null);
   useImperativeHandle(
@@ -313,7 +317,13 @@ export const Composer = memo(function SessionComposer({
     }),
     [agentRef, displayName, target],
   );
-  const note = waitsForNewSession ? WAITS_NOTE : agent.turnOpen ? RAW_TURN_NOTE : restNote;
+  const heldNote = useMemo<ComposerNote | undefined>(
+    () => (waitsNote ? { kind: "hint", text: waitsNote } : undefined),
+    [waitsNote],
+  );
+  const note = waitsForNewSession
+    ? WAITS_NOTE
+    : (heldNote ?? (agent.turnOpen ? RAW_TURN_NOTE : restNote));
   return (
     <ComposerPrimitive
       docked={docked}

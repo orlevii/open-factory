@@ -94,10 +94,11 @@ export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
           // An errored report is restarted by starting a process at once, which would take the first batch before a
           // note sent afterwards. So its note goes first, as a pending message: the restart notice sorts ahead of it
           // and both reach the new process in one batch (AC 11). Only when the restart can be accepted, so a
-          // refusal never leaves a note behind.
+          // refusal never leaves a note behind (a takeover refuses it: viewport spec §5.6).
           const noteFirst =
             args.note !== undefined &&
             runtimeAllowed &&
+            !rt.takenOver() &&
             rt.live().status === "errored" &&
             rt.live().errorKind !== "resume_unrecoverable";
           try {

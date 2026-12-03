@@ -193,6 +193,40 @@ test("an agent_status frame without lastError clears the previous one", () => {
   expect(s.agent?.lastError).toBeUndefined();
 });
 
+test("an agent_status frame with a takeover sets it; one without it clears it", () => {
+  const takeover = {
+    by: "<@orref01>",
+    name: "Or",
+    since: "2026-12-03T10:00:00.000Z",
+    phase: "pausing" as const,
+    pausingFor: "turn" as const,
+  };
+  let s = loadedLatest();
+  s = sessionReducer(
+    s,
+    frame({
+      type: "agent_status",
+      agent: refFor("dev"),
+      status: "paused",
+      turnOpen: true,
+      takeover,
+      ...noRestart,
+    }),
+  );
+  expect(s.agent?.takeover).toEqual(takeover);
+  s = sessionReducer(
+    s,
+    frame({
+      type: "agent_status",
+      agent: refFor("dev"),
+      status: "idle",
+      turnOpen: false,
+      ...noRestart,
+    }),
+  );
+  expect(s.agent?.takeover ?? null).toBeNull();
+});
+
 test("highestSeq of empty state is 0", () => {
   expect(highestSeq(initialSessionState)).toBe(0);
 });

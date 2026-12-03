@@ -382,3 +382,30 @@ test("a start granted for an older request before Restart began starts the resta
   ).toMatchObject([{ event: { reason: "restart" } }]);
   expect(status(b)).toBe("working"); // attempting, started: not stuck
 });
+
+test("a taken-over agent's wake keeps its place and starts after takeoverEnded", async () => {
+  w = new World();
+  const a = await w.agent();
+  const c = await w.agent();
+  await a.beginTakeover({ by: "<@orref01>", name: "Or" });
+  w.pause(liveCredentialId(c.agent));
+  await send(a, "a1");
+  await send(c, "c1");
+  expect([started(a), started(c)]).toEqual([false, false]);
+  // A pump (c's credential resets) passes over a's entry, which keeps its place.
+  w.sup.onCredentialReset(liveCredentialId(c.agent));
+  await w.settleAll();
+  expect([started(a), started(c)]).toEqual([false, true]);
+  expect(w.sup.isQueued(a.agent.id)).toBe(true);
+  expect(status(a)).toBe("paused");
+  // The hand-back clears the takeover, then tells the Supervisor (takeoverEnded): a's held wake starts.
+  await a.endTakeover({ by: "<@orref01>", reason: "handed_back" });
+  await w.settleAll();
+  expect(w.starts(a)).toHaveLength(1);
+  expect(
+    w
+      .proc(a)
+      .sent.flat()
+      .map((m) => m.body),
+  ).toEqual([expect.stringMatching(/^Or finished at your browser\. You were paused from /), "a1"]);
+});

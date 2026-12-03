@@ -386,3 +386,38 @@ test("a person named by their full mention reads as their handle in the refusal"
   const r = await call("lead", { target: `<@${or?.ref}|or>` });
   expect(r).toMatchObject({ err: true, text: "@or isn't one of your direct reports." });
 });
+
+// Viewport spec §5.6: a restart under a takeover would stop the process under the human driving its browser.
+test("restart_agent is refused during a takeover, sends no note and restarts nothing", async () => {
+  await post("/api/messages", { to: [h.seededRef("dev")], body: "hi", urgent: false });
+  startsOf("dev")
+    .at(-1)
+    ?.emit(...ev.fullTurn());
+  const rt = await runtimeOf(h.app, "dev");
+  await rt?.settled();
+  await rt?.beginTakeover({ by: "<@orref01>", name: "Or" });
+  const before = startsOf("dev").length;
+  const r = await call("lead", { target: "dev", note: "Rerun the tests.", force: true });
+  expect(r).toMatchObject({ err: true, text: "Or has @dev's browser; hand back first." });
+  expect(startsOf("dev")).toHaveLength(before);
+  expect(startsOf("dev").at(-1)?.exited).toBe(false);
+  expect(await h.sql`select 1 from messages where body = 'Rerun the tests.'`).toHaveLength(0);
+  expect(rt?.takenOver()).toBe(true);
+});
+
+test("restart_agent of an errored report under a takeover is refused before its note is sent", async () => {
+  await post("/api/messages", { to: [h.seededRef("dev")], body: "start", urgent: false });
+  startsOf("dev")
+    .at(-1)
+    ?.emit({ type: "error", source: "resume", message: "API Error: 500 overloaded" });
+  const rt = await runtimeOf(h.app, "dev");
+  await rt?.settled();
+  expect(rt?.live().status).toBe("errored");
+  await rt?.beginTakeover({ by: "<@orref01>", name: "Or" });
+  const before = startsOf("dev").length;
+  const r = await call("lead", { target: "dev", note: "Rerun the tests." });
+  expect(r).toMatchObject({ err: true, text: "Or has @dev's browser; hand back first." });
+  await rt?.settled();
+  expect(startsOf("dev")).toHaveLength(before);
+  expect(await h.sql`select 1 from messages where body = 'Rerun the tests.'`).toHaveLength(0);
+});

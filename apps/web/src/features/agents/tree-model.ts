@@ -84,6 +84,7 @@ const BADGE_STATUSES = new Set<AgentStatus>([
   "queued",
   "rate_limited",
   "errored",
+  "paused",
 ]);
 
 /** The collapsed rail: the active agent, anyone with unread messages, anyone whose status earns a badge; tree order. */

@@ -1,3 +1,5 @@
+import type { HandbackReason } from "@open-factory/shared";
+
 /** The fixed texts of every `@factory` system message (spec §9.5). Every claim is literally true. */
 export type NoticeType =
   | "crash"
@@ -12,7 +14,9 @@ export type NoticeType =
   | "config_changed"
   | "report_config_changed"
   | "loop_held"
-  | "turn_cut_off";
+  | "turn_cut_off"
+  | "viewport_tasks_stopped"
+  | "viewport_handback";
 
 /**
  * Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn without new input, and a killed
@@ -69,6 +73,43 @@ const checkSentence = (cutOff: boolean | undefined, ambient: boolean | undefined
 
 const hhmm = (d: Date) =>
   `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+/** The self-started turns a takeover interrupted (D33): `cron` is the human schedule when the harness named it. */
+type Skipped = { at: Date; cron?: string }[];
+
+/** Viewport spec §5.4 (D33): the skipped-turn sentence, shared by the hand-back and the `stop_failed` notices. */
+function skippedSentence(skipped: Skipped): string[] {
+  if (!skipped.length) return [];
+  return [
+    `Skipped while you were paused: ${skipped.map((s) => `${s.cron ?? "a self-started turn"} at ${hhmm(s.at)}`).join(", ")}. Catch up on anything you need.`,
+  ];
+}
+
+/**
+ * Viewport spec §5.4: the hand-back note as stored (`viewport_handback.note`) and quoted: one line, whitespace (newlines
+ * too) collapsed, cut at 500 UTF-16 units, never inside a surrogate pair. Undefined when nothing is left.
+ */
+export function boundedHandbackNote(note: string | undefined): string | undefined {
+  // The cut is on UTF-16 units: a high surrogate left alone at the end would make Postgres reject the jsonb.
+  return (
+    note
+      ?.replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 500)
+      .replace(/[\uD800-\uDBFF]$/, "")
+      .trimEnd() || undefined
+  );
+}
+
+/**
+ * The hand-back note inside the factory's own voice: one bounded sentence (`boundedHandbackNote`), ended with "." unless
+ * it ends in . ! or ?.
+ */
+function handbackNote(note: string | undefined): string | undefined {
+  const text = boundedHandbackNote(note);
+  if (!text) return undefined;
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
 
 /** The `by` of a notice is the requester's mention (`<@ref>`) or `@factory` / `@scheduler`, written as the caller holds it. */
 export const notices = {
@@ -175,6 +216,53 @@ export const notices = {
    */
   reportConfigChanged(i: { by: string; report: string; lines: readonly string[] }): string {
     return renderConfigNotice(i.lines, `${i.by} changed ${i.report}'s configuration:`);
+  },
+  /**
+   * Viewport spec §5.2 (D33): passive, after a Stop and take over that failed (`stop_failed`), fresh or upgraded, naming
+   * the tasks that did stop and the self-started turns the takeover skipped (the hand-back notice's sentence). `name` is
+   * the driver's display name. Sent only when there is one or the other; each is its own row (`EventStore.createNotice`).
+   */
+  viewportTasksStopped(i: { name: string; tasks: string[]; skipped: Skipped }): string {
+    return [
+      i.tasks.length
+        ? `${i.name} stopped ${i.tasks.map((t) => `\`${t}\``).join(", ")} to take over your browser; the takeover didn't go ahead.`
+        : `${i.name} started to take over your browser; the takeover didn't go ahead.`,
+      ...skippedSentence(i.skipped),
+    ].join(" ");
+  },
+  /**
+   * Viewport spec §5.4 (D33): the waking notice of a hand-back, placed first in the queue. `driver` is the driver's
+   * display name; `stopped`, what a Stop and take over stopped; `skipped`, the self-started turns interrupted during this
+   * takeover (`cron` is its human schedule when the harness named it). No text for `agent_ended`: an archived or
+   * terminated agent gets its own notices. `note` is the human's text, bounded by `handbackNote`.
+   */
+  viewportHandback(i: {
+    driver: string;
+    reason: Exclude<HandbackReason, "agent_ended">;
+    note?: string;
+    from: Date;
+    to: Date;
+    stopped: string[];
+    skipped: Skipped;
+  }): string {
+    const note = handbackNote(i.note);
+    const lead = {
+      handed_back: note
+        ? `${i.driver} finished at your browser: ${note}`
+        : `${i.driver} finished at your browser.`,
+      idle: `${i.driver}'s turn at your browser ended: no input for 10 minutes.`,
+      disconnected: `${i.driver}'s turn at your browser ended: their connection dropped.`,
+      server_restart: `${i.driver}'s turn at your browser ended: the factory restarted.`,
+      cancelled: `${i.driver} started to take over your browser and cancelled.`,
+    }[i.reason];
+    return [
+      lead,
+      `You were paused from ${hhmm(i.from)} to ${hhmm(i.to)}; anything that arrived meanwhile follows.`,
+      ...skippedSentence(i.skipped),
+      ...(i.stopped.length
+        ? [...tasksSentence(i.stopped), `${i.driver} stopped them to take over your browser.`]
+        : []),
+    ].join(" ");
   },
   /** `at` only when the reset time was exact. */
   rateLimitReset(i: { credential: string; at?: Date }): string {

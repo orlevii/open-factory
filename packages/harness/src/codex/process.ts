@@ -173,7 +173,11 @@ export class CodexProcess implements HarnessProcess {
     return this.enqueue(text);
   }
 
-  async control(cmd: "compact" | "clear" | "interrupt", _arg?: string): Promise<void> {
+  async control(
+    cmd: "compact" | "clear" | "interrupt" | "stop_task",
+    _arg?: string,
+  ): Promise<void> {
+    if (cmd === "stop_task") throw new Error("stop_task is not supported by Codex");
     if (cmd === "clear") throw new Error("Codex has no clear: start a new session instead");
     await this.whenReady();
     const threadId = this.threadId as string;

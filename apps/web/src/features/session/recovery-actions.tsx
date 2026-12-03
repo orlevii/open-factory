@@ -1,10 +1,11 @@
 import type { AgentSummary } from "@open-factory/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { FilePlus2, RefreshCcw } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { type AgentKey, restartAgentNow, useRestartPending } from "@/features/agents/lifecycle";
+import { useRestartHold } from "@/features/agents/restart-hold";
 import { focusComposer } from "./composer";
 import { NewSessionDialog } from "./new-session-dialog";
 
@@ -21,23 +22,37 @@ export function RecoveryActions({ agent }: { agent: AgentSummary }) {
   // A Restart certain to fail isn't offered (Agent details' Runtime says the local runtime is off).
   const canRestart = errored && kind !== "resume_unrecoverable" && !agent.runtimeDisabled;
   const canReset = errored && (kind === "resume" || kind === "resume_unrecoverable");
+  // A taken-over agent's Restart and Start a new session are refused until the browser is handed back: held.
+  const hold = useRestartHold(agent);
+  const holdId = useId();
   return (
     <>
-      {canRestart && <RestartButton agent={agent} />}
+      {canRestart && <RestartButton agent={agent} hold={hold} holdId={holdId} />}
+      {(canRestart || canReset) && hold && (
+        <span id={holdId} className="sr-only">
+          {hold}
+        </span>
+      )}
       {canReset && (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
               ref={trigger}
               variant="ghost"
+              aria-disabled={hold !== undefined || undefined}
+              aria-describedby={hold ? holdId : undefined}
               // The error is kept as it was when opened: the reset clears it before the dialog closes.
-              onClick={() => setDialog({ open: true, lastError: agent.lastError })}
+              onClick={() => {
+                if (!hold) setDialog({ open: true, lastError: agent.lastError });
+              }}
             >
               <FilePlus2 aria-hidden="true" />
               <span className="max-md:sr-only">Start a new session</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent className="md:hidden">Start a new session</TooltipContent>
+          <TooltipContent className={hold ? undefined : "md:hidden"}>
+            {hold ?? "Start a new session"}
+          </TooltipContent>
         </Tooltip>
       )}
       <NewSessionDialog
@@ -56,7 +71,15 @@ export function RecoveryActions({ agent }: { agent: AgentSummary }) {
  * the response and the next status frame are both in, or on the next `error` event, so a Restart that
  * fails comes back as "Restart"; the failure is a toast.
  */
-function RestartButton({ agent }: { agent: AgentKey }) {
+function RestartButton({
+  agent,
+  hold,
+  holdId,
+}: {
+  agent: AgentKey;
+  hold: string | undefined;
+  holdId: string;
+}) {
   const qc = useQueryClient();
   const pending = useRestartPending(agent.ref);
   const label = pending ? "Restarting…" : "Restart";
@@ -65,9 +88,10 @@ function RestartButton({ agent }: { agent: AgentKey }) {
       <TooltipTrigger asChild>
         <Button
           variant="ghost"
-          aria-disabled={pending || undefined}
+          aria-disabled={pending || hold !== undefined || undefined}
+          aria-describedby={hold ? holdId : undefined}
           onClick={() => {
-            if (!pending)
+            if (!pending && !hold)
               void restartAgentNow(agent, qc).then((ok) => {
                 if (ok) focusComposer();
               });
@@ -77,8 +101,8 @@ function RestartButton({ agent }: { agent: AgentKey }) {
           <span className="max-md:sr-only">{label}</span>
         </Button>
       </TooltipTrigger>
-      {/* The label is visible from md up, so the tooltip only serves icon-only widths. */}
-      <TooltipContent className="md:hidden">{label}</TooltipContent>
+      {/* The label is visible from md up, so the tooltip only serves icon-only widths (and a held reason). */}
+      <TooltipContent className={hold ? undefined : "md:hidden"}>{hold ?? label}</TooltipContent>
     </Tooltip>
   );
 }

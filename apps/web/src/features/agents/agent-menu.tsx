@@ -23,6 +23,7 @@ import { CompactPopover } from "../session/compact-popover";
 import type { StopCrons } from "../session/stop-crons";
 import { TerminateButton } from "../session/terminate-button";
 import { isTerminated } from "./is-terminated";
+import { useRestartHold } from "./restart-hold";
 import { isRunning } from "./use-agent-index";
 
 const newTaskIntent = sheetIntent("new-task");
@@ -98,6 +99,8 @@ export function AgentMenu({
   const canConfigure = !terminated && !endedInList;
   // A live session to restart: not hibernated, queued or errored (an errored agent has the header's Restart).
   const canRestart = isRunning(agent) && !archived;
+  // A taken-over agent can't restart until the browser is handed back: the item stays, held, with the reason.
+  const restartHold = useRestartHold(agent);
   const canStopCrons =
     session && stop !== undefined && agent.harnessCapabilities?.crons && agent.crons.length > 0;
   const canTerminate = session && spawned && live;
@@ -229,8 +232,13 @@ export function AgentMenu({
     );
   if (canRestart)
     views.push(
-      <AdaptiveMenuItem key="restart" onSelect={() => void restartAgentNow(agent, qc)}>
+      <AdaptiveMenuItem
+        key="restart"
+        disabled={restartHold !== undefined}
+        onSelect={() => void restartAgentNow(agent, qc)}
+      >
         Restart now
+        {restartHold && <span className="text-muted-foreground"> · {restartHold}</span>}
       </AdaptiveMenuItem>,
     );
   const lifecycle: ReactElement[] = [];

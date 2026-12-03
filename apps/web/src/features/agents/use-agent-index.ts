@@ -45,14 +45,16 @@ export function useHandle(ref: string): string {
 }
 
 /**
- * The statuses with a live process the server restarts (its restartable set): working, waiting, idle and rate-limited. An
- * errored agent has the header's Restart instead.
+ * The statuses with a live process the server restarts (its restartable set): working, waiting, idle, rate-limited and
+ * paused (a takeover keeps the process; a config change's restart waits for the hand-back). An errored agent has the
+ * header's Restart instead.
  */
 const RESTARTABLE: ReadonlySet<AgentSummary["status"]> = new Set([
   "working",
   "waiting",
   "idle",
   "rate_limited",
+  "paused",
 ]);
 
 /** Whether the agent has a live process: a config change restarts it, else applies at next start. */

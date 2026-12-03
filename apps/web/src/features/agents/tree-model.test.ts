@@ -90,6 +90,12 @@ test("rail keeps active, unread and badge-worthy agents in tree order", () => {
   );
 });
 
+test("a paused agent stays in the collapsed rail", () => {
+  const n = buildTree(rows);
+  const status = (s: string) => (s === "b" ? "paused" : undefined) as AgentStatus | undefined;
+  expect(railRefs(n, { active: null, unread: () => 0, statusOf: status })).toEqual(["b"]);
+});
+
 test("ancestorsOf", () => expect(ancestorsOf(buildTree(rows), "c")).toEqual(["a", "b"]));
 
 test("pruneStored drops refs that no longer exist", () => {

@@ -144,6 +144,19 @@ export function StatusMark({
           className="rounded-full bg-warning transition-[background-color] duration-150"
         />
       );
+    case "paused":
+      // Two 2px bars with a 2px gap, never animated; the colour is the ink of a human attending.
+      return (
+        <span
+          data-status-mark={status}
+          aria-hidden="true"
+          style={{ width: 6, height: size, gap: 2 }}
+          className="inline-flex"
+        >
+          <span className="h-full w-0.5 bg-(--status-paused)" />
+          <span className="h-full w-0.5 bg-(--status-paused)" />
+        </span>
+      );
     case "queued":
       return (
         <span
@@ -191,15 +204,20 @@ const MARKED: ReadonlySet<AgentStatus> = new Set([
   "rate_limited",
   "queued",
   "waiting",
+  "paused",
 ]);
 
 /** Badge geometry per avatar size (spec §5.1): the badge's box (its longest side) and the shape's sizes. */
 function badgeFor(status: AgentStatus, avatar: 16 | 20 | 24) {
-  // Waiting and queued are always 6px: their shape is too fine to read at 4px.
-  const dot = status === "waiting" || status === "queued" || avatar !== 16 ? 6 : 4;
+  // Waiting, queued and paused are always 6px: their shape is too fine to read at 4px (paused is 2x6 bars).
+  const dot =
+    status === "waiting" || status === "queued" || status === "paused" || avatar !== 16 ? 6 : 4;
   const tooth = avatar < 24 ? TOOTH_SM : TOOTH_LG;
-  const box = status === "working" ? tooth[1] : dot;
-  return { dot, tooth, box };
+  const box = status === "working" ? tooth[1] : status === "paused" ? 6 : dot;
+  // Paused's mark is a square: its corners sit ~4.2px from the centre, past the round hole's 4px radius, so it
+  // needs a 10px hole (box + 4) to keep a plate-coloured gap all round. Round marks need box + 2.
+  const hole = box + (status === "paused" ? 4 : 2);
+  return { dot, tooth, box, hole };
 }
 
 export const AgentAvatar = memo(function AgentAvatar({
@@ -232,7 +250,7 @@ export const AgentAvatar = memo(function AgentAvatar({
         className={badge ? "of-avatar-cut absolute inset-0" : "absolute inset-0"}
         style={
           badge
-            ? ({ "--mark": `${badge.box}px`, "--hole": `${badge.box + 2}px` } as CSSProperties)
+            ? ({ "--mark": `${badge.box}px`, "--hole": `${badge.hole}px` } as CSSProperties)
             : undefined
         }
       >

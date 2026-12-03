@@ -852,3 +852,44 @@ test("on a phone the session composer reserves the note line", () => {
     window.matchMedia = real;
   }
 });
+
+const HELD = "Waits until Or Levi hands back the browser";
+const hint = () => document.querySelector<HTMLElement>("[data-composer-hint]");
+const pausedAgent = (over: Partial<AgentSummary> = {}) =>
+  agentSummary({ status: "paused", ...over });
+
+test("waitsNote shows as the composer note while the browser is held", () => {
+  render(
+    <Composer agentRef={refFor("dev")} agent={pausedAgent()} stopEpoch={1} waitsNote={HELD} />,
+  );
+  expect(hint()).toHaveTextContent(HELD);
+});
+
+test("waitsNote beats the open-turn note and the rest note", () => {
+  const r = render(
+    <Composer
+      agentRef={refFor("dev")}
+      agent={pausedAgent({ turnOpen: true })}
+      stopEpoch={1}
+      waitsNote={HELD}
+    />,
+  );
+  expect(hint()).toHaveTextContent(HELD);
+  expect(hint()).not.toHaveTextContent("Runs after the current turn.");
+  r.rerender(<Composer agentRef={refFor("dev")} agent={pausedAgent()} stopEpoch={1} />);
+  expect(hint()).not.toHaveTextContent(HELD);
+  expect(hint()).toHaveTextContent("Goes to");
+});
+
+test("waiting for a new session beats waitsNote", () => {
+  render(
+    <Composer
+      agentRef={refFor("dev")}
+      agent={pausedAgent({ status: "errored", errorKind: "resume_unrecoverable" })}
+      stopEpoch={1}
+      waitsNote={HELD}
+    />,
+  );
+  expect(hint()).toHaveTextContent("Messages wait until a new session is started.");
+  expect(hint()).not.toHaveTextContent(HELD);
+});

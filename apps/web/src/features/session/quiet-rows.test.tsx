@@ -211,3 +211,142 @@ test("a notice with a payload discloses only the payload, never the envelope", a
   expect(body).toContain('"a": 1');
   for (const key of ["harness", "nativeType", "level"]) expect(body).not.toContain(key);
 });
+
+const OR = "@or";
+const handback = (over: Partial<Extract<AnyEvent, { type: "viewport_handback" }>> = {}) =>
+  ev({
+    type: "viewport_handback",
+    by: OR,
+    driver: OR,
+    from: at(19, 20),
+    to: at(19, 24),
+    reason: "handed_back",
+    ...over,
+  });
+const rowText = () => document.querySelector("[data-row]")?.textContent;
+
+test("a takeover row reads: <by> took over the browser", () => {
+  show([ev({ type: "viewport_takeover", by: OR })]);
+  expect(rowText()).toBe("@or took over the browser");
+});
+
+test("a takeover that stopped background work says so", () => {
+  show([ev({ type: "viewport_takeover", by: OR, stoppedBackground: ["pnpm dev"] })]);
+  expect(rowText()).toMatch(/took over the browser and stopped its background work$/);
+});
+
+test("a hand-back row carries the duration and the note", () => {
+  show([handback({ note: "logged in" })]);
+  expect(rowText()).toMatch(/handed the browser back after 4m: “logged in”$/);
+});
+
+test("a hand-back without a note drops the note part", () => {
+  show([handback()]);
+  expect(rowText()).toMatch(/handed the browser back after 4m$/);
+});
+
+test("a 500-character hand-back note renders inside a bidi-isolating element", () => {
+  const note = "x".repeat(500);
+  show([handback({ note })]);
+  const bdi = document.querySelector("[data-row] bdi");
+  expect(bdi).toHaveTextContent(note);
+  expect(bdi).toHaveAttribute("dir", "auto");
+  expect(rowText()).toBe(`@or handed the browser back after 4m: “${note}”`);
+});
+
+test.each([
+  ["idle", "no input for 10 minutes"],
+  ["disconnected", "their connection dropped"],
+  ["server_restart", "the factory restarted"],
+] as const)("a %s hand-back says the driver's turn ended: %s", (reason, why) => {
+  show([handback({ reason })]);
+  expect(rowText()).toBe(`@or's turn at the browser ended: ${why} · 4m`);
+});
+
+test("a cancelled takeover and an ended agent read plainly", () => {
+  show([handback({ reason: "cancelled" }), handback({ reason: "agent_ended" })]);
+  const rows = [...document.querySelectorAll("[data-row]")].map((r) => r.textContent);
+  expect(rows).toEqual([
+    "@or cancelled taking over the browser",
+    "@or's turn at the browser ended: the agent ended · 4m",
+  ]);
+});
+
+test("the row closing an upgraded takeover whose stop failed says it didn't go ahead, not that they cancelled", () => {
+  show([handback({ reason: "stop_failed" })]);
+  expect(rowText()).toBe(
+    "@or's takeover of the browser didn't go ahead: its background work didn't stop",
+  );
+});
+
+const warned = () => document.querySelector("[data-row] svg.lucide-triangle-alert") !== null;
+
+test.each([
+  [
+    "a cron it names",
+    { cause: "cron", cron: { id: "c1", humanSchedule: "every 5 minutes" } },
+    " (a cron: every 5 minutes)",
+  ],
+  ["a cron it can't name", { cause: "cron" }, " (a cron)"],
+  ["a finished task", { cause: "task" }, " (a finished task)"],
+  ["an unknown cause", { cause: "unknown" }, ""],
+] as const)(
+  "a turn the takeover interrupted for %s is a warning row that doesn't name the agent and has only the known cause",
+  (_n, over, cause) => {
+    show([ev({ type: "viewport_turn_interrupted", by: OR, ...over })]);
+    expect(rowText()).toBe(`Stopped a turn it started on its own${cause}: @or has the browser.`);
+    expect(warned()).toBe(true);
+  },
+);
+
+test("stopped tasks with an empty list read without a double space", () => {
+  show([ev({ type: "viewport_tasks_stopped", by: OR, tasks: [], tookOver: false })]);
+  expect(rowText()).toMatch(
+    /stopped background tasks to take over the browser; the takeover didn't go ahead$/,
+  );
+  expect(rowText()).not.toContain("  ");
+});
+
+test("a long cron schedule renders inside a bidi-isolating element", () => {
+  const humanSchedule = "every weekday at 9:00 ".repeat(25).trim();
+  show([
+    ev({
+      type: "viewport_turn_interrupted",
+      by: OR,
+      cause: "cron",
+      cron: { id: "c1", humanSchedule },
+    }),
+  ]);
+  const bdi = document.querySelector("[data-row] bdi");
+  expect(bdi).toHaveTextContent(humanSchedule);
+  expect(bdi).toHaveAttribute("dir", "auto");
+});
+
+test.each([
+  [["nightly build"], "“nightly build”"],
+  [["nightly build", "docs crawler"], "“nightly build” and “docs crawler”"],
+  [["a", "b", "c"], "“a”, “b” and “c”"],
+])("stopped tasks %j are quoted and joined: %s", (tasks, joined) => {
+  show([ev({ type: "viewport_tasks_stopped", by: OR, tasks, tookOver: false })]);
+  expect(rowText()).toBe(
+    `@or stopped ${joined} to take over the browser; the takeover didn't go ahead`,
+  );
+});
+
+test("stopped tasks that didn't lead to a takeover are a warning row", () => {
+  show([
+    ev({ type: "viewport_tasks_stopped", by: OR, tasks: ["pnpm dev", "tail"], tookOver: false }),
+  ]);
+  expect(rowText()).toMatch(
+    /stopped “pnpm dev” and “tail” to take over the browser; the takeover didn't go ahead$/,
+  );
+  expect(warned()).toBe(true);
+});
+
+test("stopped tasks that let a takeover go ahead say so plainly", () => {
+  show([
+    ev({ type: "viewport_tasks_stopped", by: OR, tasks: ["pnpm dev", "tail"], tookOver: true }),
+  ]);
+  expect(rowText()).toBe("@or stopped “pnpm dev” and “tail” to take over the browser");
+  expect(warned()).toBe(false);
+});

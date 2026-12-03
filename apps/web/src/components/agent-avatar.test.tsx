@@ -77,21 +77,27 @@ test.each([
   [20, "waiting", 6, 6],
   [24, "waiting", 6, 6],
   [20, "queued", 6, 6],
+  [16, "paused", 6, 6],
+  [20, "paused", 6, 6],
+  [24, "paused", 6, 6],
   [16, "errored", 4, 4],
   [20, "errored", 6, 6],
   [24, "errored", 6, 6],
   [16, "working", 4, 8],
   [20, "working", 4, 8],
   [24, "working", 6, 12],
-] as const)("size %i %s badge is %ix%i, its hole 2px larger", (size, status, w, h) => {
-  const { container } = render(
-    <AgentAvatar color={null} agentRef={refFor("a")} size={size} status={status} />,
-  );
-  const g = badgeGeometry(container);
-  expect([g.w, g.h]).toEqual([w, h]);
-  expect(g.box).toBe(Math.max(w, h));
-  expect(g.hole).toBe(g.box + 2);
-});
+] as const)(
+  "size %i %s badge is %ix%i, its hole 2px larger (4px for paused's square)",
+  (size, status, w, h) => {
+    const { container } = render(
+      <AgentAvatar color={null} agentRef={refFor("a")} size={size} status={status} />,
+    );
+    const g = badgeGeometry(container);
+    expect([g.w, g.h]).toEqual([w, h]);
+    expect(g.box).toBe(Math.max(w, h));
+    expect(g.hole).toBe(g.box + (status === "paused" ? 4 : 2));
+  },
+);
 
 test.each(agentStatusSchema.options)("%s: a hole exactly when there is a badge", (s) => {
   // The hole and the mark are decided in two places; every status must agree.

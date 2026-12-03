@@ -24,7 +24,7 @@ import { rawTailRows } from "./raw-tail";
 import type { Row } from "./rows";
 import type { CancelledEntry } from "./session-state";
 import { SpeakerProvider } from "./speaker-line";
-import { statusAnnouncement } from "./status-badge";
+import { holderOf, statusAnnouncement, waitsForHandback } from "./status-badge";
 import { Timeline } from "./timeline";
 import { recallText, uploadsFor, uploadsUsedSince } from "./uploads";
 import { useReadFrom } from "./use-read-from";
@@ -138,6 +138,8 @@ export function SessionView({
   // Stored text names you by your mention (a command's sender, the operator input you typed).
   const selfMention = me ? mentionOf(me.user.ref) : undefined;
   const selfRef = me?.user.ref;
+  const holder = holderOf(agent?.takeover, selfMention);
+  const waitsNote = holder ? waitsForHandback(holder) : undefined;
   const { queue, sending, cancelled, stopEpoch, landed } = s.state;
   const queueItems = useMemo(
     () =>
@@ -193,6 +195,7 @@ export function SessionView({
           onSent={clearCancelled}
           onTerminated={onSendRaced}
           recall={recall}
+          waitsNote={waitsNote}
         />
       ) : null,
     [
@@ -207,6 +210,7 @@ export function SessionView({
       clearCancelled,
       onSendRaced,
       recall,
+      waitsNote,
     ],
   );
   // The route only maps an unknown agentRef itself when nothing was cached; a cached one lands here.

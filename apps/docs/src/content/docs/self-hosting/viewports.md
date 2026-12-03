@@ -6,6 +6,8 @@ A viewport lets people watch an agent's browser from the agent's page and take i
 
 ## Share a browser
 
+A local agent uses the browser tooling on your machine. A Docker agent needs one in its image: the default base image has none. Set the agent's `image:` to `ghcr.io/orlevii/open-factory/base:browser`, which adds `agent-browser` and a headless Chromium (about 1.2 GB larger than `base`; see the [base image](https://github.com/orlevii/open-factory/blob/main/images/base/README.md)). Changing an agent's image re-creates its container on the next wake. Or build your own image with a browser and `agent-browser` in it.
+
 The agent starts its own browser with `agent-browser`, then registers it:
 
 1. Start the browser daemon detached, with `--idle-timeout 0`. Without it the daemon exits after an hour without commands.

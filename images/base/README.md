@@ -47,11 +47,17 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 RUN npx -y playwright install --with-deps chromium && chmod -R a+rwX /opt/playwright
 ```
 
+## Browser image
+
+`ghcr.io/orlevii/open-factory/base:browser` is the base plus `agent-browser` and a headless Chromium (from Playwright, in `/opt/ms-playwright`), so an agent can share a browser as a [viewport](https://orlevii.github.io/open-factory/self-hosting/viewports/). It is about 1.2 GB larger than `base`, and the default base image has no browser. Set it as the agent's `image:`.
+
 ## Tags
 
 - `latest`: the newest build of `main` that passed the smoke tests on both arches (also rebuilt weekly)
 - `sha-<short>`: the build of that `main` commit; never overwritten
 - `X.Y.Z`, `X.Y`: from `base-vX.Y.Z` git tags (these never move `latest`)
+
+The `browser` image has the same tags with a `browser-` prefix: `browser` (like `latest`), `browser-sha-<short>`, `browser-X.Y.Z` and `browser-X.Y`.
 
 Every tag is a manifest list for linux/amd64 and linux/arm64. Pin a digest for full reproducibility.
 
@@ -63,6 +69,12 @@ docker build --target base -t open-factory-base:test --build-arg CLAUDE_CODE_VER
 images/base/test/smoke.sh open-factory-base:test $v   # on macOS add SMOKE_SKIP_OWNERSHIP=1
 ```
 
-The contract checks need GNU coreutils `timeout` on PATH (on macOS: `brew install coreutils`; `gtimeout` alone is not enough unless aliased).
+The browser image is the `browser` stage of the same Dockerfile. It also needs the pinned agent-browser and Playwright versions:
+
+```
+docker build --target browser -t open-factory-base:browser-test --build-arg CLAUDE_CODE_VERSION=$v --build-arg CODEX_VERSION=$(cat images/base/codex-version) --build-arg AGENT_BROWSER_VERSION=$(cat images/base/agent-browser-version) --build-arg PLAYWRIGHT_VERSION=$(cat images/base/playwright-version) images/base
+```
+
+`--target base` is the default build above. The contract checks need GNU coreutils `timeout` on PATH (on macOS: `brew install coreutils`; `gtimeout` alone is not enough unless aliased).
 
 Hand-pinned versions (`YQ_VERSION`, `RUSTUP_VERSION`, `UV_VERSION`, `NVM_VERSION`, `PNPM_VERSION` + `PNPM_SHA512`, `OHMYZSH_COMMIT`) are `ARG`s in the Dockerfile. When bumping, pick a release at least 7 days old; `PNPM_SHA512` is the hex form of `npm view pnpm@<version> dist.integrity`.

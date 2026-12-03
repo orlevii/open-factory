@@ -31,9 +31,7 @@ test("a restart by a human shows their current handle", async () => {
   const { container } = render(
     <QueryClientProvider client={qc}>
       <TooltipProvider>
-        <p>
-          {quietText({ type: "control", cmd: "restart", by: "<@a1d2a3d4>" }, false, "a1d2a3d4")}
-        </p>
+        <p>{quietText({ type: "control", cmd: "restart", by: "<@a1d2a3d4>" }, false)}</p>
       </TooltipProvider>
     </QueryClientProvider>,
   );

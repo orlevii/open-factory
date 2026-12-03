@@ -209,8 +209,9 @@ const MARKED: ReadonlySet<AgentStatus> = new Set([
 
 /** Badge geometry per avatar size (spec §5.1): the badge's box (its longest side) and the shape's sizes. */
 function badgeFor(status: AgentStatus, avatar: 16 | 20 | 24) {
-  // Waiting and queued are always 6px: their shape is too fine to read at 4px.
-  const dot = status === "waiting" || status === "queued" || avatar !== 16 ? 6 : 4;
+  // Waiting, queued and paused are always 6px: their shape is too fine to read at 4px (paused is 2x6 bars).
+  const dot =
+    status === "waiting" || status === "queued" || status === "paused" || avatar !== 16 ? 6 : 4;
   const tooth = avatar < 24 ? TOOTH_SM : TOOTH_LG;
   const box = status === "working" ? tooth[1] : status === "paused" ? 6 : dot;
   return { dot, tooth, box };

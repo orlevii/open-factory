@@ -97,6 +97,46 @@ export default {
       await takeOver(page);
       await page.getByText("1 other watching").waitFor();
     }),
+    shot("watchers-open", async (page) => {
+      const a = await kit.agent();
+      await kit.sock(kit.ada, a.ref); // Ada watches
+      await kit.open(page, a.ref);
+      await kit.live(page);
+      await takeOver(page);
+      await page.getByRole("button", { name: "1 other watching" }).click();
+      await page.getByRole("dialog").getByText("Ada Lovelace").waitFor();
+    }),
+    shot(
+      "keyboard-pressed",
+      async (page) => {
+        await driving(page);
+        await page.getByRole("button", { name: "Keyboard" }).click();
+        await page.locator("button[aria-pressed=true]", { hasText: "Keyboard" }).waitFor();
+      },
+      [],
+      { widths: [375] },
+    ),
+    shot("hand-back-failed", async (page) => {
+      // Helped: the server's error{hand_back_failed} is sent to the page's own socket while it drives.
+      const a = await kit.agent();
+      const ctl = await kit.proxy(page);
+      await kit.open(page, a.ref);
+      await kit.live(page);
+      await takeOver(page);
+      ctl.page.send(JSON.stringify({ type: "error", code: "hand_back_failed" }));
+      await page.getByText("Couldn't hand back. Try again.").waitFor();
+    }),
+    shot("handed-back-restart", async (page) => {
+      // Helped: the server's handed_back{server_restart} is sent to the page's own socket while it watches.
+      const a = await kit.agent();
+      const ctl = await kit.proxy(page);
+      await kit.open(page, a.ref);
+      await kit.live(page);
+      ctl.page.send(
+        JSON.stringify({ type: "handed_back", by: "@factory", reason: "server_restart" }),
+      );
+      await page.getByText("Handed back: the factory restarted").waitFor();
+    }),
     shot("hand-back-note", async (page) => {
       await driving(page);
       await page.getByRole("button", { name: "Hand back" }).click();
@@ -213,6 +253,27 @@ export default {
       await kit.open(page, a.ref, "chat");
       await page.getByText("Waits until Ada Lovelace hands back the browser").first().waitFor();
     }),
+    shot(
+      "chat-other-drives-details-open",
+      async (page) => {
+        // The composer note beside Agent details at 1280: the narrowest toolbar a desktop gets.
+        const a = await kit.agent();
+        const ada = await kit.sock(kit.ada, a.ref);
+        ada.send({ type: "take_over" });
+        await ada.until(isControl("driver", "driving"));
+        await kit.message(a.ref, "When you're back, file the weekly vendor report.");
+        await kit.open(page, a.ref, "chat");
+        const closed = page.locator("button[aria-label='Agent details'][aria-expanded=false]");
+        if (await closed.count()) await closed.first().click();
+        await page
+          .locator("button[aria-label='Agent details'][aria-expanded=true]")
+          .first()
+          .waitFor();
+        await page.getByText("Waits until Ada Lovelace hands back the browser").first().waitFor();
+      },
+      [],
+      { widths: [1280] },
+    ),
     shot("restart-held-menu", async (page) => {
       const a = await kit.agent();
       const ada = await kit.sock(kit.ada, a.ref);

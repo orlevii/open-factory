@@ -240,17 +240,22 @@ CMD ["sleep", "infinity"]
 # Chromium comes from Playwright (pinned in playwright-version). Trust: both npm packages are
 # installed by exact version, so npm's registry integrity covers them. The Chromium and ffmpeg
 # archives are not npm packages: the pinned Playwright names their URLs, and this step downloads
-# them itself and checks each against the committed chromium.sha256 / ffmpeg.sha256 BEFORE
-# extracting it. A mismatch (a changed archive, or a playwright-version bump without running
-# playwright-sha256.sh) fails the build.
+# them itself and checks each against the committed playwright-<name>.sha256 (chromium, ffmpeg)
+# BEFORE extracting it. Each of those files starts with `# playwright <version>`, which must equal
+# PLAYWRIGHT_VERSION: a playwright-version bump fails the build until playwright-sha256.sh is rerun
+# and its diff reviewed, and a changed archive fails it at the checksum.
 # A named build context `base` (docker-image://<published base digest>, as CI does) replaces the
 # base stage above; without one, the base stage is built from this file.
 FROM base AS browser
 
 ARG PLAYWRIGHT_VERSION
+# PLAYWRIGHT_SKIP_BROWSER_GC: any later `playwright install` (an agent's project with its own
+# Playwright version) would otherwise garbage-collect every browser in /opt/ms-playwright that its
+# own version doesn't use, including this Chromium, and leave /usr/local/bin/chromium dangling.
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+    PLAYWRIGHT_SKIP_BROWSER_GC=1 \
     AGENT_BROWSER_EXECUTABLE_PATH=/usr/local/bin/chromium
-COPY chromium.sha256 ffmpeg.sha256 /tmp/playwright-sha256/
+COPY playwright-*.sha256 /tmp/playwright-sha256/
 # Chromium and its apt deps first (the ~1 GB layer), so bumping agent-browser doesn't download it again.
 RUN <<'EOF2'
 set -euo pipefail
@@ -258,6 +263,12 @@ if [[ ! "${PLAYWRIGHT_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "build-arg PLAYWRIGHT_VERSION is required (see images/base/playwright-version), got '${PLAYWRIGHT_VERSION:-}'" >&2
   exit 1
 fi
+for sums in /tmp/playwright-sha256/*.sha256; do
+  if [ "$(head -n 1 "$sums")" != "# playwright ${PLAYWRIGHT_VERSION}" ]; then
+    echo "$(basename "$sums") is for '$(head -n 1 "$sums")', not '# playwright ${PLAYWRIGHT_VERSION}'. After bumping playwright-version, run images/base/playwright-sha256.sh and review the diff." >&2
+    exit 1
+  fi
+done
 arch="$(uname -m)"
 tmp="$(mktemp -d)"
 npm i --prefix "$tmp/pw" --no-save --no-package-lock --no-audit --no-fund --ignore-scripts "playwright@${PLAYWRIGHT_VERSION}"
@@ -275,13 +286,13 @@ for d in "${downloads[@]}"; do
   name="${name%-*}"
   [[ "$loc" == "$PLAYWRIGHT_BROWSERS_PATH"/* ]] || { echo "unexpected install location for $name: $loc" >&2; exit 1; }
   [[ "$url" == https://* ]] || { echo "refusing a non-https URL for $name: $url" >&2; exit 1; }
-  sums="/tmp/playwright-sha256/${name}.sha256"
-  [ -f "$sums" ] || { echo "Playwright ${PLAYWRIGHT_VERSION} downloads $name, which has no committed ${name}.sha256" >&2; exit 1; }
+  sums="/tmp/playwright-sha256/playwright-${name}.sha256"
+  [ -f "$sums" ] || { echo "Playwright ${PLAYWRIGHT_VERSION} downloads $name, which has no committed playwright-${name}.sha256" >&2; exit 1; }
   want="$(awk -v a="$arch" '$2 == a { print $1 }' "$sums")"
-  [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "no sha256 for $arch in ${name}.sha256" >&2; exit 1; }
+  [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "no sha256 for $arch in playwright-${name}.sha256" >&2; exit 1; }
   curl -fsSL "$url" -o "$tmp/$name.zip"
   if ! echo "${want}  $tmp/$name.zip" | sha256sum -c -; then
-    echo "$url does not match ${name}.sha256 for $arch. If playwright-version was bumped, run images/base/playwright-sha256.sh and review the diff." >&2
+    echo "$url does not match playwright-${name}.sha256 for $arch. If playwright-version was bumped, run images/base/playwright-sha256.sh and review the diff." >&2
     exit 1
   fi
   mkdir -p "$loc"
@@ -290,8 +301,25 @@ for d in "${downloads[@]}"; do
   rm "$tmp/$name.zip"
 done
 # Playwright now installs only the apt deps: the browsers are already in place, and any download
-# it still attempted would go to an unreachable host and fail the build.
+# it still attempted would go to an unreachable host and fail the build. Nothing may land in
+# /opt/ms-playwright that was not hash-checked above, so its listing (type, mode, file size, path,
+# link target) must not change. Two exceptions, neither a binary: the empty
+# <browser>/DEPENDENCIES_VALIDATED markers (Playwright's 30-day cache of its host check), and
+# .links/, Playwright's registry of the installs that use these browsers (path files); its only
+# entry names $tmp, which is about to be deleted, so it is removed.
+listing() {
+  find "$PLAYWRIGHT_BROWSERS_PATH" -path "$PLAYWRIGHT_BROWSERS_PATH/.links" -prune \
+    -o -type f -printf '%y %m %s %p\n' -o -printf '%y %m %p %l\n' \
+    | grep -Ev "^f [0-7]+ 0 ${PLAYWRIGHT_BROWSERS_PATH}/[^/]+/DEPENDENCIES_VALIDATED\$" | LC_ALL=C sort
+}
+listing > "$tmp/before"
 PLAYWRIGHT_DOWNLOAD_HOST=https://127.0.0.1:9 "$pw" install --with-deps --no-shell chromium
+listing > "$tmp/after"
+if ! diff -u "$tmp/before" "$tmp/after" >&2; then
+  echo "playwright install --with-deps changed $PLAYWRIGHT_BROWSERS_PATH (above); only the hash-checked archives may be there" >&2
+  exit 1
+fi
+rm -rf "$PLAYWRIGHT_BROWSERS_PATH/.links"
 chrome=("$PLAYWRIGHT_BROWSERS_PATH"/chromium-*/chrome-linux*/chrome)
 [ "${#chrome[@]}" -eq 1 ] && [ -x "${chrome[0]}" ] || { echo "expected one Playwright chromium, got: ${chrome[*]}" >&2; exit 1; }
 ln -s "${chrome[0]}" "$AGENT_BROWSER_EXECUTABLE_PATH"

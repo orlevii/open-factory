@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Usage: playwright-sha256.sh
-# Regenerates chromium.sha256 and ffmpeg.sha256 (next to this script) for the Playwright version
-# in playwright-version. Run it after bumping playwright-version, then review the diff: the browser
-# build fails until these files match the archives that Playwright release downloads.
+# Regenerates playwright-<name>.sha256 (chromium, ffmpeg; next to this script) for the Playwright
+# version in playwright-version. Run it after bumping playwright-version, then review the diff: the
+# browser build fails until these files name that version (their `# playwright <version>` line) and
+# match the archives that Playwright release downloads.
 # For each arch it asks that exact Playwright release which archives it would download for
 # Ubuntu 24.04 (install --dry-run, as the Dockerfile does), downloads them over TLS and records
 # their sha256. Needs node/npm, curl, awk and sha256sum (the base image has them all).
@@ -34,8 +35,12 @@ for pair in x86_64:ubuntu24.04-x64 aarch64:ubuntu24.04-arm64; do
     [[ "$url" == https://* ]] || { echo "refusing a non-https URL for $name: $url" >&2; exit 1; }
     curl -fsSL "$url" -o "$tmp/dl/$name-$arch.zip"
     hash="$(sha256sum "$tmp/dl/$name-$arch.zip" | cut -d' ' -f1)"
-    echo "${hash}  ${arch}" >> "$tmp/out/$name.sha256"
+    sums="$tmp/out/playwright-$name.sha256"
+    # The Dockerfile requires this line to equal its PLAYWRIGHT_VERSION; awk's `$2 == arch` skips it.
+    [ -f "$sums" ] || echo "# playwright ${version}" > "$sums"
+    echo "${hash}  ${arch}" >> "$sums"
     echo "$name $arch $url $hash"
   done
 done
-cp "$tmp"/out/*.sha256 "$dir/"
+rm -f "$dir"/playwright-*.sha256
+cp "$tmp"/out/playwright-*.sha256 "$dir/"

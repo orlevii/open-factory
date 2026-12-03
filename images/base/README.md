@@ -53,7 +53,7 @@ RUN npx -y playwright install --with-deps chromium && chmod -R a+rwX /opt/playwr
 
 The published browser image is built from the exact published base digest of the same run, so `browser-sha-<short>` is `sha-<short>` plus the browser layers.
 
-Trust: `agent-browser` and Playwright are npm packages installed by exact version, so npm's registry integrity covers them. The Chromium and ffmpeg archives are not npm packages: the build asks the pinned Playwright for their URLs, downloads them itself and checks each against the committed `chromium.sha256` / `ffmpeg.sha256` before extracting it; a mismatch fails the build. Chromium runs without its own sandbox inside the container, so the container is the only isolation boundary around the browser.
+Trust: `agent-browser` and Playwright are npm packages installed by exact version, so npm's registry integrity covers them. The Chromium and ffmpeg archives are not npm packages: the build asks the pinned Playwright for their URLs, downloads them itself and checks each against the committed `playwright-chromium.sha256` / `playwright-ffmpeg.sha256` before extracting it; a mismatch fails the build, and so does anything else Playwright would add to `/opt/ms-playwright`. The image sets `PLAYWRIGHT_SKIP_BROWSER_GC=1`, so a project's own `playwright install` (another version) adds its browsers next to this Chromium instead of deleting it. Chromium runs without its own sandbox inside the container, so the container is the only isolation boundary around the browser.
 
 ## Tags
 
@@ -62,6 +62,8 @@ Trust: `agent-browser` and Playwright are npm packages installed by exact versio
 - `X.Y.Z`, `X.Y`: from `base-vX.Y.Z` git tags (these never move `latest`)
 
 The `browser` image has the same tags with a `browser-` prefix: `browser` (like `latest`), `browser-sha-<short>`, `browser-X.Y.Z` and `browser-X.Y`.
+
+The browser tags are published after the base tags of the same run, so `browser` can lag `latest` by design: while that leg runs, or for good when it fails (the base tags still go out). Re-running the failed browser leg of an older run moves the browser tags back to that run's commit; to catch up, dispatch a new run instead.
 
 Every tag is a manifest list for linux/amd64 and linux/arm64. Pin a digest for full reproducibility.
 
@@ -85,4 +87,4 @@ A plain `docker build` with no `--target` builds the base too. The contract chec
 
 Hand-pinned versions (`YQ_VERSION`, `RUSTUP_VERSION`, `UV_VERSION`, `NVM_VERSION`, `PNPM_VERSION` + `PNPM_SHA512`, `OHMYZSH_COMMIT`) are `ARG`s in the Dockerfile. When bumping, pick a release at least 7 days old; `PNPM_SHA512` is the hex form of `npm view pnpm@<version> dist.integrity`.
 
-Bumping `playwright-version` (same 7-day rule) also means new Chromium and ffmpeg hashes: run `images/base/playwright-sha256.sh` (needs node/npm and curl, for example inside the base image), which asks that Playwright release for its linux x86_64 and aarch64 archive URLs, downloads them and rewrites `chromium.sha256` and `ffmpeg.sha256`. Review the diff; until the files match, the browser build fails at the checksum.
+Bumping `playwright-version` (same 7-day rule) also means new Chromium and ffmpeg hashes: run `images/base/playwright-sha256.sh` (needs node/npm and curl, for example inside the base image), which asks that Playwright release for its linux x86_64 and aarch64 archive URLs, downloads them and rewrites `playwright-<name>.sha256` (`chromium`, `ffmpeg`), each starting with a `# playwright <version>` line. Review the diff. The browser build fails until that line equals `playwright-version` and the hashes match. The Dockerfile copies `playwright-*.sha256`, so if a future Playwright downloads a third archive, the script writes its file and the build picks it up.

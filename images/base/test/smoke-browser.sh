@@ -71,4 +71,35 @@ grep -Eqx 'screenshot_bytes=[1-9][0-9]*' <<<"$out" || fail "empty or missing scr
 grep -Eqx 'port=[0-9]+' <<<"$out" || fail "no stream port"
 grep -qx 'closed=ok' <<<"$out" || fail "close failed"
 
+step "a project's own Playwright install keeps the image's Chromium (PLAYWRIGHT_SKIP_BROWSER_GC)"
+# A real `playwright install` by a Playwright whose browsers.json names another Chromium revision
+# (the pinned playwright-core with its chromium revision edited; downloads go to an unreachable
+# host, so nothing is fetched). Its cache GC runs before the download. Last, as a control, the same
+# install without the variable must collect the Chromium, which proves the check means something.
+# This step is destructive, so it runs after every other check.
+pw_version="$(tr -d '\n' <"$dir/playwright-version")"
+# shellcheck disable=SC2016 # the snippet must expand inside the container, not on the host
+out="$(timeout 300 docker exec -u agent -w /home/agent -e PW_VERSION="$pw_version" "$c" bash -c '
+  set -euo pipefail
+  [ "${PLAYWRIGHT_SKIP_BROWSER_GC:-}" = 1 ] || { echo "PLAYWRIGHT_SKIP_BROWSER_GC is not 1 in the image" >&2; exit 1; }
+  target="$(readlink -e /usr/local/bin/chromium)"
+  d="$(mktemp -d)"
+  npm i --prefix "$d" --no-update-notifier --no-save --no-package-lock --no-audit --no-fund --ignore-scripts "playwright-core@${PW_VERSION}" >/dev/null
+  core="$d/node_modules/playwright-core"
+  jq "(.browsers[] | select(.name == \"chromium\") | .revision) = \"1\"" "$core/browsers.json" >"$d/browsers.json"
+  mv "$d/browsers.json" "$core/browsers.json"
+  other_install() { PLAYWRIGHT_DOWNLOAD_HOST=https://127.0.0.1:9 node "$core/cli.js" install --no-shell chromium >"$d/log" 2>&1 || true; }
+  other_install
+  if readlink -e /usr/local/bin/chromium >/dev/null && /usr/local/bin/chromium --version >/dev/null; then
+    echo gc_skipped=ok
+  else
+    cat "$d/log" >&2
+  fi
+  (unset PLAYWRIGHT_SKIP_BROWSER_GC; other_install)
+  if [ ! -e "$target" ] && grep -q "Removing unused browser" "$d/log"; then echo gc_control=ok; else cat "$d/log" >&2; fi
+')" || fail "Playwright GC check failed:"$'\n'"$out"
+echo "$out"
+grep -qx 'gc_skipped=ok' <<<"$out" || fail "a project's playwright install removed the image's Chromium"
+grep -qx 'gc_control=ok' <<<"$out" || fail "control: without PLAYWRIGHT_SKIP_BROWSER_GC the install did not collect the Chromium, so the GC check proves nothing"
+
 step "browser smoke checks passed"

@@ -307,9 +307,31 @@ test("removing a server moves focus to the next row's remove button", async () =
   expect(last(onValue)).toEqual({ mcp: { mcpServers: { b: { command: "y" } } } });
   expect(screen.getByRole("button", { name: "Remove b" })).toHaveFocus();
   await userEvent.click(screen.getByRole("button", { name: "Remove b" }));
-  expect(last(onValue)).toEqual({ mcp: {} });
+  expect(last(onValue)).toEqual({ mcp: { mcpServers: {} } });
   expect(screen.getByRole("button", { name: CONFIG_COPY.addServer })).toHaveFocus();
 });
+
+test.each([
+  ["an agent's", undefined],
+  ["a profile's", { kind: "profile", name: "dev" }],
+  ["a kit's", { kind: "kit", name: "k1" }],
+] as const)(
+  'removing the only server in %s form saves mcp.json as {"mcpServers": {}} (the server refuses {})',
+  async (_, scopeRef) => {
+    const onFiles = vi.fn();
+    render(
+      <ScopeHarness
+        files={{ "mcp.json": JSON.stringify({ mcpServers: { gh: { command: "x" } } }) }}
+        scopeRef={scopeRef}
+        onFiles={onFiles}
+      >
+        <McpSection />
+      </ScopeHarness>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Remove gh" }));
+    expect(JSON.parse(last(onFiles)["mcp.json"])).toEqual({ mcpServers: {} });
+  },
+);
 
 test("an issue on a server lands under its row", () => {
   render(

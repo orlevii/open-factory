@@ -78,6 +78,7 @@ const own = (o: Rec, k: string): unknown => (Object.hasOwn(o, k) ? o[k] : undefi
 /**
  * An immutable set that keeps every other key, unknown ones included. `undefined` or an empty list removes the key,
  * and a container left empty is removed too, unless `keep(containerPath)` says it stays (a profile doc's parts).
+ * `keep` holds at the leaf as well: an emptied value at a kept path stays (mcp.json's `mcpServers: {}`).
  */
 export function setAt(
   root: unknown,
@@ -88,7 +89,8 @@ export function setAt(
   const go = (node: unknown, i: number): unknown => {
     const k = path[i] as string;
     const obj = isRec(node) ? node : {};
-    if (i === path.length - 1) return withKey(obj, k, empty(value) ? undefined : value);
+    if (i === path.length - 1)
+      return withKey(obj, k, empty(value) && !keep(path) ? undefined : value);
     const child = go(own(obj, k), i + 1);
     const drop = empty(child) && !keep(path.slice(0, i + 1));
     return withKey(obj, k, drop ? undefined : child);

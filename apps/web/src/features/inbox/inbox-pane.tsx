@@ -117,7 +117,8 @@ function OpenLinkTarget({ link }: { link: InboxItem["link"] }) {
   }
 }
 
-const BODY = "min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6";
+// `relative`: a mention's or chip's sr-only text is held here, never stretching the page (#210).
+const BODY = "relative min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6";
 const muted = "text-sm text-muted-foreground";
 
 /** The pane's scrolling body; whatever follows it in the pane (a composer) stays pinned below. */

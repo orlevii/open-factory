@@ -324,6 +324,12 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
     type: z.literal("viewport_registered"),
     kind: z.literal("agent-browser"),
   }),
+  // Viewport spec §6.1: `to` is the human's `<@ref>`; `reason` is the agent's own text, shown as plain text only.
+  z.object({
+    type: z.literal("handoff_requested"),
+    to: z.string(),
+    reason: z.string().max(500),
+  }),
   z.object({
     type: z.literal("viewport_takeover"),
     by: z.string(),

@@ -1,0 +1,301 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { AgentRuntime } from "../../agents/agent-runtime.ts";
+import { ev, FakeDriver, type FakeProcess } from "../../agents/testing/fake-driver.ts";
+import { sendAs } from "../../agents/testing/runtime-harness.ts";
+import { makeTestApp, runtimeOf, signUp } from "../../test/helpers.ts";
+import { callTool, mcpCall } from "../testing/mcp-client.ts";
+
+// Viewport spec §6: request_handoff(to?, reason), the handoff_requests row and its Inbox item.
+type App = Awaited<ReturnType<typeof makeTestApp>>;
+let h: App;
+let driver: FakeDriver;
+let url: string;
+let or: Awaited<ReturnType<typeof signUp>>;
+let sam: Awaited<ReturnType<typeof signUp>>;
+const ids: Record<string, string> = {};
+const tok: Record<string, string> = {};
+
+const RESULT = (name: string) =>
+  `Requested: ${name} got an Inbox item. End your turn now. A human will take over your browser; you'll be woken with their hand-back note. Don't use the browser until then.`;
+const REGISTER_FIRST =
+  "Register your browser first: run `agent-browser stream status --json` and call register_viewport with its port";
+
+async function setup(o: { warmWindowMinutes?: number } = {}) {
+  driver = new FakeDriver();
+  h = await makeTestApp({
+    harnesses: { claude: { driver } },
+    ...(o.warmWindowMinutes ? { factorySettings: { warmWindowMinutes: o.warmWindowMinutes } } : {}),
+  });
+  url = `http://127.0.0.1:${h.app.agentListener.port}`;
+  or = await signUp(h.app, { handle: "or", name: "Or Levi" });
+  sam = await signUp(h.app, { handle: "sam", name: "Sam" });
+  for (const handle of ["a", "lead", "top"]) {
+    ids[handle] = (await h.seedAgent({ handle })).id;
+    tok[handle] = h.app.agentTokens.mint(ids[handle] as string).token;
+  }
+  // a shares a browser (register_viewport's columns).
+  await h.sql`update agents set viewport_kind = 'agent-browser', viewport_port = 35031, viewport_registered_at = now() where id = ${ids.a as string}`;
+}
+beforeEach(() => setup());
+afterEach(async () => {
+  vi.useRealTimers();
+  await h.close();
+});
+
+const ask = async (args: { to?: string; reason: string }, who = "a") => {
+  const r = await callTool(url, tok[who] as string, "request_handoff", args);
+  return { err: r.isError === true, text: r.content[0]?.text ?? "" };
+};
+const requests = () =>
+  h.sql<
+    {
+      id: string;
+      user_id: string;
+      reason: string;
+      message_id: string | null;
+      resolved_at: Date | null;
+      resolved_by: string | null;
+      resolution: string | null;
+    }[]
+  >`select id, user_id, reason, message_id, resolved_at, resolved_by, resolution from handoff_requests where agent_id = ${ids.a as string} order by created_at, id`;
+const itemsOf = (userId: string) =>
+  h.sql<
+    {
+      id: string;
+      read_at: Date | null;
+      message_id: string;
+      kind: string;
+      notice: string | null;
+      from_id: string | null;
+      handoff_request_id: string | null;
+    }[]
+  >`select i.id, i.read_at, i.message_id, m.kind, m.notice, m.from_id, m.handoff_request_id
+      from inbox_items i join messages m on m.id = i.message_id where i.user_id = ${userId} order by i.created_at, i.id`;
+const handoffEvents = async () =>
+  (
+    await h.sql<{ payload: Record<string, unknown> }[]>`
+      select payload from session_events where agent_id = ${ids.a as string} and type = 'handoff_requested' order by seq`
+  ).map((e) => e.payload);
+
+test("a named human gets one inbox item", async () => {
+  const before = (await itemsOf(or.user.id)).length;
+  expect(await ask({ to: "@sam", reason: "Log in to X" })).toEqual({
+    err: false,
+    text: RESULT("Sam"),
+  });
+  const [req] = await requests();
+  expect(req).toMatchObject({ user_id: sam.user.id, reason: "Log in to X", resolved_at: null });
+  const items = await itemsOf(sam.user.id);
+  expect(items).toHaveLength(1);
+  expect(items[0]).toMatchObject({
+    kind: "system",
+    notice: "handoff_requested",
+    from_id: ids.a,
+    handoff_request_id: req?.id,
+    read_at: null,
+    message_id: req?.message_id,
+  });
+  expect(await itemsOf(or.user.id)).toHaveLength(before); // nobody else
+  expect(await handoffEvents()).toEqual([{ to: `<@${sam.user.ref}>`, reason: "Log in to X" }]);
+  // The open request is the agent's live state.
+  expect((await runtimeOf(h.app, "a"))?.live().handoff).toEqual({
+    reason: "Log in to X",
+    to: { ref: sam.user.ref, name: "Sam" },
+    at: expect.any(String),
+  });
+});
+
+test("the reason is stored as written, never in the message body", async () => {
+  const reason = "**Log in** to <@x> [here](javascript:alert(1))";
+  await ask({ to: "sam", reason });
+  expect((await requests())[0]?.reason).toBe(reason);
+  const [m] = await h.sql<
+    { body: string }[]
+  >`select body from messages where notice = 'handoff_requested'`;
+  expect(m?.body).not.toContain("Log in");
+});
+
+test("without to, the first human up the line gets it", async () => {
+  // a → lead → top → Sam
+  await h.sql`update agents set reports_to = ${ids.lead as string} where id = ${ids.a as string}`;
+  await h.sql`update agents set reports_to = ${ids.top as string} where id = ${ids.lead as string}`;
+  await h.sql`update agents set reports_to = ${sam.user.id} where id = ${ids.top as string}`;
+  expect(await ask({ reason: "2FA code" })).toEqual({ err: false, text: RESULT("Sam") });
+  expect((await requests())[0]).toMatchObject({ user_id: sam.user.id });
+  expect(await itemsOf(sam.user.id)).toHaveLength(1);
+});
+
+test("with no enabled human up the line it is a tool error", async () => {
+  await h.sql`update agents set reports_to = ${sam.user.id} where id = ${ids.a as string}`;
+  await h.sql`update users set disabled_at = now() where id = ${sam.user.id}`;
+  const r = await ask({ reason: "2FA code" });
+  expect(r.err).toBe(true);
+  expect(r.text).toMatch(/no person up your reporting line/i);
+  expect(await requests()).toEqual([]);
+});
+
+test.each(["an agent", "unknown", "a disabled human"])("naming %s is a tool error", async (who) => {
+  if (who === "a disabled human")
+    await h.sql`update users set disabled_at = now() where id = ${sam.user.id}`;
+  const to = { "an agent": "@lead", unknown: "@nobody", "a disabled human": "@sam" }[who] as string;
+  const r = await ask({ to, reason: "Log in to X" });
+  expect(r.err).toBe(true);
+  expect(r.text).not.toBe("");
+  expect(await requests()).toEqual([]);
+  expect(await itemsOf(sam.user.id)).toEqual([]);
+  expect(await handoffEvents()).toEqual([]);
+});
+
+test("no viewport is a tool error telling the agent to register first", async () => {
+  await h.sql`update agents set viewport_kind = null, viewport_port = null, viewport_registered_at = null where id = ${ids.a as string}`;
+  expect(await ask({ to: "@sam", reason: "Log in to X" })).toEqual({
+    err: true,
+    text: REGISTER_FIRST,
+  });
+  expect(await requests()).toEqual([]);
+});
+
+test.each(["x".repeat(501), "   "])(
+  "the reason %#: over 500 characters or blank is refused",
+  async (reason) => {
+    const r = await mcpCall(url, tok.a as string, "tools/call", {
+      name: "request_handoff",
+      arguments: { to: "@sam", reason },
+    });
+    expect(r.json.error ?? r.json.result?.isError).toBeTruthy();
+    expect(await requests()).toEqual([]);
+  },
+);
+
+test("a second request replaces the first and marks its item read", async () => {
+  await ask({ to: "@sam", reason: "first" });
+  await ask({ to: "@or", reason: "second" });
+  const [first, second] = await requests();
+  expect(first).toMatchObject({
+    user_id: sam.user.id,
+    resolution: "replaced",
+    resolved_by: ids.a,
+  });
+  expect(first?.resolved_at).toBeTruthy();
+  expect(second).toMatchObject({ user_id: or.user.id, reason: "second", resolved_at: null });
+  const samItem = (await itemsOf(sam.user.id)).find((i) => i.message_id === first?.message_id);
+  expect(samItem?.read_at).toBeTruthy();
+  const orItem = (await itemsOf(or.user.id)).find((i) => i.message_id === second?.message_id);
+  expect(orItem?.read_at).toBeNull();
+  expect((await runtimeOf(h.app, "a"))?.live().handoff).toMatchObject({ reason: "second" });
+});
+
+test("hand back resolves the open request; cancel doesn't", async () => {
+  await ask({ to: "@sam", reason: "Log in to X" });
+  const rt = await runtimeOf(h.app, "a");
+  const by = `<@${sam.user.ref}>`;
+  await rt?.beginTakeover({ by, name: "Sam" });
+  await rt?.endTakeover({ by, reason: "cancelled" });
+  expect((await requests())[0]).toMatchObject({ resolved_at: null });
+  expect(rt?.live().handoff).toBeTruthy();
+
+  await rt?.beginTakeover({ by, name: "Sam" });
+  await rt?.endTakeover({ by, reason: "handed_back", note: "logged in" });
+  const [req] = await requests();
+  expect(req).toMatchObject({ resolution: "handed_back", resolved_by: sam.user.id });
+  expect((await itemsOf(sam.user.id))[0]?.read_at).toBeTruthy();
+  expect(rt?.live().handoff).toBeUndefined();
+  // The second takeover named the request it answered.
+  const [takeover] = await h.sql<{ payload: { requestId?: string } }[]>`
+    select payload from session_events where agent_id = ${ids.a as string} and type = 'viewport_takeover' order by seq desc limit 1`;
+  expect(takeover?.payload.requestId).toBe(req?.id);
+});
+
+test("an automatic hand-back resolves the request by the factory", async () => {
+  await ask({ to: "@sam", reason: "Log in to X" });
+  const rt = await runtimeOf(h.app, "a");
+  await rt?.beginTakeover({ by: `<@${sam.user.ref}>`, name: "Sam" });
+  await rt?.endTakeover({ by: "@factory", reason: "idle" });
+  expect((await requests())[0]).toMatchObject({ resolution: "handed_back", resolved_by: null });
+});
+
+test("archiving the agent resolves its open request as agent_ended", async () => {
+  await ask({ to: "@sam", reason: "Log in to X" });
+  await runtimeOf(h.app, "a");
+  const r = await h.app.inject({
+    method: "POST",
+    url: `/api/agents/${h.seededRef("a")}/archive`,
+    headers: { cookie: or.cookie },
+  });
+  expect(r.statusCode).toBe(200);
+  expect((await requests())[0]).toMatchObject({
+    resolution: "agent_ended",
+    resolved_by: or.user.id,
+  });
+  expect((await itemsOf(sam.user.id))[0]?.read_at).toBeTruthy();
+});
+
+/** Started and idle on the fake driver. */
+async function idle(rt: AgentRuntime): Promise<FakeProcess> {
+  await sendAs(h.app.store, rt, { fromUserId: or.user.id, body: "hi", urgent: false });
+  await rt.settled();
+  const p = driver.starts.filter((s) => s.spec.agentId === ids.a).at(-1);
+  if (!p) throw new Error("a never started");
+  p.emit(...ev.fullTurn("sess-1"));
+  await rt.settled();
+  return p;
+}
+
+test("an open request keeps the agent from hibernating", async () => {
+  await h.close();
+  await setup({ warmWindowMinutes: 1 });
+  const rt = await runtimeOf(h.app, "a");
+  if (!rt) throw new Error("no runtime");
+  await ask({ to: "@sam", reason: "Log in to X" });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: Date.now() });
+  const p = await idle(rt);
+  expect(rt.hibernatable()).toBe(false);
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  await rt.settled();
+  expect(p.stopped).toBe(false);
+
+  // Handed back: nothing holds it any more.
+  await rt.beginTakeover({ by: `<@${sam.user.ref}>`, name: "Sam" });
+  await rt.endTakeover({ by: `<@${sam.user.ref}>`, reason: "handed_back" });
+  p.emit(...ev.fullTurn("sess-1")); // the hand-back notice's turn
+  await rt.settled();
+  expect(rt.hibernatable()).toBe(true);
+});
+
+test("an open request survives a restart and still keeps the agent from hibernating", async () => {
+  await h.close();
+  await setup({ warmWindowMinutes: 1 });
+  await ask({ to: "@sam", reason: "Log in to X" });
+  await h.app.close();
+  const next = await h.reopen();
+  // Boot loads it: the pin and the live request hold before anything touches the agent.
+  expect(next.app.runtimes.byId(ids.a as string)?.live().handoff).toMatchObject({
+    reason: "Log in to X",
+  });
+  const rt = await runtimeOf(next.app, "a");
+  if (!rt) throw new Error("no runtime");
+  expect(rt.live().handoff).toMatchObject({ reason: "Log in to X", to: { ref: sam.user.ref } });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: Date.now() });
+  await sendAs(next.app.store, rt, { fromUserId: or.user.id, body: "hi", urgent: false });
+  await rt.settled();
+  const p = driver.starts.filter((s) => s.spec.agentId === ids.a).at(-1);
+  if (!p) throw new Error("a never started");
+  p.emit(...ev.fullTurn("sess-1"));
+  await rt.settled();
+  expect(rt.hibernatable()).toBe(false);
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  await rt.settled();
+  expect(p.stopped).toBe(false);
+});
+
+test("a takeover the restart left open is handed back at boot and resolves the request", async () => {
+  await ask({ to: "@sam", reason: "Log in to X" });
+  const rt = await runtimeOf(h.app, "a");
+  await rt?.beginTakeover({ by: `<@${sam.user.ref}>`, name: "Sam" });
+  await h.app.close(); // a shutdown leaves the takeover open for boot (spec §5.7)
+  expect((await requests())[0]).toMatchObject({ resolved_at: null });
+  const next = await h.reopen();
+  expect((await requests())[0]).toMatchObject({ resolution: "handed_back", resolved_by: null });
+  expect((await itemsOf(sam.user.id))[0]?.read_at).toBeTruthy();
+  expect(next.app.runtimes.byId(ids.a as string)?.live().handoff).toBeUndefined();
+});

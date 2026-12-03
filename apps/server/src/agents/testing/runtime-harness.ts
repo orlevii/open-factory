@@ -183,6 +183,8 @@ export class RuntimeHarness {
       runtime?: RuntimeOfRecord;
       /** The registry the runtime reads its adapters from (default: Claude Code over the fake driver). */
       harnesses?: RuntimeDeps["harnesses"];
+      /** The handoff port (viewport spec §6): the open request read at init, and its resolution. */
+      handoffs?: RuntimeDeps["handoffs"];
     } = {},
   ) {
     // The previous test's runtime stops first: a timer it left (an interrupt hold, a retry) must not write into the
@@ -255,6 +257,7 @@ export class RuntimeHarness {
       ...(opts.cleanup ? { cleanup: opts.cleanup } : {}),
       ...(opts.journal ? { journal: opts.journal } : {}),
       ...(opts.docker ? { docker: opts.docker } : {}),
+      ...(opts.handoffs ? { handoffs: opts.handoffs } : {}),
       ...(opts.memberUpdateDebounceMs !== undefined
         ? { memberUpdateDebounceMs: getter(opts.memberUpdateDebounceMs) }
         : {}),

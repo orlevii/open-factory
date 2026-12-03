@@ -7,6 +7,7 @@ import { type Forward, factFor } from "../messaging/forwarder.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import type { ProcessJournal } from "../runtime/local/journal.ts";
+import type { HandoffService } from "../viewports/handoffs.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 export interface ReconcileDeps {
@@ -36,6 +37,8 @@ export interface ReconcileDeps {
   containers?: Pick<ContainerManager, "listOurs" | "stopListed" | "removeListed">;
   supervisor: Pick<Supervisor, "pause">;
   runtimes: Pick<AgentRuntimes, "load" | "recordedRuntime">;
+  /** Viewport spec §5.7, §6: a takeover closed at boot resolves its open handoff request. */
+  handoffs?: Pick<HandoffService, "resolveOpen" | "openRequests">;
   /**
    * S6 §9.1: the Router's `forward`. Rows are persisted here; their hand-off to a manager waits for `bootDone()`, which
    * runs once this function has returned.
@@ -196,6 +199,9 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
       d.log.error({ err, agent: w.handle }, "boot wake failed");
     }
   }
+  // Viewport spec §6 (D38): an agent with an open handoff request is loaded, so its pin and live `handoff` hold from boot
+  // on; an ended one's request (its archive or termination cut short by the restart) resolves as `agent_ended`.
+  await openHandoffs(d, rows, reapFailed);
   // I9 §4.8: pending member updates never wake an agent here; its runtime is loaded so `init()` re-arms the debounce
   // timer from the oldest, which delivers them (at once when already due).
   for (const id of await d.store.agentsWithPendingUpdates()) {
@@ -234,10 +240,10 @@ async function closeOpenTakeovers(d: ReconcileDeps, rows: AgentRecord[]): Promis
       reason: ended ? ("agent_ended" as const) : ("server_restart" as const),
       ...(o.requestId ? { requestId: o.requestId } : {}),
     };
-    // The handoff request resolves here (spec §6.3): PR 3.
     try {
       if (ended) {
         await d.store.closeTakeoverAtBoot(a.id, handback);
+        await d.handoffs?.resolveOpen(a.id, { by: "@factory", resolution: "agent_ended" });
         continue;
       }
       const ref = scanMentions(o.by).tokens[0]?.ref;
@@ -255,8 +261,37 @@ async function closeOpenTakeovers(d: ReconcileDeps, rows: AgentRecord[]): Promis
           skipped: since.skipped,
         }),
       );
+      // Spec §6.3: the hand-back resolves the open request, by the factory.
+      await d.handoffs?.resolveOpen(a.id, { by: "@factory", resolution: "handed_back" });
     } catch (err) {
       d.log.error({ err, agent: a.handle }, "closing a takeover left open by the restart failed");
+    }
+  }
+}
+
+async function openHandoffs(
+  d: ReconcileDeps,
+  rows: AgentRecord[],
+  skip: Set<string>,
+): Promise<void> {
+  if (!d.handoffs) return;
+  const byId = new Map(rows.map((a) => [a.id, a]));
+  let open: string[];
+  try {
+    open = await d.handoffs.openRequests();
+  } catch (err) {
+    d.log.error({ err }, "reading the open handoff requests failed");
+    return;
+  }
+  for (const id of open) {
+    const a = byId.get(id);
+    if (!a || skip.has(id)) continue;
+    try {
+      if (a.archivedAt || a.terminatedAt)
+        await d.handoffs.resolveOpen(id, { by: "@factory", resolution: "agent_ended" });
+      else await d.runtimes.load(id);
+    } catch (err) {
+      d.log.error({ err, agent: a.handle }, "loading an agent with an open handoff request failed");
     }
   }
 }

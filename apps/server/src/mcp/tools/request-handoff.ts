@@ -1,0 +1,75 @@
+import { z } from "zod";
+import type { AgentRecord } from "../../principals/principal-store.ts";
+import { HandoffRefusedError, type HandoffService } from "../../viewports/handoffs.ts";
+import {
+  callerOf,
+  type McpServer,
+  type ToolContext,
+  type ToolRegistration,
+  toolError,
+} from "../server.ts";
+
+type RequestHandoffDeps = {
+  /** The agent holding the token, as the registration built it. */
+  caller: AgentRecord;
+  handoffs: Pick<HandoffService, "request">;
+};
+
+const requestHandoffSchema = z.object({
+  to: z
+    .string()
+    .optional()
+    .describe(
+      "The person to ask, written as for send_message; leave it out for the first person up your reporting line",
+    ),
+  reason: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .describe(
+      "What you need them to do at the browser, e.g. Log in to X (plain text, up to 500 characters)",
+    ),
+});
+
+/**
+ * `request_handoff(to?, reason)` (viewport spec §6.1), registered for every agent: asks one human to take over the
+ * agent's browser with an Inbox item. Refused without a registered viewport, for a `to` that isn't an enabled person,
+ * and with no person up the line. The result tells the agent to end its turn: the instruction is the mechanism, the
+ * takeover the enforcement (D12).
+ */
+export function requestHandoffTool(d: RequestHandoffDeps): ToolRegistration {
+  return {
+    register(server: McpServer) {
+      server.registerTool(
+        "request_handoff",
+        {
+          description:
+            "Ask a person to take over your browser when you need a human there (a login, a 2FA code, a CAPTCHA). They get an Inbox item; when they hand back, you're woken with their note. Register your browser with register_viewport first. After calling this, end your turn and don't use the browser until you're woken.",
+          inputSchema: requestHandoffSchema,
+        },
+        async (args: z.infer<typeof requestHandoffSchema>, tctx: ToolContext) => {
+          const id = callerOf(tctx);
+          if (id !== d.caller.id) throw new Error("request_handoff was built for another caller");
+          try {
+            const r = await d.handoffs.request(id, {
+              ...(args.to !== undefined ? { to: args.to } : {}),
+              reason: args.reason,
+            });
+            return {
+              content: [
+                {
+                  type: "text" as const,
+                  text: `Requested: ${r.name} got an Inbox item. End your turn now. A human will take over your browser; you'll be woken with their hand-back note. Don't use the browser until then.`,
+                },
+              ],
+            };
+          } catch (err) {
+            if (err instanceof HandoffRefusedError) return toolError(err.message);
+            throw err;
+          }
+        },
+      );
+    },
+  };
+}

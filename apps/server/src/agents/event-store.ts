@@ -1236,6 +1236,8 @@ export class EventStore {
       subjectCredentialId?: string;
       /** The loop hold a `loop_held` notice is about (I8 §6.4). */
       loopHoldId?: string;
+      /** The handoff request a `handoff_requested` notice is about (viewport spec §6.2). */
+      handoffRequestId?: string;
       taskId?: string;
       commentId?: string;
       /** The message's timestamp when it must equal another written elsewhere (the expiry check); the clock otherwise. */
@@ -1289,6 +1291,7 @@ export class EventStore {
           subjectAgentId: m.subjectAgentId ?? null,
           subjectCredentialId: m.subjectCredentialId ?? null,
           loopHoldId: m.loopHoldId ?? null,
+          handoffRequestId: m.handoffRequestId ?? null,
           taskId: m.taskId ?? null,
           commentId: m.commentId ?? null,
           toId: m.to === "all" ? null : m.to.userId,

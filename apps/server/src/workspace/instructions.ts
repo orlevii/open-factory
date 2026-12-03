@@ -106,7 +106,10 @@ export interface InstructionsInput {
   descriptionWrittenBy: Mentioned | null;
   /** The member-update debounce in seconds (the factory setting at this start, I9 §4.8). */
   memberUpdateSeconds: number;
-  /** The agent runs on the local runtime: only it can share a browser for now (viewport spec §3.3). */
+  /**
+   * The agent runs on the local runtime: only it can share a browser for now (viewport spec §3.3), so only it is told
+   * about `register_viewport` and `request_handoff` (§9).
+   */
   localRuntime: boolean;
 }
 
@@ -355,6 +358,7 @@ export function buildInstructions(
     ...(i.localRuntime
       ? [
           "- Share your browser with `mcp__factory__register_viewport`, so people can watch it from your page.",
+          "- When you need a human at the browser (a login, a 2FA code), call `mcp__factory__request_handoff` and end your turn.",
         ]
       : []),
     ...(secretNames.length

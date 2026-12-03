@@ -290,6 +290,13 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
       );
     case "viewport_registered":
       return "Shared its browser";
+    case "handoff_requested":
+      // The reason is the agent's own text: plain, bidi-isolated, never markdown (viewport spec §7).
+      return (
+        <>
+          Asked <Actor by={e.to} /> to take over its browser: <Isolated>{e.reason}</Isolated>
+        </>
+      );
     case "viewport_driver_moved":
       return (
         <>

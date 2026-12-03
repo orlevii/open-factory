@@ -10,6 +10,7 @@ import {
   textResult,
   toolError,
 } from "../server.ts";
+import { statusLabel } from "./status-label.ts";
 
 /**
  * `send_message(to[], body, urgent?)` (spec §6.1, I1 §4.4). The sender is always the token's agent; returns once the row is
@@ -49,7 +50,11 @@ export function sendMessageTool(
             );
           // The router names each recipient by its mention.
           return textResult({
-            results,
+            results: results.map((r) =>
+              "recipient_status" in r
+                ? { ...r, recipient_status: statusLabel(r.recipient_status) }
+                : r,
+            ),
             ...(warnings.length ? { warnings } : {}),
           });
         },

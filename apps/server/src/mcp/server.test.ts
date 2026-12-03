@@ -7,6 +7,7 @@ import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
 import { callerOf, callIdOf, createFactoryMcp } from "./server.ts";
 import { listPeersTool } from "./tools/list-peers.ts";
+import { sendMessageTool } from "./tools/send-message.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 beforeAll(async () => {
@@ -265,4 +266,59 @@ test("an unknown caller gets no server: the request fails and no tools are built
   expect(await res.text()).not.toContain("list_peers");
   expect(built).toBe(0);
   expect(errors.map((e) => e.message)).toContain("factory MCP request without a known caller");
+});
+
+async function callOf(tools: ReturnType<typeof listPeersTool>[], name: string, args: unknown) {
+  const mcp = createFactoryMcp({
+    version: "0.0.0",
+    onerror: () => {},
+    loadCaller: (id) => new EventStore(t.db).agentById(id),
+    tools: () => tools,
+  });
+  const res = await mcp(rpc("tools/call", { name, arguments: args }), "dev");
+  const raw = await res.text();
+  const data = raw.startsWith("event:")
+    ? (raw.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5)
+    : raw;
+  const json = JSON.parse(data) as { result: { content: { text: string }[] } };
+  return JSON.parse(json.result.content[0]?.text ?? "");
+}
+
+test("list_peers shows a taken-over (paused) peer as 'paused (a human has its browser)', others unchanged", async () => {
+  const out = await callOf(
+    [
+      listPeersTool({
+        neighborhood: new Neighborhood(t.db),
+        statusOf: (a) => (a.id === "lead" ? "paused" : "idle"),
+        backgroundOf: () => undefined,
+      }),
+    ],
+    "list_peers",
+    { scope: "all" },
+  );
+  const status = (h: string) => out.peers.find((p: { handle: string }) => p.handle === h)?.status;
+  expect(status("@lead")).toBe("paused (a human has its browser)");
+  expect(status("@ops")).toBe("idle");
+});
+
+test("send_message's recipient_status labels a paused recipient and leaves others unchanged", async () => {
+  const router = {
+    send: async () => ({
+      warnings: [],
+      results: [
+        { to: "<@a|lead>", kind: "agent", status: "queued", id: "m1", recipient_status: "paused" },
+        { to: "<@b|ops>", kind: "agent", status: "queued", id: "m1", recipient_status: "idle" },
+        { to: "<@c|or>", kind: "human", status: "inbox", id: "m1" },
+      ],
+    }),
+  } as never;
+  const out = await callOf([sendMessageTool(router, undefined)], "send_message", {
+    to: ["lead", "ops", "or"],
+    body: "x",
+  });
+  expect(out.results.map((r: { recipient_status?: string }) => r.recipient_status)).toEqual([
+    "paused (a human has its browser)",
+    "idle",
+    undefined,
+  ]);
 });

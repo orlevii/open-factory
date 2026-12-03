@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AgentRuntimes } from "../../agents/runtimes.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
+import { LOCAL_ONLY } from "../../viewports/handoffs.ts";
 import type { ViewportStore } from "../../viewports/store.ts";
 import {
   callerOf,
@@ -49,8 +50,7 @@ export function registerViewportTool(d: RegisterViewportDeps): ToolRegistration 
           if (id !== d.caller.id) throw new Error("register_viewport was built for another caller");
           // Until the relay reaches into a container (PR 4), a Docker agent's browser could be registered but
           // never shown: refused rather than a view that says "Can't reach the browser" forever.
-          if (!(await d.viewports.isLocal(id)))
-            return toolError("Viewports are for local agents only for now.");
+          if (!(await d.viewports.isLocal(id))) return toolError(LOCAL_ONLY);
           if (await d.viewports.portHolder(args.port, id))
             return toolError(
               "That port is another agent's browser on this machine. Use the port your own browser reports.",

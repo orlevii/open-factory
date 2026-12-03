@@ -16,7 +16,13 @@ const { handoffRequests, inboxItems, principals, users } = schema;
 /** The agent's open request as the runtime keeps it: the live `handoff` plus its id (a takeover's `requestId`). */
 export type OpenHandoff = HandoffLive & { id: string };
 export type HandoffResolution = "handed_back" | "replaced" | "agent_ended";
-export type HandoffRefusal = "no_viewport" | "not_human" | "unknown" | "disabled" | "no_human";
+export type HandoffRefusal =
+  | "not_local"
+  | "no_viewport"
+  | "not_human"
+  | "unknown"
+  | "disabled"
+  | "no_human";
 
 /** What the runtime asks of the handoff service (viewport spec §6, D38). */
 export type HandoffPort = Pick<HandoffService, "open" | "resolveOpen">;
@@ -33,17 +39,19 @@ export class HandoffRefusedError extends Error {
 
 export const REGISTER_FIRST =
   "Register your browser first: run `agent-browser stream status --json` and call register_viewport with its port";
+/** register_viewport's refusal: until the relay reaches into a container (PR 4), neither tool serves a Docker agent. */
+export const LOCAL_ONLY = "Viewports are for local agents only for now.";
 const LEAVE_OUT = "or leave `to` out for the first person up your reporting line";
 const NO_HUMAN =
   "There's no person up your reporting line to ask. Name one with `to`; list_peers lists them.";
 
-type Target = { userId: string; ref: string; name: string };
+type Target = { userId: string; ref: string; name: string; warning?: string };
 
 type HandoffDeps = {
   db: Db;
   store: Pick<EventStore, "createHumanMessage" | "clock">;
   bus: Pick<EventBus, "publishToUser">;
-  viewports: Pick<ViewportStore, "get">;
+  viewports: Pick<ViewportStore, "get" | "isLocal">;
   tasks: Pick<TaskStore, "firstHumanUp">;
   /** Read lazily: the runtimes are built with this service as their port. */
   runtimes: () => {
@@ -62,15 +70,19 @@ export class HandoffService {
   constructor(private readonly d: HandoffDeps) {}
 
   /**
-   * `request_handoff`: refused without a registered viewport, for a `to` that isn't an enabled human, or with no human
-   * up the line. In one transaction, inside the agent's job: the open request resolves as `replaced` (its item read),
-   * the new one is inserted with its Inbox item, and `handoff_requested{to, reason}` is appended. Then `inbox_changed`
-   * and the live status.
+   * `request_handoff`: refused for an agent whose runtime of record isn't local (as register_viewport is, until PR 4:
+   * the columns survive a move to Docker), without a registered viewport, for a `to` that isn't an enabled human, or
+   * with no human up the line. In one transaction, inside the agent's job: the open request resolves as `replaced` (its
+   * item read), the new one is inserted with its Inbox item, and `handoff_requested{to, reason}` is appended; the
+   * runtime takes the new request in that same job, so a stop queued behind it sees it. Then `inbox_changed`.
+   * `warning` is resolveArgs' plain-mention warning for `to`, if any.
    */
   async request(
     agentId: string,
     a: { to?: string; reason: string },
-  ): Promise<{ id: string; userId: string; name: string }> {
+  ): Promise<{ id: string; userId: string; name: string; warning?: string }> {
+    if (!(await this.d.viewports.isLocal(agentId)))
+      throw new HandoffRefusedError("not_local", LOCAL_ONLY);
     if (!(await this.d.viewports.get(agentId)))
       throw new HandoffRefusedError("no_viewport", REGISTER_FIRST);
     const target = await this.target(agentId, a.to);
@@ -81,53 +93,61 @@ export class HandoffService {
       to: mentionOf(target.ref),
       reason: a.reason,
     } as const;
-    const out = await rt.recordHandoff(event, async (tx) => {
-      const now = this.d.store.clock();
-      const old = await this.resolveIn(tx, agentId, now, {
-        resolvedBy: agentId,
-        resolution: "replaced",
-      });
-      const id = randomUUID();
-      await tx.insert(handoffRequests).values({
-        id,
-        agentId,
-        userId: target.userId,
-        reason: a.reason,
-        createdAt: now,
-      });
-      const [self] = await tx
-        .select({ ref: principals.ref })
-        .from(principals)
-        .where(eq(principals.id, agentId));
-      const { row } = await this.d.store.createHumanMessage(
-        {
-          kind: "system",
-          fromAgentId: agentId,
-          subjectAgentId: agentId,
-          notice: "handoff_requested",
-          handoffRequestId: id,
-          to: { userId: target.userId },
-          // Never the reason: it is the agent's text, read from the request as plain text only.
-          body: `${self ? mentionOf(self.ref) : "An agent"} asked you to take over its browser.`,
-          urgent: false,
-        },
-        tx,
-      );
-      await tx.update(handoffRequests).set({ messageId: row.id }).where(eq(handoffRequests.id, id));
-      return { id, at: now, oldUserId: old?.userId };
-    });
-    for (const userId of new Set([target.userId, ...(out.oldUserId ? [out.oldUserId] : [])]))
-      this.d.bus.publishToUser(userId, { type: "inbox_changed" });
-    this.d
-      .runtimes()
-      .byId(agentId)
-      ?.handoffChanged({
+    const out = await rt.recordHandoff(
+      event,
+      async (tx) => {
+        const now = this.d.store.clock();
+        const old = await this.resolveIn(tx, agentId, now, {
+          resolvedBy: agentId,
+          resolution: "replaced",
+        });
+        const id = randomUUID();
+        await tx.insert(handoffRequests).values({
+          id,
+          agentId,
+          userId: target.userId,
+          reason: a.reason,
+          createdAt: now,
+        });
+        const [self] = await tx
+          .select({ ref: principals.ref })
+          .from(principals)
+          .where(eq(principals.id, agentId));
+        const { row } = await this.d.store.createHumanMessage(
+          {
+            kind: "system",
+            fromAgentId: agentId,
+            subjectAgentId: agentId,
+            notice: "handoff_requested",
+            handoffRequestId: id,
+            to: { userId: target.userId },
+            // Never the reason: it is the agent's text, read from the request as plain text only.
+            body: `${self ? mentionOf(self.ref) : "An agent"} asked you to take over its browser.`,
+            urgent: false,
+          },
+          tx,
+        );
+        await tx
+          .update(handoffRequests)
+          .set({ messageId: row.id })
+          .where(eq(handoffRequests.id, id));
+        return { id, at: now, oldUserId: old?.userId };
+      },
+      (out) => ({
         id: out.id,
         reason: a.reason,
         to: { ref: target.ref, name: target.name },
         at: out.at.toISOString(),
-      });
-    return { id: out.id, userId: target.userId, name: target.name };
+      }),
+    );
+    for (const userId of new Set([target.userId, ...(out.oldUserId ? [out.oldUserId] : [])]))
+      this.d.bus.publishToUser(userId, { type: "inbox_changed" });
+    return {
+      id: out.id,
+      userId: target.userId,
+      name: target.name,
+      ...(target.warning ? { warning: target.warning } : {}),
+    };
   }
 
   /**
@@ -214,7 +234,11 @@ export class HandoffService {
     const r = await resolveArg(this.d.db, to);
     if (r.kind !== "principal") {
       const label =
-        r.kind === "unknown_ref" ? `<@${r.ref}>` : r.kind === "none" ? `@${r.name}` : r.name;
+        r.kind === "unknown_ref"
+          ? `<@${r.ref}>`
+          : r.kind === "none" || r.kind === "reserved"
+            ? `@${r.name}`
+            : r.name;
       throw new HandoffRefusedError(
         "unknown",
         `No person named ${label}. Name one list_peers lists, ${LEAVE_OUT}.`,
@@ -231,7 +255,7 @@ export class HandoffService {
         "disabled",
         `@${r.p.handle}'s account is disabled. Name another person, ${LEAVE_OUT}.`,
       );
-    return u;
+    return r.warning ? { ...u, warning: r.warning } : u;
   }
 
   private async user(id: string): Promise<(Target & { disabled: boolean }) | undefined> {

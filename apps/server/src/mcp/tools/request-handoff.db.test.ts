@@ -33,12 +33,18 @@ async function setup(o: { warmWindowMinutes?: number } = {}) {
   url = `http://127.0.0.1:${h.app.agentListener.port}`;
   or = await signUp(h.app, { handle: "or", name: "Or Levi" });
   sam = await signUp(h.app, { handle: "sam", name: "Sam" });
-  for (const handle of ["a", "lead", "top"]) {
-    ids[handle] = (await h.seedAgent({ handle })).id;
+  for (const [handle, yaml] of [
+    ["a", undefined],
+    ["lead", undefined],
+    ["top", undefined],
+    ["box", { runtime: "docker" }],
+  ] as const) {
+    ids[handle] = (await h.seedAgent({ handle, ...(yaml ? { yaml } : {}) })).id;
     tok[handle] = h.app.agentTokens.mint(ids[handle] as string).token;
   }
-  // a shares a browser (register_viewport's columns).
-  await h.sql`update agents set viewport_kind = 'agent-browser', viewport_port = 35031, viewport_registered_at = now() where id = ${ids.a as string}`;
+  // a shares a browser (register_viewport's columns); so does box, from before it moved to Docker.
+  for (const who of ["a", "box"])
+    await h.sql`update agents set viewport_kind = 'agent-browser', viewport_port = 35031, viewport_registered_at = now() where id = ${ids[who] as string}`;
 }
 beforeEach(() => setup());
 afterEach(async () => {
@@ -142,7 +148,7 @@ test("a human up the line who has no user row is the same no_human tool error", 
     db: h.db,
     store: h.app.store,
     bus: h.app.bus,
-    viewports: { get: async () => ({}) as never },
+    viewports: { get: async () => ({}) as never, isLocal: async () => true },
     tasks: { firstHumanUp: async () => "00000000-0000-0000-0000-000000000000" },
     runtimes: () => h.app.runtimes,
   });
@@ -186,6 +192,44 @@ test("no viewport is a tool error telling the agent to register first", async ()
     text: REGISTER_FIRST,
   });
   expect(await requests()).toEqual([]);
+});
+
+test("a Docker agent is refused, even with a browser it registered while local", async () => {
+  expect(await ask({ to: "@sam", reason: "Log in to X" }, "box")).toEqual({
+    err: true,
+    text: "Viewports are for local agents only for now.",
+  });
+  expect(
+    await h.sql`select id from handoff_requests where agent_id = ${ids.box as string}`,
+  ).toHaveLength(0);
+});
+
+test.each([
+  ["a reserved name", "@factory", "@factory"],
+  ["a reserved name without its @", "factory", "@factory"],
+  ["a channel", "#general", "#general"],
+])("naming %s is refused with the name as written", async (_, to, label) => {
+  expect(await ask({ to, reason: "Log in to X" })).toEqual({
+    err: true,
+    text: `No person named ${label}. Name one list_peers lists, ${LEAVE_OUT}.`,
+  });
+});
+
+test("a plain or stale mention that resolves by handle carries resolveArgs' warning", async () => {
+  // `<@sam|Sam>`: a handle written in a ref's place (a stale or guessed mention).
+  for (const to of ["@sam", "<@sam|Sam>", "<@sam>"]) {
+    const r = await callTool(url, tok.a as string, "request_handoff", { to, reason: "x" });
+    expect(r.isError).toBeFalsy();
+    expect(r.content.map((c) => c.text)).toEqual([
+      RESULT("Sam"),
+      `Plain mention detected: @${to === "@sam" ? "sam" : to.replace(/^<@/, "").replace(/(?:\|[^>]*)?>$/, "")} was resolved to <@${sam.user.ref}|sam>. Mention as <@ref|handle>.`,
+    ]);
+  }
+  const exact = await callTool(url, tok.a as string, "request_handoff", {
+    to: `<@${sam.user.ref}|sam>`,
+    reason: "x",
+  });
+  expect(exact.content.map((c) => c.text)).toEqual([RESULT("Sam")]);
 });
 
 const refusal = async (reason: string) =>
@@ -356,6 +400,44 @@ test("a takeover the restart left open is handed back at boot and resolves the r
   expect((await requests())[0]).toMatchObject({ resolution: "handed_back", resolved_by: null });
   expect((await itemsOf(sam.user.id))[0]?.read_at).toBeTruthy();
   expect(next.app.runtimes.byId(ids.a as string)?.live().handoff).toBeUndefined();
+});
+
+test("an archive queued behind a request leaves no open request on the runtime", async () => {
+  const rt = await runtimeOf(h.app, "a");
+  if (!rt) throw new Error("no runtime");
+  let archived: Promise<unknown> | undefined;
+  // The archive's job runs, and resolves the request, before the request's caller resumes.
+  const record: AgentRuntime["recordHandoff"] = async (e, write, opened) => {
+    const out = await rt.recordHandoff(
+      e,
+      async (tx) => {
+        const r = await write(tx);
+        rt.markArchived(`<@${or.user.ref}>`);
+        archived = rt.stop();
+        return r;
+      },
+      opened,
+    );
+    await archived;
+    return out;
+  };
+  const svc = new HandoffService({
+    db: h.db,
+    store: h.app.store,
+    bus: h.app.bus,
+    viewports: {
+      get: async () => ({ kind: "agent-browser", port: 35031 }),
+      isLocal: async () => true,
+    },
+    tasks: new TaskStore({ db: h.db, clock: () => new Date() }),
+    runtimes: () => ({
+      load: async () => ({ recordHandoff: record }) as unknown as AgentRuntime,
+      byId: (id) => h.app.runtimes.byId(id),
+    }),
+  });
+  await svc.request(ids.a as string, { to: "@sam", reason: "Log in to X" });
+  expect((await requests())[0]).toMatchObject({ resolution: "agent_ended" });
+  expect(rt.live().handoff).toBeUndefined();
 });
 
 // The handoff item is a `system` message with a sender (the agent): it is a notice, never one of the agent's chats.

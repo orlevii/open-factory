@@ -45,7 +45,7 @@ const requestHandoffSchema = z.object({
 
 /**
  * `request_handoff(to?, reason)` (viewport spec §6.1), registered for every agent: asks one human to take over the
- * agent's browser with an Inbox item. Refused without a registered viewport, for a `to` that isn't an enabled person,
+ * agent's browser with an Inbox item. Refused for a Docker agent (until PR 4), without a registered viewport, for a `to` that isn't an enabled person,
  * and with no person up the line. The result tells the agent to end its turn: the instruction is the mechanism, the
  * takeover the enforcement (D12).
  */
@@ -73,6 +73,8 @@ export function requestHandoffTool(d: RequestHandoffDeps): ToolRegistration {
                   type: "text" as const,
                   text: `Requested: ${r.name} got an Inbox item. End your turn now. A human will take over your browser; you'll be woken with their hand-back note. Don't use the browser until then.`,
                 },
+                // `to` resolved by handle: the plain-mention warning send_message gives.
+                ...(r.warning ? [{ type: "text" as const, text: r.warning }] : []),
               ],
             };
           } catch (err) {

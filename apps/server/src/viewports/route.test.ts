@@ -2,10 +2,11 @@ import type { AddressInfo } from "node:net";
 import { schema } from "@open-factory/db";
 import type { ViewportServerMessage } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";
 import { makeTestApp, runtimeOf, signUp, TEST_ORIGIN } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
+import { ViewportSessions } from "./sessions.ts";
 import { ViewportStore } from "./store.ts";
 import { type FakeStream, startFakeStream } from "./testing/fake-stream.ts";
 
@@ -61,6 +62,20 @@ type Viewer = {
 };
 
 const asOr = () => ({ cookie: or.cookie, origin: TEST_ORIGIN });
+const orActor = () => ({ kind: "human" as const, ref: or.user.ref, handle: "or" });
+
+/** Runs `then` inside the next call of `runtimes.load` for this agent: the route's last check before the upgrade. */
+function duringNextLoad(agentId: string, then: () => Promise<unknown>) {
+  const load = t.app.runtimes.load.bind(t.app.runtimes);
+  const spy = vi.spyOn(t.app.runtimes, "load").mockImplementation(async (id) => {
+    const rt = await load(id);
+    if (id === agentId) {
+      spy.mockRestore();
+      await then();
+    }
+    return rt;
+  });
+}
 
 function open(ref: string, headers: Record<string, string> = asOr(), query = ""): Promise<Viewer> {
   return new Promise((resolve, reject) => {
@@ -133,15 +148,20 @@ describe("before the upgrade", () => {
     expect(a.fake.clients()).toBe(0);
   });
 
-  test("an unknown agent or one with no viewport or a terminated one gets the same 404", async () => {
+  test("an unknown agent or one with no viewport, a terminated or an archived one gets the same 404", async () => {
     const none = await t.seedAgent({ handle: "no-viewport" });
     const ended = await agentWithViewport();
     await t.db
       .update(schema.agents)
       .set({ kind: "ephemeral", terminatedAt: new Date() })
       .where(eq(schema.agents.id, ended.id));
+    const archived = await agentWithViewport();
+    await t.db
+      .update(schema.agents)
+      .set({ archivedAt: new Date() })
+      .where(eq(schema.agents.id, archived.id));
     const errors = await Promise.all(
-      [UNKNOWN_REF, none.ref, ended.ref, or.user.ref].map((ref) =>
+      [UNKNOWN_REF, none.ref, ended.ref, archived.ref, or.user.ref].map((ref) =>
         open(ref).catch((e: Error & { body: string }) => e),
       ),
     );
@@ -149,6 +169,7 @@ describe("before the upgrade", () => {
     const bodies = new Set(errors.map((e) => (e as { body: string }).body));
     expect(bodies.size).toBe(1);
     expect(ended.fake.clients()).toBe(0);
+    expect(archived.fake.clients()).toBe(0);
   });
 
   test("a maxFps outside 1-30 gets 400; the default is 10", async () => {
@@ -300,15 +321,26 @@ describe("the relay", () => {
     await expect.poll(() => a.fake.received.length).toBe(1);
     expect(JSON.stringify(a.fake.received)).toContain("S3cret!");
     await v.until((m) => m.type === "error" && m.code === "bad_message");
-    v.send({ type: "hand_back", note: "done" });
+    v.send({ type: "hand_back", note: "N0te-sentinel" });
     await v.until((m) => m.type === "handed_back");
     v.ws.close();
     await expect.poll(() => a.fake.clients()).toBe(0);
     const events = await t.app.store.after(a.id, 0, 1000);
     expect(events.map((e) => e.event.type)).toContain("viewport_takeover");
     expect(JSON.stringify(events)).not.toContain("S3cret!");
+    // The note is for the agent: the hand-back event and the agent's factory notice carry it, nothing else does.
+    const withNote = events
+      .filter((e) => JSON.stringify(e).includes("N0te-sentinel"))
+      .map((e) => e.event);
+    expect(withNote).toContainEqual(
+      expect.objectContaining({ type: "viewport_handback", note: "N0te-sentinel" }),
+    );
+    for (const e of withNote)
+      if (e.type !== "viewport_handback")
+        expect(e).toMatchObject({ type: "message_in", messages: [{ from: "@factory" }] });
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.join("\n")).not.toContain("S3cret!");
+    expect(lines.join("\n")).not.toContain("N0te-sentinel");
   });
 
   test("two viewers each get frames", async () => {
@@ -325,13 +357,63 @@ describe("the relay", () => {
     v2.ws.close();
   });
 
-  test("closing the viewer closes its upstream", async () => {
+  test("closing the viewer closes its upstream and drops its bus listeners", async () => {
     const a = await agentWithViewport();
+    const all = t.app.bus.listenerCount();
     const v = await open(a.ref);
     await v.until(connected);
     expect(a.fake.clients()).toBe(1);
+    expect(t.app.bus.listenerCount(a.id)).toBe(1);
+    expect(t.app.bus.listenerCount()).toBeGreaterThan(all);
     v.ws.close();
     await expect.poll(() => a.fake.clients()).toBe(0);
+    await expect.poll(() => t.app.bus.listenerCount(a.id)).toBe(0);
+    await expect.poll(() => t.app.bus.listenerCount()).toBeLessThanOrEqual(all);
+  });
+
+  test("a pong reaches the sessions' liveness check", async () => {
+    const pong = vi.spyOn(ViewportSessions.prototype, "pong");
+    try {
+      const a = await agentWithViewport();
+      const v = await open(a.ref);
+      await v.until(connected);
+      v.ws.pong();
+      await expect.poll(() => pong.mock.calls.some(([id]) => id === a.id)).toBe(true);
+      v.ws.close();
+    } finally {
+      pong.mockRestore();
+    }
+  });
+
+  test("a viewer closed while its upstream is still opening never connects it", async () => {
+    const a = await agentWithViewport();
+    await runtimeOf(t.app, a.handle); // loaded now, so the gate below holds only the route's open
+    const runtimeOfRecord = t.app.configStore.runtimeOf.bind(t.app.configStore);
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let held = false;
+    const spy = vi.spyOn(t.app.configStore, "runtimeOf").mockImplementation(async (ref) => {
+      if (ref === a.ref && !held) {
+        held = true;
+        await gate;
+      }
+      return runtimeOfRecord(ref);
+    });
+    try {
+      const v = await open(a.ref);
+      await expect.poll(() => held).toBe(true);
+      v.ws.close();
+      await v.closed;
+      await expect.poll(() => t.app.bus.listenerCount(a.id)).toBe(0);
+      release();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(a.fake.clients()).toBe(0);
+      expect(a.fake.urls).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
@@ -358,15 +440,17 @@ describe("the upstream", () => {
     await expect.poll(() => next.clients()).toBe(0);
   });
 
-  test("no status within the timeout sends source disconnected and closes the viewer", async () => {
+  test("no status within the timeout sends source disconnected, closes the upstream and keeps the viewer", async () => {
     const a = await agentWithViewport({ status: false });
     const v = await open(a.ref);
     await expect.poll(() => a.fake.clients()).toBe(1);
-    await v.closed;
+    await v.until(disconnected);
     expect(v.msgs.filter((m) => m.type === "source")).toEqual([
       { type: "source", connected: false },
     ]);
     await expect.poll(() => a.fake.clients()).toBe(0);
+    expect(v.ws.readyState).toBe(WebSocket.OPEN);
+    v.ws.close();
   });
 
   test("an upstream close sends source disconnected and keeps the viewer", async () => {
@@ -396,6 +480,71 @@ describe("the upstream", () => {
     rt?.markArchived("@or");
     await rt?.stop({ graceMs: 0, termWaitMs: 0 });
     await v.closed;
+    await expect.poll(() => a.fake.clients()).toBe(0);
+  });
+});
+
+describe("the end of access", () => {
+  test("disabling the user closes their viewer", async () => {
+    const cy = await signUp(t.app, { handle: "cy", name: "Cy" });
+    const a = await agentWithViewport();
+    const v = await open(a.ref, { cookie: cy.cookie, origin: TEST_ORIGIN });
+    await v.until(connected);
+    await t.app.userAdmin.disable(or.user.id, cy.user.id);
+    expect(await v.closed).toBe(1008);
+    await expect.poll(() => a.fake.clients()).toBe(0);
+  });
+
+  test("a disable that commits during the upgrade still closes the viewer", async () => {
+    const dee = await signUp(t.app, { handle: "dee", name: "Dee" });
+    const a = await agentWithViewport();
+    duringNextLoad(a.id, () => t.app.userAdmin.disable(or.user.id, dee.user.id));
+    const v = await open(a.ref, { cookie: dee.cookie, origin: TEST_ORIGIN });
+    expect(await v.closed).toBe(1008);
+    await expect.poll(() => a.fake.clients()).toBe(0);
+  });
+
+  test("archiving an agent whose runtime wasn't loaded closes its viewer and clears the viewport", async () => {
+    const a = await agentWithViewport();
+    expect(await t.app.runtimes.get(a.id)).toBeUndefined();
+    const v = await open(a.ref);
+    await v.until(connected);
+    await t.app.agents.archive(a.ref, orActor());
+    expect(await v.closed).toBe(1000);
+    await expect.poll(() => a.fake.clients()).toBe(0);
+    expect(await store.get(a.id)).toBeNull();
+  });
+
+  test("archiving another agent leaves this viewer open", async () => {
+    const a = await agentWithViewport();
+    const b = await agentWithViewport();
+    const va = await open(a.ref);
+    const vb = await open(b.ref);
+    await va.until(connected);
+    await vb.until(connected);
+    await t.app.agents.archive(b.ref, orActor());
+    await vb.closed;
+    va.send({ type: "ack", seq: 3 });
+    await expect.poll(() => a.fake.received).toEqual([{ type: "ack", seq: 3 }]);
+    expect(va.ws.readyState).toBe(WebSocket.OPEN);
+    va.ws.close();
+  });
+
+  test("an archive that commits during the upgrade still closes the viewer", async () => {
+    const a = await agentWithViewport();
+    duringNextLoad(a.id, () => t.app.agents.archive(a.ref, orActor()));
+    const v = await open(a.ref);
+    expect(await v.closed).toBe(1000);
+    await expect.poll(() => a.fake.clients()).toBe(0);
+  });
+
+  test("terminating the agent closes its viewers", async () => {
+    const a = await agentWithViewport();
+    await t.db.update(schema.agents).set({ kind: "ephemeral" }).where(eq(schema.agents.id, a.id));
+    const v = await open(a.ref);
+    await v.until(connected);
+    await t.app.terminator.terminate(a.id, null);
+    expect(await v.closed).toBe(1000);
     await expect.poll(() => a.fake.clients()).toBe(0);
   });
 });

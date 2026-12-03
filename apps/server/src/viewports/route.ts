@@ -66,6 +66,9 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
     if (!row || row.terminatedAt || row.archivedAt) return notFound(reply);
     const viewport = await opts.viewports.get(row.id);
     if (!viewport) return notFound(reply);
+    // Archive and terminate stop only a loaded runtime (`runtimes.get`), and it's that runtime's status frame (no
+    // `viewport`) that closes the viewers and its stop that clears the viewport: a viewer keeps the runtime loaded.
+    await app.runtimes.load(row.id);
     targets.set(request, { id: row.id, ref: row.ref, port: viewport.port });
   }
 
@@ -105,6 +108,9 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
           return log.error({ agent, code: "bad_server_message" }, "viewport message dropped");
         socket.send(JSON.stringify(parsed.data));
       };
+      const closeWith = (code: number, reason: string) => {
+        if (socket.readyState === socket.OPEN) socket.close(code, reason);
+      };
       const toUpstream = (m: unknown) => {
         const ws = upstream?.ws;
         if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
@@ -136,12 +142,12 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         stream.on("error", () => {});
         if (gen !== generation) return void stream.destroy();
         const ws = connectUpstream(stream, port, source.path({ maxFps }));
+        // Like an upstream close or an unreachable port: only the upstream closes, the viewer stays open for its Retry.
         const timer = setTimeout(() => {
           if (upstream?.ws !== ws) return;
           log.warn({ agent, code: "viewport_no_status" }, "viewport upstream sent no status");
           closeUpstream();
           send({ type: "source", connected: false });
-          socket.close(1011, "viewport unreachable");
         }, statusTimeoutMs);
         upstream = { ws, stream, timer };
         ws.on("message", (data) => {
@@ -198,9 +204,26 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
       // Archive and terminate clear the viewport (the status loses it): the sockets close, taken over or not.
       const offStatus = app.bus.subscribeAll((m) => {
         if (m.type === "agent_status" && m.agent === agent && !m.viewport)
-          socket.close(1000, "agent ended");
+          closeWith(1000, "agent ended");
       });
+      // S10 §9.4: disabling the user closes this socket, as on /api/ws.
+      const offUser = app.bus.onUserClose(user.id, () => closeWith(1008, "user disabled"));
       const detach = sessions.attach(agentId, handle);
+      // Once subscribed, one re-check: a disable, archive or terminate that committed between the upgrade's checks and
+      // the listeners above was missed by them. Archive and terminate commit before they clear the viewport.
+      void Promise.all([
+        app.userAdmin.isDisabled(user.id),
+        app.store.agentById(agentId),
+        opts.viewports.get(agentId),
+      ])
+        .then(([disabled, row, viewport]) => {
+          if (disabled) closeWith(1008, "user disabled");
+          else if (!row || row.terminatedAt || row.archivedAt || !viewport)
+            closeWith(1000, "agent ended");
+        })
+        .catch(() =>
+          log.error({ agent, code: "viewport_recheck_failed" }, "viewport re-check failed"),
+        );
 
       socket.on("pong", () => sessions.pong(agentId, socketId));
       socket.on("close", () => {
@@ -209,6 +232,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         closeUpstream();
         offEvents();
         offStatus();
+        offUser();
         detach();
       });
       socket.on("message", (data) => {

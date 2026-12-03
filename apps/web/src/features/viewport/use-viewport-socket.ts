@@ -291,6 +291,8 @@ export function useViewportSocket(o: {
 
     const connect = () => {
       hadFrame.current = false;
+      // Each socket hears the page from the relay as it opens: never a page left from an older one.
+      setState((s) => (s.page ? { ...s, page: undefined } : s));
       const socket = new WebSocket(url(ref));
       ws = socket;
       wsRef.current = socket;

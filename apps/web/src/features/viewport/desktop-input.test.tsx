@@ -46,6 +46,8 @@ function setup(o: { tasks?: ReturnType<typeof task>[]; parts?: ReactNode } = {})
     </QueryClientProvider>,
   );
   act(() => lastWs().open());
+  // The browser is connected: Take over is offered only while it is.
+  act(() => lastWs().serve({ type: "source", connected: true }));
   return { ...view, qc };
 }
 const serve = (m: unknown) => act(() => lastWs().serve(m));

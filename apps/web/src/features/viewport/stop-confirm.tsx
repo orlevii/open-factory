@@ -77,7 +77,7 @@ export function StopConfirm({
         onClose();
       }}
       title={`Stop ${name}'s background work?`}
-      body="These stop and can't be restarted:"
+      body={n === 1 ? "This stops and can't be restarted:" : "These stop and can't be restarted:"}
       detail={
         <>
           <ul className="grid gap-1">
@@ -85,9 +85,11 @@ export function StopConfirm({
               <StopRow key={t.taskId} task={t} />
             ))}
           </ul>
-          <p className="text-sm text-muted-foreground">{`${name} is told you stopped them to take over its browser.`}</p>
+          <p className="text-sm text-muted-foreground">{`${name} is told you stopped ${n === 1 ? "it" : "them"} to take over its browser.`}</p>
           <p className="text-sm text-muted-foreground">
-            If its browser was started by one of these, the browser stops too.
+            {n === 1
+              ? "If its browser was started by this task, the browser stops too."
+              : "If its browser was started by one of these, the browser stops too."}
           </p>
         </>
       }

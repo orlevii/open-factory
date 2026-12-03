@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { agentDetailQueryOptions } from "@/features/session/api";
 import { type Session, sessionQueryOptions } from "@/lib/session";
+import { endAnimation } from "@/test/end-animation";
 import { Viewport } from "./index";
 import { stripVariant } from "./strip";
 import { StripGrace } from "./strip-states";
@@ -394,6 +395,7 @@ test.each([
   ["a two-part public suffix takes three labels", "https://www.bbc.co.uk/news", "bbc.co.uk"],
 ])("%s", (_name, url, registrable) => {
   setup(<Viewport.PageLine />);
+  serve({ type: "source", connected: true });
   serve({ type: "page", url, title: "A page" });
   expect(screen.getByText(registrable)).toBeInTheDocument();
   expect(screen.queryByText(/bücher/)).toBeNull();
@@ -401,6 +403,7 @@ test.each([
 
 test("a trailing dot names the root, not a label: the registrable domain is still evil.com", () => {
   setup(<Viewport.PageLine />);
+  serve({ type: "source", connected: true });
   serve({ type: "page", url: "https://paypal.com.evil.com./login", title: "" });
   expect(screen.getByText("evil.com")).toBeInTheDocument();
   expect(screen.getByText("paypal.com.")).toBeInTheDocument();
@@ -412,6 +415,7 @@ test.each([
   ["an unparseable URL", "not a url:9999"],
 ])("the port never shows: %s", (_name, url) => {
   const { container } = setup(<Viewport.PageLine />);
+  serve({ type: "source", connected: true });
   serve({ type: "page", url, title: "" });
   expect(container).not.toHaveTextContent(/3000|8443|9999/);
 });
@@ -436,6 +440,7 @@ test("the title's tooltip opens from the keyboard, and the frame's name shows it
 
 test("the page line marks http as Not secure and shows the title as text, never a link", () => {
   setup(<Viewport.PageLine />);
+  serve({ type: "source", connected: true });
   serve({ type: "page", url: "http://example.com/login", title: "<b>Sign in</b>" });
   expect(screen.getByText("Not secure")).toBeInTheDocument();
   expect(screen.getAllByText("<b>Sign in</b>").length).toBeGreaterThan(0);
@@ -518,12 +523,32 @@ test.each([
       { taskId: "t1", kind: "shell", description: "npm run dev" },
       { taskId: "t2", kind: "shell", description: "tail -f log" },
     ]),
-    line: "Couldn't stop npm run dev, tail -f log",
+    line: "Couldn't stop “npm run dev” and “tail -f log”",
+    alert: true,
   },
   {
     name: "stop_failed without a list says its background tasks",
     msg: stopFailed([]),
     line: "Couldn't stop its background tasks",
+    alert: true,
+  },
+  {
+    name: "stop_failed with one task quotes it",
+    msg: stopFailed([
+      { taskId: "t1", kind: "shell", description: "Run delayed echo in background" },
+    ]),
+    line: "Couldn't stop “Run delayed echo in background”",
+    alert: true,
+  },
+  {
+    name: "stop_failed with three tasks joins them with commas and and",
+    msg: stopFailed([
+      { taskId: "t1", kind: "shell", description: "a" },
+      { taskId: "t2", kind: "shell", description: "b" },
+      { taskId: "t3", kind: "shell", description: "c" },
+    ]),
+    line: "Couldn't stop “a”, “b” and “c”",
+    alert: true,
   },
   {
     name: "agent_ended",
@@ -584,6 +609,9 @@ test.each([
   expect(notice()).toHaveTextContent(/^$/);
   serve(c.msg);
   expect(notice().textContent).toBe(c.line);
+  // Only a failure the person can act on carries the alert icon; an outcome (why the drive ended, a race
+  // lost) is a plain line.
+  expect(notice().querySelector("svg") !== null).toBe(c.alert === true);
 });
 
 test("a cancel and a bad_message say nothing", () => {
@@ -825,6 +853,7 @@ test("a Stop and take over from watching reads as the stop under way from the mo
     </>,
     LIVE,
   );
+  serve({ type: "source", connected: true });
   control({ phase: "watching", driver: null, you: "viewer" });
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
   await userEvent.click(
@@ -851,6 +880,7 @@ test("a Stop and take over from watching reads as the stop under way from the mo
 
 test("a refused Stop and take over from watching leaves no stop-requested line behind", async () => {
   setup(<Viewport.Strip />, LIVE);
+  serve({ type: "source", connected: true });
   control({ phase: "watching", driver: null, you: "viewer" });
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
   await userEvent.click(
@@ -881,7 +911,7 @@ test("after an adoption the old stop_failed doesn't bring Stop and take over… 
     code: "stop_failed",
     background: [{ taskId: "t1", kind: "shell", description: "pnpm dev" }],
   });
-  expect(notice().textContent).toBe("Couldn't stop pnpm dev");
+  expect(notice().textContent).toBe("Couldn't stop “pnpm dev”");
   expect(within(strip()).getByText(stoppingLine)).toBeInTheDocument();
   expect(buttons()).toEqual(["Cancel"]);
 });
@@ -952,6 +982,7 @@ test.each([
 
 test("a stop_failed while pausing says which task didn't stop, then the strip is watching", async () => {
   setup(<Viewport.Strip />, LIVE);
+  serve({ type: "source", connected: true });
   pausingForTasks("driver");
   const dialog = await openStopConfirm();
   await userEvent.click(within(dialog).getByRole("button", { name: "Stop 2 tasks and take over" }));
@@ -962,7 +993,7 @@ test("a stop_failed while pausing says which task didn't stop, then the strip is
     background: [{ taskId: "t1", kind: "shell", description: "pnpm dev" }],
   });
   control({ phase: "watching", driver: null, you: "viewer" });
-  expect(notice().textContent).toBe("Couldn't stop pnpm dev");
+  expect(notice().textContent).toBe("Couldn't stop “pnpm dev”");
   // An error line with the alert icon, and the stop offered again: it can be retried.
   expect(notice().querySelector("svg")).not.toBeNull();
   expect(buttons()).toEqual(["Stop and take over…"]);
@@ -1015,5 +1046,170 @@ test("a hand back the server couldn't do says so inline and keeps the drive", as
   serve({ type: "error", code: "hand_back_failed" });
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   expect(notice()).toHaveTextContent("Couldn't hand back. Try again.");
+  expect(notice().querySelector("svg")).not.toBeNull();
   expect(within(strip()).getByRole("button", { name: "Hand back" })).toBeInTheDocument();
+});
+
+// --- The designer's review of the PR 2 shots ---
+
+test("the page line stays through control and phase changes, and hides only while there is no source", () => {
+  setup(
+    <>
+      <Viewport.PageLine />
+      <Viewport.Strip />
+    </>,
+  );
+  serve({ type: "page", url: "https://accounts.example.com/login", title: "Sign in" });
+  // No source yet: no frame to vouch for.
+  expect(screen.queryByText("example.com")).toBeNull();
+  serve({ type: "source", connected: true });
+  expect(screen.getByText("example.com")).toBeInTheDocument();
+  control({ phase: "pausing", driver: { ...me, since: ago(1_000) }, you: "driver" });
+  control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
+  expect(screen.getByText("example.com")).toBeInTheDocument();
+  control({ phase: "driving", driver: { ...ada, since: ago(1_000) }, you: "viewer" });
+  control({ phase: "watching", driver: null, you: "viewer" });
+  expect(screen.getByText("example.com")).toBeInTheDocument();
+  serve({ type: "source", connected: false });
+  expect(screen.queryByText("example.com")).toBeNull();
+});
+
+test("a socket that reconnects drops the old page until the relay sends the current one", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  setup(<Viewport.PageLine />);
+  serve({ type: "source", connected: true });
+  serve({ type: "page", url: "https://old.example/", title: "" });
+  expect(screen.getByText("old.example")).toBeInTheDocument();
+  act(() => lastWs().drop());
+  act(() => vi.advanceTimersByTime(1_000));
+  act(() => lastWs().open());
+  serve({ type: "source", connected: true });
+  expect(screen.queryByText("old.example")).toBeNull();
+  serve({ type: "page", url: "https://new.example/", title: "" });
+  expect(screen.getByText("new.example")).toBeInTheDocument();
+});
+
+test.each([
+  { source: "connecting", to: () => {}, word: "Connecting…" },
+  {
+    source: "unreachable",
+    to: () => serve({ type: "source", connected: false }),
+    word: "Not live",
+  },
+  {
+    source: "stopped",
+    to: async () => {
+      serve(frameMessage(1));
+      await act(async () => {});
+      serve({ type: "source", connected: false });
+    },
+    word: "Not live",
+  },
+])("with no source ($source) the strip says $word and holds Take over", async (c) => {
+  setup(<Viewport.Strip />);
+  control({ phase: "watching", driver: null, you: "viewer" });
+  await c.to();
+  expect(within(strip()).getByText(c.word)).toBeInTheDocument();
+  expect(within(strip()).queryByText("Live")).toBeNull();
+  const take = within(strip()).getByRole("button", { name: "Take over" });
+  expect(take).toHaveAttribute("aria-disabled", "true");
+  expect(take).toHaveAccessibleDescription("The browser isn't connected");
+  fireEvent.click(take);
+  expect(sent()).toEqual([]);
+  // Once it's live, Take over is offered.
+  serve({ type: "source", connected: true });
+  expect(within(strip()).getByText("Live")).toBeInTheDocument();
+  expect(within(strip()).getByRole("button", { name: "Take over" })).not.toHaveAttribute(
+    "aria-disabled",
+  );
+});
+
+test("the typing hint follows the frame's focus, and is gone with no source", () => {
+  setup(
+    <>
+      <Viewport.Strip />
+      <Viewport.Frame />
+    </>,
+  );
+  serve({ type: "source", connected: true });
+  control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
+  const frame = screen.getByRole("application", { name: "Dev's browser" });
+  act(() => (document.activeElement as HTMLElement | null)?.blur());
+  expect(within(strip()).getByText("Click the page to type")).toBeInTheDocument();
+  // Only the frame's description says it: no visible hint claims the keys.
+  expect(within(strip()).getAllByText("Typing goes to the browser · F6 to leave")).toHaveLength(1);
+  act(() => frame.focus());
+  // The visible hint, and the frame's own description (which says it whatever the hint shows).
+  expect(within(strip()).getAllByText("Typing goes to the browser · F6 to leave")).toHaveLength(2);
+  expect(within(strip()).queryByText("Click the page to type")).toBeNull();
+  expect(frame).toHaveAccessibleDescription("Typing goes to the browser · F6 to leave");
+  act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
+  expect(within(strip()).getByText("Click the page to type")).toBeInTheDocument();
+  serve({ type: "source", connected: false });
+  expect(within(strip()).queryByText("Click the page to type")).toBeNull();
+  expect(within(strip()).getAllByText("Typing goes to the browser · F6 to leave")).toHaveLength(1);
+});
+
+test("on a phone the watchers open as a drawer with each name, and Escape closes it", async () => {
+  const real = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: query === "(width < 48rem)",
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+  try {
+    setup(<Viewport.Strip />);
+    serve({ type: "source", connected: true });
+    control({
+      phase: "driving",
+      driver: { ...me, since: ago(1_000) },
+      you: "driver",
+      viewers: { count: 2, names: ["Ada Lovelace", "Grace Hopper"] },
+    });
+    const trigger = within(strip()).getByRole("button", { name: "2 others watching" });
+    await userEvent.click(trigger);
+    const drawer = await screen.findByRole("dialog", { name: "2 others watching" });
+    expect(
+      within(drawer)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["AL" + "Ada Lovelace", "GH" + "Grace Hopper"]);
+    await userEvent.keyboard("{Escape}");
+    expect(drawer).toHaveAttribute("data-state", "closed");
+    endAnimation(drawer);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  } finally {
+    window.matchMedia = real;
+  }
+});
+
+test("the Stop confirm for one task speaks of it in the singular", async () => {
+  setup(<Viewport.Strip />, [LIVE[0] as LiveTask]);
+  serve({ type: "source", connected: true });
+  control({ phase: "watching", driver: null, you: "viewer" });
+  await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  const dialog = stopConfirm();
+  expect(within(dialog).getByText("This stops and can't be restarted:")).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("Dev is told you stopped it to take over its browser."),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("If its browser was started by this task, the browser stops too."),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole("button", { name: "Stop 1 task and take over" }),
+  ).toBeInTheDocument();
+});
+
+test("the Stop confirm for several tasks speaks of them in the plural", async () => {
+  setup(<Viewport.Strip />, LIVE);
+  serve({ type: "source", connected: true });
+  control({ phase: "watching", driver: null, you: "viewer" });
+  await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  const dialog = stopConfirm();
+  expect(within(dialog).getByText("These stop and can't be restarted:")).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("Dev is told you stopped them to take over its browser."),
+  ).toBeInTheDocument();
 });

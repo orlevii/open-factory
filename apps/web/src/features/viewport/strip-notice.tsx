@@ -56,14 +56,18 @@ function NoticeText({
             Couldn't stop its background tasks
           </>
         );
+      // Task names are the agent's words: curly-quoted and joined as the Session's stop rows join them
+      // ("“a”, “b” and “c”").
       return (
         <>
           <AlertIcon />
           {"Couldn't stop "}
-          {notice.tasks.map((t, i) => (
+          {notice.tasks.map((t, i, all) => (
             <Fragment key={t.taskId}>
-              {i > 0 && ", "}
+              {i > 0 && (i === all.length - 1 ? " and " : ", ")}
+              {"“"}
               <UntrustedProse text={t.description} />
+              {"”"}
             </Fragment>
           ))}
         </>
@@ -90,10 +94,9 @@ function NoticeText({
   }
 }
 
-const isError = (n: ViewportNotice) =>
-  n.kind !== "moved" &&
-  n.kind !== "paste_truncated" &&
-  !(n.kind === "handed_back" && n.reason === "handed_back");
+/** Only a real failure the person can act on is crimson, with the alert icon: a stop or a hand-back that
+ *  didn't happen. Everything else (a hand-back and why, a race lost, a refusal) is an outcome, muted. */
+const isError = (n: ViewportNotice) => n.kind === "stop_failed" || n.kind === "hand_back_failed";
 
 /**
  * The strip's transient line: a refusal or a race, a moved drive, or a hand-back and why. Inline, never

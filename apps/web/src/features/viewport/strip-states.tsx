@@ -3,9 +3,17 @@ import { useEffect, useId, useState } from "react";
 import { StatusMark } from "@/components/agent-avatar";
 import { HumanAvatar } from "@/components/human-avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Drawer,
+  DrawerBody,
+  DrawerContent,
+  DrawerHeader,
+  DrawerTitle,
+} from "@/components/ui/drawer";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import { formatTime } from "@/features/session/format";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useMedia } from "@/lib/breakpoints";
 import { handBackId, keysHintId } from "./desktop-input";
 import { KeyboardToggle } from "./keyboard-toggle";
@@ -69,6 +77,32 @@ function HeldTakeOver({ reason }: { reason: string }) {
   );
 }
 
+/** A status line led by a glyph (the paused bars, the spinner, a person's avatar): the glyph sits in a
+ *  box one line tall, beside the first line of the text, never on a line of its own when the text wraps
+ *  (as QuietLine). `wide` is the 20px avatar's box; the others are 12px. The text column may hold more
+ *  than one line (the driver's watchers and hint), all on the same text edge. */
+function Lead({
+  glyph,
+  wide = false,
+  children,
+}: {
+  glyph: ReactNode;
+  wide?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <span className="flex min-w-0 items-start gap-1.5">
+      <span
+        aria-hidden="true"
+        className={`flex h-[1lh] shrink-0 items-center justify-center ${wide ? "w-5" : "w-3"}`}
+      >
+        {glyph}
+      </span>
+      <span className="flex min-w-0 flex-col items-start">{children}</span>
+    </span>
+  );
+}
+
 /** The status side of the strip: one line, wrapping on a phone. There its basis is its own width, so a
  *  status that doesn't fit beside the actions takes a row of its own and the actions wrap under it,
  *  never squeezing the text into a column (from 640px it shares the row and wraps inside). */
@@ -100,25 +134,48 @@ function Primary({ children }: { children?: ReactNode }) {
 export function StripWatching({ onStop }: { onStop(): void }) {
   const { state, actions, meta } = useViewport();
   const tasks = useLiveTasks(meta.agent.ref);
+  const reason = useId();
   const retry = tasks.length > 0 && state.notice?.kind === "stop_failed";
+  const label = retry ? "Stop and take over…" : "Take over";
+  // No source, nothing to take over: the left side says so, mirroring the frame, and Take over is held.
+  if (state.source !== "live")
+    return (
+      <>
+        <Status>
+          <span className="text-muted-foreground">{NOT_LIVE[state.source]}</span>
+          <span id={reason} className="sr-only">
+            The browser isn't connected
+          </span>
+        </Status>
+        <Primary>
+          <Button aria-disabled="true" aria-describedby={reason}>
+            {label}
+          </Button>
+        </Primary>
+      </>
+    );
   return (
     <>
       <Status>
-        {state.source === "live" && (
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-signal" />
-            Live
-          </span>
-        )}
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-signal" />
+          Live
+        </span>
       </Status>
       <Primary>
-        <Button onClick={() => (tasks.length > 0 ? onStop() : actions.takeOver())}>
-          {retry ? "Stop and take over…" : "Take over"}
-        </Button>
+        <Button onClick={() => (tasks.length > 0 ? onStop() : actions.takeOver())}>{label}</Button>
       </Primary>
     </>
   );
 }
+
+/** The watching strip's word while there is no source, as the frame says it. */
+const NOT_LIVE: Record<Exclude<ViewportState["source"], "live">, string> = {
+  connecting: "Connecting…",
+  reconnecting: "Reconnecting…",
+  stopped: "Not live",
+  unreachable: "Not live",
+};
 
 /** Someone else has the browser: Take over stays in its slot, held. The duration is settled (minutes,
  *  not a ticking clock). */
@@ -129,8 +186,9 @@ export function StripOtherDriver({ driver }: { driver: NonNullable<ViewportState
   return (
     <>
       <Status>
-        <HumanAvatar name={driver.name} />
-        <span id={id}>{`${driver.name} has the browser · ${minutes} min`}</span>
+        <Lead glyph={<HumanAvatar name={driver.name} />} wide>
+          <span id={id}>{`${driver.name} has the browser · ${minutes} min`}</span>
+        </Lead>
       </Status>
       <Primary>
         <HeldTakeOver reason={id} />
@@ -156,14 +214,15 @@ export function StripOtherPausing({
   return (
     <>
       <Status>
-        <HumanAvatar name={driver.name} />
-        <span id={id}>
-          {stopping
-            ? STOPPING_TASKS.viewer(driver.name, name)
-            : tasks
-              ? `${driver.name} is taking over · ${name}'s ${PAUSING_FOR_TASKS}`
-              : `${driver.name} is taking over · pausing ${name}…`}
-        </span>
+        <Lead glyph={<HumanAvatar name={driver.name} />} wide>
+          <span id={id}>
+            {stopping
+              ? STOPPING_TASKS.viewer(driver.name, name)
+              : tasks
+                ? `${driver.name} is taking over · ${name}'s ${PAUSING_FOR_TASKS}`
+                : `${driver.name} is taking over · pausing ${name}…`}
+          </span>
+        </Lead>
       </Status>
       <Primary>{!tasks && !stopping && <HeldTakeOver reason={id} />}</Primary>
     </>
@@ -214,8 +273,9 @@ export function StripPausing({
   return (
     <>
       <Status>
-        <Spinner size="text" />
-        <span>{`${line}${time}`}</span>
+        <Lead glyph={<Spinner size="text" className="size-3" />}>
+          <span>{`${line}${time}`}</span>
+        </Lead>
       </Status>
       <Primary>
         {stoppable && <Button onClick={onStop}>Stop and take over…</Button>}
@@ -238,7 +298,8 @@ export function StripPausing({
 }
 
 /** Driving: the paused banner (of-cpo), who else watches, the idle countdown when it runs, and Hand back.
- *  On a touch screen the Zoom and Keyboard toggles sit before Hand back (spec §8.3, amendment E). */
+ *  On a touch screen the Zoom and Keyboard toggles sit before Hand back (spec §8.3, amendment E); Keep
+ *  the browser joins the buttons while the countdown runs. */
 export function StripDriving({
   onHandBack,
   handBackRef,
@@ -246,25 +307,40 @@ export function StripDriving({
   onHandBack(): void;
   handBackRef: Ref<HTMLButtonElement>;
 }) {
-  const { state, meta } = useViewport();
+  const { state, actions, meta } = useViewport();
   const name = agentName(meta.agent);
   const touch = useMedia("(pointer: coarse)");
+  const countdown = useIdleCountdown(state.idleAt && onLocalClock(state.idleAt, state.skew));
+  const watchers = state.viewers.count > 0;
+  const live = state.source === "live";
   return (
     <>
       <Status>
-        <StatusMark status="paused" size={12} />
-        <span>{`${name} is paused while you have the browser. Messages to it wait until you hand back.`}</span>
-        <Watchers names={state.viewers.names} count={state.viewers.count} />
-        {state.idleAt && (
-          <IdleCountdown key={state.idleAt} idleAt={onLocalClock(state.idleAt, state.skew)} />
-        )}
-        {/* Desktop only (the frame's description): a phone types through the Keyboard toggle. */}
-        <span
-          id={keysHintId(meta.agent.ref)}
-          className="text-[0.8125rem] text-muted-foreground pointer-coarse:hidden"
-        >
-          Typing goes to the browser · F6 to leave
+        <Lead glyph={<StatusMark status="paused" size={12} />}>
+          <span>{`${name} is paused while you have the browser. Messages to it wait until you hand back.`}</span>
+          {(watchers || countdown.left !== null || live) && (
+            <span className="flex flex-wrap items-center gap-x-2">
+              {watchers && <Watchers names={state.viewers.names} count={state.viewers.count} />}
+              {countdown.left !== null && (
+                <span className="tabular-nums">{`Handing back in ${minSec(Math.ceil(countdown.left / 1000))} without input`}</span>
+              )}
+              {/* Desktop only: a phone types through the Keyboard toggle. With no source there is
+                  nothing to type into. */}
+              {live && <KeysHint />}
+            </span>
+          )}
+        </Lead>
+        {/* The frame's description: what its keys do, whatever the hint shows. */}
+        <span id={keysHintId(meta.agent.ref)} className="sr-only">
+          {KEYS_HINT}
         </span>
+        {/* Mounted (empty) once the server sets an idle time, so the line is announced even when it
+            arrives inside the last minute. */}
+        {state.idleAt && (
+          <span role="status" className="sr-only">
+            {countdown.started ? "Handing back in 1 minute without input" : ""}
+          </span>
+        )}
       </Status>
       <Primary>
         {touch && (
@@ -272,6 +348,11 @@ export function StripDriving({
             <ZoomToggle />
             <KeyboardToggle />
           </>
+        )}
+        {countdown.left !== null && (
+          <Button variant="ghost" onClick={() => actions.keepalive()}>
+            Keep the browser
+          </Button>
         )}
         <Button id={handBackId(meta.agent.ref)} ref={handBackRef} onClick={onHandBack}>
           Hand back
@@ -281,62 +362,111 @@ export function StripDriving({
   );
 }
 
-/** "N others watching" (distinct humans other than the driver), nothing at 0; the names on press. */
-function Watchers({ count, names }: { count: number; names: string[] }) {
-  if (count === 0) return null;
+const KEYS_HINT = "Typing goes to the browser · F6 to leave";
+
+/** Whether focus is inside the frame's box right now, following focus as it moves. */
+function useFrameFocused(): boolean {
+  const { meta } = useViewport();
+  const { boxRef } = meta;
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    const read = () => setFocused(boxRef.current?.contains(document.activeElement) === true);
+    read();
+    document.addEventListener("focusin", read);
+    document.addEventListener("focusout", read);
+    return () => {
+      document.removeEventListener("focusin", read);
+      document.removeEventListener("focusout", read);
+    };
+  }, [boxRef]);
+  return focused;
+}
+
+/** The desktop typing hint: what the keys do while the frame has focus, how to give it focus while it
+ *  hasn't (design: the focus ring is the only "keys go here" cue, so the hint never claims it). */
+function KeysHint() {
+  const focused = useFrameFocused();
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className="font-normal text-muted-foreground">
-          {count === 1 ? "1 other watching" : `${count} others watching`}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-auto text-sm">
-        <ul>
-          {names.map((n) => (
-            <li key={n}>{n}</li>
-          ))}
-        </ul>
+    <span className="text-[0.8125rem] text-muted-foreground pointer-coarse:hidden">
+      {focused ? KEYS_HINT : "Click the page to type"}
+    </span>
+  );
+}
+
+/** "N others watching" (distinct humans other than the driver), nothing at 0; the names on press: a
+ *  popover from md, a bottom drawer below (DESIGN.md → Overlays). Its text lines up with the banner's. */
+function Watchers({ count, names }: { count: number; names: string[] }) {
+  const mobile = useIsMobile();
+  const [open, setOpen] = useState(false);
+  const label = count === 1 ? "1 other watching" : `${count} others watching`;
+  const list = (
+    <ul className="grid gap-2">
+      {names.map((n) => (
+        <li key={n} className="flex min-w-0 items-center gap-2">
+          <HumanAvatar name={n} size={16} />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{n}</span>
+        </li>
+      ))}
+    </ul>
+  );
+  const trigger = (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={mobile ? () => setOpen(true) : undefined}
+      className="-ml-2.5 font-normal text-muted-foreground"
+    >
+      {label}
+    </Button>
+  );
+  if (mobile)
+    return (
+      <>
+        {trigger}
+        <Drawer open={open} onOpenChange={setOpen}>
+          <DrawerContent aria-describedby={undefined}>
+            <DrawerHeader>
+              <DrawerTitle>{label}</DrawerTitle>
+            </DrawerHeader>
+            <DrawerBody>{list}</DrawerBody>
+          </DrawerContent>
+        </Drawer>
+      </>
+    );
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent aria-label={label} className="w-auto text-sm">
+        {list}
       </PopoverContent>
     </Popover>
   );
 }
 
-/** "Handing back in 0:59 without input" in whole seconds from 60 s out, with Keep the browser; a polite
- *  live region says it once (design 8, amendment F). One timeout waits for the 60 s mark; only then does
- *  the clock tick. The region mounts empty, so the line is announced even when `idleAt` arrives inside
- *  the last minute. */
-function IdleCountdown({ idleAt }: { idleAt: string }) {
-  const { actions } = useViewport();
-  const end = Date.parse(idleAt);
-  const [started, setStarted] = useState(false);
+/** The idle hand-back's countdown (design 8, amendment F): `started` from 60 s before `idleAt` (one
+ *  timeout waits for the mark; only then does the clock tick), and `left` (ms) while it runs. */
+function useIdleCountdown(idleAt: string | undefined): {
+  started: boolean;
+  left: number | null;
+} {
+  const end = idleAt ? Date.parse(idleAt) : null;
+  const [startedFor, setStartedFor] = useState<number | null>(null);
   useEffect(() => {
+    if (end === null) return;
     const wait = end - COUNTDOWN_MS - Date.now();
     if (wait <= 0) {
-      setStarted(true);
+      setStartedFor(end);
       return;
     }
-    const t = setTimeout(() => setStarted(true), wait);
+    const t = setTimeout(() => setStartedFor(end), wait);
     return () => clearTimeout(t);
   }, [end]);
+  const started = end !== null && startedFor === end;
   const now = useNow(started ? 1_000 : null);
-  const left = end - now;
-  const shown = started && left > 0;
-  return (
-    <>
-      <span role="status" className="sr-only">
-        {started ? "Handing back in 1 minute without input" : ""}
-      </span>
-      {shown && (
-        <span className="inline-flex items-center gap-2">
-          <span className="tabular-nums">{`Handing back in ${minSec(Math.ceil(left / 1000))} without input`}</span>
-          <Button variant="ghost" size="sm" onClick={() => actions.keepalive()}>
-            Keep the browser
-          </Button>
-        </span>
-      )}
-    </>
-  );
+  const left = end !== null && started ? end - now : 0;
+  return { started, left: left > 0 ? left : null };
 }
 
 /** Grace: the driver's connection dropped, and the browser is theirs until the server's clock time
@@ -354,13 +484,20 @@ export function StripGrace({
   return (
     <>
       <Status>
-        <span id={id}>
-          {holder !== "you"
-            ? `${holder.name}'s connection dropped. ${time ? `Handing back at ${time} unless they return.` : "Handing back unless they return."}`
-            : time
+        {holder !== "you" ? (
+          <Lead glyph={<HumanAvatar name={holder.name} />} wide>
+            <span id={id}>
+              {`${holder.name}'s connection dropped. ${time ? `Handing back at ${time} unless they return.` : "Handing back unless they return."}`}
+            </span>
+          </Lead>
+        ) : (
+          // The clock time only once the server's `graceUntil` arrives: never a time guessed here.
+          <span id={id}>
+            {time
               ? `Connection lost. Reconnecting… You keep the browser until ${time}.`
               : "Connection lost. Reconnecting…"}
-        </span>
+          </span>
+        )}
       </Status>
       {/* The slot stays: Take over held for a viewer; empty while this window reconnects. */}
       <Primary>{holder !== "you" && <HeldTakeOver reason={id} />}</Primary>

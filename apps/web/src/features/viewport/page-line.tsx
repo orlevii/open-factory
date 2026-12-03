@@ -99,7 +99,9 @@ function parse(url: string): URL | null {
 export function PageLine() {
   const { state } = useViewport();
   const page = state.page;
-  if (!page) return null;
+  // The line belongs to the frame it vouches for: kept across control and phase changes, hidden only
+  // while there is no source (no frame to read it against).
+  if (!page || state.source !== "live") return null;
   const u = parse(page.url);
   // `hostname`, never `host`: the port never shows.
   const host = u?.hostname ?? "";

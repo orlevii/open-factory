@@ -72,9 +72,10 @@ export function Frame() {
         aspectRatio: state.aspect,
         ...(fit && { width: `min(100%, calc(${fit} * ${state.aspect}))`, marginInline: "auto" }),
       }}
+      // The ring needs `outline-solid`: `outline-none` also sets the style variable `outline-2` reads.
       // Zoomed, the canvas is scaled inside the box, which clips it. While driving, a touch on the frame is
       // the remote page's, never the app's scroll or zoom (amendment E).
-      className={`relative w-full overflow-hidden outline-none focus:outline-2 focus:-outline-offset-2 focus:outline-ring ${driving ? "touch-none select-none [-webkit-touch-callout:none]" : ""}`}
+      className={`relative w-full overflow-hidden outline-none focus:outline-solid focus:outline-2 focus:-outline-offset-2 focus:outline-ring ${driving ? "touch-none select-none [-webkit-touch-callout:none]" : ""}`}
     >
       <DesktopInput />
       <TouchInput />

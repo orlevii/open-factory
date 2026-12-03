@@ -115,12 +115,13 @@ function Status({ children }: { children?: ReactNode }) {
 }
 
 /** The primary slot: it keeps its width across states, so the button never moves (design 10). On a
- *  phone it fills what its row leaves (its own row once the status wrapped), its buttons at the end. */
+ *  phone it fills what its row leaves (its own row once the status wrapped), its buttons at the end;
+ *  never wider than the row: its buttons wrap instead. */
 function Primary({ children }: { children?: ReactNode }) {
   return (
     <div
       data-strip-primary=""
-      className="flex min-w-28 shrink-0 flex-wrap justify-end gap-2 max-sm:grow"
+      className="flex max-w-full min-w-28 shrink-0 flex-wrap justify-end gap-2 max-sm:grow"
     >
       {children}
     </div>
@@ -343,20 +344,24 @@ export function StripDriving({
         )}
       </Status>
       <Primary>
+        {/* Two groups, so on a phone that can't fit them in one row Keep the browser wraps with Hand
+            back, never Hand back alone. */}
         {touch && (
-          <>
+          <span className="flex gap-2">
             <ZoomToggle />
             <KeyboardToggle />
-          </>
+          </span>
         )}
-        {countdown.left !== null && (
-          <Button variant="ghost" onClick={() => actions.keepalive()}>
-            Keep the browser
+        <span className="flex gap-2">
+          {countdown.left !== null && (
+            <Button variant="ghost" onClick={() => actions.keepalive()}>
+              Keep the browser
+            </Button>
+          )}
+          <Button id={handBackId(meta.agent.ref)} ref={handBackRef} onClick={onHandBack}>
+            Hand back
           </Button>
-        )}
-        <Button id={handBackId(meta.agent.ref)} ref={handBackRef} onClick={onHandBack}>
-          Hand back
-        </Button>
+        </span>
       </Primary>
     </>
   );

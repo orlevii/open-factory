@@ -89,13 +89,24 @@ test("a local agent can't register a port another live local agent holds", async
   expect(await events("b")).toEqual([]);
 });
 
-test("a Docker agent's register_viewport is refused until the relay can reach its container", async () => {
+test("a Docker agent registers its browser like a local one", async () => {
   expect(await register("box", 35031)).toEqual({
-    err: true,
-    text: "Viewports are for local agents only for now.",
+    err: false,
+    text: "Registered: people can now watch your browser on your page.",
   });
-  expect(await columns("box")).toMatchObject({ kind: null, port: null });
-  expect(await events("box")).toEqual([]);
+  expect(await columns("box")).toMatchObject({ kind: "agent-browser", port: 35031 });
+  expect((await events("box")).map((e) => e.payload)).toEqual([{ kind: "agent-browser" }]);
+});
+
+test("a Docker agent's port is its container's own: it is never checked against local agents' ports", async () => {
+  await register("a", 35031);
+  expect(await register("box", 35031)).toMatchObject({ err: false });
+  // Nor does a Docker agent's port keep a local agent from it.
+  expect(await register("b", 35032)).toMatchObject({ err: false });
+  await register("box", 35032);
+  expect(await register("b", 35032)).toMatchObject({ err: false });
+  expect(await columns("box")).toMatchObject({ port: 35032 });
+  expect(await columns("b")).toMatchObject({ port: 35032 });
 });
 
 test("a local agent may take a port whose holder was terminated", async () => {

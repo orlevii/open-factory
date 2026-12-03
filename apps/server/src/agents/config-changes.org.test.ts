@@ -75,6 +75,7 @@ function world() {
             events.push({ type: "config_changed", by, changes });
           },
         }) as never,
+      clearViewport: async () => {},
       recordConfigNotice: async (id: string, lines: string[]) => void own.push({ id, lines }),
       recordReportNotice: async (
         managerId: string,

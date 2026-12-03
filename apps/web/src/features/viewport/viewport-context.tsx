@@ -9,7 +9,14 @@ import type { z } from "zod";
 import { useViewportSocket } from "./use-viewport-socket";
 import { useZoomState, type Zoom } from "./use-zoom";
 
-export type ViewportSource = "connecting" | "live" | "stopped" | "unreachable" | "reconnecting";
+/** `hibernated`: a Docker agent with no container running (the relay never starts one to watch it). */
+export type ViewportSource =
+  | "connecting"
+  | "live"
+  | "stopped"
+  | "unreachable"
+  | "hibernated"
+  | "reconnecting";
 
 /** A task the server named in a refusal: never its command. */
 export type RefusedTask = { taskId: string; kind: string; description: string };

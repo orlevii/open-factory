@@ -764,6 +764,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     await sockets.register(wsRoutes);
     await sockets.register(viewportRoutes, {
       viewports,
+      docker,
       ...(deps.viewportStatusTimeoutMs ? { statusTimeoutMs: deps.viewportStatusTimeoutMs } : {}),
     });
   });

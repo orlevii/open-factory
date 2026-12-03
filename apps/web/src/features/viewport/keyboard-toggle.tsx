@@ -167,13 +167,19 @@ export function KeyboardField({
  * the hidden field inside the tap itself (iOS raises its keyboard only for a focus in the user's
  * gesture) and blurs it to put the keyboard away. `aria-pressed` is whether the field has focus, so it
  * stays true when the keyboard came up some other way and false when the field lost focus. Its label
- * stays "Keyboard": a toggle's name doesn't change with its state.
+ * stays "Keyboard": a toggle's name doesn't change with its state. With no source it goes, and so does
+ * the keyboard if it was up: there is nothing to type into.
  */
 export function KeyboardToggle() {
   const { state, meta } = useViewport();
   const { keyboardRef } = meta;
   const driving = state.you === "driver" && state.phase === "driving";
+  const live = state.source === "live";
   const [up, setUp] = useState(false);
+  useEffect(() => {
+    const field = keyboardRef.current;
+    if (driving && !live && field && document.activeElement === field) field.blur();
+  }, [driving, live, keyboardRef]);
   useEffect(() => {
     if (!driving) return;
     const field = () => keyboardRef.current;
@@ -190,7 +196,7 @@ export function KeyboardToggle() {
       setUp(false);
     };
   }, [driving, keyboardRef]);
-  if (!driving) return null;
+  if (!driving || !live) return null;
   return (
     <Button
       variant="ghost"

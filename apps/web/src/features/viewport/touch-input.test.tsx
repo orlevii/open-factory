@@ -265,9 +265,31 @@ test("the Zoom and Keyboard toggles are in the strip only while driving on a tou
     you: "viewer",
   });
   expect(toggles()).toEqual([]);
+  serve({ type: "source", connected: true });
   drive();
   expect(toggles()).toEqual(["Zoom", "Keyboard"]);
 });
+
+test.each(["stopped", "hibernated"])(
+  "with the source %s a phone driver has no Zoom or Keyboard, and the keyboard goes down",
+  (reason) => {
+    const toggles = () =>
+      ["Zoom", "Keyboard"].filter((name) => within(strip()).queryByRole("button", { name }));
+    setup({ touch: true });
+    serve({ type: "source", connected: true });
+    drive();
+    const field = screen.getByLabelText("Type in Dev's browser");
+    act(() => field.focus());
+    expect(field).toHaveFocus();
+    serve({ type: "source", connected: false, reason });
+    expect(toggles()).toEqual([]);
+    expect(field).not.toHaveFocus();
+    // Hand back stays the primary action.
+    expect(within(strip()).getByRole("button", { name: "Hand back" })).toBeInTheDocument();
+    serve({ type: "source", connected: true });
+    expect(toggles()).toEqual(["Zoom", "Keyboard"]);
+  },
+);
 
 test("a desktop's driving strip has no Zoom or Keyboard toggle", () => {
   setup();

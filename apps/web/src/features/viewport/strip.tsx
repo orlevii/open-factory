@@ -149,7 +149,8 @@ export function Strip() {
   // after a confirm that is Cancel (the hidden button's place is no button).
   // The drive ended with focus on the frame, which leaves the tab order: focus goes to the strip's action
   // (Take over), or nowhere rather than a ring that says keys still go to the browser.
-  const keys = holdsKeys(state);
+  // Likewise when the browser drops while this window drives: no live source, no ring, out of the tab order.
+  const keys = holdsKeys(state) && state.source === "live";
   useEffect(() => {
     if (keys) return;
     const box = boxRef.current;

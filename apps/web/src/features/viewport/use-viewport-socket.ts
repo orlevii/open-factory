@@ -294,7 +294,10 @@ export function useViewportSocket(o: {
       }
       if (m.type === "source") {
         live = m.connected;
-        const source = m.connected ? "live" : hadFrame.current ? "stopped" : "unreachable";
+        // The relay's reason when it knows one; otherwise (the browser's own status) frames tell the two apart.
+        const source = m.connected
+          ? "live"
+          : (m.reason ?? (hadFrame.current ? "stopped" : "unreachable"));
         setState((s) => (s.source === source ? s : { ...s, source }));
         return;
       }

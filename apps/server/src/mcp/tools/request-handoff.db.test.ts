@@ -5,6 +5,7 @@ import { sendAs } from "../../agents/testing/runtime-harness.ts";
 import { TaskStore } from "../../tasks/task-store.ts";
 import { makeTestApp, runtimeOf, signUp } from "../../test/helpers.ts";
 import { HandoffService } from "../../viewports/handoffs.ts";
+import { ViewportStore } from "../../viewports/store.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 // Viewport spec §6: request_handoff(to?, reason), the handoff_requests row and its Inbox item.
@@ -148,7 +149,7 @@ test("a human up the line who has no user row is the same no_human tool error", 
     db: h.db,
     store: h.app.store,
     bus: h.app.bus,
-    viewports: { get: async () => ({}) as never, isLocal: async () => true },
+    viewports: { get: async () => ({}) as never },
     tasks: { firstHumanUp: async () => "00000000-0000-0000-0000-000000000000" },
     runtimes: () => h.app.runtimes,
   });
@@ -194,14 +195,29 @@ test("no viewport is a tool error telling the agent to register first", async ()
   expect(await requests()).toEqual([]);
 });
 
-test("a Docker agent is refused, even with a browser it registered while local", async () => {
-  expect(await ask({ to: "@sam", reason: "Log in to X" }, "box")).toEqual({
-    err: true,
-    text: "Viewports are for local agents only for now.",
-  });
+test("a Docker agent with a browser asks like a local one", async () => {
+  const r = await ask({ to: "@sam", reason: "Log in to X" }, "box");
+  expect(r.err).toBe(false);
   expect(
-    await h.sql`select id from handoff_requests where agent_id = ${ids.box as string}`,
-  ).toHaveLength(0);
+    await h.sql`select user_id, reason from handoff_requests where agent_id = ${ids.box as string}`,
+  ).toEqual([{ user_id: sam.user.id, reason: "Log in to X" }]);
+});
+
+test("an agent the factory doesn't know is told to register first, and nothing is written", async () => {
+  const svc = new HandoffService({
+    db: h.db,
+    store: h.app.store,
+    bus: h.app.bus,
+    viewports: new ViewportStore(h.db, (ref) => h.app.configStore.runtimeOf(ref)),
+    tasks: new TaskStore({ db: h.db, clock: () => new Date() }),
+    runtimes: () => h.app.runtimes,
+  });
+  const unknown = "00000000-0000-0000-0000-000000000000";
+  await expect(svc.request(unknown, { to: "@sam", reason: "2FA code" })).rejects.toMatchObject({
+    code: "no_viewport",
+    message: REGISTER_FIRST,
+  });
+  expect(await h.sql`select id from handoff_requests where agent_id = ${unknown}`).toEqual([]);
 });
 
 test.each([
@@ -427,7 +443,6 @@ test("an archive queued behind a request leaves no open request on the runtime",
     bus: h.app.bus,
     viewports: {
       get: async () => ({ kind: "agent-browser", port: 35031 }),
-      isLocal: async () => true,
     },
     tasks: new TaskStore({ db: h.db, clock: () => new Date() }),
     runtimes: () => ({

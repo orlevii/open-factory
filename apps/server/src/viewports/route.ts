@@ -10,7 +10,8 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { WebSocket } from "ws";
 import { z } from "zod";
-import { containerName } from "../runtime/docker/containers.ts";
+import type { DockerClient } from "../runtime/docker/client.ts";
+import { containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import { checkUpgrade } from "../ws/upgrade-auth.ts";
 import { type ViewerHandle, ViewportSessions } from "./sessions.ts";
 import { ackUpstream, agentBrowserSource, configUpstream } from "./sources/agent-browser.ts";
@@ -19,6 +20,7 @@ import type { ViewportStore } from "./store.ts";
 import {
   connectUpstream,
   openViewportStream,
+  ViewportHibernatedError,
   type ViewportTarget,
   ViewportUnreachableError,
 } from "./stream.ts";
@@ -26,9 +28,91 @@ import {
 /** Viewport spec §4.1: the upstream must send `status` within this, or the viewer is told and closed. */
 export const STATUS_TIMEOUT_MS = 5000;
 const DEFAULT_MAX_FPS = 10;
+/**
+ * How long a Docker upstream gets to finish its WebSocket close handshake before it is cut. The bridge exits only when
+ * its socket to the stream server closes, and a server may keep a socket half-open after the client's FIN (a plain
+ * http-upgrade server does): a close frame makes it close its end, a cut alone would leave the bridge running.
+ */
+export const UPSTREAM_CLOSE_GRACE_MS = 1000;
+
+/**
+ * Ends an upstream. Local: cut at once (the socket is ours). Docker: a close frame (1000) first, then the cut after
+ * `UPSTREAM_CLOSE_GRACE_MS` if the server hasn't closed by then. One still connecting is closed once open.
+ */
+function retireUpstream(ws: WebSocket, stream: Duplex, docker: boolean) {
+  const cut = () => {
+    ws.terminate();
+    stream.destroy();
+  };
+  if (!docker) return cut();
+  const timer = setTimeout(cut, UPSTREAM_CLOSE_GRACE_MS);
+  ws.once("close", () => clearTimeout(timer));
+  if (ws.readyState === ws.OPEN) ws.close(1000);
+  else if (ws.readyState === ws.CONNECTING) ws.once("open", () => ws.close(1000));
+}
+
+/**
+ * How long the relay keeps looking for a Docker agent's container to have stopped once its upstream ended, and how
+ * often: the exec's stream ends as the container's processes die, a moment before the daemon reports it stopped.
+ */
+const CONTAINER_LOOK_MS = 2000;
+const CONTAINER_LOOK_EVERY_MS = 250;
+
+/**
+ * What the Docker agent's container is seen as within `CONTAINER_LOOK_MS`: `stopped` (none, or not running),
+ * `foreign` (a container under its name with another agent-id label: an open would say unreachable), or
+ * `running` when it still runs then or the daemon can't tell.
+ */
+async function containerAfterEnd(
+  t: Extract<ViewportTarget, { runtime: "docker" }>,
+): Promise<"stopped" | "foreign" | "running"> {
+  const deadline = Date.now() + CONTAINER_LOOK_MS;
+  for (;;) {
+    const left = deadline - Date.now();
+    let timer: NodeJS.Timeout | undefined;
+    const unknown = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), Math.max(left, 0));
+    });
+    try {
+      const seen = await Promise.race([
+        t.docker
+          .findContainer(t.container)
+          .then((info) =>
+            info && info.labels[LABEL_AGENT_ID] !== t.agentId
+              ? ("foreign" as const)
+              : info?.running
+                ? ("running" as const)
+                : ("stopped" as const),
+          ),
+        unknown,
+      ]);
+      if (seen === undefined) return "running";
+      if (seen !== "running") return seen;
+    } catch {
+      return "running";
+    } finally {
+      clearTimeout(timer);
+    }
+    if (Date.now() + CONTAINER_LOOK_EVERY_MS > deadline) return "running";
+    await new Promise((r) => setTimeout(r, CONTAINER_LOOK_EVERY_MS));
+  }
+}
+
+/**
+ * A Docker stream opened for a viewer that has gone (no ws on it yet): its stdin ends, so the bridge's socket ends
+ * before any upgrade and the server closes it; cut after the grace either way. Local: destroyed at once.
+ */
+function dropStream(stream: Duplex, docker: boolean) {
+  if (!docker) return void stream.destroy();
+  stream.end();
+  const timer = setTimeout(() => stream.destroy(), UPSTREAM_CLOSE_GRACE_MS);
+  stream.once("close", () => clearTimeout(timer));
+}
 
 export type ViewportRouteOptions = {
-  viewports: Pick<ViewportStore, "get">;
+  viewports: Pick<ViewportStore, "get" | "portHolder">;
+  /** Reaches a Docker agent's browser through an exec (spec §4.4); never starts a container. */
+  docker: Pick<DockerClient, "findContainer" | "execStream">;
   /** Tests shorten it; `STATUS_TIMEOUT_MS` otherwise. */
   statusTimeoutMs?: number;
 };
@@ -135,10 +219,21 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
     targets.set(request, { id: row.id, ref: row.ref, port: viewport.port });
   }
 
-  const targetOf = async (ref: string): Promise<ViewportTarget> =>
+  const targetOf = async (
+    ref: string,
+    agentId: string,
+    log: FastifyRequest["log"],
+  ): Promise<ViewportTarget> =>
     (await app.configStore.runtimeOf(ref)) === "local"
       ? { runtime: "local" }
-      : { runtime: "docker", containerId: containerName(ref) };
+      : {
+          runtime: "docker",
+          docker: opts.docker,
+          container: containerName(ref),
+          agentId,
+          // The agent only: whatever the bridge wrote could hold page or input text.
+          onStderr: () => log.warn({ agent: ref }, "viewport bridge wrote to stderr"),
+        };
 
   app.get(
     "/api/agents/:ref/viewport",
@@ -160,7 +255,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
       /** Bumped by every (re)connect and the close: an open that resumes into a newer one is dropped. */
       let generation = 0;
       let upstream:
-        | { ws: WebSocket; stream: Duplex; timer: ReturnType<typeof setTimeout> }
+        | { ws: WebSocket; stream: Duplex; timer: ReturnType<typeof setTimeout>; docker: boolean }
         | undefined;
       let shared: AgentViewers | undefined;
 
@@ -187,8 +282,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         if (!u) return;
         upstreamGone();
         clearTimeout(u.timer);
-        u.ws.terminate();
-        u.stream.destroy();
+        retireUpstream(u.ws, u.stream, u.docker);
       };
 
       /** The page lives only while some upstream of this agent does: with none, nobody sees the browser change. */
@@ -203,26 +297,42 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         closeUpstream();
         const epoch = shared?.epoch;
         let stream: Duplex;
+        let target: ViewportTarget | undefined;
+        let docker = false;
         try {
-          stream = await openViewportStream(await targetOf(agent), port);
+          const t = await targetOf(agent, agentId, log);
+          target = t;
+          docker = t.runtime === "docker";
+          // D11, defence in depth: a local agent's port that another live local agent holds is that agent's browser
+          // (a port registered under another runtime, say). Both are refused until one re-registers: fail closed.
+          if (!docker && (await opts.viewports.portHolder(port, agentId)))
+            throw new ViewportUnreachableError();
+          stream = await openViewportStream(t, port);
         } catch (err) {
           if (gen !== generation) return;
+          // A Docker agent with no running container: its browser stopped with it, and watching starts nothing.
+          if (err instanceof ViewportHibernatedError) {
+            log.info({ agent, code: err.code }, "viewport agent hibernated");
+            return send({ type: "source", connected: false, reason: "hibernated" });
+          }
           const code = err instanceof ViewportUnreachableError ? err.code : "viewport_open_failed";
           log.warn({ agent, code }, "viewport upstream unreachable");
-          return send({ type: "source", connected: false });
+          return send({ type: "source", connected: false, reason: "unreachable" });
         }
         // Errors surface through the ws client below (`error`, then `close`); this keeps an early one from throwing.
         stream.on("error", () => {});
-        if (gen !== generation) return void stream.destroy();
+        if (gen !== generation) return dropStream(stream, docker);
         const ws = connectUpstream(stream, port, source.path({ maxFps }));
+        /** Whether this upstream ever said its browser is connected: its end is then `stopped`, not `unreachable`. */
+        let wasLive = false;
         // Like an upstream close or an unreachable port: only the upstream closes, the viewer stays open for its Retry.
         const timer = setTimeout(() => {
           if (upstream?.ws !== ws) return;
           log.warn({ agent, code: "viewport_no_status" }, "viewport upstream sent no status");
           closeUpstream();
-          send({ type: "source", connected: false });
+          send({ type: "source", connected: false, reason: "unreachable" });
         }, statusTimeoutMs);
-        upstream = { ws, stream, timer };
+        upstream = { ws, stream, timer, docker };
         if (shared) shared.upstreams++;
         ws.on("message", (data) => {
           if (upstream?.ws !== ws) return;
@@ -233,7 +343,10 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
             return;
           }
           for (const m of source.fromUpstream(raw)) {
-            if (m.type === "source") clearTimeout(timer);
+            if (m.type === "source") {
+              clearTimeout(timer);
+              if (m.connected) wasLive = true;
+            }
             if (m.type === "page" && shared && shared.epoch === epoch)
               shared.page = { url: m.url, title: m.title };
             send(m);
@@ -248,7 +361,21 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
           if (upstream?.ws !== ws) return;
           upstream = undefined;
           upstreamGone();
-          send({ type: "source", connected: false });
+          const reason = wasLive ? "stopped" : "unreachable";
+          if (target?.runtime !== "docker")
+            return send({ type: "source", connected: false, reason });
+          // A Docker container stopping mid-stream ends here too (its exec's end closes the upstream): a container seen
+          // not running is hibernated, and one under the agent's name that isn't the agent's unreachable, as a new
+          // open would say.
+          void containerAfterEnd(target).then((seen) => {
+            if (gen !== generation || closed) return;
+            send({
+              type: "source",
+              connected: false,
+              reason:
+                seen === "stopped" ? "hibernated" : seen === "foreign" ? "unreachable" : reason,
+            });
+          });
         });
       }
       const reconnect = async () => {

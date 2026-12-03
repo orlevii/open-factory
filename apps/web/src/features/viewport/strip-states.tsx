@@ -176,6 +176,7 @@ const NOT_LIVE: Record<Exclude<ViewportState["source"], "live">, string> = {
   reconnecting: "Reconnecting…",
   stopped: "Not live",
   unreachable: "Not live",
+  hibernated: "Hibernated",
 };
 
 /** Someone else has the browser: Take over stays in its slot, held. The duration is settled (minutes,
@@ -345,9 +346,10 @@ export function StripDriving({
       </Status>
       <Primary>
         {/* Two groups, so on a phone that can't fit them in one row Keep the browser wraps with Hand
-            back, never Hand back alone. */}
+            back, never Hand back alone. With no source both toggles go (Hand back stays the action);
+            the group stays mounted, empty, so the Keyboard toggle can put the keyboard away. */}
         {touch && (
-          <span className="flex gap-2">
+          <span className="flex gap-2 empty:hidden">
             <ZoomToggle />
             <KeyboardToggle />
           </span>

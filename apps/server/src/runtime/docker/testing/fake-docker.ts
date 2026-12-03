@@ -14,8 +14,9 @@ export interface FakeContainer {
 
 /**
  * A Docker daemon in memory that records every call. Containers and images are plain records. `execStream` runs the
- * exec'd command as a local child process (the claude path and its argv after the fixed wrapper script, in the exec's
- * workdir, with exactly the exec's env), and every such child, plus any process `track`ed into a container, dies
+ * exec'd command as a local child process (the claude path and its argv after the fixed wrapper script, or a
+ * `node -e` script with its argv, in the exec's workdir, with exactly the exec's env), and every such child, plus any
+ * process `track`ed into a container, dies
  * with SIGKILL when that container stops, as a real container stop kills its namespace (V8).
  */
 export class FakeDockerClient implements DockerClient {
@@ -33,6 +34,8 @@ export class FakeDockerClient implements DockerClient {
   removeError: Error | undefined;
   /** When set, `stop` throws it. */
   stopError: Error | undefined;
+  /** When set, `execStream` throws it (after recording the call). */
+  execError: Error | undefined;
   /** What `test -f /run/open-factory/ready` answers. */
   ready: (c: FakeContainer) => boolean = () => true;
   /** Overrides what `cat <pid file>` answers (the agent can write anything there). */
@@ -157,15 +160,19 @@ export class FakeDockerClient implements DockerClient {
     o: { cmd: string[]; user: string; workdir: string; env: string[] },
   ): Promise<ExecStream> {
     this.rec("execStream", id, o);
+    if (this.execError) throw this.execError;
     const c = this.byId(id);
     if (!c.running) throw Object.assign(new Error("container is not running"), { statusCode: 409 });
-    // cmd = ["sh", "-c", <wrapper>, claudeBin, ...args]: run the claude path with its argv, like the wrapper's exec.
-    const [claudeBin, ...args] = o.cmd.slice(3);
-    if (!claudeBin) throw new Error("no claude path in the exec");
     const env = Object.fromEntries(
       o.env.map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]),
     );
-    const child = spawn(claudeBin, args, { cwd: o.workdir, env, stdio: ["pipe", "pipe", "pipe"] });
+    // cmd = ["node", "-e", <script>, ...argv] (the viewport bridge): this Node runs it, on the host's loopback, which
+    // stands in for the container's. Otherwise cmd = ["sh", "-c", <wrapper>, claudeBin, ...args]: run the claude path
+    // with its argv, like the wrapper's exec.
+    const [bin, ...args] =
+      o.cmd[0] === "node" ? [process.execPath, ...o.cmd.slice(1)] : o.cmd.slice(3);
+    if (!bin) throw new Error("no claude path in the exec");
+    const child = spawn(bin, args, { cwd: o.workdir, env, stdio: ["pipe", "pipe", "pipe"] });
     this.track(id, child);
     const { stdin, stdout, stderr } = child;
     if (!stdin || !stdout || !stderr) throw new Error("no stdio");

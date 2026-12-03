@@ -1540,11 +1540,19 @@ export class AgentRuntime {
     try {
       await this.d.viewports?.clear(this.agent.id);
     } catch (err) {
-      this.d.log.error(
-        { err, agent: this.agent.handle },
-        "clearing an ended agent's viewport failed",
-      );
+      this.d.log.error({ err, agent: this.agent.handle }, "clearing the agent's viewport failed");
     }
+  }
+
+  /**
+   * Viewport spec §3.3 (D11): the runtime of record changed (config changes), so the registered viewport is cleared, as
+   * on archive and terminate, and the status republished without it: open views close.
+   */
+  clearViewportForMove(): Promise<void> {
+    return this.run(async () => {
+      await this.clearViewportForEnd();
+      this.publishStatus();
+    });
   }
 
   /**

@@ -20,10 +20,12 @@ import Docker from "dockerode";
 import { eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import WebSocket from "ws";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { EventStore } from "../../agents/event-store.ts";
-import { makeTestApp, runtimeOf } from "../../test/helpers.ts";
+import { makeTestApp, runtimeOf, signUp, TEST_ORIGIN } from "../../test/helpers.ts";
 import { asRunning } from "../../test/running.ts";
+import { ViewportStore } from "../../viewports/store.ts";
 import { agentWorkdir } from "../../workspace/paths.ts";
 import { dockerodeClient } from "./client.ts";
 import { containerName, LABEL_AGENT_ID, READY_MARKER } from "./containers.ts";
@@ -877,6 +879,149 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     expect(now).toHaveLength(1);
     expect(now[0]?.pid).toBe(await pidFile(w));
     expect(starts(w.fake.log())).toHaveLength(2);
+  });
+});
+
+/**
+ * agent-browser's stream server as far as the relay needs it, in plain Node (the image has no `ws`), on the container's
+ * loopback only: it answers the upgrade on both ports and sends one `status` text frame (under 126 bytes, so a one-byte
+ * length) on the first; the second never does. Like a plain http-upgrade server with no `end` handler (allowHalfOpen),
+ * it keeps a socket open after the client's FIN: only a close frame (opcode 8, alone in its chunk) is answered and
+ * closes its end. A bridge whose stdin merely ends stays alive against it.
+ */
+const STATUS_SERVER = `const h=require("http"),c=require("crypto");const serve=(port,status)=>{const s=h.createServer();s.on("upgrade",(q,k)=>{const a=c.createHash("sha1").update(q.headers["sec-websocket-key"]+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");k.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: "+a+"\\r\\n\\r\\n");if(status){const p=Buffer.from(JSON.stringify({type:"status",connected:true,viewportWidth:1280,viewportHeight:720}));k.write(Buffer.concat([Buffer.from([129,p.length]),p]))}k.on("data",(d)=>{if((d[0]&15)===8)k.end(Buffer.from([136,2,3,232]))});k.on("error",()=>{})});s.listen(port,"127.0.0.1")};serve(+process.argv[1],true);serve(+process.argv[2],false)`;
+/** The stream ports inside the container: its own loopback, so they can't collide with the host's. */
+const STREAM_PORT = 35031;
+const SILENT_PORT = 35032;
+
+docker("Viewport bridge (open-factory-base:dev, real exec)", { timeout: 180_000 }, () => {
+  test("the route streams status through the exec bridge; every close ends the bridge in the container; a stopped container is hibernated and never started", async () => {
+    const t = await makeTestApp({ viewportStatusTimeoutMs: 1500 });
+    const containers: string[] = [];
+    const viewers: WebSocket[] = [];
+    try {
+      const or = await signUp(t.app, { handle: "or", name: "Or Levi" });
+      const row = await t.seedAgent({ handle: "vp-box", yaml: { runtime: "docker" } });
+      const viewports = new ViewportStore(t.db, (ref) => t.app.configStore.runtimeOf(ref));
+      await viewports.upsert(row.id, { kind: "agent-browser", port: STREAM_PORT });
+      // A throwaway container under the agent's container name (its ref is fresh, so the name is unique) and its id
+      // label, running only the stream servers: the factory's own entrypoint and Claude aren't needed for the bridge.
+      const c = await dk.createContainer({
+        name: containerName(row.ref),
+        Image: IMAGE,
+        Entrypoint: ["node", "-e", STATUS_SERVER, String(STREAM_PORT), String(SILENT_PORT)],
+        Cmd: [],
+        User: "agent",
+        Labels: { "io.open-factory.test": "viewport-bridge", [LABEL_AGENT_ID]: row.id },
+      });
+      containers.push(c.id);
+      await c.start();
+      for (const port of [STREAM_PORT, SILENT_PORT])
+        await until(async () =>
+          expect(
+            (
+              await client.execRun(c.id, {
+                cmd: [
+                  "node",
+                  "-e",
+                  'require("net").connect(+process.argv[1],"127.0.0.1").on("connect",()=>process.exit(0)).on("error",()=>process.exit(1))',
+                  String(port),
+                ],
+                user: "agent",
+              })
+            ).code,
+          ).toBe(0),
+        );
+      /** Bridge processes running in the container (the counting `sh` and `grep` don't match). */
+      const bridges = async () =>
+        Number(
+          (
+            await client.execRun(c.id, {
+              cmd: ["sh", "-c", "ps -eo args | grep -c '^node -e const s=require' || true"],
+              user: "root",
+            })
+          ).stdout.trim(),
+        );
+      const noBridgeLeft = () => until(async () => expect(await bridges()).toBe(0), 10_000);
+
+      await t.app.listen({ port: 0, host: "127.0.0.1" });
+      const base = `ws://127.0.0.1:${(t.app.server.address() as AddressInfo).port}`;
+      const view = () => {
+        const msgs: { type: string; connected?: boolean; reason?: string }[] = [];
+        const ws = new WebSocket(`${base}/api/agents/${row.ref}/viewport`, {
+          headers: { cookie: or.cookie, origin: TEST_ORIGIN },
+        });
+        viewers.push(ws);
+        ws.on("message", (d) => msgs.push(JSON.parse(String(d))));
+        return { ws, msgs };
+      };
+      const sources = (msgs: { type: string }[]) => msgs.filter((m) => m.type === "source");
+
+      // A viewer closing while the container runs: its bridge exits, though the server ignores a bare FIN.
+      const live = view();
+      await until(async () =>
+        expect(sources(live.msgs)).toEqual([{ type: "source", connected: true }]),
+      );
+      expect(JSON.stringify(live.msgs)).not.toContain(String(STREAM_PORT));
+      expect(await bridges()).toBe(1);
+      live.ws.close();
+      await noBridgeLeft();
+
+      // A reconnect (a re-registration; Retry takes the same path) ends the old bridge.
+      const again = view();
+      await until(async () => expect(sources(again.msgs)).toHaveLength(1));
+      await (await runtimeOf(t.app, "vp-box"))?.viewportChanged({ kind: "agent-browser" });
+      await until(async () =>
+        expect(sources(again.msgs)).toEqual([
+          { type: "source", connected: true },
+          { type: "source", connected: true },
+        ]),
+      );
+      await until(async () => expect(await bridges()).toBe(1), 10_000);
+      again.ws.close();
+      await noBridgeLeft();
+
+      // No status in time: the upstream closes, and its bridge with it.
+      await viewports.upsert(row.id, { kind: "agent-browser", port: SILENT_PORT });
+      const silent = view();
+      await until(async () =>
+        expect(sources(silent.msgs)).toEqual([
+          { type: "source", connected: false, reason: "unreachable" },
+        ]),
+      );
+      await noBridgeLeft();
+      silent.ws.close();
+      await viewports.upsert(row.id, { kind: "agent-browser", port: STREAM_PORT });
+
+      // The container stops under the stream: the viewer is told it's hibernated, never left waiting.
+      const last = view();
+      await until(async () => expect(sources(last.msgs)).toHaveLength(1));
+      await c.kill();
+      await until(async () =>
+        expect(sources(last.msgs).at(-1)).toEqual({
+          type: "source",
+          connected: false,
+          reason: "hibernated",
+        }),
+      );
+
+      // Watching it now never starts it.
+      const later = view();
+      await until(async () =>
+        expect(sources(later.msgs)).toEqual([
+          { type: "source", connected: false, reason: "hibernated" },
+        ]),
+      );
+      expect((await c.inspect()).State.Running).toBe(false);
+    } finally {
+      for (const ws of viewers) ws.terminate();
+      for (const id of containers)
+        await dk
+          .getContainer(id)
+          .remove({ force: true })
+          .catch(() => {});
+      await t.close();
+    }
   });
 });
 

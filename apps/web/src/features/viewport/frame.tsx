@@ -41,8 +41,10 @@ function Connecting() {
 export const holdsKeys = (s: { you: string; phase: string }): boolean =>
   s.you === "driver" && (s.phase === "driving" || s.phase === "grace");
 
-/** The frame: a canvas the socket draws into. Non-live states replace the image with one plain muted
- *  line in the same box, never a frozen frame; a stopped or unreachable browser offers Retry. */
+/** The frame: a canvas the socket draws into. Non-live states replace the image with a line in the same
+ *  box, never a frozen frame: the state in ink, then a muted hint; a stopped or unreachable browser offers
+ *  Retry. A hibernated agent's doesn't: watching never starts its container, so a Retry would only say the
+ *  same, and its next registration (on its next wake) reconnects this view by itself. */
 export function Frame() {
   const { state, actions, meta } = useViewport();
   const name = agentName(meta.agent);
@@ -52,11 +54,25 @@ export function Frame() {
     reconnecting: "Reconnecting…",
     stopped: "The browser stopped",
     unreachable: "Can't reach the browser",
+    hibernated: `${name} is hibernated; its browser stopped with it.`,
   }[state.source];
   const gone = state.source === "stopped" || state.source === "unreachable";
+  // The muted second line: what brings the browser back (none while it is only connecting).
+  const driver = state.you === "driver";
+  const hint = gone
+    ? driver
+      ? `Hand back so ${name} can reopen it`
+      : `It comes back when ${name} opens its browser again`
+    : state.source === "hibernated"
+      ? driver
+        ? `Hand back so ${name} can reopen it when it wakes up`
+        : `It comes back when ${name} wakes up`
+      : null;
   const title = state.page?.title ? labelTitle(state.page.title) : "";
   const driving = state.you === "driver" && state.phase === "driving";
   const keys = holdsKeys(state);
+  // The focus ring says keys go to the browser: only while there is one (signal is for what's live).
+  const ring = keys && state.source === "live";
   // With the phone keyboard up the box fits what the screen still shows, keeping its aspect (so zoom and pan
   // map as before): narrower, centred, never taller than the room above the keyboard.
   const fit = useKeyboardFit(meta.boxRef, meta.keyboardRef);
@@ -69,7 +85,7 @@ export function Frame() {
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-roledescription is global; set only as "application".
     <div
       ref={meta.boxRef}
-      tabIndex={keys ? 0 : -1}
+      tabIndex={ring ? 0 : -1}
       role={driving ? "application" : "group"}
       aria-roledescription={driving ? "remote browser" : undefined}
       aria-describedby={driving ? keysHintId(meta.agent.ref) : undefined}
@@ -83,7 +99,7 @@ export function Frame() {
       // The ring needs `outline-solid`: `outline-none` also sets the style variable `outline-2` reads.
       // Zoomed, the canvas is scaled inside the box, which clips it. While driving, a touch on the frame is
       // the remote page's, never the app's scroll or zoom (amendment E).
-      className={`relative w-full overflow-hidden outline-none ${keys ? "focus:outline-solid focus:outline-2 focus:-outline-offset-2 focus:outline-ring" : ""} ${driving ? "touch-none select-none [-webkit-touch-callout:none]" : ""}`}
+      className={`relative w-full overflow-hidden outline-none ${ring ? "focus:outline-solid focus:outline-2 focus:-outline-offset-2 focus:outline-ring" : ""} ${driving ? "touch-none select-none [-webkit-touch-callout:none]" : ""}`}
     >
       <DesktopInput />
       <TouchInput />
@@ -97,18 +113,18 @@ export function Frame() {
       />
       {line !== null && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground">
-          {state.source === "connecting" ? <Connecting /> : <p>{line}</p>}
+          {state.source === "connecting" ? (
+            <Connecting />
+          ) : (
+            <p role="status" className={hint ? "text-foreground" : undefined}>
+              {line}
+            </p>
+          )}
+          {hint && <p className="text-muted-foreground">{hint}</p>}
           {gone && (
-            <>
-              <p>
-                {state.you === "driver"
-                  ? `Hand back so ${name} can reopen it`
-                  : `It comes back when ${name} opens its browser again`}
-              </p>
-              <Button variant="ghost" onClick={actions.retry}>
-                Retry
-              </Button>
-            </>
+            <Button variant="ghost" onClick={actions.retry}>
+              Retry
+            </Button>
           )}
         </div>
       )}

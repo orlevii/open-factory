@@ -106,11 +106,6 @@ export interface InstructionsInput {
   descriptionWrittenBy: Mentioned | null;
   /** The member-update debounce in seconds (the factory setting at this start, I9 §4.8). */
   memberUpdateSeconds: number;
-  /**
-   * The agent runs on the local runtime: only it can share a browser for now (viewport spec §3.3), so only it is told
-   * about `register_viewport` and `request_handoff` (§9).
-   */
-  localRuntime: boolean;
 }
 
 /** How a manager reads a report's `re` and `re_from`: whose request a forwarded text answers. */
@@ -355,12 +350,9 @@ export function buildInstructions(
         ]
       : ["- No projects are granted to you."]),
     "- To change code in a project, create your own git worktree under `<repo>/.worktrees/<ref>-<branch>` instead of editing the main checkout, so you never disturb the humans' or other agents' work.",
-    ...(i.localRuntime
-      ? [
-          "- Share your browser with `mcp__factory__register_viewport`, so people can watch it from your page.",
-          "- When you need a human at the browser (a login, a 2FA code), call `mcp__factory__request_handoff` and end your turn.",
-        ]
-      : []),
+    // Every agent, local or Docker (viewport spec §9).
+    "- Share your browser with `mcp__factory__register_viewport`, so people can watch it from your page.",
+    "- When you need a human at the browser (a login, a 2FA code), call `mcp__factory__request_handoff` and end your turn.",
     ...(secretNames.length
       ? [
           `- Environment variables provided to you: ${secretNames.join(", ")}. Use them; never print their values.`,

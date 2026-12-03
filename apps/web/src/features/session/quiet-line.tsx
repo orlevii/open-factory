@@ -4,7 +4,7 @@ import { UntrustedCode } from "@/components/untrusted-text";
 import { runInstant } from "@/lib/run-instant";
 
 const LINE =
-  "flex items-center gap-1.5 text-[0.8125rem] leading-[1.125rem] text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0";
+  "flex items-start gap-1.5 text-[0.8125rem] leading-[1.125rem] text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0 [&>svg]:mt-0.5";
 
 /** A 13px muted line with an optional icon; with `detail` it expands to show it in a code plate. */
 export function QuietLine({

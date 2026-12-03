@@ -204,7 +204,7 @@ The agent starts its own browser with `agent-browser`, then registers it:
 2. Read the stream port with `agent-browser stream status --json`. The port is assigned by the OS and changes with each daemon.
 3. Call `register_viewport` with kind `agent-browser` and that port. Call it again if the port changes.
 
-Don't keep the browser alive with a background shell or monitor. Those count as background work and block every takeover. `register_viewport` is refused when another live local agent already registered the same port. The tool does not probe the port: an unreachable one shows "Can't reach the browser" in the view.
+Don't keep the browser alive with a background shell or monitor. Those count as background work and block every takeover. `register_viewport` is refused for a Docker agent, while a person has the browser, and when another live local agent already registered the same port. The tool does not probe the port: an unreachable one shows "Can't reach the browser" in the view.
 
 ### Watch and take over
 
@@ -212,6 +212,7 @@ Open the agent's page and switch to the Browser view. Everyone signed in can wat
 
 - **Take over** pauses the agent: its open turn is interrupted and anything sent to it is held. You then drive the browser with mouse and keyboard.
 - **Stop and take over** appears when the agent has background tasks running. Takeover is refused while they run. This button stops them, and they can't be restarted. The agent is told you stopped them. If one of them started the browser, the browser stops too.
+- Everyone watching sees whatever the page shows while you type, so a password you type is hidden only if the page masks it.
 - **Hand back** ends the takeover. You can add a note ("logged in"), which the agent reads when it wakes. Held messages follow it.
 - The takeover also ends by itself after 10 minutes without input, or when the driver's connection has been gone for 2 minutes. The agent is told which.
 - If the factory restarts during a takeover, the takeover ends and the agent is told.

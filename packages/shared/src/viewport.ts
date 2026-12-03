@@ -87,6 +87,8 @@ export const viewportServerMessageSchema = z.discriminatedUnion("type", [
     you: z.enum(["viewer", "driver"]),
     idleAt: z.string().optional(),
     pausingFor: viewportPausingForSchema.optional(),
+    /** A Stop and take over is stopping the agent's background work (the runtime's `stopping`), while pausing. */
+    stopping: z.boolean().optional(),
     graceUntil: z.string().optional(),
     viewers: z
       .object({ count: z.number().int().nonnegative(), names: z.array(z.string()) })

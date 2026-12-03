@@ -86,6 +86,8 @@ type Driver = {
   /** The runtime reported `held`. */
   held: boolean;
   pausingFor?: TakeoverState["pausingFor"];
+  /** The runtime is stopping the agent's background work for this takeover (Stop and take over, §5.2). */
+  stopping: boolean;
   idleAt: number;
   /** The idle countdown is showing (from 9 minutes on). */
   idleWarned: boolean;
@@ -114,6 +116,9 @@ const toWireBackground = (b: TakeoverBackgroundTask[]) =>
   b.map(({ taskId, kind, description }) => ({ taskId, kind, description }));
 
 type Refused = Extract<ViewportServerMessage, { type: "refused" }>;
+
+/** The runtime is on a Stop and take over's stop path: tasks to stop, until held or refused `stop_failed`. */
+const isStopping = (state: TakeoverState) => (state.stopping?.length ?? 0) > 0;
 
 /**
  * Viewport spec §4.3: one control session per agent, in memory. It owns the driver, the idle and grace timers, the
@@ -421,6 +426,7 @@ export class ViewportSessions {
       ...(device ? { device } : {}),
       held: state.phase === "held",
       ...(state.pausingFor ? { pausingFor: state.pausingFor } : {}),
+      stopping: isStopping(state),
       idleAt: 0,
       idleWarned: false,
     };
@@ -553,12 +559,17 @@ export class ViewportSessions {
       });
   }
 
-  /** A phase change of the current takeover (pausing → held, or what it waits for) reaches every socket. */
+  /**
+   * A phase change of the current takeover (pausing → held, what it waits for, or a stop under way) reaches every
+   * socket.
+   */
   private applyState(s: Session, d: Driver, state: TakeoverState) {
     if (state.by !== mentionOf(d.user.ref)) return;
     const held = state.phase === "held";
-    if (held === d.held && state.pausingFor === d.pausingFor) return;
+    const stopping = isStopping(state);
+    if (held === d.held && state.pausingFor === d.pausingFor && stopping === d.stopping) return;
     d.held = held;
+    d.stopping = stopping;
     if (state.pausingFor) d.pausingFor = state.pausingFor;
     else delete d.pausingFor;
     this.broadcast(s);
@@ -680,6 +691,7 @@ export class ViewportSessions {
       driver: { ref: d.user.ref, name: d.user.name, since: d.since },
       you,
       ...(phase === "pausing" && d.pausingFor ? { pausingFor: d.pausingFor } : {}),
+      ...(phase === "pausing" && d.stopping ? { stopping: true } : {}),
       ...(phase === "grace" && d.graceUntil
         ? { graceUntil: new Date(d.graceUntil).toISOString() }
         : {}),

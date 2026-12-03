@@ -92,6 +92,20 @@ describe("viewport server protocol", () => {
     );
     expect(s.safeParse({ ...m, background: { tasks: [item], crons: 0 } }).success).toBe(false);
   });
+  test("control's stopping is an optional boolean", () => {
+    const m = {
+      type: "control",
+      phase: "pausing",
+      driver: { ref: "r", name: "Ada", since: "2026-12-03T00:00:00.000Z" },
+      you: "viewer",
+    };
+    expect(s.safeParse(m).success).toBe(true);
+    expect(s.safeParse({ ...m, stopping: true }).success).toBe(true);
+    expect(s.safeParse({ ...m, stopping: false }).success).toBe(true);
+    expect(s.safeParse({ ...m, stopping: "yes" }).success).toBe(false);
+    expect(s.safeParse({ ...m, stopping: 1 }).success).toBe(false);
+    expect(s.safeParse({ ...m, stopping: [{ taskId: "t1" }] }).success).toBe(false);
+  });
   test("a frame and an error parse", () => {
     expect(s.safeParse({ type: "frame", seq: 1, jpeg: "AA", width: 1, height: 2 }).success).toBe(
       true,

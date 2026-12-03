@@ -81,6 +81,7 @@ export function apply(prev: ViewportState, m: ViewportServerMessage): ViewportSt
         driver: m.driver,
         idleAt: m.idleAt,
         pausingFor: m.pausingFor,
+        stopping: m.stopping,
         graceUntil: m.graceUntil,
         viewers: m.viewers ?? { count: 0, names: [] },
       };

@@ -23,6 +23,9 @@ type Listener = (s: TakeoverState | undefined, ended?: TakeoverEnded) => void;
 type Deferred = { resolve: () => void; promise: Promise<void> };
 
 /** The runtime boundary: the takeover handshake as `AgentRuntime` exposes it, with what it was asked recorded. */
+/** What a Stop and take over is stopping, in the fake runtime. */
+const STOPPING = [{ taskId: "t1", description: "watcher" }];
+
 class FakeRuntime implements SessionRuntime {
   takeover?: TakeoverState;
   readonly listeners = new Set<Listener>();
@@ -49,8 +52,9 @@ class FakeRuntime implements SessionRuntime {
     if (this.next instanceof Error) throw this.next;
     const on = this.takeover;
     if (on && on.by === t.by && t.stopBackground && on.phase === "pausing") {
-      // The runtime upgrades in place and answers with the existing state (no event).
+      // The runtime upgrades in place and answers with the existing state, now stopping (no event).
       this.upgrades.push(t);
+      on.stopping ??= STOPPING;
       return { ...on };
     }
     if (on) throw new TakeoverRefusedError("driver_present", "taken");
@@ -60,6 +64,7 @@ class FakeRuntime implements SessionRuntime {
       since: new Date(),
       phase: this.next === "held" ? "held" : "pausing",
       ...(this.next === "pausing" ? { pausingFor: this.nextPausingFor } : {}),
+      ...(this.next === "pausing" && t.stopBackground ? { stopping: STOPPING } : {}),
       skipped: [],
     };
     this.takeover = s;
@@ -92,6 +97,7 @@ class FakeRuntime implements SessionRuntime {
     if (!this.takeover) throw new Error("no takeover");
     this.takeover.phase = "held";
     delete this.takeover.pausingFor;
+    delete this.takeover.stopping;
     this.notify();
   }
 
@@ -307,6 +313,24 @@ describe("take over", () => {
     expect(rt.begins[0]).toMatchObject({ stopBackground: true });
   });
 
+  test("a fresh Stop and take over says stopping to every socket while pausing; a plain one doesn't", async () => {
+    rt.next = "pausing";
+    const ada = await attach(ADA);
+    const bob = await attach(BOB);
+    await send(ada, { type: "take_over" });
+    expect(ada.control().stopping).toBeUndefined();
+    expect(bob.control().stopping).toBeUndefined();
+    await send(ada, { type: "hand_back" });
+
+    await send(ada, { type: "take_over", stopBackground: true });
+    expect(ada.control()).toMatchObject({ phase: "pausing", you: "driver", stopping: true });
+    expect(bob.control()).toMatchObject({ phase: "pausing", you: "viewer", stopping: true });
+    rt.hold();
+    await sessions.settled(AGENT);
+    expect(bob.control()).toMatchObject({ phase: "driving" });
+    expect(bob.control().stopping).toBeUndefined();
+  });
+
   test("a Stop and take over that failed sends refused stop_failed to the driver that asked", async () => {
     rt.next = "pausing";
     const ada = await attach(ADA);
@@ -366,6 +390,28 @@ describe("Stop and take over while pausing (upgrade)", () => {
     await sessions.settled(AGENT);
     expect(ada.control()).toMatchObject({ phase: "driving", you: "driver" });
     expect(bob.control()).toMatchObject({ phase: "driving", you: "viewer" });
+  });
+
+  test("an upgrade tells every socket the stop is under way, once, until held", async () => {
+    const { ada, bob } = await pausingForTasks();
+    expect(ada.control().stopping).toBeUndefined();
+    expect(bob.control().stopping).toBeUndefined();
+    const before = bob.of("control").length;
+    await send(ada, { type: "take_over", stopBackground: true });
+
+    expect(ada.control()).toMatchObject({ phase: "pausing", you: "driver", stopping: true });
+    expect(bob.control()).toMatchObject({ phase: "pausing", you: "viewer", stopping: true });
+    expect(bob.of("control")).toHaveLength(before + 1);
+    // A repeat is no change, so no broadcast.
+    await send(ada, { type: "take_over", stopBackground: true });
+    expect(bob.of("control")).toHaveLength(before + 1);
+
+    rt.hold();
+    await sessions.settled(AGENT);
+    for (const v of [ada, bob]) {
+      expect(v.control()).toMatchObject({ phase: "driving" });
+      expect(v.control().stopping).toBeUndefined();
+    }
   });
 
   test("a repeated upgrade changes nothing", async () => {
@@ -500,6 +546,8 @@ describe("Stop and take over while pausing (upgrade)", () => {
       driver: { ref: "adaref", since },
     });
     expect(bob.control()).toMatchObject({ phase: "pausing", you: "viewer", driver: { since } });
+    // The fresh takeover is already stopping, so the stop stays under way for every window.
+    for (const v of [ada, bob]) expect(v.control().stopping).toBe(true);
     for (const v of [ada, bob]) expect(v.of("handed_back")).toEqual([]);
 
     // A relay driver owns it: held through the events, and the new drive's idle timer hands it back.

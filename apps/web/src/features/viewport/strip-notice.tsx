@@ -1,3 +1,4 @@
+import { CircleAlert } from "lucide-react";
 import { Fragment } from "react";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { formatTime } from "@/features/session/format";
@@ -24,6 +25,16 @@ function handedBackText(
   }
 }
 
+/** The alert icon before an error line that needs acting on (designer: a stop that failed). */
+function AlertIcon() {
+  return (
+    <CircleAlert
+      aria-hidden="true"
+      className="mr-1.5 inline size-3.5 shrink-0 align-[-0.1875rem]"
+    />
+  );
+}
+
 /** The line itself; task descriptions are the agent's words, so they go through UntrustedProse. */
 function NoticeText({
   notice,
@@ -38,9 +49,16 @@ function NoticeText({
     case "driver_present":
       return <>{`${notice.holder ?? "Someone else"} took the browser first.`}</>;
     case "stop_failed":
-      if (notice.tasks.length === 0) return <>Couldn't stop its background tasks</>;
+      if (notice.tasks.length === 0)
+        return (
+          <>
+            <AlertIcon />
+            Couldn't stop its background tasks
+          </>
+        );
       return (
         <>
+          <AlertIcon />
           {"Couldn't stop "}
           {notice.tasks.map((t, i) => (
             <Fragment key={t.taskId}>

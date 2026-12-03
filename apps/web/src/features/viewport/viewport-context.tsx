@@ -56,6 +56,8 @@ export type ViewportState = {
   driver: { ref: string; name: string; since: string } | null;
   idleAt?: string;
   pausingFor?: z.infer<typeof viewportPausingForSchema>;
+  /** The server says a Stop and take over is stopping the agent's background work (while pausing). */
+  stopping?: boolean;
   graceUntil?: string;
   viewers: { count: number; names: string[] };
   page?: { url: string; title: string };

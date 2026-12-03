@@ -63,14 +63,17 @@ export function stripVariant(
 
 const toSelfRef = (s: { user: { ref: string } } | null) => s?.user.ref;
 
-/** This window confirmed a Stop and take over: `sawPausing` once its takeover was seen pausing, and the
- *  notice showing when it was sent (a newer one may be its answer). */
-type StopAsked = { sawPausing: boolean; noticeId?: number };
+/** This window confirmed a Stop and take over: `sawPausing` once its takeover was seen pausing, the
+ *  notice showing when it was sent (a newer one may be its answer), and when (the clock's start until a
+ *  takeover sent from watching has its own `since`). */
+type StopAsked = { sawPausing: boolean; noticeId?: number; at: string };
 
 /**
- * The stop-requested latch for one drive: it holds while the takeover it asked for is pausing (or, sent
- * from watching, until it is), and clears on any other phase, a `stop_failed` or another answer while
- * not pausing, or once the live summary lists no task.
+ * The stop-requested latch: it only bridges the gap between this window's confirm and the server's
+ * `control{stopping: true}`, which then drives the line for every window. It holds while the takeover it
+ * asked for is pausing (or, sent from watching, until it is), and clears once the server says stopping,
+ * on any other phase, a `stop_failed` or another answer while not pausing, once the live summary lists
+ * no task, or on Cancel.
  */
 function nextStopAsked(
   asked: StopAsked | null,
@@ -81,6 +84,7 @@ function nextStopAsked(
   const pausing = state.you === "driver" && state.phase === "pausing";
   const notice = state.notice && state.notice.id !== asked.noticeId ? state.notice : undefined;
   if (liveTasks === 0 || notice?.kind === "stop_failed") return null;
+  if (pausing && state.stopping) return null;
   if (pausing) return asked.sawPausing ? asked : { ...asked, sawPausing: true };
   if (asked.sawPausing || state.phase !== "watching" || notice) return null;
   return asked;
@@ -92,7 +96,7 @@ function nextStopAsked(
  * transient notice line (a refusal, a race, a moved drive or a hand-back).
  */
 export function Strip() {
-  const { state, meta } = useViewport();
+  const { state, actions, meta } = useViewport();
   const selfRef = useQuery({ ...sessionQueryOptions, select: toSelfRef }).data;
   const [handingBack, setHandingBack] = useState(false);
   const [stopFrom, setStopFrom] = useState<StopFrom | null>(null);
@@ -108,10 +112,19 @@ export function Strip() {
   if (nextAsked !== stopAsked) setStopAsked(nextAsked);
   const noticeId = state.notice?.id;
   const stopConfirmed = useCallback(
-    () => setStopAsked({ sawPausing: false, noticeId }),
+    () => setStopAsked({ sawPausing: false, noticeId, at: new Date().toISOString() }),
     [noticeId],
   );
-  const variant = stripVariant(state, selfRef, handingBack);
+  const plain = stripVariant(state, selfRef, handingBack);
+  // Sent from watching: the stop under way shows from the moment the confirm closes, before the server's
+  // control, with this window's own clock.
+  const variant: StripVariant =
+    plain.kind === "watching" && nextAsked ? { kind: "pausing", since: nextAsked.at } : plain;
+  const stopping = variant.kind === "pausing" && (state.stopping === true || nextAsked !== null);
+  const cancel = useCallback(() => {
+    setStopAsked(null);
+    actions.handBack();
+  }, [actions]);
   // A cancelled note gives focus back to Hand back.
   const handBackRef = useCallback((el: HTMLButtonElement | null) => {
     if (el && returnFocus.current) {
@@ -130,8 +143,10 @@ export function Strip() {
     setHandingBack(false);
     boxRef.current?.focus();
   }, [boxRef]);
-  // The Stop confirm may close because its trigger went away (held, ended, tasks done): focus goes to
-  // the frame while driving, else to the strip's primary action.
+  // The Stop confirm's trigger may be gone when it closes: it closed itself (held, ended, tasks done), or
+  // it was confirmed and the stop under way hides Stop and take over… (from watching, the strip shows
+  // the stop line at once). Focus goes to the frame while driving, else to the strip's first action:
+  // after a confirm that is Cancel (the hidden button's place is no button).
   const stopClosedFocus = (e: Event) => {
     e.preventDefault();
     const primary = sectionRef.current?.querySelector<HTMLElement>("[data-strip-primary] button");
@@ -150,7 +165,8 @@ export function Strip() {
         onNoteSent={noteSent}
         handBackRef={handBackRef}
         onStop={setStopFrom}
-        stopping={stopAsked !== null}
+        stopping={stopping}
+        onCancel={cancel}
       />
       <StopConfirm
         from={stopFrom}
@@ -171,10 +187,14 @@ function StripBody({
   handBackRef,
   onStop,
   stopping,
+  onCancel,
 }: {
   variant: StripVariant;
-  /** This window asked to stop the agent's background work for its takeover. */
+  /** A Stop and take over is stopping the agent's background work: the server says so, or this window
+   *  has just confirmed one. */
   stopping: boolean;
+  /** Cancel while pausing: hands back (a cancel) and drops the stop-requested latch. */
+  onCancel(): void;
   /** Opens the Stop confirm. */
   onStop(from: StopFrom): void;
   onHandBack(): void;
@@ -193,7 +213,12 @@ function StripBody({
       return <StripDriveHere />;
     case "pausing":
       return (
-        <StripPausing since={variant.since} stopping={stopping} onStop={() => onStop("pausing")} />
+        <StripPausing
+          since={variant.since}
+          stopping={stopping}
+          onStop={() => onStop("pausing")}
+          onCancel={onCancel}
+        />
       );
     case "driving":
       return <StripDriving onHandBack={onHandBack} handBackRef={handBackRef} />;

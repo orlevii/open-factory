@@ -2,7 +2,7 @@ import type { ReactNode, Ref } from "react";
 import { useEffect, useId, useState } from "react";
 import { StatusMark } from "@/components/agent-avatar";
 import { HumanAvatar } from "@/components/human-avatar";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import { formatTime } from "@/features/session/format";
@@ -18,9 +18,14 @@ import { ZoomToggle } from "./zoom-toggle";
  *  · <agent>'s background work is still running". */
 export const PAUSING_FOR_TASKS = "background work is still running";
 
-/** The pausing line once this window asked to stop the agent's background work (provisional copy,
- *  pending the designer): it replaces "Pausing <agent>… its background work is still running". */
-export const STOPPING_TASKS = (agent: string) => `Stopping ${agent}'s background work…`;
+/** A Stop and take over is stopping the agent's background work (designer's copy, spec §8.2): the
+ *  driver reads "Pausing <agent>… stopping its background work", viewers "<name> is taking over ·
+ *  stopping <agent>'s background work". */
+export const STOPPING_TASKS = {
+  driver: (agent: string) => `Pausing ${agent}… stopping its background work`,
+  viewer: (name: string, agent: string) =>
+    `${name} is taking over · stopping ${agent}'s background work`,
+};
 
 /** What a takeover waits for while `pausing`, after "Pausing <agent>…" (design 4). */
 export const PAUSING_REASON: Record<NonNullable<ViewportState["pausingFor"]>, string> = {
@@ -86,10 +91,12 @@ function Primary({ children }: { children?: ReactNode }) {
 
 /** Watching: "Live" as a still 6px signal dot (never pulsing), and Take over. When the agent's live
  *  summary already lists background work, Take over opens the Stop confirm directly (`onStop`); the
- *  server's `background_work` refusal stays the guard. */
+ *  server's `background_work` refusal stays the guard. Right after a `stop_failed` (its notice still
+ *  showing) it reads Stop and take over…: the stop can be tried again (designer). */
 export function StripWatching({ onStop }: { onStop(): void }) {
   const { state, actions, meta } = useViewport();
   const tasks = useLiveTasks(meta.agent.ref);
+  const retry = tasks.length > 0 && state.notice?.kind === "stop_failed";
   return (
     <>
       <Status>
@@ -102,7 +109,7 @@ export function StripWatching({ onStop }: { onStop(): void }) {
       </Status>
       <Primary>
         <Button onClick={() => (tasks.length > 0 ? onStop() : actions.takeOver())}>
-          Take over
+          {retry ? "Stop and take over…" : "Take over"}
         </Button>
       </Primary>
     </>
@@ -128,8 +135,8 @@ export function StripOtherDriver({ driver }: { driver: NonNullable<ViewportState
   );
 }
 
-/** Someone else is taking over. Waiting on the agent's background work, there is nothing to press
- *  (designer); otherwise Take over stays in its slot, held. */
+/** Someone else is taking over. Waiting on the agent's background work, or stopping it (the server's
+ *  `stopping`), there is nothing to press (designer); otherwise Take over stays in its slot, held. */
 export function StripOtherPausing({
   driver,
   pausingFor,
@@ -137,21 +144,24 @@ export function StripOtherPausing({
   driver: NonNullable<ViewportState["driver"]>;
   pausingFor: ViewportState["pausingFor"];
 }) {
-  const { meta } = useViewport();
+  const { state, meta } = useViewport();
   const id = useId();
   const name = agentName(meta.agent);
   const tasks = pausingFor === "tasks";
+  const stopping = state.stopping === true;
   return (
     <>
       <Status>
         <HumanAvatar name={driver.name} />
         <span id={id}>
-          {tasks
-            ? `${driver.name} is taking over · ${name}'s ${PAUSING_FOR_TASKS}`
-            : `${driver.name} is taking over · pausing ${name}…`}
+          {stopping
+            ? STOPPING_TASKS.viewer(driver.name, name)
+            : tasks
+              ? `${driver.name} is taking over · ${name}'s ${PAUSING_FOR_TASKS}`
+              : `${driver.name} is taking over · pausing ${name}…`}
         </span>
       </Status>
-      <Primary>{!tasks && <HeldTakeOver reason={id} />}</Primary>
+      <Primary>{!tasks && !stopping && <HeldTakeOver reason={id} />}</Primary>
     </>
   );
 }
@@ -173,27 +183,30 @@ export function StripDriveHere() {
 
 /** Pausing: what the takeover waits for, the elapsed time after 10 s, and Cancel (design 4). Held by
  *  the agent's background work (`tasks`), the primary slot offers Stop and take over… (designer) while
- *  the live summary lists a task; it opens the Stop confirm (`onStop`). Once this window asked for the
- *  stop (`stopping`), the line says so and the stop isn't offered again. */
+ *  the live summary lists a task; it opens the Stop confirm (`onStop`). While the stop is under way
+ *  (`stopping`: the server's flag, or this window's confirm before it arrives) the line says so, and
+ *  the button's place stays, empty, so Cancel doesn't move. */
 export function StripPausing({
   since,
   stopping,
   onStop,
+  onCancel,
 }: {
+  /** When the takeover began (the first Take over), for the elapsed time. */
   since: string;
   stopping: boolean;
   onStop(): void;
+  onCancel(): void;
 }) {
-  const { state, actions, meta } = useViewport();
+  const { state, meta } = useViewport();
   const tasks = useLiveTasks(meta.agent.ref);
-  const forTasks = state.pausingFor === "tasks";
-  const stoppable = forTasks && !stopping && tasks.length > 0;
+  const stoppable = state.pausingFor === "tasks" && !stopping && tasks.length > 0;
   const now = useNow(1_000);
   const elapsed = now - Date.parse(since);
   const name = agentName(meta.agent);
   const reason = state.pausingFor ? ` ${PAUSING_REASON[state.pausingFor]}` : "";
   const time = elapsed >= ELAPSED_FROM_MS ? ` · ${minSec(Math.floor(elapsed / 1000))}` : "";
-  const line = forTasks && stopping ? STOPPING_TASKS(name) : `Pausing ${name}…${reason}`;
+  const line = stopping ? STOPPING_TASKS.driver(name) : `Pausing ${name}…${reason}`;
   return (
     <>
       <Status>
@@ -202,7 +215,16 @@ export function StripPausing({
       </Status>
       <Primary>
         {stoppable && <Button onClick={onStop}>Stop and take over…</Button>}
-        <Button variant="ghost" onClick={() => actions.handBack()}>
+        {stopping && (
+          <span
+            aria-hidden="true"
+            data-strip-placeholder=""
+            className={buttonVariants({ className: "invisible" })}
+          >
+            Stop and take over…
+          </span>
+        )}
+        <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
       </Primary>

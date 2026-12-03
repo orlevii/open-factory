@@ -4,6 +4,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { installInputModality } from "./lib/input-modality";
 import { createQueryClient } from "./lib/query-client";
+import { registerServiceWorker } from "./lib/service-worker";
 import { initTheme } from "./lib/theme";
 import { createAppRouter } from "./router";
 import "./styles.css";
@@ -23,3 +24,5 @@ createRoot(root).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+registerServiceWorker();

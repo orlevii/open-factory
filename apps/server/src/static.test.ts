@@ -9,6 +9,9 @@ beforeAll(async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "of-web-"));
   writeFileSync(path.join(dir, "index.html"), "<!doctype html><div id=app></div>");
   writeFileSync(path.join(dir, "app.js"), "console.log(1)");
+  writeFileSync(path.join(dir, "sw.js"), "self.skipWaiting()");
+  writeFileSync(path.join(dir, "offline.html"), "<!doctype html><p>offline</p>");
+  writeFileSync(path.join(dir, "manifest.webmanifest"), "{}");
   t = await makeTestApp({ webRoot: dir });
 });
 afterAll(async () => {
@@ -41,4 +44,18 @@ test("HEAD on an app route is served like GET, without a body", async () => {
   expect(res.body).toBe("");
   const api = await t.app.inject({ method: "HEAD", url: "/api/missing" });
   expect(api.statusCode).toBe(404);
+});
+
+test("the service worker and the offline page are served with no-cache, so a deploy is picked up at once", async () => {
+  const sw = await t.app.inject({ url: "/sw.js" });
+  expect(sw.statusCode).toBe(200);
+  expect(sw.headers["cache-control"]).toBe("no-cache");
+  expect(sw.headers["content-type"]).toMatch(/^text\/javascript/);
+  const offline = await t.app.inject({ url: "/offline.html" });
+  expect(offline.headers["cache-control"]).toBe("no-cache");
+});
+
+test("the manifest is served as application/manifest+json", async () => {
+  const res = await t.app.inject({ url: "/manifest.webmanifest" });
+  expect(res.headers["content-type"]).toMatch(/^application\/manifest\+json/);
 });

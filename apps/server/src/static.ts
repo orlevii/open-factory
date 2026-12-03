@@ -19,7 +19,19 @@ export async function registerStatic(
     app.setNotFoundHandler((_req, reply) => reply.code(404).send(notFoundBody));
     return false;
   }
-  await app.register(fastifyStatic, { root: webRoot, wildcard: false });
+  await app.register(fastifyStatic, {
+    root: webRoot,
+    wildcard: false,
+    setHeaders(res, filePath) {
+      const name = path.basename(filePath);
+      // Revalidate on every load so a deploy is picked up at once (the service worker
+      // update check and the app shell must never be served stale).
+      if (name === "sw.js" || name === "offline.html" || name === "index.html")
+        res.header("cache-control", "no-cache");
+      if (name === "sw.js") res.header("content-type", "text/javascript; charset=utf-8");
+      if (name.endsWith(".webmanifest")) res.header("content-type", "application/manifest+json");
+    },
+  });
   app.setNotFoundHandler((request, reply) => {
     if ((request.method === "GET" || request.method === "HEAD") && !isApiPath(request.url))
       return reply.sendFile("index.html");

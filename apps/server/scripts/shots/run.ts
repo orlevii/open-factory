@@ -38,6 +38,10 @@ interface Shot {
   waitFor?: string;
   /** Viewport height; default 900 (1280) / 800 (375), the same for every shot. */
   height?: number;
+  /** Widths to capture this shot at; default both (1280 and 375). */
+  widths?: number[];
+  /** HTTP statuses this shot expects (a signed-out 401, a missing item's 404); any other 4xx/5xx still fails it. */
+  allowHttp?: number[];
 }
 interface Capture {
   /** The seed: runs once after sign-up, before any shot. */
@@ -292,6 +296,7 @@ async function main() {
       }, theme);
       await ctx.clock.install({ time: virtualNow() });
       for (const shot of capture.shots) {
+        if (shot.widths && !shot.widths.includes(width)) continue;
         const tag = `${shot.name} [${variant}]`;
         let clockOffset = 0; // browser clock moved by this shot's { clock } steps
         const page = await ctx.newPage();
@@ -302,7 +307,8 @@ async function main() {
             problems.push(`console error: ${m.text().slice(0, 200)}`);
         });
         page.on("response", (r) => {
-          if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${new URL(r.url()).pathname}`);
+          if (r.status() >= 400 && !shot.allowHttp?.includes(r.status()))
+            problems.push(`HTTP ${r.status()} ${new URL(r.url()).pathname}`);
         });
         page.on("pageerror", (e) => problems.push(`page error: ${e.message.slice(0, 200)}`));
         try {

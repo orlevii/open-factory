@@ -664,7 +664,7 @@ export function AgentDetails({
   const canConfigure = !isTerminated(agent);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+      <div className="flex h-[calc(3rem_+_env(safe-area-inset-top))] shrink-0 items-center justify-between gap-2 border-b border-border px-4 pt-[env(safe-area-inset-top)]">
         <h2 className="text-sm font-medium">Agent details</h2>
         {onClose && (
           <Button variant="ghost" size="icon-sm" aria-label="Close agent details" onClick={onClose}>

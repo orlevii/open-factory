@@ -90,7 +90,7 @@ function stampPair(contentEl: HTMLElement | null | undefined) {
 
 const WIDTH = { sheet: "w-[min(30rem,100%)]", panel: "w-[min(20rem,100%)]" } as const;
 const STACKED_WIDTH = "w-[min(27rem,100%)]";
-const INSET = { full: "inset-y-0", "below-header": "top-12 bottom-0" } as const;
+const INSET = { full: "inset-y-0", "below-header": "top-[calc(3rem_+_env(safe-area-inset-top))] bottom-0" } as const;
 
 /** Travels 100% of its width with no panel fade; under reduced motion it fades instead (the global
  *  reduced-motion rule zeroes the slide). No shadow: the scrim and the edge rule separate it. */
@@ -185,6 +185,11 @@ function SheetContent({
           "motion-reduce:data-open:fade-in-0 motion-reduce:data-closed:fade-out-0",
           "[@media(max-height:30rem)]:overflow-y-auto",
           INSET[inset],
+          // A right sheet in standalone runs under the status bar (full height) and the home indicator. A
+          // below-header sheet starts under the header, whose height already includes the top inset (see INSET),
+          // so only inset="full" needs its own top padding.
+          inset === "full" && "pt-[env(safe-area-inset-top)]",
+          "pb-[env(safe-area-inset-bottom)]",
           stacked ? STACKED_WIDTH : WIDTH[width],
           className,
         )}

@@ -89,7 +89,7 @@ agent:  agent-browser open https://x.com     → relay /browser (token ok) → B
                                                → controller attached: UA-CH on every target, Fetch document rewrite
 anyone: Agent page → Browser view            → live frames of the foreground tab, tab strip, address bar (read-only)
 agent:  request_handoff(to: Or, "Log in to X") → Inbox item + push to Or (or the same item updated if one is open)
-Or:     Take over                            → relay cut (agent sockets closed, new upgrades 503); agent paused as in Viewports
+Or:     Take over                            → relay cut (agent sockets closed, new upgrades 423 Locked); agent paused as in Viewports
 Or:     switches tab, types in the address bar, pastes the password (⌘V / Paste), 2FA
 Or:     Hand back ("logged in")              → cut lifted; held deliveries flow; agent wakes; agent-browser reconnects on its next command
 agent:  hibernates                           → Browser.close (cookies flushed), container stops; tabs come back on the next start
@@ -108,7 +108,7 @@ A separate image with its own Dockerfile (D-T3). It is **not** built `FROM` `bas
   - `tinyproxy` (the proxy helper, §10);
   - `ca-certificates`, `tini`.
 - **Not in it:** node, agent-browser, Playwright, any automation tooling.
-- **User:** `browser` (uid 1000 in the image), for running it by hand. The factory runs the container as the host factory user's uid:gid with every capability dropped (§4.4, T23), with `HOME=/tmp/home`. No passwd entry is needed. PR 1's smoke test runs it as an arbitrary uid with no passwd entry (and as uid 501, Mac-style), and the result is written here.
+- **User:** no user is created in the image. The factory runs the container as the host factory user's uid:gid with every capability dropped (§4.4, T23), with `HOME=/tmp/home`. No passwd entry is needed. PR 1's smoke test runs it as an arbitrary uid with no passwd entry (and as uid 501, Mac-style), and the result is written here.
 - **Launcher** (`images/browser/launch.sh`, the entrypoint after `tini`):
   1. Clear stale locks: `$PROFILE/Singleton*`, `/tmp/.X99-lock`, `/tmp/.X11-unix/X99`. The container's `/tmp` survives a stop and start.
   2. Start `Xvfb :99 -screen 0 1280x800x24 -nolisten tcp` and wait for its socket, never by grepping a log.
@@ -183,7 +183,7 @@ interface BrowserManager {
   - a person's Take over (`why: "takeover"`, P11).
 
   Watching never starts it (P11). `ensureAwake` creates the container when none exists. It recreates one whose spec hash differs, but only while stopped (§4.6). Otherwise it starts the existing one, waits for the forwarder to answer `/json/version` (polling every 50 ms, bounded at 4 s; F4: agent-browser waits about 5 s on the upgrade), then attaches the controller (§5) and resolves. Concurrent callers share one start.
-- **Measured** (F5, no image pull): `docker run` → CDP ready 1.33 s; `docker start` → ready 0.66 s. A first start with the image missing pulls it first: the relay refuses the agent with 503 and starts the pull in the background, so the agent's next try connects (the docs say the first use can take a minute). A Take over waits for the pull instead (§7.3).
+- **Measured** (F5, no image pull): `docker run` → CDP ready 1.33 s; `docker start` → ready 0.66 s. A first start with the image missing pulls it first: the relay answers the agent 504 and starts the pull in the background, so the agent's next try connects (the docs say the first use can take a minute). A Take over waits for the pull instead (§7.3).
 - **Staying up:** the browser is held awake while any of these hold:
   - the agent is awake: a process, or a start in flight;
   - a takeover is active (pausing or held), including a takeover of a hibernated agent (P11);
@@ -238,11 +238,11 @@ Labels:       browser-of, spec-hash, image-id
 
 ### 4.5 Supported setups (T22, T23)
 
-- **Supported:** rootful Docker on Linux, and Docker Desktop. The docs list only setups someone has actually checked: Linux (CI and this host) and, if PR 2's Mac check runs, Docker Desktop for Mac. Docker Desktop for Windows is "expected to work, unverified".
+- **Supported:** rootful Docker on Linux, and Docker Desktop. The docs and this spec say "unverified", not "supported", for any check not run (Docker Desktop for Mac, iPhone, Android). The docs list as supported only setups someone has actually checked: Linux (CI and this host) and, if PR 2's Mac check runs, Docker Desktop for Mac. Docker Desktop for Windows is "expected to work, unverified".
 - **Not supported:** rootless Docker (the container uid maps to a subuid, so the host user couldn't delete the profile), a remote `DOCKER_HOST` (the published `127.0.0.1` port isn't on the factory's loopback), and a factory running as root (Chromium won't run as root without `--no-sandbox`).
 - **One rule in one place** (`browser/support.ts`, from `docker info` and the process uid): rootless when `SecurityOptions` contains `name=rootless`; remote when `DOCKER_HOST` isn't a local `unix://` or `npipe://` socket; root when the factory's uid is 0.
 - **On an unsupported setup** the agent still runs (side features never block the main path):
-  - the relay answers 503;
+  - the relay answers 502;
   - the agent gets one passive notice ("The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.");
   - the Browser setting shows a config issue for humans naming the reason;
   - Take over shows "Can't start the browser on this setup".
@@ -361,8 +361,9 @@ The token is 32 random bytes, written by the factory to `browser-run/token` (060
   - the listener's existing source and Origin checks;
   - `AgentTokens.verify(bearer)` and the agent not ended: otherwise 401;
   - the Browser setting on: otherwise 403 ("Turn on the Browser setting first" in the body, for logs);
-  - not cut (§6.5): otherwise 503;
-  - `BrowserManager.ensureAwake(agentId, "agent")`: held up to 4 s; a start that fails or times out answers 503.
+  - not cut (§6.5): otherwise **423 Locked**;
+  - `BrowserManager.ensureAwake(agentId, "agent")`: held up to 4 s. Still starting (or waiting for an image pull) → **504 Gateway Timeout**. Couldn't start (a failed start, an unsupported setup §4.5, a proxy secret with a bad value §10) → **502 Bad Gateway**.
+  - **One code per meaning** (proxy review B1), all from one `relayStatus(reason)` function. agent-browser prints the status and its standard text ("HTTP error: 423 Locked", "502 Bad Gateway", "504 Gateway Timeout"; verified), so each reaches the agent, and the instructions give one line per code (§13).
 - **Then** it upgrades and opens the upstream `ws://127.0.0.1:<published>/devtools/browser/<id>`, with the forwarder token, `perMessageDeflate: false` and the browser id from `/json/version`. Messages pass through both ways with their text/binary flag kept (HANDOFF: sending text as binary makes Chrome drop the connection).
 - **Payload limits:** client→upstream 16 MiB (agent-browser's `upload` sends file paths, not content, so this stays small in practice), upstream→client 256 MiB (screenshots).
 - **Content:** the relay doesn't inspect CDP. The agent has full CDP on its own browser (P1).
@@ -378,11 +379,11 @@ The token is 32 random bytes, written by the factory to `browser-run/token` (060
 
 - **When a takeover begins** (the runtime's takeover enters `pausing`; the hook is called from the same job), `BrowserManager.cut(agentId)`:
   - closes every open relay socket of the agent;
-  - makes new upgrades answer 503 until `restore(agentId)`.
+  - makes new upgrades answer 423 Locked until `restore(agentId)`.
 - **The restore** is called when the takeover ends, for any reason: hand-back, cancel, idle, disconnected, server_restart, agent_ended or `stop_failed`.
 - **Cutting at pausing**, not at held, means no agent connection is open while the person drives, even one from a turn still being interrupted.
-- **What the agent sees:** agent-browser shows only "CDP connection failed: … HTTP error: 503 Service Unavailable", whatever text the relay sends (F3). The clear error therefore comes from the factory (T7, §16 Deviations):
-  - the instructions line: "If agent-browser says 503, a person has your browser: end your turn; you'll be woken when they hand it back.";
+- **What the agent sees:** "CDP connection failed: … HTTP error: 423 Locked". agent-browser shows only the status and its standard text, whatever reason phrase or body the relay sends (F3). The clear error therefore comes from the factory (T7, §16 Deviations):
+  - the instructions line: "If agent-browser says 423 Locked, a person has your browser: end your turn; you'll be woken when they hand it back.";
   - the hand-back notice, as in Viewports.
 
   After the restore, agent-browser reconnects by itself on its next command (F3: 38 ms).
@@ -723,7 +724,7 @@ browser:
 - **Applying:** a change to `browser` is a restart-class change through the existing config restart (P2). The restart:
   - adds or removes the two environment variables (§6.1);
   - removes the browser container when turned off (§4.6);
-  - on a proxy change, removes the container so the next start writes the new `proxy.conf` (the spec hash covers the proxy, §4.4).
+  - on a proxy change, a graceful sleep: every start rewrites `proxy.conf`, and the spec hash recreates the container when the proxy's type changes (§4.4). One mechanism; `remove` is only for the setting off and an ended agent.
 - **Profiles:** as with `image`, a profile's `browser` block is copied into the agent's agent.yaml when the agent is created or spawned from it (`profile-copy.ts`); nothing is inherited at read time. Editing a profile later changes no existing agent.
 - **The agent-browser check** (C4, T19), for local agents with the setting on, at session start:
   - `agent-browser --version` on the host is compared with `images/base/agent-browser-version`.
@@ -755,6 +756,8 @@ browser:
 - **Browser traffic only.** The agent's own traffic is not proxied.
 - **Who can read it:** the factory never puts it in the agent's environment. Like every factory secret, an agent allowed to edit its own `secrets:` mapping could map it (the existing model, I2 spec §5.5/§6.7). The docs say so plainly. The general question, whether agent actors should be limited to secrets a human granted, is filed as its own issue, not changed here (T21).
 - **The secret** is resolved by the factory at container start, like other secrets, and written only to `proxy.conf`. Rotating the secret applies on the browser's next start.
+- **The secrets model sees it** (proxy review B4): `secretService.usedBy` and `profiles.usingSecret` also match `browser.proxy.password`, so the Secrets page lists the agent and deleting the secret warns as for any other use.
+- **One rule for the value** (`proxyPasswordProblem`): the save-time check and `renderProxyConf` both call it. A secret rotated later to a value with `@`, a quote or whitespace fails the next start: the relay answers 502, the agent gets a `browser_start_failed` passive notice, and the Browser setting shows a config issue for humans.
 
 ## 11. Handoff changes (D-T13, P5, P6)
 
@@ -762,7 +765,7 @@ Built on Viewports §6. What changes:
 
 - **Refusals:** `request_handoff` refuses when the Browser setting is off: "Turn on the Browser setting first: a human can do it in your settings." (P5). The "register your browser first" refusal and the local-only and runtime checks are gone.
 - **One open request, one Inbox item.** A new request while one is open:
-  - **To the same person:** the open row is **updated in place** (reason, `updated_at`, `expires_at` restarted; the row id, `user_id` and `message_id` stay, so a takeover's `requestId` still points at it). The same Inbox item is updated (body and reason replaced, marked unread again for its user, `inbox_changed` published), and **no second push** is sent.
+  - **To the same person:** the open row is **updated in place** (reason, and `updated_at`, which restarts the expiry; the row id, `user_id` and `message_id` stay, so a takeover's `requestId` still points at it). The same Inbox item is updated (body and reason replaced, marked unread again for its user, `inbox_changed` published), and **no second push** is sent.
   - **To a different person:** as today (`handoffs.ts`), the old row resolves as `replaced` (its item marked read) and a new row is inserted, with a new item and a push for the new person. One person's item is never reassigned to another.
   - `handoff_requested` is appended for each request, as today.
 - **Expiry: 24 hours** after the request was made (or last updated).
@@ -774,8 +777,8 @@ Built on Viewports §6. What changes:
   - An expiry during a takeover doesn't end the takeover; the hand-back finds no open request.
 - **Data:**
   - `handoff_requests.resolution` gains `expired`;
-  - `expires_at timestamptz not null` is added;
-  - `updated_at` is added for the same-person update (the reason column is updated in place).
+  - `updated_at` is added for the same-person update (the reason column is updated in place);
+  - expiry is **derived**, not stored: `coalesce(updated_at, created_at) + HANDOFF_TTL` (24 h, one constant). The sweeper filters on the same expression; the table is tiny, so there's no index (proxy review B2).
 
   One generated migration.
 - **The Inbox row** keeps its copy. Its state reads "· Expired" when expired.
@@ -829,7 +832,9 @@ Tests check typed and pasted text appear in no event, log line or queue row, as 
 - **Workspace instructions** (`instructions.ts`), for agents with the setting on:
   - "Your browser: agent-browser is already set up to use the factory's browser (AGENT_BROWSER_CDP). Never launch another browser or pass `--headless`."
   - "Files: `upload <path>` takes any path in your workspace; downloads land in `downloads/`."
-  - "If agent-browser says 503, a person has your browser: end your turn; you'll be woken when they hand it back."
+  - "If agent-browser says 423 Locked, a person has your browser: end your turn; you'll be woken when they hand it back."
+  - "If it says 504 Gateway Timeout, your browser is starting (the first start can take a minute while it downloads): try again in a minute."
+  - "If it says 502 Bad Gateway, your browser couldn't start: a notice tells you why. Tell your human; don't retry in a loop."
   - "When you need a human at the browser (a login, 2FA, a checkbox that won't take your click), call `request_handoff` and end your turn."
 
   The `register_viewport` line is removed, and the `request_handoff` line moves under the setting.
@@ -899,11 +904,11 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
   - a token of an ended process → 401;
   - setting off → 403;
   - any HTTP path → 404;
-  - a cut → 503, and open sockets close;
+  - a cut → 423, and open sockets close;
   - restore → upgrades succeed;
   - the process ending (token revoked) closes its sockets;
   - text/binary flags pass through;
-  - a start slower than 4 s → 503;
+  - a start slower than 4 s or a pull → 504; a failed start, unsupported setup or bad proxy secret → 502;
   - no log line carries the token.
 - **Controller** (fake CDP):
   - a new target gets the override, child auto-attach and `runIfWaitingForDebugger` sent **without awaiting each other** (a fake target that never answers the override must still be resumed);
@@ -942,7 +947,7 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
   - **The Inbox:** "Updated · <time>", "Expires …" and "Expired · …".
 - **Real-browser smoke tests** (`apps/server/src/browser/*.int.test.ts`, like the Docker tests; gated by `FACTORY_BROWSER_TESTS=1` and run in CI by a `browser-int` job with Docker and the built image):
   1. a factory with one agent and the setting on: stock agent-browser connects through the relay, opens a local test page, `tab new <url>` and a click-opened popup both send the Chrome brand list in the **request header** and in JavaScript;
-  2. a cut → agent-browser fails with 503; restore → its next command works;
+  2. a cut → agent-browser fails with 423 Locked; restore → its next command works;
   3. sleep → wake: a cookie set just before `Browser.close` survives, and the two open tabs are restored;
   4. the view: frames arrive while watched and stop with no viewer; `paste` types into a test field; `navigate` loads a page;
   5. `upload <workspace path>` fills a file input; a download lands in `downloads/`;
@@ -951,10 +956,12 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
 
 ### Deviations from the task text
 
-- **The cut's "clear error"** (D-T7): agent-browser shows only "503 Service Unavailable" whatever the relay sends (F3). The clear wording is in the agent's instructions and the hand-back notice (T7).
+- **The cut's "clear error"** (D-T7): agent-browser shows only the status code and its standard text, whatever the relay sends (F3), so the cut answers 423 Locked (its own code; 504 and 502 mean starting and couldn't start). The clear wording is in the agent's instructions and the hand-back notice (T7).
 - **The profile path** (D-T5's example `<FACTORY_HOME>/agents/<ref>/browser-profile`): it lives in `<FACTORY_HOME>/state/agents/<ref>/browser-profile`, which is also next to the workspace, deleted with it, and never visible to a Docker agent (T12).
 - **"1280x800 for every browser"** (D-T9): read as the virtual screen and window. The page viewport is about 1280×715 under Chromium's toolbar.
 - **The proxy password** can't contain `@`, quotes or whitespace (tinyproxy, F10, T4b).
+- **"A new request updates the same Inbox item"** (D-T13) holds for a request to the same person. A request to a **different** person replaces the old one and gives the new person their own item and push: one person's item is never reassigned to another.
+- **Proxy types** (D-T8, "HTTP, HTTPS or SOCKS5"): `http://` and `socks5://` proxies, HTTPS sites through either; an `https://` proxy address is refused (CPO clarification 13).
 
 ## 17. Decisions rated 3 or lower
 
@@ -970,6 +977,8 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
   - The stream never resizes; the content pans locally above the keyboard.
   - Measured on real devices in PR 5.
 - **T21 (3): the proxy password follows the existing secrets model:** the factory never hands it to the agent, but an agent that can edit its own secrets mapping could map it. Documented, and the general fix is filed as its own issue.
+- **T24 (3): relay status codes:** 423 Locked for the cut, 504 while starting or downloading, 502 when the browser can't start; one instructions line each.
+- **T25 (3): a secret rotated to a bad value** fails the next start (502, a notice, a config issue); one value rule shared by the save check and the start.
 - **T19 (3): the agent-browser check never fails a start;** missing or a different version leaves a passive notice with the install hint.
 
 ## 18. Left to the builder
@@ -983,6 +992,7 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
 
 ## 19. Revisions
 
+- 2026-12-04 (plan review, proxy): relay codes 423 (cut) / 504 (starting) / 502 (couldn't start) with one instructions line each; handoff expiry derived from `updated_at`/`created_at`; the proxy secret counted by `usedBy` with one value rule at save and at start; a proxy change is a graceful sleep; no image user; two Deviations added.
 - 2026-12-04 (plan): profiles copy `browser` at create/spawn (no read-time inheritance); real-browser tests are `*.int.test.ts`; the container user's wording; `https://` proxy servers refused (CPO clarification 13).
 - 2026-12-04: design review folded in (§8 rewritten: B1–B11, N1–N13, amendments A1–A12); protocol `browser.pulling`/`reason`, `error{start_failed}`, a takeover's start waits for a pull and can be cancelled.
 - 2026-12-04: builder check folded in (base:browser removal moved to PR 4; handoff same-person update vs different-person replace; the Origin + token gate on Docker Desktop; label prefix; reserved names in `secrets:`; the listener's upgrade path). CPO clarification 12 (phone keyboard, no stream jump).

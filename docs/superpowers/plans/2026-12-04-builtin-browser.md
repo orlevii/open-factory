@@ -64,7 +64,7 @@
 2. **Two starts racing.** The agent's relay connect and a person's Take over arrive within the same second on a sleeping browser: one container start, both get the same endpoint, no "container name in use" error. → Task 2.4, test "concurrent ensureAwake from the relay and a takeover start one container".
 3. **A server restart while a handoff request is open:** the browser keeps running, the controller reattaches lazily, and the view shows Awake (not Sleeping) on the first watcher. → Task 2.6, test "boot keeps an open-request agent's running browser and the first viewer attaches".
 4. **A hostile page URL or title** (bidi overrides, 10 000-character titles, `javascript:` hrefs from redirects) reaching the tab row and the address bar. → Task 4.3 (server caps), test "tabs cuts url and title to the caps and drops entries past 50"; Task 4.7 (web), test "a title with RLO renders inside a bidi isolate and the host is shown as xn--".
-5. **An agent hammering the relay while cut** (a background script retrying every 10 ms) must stay cheap: no `ensureAwake`, no Docker calls, 503 before any upstream work. → Task 2.7, test "a cut agent's upgrades get 503 without calling ensureAwake".
+5. **An agent hammering the relay while cut** (a background script retrying every 10 ms) must stay cheap: no `ensureAwake`, no Docker calls, 423 before any upstream work. → Task 2.7, test "a cut agent's upgrades get 503 without calling ensureAwake".
 
 ---
 
@@ -97,7 +97,7 @@ Ships `ghcr.io/orlevii/open-factory/browser:*`, smoke-tested in CI, and agent-br
 - [ ] **Step 3: Write the Dockerfile** per §3.
   - `FROM debian:bookworm-slim`.
   - One apt layer for `ca-certificates tini xvfb xauth fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonts-dejavu fonts-freefont-ttf nginx-light tinyproxy`, then a separate layer for `chromium` (the ~500 MB layer, last, so font bumps don't re-download it).
-  - `useradd -m -u 1000 browser`; `mkdir -p /profile /tmp/home && chmod 1777 /profile /tmp/home`; `ENV HOME=/tmp/home DISPLAY=:99`; `EXPOSE 9410`; `ENTRYPOINT ["tini","--","/usr/local/bin/launch.sh"]`.
+  - no `useradd` (the container always runs as the host uid; add a user only if the arbitrary-uid smoke test shows Chromium needs one); `mkdir -p /profile /tmp/home && chmod 1777 /profile /tmp/home`; `ENV HOME=/tmp/home DISPLAY=:99`; `EXPOSE 9410`; `ENTRYPOINT ["tini","--","/usr/local/bin/launch.sh"]`.
 - [ ] **Step 4: Write `launch.sh` (POSIX sh, `set -eu`)** per §3:
   1. Remove `/profile/Singleton*`, `/tmp/.X99-lock` and `/tmp/.X11-unix/X99`.
   2. Start `Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &` and wait until `/tmp/.X11-unix/X99` exists (poll every 50 ms, give up after 5 s with exit 1).
@@ -196,7 +196,7 @@ export function normalizeBrowserUrl(input: string): { ok: true; url: string } | 
 ```
 
 - [ ] **Step 1: Write the failing tests** (`browser-config.test.ts`, `test.each`):
-  - `server` accepts `socks5://p.example.com:1080`, `http://10.0.0.2:3128` and `https://p.example.com:443`.
+  - `server` accepts `socks5://p.example.com:1080` and `http://10.0.0.2:3128`; `https://p.example.com:443` is refused with "Use http:// or socks5:// for now" (CPO clarification 13).
   - It refuses, each with its message: `ftp://x:1` → "Use http:// or socks5://"; `https://x:1` → "Use http:// or socks5:// for now"; `socks5://x` → "Add a port, like :1080"; `http://u:p@x:1` → "Put the username in its own field"; `http://x:1/path` and `http://x:1?q` → "Remove the path".
   - `username` refuses `a@b`, `a:b`, `a b`, `a"b` → "No @, :, quotes or spaces".
   - `proxyPasswordValueOk("p@ss")` is false, `("s3:cr#t!")` true, `("a b")` false.
@@ -287,7 +287,7 @@ export function browserCreateOptions(i: { ref: string; agentId: string; imageId:
 export type BrowserState = "off" | "unsupported" | "sleeping" | "starting" | "awake" | "unreachable";
 export type BrowserEndpoint = { port: number; token: string; wsPath: string /* /devtools/browser/<id> */ };
 export type SleepReason = "hibernated" | "takeover_ended" | "request_resolved" | "shutdown" | "boot";
-export type RemoveReason = "ended" | "setting_off" | "proxy_changed" | "boot";
+export type RemoveReason = "ended" | "setting_off" | "boot";
 export interface BrowserHolds { agentAwake(agentId: string): boolean; takenOver(agentId: string): boolean; requestOpen(agentId: string): boolean; }
 export class BrowserManager {
   constructor(d: { docker: DockerClient; config: Pick<Config,"factoryHome"|"browserImage"|"factoryTimezone">; uid: number; gid: number; holds: BrowserHolds; agentOf(agentId: string): Promise<{ ref: string; workdir: string; browser: BrowserConfig } | undefined>; secrets: { valueOf(name: string): Promise<string | undefined> }; log: FastifyBaseLogger; clock?: SessionClock; startBoundMs?: number /* 4000 */ });
@@ -417,11 +417,13 @@ export const UPSTREAM_MAX_PAYLOAD = 256 * 1024 * 1024;
   - "the Browser setting off gets 403";
   - "GET /browser without an upgrade and GET /json/version get 404";
   - "a request with an Origin header is refused 403 before the token check";
-  - "a cut agent's upgrades get 503 without calling ensureAwake" (Review Focus 5);
+  - "a cut agent's upgrades get 423 Locked without calling ensureAwake" (Review Focus 5);
   - "cut closes the agent's open relay sockets; restore lets the next upgrade through";
   - "the process ending (token revoked) closes its sockets";
   - "text and binary frames pass through with their flag";
-  - "a start slower than 4 s answers 503";
+  - "a start slower than 4 s, or waiting for an image pull, answers 504";
+  - "a failed start, an unsupported setup and a proxy secret with a bad value answer 502";
+  - each status code is from one `relayStatus(reason)` function (spec §6.4).
   - "no log line contains the token" (capture the logger stream, as `helpers.ts` `logStream` does).
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.** The source and Origin checks reuse the listener's hooks' logic (exported `allowed`); the token is `bearer(req.headers.authorization)` → `tokens.verify`. Then `manager.ensureAwake(agentId, "agent")` → `wss.handleUpgrade` → upstream `ws://127.0.0.1:<port><wsPath>` with `Authorization: Bearer <forwarder token>`. Pipe both ways with `{ binary: isBinary }`.
@@ -452,7 +454,7 @@ export const agentBrowserNotice = (r: { found?: string }, pin: string) =>
   - "a missing agent-browser starts the agent and queues one passive notice with the install hint" (T19, never fails the start);
   - "a different version starts and queues the notice naming both versions";
   - "the matching version queues nothing";
-  - "instructions with browser on include the 503 line and the upload/downloads line".
+  - "instructions with browser on include the 423, 504 and 502 lines and the upload/downloads line".
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.** The check runs only for local agents with the setting on, before launch, and queues the notice through the existing passive-notice path.
 - [ ] **Step 4: Run.** Expected: PASS.
@@ -467,7 +469,7 @@ export const agentBrowserNotice = (r: { found?: string }, pin: string) =>
 
 - [ ] **Step 1: Write the tests** (§16 items 2, 3 and 5 now; 1, 4 and 6 in PRs 3–4):
   - "stock agent-browser connects through the relay and opens the test page";
-  - "a cut makes agent-browser fail with 503, and after restore its next command works";
+  - "a cut makes agent-browser fail with 423 Locked, and after restore its next command works";
   - "sleep → wake keeps a cookie set just before Browser.close, and restores both open tabs" — **verify item (T8): also after `docker stop`** (a second case). If the restore after `docker stop` is partial, write the observed result into spec §5.5 (accepted by spec);
   - "upload <workspace path> fills a file input; a download lands in downloads/".
 - [ ] **Step 2: Run** locally with the env flags. Expected: PASS. Push; check `browser-int` is green in CI.
@@ -535,24 +537,28 @@ export function brandHeader(list: {brand:string;version:string}[]): string;     
 
 **Files:**
 - Create: `apps/server/src/browser/proxy-conf.ts`
-- Modify: `apps/server/src/browser/manager.ts` (write `proxy.conf`, pass `proxy.type` to the spec), `apps/server/src/agents/config-service.ts` (the save-time secret value check, `PROXY_PASSWORD_REFUSED`, on the password path), the config restart path (a proxy change → `remove(…, "proxy_changed")`)
+- Modify: `apps/server/src/browser/manager.ts` (write `proxy.conf`, pass `proxy.type` to the spec), `apps/server/src/agents/config-service.ts` (the save-time secret value check, `PROXY_PASSWORD_REFUSED`, on the password path), the config restart path (a proxy change → a graceful `sleep`: every start rewrites `proxy.conf`, and the spec hash recreates the container when the proxy's type changes; one mechanism)
 - Test: `apps/server/src/browser/proxy-conf.test.ts`, `apps/server/src/agents/config-service.db.test.ts`, `apps/server/src/browser/browser.int.test.ts`
 
 **Interfaces:**
 - Produces:
 ```ts
-export function renderProxyConf(p: { scheme: "http" | "https" | "socks5"; host: string; port: number; username?: string; password?: string }): string;
+export function renderProxyConf(p: { scheme: "http" | "socks5"; host: string; port: number; username?: string; password?: string }): string;
+/** The one rule for a proxy password value (`@`, quotes, whitespace refused); the save-time check and renderProxyConf both call it. */
+export function proxyPasswordProblem(value: string): string | undefined;
 ```
 
 - [ ] **Step 1: Write the failing tests:**
   - "renderProxyConf writes Port 8118, Listen 127.0.0.1, and `upstream socks5 alice:s3:cr#t@p.example.com:1080`";
   - "no credentials → `upstream http p:3128`";
-  - "a password with @ throws PROXY_PASSWORD_REFUSED";
+  - "a password with @ throws PROXY_PASSWORD_REFUSED" (through `proxyPasswordProblem`);
+  - "a secret rotated to a value with @ after saving: the next start fails with relay 502, a `browser_start_failed` passive notice, and a config issue on browser.proxy.password";
+  - "secretService.usedBy and profiles.usingSecret list an agent and a profile whose browser.proxy.password names the secret; deleting it warns as for other uses" (proxy review B4).
   - "saving a proxy whose secret value has @ is refused on browser.proxy.password with 'This secret has @, quotes or spaces'";
   - "proxy.conf is 0600 and the password appears in no log line and in no container env or Cmd" (inspect the fake create options).
   - `https://` servers: tinyproxy's `upstream http` doesn't speak TLS to the parent. Refused at save with "Use http:// or socks5:// for now" (CPO clarification 13: v1 is `http://` and `socks5://` only; no gost).
 - [ ] **Step 2: Run, implement, run.** Expected: FAIL, then PASS.
-- [ ] **Step 3: Verify items (§10)** in `browser.int.test.ts` (§16 item 6): a SOCKS5-with-password test proxy (`microsocks` in a sidecar container on the browser network) →
+- [ ] **Step 3: Verify items (§10)** in `browser.int.test.ts` (§16 item 6): a SOCKS5-with-password test proxy (`microsocks` in a container on **its own** network, published on the host and reached through the browser network's gateway, as the test pages are: the browser network has inter-container traffic off, and a user's proxy is outside it anyway) →
   - the test page's echoed client address is the proxy container's;
   - `docker top` and `/proc/*/cmdline` in the browser container don't contain the password;
   - `RTCPeerConnection` candidate gathering on the test page yields no host candidate;
@@ -801,10 +807,10 @@ Ships: everything for the live X check from Or's phone.
 ### Task 5.1: Handoffs, in-place update and 24 h expiry
 
 **Files:**
-- Modify: `packages/db/src/schema/agents.ts` (`handoff_requests`: `expires_at timestamptz not null`, `updated_at timestamptz`, and the resolution check gains `'expired'`); generate the migration
+- Modify: `packages/db/src/schema/agents.ts` (`handoff_requests`: `updated_at timestamptz`, and the resolution check gains `'expired'`; expiry is derived, not stored: `coalesce(updated_at, created_at) + HANDOFF_TTL`, with `HANDOFF_TTL = 24 h` one constant in `packages/shared`); generate the migration
 - Modify: `apps/server/src/viewports/handoffs.ts`:
-  - `request`: the same user → update the row (reason, `updated_at`, `expires_at = now + 24h`) and the message body in place, mark the item unread, no push; a different user → today's replace;
-  - `expireDue(now)`: resolve `expired`, mark the item read, queue the passive notice.
+  - `request`: the same user → update the row (reason, `updated_at = now`) and the message body in place, mark the item unread, no push; a different user → today's replace;
+  - `expireDue(now)`: open rows where `coalesce(updated_at, created_at) + HANDOFF_TTL <= now` (no index: the table is tiny) → resolve `expired`, mark the item read, queue the passive notice.
 - Modify: the push trigger for `handoff_requested` (skip on an update), `apps/server/src/agents/notices.ts` (`handoff_expired`: "Your request to <name> to take over your browser expired after 24 hours. Ask again if you still need it."), the scheduler tick (call `expireDue` every minute; plan call: the existing scheduler tick)
 - Modify: web Inbox pane and row (`Updated · <time>`, `Expires <clock time>`, `Expired · <time>` with no buttons, the row's "· Expired")
 - Test: `apps/server/src/mcp/tools/request-handoff.db.test.ts`, `apps/server/src/routes/inbox.test.ts`, `apps/web/src/test/…inbox…` (the existing handoff pane test file)
@@ -812,10 +818,9 @@ Ships: everything for the live X check from Or's phone.
 **Interfaces:**
 - Produces:
 ```sql
-ALTER TABLE handoff_requests ADD COLUMN expires_at timestamptz NOT NULL, ADD COLUMN updated_at timestamptz;
+ALTER TABLE handoff_requests ADD COLUMN updated_at timestamptz;
 -- check: resolution IS NULL OR resolution IN ('handed_back','replaced','agent_ended','expired')
 ```
-  (Pre-release: an existing open row has no `expires_at`, so the migration may need `DEFAULT now()` dropped after; follow `pnpm db:generate`'s output, no backfill logic.)
 
 - [ ] **Step 1: Write the failing tests:**
   - "a second request to the same person updates the same row and Inbox item, marks it unread, and sends no second push" (`FakePushSender` count stays 1);
@@ -906,7 +911,7 @@ export function useKeyboardLift(): { liftY: number }; // recomputes on focus{edi
 ### Task 5.6: Device checks, DESIGN.md (A6–A8) and the final docs pass
 
 - [ ] **Step 1: Verify items (§8.6), on a real iPhone and a real Android phone** (the CTO arranges the people and devices; this is part of "done means"). Each result goes into spec §19 Revisions and to the tech lead for the CPO:
-  - iPhone: the hit-test round trip (median and p90, from client-side `performance.now()` logging behind a `?debug=keyboard` query flag, plan call) and the fallback rate over 30 taps on the X login form. If over 20% of taps fall back, switch iPhone to focus-in-tap with blur (the CPO's accepted fallback).
+  - iPhone: the hit-test round trip (median and p90, from client-side `performance.now()` logging behind a temporary `?debug=keyboard` measurement flag, plan call; a follow-up deletes it once the device results are in spec §19) and the fallback rate over 30 taps on the X login form. If over 20% of taps fall back, switch iPhone to focus-in-tap with blur (the CPO's accepted fallback).
   - Android: the rate at which the activation window closed before `focus{}` arrived (design N12).
   - Both: `document.scrollingElement.scrollTop` before and after the keyboard opens. If it changed, iOS scrolled to reveal the field: move the hidden field up (top-left of the box is already the spec) and re-check.
   - Paste on a Mac (physical ⌘V), an iPhone (the Paste button) and an Android phone.

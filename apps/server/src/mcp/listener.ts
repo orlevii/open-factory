@@ -28,6 +28,24 @@ declare module "fastify" {
   }
 }
 
+/**
+ * C2: every route of the agent listener and the credential it takes. Every request first passes the source check
+ * (an allowed range, else the socket is destroyed) and the Origin check (a browser gets 403). A GET's HEAD twin goes
+ * with it. A route not listed here fails `listener.test.ts` until it is classified.
+ */
+export const LISTENER_ROUTES: readonly { method: string; url: string; auth: string }[] = [
+  { method: "POST", url: "/mcp", auth: "agent token" },
+  // Answers 405 and runs nothing: the MCP transport is POST only.
+  { method: "GET", url: "/mcp", auth: "source only" },
+  { method: "DELETE", url: "/mcp", auth: "source only" },
+  // The factory's version for the agent's health check: no database read, nothing about any agent.
+  { method: "GET", url: "/api/status", auth: "source only" },
+];
+/** The WebSocket upgrades the listener hands to the relay (not Fastify routes): the relay checks the agent's token. */
+export const LISTENER_UPGRADES: readonly { path: string; auth: string }[] = [
+  { path: "/browser", auth: "agent token" },
+];
+
 const unauthorized = { error: { code: "unauthorized", message: "Unauthorized" } };
 
 function bearer(header: string | undefined): string | undefined {
@@ -58,6 +76,10 @@ function buildInstance(i: AgentListenerInput, allowed: (addr: string | undefined
     done(null, body),
   );
   app.decorateRequest("agentId", undefined);
+  const routes: { method: string; url: string }[] = [];
+  app.addHook("onRoute", (r) => {
+    for (const method of [r.method].flat()) routes.push({ method, url: r.url });
+  });
 
   // 1. Remote address (the connection is also closed before parsing, see `startAgentListener`).
   app.addHook("onRequest", async (req, reply) => {
@@ -123,7 +145,7 @@ function buildInstance(i: AgentListenerInput, allowed: (addr: string | undefined
     }
     return reply.send(res.body ? Buffer.from(await res.arrayBuffer()) : null);
   });
-  return app;
+  return { app, routes };
 }
 
 /** The listener's source check (spec §5.1): a remote address inside one of the allowed ranges. */
@@ -132,9 +154,13 @@ export function sourceAllowed(allowedSources: string[], addr: string | undefined
 }
 
 /** The agent listener (spec §5.1): one small Fastify instance per bind address, same routes and hooks. */
-export async function startAgentListener(
-  i: AgentListenerInput,
-): Promise<{ port: number; hosts: string[]; close(): Promise<void> }> {
+export async function startAgentListener(i: AgentListenerInput): Promise<{
+  port: number;
+  hosts: string[];
+  /** Every Fastify route each bound instance has (they are built alike), for the auth classification test. */
+  routes: readonly { method: string; url: string }[];
+  close(): Promise<void>;
+}> {
   const allowed = (addr: string | undefined) => sourceAllowed(i.allowedSources, addr);
   const started: FastifyInstance[] = [];
   const bound: string[] = [];
@@ -144,9 +170,11 @@ export async function startAgentListener(
     await Promise.all(started.map((a) => a.close()));
   };
   let port = i.port;
+  let routes: readonly { method: string; url: string }[] = [];
   try {
     for (const host of i.hosts) {
-      const app = buildInstance(i, allowed);
+      const { app, routes: built } = buildInstance(i, allowed);
+      routes = built;
       // Refuse a foreign source before a single byte is parsed.
       app.server.on("connection", (socket) => {
         if (!allowed(socket.remoteAddress)) socket.destroy();
@@ -184,5 +212,5 @@ export async function startAgentListener(
     await closeAll();
     throw err;
   }
-  return { port, hosts: bound, close: closeAll };
+  return { port, hosts: bound, routes, close: closeAll };
 }

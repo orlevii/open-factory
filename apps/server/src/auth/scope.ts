@@ -5,7 +5,8 @@ import { type RequestUser, requireUser } from "./require-user.ts";
 /**
  * C2: the API routes anyone may call, signed in or not. This is what was public before auth moved into one place:
  * the health check, better-auth's own routes (sign-in, sign-up, sign-out, the session) and whether sign-up is open.
- * The web build's files (outside `/api`) are public too. A GET's HEAD twin goes with it.
+ * A GET's HEAD twin goes with it. The web build's files are public too, known by the stamp `@fastify/static` puts on
+ * each file's route; any other route, inside `/api` or not, needs a session.
  */
 export const PUBLIC_ROUTES: readonly { url: string; methods: readonly string[] }[] = [
   { url: "/api/status", methods: ["GET"] },
@@ -14,10 +15,10 @@ export const PUBLIC_ROUTES: readonly { url: string; methods: readonly string[] }
 ];
 
 /**
- * How a route is reached: `public` (the allow-list), `upgrade` (a WebSocket route: its own upgrade check reads the
+ * How a route is reached: `public` (the allow-list), `static` (a file of the web build), `upgrade` (a WebSocket route: its own upgrade check reads the
  * Origin first, then the session, viewport spec §4.1), or `session` (a signed-in human, checked before anything else).
  */
-export type RouteAccess = "public" | "session" | "upgrade";
+export type RouteAccess = "public" | "static" | "session" | "upgrade";
 
 export interface RouteEntry {
   method: string;
@@ -33,7 +34,6 @@ declare module "fastify" {
 }
 
 const isPublic = (method: string, url: string): boolean =>
-  !isApiPath(url) ||
   PUBLIC_ROUTES.some(
     (p) => p.url === url && p.methods.includes(method === "HEAD" ? "GET" : method),
   );
@@ -48,12 +48,22 @@ export function authScope(app: FastifyInstance): void {
   app.decorate("routeTable", table);
   app.addHook("onRoute", (route) => {
     const methods = [route.method].flat();
+    // `@fastify/static` stamps each file route with the folder it serves from (`wildcard: false`, static.ts).
+    const webFile =
+      !isApiPath(route.url) &&
+      (route.config as { rootPath?: unknown } | undefined)?.rootPath !== undefined;
     const access = (m: string): RouteAccess =>
-      route.websocket ? "upgrade" : isPublic(m, route.url) ? "public" : "session";
+      route.websocket
+        ? "upgrade"
+        : webFile
+          ? "static"
+          : isPublic(m, route.url)
+            ? "public"
+            : "session";
     for (const m of methods) table.push({ method: m, url: route.url, access: access(m) });
     if (methods.some((m) => access(m) === "session")) {
       if (methods.some((m) => access(m) !== "session"))
-        throw new Error(`route ${route.url}: its methods must all be public or all need a session`);
+        throw new Error(`route ${route.url}: its methods must all be open or all need a session`);
       const own = route.onRequest ? [route.onRequest].flat() : [];
       // A GET's HEAD twin is built from the GET's options, the check already in them.
       if (!own.includes(requireUser as onRequestHookHandler))

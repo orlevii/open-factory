@@ -30,8 +30,22 @@ test("the route table has the app's routes, the static files and the sockets", (
     expect(urls, u).toContain(u);
 });
 
+/**
+ * The app's routes outside `/api` that are not web build files, each with the auth it takes. None today: a new one
+ * fails this test until it is classified here, with a test that it refuses a request without its credential.
+ */
+const NON_API_ROUTES: readonly { method: string; url: string; auth: string }[] = [];
+
+test("outside /api, only the web build's files are open; any other route is listed with its auth", () => {
+  const outside = t.app.routeTable.filter((r) => !r.url.startsWith("/api"));
+  expect(outside.filter((r) => r.access === "static").map((r) => r.url)).toContain("/app.js");
+  expect(
+    outside.filter((r) => r.access !== "static").map((r) => ({ method: r.method, url: r.url })),
+  ).toEqual(NON_API_ROUTES.map(({ method, url }) => ({ method, url })));
+});
+
 test("every route not on the allow-list answers 401 without a session", async () => {
-  const guarded = t.app.routeTable.filter((r) => r.access !== "public");
+  const guarded = t.app.routeTable.filter((r) => r.access === "session" || r.access === "upgrade");
   expect(guarded.length).toBeGreaterThan(100);
   const wrong: string[] = [];
   for (const r of guarded) {
@@ -43,9 +57,9 @@ test("every route not on the allow-list answers 401 without a session", async ()
   expect(wrong).toEqual([]);
 });
 
-test("the public routes are exactly the allow-list (and the web build's files), and none answers 401", async () => {
-  const open = t.app.routeTable.filter((r) => r.access === "public");
-  const api = open.filter((r) => r.url.startsWith("/api"));
+test("the public routes are exactly the allow-list, and none (nor a web build file) answers 401", async () => {
+  const open = t.app.routeTable.filter((r) => r.access === "public" || r.access === "static");
+  const api = t.app.routeTable.filter((r) => r.access === "public");
   // A GET route's HEAD twin goes with it.
   const asGet = (m: string) => (m === "HEAD" ? "GET" : m);
   expect([...new Set(api.map((r) => `${asGet(r.method)} ${r.url}`))].sort()).toEqual(

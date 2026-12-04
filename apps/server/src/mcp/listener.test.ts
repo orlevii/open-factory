@@ -3,7 +3,7 @@ import { Writable } from "node:stream";
 import Fastify from "fastify";
 import { afterEach, expect, test } from "vitest";
 import { BRIDGE_WARNING } from "./bind-hosts.ts";
-import { startAgentListener } from "./listener.ts";
+import { LISTENER_ROUTES, LISTENER_UPGRADES, startAgentListener } from "./listener.ts";
 import { AgentTokens } from "./tokens.ts";
 
 const log = {
@@ -42,7 +42,7 @@ async function start(over: Partial<Parameters<typeof startAgentListener>[0]> = {
     ...over,
   });
   closers.push(l.close);
-  return { url: `http://127.0.0.1:${l.port}`, tokens, seen };
+  return { url: `http://127.0.0.1:${l.port}`, tokens, seen, routes: l.routes };
 }
 
 async function startOnPort() {
@@ -335,4 +335,28 @@ test("an optional host failing for another reason (address in use) still fails t
   await expect(start({ hosts: ["127.0.0.1"], optionalHosts: ["127.0.0.1"], port })).rejects.toThrow(
     /could not bind 127\.0\.0\.1/,
   );
+});
+
+test("C2: every listener route is classified with its auth; a new one fails until it is", async () => {
+  const { routes } = await start();
+  const asGet = (m: string) => (m === "HEAD" ? "GET" : m);
+  expect([...new Set(routes.map((r) => `${asGet(r.method)} ${r.url}`))].sort()).toEqual(
+    LISTENER_ROUTES.map((r) => `${r.method} ${r.url}`).sort(),
+  );
+  // Each token route's refusal: POST /mcp is the first test above; the relay's is `browser/relay.test.ts`
+  // ("an upgrade without a token gets 401"), through this listener.
+  expect(LISTENER_ROUTES.filter((r) => r.auth !== "source only").map((r) => r.url)).toEqual([
+    "/mcp",
+  ]);
+  expect(LISTENER_UPGRADES.map((u) => [u.path, u.auth])).toEqual([["/browser", "agent token"]]);
+});
+
+test("C2: the source-only routes answer the same with or without a token, and run nothing", async () => {
+  const { url, seen } = await start();
+  for (const r of LISTENER_ROUTES.filter((x) => x.auth === "source only")) {
+    const res = await fetch(`${url}${r.url}`, { method: r.method });
+    expect(res.status, `${r.method} ${r.url}`).toBe(r.url === "/mcp" ? 405 : 200);
+  }
+  expect(await (await fetch(`${url}/api/status`)).json()).toEqual({ version: "9.9.9" });
+  expect(seen).toEqual([]);
 });

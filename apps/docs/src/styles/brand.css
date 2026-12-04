@@ -222,3 +222,17 @@ h6,
     margin-top: 0.4rem;
   }
 }
+
+/* Quiet footer link to the privacy page. */
+.site-legal {
+  margin-top: 1rem;
+  font-size: 0.875rem;
+}
+.site-legal a {
+  color: var(--sl-color-gray-3);
+  text-decoration: none;
+}
+.site-legal a:hover {
+  color: var(--sl-color-accent-high);
+  text-decoration: underline;
+}

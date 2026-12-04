@@ -1,11 +1,14 @@
 ---
 import Default from "@astrojs/starlight/components/Footer.astro";
 import { isPostId } from "../og/toc";
+import Consent from "./Consent.astro";
 
 // Copy lives here, in one place.
 const BACK_LABEL = "← All posts";
+const PRIVACY_LABEL = "Privacy";
 
 const { id } = Astro.locals.starlightRoute;
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 const href = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/blog/`;
 ---
 
@@ -17,3 +20,5 @@ const href = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/blog/`;
   )
 }
 <Default {...Astro.props}><slot /></Default>
+<nav class="site-legal"><a href={`${base}/privacy/`}>{PRIVACY_LABEL}</a></nav>
+<Consent />

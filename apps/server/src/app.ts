@@ -29,6 +29,7 @@ import { type Auth, createAuth } from "./auth/auth.ts";
 import type { PasswordHasher } from "./auth/options.ts";
 import { BrowserManager } from "./browser/manager.ts";
 import { closeBrowsersForShutdown, reconcileBrowsers } from "./browser/reconcile.ts";
+import { BrowserRelay } from "./browser/relay.ts";
 import type { Config } from "./config.ts";
 import { CredentialService } from "./credentials/credential-service.ts";
 import { ExpiryCheck } from "./credentials/expiry-check.ts";
@@ -858,6 +859,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         projects: app.projects,
         bus,
       },
+      browsers,
+      browserOn: async (id) => {
+        const a = await store.agentById(id);
+        return a ? (await configStore.browserOf(a.ref)).enabled : false;
+      },
       log: app.log,
     });
   } catch (err) {
@@ -949,6 +955,9 @@ async function listenForAgents(
     schedules: ScheduleService;
     /** The services the org tools call; the caller's own row is `store.agentById`. */
     org: Omit<OrgToolDeps, "loadAgent" | "principalRef" | "facing">;
+    /** The `/browser` relay's manager and the agent's Browser setting (browser spec §6.4). */
+    browsers: BrowserManager;
+    browserOn(agentId: string): Promise<boolean>;
     log: FastifyInstance["log"];
   },
 ) {
@@ -1046,6 +1055,11 @@ async function listenForAgents(
       ];
     },
   });
+  // An unknown agent is treated like an ended (archived or terminated) one: its token can't act.
+  const isEnded = async (agentId: string) => {
+    const a = await d.store.agentById(agentId);
+    return !a || a.archivedAt !== null || a.terminatedAt !== null;
+  };
   const listener = await startAgentListener({
     hosts: bind.hosts,
     optionalHosts: bind.optionalHosts,
@@ -1053,13 +1067,16 @@ async function listenForAgents(
     allowedSources: bind.allowedSources,
     version: FACTORY_VERSION,
     tokens: d.tokens,
-    // An unknown agent is treated like an ended (archived or terminated) one: its token can't act.
-    isEnded: async (agentId) => {
-      const a = await d.store.agentById(agentId);
-      return !a || a.archivedAt !== null || a.terminatedAt !== null;
-    },
+    isEnded,
     mcp,
     log: d.log,
+    relay: new BrowserRelay({
+      tokens: d.tokens,
+      isEnded,
+      browserOn: d.browserOn,
+      manager: d.browsers,
+      log: d.log,
+    }),
   });
   if (config.agentPort === 0) {
     config.agentPort = listener.port;

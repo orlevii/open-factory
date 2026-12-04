@@ -139,6 +139,7 @@ export type BrowserManagerDeps = {
 export class BrowserManager {
   private readonly entries = new Map<string, Entry>();
   private readonly listeners = new Set<(agentId: string, s: BrowserChange) => void>();
+  private readonly cutListeners = new Set<(agentId: string) => void>();
   private readonly clock: SessionClock;
   private readonly startBoundMs: number;
   private readonly attach: AttachController;
@@ -268,8 +269,16 @@ export class BrowserManager {
     });
   }
 
+  /** Spec §6.5: new relay upgrades answer 423 until `restore`, and the relay closes the agent's open sockets. */
   cut(agentId: string): void {
     this.entry(agentId).cut = true;
+    for (const l of this.cutListeners) {
+      try {
+        l(agentId);
+      } catch (err) {
+        this.d.log.error({ agent: agentId, err }, "browser cut listener failed");
+      }
+    }
   }
   restore(agentId: string): void {
     const e = this.entries.get(agentId);
@@ -286,6 +295,12 @@ export class BrowserManager {
   onChange(listener: (agentId: string, s: BrowserChange) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** Told every cut (the relay closes the agent's sockets). */
+  onCut(listener: (agentId: string) => void): () => void {
+    this.cutListeners.add(listener);
+    return () => this.cutListeners.delete(listener);
   }
 
   controller(agentId: string): BrowserController | undefined {

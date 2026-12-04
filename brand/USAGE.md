@@ -31,6 +31,8 @@ CMYK and Pantone values are conversions — proof against a swatch book before p
 
 **Approved pairs:** orange symbol + ink wordmark on white/paper · orange symbol + paper wordmark on ink · all-ink on orange · all-white or all-black one-colour. App icon: orange mark on an ink tile.
 
+The docs site (apps/docs) uses the Cobalt palette: cool blue grounds, one navy band on the landing page, and orange for interaction only. Its tokens are in apps/docs/src/styles/brand.css. The app keeps Steel and Graphite.
+
 ## 5. Typography
 - Wordmark/headlines: Archivo Bold. Body: same family or the system UI stack.
 - All three typefaces in this exploration are SIL Open Font License — free for logo use.

@@ -24,6 +24,7 @@ const chat = (ref: string, n: number): UnreadChat => ({
     urgent: false,
   },
   firstUnreadId: `m${n}`,
+  body: "**hi**",
 });
 
 test("each chat row carries its agent's summary fields, in the chats' order, archived agents included", async () => {

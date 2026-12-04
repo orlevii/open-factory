@@ -1,5 +1,6 @@
 import type { ChatRow } from "./inbox.ts";
 import type { InboxItem } from "./messaging.ts";
+import { notificationText } from "./notification-text.ts";
 import type { PushView } from "./ws.ts";
 
 export type Burst = {
@@ -25,6 +26,20 @@ export const senderHandle = (from: InboxItem["from"]): string =>
 /** `now` and `timeZone` default to the clock and the runtime's zone; the server passes the recipient's zone. */
 type CopyOptions = { now?: number; timeZone?: string };
 
+/** A chat row, with its newest message's markdown body (a prefix) when the server has it; else the row's preview. */
+export type NotifyChat = ChatRow & { body?: string };
+/**
+ * What the copy is made from: the unread chats and items, the handle of each ref their text mentions (from the
+ * server's one lookup; a mention missing from it reads as its label, or `@unknown`), and the ref of the person
+ * notified (a text that starts by mentioning them leaves that out).
+ */
+export type NotifyPage = {
+  chats: NotifyChat[];
+  items: InboxItem[];
+  handles?: ReadonlyMap<string, string>;
+  recipient?: string;
+};
+
 const TITLE_MAX = 40;
 
 /** Handles are middle-truncated (the `@` and the tail stay readable); names end-truncated. Both at 40 characters. */
@@ -39,19 +54,39 @@ export function capTitle(s: string, kind: "handle" | "name"): string {
 const counted = (n: number, one: string, many: (formatted: string) => string) =>
   PLURAL.select(n) === "one" ? one : many(NUM.format(n));
 
-const chatBurst = (c: ChatRow): Burst => {
+/** Someone's words in a first-strong isolate (U+2068 … U+2069): RTL text never reorders the copy around it. */
+const isolate = (text: string) => `\u2068${text}\u2069`;
+
+/**
+ * Someone's newest words, then how many more there are: "Tests pass (+2 more)", after `who` ("@qa: ") when given.
+ * The fallback when no text is left.
+ */
+function said(text: string, more: number, fallback: string, who = ""): string {
+  if (!text) return fallback;
+  const words = `${who}${isolate(text)}`;
+  return more > 0 ? `${words} (+${NUM.format(more)} more)` : words;
+}
+
+const chatBurst = (c: NotifyChat, handles: CopyText): Burst => {
   const agentRef = c.agent.ref;
   return {
     key: `chat:${agentRef}`,
     tag: `chat:${agentRef}:${c.firstUnreadId}`,
     title: capTitle(c.agent.displayName, "name"),
-    body: counted(c.unread, "1 new message", (n) => `${n} new messages`),
+    body: said(
+      notificationText(c.body ?? c.latest.preview, handles),
+      c.unread - 1,
+      counted(c.unread, "1 new message", (n) => `${n} new messages`),
+    ),
     newestId: c.latest.messageId,
     itemIds: [],
     open: { to: `/agents/${agentRef}/chat`, search: { message: c.firstUnreadId } },
     shownOn: { kind: "chat", agent: agentRef },
   };
 };
+
+/** What `notificationText` needs from the page: the mentioned handles, and the ref of the person notified. */
+type CopyText = { handles?: ReadonlyMap<string, string>; drop?: string };
 
 type Kind = "loop" | "handoff" | "error" | "credential" | "task";
 type Group = { kind: Kind; items: InboxItem[] };
@@ -75,7 +110,7 @@ function itemBurst(
   key: string,
   kind: Kind,
   sorted: InboxItem[],
-  o: CopyOptions,
+  o: CopyOptions & CopyText,
 ): Burst | undefined {
   const oldest = sorted[0];
   const newest = sorted[sorted.length - 1];
@@ -99,15 +134,16 @@ function itemBurst(
       };
     }
     case "handoff": {
-      // The reason is the agent's own text: it never reaches a title or body. No `shownOn`: a request for a
-      // person always pushes, even to someone looking at the agent (the loop-hold rule).
+      // The body quotes the reason: the agent's own words, marked as such. No `shownOn`: a request for a person
+      // always pushes, even to someone looking at the agent (the loop-hold rule).
       const handoff = oldest.handoff;
       if (!handoff || !oldest.about || oldest.link.kind !== "session") return undefined;
+      const reason = notificationText(handoff.reason, o);
       return {
         key,
         tag: key,
         title: `${capTitle(`@${oldest.about}`, "handle")} needs you at its browser`,
-        body: "Open its Browser view to take over.",
+        body: reason ? `“${isolate(reason)}”` : "Open its Browser view to take over",
         newestId: newest.id,
         itemIds,
         open: { to: `/agents/${oldest.link.agentRef}/browser` },
@@ -152,16 +188,21 @@ function itemBurst(
       const taskKey = oldest.task?.key;
       if (!taskKey) return undefined;
       const handles = new Set(sorted.map((i) => senderHandle(i.from)));
-      const title = handles.size === 1 ? `@${senderHandle(oldest.from)}` : taskKey;
+      const title =
+        handles.size === 1
+          ? `${capTitle(`@${senderHandle(oldest.from)}`, "handle")} on ${taskKey}`
+          : capTitle(taskKey, "handle");
       const comment = oldest.link.kind === "task" ? oldest.link.commentId : undefined;
       return {
         key,
         tag,
-        title: capTitle(title, "handle"),
-        body: counted(
-          sorted.length,
-          `Mentioned you on ${taskKey}`,
-          (n) => `${n} mentions on ${taskKey}`,
+        title,
+        body: said(
+          notificationText(newest.preview, o),
+          sorted.length - 1,
+          counted(sorted.length, "Mentioned you", (n) => `${n} mentions`),
+          // Several senders: the title is the task key, so the body says who wrote the newest.
+          handles.size === 1 ? "" : `${capTitle(`@${senderHandle(newest.from)}`, "handle")}: `,
         ),
         newestId: newest.id,
         itemIds,
@@ -177,14 +218,16 @@ function itemBurst(
 
 /**
  * The notifications the page calls for (spec §5.1): one burst per chat, and per key among the unread items.
- * Copy is the fact only: names, counts, dates. Message text never reaches a title or body.
+ * A chat, a mention and a handoff read like a message: who, then the newest words, cleaned and capped
+ * (`notificationText`). Errors, credentials and held loops are the fact only: names, counts, dates.
  */
-export function burstsOf(
-  page: { chats: ChatRow[]; items: InboxItem[] },
-  o: CopyOptions = {},
-): Burst[] {
+export function burstsOf(page: NotifyPage, o: CopyOptions = {}): Burst[] {
   const out: Burst[] = [];
-  for (const c of page.chats) if (c.unread > 0) out.push(chatBurst(c));
+  const text: CopyText = {
+    ...(page.handles ? { handles: page.handles } : {}),
+    ...(page.recipient ? { drop: page.recipient } : {}),
+  };
+  for (const c of page.chats) if (c.unread > 0) out.push(chatBurst(c, text));
 
   const groups = new Map<string, Group>();
   for (const i of page.items) {
@@ -196,7 +239,7 @@ export function burstsOf(
     else groups.set(g.id, { kind: g.kind, items: [i] });
   }
   for (const [key, group] of groups) {
-    const burst = itemBurst(key, group.kind, [...group.items].sort(byCreatedAt), o);
+    const burst = itemBurst(key, group.kind, [...group.items].sort(byCreatedAt), { ...o, ...text });
     if (burst) out.push(burst);
   }
   return out;

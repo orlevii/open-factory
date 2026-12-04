@@ -97,9 +97,10 @@ something needs you, even when Open Factory is closed.
 What you get
 Messages from agents, and Inbox items: mentions,
 errors, held conversations, credentials about to expire.
-One notification per agent, showing who and how many,
-never the message itself. Nothing for the chat, task
-or agent you have open in front of you.
+One notification per agent, showing who wrote and the
+start of what they said (your phone's lock-screen
+settings can hide it). Nothing for the chat, task or
+agent you have open in front of you.
 
 Other devices
 Pixel 8 · Chrome            Last notified 2 days ago
@@ -241,13 +242,33 @@ Test on a real iPhone and a real Android phone; emulators lie about safe areas a
 ## 5. Notification look and click
 
 ### Content
-- **Title and body: exactly today's `Burst.title` and `Burst.body`**, no new fields, nothing about message text. On the lock screen that renders as:
-  - **CTO** / 3 new messages
+- **Title and body: exactly `Burst.title` and `Burst.body`**, no new payload fields. They read like a messaging app: who, then what they said, so a glance at the lock screen is enough without expanding. On the lock screen that renders as:
+  - **Factory CTO** / PR #331 is up: push previews. CI is green, can you review when you have a minute?
+  - **Factory CTO** / the draft PR is ready. Ask @maya about: chat, mentions, handoffs (+2 more)
+  - **Developer · ab12** / Status: I rewrote the dismiss logic so that every device gets at most one silent push per reading session, and the cap…
+  - **tech-lead-audit** / Found the bug: [code] It runs once per subscriber, not once per run.
+  - **Builder** / 2 new messages (the newest was only code)
+  - **@tech-lead-audit on T-9** / can you confirm item 4 (the record() transaction) is in scope for Phase 3?
+  - **T-9** / @qa: QA found two issues on Android: title cut, no badge (+1 more)
+  - **@dev on T-9** / Mentioned you (the comment had no text)
+  - **@dev-browser needs you at its browser** / “Please sign in to GitHub so I can open the PR settings page”
+  - **@dev-browser needs you at its browser** / Open its Browser view to take over (no reason given)
   - **@cto and @dev** / Messages between them are held
   - **@builder** / Hit an error
   - **Credential "gh-token"** / Expires Dec 14
-  - **@maya** / 2 mentions on OF-12
-  (The brief's "CTO · 3 new messages" is the same facts; platforms already stack title over body, so we keep today's split.)
+- **Message text (reverses the earlier "no message text" rule).** A chat's body is its newest unread message; a task mention's is the newest mention comment; a handoff's is the agent's reason, in quotes because it is the agent's own words. Each is cleaned by one shared helper, `notificationText` (`packages/shared/src/notification-text.ts`):
+  - markdown to plain text: emphasis, quotes, rules and task boxes dropped, a link as its text;
+  - a heading followed by more text ends in ": " (unless it already ends in . ! ? or :), so "## Status" then "I rewrote…" reads "Status: I rewrote…";
+  - list items join with ", " ("title cut, no badge"), or a single space after an item that already ends in . ! or ?;
+  - a fenced code block is `[code]`, and blocks in a row are one `[code]`;
+  - each `<@ref>` mention is `@handle`, and a leading mention of the person notified is left out (they know it's for them);
+  - whitespace collapses to single spaces;
+  - at most 120 characters, whole graphemes (an emoji is never split), cut at the last space when one is within 15 characters, then `…`.
+- **Bidi.** The person's words are wrapped in a first-strong isolate (U+2068 … U+2069), so Hebrew or Arabic text never reorders the copy around it: `⁨text⁩ (+2 more)`, and for a handoff `“⁨reason⁩”`.
+- **More and fallbacks.** More unread than one adds ` (+N more)`. When no text is left (only code, an attachment) the body falls back: "1 new message" / "3 new messages" for a chat, "Mentioned you" / "2 mentions" for a task (the title has the key), "Open its Browser view to take over" for a handoff.
+- **Titles.** A chat is the agent's display name. A task mention is "@sender on T-9" (the handle capped at 40 characters, the task key always whole after it). Mentions from several people title the burst with the task key, and the body starts with the newest sender: "@qa: …". Errors, credentials and held loops are unchanged and carry no message text.
+- **Privacy: no product setting.** Message text on the lock screen is hidden by the phone's own setting (Android: lock screen, "Hide sensitive content"; iOS: Notifications, Show Previews, "When Unlocked"). We don't add our own switch.
+- **Where the text comes from.** The notifier's existing page query already carries it: the chat row's newest message body (a server-only field, never sent to the web), the mention item's preview, the handoff's reason. The handles the text mentions are one lookup per run, not per device.
 - **Copy has one source.** `notification-copy.ts` runs in the page today; push is built server-side. The same function must produce both (move it to `packages/shared`), or the lock screen and the tab will drift. `capTitle`'s 40-character cap stays.
 - **Icon:** `icon-192.png` (the ink tile with orange mark), the same for every notification. **Not the agent's avatar:** avatars are generated SVG, would need server rendering, and the title already says who. One consistent brand icon is also what makes the lock screen scannable.
 - **Badge** (Android status bar, monochrome): `badge-96.png`. iOS ignores it and shows the app icon.
@@ -274,7 +295,7 @@ Also, **clearing a notification on another device** (WhatsApp-style: read it on 
 - **Not on iPhone, iPad or Safari:** Apple revokes a subscription after three pushes that show nothing, and a notification shown during a push can't be closed for 30 s. A dismiss there could only swap the notification for another one. Those devices keep today's behaviour: the notification stays until the app opens (the app then closes it) or it is tapped (it opens the target, now read).
 - **Not to a device in use:** a device with a visible window closes its own notifications when the inbox changes.
 - **Only to a worker that handles it:** each device's service worker tells the server it understands a dismiss. An older worker, not yet updated, would show a dismiss as "New activity", so that device gets none until it updates.
-- **At most 4 a day per device** (a 24 h window from the first), sent with low urgency so Android can wait until the phone wakes. Past the cap the notification stays, until the next dismiss to that device (which carries the last day's tags) or until the app opens. The trade-off: when nothing of ours is left on screen, Chrome counts a push that shows nothing against a small budget, about 6 a day for a site the user engages with fully. Past that budget it shows its own "This site has been updated in the background" line. The worker never shows anything for a dismiss, and the cap, the batching and sending only to devices that were shown the notification keep Chrome's line rare. Firefox's quota is similar but unpublished.
+- **No daily cap**, sent with high urgency like a notification (a sleeping Android phone defers a low-urgency push for hours, leaving a read notification on screen). A dismiss that the push service refuses or that fails stays due, and the next dismiss to that device sends it again. The trade-off: when nothing of ours is left on screen, Chrome lets a push that shows nothing pass silently only within a small budget, about 6 a day for a site the user engages with fully. Past that budget it shows its own "This site has been updated in the background" line; while another of our notifications is visible it shows nothing. We accept that: the worker never shows anything for a dismiss, and the batching and sending only to devices that were shown the notification keep Chrome's line rare. Firefox's quota is similar but unpublished.
 - A notification for a burst also replaces the same burst's older notifications on that device (a chat whose first unread message moved), so they never stack.
 
 ---
@@ -294,7 +315,7 @@ Also, **clearing a notification on another device** (WhatsApp-style: read it on 
 > the Theme group, **Notifications** (always; shows On, Off, Blocked or Install first, and opens a right sheet), **Install app** (only where the browser can install and the app isn't installed), **Your account** and Sign out.
 
 **c) Components → add after User menu:**
-> - **Notifications sheet:** a right sheet with no Save (its switch takes effect at once). **This device** has the switch (graphite, never orange), a one-line help text that changes with the state (off, turning on, on, blocked, install first, unsupported, failed, stopped), and Send a test. **What you get** states the copy rule: who and how many, never message text, nothing for the chat, task or agent you have open in front of you. **Other devices**, only when there are any, lists each by derived name and last-notified time with Remove (immediate, a toast without Undo). Signing out removes this device's subscription.
+> - **Notifications sheet:** a right sheet with no Save (its switch takes effect at once). **This device** has the switch (graphite, never orange), a one-line help text that changes with the state (off, turning on, on, blocked, install first, unsupported, failed, stopped), and Send a test. **What you get** states the copy rule: who wrote and the start of what they said (the phone's lock-screen settings can hide it), nothing for the chat, task or agent you have open in front of you. **Other devices**, only when there are any, lists each by derived name and last-notified time with Remove (immediate, a toast without Undo). Signing out removes this device's subscription.
 > - **Install and notify strip:** one line on the page background with a `rule` hairline, no box, no icon, shown at the top of the Inbox on mobile only, on first paint only, after the second day of use. It offers Install, then (in the installed app only) Turn on notifications; never both. Not now hides it for 14 days, the second time for good; installing or deciding ends it. It never appears in the installed app's chat or composer. It never animates.
 > - **Offline page** (`offline.html`, the one cached asset): the loading mark's unlit track, "Can't reach your factory", one line of help and a primary Retry. It carries its own inline theme script and tokens and uses the system font where Archivo isn't available. No orange.
 > - **Installed app (standalone):** the page header's plate extends under the status bar (`env(safe-area-inset-top)`, `black-translucent`); controls respect the safe areas; the shell sets `overscroll-behavior: none`.

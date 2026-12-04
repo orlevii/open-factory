@@ -1,0 +1,440 @@
+/* Blog pages (starlight-blog): a quiet text archive instead of the docs layout.
+   Every rule is scoped to pages that contain blog markup, so docs pages are untouched.
+   Index: one hairline-separated row per post. Post page: a narrow reading column. */
+
+/* ---- Frame: no docs sidebar or "On this page". Phones keep the menu button (Blog and RSS links). */
+@media (min-width: 50rem) {
+  .page:has(:is(.sl-blog-posts, .sl-blog-metadata)) .sidebar {
+    display: none;
+  }
+  .page:has(:is(.sl-blog-posts, .sl-blog-metadata)) .main-frame {
+    padding-inline-start: 0;
+  }
+}
+.page:has(.sl-blog-posts) :is(.right-sidebar-container, mobile-starlight-toc) {
+  display: none;
+}
+/* A post's "On this page" column: only where there is room (75rem), and only if the route kept a ToC (long posts). */
+/* Below 72rem the container only holds the collapsed bar, which stays. */
+@media (min-width: 72rem) and (max-width: 74.999rem) {
+  .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .right-sidebar-container {
+    display: none;
+  }
+}
+.page:has(:is(.sl-blog-posts, .sl-blog-metadata)) .main-pane {
+  --sl-content-width: 46rem;
+  /* Starlight narrows the pane when a ToC or sidebar is present; keep the column truly centred on every blog page. */
+  width: 100%;
+  margin-inline: 0;
+}
+.page:has(:is(.sl-blog-posts, .sl-blog-metadata)) .main-pane .sl-container {
+  margin-inline: auto;
+}
+
+/* No docs sidebar on blog pages, so content (and the collapsed "On this page" bar) starts at the left edge. */
+.page:has(:is(.sl-blog-posts, .sl-blog-metadata)) {
+  --sl-content-inline-start: 0px;
+}
+
+/* ---- Index heading: the plugin hides the title panel, so show it. */
+.page:has(.sl-blog-posts) .content-panel:first-of-type {
+  display: block;
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.page:has(.sl-blog-posts) .content-panel:nth-of-type(2) {
+  border-top: 0;
+}
+:root .page:has(.sl-blog-posts) #_top {
+  font-size: 2.5rem;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+}
+/* Subtitle under the heading (rendered by src/components/PageTitle.astro). */
+:root .page .blog-subtitle {
+  margin: 0.75rem 0 0;
+  font-size: var(--sl-text-base);
+  color: var(--sl-color-gray-3);
+}
+
+/* ---- Index: a list of rows. Columns: date | author | tags; the title and excerpt span the last two. */
+:root .page .sl-blog-posts {
+  gap: 0;
+  border-top: 1px solid var(--sl-color-gray-5);
+}
+:root .page .sl-blog-preview {
+  position: relative;
+  display: grid;
+  grid-template-columns: 8rem max-content 1fr;
+  grid-template-rows: auto auto auto;
+  column-gap: 0;
+  row-gap: 0.4rem;
+  align-items: baseline;
+  padding: 1.25rem 0;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+}
+:root .page .sl-blog-preview:last-child {
+  border-bottom: 0;
+}
+:root .page .sl-blog-preview > *,
+:root .page .sl-blog-preview .sl-blog-metadata,
+:root .page .sl-blog-preview .sl-blog-preview-excerpt > * {
+  margin: 0;
+}
+/* Flatten the plugin's wrappers so the parts can sit on the grid. */
+:root .page .sl-blog-preview-header,
+:root .page .sl-blog-preview .sl-blog-metadata {
+  display: contents;
+}
+:root .page .sl-blog-preview .sl-blog-metadata-items {
+  grid-column: 1;
+  grid-row: 1 / span 3;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: var(--sl-text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--sl-color-gray-3);
+}
+:root .page .sl-blog-preview-link {
+  grid-column: 2 / -1;
+  grid-row: 1;
+  margin: 0;
+  text-decoration: none;
+}
+:root .page .sl-blog-preview .sl-blog-preview-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--sl-color-white);
+}
+:root .page .sl-blog-preview-excerpt {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: var(--sl-color-gray-2);
+}
+:root .page .sl-blog-preview .sl-blog-metadata-authors {
+  grid-column: 2;
+  grid-row: 3;
+  font-size: var(--sl-text-xs);
+}
+:root .page .sl-blog-preview-footer {
+  grid-column: 3;
+  grid-row: 3;
+  font-size: var(--sl-text-xs);
+}
+/* Tags: muted text separated by dots, not pills. */
+:root .page .sl-blog-preview .sl-blog-tags-label {
+  display: none;
+}
+:root .page .sl-blog-post-footer .sl-blog-tags-label {
+  margin-inline-end: 0.5rem;
+  font-weight: 500;
+}
+:root .page .sl-blog-post-footer .sl-blog-tags {
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+}
+:root .page .sl-blog-tags-list {
+  display: inline;
+  margin: 0;
+  padding: 0;
+}
+:root .page .sl-blog-tags-list li {
+  display: inline;
+  margin: 0;
+  padding: 0;
+}
+:root .page .sl-blog-tags-list li + li::before {
+  content: "\00b7";
+  margin-inline: 0.4rem;
+  color: var(--sl-color-gray-3);
+}
+:root .page .sl-blog-tag {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font-size: inherit;
+  color: var(--sl-color-gray-3);
+  text-decoration: none;
+}
+:root .page .sl-blog-tag:hover {
+  color: var(--sl-color-accent-high);
+}
+/* Tags follow the author on the same line. */
+:root .page .sl-blog-preview-footer > div {
+  display: inline;
+}
+/* Tag pills come after the author on the same line. */
+:root .page .sl-blog-preview-footer::before {
+  content: "\00b7";
+  margin-inline: 0.4rem;
+  color: var(--sl-color-gray-3);
+}
+:root .page .sl-blog-preview:not(:has(.sl-blog-tag)) .sl-blog-preview-footer {
+  display: none;
+}
+/* The whole row is clickable through the title link; tags and authors stay above it. */
+:root .page .sl-blog-preview-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+:root .page .sl-blog-preview .sl-blog-tag,
+:root .page .sl-blog-preview .sl-blog-author {
+  position: relative;
+  z-index: 1;
+}
+:root .page .sl-blog-preview:hover .sl-blog-preview-title {
+  color: var(--sl-color-accent-high);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:root .page .sl-blog-preview:has(.sl-blog-preview-link:focus-visible) {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 2px;
+}
+
+/* ---- Bylines (index and post): author in ink, never orange; no author title. */
+:root .page .sl-blog-author-title {
+  display: none;
+}
+:root:root .page .sl-blog-author .sl-blog-author-name,
+:root:root .page .sl-blog-author[href] .sl-blog-author-name {
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--sl-color-white);
+}
+:root:root .page .sl-blog-author[href]:hover .sl-blog-author-name {
+  color: var(--sl-color-accent-high);
+}
+:root .page .sl-blog-metadata-authors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.4rem;
+}
+:root .page .sl-blog-author {
+  gap: 0;
+}
+/* Several authors read as a list: "Or Levi, Open Factory CMO". */
+:root .page .sl-blog-author:not(:last-child)::after {
+  content: ",";
+  color: var(--sl-color-gray-3);
+}
+/* Read time: the translation has no leading dot; the post byline and the phone layout add one. */
+:root .page .sl-blog-metadata-reading-time::before {
+  content: none;
+}
+
+/* ---- Post page: reading column, byline under the title. */
+:root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) #_top {
+  font-size: 2.5rem;
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+:root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .content-panel:first-of-type {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+:root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .content-panel:nth-of-type(2) {
+  border-top: 0;
+  padding-top: 1rem;
+}
+:root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-markdown-content {
+  font-size: 1.125rem;
+  line-height: 1.7;
+  color: var(--sl-color-gray-1);
+}
+:root
+  .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts))
+  .sl-markdown-content
+  :is(p, ul, ol, blockquote, h2, h3, h4) {
+  max-width: 40rem;
+}
+:root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-markdown-content :is(h2, h3, h4) {
+  margin-top: 2.5rem;
+  margin-bottom: 0.75rem;
+}
+:root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-blog-metadata {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  margin: 0 0 2.5rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+  font-size: 0.875rem;
+  color: var(--sl-color-gray-3);
+}
+:root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-blog-metadata-authors {
+  order: -1;
+}
+:root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-blog-metadata-items {
+  font-size: inherit;
+}
+:root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-blog-metadata-authors::after {
+  /* The dot ends the author list, so it never starts a wrapped line. */
+  content: "\00b7";
+}
+:root
+  .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts))
+  .sl-blog-metadata-reading-time::before {
+  content: "\00b7";
+  margin-inline: 0.25rem 0.1rem;
+}
+
+/* ---- Phones: stacked row. Date and read time, then title, excerpt, author and tags. */
+@media (max-width: 49.999rem) {
+  :root .page .sl-blog-preview {
+    grid-template-columns: max-content 1fr;
+    padding: 1.25rem 0;
+  }
+  :root .page .sl-blog-preview .sl-blog-metadata-items {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    flex-direction: row;
+  }
+  :root .page .sl-blog-preview .sl-blog-metadata-reading-time::before {
+    content: "\00b7";
+    margin-inline: 0.25rem 0.1rem;
+  }
+  :root .page .sl-blog-preview-link {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  :root .page .sl-blog-preview .sl-blog-preview-title {
+    font-size: 1.1875rem;
+  }
+  :root .page .sl-blog-preview-excerpt {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    -webkit-line-clamp: 3;
+  }
+  :root .page .sl-blog-preview .sl-blog-metadata-authors {
+    grid-column: 1;
+    grid-row: 4;
+  }
+  :root .page .sl-blog-preview-footer {
+    grid-column: 2;
+    grid-row: 4;
+  }
+  :root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) #_top {
+    font-size: 1.875rem;
+    line-height: 1.15;
+  }
+  :root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-blog-metadata {
+    margin-bottom: 2rem;
+  }
+}
+
+/* ---- Post "On this page": a sticky column to the right of the reading column, which stays where it is. */
+@media (min-width: 75rem) {
+  :root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .main-frame {
+    position: relative;
+  }
+
+  :root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .right-sidebar-container {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    /* Centre of the page, plus half the 46rem column, plus a 2.5rem gap. */
+    left: calc(50% + 23rem + 2.5rem);
+    width: 13rem;
+    margin: 0;
+    order: 0;
+  }
+  :root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .right-sidebar {
+    position: sticky;
+    top: 5rem;
+    width: 100%;
+    height: auto;
+    max-height: calc(100vh - 7rem);
+    padding: 0;
+    border: 0;
+    overflow: auto;
+  }
+  :root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .right-sidebar-panel {
+    padding: 0;
+  }
+  :root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .right-sidebar-panel .sl-container {
+    width: 100%;
+    max-width: none;
+  }
+  :root .page .right-sidebar-panel h2 {
+    margin: 0 0 0.75rem;
+    font-family: var(--of-heading-font);
+    font-size: 0.875rem;
+    font-weight: 650;
+    color: var(--sl-color-white);
+  }
+  :root .page .right-sidebar-panel ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* Every item has the same 2px left rule and padding, so nothing shifts when the current item changes. */
+  :root .page .right-sidebar-panel a {
+    display: block;
+    padding: 0.35rem 0 0.35rem 0.75rem;
+    border-inline-start: 2px solid transparent;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--sl-color-gray-3);
+    transition: color 150ms ease;
+  }
+  :root .page .right-sidebar-panel ul ul a {
+    padding-inline-start: 1.5rem;
+  }
+  :root .page .right-sidebar-panel a:hover {
+    color: var(--sl-color-accent-high);
+  }
+  :root .page .right-sidebar-panel a[aria-current="true"] {
+    border-inline-start-color: var(--sl-color-white);
+    font-weight: 500;
+    color: var(--sl-color-white);
+  }
+  :root .page .right-sidebar-panel a:focus-visible {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: 2px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* ---- End of a post: no previous/next boxes (the plugin's block is hidden), one quiet link back to the index. */
+:root .page .sl-blog-pagination {
+  display: none;
+}
+:root .page .blog-back {
+  margin: 2.5rem 0 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--sl-color-gray-5);
+}
+:root .page .blog-back a {
+  font-size: 0.875rem;
+  color: var(--sl-color-gray-3);
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+:root .page .blog-back a:hover {
+  color: var(--sl-color-accent-high);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:root .page .blog-back a:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 2px;
+}

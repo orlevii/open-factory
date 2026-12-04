@@ -1,5 +1,5 @@
 {
-  "id": "25987d29-5dc7-4125-9b70-e163b7e4bf2b",
+  "id": "d12767eb-3f5b-4581-98b5-71e1af6adfb9",
   "prevId": "1e5e7e80-cd75-4e8c-a99f-adf862b6ee51",
   "version": "7",
   "dialect": "postgresql",
@@ -2585,6 +2585,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "content_hash": {
+          "name": "content_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "valid": {
           "name": "valid",
           "type": "boolean",
@@ -2635,6 +2641,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "content_hash": {
+          "name": "content_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         },
         "valid": {
           "name": "valid",
@@ -3229,19 +3241,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "dismiss_window_start": {
-          "name": "dismiss_window_start",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dismiss_count": {
-          "name": "dismiss_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         }
       },
       "indexes": {

@@ -393,8 +393,9 @@ export class ConfigChanges {
           ...(wake ? { wake } : {}),
         }),
       );
-    // Browser spec §4.6: with no process to restart, the setting turned off removes the container now.
-    else if (changes.includes(BROWSER_TURNED_OFF))
+    // Browser spec §4.6: with no process to restart, the setting turned off removes the container now. A deferred
+    // restart is the caller's: its own restart removes it (running this too would race it).
+    else if (!restartChecked && changes.includes(BROWSER_TURNED_OFF))
       work.push(
         runtimes.browserTurnedOff(agent.id, () => this.d.agents.currentEffective(agent.id)),
       );

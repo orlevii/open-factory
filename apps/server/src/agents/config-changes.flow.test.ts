@@ -126,6 +126,8 @@ function world(
   const nextImage = new Map<string, string | undefined>();
   const frames: ServerMessage[] = [];
   const logged: unknown[] = [];
+  /** Every `browserTurnedOff` call (the setting turned off with no process to restart). */
+  const browserOffs: string[] = [];
   /** The agents whose viewport `clearViewport` cleared. */
   const cleared: string[] = [];
   const never = new Promise<void>(() => {});
@@ -179,7 +181,7 @@ function world(
       refOfAgent: async (id: string) => testRef(id),
     },
     runtimes: {
-      browserTurnedOff: async () => {},
+      browserTurnedOff: async (id: string) => void browserOffs.push(id),
       get: async (id: string) => {
         const rt = runtimes.get(id);
         if (!rt) return undefined;
@@ -240,6 +242,7 @@ function world(
     logged,
     reads,
     cleared,
+    browserOffs,
   };
 }
 
@@ -834,5 +837,41 @@ describe("kitSaved (plan Task 6: kit edits restart carriers, one rule)", () => {
     });
     await new Promise((r) => setImmediate(r));
     expect(w.restarts.map((r) => [r.id, r.wake])).toEqual([[a.id, true]]);
+  });
+});
+
+describe("the Browser setting turned off (spec §4.6)", () => {
+  const on = eff(doc({ browser: { enabled: true } }));
+  const off = eff(doc({ browser: { enabled: false } }));
+
+  test("with no process, it removes the browser now", async () => {
+    const a = row();
+    const w = world({ agents: [a] });
+    w.load(a, false);
+    await w.changes.configSaved(a, human, on, off);
+    await new Promise((r) => setImmediate(r));
+    expect(w.browserOffs).toEqual([a.id]);
+    expect(w.restarts).toEqual([]);
+  });
+
+  test("with a process and deferRestart, neither: the caller's own restart removes it", async () => {
+    const a = row();
+    const w = world({ agents: [a] });
+    w.load(a, true);
+    const r = await w.changes.configSaved(a, human, on, off, { deferRestart: true });
+    await new Promise((r) => setImmediate(r));
+    expect(r.restartChecked).toBe(true);
+    expect(w.browserOffs).toEqual([]);
+    expect(w.restarts).toEqual([]);
+  });
+
+  test("with a process, the restart check does it, not browserTurnedOff", async () => {
+    const a = row();
+    const w = world({ agents: [a] });
+    w.load(a, true);
+    await w.changes.configSaved(a, human, on, off);
+    await new Promise((r) => setImmediate(r));
+    expect(w.browserOffs).toEqual([]);
+    expect(w.restarts.map((x) => x.id)).toEqual([a.id]);
   });
 });

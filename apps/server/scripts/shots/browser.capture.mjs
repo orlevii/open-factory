@@ -146,8 +146,15 @@ const view = (agent, script, waitFor) => async (page, s) => {
   const jpeg = await frameJpeg(page);
   let sockets = 0;
   const now = await page.evaluate(() => Date.now());
-  const state = script(now, s.me).findLast((m) => m.type === "browser")?.state;
-  if (state) await browserState(page, s.refs[agent], state);
+  const msgs = script(now, s.me);
+  const state = msgs.findLast((m) => m.type === "browser")?.state;
+  const control = msgs.findLast((m) => m.type === "control");
+  const live = {
+    ...(state ? { browser: { state } } : {}),
+    // A takeover (pausing or held) pauses the agent, as the server's status says (statusOf: `takeover` → paused).
+    ...(control?.driver ? { status: "paused", takeover: takeoverLive(control) } : {}),
+  };
+  if (Object.keys(live).length) await liveFields(page, s.refs[agent], live);
   await page.routeWebSocket(/\/api\/agents\/[^/]+\/viewport/, async (ws) => {
     ws.onMessage(() => {}); // acks and the like: nobody listens
     if (sockets++ > 0) return;
@@ -164,12 +171,21 @@ const view = (agent, script, waitFor) => async (page, s) => {
   await page.waitForTimeout(400);
 };
 
+/** The agent's live `takeover` while the fake viewport socket's control message names a driver. */
+const takeoverLive = (control) => ({
+  by: `<@${control.driver.ref}>`,
+  name: control.driver.name,
+  since: control.driver.since,
+  phase: control.phase === "pausing" ? "pausing" : "held",
+});
+
 /**
- * Makes the server's `live.browser` for `ref` say `state`, as the fake viewport socket does: the agent list and
- * detail reads, and the status frames of the app's socket (Agent details' Browser row reads them).
+ * Makes the server's live fields for `ref` (`browser`, and `status` and `takeover` under a takeover) say what the fake
+ * viewport socket does: the agent list and detail reads, and the status frames of the app's socket (the header, the
+ * sidebar and Agent details read them).
  */
-async function browserState(page, ref, state) {
-  const patch = (a) => (a?.ref === ref ? { ...a, browser: { state } } : a);
+async function liveFields(page, ref, live) {
+  const patch = (a) => (a?.ref === ref ? { ...a, ...live } : a);
   await page.route(/\/api\/agents(\?.*)?$|\/api\/agents\/[^/?]+(\?.*)?$/, async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const res = await route.fetch();
@@ -186,7 +202,7 @@ async function browserState(page, ref, state) {
       const frame = JSON.parse(m);
       ws.send(
         frame.type === "agent_status" && frame.agent === ref
-          ? JSON.stringify({ ...frame, browser: { state } })
+          ? JSON.stringify({ ...frame, ...live })
           : m,
       );
     });

@@ -116,6 +116,8 @@ export const viewportServerMessageSchema = z.discriminatedUnion("type", [
         )
         .max(VIEWPORT_TABS_MAX),
       active: z.string().nullable(),
+      /** Pages past the first `VIEWPORT_TABS_MAX`, left out of `tabs` (the tab row's "+N more"). */
+      more: z.number().int().positive().optional(),
     })
     .strict(),
   z

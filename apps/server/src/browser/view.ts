@@ -249,7 +249,12 @@ class AgentView {
       this.pageDomain(p, "enable", t.activeSession);
       if (left) this.pageDomain(p, "disable", left);
     }
-    this.tabs = { type: "tabs", tabs: t.tabs, active: t.active };
+    this.tabs = {
+      type: "tabs",
+      tabs: t.tabs,
+      active: t.active,
+      ...(t.more ? { more: t.more } : {}),
+    };
     for (const e of this.entries) e.viewer.send(this.tabs);
   }
 

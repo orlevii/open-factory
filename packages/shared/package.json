@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./mentions": "./src/mentions.ts"
+    "./mentions": "./src/mentions.ts",
+    "./browser-config": "./src/browser-config.ts",
+    "./browser-shortcuts": "./src/browser-shortcuts.ts"
   },
   "dependencies": {
     "croner": "11.0.0",

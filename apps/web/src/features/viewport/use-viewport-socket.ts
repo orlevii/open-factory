@@ -119,7 +119,7 @@ export function apply(prev: ViewportState, m: ViewportServerMessage): ViewportSt
       return moved ? withNotice(next, { kind: "moved" }) : next;
     }
     case "tabs":
-      return { ...prev, tabs: { tabs: m.tabs, active: m.active } };
+      return { ...prev, tabs: { tabs: m.tabs, active: m.active, ...(m.more && { more: m.more }) } };
     case "browser": {
       const browser = nextBrowser(prev.browser, m);
       // Tabs belong to an awake browser: a sleeping or failed one has none to show, and a woken one sends its own.

@@ -53,7 +53,7 @@ function watching() {
 }
 
 describe("Tabs", () => {
-  test("tabs cuts url and title to the caps and drops entries past 50", async () => {
+  test("tabs cuts url and title to the caps and drops entries past 50, counting them in more", async () => {
     // A hostile page: a 10 000-character title with a bidi override, a 5000-character javascript: URL, and a
     // surrogate pair across the title's cut.
     const hostileTitle = `‮gnp.exe${"x".repeat(10_000)}`;
@@ -89,6 +89,8 @@ describe("Tabs", () => {
         .slice(0, 50)
         .map((x) => x.targetId),
     );
+    // 60 pages: the 10 left out are counted for the tab row's "+10 more".
+    expect(w.last()?.more).toBe(10);
     for (const x of t) {
       expect(x.url.length).toBeLessThanOrEqual(2048);
       expect(x.title.length).toBeLessThanOrEqual(512);

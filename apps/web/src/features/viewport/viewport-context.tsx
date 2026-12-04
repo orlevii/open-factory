@@ -88,8 +88,9 @@ export type ViewportState = {
    *  `idleAt`, `graceUntil`) are read through `onLocalClock`, so a wrong client clock never moves a countdown. */
   skew?: number;
   viewers: { count: number; names: string[] };
-  /** The browser's tabs, while awake: dropped on this window's own reconnect until the server sends them. */
-  tabs?: { tabs: ViewportTab[]; active: string | null };
+  /** The browser's tabs, while awake: dropped on this window's own reconnect until the server sends them.
+   *  `more` counts the pages past the wire's 50, left out of `tabs`. */
+  tabs?: { tabs: ViewportTab[]; active: string | null; more?: number };
   browser: ViewportBrowser;
   /** The socket gave up after `MAX_FAILED_ATTEMPTS` attempts that never opened: Retry starts over. */
   gaveUp: boolean;

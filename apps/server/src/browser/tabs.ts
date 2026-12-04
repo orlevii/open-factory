@@ -31,7 +31,13 @@ export class BadUrl extends Error {
 }
 
 export type Tab = { id: string; url: string; title: string };
-export type TabsState = { tabs: Tab[]; active: string | null; activeSession?: string };
+export type TabsState = {
+  tabs: Tab[];
+  active: string | null;
+  /** Pages past the first `VIEWPORT_TABS_MAX`, left out of `tabs`. */
+  more?: number;
+  activeSession?: string;
+};
 
 /** The foreground tab is re-read this often while someone watches (spec §5.3, F11). */
 export const VISIBILITY_POLL_MS = 1000;
@@ -235,9 +241,11 @@ export class Tabs {
       tabs.push({ id, url: p.url, title: p.title });
     }
     const activeSession = this.active ? this.read.sessions.pageSession(this.active) : undefined;
+    const more = this.pages.size - tabs.length;
     const state: TabsState = {
       tabs,
       active: this.active,
+      ...(more > 0 ? { more } : {}),
       ...(activeSession ? { activeSession } : {}),
     };
     const key = JSON.stringify(state);

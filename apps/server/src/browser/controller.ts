@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { brandHeader, chromeMetadata, type UaMetadata } from "./brands.ts";
 import { CdpClient, fetchJsonVersion } from "./cdp-client.ts";
 import type { BrowserEndpoint } from "./manager.ts";
+import { TargetSessions } from "./page-read.ts";
 
 /** The attach's own commands: a browser that never answers them fails the attach instead of leaving it pending. */
 const SETUP_TIMEOUT_MS = 5000;
@@ -41,6 +42,8 @@ export class BrowserController {
   private dropped = false;
   /** The two brand headers' values a request must carry, by lower-case name. */
   private readonly brandHeaders: Map<string, string>;
+  /** Every session auto-attach makes, tracked from before auto-attach is on (the view's tabs and page reads). */
+  readonly sessions: TargetSessions;
 
   private constructor(
     readonly cdp: CdpClient,
@@ -49,6 +52,7 @@ export class BrowserController {
     /** Undefined on a close-only connection, which never attaches targets. */
     private readonly brand: Brand | undefined,
   ) {
+    this.sessions = new TargetSessions(cdp);
     this.brandHeaders = new Map(
       brand
         ? [

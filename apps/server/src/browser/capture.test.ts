@@ -1,46 +1,11 @@
 import type { FastifyBaseLogger } from "fastify";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { SessionClock } from "../viewports/sessions.ts";
 import { CAPTURE, Capture } from "./capture.ts";
 import { CdpClient } from "./cdp-client.ts";
 import { createFakeCdpBrowser, type FakeCdpBrowser } from "./testing/fake-cdp.ts";
+import { fakeClock } from "./testing/fake-clock.ts";
 
 type Frame = { seq: number; jpeg: string; width: number; height: number };
-type Timer = { at: number; ms: number; fn: () => void };
-
-/** A clock that only moves on `advance`, running every timer that falls due on the way (timers set meanwhile too). */
-function fakeClock() {
-  let now = 0;
-  const timers: Timer[] = [];
-  const clock: SessionClock & {
-    advance(ms: number): void;
-    has(pred: (ms: number) => boolean): boolean;
-  } = {
-    now: () => now,
-    set(fn, ms) {
-      const t: Timer = { at: now + ms, ms, fn };
-      timers.push(t);
-      return () => {
-        const i = timers.indexOf(t);
-        if (i >= 0) timers.splice(i, 1);
-      };
-    },
-    advance(ms) {
-      const end = now + ms;
-      for (;;) {
-        const due = timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at)[0];
-        if (!due) break;
-        timers.splice(timers.indexOf(due), 1);
-        now = due.at;
-        due.fn();
-      }
-      now = end;
-    },
-    has: (pred) => timers.some((t) => pred(t.ms)),
-  };
-  return clock;
-}
-
 /** A minimal JPEG head (SOI + SOF0) of `w`x`h`, then `tag` so frames differ: base64. */
 function jpeg(w: number, h: number, tag: string): string {
   const head = Buffer.from([

@@ -1,4 +1,5 @@
 export * from "./client.ts";
+export { onCommit } from "./commit-hooks.ts";
 export * from "./migrate.ts";
 export type {
   AgentRow,

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { DelayedSpinner, useStartingText } from "./starting";
+import { DelayedSpinner, startingWords } from "./starting";
 import { agentName, type BrowserUnsupported, useViewport } from "./viewport-context";
 
 /**
@@ -63,7 +63,7 @@ export function ConnectionLostFrame() {
   return (
     <FrameLines>
       <InkTitle>Can't reach the browser</InkTitle>
-      <Button variant="ghost" onClick={actions.retry}>
+      <Button variant="ghost" className="text-foreground" onClick={actions.retry}>
         Retry
       </Button>
     </FrameLines>
@@ -82,19 +82,18 @@ export function SleepingFrame() {
   );
 }
 
-/** Starting (the agent's start, or a Take over's): muted, with the spinner after 200 ms. */
+/**
+ * Starting (the agent's start, or a Take over's): muted, with the spinner after 200 ms. The elapsed time is the
+ * strip's alone; the frame shows only the words.
+ */
 export function StartingFrame() {
   const { state } = useViewport();
-  const { words, time } = useStartingText(state.browser.since);
-  // Only the words are the live region: the elapsed time ticks every second and must not be re-announced.
+  const words = startingWords(state.browser.pulling === true);
   return (
     <FrameLines>
       <p className="inline-flex items-center gap-2">
         <DelayedSpinner />
-        <span>
-          <span role="status">{words}</span>
-          {time}
-        </span>
+        <span role="status">{words}</span>
       </p>
     </FrameLines>
   );
@@ -111,7 +110,7 @@ export function UnreachableFrame() {
     <FrameLines>
       <InkTitle>Can't reach the browser</InkTitle>
       {state.you === "driver" ? (
-        <Button variant="ghost" onClick={() => actions.takeOver()}>
+        <Button variant="ghost" className="text-foreground" onClick={() => actions.takeOver()}>
           Retry
         </Button>
       ) : (
@@ -123,8 +122,8 @@ export function UnreachableFrame() {
 
 /** Why this setup can't run the browser, in plain words (browser spec §4.5). */
 export const UNSUPPORTED_REASON: Record<BrowserUnsupported, string> = {
-  rootless: "Docker here is rootless.",
-  remote: "Docker here is remote.",
+  rootless: "Docker runs rootless here.",
+  remote: "Docker runs on another computer.",
   root: "The factory runs as root.",
 };
 

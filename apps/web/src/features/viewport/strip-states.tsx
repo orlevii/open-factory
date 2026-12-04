@@ -177,27 +177,20 @@ function takeOverNote(state: ViewportState): { text: string; held: boolean } | n
 /** The watching strip's word: "Live" with the dot, else the browser's state as the frame says it. */
 function WatchingWord() {
   const { state } = useViewport();
-  if (state.gaveUp) return <span>Not live</span>;
-  switch (state.browser.state) {
-    case "awake":
-      return (
-        <span className="inline-flex items-center gap-1.5">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-signal" />
-          Live
-        </span>
-      );
-    case "unreachable":
-      return <span>Not live</span>;
-    default:
-      return <span className="text-muted-foreground">{NOT_LIVE[state.browser.state]}</span>;
-  }
+  if (state.gaveUp) return <span className="text-muted-foreground">Not live</span>;
+  if (state.browser.state === "awake")
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-signal" />
+        Live
+      </span>
+    );
+  return <span className="text-muted-foreground">{NOT_LIVE[state.browser.state]}</span>;
 }
 
-/** The watching strip's muted word for a browser that isn't live (Not live, in ink, is unreachable's). */
-const NOT_LIVE: Record<
-  Exclude<ViewportState["browser"]["state"], "awake" | "unreachable">,
-  string
-> = {
+/** The watching strip's muted word for a browser that isn't live. */
+const NOT_LIVE: Record<Exclude<ViewportState["browser"]["state"], "awake">, string> = {
+  unreachable: "Not live",
   connecting: "Connecting…",
   reconnecting: "Reconnecting…",
   sleeping: "Sleeping",

@@ -518,7 +518,7 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
 | Sleeping | muted "Sleeping" (no dot) | ink "<agent>'s browser is sleeping"; muted "It wakes when <agent> uses it, or when you take over." | **enabled**, `aria-describedby` "Starts the browser" (P11) |
 | Starting (the agent's start, or someone else's) | muted "Starting…" | muted "Starting the browser…", spinner after 200 ms | enabled |
 | Unreachable | "Not live" | ink "Can't reach the browser". Driver: ghost **Retry** (`ensureAwake`). Viewers: muted "Take over to try starting it again." and no Retry (watching never starts it, so a viewer's Retry would be a dead button) | enabled |
-| Unsupported | muted "Unavailable" | ink "This factory can't run the browser"; muted: the reason in plain words ("Docker here is rootless.", "Docker here is remote.", "The factory runs as root.") | held, described by "Can't start the browser on this setup" |
+| Unsupported | muted "Unavailable" | ink "This factory can't run the browser"; muted: the reason in plain words ("Docker runs rootless here.", "Docker runs on another computer.", "The factory runs as root.") | held, described by "Can't start the browser on this setup" |
 | Connecting… / Reconnecting… | as Viewports | as Viewports | held |
 
 "Hibernated" (the strip word and the frame line) is gone: a hibernated agent's browser is just Sleeping.
@@ -526,7 +526,7 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
 **Your Take over on a sleeping browser** uses the pausing state's slot:
 - "Starting the browser…" (spinner after 200 ms), " · 0:12" after 10 s (the Long operations rule), and a ghost **Cancel** that sends `hand_back` (→ `cancelled`). Without Cancel, a start held by an image pull would trap the person.
 - Then "Pausing <agent>…" if the agent is awake. A hibernated agent goes straight to driving (it's quiet).
-- **First use with the image missing:** the takeover **waits** for the pull; it doesn't fail at 4 s. Strip and frame read "Downloading the browser (first use)…" with the elapsed time.
+- **First use with the image missing:** the takeover **waits** for the pull; it doesn't fail at 4 s. Strip and frame read "Downloading the browser (first use)…"; the elapsed time is in the strip only.
 - **On a failed start:** the crimson strip line "Couldn't start the browser. Try again." with the alert icon, and the takeover ends as `cancelled`.
 - Viewers of another person's start see that person's avatar and "<name> is taking over · starting the browser".
 - The first frame after Starting appears at once, with no fade (design N9).

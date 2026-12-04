@@ -1,4 +1,4 @@
-import { Check, X } from "lucide-react";
+import { Check, ChevronDown, X } from "lucide-react";
 import {
   type CSSProperties,
   type FocusEvent,
@@ -350,7 +350,7 @@ export function DriverTabs() {
 
 /**
  * The phone's tab count at the end of the address row, hidden with one tab. A viewer's is text; the
- * driver's a 40px ghost button opening the "Tabs" drawer: 44px rows (the title over its muted host, the
+ * driver's a 40px ghost button with a chevron, opening the "Tabs" drawer: 44px rows (the title over its muted host, the
  * active one with a check and `aria-current`), each with a 40px × except the only tab, then "+N more"
  * (the count includes them). A row press brings its tab to the front and closes the drawer; × closes the
  * tab and keeps the drawer open. The list is frozen as the tab row is (design B8).
@@ -375,6 +375,7 @@ export function PhoneTabs() {
           className="h-10 shrink-0 font-normal"
         >
           {label}
+          <ChevronDown aria-hidden="true" className="size-4" />
         </Button>
       )}
       <Drawer open={open} onOpenChange={setOpen}>

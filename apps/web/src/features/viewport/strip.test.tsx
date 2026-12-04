@@ -541,7 +541,7 @@ test.each([
     state: "unreachable",
     to: () => browser("unreachable"),
     word: "Not live",
-    muted: false,
+    muted: true,
     lines: ["Can't reach the browser", "Take over to try starting it again."],
     takeOver: "enabled",
   },
@@ -550,7 +550,7 @@ test.each([
     to: () => browser("unsupported", { reason: "rootless" }),
     word: "Unavailable",
     muted: true,
-    lines: ["This factory can't run the browser", "Docker here is rootless."],
+    lines: ["This factory can't run the browser", "Docker runs rootless here."],
     takeOver: "held",
     description: "Can't start the browser on this setup",
   },
@@ -559,7 +559,7 @@ test.each([
     to: () => browser("unsupported", { reason: "remote" }),
     word: "Unavailable",
     muted: true,
-    lines: ["This factory can't run the browser", "Docker here is remote."],
+    lines: ["This factory can't run the browser", "Docker runs on another computer."],
     takeOver: "held",
     description: "Can't start the browser on this setup",
   },
@@ -738,7 +738,7 @@ test("Cancel while the browser starts hands back", () => {
   expect(sent().at(-1)).toEqual({ type: "hand_back" });
 });
 
-test("pulling shows 'Downloading the browser (first use)…' with the elapsed time, in the strip and the frame", () => {
+test("pulling shows 'Downloading the browser (first use)…' in the strip and the frame, the elapsed time in the strip only", () => {
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
   });
@@ -757,11 +757,11 @@ test("pulling shows 'Downloading the browser (first use)…' with the elapsed ti
   expect(
     within(strip()).getByText("Downloading the browser (first use)… · 1:05"),
   ).toBeInTheDocument();
-  // The frame's live region holds the words only: the ticking time sits beside it, never re-announced.
+  // The frame says the words only: the clock is the strip's.
   expect(within(frameBox()).getByRole("status").textContent).toBe(
     "Downloading the browser (first use)…",
   );
-  expect(frameBox()).toHaveTextContent("Downloading the browser (first use)… · 1:05");
+  expect(frameBox()).not.toHaveTextContent("1:05");
   expect(buttons()).toEqual(["Cancel"]);
 });
 

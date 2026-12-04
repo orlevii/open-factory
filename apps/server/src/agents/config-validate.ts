@@ -9,7 +9,6 @@ import {
   HARNESSES,
   type HarnessId,
   harnessIdSchema,
-  isFactoryEnvName,
   isReservedEnvName,
   KIT_MSG,
   kitLocalRefusal,
@@ -22,6 +21,7 @@ import {
   runtimeChangeIssue,
   schemaIssueMessage,
   settingsEnvRefused,
+  tier1EnvIssues,
   touchesLocalRuntime,
 } from "@open-factory/shared";
 import { FIELD_MSG } from "../field-messages.ts";
@@ -238,26 +238,9 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   }
 
   // 3. Env tier 1, whoever writes.
-  const tier1 = (file: ProfileIssue["file"], name: string, path: string) => {
-    if (!isReservedEnvName(name)) return;
-    issue(
-      file,
-      isFactoryEnvName(name)
-        ? `${name} is set by the factory.`
-        : `${name} can't be set in a configuration.`,
-      path,
-    );
-  };
-  for (const name of Object.keys(isRec(yaml.env) ? yaml.env : {}))
-    tier1(yamlFile, name, `env.${name}`);
-  // `secrets:` (ENV: key, spec §6): constant messages only, since a pasted token could stand in for the name or the key.
   const secrets = isRec(yaml.secrets) ? Object.entries(yaml.secrets) : [];
-  for (const [name] of secrets)
-    if (isReservedEnvName(name)) issue(yamlFile, MSG.reservedEnv, `secrets.${name}`);
-  for (const [server, entry] of Object.entries(i.after.mcp.mcpServers))
-    if (isRec(entry) && isRec(entry.env))
-      for (const name of Object.keys(entry.env))
-        tier1("mcp.json", name, `mcpServers.${server}.env.${name}`);
+  for (const t of tier1EnvIssues({ ...yaml, mcpServers: i.after.mcp.mcpServers }))
+    issue(t.file === "mcp" ? "mcp.json" : yamlFile, t.message, t.path.join("."));
 
   // 4. References.
   for (const [n, p] of strs(yaml.projects).entries())

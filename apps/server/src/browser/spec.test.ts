@@ -63,7 +63,7 @@ describe("browserCreateOptions", () => {
     });
   });
 
-  test("the spec hash changes with the image id, the proxy type and the seccomp profile, and not with the token or the proxy password", () => {
+  test("the spec hash changes with the image id, the proxy type, the time zone, the language and the seccomp profile, and not with the token or the proxy password", () => {
     const h = (o: Partial<typeof base> & { proxy?: { type: "http" | "socks5" } }) =>
       browserCreateOptions({ ...base, ...o }).specHash;
     const ref = h({});
@@ -71,6 +71,9 @@ describe("browserCreateOptions", () => {
     expect(h({ imageId: "sha256:bbb" })).not.toBe(ref);
     expect(h({ proxy: { type: "http" } })).not.toBe(ref);
     expect(h({ proxy: { type: "socks5" } })).not.toBe(h({ proxy: { type: "http" } }));
+    // the whole spec is hashed: a time zone or language change reaches an existing container too
+    expect(h({ tz: "Asia/Tokyo" })).not.toBe(ref);
+    expect(h({ lang: "de_DE.UTF-8" })).not.toBe(ref);
     // a token or password is not an input at all: extra fields don't move the hash
     const withSecrets = { ...base, token: "t1", proxy: { type: "http", password: "p1" } };
     const withOther = { ...base, token: "t2", proxy: { type: "http", password: "p2" } };

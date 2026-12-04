@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger } from "fastify";
+import { withTimeout } from "../with-timeout.ts";
 import { brandHeader, chromeMetadata, type UaMetadata } from "./brands.ts";
 import { CdpClient, fetchJsonVersion } from "./cdp-client.ts";
 import type { BrowserEndpoint } from "./manager.ts";
@@ -249,21 +250,4 @@ async function readVersion(
   if (!fullVersion || !/^\d+\./.test(fullVersion) || typeof userAgent !== "string")
     throw new Error("/json/version has no Chromium version");
   return { fullVersion, userAgent };
-}
-
-function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(message)), ms);
-    t.unref?.();
-    p.then(
-      (v) => {
-        clearTimeout(t);
-        resolve(v);
-      },
-      (err: unknown) => {
-        clearTimeout(t);
-        reject(err);
-      },
-    );
-  });
 }

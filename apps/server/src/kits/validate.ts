@@ -6,7 +6,6 @@ import {
   agentPolicyIssues,
   type ConfigDoc,
   HOST_SKILL_PATTERN,
-  isFactoryEnvName,
   isReservedEnvName,
   isStrictEnvDisplayName,
   type KitFile,
@@ -15,6 +14,7 @@ import {
   MSG,
   type ProfileIssue,
   schemaIssueMessage,
+  tier1EnvIssues,
 } from "@open-factory/shared";
 import { type LibraryIndex, skillProblem } from "../library/library-index.ts";
 import { parseJson, parseYaml } from "../profiles/parse.ts";
@@ -229,25 +229,9 @@ export async function validateKit(i: KitValidation): Promise<{
   const listed = config.skills ?? [];
 
   // 4. Env tier 1, whoever writes.
-  const tier1 = (file: ProfileIssue["file"], root: string, p: string[], name: string) => {
-    if (!isReservedEnvName(name)) return;
-    if (!isStrictEnvDisplayName(name)) return at(file, root, p, MSG.reservedEnv);
-    at(
-      file,
-      root,
-      p,
-      isFactoryEnvName(name)
-        ? `${name} is set by the factory.`
-        : `${name} can't be set in a configuration.`,
-    );
-  };
-  for (const name of Object.keys(config.env ?? {})) tier1("kit.yaml", "kit", ["env", name], name);
-  for (const name of Object.keys(config.secrets ?? {}))
-    if (isReservedEnvName(name)) at("kit.yaml", "kit", ["secrets", name], MSG.reservedEnv);
-  for (const [server, entry] of Object.entries(mcp.mcpServers))
-    if (isObj(entry) && isObj(entry.env))
-      for (const name of Object.keys(entry.env))
-        tier1("mcp.json", "mcp", ["mcpServers", server, "env", name], name);
+  for (const t of tier1EnvIssues({ ...config, mcpServers: mcp.mcpServers }))
+    if (t.file === "mcp") at("mcp.json", "mcp", t.path, t.message);
+    else at("kit.yaml", "kit", t.path, t.message);
   if (Object.hasOwn(mcp.mcpServers, "factory"))
     at("mcp.json", "mcp", ["mcpServers", "factory"], 'The MCP server name "factory" is reserved.');
 

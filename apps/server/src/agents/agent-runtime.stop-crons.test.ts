@@ -102,6 +102,9 @@ test("no process, no crons: no_crons; archived and terminated agents are refused
   driver.last.emit(ev.session(), ev.turn(), ev.usage(), ev.end());
   await rt.settled();
   await expect(rt.stopCrons("<@or>")).rejects.toMatchObject({ code: "no_crons" });
+  await rt.settled();
+  expect(rt.live().status).toBe("idle"); // a refusal is not a job failure: the process keeps running
+  expect(driver.last.stopped).toBe(false);
   await make({ archived: true });
   await expect(rt.stopCrons("<@or>")).rejects.toThrow(/archived/);
   await make({ terminated: true });

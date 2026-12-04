@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FakeDriver } from "../../agents/testing/fake-driver.ts";
 import { makeTestApp, signUp } from "../../test/helpers.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
@@ -155,4 +155,16 @@ test("a schedule_message target given as an unknown mention is refused and creat
     "<@zzzzzzzz> isn't anyone in this factory; list_peers shows each agent and human with their mention.",
   );
   expect(await h.sql`select 1 from schedules`).toHaveLength(0);
+});
+
+test("two deadlocks in a row on a schedule write are a schedule tool error, never an internal one", async () => {
+  const deadlock = () => Object.assign(new Error("deadlock detected"), { code: "40P01" });
+  vi.spyOn(h.db, "transaction").mockImplementation((() => Promise.reject(deadlock())) as never);
+  const r = await call("dev", "schedule_message", { body: "x", cron: "0 9 * * *" }).finally(() =>
+    vi.restoreAllMocks(),
+  );
+  expect(r).toMatchObject({
+    err: true,
+    text: "The schedule changed while you were editing it; try again.",
+  });
 });

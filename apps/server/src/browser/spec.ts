@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { ContainerCreateOptions } from "../runtime/docker/client.ts";
 import { LABEL_IMAGE_ID, LABEL_SPEC_HASH } from "../runtime/docker/containers.ts";
+import { stableJson } from "../runtime/docker/spec-hash.ts";
 import { SECCOMP_PROFILE, seccompHash } from "./seccomp.ts";
 
 export const BROWSER_NETWORK = "open-factory-browser";
@@ -33,41 +34,36 @@ export function browserCreateOptions(i: {
     { Type: "bind" as const, Source: i.runDir, Target: "/run/browser", ReadOnly: true },
   ];
   const portBindings = { [BROWSER_PORT]: [{ HostIp: "127.0.0.1", HostPort: "0" }] };
-  // The token changes every start and the proxy password is in proxy.conf: neither is hashed.
-  const specHash = createHash("sha256")
-    .update(
-      JSON.stringify({
-        image: i.imageId,
-        user,
-        mounts,
-        ports: portBindings,
-        seccomp: seccompHash,
-        proxy: i.proxy ? i.proxy.type : null,
-      }),
-    )
-    .digest("hex");
   const env = [`TZ=${i.tz}`, `LANG=${i.lang}`, "HOME=/tmp/home"];
   if (i.proxy) env.push("BROWSER_PROXY=1");
+  const spec = {
+    Image: i.imageId,
+    User: user,
+    Env: env,
+    ExposedPorts: { [BROWSER_PORT]: {} },
+    HostConfig: {
+      NetworkMode: BROWSER_NETWORK,
+      PortBindings: portBindings,
+      ShmSize: 1024 ** 3,
+      CapDrop: ["ALL"],
+      SecurityOpt: ["no-new-privileges", `seccomp=${SECCOMP_PROFILE}`],
+      Mounts: mounts,
+    },
+  } satisfies ContainerCreateOptions;
+  // Every option the container runs with (the name and labels are identity), the seccomp profile and the proxy type.
+  // The token changes every start and the proxy password is in proxy.conf: neither is hashed.
+  const specHash = createHash("sha256")
+    .update(stableJson({ spec, seccomp: seccompHash, proxy: i.proxy ? i.proxy.type : null }))
+    .digest("hex");
   return {
     specHash,
     options: {
       name: browserContainerName(i.ref),
-      Image: i.imageId,
-      User: user,
-      Env: env,
-      ExposedPorts: { [BROWSER_PORT]: {} },
+      ...spec,
       Labels: {
         [LABEL_BROWSER_OF]: i.agentId,
         [LABEL_SPEC_HASH]: specHash,
         [LABEL_IMAGE_ID]: i.imageId,
-      },
-      HostConfig: {
-        NetworkMode: BROWSER_NETWORK,
-        PortBindings: portBindings,
-        ShmSize: 1024 ** 3,
-        CapDrop: ["ALL"],
-        SecurityOpt: ["no-new-privileges", `seccomp=${SECCOMP_PROFILE}`],
-        Mounts: mounts,
       },
     },
   };

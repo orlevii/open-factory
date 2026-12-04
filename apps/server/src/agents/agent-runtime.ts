@@ -3110,7 +3110,9 @@ export class AgentRuntime {
     this.progressTimer = setTimeout(() => {
       this.progressTimer = undefined;
       // Through the job queue so it never publishes a mid-job snapshot; JSON dedup drops it when nothing changed.
-      void this.run(async () => this.publishStatus());
+      void this.run(async () => this.publishStatus()).catch((err: unknown) =>
+        this.d.log.error({ err, agent: this.agent.handle }, "publishing progress failed"),
+      );
     }, PROGRESS_INTERVAL_MS);
     this.progressTimer.unref?.();
   }
@@ -3279,7 +3281,8 @@ export class AgentRuntime {
             err instanceof NotSenderError ||
             err instanceof AlreadyDeliveredError ||
             err instanceof AgentEndedError ||
-            err instanceof TakeoverRefusedError
+            err instanceof TakeoverRefusedError ||
+            err instanceof StopCronsError
           ) &&
           this.proc
         )
@@ -5196,7 +5199,9 @@ export class AgentRuntime {
           if (this.warmTimer !== timer) return; // cancelled, or a newer window began
           this.warmTimer = undefined;
           if (this.beginHibernate("warm_window")) this.publishStatus(); // re-checks hibernatable
-        });
+        }).catch((err: unknown) =>
+          this.d.log.error({ err, agent: this.agent.handle }, "the warm window job failed"),
+        );
       },
       Math.max(0, delayMs), // at most a day (the window is capped at 1440 minutes)
     );
@@ -5243,7 +5248,9 @@ export class AgentRuntime {
             this.cronsMayHaveEnded();
             this.publishStatus();
           }
-        });
+        }).catch((err: unknown) =>
+          this.d.log.error({ err, agent: this.agent.handle }, "expiring crons failed"),
+        );
       },
       Math.max(0, at - Date.now()),
     );
@@ -5277,7 +5284,9 @@ export class AgentRuntime {
         this.owedNotifications = 0;
         this.maybeRestart();
         this.publishStatus();
-      });
+      }).catch((err: unknown) =>
+        this.d.log.error({ err, agent: this.agent.handle }, "the owed-notification bound failed"),
+      );
     }, OWED_BOUND_MS);
     this.owedTimer = timer;
   }
@@ -5428,7 +5437,9 @@ export class AgentRuntime {
             );
         }
         this.publishStatus();
-      });
+      }).catch((err: unknown) =>
+        this.d.log.error({ err, agent: this.agent.handle }, "the interrupt hold job failed"),
+      );
     }, this.d.holdTimeoutMs ?? 10_000);
     this.hold = hold;
     await this.append(this.openTurnId, { type: "control", cmd: "interrupt", by });

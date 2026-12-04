@@ -371,6 +371,44 @@ describe("edit", () => {
   });
 });
 
+describe("file change detail size (spec §9.1, as Claude's)", () => {
+  const fileOf = (change: object) => {
+    const { m } = mapper();
+    const item = { type: "fileChange", id: "fc-big", status: "completed", changes: [change] };
+    const { events } = run(m, at([turnStarted(), itemStarted(item), itemCompleted(item)]));
+    const detail = ofType(events, "tool_result")[0]?.detail as
+      | { files: Record<string, unknown>[] }
+      | undefined;
+    return detail?.files[0] as { hunks: { newLines: number; lines: string[] }[]; partial?: true };
+  };
+  const big = Array.from({ length: 5_000 }, (_, n) => `line ${n} ${"x".repeat(40)}`);
+  const fits = (f: { hunks: unknown[] }) => Buffer.byteLength(JSON.stringify(f.hunks)) <= 32 * 1024;
+
+  test("a large created file keeps the lines that fit in 32 KiB, its full line count, and sets partial", () => {
+    const f = fileOf({ path: "/w/big", kind: { type: "add" }, diff: `${big.join("\n")}\n` });
+    expect(f.partial).toBe(true);
+    expect(fits(f)).toBe(true);
+    expect(f.hunks[0]?.newLines).toBe(5_000);
+    expect(f.hunks[0]?.lines[0]).toBe(`+${big[0]}`);
+  });
+
+  test("a large deleted file and a large update are cut to 32 KiB too", () => {
+    const del = fileOf({ path: "/w/old", kind: { type: "delete" }, diff: big.join("\n") });
+    expect(del.partial).toBe(true);
+    expect(fits(del)).toBe(true);
+    const hunks = big.map((l, n) => `@@ -${n + 1} +${n + 1} @@\n-${l}\n+${l}!`).join("\n");
+    const upd = fileOf({ path: "/w/a", kind: { type: "update" }, diff: `${hunks}\n` });
+    expect(upd.partial).toBe(true);
+    expect(fits(upd)).toBe(true);
+  });
+
+  test("a small change is whole, with no partial", () => {
+    expect(fileOf({ path: "/w/s", kind: { type: "add" }, diff: "a\n" })).not.toHaveProperty(
+      "partial",
+    );
+  });
+});
+
 describe("subagents (spec §12.4, F10)", () => {
   const PARENT_TURN = "01a22d77-b9cb-7691-8465-790a43e34bd1";
   const CALL = "call_dc516cb228d74d4b8a10289cfaf93b68";

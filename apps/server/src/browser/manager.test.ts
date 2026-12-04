@@ -653,6 +653,25 @@ describe("sleep, reevaluate, remove", () => {
     expect(m.state(AGENT)).toBe("awake");
   });
 
+  test("a Docker daemon that never answers fails remove after its bound, and the agent's chain isn't stuck", async () => {
+    const m = manager();
+    await m.ensureAwake(AGENT, "agent");
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const list = docker.listByLabel.bind(docker);
+    docker.listByLabel = () => new Promise(() => {}); // a stuck daemon
+    let outcome: unknown = "pending";
+    m.remove(AGENT, "ended").then(
+      () => (outcome = "removed"),
+      (err: unknown) => (outcome = err),
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(outcome).toBeInstanceOf(Error);
+    expect((outcome as Error).message).toMatch(/Docker didn't answer/);
+    docker.listByLabel = list;
+    await m.remove(AGENT, "ended"); // the next call in the agent's chain runs
+    expect(containerOf()).toBeUndefined();
+  });
+
   test("remove still removes the container when the graceful close's stop throws", async () => {
     const m = manager();
     await m.ensureAwake(AGENT, "agent");

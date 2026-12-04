@@ -441,6 +441,33 @@ test.each(["DISABLE_AUTOUPDATER", "DISABLE_UPDATES"])(
   },
 );
 
+// Tier 1 is the same rule as a kit's and an agent's: a profile that sets one would list as valid, yet every agent
+// created from it would be refused.
+test("tier 1 covers process-critical names in env and MCP server env", async () => {
+  const issues = await validateEffective(
+    {
+      ...baseDoc(),
+      yaml: { ...baseDoc().yaml, env: { PATH: "/x", LD_PRELOAD: "/x.so" } },
+      mcp: { mcpServers: { gh: { command: "gh", env: { HOME: "/h", CODEX_HOME: "/c" } } } },
+    },
+    ctx,
+  );
+  expect(issues.map((i) => [i.path, i.message])).toEqual([
+    ["profile.env.PATH", "PATH can't be set in a configuration."],
+    ["profile.env.LD_PRELOAD", "LD_PRELOAD can't be set in a configuration."],
+    ["mcp.mcpServers.gh.env.HOME", "HOME can't be set in a configuration."],
+    ["mcp.mcpServers.gh.env.CODEX_HOME", "CODEX_HOME is set by the factory."],
+  ]);
+});
+
+test("a malformed secrets: name is the schema's issue alone, not also a tier-1 one", async () => {
+  const issues = await validateEffective(
+    { ...baseDoc(), yaml: { ...baseDoc().yaml, secrets: { "my-key": "github-token" } } },
+    ctx,
+  );
+  expect(issues.map((i) => i.message)).not.toContain("Reserved by the factory.");
+});
+
 test("schema issues are rooted like the semantic ones; a name key is an unknown field", async () => {
   const r = await validateProfile(
     dirWith({ ...base, "profile.yaml": "name: other\ndescription: D.\n" }),

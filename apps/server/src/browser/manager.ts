@@ -6,6 +6,7 @@ import type { Config } from "../config.ts";
 import type { ContainerInfo, DockerClient } from "../runtime/docker/client.ts";
 import { LABEL_SPEC_HASH } from "../runtime/docker/containers.ts";
 import type { SessionClock } from "../viewports/sessions.ts";
+import { withTimeout } from "../with-timeout.ts";
 import { browserProfileDir, browserRunDir } from "../workspace/paths.ts";
 import { fetchJsonVersion } from "./cdp-client.ts";
 import { BrowserController } from "./controller.ts";
@@ -106,6 +107,9 @@ const CLOSE_WAIT_MS = 5000;
 const DROP_WAIT_MS = 2000;
 /** `docker stop`'s grace before SIGKILL. */
 const STOP_SECONDS = 10;
+/** The bound on one Docker call (a stop adds its grace period): a daemon that never answers fails the call instead of
+ *  hanging the agent's chain and shutdown with it. The image pull is bounded by its abort signal instead. */
+const DOCKER_CALL_MS = 30_000;
 const LANG = "en-US.UTF-8";
 
 const systemClock: SessionClock = {
@@ -309,7 +313,7 @@ export class BrowserManager {
         try {
           if (c.running) await this.gracefulClose(agentId, e, c.id);
         } finally {
-          await this.d.docker.remove(c.id, { force: true });
+          await this.docker("remove", this.d.docker.remove(c.id, { force: true }));
         }
       }
       this.dropController(e);
@@ -458,9 +462,14 @@ export class BrowserManager {
     });
   }
 
+  /** One Docker call, bounded by `ms`. */
+  private docker<T>(what: string, p: Promise<T>, ms = DOCKER_CALL_MS): Promise<T> {
+    return withTimeout(p, ms, `Docker didn't answer the browser's ${what} within ${ms / 1000} s.`);
+  }
+
   /** Only containers labelled as this agent's: a foreign one is never closed or removed. */
   private async containersOf(agentId: string): Promise<ContainerInfo[]> {
-    return (await this.d.docker.listByLabel(LABEL_BROWSER_OF)).filter(
+    return (await this.docker("list", this.d.docker.listByLabel(LABEL_BROWSER_OF))).filter(
       (c) => c.labels[LABEL_BROWSER_OF] === agentId,
     );
   }
@@ -524,19 +533,19 @@ export class BrowserManager {
       throw new BrowserStartError("unsupported", support.reason);
     }
 
-    let imageId = await docker.imageId(config.browserImage);
+    let imageId = await this.docker("inspect", docker.imageId(config.browserImage));
     if (imageId === undefined) {
       this.set(agentId, e, "starting", { pulling: true });
       await docker.pull(config.browserImage, signal);
       step();
-      imageId = await docker.imageId(config.browserImage);
+      imageId = await this.docker("inspect", docker.imageId(config.browserImage));
       if (imageId === undefined)
         throw new BrowserStartError("start_failed", "image missing after pull");
       this.set(agentId, e, "starting");
     }
 
     step();
-    await docker.ensureNetwork(BROWSER_NETWORK, { iccOff: true });
+    await this.docker("network", docker.ensureNetwork(BROWSER_NETWORK, { iccOff: true }));
 
     const profileDir = browserProfileDir(config.factoryHome, agent.ref);
     const runDir = browserRunDir(config.factoryHome, agent.ref);
@@ -561,12 +570,12 @@ export class BrowserManager {
 
     const name = browserContainerName(agent.ref);
     step();
-    let found = await docker.findContainer(name);
+    let found = await this.docker("find", docker.findContainer(name));
     if (found && found.labels[LABEL_BROWSER_OF] !== agentId)
       throw new BrowserStartError("foreign_container", "the container isn't this agent's browser");
     if (found && !found.running && found.labels[LABEL_SPEC_HASH] !== specHash) {
       // A changed spec applies on the next start, never to a running browser (spec §4.6).
-      await docker.remove(found.id);
+      await this.docker("remove", docker.remove(found.id));
       found = undefined;
     }
 
@@ -588,13 +597,13 @@ export class BrowserManager {
       token = await writeForwarderToken(runDir);
       // A remove or shutdown that came during the lookup must not leave a container behind.
       step();
-      id = found ? found.id : await docker.create(options);
+      id = found ? found.id : await this.docker("create", docker.create(options));
       step();
-      await docker.start(id);
+      await this.docker("start", docker.start(id));
     }
     e.containerId = id;
 
-    const port = await docker.hostPort(id, BROWSER_PORT);
+    const port = await this.docker("inspect", docker.hostPort(id, BROWSER_PORT));
     if (port === undefined) throw new BrowserStartError("start_failed", "no published port");
     const wsPath = await this.pollVersion(port, token, READY_BOUND_MS, signal);
     const endpoint: BrowserEndpoint = { port, token, wsPath };
@@ -717,7 +726,11 @@ export class BrowserManager {
     controller?.dispose();
     if (exited === "timeout") {
       this.d.log.warn({ agent: agentId }, "browser_close_forced");
-      await this.d.docker.stop(containerId, STOP_SECONDS);
+      await this.docker(
+        "stop",
+        this.d.docker.stop(containerId, STOP_SECONDS),
+        STOP_SECONDS * 1000 + DOCKER_CALL_MS,
+      );
     }
   }
 
@@ -730,7 +743,7 @@ export class BrowserManager {
       const agent = await this.d.agentOf(agentId);
       if (!agent) return undefined;
       const token = await readForwarderToken(browserRunDir(this.d.config.factoryHome, agent.ref));
-      const port = await this.d.docker.hostPort(containerId, BROWSER_PORT);
+      const port = await this.docker("inspect", this.d.docker.hostPort(containerId, BROWSER_PORT));
       if (!token || port === undefined) return undefined;
       const wsPath = await versionPath(port, token);
       if (!wsPath) return undefined;

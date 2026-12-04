@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql } from "../test/principals.ts";
 import { AgentRuntime } from "./agent-runtime.ts";
@@ -24,10 +24,12 @@ afterAll(() => t.close());
 
 let driver: FakeDriver;
 let rt: AgentRuntime;
+let errors: string[] = [];
 async function make(runtime: "local" | "docker" = "local") {
   n += 1;
   await insertAgent(t.sql, { id: `c${n}`, handle: `cron${n}` });
   driver = new FakeDriver();
+  errors = [];
   const agent = await store.agentById(`c${n}`);
   if (!agent) throw new Error("no agent");
   rt = new AgentRuntime({
@@ -51,12 +53,21 @@ async function make(runtime: "local" | "docker" = "local") {
       mounts: [],
       effective: testEffective(),
     }),
-    log: { debug() {}, info() {}, warn() {}, error() {} },
+    log: {
+      debug() {},
+      info() {},
+      warn() {},
+      error: (_o: unknown, msg: string) => void errors.push(msg),
+    },
     slots: new RecordingSlots(),
   });
   await rt.init();
 }
 beforeEach(() => make());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 async function started() {
   await sendAs(store, rt, { fromUserId: "u1", body: "go", urgent: false });
@@ -91,6 +102,18 @@ test("the status lists live crons: a one-shot with nextFireAt, a recurring one w
   expect(new Date(o1?.nextFireAt as string).getTime()).toBeGreaterThan(before);
   expect(rt.statusFrame().crons).toHaveLength(2);
   expect(rt.background().crons).toBe(2);
+});
+
+test("a failed journal write when a cron expires is logged, not an unhandled rejection", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  await started();
+  driver.last.emit(ev.cron("r1", { recurring: true, humanSchedule: "every 5 minutes" }));
+  await rt.settled();
+  vi.spyOn(store, "setRuntimeJournal").mockRejectedValue(new Error("db down"));
+  await vi.advanceTimersByTimeAsync(7 * 86_400_000);
+  await rt.settled().catch(() => {});
+  expect(rt.live().crons).toEqual([]);
+  expect(errors).toContain("expiring crons failed");
 });
 
 test("a deleted cron disappears at once; a one-shot disappears after its cron turn ends", async () => {

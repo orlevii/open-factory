@@ -6,6 +6,8 @@
  *    `${X}` references to them. A human may still set `HTTPS_PROXY` or `CLAUDE_CODE_MAX_OUTPUT_TOKENS`.
  */
 
+import { MSG } from "./messages.ts";
+
 export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** Whether a name is plain enough to echo in a start message: upper-case, digits and `_`, at most 64 characters. */
@@ -46,6 +48,53 @@ export function isReservedEnvName(name: string): boolean {
     (PROCESS_CRITICAL_ENV.names as readonly string[]).includes(name) ||
     PROCESS_CRITICAL_ENV.prefixes.some((p) => name.startsWith(p))
   );
+}
+
+/** One tier-1 issue: in the config file (`env:`, `secrets:`) or in `mcp.json` (an MCP server's `env`). */
+export interface Tier1EnvIssue {
+  file: "config" | "mcp";
+  /** Ends at the name only when it is plain enough to echo; otherwise at its map (a name may be a pasted value). */
+  path: string[];
+  message: string;
+}
+
+const isMap = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Tier 1 over one layer, the same for profiles, kits and agents: every reserved name in `env:`, `secrets:` and each MCP
+ * server's `env`. `env` names a plain name it refuses and why; `secrets:` gets a constant (a pasted token could stand
+ * in for the name).
+ */
+export function tier1EnvIssues(layer: {
+  env?: unknown;
+  secrets?: unknown;
+  mcpServers?: unknown;
+}): Tier1EnvIssue[] {
+  const out: Tier1EnvIssue[] = [];
+  const check = (file: Tier1EnvIssue["file"], map: string[], names: unknown, named: boolean) => {
+    if (!isMap(names)) return;
+    for (const name of Object.keys(names)) {
+      if (!isReservedEnvName(name)) continue;
+      const plain = isStrictEnvDisplayName(name);
+      out.push({
+        file,
+        path: plain ? [...map, name] : map,
+        message:
+          !named || !plain
+            ? MSG.reservedEnv
+            : isFactoryEnvName(name)
+              ? `${name} is set by the factory.`
+              : `${name} can't be set in a configuration.`,
+      });
+    }
+  };
+  check("config", ["env"], layer.env, true);
+  check("config", ["secrets"], layer.secrets, false);
+  if (isMap(layer.mcpServers))
+    for (const [server, entry] of Object.entries(layer.mcpServers))
+      if (isMap(entry)) check("mcp", ["mcpServers", server, "env"], entry.env, true);
+  return out;
 }
 
 /**

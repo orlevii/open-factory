@@ -15,9 +15,9 @@ import {
 import { unknownRefError } from "@open-factory/shared/mentions";
 import { and, eq, or } from "drizzle-orm";
 import type { EventStore, Exec } from "../agents/event-store.ts";
+import { withDeadlockRetry } from "../db-errors.ts";
 import { resolveArg } from "../principals/principal-args.ts";
 import { resolveField } from "../principals/principal-text.ts";
-import { withDeadlockRetry } from "../tasks/task-service.ts";
 import { ScheduleError } from "./errors.ts";
 import { AGENT_AT_HORIZON_MS, MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "./limits.ts";
 import {
@@ -71,6 +71,13 @@ const notFound = (name: string) =>
     404,
     "target",
   );
+/** Two deadlocks in a row on a schedule write: a plain sentence, retried by the caller. */
+const scheduleConflict = () =>
+  new ScheduleError(
+    "schedule_conflict",
+    "The schedule changed while you were editing it; try again.",
+    409,
+  );
 const endedSentence = (handle: string, why: "archived" | "terminated") =>
   why === "archived"
     ? `@${handle} is archived and can't receive messages.`
@@ -103,53 +110,55 @@ export class ScheduleService {
     const target = await this.resolveTarget(actor, input.target);
     const warnings: string[] = target.warning ? [target.warning] : [];
 
-    const out = await withDeadlockRetry(() =>
-      this.d.db.transaction(async (tx) => {
-        // Spec §4.3: the body's mentions are stored as `<@ref>`; the limit counts the stored text.
-        const { text: body } = await resolveField(tx, input.body, actor.kind, "body", warnings);
-        if (bytes(body) > SCHEDULE_BODY_MAX)
-          throw new ScheduleError("invalid_schedule", MSG.bodyTooLong, 400, "body");
-        const wants: LockWant[] = [{ id: target.id, mode: "share" }];
-        if (isAgent(actor)) wants.push({ id: actor.id, mode: "update" });
-        const locked = await this.d.schedules.lockAgents(tx, wants);
-        const byId = new Map(locked.map((a) => [a.id, a]));
-        if (isAgent(actor)) {
-          const me = byId.get(actor.id);
-          if (!me || me.archivedAt || me.terminatedAt)
-            throw new ScheduleError(
-              "ended",
-              "You can't schedule messages: you were terminated.",
-              409,
-            );
-          // Q12: spawned agents have no schedule tools; the service refuses them too (defence in depth).
-          if (me.kind === "ephemeral")
-            throw new ScheduleError("forbidden", "Spawned agents can't schedule messages.", 403);
-        }
-        const t = byId.get(target.id);
-        if (!t) throw notFound(target.handle);
-        this.requireLive(t);
-        if (isAgent(actor)) {
-          const n = await this.d.schedules.countActiveCreatedBy(tx, actor.id);
-          if (n >= MAX_AGENT_SCHEDULES)
-            throw new ScheduleError(
-              "schedule_limit",
-              `You already have ${MAX_AGENT_SCHEDULES} schedules; cancel one first (list_schedules shows them).`,
-              409,
-            );
-        }
-        const row = await this.d.schedules.insert(tx, {
-          targetAgentId: t.id,
-          cron: when.cron,
-          runAt: when.runAt,
-          timezone: input.timezone,
-          body,
-          actor,
-          nextRunAt: when.nextRunAt,
-          now,
-        });
-        const rec = await this.d.schedules.recordById(tx, row.id);
-        return { rec: rec as ScheduleRecord, target: t };
-      }),
+    const out = await withDeadlockRetry(
+      () =>
+        this.d.db.transaction(async (tx) => {
+          // Spec §4.3: the body's mentions are stored as `<@ref>`; the limit counts the stored text.
+          const { text: body } = await resolveField(tx, input.body, actor.kind, "body", warnings);
+          if (bytes(body) > SCHEDULE_BODY_MAX)
+            throw new ScheduleError("invalid_schedule", MSG.bodyTooLong, 400, "body");
+          const wants: LockWant[] = [{ id: target.id, mode: "share" }];
+          if (isAgent(actor)) wants.push({ id: actor.id, mode: "update" });
+          const locked = await this.d.schedules.lockAgents(tx, wants);
+          const byId = new Map(locked.map((a) => [a.id, a]));
+          if (isAgent(actor)) {
+            const me = byId.get(actor.id);
+            if (!me || me.archivedAt || me.terminatedAt)
+              throw new ScheduleError(
+                "ended",
+                "You can't schedule messages: you were terminated.",
+                409,
+              );
+            // Q12: spawned agents have no schedule tools; the service refuses them too (defence in depth).
+            if (me.kind === "ephemeral")
+              throw new ScheduleError("forbidden", "Spawned agents can't schedule messages.", 403);
+          }
+          const t = byId.get(target.id);
+          if (!t) throw notFound(target.handle);
+          this.requireLive(t);
+          if (isAgent(actor)) {
+            const n = await this.d.schedules.countActiveCreatedBy(tx, actor.id);
+            if (n >= MAX_AGENT_SCHEDULES)
+              throw new ScheduleError(
+                "schedule_limit",
+                `You already have ${MAX_AGENT_SCHEDULES} schedules; cancel one first (list_schedules shows them).`,
+                409,
+              );
+          }
+          const row = await this.d.schedules.insert(tx, {
+            targetAgentId: t.id,
+            cron: when.cron,
+            runAt: when.runAt,
+            timezone: input.timezone,
+            body,
+            actor,
+            nextRunAt: when.nextRunAt,
+            now,
+          });
+          const rec = await this.d.schedules.recordById(tx, row.id);
+          return { rec: rec as ScheduleRecord, target: t };
+        }),
+      scheduleConflict,
     );
     this.d.onChanged();
     return {
@@ -383,81 +392,93 @@ export class ScheduleService {
       );
     const target =
       patch.target !== undefined ? await this.resolveTarget(actor, patch.target) : undefined;
-    const rec = await withDeadlockRetry(() =>
-      this.d.db.transaction(async (tx) => {
-        if (target) {
-          const locked = await this.d.schedules.lockAgents(tx, [{ id: target.id, mode: "share" }]);
-          const t = locked[0];
-          if (!t) throw notFound(target.handle);
-          this.requireLive(t);
-        }
-        const row = await this.d.schedules.lockByNumber(tx, n);
-        if (!row || row.deletedAt) throw this.gone();
-        const set: Partial<ScheduleRow> = { updatedAt: now };
-        if (target) set.targetAgentId = target.id;
-        if (patch.body !== undefined) {
-          const { text: body } = await resolveField(tx, patch.body, actor.kind, "body");
-          // Unchanged text: the editor is not its author.
-          if (body !== row.body) {
-            set.body = body;
-            set.bodyAuthorId = actor.id;
+    const rec = await withDeadlockRetry(
+      () =>
+        this.d.db.transaction(async (tx) => {
+          if (target) {
+            const locked = await this.d.schedules.lockAgents(tx, [
+              { id: target.id, mode: "share" },
+            ]);
+            const t = locked[0];
+            if (!t) throw notFound(target.handle);
+            this.requireLive(t);
           }
-        }
-        if (
-          patch.timezone !== undefined &&
-          patch.cron === undefined &&
-          patch.at === undefined &&
-          !row.cron &&
-          patch.timezone !== row.timezone
-        )
-          throw new ScheduleError(
-            "invalid_schedule",
-            "Change the time as well when you change a one-time schedule's time zone.",
-            400,
-            "timezone",
-          );
-        const timing =
-          patch.cron !== undefined || patch.at !== undefined || patch.timezone !== undefined;
-        if (timing) {
-          const zone = patch.timezone ?? row.timezone;
-          set.timezone = zone;
-          if (patch.cron !== undefined || (patch.at === undefined && row.cron)) {
-            const cron = (patch.cron ?? row.cron) as string;
-            if (patch.cron !== undefined) {
-              const bad = validateCron(cron);
-              if (bad) throw new ScheduleError("invalid_schedule", bad, 400, "cron");
+          const row = await this.d.schedules.lockByNumber(tx, n);
+          if (!row || row.deletedAt) throw this.gone();
+          const set: Partial<ScheduleRow> = { updatedAt: now };
+          if (target) set.targetAgentId = target.id;
+          if (patch.body !== undefined) {
+            const { text: body } = await resolveField(tx, patch.body, actor.kind, "body");
+            // Checked again as stored: a mention grows to its `<@ref>`, as create checks it.
+            if (bytes(body) > SCHEDULE_BODY_MAX)
+              throw new ScheduleError("invalid_schedule", MSG.bodyTooLong, 400, "body");
+            // Unchanged text: the editor is not its author.
+            if (body !== row.body) {
+              set.body = body;
+              set.bodyAuthorId = actor.id;
             }
-            const next = nextRun(cron, zone, now);
-            if (!next)
-              throw new ScheduleError("invalid_schedule", "This pattern never runs.", 400, "cron");
-            set.cron = cron.trim();
-            set.runAt = null;
-            set.nextRunAt = next;
-          } else {
-            let runAt = row.runAt;
-            if (patch.at !== undefined) {
-              runAt = parseAt(patch.at, zone);
-              if (!runAt)
+          }
+          if (
+            patch.timezone !== undefined &&
+            patch.cron === undefined &&
+            patch.at === undefined &&
+            !row.cron &&
+            patch.timezone !== row.timezone
+          )
+            throw new ScheduleError(
+              "invalid_schedule",
+              "Change the time as well when you change a one-time schedule's time zone.",
+              400,
+              "timezone",
+            );
+          const timing =
+            patch.cron !== undefined || patch.at !== undefined || patch.timezone !== undefined;
+          if (timing) {
+            const zone = patch.timezone ?? row.timezone;
+            set.timezone = zone;
+            if (patch.cron !== undefined || (patch.at === undefined && row.cron)) {
+              const cron = (patch.cron ?? row.cron) as string;
+              if (patch.cron !== undefined) {
+                const bad = validateCron(cron);
+                if (bad) throw new ScheduleError("invalid_schedule", bad, 400, "cron");
+              }
+              const next = nextRun(cron, zone, now);
+              if (!next)
                 throw new ScheduleError(
                   "invalid_schedule",
-                  "Use an ISO 8601 date and time, such as 2026-11-23T09:00.",
+                  "This pattern never runs.",
                   400,
-                  "at",
+                  "cron",
                 );
-              if (runAt.getTime() <= now.getTime())
-                throw new ScheduleError("invalid_schedule", "That time has passed.", 400, "at");
+              set.cron = cron.trim();
+              set.runAt = null;
+              set.nextRunAt = next;
+            } else {
+              let runAt = row.runAt;
+              if (patch.at !== undefined) {
+                runAt = parseAt(patch.at, zone);
+                if (!runAt)
+                  throw new ScheduleError(
+                    "invalid_schedule",
+                    "Use an ISO 8601 date and time, such as 2026-11-23T09:00.",
+                    400,
+                    "at",
+                  );
+                if (runAt.getTime() <= now.getTime())
+                  throw new ScheduleError("invalid_schedule", "That time has passed.", 400, "at");
+              }
+              set.cron = null;
+              set.runAt = runAt;
+              set.nextRunAt = runAt && runAt.getTime() > now.getTime() ? runAt : null;
             }
-            set.cron = null;
-            set.runAt = runAt;
-            set.nextRunAt = runAt && runAt.getTime() > now.getTime() ? runAt : null;
           }
-        }
-        // Every human edit clears the firing backoff (body and target included).
-        set.failCount = 0;
-        set.retryAt = null;
-        await this.d.schedules.update(tx, row.id, set);
-        return (await this.d.schedules.recordById(tx, row.id)) as ScheduleRecord;
-      }),
+          // Every human edit clears the firing backoff (body and target included).
+          set.failCount = 0;
+          set.retryAt = null;
+          await this.d.schedules.update(tx, row.id, set);
+          return (await this.d.schedules.recordById(tx, row.id)) as ScheduleRecord;
+        }),
+      scheduleConflict,
     );
     this.d.onChanged();
     return this.toItem(rec);
@@ -509,39 +530,42 @@ export class ScheduleService {
     const n = this.keyOrThrow(key);
     const probe = await this.d.schedules.recordByNumber(this.d.db, n);
     if (!probe) throw this.gone();
-    const rec = await withDeadlockRetry(() =>
-      this.d.db.transaction(async (tx) => {
-        // Agents first (§12.1): the target FOR SHARE, and an agent creator FOR NO KEY UPDATE so the limit can't be raced.
-        const wants: LockWant[] = [{ id: probe.targetAgentId, mode: "share" }];
-        if (probe.createdBy.kind === "agent") wants.push({ id: probe.createdById, mode: "update" });
-        const locked = await this.d.schedules.lockAgents(tx, wants);
-        const t = locked.find((a) => a.id === probe.targetAgentId);
-        if (t?.terminatedAt)
-          throw new ScheduleError("target_ended", `@${t.handle} was terminated.`, 409);
-        if (t?.archivedAt)
-          throw new ScheduleError("target_ended", `@${t.handle} is archived.`, 409);
-        const row = await this.d.schedules.lockByNumber(tx, n);
-        if (!row) throw this.gone();
-        if (row.deletedAt) {
-          // A restore counts like a create toward an agent creator's 20 (delete + restore must not bypass it); a
-          // one-shot that restores as done doesn't count.
-          const asDone = row.runAt !== null && row.runAt.getTime() <= this.d.now().getTime();
-          const creator = locked.find((a) => a.id === row.createdById);
-          if (
-            creator &&
-            !asDone &&
-            (await this.d.schedules.countActiveCreatedBy(tx, creator.id)) >= MAX_AGENT_SCHEDULES
-          )
-            throw new ScheduleError(
-              "schedule_limit",
-              `@${creator.handle} already has ${MAX_AGENT_SCHEDULES} schedules; delete one first.`,
-              409,
-            );
-          await this.d.schedules.update(tx, row.id, { deletedAt: null, updatedAt: this.d.now() });
-          await this.recomputeFromNow(tx, row.id);
-        }
-        return (await this.d.schedules.recordById(tx, row.id)) as ScheduleRecord;
-      }),
+    const rec = await withDeadlockRetry(
+      () =>
+        this.d.db.transaction(async (tx) => {
+          // Agents first (§12.1): the target FOR SHARE, and an agent creator FOR NO KEY UPDATE so the limit can't be raced.
+          const wants: LockWant[] = [{ id: probe.targetAgentId, mode: "share" }];
+          if (probe.createdBy.kind === "agent")
+            wants.push({ id: probe.createdById, mode: "update" });
+          const locked = await this.d.schedules.lockAgents(tx, wants);
+          const t = locked.find((a) => a.id === probe.targetAgentId);
+          if (t?.terminatedAt)
+            throw new ScheduleError("target_ended", `@${t.handle} was terminated.`, 409);
+          if (t?.archivedAt)
+            throw new ScheduleError("target_ended", `@${t.handle} is archived.`, 409);
+          const row = await this.d.schedules.lockByNumber(tx, n);
+          if (!row) throw this.gone();
+          if (row.deletedAt) {
+            // A restore counts like a create toward an agent creator's 20 (delete + restore must not bypass it); a
+            // one-shot that restores as done doesn't count.
+            const asDone = row.runAt !== null && row.runAt.getTime() <= this.d.now().getTime();
+            const creator = locked.find((a) => a.id === row.createdById);
+            if (
+              creator &&
+              !asDone &&
+              (await this.d.schedules.countActiveCreatedBy(tx, creator.id)) >= MAX_AGENT_SCHEDULES
+            )
+              throw new ScheduleError(
+                "schedule_limit",
+                `@${creator.handle} already has ${MAX_AGENT_SCHEDULES} schedules; delete one first.`,
+                409,
+              );
+            await this.d.schedules.update(tx, row.id, { deletedAt: null, updatedAt: this.d.now() });
+            await this.recomputeFromNow(tx, row.id);
+          }
+          return (await this.d.schedules.recordById(tx, row.id)) as ScheduleRecord;
+        }),
+      scheduleConflict,
     );
     this.d.onChanged();
     return this.toItem(rec);
@@ -579,15 +603,17 @@ export class ScheduleService {
     recompute = false,
   ): Promise<ScheduleItem> {
     const n = this.keyOrThrow(key);
-    const rec = await withDeadlockRetry(() =>
-      this.d.db.transaction(async (tx) => {
-        const row = await this.d.schedules.lockByNumber(tx, n);
-        if (!row || row.deletedAt) throw this.gone();
-        const set = fn(row, this.d.now());
-        await this.d.schedules.update(tx, row.id, set);
-        if (recompute) await this.recomputeFromNow(tx, row.id);
-        return (await this.d.schedules.recordById(tx, row.id)) as ScheduleRecord;
-      }),
+    const rec = await withDeadlockRetry(
+      () =>
+        this.d.db.transaction(async (tx) => {
+          const row = await this.d.schedules.lockByNumber(tx, n);
+          if (!row || row.deletedAt) throw this.gone();
+          const set = fn(row, this.d.now());
+          await this.d.schedules.update(tx, row.id, set);
+          if (recompute) await this.recomputeFromNow(tx, row.id);
+          return (await this.d.schedules.recordById(tx, row.id)) as ScheduleRecord;
+        }),
+      scheduleConflict,
     );
     this.d.onChanged();
     return this.toItem(rec);

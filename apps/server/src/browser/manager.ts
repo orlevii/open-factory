@@ -1,0 +1,528 @@
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import type { BrowserConfig } from "@open-factory/shared";
+import type { FastifyBaseLogger } from "fastify";
+import { WebSocket } from "ws";
+import type { Config } from "../config.ts";
+import type { ContainerInfo, DockerClient } from "../runtime/docker/client.ts";
+import { LABEL_SPEC_HASH } from "../runtime/docker/containers.ts";
+import type { SessionClock } from "../viewports/sessions.ts";
+import { browserProfileDir, browserRunDir } from "../workspace/paths.ts";
+import { readForwarderToken, writeForwarderToken } from "./forwarder-token.ts";
+import {
+  BROWSER_NETWORK,
+  BROWSER_PORT,
+  browserContainerName,
+  browserCreateOptions,
+  LABEL_BROWSER_OF,
+} from "./spec.ts";
+import { browserSupport, type Unsupported } from "./support.ts";
+
+export type BrowserState =
+  | "off"
+  | "unsupported"
+  | "sleeping"
+  | "starting"
+  | "awake"
+  | "unreachable";
+export type BrowserEndpoint = {
+  port: number;
+  token: string;
+  wsPath: string /* /devtools/browser/<id> */;
+};
+export type SleepReason =
+  | "hibernated"
+  | "takeover_ended"
+  | "request_resolved"
+  | "shutdown"
+  | "boot";
+export type RemoveReason = "ended" | "setting_off" | "boot";
+export interface BrowserHolds {
+  agentAwake(agentId: string): boolean;
+  takenOver(agentId: string): boolean;
+  requestOpen(agentId: string): boolean;
+}
+export type BrowserChange = { state: BrowserState; pulling?: true; reason?: Unsupported };
+
+/** The manager's handle on an attached controller. Task 2.5's `BrowserController` satisfies it. */
+export interface BrowserControllerHandle {
+  /** `Browser.close` over the controller's connection. */
+  close(): Promise<void>;
+  /** The connection ended without `close()` (a crash, say). */
+  onDrop(fn: () => void): () => void;
+  /** Ends the connection without closing the browser. */
+  dispose(): void;
+}
+export type AttachController = (
+  e: BrowserEndpoint,
+  o: { downloadsDir: string; log: FastifyBaseLogger },
+) => Promise<BrowserControllerHandle>;
+
+export type BrowserStartErrorCode =
+  | "unsupported"
+  | "start_timeout"
+  | "start_failed"
+  | "foreign_container";
+export class BrowserStartError extends Error {
+  constructor(
+    readonly code: BrowserStartErrorCode,
+    message: string = code,
+  ) {
+    super(message);
+    this.name = "BrowserStartError";
+  }
+}
+
+/** Spec §4.2: the relay's agent waits at most this for a start. */
+const START_BOUND_MS = 4000;
+const POLL_MS = 50;
+/** A started container whose forwarder never answers is a failed start, not a start in flight forever. */
+const READY_BOUND_MS = 30_000;
+/** Spec §4.3: the graceful close waits this long for the container to exit by itself. */
+const CLOSE_WAIT_MS = 5000;
+/** `docker stop`'s grace before SIGKILL. */
+const STOP_SECONDS = 10;
+const LANG = "en-US.UTF-8";
+
+const systemClock: SessionClock = {
+  now: () => Date.now(),
+  set: (fn, ms) => {
+    const h = setTimeout(fn, ms);
+    h.unref?.();
+    return () => clearTimeout(h);
+  },
+};
+
+type Entry = {
+  state: BrowserState;
+  pulling?: true;
+  reason?: Unsupported;
+  /** The start every concurrent caller shares (Review Focus 2). */
+  start?: Promise<BrowserEndpoint>;
+  endpoint?: BrowserEndpoint;
+  containerId?: string;
+  controller?: BrowserControllerHandle;
+  cut: boolean;
+  /** Starts, sleeps and removes run one at a time per agent, in call order. */
+  chain: Promise<unknown>;
+};
+
+export type BrowserManagerDeps = {
+  docker: DockerClient;
+  config: Pick<Config, "factoryHome" | "browserImage" | "factoryTimezone">;
+  uid: number;
+  gid: number;
+  holds: BrowserHolds;
+  agentOf(
+    agentId: string,
+  ): Promise<{ ref: string; workdir: string; browser: BrowserConfig } | undefined>;
+  secrets: { valueOf(name: string): Promise<string | undefined> };
+  log: FastifyBaseLogger;
+  clock?: SessionClock;
+  startBoundMs?: number;
+  /** The environment `browserSupport` reads (`DOCKER_HOST`); defaults to `process.env`. */
+  env?: NodeJS.ProcessEnv;
+  /** Attaches the controller; defaults to a minimal CDP connection until Task 2.5's controller. */
+  attach?: AttachController;
+};
+
+/**
+ * Every rule about the agents' browser containers (spec §4): a lazy start shared by concurrent callers, the graceful
+ * close (Browser.close, then `docker stop` after 5 s), removal and the cut. Docker labels are the truth.
+ */
+export class BrowserManager {
+  private readonly entries = new Map<string, Entry>();
+  private readonly listeners = new Set<(agentId: string, s: BrowserChange) => void>();
+  private readonly clock: SessionClock;
+  private readonly startBoundMs: number;
+  private readonly attach: AttachController;
+
+  constructor(private readonly d: BrowserManagerDeps) {
+    this.clock = d.clock ?? systemClock;
+    this.startBoundMs = d.startBoundMs ?? START_BOUND_MS;
+    this.attach = d.attach ?? attachMinimal;
+  }
+
+  /**
+   * Makes the agent's browser awake with its controller attached. Concurrent calls share one start. An "agent" call
+   * gives up after `startBoundMs` with `start_timeout` while the start goes on; a "takeover" waits, image pull included.
+   */
+  ensureAwake(agentId: string, why: "agent" | "takeover"): Promise<BrowserEndpoint> {
+    const e = this.entry(agentId);
+    if (e.state === "awake" && e.endpoint && e.controller && !e.start)
+      return Promise.resolve(e.endpoint);
+    if (!e.start) {
+      this.set(agentId, e, "starting");
+      const p = this.serial(e, () => this.runStart(agentId, e));
+      e.start = p;
+      const clear = () => {
+        if (e.start === p) e.start = undefined;
+      };
+      p.then(clear, clear);
+    }
+    const start = e.start as Promise<BrowserEndpoint>;
+    return why === "takeover" ? start : this.bounded(start);
+  }
+
+  /** Sleeps the browser when nothing holds it up any more (spec §4.2). */
+  async reevaluate(agentId: string): Promise<void> {
+    const e = this.entries.get(agentId);
+    if (!e || this.held(agentId)) return;
+    if (!e.start && (e.state === "sleeping" || e.state === "off" || e.state === "unsupported"))
+      return;
+    await this.sleep(agentId, "hibernated");
+  }
+
+  /**
+   * The graceful close (spec §4.3); a no-op when sleeping. Refused (false) while a hold remains, except at shutdown and
+   * boot, where the caller has already decided. Runs after a start in flight, never in its middle.
+   */
+  sleep(agentId: string, why: SleepReason): Promise<boolean> {
+    const e = this.entry(agentId);
+    return this.serial(e, async () => {
+      if (why !== "shutdown" && why !== "boot" && this.held(agentId)) return false;
+      for (const c of await this.containersOf(agentId))
+        if (c.running) await this.gracefulClose(agentId, e, c.id);
+      this.dropController(e);
+      if (e.state !== "off" && e.state !== "unsupported") this.set(agentId, e, "sleeping");
+      return true;
+    });
+  }
+
+  /** Terminate, archive or the setting turned off: graceful close, then remove the container. The profile stays. */
+  remove(agentId: string, why: RemoveReason): Promise<void> {
+    const e = this.entry(agentId);
+    return this.serial(e, async () => {
+      for (const c of await this.containersOf(agentId)) {
+        if (c.running) await this.gracefulClose(agentId, e, c.id);
+        await this.d.docker.remove(c.id, { force: true });
+      }
+      this.dropController(e);
+      e.containerId = undefined;
+      this.set(agentId, e, why === "setting_off" ? "off" : "sleeping");
+    });
+  }
+
+  cut(agentId: string): void {
+    this.entry(agentId).cut = true;
+  }
+  restore(agentId: string): void {
+    const e = this.entries.get(agentId);
+    if (e) e.cut = false;
+  }
+  isCut(agentId: string): boolean {
+    return this.entries.get(agentId)?.cut ?? false;
+  }
+
+  state(agentId: string): BrowserState {
+    return this.entries.get(agentId)?.state ?? "sleeping";
+  }
+
+  onChange(listener: (agentId: string, s: BrowserChange) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  controller(agentId: string): BrowserControllerHandle | undefined {
+    return this.entries.get(agentId)?.controller;
+  }
+
+  // ---- internals ----
+
+  private entry(agentId: string): Entry {
+    let e = this.entries.get(agentId);
+    if (!e) {
+      e = { state: "sleeping", cut: false, chain: Promise.resolve() };
+      this.entries.set(agentId, e);
+    }
+    return e;
+  }
+
+  private held(agentId: string): boolean {
+    const h = this.d.holds;
+    return h.agentAwake(agentId) || h.takenOver(agentId) || h.requestOpen(agentId);
+  }
+
+  private serial<T>(e: Entry, fn: () => Promise<T>): Promise<T> {
+    const p = e.chain.then(fn, fn);
+    e.chain = p.then(
+      () => {},
+      () => {},
+    );
+    return p;
+  }
+
+  private set(
+    agentId: string,
+    e: Entry,
+    state: BrowserState,
+    extra: Omit<BrowserChange, "state"> = {},
+  ) {
+    const same = e.state === state && e.pulling === extra.pulling && e.reason === extra.reason;
+    e.state = state;
+    e.pulling = extra.pulling;
+    e.reason = extra.reason;
+    if (same) return;
+    const change: BrowserChange = { state, ...extra };
+    for (const l of this.listeners) {
+      try {
+        l(agentId, change);
+      } catch (err) {
+        this.d.log.error({ agent: agentId, err }, "browser state listener failed");
+      }
+    }
+  }
+
+  private bounded(start: Promise<BrowserEndpoint>): Promise<BrowserEndpoint> {
+    return new Promise((resolve, reject) => {
+      const cancel = this.clock.set(
+        () => reject(new BrowserStartError("start_timeout")),
+        this.startBoundMs,
+      );
+      start.then(
+        (ep) => {
+          cancel();
+          resolve(ep);
+        },
+        (err: unknown) => {
+          cancel();
+          reject(err);
+        },
+      );
+    });
+  }
+
+  /** Only containers labelled as this agent's: a foreign one is never closed or removed. */
+  private async containersOf(agentId: string): Promise<ContainerInfo[]> {
+    return (await this.d.docker.listByLabel(LABEL_BROWSER_OF)).filter(
+      (c) => c.labels[LABEL_BROWSER_OF] === agentId,
+    );
+  }
+
+  private async runStart(agentId: string, e: Entry): Promise<BrowserEndpoint> {
+    // A start queued behind another one finds it awake.
+    if (e.state === "awake" && e.endpoint && e.controller) return e.endpoint;
+    this.set(agentId, e, "starting");
+    try {
+      return await this.start(agentId, e);
+    } catch (err) {
+      const code = err instanceof BrowserStartError ? err.code : "start_failed";
+      if (e.state === "starting") this.set(agentId, e, "unreachable");
+      // The reason is logged, never shown raw; never the token.
+      this.d.log.warn(
+        { agent: agentId, code, err: err instanceof Error ? err.message : String(err) },
+        "browser start failed",
+      );
+      throw err instanceof BrowserStartError ? err : new BrowserStartError("start_failed");
+    }
+  }
+
+  private async start(agentId: string, e: Entry): Promise<BrowserEndpoint> {
+    const { docker, config } = this.d;
+    const agent = await this.d.agentOf(agentId);
+    if (!agent) throw new BrowserStartError("start_failed", "unknown agent");
+    if (!agent.browser.enabled) {
+      this.set(agentId, e, "off");
+      throw new BrowserStartError("start_failed", "the Browser setting is off");
+    }
+
+    const support = await browserSupport({
+      docker,
+      env: this.d.env ?? process.env,
+      uid: this.d.uid,
+    });
+    if (!support.ok) {
+      this.set(agentId, e, "unsupported", { reason: support.reason });
+      throw new BrowserStartError("unsupported", support.reason);
+    }
+
+    let imageId = await docker.imageId(config.browserImage);
+    if (imageId === undefined) {
+      this.set(agentId, e, "starting", { pulling: true });
+      await docker.pull(config.browserImage, new AbortController().signal);
+      imageId = await docker.imageId(config.browserImage);
+      if (imageId === undefined)
+        throw new BrowserStartError("start_failed", "image missing after pull");
+      this.set(agentId, e, "starting");
+    }
+
+    await docker.ensureNetwork(BROWSER_NETWORK, { iccOff: true });
+
+    const profileDir = browserProfileDir(config.factoryHome, agent.ref);
+    const runDir = browserRunDir(config.factoryHome, agent.ref);
+    const downloadsDir = path.join(agent.workdir, "downloads");
+    await mkdir(profileDir, { recursive: true, mode: 0o700 });
+    await mkdir(downloadsDir, { recursive: true });
+
+    // proxy.conf and the proxy's type in the spec come with Task 3.3.
+    const { options, specHash } = browserCreateOptions({
+      ref: agent.ref,
+      agentId,
+      imageId,
+      workdir: agent.workdir,
+      profileDir,
+      runDir,
+      uid: this.d.uid,
+      gid: this.d.gid,
+      tz: config.factoryTimezone,
+      lang: LANG,
+    });
+
+    const name = browserContainerName(agent.ref);
+    let found = await docker.findContainer(name);
+    if (found && found.labels[LABEL_BROWSER_OF] !== agentId)
+      throw new BrowserStartError("foreign_container", "the container isn't this agent's browser");
+    if (found && !found.running && found.labels[LABEL_SPEC_HASH] !== specHash) {
+      // A changed spec applies on the next start, never to a running browser (spec §4.6).
+      await docker.remove(found.id);
+      found = undefined;
+    }
+
+    let token: string | undefined;
+    let id: string;
+    if (found?.running) {
+      // Already up (kept across a restart): its forwarder holds the token it started with.
+      id = found.id;
+      token = await readForwarderToken(runDir);
+      if (!token) throw new BrowserStartError("start_failed", "no token for a running browser");
+    } else {
+      token = await writeForwarderToken(runDir);
+      id = found ? found.id : await docker.create(options);
+      await docker.start(id);
+    }
+    e.containerId = id;
+
+    const port = await docker.hostPort(id, BROWSER_PORT);
+    if (port === undefined) throw new BrowserStartError("start_failed", "no published port");
+    const wsPath = await this.pollVersion(port, token, READY_BOUND_MS);
+    const endpoint: BrowserEndpoint = { port, token, wsPath };
+
+    const controller = await this.attach(endpoint, { downloadsDir, log: this.d.log });
+    this.dropController(e);
+    e.controller = controller;
+    controller.onDrop(() => {
+      if (e.controller !== controller) return;
+      e.controller = undefined;
+      e.endpoint = undefined;
+      // No background reconnect (T15): the next ensureAwake starts or reattaches.
+      this.set(agentId, e, "unreachable");
+      this.d.log.warn({ agent: agentId, code: "controller_dropped" }, "browser controller dropped");
+    });
+    e.endpoint = endpoint;
+    this.set(agentId, e, "awake");
+    return endpoint;
+  }
+
+  /** Polls the forwarder's `/json/version` every 50 ms until it answers; returns the browser's WebSocket path. */
+  private async pollVersion(port: number, token: string, boundMs: number): Promise<string> {
+    const started = this.clock.now();
+    for (;;) {
+      const wsPath = await versionPath(port, token);
+      if (wsPath) return wsPath;
+      if (this.clock.now() - started >= boundMs)
+        throw new BrowserStartError("start_failed", "the forwarder never answered");
+      await new Promise<void>((resolve) => this.clock.set(resolve, POLL_MS));
+    }
+  }
+
+  /** Spec §4.3: Browser.close, up to 5 s for the exit, then `docker stop` (logged as browser_close_forced). */
+  private async gracefulClose(agentId: string, e: Entry, containerId: string): Promise<void> {
+    const controller = e.controller ?? (await this.attachForClose(agentId, containerId));
+    if (controller === e.controller) e.controller = undefined; // its drop is expected now
+    // Not awaited: Chromium may never answer; the container's exit is what counts.
+    controller?.close().catch(() => {});
+    const exited = await this.d.docker.wait(containerId, CLOSE_WAIT_MS);
+    controller?.dispose();
+    if (exited === "timeout") {
+      this.d.log.warn({ agent: agentId }, "browser_close_forced");
+      await this.d.docker.stop(containerId, STOP_SECONDS);
+    }
+  }
+
+  /** A running browser with no controller (after a restart, or a dropped one): a one-off connection to close it. */
+  private async attachForClose(
+    agentId: string,
+    containerId: string,
+  ): Promise<BrowserControllerHandle | undefined> {
+    try {
+      const agent = await this.d.agentOf(agentId);
+      if (!agent) return undefined;
+      const token = await readForwarderToken(browserRunDir(this.d.config.factoryHome, agent.ref));
+      const port = await this.d.docker.hostPort(containerId, BROWSER_PORT);
+      if (!token || port === undefined) return undefined;
+      const wsPath = await versionPath(port, token);
+      if (!wsPath) return undefined;
+      return await this.attach(
+        { port, token, wsPath },
+        { downloadsDir: path.join(agent.workdir, "downloads"), log: this.d.log },
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  private dropController(e: Entry) {
+    const c = e.controller;
+    e.controller = undefined;
+    e.endpoint = undefined;
+    c?.dispose();
+  }
+}
+
+/** One `/json/version` through the forwarder: the browser's WebSocket path, or undefined when it isn't up. */
+async function versionPath(port: number, token: string): Promise<string | undefined> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(1000),
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      return undefined;
+    }
+    const body = (await res.json()) as { webSocketDebuggerUrl?: unknown };
+    if (typeof body.webSocketDebuggerUrl !== "string") return undefined;
+    return new URL(body.webSocketDebuggerUrl).pathname;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The smallest controller: one browser-level connection that can send Browser.close. Task 2.5 replaces it. */
+const attachMinimal: AttachController = (e) =>
+  new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${e.port}${e.wsPath}`, {
+      headers: { authorization: `Bearer ${e.token}` },
+      perMessageDeflate: false,
+    });
+    const drops = new Set<() => void>();
+    let ending = false;
+    ws.once("error", reject);
+    ws.once("open", () => {
+      ws.off("error", reject);
+      ws.on("error", () => {});
+      ws.on("close", () => {
+        if (!ending) for (const fn of drops) fn();
+      });
+      resolve({
+        close: () =>
+          new Promise<void>((done) => {
+            ending = true;
+            if (ws.readyState !== WebSocket.OPEN) return done();
+            ws.on("message", (data) => {
+              if ((JSON.parse(String(data)) as { id?: number }).id === 1) done();
+            });
+            ws.once("close", () => done());
+            ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+          }),
+        onDrop: (fn) => {
+          drops.add(fn);
+          return () => drops.delete(fn);
+        },
+        dispose: () => {
+          ending = true;
+          ws.terminate();
+        },
+      });
+    });
+  });

@@ -47,6 +47,8 @@ export class FakeDockerClient implements DockerClient {
   networks = new Map<string, { iccOff: boolean }>();
   /** What `info` answers. */
   rootless = false;
+  /** When set, `start` publishes this host port for every bound port instead of a random one (a fake CDP's port). */
+  portFor: ((c: FakeContainer) => number | undefined) | undefined;
   private waiters = new Map<string, Set<() => void>>();
   private nextPort = 40000;
   /** Processes running "in" each container, by container id. */
@@ -139,12 +141,17 @@ export class FakeDockerClient implements DockerClient {
     c.running = true;
     // A new random host port per start, for every port the create options publish.
     c.ports = {};
+    const fixed = this.portFor?.(c);
     for (const key of Object.keys(c.opts.HostConfig?.PortBindings ?? {}))
-      c.ports[key] = this.nextPort++ + Math.floor(Math.random() * 1000) * 10;
+      c.ports[key] = fixed ?? this.nextPort++ + Math.floor(Math.random() * 1000) * 10;
   }
   async stop(id: string, t: number) {
     this.rec("stop", id, t);
     if (this.stopError) throw this.stopError;
+    this.exit(id);
+  }
+  /** The container's main process exits by itself (not recorded as a call): `wait` resolves. */
+  exit(id: string) {
     this.byId(id).running = false;
     for (const c of this.procs.get(id) ?? []) c.kill("SIGKILL");
     for (const w of this.waiters.get(id) ?? []) w();

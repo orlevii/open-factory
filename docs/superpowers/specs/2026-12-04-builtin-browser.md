@@ -208,7 +208,7 @@ A container that was already stopped is left alone. `--restore-last-session` (§
 
 ```
 Image:        the pinned browser image id (resolved and pulled like the agent image)
-User:         <host factory uid>:<gid>          (as Docker agents; T11)
+User:         <host factory uid>:<gid>          (directly, all caps dropped; unlike Docker agents, which start as root and drop to HOST_UID in their entrypoint; T23)
 Init:         tini (ENTRYPOINT)
 HostConfig:
   NetworkMode:   open-factory-browser            (§6.2)
@@ -724,7 +724,7 @@ browser:
   - adds or removes the two environment variables (§6.1);
   - removes the browser container when turned off (§4.6);
   - on a proxy change, removes the container so the next start writes the new `proxy.conf` (the spec hash covers the proxy, §4.4).
-- **Resolution:** the profile's value applies when the agent's agent.yaml omits `browser`, as for other inherited keys (`config-resolver.ts`).
+- **Profiles:** as with `image`, a profile's `browser` block is copied into the agent's agent.yaml when the agent is created or spawned from it (`profile-copy.ts`); nothing is inherited at read time. Editing a profile later changes no existing agent.
 - **The agent-browser check** (C4, T19), for local agents with the setting on, at session start:
   - `agent-browser --version` on the host is compared with `images/base/agent-browser-version`.
   - **Never fail the start.** Missing or a different version: the start goes ahead, with one passive notice to the agent and a warning row in the Session view naming the problem and the install hint ("agent-browser <found|isn't installed>; the factory expects <pin>. Install it with `npm i -g agent-browser@<pin>`."). The rule for both cases lives in one function.
@@ -741,7 +741,7 @@ browser:
   PidFile "/tmp/tinyproxy.pid"
   upstream <http|socks5> [<user>:<password>@]<host>:<port>
   ```
-  - `https://` servers use tinyproxy's `http` upstream type over TLS where supported; otherwise PR 3 documents `https://` as unsupported. The proxy type list is then HTTP and SOCKS5, and the CPO is told.
+  - `https://` proxy servers (TLS to the proxy itself) aren't supported by tinyproxy, so the schema refuses them ("Use http:// or socks5:// for now"). HTTPS sites work through either type. The CPO has been asked whether TLS-to-proxy is needed in v1; if so, gost replaces tinyproxy (T4b's fallback).
   - The password is in this file only: never in Chromium's flags, `ps`, the environment, an event or a log (P10).
 - **Verified** (F10):
   - an HTTP upstream with a password, and a SOCKS5 upstream with a password, both carry HTTPS (CONNECT) and HTTP;
@@ -940,7 +940,7 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
     - `liftY` follows the rule, and `mapPoint` subtracts it.
   - **The Browser setting form:** the checkbox and its notes; the proxy behind the left rule with one error per rule; the secret check at save; humans only.
   - **The Inbox:** "Updated · <time>", "Expires …" and "Expired · …".
-- **Real-browser smoke tests** (`apps/server/src/browser/*.live.test.ts`, run in CI on a job with Docker and the built image, skipped elsewhere):
+- **Real-browser smoke tests** (`apps/server/src/browser/*.int.test.ts`, like the Docker tests; gated by `FACTORY_BROWSER_TESTS=1` and run in CI by a `browser-int` job with Docker and the built image):
   1. a factory with one agent and the setting on: stock agent-browser connects through the relay, opens a local test page, `tab new <url>` and a click-opened popup both send the Chrome brand list in the **request header** and in JavaScript;
   2. a cut → agent-browser fails with 503; restore → its next command works;
   3. sleep → wake: a cookie set just before `Browser.close` survives, and the two open tabs are restored;
@@ -983,6 +983,7 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
 
 ## 19. Revisions
 
+- 2026-12-04 (plan): profiles copy `browser` at create/spawn (no read-time inheritance); real-browser tests are `*.int.test.ts`; the container user's wording; `https://` proxy servers refused pending the CPO.
 - 2026-12-04: design review folded in (§8 rewritten: B1–B11, N1–N13, amendments A1–A12); protocol `browser.pulling`/`reason`, `error{start_failed}`, a takeover's start waits for a pull and can be cancelled.
 - 2026-12-04: builder check folded in (base:browser removal moved to PR 4; handoff same-person update vs different-person replace; the Origin + token gate on Docker Desktop; label prefix; reserved names in `secrets:`; the listener's upgrade path). CPO clarification 12 (phone keyboard, no stream jump).
 - 2026-12-04: first version. Probes F1–F11, CPO rulings P1–P11, CTO steers C1–C4, owner-proxy T1–T19 folded in.

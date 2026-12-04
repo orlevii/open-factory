@@ -1,46 +1,57 @@
-/* Open Factory docs palette: Steel (light) and Graphite (dark) neutrals, with Signal Orange #FF5A1F for interaction only
-   (links, hover, focus, the Blog nav item). Orange is never a ground and never a title. The logo files keep their own colours. */
+/* Open Factory docs palette: Cobalt (option A, softer band). Cool blue grounds and one deep navy band on the landing page.
+   Signal Orange #FF5A1F is for interaction only (links, hover, focus, the Blog nav item, card icons). It is never a ground
+   and never a title. The logo files keep their own colours. */
 :root {
   --sl-font: "Geist Variable", system-ui, sans-serif;
   --sl-font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --of-heading-font: "Archivo Variable", "Geist Variable", system-ui, sans-serif;
 
-  /* Dark is the default theme block in Starlight: Graphite ground. */
-  --sl-color-white: #f0f2f3;
-  --sl-color-gray-1: #e1e4e7;
-  --sl-color-gray-2: #c8ccd1;
-  --sl-color-gray-3: #a3a9b0;
-  --sl-color-gray-4: #6b7178;
-  --sl-color-gray-5: #34383d;
-  --sl-color-gray-6: #24272b;
-  --sl-color-gray-7: #1b1d21;
-  --sl-color-black: #15171a;
+  /* Dark is the default theme block in Starlight: navy ground. */
+  --sl-color-white: #ebeff4;
+  --sl-color-gray-1: #dadee6;
+  --sl-color-gray-2: #bdc4d1;
+  --sl-color-gray-3: #a4aec2;
+  --sl-color-gray-4: #65728a;
+  --sl-color-gray-5: #2d3645;
+  --sl-color-gray-6: #1c2433;
+  --sl-color-gray-7: #131d2e;
+  --sl-color-black: #0b1424;
 
-  --sl-color-accent-low: #3a1a0d;
+  --sl-color-accent-low: #3b1d13;
   --sl-color-accent: #ff5a1f;
   --sl-color-accent-high: #ff8a5c;
   /* Ink on Signal Orange for buttons and active items. */
   --sl-color-text-invert: #14161a;
+
+  --of-band: #0c1f45;
+  --of-band-text: #f1f5fc;
+  --of-edge: #546480;
+  --of-plate: #131d2e;
 }
 
 :root[data-theme="light"] {
-  --sl-color-white: #14161a;
-  --sl-color-gray-1: #23272c;
-  --sl-color-gray-2: #3a3f45;
-  --sl-color-gray-3: #575d64;
-  --sl-color-gray-4: #7a8088;
-  --sl-color-gray-5: #c9ced2;
-  --sl-color-gray-6: #e3e6e8;
-  --sl-color-gray-7: #eceeef;
-  --sl-color-black: #f2f4f5;
+  --sl-color-white: #061431;
+  --sl-color-gray-1: #1c263a;
+  --sl-color-gray-2: #303d55;
+  --sl-color-gray-3: #4d5b75;
+  --sl-color-gray-4: #738199;
+  --sl-color-gray-5: #c8d1e3;
+  --sl-color-gray-6: #dde5f4;
+  --sl-color-gray-7: #e5edfc;
+  --sl-color-black: #f1f6ff;
 
-  --sl-color-accent-low: #ffe6db;
+  --sl-color-accent-low: #ffe3d7;
   --sl-color-accent: #ff5a1f;
-  /* Link text: #FF5A1F is too light on Steel, so text uses a darker orange (5.2:1). */
+  /* Link text: #FF5A1F is too light on the ground, so text uses a darker orange (5.3:1). */
   --sl-color-accent-high: #b93a0a;
   --sl-color-text-invert: #14161a;
-  /* Starlight points orange text at the bright accent; on Steel that is under 3:1, so text uses accent-high. */
+  /* Starlight points orange text at the bright accent, which is under 3:1 on the ground, so text uses accent-high. */
   --sl-color-text-accent: var(--sl-color-accent-high);
+
+  --of-band: #122d62;
+  --of-band-text: #f1f5fc;
+  --of-edge: #7787a2;
+  --of-plate: #fbfcff;
 }
 
 h1,

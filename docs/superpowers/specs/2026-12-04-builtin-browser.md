@@ -109,6 +109,7 @@ A separate image with its own Dockerfile (D-T3). It is **not** built `FROM` `bas
   - `ca-certificates`, `tini`.
 - **Not in it:** node, agent-browser, Playwright, any automation tooling.
 - **User:** no user is created in the image. The factory runs the container as the host factory user's uid:gid with every capability dropped (§4.4, T23), with `HOME=/tmp/home`. No passwd entry is needed. PR 1's smoke test runs it as an arbitrary uid with no passwd entry (and as uid 501, Mac-style), and the result is written here.
+  - **Verified (T23, PR 1, linux/arm64 Docker 29, Debian chromium 156.0.8078.114):** Chromium starts and loads a page as uid 4242 (no passwd entry) and as 501:20, all caps dropped, sandbox on, with `HOME=/tmp/home` and `--user-data-dir=/profile`. No fallback (passwd entry) was needed.
 - **Launcher** (`images/browser/launch.sh`, the entrypoint after `tini`):
   1. Clear stale locks: `$PROFILE/Singleton*`, `/tmp/.X99-lock`, `/tmp/.X11-unix/X99`. The container's `/tmp` survives a stop and start.
   2. Start `Xvfb :99 -screen 0 1280x800x24 -nolisten tcp` and wait for its socket, never by grepping a log.
@@ -234,6 +235,7 @@ Labels:       browser-of, spec-hash, image-id
   - A script (`images/browser/seccomp/generate.sh`) regenerates it from a pinned upstream copy, so it stays syncable.
   - PR 1 measures it on an Ubuntu host with `kernel.apparmor_restrict_unprivileged_userns=1` and on Docker Desktop for Mac.
   - If AppArmor blocks it there, the fallback is `seccomp=unconfined` for that host class, documented. Never `--no-sandbox`.
+  - **Result (PR 1):** the profile is built from `moby/profiles` `seccomp/default.json` at commit `9ee3204f` (the file moved out of moby/moby), with `clone`, `clone3`, `unshare`, `setns` and `chroot` allowed without capability or argument filters (`images/browser/seccomp/diff.json`). Smoke on a Linux host without the AppArmor userns restriction: passes. The `ubuntu-24.04` runner (AppArmor restriction on) is checked by Task 1.3's CI job, and Docker Desktop for Mac is unverified so far.
 - **The spec hash** covers: the image id, the mounts, the published port spec, the seccomp profile hash and the proxy's presence and type (not its password, §10). It doesn't cover the token, which changes every start.
 
 ### 4.5 Supported setups (T22, T23)

@@ -146,6 +146,8 @@ const view = (agent, script, waitFor) => async (page, s) => {
   const jpeg = await frameJpeg(page);
   let sockets = 0;
   const now = await page.evaluate(() => Date.now());
+  const state = script(now, s.me).findLast((m) => m.type === "browser")?.state;
+  if (state) await browserState(page, s.refs[agent], state);
   await page.routeWebSocket(/\/api\/agents\/[^/]+\/viewport/, async (ws) => {
     ws.onMessage(() => {}); // acks and the like: nobody listens
     if (sockets++ > 0) return;
@@ -161,6 +163,35 @@ const view = (agent, script, waitFor) => async (page, s) => {
   if (waitFor) await page.getByText(waitFor).first().waitFor({ timeout: 15_000 });
   await page.waitForTimeout(400);
 };
+
+/**
+ * Makes the server's `live.browser` for `ref` say `state`, as the fake viewport socket does: the agent list and
+ * detail reads, and the status frames of the app's socket (Agent details' Browser row reads them).
+ */
+async function browserState(page, ref, state) {
+  const patch = (a) => (a?.ref === ref ? { ...a, browser: { state } } : a);
+  await page.route(/\/api\/agents(\?.*)?$|\/api\/agents\/[^/?]+(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const res = await route.fetch();
+    const body = await res.json();
+    if (Array.isArray(body.agents)) body.agents = body.agents.map(patch);
+    else if (body.agent) body.agent = patch(body.agent);
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.routeWebSocket(/\/ws(\?.*)?$/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      if (typeof m !== "string") return ws.send(m);
+      const frame = JSON.parse(m);
+      ws.send(
+        frame.type === "agent_status" && frame.agent === ref
+          ? JSON.stringify({ ...frame, browser: { state } })
+          : m,
+      );
+    });
+  });
+}
 
 /** A shot of the Browser view; it starts on the agent's chat (no viewport socket) and `view` opens the Browser. */
 const browserShot = (name, script, o = {}) => ({
@@ -310,6 +341,17 @@ export default {
       waitFor: "Live",
       widths: [1280],
     }),
+    // The same row scrolled to its end: the muted "+23 more".
+    browserShot("view-awake-viewer-73-tabs-end", (now) => [...awake(MANY_TABS), watching(now)], {
+      waitFor: "Live",
+      widths: [1280],
+      after: [
+        async (page) => {
+          await page.getByText("+23 more").first().scrollIntoViewIfNeeded();
+          await page.waitForTimeout(200);
+        },
+      ],
+    }),
     // Someone else has it, or is starting it.
     browserShot(
       "view-other-driver",
@@ -415,6 +457,63 @@ export default {
         },
       ],
     }),
+    // The phone driver's edit mode: tapping the host turns the row into the 16px field with a ghost Cancel; then
+    // the same field's error.
+    browserShot(
+      "view-driver-phone-address-edit",
+      (now, me) => [...awake(ONE_TAB), driving(me, now)],
+      {
+        waitFor: "Hand back",
+        widths: [375],
+        after: [
+          { click: "button[aria-label^='Edit address']" },
+          { waitFor: "input[aria-label='Address']" },
+          { wait: 300 },
+        ],
+      },
+    ),
+    browserShot(
+      "view-driver-phone-address-error",
+      (now, me) => [...awake(ONE_TAB), driving(me, now)],
+      {
+        waitFor: "Hand back",
+        widths: [375],
+        after: [
+          { click: "button[aria-label^='Edit address']" },
+          { waitFor: "input[aria-label='Address']" },
+          async (page) => {
+            await page.keyboard.press("ControlOrMeta+a");
+            await page.keyboard.type("ftp://files.example.com");
+            await page.keyboard.press("Enter");
+            await page.getByText("Type a web address").first().waitFor({ timeout: 5000 });
+          },
+        ],
+      },
+    ),
+    // The desktop driver's tab row: a pointer on a tab's × (its "Close tab · Del" tooltip), and keyboard focus on a
+    // tab (the roving stop, its title tooltip).
+    browserShot("view-driver-tab-hover", (now, me) => [...awake(TWELVE_TABS), driving(me, now)], {
+      waitFor: "Hand back",
+      widths: [1280],
+      after: [
+        async (page) => {
+          await page.getByRole("button", { name: /^Close tab: Pull requests/ }).hover();
+          await page.getByRole("tooltip").first().waitFor({ timeout: 5000 });
+          await page.waitForTimeout(300);
+        },
+      ],
+    }),
+    browserShot("view-driver-tab-focus", (now, me) => [...awake(TWELVE_TABS), driving(me, now)], {
+      waitFor: "Hand back",
+      widths: [1280],
+      after: [
+        async (page) => {
+          await page.locator("button[data-tab-id='t3']").focus();
+          await page.keyboard.press("ArrowRight");
+          await page.waitForTimeout(800);
+        },
+      ],
+    }),
     browserShot("view-driver-tab-drawer", (now, me) => [...awake(TWELVE_TABS), driving(me, now)], {
       waitFor: "Hand back",
       widths: [375],
@@ -431,8 +530,8 @@ export default {
     // --- the Browser setting form ---
     {
       name: "config-off",
-      // Arrived by `?section=` (focus and tint), scrolled here by the shot.
-      route: (s) => `/agents/${s.refs.ledger}/config?section=browser`,
+      // Opened plainly and scrolled here by the shot (the arrival is config-deep-link's).
+      route: (s) => `/agents/${s.refs.ledger}/config`,
       waitFor: "#field-browserEnabled",
       setup: [toSection("Browser")],
     },

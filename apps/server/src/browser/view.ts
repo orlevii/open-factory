@@ -202,6 +202,9 @@ class AgentView {
     const offs = this.offs;
     this.offs = [];
     for (const off of offs) off();
+    // Nothing listens for the shown tab's navigations any more (a gone connection refuses this: nothing to undo).
+    if (this.bound && this.activeSession)
+      this.pageDomain(this.bound, "disable", this.activeSession);
     for (const e of this.entries) {
       e.tap?.remove();
       e.tap = undefined;
@@ -230,13 +233,21 @@ class AgentView {
   private onTabs(p: Parts, t: TabsState) {
     if (this.bound !== p) return;
     if (t.activeSession && t.activeSession !== this.activeSession) {
+      const left = this.activeSession;
       this.activeSession = t.activeSession;
-      // The foreground tab changed: the capture follows it (spec §7.2), and its navigations are heard.
+      // The foreground tab changed: the capture follows it (spec §7.2), its navigations are heard, and the tab it left
+      // no longer sends its page events.
       p.capture.setTarget(t.activeSession);
-      p.controller.cdp.send("Page.enable", {}, t.activeSession).catch(() => {});
+      this.pageDomain(p, "enable", t.activeSession);
+      if (left) this.pageDomain(p, "disable", left);
     }
     this.tabs = { type: "tabs", tabs: t.tabs, active: t.active };
     for (const e of this.entries) e.viewer.send(this.tabs);
+  }
+
+  /** The Page domain on one tab's session, for its `Page.frameNavigated` (spec §7.2). A failure changes nothing. */
+  private pageDomain(p: Parts, what: "enable" | "disable", sessionId: string) {
+    p.controller.cdp.send(`Page.${what}`, {}, sessionId).catch(() => {});
   }
 
   /**

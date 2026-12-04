@@ -460,7 +460,17 @@ describe("a Take over and the view", () => {
     await expect
       .poll(() => callsOf(a.cdp, "Page.startScreencast").map((c) => c.sessionId))
       .toEqual([a.page.sessionId, second.sessionId]);
+    // The Page domain follows the shown tab: enabled on the new one, disabled on the one it left.
+    expect(callsOf(a.cdp, "Page.enable").map((c) => c.sessionId)).toEqual([
+      a.page.sessionId,
+      second.sessionId,
+    ]);
+    expect(callsOf(a.cdp, "Page.disable").map((c) => c.sessionId)).toEqual([a.page.sessionId]);
+    // The last viewer gone: the shown tab's Page domain is disabled too.
     v.ws.close();
+    await expect
+      .poll(() => callsOf(a.cdp, "Page.disable").map((c) => c.sessionId))
+      .toEqual([a.page.sessionId, second.sessionId]);
   });
 
   test("a controller drop while driving sends browser{unreachable} and Hand back still ends the takeover", {

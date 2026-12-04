@@ -26,6 +26,7 @@ export default defineConfig({
       editLink: { baseUrl: "https://github.com/orlevii/open-factory/edit/main/apps/docs/" },
       plugins: [
         starlightBlog({
+          postCount: 20,
           metrics: { readingTime: true },
           authors: {
             orlevi: { name: "Or Levi", title: "Maintainer", url: "https://github.com/orlevii" },

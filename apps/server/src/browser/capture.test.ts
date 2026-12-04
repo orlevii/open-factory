@@ -37,11 +37,12 @@ let client: CdpClient;
 let clock: ReturnType<typeof fakeClock>;
 let capture: Capture;
 let frameSeq = 0;
+const warns: unknown[][] = [];
 const log = {
   trace: () => {},
   debug: () => {},
   info: () => {},
-  warn: () => {},
+  warn: (...a: unknown[]) => void warns.push(a),
   error: () => {},
   fatal: () => {},
   child: () => log,
@@ -59,6 +60,7 @@ beforeEach(async () => {
   clock = fakeClock();
   capture = new Capture({ cdp: client, clock, log });
   frameSeq = 0;
+  warns.length = 0;
 });
 
 afterEach(async () => {
@@ -424,5 +426,19 @@ describe("Capture", () => {
     await screencastFrame(S1, jpeg(1280, 715, "lost"));
     await screencastFrame(S1, jpeg(1280, 715, "next"));
     await until(() => expect(got.map((f) => f.jpeg)).toEqual([jpeg(1280, 715, "next")]));
+  });
+
+  test("a viewer whose send keeps throwing is warned about once", async () => {
+    capture.setTarget(S1);
+    capture.addViewer({
+      maxFps: 8,
+      send: () => {
+        throw new Error("socket gone");
+      },
+    });
+    await until(() => expect(calls("Page.startScreencast", S1)).toHaveLength(1));
+    for (const t of ["a", "b", "c"]) await screencastFrame(S1, jpeg(1280, 715, t));
+    await until(() => expect(calls("Page.screencastFrameAck", S1)).toHaveLength(3));
+    expect(warns.filter((w) => w[1] === "browser capture viewer send failed")).toHaveLength(1);
   });
 });

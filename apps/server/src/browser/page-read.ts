@@ -14,6 +14,10 @@ export type Rect = { x: number; y: number; width: number; height: number };
 export const IFRAME_READ_TIMEOUT_MS = 50;
 /** Nested frames followed at most (same-origin documents and out-of-process iframes together). */
 const MAX_FRAME_DEPTH = 8;
+/** Nested open shadow roots followed at most per element. */
+const MAX_SHADOW_DEPTH = 32;
+/** How long the top frame gets to answer a focus or hit read (a JS dialog freezes it) before it counts as editable. */
+export const PAGE_READ_TIMEOUT_MS = 1000;
 
 /** `document.visibilityState` of the frame. */
 export const VISIBILITY_EXPR = "document.visibilityState";
@@ -53,7 +57,8 @@ const FOCUS_FN = `(mode) => {
   let oy = 0;
   for (let depth = 0; depth < ${MAX_FRAME_DEPTH}; depth++) {
     let el = doc.activeElement;
-    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    for (let s = 0; el && el.shadowRoot && el.shadowRoot.activeElement && s < ${MAX_SHADOW_DEPTH}; s++)
+      el = el.shadowRoot.activeElement;
     if (!el) break;
     if (isFrame(el)) {
       const r = el.getBoundingClientRect();
@@ -65,7 +70,15 @@ const FOCUS_FN = `(mode) => {
         continue;
       }
       if (mode === 1) return el;
-      return { editable: false, frame: true, rect: box(r, ox, oy) };
+      return {
+        editable: false,
+        frame: true,
+        rect: box(
+          { left: r.left + (el.clientLeft || 0), top: r.top + (el.clientTop || 0), width: r.width, height: r.height },
+          ox,
+          oy,
+        ),
+      };
     }
     if (mode === 1) return null;
     return editable(el) ? { editable: true, rect: box(el.getBoundingClientRect(), ox, oy) } : { editable: false };
@@ -83,7 +96,7 @@ const HIT_FN = `(x, y, mode) => {
   let doc = document;
   for (let depth = 0; depth < ${MAX_FRAME_DEPTH}; depth++) {
     let el = doc.elementFromPoint(x, y);
-    while (el && el.shadowRoot) {
+    for (let s = 0; el && el.shadowRoot && s < ${MAX_SHADOW_DEPTH}; s++) {
       const deeper = el.shadowRoot.elementFromPoint(x, y);
       if (!deeper || deeper === el) break;
       el = deeper;
@@ -224,7 +237,7 @@ type EvalResult = {
 /**
  * The view's page reads. One isolated world per frame, cached by frameId (a world is made once per document: a new
  * one per read would pile up). A read whose world went away (a navigation) makes a new one and tries once more; a
- * frame's world is also dropped when its target's info changes (a navigation, which may reuse context ids in a new
+ * frame's world is also dropped when its target's URL changes (a navigation, which may reuse context ids in a new
  * process).
  */
 export class PageRead {
@@ -232,19 +245,32 @@ export class PageRead {
   private readonly cdp: CdpClient;
   private readonly clock: SessionClock;
   private readonly worlds = new Map<string, Promise<number>>();
+  private readonly urls = new Map<string, string>();
 
   constructor(d: { cdp: CdpClient; clock: SessionClock; sessions: TargetSessions }) {
     this.cdp = d.cdp;
     this.clock = d.clock;
     this.sessions = d.sessions;
-    d.cdp.on("Target.targetInfoChanged", (p: { targetInfo?: { targetId?: string } }) => {
-      const id = p.targetInfo?.targetId;
-      if (typeof id === "string") this.worlds.delete(id);
-    });
+    // Title changes fire this too: only a new URL drops the world (a reload on the same URL is covered by the retry).
+    d.cdp.on(
+      "Target.targetInfoChanged",
+      (p: { targetInfo?: { targetId?: string; url?: string } }) => {
+        const id = p.targetInfo?.targetId;
+        if (typeof id !== "string") return;
+        const url = String(p.targetInfo?.url ?? "");
+        if (this.urls.get(id) !== url) this.worlds.delete(id);
+        this.urls.set(id, url);
+      },
+    );
     d.cdp.on("Target.targetDestroyed", (p: { targetId?: string }) => {
-      if (typeof p.targetId === "string") this.worlds.delete(p.targetId);
+      if (typeof p.targetId !== "string") return;
+      this.worlds.delete(p.targetId);
+      this.urls.delete(p.targetId);
     });
-    d.cdp.onClose(() => this.worlds.clear());
+    d.cdp.onClose(() => {
+      this.worlds.clear();
+      this.urls.clear();
+    });
   }
 
   async visibility(sessionId: string): Promise<"visible" | "hidden"> {
@@ -254,12 +280,16 @@ export class PageRead {
 
   /** The focused element: editable, with its box in CSS pixels of the page's viewport. */
   focused(sessionId: string): Promise<{ editable: boolean; rect?: Rect }> {
-    return this.focusedIn(sessionId, 0);
+    return within(this.clock, this.focusedIn(sessionId, 0), PAGE_READ_TIMEOUT_MS, {
+      editable: true,
+    });
   }
 
   /** Whether the element at (x, y), CSS pixels of the page's viewport, is editable. */
   hit(sessionId: string, x: number, y: number): Promise<{ editable: boolean }> {
-    return this.hitIn(sessionId, x, y, 0);
+    return within(this.clock, this.hitIn(sessionId, x, y, 0), PAGE_READ_TIMEOUT_MS, {
+      editable: true,
+    });
   }
 
   private async focusedIn(
@@ -342,7 +372,8 @@ export class PageRead {
           sessionId,
         );
         // The details may quote the page: never passed on.
-        if (r.exceptionDetails) throw new Error("page read: the expression threw");
+        // A thrown expression is the page's doing: the world is fine.
+        if (r.exceptionDetails) return undefined;
         return r.result;
       } catch (err) {
         if (this.worlds.get(frameId) === world) this.worlds.delete(frameId);

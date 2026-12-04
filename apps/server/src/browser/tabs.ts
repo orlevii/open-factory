@@ -175,8 +175,8 @@ export class Tabs {
       if (this.pages.delete(t.targetId)) this.changed();
       return;
     }
-    const url = typeof t.url === "string" ? t.url : "";
-    const title = typeof t.title === "string" ? t.title : "";
+    const url = cut(typeof t.url === "string" ? t.url : "", VIEWPORT_URL_MAX);
+    const title = cut(typeof t.title === "string" ? t.title : "", VIEWPORT_TITLE_MAX);
     this.pages.set(t.targetId, { url, title });
     this.changed();
   }
@@ -232,7 +232,7 @@ export class Tabs {
     const tabs: Tab[] = [];
     for (const [id, p] of this.pages) {
       if (tabs.length >= VIEWPORT_TABS_MAX) break;
-      tabs.push({ id, url: cut(p.url, VIEWPORT_URL_MAX), title: cut(p.title, VIEWPORT_TITLE_MAX) });
+      tabs.push({ id, url: p.url, title: p.title });
     }
     const activeSession = this.active ? this.read.sessions.pageSession(this.active) : undefined;
     const state: TabsState = {

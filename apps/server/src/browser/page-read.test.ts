@@ -141,6 +141,60 @@ describe("PageRead", () => {
     expect(calls("Page.createIsolatedWorld")).toHaveLength(3);
   });
 
+  test("a title change keeps the world; a URL change drops it", async () => {
+    const info = (url: string, title: string) =>
+      cdp.emit("Target.targetInfoChanged", {
+        targetInfo: { targetId: pageId, type: "page", url, title },
+      });
+    const settle = () => client.send("Browser.getVersion");
+    info("https://example.com/", "one");
+    await settle();
+    await read.visibility(page);
+    const n = calls("Page.createIsolatedWorld").length;
+    for (const t of ["two", "three", "four"]) {
+      info("https://example.com/", t);
+      await settle();
+      await read.visibility(page);
+    }
+    expect(calls("Page.createIsolatedWorld")).toHaveLength(n);
+    info("https://example.com/next", "four");
+    await settle();
+    await read.visibility(page);
+    expect(calls("Page.createIsolatedWorld")).toHaveLength(n + 1);
+  });
+
+  test("a page expression that throws doesn't drop the world", async () => {
+    await read.visibility(page);
+    const before = calls("Page.createIsolatedWorld").length;
+    cdp.respond("Runtime.evaluate", () => ({
+      result: { type: "object" },
+      exceptionDetails: { text: "boom" },
+    }));
+    expect(await read.visibility(page)).toBe("hidden");
+    expect(await read.visibility(page)).toBe("hidden");
+    expect(calls("Page.createIsolatedWorld")).toHaveLength(before);
+  });
+
+  test("top-frame focus and hit reads are bounded at 1 s", async () => {
+    const docs = new Map<string, object | null>([[page, null]]);
+    pages(docs);
+    let focus: unknown;
+    let hit: unknown;
+    void read.focused(page).then((r) => {
+      focus = r;
+    });
+    void read.hit(page, 1, 2).then((r) => {
+      hit = r;
+    });
+    await until(() => expect(calls("Runtime.evaluate", page)).toHaveLength(2));
+    clock.advance(999);
+    await client.send("Browser.getVersion");
+    expect(focus).toBeUndefined();
+    clock.advance(1);
+    await until(() => expect(focus).toMatchObject({ editable: true }));
+    await until(() => expect(hit).toEqual({ editable: true }));
+  });
+
   test("focused reports editable for an input inside an open shadow root", async () => {
     const input = node("INPUT", { type: "email", rect: box(40, 60, 200, 32) });
     const host = node("SIGN-IN-FORM", { shadowRoot: { activeElement: input } });

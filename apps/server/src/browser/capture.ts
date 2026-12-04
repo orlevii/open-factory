@@ -28,6 +28,8 @@ type Viewer = {
   unacked?: number;
   /** The newest frame that came while waiting for the ack; it replaces any older one. */
   pending?: CaptureFrame;
+  /** Its send threw and was logged: later throws aren't. */
+  warned?: boolean;
 };
 
 type ScreencastFrame = {
@@ -321,7 +323,10 @@ export class Capture {
       // Not waiting for an ack that will never come: the next frame is tried.
       v.unacked = undefined;
       v.pending = undefined;
-      this.log.warn({ err }, "browser capture viewer send failed");
+      if (!v.warned) {
+        v.warned = true;
+        this.log.warn({ err }, "browser capture viewer send failed");
+      }
     }
   }
 

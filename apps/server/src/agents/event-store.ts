@@ -142,6 +142,10 @@ export interface MessageLookup {
 }
 /** One agent's unread messages to a user (I1 §6.7); the route adds the agent's summary. */
 /** How much of a message body `plainPreview` reads: generous, so a fence or link closing late still renders. */
+/** Every event type the factory reads back (`anyEventSchema`'s): a stored row of another type is skipped. */
+const EVENT_TYPES: ReadonlySet<string> = new Set(
+  anyEventSchema.options.map((o) => o.shape.type.value),
+);
 const PREVIEW_PREFIX = 20_000;
 export type UnreadChat = {
   /** The agent's ref. */
@@ -911,7 +915,10 @@ export class EventStore {
     rows: (typeof sessionEvents.$inferSelect)[],
   ): Promise<SessionEvent[]> {
     const agentRef = await this.refOfAgent(agentId);
-    return rows.map((r) => {
+    // A row of a type the factory no longer writes (an event removed since; its rows stay, no data migration) is left
+    // out: no render (browser spec §14).
+    return rows.flatMap((r) => {
+      if (!EVENT_TYPES.has(r.type)) return [];
       const { truncated, ...rest } = r.payload as Record<string, unknown> & {
         truncated?: Record<string, number>;
       };

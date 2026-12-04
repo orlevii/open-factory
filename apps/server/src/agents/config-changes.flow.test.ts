@@ -128,8 +128,6 @@ function world(
   const logged: unknown[] = [];
   /** Every `browserChanged` call (the setting off or a proxy change with no process to restart), as [id, proxyChanged]. */
   const browserCalls: [string, boolean][] = [];
-  /** The agents whose viewport `clearViewport` cleared. */
-  const cleared: string[] = [];
   const never = new Promise<void>(() => {});
   const stuckOf = (id: string) => runtimes.get(id)?.stuck === true;
   /** The kit lock: whether it is held now, and every `currentEffective` read with whether it held it and read lock-free. */
@@ -194,11 +192,6 @@ function world(
           },
         } as never;
       },
-      // A stuck runtime's queue never runs the clear (a start in progress holds it, waiting on the config lock).
-      clearViewport: async (id: string) => {
-        if (stuckOf(id)) return never;
-        cleared.push(id);
-      },
       recordReportNotice: async () => {},
       recordConfigNotice: async (id: string, lines: string[]) => {
         if (stuckOf(id)) return never;
@@ -242,7 +235,6 @@ function world(
     frames,
     logged,
     reads,
-    cleared,
     browserCalls,
   };
 }
@@ -555,29 +547,6 @@ test("configSaved never waits on the runtime's queue (a start in progress)", asy
   w.load(a, true, true);
   const out = await w.changes.configSaved(a, human, eff(doc()), eff(doc({ model: "opus" })));
   expect(out).toEqual({ changes: ["model: default → opus"], restartChecked: true });
-});
-
-test("a runtime switch never waits on the runtime's queue to clear the viewport (a start in progress)", async () => {
-  const a = row();
-  const w = world({ agents: [a] });
-  w.load(a, true, true);
-  const out = await w.changes.configSaved(
-    a,
-    human,
-    eff(doc()),
-    eff(doc({ runtime: "docker", image: "img:1" })),
-  );
-  expect(out.changes).toContain("runtime: local → docker");
-  expect(w.cleared).toEqual([]);
-});
-
-test("a runtime switch clears the viewport", async () => {
-  const a = row();
-  const w = world({ agents: [a] });
-  w.load(a, false);
-  await w.changes.configSaved(a, human, eff(doc()), eff(doc({ runtime: "docker" })));
-  await new Promise((r) => setImmediate(r));
-  expect(w.cleared).toEqual([a.id]);
 });
 
 test("a save asks for a wake only when the agent edited its own configuration", async () => {

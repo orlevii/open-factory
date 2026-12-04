@@ -92,7 +92,6 @@ beforeAll(async () => {
           }
         : undefined,
     startedOf: () => undefined,
-    clearViewport: async () => {},
     recordConfigNotice: async () => {},
     recordReportNotice: async () => {},
     requestRestart: h.runtimes.requestRestart,

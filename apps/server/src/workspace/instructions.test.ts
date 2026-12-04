@@ -584,16 +584,6 @@ test("the background notes need backgroundTasks or monitors: monitors alone keep
   expect(md).toContain("background tasks finished");
 });
 
-test("every agent, local or Docker, is told to share its browser and how to ask for a person", () => {
-  const lines = [
-    "- Share your browser with `mcp__factory__register_viewport`, so people can watch it from your page.",
-    "- When you need a human at the browser (a login, a 2FA code), call `mcp__factory__request_handoff` and end your turn.",
-  ];
-  const md = build(input).split("\n");
-  for (const line of lines) expect(md).toContain(line);
-  expect(md.indexOf(lines[1] as string)).toBe(md.indexOf(lines[0] as string) + 1);
-});
-
 test("with the browser on, the instructions carry the 423, 504 and 502 lines and the upload and downloads line", () => {
   const md = build({ ...input, browser: true }).split("\n");
   for (const line of [
@@ -605,13 +595,12 @@ test("with the browser on, the instructions carry the 423, 504 and 502 lines and
     "- When you need a human at the browser (a login, 2FA, a checkbox that won't take your click), call `request_handoff` and end your turn.",
   ])
     expect(md).toContain(line);
-  expect(md).toContain(
-    "- Share your browser with `mcp__factory__register_viewport`, so people can watch it from your page.",
-  );
 });
 
 test("with the browser off, none of the browser lines appear", () => {
   const text = build(input);
   expect(text).not.toContain("423 Locked");
   expect(text).not.toContain("AGENT_BROWSER_CDP");
+  // `request_handoff`'s line goes with the setting (browser spec §13).
+  expect(text).not.toContain("request_handoff");
 });

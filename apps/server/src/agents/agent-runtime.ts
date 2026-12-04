@@ -65,7 +65,6 @@ import {
 import { dockerStartError } from "../runtime/docker/errors.ts";
 import type { SlotPort, WakeReason } from "../supervisor/slots.ts";
 import type { HandoffPort, OpenHandoff } from "../viewports/handoffs.ts";
-import type { ViewportStore } from "../viewports/store.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import { BackgroundTasks } from "./background-tasks.ts";
 import { capText } from "./cap.ts";
@@ -121,8 +120,6 @@ export interface RuntimeDeps {
    */
   browserOn?: boolean;
   store: EventStore;
-  /** Archive and terminate clear the agent's registered viewport through it (viewport spec §3.3). */
-  viewports?: Pick<ViewportStore, "clear">;
   /**
    * Viewport spec §6 (D38): the open handoff request, read when the runtime loads (the row is the one truth), and
    * resolved by a hand-back, archive and terminate.
@@ -1584,41 +1581,6 @@ export class AgentRuntime {
   }
 
   /**
-   * Viewport spec §3.3: archive and terminate clear the registered viewport, one way, with no event (a dead port would
-   * show as unreachable). A failed write is logged and never holds the stop.
-   */
-  private async clearViewportForEnd() {
-    try {
-      await this.d.viewports?.clear(this.agent.id);
-    } catch (err) {
-      this.d.log.error({ err, agent: this.agent.handle }, "clearing the agent's viewport failed");
-    }
-  }
-
-  /**
-   * Viewport spec §3.3 (D11): the runtime of record changed (config changes), so the registered viewport is cleared, as
-   * on archive and terminate, and the status republished without it: open views close.
-   */
-  clearViewportForMove(): Promise<void> {
-    return this.run(async () => {
-      await this.clearViewportForEnd();
-      this.publishStatus();
-    });
-  }
-
-  /**
-   * `register_viewport` (viewport spec §3.3), once the store has the new port: `viewport_registered{kind}` is recorded
-   * (the port stays in the store, never in an event a client reads) and the live status republished, so viewers
-   * reconnect to the new port.
-   */
-  viewportChanged(v: { kind: "agent-browser" }): Promise<void> {
-    return this.run(async () => {
-      await this.append(this.openTurnId, { type: "viewport_registered", kind: v.kind });
-      this.publishStatus();
-    });
-  }
-
-  /**
    * "Drive here" (viewport spec §4.2): the driver moved the drive to another of their sockets. No hand-back, wake or
    * notice: only `viewport_driver_moved{by, from, to}` (the client's device labels) is recorded.
    */
@@ -2657,7 +2619,6 @@ export class AgentRuntime {
   terminateStop(by: string): Promise<void> {
     return this.run(async () => {
       await this.endTakeoverForEnd(by); // viewport spec §5.6: the hand-back comes before `terminated`
-      await this.clearViewportForEnd();
       await this.ensureTerminatedEvent(by);
       const proc = this.proc;
       if (proc && proc !== this.deadProc)
@@ -3246,10 +3207,7 @@ export class AgentRuntime {
         this.restartPending = false;
         this.pendingWake = false;
         // Viewport spec §5.6: an archive ends a takeover first; a shutdown leaves it for boot to close (§5.7).
-        if (this.archived) {
-          await this.endTakeoverForEnd(this.archivedBy ?? "@factory");
-          await this.clearViewportForEnd();
-        }
+        if (this.archived) await this.endTakeoverForEnd(this.archivedBy ?? "@factory");
         // Task 15b: journaled before the stop, so a factory killed before the exit is recorded still nudges.
         if (this.proc && this.openTurnId && !this.archived) await this.markTurnCut();
         // After the stop begins, so no write slips in between: `stopping` holds them from here.

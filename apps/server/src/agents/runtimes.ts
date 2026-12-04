@@ -18,7 +18,6 @@ import type { ProcessJournal } from "../runtime/local/journal.ts";
 import type { WakeReason } from "../supervisor/slots.ts";
 import { Supervisor } from "../supervisor/supervisor.ts";
 import type { HandoffPort } from "../viewports/handoffs.ts";
-import type { ViewportStore } from "../viewports/store.ts";
 import {
   AgentRuntime,
   type CleanupResult,
@@ -37,8 +36,6 @@ import type { PrepareStart } from "./start.ts";
 
 export interface RuntimesDeps {
   store: EventStore;
-  /** Archive and terminate clear an agent's viewport through it. */
-  viewports?: Pick<ViewportStore, "clear">;
   /** Viewport spec §6 (D38): each runtime reads its open handoff request at load, and resolves it. */
   handoffs?: HandoffPort;
   /** The built-in browser's hooks (browser spec §4), passed to every runtime. */
@@ -282,7 +279,6 @@ export class AgentRuntimes {
       runtime: recorded,
       ...(browserOn !== undefined ? { browserOn } : {}),
       store: this.d.store,
-      ...(this.d.viewports ? { viewports: this.d.viewports } : {}),
       ...(this.d.handoffs ? { handoffs: this.d.handoffs } : {}),
       ...(this.d.browser ? { browser: this.d.browser } : {}),
       bus: this.d.bus,
@@ -548,18 +544,6 @@ export class AgentRuntimes {
   }
 
   /**
-   * Viewport spec §3.3 (D11): the agent's runtime of record changed, so its registered viewport is cleared: through the
-   * runtime when one exists (its status loses the viewport, which closes open views), else in the store. A runtime whose
-   * load began during that store write may have read the old columns, so it is told afterwards too.
-   */
-  async clearViewport(agentId: string): Promise<void> {
-    const rt = await this.get(agentId);
-    if (rt) return rt.clearViewportForMove();
-    await this.d.viewports?.clear(agentId);
-    await (await this.get(agentId))?.clearViewportForMove();
-  }
-
-  /**
    * I2 §7.3: records config change lines in the agent's one pending `config_changed` notice (merged), whatever its
    * state: through the runtime when one exists (a loading one is awaited first, so the two can't race), else through
    * the store. A runtime whose load began during that store write may have read its queue before the row committed,
@@ -632,7 +616,6 @@ export class AgentRuntimes {
       terminatedAt?: Date | null;
       archivedAt?: Date | null;
       runtimeJournal?: AgentRecord["runtimeJournal"];
-      viewportKind?: string | null;
     },
   ): Promise<LiveFields & { stuck?: true }> {
     const rt = await this.get(agentId);

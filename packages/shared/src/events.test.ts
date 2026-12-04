@@ -201,17 +201,6 @@ describe("viewport_tasks_stopped", () => {
   });
 });
 
-describe("viewport_registered", () => {
-  test("a port never survives the parse: the event carries the kind only", () => {
-    const r = anyEventSchema.safeParse({
-      type: "viewport_registered",
-      kind: "agent-browser",
-      port: 35031,
-    });
-    expect(r.success && r.data).toEqual({ type: "viewport_registered", kind: "agent-browser" });
-  });
-});
-
 describe("viewport_driver_moved", () => {
   test("a viewport_driver_moved device over 60 chars is refused", () => {
     const ok = { type: "viewport_driver_moved", by: "<@abc|orlevi>", from: "MacBook · Chrome" };

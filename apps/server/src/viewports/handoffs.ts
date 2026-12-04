@@ -9,14 +9,13 @@ import type { EventStore, Exec } from "../agents/event-store.ts";
 import { resolveArg } from "../principals/principal-args.ts";
 import { principalsByRefs } from "../principals/principal-store.ts";
 import type { TaskStore } from "../tasks/task-store.ts";
-import type { ViewportStore } from "./store.ts";
 
 const { handoffRequests, inboxItems, principals, users } = schema;
 
 /** The agent's open request as the runtime keeps it: the live `handoff` plus its id (a takeover's `requestId`). */
 export type OpenHandoff = HandoffLive & { id: string };
 export type HandoffResolution = "handed_back" | "replaced" | "agent_ended";
-export type HandoffRefusal = "no_viewport" | "not_human" | "unknown" | "disabled" | "no_human";
+export type HandoffRefusal = "browser_off" | "not_human" | "unknown" | "disabled" | "no_human";
 
 /** What the runtime asks of the handoff service (viewport spec §6, D38). */
 export type HandoffPort = Pick<HandoffService, "open" | "resolveOpen">;
@@ -31,8 +30,8 @@ export class HandoffRefusedError extends Error {
   }
 }
 
-export const REGISTER_FIRST =
-  "Register your browser first: run `agent-browser stream status --json` and call register_viewport with its port";
+/** Browser spec §11 (P5): only an agent with the Browser setting on has a browser to hand over. */
+export const BROWSER_OFF = "Turn on the Browser setting first: a human can do it in your settings.";
 const LEAVE_OUT = "or leave `to` out for the first person up your reporting line";
 const NO_HUMAN =
   "There's no person up your reporting line to ask. Name one with `to`; list_peers lists them.";
@@ -43,7 +42,8 @@ type HandoffDeps = {
   db: Db;
   store: Pick<EventStore, "createHumanMessage" | "clock">;
   bus: Pick<EventBus, "publishToUser">;
-  viewports: Pick<ViewportStore, "get">;
+  /** Whether the agent's Browser setting is on (agent.yaml's `browser.enabled`); false for an agent the factory doesn't know. */
+  browserOn: (agentId: string) => Promise<boolean>;
   tasks: Pick<TaskStore, "firstHumanUp">;
   /** Read lazily: the runtimes are built with this service as their port. */
   runtimes: () => {
@@ -62,8 +62,8 @@ export class HandoffService {
   constructor(private readonly d: HandoffDeps) {}
 
   /**
-   * `request_handoff`, for local and Docker agents alike: refused without a registered viewport (an agent the factory
-   * doesn't know has none), for a `to` that isn't an enabled human, or with no human up the line. In one transaction, inside the agent's job: the open request resolves as `replaced` (its
+   * `request_handoff`, for local and Docker agents alike: refused with the Browser setting off (an agent the factory
+   * doesn't know has it off), for a `to` that isn't an enabled human, or with no human up the line. In one transaction, inside the agent's job: the open request resolves as `replaced` (its
    * item read), the new one is inserted with its Inbox item, and `handoff_requested{to, reason}` is appended; the
    * runtime takes the new request in that same job, so a stop queued behind it sees it. Then `inbox_changed`.
    * `warning` is resolveArgs' plain-mention warning for `to`, if any.
@@ -72,8 +72,8 @@ export class HandoffService {
     agentId: string,
     a: { to?: string; reason: string },
   ): Promise<{ id: string; userId: string; name: string; warning?: string }> {
-    if (!(await this.d.viewports.get(agentId)))
-      throw new HandoffRefusedError("no_viewport", REGISTER_FIRST);
+    if (!(await this.d.browserOn(agentId)))
+      throw new HandoffRefusedError("browser_off", BROWSER_OFF);
     const target = await this.target(agentId, a.to);
     const rt = await this.d.runtimes().load(agentId);
     if (!rt) throw new Error(`agent ${agentId} not found`);

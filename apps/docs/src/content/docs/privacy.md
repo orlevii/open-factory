@@ -13,7 +13,7 @@ If you click Decline, or don't choose, Google Analytics is not loaded and nothin
 
 ## Changing your choice
 
-Your choice is stored in your browser's local storage. Clear this site's data to see the banner again.
+Use the Cookie settings link at the bottom of any page to change your choice. It is stored in your browser's local storage, and clearing this site's data resets it.
 
 ## The Open Factory app
 

@@ -33,13 +33,24 @@ const show = ANALYTICS_ENABLED && CONSENT_BANNER;
       stored = localStorage.getItem(key);
     } catch {}
     if (!stored) bar.hidden = false;
+    // "Cookie settings" in the footer reopens the banner.
+    for (const b of document.querySelectorAll("[data-consent-open]")) b.addEventListener("click", () => (bar.hidden = false));
     bar.addEventListener("click", (e) => {
       const choice = (e.target as HTMLElement).closest<HTMLElement>("[data-choice]")?.dataset.choice;
       if (!choice) return;
       try {
         localStorage.setItem(key, choice);
       } catch {}
-      if (choice === "granted") (window as unknown as { ofLoadAnalytics?: () => void }).ofLoadAnalytics?.();
+      const w = window as unknown as { ofLoadAnalytics?: () => void; gtag?: (...a: unknown[]) => void };
+      if (choice === "granted") w.ofLoadAnalytics?.();
+      else {
+        // Withdrawn after accepting: stop measuring now, drop the GA cookies, and later pages never load it.
+        w.gtag?.("consent", "update", { analytics_storage: "denied" });
+        for (const c of document.cookie.split(";")) {
+          const name = c.split("=")[0].trim();
+          if (name.startsWith("_ga")) document.cookie = `${name}=; Max-Age=0; path=/`;
+        }
+      }
       bar.hidden = true;
     });
   }

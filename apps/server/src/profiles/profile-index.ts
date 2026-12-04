@@ -447,7 +447,8 @@ export class ProfileIndex {
     return rows;
   }
 
-  private async scanOneFull(name: string) {
+  /** One profile re-indexed under its lock; `use` as `context`: a write (create, spawn, copy) judges its kits fresh. */
+  private async scanOneFull(name: string, use: "read" | "write" = "read") {
     const dir = this.folder(name);
     // The existence check is under the lock, so a scan started during `create` waits for the finished profile.
     return this.locks.run(name, async () => {
@@ -455,7 +456,7 @@ export class ProfileIndex {
         await this.deleteRowLocked(name);
         return undefined;
       }
-      return this.indexLocked(name, await this.context("read"));
+      return this.indexLocked(name, await this.context(use));
     });
   }
 
@@ -970,8 +971,8 @@ export class ProfileIndex {
     )
       throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
     return this.locks.run(b.name, async () => {
-      await this.mkdirNew(dir);
       const ctx = await this.context("write");
+      await this.mkdirNew(dir);
       try {
         const displayName = b.displayName;
         const yaml = stringify(
@@ -1034,7 +1035,7 @@ export class ProfileIndex {
     const srcDir = this.folder(b.from);
     const dir = this.folder(b.name);
     if (b.from === b.name) throw exists();
-    const src = await this.scanOneFull(b.from);
+    const src = await this.scanOneFull(b.from, "write");
     if (!src) throw notFound(b.from);
     // Links first: a linked `skills/` is also a profile error, and the refusal should say which link it is.
     const files = await this.planCopy(srcDir);
@@ -1283,7 +1284,7 @@ export class ProfileIndex {
 
   /** For agent creation: the validated profile, its folder, its indexed config and its ConfigDoc. */
   async loadValid(name: string): Promise<{ dir: string; config: ProfileIndexed; doc: ConfigDoc }> {
-    const full = await this.scanOneFull(name);
+    const full = await this.scanOneFull(name, "write");
     if (!full) throw new ApiError(409, "profile_missing", `Profile ${name} no longer exists.`);
     const { row, doc } = full;
     if (!row.valid || !row.config)

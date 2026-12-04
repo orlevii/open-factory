@@ -814,4 +814,9 @@ test("a live agent's summary is its entry in the live list, depth included", asy
   const live = (await h.svc.list("exclude")).agents;
   expect(live.find((a) => a.handle === "chain-c")?.depth).toBe(2);
   for (const a of live) expect(await h.svc.summary(a.ref)).toEqual(a);
+  const c = live.find((a) => a.handle === "chain-c");
+  const lead = live.find((a) => a.handle === "chain-a");
+  if (!c || !lead) throw new Error("chain not listed");
+  // A batch keeps the order asked for, a repeated ref included.
+  expect(await h.svc.summaries([c.ref, lead.ref, c.ref])).toEqual([c, lead, c]);
 });

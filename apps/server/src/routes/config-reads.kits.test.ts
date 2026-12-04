@@ -45,7 +45,7 @@ test("reading a profile and an agent's config never re-indexes every kit", async
   }
 });
 
-test("a write checks a kit as it is on disk now: one broken by hand is refused before any scan saw it", async () => {
+test("writes check a kit as it is on disk now: one broken by hand is refused before any scan saw it", async () => {
   writeFileSync(path.join(h.factoryHome, "kits/acme/kit.yaml"), "description: [not, a, string]\n");
   const cfg = (await call("GET", "/api/profiles/dev/config")).json();
   const r = await call("PUT", "/api/profiles/dev/config", {

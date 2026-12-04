@@ -17,6 +17,9 @@ describe("notificationText: markdown", () => {
     ["see <https://example.com/a>", "see https://example.com/a"],
     ["snake_case_name stays", "snake_case_name stays"],
     ["  lots   of\n\n space  ", "lots of space"],
+    ["above\n\n* * *\n\nbelow", "above below"],
+    ["- [ ] todo\n- [x] done", "todo done"],
+    ["| a | b |\n|---|:--:|\n| 1 | 2 |", "| a | b | | 1 | 2 |"],
   ])("%j reads %j", (md, out) => expect(notificationText(md)).toBe(out));
 });
 
@@ -83,6 +86,25 @@ describe("notificationText: length", () => {
     const family = "👨‍👩‍👧";
     const out = notificationText(`${"😀".repeat(10)}${family.repeat(5)}`, { max: 12 });
     expect(out).toBe(`${"😀".repeat(10)}${family}…`);
+    expect(out.isWellFormed()).toBe(true);
+  });
+
+  test("a cut never lands inside the [code] marker", () => {
+    const out = notificationText(`${"a".repeat(8)}\n\`\`\`\nx\n\`\`\`\nmore text`, { max: 12 });
+    expect(out).toBe("aaaaaaaa…");
+  });
+
+  test("a grapheme of many combining marks keeps only its first code points", () => {
+    const zalgo = `a${"\u0301".repeat(500)}`;
+    const out = notificationText(`${zalgo} tail`);
+    expect(out).toBe(`a${"\u0301".repeat(15)} tail`);
+  });
+
+  test("the whole text is capped in UTF-16 units too, so the push payload stays small", () => {
+    const heavy = `a${"\u0301".repeat(9)}`; // one grapheme, 10 units
+    const out = notificationText(heavy.repeat(100));
+    expect(out.length).toBeLessThanOrEqual(480);
+    expect(out).toBe(`${heavy.repeat(47)}…`);
     expect(out.isWellFormed()).toBe(true);
   });
 

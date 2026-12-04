@@ -101,6 +101,10 @@ function NoticeText({
       return <>{handedBackText(notice, agent, selfRef)}</>;
     case "paste_truncated":
       return <>{`Pasted the first ${notice.max.toLocaleString("en-US")} characters`}</>;
+    case "pasted":
+      return <>{`Pasted · ${formatTime(notice.at)}`}</>;
+    case "paste_no_field":
+      return <>Tap a text field first, then Paste.</>;
   }
 }
 

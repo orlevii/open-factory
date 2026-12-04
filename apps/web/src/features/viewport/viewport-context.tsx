@@ -55,6 +55,10 @@ export type NoticeBody =
   // This window's paste was longer than its cap: only its first `max` characters went (the desktop
   // sink's `paste` at the wire's 10,000, the phone keyboard's key pairs at `PASTE_MAX`).
   | { kind: "paste_truncated"; max: number }
+  // The phone's paste row sent its paste (the outcome line: never the text or its length, browser spec §8.6).
+  | { kind: "pasted" }
+  // The phone's Paste with no text field focused in the page (the last `focus{}` said not editable).
+  | { kind: "paste_no_field" }
   // The drive ended; `driver` is who drove (from the control before it), for "your" vs "their".
   | {
       kind: "handed_back";

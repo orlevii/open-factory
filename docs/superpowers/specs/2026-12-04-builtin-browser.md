@@ -235,7 +235,7 @@ Labels:       browser-of, spec-hash, image-id
   - A script (`images/browser/seccomp/generate.sh`) regenerates it from a pinned upstream copy, so it stays syncable.
   - PR 1 measures it on an Ubuntu host with `kernel.apparmor_restrict_unprivileged_userns=1` and on Docker Desktop for Mac.
   - If AppArmor blocks it there, the fallback is `seccomp=unconfined` for that host class, documented. Never `--no-sandbox`.
-  - **Result (PR 1):** the profile is built from `moby/profiles` `seccomp/default.json` at commit `9ee3204f` (the file moved out of moby/moby), with `clone`, `clone3`, `unshare`, `setns` and `chroot` allowed without capability or argument filters (`images/browser/seccomp/diff.json`). Smoke on a Linux host without the AppArmor userns restriction: passes. The `ubuntu-24.04` runner (AppArmor restriction on) is checked by Task 1.3's CI job, and Docker Desktop for Mac is unverified so far.
+  - **Result (PR 1):** the profile is built from `moby/profiles` `seccomp/default.json` at commit `9ee3204f` (the file moved out of moby/moby), with `clone`, `clone3`, `unshare`, `setns` and `chroot` allowed without capability or argument filters (`images/browser/seccomp/diff.json`). Smoke on a Linux host without the AppArmor userns restriction: passes. The `ubuntu-24.04` and `ubuntu-24.04-arm` runners (AppArmor userns restriction on) pass the same smoke test in CI, so no host-class fallback is needed there. Docker Desktop for Mac is unverified so far.
 - **The spec hash** covers: the image id, the mounts, the published port spec, the seccomp profile hash and the proxy's presence and type (not its password, §10). It doesn't cover the token, which changes every start.
 
 ### 4.5 Supported setups (T22, T23)

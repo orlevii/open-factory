@@ -52,8 +52,9 @@ export type NoticeBody =
   | { kind: "bad_url" }
   // This window drove and the same person took the drive to another window ("Drive here").
   | { kind: "moved" }
-  // This window's paste was longer than the cap: only its first `PASTE_MAX` characters went.
-  | { kind: "paste_truncated" }
+  // This window's paste was longer than its cap: only its first `max` characters went (the desktop
+  // sink's `paste` at the wire's 10,000, the phone keyboard's key pairs at `PASTE_MAX`).
+  | { kind: "paste_truncated"; max: number }
   // The drive ended; `driver` is who drove (from the control before it), for "your" vs "their".
   | {
       kind: "handed_back";

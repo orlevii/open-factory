@@ -2,8 +2,10 @@ import type { ViewportInput } from "@open-factory/shared";
 import { VIEWPORT_CODE_MAX, VIEWPORT_KEY_MAX, VIEWPORT_TEXT_MAX } from "@open-factory/shared";
 import { droppedShortcut } from "@open-factory/shared/browser-shortcuts";
 import { useEffect, useRef } from "react";
+import { useMedia } from "@/lib/breakpoints";
 import { clampCoord, mapPoint } from "./map-point";
-import { useViewport, type ViewportActions } from "./viewport-context";
+import { PasteSink } from "./paste-sink";
+import { isLive, useViewport, type ViewportActions } from "./viewport-context";
 
 /**
  * Desktop input on the frame (viewport spec §8.3, amendment D). Nothing here is logged, stored or kept
@@ -14,7 +16,8 @@ import { useViewport, type ViewportActions } from "./viewport-context";
 export const handBackId = (agentRef: string) => `viewport-hand-back-${agentRef}`;
 /** The hand-back note's field, which replaces Hand back while it is open: F6 goes there instead. */
 export const handBackNoteId = (agentRef: string) => `viewport-hand-back-note-${agentRef}`;
-/** The most characters (code points) one paste sends; the strip says when a paste was cut. */
+/** The most characters (code points) one paste typed as key pairs sends (the phone keyboard's); the strip
+ *  says when a paste was cut. */
 export const PASTE_MAX = 2000;
 /** Messages sent per task while a paste goes out (200 key pairs), so a long paste doesn't freeze the tab. */
 const SEND_BATCH = 400;
@@ -149,15 +152,16 @@ export function createInputQueue(live: LiveInput) {
   };
   const sendText = (text: string) => {
     const chars = Array.from(text);
-    if (chars.length > PASTE_MAX) live.current.notify({ kind: "paste_truncated" });
+    if (chars.length > PASTE_MAX) live.current.notify({ kind: "paste_truncated", max: PASTE_MAX });
     sendAll(textToKeyPairs(chars.slice(0, PASTE_MAX).join("")));
   };
   return { send, sendAll, sendText, cancel, forget };
 }
 
 /**
- * ⌘K / Ctrl+K stays with the app (the palette), and ⌘V / Ctrl+V and Shift+Insert become the `paste`
- * event. V is matched by its key or its place (`KeyV`), so Ctrl+V on a Cyrillic or Greek layout pastes too.
+ * ⌘K / Ctrl+K stays with the app (the palette), and ⌘V / Ctrl+V and Shift+Insert become the paste sink's
+ * `paste` event. V is matched by its key or its place (`KeyV`), so Ctrl+V on a Cyrillic or Greek layout
+ * pastes too.
  */
 function leftToTheApp(e: KeyboardEvent): boolean {
   if (e.shiftKey && e.key === "Insert") return true;
@@ -181,9 +185,10 @@ const FOCUSABLE =
 
 /**
  * The frame's desktop keyboard and mouse. Keys go to the browser only while this window drives and the
- * frame itself has focus; then Tab, Shift+Tab, Esc and Enter go remote too, F6 moves focus to Hand back,
- * and ⌘K stays with the app. IME composition never sends. Mouse moves are throttled to animation frames
- * (the latest position wins); press, release and wheel go at once, mapped with `mapPoint`.
+ * frame has focus (the box, or its paste sink, which holds the box's focus with a fine pointer: browser
+ * spec §8.5); then Tab, Shift+Tab, Esc and Enter go remote too, F6 moves focus to Hand back, and ⌘K stays
+ * with the app. IME composition never sends. Mouse moves are throttled to animation frames (the latest
+ * position wins); press, release and wheel go at once, mapped with `mapPoint`.
  */
 export function DesktopInput() {
   const { state, actions, meta } = useViewport();
@@ -191,6 +196,10 @@ export function DesktopInput() {
   const live = useRef({ driving, send: actions.send, notify: actions.notify });
   live.current = { driving, send: actions.send, notify: actions.notify };
   const { boxRef, frameRef, addressRef, startAddressEdit, agent } = meta;
+  // "Desktop" is the pointer in use, not the absence of a touch screen (an iPad with a keyboard types
+  // through the phone's keyboard field, which handles its paste).
+  const fine = !useMedia("(pointer: coarse)");
+  const sinkRef = useRef<HTMLTextAreaElement | null>(null);
   /** Forgets what the last drive held or still had to send: set by the listeners' effect. */
   const forget = useRef<() => void>(undefined);
 
@@ -208,7 +217,9 @@ export function DesktopInput() {
     const box = boxRef.current;
     const canvas = frameRef.current;
     if (!box || !canvas) return;
-    const { send, sendText, cancel: cancelPaste, forget: forgetQueue } = createInputQueue(live);
+    const { send, forget: forgetQueue } = createInputQueue(live);
+    /** The frame holds the keys: the box itself, or its paste sink. */
+    const ours = (t: EventTarget | null) => t === box || (t !== null && t === sinkRef.current);
     /** Keys sent down and not yet up, by code (or key): released when focus leaves the frame. */
     const held = new Map<string, Key>();
 
@@ -219,7 +230,7 @@ export function DesktopInput() {
       ...(down.code ? { code: down.code } : {}),
     });
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target !== box || !live.current.driving) return;
+      if (!ours(e.target) || !live.current.driving) return;
       if (e.isComposing || e.keyCode === 229) return;
       if (leftToTheApp(e)) return;
       e.preventDefault();
@@ -235,7 +246,7 @@ export function DesktopInput() {
         for (const id of [handBackId(agent.ref), handBackNoteId(agent.ref)]) {
           const el = document.getElementById(id);
           if (el && !(el as HTMLButtonElement).disabled) el.focus();
-          if (document.activeElement !== box) return;
+          if (!box.contains(document.activeElement)) return;
         }
         // Neither is there: never a trap, go to the nearest focusable element outside the frame.
         const after = (n: Element) =>
@@ -266,7 +277,7 @@ export function DesktopInput() {
       send(down);
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.target !== box) return;
+      if (!ours(e.target)) return;
       const down = held.get(e.code || e.key);
       if (!down) return;
       e.preventDefault();
@@ -274,26 +285,9 @@ export function DesktopInput() {
       held.delete(e.code || e.key);
       if (live.current.driving) send(up(down));
     };
-    /**
-     * On the document: with no editable focus, Firefox and Safari aim `paste` at the body, not the frame.
-     * Focus says where it belongs: the frame's paste goes remote, any other field's stays with it.
-     *
-     * The keys held here (the ⌘ or Ctrl of ⌘V) are down remotely too, and would make each pasted
-     * character a chord: on a Firefox browser (WebDriver BiDi keeps key state) a digit under Ctrl types
-     * nothing. So they come up for the text and go down again after it: the remote keys keep mirroring
-     * the held ones, so a chord that follows (⌘A) has its modifier there, and the local release still
-     * goes. Never a bitmask alone: agent-browser's Firefox path presses a modifier the bitmask names and
-     * leaves it down.
-     */
-    const onPaste = (e: ClipboardEvent) => {
-      if (document.activeElement !== box || !live.current.driving) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const keys = [...held.values()];
-      for (const k of keys) send(up(k));
-      sendText(e.clipboardData?.getData("text") ?? "");
-      for (const k of keys) send(k);
-    };
+    // The box's focus moves into the paste sink while there is one (its tabindex, a click, a granted
+    // takeover, focus coming back from the strip or the address bar).
+    const onFocus = () => sinkRef.current?.focus({ preventScroll: true });
 
     // --- mouse ---
     // `rect` is the canvas's own on-screen box. A phone zoom (`useZoom`) is a translate-and-scale transform
@@ -383,14 +377,13 @@ export function DesktopInput() {
     };
 
     // Focus leaving the frame (F6, a click elsewhere, the window) releases what is still held remotely:
-    // keys, and mouse buttons at the last point.
-    const onBlur = () => {
+    // keys, and mouse buttons at the last point. Focus moving between the box and its sink stays in it.
+    const onBlur = (e: FocusEvent) => {
+      if (e.relatedTarget instanceof Node && box.contains(e.relatedTarget)) return;
       const keys = [...held.values()];
       const buttons = [...pressed];
       held.clear();
       pressed.clear();
-      // A paste still going out stops first, so the releases below aren't queued behind it.
-      cancelPaste();
       if (!live.current.driving) return;
       for (const k of keys) send(up(k));
       if (last)
@@ -406,8 +399,8 @@ export function DesktopInput() {
 
     box.addEventListener("keydown", onKeyDown);
     box.addEventListener("keyup", onKeyUp);
-    box.addEventListener("blur", onBlur);
-    document.addEventListener("paste", onPaste);
+    box.addEventListener("focus", onFocus);
+    box.addEventListener("focusout", onBlur);
     canvas.addEventListener("mousemove", onMove);
     canvas.addEventListener("mousedown", onDown);
     canvas.addEventListener("wheel", onWheel, { passive: false });
@@ -416,8 +409,8 @@ export function DesktopInput() {
     return () => {
       box.removeEventListener("keydown", onKeyDown);
       box.removeEventListener("keyup", onKeyUp);
-      box.removeEventListener("blur", onBlur);
-      document.removeEventListener("paste", onPaste);
+      box.removeEventListener("focus", onFocus);
+      box.removeEventListener("focusout", onBlur);
       canvas.removeEventListener("mousemove", onMove);
       canvas.removeEventListener("mousedown", onDown);
       canvas.removeEventListener("wheel", onWheel);
@@ -429,5 +422,7 @@ export function DesktopInput() {
     };
   }, [boxRef, frameRef, addressRef, startAddressEdit, agent.ref]);
 
-  return null;
+  // Only while there is a browser to type into: the ring and the keys go with it.
+  const sink = driving && fine && isLive(state) && !state.gaveUp;
+  return sink ? <PasteSink field={sinkRef} /> : null;
 }

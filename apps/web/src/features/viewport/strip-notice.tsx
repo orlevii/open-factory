@@ -2,7 +2,6 @@ import { CircleAlert } from "lucide-react";
 import { Fragment } from "react";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { formatTime } from "@/features/session/format";
-import { PASTE_MAX } from "./desktop-input";
 import type { ViewportNotice } from "./viewport-context";
 
 /** Why the drive ended, said to everyone (spec §8.2): `your` when the signed-in person drove. */
@@ -101,7 +100,7 @@ function NoticeText({
     case "handed_back":
       return <>{handedBackText(notice, agent, selfRef)}</>;
     case "paste_truncated":
-      return <>{`Pasted the first ${PASTE_MAX.toLocaleString("en-US")} characters`}</>;
+      return <>{`Pasted the first ${notice.max.toLocaleString("en-US")} characters`}</>;
   }
 }
 

@@ -1,9 +1,9 @@
 ---
 title: Alternatives to Open Factory
-description: Other ways to run several coding agents together, and when each one fits better than Open Factory.
+description: Other ways to run several AI agents together, and when each one fits better than Open Factory.
 ---
 
-There are many ways to run more than one coding agent. They mostly differ in one question: who coordinates the agents, you or the agents themselves?
+There are many ways to run more than one AI agent. They mostly differ in one question: who coordinates the agents, you or the agents themselves?
 
 Open Factory's answer is a standing team. Agents stay around, sit in a reporting line, message each other and you directly, and each one is a single live session you can watch. That model has costs: you host a server, it supports two harnesses (Claude Code and Codex), and it's beta. If you don't need agents to coordinate with each other, one of the options below is probably simpler.
 

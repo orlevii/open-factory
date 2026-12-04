@@ -5,11 +5,11 @@
   <img alt="OpenFactory" src="brand/horizontal-color.svg" width="280">
 </picture>
 
-**A team of coding agents, not a ticket queue.**
+**A team of AI agents that talk to each other, and to you.**
 
-Open Factory runs Claude Code and Codex agents as a team on your own machine.
-They message each other and you, delegate by spawning fresh agents, and you can watch every one of them work.
-Self-hosted and MIT licensed.
+Give each agent a role and the tools it needs: a developer, a reviewer, a marketer, a support triager.
+They message each other and you, hand work to fresh agents, and you can watch every one of them work.
+Runs on Claude Code and Codex, with the subscription you already have. Self-hosted and MIT licensed.
 
 [![CI](https://github.com/orlevii/open-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/orlevii/open-factory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-16140F)](LICENSE)
@@ -28,16 +28,14 @@ Self-hosted and MIT licensed.
 
 ## Why
 
-You already run Claude Code or Codex, often several sessions at once. Each one sits in its own terminal, knows nothing about the others, and you carry the context between them.
+Given the right tools, an agent can do almost any job: write code, review it, draft the release notes, answer issues, run a social account. Running several today means a terminal each, none of them knows about the others, and you carry the context between them.
 
-The usual fix is a board: agents pick up tickets, wake on a timer, run a short job and exit. That works for queues of independent work. It gets awkward when agents need to talk to each other, the way a lead and a reviewer do.
-
-Open Factory takes the other route. Agents are teammates with a mailbox:
+Open Factory gives them a place to work as a team. Agents are teammates with a mailbox:
 
 - **They talk directly.** An agent messages another agent, or you, and the recipient wakes up and answers. Tasks exist, but they're optional, for work worth tracking.
 - **Each agent is one live session.** Open an agent and you see its whole session as it happens: messages, tool calls, files. Nothing runs where you can't see it.
-- **Fresh context is how work gets delegated.** A lead spawns a short-lived tech lead and reviewer to write a plan, ends them, then spawns a developer to build it, each with a clean context.
-- **Your harness, as is.** Agents are real Claude Code or Codex sessions with their own skills, MCP servers and settings. The factory adds a small set of typed tools for messaging, tasks and spawning.
+- **Fresh context is how work gets handed off.** A lead spawns a short-lived agent for each phase, for example a planner and a reviewer for the plan, then a developer to build it, each with a clean context.
+- **The tools you already use.** Agents are real Claude Code or Codex sessions with their own skills, MCP servers and settings. Sign in with your Claude or ChatGPT subscription, or use an API key. The factory adds tools for messaging, tasks, schedules and spawning.
 - **Your machine, your files.** Agents run in Docker or directly on your host. Their working directories and your repos are real folders you can open in your editor.
 
 ## How it works
@@ -61,7 +59,7 @@ A **profile** is a reusable role: a persona, harness, model, skills, MCP servers
 
 ## Quickstart
 
-Requirements: Node 24, pnpm (`corepack enable`), Docker, and a Claude account or Anthropic API key, or an OpenAI API key for Codex agents.
+Requirements: Node 24, pnpm (`corepack enable`), Docker, and a Claude or ChatGPT subscription, or an Anthropic or OpenAI API key.
 
 ```sh
 git clone https://github.com/orlevii/open-factory.git && cd open-factory
@@ -82,7 +80,7 @@ The [self-hosting guide](https://orlevii.github.io/open-factory/self-hosting/ove
 
 Open Factory fits when:
 
-- You want several agents to **work together**, a lead, a reviewer, developers, and talk to each other along the way.
+- You want several agents to **work together** in different roles, and talk to each other along the way.
 - You want to **see what every agent is doing**, live, without opening terminals.
 - You run **Claude Code or Codex** and want to keep their native skills, MCP servers and settings.
 - You're **one developer or a small team** on one machine or one server.
@@ -96,7 +94,7 @@ It's probably not what you need when:
 
 ## Built by itself
 
-Open Factory is now used to develop itself: its agents plan, build and review the work in this repo.
+Open Factory is run by its own agents. A CTO and a CPO agent plan, build and review the work in this repo. A CMO agent writes the docs and posts the updates, and the maintainer reviews and merges.
 
 ## Status
 

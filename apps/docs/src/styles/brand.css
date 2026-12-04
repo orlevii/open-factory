@@ -222,3 +222,38 @@ h6,
     margin-top: 0.4rem;
   }
 }
+
+/* Quiet footer link to the privacy page. */
+.site-legal {
+  margin-top: 1rem;
+  font-size: 0.875rem;
+}
+.site-legal {
+  display: flex;
+  gap: 1.25rem;
+}
+.site-legal button {
+  padding: 0;
+  font: inherit;
+  color: var(--sl-color-gray-3);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.site-legal button:hover {
+  color: var(--sl-color-accent-high);
+  text-decoration: underline;
+}
+.site-legal button:focus-visible,
+.site-legal a:focus-visible {
+  outline: 2px solid var(--sl-color-accent-high);
+  outline-offset: 2px;
+}
+.site-legal a {
+  color: var(--sl-color-gray-3);
+  text-decoration: none;
+}
+.site-legal a:hover {
+  color: var(--sl-color-accent-high);
+  text-decoration: underline;
+}

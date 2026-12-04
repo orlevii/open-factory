@@ -2,6 +2,7 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightBlog from "starlight-blog";
 import starlightLlmsTxt from "starlight-llms-txt";
+import { analyticsHead } from "./src/analytics.mjs";
 import { authors } from "./src/authors.mjs";
 import { SITE_DESCRIPTION } from "./src/og/meta.ts";
 
@@ -21,6 +22,7 @@ export default defineConfig({
         alt: "Open Factory",
       },
       favicon: "/favicon.svg",
+      head: analyticsHead(),
       social: [
         { icon: "github", label: "GitHub", href: "https://github.com/orlevii/open-factory" },
       ],

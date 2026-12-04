@@ -135,3 +135,16 @@ test("a transaction of a database createDb didn't make is refused, not run early
     }),
   ).rejects.toThrow(/not tracked/);
 });
+
+test("a transaction that has ended refuses a callback instead of losing it", async () => {
+  let leaked: Parameters<Parameters<typeof db.transaction>[0]>[0] | undefined;
+  let leakedSp: typeof leaked;
+  await db.transaction(async (tx) => {
+    leaked = tx;
+    await tx.transaction(async (sp) => {
+      leakedSp = sp;
+    });
+    expect(() => onCommit(leakedSp as object, "k", () => {})).toThrow(/ended/);
+  });
+  expect(() => onCommit(leaked as object, "k", () => {})).toThrow(/ended/);
+});

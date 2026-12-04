@@ -5,6 +5,8 @@ import { PgTransaction } from "drizzle-orm/pg-core";
 type Hooks = Map<string, () => void>;
 
 const pending = new WeakMap<object, Hooks>();
+/** Transactions that have ended (committed, released or rolled back): a callback registered on one would be lost. */
+const ended = new WeakSet<object>();
 
 // biome-ignore lint/suspicious/noExplicitAny: drizzle's transaction callbacks are generic over the schema.
 type Begin = (fn: (tx: any) => Promise<any>, config?: any) => Promise<any>;
@@ -15,9 +17,13 @@ function track(tx: { transaction: Begin }, hooks: Hooks): void {
   const savepoint = tx.transaction.bind(tx);
   tx.transaction = async (fn) => {
     const inner: Hooks = new Map();
-    const out = await savepoint((sp) => {
-      track(sp, inner);
-      return fn(sp);
+    let sp: object | undefined;
+    const out = await savepoint((s) => {
+      sp = s;
+      track(s, inner);
+      return fn(s);
+    }).finally(() => {
+      if (sp) ended.add(sp);
     });
     for (const [key, cb] of inner) if (!hooks.has(key)) hooks.set(key, cb);
     return out;
@@ -45,10 +51,14 @@ export function trackCommits<D extends { transaction: Begin }>(db: D): D {
   const begin = db.transaction.bind(db);
   db.transaction = async (fn, config) => {
     const hooks: Hooks = new Map();
-    const out = await begin((tx) => {
-      track(tx, hooks);
-      return fn(tx);
-    }, config);
+    let tx: object | undefined;
+    const out = await begin((t) => {
+      tx = t;
+      track(t, hooks);
+      return fn(t);
+    }, config).finally(() => {
+      if (tx) ended.add(tx);
+    });
     runAll(hooks);
     return out;
   };
@@ -58,8 +68,10 @@ export function trackCommits<D extends { transaction: Begin }>(db: D): D {
 /**
  * Runs `cb` after `exec`'s transaction commits, never when it rolls back; once per `key` per transaction (the first
  * registered wins). Outside a transaction the write it follows has committed already, so `cb` runs at once.
+ * `cb` should not throw: one that does makes `db.transaction` reject after the commit (the other callbacks still run).
  */
 export function onCommit(exec: object, key: string, cb: () => void): void {
+  if (ended.has(exec)) throw new Error("onCommit: this transaction has already ended");
   const hooks = pending.get(exec);
   if (hooks) {
     if (!hooks.has(key)) hooks.set(key, cb);

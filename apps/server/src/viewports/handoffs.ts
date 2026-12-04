@@ -46,7 +46,7 @@ type Target = { userId: string; ref: string; name: string; warning?: string };
 type HandoffDeps = {
   db: Db;
   store: Pick<EventStore, "clock">;
-  inbox: Pick<InboxStore, "createHumanMessage" | "resolveMessage" | "reopen">;
+  inbox: Pick<InboxStore, "createHumanMessage" | "resolveMessage" | "reopen" | "changed">;
   /** Whether the agent's Browser setting is on (agent.yaml's `browser.enabled`); false for an agent the factory doesn't know. */
   browserOn: (agentId: string) => Promise<boolean>;
   tasks: Pick<TaskStore, "firstHumanUp">;
@@ -207,6 +207,7 @@ export class HandoffService {
           });
         if (!r) return undefined;
         if (r.messageId) await this.d.inbox.resolveMessage(tx, r.messageId, now);
+        else this.d.inbox.changed(tx, [r.userId]);
         const [u] = await tx.select({ name: users.name }).from(users).where(eq(users.id, r.userId));
         return { ...r, name: u?.name ?? "a person" };
       });
@@ -290,6 +291,7 @@ export class HandoffService {
       .returning({ userId: handoffRequests.userId, messageId: handoffRequests.messageId });
     if (!old) return undefined;
     if (old.messageId) await this.d.inbox.resolveMessage(tx, old.messageId, now);
+    else this.d.inbox.changed(tx, [old.userId]);
     return { userId: old.userId };
   }
 

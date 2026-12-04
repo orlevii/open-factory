@@ -65,7 +65,7 @@ export function authScope(app: FastifyInstance): void {
       if (methods.some((m) => access(m) !== "session"))
         throw new Error(`route ${route.url}: its methods must all be open or all need a session`);
       const own = route.onRequest ? [route.onRequest].flat() : [];
-      // A GET's HEAD twin is built from the GET's options, the check already in them.
+      // Once per route: a GET's HEAD twin gets its own onRoute call; never the check twice.
       if (!own.includes(requireUser as onRequestHookHandler))
         route.onRequest = [requireUser as onRequestHookHandler, ...own];
     }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { agentYamlSchema } from "./agent-config.ts";
 import {
+  browserConfigSchema,
   browserProxySchema,
   browserYamlSchema,
   normalizeBrowserUrl,
@@ -124,6 +125,14 @@ describe("the browser key in the yaml schemas", () => {
       enabled: true,
       proxy: { scheme: "http", host: "10.0.0.2", port: 3128 },
     });
+  });
+  test("the stored shape takes http and socks5 only (v1, spec §9)", () => {
+    const stored = (scheme: string) =>
+      browserConfigSchema.safeParse({ enabled: true, proxy: { scheme, host: "p", port: 1 } })
+        .success;
+    expect(stored("http")).toBe(true);
+    expect(stored("socks5")).toBe(true);
+    expect(stored("https")).toBe(false);
   });
   test("a bad proxy fails the file", () => {
     expect(

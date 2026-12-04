@@ -17,7 +17,7 @@ export const PROXY_PASSWORD_REFUSED = "The proxy password can't contain @, quote
 export const proxyPasswordValueOk = (value: string): boolean => !/[@"'\s]/.test(value);
 
 export type BrowserProxy = {
-  scheme: "http" | "https" | "socks5";
+  scheme: "http" | "socks5";
   host: string;
   port: number;
   username?: string;
@@ -103,7 +103,7 @@ export const browserConfigSchema = z.object({
   enabled: z.boolean(),
   proxy: z
     .object({
-      scheme: z.enum(["http", "https", "socks5"]),
+      scheme: z.enum(["http", "socks5"]),
       host: z.string(),
       port: z.number().int().min(1).max(65535),
       username: z.string().optional(),

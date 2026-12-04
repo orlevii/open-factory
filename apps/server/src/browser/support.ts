@@ -2,9 +2,6 @@ import type { DockerClient } from "../runtime/docker/client.ts";
 
 export type Unsupported = "rootless" | "remote" | "root";
 
-export const UNSUPPORTED_NOTICE =
-  "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.";
-
 /** A local socket: unset, `unix://` or `npipe://`. Anything else (tcp, ssh, ...) is a remote daemon. */
 const isLocalDockerHost = (v: string | undefined) =>
   !v || v.startsWith("unix://") || v.startsWith("npipe://");

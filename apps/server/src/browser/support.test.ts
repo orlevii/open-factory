@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { browserSupport, UNSUPPORTED_NOTICE } from "./support.ts";
+import { browserSupport } from "./support.ts";
 
 const docker = (rootless: boolean) => ({ info: vi.fn(async () => ({ rootless })) });
 
@@ -23,9 +23,5 @@ describe("browserSupport", () => {
       reason: "root",
     });
     expect(d.info).not.toHaveBeenCalled();
-  });
-
-  test("the notice", () => {
-    expect(UNSUPPORTED_NOTICE).toContain("not rootless or remote");
   });
 });

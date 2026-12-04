@@ -3,6 +3,7 @@ import { VIEWPORT_MAX_FPS } from "@open-factory/shared";
 import type { FastifyBaseLogger } from "fastify";
 import type { SessionClock } from "../viewports/sessions.ts";
 import type { CdpClient } from "./cdp-client.ts";
+import { frameScale } from "./input.ts";
 
 /** Every capture threshold (spec §7.2). */
 export const CAPTURE = {
@@ -17,7 +18,14 @@ export const CAPTURE = {
   defaultFps: { desktop: 8, phone: 5 },
 } as const;
 
-export type CaptureFrame = { seq: number; jpeg: string; width: number; height: number };
+/** `scale`: CSS px per frame px (the frame's metadata), for mapping the driver's input and the focus box. */
+export type CaptureFrame = {
+  seq: number;
+  jpeg: string;
+  width: number;
+  height: number;
+  scale: number;
+};
 export type CaptureViewer = { send(f: CaptureFrame): void; maxFps: number };
 export type ViewerTap = { ack(seq: number): void; setMaxFps(n: number): void; remove(): void };
 
@@ -35,7 +43,7 @@ type Viewer = {
 type ScreencastFrame = {
   data: string;
   sessionId: number;
-  metadata?: { deviceWidth?: number; deviceHeight?: number };
+  metadata?: { deviceWidth?: number; deviceHeight?: number; pageScaleFactor?: number };
 };
 
 const clampFps = (n: number) =>
@@ -83,6 +91,8 @@ export class Capture {
   private run = 0;
   private seq = 0;
   private latest: CaptureFrame | undefined;
+  /** The viewport's CSS width, from the last screencast frame: a polled frame's scale. */
+  private cssWidth: number | undefined;
   /** Screencast frame times in the last second, and since when it has been over `busyFps`. */
   private frameTimes: number[] = [];
   private busySince: number | undefined;
@@ -214,7 +224,11 @@ export class Capture {
     if (typeof p.data !== "string") return;
     const width = Math.round(p.metadata?.deviceWidth ?? 0);
     const height = Math.round(p.metadata?.deviceHeight ?? 0);
-    if (width > 0 && height > 0) this.fanOut(p.data, width, height);
+    const scale = frameScale({ kind: "screencast", pageScaleFactor: p.metadata?.pageScaleFactor });
+    if (width > 0 && height > 0) {
+      this.cssWidth = width * scale;
+      this.fanOut(p.data, width, height, scale);
+    }
 
     const now = this.clock.now();
     this.frameTimes.push(now);
@@ -301,11 +315,17 @@ export class Capture {
     // A polled frame's size is its JPEG's pixels (CSS pixels at DPR 1); a screencast frame's is the metadata's
     // deviceWidth/deviceHeight (CSS pixels of the viewport).
     const size = jpegSize(data) ?? this.latest;
-    if (size) this.fanOut(data, size.width, size.height);
+    if (size)
+      this.fanOut(
+        data,
+        size.width,
+        size.height,
+        frameScale({ kind: "polled", imageWidth: size.width, cssWidth: this.cssWidth }),
+      );
   }
 
-  private fanOut(jpeg: string, width: number, height: number) {
-    const frame: CaptureFrame = { seq: ++this.seq, jpeg, width, height };
+  private fanOut(jpeg: string, width: number, height: number, scale: number) {
+    const frame: CaptureFrame = { seq: ++this.seq, jpeg, width, height, scale };
     this.latest = frame;
     for (const v of this.viewers) this.deliverTo(v, frame);
   }

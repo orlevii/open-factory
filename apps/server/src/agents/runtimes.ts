@@ -499,15 +499,20 @@ export class AgentRuntimes {
   }
 
   /**
-   * Browser spec §4.6, §9: the Browser setting was turned off while no process runs. The runtime, loaded if need be
-   * (an agent that never ran since boot may still have a stopped container), removes the container at once in its
-   * `requestRestart` job, which reads `current` there.
+   * Browser spec §4.6, §9: the Browser setting was turned off, or its proxy changed, while no process runs. The runtime,
+   * loaded if need be (an agent that never ran since boot may still have a stopped container), applies it at once in
+   * its `requestRestart` job, which reads `current` there: the setting off removes the container, a proxy change sleeps
+   * it (`config`).
    */
-  async browserTurnedOff(
+  async browserChanged(
     agentId: string,
     current: () => Promise<ConfigSnapshot | undefined>,
+    proxyChanged: boolean,
   ): Promise<void> {
-    await (await this.load(agentId))?.requestRestart({ current });
+    await (await this.load(agentId))?.requestRestart({
+      current,
+      ...(proxyChanged ? { browserProxyChanged: true } : {}),
+    });
   }
 
   /**

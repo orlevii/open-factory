@@ -136,7 +136,7 @@ beforeAll(async () => {
     },
     startedOf: (id: string) => loaded.get(id)?.started,
     clearViewport: async () => {},
-    browserTurnedOff: async () => {},
+    browserChanged: async () => {},
     recordConfigNotice: async () => {},
     recordReportNotice: async () => {},
     requestRestart,

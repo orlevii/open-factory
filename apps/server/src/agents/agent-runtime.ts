@@ -2177,6 +2177,8 @@ export class AgentRuntime {
       changes?: string[];
       wake?: boolean;
       current?: () => Promise<ConfigSnapshot | undefined>;
+      /** The browser's proxy changed (browser spec §9): with no process, the browser sleeps now. */
+      browserProxyChanged?: boolean;
     } = {},
   ): Promise<void> {
     await this.run(async () => {
@@ -2219,6 +2221,11 @@ export class AgentRuntime {
         // start or config read since boot) counts as on: removing a browser that has no container only sets it off.
         // The setting off wins over a takeover or an open request by design, as at boot reconcile.
         this.browserHook("remove", (b) => b.remove(this.agent.id, "setting_off"));
+      } else if (opts.browserProxyChanged && this.browserLastOn !== false && !this.terminated) {
+        // A proxy change with no process (spec §9): the browser may still run on the old proxy (a person's hold kept
+        // it up), so it sleeps now; refused by that hold, the manager runs it when the hold clears, even if the agent
+        // has woken by then. The next start rewrites proxy.conf.
+        this.browserHook("sleep", async (b) => void (await b.sleep(this.agent.id, "config")));
       }
       this.publishStatus();
     });

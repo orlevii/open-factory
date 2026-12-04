@@ -8,6 +8,7 @@ import {
   capabilityChanges,
   describeChanges,
   describeDocChanges,
+  isBrowserProxyChange,
   type Library,
 } from "@open-factory/shared";
 import { and, asc, eq, isNull } from "drizzle-orm";
@@ -138,7 +139,7 @@ export class ConfigChanges {
         | "imageRef"
         | "startedOf"
         | "clearViewport"
-        | "browserTurnedOff"
+        | "browserChanged"
       >;
       bus: Pick<EventBus, "publishAll">;
       log: Pick<RuntimeLog, "error">;
@@ -393,11 +394,19 @@ export class ConfigChanges {
           ...(wake ? { wake } : {}),
         }),
       );
-    // Browser spec §4.6: with no process to restart, the setting turned off removes the container now. A deferred
-    // restart is the caller's: its own restart removes it (running this too would race it).
-    else if (!restartChecked && changes.includes(BROWSER_TURNED_OFF))
+    // Browser spec §4.6, §9: with no process to restart, the setting turned off removes the container now, and a proxy
+    // change sleeps it now (owed until a person's hold clears, so a wake can't keep the old proxy). A deferred restart
+    // is the caller's: its own restart applies it (running this too would race it).
+    else if (
+      !restartChecked &&
+      (changes.includes(BROWSER_TURNED_OFF) || changes.some(isBrowserProxyChange))
+    )
       work.push(
-        runtimes.browserTurnedOff(agent.id, () => this.d.agents.currentEffective(agent.id)),
+        runtimes.browserChanged(
+          agent.id,
+          () => this.d.agents.currentEffective(agent.id),
+          changes.some(isBrowserProxyChange),
+        ),
       );
     if (inherited.length) work.push(this.restartChildren(agent.id, inherited, inheritedProjects));
     return { changes, restartChecked, done: this.settle(agent, work) };

@@ -183,7 +183,7 @@ interface BrowserManager {
   - a person's Take over (`why: "takeover"`, P11).
 
   Watching never starts it (P11). `ensureAwake` creates the container when none exists. It recreates one whose spec hash differs, but only while stopped (§4.6). Otherwise it starts the existing one, waits for the forwarder to answer `/json/version` (polling every 50 ms, bounded at 4 s; F4: agent-browser waits about 5 s on the upgrade), then attaches the controller (§5) and resolves. Concurrent callers share one start.
-- **Measured** (F5, no image pull): `docker run` → CDP ready 1.33 s; `docker start` → ready 0.66 s. A first start with the image missing pulls it first: the relay refuses the agent with 503 and starts the pull in the background, so the agent's next try connects (the docs say the first use can take a minute).
+- **Measured** (F5, no image pull): `docker run` → CDP ready 1.33 s; `docker start` → ready 0.66 s. A first start with the image missing pulls it first: the relay refuses the agent with 503 and starts the pull in the background, so the agent's next try connects (the docs say the first use can take a minute). A Take over waits for the pull instead (§7.3).
 - **Staying up:** the browser is held awake while any of these hold:
   - the agent is awake: a process, or a start in flight;
   - a takeover is active (pausing or held), including a takeover of a hibernated agent (P11);
@@ -305,7 +305,7 @@ Labels:       browser-of, spec-hash, image-id
 
 ### 5.4 Keeping one tab open
 
-Closing the last tab quits headful Chromium. Every factory close of the last page is refused (the driver's close button is disabled on the only tab, §8.3). If the agent closes the last tab itself, Chromium exits. The container then stops; the next `ensureAwake` restarts it (the agent's next command), and `--restore-last-session` brings back nothing, so a fresh tab opens. The view shows sleeping in between. That's accepted.
+Closing the last tab quits headful Chromium. Every factory close of the last page is refused (the driver's close button is absent on the only tab, §8.4). If the agent closes the last tab itself, Chromium exits. The container then stops; the next `ensureAwake` restarts it (the agent's next command), and `--restore-last-session` brings back nothing, so a fresh tab opens. The view shows sleeping in between. That's accepted.
 
 ### 5.5 Tabs on wake (P3)
 
@@ -427,7 +427,7 @@ What stays as shipped (D-T7):
   - `id` is the CDP targetId. It isn't a secret (only signed-in humans see it), and every `tab_activate`/`tab_close` validates it against the current page list (T17).
   - Sent on open and on every change; the URL and title are cut as today.
   - `tabs` is sent on every socket open while awake. The client drops it on its own reconnect and hides the strip with no browser.
-- `browser{state: "unsupported" | "sleeping" | "starting" | "awake" | "unreachable"}` replaces `source{connected, reason}`.
+- `browser{state: "unsupported" | "sleeping" | "starting" | "awake" | "unreachable", pulling?: true, reason?: "rootless" | "remote" | "root"}` replaces `source{connected, reason}`. `pulling` is set while a start waits for the image (§8.3 "Downloading the browser"); `reason` comes with `unsupported` (§4.5).
   - `starting` covers a Take over on a sleeping browser (P11) and a start the agent triggered.
   - `unreachable` means a start or attach failed.
 - `frame{seq, jpeg, width, height}`: unchanged.
@@ -449,7 +449,7 @@ What stays as shipped (D-T7):
   - `windowsVirtualKeyCode` from `code`/`key` for non-text keys;
   - `text` for printable keys;
   - mouse `buttons` kept consistent across press, move and release.
-- `take_over` on a sleeping browser starts it (P11). The server sends `browser{state: "starting"}`, calls `ensureAwake(agentId, "takeover")`, and the takeover proceeds as in Viewports. A hibernated agent is quiet, so the takeover is held at once, and the agent stays asleep.
+- `take_over` on a sleeping browser starts it (P11). The server sends `browser{state: "starting"}`, calls `ensureAwake(agentId, "takeover")`, and the takeover proceeds as in Viewports. A hibernated agent is quiet, so the takeover is held at once, and the agent stays asleep. A takeover's start is not bounded at 4 s: it waits for an image pull (`pulling`), and a `hand_back` while starting cancels it (`cancelled`). A failed start ends the takeover as `cancelled` and sends `error{start_failed}` to the driver (design B6).
 
 **Removed:** `page`, `source`, and `config.maxFps`'s link to an upstream (it now feeds the poll rate).
 
@@ -459,107 +459,245 @@ What stays as shipped (D-T7):
 
 ### 7.4 Input details
 
-- **The paste sink** (D-T11) is web-side (§8.4). The server just runs `paste` as `insertText`.
+- **The paste sink** (D-T11) is web-side (§8.5). The server just runs `paste` as `insertText`.
 - **The phone keyboard on a tapped text field** (D-T11, T20, CPO clarification 12):
   - After each driver tap on touch, the server answers `focus{editable, rect?}`, read through an isolated world from `document.activeElement` (input/textarea of a text type, or `isContentEditable`; `rect` is the field's frame-pixel box), within the same input job.
   - On a `hit{x, y}` from the driver (sent on touchstart), the server answers `hit{editable}` from an isolated-world `document.elementFromPoint`.
-  - Both are added to the protocol (§7.3). The web decides what to do with them (§8.4).
+  - "Editable" walks open shadow roots, and for an `<iframe>` evaluates in that frame's session; an iframe not answered in time counts as editable (design B3, §8.6).
+  - Both are added to the protocol (§7.3). The web decides what to do with them (§8.6).
 
 ## 8. The Browser view (web)
 
-The designer reviews this section (the CTO brings them in after the spec is committed). What's kept from Viewports, unchanged:
-- the route `/agents/$ref/browser`;
-- the `ViewportProvider` at `AgentLayout`;
-- the strip states (watching, pausing, driving, grace, countdown, hand-back inline);
-- the Stop confirm;
-- the paused status;
-- the Inbox pane;
-- the frame and its non-live states pattern;
-- desktop and phone input;
-- Zoom.
+The designer reviewed this section against all of DESIGN.md: 11 blocking items, 13 nits and 12 DESIGN.md amendments, all folded in. "Design Bn/Nn/An" refers to them.
 
-The changes:
+What's kept from Viewports, unchanged:
+- the route `/agents/$ref/browser` and the `ViewportProvider` at `AgentLayout`;
+- the strip states (watching, pausing, driving, grace, countdown, the inline hand-back) and the Stop confirm;
+- the paused status and the Inbox pane;
+- the frame's look and Zoom;
+- desktop and phone input.
 
-### 8.1 When the view exists
+In UI copy the words are **sign in / sign-ins**, never "logins" (design B10).
 
-- The view switch shows Chat · Session · Browser when the Browser setting is on (`live.browser !== null`), or a takeover or open request exists. It no longer depends on a registration.
-- **Setting off:** the Browser route shows "<agent> doesn't have a browser" plus one line, "A human turns it on in the agent's settings", with a link to the settings for people who can configure the agent. No Take over.
+### 8.1 When the view exists (design B11)
 
-### 8.2 Browser state (P8, P11)
+- The view switch shows Chat · Session · Browser while the Browser setting is on (`live.browser !== null`), or while a takeover or an open request exists. It no longer depends on a registration.
+- **Setting off,** the Browser route shows:
+  - in ink, "<agent> doesn't have a browser";
+  - muted, "Turn on the Browser setting in its configuration.";
+  - a ghost **Open configuration**, deep-linking to the Browser section (the deep-link arrival: centre, focus, 2 s tint).
+  - No Take over.
 
-- **Where it shows** (P8):
-  - the watching strip's live line ("Live" with the signal dot while awake);
-  - Agent details, as a row "Browser · Awake / Sleeping / Starting… / Off".
-  - Not the header.
-- **Sleeping:**
-  - The frame box shows "<agent>'s browser is sleeping" with the muted line "It wakes when <agent> uses it, or when you take over."
-  - **Take over stays visible and enabled** (P11).
-  - Pressing it shows "Starting browser…" in the strip and the frame (spinner after 200 ms). Then the usual pausing and driving states follow.
-  - No confirm.
-- **Starting** (any cause): the frame shows "Starting browser…".
-- **Unreachable:** "Can't reach the browser" with a ghost **Retry** (a fresh `ensureAwake` for a driver; a re-subscribe for viewers), as in Viewports.
-- **Driving with the browser gone** (it crashed, or the agent closed the last tab): as Viewports' driven-with-no-source state. Hand back stays prominent.
+### 8.2 Layout, top to bottom (design B9)
 
-### 8.3 Tab strip and address bar (D-T7)
+1. The request line (as Viewports).
+2. The control strip.
+3. The help line (desktop, and phone while watching).
+4. **One browser plate:** a chrome bar (the tab row, a `rule`, the address row) above the frame.
+   - It's one `rounded-lg` plate with a `rule` edge: the chrome on `plate`, the letterbox as today.
+   - The plate exists in every state. In non-live states the chrome bar is empty but keeps its height, so the frame never shifts when the browser wakes.
+5. On a phone while driving, the help line goes under the plate (Viewports design 17, kept).
 
-Above the frame, replacing Viewports' page line.
+### 8.3 Browser states (P8, P11, design B6)
 
-- **Tab strip:**
-  - one tab per page, in Chromium's order, each with the title (untrusted: bidi-isolated, truncated at the end, the full title in a tooltip) and the host (§8.3 of Viewports' page-line rules: hostname via `new URL`, IDN shown as `xn--`);
-  - the active tab is marked;
-  - for viewers it's read-only: tabs aren't buttons, and the strip is `role="tablist"` with `aria-disabled`;
-  - for the driver, a tab click sends `tab_activate`, and each tab has a close button (`tab_close`) except when it is the only tab;
-  - no "+" (P4);
-  - it scrolls horizontally when it overflows;
-  - on a phone, the active tab only, plus a count ("3 tabs") that opens a list sheet for the driver.
-- **Address bar:**
-  - the foreground tab's full URL;
-  - viewers see it read-only, with the same domain emphasis as Viewports' page line (registrable domain in ink, the rest muted, "Not secure" for http);
-  - the driver can focus it and type; Enter sends `navigate`, Esc restores;
-  - focusing it takes keys away from the frame, as the hand-back note does;
-  - `error{bad_url}` shows inline: "Only web addresses (http or https) can be opened.";
-  - 16px on touch.
-- The designer settles the exact look.
+The strip word replaces "Live" when there's no live browser. The frame line replaces the image. No orange anywhere but the focus ring.
 
-### 8.4 Paste and the phone keyboard (D-T11)
+| State | Strip (watching) | Frame | Take over |
+|---|---|---|---|
+| Awake | "Live" with the still signal dot | the live image | enabled |
+| Sleeping | muted "Sleeping" (no dot) | ink "<agent>'s browser is sleeping"; muted "It wakes when <agent> uses it, or when you take over." | **enabled**, `aria-describedby` "Starts the browser" (P11) |
+| Starting (the agent's start, or someone else's) | muted "Starting…" | muted "Starting the browser…", spinner after 200 ms | enabled |
+| Unreachable | "Not live" | ink "Can't reach the browser". Driver: ghost **Retry** (`ensureAwake`). Viewers: muted "Take over to try starting it again." and no Retry (watching never starts it, so a viewer's Retry would be a dead button) | enabled |
+| Unsupported | muted "Unavailable" | ink "This factory can't run the browser"; muted: the reason in plain words ("Docker here is rootless.", "Docker here is remote.", "The factory runs as root.") | held, described by "Can't start the browser on this setup" |
+| Connecting… / Reconnecting… | as Viewports | as Viewports | held |
 
-- **Desktop paste sink:**
-  - While this window drives and the frame has focus, a hidden, off-screen `textarea` (1px, `opacity: 0`, never `display: none`, `aria-hidden`) holds the browser focus on behalf of the frame, so a native ⌘V or Ctrl+V has an editable target and fires `paste` (HANDOFF: the Mac physical-⌘V report was "no editable element has focus, so the browser never fires `paste`").
-  - Its `paste` handler reads `clipboardData.getData("text/plain")`, sends one `paste{text}` (cut at 10 000 characters, with a muted note "Pasted the first 10,000 characters" when cut), and clears the field.
-  - On Safari it also cancels `beforepaste`.
-  - Keys still go remote as in Viewports (the frame's key handler reads from the sink's key events).
-  - #296's document-level paste listener and its lift-and-repress of held keys are removed. `insertText` needs no modifiers.
-- **Phone Paste button:**
-  - In the takeover strip on touch screens, while driving: a 40px **Paste** button.
-  - It calls `navigator.clipboard.readText()` inside the tap (iOS shows its own Paste confirmation) and sends `paste`.
-  - Where `readText` is unavailable or refused, it focuses the hidden input instead, with the hint "Long-press and choose Paste". The input's `insertFromPaste` is sent as one `paste`.
-- **Phone keyboard on a tapped field** (CPO clarification 12, T20):
-  - **Android, from day one:** the hidden input stays focused with `inputmode="none"` while driving (no keyboard). It switches to `inputmode="text"` when the server's `focus{editable: true}` arrives after a tap, and back to `none` on `false`. The keyboard opens only once a text field is confirmed.
-  - **iPhone: a hit-test on touchstart.** iOS opens the keyboard only for a `focus()` inside a user gesture, and it accepts one inside the `touchend` handler.
-    - On `touchstart` the web sends `hit{x, y}`. The server answers `hit{editable}` by evaluating `document.elementFromPoint(x, y)` in the factory's **isolated world** (no `DOM.enable`, no main-world script: isolated-world reads are leak-free, HANDOFF), checking for an input/textarea of a text type or `isContentEditable`.
-    - On `touchend`: if the answer said editable, focus the hidden input (the keyboard opens) and then send the tap. If it said not editable, just send the tap. If no answer has arrived yet, fall back to focusing, so the keyboard may flash, but only in that case; the later `focus{editable: false}` blurs it.
-    - A tap usually lasts 80–150 ms. PR 5 measures the hit-test round trip and the fallback rate on a real iPhone.
-    - If the touchstart hit-test doesn't hold up on the iPhone, focus-in-tap with blur (the flash) on iPhone only is the accepted fallback (CPO).
-  - **The stream never jumps** (CPO): the frame box keeps its size and position when the keyboard opens or closes. The keyboard covers the bottom.
-    - If the focused field (its rect from the same isolated-world read) would be hidden under the keyboard (`visualViewport`), the frame's content pans up inside its fixed box, the same local transform Zoom uses, until the field shows. Nothing scrolls in the remote page.
-    - The pan is undone when the keyboard closes.
-    - This replaces Viewports' keyboard-up frame fit (Viewports §8.3, which narrowed the frame to the visual viewport).
-  - **Both:** the Keyboard toggle stays as the fallback.
-  - PR 5 checks it on a real iPhone and Android phone and reports the measurements to the CPO; the revision log records what shipped.
-- **The caret** shows with Chromium (painted in the frame); no overlay.
+"Hibernated" (the strip word and the frame line) is gone: a hibernated agent's browser is just Sleeping.
 
-### 8.5 The Browser setting (agent settings and profiles, P7)
+**Your Take over on a sleeping browser** uses the pausing state's slot:
+- "Starting the browser…" (spinner after 200 ms), " · 0:12" after 10 s (the Long operations rule), and a ghost **Cancel** that sends `hand_back` (→ `cancelled`). Without Cancel, a start held by an image pull would trap the person.
+- Then "Pausing <agent>…" if the agent is awake. A hibernated agent goes straight to driving (it's quiet).
+- **First use with the image missing:** the takeover **waits** for the pull; it doesn't fail at 4 s. Strip and frame read "Downloading the browser (first use)…" with the elapsed time.
+- **On a failed start:** the crimson strip line "Couldn't start the browser. Try again." with the alert icon, and the takeover ends as `cancelled`.
+- Viewers of another person's start see that person's avatar and "<name> is taking over · starting the browser".
+- The first frame after Starting appears at once, with no fade (design N9).
 
-- A **Browser** section in the agent config form and the profile editor:
-  - a switch, "Browser", with the help line "A browser of its own, for logins and web work. About 600 MB of memory while awake.";
-  - when on, an optional **Proxy** subsection: server (`http://`, `https://` or `socks5://` host:port), username (optional), password (a factory secret picker, optional; the existing secrets UI).
-- **Who sees it:** shown to humans who can configure the agent today. Agents never get controls for it.
-- **Applying it:** saving shows the existing "Applies on the next restart" pattern (config restart, P2).
-- Turning it off says "Its logins are kept. Turning it back on brings them back."
+**Agent details** (P8, design N1): a `<dt>Browser</dt><dd>` row reading Awake / Sleeping / Starting… / Off / Can't reach / Unavailable, as text only (no dot, no orange). While the setting is on, the value links to the Browser view; "Off" links to the configuration's Browser section. Not in the header (P8).
 
-### 8.6 Help line and docs link (P1)
+### 8.4 The tab row and the address row (D-T7, design B7, B8, B9)
 
-The help line under the frame: "<agent> drives this browser while you're away, so it can read anything the browser holds, including the logins you sign in to. Only sign in for agents you trust." **Learn more** links to the docs (§13).
+**Desktop sizes:**
+- **The tab row** is 32px.
+  - Tabs are `flex: 1 1 200px`, min 96px, max 240px, with 13px Geist titles cut at the end (bidi-isolated) and the full "title · host" in a tooltip.
+  - The active tab takes `steel-selected` and medium weight, as the view switch does.
+  - An empty title shows the host. Both empty (`about:blank`) shows "New tab", muted (design N10).
+  - More than 50 tabs: the last item is muted text "+N more", not a button (design N11).
+- **The address row** is 32px: the "Not secure" word (http only), then the URL, with 4px insets.
+
+**Markup** (design B8; not a `tablist`, which can't hold a close button and hides the active state when disabled):
+- **Viewers:** `<ul aria-label="<agent>'s tabs">`. Each `<li>` is text; the active one has `aria-current="true"` and a visible marker.
+- **The driver:** each `<li>` holds a tab `<button>` (its accessible name is the title, else the host; the active one has `aria-current="true"`) and a close `<button aria-label="Close tab: <title>" tabindex="-1">` with the tooltip "Close tab" and the Del key.
+  - The tab buttons use a roving tabindex: one Tab stop; ←/→ move; Enter/Space activate (`tab_activate`); **Delete** closes the focused tab (`tab_close`).
+  - On the only tab, the close button is **absent**, not disabled. The server refusal stays the guard.
+- No "+" (P4).
+
+**Live list rule** (design B8, DESIGN Motion):
+- While the pointer or focus is in the tab row, tab positions and widths stay put. Chromium inserts popups next to their opener, mid-row, and a click would otherwise land on the wrong tab or the wrong ×.
+- The active marker moves and the frame updates at once. The new order and widths apply once the pointer and focus leave, and a closed tab keeps its slot, empty, until then. That's Chrome's own behaviour.
+- The active tab is scrolled into view instantly on change. Nothing about tabs animates.
+
+**The URL at rest** (Viewports' page-line rules, everywhere):
+- the host comes from `new URL().hostname`, so IDN shows as `xn--`;
+- the registrable domain is in ink and the rest muted;
+- mono for the display only (design N13); the path is middle-truncated;
+- the scheme is hidden, except for http's "Not secure".
+
+**The driver's edit mode** (design B7):
+- Focusing the field shows the full `href` (Geist 13px; 16px on touch) and selects all.
+- **The draft:** while the field has focus, or its value differs from the URL, incoming `tabs` never overwrite it (redirects and SPA URL changes still arrive while the person types).
+- **Enter** sends `navigate`, blurs, returns the display to the live URL and puts focus back in the frame, as in every browser. **Esc** restores the URL and returns focus to the frame.
+- Focusing the field takes keys away from the frame, as the hand-back note does. While the frame has focus, **⌘L / Ctrl+L** focuses the address field and isn't sent to the page (design N7).
+- **Validation:** the client normalises and validates with the same shared function as the server (`normalizeBrowserUrl` in `packages/shared`), so an error shows at once; the server stays the guard.
+  - The error copy is **"Type a web address (http or https)"**. That also covers a search like `cats near me`.
+  - The row reserves no note line, since that would push the frame down and move every tap target. The error is a popover anchored under the field (a float-edge plate, the alert icon and crimson text, `role="alert"`), and the field's edge turns crimson.
+  - It closes on the keystroke that fixes the error, on Esc or on blur (a Validation exception, A5).
+
+**Phone:**
+- **One 40px row:** the host (registrable domain in ink) as the address, plus "3 tabs" at the end (hidden with one tab).
+- **For a viewer,** the count is plain text.
+- **For a driver,** the count is a 40px ghost button that opens a bottom drawer titled "Tabs".
+  - It has 44px rows: the title over a muted host, the active row with a check and `aria-current`, and a 40px × per row except on the only tab.
+  - A row press activates the tab and closes the drawer; × closes the tab and keeps the drawer open.
+- **For a driver,** tapping the host turns the row into the URL field (16px, full width) with a ghost Cancel. Enter is Go (`enterkeyhint="go"`, `inputmode="url"`, autocapitalize, autocorrect and spellcheck off).
+
+**Shortcuts check** (design N7): PR 4 verifies that CDP-dispatched ⌘T, ⌘W, ⌘N, Ctrl+Tab and F6 can't act on Chromium's own UI (off-frame and invisible). If any can, the client drops it.
+
+### 8.5 Desktop paste (D-T11, design B4)
+
+- **The sink:** while this window drives and the frame has focus, a hidden, off-screen `textarea` inside the `role="application"` box holds focus on the frame's behalf. A native ⌘V or Ctrl+V then has an editable target and fires `paste` (HANDOFF: the Mac physical-⌘V report was "no editable element has focus, so the browser never fires `paste`").
+  - It carries what the box carries today: `aria-label="<agent>'s browser"`, `aria-roledescription="remote browser"`, and `aria-describedby` set to the F6 hint.
+  - It is **never** `aria-hidden`: a focused element must not be (WCAG 4.1.2).
+  - Its other attributes: `autocomplete="off"`, `autocorrect="off"`, `spellcheck=false`, `tabindex=-1`. The box's tabindex moves focus into it.
+- **The focus ring** moves to `focus-within` on the box, so it still shows while the sink holds focus. It stays the only "keys go here" cue (A9).
+- **Keys still go remote** as in Viewports: the frame's key handler reads the sink's key events.
+- **Paste:** the sink's `paste` handler reads `clipboardData.getData("text/plain")`, sends one `paste{text}` and clears the field.
+  - A paste cut at 10 000 characters shows the muted strip notice "Pasted the first 10,000 characters" (design N5).
+  - Safari also cancels `beforepaste`.
+- **"Desktop" means `(pointer: fine)` in use,** not "not a touch screen". On coarse pointers (an iPad with a keyboard), `paste` is also handled on the keyboard field, which already handles `insertFromPaste`.
+- **Removed:** #296's document-level paste listener and its lift-and-repress of held keys. `insertText` needs no modifiers.
+
+### 8.6 The phone: Paste button, keyboard and the fixed stream (D-T11, P12, design B1, B2, B3, B5)
+
+**Paste button** (design B5):
+- **The button:** ghost, 40px, ClipboardPaste icon plus "Paste", in the takeover strip on touch screens while driving.
+  - Order: `[Zoom] [Keyboard] [Paste]`, then `[Keep the browser] [Hand back]`, so it wraps as the two groups do today.
+  - `onMouseDown` calls preventDefault, as the Keyboard toggle does, so a keyboard that's up stays up.
+- **On press:** `navigator.clipboard.readText()` inside the tap (iOS shows its own Paste bubble), then one `paste{text}`. On success it shows nothing, since the remote field shows it, and never shows the length (design N6).
+- **The fallback** runs when `readText` is missing, or throws anything other than a user dismissal. A `NotAllowedError` after the person dismissed iOS's bubble does nothing: they changed their mind.
+  - The strip expands in place, built like the inline hand-back.
+  - It holds a 40px field labelled "Paste here": 16px, `type="text"`, `autocomplete="off"`, no name, empty, focused.
+  - Under it, the muted line "Long-press the field and choose Paste.", then a ghost **Cancel**.
+  - The field's `paste`/`insertFromPaste` sends one `paste{text}`, wipes the field, and collapses the row with the muted outcome "Pasted · 14:32". The text and its length are never shown.
+  - Esc or Cancel collapses the row. Focus returns to the Paste button, or to the keyboard field if the keyboard was up.
+- **No text field focused:** `insertText` with no focused field does nothing and says nothing. So when the last `focus{}` said not editable, Paste doesn't send and shows the muted strip line "Tap a text field first, then Paste." The button stays enabled, since the rect can be stale.
+
+**What counts as editable** (design B3): input or textarea of a text type, or `isContentEditable`.
+- The check walks `shadowRoot.activeElement` / `shadowRoot.elementFromPoint` down through open shadow roots.
+- For an `<iframe>` (Stripe, Google and Apple sign-in, captcha and 2FA widgets) it evaluates in that frame's session (out-of-process iframes are auto-attached, §5.1).
+- An iframe that can't be answered in time counts as **editable**: a needless keyboard beats a missing one on a sign-in.
+- A canvas editor isn't detectable; the Keyboard toggle covers it.
+
+**Opening the keyboard** (P12, T20):
+- **Android, from day one:**
+  - The hidden field stays focused with `inputmode="none"` while driving.
+  - Prefer the VirtualKeyboard API: `navigator.virtualKeyboard.overlaysContent = true`, `virtualkeyboardpolicy="manual"`, and `show()`/`hide()` inside the activation window. The keyboard then overlays by contract, and `geometrychange` gives its exact rect.
+  - On `focus{editable: true}` it switches to `inputmode="text"` and `show()`; on `false`, back to `none` and `hide()`.
+  - If the activation window closed before the answer (a slow link), the keyboard doesn't open; the toggle covers it. PR 5 logs that rate (design N12).
+- **iPhone, a hit-test on touchstart:**
+  - On `touchstart` the web sends `hit{x, y}`. The server answers `hit{editable}` from the isolated-world check above (no `DOM.enable`, no main-world script).
+  - On `touchend`: if the answer said editable, the web focuses the hidden field (iOS accepts `focus()` in `touchend`) and then sends the tap. If it said not editable, it just sends the tap. If no answer has arrived, it falls back to focusing; the later `focus{editable: false}` blurs it, and that late case is the only flash.
+  - PR 5 measures the round trip and the fallback rate on a real iPhone. If the hit-test doesn't hold up, focus-in-tap with blur on iPhone only is the accepted fallback (CPO).
+- **The Keyboard toggle** (design B2):
+  - `aria-pressed` follows the keyboard **actually being up**: VirtualKeyboard `boundingRect.height > 0`, or `visualViewport.height` below `innerHeight` by more than 120px. It no longer follows "the hidden field has focus", which is always true on Android.
+  - Pressing it opens the keyboard (`inputmode="text"` + `show()`) or closes it (`inputmode="none"` + `hide()`).
+  - A keyboard the toggle opened is a manual override: a later `focus{editable: false}` doesn't close it, since the check can't see every field. Only the toggle, Hand back or the drive ending closes it.
+- **The keyboard field** stays `type="password"` with `autocomplete="off"` and no name, so it's a credential-entry surface for every field it types into (A8). In v1 that means no autocorrect, voice, emoji or CJK in a tweet or a search box either. Later, `focus{}` could carry `password: boolean` and the field could mirror it (design N8).
+
+**The stream never resizes or moves** (P12, design B1). This replaces Viewports' keyboard-up frame fit (Viewports §8.3), which narrowed and re-centred the box on every `visualViewport` resize, so the image shrank and moved under the finger.
+- **Layout:**
+  - `index.html`'s viewport meta pins `interactive-widget=resizes-visual`. It's Chrome's default, but nothing pins it, and `resizes-content` would shrink the scroll container.
+  - On iOS (no VirtualKeyboard API), the keyboard's top comes from `visualViewport` `resize`/`scroll`.
+  - The hidden field sits at the box's top-left and is focused with `preventScroll`.
+  - PR 5 checks on a device that `document.scrollingElement.scrollTop` doesn't change when the keyboard opens. If it does, iOS is scrolling to reveal the field, and the field must move up.
+- **The lift:** a separate `liftY ≥ 0` is applied to the canvas, composed after the zoom (`translate(x, y − liftY) scale(s)`) and never clamped by `clampZoom` (at fit, `clampZoom` forces y = 0, so the zoom pan can't do this).
+  - `mapPoint` subtracts it, or every tap above the keyboard would miss by `liftY`.
+  - **The rule:** take the field's bottom in client px (its `focus{rect}` through the zoom). If it's below `keyboardTop − 12px`, then `liftY = fieldBottom − (keyboardTop − 12)`, capped so the field's top stays at least 8px below the box's top. A field taller than the room aligns its top.
+  - The letterbox colour shows below the lifted image, under the keyboard, where nobody sees it.
+- **When it recomputes:** on each `focus{editable: true, rect}`, on keyboard geometry changes, and after a zoom toggle or pan. Never per keystroke. It goes to 0 on `focus{editable: false}`, keyboard close, drive end or no source.
+- **Motion:** `transform` only, 200ms on `--ease-in-out`, started from the current value so it can reverse. It's instant under reduced motion and on keyboard-initiated changes. A tap during the transition maps with the target `liftY`.
+- **Test:** the box's `getBoundingClientRect()` is identical with the keyboard up and down.
+- **The caret** is painted in the frame by Chromium; no overlay.
+
+### 8.7 The Browser setting form (agent configuration and the profile editor, P7, design B10)
+
+- **The control:** a graphite checkbox, **"Browser"**. In a save-bar form a boolean is a checkbox; DESIGN uses a switch only where it acts at once.
+- **The note under it:** "A browser of its own, for logins and web work. About 600 MB of memory while awake." The UI says "about 600 MB"; the docs give the measured "about 580 MB idle".
+- **Saving** uses the save bar's existing consequence ("Unsaved changes · Restarts @dev when idle"). No new copy.
+- **Turning it off** (dirty, and it was on): the note becomes "Its browser closes. Its sign-ins are kept for when you turn it back on."
+- **Unsupported setup:** the note carries the config issue with the warning icon, in warning tone (not crimson): "This factory can't run browsers: Docker is rootless". Saving it on stays allowed.
+- **Proxy:** under the checkbox, behind the 1px left rule (DESIGN: a choice's own settings). Closed, it's a ghost disclosure "Add a proxy"; it's open when a proxy is saved.
+  - **Server:** placeholder `socks5://proxy.example.com:1080`, with the note "http://, https:// or socks5://, then host:port". Errors, one per rule and at most 40 characters:
+    - "Use http://, https:// or socks5://";
+    - "Add a port, like :1080";
+    - "Put the username in its own field" (userinfo in the URL);
+    - "Remove the path" (a path or query).
+  - **Username:** optional; autocapitalize, autocorrect and spellcheck off. Error: "No @, :, quotes or spaces".
+  - **Password:** the secret Combobox with inline create (Forms → prerequisite), with the note "A factory secret, used only by the browser." The value's `@`/quote/space rule is checked **at save**, on this field ("This secret has @, quotes or spaces"): the server resolves the secret at save. The apply-time config issue (§9) stays for a secret changed later.
+  - **Remove proxy:** a ghost button at the end of the subsection. It's instant, with Discard as the undo.
+- **Who sees it:** humans who can configure the agent (every signed-in human, P7). Agents never get controls for it.
+- **The profile editor** has the same section in its Configuration tab.
+
+### 8.8 Help line (P1, design N2)
+
+"<agent> can read everything in this browser, cookies included, and stays signed in to whatever you sign in to here. Only sign in for agents you trust. **Learn more**"
+
+The link goes to `browser.md#limits` with `aria-label="Learn more about the built-in browser"`, and `VIEWPORT_DOCS_URL` is updated.
+
+### 8.9 Inbox (design N3, N4, A12)
+
+- **A same-person update:**
+  - the pane and the request line swap the reason and time instantly, with no fade;
+  - the pane adds the muted "Updated · 14:32";
+  - the row moves to the top only once the pointer and focus leave the list (live lists rule).
+- **An open request's deadline** is a clock time, never relative: "Expires 5 Dec, 11:51" (today: "Expires at 11:51").
+- **Expired:** the pane reads "Expired · 11:51" (with the date when not today) and has no buttons. The row's state reads "· Expired", muted.
+
+### 8.10 DESIGN.md amendments (ship with PR 4; the keyboard and paste parts with PR 5)
+
+- **A1. Layout → Agent views and Components → Buttons:** "while it shares a browser" becomes "while its Browser setting is on".
+- **A2. Components → Browser view, anatomy:**
+  - top to bottom: the request line, the control strip, the help line and the browser plate (a chrome bar of tab row, rule and address row above the frame, in one `rounded-lg` plate with a `rule` edge);
+  - on a phone while driving, the help line goes under the plate;
+  - the **Page line** entry becomes **Address row** (the same origin rules, plus the driver's edit mode);
+  - a **Tab row** entry gets the markup, the live-list freeze and the phone drawer (§8.4).
+- **A3. Frame states:**
+  - the hibernated and "next registration" sentences are replaced by §8.3's table;
+  - add: "Watching never starts the browser; Take over does, and stays enabled while it sleeps."
+- **A4. Control strip:** "With no source, Take over is held, except while the browser sleeps or failed to start: then it starts it." The no-source words become Connecting…, Reconnecting…, Sleeping, Starting…, Not live and Unavailable.
+- **A5. Validation:** "Exception: the address bar reserves no note line; its error is a popover anchored under it, so the frame below never moves."
+- **A6. Phone:** add the **Paste** button, and "the keyboard opens on its own when you tap a text field in the page; the Keyboard toggle forces it open or shut, and its press holds until you toggle it again."
+- **A7. Gesture UI:** "kept when the keyboard resizes the frame" becomes "The keyboard never resizes or moves the frame; it covers the bottom. If the focused field would be hidden, the image lifts inside the fixed box until the field clears the keyboard by 12px (200ms `--ease-in-out`, instant under reduced motion), on top of any zoom, and drops back when the keyboard closes."
+- **A8. The keyboard field paragraph:** "It is a credential-entry surface for every field it types into."
+- **A9. Focus:** "The frame's focus may be held by a hidden field inside it; the ring follows `focus-within`, and the focused field carries the frame's name, role description and hint."
+- **A10. Keyboard shortcuts:** "While the frame has focus, ⌘L / Ctrl+L goes to the address bar."
+- **A11. Agent details:** the Browser row. **Forms:** the Browser section (checkbox, note, proxy behind the left rule).
+- **A12. Layout → Two panes / the handoff pane:** "one open request per agent: a new one to the same person updates the item in place ('Updated · <time>'); an open request shows 'Expires <time>', an expired one 'Expired · <time>' with no buttons."
+
+**Screenshots for each UI PR** (the designer reviews them all against DESIGN.md):
+- each §8.3 state (every strip word and frame line);
+- the keyboard up and down, at fit and zoomed, with a field near the bottom;
+- the paste row and the tab drawer;
+- 1 tab and 12 tabs;
+- a 50-character title in a non-Latin script.
 
 ## 9. The Browser setting (config)
 
@@ -707,7 +845,7 @@ Tests check typed and pasted text appear in no event, log line or queue row, as 
   - the D11 same-port checks.
 - **DB:** the `agents.viewport_kind`, `viewport_port` and `viewport_registered_at` columns, and the `viewport_registered` event type (one migration). Old `viewport_registered` rows in session_events stay in place and render as an "Shared its browser (old)" quiet row, or are filtered out (the builder picks the cheaper one; no data migration, pre-release).
 - **Shared:** `live.viewport` is replaced by `live.browser`; `source` and `page` messages go.
-- **Web:** the empty state's "hasn't shared a browser" copy, the Firefox caret note, and #296's paste listener (replaced, §8.4).
+- **Web:** the empty state's "hasn't shared a browser" copy, the Firefox caret note, and #296's paste listener (replaced, §8.5).
 - **Images:** the `base` image's `browser` target, its Playwright pins and its CI tags (§3).
 - **Docs:** the Viewports page becomes `browser.md`; Camoufox mentions are removed.
 
@@ -789,13 +927,19 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
   - expiry after 24 h (fake clock) resolves `expired`, queues the passive notice, frees hibernation and sleeps the browser;
   - refused with the setting off.
 - **Web (Vitest + Testing Library):**
-  - the tab strip (read-only for viewers, activate/close for the driver, no close on the only tab);
-  - the address bar (Enter sends `navigate`, the `bad_url` inline error, Esc restores);
-  - the sleeping state with Take over and "Starting browser…";
-  - the desktop sink sends one `paste` and clears;
-  - the Paste button calls `readText` and sends `paste`, falling back to the hidden input;
-  - the phone keyboard per platform (mocked UA): Android `inputmode` switches only on `focus{editable: true}`; iPhone focuses on touchend only after `hit{editable: true}`, or when no answer arrived; the frame box's size and position don't change when `visualViewport` shrinks, and the content pans to keep a field visible;
-  - the Browser setting form (humans only).
+  - **The tab row:** a `<ul>` of text for viewers; tab buttons with a roving tabindex for the driver (←/→, Enter, Delete); no close button on the only tab; positions frozen while the pointer or focus is inside, applied on leave.
+  - **The address row:** it selects all on focus; the draft isn't overwritten by `tabs`; Enter sends `navigate` and returns focus to the frame; Esc restores; a bad address shows the popover "Type a web address (http or https)" without moving the frame; ⌘L focuses it.
+  - **States:** each §8.3 state's strip word, frame line and Take over state. Sleeping → Take over → "Starting the browser…" with Cancel → driving. `pulling` shows "Downloading the browser (first use)…".
+  - **Desktop paste:** the sink holds focus with the frame's name, role description and hint (never `aria-hidden`); the ring follows `focus-within`; a paste sends one `paste` and clears.
+  - **The Paste button:** it calls `readText` and sends `paste`. A dismissal does nothing. An unavailable or failed read opens the inline "Paste here" row, which sends one `paste` and collapses to "Pasted · <time>". After `focus{editable: false}` it shows "Tap a text field first, then Paste."
+  - **The phone keyboard per platform** (mocked UA and VirtualKeyboard):
+    - Android switches `inputmode` only on `focus{editable: true}`.
+    - iPhone focuses on touchend only after `hit{editable: true}`, or when no answer has arrived.
+    - The toggle's `aria-pressed` follows the keyboard's real state, and a toggle-opened keyboard survives `focus{editable: false}`.
+    - The box's `getBoundingClientRect()` is identical with the keyboard up and down.
+    - `liftY` follows the rule, and `mapPoint` subtracts it.
+  - **The Browser setting form:** the checkbox and its notes; the proxy behind the left rule with one error per rule; the secret check at save; humans only.
+  - **The Inbox:** "Updated · <time>", "Expires …" and "Expired · …".
 - **Real-browser smoke tests** (`apps/server/src/browser/*.live.test.ts`, run in CI on a job with Docker and the built image, skipped elsewhere):
   1. a factory with one agent and the setting on: stock agent-browser connects through the relay, opens a local test page, `tab new <url>` and a click-opened popup both send the Chrome brand list in the **request header** and in JavaScript;
   2. a cut → agent-browser fails with 503; restore → its next command works;
@@ -839,5 +983,6 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
 
 ## 19. Revisions
 
+- 2026-12-04: design review folded in (§8 rewritten: B1–B11, N1–N13, amendments A1–A12); protocol `browser.pulling`/`reason`, `error{start_failed}`, a takeover's start waits for a pull and can be cancelled.
 - 2026-12-04: builder check folded in (base:browser removal moved to PR 4; handoff same-person update vs different-person replace; the Origin + token gate on Docker Desktop; label prefix; reserved names in `secrets:`; the listener's upgrade path). CPO clarification 12 (phone keyboard, no stream jump).
 - 2026-12-04: first version. Probes F1–F11, CPO rulings P1–P11, CTO steers C1–C4, owner-proxy T1–T19 folded in.

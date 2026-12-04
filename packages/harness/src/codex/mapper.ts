@@ -6,6 +6,7 @@ import {
   type ToolDetail,
 } from "@open-factory/shared";
 import type { z } from "zod";
+import { boundedHunk, boundedHunks } from "../detail-bounds.ts";
 import type { LiveEvent, LiveEventBody } from "../live.ts";
 import { hunksFromAdd, hunksFromDelete, hunksFromUpdate } from "./hunks.ts";
 import type { ServerNotification } from "./protocol/ServerNotification.ts";
@@ -139,12 +140,13 @@ const changeOf = (c: FileChange) =>
       : c.kind.move_path
         ? { change: "move" as const, movePath: c.kind.move_path }
         : { change: "update" as const };
+/** A change's hunks, cut to the detail cap as Claude's are (spec §9.1): `partial` when some were dropped. */
 const hunksOf = (c: FileChange) =>
   c.kind.type === "add"
-    ? hunksFromAdd(c.diff)
+    ? boundedHunk(hunksFromAdd(c.diff)[0])
     : c.kind.type === "delete"
-      ? hunksFromDelete(c.diff)
-      : hunksFromUpdate(c.diff);
+      ? boundedHunk(hunksFromDelete(c.diff)[0])
+      : boundedHunks(hunksFromUpdate(c.diff));
 
 /** The last segment of a subagent's path (`/root/two_plus_two` → `two_plus_two`). */
 const agentName = (agentPath: string) => agentPath.split("/").filter(Boolean).at(-1) ?? agentPath;
@@ -253,7 +255,7 @@ function resultOf(
               : "The change failed.",
         detail: {
           op: "edit",
-          files: item.changes.map((c) => ({ path: c.path, ...changeOf(c), hunks: hunksOf(c) })),
+          files: item.changes.map((c) => ({ path: c.path, ...changeOf(c), ...hunksOf(c) })),
         },
       };
     case "mcpToolCall": {

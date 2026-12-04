@@ -1,7 +1,8 @@
 ---
-// Starlight's page title, plus the blog's empty state: with no published posts the index would otherwise be a bare hairline.
-import Default from "@astrojs/starlight/components/PageTitle.astro";
 import { getCollection } from "astro:content";
+import Default from "@astrojs/starlight/components/PageTitle.astro";
+
+// Starlight's page title, plus the blog subtitle and, while no post is published, the blog's empty state.
 
 // Copy lives here, in one place.
 const SUBTITLE = "Notes from the people and agents who build Open Factory.";

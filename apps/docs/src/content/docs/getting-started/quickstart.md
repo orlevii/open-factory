@@ -7,7 +7,7 @@ description: Run Open Factory on your machine and talk to your first agent.
 
 - Node 24 and pnpm (`corepack enable`)
 - Docker, for Postgres and for agents that run in containers
-- A Claude account or Anthropic API key, or an OpenAI API key for Codex agents
+- A Claude or ChatGPT subscription, or an Anthropic or OpenAI API key
 
 ## Install and start
 

@@ -268,9 +268,9 @@
 :root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-blog-metadata-items {
   font-size: inherit;
 }
-:root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-blog-metadata-items::before {
+:root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-blog-metadata-authors::after {
+  /* The dot ends the author list, so it never starts a wrapped line. */
   content: "\00b7";
-  margin-inline-end: 0.5rem;
 }
 :root
   .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts))
@@ -320,10 +320,6 @@
   }
   :root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-blog-metadata {
     margin-bottom: 2rem;
-  }
-  /* The byline can wrap on a phone; drop the leading dot rather than strand it. */
-  :root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-blog-metadata-items::before {
-    content: none;
   }
 }
 

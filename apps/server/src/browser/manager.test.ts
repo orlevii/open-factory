@@ -7,8 +7,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import type { Duplex } from "node:stream";
 import type { FastifyBaseLogger } from "fastify";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { LABEL_SPEC_HASH } from "../runtime/docker/containers.ts";
@@ -468,6 +471,133 @@ describe("sleep, reevaluate, remove", () => {
     expect(count("wait")).toBe(1); // the sleep's only
     expect(docker.containers.size).toBe(0);
     expect(m.state(AGENT)).toBe("off");
+  });
+
+  test.each([
+    ["remove", (m: BrowserManager) => m.remove(AGENT, "ended")],
+    ["sleep(shutdown)", (m: BrowserManager) => m.sleep(AGENT, "shutdown")],
+  ] as const)(
+    "%s during a pull that never finishes aborts the start and completes",
+    async (_, op) => {
+      docker.images.clear();
+      let release!: () => void;
+      docker.pullGate = new Promise<void>((r) => {
+        release = r;
+      });
+      const m = manager();
+      const start = m.ensureAwake(AGENT, "takeover");
+      start.catch(() => {});
+      await vi.waitFor(() => expect(count("pull")).toBe(1));
+
+      await op(m);
+
+      expect(docker.pullSignals[0]?.aborted).toBe(true);
+      const err = await start.catch((e: unknown) => e);
+      expect((err as BrowserStartError).code).toBe("start_failed");
+      expect(m.state(AGENT)).toBe("sleeping");
+      // The pull finishing late doesn't carry the aborted start on.
+      release();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(count("create")).toBe(0);
+      expect(count("start")).toBe(0);
+    },
+  );
+
+  test("a forwarder that accepts but never upgrades the WebSocket fails the start within the bound", async () => {
+    const sockets = new Set<Duplex>();
+    const hang = http.createServer((req, res) => {
+      if (req.url === "/json/version")
+        res
+          .writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/browser/x" }));
+      else res.writeHead(404).end();
+    });
+    hang.on("upgrade", (_req, socket) => void sockets.add(socket)); // never answers
+    await new Promise<void>((r) => hang.listen(0, "127.0.0.1", r));
+    const port = (hang.address() as AddressInfo).port;
+    docker.portFor = () => port;
+    try {
+      vi.useFakeTimers({
+        shouldAdvanceTime: true,
+        toFake: ["setTimeout", "clearTimeout", "Date"],
+      });
+      const m = manager();
+      let done = false;
+      const start = m.ensureAwake(AGENT, "takeover").finally(() => {
+        done = true;
+      });
+      start.catch(() => {});
+      await vi.advanceTimersByTimeAsync(9000);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1100);
+      const err = await start.catch((e: unknown) => e);
+      expect((err as BrowserStartError).code).toBe("start_failed");
+      expect(m.state(AGENT)).toBe("unreachable");
+    } finally {
+      for (const s of sockets) s.destroy();
+      await new Promise((r) => hang.close(r));
+    }
+  });
+
+  test("after a restart, a running browser kept for an open request sleeps once the request resolves", async () => {
+    mkdirSync(runDir(), { recursive: true, mode: 0o700 });
+    writeFileSync(tokenFile(), "the-running-token", { mode: 0o600 });
+    cdp.token = "the-running-token";
+    seedContainer({ running: true, labels: { [LABEL_BROWSER_OF]: AGENT } });
+    const m = manager(); // a new manager: it has never seen the agent
+    held.request.add(AGENT);
+    await m.reevaluate(AGENT);
+    expect(containerOf()?.running).toBe(true);
+
+    held.request.delete(AGENT);
+    await m.reevaluate(AGENT);
+
+    expect(cdp.calls.map((c) => c.method)).toContain("Browser.close");
+    expect(containerOf()?.running).toBe(false);
+    expect(m.state(AGENT)).toBe("sleeping");
+  });
+
+  test("an ensureAwake that arrives while a sleep is closing starts fresh instead of returning the dying endpoint", async () => {
+    const m = manager();
+    const first = await m.ensureAwake(AGENT, "agent");
+    current = await anotherCdp();
+    let open!: () => void;
+    const gate = new Promise<void>((r) => {
+      open = r;
+    });
+    const list = docker.listByLabel.bind(docker);
+    docker.listByLabel = async (label) => {
+      await gate;
+      return list(label);
+    };
+    const slept = m.sleep(AGENT, "hibernated");
+    await new Promise((r) => setTimeout(r, 10)); // the sleep passed its hold check
+
+    const again = m.ensureAwake(AGENT, "takeover");
+    open();
+
+    expect(await slept).toBe(true);
+    const ep = await again;
+    expect(ep.port).toBe(current.port);
+    expect(ep.port).not.toBe(first.port);
+    expect(count("start")).toBe(2);
+    expect(m.state(AGENT)).toBe("awake");
+  });
+
+  test("remove still removes the container when the graceful close's stop throws", async () => {
+    const m = manager();
+    await m.ensureAwake(AGENT, "agent");
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    exitOnClose = false;
+    docker.stopError = new Error("daemon hiccup");
+
+    const removed = m.remove(AGENT, "ended");
+    removed.catch(() => {});
+    await vi.advanceTimersByTimeAsync(5100);
+    await removed.catch(() => {});
+
+    expect(count("remove")).toBe(1);
+    expect(docker.containers.size).toBe(0);
   });
 
   test("remove never touches another agent's container", async () => {

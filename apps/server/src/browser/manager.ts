@@ -78,6 +78,10 @@ const START_BOUND_MS = 4000;
 const POLL_MS = 50;
 /** A started container whose forwarder never answers is a failed start, not a start in flight forever. */
 const READY_BOUND_MS = 30_000;
+/** The controller's WebSocket handshake: a forwarder that accepts but never upgrades fails the attach. */
+const HANDSHAKE_TIMEOUT_MS = 5000;
+/** The whole attach, whatever the controller does: past it the start fails instead of pending forever. */
+const ATTACH_BOUND_MS = 10_000;
 /** Spec §4.3: the graceful close waits this long for the container to exit by itself. */
 const CLOSE_WAIT_MS = 5000;
 /** `docker stop`'s grace before SIGKILL. */
@@ -99,6 +103,8 @@ type Entry = {
   reason?: Unsupported;
   /** The start every concurrent caller shares (Review Focus 2). */
   start?: Promise<BrowserEndpoint>;
+  /** Aborts the start in flight (its pull included): remove and shutdown never queue behind a stuck step. */
+  abort?: AbortController;
   endpoint?: BrowserEndpoint;
   containerId?: string;
   controller?: BrowserControllerHandle;
@@ -153,10 +159,13 @@ export class BrowserManager {
       return Promise.resolve(e.endpoint);
     if (!e.start) {
       this.set(agentId, e, "starting");
-      const p = this.serial(e, () => this.runStart(agentId, e));
+      const ac = new AbortController();
+      const p = this.serial(e, () => this.runStart(agentId, e, ac.signal));
       e.start = p;
+      e.abort = ac;
       const clear = () => {
         if (e.start === p) e.start = undefined;
+        if (e.abort === ac) e.abort = undefined;
       };
       p.then(clear, clear);
     }
@@ -164,23 +173,29 @@ export class BrowserManager {
     return why === "takeover" ? start : this.bounded(start);
   }
 
-  /** Sleeps the browser when nothing holds it up any more (spec §4.2). */
+  /**
+   * Sleeps the browser when nothing holds it up any more (spec §4.2). An agent this manager hasn't seen (after a
+   * restart, a running browser kept for an open request) goes through `sleep`, which asks Docker.
+   */
   async reevaluate(agentId: string): Promise<void> {
-    const e = this.entries.get(agentId);
-    if (!e || this.held(agentId)) return;
-    if (!e.start && (e.state === "sleeping" || e.state === "off" || e.state === "unsupported"))
-      return;
+    const e = this.entry(agentId);
+    if (this.held(agentId)) return;
+    if (!e.start && (e.state === "off" || e.state === "unsupported")) return;
     await this.sleep(agentId, "hibernated");
   }
 
   /**
-   * The graceful close (spec §4.3); a no-op when sleeping. Refused (false) while a hold remains, except at shutdown and
-   * boot, where the caller has already decided. Runs after a start in flight, never in its middle.
+   * The graceful close (spec §4.3); a no-op when sleeping. Refused (false) while a hold remains, and runs after a start
+   * in flight, never in its middle. By contract, "shutdown" and "boot" ignore the holds (an open handoff request
+   * included: Task 2.6's caller decides about those) and abort a start in flight instead of waiting for it.
    */
   sleep(agentId: string, why: SleepReason): Promise<boolean> {
     const e = this.entry(agentId);
+    if (why === "shutdown" || why === "boot") e.abort?.abort();
     return this.serial(e, async () => {
       if (why !== "shutdown" && why !== "boot" && this.held(agentId)) return false;
+      // Closing from here on: an ensureAwake now waits for a fresh start instead of getting the dying endpoint.
+      e.endpoint = undefined;
       for (const c of await this.containersOf(agentId))
         if (c.running) await this.gracefulClose(agentId, e, c.id);
       this.dropController(e);
@@ -189,13 +204,21 @@ export class BrowserManager {
     });
   }
 
-  /** Terminate, archive or the setting turned off: graceful close, then remove the container. The profile stays. */
+  /**
+   * Terminate, archive or the setting turned off: graceful close, then remove the container. The profile stays. A start
+   * in flight is aborted, not waited for.
+   */
   remove(agentId: string, why: RemoveReason): Promise<void> {
     const e = this.entry(agentId);
+    e.abort?.abort();
     return this.serial(e, async () => {
+      e.endpoint = undefined;
       for (const c of await this.containersOf(agentId)) {
-        if (c.running) await this.gracefulClose(agentId, e, c.id);
-        await this.d.docker.remove(c.id, { force: true });
+        try {
+          if (c.running) await this.gracefulClose(agentId, e, c.id);
+        } finally {
+          await this.d.docker.remove(c.id, { force: true });
+        }
       }
       this.dropController(e);
       e.containerId = undefined;
@@ -299,12 +322,14 @@ export class BrowserManager {
     );
   }
 
-  private async runStart(agentId: string, e: Entry): Promise<BrowserEndpoint> {
+  private async runStart(agentId: string, e: Entry, signal: AbortSignal): Promise<BrowserEndpoint> {
     // A start queued behind another one finds it awake.
     if (e.state === "awake" && e.endpoint && e.controller) return e.endpoint;
     this.set(agentId, e, "starting");
     try {
-      return await this.start(agentId, e);
+      if (signal.aborted) throw aborted();
+      // The chain moves on at the abort even if a step never returns; the start itself stops at its next step.
+      return await Promise.race([this.start(agentId, e, signal), untilAborted(signal)]);
     } catch (err) {
       const code = err instanceof BrowserStartError ? err.code : "start_failed";
       if (e.state === "starting") this.set(agentId, e, "unreachable");
@@ -317,9 +342,13 @@ export class BrowserManager {
     }
   }
 
-  private async start(agentId: string, e: Entry): Promise<BrowserEndpoint> {
+  private async start(agentId: string, e: Entry, signal: AbortSignal): Promise<BrowserEndpoint> {
     const { docker, config } = this.d;
+    const step = () => {
+      if (signal.aborted) throw aborted();
+    };
     const agent = await this.d.agentOf(agentId);
+    step();
     if (!agent) throw new BrowserStartError("start_failed", "unknown agent");
     if (!agent.browser.enabled) {
       this.set(agentId, e, "off");
@@ -331,6 +360,7 @@ export class BrowserManager {
       env: this.d.env ?? process.env,
       uid: this.d.uid,
     });
+    step();
     if (!support.ok) {
       this.set(agentId, e, "unsupported", { reason: support.reason });
       throw new BrowserStartError("unsupported", support.reason);
@@ -339,13 +369,15 @@ export class BrowserManager {
     let imageId = await docker.imageId(config.browserImage);
     if (imageId === undefined) {
       this.set(agentId, e, "starting", { pulling: true });
-      await docker.pull(config.browserImage, new AbortController().signal);
+      await docker.pull(config.browserImage, signal);
+      step();
       imageId = await docker.imageId(config.browserImage);
       if (imageId === undefined)
         throw new BrowserStartError("start_failed", "image missing after pull");
       this.set(agentId, e, "starting");
     }
 
+    step();
     await docker.ensureNetwork(BROWSER_NETWORK, { iccOff: true });
 
     const profileDir = browserProfileDir(config.factoryHome, agent.ref);
@@ -369,6 +401,7 @@ export class BrowserManager {
     });
 
     const name = browserContainerName(agent.ref);
+    step();
     let found = await docker.findContainer(name);
     if (found && found.labels[LABEL_BROWSER_OF] !== agentId)
       throw new BrowserStartError("foreign_container", "the container isn't this agent's browser");
@@ -388,16 +421,21 @@ export class BrowserManager {
     } else {
       token = await writeForwarderToken(runDir);
       id = found ? found.id : await docker.create(options);
+      step();
       await docker.start(id);
     }
     e.containerId = id;
 
     const port = await docker.hostPort(id, BROWSER_PORT);
     if (port === undefined) throw new BrowserStartError("start_failed", "no published port");
-    const wsPath = await this.pollVersion(port, token, READY_BOUND_MS);
+    const wsPath = await this.pollVersion(port, token, READY_BOUND_MS, signal);
     const endpoint: BrowserEndpoint = { port, token, wsPath };
 
-    const controller = await this.attach(endpoint, { downloadsDir, log: this.d.log });
+    const controller = await this.attachBounded(endpoint, downloadsDir);
+    if (signal.aborted) {
+      controller.dispose();
+      throw aborted();
+    }
     this.dropController(e);
     e.controller = controller;
     controller.onDrop(() => {
@@ -414,9 +452,15 @@ export class BrowserManager {
   }
 
   /** Polls the forwarder's `/json/version` every 50 ms until it answers; returns the browser's WebSocket path. */
-  private async pollVersion(port: number, token: string, boundMs: number): Promise<string> {
+  private async pollVersion(
+    port: number,
+    token: string,
+    boundMs: number,
+    signal: AbortSignal,
+  ): Promise<string> {
     const started = this.clock.now();
     for (;;) {
+      if (signal.aborted) throw aborted();
       const wsPath = await versionPath(port, token);
       if (wsPath) return wsPath;
       if (this.clock.now() - started >= boundMs)
@@ -452,13 +496,39 @@ export class BrowserManager {
       if (!token || port === undefined) return undefined;
       const wsPath = await versionPath(port, token);
       if (!wsPath) return undefined;
-      return await this.attach(
+      return await this.attachBounded(
         { port, token, wsPath },
-        { downloadsDir: path.join(agent.workdir, "downloads"), log: this.d.log },
+        path.join(agent.workdir, "downloads"),
       );
     } catch {
       return undefined;
     }
+  }
+
+  /** `attach` within ATTACH_BOUND_MS: past it, start_failed, and a late controller is disposed. */
+  private attachBounded(
+    endpoint: BrowserEndpoint,
+    downloadsDir: string,
+  ): Promise<BrowserControllerHandle> {
+    const attaching = this.attach(endpoint, { downloadsDir, log: this.d.log });
+    return new Promise((resolve, reject) => {
+      let late = false;
+      const cancel = this.clock.set(() => {
+        late = true;
+        reject(new BrowserStartError("start_failed", "the controller never attached"));
+      }, ATTACH_BOUND_MS);
+      attaching.then(
+        (c) => {
+          cancel();
+          if (late) c.dispose();
+          else resolve(c);
+        },
+        (err: unknown) => {
+          cancel();
+          reject(err);
+        },
+      );
+    });
   }
 
   private dropController(e: Entry) {
@@ -467,6 +537,16 @@ export class BrowserManager {
     e.endpoint = undefined;
     c?.dispose();
   }
+}
+
+const aborted = () => new BrowserStartError("start_failed", "start aborted");
+
+/** Rejects when the start is aborted (removed, or the server shutting down). */
+function untilAborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted) reject(aborted());
+    else signal.addEventListener("abort", () => reject(aborted()), { once: true });
+  });
 }
 
 /** One `/json/version` through the forwarder: the browser's WebSocket path, or undefined when it isn't up. */
@@ -494,6 +574,7 @@ const attachMinimal: AttachController = (e) =>
     const ws = new WebSocket(`ws://127.0.0.1:${e.port}${e.wsPath}`, {
       headers: { authorization: `Bearer ${e.token}` },
       perMessageDeflate: false,
+      handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
     });
     const drops = new Set<() => void>();
     let ending = false;
@@ -510,7 +591,11 @@ const attachMinimal: AttachController = (e) =>
             ending = true;
             if (ws.readyState !== WebSocket.OPEN) return done();
             ws.on("message", (data) => {
-              if ((JSON.parse(String(data)) as { id?: number }).id === 1) done();
+              try {
+                if ((JSON.parse(String(data)) as { id?: number }).id === 1) done();
+              } catch {
+                // Not JSON: not the answer to Browser.close.
+              }
             });
             ws.once("close", () => done());
             ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));

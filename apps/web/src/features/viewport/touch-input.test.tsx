@@ -285,8 +285,9 @@ test.each(["sleeping", "unreachable", "starting"])(
     serve({ type: "browser", state });
     expect(toggles()).toEqual([]);
     expect(field).not.toHaveFocus();
-    // Hand back stays the primary action.
-    expect(within(strip()).getByRole("button", { name: "Hand back" })).toBeInTheDocument();
+    // Hand back stays the primary action; while the browser starts it is the starting strip's Cancel.
+    const primary = state === "starting" ? "Cancel" : "Hand back";
+    expect(within(strip()).getByRole("button", { name: primary })).toBeInTheDocument();
     serve({ type: "browser", state: "awake" });
     expect(toggles()).toEqual(["Zoom", "Keyboard"]);
   },

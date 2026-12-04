@@ -757,10 +757,34 @@ test("pulling shows 'Downloading the browser (first use)…' with the elapsed ti
   expect(
     within(strip()).getByText("Downloading the browser (first use)… · 1:05"),
   ).toBeInTheDocument();
-  expect(within(frameBox()).getByRole("status")).toHaveTextContent(
-    "Downloading the browser (first use)… · 1:05",
+  // The frame's live region holds the words only: the ticking time sits beside it, never re-announced.
+  expect(within(frameBox()).getByRole("status").textContent).toBe(
+    "Downloading the browser (first use)…",
   );
+  expect(frameBox()).toHaveTextContent("Downloading the browser (first use)… · 1:05");
   expect(buttons()).toEqual(["Cancel"]);
+});
+
+test("a quiet takeover that drives while the browser starts shows the starting strip with Cancel, never the hand-back note", () => {
+  setup(
+    <>
+      <Viewport.Strip />
+      <Viewport.Frame />
+    </>,
+  );
+  browser("sleeping");
+  fireEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  // A hibernated agent has no turn to pause: the takeover drives at once while the browser starts.
+  control({ phase: "driving", driver: { ...me, since: ago(0) }, you: "driver" });
+  browser("starting");
+  expect(within(strip()).getByText("Starting the browser…")).toBeInTheDocument();
+  expect(buttons()).toEqual(["Cancel"]);
+  fireEvent.click(within(strip()).getByRole("button", { name: "Cancel" }));
+  expect(sent().at(-1)).toEqual({ type: "hand_back" });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  // Awake: the driving strip, with Hand back.
+  browser("awake");
+  expect(within(strip()).getByRole("button", { name: "Hand back" })).toBeInTheDocument();
 });
 
 test("viewers of another person's start see their avatar and '<name> is taking over · starting the browser', Take over held", () => {
@@ -919,6 +943,16 @@ test.each([
     name: "error pausing",
     msg: { type: "error", code: "pausing" },
     line: "Dev isn't paused yet, so that input wasn't sent.",
+  },
+  {
+    name: "last_tab",
+    msg: { type: "error", code: "last_tab" },
+    line: "The browser keeps its last tab open.",
+  },
+  {
+    name: "bad_url",
+    msg: { type: "error", code: "bad_url" },
+    line: "Type a web address (http or https)",
   },
   {
     name: "a hand-back",

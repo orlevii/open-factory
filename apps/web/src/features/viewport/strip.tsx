@@ -42,13 +42,18 @@ export type StripVariant =
 
 /** A takeover is starting the browser (browser spec §8.3), in the pausing state's slot: the server says
  *  `starting`, or the takeover is pausing on a browser that isn't up (the server starts it, and says so
- *  next). Once driving (a hibernated agent's quiet takeover, or the driver's Retry) the strip is the
- *  driving one, whose Hand back ends it, and the frame says the browser is starting. */
+ *  next). */
 const startingBrowser = (state: Pick<ViewportState, "phase" | "browser">): boolean =>
   state.phase === "pausing" &&
   (state.browser.state === "starting" ||
     state.browser.state === "sleeping" ||
     state.browser.state === "unreachable");
+
+/** This window's drive is waiting on the browser's start, whatever its phase: a hibernated agent's
+ *  takeover goes straight to `driving` while the browser starts (as does the driver's Retry). The server
+ *  turns a hand_back then into a cancel and drops its note, so the strip offers Cancel, never the note. */
+const drivingStart = (state: Pick<ViewportState, "phase" | "browser">): boolean =>
+  state.browser.state === "starting" || startingBrowser(state);
 
 /** Picks the strip's state from `phase`, `you`, `wasDriving`, who `driver` is (`selfRef`: the signed-in
  *  person) and whether the browser is starting for the takeover. */
@@ -75,7 +80,7 @@ export function stripVariant(
   if (phase === "watching" || !driver) return { kind: "watching" };
   if (you === "driver") {
     // The start's own time, else the takeover's (before the server's `starting` arrives).
-    if (startingBrowser(state))
+    if (drivingStart(state))
       return { kind: "starting", since: state.browser.since ?? driver.since };
     if (phase === "pausing") return { kind: "pausing", since: driver.since };
     return handingBack ? { kind: "hand-back" } : { kind: "driving" };
@@ -130,8 +135,9 @@ export function Strip() {
   const returnFocus = useRef(false);
   const sectionRef = useRef<HTMLElement>(null);
   const driving = state.you === "driver" && state.phase === "driving";
-  // The note closes when the drive ends some other way (idle, the factory, another window).
-  if (handingBack && !driving) setHandingBack(false);
+  // The note closes when the drive ends some other way (idle, the factory, another window), or while the
+  // browser starts (a hand-back then is a cancel, with no note).
+  if (handingBack && (!driving || drivingStart(state))) setHandingBack(false);
   const nextAsked = nextStopAsked(stopAsked, state, liveTasks);
   if (nextAsked !== stopAsked) setStopAsked(nextAsked);
   const noticeId = state.notice?.id;

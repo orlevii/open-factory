@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import { ELAPSED_FROM_MS, minSec, SPINNER_AFTER_MS, useAfter, useNow } from "./clock";
+import { DelayedSpinner, useStartingText } from "./clock";
 import { agentName, type BrowserUnsupported, useViewport } from "./viewport-context";
 
 /**
@@ -35,25 +34,6 @@ function MutedTitle({ children }: { children: ReactNode }) {
 
 function Hint({ children }: { children: ReactNode }) {
   return <p className="text-muted-foreground">{children}</p>;
-}
-
-/** The spinner before a wait's line, only once it has taken 200 ms (each mount starts its own wait). */
-export function DelayedSpinner({ className }: { className?: string }) {
-  const slow = useAfter(SPINNER_AFTER_MS);
-  return slow ? <Spinner size="text" className={className} /> : null;
-}
-
-/** The browser starting, as the strip and the frame both say it: "Starting the browser…", or while the
- *  image downloads "Downloading the browser (first use)…" with its elapsed time; a plain start's time
- *  shows from 10 s (the Long operations rule). `since` is when the start began, on this window's clock. */
-export function useStartingText(since: string | undefined): string {
-  const { state } = useViewport();
-  const now = useNow(1_000);
-  const pulling = state.browser.pulling === true;
-  const elapsed = since ? Math.max(0, now - Date.parse(since)) : 0;
-  const time =
-    pulling || elapsed >= ELAPSED_FROM_MS ? ` · ${minSec(Math.floor(elapsed / 1000))}` : "";
-  return `${pulling ? "Downloading the browser (first use)…" : "Starting the browser…"}${time}`;
 }
 
 /** Before the socket hears the browser's state: "Connecting…", with its spinner after 200 ms. */
@@ -105,12 +85,16 @@ export function SleepingFrame() {
 /** Starting (the agent's start, or a Take over's): muted, with the spinner after 200 ms. */
 export function StartingFrame() {
   const { state } = useViewport();
-  const text = useStartingText(state.browser.since);
+  const { words, time } = useStartingText(state.browser.since);
+  // Only the words are the live region: the elapsed time ticks every second and must not be re-announced.
   return (
     <FrameLines>
-      <p role="status" className="inline-flex items-center gap-2">
+      <p className="inline-flex items-center gap-2">
         <DelayedSpinner />
-        {text}
+        <span>
+          <span role="status">{words}</span>
+          {time}
+        </span>
       </p>
     </FrameLines>
   );

@@ -15,9 +15,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatTime } from "@/features/session/format";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMedia } from "@/lib/breakpoints";
-import { ELAPSED_FROM_MS, minSec, useNow } from "./clock";
+import { DelayedSpinner, ELAPSED_FROM_MS, minSec, useNow, useStartingText } from "./clock";
 import { handBackId, keysHintId } from "./desktop-input";
-import { DelayedSpinner, useStartingText } from "./frame-states";
 import { KeyboardToggle } from "./keyboard-toggle";
 import { useLiveTasks } from "./stop-confirm";
 import {
@@ -279,12 +278,12 @@ export function StripOtherStarting({ driver }: { driver: NonNullable<ViewportSta
  *  "Starting the browser…" (or the image's download) with its elapsed time, and Cancel, which hands back
  *  (→ `cancelled`): a start held by an image pull must never trap the person. */
 export function StripStarting({ since, onCancel }: { since?: string; onCancel(): void }) {
-  const text = useStartingText(since);
+  const { words, time } = useStartingText(since);
   return (
     <>
       <Status>
         <Lead glyph={<DelayedSpinner className="size-3" />}>
-          <span>{text}</span>
+          <span>{`${words}${time}`}</span>
         </Lead>
       </Status>
       <Primary>

@@ -8,7 +8,13 @@ export const BROWSER_PROXY_MSG = {
   port: "Add a port, like :1080",
   userinfo: "Put the username in its own field",
   path: "Remove the path",
+  /** tinyproxy's `upstream` line can't take a bracketed IPv6 host. */
+  ipv6: "IPv6 hosts aren't supported yet",
   username: "No @, :, quotes or spaces",
+  /** On the password field: tinyproxy rejects `upstream http user@host:port` (a username needs a password). */
+  usernameAlone: "Add a password, or remove the username",
+  /** At save, on the password field: the secret it names has a value tinyproxy can't take (spec §8.7). */
+  passwordValue: "This secret has @, quotes or spaces",
 } as const;
 
 export const PROXY_PASSWORD_REFUSED = "The proxy password can't contain @, quotes or spaces";
@@ -17,7 +23,7 @@ export const PROXY_PASSWORD_REFUSED = "The proxy password can't contain @, quote
 export const proxyPasswordValueOk = (value: string): boolean => !/[@"'\s]/.test(value);
 
 export type BrowserProxy = {
-  scheme: "http" | "https" | "socks5";
+  scheme: "http" | "socks5";
   host: string;
   port: number;
   username?: string;
@@ -48,6 +54,7 @@ export function parseProxyServer(
   if (tail !== "" && tail !== "/") return { ok: false, message: BROWSER_PROXY_MSG.path };
   const hp = /^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+):(\d{1,5})$/.exec(authority);
   const port = hp ? Number(hp[2]) : 0;
+  if (hp?.[1]?.startsWith("[")) return { ok: false, message: BROWSER_PROXY_MSG.ipv6 };
   if (!hp || port < 1 || port > 65535) return { ok: false, message: BROWSER_PROXY_MSG.port };
   return { ok: true, scheme, host: hp[1] as string, port };
 }
@@ -68,6 +75,9 @@ export const browserProxySchema = strictObject({
     .optional(),
   /** The NAME of a secret holding the password. */
   password: secretKeySchema.optional(),
+}).superRefine((p, ctx) => {
+  if (p.username !== undefined && p.password === undefined)
+    ctx.addIssue({ code: "custom", path: ["password"], message: BROWSER_PROXY_MSG.usernameAlone });
 });
 export type BrowserProxyYaml = z.input<typeof browserProxySchema>;
 
@@ -103,7 +113,7 @@ export const browserConfigSchema = z.object({
   enabled: z.boolean(),
   proxy: z
     .object({
-      scheme: z.enum(["http", "https", "socks5"]),
+      scheme: z.enum(["http", "socks5"]),
       host: z.string(),
       port: z.number().int().min(1).max(65535),
       username: z.string().optional(),

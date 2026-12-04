@@ -220,7 +220,25 @@ test("a failing addNotice at the launch never blocks it", async () => {
   expect(driver.last.sent[0]?.map((m) => m.kind)).toEqual(["message"]);
 });
 
-test.each(["browser_tool_missing", "browser_unsupported"] as const)(
+test("a browser start that failed on the proxy queues browser_start_failed: passive, one per type, and it rides along with the next message", async () => {
+  await make();
+  await rt.browserStartFailed("proxy_password_refused");
+  await rt.browserStartFailed("proxy_password_refused");
+  await rt.settled();
+  expect(rt.hasDeliverable()).toBe(false); // wakes nothing by itself
+  expect(driver.starts).toHaveLength(0);
+  await send("hello");
+  const sent = (driver.last.sent[0] ?? []).filter((m) => m.kind === "system");
+  expect(sent.map((m) => m.body)).toEqual([notices.browserStartFailed("proxy_password_refused")]);
+  expect(notices.browserStartFailed("proxy_password_refused")).toBe(
+    "Your built-in browser couldn't start: its proxy password can't contain @, quotes or spaces. A human can fix it in your Browser setting.",
+  );
+  expect(notices.browserStartFailed("proxy_secret_missing")).toBe(
+    "Your built-in browser couldn't start: the secret its proxy password names is missing. A human can fix it in your Browser setting.",
+  );
+});
+
+test.each(["browser_tool_missing", "browser_unsupported", "browser_start_failed"] as const)(
   "a queued %s never wakes the agent at boot",
   async (notice) => {
     await store.createNotice({ toAgentId: id, notice, body: "x" });

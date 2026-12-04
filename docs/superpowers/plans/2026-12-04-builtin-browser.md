@@ -60,7 +60,7 @@
 
 ## Review Focus
 
-1. **A browser that dies mid-drive** (Chromium crashes, or the agent closes the last tab) must show the driven-with-no-source state, keep Hand back working, and never wedge `ViewportSessions`. → Task 4.4, test "a controller drop while driving sends browser{unreachable} and Hand back still ends the takeover".
+1. **A browser that dies mid-drive** (Chromium crashes, or the agent closes the last tab) must show the driven-with-no-source state, keep Hand back working, and never wedge `ViewportSessions`. A drop whose container exited reads `sleeping`, one whose container still runs `unreachable` (spec §4.1). → Task 4.4, test "a controller drop while driving sends browser{unreachable} and Hand back still ends the takeover" (the container still running).
 2. **Two starts racing.** The agent's relay connect and a person's Take over arrive within the same second on a sleeping browser: one container start, both get the same endpoint, no "container name in use" error. → Task 2.4, test "concurrent ensureAwake from the relay and a takeover start one container".
 3. **A server restart while a handoff request is open:** the browser keeps running, the controller reattaches lazily, and the view shows Awake (not Sleeping) on the first watcher. → Task 2.6, test "boot keeps an open-request agent's running browser and the first viewer attaches".
 4. **A hostile page URL or title** (bidi overrides, 10 000-character titles, `javascript:` hrefs from redirects) reaching the tab row and the address bar. → Task 4.3 (server caps), test "tabs cuts url and title to the caps and drops entries past 50"; Task 4.7 (web), test "a title with RLO renders inside a bidi isolate and the host is shown as xn--".
@@ -103,7 +103,7 @@ Ships `ghcr.io/orlevii/open-factory/browser:*`, smoke-tested in CI, and agent-br
   2. Start `Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &` and wait until `/tmp/.X11-unix/X99` exists (poll every 50 ms, give up after 5 s with exit 1).
   3. Render the token into `/tmp/nginx.conf` with `sed` from the template, then `nginx -c /tmp/nginx.conf &`.
   4. If `BROWSER_PROXY=1`: `tinyproxy -c /run/browser/proxy.conf` (it daemonises).
-  5. `exec chromium --user-data-dir=/profile --remote-debugging-port=9222 --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 --start-maximized --restore-last-session --lang="${LANG%%.*}"`, adding `--proxy-server=http://127.0.0.1:8118 --force-webrtc-ip-handling-policy=disable_non_proxied_udp` when `BROWSER_PROXY=1`.
+  5. `exec chromium --user-data-dir=/profile --remote-debugging-port=9222 --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 --start-maximized --restore-last-session --lang="${LANG%%.*}"`, adding `--proxy-server=http://127.0.0.1:8118 --webrtc-ip-handling-policy=disable_non_proxied_udp` when `BROWSER_PROXY=1`.
   - The token never goes on a command line: `sed` reads it from the file, through a variable.
 - [ ] **Step 5: Write `nginx.conf.template`** from the probe (spec §6.3):
   - `daemon off` is not used (nginx backgrounds itself);
@@ -354,7 +354,7 @@ export class BrowserController {
 - [ ] **Step 1: Write the failing tests** (fake CDP):
   - "attach sets Browser.setDownloadBehavior allow with the agent's downloads path";
   - "send refuses Runtime.enable, Console.enable, Log.enable and Debugger.enable without writing to the socket";
-  - "a dropped connection fires onDrop; BrowserManager then reports unreachable and closes the agent's relay sockets, and reconnects only on the next ensureAwake" (T15; no retry loop: assert no second connect within 30 s of fake time).
+  - "a dropped connection fires onDrop; BrowserManager then closes the agent's relay sockets, reports unreachable while the container runs, and reconnects only on the next ensureAwake" (T15; no retry loop: assert no second connect within 30 s of fake time). With the container exited, the drop reads `sleeping` (spec §4.1, Task 3.1b).
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.** `CdpClient` keys request ids per connection, keeps the text frame flag, and sets `perMessageDeflate: false`.
 - [ ] **Step 4: Run.** Expected: PASS.
@@ -700,7 +700,7 @@ export class PageRead {               // isolated world per frame, cached by fra
   - "paste runs one Input.insertText and the text is in no log line";
   - "a key with modifiers carries the bitmask on every Input.dispatchKeyEvent";
   - "mouse x/y in frame px map to CSS px through the frame metadata";
-  - "a controller drop while driving sends browser{unreachable} and Hand back still ends the takeover" (Review Focus 1);
+  - "a controller drop while driving sends browser{unreachable} and Hand back still ends the takeover" (Review Focus 1; the container still running);
   - "the route 404s for an agent with the Browser setting off".
 - [ ] **Step 2: Run, implement, run.** Expected: FAIL, then PASS.
 - [ ] **Step 3: Verify item (§8.4 shortcuts, design N7)** in `browser.int.test.ts`: dispatch ⌘T, ⌘W, ⌘N, Ctrl+Tab and F6 through `Input.dispatchKeyEvent` and assert the page target count and the active tab don't change. Any that act on Chromium's UI go into a client-side drop list in Task 4.8 (`DROPPED_SHORTCUTS`); record which in spec §8.4.

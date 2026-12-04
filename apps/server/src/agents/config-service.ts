@@ -4,7 +4,9 @@ import {
   type Actor,
   type AgentConfigFile,
   type AgentConfigResponse,
+  BROWSER_PROXY_MSG,
   type CapabilityView,
+  type ConfigDoc,
   type ConfigureAgentBody,
   type ConfigureAgentResponse,
   canonicalJson,
@@ -12,10 +14,12 @@ import {
   describeChanges,
   IDENTITY_NOT_SAVED,
   type IdentityChanges,
+  PROXY_PASSWORD_REFUSED,
   type ProfileIssue,
   touchesLocalRuntime,
 } from "@open-factory/shared";
 import { and, asc, eq } from "drizzle-orm";
+import { proxyPasswordProblem } from "../browser/proxy-conf.ts";
 import { ApiError } from "../errors.ts";
 import { effortLookupFor } from "../harnesses/efforts.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
@@ -143,8 +147,22 @@ export class ConfigService {
       log: Pick<RuntimeLog, "error">;
       /** Judges an effort against the model (spec §13.6); without it no effort is checked. */
       harnesses?: Pick<HarnessRegistry, "get">;
+      /** A secret's value by key, for the proxy password's value rule (browser spec §9); without it none is checked. */
+      secretValue?: (key: string) => Promise<string | undefined>;
     },
   ) {}
+
+  /**
+   * Browser spec §9, §10: an issue on `browser.proxy.password` when the secret it names has a value tinyproxy can't
+   * take (`proxyPasswordProblem`); null otherwise (no proxy password, no such secret, or a fine value). Never the value.
+   */
+  private async proxyPasswordIssue(doc: ConfigDoc, message: string): Promise<ProfileIssue | null> {
+    const key = proxyPasswordKey(doc);
+    if (key === undefined || !this.d.secretValue) return null;
+    const value = await this.d.secretValue(key).catch(() => undefined);
+    if (value === undefined || !proxyPasswordProblem(value)) return null;
+    return { severity: "error", file: "agent.yaml", path: "browser.proxy.password", message };
+  }
 
   private async rowByRef(ref: string): Promise<AgentRecord> {
     const row = await agentRowByRef(this.d.db, ref);
@@ -227,9 +245,11 @@ export class ConfigService {
           mcpServers: current.capabilities.mcpServers,
         }) ?? [])
       : [];
+    // A secret rotated to a value the proxy can't take since the save: the next browser start fails (spec §10).
+    const proxyIssue = await this.proxyPasswordIssue(parsed.doc, PROXY_PASSWORD_REFUSED);
     const config: AgentConfigResponse = {
       files,
-      issues: [...issues, ...harnessIssues],
+      issues: [...issues, ...harnessIssues, ...(proxyIssue ? [proxyIssue] : [])],
       effective: current
         ? {
             values: {
@@ -529,6 +549,16 @@ export class ConfigService {
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
       acknowledgedRisk,
     });
+    // Spec §8.7: a changed Browser setting's proxy password is resolved now, so a value the proxy can't take is refused
+    // at save on that field. An unrelated save isn't refused for a secret rotated since (getConfig shows that one).
+    if (
+      !issues.length &&
+      canonicalJson(beforeDoc?.yaml.browser ?? null) !==
+        canonicalJson(after.doc.yaml.browser ?? null)
+    ) {
+      const p = await this.proxyPasswordIssue(after.doc, BROWSER_PROXY_MSG.passwordValue);
+      if (p) issues.push(p);
+    }
     if (issues.length) throw invalid(issues);
     return { row, changes };
   }
@@ -551,6 +581,14 @@ export class ConfigService {
       : { changes: [], restartChecked: false };
     return { files, ...applied };
   }
+}
+
+/** The secret key `browser.proxy.password` names in a doc's yaml, read leniently; undefined when none. */
+function proxyPasswordKey(doc: ConfigDoc): string | undefined {
+  const b = doc.yaml.browser;
+  const p = b && typeof b === "object" ? (b as { proxy?: unknown }).proxy : undefined;
+  const pw = p && typeof p === "object" ? (p as { password?: unknown }).password : undefined;
+  return typeof pw === "string" ? pw : undefined;
 }
 
 const invalid = (issues: ProfileIssue[]) =>

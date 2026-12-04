@@ -28,6 +28,18 @@ let cfg: ConfigService;
 let runtimes: AgentRuntimes;
 let driver: FakeDriver;
 let credentialId = "";
+/** The browser manager's hooks as the runtimes call them (browser spec §4.6). */
+const browserCalls: unknown[][] = [];
+const browser = {
+  reevaluate: async (id: string) => void browserCalls.push(["reevaluate", id]),
+  remove: async (id: string, why: string) => void browserCalls.push(["remove", id, why]),
+  sleep: async (id: string, why: string) => {
+    browserCalls.push(["sleep", id, why]);
+    return true;
+  },
+  cut: (id: string) => void browserCalls.push(["cut", id]),
+  restore: (id: string) => void browserCalls.push(["restore", id]),
+};
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 
 const rowOf = async (handle: string) => {
@@ -65,6 +77,7 @@ beforeAll(async () => {
     log: silentLog,
     forward: noForward,
     configs: { runtimeOf: async () => "local" },
+    browser,
   });
   // The identity half's runtime port, through the same runtimes.
   h.runtimes.get.mockImplementation(((id: string) => runtimes.get(id)) as never);
@@ -302,4 +315,54 @@ test("a manage_org agent's credential change (an agent actor through the config 
   const events = await new EventStore(h.db).after(id, 0, 1000);
   const lines = events.flatMap((e) => (e.event.type === "config_changed" ? [e.event.changes] : []));
   expect(lines).toEqual([["credential: work → away"]]);
+});
+
+// ---------- Browser spec §4.6, §9: the setting turned off with no process removes the container at once ----------
+
+/** Saves agent.yaml with `edit` applied, as a human. */
+async function saveYaml(handle: string, edit: (yaml: string) => string) {
+  const { ref } = await rowOf(handle);
+  const yaml = readFileSync(path.join(h.configDir(ref), "agent.yaml"), "utf8");
+  await cfg.configure(
+    ref,
+    {
+      files: {
+        "agent.yaml": {
+          content: edit(yaml),
+          baseHash: (await h.configs.read(ref))["agent.yaml"].hash,
+        },
+      },
+    },
+    human,
+  );
+}
+
+/** Waits for the scheduled hooks a save pushed (never awaited by `configure`). */
+async function settledHooks(id: string) {
+  await new Promise((r) => setTimeout(r, 20));
+  await (await runtimes.get(id))?.settled();
+  await new Promise((r) => setTimeout(r, 0));
+}
+
+test("turning the Browser setting off for an agent that never ran since boot removes its container at once", async () => {
+  await h.svc.create({ profile: "tpl", handle: "eve", reportsTo: "or", credential: "work" }, human);
+  const { id } = await rowOf("eve");
+  await saveYaml("eve", (y) => `${y}browser:\n  enabled: true\n`);
+  await settledHooks(id);
+  expect(browserCalls.filter((c) => c[1] === id && c[0] === "remove")).toEqual([]);
+  // No process, and the runtime never saw the setting on (unknown counts as on).
+  expect((await runtimes.get(id))?.hasProcess() ?? false).toBe(false);
+
+  await saveYaml("eve", (y) => y.replace("enabled: true", "enabled: false"));
+  await settledHooks(id);
+  expect(browserCalls).toContainEqual(["remove", id, "setting_off"]);
+});
+
+test("a save that leaves the Browser setting off, or changes something else, removes nothing", async () => {
+  await h.svc.create({ profile: "tpl", handle: "fay", reportsTo: "or", credential: "work" }, human);
+  const { id } = await rowOf("fay");
+  await saveYaml("fay", (y) => `${y}model: opus\n`);
+  await saveYaml("fay", (y) => `${y}browser:\n  enabled: false\n`);
+  await settledHooks(id);
+  expect(browserCalls.filter((c) => c[1] === id && c[0] === "remove")).toEqual([]);
 });

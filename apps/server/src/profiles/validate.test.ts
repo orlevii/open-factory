@@ -546,6 +546,30 @@ describe("secrets: ENV: key assignments on profile.yaml", () => {
     expect(await at("scan")).toEqual([["warning", "profile.secrets.NPM_TOKEN", "No such secret."]]);
   });
 
+  test("the browser's proxy password names a secret: write errors, scan warns, the same constant", async () => {
+    const dir = dirWith({
+      ...base,
+      "profile.yaml":
+        "harness: claude\ndescription: Leads.\ndisplay_name: X\nbrowser:\n  enabled: true\n  proxy:\n    server: socks5://p.example.com:1080\n    password: nope\n",
+    });
+    const at = (mode: SecretCheck) =>
+      validateProfile(dir, "tech-lead", { ...ctx, mode }).then((r) =>
+        r.issues.map((i) => [i.severity, i.path, i.message]),
+      );
+    expect(await at("write")).toEqual([
+      ["error", "profile.browser.proxy.password", "No such secret."],
+    ]);
+    expect(await at("scan")).toEqual([
+      ["warning", "profile.browser.proxy.password", "No such secret."],
+    ]);
+    const known = dirWith({
+      ...base,
+      "profile.yaml":
+        "harness: claude\ndescription: Leads.\ndisplay_name: X\nbrowser:\n  enabled: true\n  proxy:\n    server: socks5://p.example.com:1080\n    password: github-token\n",
+    });
+    expect((await validateProfile(known, "tech-lead", ctx)).issues).toEqual([]);
+  });
+
   test("the same name in env and secrets is the in-layer constant", async () => {
     const r = await validateProfile(
       dirWith({

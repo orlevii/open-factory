@@ -31,6 +31,7 @@ import {
   type HandoffLive,
   type HarnessEvent,
   type HarnessId,
+  isBrowserProxyChange,
   type LiveCron as LiveCronView,
   type LiveFrame,
   type MessageKind,
@@ -43,7 +44,11 @@ import {
   taskKey,
 } from "@open-factory/shared";
 import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
-import { type BrowserPort, browserErrorCode } from "../browser/manager.ts";
+import {
+  type BrowserPort,
+  type BrowserStartProblem,
+  browserErrorCode,
+} from "../browser/manager.ts";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
@@ -336,7 +341,8 @@ const isPassive = (e: Entry): boolean =>
         e.row.notice === "report_config_changed" ||
         e.row.notice === "viewport_tasks_stopped" ||
         e.row.notice === "browser_tool_missing" ||
-        e.row.notice === "browser_unsupported")));
+        e.row.notice === "browser_unsupported" ||
+        e.row.notice === "browser_start_failed")));
 const kindOf = (row: MessageRow): MessageKind => row.kind as MessageKind;
 const byCreated = (a: MessageEntry, b: MessageEntry) =>
   a.row.createdAt.getTime() - b.row.createdAt.getTime() || a.row.id.localeCompare(b.row.id);
@@ -708,8 +714,8 @@ export class AgentRuntime {
   private otherRestartCause = false;
   /**
    * Browser spec §4.6, §9: the Browser setting as this runtime last saw it (a start's config, or a config change read
-   * while nothing runs); undefined before either. Turning it off removes the container: at the config restart that
-   * applies it, or at once when no process runs.
+   * while nothing runs); undefined before either (read as on). Turning it off removes the container: at the config
+   * restart that applies it, or at once when no process runs (`ConfigChanges` asks for that even then).
    */
   private browserLastOn: boolean | undefined;
   /**
@@ -1198,6 +1204,17 @@ export class AgentRuntime {
       if (!row) return;
       this.placeNotice(entryOf(row).row);
       this.publishQueue();
+    });
+  }
+
+  /**
+   * Browser spec §10: a browser start failed on the agent's proxy (a refused or missing password). One passive
+   * `browser_start_failed` notice, refreshed by a later failure; it wakes nothing. Never for a terminated agent.
+   */
+  browserStartFailed(problem: BrowserStartProblem): Promise<void> {
+    return this.run(async () => {
+      if (this.terminationCommitted) return;
+      await this.addNotice("browser_start_failed", notices.browserStartFailed(problem));
     });
   }
 
@@ -1996,7 +2013,10 @@ export class AgentRuntime {
    * A browser hook that may touch Docker (browser spec §4): fire and forget, so no job of this agent waits on it. A
    * failure is logged with the agent and its code only (never a message that could carry a path or a token).
    */
-  private browserHook(what: "reevaluate" | "remove", fn: (b: BrowserPort) => Promise<void>) {
+  private browserHook(
+    what: "reevaluate" | "remove" | "sleep",
+    fn: (b: BrowserPort) => Promise<void>,
+  ) {
     const b = this.d.browser;
     if (!b) return;
     const failed = (err: unknown) =>
@@ -2157,6 +2177,8 @@ export class AgentRuntime {
       changes?: string[];
       wake?: boolean;
       current?: () => Promise<ConfigSnapshot | undefined>;
+      /** The browser's proxy changed (browser spec §9): with no process, the browser sleeps now. */
+      browserProxyChanged?: boolean;
     } = {},
   ): Promise<void> {
     await this.run(async () => {
@@ -2194,9 +2216,16 @@ export class AgentRuntime {
         // Still waiting (busy): leave a timeline row, once per pending restart, so the wait is visible everywhere.
         if (this.restartPending && this.pendingChanges.has(CREDENTIAL_CHANGED) && !this.stopping)
           await this.noteCredentialPending();
-      } else if (now && browserWasOn && !this.browserLastOn && !this.terminated) {
-        // No process to restart (asleep, or already going away): the setting off applies now (spec §4.6).
+      } else if (now && browserWasOn !== false && !this.browserLastOn && !this.terminated) {
+        // No process to restart (asleep, or already going away): the setting off applies now (spec §4.6). Unknown (no
+        // start or config read since boot) counts as on: removing a browser that has no container only sets it off.
+        // The setting off wins over a takeover or an open request by design, as at boot reconcile.
         this.browserHook("remove", (b) => b.remove(this.agent.id, "setting_off"));
+      } else if (opts.browserProxyChanged && this.browserLastOn !== false && !this.terminated) {
+        // A proxy change with no process (spec §9): the browser may still run on the old proxy (a person's hold kept
+        // it up), so it sleeps now; refused by that hold, the manager runs it when the hold clears, even if the agent
+        // has woken by then. The next start rewrites proxy.conf.
+        this.browserHook("sleep", async (b) => void (await b.sleep(this.agent.id, "config")));
       }
       this.publishStatus();
     });
@@ -4543,6 +4572,7 @@ export class AgentRuntime {
     this.pendingWake = false;
     const credentialApplied = this.pendingChanges.has(CREDENTIAL_CHANGED);
     const browserTurnedOff = this.configChanges.includes(BROWSER_TURNED_OFF);
+    const browserProxyChanged = this.configChanges.some(isBrowserProxyChange);
     this.credentialPendingNoted = false;
     this.pendingChanges.clear();
     this.configChanges = [];
@@ -4550,8 +4580,14 @@ export class AgentRuntime {
     this.stopCronsPending = undefined; // the crons die with the process anyway (S9 §10.3)
     // Browser spec §4.6: the config restart applying the setting turned off removes the container (graceful close
     // first). An ended agent's own remove (`ended`) is the archive's and terminate's.
+    // The setting off wins over a takeover or an open request by design, as at boot reconcile.
     if (browserTurnedOff && !terminating)
       this.browserHook("remove", (b) => b.remove(this.agent.id, "setting_off"));
+    // Spec §9: a proxy change sleeps it gracefully (asked here, ahead of any start the exit leads to): the next start
+    // rewrites proxy.conf, and a new proxy type recreates the container through the spec hash. Refused while a person
+    // holds the browser, the manager runs it when the hold clears.
+    else if (browserProxyChanged && !terminating)
+      this.browserHook("sleep", async (b) => void (await b.sleep(this.agent.id, "config")));
     const attemptOwed = this.attemptOwedAtExit; // only this process's exit honours it
     this.attemptOwedAtExit = undefined;
     if (this.escalationTimer) clearTimeout(this.escalationTimer);

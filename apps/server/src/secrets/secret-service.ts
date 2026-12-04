@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
-import type { SecretSummary } from "@open-factory/shared";
+import type { AgentYaml, SecretSummary } from "@open-factory/shared";
 import { eq, sql } from "drizzle-orm";
 import type { ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
@@ -12,6 +12,21 @@ import type { KitIndex } from "../kits/kit-index.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
 
 const aad = (id: string) => `secrets:${id}`;
+
+/** The secrets an agent.yaml names: its `secrets:` map and the browser's proxy password (browser spec §10). */
+const keysOf = (y: AgentYaml): string[] => [
+  ...Object.values(y.secrets),
+  ...(y.browser?.proxy?.password !== undefined ? [y.browser.proxy.password] : []),
+];
+
+/**
+ * A secret's value by key, for the factory's own use (the browser's proxy password, written only to proxy.conf);
+ * undefined when there is no such secret. Never log it.
+ */
+export async function secretValue(db: Db, vault: Vault, key: string): Promise<string | undefined> {
+  const [row] = await db.select().from(schema.secrets).where(eq(schema.secrets.key, key));
+  return row ? vault.open(row.valueEnc, aad(row.id)) : undefined;
+}
 
 /** Values are write-only: nothing here returns, logs or throws a value. */
 export class SecretService {
@@ -49,15 +64,14 @@ export class SecretService {
   }
 
   /**
-   * The agents using `key`: their own agent.yaml maps an env name to it, or their own `kits:` list (a spawned agent's
+   * The agents using `key`: their own agent.yaml maps an env name to it or names it as the browser's proxy password
+   * (browser spec §10), or their own `kits:` list (a spawned agent's
    * copied one; every agent for `default`) carries a kit in `viaKits`. Archived ones included and marked; one entry
    * per agent however many ways it reaches the key. The one list every restart reads.
    */
   private async usersOf(key: string, viaKits?: string[]): Promise<ConfigUser[]> {
     const carries = carriesAny(viaKits ?? (await this.kitsByKey()).get(key) ?? []);
-    return this.d.readModel.agentsListing(
-      (y) => Object.values(y.secrets).includes(key) || carries(y.kits),
-    );
+    return this.d.readModel.agentsListing((y) => keysOf(y).includes(key) || carries(y.kits));
   }
 
   private live(users: ConfigUser[]) {
@@ -108,7 +122,7 @@ export class SecretService {
     const byKey = new Map<string, ConfigUser[]>();
     for (const a of agents) {
       if (!a.yaml) continue;
-      const keys = new Set(Object.values(a.yaml.secrets));
+      const keys = new Set(keysOf(a.yaml));
       for (const [key, carries] of carriers) if (carries(a.yaml.kits)) keys.add(key);
       for (const key of keys) byKey.set(key, [...(byKey.get(key) ?? []), a]);
     }

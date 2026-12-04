@@ -126,6 +126,8 @@ function world(
   const nextImage = new Map<string, string | undefined>();
   const frames: ServerMessage[] = [];
   const logged: unknown[] = [];
+  /** Every `browserChanged` call (the setting off or a proxy change with no process to restart), as [id, proxyChanged]. */
+  const browserCalls: [string, boolean][] = [];
   /** The agents whose viewport `clearViewport` cleared. */
   const cleared: string[] = [];
   const never = new Promise<void>(() => {});
@@ -179,6 +181,8 @@ function world(
       refOfAgent: async (id: string) => testRef(id),
     },
     runtimes: {
+      browserChanged: async (id: string, _c: unknown, proxyChanged: boolean) =>
+        void browserCalls.push([id, proxyChanged]),
       get: async (id: string) => {
         const rt = runtimes.get(id);
         if (!rt) return undefined;
@@ -239,6 +243,7 @@ function world(
     logged,
     reads,
     cleared,
+    browserCalls,
   };
 }
 
@@ -833,5 +838,68 @@ describe("kitSaved (plan Task 6: kit edits restart carriers, one rule)", () => {
     });
     await new Promise((r) => setImmediate(r));
     expect(w.restarts.map((r) => [r.id, r.wake])).toEqual([[a.id, true]]);
+  });
+});
+
+describe("the Browser setting turned off (spec §4.6)", () => {
+  const on = eff(doc({ browser: { enabled: true } }));
+  const off = eff(doc({ browser: { enabled: false } }));
+
+  test("with no process, it removes the browser now", async () => {
+    const a = row();
+    const w = world({ agents: [a] });
+    w.load(a, false);
+    await w.changes.configSaved(a, human, on, off);
+    await new Promise((r) => setImmediate(r));
+    expect(w.browserCalls).toEqual([[a.id, false]]);
+    expect(w.restarts).toEqual([]);
+  });
+
+  test("with a process and deferRestart, neither: the caller's own restart removes it", async () => {
+    const a = row();
+    const w = world({ agents: [a] });
+    w.load(a, true);
+    const r = await w.changes.configSaved(a, human, on, off, { deferRestart: true });
+    await new Promise((r) => setImmediate(r));
+    expect(r.restartChecked).toBe(true);
+    expect(w.browserCalls).toEqual([]);
+    expect(w.restarts).toEqual([]);
+  });
+
+  test("with a process, the restart check does it, not browserChanged", async () => {
+    const a = row();
+    const w = world({ agents: [a] });
+    w.load(a, true);
+    await w.changes.configSaved(a, human, on, off);
+    await new Promise((r) => setImmediate(r));
+    expect(w.browserCalls).toEqual([]);
+    expect(w.restarts.map((x) => x.id)).toEqual([a.id]);
+  });
+
+  test("a proxy change with no process sleeps the browser now (a person's hold makes it owed)", async () => {
+    const a = row();
+    const w = world({ agents: [a] });
+    w.load(a, false);
+    const proxied = eff(
+      doc({ browser: { enabled: true, proxy: { server: "socks5://10.0.0.1:1080" } } }),
+    );
+    await w.changes.configSaved(a, human, on, proxied);
+    await new Promise((r) => setImmediate(r));
+    expect(w.browserCalls).toEqual([[a.id, true]]);
+    expect(w.restarts).toEqual([]);
+  });
+
+  test("a change that is neither the setting off nor the proxy's, with no process, calls nothing", async () => {
+    const a = row();
+    const w = world({ agents: [a] });
+    w.load(a, false);
+    await w.changes.configSaved(
+      a,
+      human,
+      on,
+      eff(doc({ browser: { enabled: true }, model: "opus" })),
+    );
+    await new Promise((r) => setImmediate(r));
+    expect(w.browserCalls).toEqual([]);
   });
 });

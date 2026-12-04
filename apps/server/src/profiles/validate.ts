@@ -171,6 +171,14 @@ export async function validateEffective(
       else if (!ctx.secrets.has(key))
         t(ctx.mode === "write" ? "error" : "warning", ["secrets", name], MSG.noSuchSecret);
     }
+    // The browser's proxy password names a secret too (browser spec §9): the same rule and constant.
+    const proxyPassword = config.browser?.proxy?.password;
+    if (proxyPassword !== undefined && !ctx.secrets.has(proxyPassword))
+      t(
+        ctx.mode === "write" ? "error" : "warning",
+        ["browser", "proxy", "password"],
+        MSG.noSuchSecret,
+      );
     // A credential of the profile's own harness (spec §8); constant messages, like a secret key. A deleted one warns
     // at the scan, like a deleted secret.
     if (config.credential !== undefined) {

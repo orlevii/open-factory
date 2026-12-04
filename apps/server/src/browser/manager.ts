@@ -7,8 +7,15 @@ import type { ContainerInfo, DockerClient } from "../runtime/docker/client.ts";
 import { LABEL_SPEC_HASH } from "../runtime/docker/containers.ts";
 import type { SessionClock } from "../viewports/sessions.ts";
 import { browserProfileDir, browserRunDir } from "../workspace/paths.ts";
+import { fetchJsonVersion } from "./cdp-client.ts";
 import { BrowserController } from "./controller.ts";
 import { readForwarderToken, writeForwarderToken } from "./forwarder-token.ts";
+import {
+  proxyPasswordProblem,
+  removeProxyConf,
+  renderProxyConf,
+  writeProxyConf,
+} from "./proxy-conf.ts";
 import {
   BROWSER_NETWORK,
   BROWSER_PORT,
@@ -35,7 +42,9 @@ export type SleepReason =
   | "takeover_ended"
   | "request_resolved"
   | "shutdown"
-  | "boot";
+  | "boot"
+  /** A proxy change at the config restart (spec §9): the agent's restarting process doesn't hold it up. */
+  | "config";
 export type RemoveReason = "ended" | "setting_off" | "boot";
 export interface BrowserHolds {
   agentAwake(agentId: string): boolean;
@@ -44,11 +53,16 @@ export interface BrowserHolds {
 }
 export type BrowserChange = { state: BrowserState; pulling?: true; reason?: Unsupported };
 /** What the agent runtime calls (Task 2.6): reevaluate and remove fire and forget; cut and restore in memory. */
-export type BrowserPort = Pick<BrowserManager, "reevaluate" | "remove" | "cut" | "restore">;
+export type BrowserPort = Pick<
+  BrowserManager,
+  "reevaluate" | "remove" | "sleep" | "cut" | "restore"
+>;
+/** Why a start failed on the agent's proxy (spec §10): the agent gets a `browser_start_failed` notice naming it. */
+export type BrowserStartProblem = "proxy_password_refused" | "proxy_secret_missing";
 
 export type AttachController = (
   e: BrowserEndpoint,
-  o: { downloadsDir: string; log: FastifyBaseLogger },
+  o: { downloadsDir: string; log: FastifyBaseLogger; agent?: string; closeOnly?: boolean },
 ) => Promise<BrowserController>;
 
 export type BrowserStartErrorCode =
@@ -84,6 +98,8 @@ const READY_BOUND_MS = 30_000;
 const ATTACH_BOUND_MS = 10_000;
 /** Spec §4.3: the graceful close waits this long for the container to exit by itself. */
 const CLOSE_WAIT_MS = 5000;
+/** Spec §4.1: after a controller drop, how long the container gets to show it exited (sleeping) or not (unreachable). */
+const DROP_WAIT_MS = 2000;
 /** `docker stop`'s grace before SIGKILL. */
 const STOP_SECONDS = 10;
 const LANG = "en-US.UTF-8";
@@ -111,6 +127,14 @@ type Entry = {
   cut: boolean;
   /** Starts, sleeps and removes run one at a time per agent, in call order. */
   chain: Promise<unknown>;
+  /** Bumped by every start and attach, and by every sleep and remove as it begins and ends: a drop's late check never overwrites what they decided. */
+  epoch: number;
+  /**
+   * A proxy change's sleep (`sleep("config")`) refused by a person's hold: the browser still runs on the old proxy, so
+   * the sleep runs when the holds clear (`reevaluate`). Cleared by any sleep that closes it, a remove, or a start that
+   * writes proxy.conf afresh.
+   */
+  configSleepOwed?: true;
 };
 
 export type BrowserManagerDeps = {
@@ -122,7 +146,10 @@ export type BrowserManagerDeps = {
   agentOf(
     agentId: string,
   ): Promise<{ ref: string; workdir: string; browser: BrowserConfig } | undefined>;
+  /** A secret's value by key (the proxy password, spec §10); undefined when there is none. Never logged. */
   secrets: { valueOf(name: string): Promise<string | undefined> };
+  /** A start failed on the agent's proxy: the runtime queues the passive notice (spec §10). */
+  onStartProblem?(agentId: string, problem: BrowserStartProblem): void;
   log: FastifyBaseLogger;
   clock?: SessionClock;
   startBoundMs?: number;
@@ -159,6 +186,7 @@ export class BrowserManager {
     if (e.state === "awake" && e.endpoint && e.controller && !e.start)
       return Promise.resolve(e.endpoint);
     if (!e.start) {
+      e.epoch++;
       this.set(agentId, e, "starting");
       const ac = new AbortController();
       const p = this.serial(e, () => this.runStart(agentId, e, ac.signal));
@@ -189,6 +217,7 @@ export class BrowserManager {
       );
     const ac = new AbortController();
     e.abort = ac;
+    e.epoch++;
     const p = this.serial(e, async () => {
       if (e.state === "awake" && e.controller) return e.controller;
       if (!(await this.containersOf(agentId)).some((c) => c.running)) return undefined;
@@ -222,6 +251,11 @@ export class BrowserManager {
    */
   async reevaluate(agentId: string): Promise<void> {
     const e = this.entry(agentId);
+    // A proxy change a takeover or an open request held off: the agent's own hold doesn't keep the old proxy.
+    if (e.configSleepOwed && !this.heldByPeople(agentId)) {
+      await this.sleep(agentId, "config");
+      return;
+    }
     if (this.held(agentId)) return;
     if (!e.start && (e.state === "off" || e.state === "unsupported")) return;
     await this.sleep(agentId, "hibernated");
@@ -236,25 +270,36 @@ export class BrowserManager {
     const e = this.entry(agentId);
     if (why === "shutdown" || why === "boot") e.abort?.abort();
     return this.serial(e, async () => {
-      if (why !== "shutdown" && why !== "boot" && this.held(agentId)) return false;
+      if (why === "config" && this.heldByPeople(agentId)) {
+        e.configSleepOwed = true;
+        return false;
+      }
+      if (why !== "config" && why !== "shutdown" && why !== "boot" && this.held(agentId))
+        return false;
+      e.configSleepOwed = undefined;
+      e.epoch++;
       // Closing from here on: an ensureAwake now waits for a fresh start instead of getting the dying endpoint.
       e.endpoint = undefined;
       for (const c of await this.containersOf(agentId))
         if (c.running) await this.gracefulClose(agentId, e, c.id);
       this.dropController(e);
+      // Again at the end: a drop that landed during the close never decides over it.
+      e.epoch++;
       if (e.state !== "off" && e.state !== "unsupported") this.set(agentId, e, "sleeping");
       return true;
     });
   }
 
   /**
-   * Terminate, archive or the setting turned off: graceful close, then remove the container. The profile stays. A start
-   * in flight is aborted, not waited for.
+   * Terminate, archive or the setting turned off: graceful close, then remove the container and proxy.conf. The profile
+   * stays. A start in flight is aborted, not waited for.
    */
   remove(agentId: string, why: RemoveReason): Promise<void> {
     const e = this.entry(agentId);
+    e.epoch++;
     e.abort?.abort();
     return this.serial(e, async () => {
+      e.configSleepOwed = undefined;
       e.endpoint = undefined;
       for (const c of await this.containersOf(agentId)) {
         try {
@@ -265,13 +310,34 @@ export class BrowserManager {
       }
       this.dropController(e);
       e.containerId = undefined;
+      await this.dropProxyConf(agentId);
+      // Again at the end: a drop that landed during the close never decides over it.
+      e.epoch++;
       this.set(agentId, e, why === "setting_off" ? "off" : "sleeping");
     });
+  }
+
+  /** A removed browser leaves no proxy password on disk (spec §10). Best effort: never fails the remove. */
+  private async dropProxyConf(agentId: string): Promise<void> {
+    try {
+      const agent = await this.d.agentOf(agentId);
+      if (agent) await removeProxyConf(browserRunDir(this.d.config.factoryHome, agent.ref));
+    } catch (err) {
+      this.d.log.warn(
+        { agent: agentId, code: browserErrorCode(err) },
+        "browser proxy.conf not removed",
+      );
+    }
   }
 
   /** Spec §6.5: new relay upgrades answer 423 until `restore`, and the relay closes the agent's open sockets. */
   cut(agentId: string): void {
     this.entry(agentId).cut = true;
+    this.closeSockets(agentId);
+  }
+
+  /** Tells the cut listeners: the relay closes the agent's open sockets. */
+  private closeSockets(agentId: string): void {
     for (const l of this.cutListeners) {
       try {
         l(agentId);
@@ -297,7 +363,7 @@ export class BrowserManager {
     return () => this.listeners.delete(listener);
   }
 
-  /** Told every cut (the relay closes the agent's sockets). */
+  /** Told every cut and every controller drop (the relay closes the agent's sockets). */
   onCut(listener: (agentId: string) => void): () => void {
     this.cutListeners.add(listener);
     return () => this.cutListeners.delete(listener);
@@ -312,15 +378,20 @@ export class BrowserManager {
   private entry(agentId: string): Entry {
     let e = this.entries.get(agentId);
     if (!e) {
-      e = { state: "sleeping", cut: false, chain: Promise.resolve() };
+      e = { state: "sleeping", cut: false, chain: Promise.resolve(), epoch: 0 };
       this.entries.set(agentId, e);
     }
     return e;
   }
 
   private held(agentId: string): boolean {
+    return this.d.holds.agentAwake(agentId) || this.heldByPeople(agentId);
+  }
+
+  /** A takeover or an open handoff request: a person may be using the browser. */
+  private heldByPeople(agentId: string): boolean {
     const h = this.d.holds;
-    return h.agentAwake(agentId) || h.takenOver(agentId) || h.requestOpen(agentId);
+    return h.takenOver(agentId) || h.requestOpen(agentId);
   }
 
   private serial<T>(e: Entry, fn: () => Promise<T>): Promise<T> {
@@ -458,7 +529,7 @@ export class BrowserManager {
     await mkdir(profileDir, { recursive: true, mode: 0o700 });
     await mkdir(downloadsDir, { recursive: true });
 
-    // proxy.conf and the proxy's type in the spec come with Task 3.3.
+    const proxy = agent.browser.proxy;
     const { options, specHash } = browserCreateOptions({
       ref: agent.ref,
       agentId,
@@ -470,6 +541,7 @@ export class BrowserManager {
       gid: this.d.gid,
       tz: config.factoryTimezone,
       lang: LANG,
+      ...(proxy ? { proxy: { type: proxy.scheme } } : {}),
     });
 
     const name = browserContainerName(agent.ref);
@@ -494,6 +566,10 @@ export class BrowserManager {
       token = await readForwarderToken(runDir);
       if (!token) throw new BrowserStartError("start_failed", "no token for a running browser");
     } else {
+      await this.writeProxy(agentId, runDir, proxy);
+      // A fresh proxy.conf: whatever change a hold put off is applied.
+      e.configSleepOwed = undefined;
+      step();
       token = await writeForwarderToken(runDir);
       // A remove or shutdown that came during the lookup must not leave a container behind.
       step();
@@ -508,7 +584,7 @@ export class BrowserManager {
     const wsPath = await this.pollVersion(port, token, READY_BOUND_MS, signal);
     const endpoint: BrowserEndpoint = { port, token, wsPath };
 
-    const controller = await this.attachBounded(endpoint, downloadsDir);
+    const controller = await this.attachBounded(agentId, endpoint, downloadsDir);
     if (signal.aborted) {
       controller.dispose();
       throw aborted();
@@ -519,13 +595,83 @@ export class BrowserManager {
       if (e.controller !== controller) return;
       e.controller = undefined;
       e.endpoint = undefined;
-      // No background reconnect (T15): the next ensureAwake starts or reattaches.
-      this.set(agentId, e, "unreachable");
-      this.d.log.warn({ agent: agentId, code: "controller_dropped" }, "browser controller dropped");
+      this.closeSockets(agentId);
+      void this.afterDrop(agentId, e, id);
     });
     e.endpoint = endpoint;
     this.set(agentId, e, "awake");
     return endpoint;
+  }
+
+  /**
+   * Spec §10: every start rewrites `proxy.conf` from the secret's value now (a rotation applies here), or removes it
+   * with no proxy. A missing secret or a password tinyproxy can't take fails the start, and the agent is told.
+   */
+  private async writeProxy(
+    agentId: string,
+    runDir: string,
+    proxy: BrowserConfig["proxy"],
+  ): Promise<void> {
+    if (!proxy) return removeProxyConf(runDir);
+    const password =
+      proxy.password !== undefined ? await this.d.secrets.valueOf(proxy.password) : undefined;
+    const problem: BrowserStartProblem | undefined =
+      proxy.password !== undefined && password === undefined
+        ? "proxy_secret_missing"
+        : password !== undefined && proxyPasswordProblem(password)
+          ? "proxy_password_refused"
+          : undefined;
+    if (problem) return this.proxyRefused(agentId, runDir, problem);
+    // The schema refuses a proxy the file can't hold, so a `ProxyConfError` here fails the start like any error (its
+    // message is constant, never a value).
+    const text = renderProxyConf({
+      scheme: proxy.scheme,
+      host: proxy.host,
+      port: proxy.port,
+      ...(proxy.username !== undefined ? { username: proxy.username } : {}),
+      ...(password !== undefined ? { password } : {}),
+    });
+    await writeProxyConf(runDir, text);
+  }
+
+  /** A start that fails on the proxy: the old proxy.conf goes (no old password lingers), and the agent is told. */
+  private async proxyRefused(
+    agentId: string,
+    runDir: string,
+    problem: BrowserStartProblem,
+  ): Promise<never> {
+    await removeProxyConf(runDir);
+    try {
+      this.d.onStartProblem?.(agentId, problem);
+    } catch (err) {
+      this.d.log.error({ agent: agentId, err }, "browser start problem listener failed");
+    }
+    throw new BrowserStartError("start_failed", problem);
+  }
+
+  /**
+   * Spec §4.1: a dropped controller's container exited (the last tab closed, a crash) reads sleeping; still running,
+   * unreachable. No background reconnect (T15): the next ensureAwake starts or reattaches. A start, attach, sleep or
+   * remove since the drop owns the state: the decision waits its turn in the agent's chain (never in the middle of a
+   * close), and those bump the epoch when they begin and when they finish.
+   */
+  private async afterDrop(agentId: string, e: Entry, containerId: string): Promise<void> {
+    const epoch = e.epoch;
+    const r = await this.d.docker.wait(containerId, DROP_WAIT_MS).catch(() => "timeout" as const);
+    await this.serial(e, async () => {
+      if (e.epoch !== epoch || e.start || e.controller) return;
+      if (e.state === "off" || e.state === "unsupported") return;
+      if (r === "exited") {
+        this.set(agentId, e, "sleeping");
+        this.d.log.info({ agent: agentId }, "browser_exited");
+      } else {
+        this.set(agentId, e, "unreachable");
+        this.d.log.warn(
+          { agent: agentId, code: "controller_dropped" },
+          "browser controller dropped",
+        );
+      }
+    });
   }
 
   /** Polls the forwarder's `/json/version` every 50 ms until it answers; returns the browser's WebSocket path. */
@@ -573,9 +719,12 @@ export class BrowserManager {
       if (!token || port === undefined) return undefined;
       const wsPath = await versionPath(port, token);
       if (!wsPath) return undefined;
+      // Connection only: no brand setup step may cost the graceful close (the cookie flush).
       return await this.attachBounded(
+        agentId,
         { port, token, wsPath },
         path.join(agent.workdir, "downloads"),
+        { closeOnly: true },
       );
     } catch {
       return undefined;
@@ -584,10 +733,17 @@ export class BrowserManager {
 
   /** `attach` within ATTACH_BOUND_MS: past it, start_failed, and a late controller is disposed. */
   private attachBounded(
+    agentId: string,
     endpoint: BrowserEndpoint,
     downloadsDir: string,
+    o: { closeOnly?: boolean } = {},
   ): Promise<BrowserController> {
-    const attaching = this.attach(endpoint, { downloadsDir, log: this.d.log });
+    const attaching = this.attach(endpoint, {
+      downloadsDir,
+      log: this.d.log,
+      agent: agentId,
+      ...(o.closeOnly ? { closeOnly: true } : {}),
+    });
     return new Promise((resolve, reject) => {
       let late = false;
       const cancel = this.clock.set(() => {
@@ -632,15 +788,7 @@ function untilAborted(signal: AbortSignal): Promise<never> {
 /** One `/json/version` through the forwarder: the browser's WebSocket path, or undefined when it isn't up. */
 async function versionPath(port: number, token: string): Promise<string | undefined> {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(1000),
-    });
-    if (!res.ok) {
-      await res.body?.cancel();
-      return undefined;
-    }
-    const body = (await res.json()) as { webSocketDebuggerUrl?: unknown };
+    const body = await fetchJsonVersion(port, token, 1000);
     if (typeof body.webSocketDebuggerUrl !== "string") return undefined;
     return new URL(body.webSocketDebuggerUrl).pathname;
   } catch {

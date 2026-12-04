@@ -122,7 +122,7 @@ A separate image with its own Dockerfile (D-T3). It is **not** built `FROM` `bas
      - `--window-position=0,0 --window-size=1280,800 --start-maximized`;
      - `--restore-last-session` (§5.5);
      - `--lang=<factory locale, en-US>`;
-     - `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` when a proxy is set;
+     - `--webrtc-ip-handling-policy=disable_non_proxied_udp` when a proxy is set;
      - `--proxy-server=http://127.0.0.1:8118` when a proxy is set;
      - and nothing else. No launch URL: `--restore-last-session` opens the saved tabs, and a fresh profile opens one new tab.
   6. Chromium is the main process. When it exits (a graceful `Browser.close`) the container exits with 0.
@@ -173,8 +173,8 @@ interface BrowserManager {
   - `sleeping`: no container, or a stopped one;
   - `starting`: a start in flight;
   - `awake`: running, with the controller attached;
-  - `unreachable`: the start or attach failed (with a reason logged, never shown raw).
-- **A dropped controller connection** (a browser crash, say) sets the state to `unreachable` and closes the agent's relay sockets. It reconnects only on the next agent connection or Take over (`ensureAwake`), never in a background retry loop (T15).
+  - `unreachable`: the start or attach failed (with a reason logged, never shown raw), or the controller dropped while the container kept running.
+- **A dropped controller connection** closes the agent's relay sockets, then checks the container (`docker.wait`, 2 s): if it has exited (Chromium quit: the agent closed its last tab, or a crash), the state is `sleeping`, as §4.1 derives for a stopped container; if it's still running, `unreachable`. It reconnects only on the next agent connection or Take over (`ensureAwake`), never in a background retry loop (T15).
 - **It is published** on the agent's live state as `live.browser: { state } | null` (null when off), so the web reads one field (§8).
 
 ### 4.2 Lazy start, staying up, sleep
@@ -291,9 +291,11 @@ Labels:       browser-of, spec-hash, image-id
   This reproduced real Chrome 158's list exactly (HANDOFF). The `userAgent` string is Chromium's own reduced one, unchanged.
 - **The first request** of a target opened with a URL or as a popup goes out before the per-target override lands (F2: the header lacks "Google Chrome" while JavaScript has it). So the controller also enables `Fetch.enable{patterns: [{urlPattern: "*", resourceType: "Document", requestStage: "Request"}]}` at browser level (T5).
   - On `Fetch.requestPaused` it rewrites `sec-ch-ua` and `sec-ch-ua-full-version-list` to the Chrome list when they differ, and continues; otherwise it continues untouched.
-  - The cost is one round trip per document request (navigations and iframes). PR 3 measures it and states the number here.
+  - The cost is one round trip per document request (navigations and iframes). Measured in PR 3 (`browser.int.test.ts`, 2-vCPU arm64 host, Chromium 156, a tiny local page, 50 navigations each way, alternating): the median `Page.navigate` → `Page.loadEventFired` was 43–44 ms with the rewrite and 38 ms without, **about 5–6 ms more per document** (three runs: +6.2, +6.1, +5.1 ms; p90 +7 to +17 ms).
   - It fails open: if the controller is gone, Chromium never paused anything (the domain ends with the session), so pages still load, just without the rewrite.
-  - It doesn't touch subresources. PR 3 verifies they carry the Chrome list once the document has committed; if they don't, the pattern widens to every resource type and the cost is re-measured.
+  - It doesn't touch subresources. Verified in PR 3: a script the document loads (`/headers.js?sub=1`) carries the Chrome list in `sec-ch-ua`, for the first document of a `tab new <url>`, of a click-opened popup (with and without an opener) and of a plain navigation. So the pattern stays Document-only.
+  - Observed in PR 3 (§16 item 1): with the rewrite, those documents' `sec-ch-ua` and `sec-ch-ua-full-version-list` and their `navigator.userAgentData.brands` all name "Google Chrome", and the rewritten request still carries its cookie. With `Fetch` turned off, a `tab new <url>`'s first document sent `"Not:A-Brand";v="8", "Chromium";v="156"` (F2 reproduced).
+  - UA client hints exist on secure origins only (HTTPS, loopback): a plain-http page gets no `sec-ch-ua` and no `navigator.userAgentData`, so the test reaches its pages through a loopback origin inside the container.
 - **Never** from the controller: `Runtime.enable`, `Console.*`, `Log.enable`, `Debugger.*`. Reads into the page use `Page.createIsolatedWorld` plus `Runtime.evaluate{contextId}` only (HANDOFF: leak-free).
 
 ### 5.2 Downloads
@@ -437,7 +439,7 @@ What stays as shipped (D-T7):
   - `tabs` is sent on every socket open while awake. The client drops it on its own reconnect and hides the strip with no browser.
 - `browser{state: "unsupported" | "sleeping" | "starting" | "awake" | "unreachable", pulling?: true, reason?: "rootless" | "remote" | "root"}` replaces `source{connected, reason}`. `pulling` is set while a start waits for the image (§8.3 "Downloading the browser"); `reason` comes with `unsupported` (§4.5).
   - `starting` covers a Take over on a sleeping browser (P11) and a start the agent triggered.
-  - `unreachable` means a start or attach failed.
+  - `unreachable` means a start or attach failed, or the controller dropped while the container kept running (§4.1).
 - `frame{seq, jpeg, width, height}`: unchanged.
 - `focus{editable, rect?}` and `hit{editable}`, to the driver's socket only (§7.4).
 
@@ -657,8 +659,9 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
     - "Use http:// or socks5://" (an `https://` address: "Use http:// or socks5:// for now");
     - "Add a port, like :1080";
     - "Put the username in its own field" (userinfo in the URL);
-    - "Remove the path" (a path or query).
-  - **Username:** optional; autocapitalize, autocorrect and spellcheck off. Error: "No @, :, quotes or spaces".
+    - "Remove the path" (a path or query);
+    - "IPv6 hosts aren't supported yet" (a bracketed IPv6 host: tinyproxy can't parse it).
+  - **Username:** optional; autocapitalize, autocorrect and spellcheck off. Error: "No @, :, quotes or spaces". A username needs a password (tinyproxy rejects `user@host`): without one, the password field says "Add a password, or remove the username".
   - **Password:** the secret Combobox with inline create (Forms → prerequisite), with the note "A factory secret, used only by the browser." The value's `@`/quote/space rule is checked **at save**, on this field ("This secret has @, quotes or spaces"): the server resolves the secret at save. The apply-time config issue (§9) stays for a secret changed later.
   - **Remove proxy:** a ghost button at the end of the subsection. It's instant, with Discard as the undo.
 - **Who sees it:** humans who can configure the agent (every signed-in human, P7). Agents never get controls for it.
@@ -722,7 +725,8 @@ browser:
 
 - **Schema** (`packages/shared`, in one place; T4b, C3):
   - `server` must parse as a URL with `http:` or `socks5:`, a host and a port, and no path, userinfo or query. `https:` gets "Use http:// or socks5:// for now" (CPO clarification 13);
-  - `username` is ≤ 255 characters with no `@`, `:`, quotes or whitespace;
+  - a bracketed IPv6 host is refused ("IPv6 hosts aren't supported yet": tinyproxy's `upstream` parser can't take it);
+  - `username` is ≤ 255 characters with no `@`, `:`, quotes or whitespace, and needs a `password` (tinyproxy rejects `user@host`): "Add a password, or remove the username", on the password field;
   - `password` names a factory secret.
   - **When the proxy is applied**, the secret's value is checked: a value containing `@`, a quote or whitespace is refused with "The proxy password can't contain @, quotes or spaces" (tinyproxy's parser limit, F10). It surfaces as a start error and a config issue on the agent's page.
 - **Humans only** (P7). `browser` is not in `AGENT_EDITABLE` (`agent-policy.ts`), so an agent's write already fails; the change is the message. `validateConfigWrite` refuses any change to the `browser` key (enabled or proxy) by an agent actor, in agent.yaml and in profile.yaml (`write_profile_file`), manage_org included: "The Browser setting is for humans." The `write_profile_file` tool description adds it to "runtime, image and permission mode are for humans".
@@ -732,6 +736,7 @@ browser:
   - adds or removes the two environment variables (§6.1);
   - removes the browser container when turned off (§4.6);
   - on a proxy change, a graceful sleep: every start rewrites `proxy.conf`, and the spec hash recreates the container when the proxy's type changes (§4.4). One mechanism; `remove` is only for the setting off and an ended agent.
+  - a proxy change's sleep that a takeover or an open handoff request refuses is remembered, and runs when the hold clears (the takeover ends, the request resolves), so the browser never stays on the old proxy until hibernation. The setting off, by contrast, removes the browser whatever holds it, as boot reconcile does.
 - **Profiles:** as with `image`, a profile's `browser` block is copied into the agent's agent.yaml when the agent is created or spawned from it (`profile-copy.ts`); nothing is inherited at read time. Editing a profile later changes no existing agent.
 - **The agent-browser check** (C4, T19), for local agents with the setting on, at session start:
   - `agent-browser --version` on the host is compared with `images/base/agent-browser-version`.
@@ -749,17 +754,23 @@ browser:
   PidFile "/tmp/tinyproxy.pid"
   upstream <http|socks5> [<user>:<password>@]<host>:<port>
   ```
+  - `renderProxyConf` refuses what tinyproxy can't parse (a username without a password, an IPv6 host) rather than write it.
   - `https://` proxy servers (TLS to the proxy itself) aren't supported by tinyproxy, so the schema refuses them ("Use http:// or socks5:// for now"). HTTPS sites work through either type. The CPO confirmed it (clarification 13): v1 is `http://` and `socks5://`, with or without a password; no gost.
   - The password is in this file only: never in Chromium's flags, `ps`, the environment, an event or a log (P10).
 - **Verified** (F10):
   - an HTTP upstream with a password, and a SOCKS5 upstream with a password, both carry HTTPS (CONNECT) and HTTP;
   - DNS resolves upstream (the helper's own resolver was broken and requests still succeeded), so names don't leak;
   - a `:` in the password is fine; an `@` breaks parsing (refused at apply, §9).
-- **WebRTC:** `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` when a proxy is set, so WebRTC can't reveal the host's IP.
+- **WebRTC:** `--webrtc-ip-handling-policy=disable_non_proxied_udp` when a proxy is set, so WebRTC can't reveal the host's IP. (The plan's `--force-webrtc-ip-handling-policy` isn't in Chromium 156: the binary has no such switch, and with it the page gathered the same UDP host candidate as without a proxy.)
 - **PR 3 check** on a leak-test page, with a SOCKS5-with-password proxy:
   - the public IP is the proxy's;
   - DNS is the proxy's;
   - WebRTC shows no host IP.
+- **PR 3 check, result** (2026-12-04, Chromium 156, `browser.int.test.ts`; microsocks with a username and password on its own network, published on the browser network's gateway; password with `:` and `#`):
+  - the test page's client address is the proxy container's, not the browser container's (without a proxy it is the browser container's);
+  - a hostname only the proxy's resolver knows (`--add-host` on the proxy container) loads through the browser, and `getent hosts` in the browser container can't resolve it;
+  - `RTCPeerConnection` (no STUN server) gathers no candidate at all; without a proxy it gathers one mDNS (`.local`) host candidate;
+  - the password is in none of `docker top`, any process's `/proc/*/cmdline` or `environ` in the browser container, the container's inspect (env, Cmd, args, host config) or `docker logs`.
 - **Browser traffic only.** The agent's own traffic is not proxied.
 - **Who can read it:** the factory never puts it in the agent's environment. Like every factory secret, an agent allowed to edit its own `secrets:` mapping could map it (the existing model, I2 spec §5.5/§6.7). The docs say so plainly. The general question, whether agent actors should be limited to secrets a human granted, is filed as its own issue, not changed here (T21).
 - **The secret** is resolved by the factory at container start, like other secrets, and written only to `proxy.conf`. Rotating the secret applies on the browser's next start.
@@ -998,6 +1009,8 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
 
 ## 19. Revisions
 
+- 2026-12-04 (PR 3, Task 3.2): §5.1 records the document rewrite's measured cost (about 5–6 ms per document) and the subresource check (they carry the Chrome list; the pattern stays Document-only). No decision changed.
+- 2026-12-04 (before PR 4): a dropped controller with the container exited is `sleeping`, not `unreachable` (§4.1, §5.4).
 - 2026-12-04 (PR 2, Task 2.6): boot leaves browser containers of unknown agents alone, as agent containers do (two factories can share a Docker host); no factory-scoped label (a reversible deviation; follow-up: #302).
 - 2026-12-04 (plan review, proxy): relay codes 423 (cut) / 504 (starting) / 502 (couldn't start) with one instructions line each; handoff expiry derived from `updated_at`/`created_at`; the proxy secret counted by `usedBy` with one value rule at save and at start; a proxy change is a graceful sleep; no image user; two Deviations added.
 - 2026-12-04 (plan): profiles copy `browser` at create/spawn (no read-time inheritance); real-browser tests are `*.int.test.ts`; the container user's wording; `https://` proxy servers refused (CPO clarification 13).

@@ -51,6 +51,8 @@ const drainAppends = async () => {
   while (appends.length) await Promise.all(appends.splice(0));
 };
 const requestRestart = vi.fn(async () => {});
+/** The vault's secret values by key, as ConfigService reads them for the proxy password (browser spec §9). */
+const secretValues = new Map<string, string>();
 
 const library = {
   resolveSkill: async () => ({ ok: false as const, reason: "not_added" as const }),
@@ -134,6 +136,7 @@ beforeAll(async () => {
     },
     startedOf: (id: string) => loaded.get(id)?.started,
     clearViewport: async () => {},
+    browserChanged: async () => {},
     recordConfigNotice: async () => {},
     recordReportNotice: async () => {},
     requestRestart,
@@ -165,6 +168,7 @@ beforeAll(async () => {
     // Identity is configure's (config-service.configure.db.test.ts); these tests save files only.
     agents: {} as never,
     log: { error: () => {} },
+    secretValue: async (key: string) => secretValues.get(key),
   };
   cfg = new ConfigService(svcDeps);
   await store.create(ref, { "agent.yaml": YAML, "AGENTS.md": "You review UI.\n" });
@@ -821,5 +825,76 @@ describe("the harness's own config issues (spec §13.4)", () => {
     asHarness("claude");
     const c = await withHarnesses().getConfig(ref);
     expect(c.issues.filter((i) => i.file === "mcp.json")).toEqual([]);
+  });
+});
+
+describe("the browser proxy password (browser spec §8.7, §9, §10)", () => {
+  beforeAll(async () => {
+    for (const key of ["proxy-good", "proxy-bad"])
+      await t.db.insert(schema.secrets).values({
+        id: randomUUID(),
+        key,
+        displayName: key,
+        valueEnc: Buffer.from("x"),
+      });
+    secretValues.set("proxy-good", "s3:cr#t");
+    secretValues.set("proxy-bad", "has@sign");
+  });
+  const proxyYaml = (password: string, server = "socks5://p.example.com:1080") =>
+    `${YAML}browser:\n  enabled: true\n  proxy:\n    server: ${server}\n    username: alice\n    password: ${password}\n`;
+  const issuesOf = (err: ApiError) => (err.extra as { issues: unknown[] }).issues;
+
+  test("saving a proxy whose secret value has @ is refused on browser.proxy.password with 'This secret has @, quotes or spaces'", async () => {
+    const err = await refusal(saveYaml(proxyYaml("proxy-bad"), human));
+    expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(issuesOf(err)).toEqual([
+      {
+        severity: "error",
+        file: "agent.yaml",
+        path: "browser.proxy.password",
+        message: "This secret has @, quotes or spaces",
+      },
+    ]);
+    expect(JSON.stringify(err.extra)).not.toContain("has@sign");
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  });
+
+  test("a proxy password naming no secret is refused on browser.proxy.password: No such secret.", async () => {
+    const err = await refusal(saveYaml(proxyYaml("nope"), human));
+    expect(issuesOf(err)).toContainEqual(
+      expect.objectContaining({ path: "browser.proxy.password", message: "No such secret." }),
+    );
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  });
+
+  test("an https:// proxy server is refused: Use http:// or socks5:// for now", async () => {
+    const err = await refusal(
+      saveYaml(proxyYaml("proxy-good", "https://p.example.com:443"), human),
+    );
+    expect(JSON.stringify(err.extra)).toContain("Use http:// or socks5:// for now");
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  });
+
+  test("a secret rotated to a value with @ after saving: the config shows an issue on browser.proxy.password, and an unrelated save still goes through", async () => {
+    await saveYaml(proxyYaml("proxy-good"), human);
+    expect((await cfg.getConfig(ref)).issues).toEqual([]);
+
+    secretValues.set("proxy-good", "rotated@bad");
+    const issues = (await cfg.getConfig(ref)).issues;
+    expect(issues).toEqual([
+      {
+        severity: "error",
+        file: "agent.yaml",
+        path: "browser.proxy.password",
+        message: "The proxy password can't contain @, quotes or spaces",
+      },
+    ]);
+    expect(JSON.stringify(issues)).not.toContain("rotated@bad");
+    // Only a change to the proxy is checked at save: a model change isn't refused for it.
+    await saveYaml(`${proxyYaml("proxy-good")}model: opus\n`, human);
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toContain("model: opus");
+
+    secretValues.set("proxy-good", "s3:cr#t");
+    await saveYaml(YAML, human);
   });
 });

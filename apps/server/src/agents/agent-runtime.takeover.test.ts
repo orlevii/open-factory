@@ -1991,6 +1991,10 @@ function browserPort(o: { failReevaluate?: boolean } = {}) {
       remove: async (id: string, why: string) => {
         calls.push(["remove", id, why]);
       },
+      sleep: async (id: string, why: string) => {
+        calls.push(["sleep", id, why]);
+        return true;
+      },
       cut: (id: string) => {
         calls.push(["cut", id]);
       },
@@ -2243,6 +2247,34 @@ test("a proxy change, or the setting turned off and on again, removes nothing", 
   expect(ops(b.calls)).not.toContain("remove");
 });
 
+test("a proxy change sleeps the browser at the config restart (graceful) and removes nothing", async () => {
+  const b = await browserOnRuntime();
+  await openTurn();
+  await h.rt.requestRestart({
+    current: async () => browserDoc(true, { server: "socks5://10.0.0.1:1080" }),
+  });
+  await h.rt.settled();
+  expect(ops(b.calls)).not.toContain("sleep"); // the turn holds the restart
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(b.calls).toContainEqual(["sleep", h.agentId, "config"]);
+  expect(ops(b.calls)).not.toContain("remove");
+});
+
+test("a change that isn't the proxy's never sleeps the browser at the restart", async () => {
+  const b = await browserOnRuntime();
+  await idle();
+  await h.rt.requestRestart({
+    current: async () => ({
+      ...browserDoc(true),
+      doc: { ...browserDoc(true).doc, yaml: { browser: { enabled: true }, model: "opus" } },
+    }),
+  });
+  await h.rt.settled();
+  expect(h.rt.hasProcess()).toBe(false);
+  expect(ops(b.calls)).not.toContain("sleep");
+});
+
 test("turning the Browser setting off for a hibernated agent removes the container at once", async () => {
   const b = await browserOnRuntime();
   await idle();
@@ -2257,6 +2289,37 @@ test("turning the Browser setting off for a hibernated agent removes the contain
   await h.rt.requestRestart({ current: async () => browserDoc(false) });
   await h.rt.settled();
   expect(b.calls).toContainEqual(["remove", h.agentId, "setting_off"]);
+});
+
+test("a proxy change for an agent with no process sleeps the browser at once (config)", async () => {
+  const b = await browserOnRuntime();
+  await idle();
+  // Asleep while the browser keeps running (a person's hold): the manager runs the sleep or makes it owed.
+  await h.rt.hibernate("warm_window");
+  await h.rt.settled();
+  expect(h.rt.hasProcess()).toBe(false);
+
+  await h.rt.requestRestart({
+    current: async () => browserDoc(true, { server: "socks5://10.0.0.1:1080" }),
+    browserProxyChanged: true,
+  });
+  await h.rt.settled();
+  expect(b.calls).toContainEqual(["sleep", h.agentId, "config"]);
+  expect(ops(b.calls)).not.toContain("remove");
+});
+
+test("a proxy change together with the setting off, with no process, removes (no config sleep)", async () => {
+  const b = await browserOnRuntime();
+  await idle();
+  await h.rt.hibernate("warm_window");
+  await h.rt.settled();
+  await h.rt.requestRestart({
+    current: async () => browserDoc(false, { server: "socks5://10.0.0.1:1080" }),
+    browserProxyChanged: true,
+  });
+  await h.rt.settled();
+  expect(b.calls).toContainEqual(["remove", h.agentId, "setting_off"]);
+  expect(b.calls).not.toContainEqual(["sleep", h.agentId, "config"]);
 });
 
 test("a failing setting_off remove is logged and never fails the restart", async () => {

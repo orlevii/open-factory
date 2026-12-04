@@ -5,8 +5,9 @@ import path from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
+import { brandHeader, chromeMetadata } from "./brands.ts";
 import { CdpClient, FORBIDDEN_METHODS } from "./cdp-client.ts";
-import { BrowserController } from "./controller.ts";
+import { BrowserController, FETCH_PATTERNS } from "./controller.ts";
 import { type BrowserEndpoint, BrowserManager, type BrowserState } from "./manager.ts";
 import { createFakeCdpBrowser, type FakeCdpBrowser } from "./testing/fake-cdp.ts";
 
@@ -139,6 +140,21 @@ describe("BrowserController", () => {
     expect(first).toHaveBeenCalledTimes(1);
   });
 
+  test("a closeOnly attach skips the brand setup: a failing /json/version and a hanging setAutoAttach can't stop the close", async () => {
+    cdp.ready = false; // /json/version answers 502
+    cdp.neverAnswer("Target.setAutoAttach");
+    const hits = cdp.versionHits;
+    const c = await BrowserController.attach(endpoint(), {
+      downloadsDir: workdir,
+      log,
+      closeOnly: true,
+    });
+    await c.close();
+    expect(cdp.versionHits).toBe(hits);
+    expect(cdp.calls.map((x) => x.method)).toEqual(["Browser.close"]);
+    c.dispose();
+  });
+
   test("onDrop registered after dispose never fires", async () => {
     const c = await BrowserController.attach(endpoint(), { downloadsDir: workdir, log });
     c.dispose();
@@ -147,6 +163,376 @@ describe("BrowserController", () => {
     c.onDrop(late);
     await new Promise((r) => setTimeout(r, 20));
     expect(late).not.toHaveBeenCalled();
+  });
+});
+
+describe("BrowserController: the brand list (spec §5.1)", () => {
+  const AUTO = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
+  const opts = () => ({ downloadsDir: workdir, log, agent: AGENT, arch: "arm" as const });
+  const methodsFor = (sessionId?: string) =>
+    cdp.calls.filter((c) => c.sessionId === sessionId).map((c) => c.method);
+
+  test("attach turns on browser-level auto-attach, paused, flat", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      expect(cdp.calls).toContainEqual({ method: "Target.setAutoAttach", params: AUTO });
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("existing targets are attached at controller start", async () => {
+    const [existing] = [...cdp.targets.values()];
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      await vi.waitFor(() => expect(existing?.sessionId).toBeDefined());
+      const s = existing?.sessionId;
+      await vi.waitFor(() =>
+        expect(methodsFor(s).sort()).toEqual(
+          [
+            "Emulation.setUserAgentOverride",
+            "Runtime.runIfWaitingForDebugger",
+            "Target.setAutoAttach",
+          ].sort(),
+        ),
+      );
+      const override = cdp.calls.find(
+        (x) => x.sessionId === s && x.method === "Emulation.setUserAgentOverride",
+      );
+      // /json/version's User-Agent unchanged, and the Chrome list for its Browser version.
+      expect(override?.params).toEqual({
+        userAgent: "Mozilla/5.0",
+        userAgentMetadata: chromeMetadata("158.0.7000.0", "arm"),
+      });
+      expect(cdp.calls).toContainEqual({
+        method: "Target.setAutoAttach",
+        params: AUTO,
+        sessionId: s,
+      });
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a new target gets the override, child auto-attach and runIfWaitingForDebugger sent without awaiting each other", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      cdp.neverAnswer("Emulation.setUserAgentOverride");
+      const t = cdp.openPopup([...cdp.targets.keys()][0] ?? "", "https://example.com/");
+      await vi.waitFor(() => expect(t.sessionId).toBeDefined());
+      // The override is never answered: the other two still went out, so the popup resumes (T6, F1).
+      await vi.waitFor(() =>
+        expect(methodsFor(t.sessionId)).toEqual(
+          expect.arrayContaining([
+            "Emulation.setUserAgentOverride",
+            "Target.setAutoAttach",
+            "Runtime.runIfWaitingForDebugger",
+          ]),
+        ),
+      );
+      // And the override was the first sent: nothing waited on it.
+      expect(methodsFor(t.sessionId)[0]).toBe("Emulation.setUserAgentOverride");
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a target that isn't waiting for the debugger isn't resumed", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      const t = cdp.attachTarget({ type: "iframe", waitingForDebugger: false });
+      await vi.waitFor(() => expect(methodsFor(t.sessionId)).toContain("Target.setAutoAttach"));
+      // A probe after it on the same connection: anything the controller sent for it has arrived.
+      await c.cdp.send("Browser.getVersion");
+      expect(methodsFor(t.sessionId)).not.toContain("Runtime.runIfWaitingForDebugger");
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("worker targets use Network.setUserAgentOverride", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      for (const type of ["worker", "shared_worker", "service_worker"]) {
+        const t = cdp.attachTarget({ type });
+        await vi.waitFor(() =>
+          expect(methodsFor(t.sessionId)).toContain("Runtime.runIfWaitingForDebugger"),
+        );
+        expect(methodsFor(t.sessionId)).toContain("Network.setUserAgentOverride");
+        expect(methodsFor(t.sessionId)).not.toContain("Emulation.setUserAgentOverride");
+        const call = cdp.calls.find(
+          (x) => x.sessionId === t.sessionId && x.method === "Network.setUserAgentOverride",
+        );
+        expect(call?.params.userAgentMetadata).toEqual(chromeMetadata("158.0.7000.0", "arm"));
+      }
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a refused override is logged with the agent and target type, and the target is resumed anyway", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      // The existing tab's attach first, so the refusal lands on the iframe's.
+      const [existing] = [...cdp.targets.values()];
+      await vi.waitFor(() =>
+        expect(methodsFor(existing?.sessionId)).toContain("Emulation.setUserAgentOverride"),
+      );
+      cdp.failNext("Emulation.setUserAgentOverride");
+      const t = cdp.attachTarget({ type: "iframe" });
+      await vi.waitFor(() =>
+        expect(methodsFor(t.sessionId)).toContain("Runtime.runIfWaitingForDebugger"),
+      );
+      await vi.waitFor(() =>
+        expect(logCalls).toContainEqual(
+          expect.objectContaining({
+            level: "warn",
+            args: expect.arrayContaining([
+              expect.objectContaining({ agent: AGENT, targetType: "iframe" }),
+            ]),
+          }),
+        ),
+      );
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test.each(["Target.setAutoAttach", "Runtime.runIfWaitingForDebugger"])(
+    "a failed child %s is logged at debug with the agent and target type",
+    async (method) => {
+      const c = await BrowserController.attach(endpoint(), opts());
+      try {
+        const [existing] = [...cdp.targets.values()];
+        await vi.waitFor(() =>
+          expect(methodsFor(existing?.sessionId)).toContain("Runtime.runIfWaitingForDebugger"),
+        );
+        cdp.failNext(method);
+        const t = cdp.attachTarget({ type: "iframe" });
+        await vi.waitFor(() =>
+          expect(methodsFor(t.sessionId)).toContain("Runtime.runIfWaitingForDebugger"),
+        );
+        await vi.waitFor(() =>
+          expect(logCalls).toContainEqual(
+            expect.objectContaining({
+              level: "debug",
+              args: expect.arrayContaining([
+                expect.objectContaining({ agent: AGENT, targetType: "iframe" }),
+              ]),
+            }),
+          ),
+        );
+      } finally {
+        c.dispose();
+      }
+    },
+  );
+
+  test("no forbidden method is ever sent", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      const [first] = [...cdp.targets.keys()];
+      const popup = cdp.openPopup(first ?? "");
+      const frame = cdp.attachTarget({ type: "iframe" });
+      const worker = cdp.attachTarget({ type: "service_worker" });
+      for (const t of [popup, frame, worker])
+        await vi.waitFor(() =>
+          expect(methodsFor(t.sessionId)).toContain("Runtime.runIfWaitingForDebugger"),
+        );
+      const sent = cdp.calls.map((x) => x.method);
+      expect(sent.length).toBeGreaterThan(10);
+      for (const m of sent) {
+        expect(FORBIDDEN_METHODS).not.toContain(m);
+        expect(m).not.toMatch(/^(Console|Debugger|Log)\./);
+        expect(m).not.toBe("Runtime.enable");
+      }
+    } finally {
+      c.dispose();
+    }
+  });
+});
+
+describe("BrowserController: the document request rewrite (spec §5.1, T5)", () => {
+  const opts = () => ({ downloadsDir: workdir, log, agent: AGENT, arch: "arm" as const });
+  const META = chromeMetadata("158.0.7000.0", "arm");
+  const CHROME_UA = brandHeader(META.brands);
+  const CHROME_FULL = brandHeader(META.fullVersionList);
+  /** Chromium's own lists, as the first request of a new target carries them before the override lands (F2). */
+  const CHROMIUM_UA = '"Chromium";v="158", "Not.A/Brand";v="24"';
+  const CHROMIUM_FULL = '"Chromium";v="158.0.7000.0", "Not.A/Brand";v="24.0.0.0"';
+  const continued = (requestId: string) =>
+    cdp.calls.find((x) => x.method === "Fetch.continueRequest" && x.params.requestId === requestId);
+
+  test("Fetch.enable patterns are Document at the Request stage only", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      const enables = cdp.calls.filter((x) => x.method === "Fetch.enable");
+      // Browser level (no session): every target's document requests, and nothing else.
+      expect(enables).toEqual([
+        {
+          method: "Fetch.enable",
+          params: {
+            patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }],
+          },
+        },
+      ]);
+      expect(enables[0]?.params).toEqual({ patterns: FETCH_PATTERNS });
+      // Sent before the browser-level auto-attach: a target attached from then on has its first request paused.
+      const methods = cdp.calls.filter((x) => !x.sessionId).map((x) => x.method);
+      expect(methods.indexOf("Fetch.enable")).toBeGreaterThanOrEqual(0);
+      expect(methods.indexOf("Fetch.enable")).toBeLessThan(methods.indexOf("Target.setAutoAttach"));
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a rejected Fetch.continueRequest is logged at debug only and the next paused request is still continued", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      cdp.failNext("Fetch.continueRequest");
+      const refused = cdp.pauseRequest({ url: "https://example.com/a", headers: {} });
+      await vi.waitFor(() =>
+        expect(logCalls.filter((l) => l.level === "debug").map((l) => l.args[1])).toContain(
+          "browser request continue failed",
+        ),
+      );
+      expect(continued(refused)).toBeDefined();
+      const next = cdp.pauseRequest({
+        url: "https://example.com/b",
+        headers: { "sec-ch-ua": CHROMIUM_UA },
+      });
+      await vi.waitFor(() => expect(continued(next)).toBeDefined());
+      expect(continued(next)?.params).toEqual({
+        requestId: next,
+        headers: [{ name: "sec-ch-ua", value: CHROME_UA }],
+      });
+      // The URL stays out of the log.
+      expect(JSON.stringify(logCalls)).not.toContain("example.com");
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a malformed paused event never throws or hangs, and the next paused request is still continued", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      for (const params of [
+        null,
+        "paused",
+        {},
+        { requestId: "m-1" },
+        { requestId: "m-2", request: null },
+        { requestId: "m-3", request: { headers: "not headers" } },
+        { requestId: "m-4", request: { headers: null } },
+      ])
+        cdp.pauseRaw(params);
+      const next = cdp.pauseRequest({
+        url: "https://example.com/",
+        headers: { "sec-ch-ua": CHROMIUM_UA },
+      });
+      await vi.waitFor(() => expect(continued(next)).toBeDefined());
+      expect(continued(next)?.params).toEqual({
+        requestId: next,
+        headers: [{ name: "sec-ch-ua", value: CHROME_UA }],
+      });
+      // Each one with an id was continued untouched rather than left paused.
+      for (const id of ["m-1", "m-2", "m-3", "m-4"])
+        expect(continued(id)?.params).toEqual({ requestId: id });
+      await c.cdp.send("Browser.getVersion");
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a paused document request with the Chromium-only sec-ch-ua continues with the Chrome list in sec-ch-ua and sec-ch-ua-full-version-list", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      const id = cdp.pauseRequest({
+        url: "https://example.com/",
+        headers: {
+          "Upgrade-Insecure-Requests": "1",
+          "User-Agent": "Mozilla/5.0",
+          "sec-ch-ua": CHROMIUM_UA,
+          "sec-ch-ua-mobile": "?0",
+          "sec-ch-ua-platform": '"Linux"',
+          "sec-ch-ua-full-version-list": CHROMIUM_FULL,
+        },
+      });
+      await vi.waitFor(() => expect(continued(id)).toBeDefined());
+      expect(continued(id)).toEqual({
+        method: "Fetch.continueRequest",
+        params: {
+          requestId: id,
+          // Every header kept, in order; only the two lists replaced.
+          headers: [
+            { name: "Upgrade-Insecure-Requests", value: "1" },
+            { name: "User-Agent", value: "Mozilla/5.0" },
+            { name: "sec-ch-ua", value: CHROME_UA },
+            { name: "sec-ch-ua-mobile", value: "?0" },
+            { name: "sec-ch-ua-platform", value: '"Linux"' },
+            { name: "sec-ch-ua-full-version-list", value: CHROME_FULL },
+          ],
+        },
+      });
+      expect(CHROME_UA).toContain('"Google Chrome"');
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("only the lists the request carries are rewritten: no sec-ch-ua-full-version-list is added", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      const id = cdp.pauseRequest({
+        url: "https://example.com/",
+        headers: { "Sec-CH-UA": CHROMIUM_UA, Accept: "text/html" },
+      });
+      await vi.waitFor(() => expect(continued(id)).toBeDefined());
+      expect(continued(id)?.params).toEqual({
+        requestId: id,
+        headers: [
+          { name: "Sec-CH-UA", value: CHROME_UA },
+          { name: "Accept", value: "text/html" },
+        ],
+      });
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("one already right continues with no headers param", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      const right = cdp.pauseRequest({
+        url: "https://example.com/",
+        headers: { "sec-ch-ua": CHROME_UA, "sec-ch-ua-full-version-list": CHROME_FULL },
+      });
+      // A request with no client hints at all (an insecure origin): nothing to rewrite either.
+      const none = cdp.pauseRequest({ url: "http://example.com/", headers: { Accept: "*/*" } });
+      await vi.waitFor(() => expect(continued(right)).toBeDefined());
+      await vi.waitFor(() => expect(continued(none)).toBeDefined());
+      expect(continued(right)?.params).toEqual({ requestId: right });
+      expect(continued(none)?.params).toEqual({ requestId: none });
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a refused Fetch.enable fails the attach and closes its connection", async () => {
+    cdp.failNext("Fetch.enable");
+    const err = await BrowserController.attach(endpoint(), opts()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    await vi.waitFor(() => expect(cdp.openSockets).toBe(0));
+  });
+
+  test("a closeOnly attach intercepts nothing", async () => {
+    const c = await BrowserController.attach(endpoint(), { ...opts(), closeOnly: true });
+    try {
+      await c.cdp.send("Browser.getVersion");
+      expect(cdp.calls.map((x) => x.method)).not.toContain("Fetch.enable");
+    } finally {
+      c.dispose();
+    }
   });
 });
 
@@ -250,7 +636,7 @@ describe("CdpClient", () => {
 });
 
 describe("BrowserManager with the controller", () => {
-  test("a dropped connection fires onDrop; BrowserManager then reports unreachable and closes the agent's relay sockets, and reconnects only on the next ensureAwake", async () => {
+  test("a dropped connection fires onDrop; BrowserManager then closes the agent's relay sockets, reports unreachable while the container runs, and reconnects only on the next ensureAwake", async () => {
     const docker = new FakeDockerClient();
     docker.images.set(IMAGE, { id: "sha256:browser1", labels: {} });
     docker.portFor = (c) => {
@@ -271,14 +657,11 @@ describe("BrowserManager with the controller", () => {
       log,
       env: {},
     });
-    // The relay (Task 2.7) closes the agent's sockets on this change; here a stand-in socket set.
+    // The relay (Task 2.7) closes the agent's sockets when told; here a stand-in socket set.
     const relaySockets = new Set(["socket-1", "socket-2"]);
+    m.onCut((id) => id === AGENT && relaySockets.clear());
     const states: BrowserState[] = [];
-    m.onChange((id, s) => {
-      if (id !== AGENT) return;
-      states.push(s.state);
-      if (s.state === "unreachable") relaySockets.clear();
-    });
+    m.onChange((id, s) => id === AGENT && states.push(s.state));
 
     await m.ensureAwake(AGENT, "agent");
     const controller = m.controller(AGENT);
@@ -293,10 +676,12 @@ describe("BrowserManager with the controller", () => {
     });
     cdp.dropConnections();
     await vi.waitFor(() => expect(drop).toHaveBeenCalledTimes(1));
-    expect(m.state(AGENT)).toBe("unreachable");
-    expect(states).toEqual(["starting", "awake", "unreachable"]);
     expect(relaySockets.size).toBe(0);
     expect(m.controller(AGENT)).toBeUndefined();
+    // The container is still running (the fake never exits it): unreachable once the 2 s check ends.
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(m.state(AGENT)).toBe("unreachable");
+    expect(states).toEqual(["starting", "awake", "unreachable"]);
     expect(logCalls.some((l) => l.args.includes("browser controller dropped"))).toBe(true);
 
     // No background retry loop (T15).

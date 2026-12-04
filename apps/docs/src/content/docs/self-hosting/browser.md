@@ -8,7 +8,7 @@ The factory can run a real Chromium for each agent, in its own container. The ag
 
 The Browser setting is off by default, and only people can change it: `browser: { enabled: true }` in the agent's `agent.yaml`, or in a profile's `profile.yaml`. An agent can't turn it on for itself. Changing it restarts the agent's session to apply it. A profile's setting is copied into an agent when the agent is created from it, so editing a profile later changes no existing agent.
 
-Turning it off removes the browser container when the agent's session restarts; for an agent that is not running, the container is removed at the next factory start. The browser's profile (cookies and sign-ins) stays with the agent's workspace until the workspace is deleted.
+Turning it off removes the browser container: at once for an agent that is not running, or when a running agent's session restarts. The browser's profile (cookies and sign-ins) stays with the agent's workspace until the workspace is deleted.
 
 ## What the agent gets
 
@@ -23,6 +23,27 @@ If a command fails, the agent is told what it means: 504 means the browser is st
 - If the browser has to be force-stopped (the factory falls back to `docker stop` when the graceful close doesn't finish), tabs and cookies are not restored: the next start opens one empty tab and anything not yet written to disk is lost.
 - When the factory shuts down, awake browsers are closed gracefully, except the browser of an agent with an open handoff request: it stays running across the restart.
 - Terminating or archiving an agent removes its browser container. A browser container whose agent this factory doesn't know is left alone; remove it with `docker rm -f open-factory-browser-<ref>`.
+
+## Proxy
+
+A person can send the browser's traffic through a proxy, in the same Browser setting:
+
+```yaml
+browser:
+  enabled: true
+  proxy:
+    server: socks5://proxy.example.com:1080
+    username: alice      # optional
+    password: proxy-pw   # optional: the name of a secret
+```
+
+- `server` is `http://` or `socks5://`, then `host:port`, with no path and no credentials in it. HTTPS sites work through either type. An `https://` proxy address is refused, and so is an IPv6 host.
+- A `username` needs a `password`.
+- `password` is the **name** of a factory secret, not the password itself. The secret's value can't contain `@`, quotes or spaces. Saving an agent's `agent.yaml` with a changed Browser setting checks the value; saving a `profile.yaml` checks only that the secret exists. The value is checked again when the browser starts: if a secret is later changed to a bad value, the next start fails, the agent gets a notice, and the Browser setting shows an issue.
+- The proxy is for the browser only. The agent's own traffic (its shell, its tools, the model) does not go through it.
+- A proxy change applies at the browser's next restart: the factory puts the browser to sleep to apply it, and if a person has taken it over or a handoff request is open, it waits until that ends. Changing the secret's value doesn't put the browser to sleep: it applies at the browser's next start.
+- With a proxy set, the browser also runs with Chromium's `--webrtc-ip-handling-policy=disable_non_proxied_udp`, so WebRTC doesn't reveal your computer's address. In the factory's check, a page with no STUN server gathered no candidate at all with a proxy, and one local (mDNS) host candidate without.
+- The password never goes into the browser's flags, the process list, an event, a log line or the agent's environment. This follows the factory's secrets model: an agent that is allowed to edit its own secrets mapping could map the secret itself. That is the same for every secret, and is tracked as [issue #299](https://github.com/orlevii/open-factory/issues/299).
 
 ## Memory and size
 
@@ -52,4 +73,6 @@ Both runtimes need Docker on the factory's computer for the browser container. A
 - **The agent drives a signed-in browser, so it can read what the browser holds, including cookies.** Hiding the profile folder only stops copying the files.
 - **Local agents run as the same OS user** as the factory and are usually in the `docker` group. They can reach the browser's port and token file, read the profile folder, or `docker exec` into the browser container. A Docker agent can't do any of that.
 - **The browser reaches your LAN**, like any desktop browser on this computer.
+- **The browser can be detected as automated** by sites that look for agent-browser's `Runtime.enable` trace. Cloudflare's managed checkbox fails with agent-browser's own click, so the agent asks for a handoff and a person clicks it. CreepJS rates the container 44% "like-headless" because it has no GPU. This is accepted.
+- **A proxy carries browser traffic only.** The agent's own traffic isn't proxied. The proxy password is a factory secret, and like every secret, an agent allowed to edit its own secrets mapping could map it ([#299](https://github.com/orlevii/open-factory/issues/299)).
 - **Memory:** about 580 MB per awake browser, with no cap.

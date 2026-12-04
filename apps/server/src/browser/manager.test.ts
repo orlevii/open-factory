@@ -589,6 +589,26 @@ describe("sleep, reevaluate, remove", () => {
     expect(m.state(AGENT)).toBe("sleeping");
   });
 
+  test("after a restart, the close's one-off connection runs no brand setup: a hanging setAutoAttach can't force a stop", async () => {
+    mkdirSync(runDir(), { recursive: true, mode: 0o700 });
+    writeFileSync(tokenFile(), "the-running-token", { mode: 0o600 });
+    cdp.token = "the-running-token";
+    cdp.neverAnswer("Target.setAutoAttach");
+    seedContainer({ running: true, labels: { [LABEL_BROWSER_OF]: AGENT } });
+    const m = manager();
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+    const slept = m.sleep(AGENT, "hibernated");
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(await slept).toBe(true);
+    // Only the lookup of the WebSocket path, never the brand's.
+    expect(cdp.versionHits).toBe(1);
+    expect(cdp.calls.map((c) => c.method)).toEqual(["Browser.close"]);
+    expect(count("stop")).toBe(0);
+    expect(containerOf()?.running).toBe(false);
+  });
+
   test("an ensureAwake that arrives while a sleep is closing starts fresh instead of returning the dying endpoint", async () => {
     const m = manager();
     const first = await m.ensureAwake(AGENT, "agent");
@@ -644,6 +664,138 @@ describe("sleep, reevaluate, remove", () => {
   });
 });
 
+describe("a dropped controller", () => {
+  const fake = () =>
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  test("closes the relay sockets, and with the container exited reads sleeping and logs browser_exited", async () => {
+    const m = manager();
+    await m.ensureAwake(AGENT, "agent");
+    const states: BrowserState[] = [];
+    m.onChange((id, s) => id === AGENT && states.push(s.state));
+    const closed: string[] = [];
+    m.onCut((id) => void closed.push(id));
+
+    cdp.dropConnections(); // the agent closed its last tab: Chromium quits...
+    await vi.waitFor(() => expect(closed).toEqual([AGENT]));
+    expect(m.controller(AGENT)).toBeUndefined();
+    const id = containerOf()?.id ?? "";
+    docker.exit(id); // ...and the container exits
+
+    await vi.waitFor(() => expect(m.state(AGENT)).toBe("sleeping"));
+    expect(states).toEqual(["sleeping"]);
+    expect(docker.calls.find((c) => c.op === "wait")?.args).toEqual([id, 2000]);
+    expect(m.isCut(AGENT)).toBe(false);
+    expect(logCalls).toContainEqual({ level: "info", args: [{ agent: AGENT }, "browser_exited"] });
+  });
+
+  test("with the container still running after 2 s it reads unreachable, and the next ensureAwake reattaches", async () => {
+    const m = manager();
+    await m.ensureAwake(AGENT, "agent");
+    fake();
+    const closed: string[] = [];
+    m.onCut((id) => void closed.push(id));
+
+    cdp.dropConnections();
+    await vi.waitFor(() => expect(closed).toEqual([AGENT]));
+    await vi.advanceTimersByTimeAsync(1900);
+    expect(m.state(AGENT)).toBe("awake"); // not decided yet; its controller is gone
+    await vi.advanceTimersByTimeAsync(200);
+    expect(m.state(AGENT)).toBe("unreachable");
+    expect(containerOf()?.running).toBe(true);
+
+    await m.ensureAwake(AGENT, "agent");
+    expect(m.state(AGENT)).toBe("awake");
+    expect(count("create")).toBe(1);
+  });
+
+  test("a start during the check keeps its state: a late timeout never overwrites awake", async () => {
+    const m = manager();
+    await m.ensureAwake(AGENT, "agent");
+    fake();
+
+    cdp.dropConnections();
+    await vi.waitFor(() => expect(m.controller(AGENT)).toBeUndefined());
+    await m.ensureAwake(AGENT, "agent"); // reattaches to the running container
+    await vi.advanceTimersByTimeAsync(2100);
+
+    expect(m.state(AGENT)).toBe("awake");
+    expect(m.controller(AGENT)).toBeDefined();
+  });
+
+  test("a sleep refused by a hold during the check doesn't stop the drop's state", async () => {
+    const m = manager();
+    await m.ensureAwake(AGENT, "agent");
+    held.awake.add(AGENT);
+    fake();
+
+    cdp.dropConnections();
+    await vi.waitFor(() => expect(m.controller(AGENT)).toBeUndefined());
+    expect(await m.sleep(AGENT, "takeover_ended")).toBe(false);
+    await vi.advanceTimersByTimeAsync(2100);
+
+    expect(m.state(AGENT)).toBe("unreachable");
+  });
+
+  test("a remove during the check keeps its state: the drop's exit never reads sleeping over it", async () => {
+    const m = manager();
+    await m.ensureAwake(AGENT, "agent");
+    const states: BrowserState[] = [];
+    m.onChange((id, s) => id === AGENT && states.push(s.state));
+
+    cdp.dropConnections();
+    await vi.waitFor(() => expect(m.controller(AGENT)).toBeUndefined());
+    // The remove's graceful close makes the container exit, which also ends the drop's wait.
+    await m.remove(AGENT, "setting_off");
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(states).toEqual(["off"]);
+    expect(m.state(AGENT)).toBe("off");
+  });
+
+  test.each([
+    ["remove", (m: BrowserManager) => m.remove(AGENT, "ended")],
+    ["sleep", (m: BrowserManager) => m.sleep(AGENT, "shutdown").then(() => {})],
+  ])(
+    "a drop landing during a %s's container lookup never reads unreachable mid-close",
+    async (_, close) => {
+      // Its own log: an earlier test's late drop check can't reach it.
+      const warned: unknown[] = [];
+      const m = manager({
+        log: {
+          ...log,
+          warn: (_o: unknown, msg: unknown) => void warned.push(msg),
+        } as FastifyBaseLogger,
+      });
+      await m.ensureAwake(AGENT, "agent");
+      exitOnClose = false; // the close takes its full 5 s, past the drop's 2 s check
+      fake();
+      const states: BrowserState[] = [];
+      m.onChange((id, s) => id === AGENT && states.push(s.state));
+      // The drop arrives while the close is listing the agent's containers: after its epoch bump.
+      const list = docker.listByLabel.bind(docker);
+      let dropped = false;
+      docker.listByLabel = async (label: string) => {
+        if (!dropped) {
+          dropped = true;
+          cdp.dropConnections();
+          await vi.waitFor(() => expect(m.controller(AGENT)).toBeUndefined());
+        }
+        return list(label);
+      };
+
+      const done = close(m);
+      await vi.advanceTimersByTimeAsync(20_000);
+      await done;
+      await vi.advanceTimersByTimeAsync(3000);
+
+      expect(states).toEqual(["sleeping"]);
+      expect(m.state(AGENT)).toBe("sleeping");
+      expect(warned).not.toContain("browser controller dropped");
+    },
+  );
+});
+
 describe("the forwarder token", () => {
   test("the forwarder token file is rewritten (0600) before every start and never logged", async () => {
     const m = manager();
@@ -662,6 +814,198 @@ describe("the forwarder token", () => {
     const logged = JSON.stringify(logCalls);
     expect(logged).not.toContain(first.token);
     expect(logged).not.toContain(second.token);
+  });
+});
+
+describe("the proxy (spec §10)", () => {
+  const PW = "s3:cr#t-pw";
+  const proxyFile = () => path.join(runDir(), "proxy.conf");
+  type Proxy = {
+    scheme: "http" | "socks5";
+    host: string;
+    port: number;
+    username?: string;
+    password?: string;
+  };
+  let proxy: Proxy | undefined;
+  let secretValues: Map<string, string>;
+  let problems: [string, string][];
+  const proxied = (over: Partial<ConstructorParameters<typeof BrowserManager>[0]> = {}) =>
+    manager({
+      agentOf: async (id) =>
+        id === AGENT
+          ? { ref: REF, workdir, browser: { enabled: true, ...(proxy ? { proxy } : {}) } }
+          : undefined,
+      secrets: { valueOf: async (k) => secretValues.get(k) },
+      onStartProblem: (id, problem) => void problems.push([id, problem]),
+      ...over,
+    });
+  beforeEach(() => {
+    proxy = {
+      scheme: "socks5",
+      host: "p.example.com",
+      port: 1080,
+      username: "alice",
+      password: "proxy-pw",
+    };
+    secretValues = new Map([["proxy-pw", PW]]);
+    problems = [];
+  });
+
+  test("proxy.conf is 0600 and the password appears in no log line and in no container env or Cmd", async () => {
+    const m = proxied();
+    await m.ensureAwake(AGENT, "agent");
+
+    expect(readFileSync(proxyFile(), "utf8")).toContain(
+      `upstream socks5 alice:${PW}@p.example.com:1080`,
+    );
+    expect(statSync(proxyFile()).mode & 0o777).toBe(0o600);
+    const opts = containerOf()?.opts;
+    expect(opts?.Env).toContain("BROWSER_PROXY=1");
+    expect(JSON.stringify(opts)).not.toContain(PW);
+    expect(opts?.Cmd).toBeUndefined();
+    expect(JSON.stringify(docker.calls)).not.toContain(PW);
+    await m.sleep(AGENT, "hibernated");
+    expect(JSON.stringify(logCalls)).not.toContain(PW);
+    expect(JSON.stringify(logCalls)).not.toContain("proxy-pw");
+  });
+
+  test.each(["setting_off", "ended"] as const)(
+    "a remove (%s) deletes proxy.conf: no password left on disk",
+    async (why) => {
+      const m = proxied();
+      await m.ensureAwake(AGENT, "agent");
+      expect(existsSync(proxyFile())).toBe(true);
+      await m.remove(AGENT, why);
+      expect(existsSync(proxyFile())).toBe(false);
+    },
+  );
+
+  test("a remove whose agent can't be read still removes the container", async () => {
+    const m = proxied();
+    await m.ensureAwake(AGENT, "agent");
+    const gone = proxied({ agentOf: async () => undefined });
+    await gone.remove(AGENT, "ended");
+    expect(containerOf()).toBeUndefined();
+    await m.remove(AGENT, "ended");
+  });
+
+  test("no proxy: no BROWSER_PROXY, and a stale proxy.conf is removed before the start", async () => {
+    mkdirSync(runDir(), { recursive: true, mode: 0o700 });
+    writeFileSync(proxyFile(), "old", { mode: 0o600 });
+    proxy = undefined;
+    await proxied().ensureAwake(AGENT, "agent");
+    expect(existsSync(proxyFile())).toBe(false);
+    expect(containerOf()?.opts.Env).not.toContain("BROWSER_PROXY=1");
+  });
+
+  test.each([
+    ["a value with @", "bad@pw", "proxy_password_refused"],
+    ["a missing secret", undefined, "proxy_secret_missing"],
+  ] as const)(
+    "a secret rotated to %s: the start fails start_failed with no container and no proxy.conf, and reports the problem",
+    async (_, value, problem) => {
+      if (value === undefined) secretValues.clear();
+      else secretValues.set("proxy-pw", value);
+      const m = proxied();
+
+      const err = await m.ensureAwake(AGENT, "takeover").catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(BrowserStartError);
+      expect((err as BrowserStartError).code).toBe("start_failed");
+      expect(m.state(AGENT)).toBe("unreachable");
+      expect(count("create")).toBe(0);
+      expect(existsSync(proxyFile())).toBe(false);
+      expect(problems).toEqual([[AGENT, problem]]);
+      if (value) expect(JSON.stringify(logCalls)).not.toContain(value);
+    },
+  );
+
+  test("the proxy's type changing recreates the stopped container; a new host or password only rewrites proxy.conf", async () => {
+    const m = proxied();
+    await m.ensureAwake(AGENT, "agent");
+    await m.sleep(AGENT, "hibernated");
+    proxy = { scheme: "socks5", host: "q.example.com", port: 1081 };
+    await m.ensureAwake(AGENT, "agent");
+    expect(count("create")).toBe(1);
+    expect(readFileSync(proxyFile(), "utf8")).toContain("upstream socks5 q.example.com:1081");
+    await m.sleep(AGENT, "hibernated");
+
+    proxy = { scheme: "http", host: "q.example.com", port: 3128 };
+    await m.ensureAwake(AGENT, "agent");
+    expect(count("remove")).toBe(1);
+    expect(count("create")).toBe(2);
+  });
+
+  test("a config sleep (a proxy change at the restart) ignores the agent's own hold, never a takeover's or a request's", async () => {
+    const m = proxied();
+    await m.ensureAwake(AGENT, "agent");
+    held.awake.add(AGENT); // the restarted process is already starting
+    held.taken.add(AGENT);
+    expect(await m.sleep(AGENT, "config")).toBe(false);
+    held.taken.delete(AGENT);
+    held.request.add(AGENT);
+    expect(await m.sleep(AGENT, "config")).toBe(false);
+    held.request.delete(AGENT);
+    expect(await m.sleep(AGENT, "config")).toBe(true);
+    expect(m.state(AGENT)).toBe("sleeping");
+  });
+
+  test.each([
+    ["a takeover", "taken"],
+    ["an open request", "request"],
+  ] as const)(
+    "a proxy change refused by %s applies when it ends: the browser sleeps and the next start uses the new proxy.conf",
+    async (_, hold) => {
+      const m = proxied();
+      await m.ensureAwake(AGENT, "takeover");
+      held[hold].add(AGENT);
+      held.awake.add(AGENT); // the restarted process runs on
+      proxy = { scheme: "socks5", host: "q.example.com", port: 1081 };
+      expect(await m.sleep(AGENT, "config")).toBe(false);
+      // Still held: a reevaluate changes nothing.
+      await m.reevaluate(AGENT);
+      expect(m.state(AGENT)).toBe("awake");
+
+      held[hold].delete(AGENT);
+      await m.reevaluate(AGENT); // the takeover ended or the request resolved
+      expect(m.state(AGENT)).toBe("sleeping");
+      expect(containerOf()?.running).toBe(false);
+
+      await m.ensureAwake(AGENT, "agent");
+      expect(readFileSync(proxyFile(), "utf8")).toContain("upstream socks5 q.example.com:1081");
+      // Applied once: a later reevaluate with the agent awake keeps the browser.
+      await m.reevaluate(AGENT);
+      expect(m.state(AGENT)).toBe("awake");
+    },
+  );
+
+  test.each([
+    ["a sleep", (m: BrowserManager) => m.sleep(AGENT, "shutdown").then(() => {})],
+    ["a remove", (m: BrowserManager) => m.remove(AGENT, "ended")],
+  ])("%s forgets a refused proxy change", async (_, clear) => {
+    const m = proxied();
+    await m.ensureAwake(AGENT, "takeover");
+    held.taken.add(AGENT);
+    held.awake.add(AGENT);
+    expect(await m.sleep(AGENT, "config")).toBe(false);
+    await clear(m);
+    await m.ensureAwake(AGENT, "takeover");
+    held.taken.delete(AGENT);
+    await m.reevaluate(AGENT);
+    expect(m.state(AGENT)).toBe("awake");
+  });
+
+  test("a proxy that proxy.conf can't hold (the schema refuses it) fails the start like any error: no container, no notice", async () => {
+    proxy = { scheme: "http", host: "p.example.com", port: 3128, username: "alice" };
+    const m = proxied();
+
+    const err = await m.ensureAwake(AGENT, "takeover").catch((e: unknown) => e);
+
+    expect((err as BrowserStartError).code).toBe("start_failed");
+    expect((err as BrowserStartError).message).toBe("start_failed");
+    expect(count("create")).toBe(0);
+    expect(problems).toEqual([]);
   });
 });
 

@@ -25,7 +25,7 @@ nginx -c /tmp/nginx.conf
 
 if [ "${BROWSER_PROXY:-}" = "1" ]; then
   tinyproxy -c /run/browser/proxy.conf
-  set -- --proxy-server=http://127.0.0.1:8118 --force-webrtc-ip-handling-policy=disable_non_proxied_udp
+  set -- --proxy-server=http://127.0.0.1:8118 --webrtc-ip-handling-policy=disable_non_proxied_udp
 else
   set --
 fi

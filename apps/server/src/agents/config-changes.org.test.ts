@@ -68,6 +68,7 @@ function world() {
       refOfAgent: async () => "aaaaaaaa",
     },
     runtimes: {
+      browserChanged: async () => {},
       get: async () =>
         ({
           hasProcess: () => true,

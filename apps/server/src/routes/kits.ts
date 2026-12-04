@@ -10,7 +10,7 @@ import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
-import { DEFAULT_KIT } from "../kits/kit-index.ts";
+import { DEFAULT_KIT, type KitCarriers } from "../kits/kit-index.ts";
 
 const params = z.object({ name: nameSchema });
 
@@ -33,8 +33,9 @@ export const kitsRoutes: FastifyPluginAsyncZod = async (app) => {
       a.name === DEFAULT_KIT ? -1 : b.name === DEFAULT_KIT ? 1 : a.name.localeCompare(b.name),
     );
     const kits = [];
+    const carriers = await app.kits.carriedByEach(rows.map((r) => r.name));
     for (const r of rows) {
-      const c = await app.kits.carriedBy(r.name);
+      const c = carriers.get(r.name) as KitCarriers;
       kits.push({
         name: r.name,
         displayName: r.config?.display_name ?? r.name,

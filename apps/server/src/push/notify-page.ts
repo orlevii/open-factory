@@ -10,26 +10,25 @@ import type { AgentService } from "../agents/agent-service.ts";
 import type { EventStore, UnreadChat } from "../agents/event-store.ts";
 import { principalsByRefs } from "../principals/principal-store.ts";
 
-/** The chat rows carry their agent's summary fields (I1 §6.7). The push copy's `body` stays on the server. */
+/** The chat rows carry their agent's summary fields (I1 §6.7), built in one batch. The push copy's `body` stays on the server. */
 export async function enrichChats(agents: AgentService, chats: UnreadChat[]): Promise<ChatRow[]> {
-  return Promise.all(
-    chats.map(async ({ ref, body: _body, ...row }) => {
-      const a = await agents.summary(ref);
-      return {
-        ...row,
-        agent: {
-          ref: a.ref,
-          handle: a.handle,
-          displayName: a.displayName,
-          avatarVersion: a.avatarVersion,
-          color: a.color,
-          kind: a.kind,
-          status: a.status,
-          archivedAt: a.archivedAt,
-        },
-      };
-    }),
-  );
+  const summaries = await agents.summaries(chats.map((c) => c.ref));
+  return chats.map(({ ref: _ref, body: _body, ...row }, i) => {
+    const a = summaries[i] as (typeof summaries)[number];
+    return {
+      ...row,
+      agent: {
+        ref: a.ref,
+        handle: a.handle,
+        displayName: a.displayName,
+        avatarVersion: a.avatarVersion,
+        color: a.color,
+        kind: a.kind,
+        status: a.status,
+        archivedAt: a.archivedAt,
+      },
+    };
+  });
 }
 
 /**

@@ -196,7 +196,7 @@ export class AgentService {
       db: Db;
       profiles: ProfileIndex;
       /** The kits a create's copied `kits:` must name (spec §10.2). */
-      kits: Pick<KitIndex, "validNames" | "locallyCarried">;
+      kits: Pick<KitIndex, "validNames" | "indexedValidNames" | "locallyCarried">;
       workspace: Workspace;
       lock: KeyedMutex;
       /** The agents' `config/` folders: create writes them, the summaries read them. */
@@ -279,6 +279,15 @@ export class AgentService {
   }
 
   private async listLive(): Promise<AgentSummary[]> {
+    const { shown, managers } = await this.liveTree();
+    return this.summarize(shown, managers);
+  }
+
+  /** The live agents in tree order with their depth, and the principals read for them: rows only, no summary built. */
+  private async liveTree(): Promise<{
+    shown: { row: AgentRow; depth: number }[];
+    managers: Managers;
+  }> {
     const rows = await this.d.db
       .select()
       .from(schema.agents)
@@ -293,14 +302,12 @@ export class AgentService {
       })),
     );
     const byRef = new Map(rows.map((r) => [principalOf(r, managers).ref, r]));
-    return this.summarize(
-      order.map(({ ref, depth }) => {
-        const row = byRef.get(ref);
-        if (!row) throw new Error("tree order returned an unknown ref");
-        return { row, depth };
-      }),
-      managers,
-    );
+    const shown = order.map(({ ref, depth }) => {
+      const row = byRef.get(ref);
+      if (!row) throw new Error("tree order returned an unknown ref");
+      return { row, depth };
+    });
+    return { shown, managers };
   }
 
   /** The principals of `rows`, their managers and their terminators, read for those principals only. */
@@ -437,16 +444,39 @@ export class AgentService {
     );
   }
 
-  /** A live agent's summary comes from the live tree (its depth); an ended one's is read alone. */
+  /** A live agent's summary takes its depth from the live tree; an ended one's is read alone. */
   async summary(ref: string): Promise<AgentSummary> {
-    const row = await agentRowByRef(this.d.db, ref);
-    if (!row) throw this.notFound();
-    const found =
-      row.archivedAt || row.terminatedAt
-        ? (await this.summarize([{ row, depth: 0 }]))[0]
-        : (await this.listLive()).find((a) => a.ref === ref);
+    const [found] = await this.summaries([ref]);
     if (!found) throw this.notFound();
     return found;
+  }
+
+  /**
+   * The summaries of `refs`, in their order, built in one pass: the live tree is read once (rows, for the depths) and
+   * only the agents asked for are summarized. 404 when any ref names no agent (or a live one outside the tree).
+   */
+  async summaries(refs: string[]): Promise<AgentSummary[]> {
+    if (refs.length === 0) return [];
+    const { shown: live, managers } = await this.liveTree();
+    const liveByRef = new Map(live.map((s) => [principalOf(s.row, managers).ref, s]));
+    const picked: { row: AgentRow; depth: number }[] = [];
+    for (const ref of new Set(refs)) {
+      const inTree = liveByRef.get(ref);
+      if (inTree) {
+        picked.push(inTree);
+        continue;
+      }
+      const row = await agentRowByRef(this.d.db, ref);
+      if (!row || (!row.archivedAt && !row.terminatedAt)) throw this.notFound();
+      picked.push({ row, depth: 0 });
+    }
+    const built = await this.summarize(picked);
+    const byRef = new Map(built.map((a) => [a.ref, a]));
+    return refs.map((ref) => {
+      const a = byRef.get(ref);
+      if (!a) throw this.notFound();
+      return a;
+    });
   }
 
   /** The agent's own `config/avatar.svg` (U2 §15.3 link checks), or null; 404 for an unknown ref. */
@@ -739,7 +769,7 @@ export class AgentService {
       ...(persona !== null ? { afterPersona: persona } : {}),
       actor: PROFILE_AUTHOR,
       handle: b.handle,
-      refs: await configRefs(db, this.d.kits),
+      refs: await configRefs(db, this.d.kits, "write"),
       local: false,
       // Read only for an agent actor: an agent's create is judged on its additions below.
       localKits: new Set(),

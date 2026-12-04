@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import type { ProjectSummary } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
-import type { ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
+import type { ConfigAgent, ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { mentions, pgCode } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
@@ -22,12 +22,18 @@ interface Grants {
 /** The agents whose own agent.yaml names the project: a spawned child follows its spawner and isn't granted itself. */
 const direct = (users: ConfigUser[]) => users.filter((u) => !u.spawnedBy).map((u) => u.handle);
 
+/** What a projects list reads once for all its projects. */
+type Snapshot = {
+  indexed: Awaited<ReturnType<KitIndex["indexed"]>>;
+  agents: ConfigAgent[];
+};
+
 export class ProjectService {
   constructor(
     private readonly d: {
       db: Db;
       runtimes: AgentRuntimes;
-      readModel: Pick<ConfigReadModel, "agentsUsing">;
+      readModel: Pick<ConfigReadModel, "agents" | "agentsUsing">;
       /** The indexed kits (a lock-free table read: no kit lock is taken here). */
       kits: Pick<KitIndex, "indexed">;
       log?: { warn: (obj: object, msg: string) => void };
@@ -39,13 +45,13 @@ export class ProjectService {
    * it, plus their live spawned children, whose projects follow their spawner (spec §9). Archived ones are listed
    * apart (spec §14). The kits come from the index (invalid-but-parsed ones too).
    */
-  private async grants(name: string): Promise<Grants> {
-    const kits = (await this.d.kits.indexed())
-      .filter((k) => (k.config.projects ?? []).includes(name))
-      .map((k) => k.name);
+  private async grants(name: string, snapshot?: Snapshot): Promise<Grants> {
+    const { indexed, agents } = snapshot ?? (await this.snapshot());
+    const kits = indexed.filter((k) => (k.config.projects ?? []).includes(name)).map((k) => k.name);
     const carries = carriesAny(kits);
     const users = await this.d.readModel.agentsUsing(
       (y) => y.projects.includes(name) || carries(y.kits),
+      { agents },
     );
     return {
       active: users.filter((u) => !u.archived),
@@ -54,8 +60,14 @@ export class ProjectService {
     };
   }
 
-  private async summarize(row: ProjectRow): Promise<ProjectSummary> {
-    const g = await this.grants(row.name);
+  /** The kits and the agents' configs, read once for every project a list summarizes. */
+  private async snapshot(): Promise<Snapshot> {
+    const [indexed, agents] = await Promise.all([this.d.kits.indexed(), this.d.readModel.agents()]);
+    return { indexed, agents };
+  }
+
+  private async summarize(row: ProjectRow, snapshot?: Snapshot): Promise<ProjectSummary> {
+    const g = await this.grants(row.name, snapshot);
     return {
       name: row.name,
       hostPath: row.hostPath,
@@ -83,8 +95,9 @@ export class ProjectService {
 
   async list(): Promise<ProjectSummary[]> {
     const rows = await this.d.db.select().from(schema.projects);
+    const snapshot = await this.snapshot();
     return Promise.all(
-      rows.sort((a, b) => a.name.localeCompare(b.name)).map((r) => this.summarize(r)),
+      rows.sort((a, b) => a.name.localeCompare(b.name)).map((r) => this.summarize(r, snapshot)),
     );
   }
 

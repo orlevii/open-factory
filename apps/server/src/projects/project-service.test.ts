@@ -238,7 +238,6 @@ const kit = (name: string, projects: string[], valid = true) =>
     name,
     path: `/k/${name}`,
     config: { projects } as never,
-    contentHash: name,
     valid,
     scannedAt: new Date(),
   });

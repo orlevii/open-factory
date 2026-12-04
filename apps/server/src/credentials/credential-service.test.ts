@@ -717,7 +717,6 @@ async function profileNaming(name: string, credential: string, opts: { unparsed?
       ? null
       : ({ harness: "claude", credential, bundledSkills: [] } as unknown as never),
     issues: [],
-    contentHash: "h",
     valid: !opts.unparsed,
     scannedAt: new Date(),
   });

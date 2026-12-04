@@ -79,13 +79,14 @@ export class ConfigReadModel {
    * projects follow its spawner (spec §9), so its own file is never asked. With `ownCredential`, a spawned agent
    * whose own agent.yaml satisfies `pred` is a user in its own right (its profile's copied credential), and a child
    * is listed under its spawner only when its file names no credential of its own (the follower rule of
-   * config-changes `liveChildren`; a file that can't be read counts as following). Sorted by handle.
+   * config-changes `liveChildren`; a file that can't be read counts as following). Sorted by handle. A caller that asks
+   * for many values passes one `agents()` snapshot.
    */
   async agentsUsing(
     pred: (yaml: AgentYaml) => boolean,
-    opts?: { ownCredential?: boolean },
+    opts?: { ownCredential?: boolean; agents?: ConfigAgent[] },
   ): Promise<ConfigUser[]> {
-    const all = await this.agents();
+    const all = opts?.agents ?? (await this.agents());
     const own = opts?.ownCredential === true;
     const users = all.filter((a) => a.kind !== "ephemeral" && a.yaml && pred(a.yaml));
     const byId = new Map(users.map((u) => [u.id, u.handle]));
@@ -125,9 +126,15 @@ export class ConfigReadModel {
   }
 
   /** Who uses credential `name`: the agents (a spawned one by its own credential, else through its spawner) and the profiles. */
-  async credentialUsers(name: string): Promise<{ agents: ConfigUser[]; profiles: string[] }> {
+  async credentialUsers(
+    name: string,
+    snapshot?: ConfigAgent[],
+  ): Promise<{ agents: ConfigUser[]; profiles: string[] }> {
     const [agents, profiles] = await Promise.all([
-      this.agentsUsing(usesCredential(name), { ownCredential: true }),
+      this.agentsUsing(usesCredential(name), {
+        ownCredential: true,
+        ...(snapshot ? { agents: snapshot } : {}),
+      }),
       this.profilesUsing(name),
     ]);
     return { agents, profiles };

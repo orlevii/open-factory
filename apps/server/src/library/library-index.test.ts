@@ -80,7 +80,8 @@ function make(
   const port: ProfilesPort = {
     names: async () => Object.keys(profiles).sort(),
     bundledSkillsOf: async (n) => profiles[n]?.bundled ?? [],
-    config: async (n) => (profiles[n] ? { skills: profiles[n].skills ?? [] } : null),
+    indexedConfigs: async () =>
+      new Map(Object.entries(profiles).map(([n, p]) => [n, { skills: p.skills ?? [] }])),
   };
   const store: LibraryStore = {
     sources: async () => o.sources ?? [],
@@ -383,7 +384,7 @@ test("a skill listed by a kit, a profile and agents names them all; a bundled sk
     profiles: () => ({
       names: async () => ["dev"],
       bundledSkillsOf: async () => ["x"],
-      config: async () => ({ skills: ["x"] }),
+      indexedConfigs: async () => new Map([["dev", { skills: ["x"] }]]),
     }),
     kits: () => ({
       indexed: async () => [{ name: "k1", config: { skills: ["x"] } }],
@@ -557,4 +558,69 @@ test("forgetWalks makes the next list walk again", async () => {
   idx.forgetWalks();
   await idx.skillFiles("host", "tdd");
   expect(walked.calls).toBe(2);
+});
+
+test("detail and skillDir find a row as the listing builds it, in every group", async () => {
+  host("plain");
+  host("shared"); // also picked from the folder source: hidden on the host
+  const pick = path.join(tmp, "picks");
+  md(path.join(pick, "shared"), "name: shared\ndescription: picked");
+  md(path.join(pick, "gone-later"), "name: gone-later\ndescription: g");
+  md(path.join(home, "profiles", "dev", "skills", "mine"), "name: mine\ndescription: local");
+  md(path.join(home, "kits", "k1", "skills", "kitted"), "name: kitted\ndescription: from a kit");
+  const folder = source({
+    id: "22222222-2222-4222-8222-222222222222",
+    kind: "folder",
+    path: pick,
+    repo: null,
+    skills: ["shared", "gone-later", "absent"],
+  });
+  const idx = new LibraryIndex({
+    db: undefined as never,
+    readModel: undefined as never,
+    store: {
+      sources: async () => [folder],
+      agents: async () => [{ ref: "r-ada", handle: "ada", skills: ["plain", "ghost"] }],
+    },
+    hostClaudeDir: claude,
+    factoryHome: home,
+    profiles: () => ({
+      names: async () => ["dev"],
+      bundledSkillsOf: async (p) => (p === "dev" ? ["mine"] : []),
+      indexedConfigs: async () => new Map([["dev", { skills: ["shared"] }]]),
+    }),
+    kits: () => ({
+      indexed: async () => [{ name: "k1", config: { skills: ["plain"] } }],
+      bundledSkillsOf: async (k) => (k === "k1" ? ["kitted"] : []),
+    }),
+  });
+  const groups = await idx.skills();
+  expect(groups.map((g) => g.group)).toEqual([
+    "host",
+    `source:${folder.id}`,
+    "profile:dev",
+    "kit:k1",
+    "unknown",
+  ]);
+  for (const g of groups)
+    for (const row of g.skills) {
+      const d = await idx.detail(g.group, row.name);
+      expect({ ...d, group: g.group }, `${g.group} ${row.name}`).toMatchObject(row);
+      // A hidden host skill is still readable: only the Library namespace prefers the picked one.
+      if (row.state === "ok" || row.state === "hidden")
+        expect(await idx.skillDir(g.group, row.name)).toBeTruthy();
+      else
+        await expect(idx.skillDir(g.group, row.name)).rejects.toMatchObject({
+          code: "skill_unavailable",
+        });
+    }
+  expect(groups[0]?.skills.find((s) => s.name === "shared")?.state).toBe("hidden");
+  for (const [group, name] of [
+    ["host", "nope"],
+    ["kit:k1", "mine"],
+    ["profile:dev", "kitted"],
+    ["unknown", "plain"],
+    [`source:${folder.id}`, "plain"],
+  ] as const)
+    await expect(idx.detail(group, name)).rejects.toMatchObject({ code: "skill_not_found" });
 });

@@ -43,6 +43,10 @@ export type FakeCdpBrowser = {
   failNext(method: string): void;
   /** Calls of `method` are recorded and never answered. */
   neverAnswer(method: string): void;
+  /** Calls of `method` answer with what `fn` returns; `undefined` leaves that call unanswered. */
+  respond(method: string, fn: (call: CdpCall) => object | undefined): void;
+  /** Sends an event to every browser WebSocket, on `sessionId` when given (`Page.screencastFrame`, say). */
+  emit(method: string, params: object, sessionId?: string): void;
   /**
    * Pauses a request as a browser-level `Fetch.enable` does: `Fetch.requestPaused` to every connection that enabled
    * Fetch without a session. Returns its `requestId`; the answer is the connection's `Fetch.continueRequest` call.
@@ -73,6 +77,7 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
   const targets = new Map<string, FakeTarget>();
   const failing = new Set<string>();
   const silent = new Set<string>();
+  const responders = new Map<string, (call: CdpCall) => object | undefined>();
   const closeHooks: (() => void)[] = [];
   const sockets = new Set<WebSocket>();
   /** Sockets that asked for browser-level auto-attach. */
@@ -275,6 +280,12 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
           send(ws, { ...reply, error: { code: -32000, message: `${msg.method} failed` } });
           return;
         }
+        const custom = responders.get(msg.method);
+        if (custom) {
+          const result = custom(call);
+          if (result !== undefined) send(ws, { ...reply, result });
+          return;
+        }
         send(ws, { ...reply, result: answer(ws, call) });
       });
     });
@@ -322,6 +333,11 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
     setVisible,
     failNext: (m) => void failing.add(m),
     neverAnswer: (m) => void silent.add(m),
+    respond: (m, fn) => void responders.set(m, fn),
+    emit: (method, params, sessionId) => {
+      for (const ws of sockets)
+        send(ws, sessionId ? { method, params, sessionId } : { method, params });
+    },
     pauseRequest: (request, resourceType = "Document") => {
       const requestId = `interception-job-${++requestSeq}.0`;
       for (const ws of fetching)

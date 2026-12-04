@@ -35,14 +35,18 @@ describe("browserProxySchema", () => {
   });
 
   test.each(["a@b", "a:b", "a b", 'a"b'])("refuses username %j", (username) => {
-    expect(messages(browserProxySchema.safeParse({ server: "http://x:1", username }))).toEqual([
-      "No @, :, quotes or spaces",
-    ]);
+    expect(
+      messages(browserProxySchema.safeParse({ server: "http://x:1", username, password: "pw" })),
+    ).toEqual(["No @, :, quotes or spaces"]);
   });
 
   test("takes a username of up to 255 characters, and refuses 256 (spec §9)", () => {
     const parse = (n: number) =>
-      browserProxySchema.safeParse({ server: "http://x:1", username: "u".repeat(n) }).success;
+      browserProxySchema.safeParse({
+        server: "http://x:1",
+        username: "u".repeat(n),
+        password: "pw",
+      }).success;
     expect(parse(255)).toBe(true);
     expect(parse(256)).toBe(false);
   });
@@ -52,6 +56,23 @@ describe("browserProxySchema", () => {
       browserProxySchema.safeParse({ server: "http://x:1", username: "u", password: "proxy-pass" })
         .success,
     ).toBe(true);
+  });
+
+  test.each(["http://[::1]:3128", "socks5://[2001:db8::1]:1080"])(
+    "refuses an IPv6 host %s: tinyproxy can't parse it",
+    (server) => {
+      expect(messages(browserProxySchema.safeParse({ server }))).toEqual([
+        "IPv6 hosts aren't supported yet",
+      ]);
+    },
+  );
+
+  test("refuses a username without a password, on the password field (tinyproxy rejects `u@host`)", () => {
+    const r = browserProxySchema.safeParse({ server: "http://x:1", username: "u" });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues.map((i) => [i.path, i.message])).toEqual([
+      [["password"], "Add a password, or remove the username"],
+    ]);
   });
 
   test("is strict", () => {

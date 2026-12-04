@@ -5,6 +5,7 @@ import path from "node:path";
 import { PROXY_PASSWORD_REFUSED } from "@open-factory/shared";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import {
+  ProxyConfError,
   proxyPasswordProblem,
   removeProxyConf,
   renderProxyConf,
@@ -43,9 +44,15 @@ test("no credentials → `upstream http p:3128`", () => {
   expect(conf).not.toContain("@");
 });
 
-test("a username without a password is written alone", () => {
-  expect(renderProxyConf({ scheme: "http", host: "p", port: 3128, username: "u" })).toContain(
-    "\nupstream http u@p:3128\n",
+test("a username without a password is refused (tinyproxy rejects `u@p:3128`: never write an invalid line)", () => {
+  expect(() => renderProxyConf({ scheme: "http", host: "p", port: 3128, username: "u" })).toThrow(
+    ProxyConfError,
+  );
+});
+
+test("a bracketed IPv6 host is refused (tinyproxy can't parse it)", () => {
+  expect(() => renderProxyConf({ scheme: "http", host: "[::1]", port: 3128 })).toThrow(
+    ProxyConfError,
   );
 });
 

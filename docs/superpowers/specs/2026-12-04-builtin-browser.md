@@ -659,8 +659,9 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
     - "Use http:// or socks5://" (an `https://` address: "Use http:// or socks5:// for now");
     - "Add a port, like :1080";
     - "Put the username in its own field" (userinfo in the URL);
-    - "Remove the path" (a path or query).
-  - **Username:** optional; autocapitalize, autocorrect and spellcheck off. Error: "No @, :, quotes or spaces".
+    - "Remove the path" (a path or query);
+    - "IPv6 hosts aren't supported yet" (a bracketed IPv6 host: tinyproxy can't parse it).
+  - **Username:** optional; autocapitalize, autocorrect and spellcheck off. Error: "No @, :, quotes or spaces". A username needs a password (tinyproxy rejects `user@host`): without one, the password field says "Add a password, or remove the username".
   - **Password:** the secret Combobox with inline create (Forms → prerequisite), with the note "A factory secret, used only by the browser." The value's `@`/quote/space rule is checked **at save**, on this field ("This secret has @, quotes or spaces"): the server resolves the secret at save. The apply-time config issue (§9) stays for a secret changed later.
   - **Remove proxy:** a ghost button at the end of the subsection. It's instant, with Discard as the undo.
 - **Who sees it:** humans who can configure the agent (every signed-in human, P7). Agents never get controls for it.
@@ -724,7 +725,8 @@ browser:
 
 - **Schema** (`packages/shared`, in one place; T4b, C3):
   - `server` must parse as a URL with `http:` or `socks5:`, a host and a port, and no path, userinfo or query. `https:` gets "Use http:// or socks5:// for now" (CPO clarification 13);
-  - `username` is ≤ 255 characters with no `@`, `:`, quotes or whitespace;
+  - a bracketed IPv6 host is refused ("IPv6 hosts aren't supported yet": tinyproxy's `upstream` parser can't take it);
+  - `username` is ≤ 255 characters with no `@`, `:`, quotes or whitespace, and needs a `password` (tinyproxy rejects `user@host`): "Add a password, or remove the username", on the password field;
   - `password` names a factory secret.
   - **When the proxy is applied**, the secret's value is checked: a value containing `@`, a quote or whitespace is refused with "The proxy password can't contain @, quotes or spaces" (tinyproxy's parser limit, F10). It surfaces as a start error and a config issue on the agent's page.
 - **Humans only** (P7). `browser` is not in `AGENT_EDITABLE` (`agent-policy.ts`), so an agent's write already fails; the change is the message. `validateConfigWrite` refuses any change to the `browser` key (enabled or proxy) by an agent actor, in agent.yaml and in profile.yaml (`write_profile_file`), manage_org included: "The Browser setting is for humans." The `write_profile_file` tool description adds it to "runtime, image and permission mode are for humans".
@@ -751,6 +753,7 @@ browser:
   PidFile "/tmp/tinyproxy.pid"
   upstream <http|socks5> [<user>:<password>@]<host>:<port>
   ```
+  - `renderProxyConf` refuses what tinyproxy can't parse (a username without a password, an IPv6 host) rather than write it.
   - `https://` proxy servers (TLS to the proxy itself) aren't supported by tinyproxy, so the schema refuses them ("Use http:// or socks5:// for now"). HTTPS sites work through either type. The CPO confirmed it (clarification 13): v1 is `http://` and `socks5://`, with or without a password; no gost.
   - The password is in this file only: never in Chromium's flags, `ps`, the environment, an event or a log (P10).
 - **Verified** (F10):

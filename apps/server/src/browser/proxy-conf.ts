@@ -1,6 +1,10 @@
 import { chmod, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { PROXY_PASSWORD_REFUSED, proxyPasswordValueOk } from "@open-factory/shared";
+import {
+  BROWSER_PROXY_MSG,
+  PROXY_PASSWORD_REFUSED,
+  proxyPasswordValueOk,
+} from "@open-factory/shared";
 import { ensureRunDir } from "./forwarder-token.ts";
 
 /** tinyproxy's config in `browser-run/`, mounted at `/run/browser/proxy.conf` (spec §10). */
@@ -41,14 +45,13 @@ export function renderProxyConf(p: {
     if (problem) throw new ProxyConfError(problem);
   }
   if (!SAFE.test(p.host)) throw new ProxyConfError("The proxy host can't be written");
+  if (p.host.startsWith("[")) throw new ProxyConfError(BROWSER_PROXY_MSG.ipv6);
+  // tinyproxy rejects `upstream http u@host:port` ("Syntax error"): never write a line it can't parse.
+  if (p.username !== undefined && p.password === undefined)
+    throw new ProxyConfError(BROWSER_PROXY_MSG.usernameAlone);
   if (p.username !== undefined && (!SAFE.test(p.username) || p.username.includes(":")))
     throw new ProxyConfError("The proxy username can't be written");
-  const auth =
-    p.username !== undefined
-      ? `${p.username}${p.password !== undefined ? `:${p.password}` : ""}@`
-      : p.password !== undefined
-        ? `:${p.password}@`
-        : "";
+  const auth = p.password !== undefined ? `${p.username ?? ""}:${p.password}@` : "";
   return [
     "Port 8118",
     "Listen 127.0.0.1",

@@ -4,6 +4,8 @@ import { readFileSync, realpathSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
+import type { BrowserConfig } from "@open-factory/shared";
 import Docker from "dockerode";
 import Fastify from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
@@ -50,6 +52,8 @@ type Agent = {
   /** agent-browser's HOME and socket dir. */
   abHome: string;
   token: string;
+  /** The agent's Browser setting proxy (spec §10); none by default. */
+  proxy?: BrowserConfig["proxy"];
 };
 
 let home: string;
@@ -60,6 +64,24 @@ let relay: BrowserRelay;
 let listener: { port: number; close(): Promise<void> };
 let networkCreated = false;
 const agents = new Map<string, Agent>();
+/** The factory secrets the manager reads (the proxy password), by key. */
+const secretValues = new Map<string, string>();
+
+/**
+ * The test SOCKS5 proxy's image: microsocks built from a pinned source tag (no binary is committed), removed after.
+ * v1.0.5: v1.0.4 segfaults (exit 139) on Chromium's first connections through tinyproxy.
+ * Its own network, its port published on the browser network's gateway, as a user's proxy outside that network is.
+ */
+const SOCKS_IMAGE = "browser-t-microsocks:local";
+const SOCKS_DOCKERFILE = `FROM alpine:3.20 AS build
+RUN apk add --no-cache build-base
+ADD https://github.com/rofl0r/microsocks/archive/refs/tags/v1.0.5.tar.gz /src.tar.gz
+RUN tar xzf /src.tar.gz && make -C microsocks-1.0.5 && cp microsocks-1.0.5/microsocks /usr/local/bin/
+FROM alpine:3.20
+COPY --from=build /usr/local/bin/microsocks /usr/local/bin/microsocks
+ENTRYPOINT ["microsocks"]
+`;
+let socksImageBuilt = false;
 
 /** The browser network's gateway: the host address a page in the browser container reaches. */
 async function browserGateway(): Promise<string> {
@@ -98,9 +120,15 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
       holds: { agentAwake: () => false, takenOver: () => false, requestOpen: () => false },
       agentOf: async (id) => {
         const a = agents.get(id);
-        return a && { ref: a.ref, workdir: a.workdir, browser: { enabled: true } };
+        return (
+          a && {
+            ref: a.ref,
+            workdir: a.workdir,
+            browser: { enabled: true, ...(a.proxy ? { proxy: a.proxy } : {}) },
+          }
+        );
       },
-      secrets: { valueOf: async () => undefined },
+      secrets: { valueOf: async (key) => secretValues.get(key) },
       log,
     });
     relay = new BrowserRelay({
@@ -137,14 +165,22 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
       if (attached.length === 0) await net.remove();
     }
     if (home) await rm(home, { recursive: true, force: true });
+    if (socksImageBuilt) await dk.getImage(SOCKS_IMAGE).remove({ force: true });
   });
 
-  async function newAgent(): Promise<Agent> {
+  async function newAgent(o: { proxy?: BrowserConfig["proxy"] } = {}): Promise<Agent> {
     const ref = `browser-t-${randomBytes(4).toString("hex")}`;
     const id = `${ref}-agent`;
     const workdir = realpathSync(await mkdtemp(path.join(os.tmpdir(), "browser-int-work-")));
     const abHome = realpathSync(await mkdtemp(path.join(os.tmpdir(), "browser-int-ab-")));
-    const a: Agent = { id, ref, workdir, abHome, token: tokens.mint(id).token };
+    const a: Agent = {
+      id,
+      ref,
+      workdir,
+      abHome,
+      token: tokens.mint(id).token,
+      ...(o.proxy ? { proxy: o.proxy } : {}),
+    };
     agents.set(id, a);
     return a;
   }
@@ -547,6 +583,190 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
         (b) => b === DOWNLOAD_BODY,
       );
       expect(body).toBe(DOWNLOAD_BODY);
+    },
+    TEST_MS,
+  );
+  /** Runs `docker` with these arguments; rejects with its output on failure. */
+  function dockerCli(...args: string[]): Promise<string> {
+    return new Promise((resolve, reject) =>
+      execFile("docker", args, { timeout: 300_000 }, (err, stdout, stderr) =>
+        err ? reject(new Error(`docker ${args[0]}: ${stderr || err.message}`)) : resolve(stdout),
+      ),
+    );
+  }
+
+  type Socks = { ip: string; port: number; close(): Promise<void> };
+
+  /**
+   * A SOCKS5 proxy with a username and password (microsocks) in a `browser-t-*` container on its own `browser-t-*`
+   * network, published on the browser network's gateway. `hosts` are `name:ip` entries only its resolver knows.
+   */
+  async function startSocks(o: {
+    user: string;
+    password: string;
+    hosts: string[];
+  }): Promise<Socks> {
+    if (!socksImageBuilt) {
+      const dir = await mkdtemp(path.join(os.tmpdir(), "browser-t-socks-"));
+      try {
+        await writeFile(path.join(dir, "Dockerfile"), SOCKS_DOCKERFILE);
+        await dockerCli("build", "-q", "-t", SOCKS_IMAGE, dir);
+        socksImageBuilt = true;
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+    const tag = randomBytes(4).toString("hex");
+    const netName = `browser-t-socksnet-${tag}`;
+    const net = await dk.createNetwork({ Name: netName, Driver: "bridge" });
+    const gateway = await browserGateway();
+    let container: Docker.Container | undefined;
+    try {
+      container = await dk.createContainer({
+        name: `browser-t-socks-${tag}`,
+        Image: SOCKS_IMAGE,
+        Cmd: ["-i", "0.0.0.0", "-p", "1080", "-u", o.user, "-P", o.password],
+        ExposedPorts: { "1080/tcp": {} },
+        HostConfig: {
+          NetworkMode: netName,
+          PortBindings: { "1080/tcp": [{ HostIp: gateway, HostPort: "" }] },
+          ExtraHosts: o.hosts,
+        },
+      });
+      await container.start();
+      const info = await container.inspect();
+      const port = Number(info.NetworkSettings.Ports["1080/tcp"]?.[0]?.HostPort);
+      const ip = info.NetworkSettings.Networks[netName]?.IPAddress;
+      if (!port || !ip) throw new Error("the SOCKS proxy has no published port or address");
+      const c = container;
+      return {
+        ip,
+        port,
+        close: async () => {
+          await c.remove({ force: true }).catch(() => undefined);
+          await net.remove().catch(() => undefined);
+        },
+      };
+    } catch (err) {
+      await container?.remove({ force: true }).catch(() => undefined);
+      await net.remove().catch(() => undefined);
+      throw err;
+    }
+  }
+
+  /** Runs `script` with sh in the agent's browser container, as its own user; returns stdout and stderr. */
+  async function execIn(a: Agent, script: string): Promise<string> {
+    const exec = await dk.getContainer(browserContainerName(a.ref)).exec({
+      Cmd: ["sh", "-c", script],
+      AttachStdout: true,
+      AttachStderr: true,
+    });
+    const stream = await exec.start({});
+    // Docker's multiplexed stream: demuxed here, so no frame header reaches the output.
+    const chunks: Buffer[] = [];
+    const sink = new PassThrough();
+    sink.on("data", (d: Buffer) => chunks.push(d));
+    dk.modem.demuxStream(stream, sink, sink);
+    await new Promise<void>((resolve) => stream.on("end", () => resolve()));
+    return Buffer.concat(chunks).toString("utf8");
+  }
+
+  /** The ICE candidates the `/webrtc?from=<from>` page gathered. */
+  async function candidatesOf(from: string): Promise<string[] | undefined> {
+    const s = await seenFor("/webrtc-report", from);
+    const c = s ? new URLSearchParams(s.search).get("c") : null;
+    return c === null ? undefined : (JSON.parse(c) as string[]);
+  }
+
+  test(
+    "a SOCKS5 proxy with a password (spec §10): the page sees the proxy's address, names resolve at the proxy, WebRTC yields no host candidate, and the password is in no process, env, Cmd or container log",
+    async () => {
+      const gateway = await browserGateway();
+      const pagesPort = new URL(pages.base).port;
+      // A ':' and a '#' are fine in tinyproxy's upstream line (F10); '@', quotes and spaces are refused before it.
+      const PASSWORD = `pw:with#hash-${randomBytes(6).toString("hex")}`;
+      const HIDDEN = "pages-via-proxy.test";
+      const socks = await startSocks({
+        user: "alice",
+        password: PASSWORD,
+        hosts: [`${HIDDEN}:${gateway}`],
+      });
+      try {
+        secretValues.set("socks-pw", PASSWORD);
+        // The control: a browser with no proxy, for its own address and its WebRTC candidates.
+        const plain = await newAgent();
+        const a = await newAgent({
+          proxy: {
+            scheme: "socks5",
+            host: gateway,
+            port: socks.port,
+            username: "alice",
+            password: "socks-pw",
+          },
+        });
+
+        await ok(plain, "open", `${pages.base}/page/direct`);
+        const plainIp = (await dk.getContainer(browserContainerName(plain.ref)).inspect())
+          .NetworkSettings.Networks[BROWSER_NETWORK]?.IPAddress;
+        expect((await seenFor("/page/direct"))?.remote).toBe(plainIp);
+        await ok(plain, "open", `${pages.base}/webrtc?from=plain`);
+        const plainCandidates = await candidatesOf("plain");
+
+        // Public IP: the page sees the proxy container's address, never the browser container's.
+        await ok(a, "open", `${pages.base}/page/via-proxy`);
+        expect(await ok(a, "get", "title")).toBe("via-proxy");
+        const proxiedIp = (await dk.getContainer(browserContainerName(a.ref)).inspect())
+          .NetworkSettings.Networks[BROWSER_NETWORK]?.IPAddress;
+        const via = await seenFor("/page/via-proxy");
+        expect(via?.remote).toBe(socks.ip);
+        expect(via?.remote).not.toBe(proxiedIp);
+
+        // DNS: a name only the proxy's resolver knows loads; the browser container can't resolve it itself.
+        await ok(a, "open", `http://${HIDDEN}:${pagesPort}/page/by-name`);
+        expect(await ok(a, "get", "title")).toBe("by-name");
+        expect((await seenFor("/page/by-name"))?.remote).toBe(socks.ip);
+        const local = await execIn(a, `getent hosts ${HIDDEN} || echo unresolved`);
+        expect(local.trim()).toBe("unresolved");
+
+        // WebRTC: no host candidate (disable_non_proxied_udp); the control without a proxy has one.
+        expect((plainCandidates ?? []).filter((c) => / typ host( |$)/.test(c))).not.toEqual([]);
+        await ok(a, "open", `${pages.base}/webrtc?from=proxied`);
+        const proxiedCandidates = await candidatesOf("proxied");
+        expect(proxiedCandidates).toBeDefined();
+        expect((proxiedCandidates ?? []).filter((c) => / typ host( |$)/.test(c))).toEqual([]);
+
+        // The password: not in `docker top`, any process's cmdline or environ, the container's env or Cmd, or its log.
+        const container = dk.getContainer(browserContainerName(a.ref));
+        const top = await container.top({ ps_args: "-eo pid,args" });
+        expect(JSON.stringify(top)).not.toContain(PASSWORD);
+        const procs = await execIn(
+          a,
+          'for p in /proc/[0-9]*; do tr "\\0" " " < $p/cmdline 2>/dev/null; echo; tr "\\0" "\\n" < $p/environ 2>/dev/null; done',
+        );
+        expect(procs).toContain("tinyproxy -c /run/browser/proxy.conf");
+        expect(procs).toContain("--proxy-server=http://127.0.0.1:8118");
+        expect(procs).toContain("--webrtc-ip-handling-policy=disable_non_proxied_udp");
+        expect(procs).not.toContain(PASSWORD);
+        const info = await container.inspect();
+        expect(JSON.stringify([info.Config, info.Args, info.Path, info.HostConfig])).not.toContain(
+          PASSWORD,
+        );
+        const logs = await dockerCli("logs", browserContainerName(a.ref));
+        expect(logs).not.toContain(PASSWORD);
+
+        console.log(
+          `[§10 leak check] page client address via proxy ${via?.remote} (proxy ${socks.ip}, browser ${proxiedIp}; without a proxy ${plainIp}); ` +
+            `${HIDDEN} resolved at the proxy only (browser container: ${local.trim()}); ` +
+            `WebRTC candidates with the proxy ${JSON.stringify(proxiedCandidates)}, without ${JSON.stringify(plainCandidates)}; ` +
+            "password in docker top / /proc cmdline+environ / inspect / docker logs: none",
+        );
+      } finally {
+        secretValues.delete("socks-pw");
+        // The agents' containers go in afterEach; the proxy and its network here.
+        for (const ag of agents.values()) await dropAgent(ag);
+        agents.clear();
+        await socks.close();
+      }
     },
     TEST_MS,
   );

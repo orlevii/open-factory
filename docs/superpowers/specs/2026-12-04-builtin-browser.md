@@ -122,7 +122,7 @@ A separate image with its own Dockerfile (D-T3). It is **not** built `FROM` `bas
      - `--window-position=0,0 --window-size=1280,800 --start-maximized`;
      - `--restore-last-session` (§5.5);
      - `--lang=<factory locale, en-US>`;
-     - `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` when a proxy is set;
+     - `--webrtc-ip-handling-policy=disable_non_proxied_udp` when a proxy is set;
      - `--proxy-server=http://127.0.0.1:8118` when a proxy is set;
      - and nothing else. No launch URL: `--restore-last-session` opens the saved tabs, and a fresh profile opens one new tab.
   6. Chromium is the main process. When it exits (a graceful `Browser.close`) the container exits with 0.
@@ -757,11 +757,16 @@ browser:
   - an HTTP upstream with a password, and a SOCKS5 upstream with a password, both carry HTTPS (CONNECT) and HTTP;
   - DNS resolves upstream (the helper's own resolver was broken and requests still succeeded), so names don't leak;
   - a `:` in the password is fine; an `@` breaks parsing (refused at apply, §9).
-- **WebRTC:** `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` when a proxy is set, so WebRTC can't reveal the host's IP.
+- **WebRTC:** `--webrtc-ip-handling-policy=disable_non_proxied_udp` when a proxy is set, so WebRTC can't reveal the host's IP. (The plan's `--force-webrtc-ip-handling-policy` isn't in Chromium 156: the binary has no such switch, and with it the page gathered the same UDP host candidate as without a proxy.)
 - **PR 3 check** on a leak-test page, with a SOCKS5-with-password proxy:
   - the public IP is the proxy's;
   - DNS is the proxy's;
   - WebRTC shows no host IP.
+- **PR 3 check, result** (2026-12-04, Chromium 156, `browser.int.test.ts`; microsocks with a username and password on its own network, published on the browser network's gateway; password with `:` and `#`):
+  - the test page's client address is the proxy container's, not the browser container's (without a proxy it is the browser container's);
+  - a hostname only the proxy's resolver knows (`--add-host` on the proxy container) loads through the browser, and `getent hosts` in the browser container can't resolve it;
+  - `RTCPeerConnection` (no STUN server) gathers no candidate at all; without a proxy it gathers one mDNS (`.local`) host candidate;
+  - the password is in none of `docker top`, any process's `/proc/*/cmdline` or `environ` in the browser container, the container's inspect (env, Cmd, args, host config) or `docker logs`.
 - **Browser traffic only.** The agent's own traffic is not proxied.
 - **Who can read it:** the factory never puts it in the agent's environment. Like every factory secret, an agent allowed to edit its own `secrets:` mapping could map it (the existing model, I2 spec §5.5/§6.7). The docs say so plainly. The general question, whether agent actors should be limited to secrets a human granted, is filed as its own issue, not changed here (T21).
 - **The secret** is resolved by the factory at container start, like other secrets, and written only to `proxy.conf`. Rotating the secret applies on the browser's next start.

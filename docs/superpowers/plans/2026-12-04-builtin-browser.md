@@ -103,7 +103,7 @@ Ships `ghcr.io/orlevii/open-factory/browser:*`, smoke-tested in CI, and agent-br
   2. Start `Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &` and wait until `/tmp/.X11-unix/X99` exists (poll every 50 ms, give up after 5 s with exit 1).
   3. Render the token into `/tmp/nginx.conf` with `sed` from the template, then `nginx -c /tmp/nginx.conf &`.
   4. If `BROWSER_PROXY=1`: `tinyproxy -c /run/browser/proxy.conf` (it daemonises).
-  5. `exec chromium --user-data-dir=/profile --remote-debugging-port=9222 --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 --start-maximized --restore-last-session --lang="${LANG%%.*}"`, adding `--proxy-server=http://127.0.0.1:8118 --force-webrtc-ip-handling-policy=disable_non_proxied_udp` when `BROWSER_PROXY=1`.
+  5. `exec chromium --user-data-dir=/profile --remote-debugging-port=9222 --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 --start-maximized --restore-last-session --lang="${LANG%%.*}"`, adding `--proxy-server=http://127.0.0.1:8118 --webrtc-ip-handling-policy=disable_non_proxied_udp` when `BROWSER_PROXY=1`.
   - The token never goes on a command line: `sed` reads it from the file, through a variable.
 - [ ] **Step 5: Write `nginx.conf.template`** from the probe (spec §6.3):
   - `daemon off` is not used (nginx backgrounds itself);

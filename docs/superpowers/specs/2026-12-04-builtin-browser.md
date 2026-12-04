@@ -1,0 +1,843 @@
+# Built-in browser: a factory-managed Chromium per agent
+
+Task T-8. It follows Viewports (T-2, `2026-12-03-viewport.md`). Instead of each agent bringing its own browser and registering a stream port, the factory runs one Chromium per agent, in its own container, and owns its lifecycle. The agent drives it with stock agent-browser through a factory relay. People watch and take over through the factory's own CDP view. Takeover cuts the agent's connection.
+
+**Who decided what:**
+- Or made the 14 decisions in T-8 (D-T1 … D-T14); they are fixed.
+- of-cpo ruled on the product questions (P1–P11).
+- The CTO steered the stack and networking (C1–C4).
+- The owner-proxy settled the technical design (T1–T23).
+- The probes that back the claims below were run on 2026-12-04 (F1–F11).
+- The full log (question, alternatives, answer, certainty) is in the decision issue. Decisions rated 3 or lower are listed in §17.
+
+Five stacked PRs (§15). No backward compatibility (pre-release): no shims, and each schema change ships as its generated migration.
+
+## 1. Why
+
+In Viewports the agent owns the browser. That causes four problems:
+- The factory can't see the real URL, only what the agent's daemon reports.
+- It can't guarantee the browser is up when a person arrives.
+- It can't cut the agent off while a person types.
+- Agents that launched their own headless Chrome got blocked (X refused agent-browser's own launch).
+
+Or's bar: agents are like real employees, so their browser must not be easily detected.
+
+The spikes settled the engine:
+- Debian `chromium`, headful under Xvfb, launched by the factory with no automation flags;
+- stock agent-browser attaches over CDP;
+- the factory claims the "Google Chrome" brand list;
+- X loads (T-7).
+
+**Success** (T-8 "done means"):
+- The X Manager moves to the built-in browser.
+- It asks for a handoff. Or takes over from his phone and logs in to X live (password, 2FA).
+- The agent then uploads a profile image from its workspace.
+- The paste checks pass on a Mac, an iPhone and an Android phone.
+
+### Goals
+- **A Browser setting** per agent, also settable in profiles. It's off by default and changed by humans only. With it on:
+  - the agent gets `AGENT_BROWSER_CDP` and `AGENT_BROWSER_CDP_HEADERS`;
+  - its first connection starts the browser.
+- **One browser container per agent**, for local and Docker agents alike, from a separate `browser` image published next to `base`.
+- **A lifecycle that follows the agent:**
+  - lazy start;
+  - graceful close (logins kept) when the agent hibernates;
+  - up during a takeover or while a handoff request is open;
+  - removed on terminate or archive;
+  - the profile in a host folder deleted with the workspace;
+  - the last tabs reopened on wake.
+- **A factory CDP relay** with the agent's per-process token. Takeover cuts it.
+- **"Google Chrome" everywhere:** the UA-CH brand list with the real version, on every target and on every request, always on.
+- **A factory view:**
+  - a screencast only while watched;
+  - a tab strip and a real address bar;
+  - popups and new tabs followed;
+  - input through CDP;
+  - a paste sink for ⌘V and a Paste button on phones;
+  - the phone keyboard opening on a tapped text field.
+- **An optional browser proxy** per agent: HTTP, HTTPS or SOCKS5, with the password as a factory secret.
+- **Agent files in the browser:** the workspace read-only at the agent's path, and a writable `downloads/`.
+- **Handoff changes:** one open request per agent (a new one updates the same Inbox item with no second push), and a 24 h expiry with a notice to the agent.
+- **Removed:** `register_viewport`, the agent-browser stream relay, the Docker exec bridge, Camoufox support and `base:browser`.
+
+### Non-goals (later; T-8's out-of-scope list)
+- A secure login fill, where the model never sees the password.
+- Stronger isolation (gVisor, Firecracker).
+- Web Bot Auth.
+- A GPU.
+- Routing traffic through the user's computer.
+- Per-site proxy rules.
+- Other screen sizes.
+- A relay-side fix for agent-browser's `Runtime.enable` trace.
+- A new-tab "+" for the driver (P4).
+- A cap on awake browsers (D-T10).
+
+### Anti-goals
+- **Never ship a browser we may not redistribute:** no Google Chrome, no Chrome for Testing (Patchright's bundled build).
+- **Never add an automation tell from the factory's side.** The factory's CDP connection never calls `Runtime.enable` or `Console.*`, never passes automation flags or `--no-sandbox`, and never leaves the header and JavaScript brand lists disagreeing.
+- **Never put the proxy password in Chromium's flags, the process list, an event, a log line or the agent's environment.** Like every factory secret, an agent allowed to edit its own secrets mapping could map it itself; that is the existing secrets model, stated in the docs and raised as its own issue (T21).
+- **Never store or log what the driver types or pastes** (as in Viewports).
+- **Never let an agent reach another agent's browser.**
+- **Never let the agent see the profile folder** (it is mounted only into the browser container).
+
+## 2. The flow
+
+```
+human:  Agent settings → Browser: on        → config restart applies; agent env gains AGENT_BROWSER_CDP(+_HEADERS)
+agent:  agent-browser open https://x.com     → relay /browser (token ok) → BrowserManager.ensureAwake
+                                               → container created/started (1.3 s cold, 0.7 s warm) → upgrade completes
+                                               → controller attached: UA-CH on every target, Fetch document rewrite
+anyone: Agent page → Browser view            → live frames of the foreground tab, tab strip, address bar (read-only)
+agent:  request_handoff(to: Or, "Log in to X") → Inbox item + push to Or (or the same item updated if one is open)
+Or:     Take over                            → relay cut (agent sockets closed, new upgrades 503); agent paused as in Viewports
+Or:     switches tab, types in the address bar, pastes the password (⌘V / Paste), 2FA
+Or:     Hand back ("logged in")              → cut lifted; held deliveries flow; agent wakes; agent-browser reconnects on its next command
+agent:  hibernates                           → Browser.close (cookies flushed), container stops; tabs come back on the next start
+```
+
+## 3. The browser image (`images/browser/`)
+
+A separate image with its own Dockerfile (D-T3). It is **not** built `FROM` `base`.
+
+- **Base:** `debian:bookworm-slim`, the same Debian release as the `chromium` package.
+- **Packages (apt):**
+  - `chromium` (Debian's build, BSD-3 and friends; 156.0.8078.114 on 2026-12-04, 2–3 majors behind Chrome stable; no Widevine);
+  - `xvfb`, `xauth`;
+  - fonts: `fonts-liberation`, `fonts-noto-core`, `fonts-noto-cjk`, `fonts-noto-color-emoji`, `fonts-dejavu`, `fonts-freefont-ttf`;
+  - `nginx-light` (the CDP forwarder, §6.3);
+  - `tinyproxy` (the proxy helper, §10);
+  - `ca-certificates`, `tini`.
+- **Not in it:** node, agent-browser, Playwright, any automation tooling.
+- **User:** `browser` (uid 1000 in the image), for running it by hand. The factory runs the container as the host factory user's uid:gid with every capability dropped (§4.4, T23), with `HOME=/tmp/home`. No passwd entry is needed. PR 1's smoke test runs it as an arbitrary uid with no passwd entry (and as uid 501, Mac-style), and the result is written here.
+- **Launcher** (`images/browser/launch.sh`, the entrypoint after `tini`):
+  1. Clear stale locks: `$PROFILE/Singleton*`, `/tmp/.X99-lock`, `/tmp/.X11-unix/X99`. The container's `/tmp` survives a stop and start.
+  2. Start `Xvfb :99 -screen 0 1280x800x24 -nolisten tcp` and wait for its socket, never by grepping a log.
+  3. Render `/tmp/nginx.conf` from the template with the forwarder token read from `/run/browser/token` (a file mount, §4.4), and start nginx on `0.0.0.0:9410`.
+  4. If `/run/browser/proxy.conf` exists, start tinyproxy on `127.0.0.1:8118` with it.
+  5. `exec chromium` with:
+     - `--user-data-dir=/profile`;
+     - `--remote-debugging-port=9222` (loopback only);
+     - `--no-first-run --no-default-browser-check`;
+     - `--window-position=0,0 --window-size=1280,800 --start-maximized`;
+     - `--restore-last-session` (§5.5);
+     - `--lang=<factory locale, en-US>`;
+     - `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` when a proxy is set;
+     - `--proxy-server=http://127.0.0.1:8118` when a proxy is set;
+     - and nothing else. No launch URL: `--restore-last-session` opens the saved tabs, and a fresh profile opens one new tab.
+  6. Chromium is the main process. When it exits (a graceful `Browser.close`) the container exits with 0.
+- **Environment from the factory:** `TZ` (the factory timezone, `FACTORY_TIMEZONE`), plus `LANG`.
+- **Sandbox:** Chromium's own sandbox stays on. It needs user namespaces, so the container runs with a committed seccomp profile (§4.4); `--no-sandbox` is never used.
+- **Size:** about 1 GB uncompressed (T-6: chromium adds about 500 MB on top of about 400 MB for the base, Xvfb and fonts). The docs state it.
+- **Published** next to `base` by the same workflows (`base-image*.yml` become `images.yml` jobs per image, or a sibling workflow): `ghcr.io/orlevii/open-factory/browser:{latest, sha-<short>, X.Y.Z}` on linux/amd64 and linux/arm64. The image version is pinned in the server (`FACTORY_BROWSER_IMAGE`, default the release's tag), like `FACTORY_DEFAULT_IMAGE`.
+- **CI smoke test** (`images/browser/test/`):
+  - start the image as a non-root uid with the seccomp profile;
+  - wait for the forwarder;
+  - expect 401 without the token;
+  - `GET /json/version` with the token reports the Chromium version;
+  - one page loads `about:blank`;
+  - a `Browser.close` exits the container with 0.
+- **`base` changes:**
+  - **in PR 4** (with the other removals, so Docker agents' bring-your-own viewports keep working until then, C1): the `browser` target is deleted with its Playwright pins (`playwright-version`, `playwright-*.sha256`, `playwright-sha256.sh`), and so are the `base:browser` tags in CI;
+  - **in PR 1:** agent-browser moves into the base target (about 20 MB, `npm i -g --ignore-scripts agent-browser@$(cat agent-browser-version)`, the same pin file).
+
+## 4. The browser container and its lifecycle (`apps/server/src/browser/`)
+
+### 4.1 `BrowserManager` (T9)
+
+One `BrowserManager` per factory. It owns every rule about browser containers: start, sleep, remove, the cut, the controller and garbage collection. Docker labels are the truth; there is no table. The runtime and the routes only call its hooks:
+
+```ts
+interface BrowserManager {
+  /** Relay or Take over: make the agent's browser awake and its controller attached. Coalesces concurrent calls. */
+  ensureAwake(agentId: string, why: "agent" | "takeover"): Promise<BrowserEndpoint>;
+  /** Graceful close (§4.3); no-op when sleeping. Refused (returns false) while held up (§4.2). */
+  sleep(agentId: string, why: SleepReason): Promise<boolean>;
+  /** Terminate/archive or the setting turned off: graceful close, then remove the container. The profile stays. */
+  remove(agentId: string, why: RemoveReason): Promise<void>;
+  /** Takeover begin/end (§6.4). */
+  cut(agentId: string): void;
+  restore(agentId: string): void;
+  state(agentId: string): BrowserState; // "off" | "unsupported" | "sleeping" | "starting" | "awake" | "unreachable"
+  /** The live view's handle on the controller (§7). */
+  controller(agentId: string): BrowserController | undefined;
+}
+```
+
+- **Container name:** `open-factory-browser-<ref>`.
+- **Labels:** the code's existing `io.open-factory.*` prefix (`containers.ts`): `io.open-factory.browser-of=<agentId>`, `io.open-factory.spec-hash=<hash>`, `io.open-factory.image-id=<id>`.
+- **Before any exec, start or connect:** a container whose `browser-of` label isn't the agent's id (or is missing) is never used, as in Viewports §4.4. The start then fails as `unreachable`.
+- **State** is derived:
+  - `off`: the Browser setting is off;
+  - `unsupported`: the setup can't run it (§4.5);
+  - `sleeping`: no container, or a stopped one;
+  - `starting`: a start in flight;
+  - `awake`: running, with the controller attached;
+  - `unreachable`: the start or attach failed (with a reason logged, never shown raw).
+- **A dropped controller connection** (a browser crash, say) sets the state to `unreachable` and closes the agent's relay sockets. It reconnects only on the next agent connection or Take over (`ensureAwake`), never in a background retry loop (T15).
+- **It is published** on the agent's live state as `live.browser: { state } | null` (null when off), so the web reads one field (§8).
+
+### 4.2 Lazy start, staying up, sleep
+
+- **Start triggers:**
+  - the agent's first relay connection (`why: "agent"`);
+  - a person's Take over (`why: "takeover"`, P11).
+
+  Watching never starts it (P11). `ensureAwake` creates the container when none exists. It recreates one whose spec hash differs, but only while stopped (§4.6). Otherwise it starts the existing one, waits for the forwarder to answer `/json/version` (polling every 50 ms, bounded at 4 s; F4: agent-browser waits about 5 s on the upgrade), then attaches the controller (§5) and resolves. Concurrent callers share one start.
+- **Measured** (F5, no image pull): `docker run` → CDP ready 1.33 s; `docker start` → ready 0.66 s. A first start with the image missing pulls it first: the relay refuses the agent with 503 and starts the pull in the background, so the agent's next try connects (the docs say the first use can take a minute).
+- **Staying up:** the browser is held awake while any of these hold:
+  - the agent is awake: a process, or a start in flight;
+  - a takeover is active (pausing or held), including a takeover of a hibernated agent (P11);
+  - a handoff request is open (D-T5).
+- **Sleep triggers:** when none of those holds any more, `sleep(agentId, reason)` runs:
+  - the agent's process ends (hibernate, warm-window expiry, early hibernate, or a crash). The runtime calls the hook on its `hibernated` transition;
+  - a hand-back or cancel ends a takeover of a hibernated agent with no open request (P11: "the browser goes back to sleep if the agent is still hibernating");
+  - a request resolves (handed back, replaced, expired, agent ended) while the agent is hibernated and no takeover is on.
+- **No idle timer** of its own: the browser's life follows the agent's (D-T5). An awake agent that never touches its browser after starting it keeps it awake until it hibernates.
+
+### 4.3 Graceful close and the cookie flush
+
+Chromium writes cookies to disk lazily, about every 30 s. A SIGTERM soon after a login loses them, but a graceful close keeps them (spike T-4/T-5). So every sleep and every remove is:
+
+1. `Browser.close` over the controller's connection.
+2. Wait up to 5 s for the container to exit by itself (measured 0.41 s; Chromium is the main process).
+3. Otherwise `docker stop` (SIGTERM, then SIGKILL after Docker's 10 s), logged as `browser_close_forced` with the agent id.
+
+A container that was already stopped is left alone. `--restore-last-session` (§5.5) relies on this close.
+
+### 4.4 The container spec
+
+```
+Image:        the pinned browser image id (resolved and pulled like the agent image)
+User:         <host factory uid>:<gid>          (as Docker agents; T11)
+Init:         tini (ENTRYPOINT)
+HostConfig:
+  NetworkMode:   open-factory-browser            (§6.2)
+  PortBindings:  9410/tcp → 127.0.0.1:0          (random host port, read after every start: F7)
+  ShmSize:       1 GiB
+  CapDrop:       ALL
+  SecurityOpt:   no-new-privileges, seccomp=<the committed profile JSON> (T11)
+  Mounts:
+    <state>/agents/<ref>/browser-profile → /profile                      rw   (T12)
+    <workdir>                            → <workdir>                     ro   (D-T12: the path the agent sees)
+    <workdir>/downloads                  → <workdir>/downloads           rw
+    <state>/agents/<ref>/browser-run     → /run/browser                  ro   (token, proxy.conf; mode 0700 dir, 0600 files)
+Env:          TZ, LANG
+Labels:       browser-of, spec-hash, image-id
+```
+
+- **The profile folder** is `<FACTORY_HOME>/state/agents/<ref>/browser-profile` (T12). `deleteWorkspace` already removes `state/agents/<ref>` with the workspace (terminate after the grace, or archive), so the profile goes with the workspace, and a pinned workspace keeps it. It is never under the agent's workdir, so it's never mounted into an agent's container. A local agent runs as the same OS user and can read it: the stated limit (§12).
+- **The workspace mount** is the same path for local and Docker agents (Docker agents already mount `workdir → workdir`). It is read-only, so `upload <path>` works on any file the agent can name (D-T12). Granted projects are not mounted: only the workspace.
+- **`downloads/`:** the factory creates `<workdir>/downloads` (owned by the host user) before the first start. The controller sets `Browser.setDownloadBehavior{behavior: "allow", downloadPath: "<workdir>/downloads"}`. There's no cap and no cleanup (P9).
+- **`browser-run/`** holds the forwarder token (written fresh on every start, §6.3) and, with a proxy set, `proxy.conf` (§10). Neither is in the environment or on a command line.
+- **Seccomp (T11):**
+  - The profile is generated from Docker's default with a small recorded diff: the namespace syscalls Chromium's sandbox needs (`clone`/`clone3` with namespace flags, `unshare`, `setns`), plus a comment block saying why.
+  - A script (`images/browser/seccomp/generate.sh`) regenerates it from a pinned upstream copy, so it stays syncable.
+  - PR 1 measures it on an Ubuntu host with `kernel.apparmor_restrict_unprivileged_userns=1` and on Docker Desktop for Mac.
+  - If AppArmor blocks it there, the fallback is `seccomp=unconfined` for that host class, documented. Never `--no-sandbox`.
+- **The spec hash** covers: the image id, the mounts, the published port spec, the seccomp profile hash and the proxy's presence and type (not its password, §10). It doesn't cover the token, which changes every start.
+
+### 4.5 Supported setups (T22, T23)
+
+- **Supported:** rootful Docker on Linux, and Docker Desktop. The docs list only setups someone has actually checked: Linux (CI and this host) and, if PR 2's Mac check runs, Docker Desktop for Mac. Docker Desktop for Windows is "expected to work, unverified".
+- **Not supported:** rootless Docker (the container uid maps to a subuid, so the host user couldn't delete the profile), a remote `DOCKER_HOST` (the published `127.0.0.1` port isn't on the factory's loopback), and a factory running as root (Chromium won't run as root without `--no-sandbox`).
+- **One rule in one place** (`browser/support.ts`, from `docker info` and the process uid): rootless when `SecurityOptions` contains `name=rootless`; remote when `DOCKER_HOST` isn't a local `unix://` or `npipe://` socket; root when the factory's uid is 0.
+- **On an unsupported setup** the agent still runs (side features never block the main path):
+  - the relay answers 503;
+  - the agent gets one passive notice ("The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.");
+  - the Browser setting shows a config issue for humans naming the reason;
+  - Take over shows "Can't start the browser on this setup".
+
+### 4.6 Removal, garbage collection, shutdown and boot (T13)
+
+- **Terminate or archive:** `remove(agentId)` runs graceful close, then removes the container. The profile stays until `deleteWorkspace`.
+- **Browser setting turned off:** applied by the config restart (§9). Graceful close, then remove the container. The profile stays (P2).
+- **Clean shutdown:** every awake browser is closed gracefully, except one with an open handoff request (it stays running across the restart, D-T5). This runs in the shutdown path after the agents hibernate.
+- **Boot reconcile:** for every container labelled `browser-of`:
+  - agent unknown, terminated, archived, or the setting off: graceful close (if running), then remove. The profile is only ever deleted through `deleteWorkspace`, never by garbage collection;
+  - an open handoff request: keep it running, and reattach the controller lazily on the next `ensureAwake` or watcher;
+  - otherwise: graceful close, then stop. A server restart ends every agent process, so every agent is hibernated at boot.
+- **A spec-hash change** (new image, proxy added or changed type, mounts) recreates the container on its **next start**, never while running. That's the agent-container pattern.
+
+## 5. The controller (one CDP connection per awake browser)
+
+`BrowserController` is the factory's own CDP client on the browser-level WebSocket, through the forwarder (with the forwarder token). It's attached whenever the browser is awake, because the brand list is always on (D-T6). Everything the factory does to the browser goes over this one connection (T15):
+- the brand override;
+- the document request rewrite;
+- downloads;
+- the tab list;
+- capture and input for the view;
+- `Browser.close`.
+
+### 5.1 Auto-attach and the brand list (D-T6, T5, T6)
+
+- **Auto-attach:** on attach the controller calls `Target.setAutoAttach{autoAttach: true, waitForDebuggerOnStart: true, flatten: true}` at browser level. That also attaches every existing target (F1).
+- **On every `Target.attachedToTarget`** (pages, iframes, workers, service workers, recursively) it sends these **together, pipelined, never awaiting one before the next** (T6, F1: awaiting the override first deadlocks a click-opened popup, which has no committed document yet):
+  - `Emulation.setUserAgentOverride{userAgent, userAgentMetadata}`, or `Network.setUserAgentOverride` for worker types;
+  - `Target.setAutoAttach{…same…}` on that session;
+  - `Runtime.runIfWaitingForDebugger` when `waitingForDebugger`.
+
+  Then it awaits all three. A failed override is logged with the target type, and the target is resumed anyway.
+- **`userAgentMetadata`** is built from `/json/version` once per attach:
+  - Chrome's GREASE algorithm, seeded by the major version `s`:
+    - grease brand `Not{c[s%11]}A{c[(s+1)%11]}Brand` with `c = [" ","(",":","-",".","/",")",";","=","?","_"]`;
+    - grease version `["8","99","24"][s%3]`;
+    - order `[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]][s%6]` over (grease, `Chromium`, `Google Chrome`);
+  - `fullVersionList` with the full version, and the grease brand at `<v>.0.0.0`;
+  - `platform: "Linux"`, `architecture` from the image arch (`x86` or `arm`), `bitness: "64"`, `mobile: false`, `model: ""`, `platformVersion: ""`, `wow64: false`.
+
+  This reproduced real Chrome 158's list exactly (HANDOFF). The `userAgent` string is Chromium's own reduced one, unchanged.
+- **The first request** of a target opened with a URL or as a popup goes out before the per-target override lands (F2: the header lacks "Google Chrome" while JavaScript has it). So the controller also enables `Fetch.enable{patterns: [{urlPattern: "*", resourceType: "Document", requestStage: "Request"}]}` at browser level (T5).
+  - On `Fetch.requestPaused` it rewrites `sec-ch-ua` and `sec-ch-ua-full-version-list` to the Chrome list when they differ, and continues; otherwise it continues untouched.
+  - The cost is one round trip per document request (navigations and iframes). PR 3 measures it and states the number here.
+  - It fails open: if the controller is gone, Chromium never paused anything (the domain ends with the session), so pages still load, just without the rewrite.
+  - It doesn't touch subresources. PR 3 verifies they carry the Chrome list once the document has committed; if they don't, the pattern widens to every resource type and the cost is re-measured.
+- **Never** from the controller: `Runtime.enable`, `Console.*`, `Log.enable`, `Debugger.*`. Reads into the page use `Page.createIsolatedWorld` plus `Runtime.evaluate{contextId}` only (HANDOFF: leak-free).
+
+### 5.2 Downloads
+
+`Browser.setDownloadBehavior{behavior: "allow", downloadPath: "<workdir>/downloads", eventsEnabled: false}` on attach. A file the agent downloads lands where the agent can read it (D-T12).
+
+### 5.3 The tab list
+
+- `Target.setDiscoverTargets{discover: true, filter: [{type: "page"}]}` keeps the page list live: id, URL, title, opener.
+- **The foreground tab** is the one page whose `document.visibilityState` is `visible`. It's read through an isolated world on every target event (created, info changed, destroyed) and once a second while someone watches (F11: agent-browser's `tab <id>` really brings a tab to the front; exactly one page is visible).
+- The view shows the foreground tab (T16), so a popup or new tab that comes to the front is followed by itself (D-T7).
+
+### 5.4 Keeping one tab open
+
+Closing the last tab quits headful Chromium. Every factory close of the last page is refused (the driver's close button is disabled on the only tab, §8.3). If the agent closes the last tab itself, Chromium exits. The container then stops; the next `ensureAwake` restarts it (the agent's next command), and `--restore-last-session` brings back nothing, so a fresh tab opens. The view shows sleeping in between. That's accepted.
+
+### 5.5 Tabs on wake (P3)
+
+`--restore-last-session` restores the tabs open at the last graceful close (F5). The factory keeps no list. PR 2 verifies it after both a `Browser.close` and a `docker stop` (T8). After a forced stop the restore may be partial; that's accepted.
+
+## 6. The agent's connection: networking, the relay, the token, the cut
+
+### 6.1 Agent environment
+
+With the Browser setting on, the factory adds two variables to the agent's process environment at start (both runtimes):
+- `AGENT_BROWSER_CDP=ws://<agent host>:<agentPort>/browser`:
+  - **Local agents** use `127.0.0.1:<agentPort>`, the listener's loopback bind.
+  - **Docker agents** use `config.agentUrl`'s host (default `host.docker.internal`), which they already use for MCP.
+  - A `ws://` URL makes agent-browser skip `/json` discovery and open exactly that path (probe, T1).
+- `AGENT_BROWSER_CDP_HEADERS={"Authorization":"Bearer <the process's MCP token>"}` (T2).
+
+They're not added when the setting is off. The agent's own `env:` and `secrets:` maps may not set either name (a config issue: "set by the factory").
+
+### 6.2 Networks (T10, C2)
+
+```
+local agent ──ws 127.0.0.1:agentPort/browser──┐
+                                              ├─► factory agent listener (/browser relay, token) ──► 127.0.0.1:<published> ──► nginx :9410 (forwarder token) ──► chromium 127.0.0.1:9222
+docker agent ─ws host.docker.internal:port───┘                                                      (in the browser container, network open-factory-browser)
+```
+
+- **Browser containers** live on a dedicated user-defined bridge, `open-factory-browser`, created on first use with `com.docker.network.bridge.enable_icc=false`. Docker agents are on the default bridge, so they can't route to a browser container at all.
+- **The only way in** is the forwarder port, published on the host's `127.0.0.1` only. Its token holds even where a container can reach host loopback (Docker Desktop's `host.docker.internal`): without the token, one Docker agent could reach another's browser (T3).
+- **The other direction:** pages in the browser run untrusted JavaScript that can request the host gateway.
+  - **On Linux,** the browser network's subnet is not in the agent listener's `allowedSources` (loopback plus the default bridge's subnet), so the source check drops a page's connection.
+  - **On Docker Desktop (Mac, Windows),** container traffic arrives as loopback, so the source check can't tell a browser container from an agent (`bind-hosts.ts`), and it doesn't hold.
+  - **What holds everywhere:** the listener refuses any request carrying an `Origin` header (a browser always sends one on a cross-origin `fetch` and on every WebSocket), and a page can't set an `Authorization` header on a WebSocket. Without the token nothing gets through.
+  - So the gate against pages is the Origin refusal plus the token, and the docs say so.
+  - A listener explicitly bound to all interfaces allows every source; the same two gates hold (the boot warning already names the token). The browser can reach the host's LAN like any desktop browser, and the docs say so.
+- **Local agents** run as the same OS user, usually in the `docker` group. They can reach the published port and read the token file, or `docker exec` into the browser container. That's the accepted owner's-risk limit (C2), stated in the docs (§12).
+- **Docker Desktop for Mac:** published `127.0.0.1` ports are forwarded to the Mac's loopback, where the factory runs, and `host.docker.internal` reaches the agent listener. PR 2 checks both on a Mac.
+
+### 6.3 The forwarder (inside the container, T3)
+
+nginx-light on `0.0.0.0:9410`:
+- requests without `Authorization: Bearer <forwarder token>` get 401;
+- everything else is proxied over HTTP/1.1 with WebSocket upgrade to `127.0.0.1:9222`;
+- `Host` is rewritten to `127.0.0.1:9222` (Chromium's DNS-rebinding check), and `Authorization` is stripped;
+- no access log; read and send timeouts of 1 day.
+
+The token is 32 random bytes, written by the factory to `browser-run/token` (0600) before every start. The factory is the forwarder's only client. Verified in the probe (F6).
+
+### 6.4 The relay (`/browser` on the agent listener, T1)
+
+- **Route:** `GET /browser`, WebSocket upgrade only. No `/json`, no HTTP passthrough: anything else is 404.
+  - The listener has no upgrade path today: it is one Fastify instance per bound address, and its token hook covers `POST /mcp` only (`listener.ts`). The relay adds an `upgrade` handler on each instance's server with its own token check, and the per-agent socket set is one registry shared across instances.
+- **Before the upgrade:**
+  - the listener's existing source and Origin checks;
+  - `AgentTokens.verify(bearer)` and the agent not ended: otherwise 401;
+  - the Browser setting on: otherwise 403 ("Turn on the Browser setting first" in the body, for logs);
+  - not cut (§6.5): otherwise 503;
+  - `BrowserManager.ensureAwake(agentId, "agent")`: held up to 4 s; a start that fails or times out answers 503.
+- **Then** it upgrades and opens the upstream `ws://127.0.0.1:<published>/devtools/browser/<id>`, with the forwarder token, `perMessageDeflate: false` and the browser id from `/json/version`. Messages pass through both ways with their text/binary flag kept (HANDOFF: sending text as binary makes Chrome drop the connection).
+- **Payload limits:** client→upstream 16 MiB (agent-browser's `upload` sends file paths, not content, so this stays small in practice), upstream→client 256 MiB (screenshots).
+- **Content:** the relay doesn't inspect CDP. The agent has full CDP on its own browser (P1).
+- **The relay keeps a set of open sockets per agent.** They close on:
+  - a cut (§6.5);
+  - the agent's process ending (token revoked: `AgentTokens` gains an `onRevoke(agentId)` the relay subscribes to, T1);
+  - the browser going to sleep or being removed;
+  - the agent being terminated or archived;
+  - the server shutting down.
+- **Logging:** the relay never logs message bodies or the token (the listener already redacts `authorization`).
+
+### 6.5 The cut (D-T7, T7, T18)
+
+- **When a takeover begins** (the runtime's takeover enters `pausing`; the hook is called from the same job), `BrowserManager.cut(agentId)`:
+  - closes every open relay socket of the agent;
+  - makes new upgrades answer 503 until `restore(agentId)`.
+- **The restore** is called when the takeover ends, for any reason: hand-back, cancel, idle, disconnected, server_restart, agent_ended or `stop_failed`.
+- **Cutting at pausing**, not at held, means no agent connection is open while the person drives, even one from a turn still being interrupted.
+- **What the agent sees:** agent-browser shows only "CDP connection failed: … HTTP error: 503 Service Unavailable", whatever text the relay sends (F3). The clear error therefore comes from the factory (T7, §16 Deviations):
+  - the instructions line: "If agent-browser says 503, a person has your browser: end your turn; you'll be woken when they hand it back.";
+  - the hand-back notice, as in Viewports.
+
+  After the restore, agent-browser reconnects by itself on its next command (F3: 38 ms).
+- **The cut is in memory.** A server restart ends every takeover (Viewports §5.7) and every agent process anyway.
+
+## 7. The factory view (server)
+
+### 7.1 Source
+
+The Viewports `ViewportSource` abstraction and its agent-browser adapter are replaced by one CDP source over the controller (`apps/server/src/browser/view.ts`).
+
+What stays as shipped (D-T7):
+- `ViewportSessions` (the driver, the timers, the takeover handshake);
+- the route `GET /api/agents/:ref/viewport` and its auth;
+- the control protocol (`control`, `refused`, `handed_back`, `error`, `take_over`, `hand_back`, `keepalive`).
+
+- **The route's 404** moves from "no viewport" to "the Browser setting off" (an unknown or terminated agent stays 404).
+- **Opening a viewer socket never starts the browser** (P11). A sleeping browser sends `browser{state: "sleeping"}`.
+
+### 7.2 Capture (T14)
+
+- **Only while at least one viewer socket is open**, one capture per browser, fanned out to every viewer. With no viewers, nothing runs (0% CPU).
+- **The hybrid:**
+  - **Screencast** (`Page.startScreencast{format: jpeg, quality: 70, maxWidth: 1280, maxHeight: 800}` on the foreground tab's session) while the page is quiet. Each frame is acked at once on receipt (prompt acks, the build note); the screencast sends only changed frames.
+  - **Busy:** when the screencast delivers more than 6 frames a second for 2 s, it stops and the source polls `Page.captureScreenshot{format: jpeg, quality: 70, optimizeForSpeed: true}` at the highest `maxFps` any viewer asked for (default 8 desktop, 5 phone; 1–30).
+  - **Quiet again:** after 3 s of identical polled frames (a hash compare) it returns to the screencast.
+  - Each capture is raced against a 2 s timeout. Polling restarts after a navigation (a capture in flight across a navigation never resolves).
+  - Every threshold sits in one named constants block (`CAPTURE` in `view.ts`), with a comment saying each comes from the T-5/T-6 measurements, not a round guess.
+  - A capture that times out is skipped, never awaited again: the stream goes on with the next one.
+- **Measured** (T-6, 1280×800):
+  - a static page: 3% CPU, 14–19 ms from input to frame;
+  - a busy page: 35% at 4 fps, 42% at 8 fps polling;
+  - an uncapped screencast on a busy page: 112%. That's why polling exists.
+- **The foreground tab changing** moves the capture to the new tab and sends `tabs` (§7.3).
+- **Fan-out:** each viewer socket has latest-frame-wins pacing from its own `ack{seq}`. A socket with an unacked frame gets the newest frame when it acks, and frames in between are dropped. A slow phone never slows a desktop.
+- `Emulation.setFocusEmulationEnabled{enabled: true}` on the shown tab keeps the caret painted (HANDOFF).
+
+### 7.3 Protocol changes (`packages/shared/src/viewport.ts`, T17)
+
+**Server → client:**
+- `tabs{tabs: [{id, url ≤ 2048, title ≤ 512}] ≤ 50, active: id}` replaces `page`.
+  - `id` is the CDP targetId. It isn't a secret (only signed-in humans see it), and every `tab_activate`/`tab_close` validates it against the current page list (T17).
+  - Sent on open and on every change; the URL and title are cut as today.
+  - `tabs` is sent on every socket open while awake. The client drops it on its own reconnect and hides the strip with no browser.
+- `browser{state: "unsupported" | "sleeping" | "starting" | "awake" | "unreachable"}` replaces `source{connected, reason}`.
+  - `starting` covers a Take over on a sleeping browser (P11) and a start the agent triggered.
+  - `unreachable` means a start or attach failed.
+- `frame{seq, jpeg, width, height}`: unchanged.
+- `focus{editable, rect?}` and `hit{editable}`, to the driver's socket only (§7.4).
+
+**Client → server** (driver only, else `error{not_driver}` as today):
+- `tab_activate{id}` → `Target.activateTarget`. The tab really comes to the front, for the agent too.
+- `tab_close{id}` → `Target.closeTarget`. Refused (`error{last_tab}`) when it is the only page (§5.4).
+- `navigate{url ≤ 2048}` → `Page.navigate` on the foreground tab. Normalised server-side:
+  - trimmed;
+  - no scheme → `https://` prefixed;
+  - only `http:` and `https:` are accepted;
+  - anything else (`javascript:`, `file:`, `chrome:`, `data:`, `about:`, `view-source:`) gets `error{bad_url}`;
+  - no search fallback.
+- `hit{x, y}` → an isolated-world `elementFromPoint` check; answered by `hit{editable}` (§7.4).
+- `paste{text ≤ 10 000}` → one `Input.insertText` on the foreground tab. It replaces the per-character key pairs. Lone surrogates become U+FFFD; the text is never logged.
+- `mouse`, `key`: unchanged on the wire; they map to `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent`:
+  - an explicit `modifiers` bitmask on every event;
+  - `windowsVirtualKeyCode` from `code`/`key` for non-text keys;
+  - `text` for printable keys;
+  - mouse `buttons` kept consistent across press, move and release.
+- `take_over` on a sleeping browser starts it (P11). The server sends `browser{state: "starting"}`, calls `ensureAwake(agentId, "takeover")`, and the takeover proceeds as in Viewports. A hibernated agent is quiet, so the takeover is held at once, and the agent stays asleep.
+
+**Removed:** `page`, `source`, and `config.maxFps`'s link to an upstream (it now feeds the poll rate).
+
+**Coordinates:** x/y are CSS pixels of the frame, as today. The frame is the page viewport, scaled by `metadata.pageScaleFactor` and `deviceWidth`/`deviceHeight` from the screencast metadata (or the viewport size for polled frames). The server converts before dispatch (HANDOFF: "convert from frame pixels to CSS pixels; this bit me twice").
+
+**Screen vs viewport (D-T9, T17, certainty 3):** decision 9 is read as the **screen** size. The virtual screen and the window are 1280×800, and the window is maximised. The page viewport is the window minus Chromium's own toolbar, about 1280×715, like a real laptop window. A viewport equal to the screen would itself be a headless-style tell, so this also serves decision 6. Frames are the viewport.
+
+### 7.4 Input details
+
+- **The paste sink** (D-T11) is web-side (§8.4). The server just runs `paste` as `insertText`.
+- **The phone keyboard on a tapped text field** (D-T11, T20, CPO clarification 12):
+  - After each driver tap on touch, the server answers `focus{editable, rect?}`, read through an isolated world from `document.activeElement` (input/textarea of a text type, or `isContentEditable`; `rect` is the field's frame-pixel box), within the same input job.
+  - On a `hit{x, y}` from the driver (sent on touchstart), the server answers `hit{editable}` from an isolated-world `document.elementFromPoint`.
+  - Both are added to the protocol (§7.3). The web decides what to do with them (§8.4).
+
+## 8. The Browser view (web)
+
+The designer reviews this section (the CTO brings them in after the spec is committed). What's kept from Viewports, unchanged:
+- the route `/agents/$ref/browser`;
+- the `ViewportProvider` at `AgentLayout`;
+- the strip states (watching, pausing, driving, grace, countdown, hand-back inline);
+- the Stop confirm;
+- the paused status;
+- the Inbox pane;
+- the frame and its non-live states pattern;
+- desktop and phone input;
+- Zoom.
+
+The changes:
+
+### 8.1 When the view exists
+
+- The view switch shows Chat · Session · Browser when the Browser setting is on (`live.browser !== null`), or a takeover or open request exists. It no longer depends on a registration.
+- **Setting off:** the Browser route shows "<agent> doesn't have a browser" plus one line, "A human turns it on in the agent's settings", with a link to the settings for people who can configure the agent. No Take over.
+
+### 8.2 Browser state (P8, P11)
+
+- **Where it shows** (P8):
+  - the watching strip's live line ("Live" with the signal dot while awake);
+  - Agent details, as a row "Browser · Awake / Sleeping / Starting… / Off".
+  - Not the header.
+- **Sleeping:**
+  - The frame box shows "<agent>'s browser is sleeping" with the muted line "It wakes when <agent> uses it, or when you take over."
+  - **Take over stays visible and enabled** (P11).
+  - Pressing it shows "Starting browser…" in the strip and the frame (spinner after 200 ms). Then the usual pausing and driving states follow.
+  - No confirm.
+- **Starting** (any cause): the frame shows "Starting browser…".
+- **Unreachable:** "Can't reach the browser" with a ghost **Retry** (a fresh `ensureAwake` for a driver; a re-subscribe for viewers), as in Viewports.
+- **Driving with the browser gone** (it crashed, or the agent closed the last tab): as Viewports' driven-with-no-source state. Hand back stays prominent.
+
+### 8.3 Tab strip and address bar (D-T7)
+
+Above the frame, replacing Viewports' page line.
+
+- **Tab strip:**
+  - one tab per page, in Chromium's order, each with the title (untrusted: bidi-isolated, truncated at the end, the full title in a tooltip) and the host (§8.3 of Viewports' page-line rules: hostname via `new URL`, IDN shown as `xn--`);
+  - the active tab is marked;
+  - for viewers it's read-only: tabs aren't buttons, and the strip is `role="tablist"` with `aria-disabled`;
+  - for the driver, a tab click sends `tab_activate`, and each tab has a close button (`tab_close`) except when it is the only tab;
+  - no "+" (P4);
+  - it scrolls horizontally when it overflows;
+  - on a phone, the active tab only, plus a count ("3 tabs") that opens a list sheet for the driver.
+- **Address bar:**
+  - the foreground tab's full URL;
+  - viewers see it read-only, with the same domain emphasis as Viewports' page line (registrable domain in ink, the rest muted, "Not secure" for http);
+  - the driver can focus it and type; Enter sends `navigate`, Esc restores;
+  - focusing it takes keys away from the frame, as the hand-back note does;
+  - `error{bad_url}` shows inline: "Only web addresses (http or https) can be opened.";
+  - 16px on touch.
+- The designer settles the exact look.
+
+### 8.4 Paste and the phone keyboard (D-T11)
+
+- **Desktop paste sink:**
+  - While this window drives and the frame has focus, a hidden, off-screen `textarea` (1px, `opacity: 0`, never `display: none`, `aria-hidden`) holds the browser focus on behalf of the frame, so a native ⌘V or Ctrl+V has an editable target and fires `paste` (HANDOFF: the Mac physical-⌘V report was "no editable element has focus, so the browser never fires `paste`").
+  - Its `paste` handler reads `clipboardData.getData("text/plain")`, sends one `paste{text}` (cut at 10 000 characters, with a muted note "Pasted the first 10,000 characters" when cut), and clears the field.
+  - On Safari it also cancels `beforepaste`.
+  - Keys still go remote as in Viewports (the frame's key handler reads from the sink's key events).
+  - #296's document-level paste listener and its lift-and-repress of held keys are removed. `insertText` needs no modifiers.
+- **Phone Paste button:**
+  - In the takeover strip on touch screens, while driving: a 40px **Paste** button.
+  - It calls `navigator.clipboard.readText()` inside the tap (iOS shows its own Paste confirmation) and sends `paste`.
+  - Where `readText` is unavailable or refused, it focuses the hidden input instead, with the hint "Long-press and choose Paste". The input's `insertFromPaste` is sent as one `paste`.
+- **Phone keyboard on a tapped field** (CPO clarification 12, T20):
+  - **Android, from day one:** the hidden input stays focused with `inputmode="none"` while driving (no keyboard). It switches to `inputmode="text"` when the server's `focus{editable: true}` arrives after a tap, and back to `none` on `false`. The keyboard opens only once a text field is confirmed.
+  - **iPhone: a hit-test on touchstart.** iOS opens the keyboard only for a `focus()` inside a user gesture, and it accepts one inside the `touchend` handler.
+    - On `touchstart` the web sends `hit{x, y}`. The server answers `hit{editable}` by evaluating `document.elementFromPoint(x, y)` in the factory's **isolated world** (no `DOM.enable`, no main-world script: isolated-world reads are leak-free, HANDOFF), checking for an input/textarea of a text type or `isContentEditable`.
+    - On `touchend`: if the answer said editable, focus the hidden input (the keyboard opens) and then send the tap. If it said not editable, just send the tap. If no answer has arrived yet, fall back to focusing, so the keyboard may flash, but only in that case; the later `focus{editable: false}` blurs it.
+    - A tap usually lasts 80–150 ms. PR 5 measures the hit-test round trip and the fallback rate on a real iPhone.
+    - If the touchstart hit-test doesn't hold up on the iPhone, focus-in-tap with blur (the flash) on iPhone only is the accepted fallback (CPO).
+  - **The stream never jumps** (CPO): the frame box keeps its size and position when the keyboard opens or closes. The keyboard covers the bottom.
+    - If the focused field (its rect from the same isolated-world read) would be hidden under the keyboard (`visualViewport`), the frame's content pans up inside its fixed box, the same local transform Zoom uses, until the field shows. Nothing scrolls in the remote page.
+    - The pan is undone when the keyboard closes.
+    - This replaces Viewports' keyboard-up frame fit (Viewports §8.3, which narrowed the frame to the visual viewport).
+  - **Both:** the Keyboard toggle stays as the fallback.
+  - PR 5 checks it on a real iPhone and Android phone and reports the measurements to the CPO; the revision log records what shipped.
+- **The caret** shows with Chromium (painted in the frame); no overlay.
+
+### 8.5 The Browser setting (agent settings and profiles, P7)
+
+- A **Browser** section in the agent config form and the profile editor:
+  - a switch, "Browser", with the help line "A browser of its own, for logins and web work. About 600 MB of memory while awake.";
+  - when on, an optional **Proxy** subsection: server (`http://`, `https://` or `socks5://` host:port), username (optional), password (a factory secret picker, optional; the existing secrets UI).
+- **Who sees it:** shown to humans who can configure the agent today. Agents never get controls for it.
+- **Applying it:** saving shows the existing "Applies on the next restart" pattern (config restart, P2).
+- Turning it off says "Its logins are kept. Turning it back on brings them back."
+
+### 8.6 Help line and docs link (P1)
+
+The help line under the frame: "<agent> drives this browser while you're away, so it can read anything the browser holds, including the logins you sign in to. Only sign in for agents you trust." **Learn more** links to the docs (§13).
+
+## 9. The Browser setting (config)
+
+agent.yaml and profile.yaml gain:
+
+```yaml
+browser:
+  enabled: true            # default false (the key may be omitted)
+  proxy:                   # optional
+    server: socks5://proxy.example.com:1080    # http:// | https:// | socks5://  host:port, no path, no credentials in it
+    username: alice        # optional
+    password: proxy-pw     # optional: the NAME of a factory secret
+```
+
+- **Schema** (`packages/shared`, in one place; T4b, C3):
+  - `server` must parse as a URL with one of the three schemes, a host and a port, and no path, userinfo or query;
+  - `username` is ≤ 255 characters with no `@`, `:`, quotes or whitespace;
+  - `password` names a factory secret.
+  - **When the proxy is applied**, the secret's value is checked: a value containing `@`, a quote or whitespace is refused with "The proxy password can't contain @, quotes or spaces" (tinyproxy's parser limit, F10). It surfaces as a start error and a config issue on the agent's page.
+- **Humans only** (P7). `browser` is not in `AGENT_EDITABLE` (`agent-policy.ts`), so an agent's write already fails; the change is the message. `validateConfigWrite` refuses any change to the `browser` key (enabled or proxy) by an agent actor, in agent.yaml and in profile.yaml (`write_profile_file`), manage_org included: "The Browser setting is for humans." The `write_profile_file` tool description adds it to "runtime, image and permission mode are for humans".
+  - `create_profile from_agent` by an agent actor drops the `browser` key from the copy, as it drops the credential.
+  - `spawn_agent` from a profile that has `browser` keeps it: a human set it on the profile.
+- **Applying:** a change to `browser` is a restart-class change through the existing config restart (P2). The restart:
+  - adds or removes the two environment variables (§6.1);
+  - removes the browser container when turned off (§4.6);
+  - on a proxy change, removes the container so the next start writes the new `proxy.conf` (the spec hash covers the proxy, §4.4).
+- **Resolution:** the profile's value applies when the agent's agent.yaml omits `browser`, as for other inherited keys (`config-resolver.ts`).
+- **The agent-browser check** (C4, T19), for local agents with the setting on, at session start:
+  - `agent-browser --version` on the host is compared with `images/base/agent-browser-version`.
+  - **Never fail the start.** Missing or a different version: the start goes ahead, with one passive notice to the agent and a warning row in the Session view naming the problem and the install hint ("agent-browser <found|isn't installed>; the factory expects <pin>. Install it with `npm i -g agent-browser@<pin>`."). The rule for both cases lives in one function.
+  - Docker agents get agent-browser from the `base` image.
+
+## 10. The proxy (D-T8, P10, T4)
+
+- **The helper:** whenever a proxy is set (with or without a password), the browser container runs **tinyproxy** on `127.0.0.1:8118`, inside the container only. Chromium always sees `--proxy-server=http://127.0.0.1:8118`, so the launcher has one path (T4).
+- **`proxy.conf`** is written by the factory to `browser-run/proxy.conf` (0600) before each start:
+  ```
+  Port 8118
+  Listen 127.0.0.1
+  Timeout 600
+  PidFile "/tmp/tinyproxy.pid"
+  upstream <http|socks5> [<user>:<password>@]<host>:<port>
+  ```
+  - `https://` servers use tinyproxy's `http` upstream type over TLS where supported; otherwise PR 3 documents `https://` as unsupported. The proxy type list is then HTTP and SOCKS5, and the CPO is told.
+  - The password is in this file only: never in Chromium's flags, `ps`, the environment, an event or a log (P10).
+- **Verified** (F10):
+  - an HTTP upstream with a password, and a SOCKS5 upstream with a password, both carry HTTPS (CONNECT) and HTTP;
+  - DNS resolves upstream (the helper's own resolver was broken and requests still succeeded), so names don't leak;
+  - a `:` in the password is fine; an `@` breaks parsing (refused at apply, §9).
+- **WebRTC:** `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` when a proxy is set, so WebRTC can't reveal the host's IP.
+- **PR 3 check** on a leak-test page, with a SOCKS5-with-password proxy:
+  - the public IP is the proxy's;
+  - DNS is the proxy's;
+  - WebRTC shows no host IP.
+- **Browser traffic only.** The agent's own traffic is not proxied.
+- **Who can read it:** the factory never puts it in the agent's environment. Like every factory secret, an agent allowed to edit its own `secrets:` mapping could map it (the existing model, I2 spec §5.5/§6.7). The docs say so plainly. The general question, whether agent actors should be limited to secrets a human granted, is filed as its own issue, not changed here (T21).
+- **The secret** is resolved by the factory at container start, like other secrets, and written only to `proxy.conf`. Rotating the secret applies on the browser's next start.
+
+## 11. Handoff changes (D-T13, P5, P6)
+
+Built on Viewports §6. What changes:
+
+- **Refusals:** `request_handoff` refuses when the Browser setting is off: "Turn on the Browser setting first: a human can do it in your settings." (P5). The "register your browser first" refusal and the local-only and runtime checks are gone.
+- **One open request, one Inbox item.** A new request while one is open:
+  - **To the same person:** the open row is **updated in place** (reason, `updated_at`, `expires_at` restarted; the row id, `user_id` and `message_id` stay, so a takeover's `requestId` still points at it). The same Inbox item is updated (body and reason replaced, marked unread again for its user, `inbox_changed` published), and **no second push** is sent.
+  - **To a different person:** as today (`handoffs.ts`), the old row resolves as `replaced` (its item marked read) and a new row is inserted, with a new item and a push for the new person. One person's item is never reassigned to another.
+  - `handoff_requested` is appended for each request, as today.
+- **Expiry: 24 hours** after the request was made (or last updated).
+  - A sweeper (the existing scheduler tick, or a timer per open request armed at load) resolves it with the new resolution `expired`.
+  - It marks the item read and publishes `inbox_changed`.
+  - It queues a **passive** notice to the agent: "Your request to <name> to take over your browser expired after 24 hours. Ask again if you still need it." It waits for the next wake and doesn't wake the agent (P6).
+  - The busy pin goes with the open row, so the agent may hibernate, and the browser sleeps if nothing else holds it (§4.2).
+  - The Inbox pane shows "Expired · <time>" with no Open browser button (P6).
+  - An expiry during a takeover doesn't end the takeover; the hand-back finds no open request.
+- **Data:**
+  - `handoff_requests.resolution` gains `expired`;
+  - `expires_at timestamptz not null` is added;
+  - `updated_at` is added for the same-person update (the reason column is updated in place).
+
+  One generated migration.
+- **The Inbox row** keeps its copy. Its state reads "· Expired" when expired.
+
+## 12. Security model
+
+**Boundaries:**
+- **Agent → its own browser:** only through the relay, with its live per-process token. It has full CDP on its own browser, and that's by design.
+- **Agent → another agent's browser:**
+  - Docker agents can't route to browser containers (a separate network, ICC off);
+  - the published port is on host loopback only and token-checked, which holds where host loopback is reachable from containers (Docker Desktop);
+  - the relay maps a token to exactly one agent.
+- **Browser pages → the factory:** refused by the listener's Origin check and the token everywhere, and on Linux also by the source check (§6.2). Pages can reach the host's LAN like any desktop browser.
+- **Browser pages → the agent:** none beyond what any website can do to a browser.
+- **People → the browser:** only signed-in humans, through the viewport route (as in Viewports); agent tokens are never accepted there.
+
+**Stated limits** (docs and help line, plain words):
+1. **The agent drives a logged-in browser, so it can read what the browser holds, including cookies** (through CDP: `Network.getAllCookies`, agent-browser's `cookies`). Hiding the profile folder only stops copying the files (P1).
+2. **Local agents run as the same OS user** and are usually in the `docker` group. They can reach the browser's published port and token file, read the profile folder, or `docker exec` into the browser container, so the takeover cut can't be enforced against them (C2, T-4). A Docker agent can't do any of that.
+3. **Anything an agent prepared before a takeover** is not stopped by the cut. For example, a page script it injected, or a local process it detached on a local runtime.
+4. **The browser is detectable as automated by sites that look for agent-browser's `Runtime.enable` trace** (deviceandbrowserinfo: isBot true). Cloudflare's managed checkbox fails with agent-browser's own click, so the agent asks for a handoff and a person clicks it. CreepJS rates the container 44% "like-headless" because there's no GPU (D-T4, accepted).
+5. **The browser reaches your LAN** like any desktop browser on this computer.
+6. **A proxy carries browser traffic only.** The agent's own traffic isn't proxied. The proxy password is a factory secret, and like every secret an agent allowed to edit its own secrets mapping could map it.
+7. **Memory:** about 580 MB per awake browser. There's no cap (D-T10).
+
+**Not logged:**
+- typed or pasted text;
+- the relay's message bodies;
+- tokens;
+- the proxy password.
+
+Tests check typed and pasted text appear in no event, log line or queue row, as in Viewports.
+
+## 13. Documentation
+
+- **`apps/docs/src/content/docs/self-hosting/viewports.md` → `browser.md`**, "Built-in browser":
+  - turning it on (humans only, in settings or a profile);
+  - what the agent gets;
+  - the lifecycle (sleeping/awake, logins kept, tabs restored);
+  - memory per browser (about 580 MB idle) and image size;
+  - the proxy (types, the password rule, browser-only, the WebRTC policy);
+  - files (read-only workspace, `downloads/`);
+  - watch and take over (the kept text, plus tabs, address bar, paste and the Paste button);
+  - handoffs (one request, 24 h expiry);
+  - the limits of §12, verbatim;
+  - "Removed: `register_viewport` and bring-your-own browsers; agents that used Camoufox must log in again".
+- **Prerequisites for local agents:** agent-browser `<pin>` on the host (`npm i -g agent-browser@<pin>`) and Docker. Both runtimes need Docker for the browser container.
+- **`limitations.md`:** the local-agent limit (§12.2).
+- **`images/browser/README.md`:** what's in it, the licences (Debian chromium BSD-3 et al. with source from Debian; tinyproxy GPL-2; nginx BSD-2; fonts OFL/Apache), and the seccomp diff.
+- **`images/base/README.md`:** agent-browser moved in; `browser` target removed.
+- **Workspace instructions** (`instructions.ts`), for agents with the setting on:
+  - "Your browser: agent-browser is already set up to use the factory's browser (AGENT_BROWSER_CDP). Never launch another browser or pass `--headless`."
+  - "Files: `upload <path>` takes any path in your workspace; downloads land in `downloads/`."
+  - "If agent-browser says 503, a person has your browser: end your turn; you'll be woken when they hand it back."
+  - "When you need a human at the browser (a login, 2FA, a checkbox that won't take your click), call `request_handoff` and end your turn."
+
+  The `register_viewport` line is removed, and the `request_handoff` line moves under the setting.
+
+## 14. What's removed (PR 4)
+
+- **MCP:** the `register_viewport` tool and its tests.
+- **Server:**
+  - `apps/server/src/viewports/sources/` (the agent-browser adapter and fixtures);
+  - `bridge.ts` (the Docker exec node bridge);
+  - `stream.ts`'s upstream handling;
+  - the `openViewportStream` function;
+  - the D11 same-port checks.
+- **DB:** the `agents.viewport_kind`, `viewport_port` and `viewport_registered_at` columns, and the `viewport_registered` event type (one migration). Old `viewport_registered` rows in session_events stay in place and render as an "Shared its browser (old)" quiet row, or are filtered out (the builder picks the cheaper one; no data migration, pre-release).
+- **Shared:** `live.viewport` is replaced by `live.browser`; `source` and `page` messages go.
+- **Web:** the empty state's "hasn't shared a browser" copy, the Firefox caret note, and #296's paste listener (replaced, §8.4).
+- **Images:** the `base` image's `browser` target, its Playwright pins and its CI tags (§3).
+- **Docs:** the Viewports page becomes `browser.md`; Camoufox mentions are removed.
+
+## 15. PR split (stacked; each green on its own, with the old viewports working until PR 4, C1)
+
+1. **`feat/browser`: the spec, the plan, the browser image and CI.**
+   - `images/browser/` (Dockerfile, `launch.sh`, nginx template, seccomp profile and its generator, smoke test, README).
+   - CI build and publish for amd64 and arm64.
+   - The `base` change: agent-browser in the base target. The `browser` target stays until PR 4.
+   - **Ships:** `ghcr.io/orlevii/open-factory/browser:*`, smoke-tested in CI. No server change.
+2. **`feat/browser-2`: the container and the relay.**
+   - The Browser setting (schema, humans-only rule, resolution, config restart, env vars) and `BrowserManager`: create/start/sleep/remove, graceful close, network, mounts, `downloads/`, profile folder, boot reconcile, clean shutdown, garbage collection.
+   - A **minimal controller** (attach, downloads, `Browser.close`), the `/browser` relay with the token, the cut hooks, the agent-browser check, the instructions lines.
+   - **Ships:** an agent with the setting on browses with stock agent-browser. Viewports (`register_viewport`) still works for agents that use it.
+3. **`feat/browser-3`: the full controller.**
+   - The UA-CH brand list with pipelined auto-attach, the Fetch document rewrite (measured), and the proxy (tinyproxy, `proxy.conf`, the WebRTC policy, the leak checks).
+   - **Ships:** the browser presents as Google Chrome, and the proxy works.
+4. **`feat/browser-4`: the view, and removing bring-your-own.**
+   - The CDP view source (hybrid capture, fan-out, foreground tab, tabs, navigate, CDP input), the takeover cut wired to `ViewportSessions`, Take over starting a sleeping browser.
+   - The protocol changes; the web tab strip, address bar, browser state and Browser setting form.
+   - All removals (§14), including the `base` image's `browser` target, and `browser.md`.
+   - **Ships:** the full Browser view on the built-in browser.
+5. **`feat/browser-5`: paste, the phone keyboard and handoffs.**
+   - The paste sink, the Paste button, the phone keyboard on a tapped field (decided by the device checks), and the handoff changes (in-place update, no second push, 24 h expiry, migration). The docs pass.
+   - **Ships:** everything for the live X check from Or's phone.
+
+After PR 5: the live check, arranged by the CTO. factory-x-manager moves to the built-in browser, logs in to X through a handoff from Or's phone, and uploads a profile image; plus the Mac, iPhone and Android paste checks.
+
+## 16. Test strategy
+
+Each test is named for the behaviour, against a real Postgres (`browser-pg`, port 5471), with only the boundaries faked: Docker (`FakeDocker` gains networks, port bindings and labels), the clock, push, and a **fake CDP browser** (a small WebSocket server that speaks the subset the controller uses and records calls). The full suite runs in CI only.
+
+- **Image (PR 1, CI):** the smoke test (§3); `docker run` with the seccomp profile as a non-root uid; 401 without the token.
+- **Config:**
+  - the schema accepts and refuses each `server`, `username` and secret form;
+  - an agent actor's change to `browser` is refused in agent.yaml and profile.yaml, manage_org included;
+  - a human's change applies on the config restart with the env vars added or removed;
+  - `create_profile from_agent` by an agent drops `browser`.
+- **`BrowserManager`** (fake Docker):
+  - the first relay connection creates and starts once (concurrent callers coalesce);
+  - hibernate → `Browser.close` then the container exits; with no exit in 5 s → `docker stop` and `browser_close_forced`;
+  - stays up while a takeover or an open request holds it;
+  - terminate/archive → removed, profile kept;
+  - setting off → removed;
+  - spec-hash change → recreated on the next start, never while running;
+  - a container with a foreign `browser-of` label is never used;
+  - boot reconcile, each branch;
+  - clean shutdown closes awake browsers except one with an open request.
+- **Relay:**
+  - no token → 401;
+  - a token of an ended process → 401;
+  - setting off → 403;
+  - any HTTP path → 404;
+  - a cut → 503, and open sockets close;
+  - restore → upgrades succeed;
+  - the process ending (token revoked) closes its sockets;
+  - text/binary flags pass through;
+  - a start slower than 4 s → 503;
+  - no log line carries the token.
+- **Controller** (fake CDP):
+  - a new target gets the override, child auto-attach and `runIfWaitingForDebugger` sent **without awaiting each other** (a fake target that never answers the override must still be resumed);
+  - worker types use `Network.setUserAgentOverride`;
+  - the GREASE list for a few majors matches known Chrome lists;
+  - `Fetch.requestPaused` for a document with the Chromium-only headers continues with the Chrome list, and one already right continues untouched;
+  - no `Runtime.enable`, `Console.*` or `Log.enable` is ever sent (asserted over the recorded calls).
+- **View** (fake CDP):
+  - no capture with no viewers;
+  - screencast → poll at more than 6 fps for 2 s → back to screencast after 3 s identical;
+  - fan-out with latest-frame-wins per socket;
+  - the foreground tab follows the visible page;
+  - `tab_activate`/`tab_close`/`navigate`/`paste` only from the driver;
+  - the last tab can't be closed;
+  - `navigate` normalisation and refusals;
+  - `take_over` on a sleeping browser sends `starting`, starts it, and holds the hibernated agent at once;
+  - the cut happens at `pausing` and is restored on every end reason.
+- **Handoffs:**
+  - a second request to the same person updates the same item, with no second push (`FakePushSender` count) and the item unread again;
+  - to a different person, the old item is replaced and the new one pushed;
+  - expiry after 24 h (fake clock) resolves `expired`, queues the passive notice, frees hibernation and sleeps the browser;
+  - refused with the setting off.
+- **Web (Vitest + Testing Library):**
+  - the tab strip (read-only for viewers, activate/close for the driver, no close on the only tab);
+  - the address bar (Enter sends `navigate`, the `bad_url` inline error, Esc restores);
+  - the sleeping state with Take over and "Starting browser…";
+  - the desktop sink sends one `paste` and clears;
+  - the Paste button calls `readText` and sends `paste`, falling back to the hidden input;
+  - the phone keyboard per platform (mocked UA): Android `inputmode` switches only on `focus{editable: true}`; iPhone focuses on touchend only after `hit{editable: true}`, or when no answer arrived; the frame box's size and position don't change when `visualViewport` shrinks, and the content pans to keep a field visible;
+  - the Browser setting form (humans only).
+- **Real-browser smoke tests** (`apps/server/src/browser/*.live.test.ts`, run in CI on a job with Docker and the built image, skipped elsewhere):
+  1. a factory with one agent and the setting on: stock agent-browser connects through the relay, opens a local test page, `tab new <url>` and a click-opened popup both send the Chrome brand list in the **request header** and in JavaScript;
+  2. a cut → agent-browser fails with 503; restore → its next command works;
+  3. sleep → wake: a cookie set just before `Browser.close` survives, and the two open tabs are restored;
+  4. the view: frames arrive while watched and stop with no viewer; `paste` types into a test field; `navigate` loads a page;
+  5. `upload <workspace path>` fills a file input; a download lands in `downloads/`;
+  6. the proxy (PR 3): through a local SOCKS5-with-password test proxy in the job, the test page sees the proxy's address, and the password is absent from `docker top`/`ps` output.
+- **Manual live checks** (after PR 5, the CTO arranges): the X login through a handoff from Or's phone, the profile-image upload, and paste on a Mac (physical ⌘V), an iPhone and an Android phone.
+
+### Deviations from the task text
+
+- **The cut's "clear error"** (D-T7): agent-browser shows only "503 Service Unavailable" whatever the relay sends (F3). The clear wording is in the agent's instructions and the hand-back notice (T7).
+- **The profile path** (D-T5's example `<FACTORY_HOME>/agents/<ref>/browser-profile`): it lives in `<FACTORY_HOME>/state/agents/<ref>/browser-profile`, which is also next to the workspace, deleted with it, and never visible to a Docker agent (T12).
+- **"1280x800 for every browser"** (D-T9): read as the virtual screen and window. The page viewport is about 1280×715 under Chromium's toolbar.
+- **The proxy password** can't contain `@`, quotes or whitespace (tinyproxy, F10, T4b).
+
+## 17. Decisions rated 3 or lower
+
+- **T3 (3): the in-container forwarder is nginx-light with a per-container token,** published on host loopback. The named alternative is Viewports' exec bridge (no port, no secret, more moving parts).
+- **T4 / T4b (3): one proxy helper, tinyproxy from Debian,** whenever a proxy is set. Passwords with `@`, quotes or whitespace are refused; gost is the named fallback.
+- **T5 (3): the first-request brand fix** is a browser-level `Fetch` intercept of document requests.
+- **T11 (3): a committed seccomp profile** (Docker default plus the namespace syscalls); fallback `unconfined`, never `--no-sandbox`.
+- **T14 (3): hybrid capture thresholds** (more than 6 fps for 2 s → poll; 3 s identical → screencast), in one constants block.
+- **T17, partly (3): "1280x800" read as the screen,** with the viewport about 1280×715; tab ids are CDP targetIds validated against the page list.
+- **T20 (2): the phone keyboard mechanism** (CPO clarification 12):
+  - Android uses `inputmode` switching on a confirmed field.
+  - iPhone uses a touchstart isolated-world hit-test with focus on touchend, and the flash only when the answer is late; focus-in-tap with blur is the iPhone-only fallback.
+  - The stream never resizes; the content pans locally above the keyboard.
+  - Measured on real devices in PR 5.
+- **T21 (3): the proxy password follows the existing secrets model:** the factory never hands it to the agent, but an agent that can edit its own secrets mapping could map it. Documented, and the general fix is filed as its own issue.
+- **T19 (3): the agent-browser check never fails a start;** missing or a different version leaves a passive notice with the install hint.
+
+## 18. Left to the builder
+
+- The exact capture thresholds within §7.2's bounds.
+- The coalescing of `ensureAwake` and the start's polling interval.
+- How the fake CDP browser is structured.
+- Whether old `viewport_registered` rows render or are filtered (§14).
+- The workflow layout for publishing two images (one workflow with a matrix, or a sibling).
+- The tab strip's overflow details and the phone tab sheet, within the designer's review.
+
+## 19. Revisions
+
+- 2026-12-04: builder check folded in (base:browser removal moved to PR 4; handoff same-person update vs different-person replace; the Origin + token gate on Docker Desktop; label prefix; reserved names in `secrets:`; the listener's upgrade path). CPO clarification 12 (phone keyboard, no stream jump).
+- 2026-12-04: first version. Probes F1–F11, CPO rulings P1–P11, CTO steers C1–C4, owner-proxy T1–T19 folded in.

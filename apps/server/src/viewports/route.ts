@@ -18,7 +18,7 @@ export type ViewportRouteOptions = {
   /** The agents' built-in browsers (browser spec §7): the view reads them; only a Take over starts one. */
   browsers: Pick<
     BrowserManager,
-    "state" | "controller" | "onChange" | "attachIfRunning" | "ensureAwake"
+    "state" | "controller" | "onChange" | "attachIfRunning" | "ensureAwake" | "settingOn"
   >;
   /** Tests inject one; real time otherwise. */
   clock?: SessionClock;
@@ -76,6 +76,9 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
     const row = ref ? await app.store.agentByRef(ref) : undefined;
     if (!row || row.terminatedAt || row.archivedAt) return notFound(reply);
     if (!(await app.configStore.browserOf(row.ref)).enabled) return notFound(reply);
+    // The setting is on: an `off` its last remove left reads sleeping before the view reads it (the config change's
+    // own `settingOn` may not have landed yet).
+    await browsers.settingOn(row.id);
     // Archive and terminate stop only a loaded runtime (`runtimes.get`), and it's that runtime's status frame
     // (`browser: null`) that closes the viewers: a viewer keeps the runtime loaded.
     await app.runtimes.load(row.id);

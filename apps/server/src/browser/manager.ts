@@ -57,6 +57,8 @@ export type BrowserPort = Pick<
   BrowserManager,
   "reevaluate" | "remove" | "sleep" | "cut" | "restore"
 > &
+  /** The Browser setting is on (again): an `off` left by its last remove reads sleeping. */
+  Partial<Pick<BrowserManager, "settingOn">> &
   /** The status frame's `live.browser` (spec §4.1). */
   Partial<Pick<BrowserManager, "state">>;
 /** Why a start failed on the agent's proxy (spec §10): the agent gets a `browser_start_failed` notice naming it. */
@@ -316,6 +318,17 @@ export class BrowserManager {
       // Again at the end: a drop that landed during the close never decides over it.
       e.epoch++;
       this.set(agentId, e, why === "setting_off" ? "off" : "sleeping");
+    });
+  }
+
+  /**
+   * The Browser setting is on: an `off` (a remove for the setting off, or a start that found it off) becomes sleeping,
+   * so a setting turned off and on again never reads off. After any remove or start in flight, in call order.
+   */
+  settingOn(agentId: string): Promise<void> {
+    const e = this.entry(agentId);
+    return this.serial(e, async () => {
+      if (e.state === "off") this.set(agentId, e, "sleeping");
     });
   }
 

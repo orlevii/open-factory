@@ -82,6 +82,18 @@ const asOr = () => ({ cookie: or.cookie, origin: TEST_ORIGIN });
 const asAda = () => ({ cookie: ada.cookie, origin: TEST_ORIGIN });
 const orActor = () => ({ kind: "human" as const, ref: or.user.ref, handle: "or" });
 
+/** Saves the agent's Browser setting on or off through Configure, as a human. */
+async function setBrowser(ref: string, on: boolean) {
+  const y = (await t.app.configs.getConfig(ref)).files["agent.yaml"];
+  if (!y.content) throw new Error("no agent.yaml");
+  const content = y.content.replace(/"enabled":(true|false)/, `"enabled":${on}`);
+  await t.app.configs.configure(
+    ref,
+    { files: { "agent.yaml": { content, baseHash: y.hash } } },
+    orActor(),
+  );
+}
+
 /** Runs `then` inside the next call of `runtimes.load` for this agent: the route's last check before the upgrade. */
 function duringNextLoad(agentId: string, then: () => Promise<unknown>) {
   const load = t.app.runtimes.load.bind(t.app.runtimes);
@@ -491,6 +503,30 @@ describe("the end of access", () => {
     duringNextLoad(a.id, () => t.app.agents.archive(a.ref, orActor()));
     const v = await open(a.ref);
     expect(await v.closed).toBe(1000);
+  });
+
+  test("the Browser setting off closes the viewers; on again, a new viewer sees sleeping, stays open and can take over", async () => {
+    const a = await agent();
+    const v = await open(a.ref);
+    await v.until(browserIs("sleeping"));
+    await setBrowser(a.ref, false);
+    expect(await v.closed).toBe(1000);
+    await expect.poll(() => t.app.browsers.state(a.id)).toBe("off");
+
+    await setBrowser(a.ref, true);
+    // The config change itself clears the manager's off, before any viewer opens.
+    await expect.poll(() => t.app.browsers.state(a.id)).toBe("sleeping");
+    const w = await open(a.ref);
+    await w.until(browserIs("sleeping"));
+    await w.until(isControl("viewer", "watching"));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(w.ws.readyState).toBe(WebSocket.OPEN);
+    expect(t.app.browsers.state(a.id)).toBe("sleeping");
+    const rt = await runtimeOf(t.app, a.handle);
+    expect(rt?.statusFrame().browser).toEqual({ state: "sleeping" });
+    await drive(w);
+    expect(w.ws.readyState).toBe(WebSocket.OPEN);
+    w.ws.close();
   });
 
   test("terminating the agent closes its viewers", async () => {

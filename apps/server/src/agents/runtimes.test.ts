@@ -245,3 +245,23 @@ describe("backgroundOf", () => {
     expect(t.app.runtimes.backgroundOf({ id })).toBe("1 shell, 1 monitor");
   });
 });
+
+test("live.browser follows the Browser setting read from agent.yaml, loaded or not (browser spec §4.1)", async () => {
+  const on = await t.seedAgent({ handle: "web-on", yaml: { browser: { enabled: true } } });
+  const off = await t.seedAgent({ handle: "web-off", yaml: { browser: { enabled: false } } });
+  const unset = await t.seedAgent({ handle: "web-unset" });
+  const live = (a: { id: string; ref: string }, extra: { archivedAt?: Date } = {}) =>
+    t.app.runtimes.liveFields(a.id, { status: "hibernated", ref: a.ref, ...extra });
+  expect((await live(on)).browser).toEqual({ state: "sleeping" });
+  expect((await live(off)).browser).toBeNull();
+  expect((await live(unset)).browser).toBeNull();
+  expect((await live(on, { archivedAt: new Date() })).browser).toBeNull();
+  expect(await t.app.runtimes.get(on.id)).toBeUndefined();
+  // Loaded, a runtime that never started reads the setting at load: off is null, not sleeping.
+  expect((await runtimeOf(t.app, "web-off"))?.statusFrame().browser).toBeNull();
+  expect((await runtimeOf(t.app, "web-on"))?.statusFrame().browser).toEqual({ state: "sleeping" });
+  // The manager's off (the setting's last remove) reads sleeping while the setting is on.
+  await t.app.browsers.remove(on.id, "setting_off");
+  expect(t.app.browsers.state(on.id)).toBe("off");
+  expect((await runtimeOf(t.app, "web-on"))?.statusFrame().browser).toEqual({ state: "sleeping" });
+});

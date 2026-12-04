@@ -473,6 +473,23 @@ describe("sleep, reevaluate, remove", () => {
     expect(m.state(AGENT)).toBe("off");
   });
 
+  test("settingOn turns an off left by a remove into sleeping, after the remove; anything else stays", async () => {
+    const m = manager();
+    const states: string[] = [];
+    m.onChange((_id, c) => void states.push(c.state));
+    await m.ensureAwake(AGENT, "agent");
+    states.length = 0;
+    // Asked while the remove runs: it applies after it, in call order.
+    const removed = m.remove(AGENT, "setting_off");
+    const on = m.settingOn(AGENT);
+    await Promise.all([removed, on]);
+    expect(states).toEqual(["off", "sleeping"]);
+    expect(m.state(AGENT)).toBe("sleeping");
+    await m.ensureAwake(AGENT, "agent");
+    await m.settingOn(AGENT);
+    expect(m.state(AGENT)).toBe("awake");
+  });
+
   test.each([
     ["remove", (m: BrowserManager) => m.remove(AGENT, "ended")],
     ["sleep(shutdown)", (m: BrowserManager) => m.sleep(AGENT, "shutdown")],

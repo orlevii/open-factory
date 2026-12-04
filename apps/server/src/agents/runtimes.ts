@@ -24,6 +24,7 @@ import {
   type CleanupResult,
   type CleanupTarget,
   cronZoneOf,
+  liveBrowser,
   type RuntimeLog,
 } from "./agent-runtime.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
@@ -42,8 +43,11 @@ export interface RuntimesDeps {
   handoffs?: HandoffPort;
   /** The built-in browser's hooks (browser spec §4), passed to every runtime. */
   browser?: BrowserPort;
-  /** The runtime of record (agent.yaml's `runtime`), read when a runtime loads and for the next start's checks. */
-  configs: Pick<AgentConfigStore, "runtimeOf">;
+  /**
+   * The runtime of record (agent.yaml's `runtime`), read when a runtime loads and for the next start's checks; and the
+   * Browser setting, read when a runtime loads and for an unloaded agent's `live.browser` (unknown without it).
+   */
+  configs: Pick<AgentConfigStore, "runtimeOf"> & Partial<Pick<AgentConfigStore, "browserOf">>;
   bus: EventBus;
   harnesses: HarnessRegistry;
   prepareStart: PrepareStart;
@@ -227,9 +231,11 @@ export class AgentRuntimes {
   private runtimeOf(row: AgentRecord): Promise<AgentRuntime> {
     let rt = this.inits.get(row.id);
     if (!rt) {
-      const pending: Promise<AgentRuntime> = this.d.configs
-        .runtimeOf(row.ref)
-        .then((recorded) => this.create(row, recorded))
+      const pending: Promise<AgentRuntime> = Promise.all([
+        this.d.configs.runtimeOf(row.ref),
+        this.browserOn(row.ref),
+      ])
+        .then(([recorded, browserOn]) => this.create(row, recorded, browserOn))
         .then((runtime) => {
           if (this.inits.get(row.id) === pending) this.loaded.set(row.id, runtime);
           return runtime;
@@ -244,11 +250,37 @@ export class AgentRuntimes {
     return rt;
   }
 
-  /** Constructs and initialises a runtime, with the runtime of record read at load (`RuntimeDeps.runtime`). */
-  private async create(row: AgentRecord, recorded: RuntimeOfRecord): Promise<AgentRuntime> {
+  /** An unloaded agent's `live.browser`: agent.yaml is read only when the state and the agent need it. */
+  private async unloadedBrowser(
+    agentId: string,
+    row: { ref?: string; terminatedAt?: Date | null; archivedAt?: Date | null },
+  ): Promise<ReturnType<typeof liveBrowser>> {
+    const state = this.d.browser?.state?.(agentId);
+    const ended = Boolean(row.terminatedAt || row.archivedAt);
+    // Without its ref the setting can't be read: left out rather than guessed.
+    if (!ended && !row.ref) return {};
+    const on = state === undefined || ended ? undefined : await this.browserOn(row.ref as string);
+    return liveBrowser(state, { ended, on });
+  }
+
+  /** The Browser setting (agent.yaml's `browser.enabled`); unknown without a config store that reads it. */
+  private async browserOn(ref: string): Promise<boolean | undefined> {
+    return this.d.configs.browserOf ? (await this.d.configs.browserOf(ref)).enabled : undefined;
+  }
+
+  /**
+   * Constructs and initialises a runtime, with the runtime of record and the Browser setting read at load
+   * (`RuntimeDeps.runtime`, `RuntimeDeps.browserOn`).
+   */
+  private async create(
+    row: AgentRecord,
+    recorded: RuntimeOfRecord,
+    browserOn: boolean | undefined,
+  ): Promise<AgentRuntime> {
     const runtime = new AgentRuntime({
       agent: row,
       runtime: recorded,
+      ...(browserOn !== undefined ? { browserOn } : {}),
       store: this.d.store,
       ...(this.d.viewports ? { viewports: this.d.viewports } : {}),
       ...(this.d.handoffs ? { handoffs: this.d.handoffs } : {}),
@@ -499,10 +531,10 @@ export class AgentRuntimes {
   }
 
   /**
-   * Browser spec §4.6, §9: the Browser setting was turned off, or its proxy changed, while no process runs. The runtime,
-   * loaded if need be (an agent that never ran since boot may still have a stopped container), applies it at once in
-   * its `requestRestart` job, which reads `current` there: the setting off removes the container, a proxy change sleeps
-   * it (`config`).
+   * Browser spec §4.6, §9: the Browser setting was turned off or on, or its proxy changed, while no process runs. The
+   * runtime, loaded if need be (an agent that never ran since boot may still have a stopped container), applies it at
+   * once in its `requestRestart` job, which reads `current` there: the setting off removes the container, on clears the
+   * manager's `off`, a proxy change sleeps it (`config`).
    */
   async browserChanged(
     agentId: string,
@@ -592,6 +624,7 @@ export class AgentRuntimes {
   async liveFields(
     agentId: string,
     row: {
+      ref?: string;
       status: string;
       lastError?: string | null;
       errorKind?: string | null;
@@ -623,7 +656,8 @@ export class AgentRuntimes {
       crons: [],
       cronZone: cronZoneOf(row.runtime === "docker" ? "docker" : "local"),
       stopCronsPending: false,
-      // `live.browser` of an unloaded agent needs its Browser setting read: left out here (Task 4.5's live state).
+      // Browser spec §4.1: the manager's state, as a loaded runtime shows it, with the setting read from agent.yaml.
+      ...(await this.unloadedBrowser(agentId, row)),
       ...stuck,
     };
   }

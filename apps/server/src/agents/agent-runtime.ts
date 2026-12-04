@@ -115,6 +115,11 @@ export interface RuntimeDeps {
    * until a process starts. Never what a cleanup follows. Unknown when absent.
    */
   runtime?: RuntimeOfRecord;
+  /**
+   * The Browser setting (agent.yaml's `browser.enabled`, read at load; `AgentConfigStore.browserOf`): what `live.browser`
+   * follows until a start or a config change says otherwise. Unknown when absent.
+   */
+  browserOn?: boolean;
   store: EventStore;
   /** Archive and terminate clear the agent's registered viewport through it (viewport spec §3.3). */
   viewports?: Pick<ViewportStore, "clear">;
@@ -712,8 +717,8 @@ export class AgentRuntime {
   /** A pending restart was also asked for by something other than a config change (credential, grants, manager). */
   private otherRestartCause = false;
   /**
-   * Browser spec §4.6, §9: the Browser setting as this runtime last saw it (a start's config, or a config change read
-   * while nothing runs); undefined before either (read as on). Turning it off removes the container: at the config
+   * Browser spec §4.6, §9: the Browser setting as this runtime last saw it (read at load, a start's config, or a config
+   * change read while nothing runs); undefined before any (read as on). Turning it off removes the container: at the config
    * restart that applies it, or at once when no process runs (`ConfigChanges` asks for that even then).
    */
   private browserLastOn: boolean | undefined;
@@ -812,6 +817,7 @@ export class AgentRuntime {
   constructor(private readonly d: RuntimeDeps) {
     this.agent = d.agent;
     this.runtime = d.runtime ?? "unknown";
+    this.browserLastOn = d.browserOn;
     this.errored = d.agent.status === "errored";
     this.erroredForwarded = d.agent.erroredReported;
     this.lastError = d.agent.lastError ?? undefined;
@@ -2010,7 +2016,7 @@ export class AgentRuntime {
    * failure is logged with the agent and its code only (never a message that could carry a path or a token).
    */
   private browserHook(
-    what: "reevaluate" | "remove" | "sleep",
+    what: "reevaluate" | "remove" | "sleep" | "settingOn",
     fn: (b: BrowserPort) => Promise<void>,
   ) {
     const b = this.d.browser;
@@ -2181,6 +2187,10 @@ export class AgentRuntime {
       const now = opts.current ? await opts.current() : undefined;
       const browserWasOn = this.browserLastOn;
       if (now) this.browserLastOn = browserOn(now.doc);
+      // The setting on (again): an `off` its last remove left reads sleeping, so the Browser view opens and Take over
+      // starts it.
+      if (now && this.browserLastOn && !this.terminated)
+        this.browserHook("settingOn", async (b) => void (await b.settingOn?.(this.agent.id)));
       // Not running (or already going away): the next start reads the new values anyway.
       if (
         this.proc &&
@@ -3198,11 +3208,10 @@ export class AgentRuntime {
    * Browser view closes on null). Absent without a browser port.
    */
   private browserLive(): { browser?: { state: Exclude<BrowserState, "off"> } | null } {
-    const state = this.d.browser?.state?.(this.agent.id);
-    if (state === undefined) return {};
-    if (this.terminated || this.archived || this.browserLastOn === false || state === "off")
-      return { browser: null };
-    return { browser: { state } };
+    return liveBrowser(this.d.browser?.state?.(this.agent.id), {
+      ended: this.terminated || this.archived,
+      on: this.browserLastOn,
+    });
   }
 
   statusFrame(): AgentStatusFrame {
@@ -5689,6 +5698,21 @@ export class AgentRuntime {
     for (const u of new Set(userIds))
       if (u) this.d.bus.publishToUser(u, { type: "chat_changed", agent: this.agentRef });
   }
+}
+
+/**
+ * `live.browser` (browser spec §4.1) from the manager's state and the setting: absent without a state, null for an
+ * ended agent and with the setting off. The manager's `off` reads sleeping while the setting is on (a remove for the
+ * setting off whose `settingOn` hasn't landed yet); unknown, it reads null.
+ */
+export function liveBrowser(
+  state: BrowserState | undefined,
+  o: { ended: boolean; on: boolean | undefined },
+): { browser?: { state: Exclude<BrowserState, "off"> } | null } {
+  if (state === undefined) return {};
+  if (o.ended || o.on === false) return { browser: null };
+  if (state === "off") return o.on ? { browser: { state: "sleeping" } } : { browser: null };
+  return { browser: { state } };
 }
 
 /** Whether a config has the Browser setting on (browser spec §9): `browser.enabled` as written. */

@@ -39,6 +39,7 @@ const browser = {
   },
   cut: (id: string) => void browserCalls.push(["cut", id]),
   restore: (id: string) => void browserCalls.push(["restore", id]),
+  settingOn: async (id: string) => void browserCalls.push(["settingOn", id]),
 };
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 
@@ -356,6 +357,23 @@ test("turning the Browser setting off for an agent that never ran since boot rem
   await saveYaml("eve", (y) => y.replace("enabled: true", "enabled: false"));
   await settledHooks(id);
   expect(browserCalls).toContainEqual(["remove", id, "setting_off"]);
+});
+
+test("turning the Browser setting on again with no process clears the manager's off", async () => {
+  await h.svc.create({ profile: "tpl", handle: "gus", reportsTo: "or", credential: "work" }, human);
+  const { id } = await rowOf("gus");
+  await saveYaml("gus", (y) => `${y}browser:\n  enabled: true\n`);
+  await saveYaml("gus", (y) => y.replace("enabled: true", "enabled: false"));
+  await settledHooks(id);
+  expect(browserCalls.filter((c) => c[1] === id).map((c) => c[0])).toEqual(["settingOn", "remove"]);
+  await saveYaml("gus", (y) => y.replace("enabled: false", "enabled: true"));
+  await settledHooks(id);
+  expect(browserCalls.filter((c) => c[1] === id).map((c) => c[0])).toEqual([
+    "settingOn",
+    "remove",
+    "settingOn",
+  ]);
+  expect((await runtimes.get(id))?.statusFrame().browser).toBeUndefined(); // no state port here
 });
 
 test("a save that leaves the Browser setting off, or changes something else, removes nothing", async () => {

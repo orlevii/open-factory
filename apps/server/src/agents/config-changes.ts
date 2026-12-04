@@ -3,6 +3,7 @@ import {
   type Actor,
   actorMention,
   BROWSER_TURNED_OFF,
+  BROWSER_TURNED_ON,
   type ConfigDoc,
   type ConfigSnapshot,
   capabilityChanges,
@@ -395,11 +396,14 @@ export class ConfigChanges {
         }),
       );
     // Browser spec §4.6, §9: with no process to restart, the setting turned off removes the container now, and a proxy
-    // change sleeps it now (owed until a person's hold clears, so a wake can't keep the old proxy). A deferred restart
-    // is the caller's: its own restart applies it (running this too would race it).
+    // change sleeps it now (owed until a person's hold clears, so a wake can't keep the old proxy). The setting turned
+    // on clears the `off` the last remove left (§4.1). A deferred restart is the caller's: its own restart applies it
+    // (running this too would race it).
     else if (
       !restartChecked &&
-      (changes.includes(BROWSER_TURNED_OFF) || changes.some(isBrowserProxyChange))
+      (changes.includes(BROWSER_TURNED_OFF) ||
+        changes.includes(BROWSER_TURNED_ON) ||
+        changes.some(isBrowserProxyChange))
     )
       work.push(
         runtimes.browserChanged(

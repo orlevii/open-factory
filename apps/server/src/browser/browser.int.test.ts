@@ -5,16 +5,18 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import type { BrowserConfig } from "@open-factory/shared";
+import type { BrowserConfig, ViewportServerMessage } from "@open-factory/shared";
 import Docker from "dockerode";
 import Fastify from "fastify";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { startAgentListener } from "../mcp/listener.ts";
 import { AgentTokens } from "../mcp/tokens.ts";
 import { dockerodeClient } from "../runtime/docker/client.ts";
 import { CdpClient } from "./cdp-client.ts";
-import { FETCH_PATTERNS } from "./controller.ts";
+import { type BrowserController, FETCH_PATTERNS } from "./controller.ts";
+import { keyEvents } from "./input.ts";
 import { type BrowserEndpoint, BrowserManager } from "./manager.ts";
+import { PageRead } from "./page-read.ts";
 import { BrowserRelay } from "./relay.ts";
 import { BROWSER_NETWORK, browserContainerName, LABEL_BROWSER_OF } from "./spec.ts";
 import {
@@ -23,6 +25,7 @@ import {
   startTestPages,
   type TestPages,
 } from "./testing/test-pages.ts";
+import { BrowserViews } from "./view.ts";
 
 /**
  * The real-browser smoke tests (spec §16 items 1, 2, 3 and 5, and §5.1's measurements): the real browser image, the real BrowserManager on the
@@ -782,6 +785,343 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
         for (const ag of agents.values()) await dropAgent(ag);
         agents.clear();
         await socks.close();
+      }
+    },
+    TEST_MS,
+  );
+  // ---- The view (PR 4, Task 4.4): page reads, shortcuts, §16 item 4 ----
+
+  const realClock = {
+    now: () => Date.now(),
+    set: (fn: () => void, ms: number) => {
+      const h = setTimeout(fn, ms);
+      return () => clearTimeout(h);
+    },
+  };
+  const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  /** The awake browser's controller (a Take over's start). */
+  async function awake(a: Agent): Promise<BrowserController> {
+    await manager.ensureAwake(a.id, "takeover");
+    const c = manager.controller(a.id);
+    if (!c) throw new Error("no controller");
+    return c;
+  }
+
+  /** The browser's page targets, with the session auto-attach gave each. */
+  async function pagesOf(c: BrowserController) {
+    const r = await c.cdp.send<{ targetInfos: { targetId: string; type: string }[] }>(
+      "Target.getTargets",
+    );
+    return r.targetInfos
+      .filter((t) => t.type === "page")
+      .map((t) => ({ targetId: t.targetId, sessionId: c.sessions.pageSession(t.targetId) }));
+  }
+
+  async function firstPage(c: BrowserController) {
+    const p = await until(
+      async () => (await pagesOf(c)).find((x) => x.sessionId),
+      (x) => x !== undefined,
+    );
+    if (!p?.sessionId) throw new Error("no page session");
+    return { targetId: p.targetId, sessionId: p.sessionId };
+  }
+
+  /** An expression's value in a frame, through an isolated world (never Runtime.enable). */
+  async function evalIn(
+    c: BrowserController,
+    sessionId: string,
+    frameId: string,
+    expression: string,
+  ) {
+    const w = await c.cdp.send<{ executionContextId: number }>(
+      "Page.createIsolatedWorld",
+      { frameId, worldName: "", grantUniveralAccess: false },
+      sessionId,
+    );
+    const r = await c.cdp.send<{ result?: { value?: unknown } }>(
+      "Runtime.evaluate",
+      { expression, contextId: w.executionContextId, returnByValue: true, silent: true },
+      sessionId,
+    );
+    return r.result?.value;
+  }
+
+  async function click(c: BrowserController, sessionId: string, x: number, y: number) {
+    for (const type of ["mousePressed", "mouseReleased"])
+      await c.cdp.send(
+        "Input.dispatchMouseEvent",
+        { type, x, y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 },
+        sessionId,
+      );
+  }
+
+  test(
+    "page reads on a real page (§7.4): label.control, shadow-root focus, a same-origin frame's contentDocument from an isolated world, and an out-of-process iframe through DOM.describeNode",
+    async () => {
+      const a = await newAgent();
+      const c = await awake(a);
+      const cross = await secureOrigin(a);
+      const iframes: { sessionId: string; targetId: string }[] = [];
+      const off = c.cdp.on(
+        "Target.attachedToTarget",
+        (p: { sessionId: string; targetInfo: { targetId: string; type: string } }) => {
+          if (p.targetInfo.type === "iframe")
+            iframes.push({ sessionId: p.sessionId, targetId: p.targetInfo.targetId });
+        },
+      );
+      try {
+        const { targetId, sessionId } = await firstPage(c);
+        await c.cdp.send(
+          "Page.navigate",
+          { url: `${pages.base}/reads?cross=${encodeURIComponent(cross)}` },
+          sessionId,
+        );
+        const loaded = await until(
+          () =>
+            evalIn(
+              c,
+              sessionId,
+              targetId,
+              `document.readyState === "complete" && !!document.getElementById("same").contentDocument?.getElementById("f")`,
+            ),
+          (v) => v === true,
+        );
+        expect(loaded).toBe(true);
+        // The cross-site frame runs out of process: its own target, attached under the page.
+        const oopif = await until(
+          async () => iframes.at(-1),
+          (f) => f !== undefined,
+        );
+        if (!oopif) throw new Error("the cross-site frame was not out of process");
+        expect(
+          await until(
+            () => evalIn(c, oopif.sessionId, oopif.targetId, "document.readyState"),
+            (v) => v === "complete",
+          ),
+        ).toBe("complete");
+        const read = new PageRead({ cdp: c.cdp, clock: realClock, sessions: c.sessions });
+
+        // Hit-tests, CSS px of the page.
+        expect(await read.hit(sessionId, 50, 15)).toEqual({ editable: true }); // the label: its control
+        expect(await read.hit(sessionId, 450, 15)).toEqual({ editable: false }); // plain text
+        expect(await read.hit(sessionId, 50, 120)).toEqual({ editable: true }); // the open shadow root's field
+        expect(await read.hit(sessionId, 50, 225)).toEqual({ editable: true }); // same-origin frame's field
+        expect(await read.hit(sessionId, 250, 280)).toEqual({ editable: false }); // same-origin frame, empty
+        // The out-of-process frame: its worlds are made on the first read, which may miss the 50 ms bound.
+        await read.hit(sessionId, 50, 375);
+        expect(await read.hit(sessionId, 50, 375)).toEqual({ editable: true });
+        // Answered (not the unanswered frame's "editable"): its empty part isn't editable.
+        expect(await read.hit(sessionId, 250, 430)).toEqual({ editable: false });
+
+        // Focus after real clicks: the box in CSS px of the page.
+        await click(c, sessionId, 50, 55);
+        expect(await read.focused(sessionId)).toEqual({
+          editable: true,
+          rect: { x: 0, y: 40, width: 100, height: 30 },
+        });
+        await click(c, sessionId, 50, 120);
+        expect(await read.focused(sessionId)).toEqual({
+          editable: true,
+          rect: { x: 0, y: 100, width: 200, height: 40 },
+        });
+        await click(c, sessionId, 50, 225);
+        expect(await read.focused(sessionId)).toEqual({
+          editable: true,
+          rect: { x: 10, y: 210, width: 100, height: 30 },
+        });
+        await click(c, sessionId, 50, 375);
+        await read.focused(sessionId);
+        // The out-of-process frame's own field, not the frame's box (what an unanswered frame gives).
+        expect(await read.focused(sessionId)).toEqual({
+          editable: true,
+          rect: { x: 10, y: 360, width: 100, height: 30 },
+        });
+        await click(c, sessionId, 450, 15);
+        expect(await read.focused(sessionId)).toEqual({ editable: false });
+      } finally {
+        off();
+      }
+    },
+    TEST_MS,
+  );
+
+  test(
+    "§8.4 shortcuts (design N7): ⌘T, ⌘W, ⌘N, Ctrl+T, Ctrl+W, Ctrl+N, Ctrl+Tab and F6 through Input.dispatchKeyEvent change neither the page targets nor the active tab",
+    async () => {
+      const a = await newAgent();
+      const c = await awake(a);
+      const first = await firstPage(c);
+      await c.cdp.send("Page.navigate", { url: `${pages.base}/page/first` }, first.sessionId);
+      await c.cdp.send("Target.createTarget", { url: `${pages.base}/page/second` });
+      await c.cdp.send("Target.activateTarget", { targetId: first.targetId });
+      const read = new PageRead({ cdp: c.cdp, clock: realClock, sessions: c.sessions });
+      const state = async () => {
+        const ps = await pagesOf(c);
+        const visible: string[] = [];
+        for (const p of ps)
+          if (p.sessionId && (await read.visibility(p.sessionId)) === "visible")
+            visible.push(p.targetId);
+        const focused = await evalIn(c, first.sessionId, first.targetId, "document.hasFocus()");
+        return { pages: ps.map((p) => p.targetId).sort(), visible, focused };
+      };
+      const before = await until(state, (s) => s.pages.length === 2 && s.visible.length === 1);
+      expect(before.visible).toEqual([first.targetId]);
+
+      const META = { key: "Meta", code: "MetaLeft", bit: 4 };
+      const CTRL = { key: "Control", code: "ControlLeft", bit: 2 };
+      const SHORTCUTS: [string, typeof META | undefined, { key: string; code: string }][] = [
+        ["⌘T", META, { key: "t", code: "KeyT" }],
+        ["⌘W", META, { key: "w", code: "KeyW" }],
+        ["⌘N", META, { key: "n", code: "KeyN" }],
+        ["Ctrl+T", CTRL, { key: "t", code: "KeyT" }],
+        ["Ctrl+W", CTRL, { key: "w", code: "KeyW" }],
+        ["Ctrl+N", CTRL, { key: "n", code: "KeyN" }],
+        ["Ctrl+Tab", CTRL, { key: "Tab", code: "Tab" }],
+        ["F6", undefined, { key: "F6", code: "F6" }],
+      ];
+      const results: Record<string, { pages: boolean; active: boolean; focus: boolean }> = {};
+      for (const [name, mod, k] of SHORTCUTS) {
+        const bit = mod?.bit ?? 0;
+        const key = (event: "down" | "up", x: { key: string; code: string }, modifiers: number) =>
+          ({ type: "key", event, key: x.key, code: x.code, modifiers }) as const;
+        const seq = [
+          ...(mod ? [key("down", mod, bit)] : []),
+          key("down", k, bit),
+          key("up", k, bit),
+          ...(mod ? [key("up", mod, 0)] : []),
+        ];
+        // As the view sends them: the driver's events through the same mapping, on the shown tab.
+        for (const e of seq)
+          for (const params of keyEvents(e))
+            await c.cdp.send("Input.dispatchKeyEvent", params, first.sessionId);
+        await sleepMs(700);
+        const after = await state();
+        results[name] = {
+          pages: after.pages.join() !== before.pages.join(),
+          active: after.visible.join() !== before.visible.join(),
+          focus: after.focused !== before.focused,
+        };
+        // Put things back for the next one, whatever this one did.
+        for (const p of after.pages)
+          if (!before.pages.includes(p)) await c.cdp.send("Target.closeTarget", { targetId: p });
+        await c.cdp.send("Target.activateTarget", { targetId: first.targetId }).catch(() => {});
+        await click(c, first.sessionId, 5, 5);
+      }
+      console.log(
+        `[§8.4 shortcuts] changed by each (pages, active tab, page focus): ${JSON.stringify(results)}`,
+      );
+      const none = { pages: false, active: false };
+      expect(
+        Object.fromEntries(
+          Object.entries(results).map(([k, v]) => [k, { pages: v.pages, active: v.active }]),
+        ),
+      ).toEqual(Object.fromEntries(SHORTCUTS.map(([n]) => [n, none])));
+    },
+    TEST_MS,
+  );
+
+  test(
+    "§16 item 4: frames arrive while watched and stop with no viewer; paste types into a test field; navigate loads a page",
+    async () => {
+      const a = await newAgent();
+      const c = await awake(a);
+      const { targetId, sessionId } = await firstPage(c);
+      const sent = vi.spyOn(c.cdp, "send");
+      let cdpFrames = 0;
+      const offFrames = c.cdp.on("Page.screencastFrame", () => {
+        cdpFrames++;
+      });
+      try {
+        const views = new BrowserViews({ manager, log });
+        const got: ViewportServerMessage[] = [];
+        let ack: (seq: number) => void = () => {};
+        const v = views.open(a.id, {
+          maxFps: 8,
+          off: () => {},
+          send: (m) => {
+            got.push(m);
+            // The browser acks each frame once drawn.
+            if (m.type === "frame") queueMicrotask(() => ack(m.seq));
+          },
+        });
+        ack = (seq) => v.ack(seq);
+        const frames = () => got.filter((m) => m.type === "frame").length;
+        expect(got[0]).toEqual({ type: "browser", state: "awake" });
+        await until(
+          async () => frames(),
+          (n) => n > 0,
+        );
+        expect(frames()).toBeGreaterThan(0);
+        await until(
+          async () => got.some((m) => m.type === "tabs" && m.active === targetId),
+          (x) => x,
+        );
+
+        // navigate: the typed address, normalised, loads in the shown tab.
+        await v.command({ type: "navigate", url: `${pages.base}/reads` });
+        expect((await seenFor("/reads"))?.path).toBe("/reads");
+        await until(
+          async () => got.some((m) => m.type === "tabs" && m.tabs.some((t) => t.title === "reads")),
+          (x) => x,
+        );
+        await until(
+          () => evalIn(c, sessionId, targetId, "document.readyState"),
+          (s) => s === "complete",
+        );
+
+        // paste: a click on the field answers focus (frame px), then one insertText types the text.
+        await v.command({ type: "mouse", event: "press", x: 50, y: 55, button: "left", clicks: 1 });
+        await v.command({
+          type: "mouse",
+          event: "release",
+          x: 50,
+          y: 55,
+          button: "left",
+          clicks: 1,
+        });
+        expect(got.filter((m) => m.type === "focus").at(-1)).toEqual({
+          type: "focus",
+          editable: true,
+          rect: { x: 0, y: 40, width: 100, height: 30 },
+        });
+        await v.command({ type: "paste", text: "pasted ✓ 😀 text" });
+        expect(
+          await until(
+            () => evalIn(c, sessionId, targetId, `document.getElementById("named").value`),
+            (x) => x === "pasted ✓ 😀 text",
+          ),
+        ).toBe("pasted ✓ 😀 text");
+        expect(sent.mock.calls.filter(([m]) => m === "Input.insertText")).toHaveLength(1);
+
+        // A busy page keeps the capture going while watched...
+        await v.command({ type: "navigate", url: `${pages.base}/busy` });
+        await until(
+          async () => got.some((m) => m.type === "tabs" && m.tabs.some((t) => t.title === "busy")),
+          (x) => x,
+        );
+        const atBusy = frames();
+        await until(
+          async () => frames(),
+          (n) => n > atBusy + 3,
+        );
+        // ...and nothing captures with no viewer.
+        v.close();
+        await sleepMs(500);
+        const calls = sent.mock.calls.length;
+        const events = cdpFrames;
+        await sleepMs(2000);
+        const later = sent.mock.calls.slice(calls).map(([m]) => m);
+        expect(
+          later.filter((m) => m === "Page.captureScreenshot" || m === "Page.startScreencast"),
+        ).toEqual([]);
+        expect(cdpFrames).toBe(events);
+        console.log(
+          `[§16 item 4] frames while watched: ${frames()}; capture calls in the 2 s after the last viewer left: ${later.length}`,
+        );
+      } finally {
+        offFrames();
+        sent.mockRestore();
       }
     },
     TEST_MS,

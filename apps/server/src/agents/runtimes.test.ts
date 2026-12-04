@@ -66,7 +66,7 @@ test("the first GET /api/agents after boot carries runtimeDisabled for a local a
   expect(await t.app.runtimes.get(String(row?.id))).toBeUndefined(); // listing never loads one
 });
 
-test("an agent whose runtime isn't loaded keeps its registered browser in the live payload", async () => {
+test("an unloaded agent's live payload carries no registered viewport and never its port", async () => {
   await t.seedAgent({ handle: "sharer" });
   const { cookie } = await t.signUpUser({ handle: "watcher" });
   const [row] =
@@ -82,11 +82,10 @@ test("an agent whose runtime isn't loaded keeps its registered browser in the li
   };
   expect(await t.app.runtimes.get(id)).toBeUndefined();
   const agent = await list();
-  expect(agent?.viewport).toEqual({ kind: "agent-browser" });
+  // Browser spec §4.1: the registered viewport left the live state (`live.browser` replaces it; Task 4.5 drops the rest).
+  expect(agent?.viewport).toBeUndefined();
   expect(agent?.takeover ?? null).toBeNull();
   expect(JSON.stringify(agent)).not.toContain("35031");
-  await t.sql`update agents set viewport_kind = null, viewport_port = null, viewport_registered_at = null where id = ${id}`;
-  expect((await list())?.viewport).toBeUndefined();
   expect(await t.app.runtimes.get(id)).toBeUndefined(); // listing never loads one
 });
 

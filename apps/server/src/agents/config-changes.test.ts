@@ -357,17 +357,15 @@ const viewportOf = async (id: string) =>
       select viewport_kind as kind, viewport_port as port from agents where id = ${id}`
   )[0];
 
-test("viewport spec §3.3 (D11): a runtime switch clears the viewport, loaded or not; a loaded one's status loses it", async () => {
+test("viewport spec §3.3 (D11): a runtime switch clears the viewport, loaded or not", async () => {
   const w = world(doc());
   const or = { kind: "human" as const, ref: "k7x2m9qd", handle: "or" };
   const [idle, loaded, kept] = [await agent(), await agent(), await agent()];
   for (const id of [idle, loaded, kept])
     await h.t.sql`update agents set viewport_kind = 'agent-browser', viewport_port = 9223,
       viewport_registered_at = now() where id = ${id}`;
-  const rt = await w.runtimes.load(loaded);
-  expect(rt?.statusFrame()).toMatchObject({ viewport: { kind: "agent-browser" } });
-  const ref = rt?.statusFrame().agent;
-  const from = w.frames.length;
+  // The status no longer carries the registered viewport (browser spec §4.1: `live.browser`); Task 4.5 drops the rest.
+  await w.runtimes.load(loaded);
 
   for (const id of [idle, loaded])
     await w.changes.configSaved(
@@ -381,19 +379,6 @@ test("viewport spec §3.3 (D11): a runtime switch clears the viewport, loaded or
   await expect.poll(() => viewportOf(idle)).toEqual({ kind: null, port: null });
   await expect.poll(() => viewportOf(loaded)).toEqual({ kind: null, port: null });
   expect(await viewportOf(kept)).toEqual({ kind: "agent-browser", port: 9223 });
-  await expect
-    .poll(() =>
-      w.frames
-        .slice(from)
-        .some(
-          (f) =>
-            (f as { type: string }).type === "agent_status" &&
-            (f as { agent: string }).agent === ref &&
-            !("viewport" in (f as object)),
-        ),
-    )
-    .toBe(true);
-  expect(rt?.statusFrame()).not.toHaveProperty("viewport");
 });
 
 const GH = (c: string) => `github:${c.repeat(40)}`;

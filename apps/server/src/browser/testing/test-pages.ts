@@ -50,6 +50,35 @@ pc.createOffer().then((o) => pc.setLocalDescription(o));
 setTimeout(report, 5000);
 </script>`;
 
+/** Absolutely placed, so the reads' boxes are known: `left, top, width, height` in CSS px. */
+const at = (l: number, t: number, w: number, h: number) =>
+  `position:absolute;left:${l}px;top:${t}px;width:${w}px;height:${h}px;margin:0;padding:0;border:0;box-sizing:border-box`;
+
+const READS = `<style>body{margin:0}</style>
+<label id="lbl" for="named" style="${at(0, 0, 100, 30)}">Name</label>
+<input id="named" type="text" style="${at(0, 40, 100, 30)}">
+<div id="host" style="${at(0, 100, 200, 40)}"></div>
+<iframe id="same" src="/field" style="${at(0, 200, 300, 100)}"></iframe>
+<iframe id="cross" style="${at(0, 350, 300, 100)}"></iframe>
+<p id="plain" style="${at(400, 0, 100, 30)}">text</p>
+<script>
+document.getElementById("host").attachShadow({ mode: "open" }).innerHTML =
+  '<input id="deep" type="text" style="${at(0, 0, 200, 40)}">';
+const cross = new URLSearchParams(location.search).get("cross");
+if (cross) document.getElementById("cross").src = cross + "/field";
+</script>`;
+const FIELD = `<style>body{margin:0}</style><input id="f" type="text" style="${at(10, 10, 100, 30)}">`;
+const BUSY = `<div id="n">0</div><script>
+let n = 0;
+const tick = () => {
+  n++;
+  document.getElementById("n").textContent = String(n);
+  document.body.style.background = n % 2 ? "#fff" : "#eee";
+  requestAnimationFrame(tick);
+};
+requestAnimationFrame(tick);
+</script>`;
+
 const page = (title: string, body = "") =>
   `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 
@@ -67,6 +96,11 @@ const page = (title: string, body = "") =>
  *   `/webrtc-report?from=<name>&c=<json>`;
  * - `/opener`: links that open `/brands/popup` (`#pop`, keeping its opener) and `/brands/popup-noopener` (`#pop2`) in
  *   a new tab.
+ * - `/reads?cross=<origin>`: the page reads' layout (§7.4), every box at a fixed place: a `<label id="lbl">` for the
+ *   text field `#named`, an open shadow root's field `#deep` in `#host`, a same-origin `<iframe id="same">` and a
+ *   cross-site one `#cross` (out of process), both of `/field`, and plain text `#plain`;
+ * - `/field`: a text field `#f` at (10, 10), 100x30, in a 300x100 frame;
+ * - `/busy`: a page that repaints every animation frame.
  * Every HTML page asks for `Sec-CH-UA-Full-Version-List` (`Accept-CH`), so later requests to its origin carry it. UA
  * client hints go to secure origins only: the brand pages are reached through a loopback origin in the container.
  */
@@ -130,6 +164,12 @@ document.getElementById("file").addEventListener("change", (e) => {
         );
       case "webrtc":
         return html(page("webrtc", webrtcScript));
+      case "reads":
+        return html(page("reads", READS));
+      case "field":
+        return html(page("field", FIELD));
+      case "busy":
+        return html(page("busy", BUSY));
       case "webrtc-report":
         res.writeHead(204).end();
         return;

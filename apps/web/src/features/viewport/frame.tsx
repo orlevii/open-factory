@@ -2,7 +2,6 @@ import { visibleControls } from "@/components/untrusted-text";
 import { useMedia } from "@/lib/breakpoints";
 import { DesktopInput, keysHintId } from "./desktop-input";
 import { FrameState } from "./frame-states";
-import { useKeyboardFit } from "./keyboard-fit";
 import { TouchInput } from "./touch-input";
 import { activeTab, agentName, isLive, useViewport } from "./viewport-context";
 
@@ -41,9 +40,6 @@ export function Frame() {
   // (browser spec §8.5, A9). On a touch screen it stays the box's own: the phone keyboard's field inside
   // it holds focus for the whole drive, and the ring would never go.
   const fine = !useMedia("(pointer: coarse)");
-  // With the phone keyboard up the box fits what the screen still shows, keeping its aspect (so zoom and pan
-  // map as before): narrower, centred, never taller than the room above the keyboard.
-  const fit = useKeyboardFit(meta.boxRef, meta.keyboardRef);
   // The frame takes focus (tabindex 0, a click, a granted takeover) while this window drives, or in its
   // grace; its focus ring is the only "keys go here" cue. While this window drives it is the remote
   // browser; otherwise a named group, out of the tab order with no ring (the strip moves its focus to the
@@ -59,11 +55,8 @@ export function Frame() {
       aria-describedby={driving ? keysHintId(meta.agent.ref) : undefined}
       data-remote-frame=""
       aria-label={`${name}'s browser`}
-      data-keyboard-fit={fit ?? undefined}
-      style={{
-        aspectRatio: state.aspect,
-        ...(fit && { width: `min(100%, calc(${fit} * ${state.aspect}))`, marginInline: "auto" }),
-      }}
+      // The keyboard never resizes or moves the box: it covers the bottom (browser spec §8.6).
+      style={{ aspectRatio: state.aspect }}
       // The ring needs `outline-solid`: `outline-none` also sets the style variable `outline-2` reads.
       // Zoomed, the canvas is scaled inside the box, which clips it. While driving, a touch on the frame is
       // the remote page's, never the app's scroll or zoom (amendment E).

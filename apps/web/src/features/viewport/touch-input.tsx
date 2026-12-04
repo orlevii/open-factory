@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createInputQueue } from "./desktop-input";
+import { platform } from "./device";
+import { keyboardDebug } from "./keyboard-debug";
 import { KeyboardField } from "./keyboard-toggle";
 import { clampCoord, mapPoint } from "./map-point";
-import { useViewport, useZoom } from "./viewport-context";
+import { useKeyboard, useViewport, useZoom } from "./viewport-context";
 
 /**
  * Phone input on the frame (spec §8.3, design 3 and 14, amendment E), while this window drives:
@@ -25,6 +27,15 @@ import { useViewport, useZoom } from "./viewport-context";
  *
  * The touch end's default is prevented, so no emulated mouse events follow (the desktop listeners would
  * click again, and a tap would take focus from the keyboard's field and drop the keyboard).
+ *
+ * **The phone keyboard on a tapped text field** (browser spec §8.6):
+ * - **iPhone** (and `other`): touchstart sends `hit{x, y}`. At touchend, a tap whose answer said
+ *   editable focuses the hidden field (iOS raises its keyboard for a focus in `touchend`) before the tap
+ *   goes; one that said not editable just goes; with no answer yet it focuses anyway, and the tap's
+ *   `focus{editable: false}` blurs it again (the only flash).
+ * - **Android**: every tap keeps the hidden field focused (`inputmode="none"`, no keyboard); the tap's
+ *   `focus{editable: true}` opens the keyboard, `false` closes it.
+ * - A keyboard the Keyboard toggle opened stays up through `focus{editable: false}`.
  */
 
 /** How far a finger may move and still be a tap (CSS px). */
@@ -46,11 +57,15 @@ type Gesture = {
 export function TouchInput() {
   const { state, actions, meta } = useViewport();
   const driving = state.you === "driver" && state.phase === "driving";
-  const live = useRef({ driving, send: actions.send, notify: actions.notify });
-  live.current = { driving, send: actions.send, notify: actions.notify };
+  const live = useRef({ driving, send: actions.send, notify: actions.notify, hit: actions.hit });
+  live.current = { driving, send: actions.send, notify: actions.notify, hit: actions.hit };
   const [queue] = useState(() => createInputQueue(live));
   const { toggleAt, panBy, reset, reclamp, ref: zoomRef } = useZoom();
-  const { boxRef, frameRef } = meta;
+  const { boxRef, frameRef, keyboardRef } = meta;
+  const { open: openKeyboard, close: closeKeyboard, manual } = useKeyboard();
+  /** The answer to the latest `hit`, read at touchend: a new object per answer, cleared on each ask. */
+  const hitRef = useRef(state.hit);
+  hitRef.current = state.hit;
   /** Drops the gesture in progress and a tap still waiting: set by the listeners' effect. */
   const forget = useRef<() => void>(undefined);
 
@@ -71,7 +86,20 @@ export function TouchInput() {
     [queue, reset],
   );
 
-  // A resized box (a rotated phone, the keyboard coming up) keeps the zoom, pulled back inside the image.
+  // The tap's focused field: Android raises or drops its keyboard by it; elsewhere a field the tap
+  // focused that turned out not to be editable is blurred. A toggle-opened keyboard stays up.
+  useEffect(() => {
+    if (!state.focus || !live.current.driving) return;
+    if (state.focus.editable) {
+      if (platform() === "android") openKeyboard("page");
+    } else if (!manual.current) closeKeyboard();
+  }, [state.focus, openKeyboard, closeKeyboard, manual]);
+
+  useEffect(() => {
+    if (state.hit) keyboardDebug.answered();
+  }, [state.hit]);
+
+  // A resized box (a rotated phone) keeps the zoom, pulled back inside the image.
   useEffect(() => {
     const box = boxRef.current;
     if (!box || typeof ResizeObserver === "undefined") return;
@@ -93,6 +121,12 @@ export function TouchInput() {
     let wheel: { x: number; y: number; deltaX: number; deltaY: number } | null = null;
     let frameAsked = false;
     let raf: number | null = null;
+    /** The `hit` answer as touchstart found it: one that differs at touchend is this touch's answer. */
+    let hitBefore: typeof hitRef.current;
+    let hitAsked = false;
+    /** The last tap's touchend focused the field on iOS: a double-tap (a zoom, never sent, so never
+     *  answered by a `focus{}`) takes that focus back. */
+    let tapFocused = false;
 
     const frame = () => ({ width: canvas.width, height: canvas.height });
     const point = (x: number, y: number) =>
@@ -146,6 +180,30 @@ export function TouchInput() {
       const t = e.touches[0] as Touch;
       const p = { x: t.clientX, y: t.clientY };
       g = { id: t.identifier, start: p, last: p, at: Date.now(), dragging: false };
+      hitAsked = false;
+      if (platform() === "android") return;
+      const at = point(p.x, p.y);
+      if (!at) return;
+      hitBefore = hitRef.current;
+      hitAsked = true;
+      keyboardDebug.asked();
+      live.current.hit(at.x, at.y);
+    };
+    /** At a tap's touchend, inside the gesture: the hidden field takes focus if the keyboard may be needed. */
+    const focusForTap = () => {
+      const field = keyboardRef.current;
+      if (!field) return;
+      if (platform() === "android") {
+        if (document.activeElement !== field) field.focus({ preventScroll: true });
+        return;
+      }
+      tapFocused = false;
+      if (!hitAsked) return;
+      const answer = hitRef.current !== hitBefore ? hitRef.current : undefined;
+      keyboardDebug.tap(!answer);
+      if (answer?.editable === false || document.activeElement === field) return;
+      field.focus({ preventScroll: true });
+      tapFocused = true;
     };
     const onMove = (e: TouchEvent) => {
       if (!live.current.driving || ignored || !g) return;
@@ -208,11 +266,14 @@ export function TouchInput() {
       ) {
         cancelTap();
         lastTap = null;
+        if (tapFocused && !manual.current) keyboardRef.current?.blur();
+        tapFocused = false;
         toggleAt(p);
         return;
       }
       // Mapped now, through the zoom the tap was made at.
       const at = point(p.x, p.y);
+      if (at) focusForTap();
       lastTap = { ...p, at: now };
       cancelTap();
       pendingTap = setTimeout(() => {
@@ -248,7 +309,7 @@ export function TouchInput() {
       forget.current?.();
       forget.current = undefined;
     };
-  }, [boxRef, frameRef, zoomRef, toggleAt, panBy, queue]);
+  }, [boxRef, frameRef, keyboardRef, manual, zoomRef, toggleAt, panBy, queue]);
 
   return driving ? <KeyboardField queue={queue} live={live} /> : null;
 }

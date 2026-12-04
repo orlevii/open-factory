@@ -7,6 +7,7 @@ import { type Session, sessionQueryOptions } from "@/lib/session";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { Viewport } from "./index";
 import { lastWs, stubViewportGlobals } from "./testing/fake-ws";
+import { ANDROID_UA, fakeVirtualKeyboard, fakeVisualViewport, userAgent } from "./testing/phone";
 
 const agent = { ref: "agent-1", name: "Dev" };
 const me = { ref: "me", name: "Or Levi" };
@@ -340,47 +341,77 @@ test("leaving the Browser view stops the rest of a paste", () => {
   expect(input()).toHaveLength(400);
 });
 
-/** A phone's visual viewport: what the screen shows above the keyboard. */
-function fakeVisualViewport(height: number) {
-  const vv = Object.assign(new EventTarget(), { height, offsetTop: 0 });
-  Object.defineProperty(window, "visualViewport", { configurable: true, value: vv });
-  return {
-    resize(h: number) {
-      vv.height = h;
-      act(() => {
-        vv.dispatchEvent(new Event("resize"));
-      });
-    },
-    remove: () =>
-      Object.defineProperty(window, "visualViewport", { configurable: true, value: null }),
-  };
-}
-const box = () => screen.getByRole("application", { name: "Dev's browser" });
-
-test("with the keyboard up the frame fits the visual viewport, follows it, and lets go when it's down", () => {
-  const vv = fakeVisualViewport(700);
+test("aria-pressed follows visualViewport height below innerHeight by more than 120px", () => {
+  const vv = fakeVisualViewport(window.innerHeight);
   try {
     setup();
     drive();
-    expect(box()).not.toHaveAttribute("data-keyboard-fit");
-    act(() => fireEvent.click(toggle()));
-    expect(toggle()).toHaveAttribute("aria-pressed", "true");
-    expect(box()).toHaveAttribute("data-keyboard-fit", "700px");
-    vv.resize(380);
-    expect(box()).toHaveAttribute("data-keyboard-fit", "380px");
-    act(() => fireEvent.click(toggle()));
     expect(toggle()).toHaveAttribute("aria-pressed", "false");
-    expect(box()).not.toHaveAttribute("data-keyboard-fit");
-    vv.resize(700);
-    expect(box()).not.toHaveAttribute("data-keyboard-fit");
+    // The field's focus alone isn't the keyboard (Android keeps it focused for the whole drive).
+    act(() => field().focus());
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
+    vv.resize(window.innerHeight - 120);
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
+    vv.resize(window.innerHeight - 121);
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
+    // Up however it came up: pressing it now closes it.
+    fireEvent.click(toggle());
+    expect(field()).not.toHaveFocus();
+    vv.resize(window.innerHeight);
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
   } finally {
     vv.remove();
   }
 });
 
-test("without visualViewport the keyboard-up frame falls back to dvh", () => {
-  setup();
-  drive();
-  act(() => fireEvent.click(toggle()));
-  expect(box()).toHaveAttribute("data-keyboard-fit", "calc(100dvh - 0px)");
+test("a toggle-opened keyboard survives focus{editable:false}; Hand back closes it", () => {
+  userAgent(ANDROID_UA);
+  const { vk, geometry, remove } = fakeVirtualKeyboard();
+  try {
+    setup();
+    drive();
+    expect(vk.overlaysContent).toBe(true);
+    expect(field()).toHaveAttribute("inputmode", "none");
+    expect(field()).toHaveAttribute("virtualkeyboardpolicy", "manual");
+    fireEvent.click(toggle());
+    expect(field()).toHaveFocus();
+    expect(field()).toHaveAttribute("inputmode", "text");
+    expect(vk.show).toHaveBeenCalledTimes(1);
+    geometry(300);
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
+    // The page check can't see every field (a canvas editor): the override holds.
+    serve({ type: "focus", editable: false });
+    expect(vk.hide).not.toHaveBeenCalled();
+    expect(field()).toHaveAttribute("inputmode", "text");
+    // Hand back: the drive ends, and the keyboard goes with it.
+    fireEvent.click(within(strip()).getByRole("button", { name: "Hand back" }));
+    watch();
+    expect(vk.hide).toHaveBeenCalled();
+    expect(vk.overlaysContent).toBe(false);
+  } finally {
+    remove();
+  }
+});
+
+test("the toggle closes a keyboard it opened, and a later focus{editable:false} then closes one the page opened", () => {
+  userAgent(ANDROID_UA);
+  const { vk, geometry, remove } = fakeVirtualKeyboard();
+  try {
+    setup();
+    drive();
+    fireEvent.click(toggle());
+    geometry(300);
+    fireEvent.click(toggle());
+    expect(vk.hide).toHaveBeenCalledTimes(1);
+    expect(field()).toHaveAttribute("inputmode", "none");
+    geometry(0);
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
+    // No override any more: the page's own answers drive it.
+    serve({ type: "focus", editable: true, rect: { x: 0, y: 0, width: 10, height: 10 } });
+    expect(vk.show).toHaveBeenCalledTimes(2);
+    serve({ type: "focus", editable: false });
+    expect(vk.hide).toHaveBeenCalledTimes(2);
+  } finally {
+    remove();
+  }
 });

@@ -6,6 +6,7 @@ import { type Session, sessionQueryOptions } from "@/lib/session";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { Viewport } from "./index";
 import { frameMessage, lastWs, stubViewportGlobals } from "./testing/fake-ws";
+import { ANDROID_UA, fakeVirtualKeyboard, IPHONE_UA, userAgent } from "./testing/phone";
 
 const agent = { ref: "agent-1", name: "Dev" };
 const me = { ref: "me", name: "Or Levi" };
@@ -375,4 +376,140 @@ test("a resized frame keeps its zoom inside the image", async () => {
   tap(160, 100);
   later();
   expect(input()).toEqual(click(1024, 640));
+});
+
+const field = () => screen.getByLabelText("Type in Dev's browser") as HTMLInputElement;
+const hits = () => lastWs().sent.filter((m) => m.type === "hit");
+const touchStart = (x: number, y: number) =>
+  fireEvent.touchStart(box(), { touches: at(x, y), changedTouches: at(x, y) });
+const touchEnd = (x: number, y: number) =>
+  fireEvent.touchEnd(box(), { touches: [], changedTouches: at(x, y) });
+
+test("Android: inputmode stays none until focus{editable:true}, then text and virtualKeyboard.show()", async () => {
+  userAgent(ANDROID_UA);
+  const { vk, remove } = fakeVirtualKeyboard();
+  try {
+    setup({ touch: true });
+    drive();
+    await live();
+    tap(100, 50);
+    // The tap keeps the field focused, with no keyboard, and asks the page nothing first.
+    expect(field()).toHaveFocus();
+    expect(field()).toHaveAttribute("inputmode", "none");
+    expect(hits()).toEqual([]);
+    later();
+    expect(input()).toEqual(click(200, 100));
+    expect(vk.show).not.toHaveBeenCalled();
+    serve({ type: "focus", editable: true, rect: { x: 180, y: 90, width: 200, height: 30 } });
+    expect(field()).toHaveAttribute("inputmode", "text");
+    expect(vk.show).toHaveBeenCalledTimes(1);
+  } finally {
+    remove();
+  }
+});
+
+test("Android: focus{editable:false} goes back to none and hide()", async () => {
+  userAgent(ANDROID_UA);
+  const { vk, remove } = fakeVirtualKeyboard();
+  try {
+    setup({ touch: true });
+    drive();
+    await live();
+    tap(100, 50);
+    later();
+    serve({ type: "focus", editable: true });
+    expect(field()).toHaveAttribute("inputmode", "text");
+    vk.hide.mockClear();
+    tap(300, 300);
+    later();
+    serve({ type: "focus", editable: false });
+    expect(field()).toHaveAttribute("inputmode", "none");
+    expect(vk.hide).toHaveBeenCalledTimes(1);
+    // The field keeps its focus: the next tap on a text field needs no new gesture.
+    expect(field()).toHaveFocus();
+  } finally {
+    remove();
+  }
+});
+
+test("iOS: touchstart sends hit; touchend after hit{editable:true} focuses the field before sending the tap", async () => {
+  userAgent(IPHONE_UA);
+  setup({ touch: true });
+  drive();
+  await live();
+  touchStart(100, 50);
+  expect(hits()).toEqual([{ type: "hit", x: 200, y: 100 }]);
+  serve({ type: "hit", editable: true });
+  expect(field()).not.toHaveFocus();
+  touchEnd(100, 50);
+  expect(field()).toHaveFocus();
+  expect(input()).toEqual([]);
+  later();
+  expect(input()).toEqual(click(200, 100));
+  // The page agrees: the field stays focused.
+  serve({ type: "focus", editable: true });
+  expect(field()).toHaveFocus();
+});
+
+test("iOS: after hit{editable:false} it doesn't focus", async () => {
+  userAgent(IPHONE_UA);
+  setup({ touch: true });
+  drive();
+  await live();
+  touchStart(100, 50);
+  serve({ type: "hit", editable: false });
+  touchEnd(100, 50);
+  expect(field()).not.toHaveFocus();
+  later();
+  expect(input()).toEqual(click(200, 100));
+});
+
+test("iOS: with no answer by touchend it focuses, and a later focus{editable:false} blurs", async () => {
+  userAgent(IPHONE_UA);
+  setup({ touch: true });
+  drive();
+  await live();
+  // A stale answer to an earlier touch is not this one's.
+  touchStart(10, 10);
+  serve({ type: "hit", editable: false });
+  touchEnd(10, 10);
+  later();
+  touchStart(100, 50);
+  touchEnd(100, 50);
+  expect(field()).toHaveFocus();
+  serve({ type: "hit", editable: false });
+  later();
+  serve({ type: "focus", editable: false });
+  expect(field()).not.toHaveFocus();
+});
+
+test("iOS: a drag and a touch off the image never focus the field", async () => {
+  userAgent(IPHONE_UA);
+  setup({ touch: true });
+  drive();
+  await live();
+  gesture([100, 100], [100, 40]);
+  // Below the 640x400 box: off the image, so no hit either.
+  touchStart(100, 500);
+  touchEnd(100, 500);
+  later();
+  expect(field()).not.toHaveFocus();
+  expect(hits()).toEqual([{ type: "hit", x: 200, y: 200 }]);
+});
+
+test("iOS: a double-tap zooms and takes back the focus its first tap gave", async () => {
+  userAgent(IPHONE_UA);
+  setup({ touch: true });
+  drive();
+  await live();
+  touchStart(100, 50);
+  touchEnd(100, 50);
+  expect(field()).toHaveFocus();
+  later(100);
+  touchStart(100, 50);
+  touchEnd(100, 50);
+  expect(field()).not.toHaveFocus();
+  expect(zoomToggle()).toHaveAttribute("aria-pressed", "true");
+  later();
+  expect(input()).toEqual([]);
 });

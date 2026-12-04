@@ -8,6 +8,7 @@ import type {
 } from "@open-factory/shared";
 import { createContext, type ReactNode, type RefObject, useContext, useMemo, useRef } from "react";
 import type { z } from "zod";
+import { type PhoneKeyboard, usePhoneKeyboardState } from "./phone-keyboard";
 import { useViewportSocket } from "./use-viewport-socket";
 import { useZoomState, type Zoom } from "./use-zoom";
 
@@ -196,6 +197,16 @@ export function useZoom(): Zoom {
   return z;
 }
 
+const KeyboardContext = createContext<PhoneKeyboard | null>(null);
+
+/** The phone keyboard while this window drives (`usePhoneKeyboardState`), one per provider: the frame's
+ *  touches, the Keyboard toggle and the lift share it. */
+export function useKeyboard(): PhoneKeyboard {
+  const k = useContext(KeyboardContext);
+  if (!k) throw new Error("Viewport parts must be inside a Viewport.Provider");
+  return k;
+}
+
 /** The viewport when inside a provider, else null: for parts that live outside the Browser view (the
  *  header's live line) and also render where no agent layout is mounted. */
 export function useViewportOptional(): ViewportContextValue | null {
@@ -244,9 +255,15 @@ export function ViewportProvider({
   );
   const value = useMemo(() => ({ state, actions, meta }), [state, actions, meta]);
   const zoom = useZoomState(boxRef, frameRef, agent.ref);
+  const keyboard = usePhoneKeyboardState(
+    keyboardRef,
+    state.you === "driver" && state.phase === "driving",
+  );
   return (
     <ViewportContext.Provider value={value}>
-      <ZoomContext.Provider value={zoom}>{children}</ZoomContext.Provider>
+      <ZoomContext.Provider value={zoom}>
+        <KeyboardContext.Provider value={keyboard}>{children}</KeyboardContext.Provider>
+      </ZoomContext.Provider>
     </ViewportContext.Provider>
   );
 }

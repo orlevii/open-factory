@@ -1,9 +1,10 @@
 import type { ViewportInput } from "@open-factory/shared";
 import { KeyboardIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import type { createInputQueue } from "./desktop-input";
-import { agentName, isLive, useViewport } from "./viewport-context";
+import { platform } from "./device";
+import { agentName, isLive, useKeyboard, useViewport } from "./viewport-context";
 
 /**
  * The phone keyboard (spec §8.3, design 14). A phone has no key events worth the name: the keyboard
@@ -64,6 +65,9 @@ function replacedLength(e: InputEvent, field: HTMLInputElement): number {
  * - Anything else (word deletes, undo) is dropped: the field has no text to say what they would remove.
  *
  * Losing focus cancels what a paste still had to send, as the desktop frame does.
+ *
+ * On Android it starts with `inputmode="none"` and `virtualkeyboardpolicy="manual"`, so its focus never
+ * raises the keyboard: `usePhoneKeyboardState` switches it (browser spec §8.6).
  */
 export function KeyboardField({
   queue,
@@ -77,6 +81,10 @@ export function KeyboardField({
   useEffect(() => {
     const field = keyboardRef.current;
     if (!field) return;
+    if (platform() === "android") {
+      field.inputMode = "none";
+      field.setAttribute("virtualkeyboardpolicy", "manual");
+    }
     let composing = false;
     /** The `input` about to fire was already sent from its `beforeinput` (one that couldn't be cancelled). */
     let handled = false;
@@ -163,52 +171,31 @@ export function KeyboardField({
 }
 
 /**
- * The 40px Keyboard toggle (`Viewport.Keyboard`), in the driving strip on a touch screen. It focuses
- * the hidden field inside the tap itself (iOS raises its keyboard only for a focus in the user's
- * gesture) and blurs it to put the keyboard away. `aria-pressed` is whether the field has focus, so it
- * stays true when the keyboard came up some other way and false when the field lost focus. Its label
- * stays "Keyboard": a toggle's name doesn't change with its state. With no source it goes, and so does
- * the keyboard if it was up: there is nothing to type into.
+ * The 40px Keyboard toggle (`Viewport.Keyboard`), in the driving strip on a touch screen (browser spec
+ * §8.6, design B2). `aria-pressed` is the keyboard actually being up (`useKeyboard().up`), however it came
+ * up. Pressing it closes a keyboard that's up, else opens it inside the tap (iOS raises its keyboard only
+ * for a focus in the user's gesture) as a manual override: a later `focus{editable: false}` leaves it up,
+ * since the page check can't see every field (a canvas editor). Its label stays "Keyboard": a toggle's
+ * name doesn't change with its state. With no source it goes, and so does the keyboard: there is nothing
+ * to type into.
  */
 export function KeyboardToggle() {
-  const { state, meta } = useViewport();
-  const { keyboardRef } = meta;
+  const { state } = useViewport();
+  const keyboard = useKeyboard();
+  const { close } = keyboard;
   const driving = state.you === "driver" && state.phase === "driving";
   const live = isLive(state);
-  const [up, setUp] = useState(false);
   useEffect(() => {
-    const field = keyboardRef.current;
-    if (driving && !live && field && document.activeElement === field) field.blur();
-  }, [driving, live, keyboardRef]);
-  useEffect(() => {
-    if (!driving) return;
-    const field = () => keyboardRef.current;
-    const onIn = (e: FocusEvent) => setUp(e.target === field());
-    const onOut = (e: FocusEvent) => {
-      if (e.target === field()) setUp(false);
-    };
-    setUp(!!field() && document.activeElement === field());
-    document.addEventListener("focusin", onIn);
-    document.addEventListener("focusout", onOut);
-    return () => {
-      document.removeEventListener("focusin", onIn);
-      document.removeEventListener("focusout", onOut);
-      setUp(false);
-    };
-  }, [driving, keyboardRef]);
+    if (driving && !live) close();
+  }, [driving, live, close]);
   if (!driving || !live) return null;
   return (
     <Button
       variant="ghost"
-      aria-pressed={up}
+      aria-pressed={keyboard.up}
       // Pressing must not take focus from the field first: that would drop the keyboard, then raise it.
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        const field = keyboardRef.current;
-        if (!field) return;
-        if (document.activeElement === field) field.blur();
-        else field.focus({ preventScroll: true });
-      }}
+      onClick={() => (keyboard.up ? keyboard.close() : keyboard.open("toggle"))}
       // Pressed takes the selected fill, as the current view does (a ghost toggle has no other cue).
       className="h-10 aria-pressed:bg-selected aria-pressed:hover:bg-selected"
     >

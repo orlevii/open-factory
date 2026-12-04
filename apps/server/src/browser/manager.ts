@@ -11,7 +11,6 @@ import { fetchJsonVersion } from "./cdp-client.ts";
 import { BrowserController } from "./controller.ts";
 import { readForwarderToken, writeForwarderToken } from "./forwarder-token.ts";
 import {
-  ProxyConfError,
   proxyPasswordProblem,
   removeProxyConf,
   renderProxyConf,
@@ -59,11 +58,7 @@ export type BrowserPort = Pick<
   "reevaluate" | "remove" | "sleep" | "cut" | "restore"
 >;
 /** Why a start failed on the agent's proxy (spec §10): the agent gets a `browser_start_failed` notice naming it. */
-export type BrowserStartProblem =
-  | "proxy_password_refused"
-  | "proxy_secret_missing"
-  /** A proxy `proxy.conf` can't hold (a username without a password, an IPv6 host): `renderProxyConf` refused it. */
-  | "proxy_unusable";
+export type BrowserStartProblem = "proxy_password_refused" | "proxy_secret_missing";
 
 export type AttachController = (
   e: BrowserEndpoint,
@@ -592,7 +587,7 @@ export class BrowserManager {
 
   /**
    * Spec §10: every start rewrites `proxy.conf` from the secret's value now (a rotation applies here), or removes it
-   * with no proxy. A missing secret or a value tinyproxy can't take fails the start, and the agent is told.
+   * with no proxy. A missing secret or a password tinyproxy can't take fails the start, and the agent is told.
    */
   private async writeProxy(
     agentId: string,
@@ -609,20 +604,15 @@ export class BrowserManager {
           ? "proxy_password_refused"
           : undefined;
     if (problem) return this.proxyRefused(agentId, runDir, problem);
-    let text: string;
-    try {
-      text = renderProxyConf({
-        scheme: proxy.scheme,
-        host: proxy.host,
-        port: proxy.port,
-        ...(proxy.username !== undefined ? { username: proxy.username } : {}),
-        ...(password !== undefined ? { password } : {}),
-      });
-    } catch (err) {
-      // A proxy the schema let through (a config from before a rule) but the file can't hold: never a value.
-      if (!(err instanceof ProxyConfError)) throw err;
-      return this.proxyRefused(agentId, runDir, "proxy_unusable");
-    }
+    // The schema refuses a proxy the file can't hold, so a `ProxyConfError` here fails the start like any error (its
+    // message is constant, never a value).
+    const text = renderProxyConf({
+      scheme: proxy.scheme,
+      host: proxy.host,
+      port: proxy.port,
+      ...(proxy.username !== undefined ? { username: proxy.username } : {}),
+      ...(password !== undefined ? { password } : {}),
+    });
     await writeProxyConf(runDir, text);
   }
 

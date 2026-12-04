@@ -120,14 +120,12 @@ function handbackNote(note: string | undefined): string | undefined {
 export const notices = {
   /** Browser spec §6.1 (T19): passive; a local agent's host has no agent-browser, or another version. */
   browserToolMissing: agentBrowserNotice,
-  /** Browser spec §10: passive; a browser start failed on the agent's proxy (its password, or a proxy tinyproxy can't take). */
+  /** Browser spec §10: passive; a browser start failed on the agent's proxy password (refused, or its secret missing). */
   browserStartFailed: (problem: BrowserStartProblem) =>
     `Your built-in browser couldn't start: ${
       problem === "proxy_password_refused"
         ? "its proxy password can't contain @, quotes or spaces"
-        : problem === "proxy_unusable"
-          ? "its proxy can't be used (a username needs a password; IPv6 hosts aren't supported yet)"
-          : "the secret its proxy password names is missing"
+        : "the secret its proxy password names is missing"
     }. A human can fix it in your Browser setting.`,
   /** Browser spec §4.5: passive; the setup can't run the built-in browser. */
   browserUnsupported: () =>

@@ -934,18 +934,16 @@ describe("the proxy (spec §10)", () => {
     expect(m.state(AGENT)).toBe("awake");
   });
 
-  test("a proxy that proxy.conf can't hold (a username without a password): no proxy.conf, no container, and the problem is reported", async () => {
-    mkdirSync(runDir(), { recursive: true, mode: 0o700 });
-    writeFileSync(proxyFile(), "old", { mode: 0o600 });
+  test("a proxy that proxy.conf can't hold (the schema refuses it) fails the start like any error: no container, no notice", async () => {
     proxy = { scheme: "http", host: "p.example.com", port: 3128, username: "alice" };
     const m = proxied();
 
     const err = await m.ensureAwake(AGENT, "takeover").catch((e: unknown) => e);
 
     expect((err as BrowserStartError).code).toBe("start_failed");
+    expect((err as BrowserStartError).message).toBe("start_failed");
     expect(count("create")).toBe(0);
-    expect(existsSync(proxyFile())).toBe(false);
-    expect(problems).toEqual([[AGENT, "proxy_unusable"]]);
+    expect(problems).toEqual([]);
   });
 });
 

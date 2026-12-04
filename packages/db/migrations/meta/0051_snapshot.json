@@ -1,5 +1,5 @@
 {
-  "id": "b5df0b0f-8687-4b04-bf15-e578b9b626ae",
+  "id": "1e5e7e80-cd75-4e8c-a99f-adf862b6ee51",
   "prevId": "cd943d5d-ce5f-46a6-b62a-2ebbd8cc1f60",
   "version": "7",
   "dialect": "postgresql",
@@ -3234,6 +3234,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "dismissable": {
+          "name": "dismissable",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "dismiss_window_start": {
           "name": "dismiss_window_start",

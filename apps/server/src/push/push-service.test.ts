@@ -518,8 +518,8 @@ describe("who gets what", () => {
   });
 });
 
-/** A device of the user: its own login session and subscription. Returns the session id. */
-async function device(userId: string, endpoint: string) {
+/** A device of the user: its own login session and subscription, its worker dismiss-capable by default. Returns the session id. */
+async function device(userId: string, endpoint: string, dismissable = true) {
   const sessionId = `sess-${++seq}`;
   await h.db.insert(schema.sessions).values({
     id: sessionId,
@@ -535,6 +535,7 @@ async function device(userId: string, endpoint: string) {
     endpoint,
     p256dh: "p256dh-key",
     auth: "auth-key",
+    dismissable,
   });
   return sessionId;
 }
@@ -698,16 +699,85 @@ describe("dismissing on other devices", () => {
     expect(await subs()).toEqual([]);
   });
 
-  test("dismissed deliveries older than the push TTL are pruned, and so are bursts gone for 30 days", async () => {
+  test("dismissed deliveries older than the push TTL are pruned, and so are bursts gone for 7 days", async () => {
     await device(or.id, PHONE);
     await say("hi");
     await readChat();
     await h.app.push.flushDismisses(or.id);
     expect(await h.db.select().from(schema.pushDeliveries)).toHaveLength(1);
-    await later(31 * 86_400_000, () => say("a month later", "or", "bob"));
+    await later(8 * 86_400_000, () => say("a week later", "or", "bob"));
     expect(await h.db.select().from(schema.pushDeliveries)).toHaveLength(1); // only bob's, live
     const keys = (await h.db.select().from(schema.pushBursts)).map((b) => b.key);
     expect(keys).toEqual([`chat:${await h.refOf("bob")}`]);
+  });
+
+  test("a device whose worker has not said it handles a dismiss gets none (an older worker would show it)", async () => {
+    await device(or.id, PHONE, false);
+    await say("hi");
+    await readChat();
+    await h.app.push.flushDismisses(or.id);
+    expect(sender.dismissed).toEqual([]);
+  });
+
+  test("a refused dismiss does not count against the day's cap", async () => {
+    await device(or.id, PHONE);
+    await say("hi");
+    await readChat();
+    sender.status = () => 500;
+    await h.app.push.flushDismisses(or.id);
+    expect(sender.dismissed).toHaveLength(1);
+    expect((await subs())[0]?.dismissCount).toBe(0);
+  });
+
+  test("stopping cancels a waiting dismiss; starting again arms what is still due", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await device(or.id, PHONE);
+      await say("hi");
+      await readChat();
+      await h.app.push.stop();
+      await vi.advanceTimersByTimeAsync(DISMISS_DELAY_MS);
+      expect(sender.dismissed).toEqual([]);
+      h.app.push.start();
+      await h.app.push.idle();
+      await vi.advanceTimersByTimeAsync(DISMISS_DELAY_MS);
+      await h.app.push.idle();
+      expect(dismissesTo(PHONE)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a burst back after an Undo is not carried in later dismisses, and its re-push is dismissable again", async () => {
+    await device(or.id, PHONE);
+    await say("one");
+    const tag = sender.sent[0]?.payload.tag;
+    const r = await h.app.inject({
+      method: "POST",
+      url: "/api/inbox/read-all",
+      headers: { cookie: or.cookie },
+      payload: { upTo: new Date().toISOString() },
+    });
+    await h.app.push.idle();
+    await h.app.push.flushDismisses(or.id);
+    expect(dismissesTo(PHONE)[0]?.payload.tags.map(([t]) => t)).toEqual([tag]);
+    await h.app.inject({
+      method: "POST",
+      url: "/api/inbox/read-all/undo",
+      headers: { cookie: or.cookie },
+      payload: { readAt: (r.json() as { readAt: string }).readAt },
+    });
+    await h.app.push.idle();
+    await say("two", "or", "bob");
+    await readChat("bob");
+    await h.app.push.flushDismisses(or.id);
+    expect(dismissesTo(PHONE)[1]?.payload.tags.map(([t]) => t)).not.toContain(tag); // ada's is live again
+    await say("three"); // ada's burst grows: the same tag, a new newest id
+    expect(sender.sent.at(-1)?.payload.tag).toBe(tag);
+    const newest = sender.sent.at(-1)?.payload.newestId;
+    await readChat("ada");
+    await h.app.push.flushDismisses(or.id);
+    expect(dismissesTo(PHONE)[2]?.payload.tags[0]).toEqual([tag, newest]);
   });
 });
 

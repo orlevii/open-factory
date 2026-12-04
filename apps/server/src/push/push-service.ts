@@ -28,15 +28,17 @@ type Deps = {
 
 /** Reads that close notifications elsewhere are gathered this long, so one reading session sends one dismiss. */
 export const DISMISS_DELAY_MS = 60_000;
-/** At most this many dismisses per device in a rolling day: past it the notifications stay, as before. */
+/** At most this many dismisses per device in a 24 h window from its first one; past it the notifications wait. */
 export const DISMISS_CAP = 4;
 /** A dismiss's JSON stays under this, well inside the Web Push payload limit (~4 KB after encryption). */
 export const DISMISS_MAX_BYTES = 3072;
 const DAY_MS = 86_400_000;
 /** Dismissed deliveries are carried for the push TTL (a newer dismiss replaces an undelivered one), plus a margin. */
 const CARRY_MS = PUSH_TTL_S * 1000 + 3_600_000;
-/** Bursts gone this long, and deliveries never dismissed this long, are pruned. */
-const PRUNE_MS = 30 * DAY_MS;
+/** Bursts gone this long are pruned: an Undo needs minutes, and `record` reads every row on each Inbox change. */
+const GONE_KEEP_MS = 7 * DAY_MS;
+/** Deliveries never dismissed this long are pruned (their notification is long stale). */
+const UNDISMISSED_KEEP_MS = 30 * DAY_MS;
 
 /** Apple's push service (iOS and Safari): it revokes a subscription after three pushes that show nothing. */
 const isApple = (endpoint: string): boolean => {
@@ -74,18 +76,21 @@ export class PushService {
   private readonly active = new Set<string>();
   private readonly trailing = new Set<string>();
   private readonly flights = new Set<Promise<void>>();
-  /** Users with a dismiss flush waiting for its delay. */
+  /** Users with a dismiss flush waiting for its delay, and those whose delay is over (flushed after their run). */
   private readonly dismissTimers = new Map<string, unknown>();
+  private readonly flushDue = new Set<string>();
 
   constructor(private readonly d: Deps) {}
 
   start(): void {
     this.stopped = false;
-    this.unsubscribe ??= this.d.bus.tap((userId, m) => {
+    if (this.unsubscribe) return;
+    this.unsubscribe = this.d.bus.tap((userId, m) => {
       if (m.type !== "inbox_changed") return;
       if (userId !== null) this.schedule(userId);
       else this.track(this.scheduleAll());
     });
+    this.track(this.armPending());
   }
 
   async stop(): Promise<void> {
@@ -94,6 +99,7 @@ export class PushService {
     this.unsubscribe = undefined;
     for (const t of this.dismissTimers.values()) (this.d.clearTimer ?? clearTimeout)(t as never);
     this.dismissTimers.clear();
+    this.flushDue.clear();
     await this.idle();
   }
 
@@ -192,72 +198,79 @@ export class PushService {
   }
 
   /**
-   * Sends each of the user's devices a dismiss for the notifications it was shown whose bursts have gone. Runs after
-   * DISMISS_DELAY_MS (armed by a run that saw a burst go); tests call it directly.
+   * Sends each of the user's devices a dismiss for the notifications it was shown whose bursts have gone. Runs in the
+   * user's run queue, after a run, DISMISS_DELAY_MS after a run saw a burst go; tests call it directly.
    */
   async flushDismisses(userId: string): Promise<void> {
     const { db, now } = this.d;
-    const { pushDeliveries: dl, pushSubscriptions: ps, pushBursts: pb } = schema;
+    const { pushDeliveries: dl, pushSubscriptions: ps, pushBursts: pb, sessions } = schema;
     const at = now();
+    // Undismissed deliveries whose burst is gone (or pruned), on devices whose session is live.
     const due = await db
-      .select({ subscriptionId: dl.subscriptionId, tag: dl.tag })
-      .from(dl)
-      .innerJoin(ps, eq(ps.id, dl.subscriptionId))
-      .leftJoin(pb, and(eq(pb.userId, ps.userId), eq(pb.key, dl.key)))
-      .where(
-        and(
-          eq(ps.userId, userId),
-          isNull(dl.dismissedAt),
-          or(isNull(pb.key), isNotNull(pb.goneAt)),
-        ),
-      );
-    if (due.length === 0) return;
-    const subs = await db
       .select({
+        tag: dl.tag,
         id: ps.id,
         endpoint: ps.endpoint,
         p256dh: ps.p256dh,
         auth: ps.auth,
         sessionId: ps.sessionId,
+        dismissable: ps.dismissable,
         windowStart: ps.dismissWindowStart,
         count: ps.dismissCount,
       })
-      .from(ps)
-      .innerJoin(schema.sessions, eq(schema.sessions.id, ps.sessionId))
+      .from(dl)
+      .innerJoin(ps, eq(ps.id, dl.subscriptionId))
+      .innerJoin(sessions, eq(sessions.id, ps.sessionId))
+      .leftJoin(pb, and(eq(pb.userId, ps.userId), eq(pb.key, dl.key)))
       .where(
         and(
-          inArray(ps.id, [...new Set(due.map((d) => d.subscriptionId))]),
-          gt(schema.sessions.expiresAt, at),
+          eq(ps.userId, userId),
+          gt(sessions.expiresAt, at),
+          isNull(dl.dismissedAt),
+          or(isNull(pb.key), isNotNull(pb.goneAt)),
         ),
       );
+    const bySub = new Map<string, { sub: (typeof due)[number]; tags: string[] }>();
+    for (const d of due) {
+      const entry = bySub.get(d.id) ?? { sub: d, tags: [] };
+      entry.tags.push(d.tag);
+      bySub.set(d.id, entry);
+    }
     const inUse = this.d.presence.visibleSessions(userId);
-    for (const sub of subs) {
-      const tags = due.filter((d) => d.subscriptionId === sub.id).map((d) => d.tag);
-      // Dismissed whether sent or not: a skipped device keeps its notifications, as before this existed.
+    for (const { sub, tags } of bySub.values()) {
+      // Dismissed whether sent or not, so each is considered once; a later dismiss to this device carries it.
       await db
         .update(dl)
         .set({ dismissedAt: at })
         .where(and(eq(dl.subscriptionId, sub.id), inArray(dl.tag, tags)));
-      if (isApple(sub.endpoint) || inUse.has(sub.sessionId) || !sub.p256dh || !sub.auth) continue;
+      if (!sub.dismissable || isApple(sub.endpoint) || inUse.has(sub.sessionId)) continue;
+      if (!sub.p256dh || !sub.auth) continue;
       const fresh = !sub.windowStart || at.getTime() - sub.windowStart.getTime() >= DAY_MS;
       const count = fresh ? 0 : sub.count;
       if (count >= DISMISS_CAP) continue;
+      // What was dismissed on this device in the last day, except bursts live again (an Undo): those are on screen.
+      const carried = await db
+        .select({ tag: dl.tag, newestId: dl.newestId })
+        .from(dl)
+        .leftJoin(pb, and(eq(pb.userId, userId), eq(pb.key, dl.key)))
+        .where(
+          and(
+            eq(dl.subscriptionId, sub.id),
+            gt(dl.dismissedAt, ago(at, CARRY_MS)),
+            or(isNull(pb.key), isNotNull(pb.goneAt)),
+          ),
+        )
+        .orderBy(desc(dl.dismissedAt), desc(dl.sentAt));
+      const target = { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth };
+      const sent = await this.deliver(sub.id, target, dismissOf(carried, new Set(tags)), {
+        urgency: "low",
+        topic: "dismiss",
+      });
+      if (!sent) continue; // a refused or failed send does not count against the cap
       await db
         .update(ps)
         .set({ dismissWindowStart: fresh ? at : sub.windowStart, dismissCount: count + 1 })
         .where(eq(ps.id, sub.id));
-      const carried = await db
-        .select({ tag: dl.tag, newestId: dl.newestId })
-        .from(dl)
-        .where(
-          and(eq(dl.subscriptionId, sub.id), gt(dl.dismissedAt, new Date(at.getTime() - CARRY_MS))),
-        )
-        .orderBy(desc(dl.dismissedAt), desc(dl.sentAt));
-      const target = { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth };
-      await this.deliver(sub.id, target, dismissOf(carried, new Set(tags)), {
-        urgency: "low",
-        topic: "dismiss",
-      });
     }
   }
 
@@ -287,25 +300,41 @@ export class PushService {
     return false;
   }
 
-  /** One flush per user per DISMISS_DELAY_MS: later reads join the one already waiting. */
+  /**
+   * One flush per user per DISMISS_DELAY_MS: later reads join the one already waiting. The flush runs in the user's
+   * run queue, so it never overlaps a run (which could push the same tag again meanwhile).
+   */
   private armDismiss(userId: string): void {
     if (this.stopped || this.dismissTimers.has(userId)) return;
     const timer = (this.d.setTimer ?? setTimeout)(() => {
       this.dismissTimers.delete(userId);
-      if (this.stopped) return;
-      this.track(
-        this.flushDismisses(userId).catch((err) =>
-          this.d.log.error({ err, userId }, "web push: dismiss failed"),
-        ),
-      );
+      this.flushDue.add(userId);
+      this.schedule(userId);
     }, DISMISS_DELAY_MS);
     this.dismissTimers.set(userId, timer);
   }
 
+  /** At start, arms a flush for every user with a dismiss still due (a restart lost its timer). */
+  private async armPending(): Promise<void> {
+    const { pushDeliveries: dl, pushSubscriptions: ps, pushBursts: pb } = schema;
+    try {
+      const rows = await this.d.db
+        .selectDistinct({ userId: ps.userId })
+        .from(dl)
+        .innerJoin(ps, eq(ps.id, dl.subscriptionId))
+        .leftJoin(pb, and(eq(pb.userId, ps.userId), eq(pb.key, dl.key)))
+        .where(and(isNull(dl.dismissedAt), or(isNull(pb.key), isNotNull(pb.goneAt))));
+      for (const r of rows) this.armDismiss(r.userId);
+    } catch (err) {
+      this.d.log.error({ err }, "web push: listing due dismisses failed");
+    }
+  }
+
   /**
-   * Writes each live burst's ids as seen and marks the bursts that are gone (kept: one that comes back with the same
-   * ids, after an Undo, is not new), in one transaction. Returns the bursts with an id not seen before (all of them
-   * when the key has no row) and whether any burst went. Also prunes what is too old to matter.
+   * Writes each live burst's ids as seen and marks the bursts that are gone, in one transaction. A gone row is kept
+   * for GONE_KEEP_MS, so a burst that comes back with the same ids (an Undo) is not new and never pushes again.
+   * Returns the bursts with an id not seen before (all of them when the key has no row) and whether any burst went.
+   * Also prunes what is too old to matter.
    */
   private async record(
     userId: string,
@@ -343,14 +372,14 @@ export class PushService {
         .returning({ key: pushBursts.key });
       await tx
         .delete(pushBursts)
-        .where(and(eq(pushBursts.userId, userId), lt(pushBursts.goneAt, ago(at, PRUNE_MS))));
+        .where(and(eq(pushBursts.userId, userId), lt(pushBursts.goneAt, ago(at, GONE_KEEP_MS))));
       const mine = tx.select({ id: ps.id }).from(ps).where(eq(ps.userId, userId));
       await tx
         .delete(dl)
         .where(
           and(
             inArray(dl.subscriptionId, mine),
-            or(lt(dl.dismissedAt, ago(at, CARRY_MS)), lt(dl.sentAt, ago(at, PRUNE_MS))),
+            or(lt(dl.dismissedAt, ago(at, CARRY_MS)), lt(dl.sentAt, ago(at, UNDISMISSED_KEEP_MS))),
           ),
         );
       return { fresh, gone: gone.length > 0 };
@@ -375,7 +404,14 @@ export class PushService {
             } catch (err) {
               this.d.log.error({ err, userId }, "web push: run failed");
             }
-          } while (this.trailing.has(userId) && !this.stopped);
+            if (this.flushDue.delete(userId)) {
+              try {
+                await this.flushDismisses(userId);
+              } catch (err) {
+                this.d.log.error({ err, userId }, "web push: dismiss failed");
+              }
+            }
+          } while ((this.trailing.has(userId) || this.flushDue.has(userId)) && !this.stopped);
         } finally {
           this.active.delete(userId);
           this.trailing.delete(userId);

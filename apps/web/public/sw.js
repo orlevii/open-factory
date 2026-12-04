@@ -15,13 +15,41 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(keys.filter((key) => key !== OFFLINE_CACHE).map((key) => caches.delete(key))),
-      )
-      .then(() => self.clients.claim()),
+    Promise.all([
+      caches
+        .keys()
+        .then((keys) =>
+          Promise.all(keys.filter((key) => key !== OFFLINE_CACHE).map((key) => caches.delete(key))),
+        )
+        .then(() => self.clients.claim()),
+      reportDismissable(),
+    ]),
   );
+});
+
+// Tells the server this worker handles a dismiss push, for this browser's subscription. Only a worker that does
+// gets one (an older worker would show it as "New activity"). On activate, and whenever the app asks (after it
+// subscribes, and on each load). Never fails.
+function reportDismissable() {
+  const manager = self.registration.pushManager;
+  if (!manager) return Promise.resolve();
+  return manager
+    .getSubscription()
+    .then((sub) =>
+      sub
+        ? fetch("/api/push/dismissable", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ endpoint: sub.endpoint }),
+          })
+        : undefined,
+    )
+    .catch(() => {});
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "report-dismissable") event.waitUntil(reportDismissable());
 });
 
 // The cached page, or `fallback()` when it isn't there (a cleared cache): respondWith must never get undefined.

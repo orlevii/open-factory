@@ -1,7 +1,7 @@
 import { apiFetch, burstsOf, inboxPageSchema } from "@open-factory/shared";
 import { useEffect } from "react";
 import { pushIsOn, usePushState } from "@/features/notifications/push-state";
-import { serviceWorkerReady } from "@/lib/service-worker";
+import { askWorkerToReport, serviceWorkerReady } from "@/lib/service-worker";
 
 /**
  * Push is the one delivery path (the worker shows the notification). This device only tidies up: it closes the
@@ -51,11 +51,16 @@ function requestRefresh() {
   else void run();
 }
 
-/** The app shell's half: tidy at load and whenever the switch turns on, then after each `inbox_changed`. */
+/**
+ * The app shell's half: tidy at load and whenever the switch turns on, then after each `inbox_changed`. At those
+ * same moments the worker is asked to report that it handles a dismiss (a new subscription, or a new worker).
+ */
 export function useInboxNotifier() {
   const { kind } = usePushState();
   useEffect(() => {
-    if (kind === "on") requestRefresh();
+    if (kind !== "on") return;
+    requestRefresh();
+    askWorkerToReport();
   }, [kind]);
   return requestRefresh;
 }

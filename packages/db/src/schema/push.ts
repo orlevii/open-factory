@@ -1,4 +1,4 @@
-import { index, integer, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, index, integer, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 import { sessions, users } from "./auth.ts";
 
 /** One Web Push subscription per browser; it dies with the login session it was created in. */
@@ -19,7 +19,12 @@ export const pushSubscriptions = pgTable(
     timeZone: text("time_zone"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     lastNotifiedAt: timestamp("last_notified_at", { withTimezone: true }),
-    /** The dismiss cap's rolling 24 h window: when it started and how many dismisses it has sent. */
+    /**
+     * Whether this browser's service worker handles a dismiss (it says so itself). An older worker would show a
+     * dismiss as a "New activity" notification, so only these get one.
+     */
+    dismissable: boolean("dismissable").notNull().default(false),
+    /** The dismiss cap's 24 h window, from its first dismiss: when it started and how many dismisses it has sent. */
     dismissWindowStart: timestamp("dismiss_window_start", { withTimezone: true }),
     dismissCount: integer("dismiss_count").notNull().default(0),
   },

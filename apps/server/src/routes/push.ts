@@ -3,6 +3,7 @@ import { schema } from "@open-factory/db";
 import {
   pushDeviceSchema,
   pushDevicesSchema,
+  pushDismissableBodySchema,
   pushKeySchema,
   pushSubscribeBodySchema,
   pushTestBodySchema,
@@ -100,6 +101,20 @@ export const pushRoutes: FastifyPluginAsyncZod = async (app) => {
         .where(and(eq(subs.id, req.params.id), eq(subs.userId, userOf(req))))
         .returning({ id: subs.id });
       if (gone.length === 0) throw notFound();
+      return reply.code(204).send();
+    },
+  );
+
+  // The service worker says it handles a dismiss (an older one would show it as "New activity"). Always 204: a
+  // device that is not the caller's is left alone and indistinguishable.
+  app.post(
+    "/api/push/dismissable",
+    { schema: { body: pushDismissableBodySchema } },
+    async (req, reply) => {
+      await app.db
+        .update(subs)
+        .set({ dismissable: true })
+        .where(and(eq(subs.endpoint, req.body.endpoint), eq(subs.userId, userOf(req))));
       return reply.code(204).send();
     },
   );

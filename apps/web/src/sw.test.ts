@@ -29,6 +29,7 @@ function loadWorker(
     network?: () => Promise<Response>;
     windows?: FakeClient[];
     notifications?: FakeNotification[];
+    subscription?: { endpoint: string } | null;
   } = {},
 ) {
   const listeners = new Map<string, Listener>();
@@ -63,6 +64,7 @@ function loadWorker(
     registration: {
       showNotification,
       getNotifications: vi.fn(async () => opts.notifications ?? []),
+      pushManager: { getSubscription: vi.fn(async () => opts.subscription ?? null) },
     },
     fetch: vi.fn(network),
   };
@@ -94,6 +96,13 @@ function loadWorker(
     await pending;
   }
 
+  /** Dispatches a message from a page and resolves its waitUntil. */
+  async function message(data: unknown) {
+    let pending: Promise<unknown> = Promise.resolve();
+    listeners.get("message")?.({ data, waitUntil: (p: Promise<unknown>) => (pending = p) });
+    await pending;
+  }
+
   /** Dispatches a notification click and resolves its waitUntil. */
   async function click(data: unknown) {
     let pending: Promise<unknown> = Promise.resolve();
@@ -110,6 +119,7 @@ function loadWorker(
     lifecycle,
     navigate,
     push,
+    message,
     click,
     stores,
     skipWaiting,
@@ -271,6 +281,35 @@ describe("service worker", () => {
   });
 
   describe("dismiss", () => {
+    const reported = (fetch: ReturnType<typeof vi.fn>) =>
+      fetch.mock.calls.filter(([url]) => url === "/api/push/dismissable");
+
+    test("activating, or the app asking, reports that this worker handles a dismiss, for its subscription", async () => {
+      const worker = loadWorker({
+        subscription: { endpoint: "https://fcm.googleapis.com/x" },
+        network: async () => new Response(null, { status: 204 }),
+      });
+      await worker.lifecycle("activate");
+      await worker.message({ type: "report-dismissable" });
+      await worker.message({ type: "something else" });
+      const calls = reported(worker.fetch);
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.[1]).toMatchObject({
+        method: "POST",
+        credentials: "same-origin",
+        body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/x" }),
+      });
+    });
+
+    test("with no subscription nothing is reported, and a failed report does not fail activation", async () => {
+      const none = loadWorker();
+      await none.lifecycle("activate");
+      expect(reported(none.fetch)).toEqual([]);
+      const failing = loadWorker({ subscription: { endpoint: "https://fcm.googleapis.com/x" } });
+      await failing.lifecycle("activate"); // the network rejects
+      expect(failing.claim).toHaveBeenCalled();
+    });
+
     const dismiss = (tags: unknown) => JSON.stringify({ type: "dismiss", tags });
 
     test("a dismiss closes the notifications it names, still showing that newest id, and shows nothing", async () => {

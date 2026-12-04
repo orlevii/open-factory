@@ -32,3 +32,5 @@ export type PushDevice = z.infer<typeof pushDeviceSchema>;
 export const pushDevicesSchema = z.object({ devices: z.array(pushDeviceSchema) });
 
 export const pushTestBodySchema = z.object({ endpoint: z.string().min(1) });
+/** The service worker's own word that it handles a dismiss push, for its subscription. */
+export const pushDismissableBodySchema = z.object({ endpoint: z.string().min(1) });

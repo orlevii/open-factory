@@ -5,7 +5,7 @@ import path from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
-import { chromeMetadata } from "./brands.ts";
+import { brandHeader, chromeMetadata } from "./brands.ts";
 import { CdpClient, FORBIDDEN_METHODS } from "./cdp-client.ts";
 import { BrowserController } from "./controller.ts";
 import { type BrowserEndpoint, BrowserManager, type BrowserState } from "./manager.ts";
@@ -346,6 +346,127 @@ describe("BrowserController: the brand list (spec §5.1)", () => {
         expect(m).not.toMatch(/^(Console|Debugger|Log)\./);
         expect(m).not.toBe("Runtime.enable");
       }
+    } finally {
+      c.dispose();
+    }
+  });
+});
+
+describe("BrowserController: the document request rewrite (spec §5.1, T5)", () => {
+  const opts = () => ({ downloadsDir: workdir, log, agent: AGENT, arch: "arm" as const });
+  const META = chromeMetadata("158.0.7000.0", "arm");
+  const CHROME_UA = brandHeader(META.brands);
+  const CHROME_FULL = brandHeader(META.fullVersionList);
+  /** Chromium's own lists, as the first request of a new target carries them before the override lands (F2). */
+  const CHROMIUM_UA = '"Chromium";v="158", "Not.A/Brand";v="24"';
+  const CHROMIUM_FULL = '"Chromium";v="158.0.7000.0", "Not.A/Brand";v="24.0.0.0"';
+  const continued = (requestId: string) =>
+    cdp.calls.find((x) => x.method === "Fetch.continueRequest" && x.params.requestId === requestId);
+
+  test("Fetch.enable patterns are Document at the Request stage only", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      const enables = cdp.calls.filter((x) => x.method.startsWith("Fetch.enable"));
+      // Browser level (no session): every target's document requests, and nothing else.
+      expect(enables).toEqual([
+        {
+          method: "Fetch.enable",
+          params: {
+            patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }],
+          },
+        },
+      ]);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a paused document request with the Chromium-only sec-ch-ua continues with the Chrome list in sec-ch-ua and sec-ch-ua-full-version-list", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      const id = cdp.pauseRequest({
+        url: "https://example.com/",
+        headers: {
+          "Upgrade-Insecure-Requests": "1",
+          "User-Agent": "Mozilla/5.0",
+          "sec-ch-ua": CHROMIUM_UA,
+          "sec-ch-ua-mobile": "?0",
+          "sec-ch-ua-platform": '"Linux"',
+          "sec-ch-ua-full-version-list": CHROMIUM_FULL,
+        },
+      });
+      await vi.waitFor(() => expect(continued(id)).toBeDefined());
+      expect(continued(id)).toEqual({
+        method: "Fetch.continueRequest",
+        params: {
+          requestId: id,
+          // Every header kept, in order; only the two lists replaced.
+          headers: [
+            { name: "Upgrade-Insecure-Requests", value: "1" },
+            { name: "User-Agent", value: "Mozilla/5.0" },
+            { name: "sec-ch-ua", value: CHROME_UA },
+            { name: "sec-ch-ua-mobile", value: "?0" },
+            { name: "sec-ch-ua-platform", value: '"Linux"' },
+            { name: "sec-ch-ua-full-version-list", value: CHROME_FULL },
+          ],
+        },
+      });
+      expect(CHROME_UA).toContain('"Google Chrome"');
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("only the lists the request carries are rewritten: no sec-ch-ua-full-version-list is added", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      const id = cdp.pauseRequest({
+        url: "https://example.com/",
+        headers: { "Sec-CH-UA": CHROMIUM_UA, Accept: "text/html" },
+      });
+      await vi.waitFor(() => expect(continued(id)).toBeDefined());
+      expect(continued(id)?.params).toEqual({
+        requestId: id,
+        headers: [
+          { name: "Sec-CH-UA", value: CHROME_UA },
+          { name: "Accept", value: "text/html" },
+        ],
+      });
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("one already right continues with no headers param", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      const right = cdp.pauseRequest({
+        url: "https://example.com/",
+        headers: { "sec-ch-ua": CHROME_UA, "sec-ch-ua-full-version-list": CHROME_FULL },
+      });
+      // A request with no client hints at all (an insecure origin): nothing to rewrite either.
+      const none = cdp.pauseRequest({ url: "http://example.com/", headers: { Accept: "*/*" } });
+      await vi.waitFor(() => expect(continued(right)).toBeDefined());
+      await vi.waitFor(() => expect(continued(none)).toBeDefined());
+      expect(continued(right)?.params).toEqual({ requestId: right });
+      expect(continued(none)?.params).toEqual({ requestId: none });
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a refused Fetch.enable fails the attach and closes its connection", async () => {
+    cdp.failNext("Fetch.enable");
+    const err = await BrowserController.attach(endpoint(), opts()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    await vi.waitFor(() => expect(cdp.openSockets).toBe(0));
+  });
+
+  test("a closeOnly attach intercepts nothing", async () => {
+    const c = await BrowserController.attach(endpoint(), { ...opts(), closeOnly: true });
+    try {
+      await c.cdp.send("Browser.getVersion");
+      expect(cdp.calls.map((x) => x.method)).not.toContain("Fetch.enable");
     } finally {
       c.dispose();
     }

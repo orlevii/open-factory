@@ -291,9 +291,11 @@ Labels:       browser-of, spec-hash, image-id
   This reproduced real Chrome 158's list exactly (HANDOFF). The `userAgent` string is Chromium's own reduced one, unchanged.
 - **The first request** of a target opened with a URL or as a popup goes out before the per-target override lands (F2: the header lacks "Google Chrome" while JavaScript has it). So the controller also enables `Fetch.enable{patterns: [{urlPattern: "*", resourceType: "Document", requestStage: "Request"}]}` at browser level (T5).
   - On `Fetch.requestPaused` it rewrites `sec-ch-ua` and `sec-ch-ua-full-version-list` to the Chrome list when they differ, and continues; otherwise it continues untouched.
-  - The cost is one round trip per document request (navigations and iframes). PR 3 measures it and states the number here.
+  - The cost is one round trip per document request (navigations and iframes). Measured in PR 3 (`browser.int.test.ts`, 2-vCPU arm64 host, Chromium 156, a tiny local page, 50 navigations each way, alternating): the median `Page.navigate` → `Page.loadEventFired` was 43–44 ms with the rewrite and 38 ms without, **about 5–6 ms more per document** (three runs: +6.2, +6.1, +5.1 ms; p90 +7 to +17 ms).
   - It fails open: if the controller is gone, Chromium never paused anything (the domain ends with the session), so pages still load, just without the rewrite.
-  - It doesn't touch subresources. PR 3 verifies they carry the Chrome list once the document has committed; if they don't, the pattern widens to every resource type and the cost is re-measured.
+  - It doesn't touch subresources. Verified in PR 3: a script the document loads (`/headers.js?sub=1`) carries the Chrome list in `sec-ch-ua`, for the first document of a `tab new <url>`, of a click-opened popup (with and without an opener) and of a plain navigation. So the pattern stays Document-only.
+  - Observed in PR 3 (§16 item 1): with the rewrite, those documents' `sec-ch-ua` and `sec-ch-ua-full-version-list` and their `navigator.userAgentData.brands` all name "Google Chrome", and the rewritten request still carries its cookie. With `Fetch` turned off, a `tab new <url>`'s first document sent `"Not:A-Brand";v="8", "Chromium";v="156"` (F2 reproduced).
+  - UA client hints exist on secure origins only (HTTPS, loopback): a plain-http page gets no `sec-ch-ua` and no `navigator.userAgentData`, so the test reaches its pages through a loopback origin inside the container.
 - **Never** from the controller: `Runtime.enable`, `Console.*`, `Log.enable`, `Debugger.*`. Reads into the page use `Page.createIsolatedWorld` plus `Runtime.evaluate{contextId}` only (HANDOFF: leak-free).
 
 ### 5.2 Downloads
@@ -998,6 +1000,7 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
 
 ## 19. Revisions
 
+- 2026-12-04 (PR 3, Task 3.2): §5.1 records the document rewrite's measured cost (about 5–6 ms per document) and the subresource check (they carry the Chrome list; the pattern stays Document-only). No decision changed.
 - 2026-12-04 (before PR 4): a dropped controller with the container exited is `sleeping`, not `unreachable` (§4.1, §5.4).
 - 2026-12-04 (PR 2, Task 2.6): boot leaves browser containers of unknown agents alone, as agent containers do (two factories can share a Docker host); no factory-scoped label (a reversible deviation; follow-up: #302).
 - 2026-12-04 (plan review, proxy): relay codes 423 (cut) / 504 (starting) / 502 (couldn't start) with one instructions line each; handoff expiry derived from `updated_at`/`created_at`; the proxy secret counted by `usedBy` with one value rule at save and at start; a proxy change is a graceful sleep; no image user; two Deviations added.

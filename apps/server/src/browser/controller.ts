@@ -1,5 +1,5 @@
 import type { FastifyBaseLogger } from "fastify";
-import { chromeMetadata, type UaMetadata } from "./brands.ts";
+import { brandHeader, chromeMetadata, type UaMetadata } from "./brands.ts";
 import { CdpClient, fetchJsonVersion } from "./cdp-client.ts";
 import type { BrowserEndpoint } from "./manager.ts";
 
@@ -7,6 +7,11 @@ import type { BrowserEndpoint } from "./manager.ts";
 const SETUP_TIMEOUT_MS = 5000;
 /** Browser-level and per-target: every target (pages, iframes, workers, recursively) is attached paused (§5.1). */
 const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
+/**
+ * Browser level, every target: a document request (a navigation, an iframe) pauses before it leaves, so its brand
+ * headers can be fixed (§5.1, T5). Subresources aren't paused: they leave after the override has landed.
+ */
+const FETCH_PATTERNS = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }];
 /** Targets without `Emulation`: their override goes through `Network`. */
 const WORKER_TYPES = new Set(["worker", "shared_worker", "service_worker"]);
 
@@ -15,6 +20,7 @@ const hostArch = (): "x86" | "arm" =>
   process.arch === "arm64" || process.arch === "arm" ? "arm" : "x86";
 
 type Brand = { userAgent: string; userAgentMetadata: UaMetadata };
+type RequestPaused = { requestId: string; request?: { headers?: Record<string, string> } };
 type AttachedToTarget = {
   sessionId: string;
   targetInfo?: { type?: string };
@@ -31,6 +37,8 @@ export class BrowserController {
   private ending = false;
   /** The connection already ended by itself: a listener registered now is told at once. */
   private dropped = false;
+  /** The two brand headers' values a request must carry, by lower-case name. */
+  private readonly brandHeaders: Map<string, string>;
 
   private constructor(
     readonly cdp: CdpClient,
@@ -39,6 +47,14 @@ export class BrowserController {
     /** Undefined on a close-only connection, which never attaches targets. */
     private readonly brand: Brand | undefined,
   ) {
+    this.brandHeaders = new Map(
+      brand
+        ? [
+            ["sec-ch-ua", brandHeader(brand.userAgentMetadata.brands)],
+            ["sec-ch-ua-full-version-list", brandHeader(brand.userAgentMetadata.fullVersionList)],
+          ]
+        : [],
+    );
     cdp.onClose(() => {
       if (this.ending) return;
       this.dropped = true;
@@ -79,6 +95,9 @@ export class BrowserController {
     }
     try {
       cdp.on("Target.attachedToTarget", (p: AttachedToTarget) => c.attached(p));
+      cdp.on("Fetch.requestPaused", (p: RequestPaused, sessionId?: string) =>
+        c.paused(p, sessionId),
+      );
       await withTimeout(
         Promise.all([
           cdp.send("Browser.setDownloadBehavior", {
@@ -86,6 +105,8 @@ export class BrowserController {
             downloadPath: o.downloadsDir,
             eventsEnabled: false,
           }),
+          // Before auto-attach: a target attached (and resumed) from here on has its first document request paused.
+          cdp.send("Fetch.enable", { patterns: FETCH_PATTERNS }),
           // Also attaches every existing target (F1).
           cdp.send("Target.setAutoAttach", AUTO_ATTACH),
         ]),
@@ -135,6 +156,40 @@ export class BrowserController {
       if (r?.status === "rejected")
         this.log.debug({ agent: this.agent, targetType, err: r.reason }, "browser resume failed");
     });
+  }
+
+  /**
+   * A paused document request (§5.1, T5): its first request can leave before the target's override lands (F2), with
+   * Chromium's own list. `sec-ch-ua` and `sec-ch-ua-full-version-list`, where present and different, get the Chrome
+   * list; every other header is kept as it is. Otherwise it continues untouched (no `headers`). Always continued: a
+   * paused request left alone would hang the page.
+   */
+  private paused(p: RequestPaused, sessionId?: string) {
+    let headers: { name: string; value: string }[] | undefined;
+    try {
+      const sent = Object.entries(p.request?.headers ?? {});
+      let changed = false;
+      headers = sent.map(([name, value]) => {
+        const want = this.brandHeaders.get(name.toLowerCase());
+        if (want === undefined || want === value) return { name, value };
+        changed = true;
+        return { name, value: want };
+      });
+      if (!changed) headers = undefined;
+    } catch {
+      headers = undefined;
+    }
+    this.cdp
+      .send(
+        "Fetch.continueRequest",
+        { requestId: p.requestId, ...(headers ? { headers } : {}) },
+        sessionId,
+      )
+      .catch((err: unknown) => {
+        // Usually a request that went away (its tab closed); the URL stays out of the log.
+        if (!this.ending && !this.dropped)
+          this.log.debug({ agent: this.agent, err }, "browser request continue failed");
+      });
   }
 
   /**

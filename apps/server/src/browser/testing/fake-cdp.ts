@@ -43,6 +43,14 @@ export type FakeCdpBrowser = {
   failNext(method: string): void;
   /** Calls of `method` are recorded and never answered. */
   neverAnswer(method: string): void;
+  /**
+   * Pauses a request as a browser-level `Fetch.enable` does: `Fetch.requestPaused` to every connection that enabled
+   * Fetch without a session. Returns its `requestId`; the answer is the connection's `Fetch.continueRequest` call.
+   */
+  pauseRequest(
+    request: { url: string; headers: Record<string, string> },
+    resourceType?: string,
+  ): string;
   /** Runs when `Browser.close` arrives (the harness makes its container exit). */
   onBrowserClose(fn: () => void): void;
   /** Drops every browser WebSocket without a close frame's reason (a crash). */
@@ -67,6 +75,9 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
   const sockets = new Set<WebSocket>();
   /** Sockets that asked for browser-level auto-attach. */
   const autoAttach = new Set<WebSocket>();
+  /** Sockets that enabled Fetch at browser level. */
+  const fetching = new Set<WebSocket>();
+  let requestSeq = 0;
   let versionHits = 0;
   let connections = 0;
   let lastExtensions: string | undefined;
@@ -145,6 +156,12 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
             for (const t of targets.values()) attachTo(ws, t);
           });
         }
+        return {};
+      case "Fetch.enable":
+        if (!call.sessionId) fetching.add(ws);
+        return {};
+      case "Fetch.disable":
+        if (!call.sessionId) fetching.delete(ws);
         return {};
       case "Target.setDiscoverTargets":
         setImmediate(() => {
@@ -235,6 +252,7 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
       ws.on("close", () => {
         sockets.delete(ws);
         autoAttach.delete(ws);
+        fetching.delete(ws);
       });
       ws.on("message", (data) => {
         const msg = JSON.parse(String(data)) as {
@@ -302,6 +320,25 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
     setVisible,
     failNext: (m) => void failing.add(m),
     neverAnswer: (m) => void silent.add(m),
+    pauseRequest: (request, resourceType = "Document") => {
+      const requestId = `interception-job-${++requestSeq}.0`;
+      for (const ws of fetching)
+        send(ws, {
+          method: "Fetch.requestPaused",
+          params: {
+            requestId,
+            request: {
+              method: "GET",
+              initialPriority: "VeryHigh",
+              referrerPolicy: "strict-origin-when-cross-origin",
+              ...request,
+            },
+            frameId: "F",
+            resourceType,
+          },
+        });
+      return requestId;
+    },
     onBrowserClose: (fn) => void closeHooks.push(fn),
     dropConnections: () => {
       for (const s of sockets) s.terminate();

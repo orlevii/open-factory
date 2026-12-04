@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { startAgentListener } from "../mcp/listener.ts";
 import { AgentTokens } from "../mcp/tokens.ts";
 import { dockerodeClient } from "../runtime/docker/client.ts";
+import { CdpClient } from "./cdp-client.ts";
 import { type BrowserEndpoint, BrowserManager } from "./manager.ts";
 import { BrowserRelay } from "./relay.ts";
 import { BROWSER_NETWORK, browserContainerName, LABEL_BROWSER_OF } from "./spec.ts";
@@ -21,7 +22,7 @@ import {
 } from "./testing/test-pages.ts";
 
 /**
- * The real-browser smoke tests (spec §16 items 2, 3 and 5): the real browser image, the real BrowserManager on the
+ * The real-browser smoke tests (spec §16 items 1, 2, 3 and 5, and §5.1's measurements): the real browser image, the real BrowserManager on the
  * local Docker, the real relay on an agent listener, and stock agent-browser (on PATH, or AGENT_BROWSER_BIN) driving
  * it through AGENT_BROWSER_CDP and AGENT_BROWSER_CDP_HEADERS as an agent does. Each test has its own agent, so its
  * own container (`open-factory-browser-browser-t-*`), profile and workspace. No boot reconcile runs here: the
@@ -238,6 +239,195 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
   }
 
   const cookieSeenOn = (p: string) => pages.seen.filter((s) => s.path === p).map((s) => s.cookie);
+
+  /** In-container loopback port that proxies to the test pages (test-only; the image's nginx). */
+  const SECURE_PORT = 9480;
+
+  /**
+   * UA client hints (headers and `navigator.userAgentData`) exist on secure origins only, and the test pages are plain
+   * http on the gateway. So a second nginx in the agent's (awake) browser container serves them on its loopback, a
+   * potentially trustworthy origin, passing every request header through. Returns that origin.
+   */
+  async function secureOrigin(a: Agent): Promise<string> {
+    const conf = [
+      "pid /tmp/pages-nginx.pid;",
+      "error_log /tmp/pages-nginx-error.log warn;",
+      "worker_processes 1;",
+      "events { worker_connections 64; }",
+      "http { access_log off;",
+      " client_body_temp_path /tmp/pn-body; proxy_temp_path /tmp/pn-proxy; fastcgi_temp_path /tmp/pn-fastcgi;",
+      " uwsgi_temp_path /tmp/pn-uwsgi; scgi_temp_path /tmp/pn-scgi;",
+      ` server { listen 127.0.0.1:${SECURE_PORT}; location / { proxy_pass ${pages.base}; proxy_http_version 1.1; } } }`,
+    ].join("\n");
+    const exec = await dk.getContainer(browserContainerName(a.ref)).exec({
+      Cmd: [
+        "sh",
+        "-c",
+        'printf "%s\\n" "$1" > /tmp/pages-nginx.conf && nginx -c /tmp/pages-nginx.conf',
+        "sh",
+        conf,
+      ],
+      AttachStdout: true,
+      AttachStderr: true,
+    });
+    const stream = await exec.start({});
+    let out = "";
+    stream.on("data", (d: Buffer) => {
+      out += d.toString("utf8");
+    });
+    await new Promise<void>((resolve) => stream.on("end", () => resolve()));
+    const { ExitCode } = await exec.inspect();
+    expect(ExitCode, out).toBe(0);
+    return `http://127.0.0.1:${SECURE_PORT}`;
+  }
+
+  /** The first request served for `path` (with `from=<from>` in its query, if given), waiting for it. */
+  async function seenFor(p: string, from?: string) {
+    return until(
+      async () =>
+        pages.seen.find(
+          (s) =>
+            s.path === p &&
+            (from === undefined || new URLSearchParams(s.search).get("from") === from),
+        ),
+      (s) => s !== undefined,
+    );
+  }
+
+  /** What the page `/brands/<name>`'s JavaScript reported for `navigator.userAgentData.brands`. */
+  async function jsBrandsOf(name: string): Promise<unknown> {
+    const s = await seenFor("/js-brands", name);
+    const b = s ? new URLSearchParams(s.search).get("b") : null;
+    return b === null ? undefined : JSON.parse(b);
+  }
+
+  /**
+   * Document, subresource and JavaScript of `/brands/<name>` all name "Google Chrome" (§5.1). `full`: the origin
+   * already asked for the full version list (Accept-CH on an earlier page), so the document carries it too.
+   */
+  async function expectChromeEverywhere(name: string, full = true) {
+    const doc = await seenFor(`/brands/${name}`);
+    expect(doc?.secChUa, `${name}: document sec-ch-ua`).toContain('"Google Chrome"');
+    if (full)
+      expect(doc?.secChUaFull, `${name}: document sec-ch-ua-full-version-list`).toContain(
+        '"Google Chrome"',
+      );
+    const sub = await seenFor("/headers.js", name);
+    expect(sub?.search, `${name}: subresource`).toContain("sub=1");
+    expect(sub?.secChUa, `${name}: subresource sec-ch-ua`).toContain('"Google Chrome"');
+    expect(await jsBrandsOf(name), `${name}: navigator.userAgentData`).toEqual(
+      expect.arrayContaining(["Google Chrome", "Chromium"]),
+    );
+  }
+
+  test(
+    "tab new <url> and a click-opened popup send the Chrome brand list in the request header and in JavaScript",
+    async () => {
+      const a = await newAgent();
+      await ok(a, "open", `${pages.base}/page/start`);
+      const origin = await secureOrigin(a);
+      // The origin's first page: its Accept-CH asks for the full version list from here on.
+      await ok(a, "open", `${origin}/brands/first`);
+      await expectChromeEverywhere("first", false);
+
+      await ok(a, "open", `${origin}/cookie/brands`);
+
+      // A new target opened with a URL: its first document request leaves before the target's override (F2).
+      await ok(a, "tab", "new", `${origin}/brands/tabnew`);
+      await expectChromeEverywhere("tabnew");
+      // The rewritten request kept what the network stack adds after the pause: the cookie.
+      expect((await seenFor("/brands/tabnew"))?.cookie).toBe("kept=brands");
+
+      // Click-opened popups, with and without an opener (F1: no committed document when attached).
+      await ok(a, "open", `${origin}/opener`);
+      await ok(a, "click", "#pop");
+      await expectChromeEverywhere("popup");
+      // The click may have moved agent-browser to the popup: back to an opener first.
+      await ok(a, "open", `${origin}/opener`);
+      await ok(a, "click", "#pop2");
+      await expectChromeEverywhere("popup-noopener");
+
+      console.log(
+        `[§5.1 brands] ${JSON.stringify(
+          pages.seen
+            .filter((s) => s.path.startsWith("/brands/") || s.path === "/headers.js")
+            .map((s) => ({ path: s.path, search: s.search, secChUa: s.secChUa })),
+        )}`,
+      );
+    },
+    TEST_MS,
+  );
+
+  test(
+    "the document rewrite's cost: 50 navigations with and without it (median Page.loadEventFired)",
+    async () => {
+      const a = await newAgent();
+      const e = await manager.ensureAwake(a.id, "takeover");
+      const origin = await secureOrigin(a);
+      const controller = manager.controller(a.id);
+      expect(controller).toBeDefined();
+      const ctl = controller as NonNullable<typeof controller>;
+
+      // Our own connection drives one tab (Page.* only; never Runtime.enable).
+      const own = await CdpClient.connect(e);
+      try {
+        const { targetId } = await own.send<{ targetId: string }>("Target.createTarget", {
+          url: "about:blank",
+        });
+        const { sessionId } = await own.send<{ sessionId: string }>("Target.attachToTarget", {
+          targetId,
+          flatten: true,
+        });
+        await own.send("Page.enable", undefined, sessionId);
+        let n = 0;
+        const navigate = async (): Promise<number> => {
+          const loaded = new Promise<void>((resolve) => {
+            const off = own.on("Page.loadEventFired", (_p, s) => {
+              if (s !== sessionId) return;
+              off();
+              resolve();
+            });
+          });
+          const t0 = performance.now();
+          await own.send("Page.navigate", { url: `${origin}/page/cost?i=${n++}` }, sessionId);
+          await loaded;
+          return performance.now() - t0;
+        };
+        const PATTERNS = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }];
+        for (let i = 0; i < 5; i++) await navigate(); // warm up (with the rewrite on)
+
+        // Alternating, so drift on a busy host lands on both sides alike.
+        const withRewrite: number[] = [];
+        const without: number[] = [];
+        for (let i = 0; i < 50; i++) {
+          withRewrite.push(await navigate());
+          await ctl.cdp.send("Fetch.disable");
+          without.push(await navigate());
+          await ctl.cdp.send("Fetch.enable", { patterns: PATTERNS });
+        }
+        const median = (xs: number[]) => {
+          const s = [...xs].sort((x, y) => x - y);
+          return ((s[(s.length - 1) >> 1] ?? 0) + (s[s.length >> 1] ?? 0)) / 2;
+        };
+        const p90 = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.ceil(xs.length * 0.9) - 1];
+        const mw = median(withRewrite);
+        const mo = median(without);
+        console.log(
+          `[§5.1 cost] 50 navigations each: median with ${mw.toFixed(2)} ms, without ${mo.toFixed(2)} ms, delta ${(mw - mo).toFixed(2)} ms; p90 with ${p90(withRewrite)?.toFixed(2)} ms, without ${p90(without)?.toFixed(2)} ms`,
+        );
+        expect(withRewrite).toHaveLength(50);
+
+        // Observational (F2): with the rewrite off, what a tab opened with a URL sends first. Not asserted.
+        await ctl.cdp.send("Fetch.disable");
+        await ok(a, "tab", "new", `${origin}/brands/no-rewrite`);
+        const doc = await seenFor("/brands/no-rewrite");
+        console.log(`[§5.1 F2 without the rewrite] tab new document sec-ch-ua: ${doc?.secChUa}`);
+      } finally {
+        own.close();
+      }
+    },
+    TEST_MS,
+  );
 
   test(
     "stock agent-browser connects through the relay and opens the test page",

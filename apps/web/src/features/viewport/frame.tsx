@@ -1,5 +1,4 @@
 import { visibleControls } from "@/components/untrusted-text";
-import { useMedia } from "@/lib/breakpoints";
 import { DesktopInput, keysHintId } from "./desktop-input";
 import { FrameState } from "./frame-states";
 import { TouchInput } from "./touch-input";
@@ -16,8 +15,7 @@ export function labelTitle(title: string): string {
   return t.length > LABEL_TITLE_MAX ? `${t.slice(0, LABEL_TITLE_MAX - 1)}…` : t;
 }
 
-const RING = "focus:outline-solid focus:outline-2 focus:-outline-offset-2 focus:outline-ring";
-const RING_WITHIN =
+const RING =
   "focus-within:outline-solid focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-ring";
 
 /** Whether the frame is where this window's keys go: while it drives, and in its grace (the drive is
@@ -37,10 +35,9 @@ export function Frame() {
   const keys = holdsKeys(state);
   // The focus ring says keys go to the browser: only while there is one (signal is for what's live).
   const ring = keys && live;
-  // With a fine pointer the box's focus is held by its paste sink, so the ring follows `focus-within`
-  // (browser spec §8.5, A9). On a touch screen it stays the box's own: the phone keyboard's field inside
-  // it holds focus for the whole drive, and the ring would never go.
-  const fine = !useMedia("(pointer: coarse)");
+  // It follows `focus-within`: the box's focus is held by a field inside it, the paste sink with a fine
+  // pointer (browser spec §8.5, A9), the phone keyboard's field on a touch screen. The ring is the cue
+  // that keys go to the page, so it stays while that field has focus (designer).
   // With the phone keyboard up, the image (never the box) lifts so the focused field clears it: the zoom's
   // canvas transform carries it, `translate(x, y − liftY) scale(s)` (browser spec §8.6).
   useKeyboardLift();
@@ -64,7 +61,7 @@ export function Frame() {
       // The ring needs `outline-solid`: `outline-none` also sets the style variable `outline-2` reads.
       // Zoomed, the canvas is scaled inside the box, which clips it. While driving, a touch on the frame is
       // the remote page's, never the app's scroll or zoom (amendment E).
-      className={`relative w-full overflow-hidden outline-none ${ring ? (fine ? RING_WITHIN : RING) : ""} ${driving ? "touch-none select-none [-webkit-touch-callout:none]" : ""}`}
+      className={`relative w-full overflow-hidden outline-none ${ring ? RING : ""} ${driving ? "touch-none select-none [-webkit-touch-callout:none]" : ""}`}
     >
       <DesktopInput />
       <TouchInput />

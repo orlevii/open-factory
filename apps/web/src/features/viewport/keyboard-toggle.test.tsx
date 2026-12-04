@@ -139,6 +139,18 @@ test("the Keyboard toggle focuses the hidden field inside the tap, and says it i
   expect(toggle()).toHaveAttribute("aria-pressed", "false");
 });
 
+test("on a phone the frame's ring follows focus-within: it stays while the hidden field inside the box has focus", () => {
+  setup();
+  drive();
+  const box = screen.getByRole("application", { name: "Dev's browser" });
+  expect(box).toContainElement(field());
+  expect(box).toHaveClass("focus-within:outline-solid", "focus-within:outline-ring");
+  expect(box.className).not.toMatch(/(^|\s)focus:outline/);
+  fireEvent.click(toggle());
+  expect(field()).toHaveFocus();
+  expect(box.matches(":focus-within")).toBe(true);
+});
+
 test("the hidden field doesn't change what is typed", () => {
   setup();
   drive();

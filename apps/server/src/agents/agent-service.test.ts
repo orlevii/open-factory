@@ -806,3 +806,12 @@ test("creating an agent on a harness that isn't installed is refused", async () 
   });
   h.defaults.claudeInstalled = true;
 });
+
+test("a live agent's summary is its entry in the live list, depth included", async () => {
+  await h.svc.create(body("chain-a"), human);
+  await h.svc.create(body("chain-b", { reportsTo: "chain-a" }), human);
+  await h.svc.create(body("chain-c", { reportsTo: "chain-b" }), human);
+  const live = (await h.svc.list("exclude")).agents;
+  expect(live.find((a) => a.handle === "chain-c")?.depth).toBe(2);
+  for (const a of live) expect(await h.svc.summary(a.ref)).toEqual(a);
+});

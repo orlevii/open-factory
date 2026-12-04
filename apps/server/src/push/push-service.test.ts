@@ -58,6 +58,8 @@ async function subscribe(userId: string, endpoint: string, timeZone: string | nu
   return session.id;
 }
 const EP = "https://push.example.com/send/aaa-secret";
+/** Someone's words as the copy shows them, in a first-strong isolate. */
+const iso = (text: string) => `\u2068${text}\u2069`;
 const subs = () => h.db.select().from(schema.pushSubscriptions);
 const chatOf = async () =>
   (await h.app.store.inboxPage(or.id, undefined, 50, { unread: true })).chats;
@@ -106,19 +108,19 @@ describe("a chat burst", () => {
     expect(target.endpoint).toBe(EP);
     expect(payload).toMatchObject({
       title: "Test agent",
-      body: "the message text",
+      body: iso("the message text"),
       tag: `chat:${ref}:${messageId}`,
       url: `/agents/${ref}/chat?message=${messageId}`,
     });
   });
 
-  test("the body is the newest message as plain text: markdown and code cleaned, mentions as their handles", async () => {
+  test("the body is the newest message as plain text: markdown and code cleaned, mentions as their handles; a leading mention of the reader left out", async () => {
     await subscribe(or.id, EP);
     await say(
-      `**Fixed** in [the PR](https://example.com/pr/1), @bob please check:\n\n\`\`\`ts\n${"const a = 1;\n".repeat(400)}\`\`\`\n\nThen ship.`,
+      `@or **Fixed** in [the PR](https://example.com/pr/1), @bob please check:\n\n\`\`\`ts\n${"const a = 1;\n".repeat(400)}\`\`\`\n\nThen ship.`,
     );
     expect(sender.sent[0]?.payload.body).toBe(
-      "Fixed in the PR, @bob please check: [code] Then ship.",
+      iso("Fixed in the PR, @bob please check: [code] Then ship."),
     );
   });
 
@@ -126,7 +128,7 @@ describe("a chat burst", () => {
     await subscribe(or.id, EP);
     await say("one");
     await say("two");
-    expect(sender.sent.map((s) => s.payload.body)).toEqual(["one", "two (+1 more)"]);
+    expect(sender.sent.map((s) => s.payload.body)).toEqual([iso("one"), `${iso("two")} (+1 more)`]);
     expect(sender.sent[1]?.payload.tag).toBe(sender.sent[0]?.payload.tag);
   });
 
@@ -147,7 +149,7 @@ describe("a chat burst", () => {
     expect(sender.sent).toEqual([]);
     await say("after subscribing");
     expect(sender.sent).toHaveLength(1);
-    expect(sender.sent[0]?.payload.body).toBe("after subscribing (+1 more)");
+    expect(sender.sent[0]?.payload.body).toBe(`${iso("after subscribing")} (+1 more)`);
   });
 
   test("a read burst that gets a new item pushes again", async () => {
@@ -162,7 +164,7 @@ describe("a chat burst", () => {
     });
     await h.app.push.idle();
     await say("two");
-    expect(sender.sent.map((s) => s.payload.body)).toEqual(["one", "two"]);
+    expect(sender.sent.map((s) => s.payload.body)).toEqual([iso("one"), iso("two")]);
     expect(sender.sent[1]?.payload.tag).not.toBe(sender.sent[0]?.payload.tag);
   });
 });
@@ -188,7 +190,7 @@ describe("an item burst", () => {
 
     await mention("third"); // a new item: the burst pushes again
     expect(sender.sent).toHaveLength(1);
-    expect(sender.sent[0]?.payload).toMatchObject({ title: "@ada on T-1", body: "@or third" });
+    expect(sender.sent[0]?.payload).toMatchObject({ title: "@ada on T-1", body: iso("third") });
   });
 
   test("a burst whose newest item is read while older items stay unread pushes nothing new", async () => {
@@ -243,7 +245,7 @@ describe("an item burst", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.payload).toMatchObject({
       title: "@ada needs you at its browser",
-      body: "“Please log in to the bank”",
+      body: `“${iso("Please log in to the bank")}”`,
       url: `/agents/${h.seededRef("ada")}/browser`,
     });
   });
@@ -347,7 +349,7 @@ describe("what a visible window is showing (Slack model)", () => {
     await say("one");
     h.app.presence.set(or.id, "tab-1", true, null);
     await say("two");
-    expect(sender.sent.map((s) => s.payload.body)).toEqual(["two (+1 more)"]);
+    expect(sender.sent.map((s) => s.payload.body)).toEqual([`${iso("two")} (+1 more)`]);
   });
 
   test("a match in one window suppresses the burst for every device of the user", async () => {
@@ -372,7 +374,7 @@ describe("what a visible window is showing (Slack model)", () => {
     h.app.presence.set(or.id, "tab-1", true, onTask("T-2"));
     await mention("elsewhere");
     expect(keys()).toEqual(["task"]);
-    expect(sender.sent[0]?.payload.body).toBe("@or elsewhere (+1 more)");
+    expect(sender.sent[0]?.payload.body).toBe(`${iso("elsewhere")} (+1 more)`);
   });
 
   test("an agent error is suppressed while a visible window is on any of that agent's pages, chat included", async () => {

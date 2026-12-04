@@ -10,16 +10,34 @@ describe("notificationText: markdown", () => {
   test.each([
     ["**bold** and _it_ and `code`", "bold and it and code"],
     ["[the PR](https://x/y) is up", "the PR is up"],
-    ["# Title\n- one\n- two", "Title one two"],
-    ["1. first\n2. second", "first second"],
+    ["# Title\n- one\n- two", "Title: one, two"],
+    ["1. first\n2. second", "first, second"],
     ["> quoted\nreply", "quoted reply"],
     ["~~old~~ new", "old new"],
     ["see <https://example.com/a>", "see https://example.com/a"],
     ["snake_case_name stays", "snake_case_name stays"],
     ["  lots   of\n\n space  ", "lots of space"],
     ["above\n\n* * *\n\nbelow", "above below"],
-    ["- [ ] todo\n- [x] done", "todo done"],
+    ["- [ ] todo\n- [x] done", "todo, done"],
     ["| a | b |\n|---|:--:|\n| 1 | 2 |", "| a | b | | 1 | 2 |"],
+  ])("%j reads %j", (md, out) => expect(notificationText(md)).toBe(out));
+});
+
+describe("notificationText: headings and lists read as a sentence", () => {
+  test.each([
+    ["## Status\nI rewrote the dismiss logic", "Status: I rewrote the dismiss logic"],
+    ["# Done!\nShip it", "Done! Ship it"],
+    ["### Next steps:\nreview", "Next steps: review"],
+    ["# Why?\nBecause", "Why? Because"],
+    ["# Only a title", "Only a title"],
+    ["## Status ##\nok", "Status: ok"],
+    [
+      "QA found two issues on Android:\n1. title cut\n2. no badge",
+      "QA found two issues on Android: title cut, no badge",
+    ],
+    ["- Fixed it.\n- Shipped\n- Tested!\n- Done", "Fixed it. Shipped, Tested! Done"],
+    ["- one\n- two\n\nThanks", "one, two Thanks"],
+    ["* a\n  * nested\n* b", "a, nested, b"],
   ])("%j reads %j", (md, out) => expect(notificationText(md)).toBe(out));
 });
 
@@ -38,6 +56,13 @@ describe("notificationText: code", () => {
   test("only code is no text: the caller falls back to its count", () => {
     expect(notificationText("```\nconst a = 1;\n```")).toBe("");
     expect(notificationText("```\nx\n```\n\n```\ny\n```")).toBe("");
+  });
+
+  test("code blocks in a row are one [code]", () => {
+    expect(notificationText("Before\n```\nx\n```\n\n```\ny\n```\n~~~\nz\n~~~\nAfter")).toBe(
+      "Before [code] After",
+    );
+    expect(notificationText("a\n```\nx\n```\nb\n```\ny\n```")).toBe("a [code] b [code]");
   });
 
   test("text that merely says [code] stays", () => {
@@ -61,6 +86,16 @@ describe("notificationText: mentions", () => {
     expect(notificationText("ping <@a1b2c", { handles })).toBe("ping");
   });
 
+  test("a leading mention of the person notified is dropped, with its punctuation; elsewhere it stays", () => {
+    const drop = "a1b2c3d4";
+    expect(notificationText("<@a1b2c3d4> can you look?", { handles, drop })).toBe("can you look?");
+    expect(notificationText("  <@a1b2c3d4|dev>, ping", { handles, drop })).toBe("ping");
+    expect(notificationText("<@e5f6g7h8> and <@a1b2c3d4>", { handles, drop })).toBe(
+      "@maya and @dev",
+    );
+    expect(notificationText("<@a1b2c3d4>", { handles, drop })).toBe("");
+  });
+
   test("mentionRefs lists each ref once, lowercased", () => {
     expect(mentionRefs(["<@a1b2c3d4> <@A1B2C3D4|dev>", "<@e5f6g7h8>", "no mention"])).toEqual([
       "a1b2c3d4",
@@ -80,6 +115,12 @@ describe("notificationText: length", () => {
 
   test("the cut drops the trailing space before the ellipsis", () => {
     expect(notificationText("word word word", { max: 6 })).toBe("word…");
+  });
+
+  test("the cut backs up to the last space when one is within 15 characters", () => {
+    expect(notificationText("alpha beta gamma delta", { max: 15 })).toBe("alpha beta…");
+    const long = `go ${"x".repeat(40)}`;
+    expect(notificationText(long, { max: 30 })).toBe(`go ${"x".repeat(26)}…`);
   });
 
   test("an emoji is never split mid-surrogate, and a joined emoji stays whole", () => {

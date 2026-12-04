@@ -23,6 +23,12 @@ const TASK_BOX = /^([ \t]*(?:[-*+]|\d+[.)])[ \t]+)\[[ xX]\][ \t]+/gm;
 const CODE = "\uE000";
 const CODE_MARK = "[code]";
 const ELLIPSIS = "…";
+/** How far back from the cut a space may be for the cut to land there instead (a word kept whole). */
+const WORD_BACKUP = 15;
+const HEADING_LINE = /^[ \t]{0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+const LIST_ITEM = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\S/;
+/** Code blocks in a row (blank lines between them) read as one. */
+const CODE_RUN = new RegExp(`${CODE}(?:\\s*${CODE})+`, "g");
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -45,6 +51,35 @@ function markCode(markdown: string): string {
   return out.join("\n");
 }
 
+/**
+ * Headings and list items as a sentence: a heading followed by more text ends in ": " unless it already ends in
+ * . ! ? or :, and consecutive list items (blank lines between them allowed) are joined by ", " unless the earlier one
+ * already ends in punctuation. Markers stay for `plainPreview` to strip.
+ */
+function sentences(markdown: string): string {
+  const lines = markdown.split("\n");
+  const out: string[] = [];
+  let lastItem = -1;
+  lines.forEach((line, i) => {
+    const heading = HEADING_LINE.exec(line);
+    if (heading) {
+      const title = heading[1] ?? "";
+      const more = lines.slice(i + 1).some((l) => l.trim() !== "");
+      out.push(more && title && !/[.!?:]$/.test(title) ? `${title}:` : title);
+      lastItem = -1;
+      return;
+    }
+    if (LIST_ITEM.test(line)) {
+      const prev = out[lastItem];
+      if (prev !== undefined && !/[.!?,;:]$/.test(prev.trimEnd()))
+        out[lastItem] = `${prev.trimEnd()},`;
+      lastItem = out.length;
+    } else if (line.trim() !== "") lastItem = -1;
+    out.push(line);
+  });
+  return out.join("\n");
+}
+
 /** The refs the texts' mentions name, each once, lowercased: what a caller looks up to pass as `handles`. */
 export function mentionRefs(texts: readonly string[]): string[] {
   const refs = new Set<string>();
@@ -54,18 +89,22 @@ export function mentionRefs(texts: readonly string[]): string[] {
 
 /**
  * Someone's words (markdown, maybe a cut prefix) as one short line for a notification body: plain text, a code block
- * as "[code]", each mention as `@handle` (from `handles` by ref, else the token's label, else `@unknown`), whitespace
- * collapsed, at most `max` graphemes ending in "…" when cut. Empty when nothing but code (or nothing) is left.
+ * as "[code]" (several in a row as one), headings and lists as a sentence, each mention as `@handle` (from `handles` by
+ * ref, else the token's label, else `@unknown`), a leading mention of `drop` (the person notified) left out, whitespace
+ * collapsed, at most `max` graphemes ending in "…" when cut (at a word's end when one is near). Empty when nothing but
+ * code (or nothing) is left.
  */
 export function notificationText(
   markdown: string,
-  o: { max?: number; handles?: ReadonlyMap<string, string> } = {},
+  o: { max?: number; handles?: ReadonlyMap<string, string>; drop?: string } = {},
 ): string {
   const max = o.max ?? NOTIFICATION_TEXT_MAX;
+  let md = markdown.replace(CUT_MENTION, "");
+  if (o.drop && /^[0-9a-z-]+$/i.test(o.drop))
+    md = md.replace(new RegExp(`^\\s*<@${o.drop}(?:\\|[^<>\\n]*)?>[\\s,:;.!?-]*`, "i"), "");
   const text = plainPreview(
-    markCode(markdown.replace(CUT_MENTION, ""))
-      .replace(RULE_LINE, "")
-      .replace(TASK_BOX, "$1")
+    sentences(markCode(md).replace(RULE_LINE, "").replace(TASK_BOX, "$1"))
+      .replace(CODE_RUN, CODE)
       .replace(
         MENTION,
         (_, ref: string, label?: string) =>
@@ -84,14 +123,18 @@ export function notificationText(
   const width = parts.reduce((n, p) => n + p.width, 0);
   const units = parts.reduce((n, p) => n + p.text.length, 0);
   if (width <= max && units <= TEXT_MAX_UNITS) return parts.map((p) => p.text).join("");
-  let out = "";
+  const kept: string[] = [];
   let used = 0;
+  let size = 0;
   for (const p of parts) {
-    if (used + p.width > max - 1 || out.length + p.text.length > TEXT_MAX_UNITS - 1) break;
-    out += p.text;
+    if (used + p.width > max - 1 || size + p.text.length > TEXT_MAX_UNITS - 1) break;
+    kept.push(p.text);
     used += p.width;
+    size += p.text.length;
   }
-  return out.trimEnd() + ELLIPSIS;
+  const space = kept.findLastIndex((t) => /^\s$/.test(t));
+  if (space > 0 && kept.length - space <= WORD_BACKUP) kept.length = space;
+  return kept.join("").trimEnd() + ELLIPSIS;
 }
 
 /** A grapheme's first code points, at most GRAPHEME_MAX_UNITS code units (never half a surrogate pair). */

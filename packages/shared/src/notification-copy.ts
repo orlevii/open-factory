@@ -29,13 +29,15 @@ type CopyOptions = { now?: number; timeZone?: string };
 /** A chat row, with its newest message's markdown body (a prefix) when the server has it; else the row's preview. */
 export type NotifyChat = ChatRow & { body?: string };
 /**
- * What the copy is made from: the unread chats and items, and the handle of each ref their text mentions (from the
- * server's one lookup; a mention missing from it reads as its label, or `@unknown`).
+ * What the copy is made from: the unread chats and items, the handle of each ref their text mentions (from the
+ * server's one lookup; a mention missing from it reads as its label, or `@unknown`), and the ref of the person
+ * notified (a text that starts by mentioning them leaves that out).
  */
 export type NotifyPage = {
   chats: NotifyChat[];
   items: InboxItem[];
   handles?: ReadonlyMap<string, string>;
+  recipient?: string;
 };
 
 const TITLE_MAX = 40;
@@ -52,10 +54,17 @@ export function capTitle(s: string, kind: "handle" | "name"): string {
 const counted = (n: number, one: string, many: (formatted: string) => string) =>
   PLURAL.select(n) === "one" ? one : many(NUM.format(n));
 
-/** Someone's newest words, then how many more there are: "Tests pass (+2 more)". The fallback when no text is left. */
-function said(text: string, more: number, fallback: string): string {
+/** Someone's words in a first-strong isolate (U+2068 … U+2069): RTL text never reorders the copy around it. */
+const isolate = (text: string) => `\u2068${text}\u2069`;
+
+/**
+ * Someone's newest words, then how many more there are: "Tests pass (+2 more)", after `who` ("@qa: ") when given.
+ * The fallback when no text is left.
+ */
+function said(text: string, more: number, fallback: string, who = ""): string {
   if (!text) return fallback;
-  return more > 0 ? `${text} (+${NUM.format(more)} more)` : text;
+  const words = `${who}${isolate(text)}`;
+  return more > 0 ? `${words} (+${NUM.format(more)} more)` : words;
 }
 
 const chatBurst = (c: NotifyChat, handles: CopyText): Burst => {
@@ -76,7 +85,8 @@ const chatBurst = (c: NotifyChat, handles: CopyText): Burst => {
   };
 };
 
-type CopyText = { handles?: ReadonlyMap<string, string> };
+/** What `notificationText` needs from the page: the mentioned handles, and the ref of the person notified. */
+type CopyText = { handles?: ReadonlyMap<string, string>; drop?: string };
 
 type Kind = "loop" | "handoff" | "error" | "credential" | "task";
 type Group = { kind: Kind; items: InboxItem[] };
@@ -133,7 +143,7 @@ function itemBurst(
         key,
         tag: key,
         title: `${capTitle(`@${oldest.about}`, "handle")} needs you at its browser`,
-        body: reason ? `“${reason}”` : "Open its Browser view to take over.",
+        body: reason ? `“${isolate(reason)}”` : "Open its Browser view to take over",
         newestId: newest.id,
         itemIds,
         open: { to: `/agents/${oldest.link.agentRef}/browser` },
@@ -190,11 +200,9 @@ function itemBurst(
         body: said(
           notificationText(newest.preview, o),
           sorted.length - 1,
-          counted(
-            sorted.length,
-            `Mentioned you on ${taskKey}`,
-            (n) => `${n} mentions on ${taskKey}`,
-          ),
+          counted(sorted.length, "Mentioned you", (n) => `${n} mentions`),
+          // Several senders: the title is the task key, so the body says who wrote the newest.
+          handles.size === 1 ? "" : `${capTitle(`@${senderHandle(newest.from)}`, "handle")}: `,
         ),
         newestId: newest.id,
         itemIds,
@@ -215,7 +223,10 @@ function itemBurst(
  */
 export function burstsOf(page: NotifyPage, o: CopyOptions = {}): Burst[] {
   const out: Burst[] = [];
-  const text: CopyText = page.handles ? { handles: page.handles } : {};
+  const text: CopyText = {
+    ...(page.handles ? { handles: page.handles } : {}),
+    ...(page.recipient ? { drop: page.recipient } : {}),
+  };
   for (const c of page.chats) if (c.unread > 0) out.push(chatBurst(c, text));
 
   const groups = new Map<string, Group>();

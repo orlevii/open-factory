@@ -1,5 +1,11 @@
 import type { Db } from "@open-factory/db";
-import { type ChatRow, inboxPageSchema, mentionRefs, type NotifyPage } from "@open-factory/shared";
+import {
+  type ChatRow,
+  inboxPageSchema,
+  mentionRefs,
+  type NotifyPage,
+  refOf,
+} from "@open-factory/shared";
 import type { AgentService } from "../agents/agent-service.ts";
 import type { EventStore, UnreadChat } from "../agents/event-store.ts";
 import { principalsByRefs } from "../principals/principal-store.ts";
@@ -53,5 +59,7 @@ export async function notifyPage(
     }),
     items: page.items,
     handles: new Map([...principals].map(([ref, p]) => [ref, p.handle])),
+    // A user is a principal with the same id, and every principal's ref is `refOf(id)`: no query.
+    recipient: refOf(userId),
   };
 }

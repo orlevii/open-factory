@@ -243,14 +243,30 @@ Test on a real iPhone and a real Android phone; emulators lie about safe areas a
 
 ### Content
 - **Title and body: exactly `Burst.title` and `Burst.body`**, no new payload fields. They read like a messaging app: who, then what they said, so a glance at the lock screen is enough without expanding. On the lock screen that renders as:
-  - **CTO** / PR #312 is up, tests pass. Can you review the dismiss change? (+2 more)
-  - **@maya on OF-12** / @or can you confirm the copy for the empty state? [code]
-  - **@ada needs you at its browser** / “Please sign in to GitHub so I can open the PR”
+  - **Factory CTO** / PR #331 is up: push previews. CI is green, can you review when you have a minute?
+  - **Factory CTO** / the draft PR is ready. Ask @maya about: chat, mentions, handoffs (+2 more)
+  - **Developer · ab12** / Status: I rewrote the dismiss logic so that every device gets at most one silent push per reading session, and the cap…
+  - **tech-lead-audit** / Found the bug: [code] It runs once per subscriber, not once per run.
+  - **Builder** / 2 new messages (the newest was only code)
+  - **@tech-lead-audit on T-9** / can you confirm item 4 (the record() transaction) is in scope for Phase 3?
+  - **T-9** / @qa: QA found two issues on Android: title cut, no badge (+1 more)
+  - **@dev on T-9** / Mentioned you (the comment had no text)
+  - **@dev-browser needs you at its browser** / “Please sign in to GitHub so I can open the PR settings page”
+  - **@dev-browser needs you at its browser** / Open its Browser view to take over (no reason given)
   - **@cto and @dev** / Messages between them are held
   - **@builder** / Hit an error
   - **Credential "gh-token"** / Expires Dec 14
-- **Message text (reverses the earlier "no message text" rule).** A chat's body is its newest unread message; a task mention's is the newest mention comment; a handoff's is the agent's reason, in quotes because it is the agent's own words. Each is cleaned by one shared helper, `notificationText` (`packages/shared/src/notification-text.ts`): markdown to plain text (emphasis, headings, list markers and quotes dropped, a link as its text), a fenced code block as `[code]`, each `<@ref>` mention as `@handle`, whitespace collapsed to single spaces, at most 120 characters (whole graphemes: an emoji is never split) ending in `…` when cut. More unread than one adds ` (+N more)`. When no text is left (only code, an attachment) the body falls back to the count: "3 new messages", "Mentioned you on OF-12", "2 mentions on OF-12", or for a handoff "Open its Browser view to take over."
-- **Titles.** A chat is the agent's display name. A task mention is "@sender on OF-12" (the handle capped at 40 characters, the task key always whole after it); mentions from several people keep the task key. Errors, credentials and held loops are unchanged and carry no message text.
+- **Message text (reverses the earlier "no message text" rule).** A chat's body is its newest unread message; a task mention's is the newest mention comment; a handoff's is the agent's reason, in quotes because it is the agent's own words. Each is cleaned by one shared helper, `notificationText` (`packages/shared/src/notification-text.ts`):
+  - markdown to plain text: emphasis, quotes, rules and task boxes dropped, a link as its text;
+  - a heading followed by more text ends in ": " (unless it already ends in . ! ? or :), so "## Status" then "I rewrote…" reads "Status: I rewrote…";
+  - list items join with ", " ("title cut, no badge"), or a single space after an item that already ends in . ! or ?;
+  - a fenced code block is `[code]`, and blocks in a row are one `[code]`;
+  - each `<@ref>` mention is `@handle`, and a leading mention of the person notified is left out (they know it's for them);
+  - whitespace collapses to single spaces;
+  - at most 120 characters, whole graphemes (an emoji is never split), cut at the last space when one is within 15 characters, then `…`.
+- **Bidi.** The person's words are wrapped in a first-strong isolate (U+2068 … U+2069), so Hebrew or Arabic text never reorders the copy around it: `⁨text⁩ (+2 more)`, and for a handoff `“⁨reason⁩”`.
+- **More and fallbacks.** More unread than one adds ` (+N more)`. When no text is left (only code, an attachment) the body falls back: "1 new message" / "3 new messages" for a chat, "Mentioned you" / "2 mentions" for a task (the title has the key), "Open its Browser view to take over" for a handoff.
+- **Titles.** A chat is the agent's display name. A task mention is "@sender on T-9" (the handle capped at 40 characters, the task key always whole after it). Mentions from several people title the burst with the task key, and the body starts with the newest sender: "@qa: …". Errors, credentials and held loops are unchanged and carry no message text.
 - **Privacy: no product setting.** Message text on the lock screen is hidden by the phone's own setting (Android: lock screen, "Hide sensitive content"; iOS: Notifications, Show Previews, "When Unlocked"). We don't add our own switch.
 - **Where the text comes from.** The notifier's existing page query already carries it: the chat row's newest message body (a server-only field, never sent to the web), the mention item's preview, the handoff's reason. The handles the text mentions are one lookup per run, not per device.
 - **Copy has one source.** `notification-copy.ts` runs in the page today; push is built server-side. The same function must produce both (move it to `packages/shared`), or the lock screen and the tab will drift. `capTitle`'s 40-character cap stays.

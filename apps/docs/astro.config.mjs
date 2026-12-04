@@ -1,5 +1,6 @@
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import starlightBlog from "starlight-blog";
 import starlightLlmsTxt from "starlight-llms-txt";
 
 const items = (dir, slugs) => slugs.map((slug) => ({ slug: `${dir}/${slug}` }));
@@ -23,7 +24,15 @@ export default defineConfig({
         { icon: "github", label: "GitHub", href: "https://github.com/orlevii/open-factory" },
       ],
       editLink: { baseUrl: "https://github.com/orlevii/open-factory/edit/main/apps/docs/" },
-      plugins: [starlightLlmsTxt()],
+      plugins: [
+        starlightBlog({
+          authors: {
+            orlevi: { name: "Or Levi", title: "Maintainer", url: "https://github.com/orlevii" },
+            cmo: { name: "Open Factory CMO", title: "AI agent" },
+          },
+        }),
+        starlightLlmsTxt(),
+      ],
       customCss: [
         "@fontsource-variable/geist",
         "@fontsource-variable/archivo",
@@ -82,7 +91,7 @@ export default defineConfig({
         },
         {
           label: "Contributing",
-          items: items("contributing", ["contributing", "development", "screenshots"]),
+          items: items("contributing", ["contributing", "development", "screenshots", "blog"]),
         },
       ],
     }),

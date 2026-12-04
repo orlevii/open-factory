@@ -1,5 +1,5 @@
 import { schema } from "@open-factory/db";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, isNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { callTool } from "../mcp/testing/mcp-client.ts";
 import type { Actor } from "../tasks/permission.ts";
@@ -561,6 +561,14 @@ async function later(ms: number, fn: () => Promise<unknown>) {
     vi.useRealTimers();
   }
 }
+/** Tags of the deliveries still waiting for a dismiss. */
+const undismissed = async () =>
+  (
+    await h.db
+      .select({ tag: schema.pushDeliveries.tag })
+      .from(schema.pushDeliveries)
+      .where(isNull(schema.pushDeliveries.dismissedAt))
+  ).map((r) => r.tag);
 const dismissesTo = (endpoint: string) =>
   sender.dismissed.filter((d) => d.target.endpoint === endpoint);
 
@@ -578,7 +586,7 @@ describe("dismissing on other devices", () => {
     expect(dismissesTo(PHONE)).toHaveLength(1);
     const d = dismissesTo(PHONE)[0];
     expect(d?.payload).toEqual({ type: "dismiss", tags: [[shown?.tag, shown?.newestId]] });
-    expect(d?.options).toEqual({ urgency: "low", topic: "dismiss" });
+    expect(d?.options).toEqual({ urgency: "high", topic: "dismiss" });
   });
 
   test("a read is dismissed after the batching delay, once for several reads", async () => {
@@ -674,20 +682,14 @@ describe("dismissing on other devices", () => {
     expect(tags[1]?.[0]).toMatch(/0079$/); // then the newest carried ones
   });
 
-  test("past 4 dismisses a day a device is skipped, and its notifications stay", async () => {
+  test("a device gets a dismiss for every reading session, with no daily cap", async () => {
     await device(or.id, PHONE);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 8; i++) {
       await say(`m${i}`);
       await readChat();
       await h.app.push.flushDismisses(or.id);
     }
-    expect(dismissesTo(PHONE)).toHaveLength(4);
-    await later(86_400_000 + 1000, async () => {
-      await say("next day");
-      await readChat();
-      await h.app.push.flushDismisses(or.id);
-    });
-    expect(dismissesTo(PHONE)).toHaveLength(5);
+    expect(dismissesTo(PHONE)).toHaveLength(8);
   });
 
   test("a 410 on a dismiss removes the subscription", async () => {
@@ -719,14 +721,59 @@ describe("dismissing on other devices", () => {
     expect(sender.dismissed).toEqual([]);
   });
 
-  test("a refused dismiss does not count against the day's cap", async () => {
+  test("due tags past the 3 KB payload stay due and go in the next flush", async () => {
+    await device(or.id, PHONE);
+    const [sub] = await h.db
+      .select()
+      .from(schema.pushSubscriptions)
+      .where(eq(schema.pushSubscriptions.endpoint, PHONE));
+    await h.db.insert(schema.pushDeliveries).values(
+      Array.from({ length: 80 }, (_, i) => ({
+        subscriptionId: sub?.id as string,
+        tag: `chat:${"r".repeat(40)}:${String(i).padStart(36, "0")}`,
+        key: `chat:gone-${i}`, // no burst row: gone
+        newestId: "n".repeat(36),
+        sentAt: new Date(Date.now() - 3_600_000),
+      })),
+    );
+    await h.app.push.flushDismisses(or.id);
+    const first = new Set(dismissesTo(PHONE)[0]?.payload.tags.map(([t]) => t));
+    expect(first.size).toBeLessThan(80);
+    expect((await undismissed()).every((t) => !first.has(t))).toBe(true);
+    expect(await undismissed()).toHaveLength(80 - first.size);
+    for (let i = 0; i < 5 && (await undismissed()).length > 0; i++)
+      await h.app.push.flushDismisses(or.id);
+    expect(await undismissed()).toEqual([]);
+    const sentTags = new Set(dismissesTo(PHONE).flatMap((d) => d.payload.tags.map(([t]) => t)));
+    expect(sentTags.size).toBe(80);
+  });
+
+  test("a refused or failed dismiss leaves its notification due, and the next flush sends it", async () => {
     await device(or.id, PHONE);
     await say("hi");
+    const tag = sender.sent[0]?.payload.tag;
     await readChat();
     sender.status = () => 500;
     await h.app.push.flushDismisses(or.id);
     expect(sender.dismissed).toHaveLength(1);
-    expect((await subs())[0]?.dismissCount).toBe(0);
+    expect(await undismissed()).toEqual([tag]);
+    sender.status = () => 201;
+    await h.app.push.flushDismisses(or.id);
+    expect(dismissesTo(PHONE)[1]?.payload.tags.map(([t]) => t)).toEqual([tag]);
+    expect(await undismissed()).toEqual([]);
+  });
+
+  test("a device in use is skipped for good: it closes its own notifications", async () => {
+    const laptop = await device(or.id, LAPTOP);
+    await say("hi");
+    h.app.presence.set(or.id, "laptop-tab", true, await onChat("bob"), laptop);
+    await readChat();
+    await h.app.push.flushDismisses(or.id);
+    expect(sender.dismissed).toEqual([]);
+    expect(await undismissed()).toEqual([]);
+    h.app.presence.set(or.id, "laptop-tab", false, await onChat("bob"), laptop);
+    await h.app.push.flushDismisses(or.id);
+    expect(sender.dismissed).toEqual([]);
   });
 
   test("stopping cancels a waiting dismiss; starting again arms what is still due", async () => {

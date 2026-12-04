@@ -15,7 +15,7 @@ export type PushPayload = {
 };
 /** Closes notifications on a device and shows nothing: each entry is a `[tag, newestId]` the device was shown. */
 export type DismissPayload = { type: "dismiss"; tags: [string, string][] };
-/** A dismiss can wait for the device to wake ("low"); its one topic lets a newer dismiss replace an undelivered one. */
+/** A dismiss is sent at high urgency too; its one topic lets a newer dismiss replace an undelivered one. */
 export type SendOptions = { urgency?: "low" | "high"; topic?: string };
 
 export interface PushSender {
@@ -47,7 +47,7 @@ export function webPushSender(keys: VapidKeys, subject: string): PushSender {
       const sub = { endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } };
       try {
         // A notification is a person waiting on a human, so "high" by default: FCM defers "normal" for a sleeping
-        // Android app. A dismiss passes "low": nothing is lost if it waits.
+        // Android app. A dismiss is "high" too: a deferred dismiss leaves a read notification on screen for hours.
         const res = await sendNotification(sub, JSON.stringify(p), {
           TTL: PUSH_TTL_S,
           urgency: o.urgency ?? "high",

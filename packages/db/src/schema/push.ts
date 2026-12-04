@@ -1,4 +1,4 @@
-import { boolean, index, integer, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, index, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 import { sessions, users } from "./auth.ts";
 
 /** One Web Push subscription per browser; it dies with the login session it was created in. */
@@ -24,9 +24,6 @@ export const pushSubscriptions = pgTable(
      * dismiss as a "New activity" notification, so only these get one.
      */
     dismissable: boolean("dismissable").notNull().default(false),
-    /** The dismiss cap's 24 h window, from its first dismiss: when it started and how many dismisses it has sent. */
-    dismissWindowStart: timestamp("dismiss_window_start", { withTimezone: true }),
-    dismissCount: integer("dismiss_count").notNull().default(0),
   },
   (t) => [index("push_subscriptions_user_id_idx").on(t.userId)],
 );

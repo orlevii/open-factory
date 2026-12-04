@@ -888,6 +888,65 @@ describe("the proxy (spec §10)", () => {
     expect(await m.sleep(AGENT, "config")).toBe(true);
     expect(m.state(AGENT)).toBe("sleeping");
   });
+
+  test.each([
+    ["a takeover", "taken"],
+    ["an open request", "request"],
+  ] as const)(
+    "a proxy change refused by %s applies when it ends: the browser sleeps and the next start uses the new proxy.conf",
+    async (_, hold) => {
+      const m = proxied();
+      await m.ensureAwake(AGENT, "takeover");
+      held[hold].add(AGENT);
+      held.awake.add(AGENT); // the restarted process runs on
+      proxy = { scheme: "socks5", host: "q.example.com", port: 1081 };
+      expect(await m.sleep(AGENT, "config")).toBe(false);
+      // Still held: a reevaluate changes nothing.
+      await m.reevaluate(AGENT);
+      expect(m.state(AGENT)).toBe("awake");
+
+      held[hold].delete(AGENT);
+      await m.reevaluate(AGENT); // the takeover ended or the request resolved
+      expect(m.state(AGENT)).toBe("sleeping");
+      expect(containerOf()?.running).toBe(false);
+
+      await m.ensureAwake(AGENT, "agent");
+      expect(readFileSync(proxyFile(), "utf8")).toContain("upstream socks5 q.example.com:1081");
+      // Applied once: a later reevaluate with the agent awake keeps the browser.
+      await m.reevaluate(AGENT);
+      expect(m.state(AGENT)).toBe("awake");
+    },
+  );
+
+  test.each([
+    ["a sleep", (m: BrowserManager) => m.sleep(AGENT, "shutdown").then(() => {})],
+    ["a remove", (m: BrowserManager) => m.remove(AGENT, "ended")],
+  ])("%s forgets a refused proxy change", async (_, clear) => {
+    const m = proxied();
+    await m.ensureAwake(AGENT, "takeover");
+    held.taken.add(AGENT);
+    held.awake.add(AGENT);
+    expect(await m.sleep(AGENT, "config")).toBe(false);
+    await clear(m);
+    await m.ensureAwake(AGENT, "takeover");
+    held.taken.delete(AGENT);
+    await m.reevaluate(AGENT);
+    expect(m.state(AGENT)).toBe("awake");
+  });
+
+  test("a proxy that proxy.conf can't hold (a username without a password): no proxy.conf, no container, and the problem is reported", async () => {
+    mkdirSync(runDir(), { recursive: true, mode: 0o700 });
+    writeFileSync(proxyFile(), "old", { mode: 0o600 });
+    proxy = { scheme: "http", host: "p.example.com", port: 3128, username: "alice" };
+    const m = proxied();
+
+    const err = await m.ensureAwake(AGENT, "takeover").catch((e: unknown) => e);
+
+    expect((err as BrowserStartError).code).toBe("start_failed");
+    expect(count("create")).toBe(0);
+    expect(existsSync(proxyFile())).toBe(false);
+    expect(problems).toEqual([[AGENT, "proxy_unusable"]]);
+  });
 });
 
 describe("cut", () => {

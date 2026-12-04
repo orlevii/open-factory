@@ -59,7 +59,11 @@ export type BrowserPort = Pick<
   "reevaluate" | "remove" | "sleep" | "cut" | "restore"
 >;
 /** Why a start failed on the agent's proxy (spec §10): the agent gets a `browser_start_failed` notice naming it. */
-export type BrowserStartProblem = "proxy_password_refused" | "proxy_secret_missing";
+export type BrowserStartProblem =
+  | "proxy_password_refused"
+  | "proxy_secret_missing"
+  /** A proxy `proxy.conf` can't hold (a username without a password, an IPv6 host): `renderProxyConf` refused it. */
+  | "proxy_unusable";
 
 export type AttachController = (
   e: BrowserEndpoint,
@@ -130,6 +134,12 @@ type Entry = {
   chain: Promise<unknown>;
   /** Bumped by every start, attach, sleep and remove: a drop's late check never overwrites what they decided. */
   epoch: number;
+  /**
+   * A proxy change's sleep (`sleep("config")`) refused by a person's hold: the browser still runs on the old proxy, so
+   * the sleep runs when the holds clear (`reevaluate`). Cleared by any sleep that closes it, a remove, or a start that
+   * writes proxy.conf afresh.
+   */
+  configSleepOwed?: true;
 };
 
 export type BrowserManagerDeps = {
@@ -246,6 +256,11 @@ export class BrowserManager {
    */
   async reevaluate(agentId: string): Promise<void> {
     const e = this.entry(agentId);
+    // A proxy change a takeover or an open request held off: the agent's own hold doesn't keep the old proxy.
+    if (e.configSleepOwed && !this.heldByPeople(agentId)) {
+      await this.sleep(agentId, "config");
+      return;
+    }
     if (this.held(agentId)) return;
     if (!e.start && (e.state === "off" || e.state === "unsupported")) return;
     await this.sleep(agentId, "hibernated");
@@ -260,12 +275,13 @@ export class BrowserManager {
     const e = this.entry(agentId);
     if (why === "shutdown" || why === "boot") e.abort?.abort();
     return this.serial(e, async () => {
-      if (
-        why === "config"
-          ? this.heldByPeople(agentId)
-          : why !== "shutdown" && why !== "boot" && this.held(agentId)
-      )
+      if (why === "config" && this.heldByPeople(agentId)) {
+        e.configSleepOwed = true;
         return false;
+      }
+      if (why !== "config" && why !== "shutdown" && why !== "boot" && this.held(agentId))
+        return false;
+      e.configSleepOwed = undefined;
       e.epoch++;
       // Closing from here on: an ensureAwake now waits for a fresh start instead of getting the dying endpoint.
       e.endpoint = undefined;
@@ -286,6 +302,7 @@ export class BrowserManager {
     e.epoch++;
     e.abort?.abort();
     return this.serial(e, async () => {
+      e.configSleepOwed = undefined;
       e.endpoint = undefined;
       for (const c of await this.containersOf(agentId)) {
         try {
@@ -537,6 +554,8 @@ export class BrowserManager {
       if (!token) throw new BrowserStartError("start_failed", "no token for a running browser");
     } else {
       await this.writeProxy(agentId, runDir, proxy);
+      // A fresh proxy.conf: whatever change a hold put off is applied.
+      e.configSleepOwed = undefined;
       step();
       token = await writeForwarderToken(runDir);
       // A remove or shutdown that came during the lookup must not leave a container behind.
@@ -589,15 +608,7 @@ export class BrowserManager {
         : password !== undefined && proxyPasswordProblem(password)
           ? "proxy_password_refused"
           : undefined;
-    if (problem) {
-      await removeProxyConf(runDir);
-      try {
-        this.d.onStartProblem?.(agentId, problem);
-      } catch (err) {
-        this.d.log.error({ agent: agentId, err }, "browser start problem listener failed");
-      }
-      throw new BrowserStartError("start_failed", problem);
-    }
+    if (problem) return this.proxyRefused(agentId, runDir, problem);
     let text: string;
     try {
       text = renderProxyConf({
@@ -608,11 +619,26 @@ export class BrowserManager {
         ...(password !== undefined ? { password } : {}),
       });
     } catch (err) {
-      // A host or username the schema let through but the file can't hold: a constant message, never a value.
+      // A proxy the schema let through (a config from before a rule) but the file can't hold: never a value.
       if (!(err instanceof ProxyConfError)) throw err;
-      throw new BrowserStartError("start_failed", err.message);
+      return this.proxyRefused(agentId, runDir, "proxy_unusable");
     }
     await writeProxyConf(runDir, text);
+  }
+
+  /** A start that fails on the proxy: the old proxy.conf goes (no old password lingers), and the agent is told. */
+  private async proxyRefused(
+    agentId: string,
+    runDir: string,
+    problem: BrowserStartProblem,
+  ): Promise<never> {
+    await removeProxyConf(runDir);
+    try {
+      this.d.onStartProblem?.(agentId, problem);
+    } catch (err) {
+      this.d.log.error({ agent: agentId, err }, "browser start problem listener failed");
+    }
+    throw new BrowserStartError("start_failed", problem);
   }
 
   /**

@@ -736,6 +736,7 @@ browser:
   - adds or removes the two environment variables (§6.1);
   - removes the browser container when turned off (§4.6);
   - on a proxy change, a graceful sleep: every start rewrites `proxy.conf`, and the spec hash recreates the container when the proxy's type changes (§4.4). One mechanism; `remove` is only for the setting off and an ended agent.
+  - a proxy change's sleep that a takeover or an open handoff request refuses is remembered, and runs when the hold clears (the takeover ends, the request resolves), so the browser never stays on the old proxy until hibernation. The setting off, by contrast, removes the browser whatever holds it, as boot reconcile does.
 - **Profiles:** as with `image`, a profile's `browser` block is copied into the agent's agent.yaml when the agent is created or spawned from it (`profile-copy.ts`); nothing is inherited at read time. Editing a profile later changes no existing agent.
 - **The agent-browser check** (C4, T19), for local agents with the setting on, at session start:
   - `agent-browser --version` on the host is compared with `images/base/agent-browser-version`.

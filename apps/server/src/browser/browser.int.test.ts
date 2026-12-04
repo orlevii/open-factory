@@ -657,6 +657,17 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
   }
 
   /** Runs `script` with sh in the agent's browser container, as its own user; returns stdout and stderr. */
+  /** A non-TTY container's multiplexed log (8-byte frame headers: stream, 0, 0, 0, size): stdout and stderr as text. */
+  function demuxLogs(buf: Buffer): string {
+    const out: Buffer[] = [];
+    for (let i = 0; i + 8 <= buf.length; ) {
+      const size = buf.readUInt32BE(i + 4);
+      out.push(buf.subarray(i + 8, i + 8 + size));
+      i += 8 + size;
+    }
+    return Buffer.concat(out).toString("utf8");
+  }
+
   async function execIn(a: Agent, script: string): Promise<string> {
     const exec = await dk.getContainer(browserContainerName(a.ref)).exec({
       Cmd: ["sh", "-c", script],
@@ -753,7 +764,10 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
         expect(JSON.stringify([info.Config, info.Args, info.Path, info.HostConfig])).not.toContain(
           PASSWORD,
         );
-        const logs = await dockerCli("logs", browserContainerName(a.ref));
+        // stdout and stderr both (tinyproxy and the launcher write to stderr), demuxed here and never printed.
+        const raw = await container.logs({ stdout: true, stderr: true, follow: false });
+        const logs = info.Config.Tty ? raw.toString("utf8") : demuxLogs(raw);
+        expect(logs.length).toBeGreaterThan(0);
         expect(logs).not.toContain(PASSWORD);
 
         console.log(

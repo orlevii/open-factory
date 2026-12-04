@@ -2217,6 +2217,7 @@ export class AgentRuntime {
       } else if (now && browserWasOn !== false && !this.browserLastOn && !this.terminated) {
         // No process to restart (asleep, or already going away): the setting off applies now (spec §4.6). Unknown (no
         // start or config read since boot) counts as on: removing a browser that has no container only sets it off.
+        // The setting off wins over a takeover or an open request by design, as at boot reconcile.
         this.browserHook("remove", (b) => b.remove(this.agent.id, "setting_off"));
       }
       this.publishStatus();
@@ -4572,10 +4573,12 @@ export class AgentRuntime {
     this.stopCronsPending = undefined; // the crons die with the process anyway (S9 §10.3)
     // Browser spec §4.6: the config restart applying the setting turned off removes the container (graceful close
     // first). An ended agent's own remove (`ended`) is the archive's and terminate's.
+    // The setting off wins over a takeover or an open request by design, as at boot reconcile.
     if (browserTurnedOff && !terminating)
       this.browserHook("remove", (b) => b.remove(this.agent.id, "setting_off"));
     // Spec §9: a proxy change sleeps it gracefully (asked here, ahead of any start the exit leads to): the next start
-    // rewrites proxy.conf, and a new proxy type recreates the container through the spec hash.
+    // rewrites proxy.conf, and a new proxy type recreates the container through the spec hash. Refused while a person
+    // holds the browser, the manager runs it when the hold clears.
     else if (browserProxyChanged && !terminating)
       this.browserHook("sleep", async (b) => void (await b.sleep(this.agent.id, "config")));
     const attemptOwed = this.attemptOwedAtExit; // only this process's exit honours it

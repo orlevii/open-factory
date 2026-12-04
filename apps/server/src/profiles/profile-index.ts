@@ -16,6 +16,7 @@ import path from "node:path";
 import { type Db, schema } from "@open-factory/db";
 import {
   type Actor,
+  BROWSER_PROXY_MSG,
   CONFIG_FILES,
   CONFIG_MSG,
   type ConfigDoc,
@@ -57,6 +58,7 @@ import {
 } from "../agents/config-validate.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
 import type { PolicyInputs } from "../agents/policy-inputs.ts";
+import { proxyPasswordProblem } from "../browser/proxy-conf.ts";
 import type { Config } from "../config.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
@@ -182,6 +184,7 @@ export class ProfileIndex {
    */
   private readonly locks = new KeyLock();
   private readonly harnesses: Pick<HarnessRegistry, "get"> | undefined;
+  private readonly secretValue: ((key: string) => Promise<string | undefined>) | undefined;
 
   constructor(d: {
     db: Db;
@@ -197,8 +200,11 @@ export class ProfileIndex {
     log?: Pick<FastifyBaseLogger, "error">;
     /** Judges an effort against the model (spec §13.6); without it no effort is checked. */
     harnesses?: Pick<HarnessRegistry, "get">;
+    /** A secret's value by key, for the proxy password's value rule (browser spec §8.7); without it none is checked. */
+    secretValue?: (key: string) => Promise<string | undefined>;
   }) {
     this.harnesses = d.harnesses;
+    this.secretValue = d.secretValue;
     this.db = d.db;
     this.configs = d.configs;
     this.kits = d.kits;
@@ -207,6 +213,21 @@ export class ProfileIndex {
     this.serverConfig = d.config;
     this.log = d.log;
     this.dir = path.join(d.config.factoryHome, "profiles");
+  }
+
+  /** An issue on `browser.proxy.password` when the secret it names has a value tinyproxy can't take; else null. */
+  private async proxyPasswordIssue(browser: unknown): Promise<ProfileIssue | null> {
+    const proxy = isRecord(browser) ? browser.proxy : undefined;
+    const key = isRecord(proxy) ? proxy.password : undefined;
+    if (typeof key !== "string" || !this.secretValue) return null;
+    const value = await this.secretValue(key).catch(() => undefined);
+    if (value === undefined || !proxyPasswordProblem(value)) return null;
+    return {
+      severity: "error",
+      file: "profile.yaml",
+      path: "profile.browser.proxy.password",
+      message: BROWSER_PROXY_MSG.passwordValue,
+    };
   }
 
   private folder(name: string) {
@@ -886,6 +907,13 @@ export class ProfileIndex {
         next,
       );
       if (v.issues.some((i) => i.severity === "error")) throw invalidConfig(v.issues);
+      // Browser spec §8.7: a changed Browser setting's proxy password is resolved now, so a value the proxy can't take
+      // is refused at save on that field (as an agent's configure does). Never the value.
+      const beforeBrowser = isRecord(parsed.value) ? parsed.value.browser : undefined;
+      if (canonicalJson(beforeBrowser ?? null) !== canonicalJson(doc.yaml.browser ?? null)) {
+        const issue = await this.proxyPasswordIssue(doc.yaml.browser);
+        if (issue) throw invalidConfig([issue]);
+      }
 
       // All temps first, then the renames in sequence: a failed write leaves the profile as it was.
       const temps: [string, string][] = [];

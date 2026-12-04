@@ -342,6 +342,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     kits,
     log: app.log,
     harnesses,
+    secretValue: (key) => secretValue(deps.db, vault, key),
   });
   const resolver = new ConfigResolver({
     configs: configStore,
@@ -549,6 +550,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
     harnesses,
     secretValue: (key) => secretValue(deps.db, vault, key),
+    browserSupport: () =>
+      browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
   });
   app.decorate("configs", configs);
   app.decorate("configStore", configStore);

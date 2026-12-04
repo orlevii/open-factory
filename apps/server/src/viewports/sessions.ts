@@ -23,6 +23,12 @@ const FACTORY = "@factory";
 
 export type ViewerUser = { id: string; ref: string; name: string };
 
+/** The driver's browser commands (browser spec §7.3): driver-only, as mouse and key input are. */
+export type BrowserCommand = Extract<
+  ViewportClientMessage,
+  { type: "tab_activate" | "tab_close" | "navigate" | "paste" | "hit" }
+>;
+
 /**
  * One viewer socket, as the route (Task 2.5) hands it over. `send`, `sendInput`, `ping` and `close` must not throw
  * (a closed socket drops the frame). Sessions still guard each call, so one failing socket never stops the others
@@ -32,8 +38,8 @@ export type ViewerHandle = {
   socketId: string;
   user: ViewerUser;
   send(m: ViewportServerMessage): void;
-  /** Forwards the driver's input upstream. Only ever called for the driver's socket while driving. */
-  sendInput(i: ViewportInput): void;
+  /** Forwards the driver's input or command to the browser. Only ever called for the driver's socket while driving. */
+  sendInput(i: ViewportInput | BrowserCommand): void;
   /** Sends a WebSocket ping; the route reports the pong through `ViewportSessions.pong`. */
   ping(): void;
   /** Closes the socket (two missed pongs, or the agent ended). The route's later `Detach` is then a no-op. */
@@ -67,9 +73,19 @@ const systemClock: SessionClock = {
   },
 };
 
+/** The agent's built-in browser, as a Take over needs it (browser spec §7.3, P11). */
+export type SessionBrowser = {
+  /** The manager's state now ("awake" needs no start). */
+  state(agentId: string): string;
+  /** A Take over's start: never bounded at 4 s (it waits for an image pull); rejects when the start fails. */
+  ensureAwake(agentId: string): Promise<unknown>;
+};
+
 export type ViewportSessionsDeps = {
   /** The agent's runtime, loaded on first use; undefined when the agent is gone. */
   runtimeOf(agentId: string): Promise<SessionRuntime | undefined>;
+  /** Without it a Take over starts nothing (the browser is someone else's to start). */
+  browser?: SessionBrowser;
   log: Pick<FastifyBaseLogger, "error" | "warn">;
   clock?: SessionClock;
 };
@@ -97,6 +113,8 @@ type Driver = {
   grace?: Timer;
   /** An upgrade found this takeover gone and adopted the runtime's fresh one as a new driver (see `upgrade`). */
   replaced?: boolean;
+  /** This takeover is starting the browser (P11): input waits, and a hand-back cancels. */
+  starting?: boolean;
 };
 
 type Socket = { v: ViewerHandle; ping?: Timer; outstanding: boolean; missed: number };
@@ -176,6 +194,11 @@ export class ViewportSessions {
           return this.resetIdle(s);
         case "mouse":
         case "key":
+        case "tab_activate":
+        case "tab_close":
+        case "navigate":
+        case "paste":
+        case "hit":
           return this.input(s, sock.v, msg);
         case "ack":
         case "config":
@@ -361,6 +384,8 @@ export class ViewportSessions {
       if (d.user.id !== v.user.id) return v.send({ type: "refused", code: "driver_present" });
       if (d.socketId !== v.socketId) return this.move(s, d, v, msg.device);
       if (!d.held && msg.stopBackground) return this.upgrade(s, d, v);
+      // The driver's Retry on a browser that went down (it dropped, or its start failed meanwhile): start it again.
+      if (!d.starting && this.browserDown(s)) return this.startBrowser(s, d);
       return v.send(this.control(s, v.socketId));
     }
     const rt = await this.subscribe(s);
@@ -386,7 +411,62 @@ export class ViewportSessions {
       return;
     }
     // A close of the asker's socket meanwhile is queued behind this step, and starts the grace.
-    this.startDrive(s, v, state, msg.device);
+    const d2 = this.startDrive(s, v, state, msg.device);
+    // P11: a Take over starts a browser that isn't awake, after the takeover began (so the agent is cut and the
+    // takeover holds the browser up while it starts).
+    if (this.d.browser && this.d.browser.state(s.agentId) !== "awake") this.startBrowser(s, d2);
+  }
+
+  /** The browser isn't there to drive and nothing starts it: sleeping, or unreachable after a drop or a failure. */
+  private browserDown(s: Session) {
+    const state = this.d.browser?.state(s.agentId);
+    return state === "sleeping" || state === "unreachable";
+  }
+
+  /**
+   * Starts the browser for this drive (browser spec §7.3): every socket hears `starting`, and the start runs outside
+   * the agent's chain, so a hand-back (Cancel) is never queued behind an image pull. Its end comes back through the
+   * chain and applies only to this same drive.
+   */
+  private startBrowser(s: Session, d: Driver) {
+    const b = this.d.browser;
+    if (!b) return;
+    d.starting = true;
+    for (const { v } of s.sockets.values()) v.send({ type: "browser", state: "starting" });
+    let start: Promise<unknown>;
+    try {
+      start = b.ensureAwake(s.agentId);
+    } catch (err) {
+      start = Promise.reject(err);
+    }
+    start.then(
+      () =>
+        void this.enqueue(s.agentId, () => {
+          if (s.driver === d) d.starting = false;
+        }),
+      (err: unknown) => void this.enqueue(s.agentId, () => this.startFailed(s, d, err)),
+    );
+  }
+
+  /** A Take over's start failed (design B6): the driver is told, and the takeover ends as `cancelled`. */
+  private async startFailed(s: Session, d: Driver, err: unknown) {
+    if (s.driver !== d || !d.starting) return;
+    d.starting = false;
+    this.d.log.warn(
+      { agent: s.agentId, code: (err as { code?: unknown } | null)?.code ?? "failed" },
+      "viewport take over could not start the browser",
+    );
+    for (const { v } of s.sockets.values())
+      if (v.user.id === d.user.id) v.send({ type: "error", code: "start_failed" });
+    const by = mentionOf(d.user.ref);
+    try {
+      await s.runtime?.endTakeover({ by, reason: "cancelled" });
+    } catch (e) {
+      // Still theirs to Cancel: the drive stays, with no browser to drive.
+      this.d.log.error({ err: e, agent: s.agentId }, "viewport cancel after a failed start failed");
+      return;
+    }
+    this.afterEnd(s, d, by, "cancelled");
   }
 
   /**
@@ -419,11 +499,13 @@ export class ViewportSessions {
     if (state.since.toISOString() === d.since) return this.applyState(s, d, state);
     this.endDrive(s, d);
     d.replaced = true;
-    this.startDrive(s, v, state, d.device);
+    const nd = this.startDrive(s, v, state, d.device);
+    // A start under way goes on for the adopted drive (ensureAwake shares the start in flight).
+    if (d.starting) this.startBrowser(s, nd);
   }
 
   /** A takeover the runtime began for this socket's user becomes the drive: timers armed, everyone told. */
-  private startDrive(s: Session, v: ViewerHandle, state: TakeoverState, device?: string) {
+  private startDrive(s: Session, v: ViewerHandle, state: TakeoverState, device?: string): Driver {
     const nd: Driver = {
       user: v.user,
       socketId: v.socketId,
@@ -439,6 +521,7 @@ export class ViewportSessions {
     this.armIdle(s, nd);
     s.viewersKey = undefined;
     this.broadcast(s);
+    return nd;
   }
 
   /** "Drive here": the driver's own user takes the drive to another socket. No hand-back; both timers restart. */
@@ -466,9 +549,11 @@ export class ViewportSessions {
     const d = s.driver;
     if (!d || d.socketId !== v.socketId) return v.send({ type: "error", code: "not_driver" });
     const by = mentionOf(d.user.ref);
-    const reason = d.held ? "handed_back" : "cancelled";
+    // Cancel while the browser starts (P11) is a cancel, as while pausing: nothing was done.
+    const done = d.held && !d.starting;
+    const reason = done ? "handed_back" : "cancelled";
     try {
-      await s.runtime?.endTakeover({ by, reason, ...(d.held && note ? { note } : {}) });
+      await s.runtime?.endTakeover({ by, reason, ...(done && note ? { note } : {}) });
     } catch (err) {
       // The note stays out of the log line. The drive stays theirs, and they are told, so they can try again.
       this.d.log.error({ err, agent: s.agentId }, "viewport hand back failed");
@@ -496,11 +581,13 @@ export class ViewportSessions {
     this.broadcast(s);
   }
 
-  private input(s: Session, v: ViewerHandle, msg: ViewportInput) {
+  private input(s: Session, v: ViewerHandle, msg: ViewportInput | BrowserCommand) {
     const d = s.driver;
     if (!d || d.socketId !== v.socketId) return v.send({ type: "error", code: "not_driver" });
     if (!d.held) return v.send({ type: "error", code: "pausing" });
     this.resetIdle(s);
+    // No browser yet to take it: dropped (the driver sees `starting`).
+    if (d.starting) return;
     v.sendInput(msg);
   }
 

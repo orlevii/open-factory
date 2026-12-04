@@ -106,7 +106,22 @@ export interface InstructionsInput {
   descriptionWrittenBy: Mentioned | null;
   /** The member-update debounce in seconds (the factory setting at this start, I9 §4.8). */
   memberUpdateSeconds: number;
+  /** The Browser setting is on (browser spec §13): the browser lines. */
+  browser?: boolean;
 }
+
+const HANDOFF_LINE =
+  "- When you need a human at the browser (a login, a 2FA code), call `mcp__factory__request_handoff` and end your turn.";
+
+/** Browser spec §13 (and §6.4: one line per relay code), for agents with the Browser setting on. */
+const BROWSER_LINES = [
+  "- Your browser: agent-browser is already set up to use the factory's browser (AGENT_BROWSER_CDP). Never launch another browser or pass `--headless`.",
+  "- Files: `upload <path>` takes any path in your workspace; downloads land in `downloads/`.",
+  "- If agent-browser says 423 Locked, a person has your browser: end your turn; you'll be woken when they hand it back.",
+  "- If it says 504 Gateway Timeout, your browser is starting (the first start can take a minute while it downloads): try again in a minute.",
+  "- If it says 502 Bad Gateway, your browser couldn't start: a notice tells you why. Tell your human; don't retry in a loop.",
+  "- When you need a human at the browser (a login, 2FA, a checkbox that won't take your click), call `request_handoff` and end your turn.",
+];
 
 /** How a manager reads a report's `re` and `re_from`: whose request a forwarded text answers. */
 const REPLY_PROVENANCE =
@@ -352,7 +367,7 @@ export function buildInstructions(
     "- To change code in a project, create your own git worktree under `<repo>/.worktrees/<ref>-<branch>` instead of editing the main checkout, so you never disturb the humans' or other agents' work.",
     // Every agent, local or Docker (viewport spec §9).
     "- Share your browser with `mcp__factory__register_viewport`, so people can watch it from your page.",
-    "- When you need a human at the browser (a login, a 2FA code), call `mcp__factory__request_handoff` and end your turn.",
+    ...(i.browser ? BROWSER_LINES : [HANDOFF_LINE]),
     ...(secretNames.length
       ? [
           `- Environment variables provided to you: ${secretNames.join(", ")}. Use them; never print their values.`,

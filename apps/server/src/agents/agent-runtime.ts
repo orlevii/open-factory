@@ -16,6 +16,8 @@ import {
   type AgentStatusFrame,
   type AnyEvent,
   type Background,
+  BROWSER_TURNED_OFF,
+  type ConfigDoc,
   type ConfigSnapshot,
   CREDENTIAL_CHANGED,
   describeChanges,
@@ -41,6 +43,7 @@ import {
   taskKey,
 } from "@open-factory/shared";
 import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
+import { type BrowserPort, browserErrorCode } from "../browser/manager.ts";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
@@ -114,6 +117,12 @@ export interface RuntimeDeps {
    * resolved by a hand-back, archive and terminate.
    */
   handoffs?: HandoffPort;
+  /**
+   * The built-in browser's hooks (browser spec §4.2, §4.6, §6.5): reevaluated on every exit, a takeover's end and a
+   * handoff change; cut and restored with a takeover; removed on archive and terminate. Fire and forget (`cut` and
+   * `restore` are synchronous and in memory): the runtime never waits on Docker inside its jobs.
+   */
+  browser?: BrowserPort;
   bus: EventBus;
   /** The adapters: the driver, the binary paths and the resume check come from `harnesses.get(spec.harness.id)`. */
   harnesses: HarnessRegistry;
@@ -325,7 +334,9 @@ const isPassive = (e: Entry): boolean =>
       (e.row.notice === "crons_stopped" ||
         e.row.notice === "config_changed" ||
         e.row.notice === "report_config_changed" ||
-        e.row.notice === "viewport_tasks_stopped")));
+        e.row.notice === "viewport_tasks_stopped" ||
+        e.row.notice === "browser_tool_missing" ||
+        e.row.notice === "browser_unsupported")));
 const kindOf = (row: MessageRow): MessageKind => row.kind as MessageKind;
 const byCreated = (a: MessageEntry, b: MessageEntry) =>
   a.row.createdAt.getTime() - b.row.createdAt.getTime() || a.row.id.localeCompare(b.row.id);
@@ -695,6 +706,12 @@ export class AgentRuntime {
   private configChanges: string[] = [];
   /** A pending restart was also asked for by something other than a config change (credential, grants, manager). */
   private otherRestartCause = false;
+  /**
+   * Browser spec §4.6, §9: the Browser setting as this runtime last saw it (a start's config, or a config change read
+   * while nothing runs); undefined before either. Turning it off removes the container: at the config restart that
+   * applies it, or at once when no process runs.
+   */
+  private browserLastOn: boolean | undefined;
   /**
    * I2 §6.2: the config the current process started with (`PreparedSpec.effective`), set at the launch and cleared at
    * its exit; undefined while nothing runs. Whatever describes the running process reads it. Holds env values: never log
@@ -1333,6 +1350,11 @@ export class AgentRuntime {
     return this.takeover !== undefined;
   }
 
+  /** Viewport spec §6: the agent has an open handoff request (browser spec §4.2: it holds the browser awake). */
+  requestOpen(): boolean {
+    return this.openHandoff !== undefined;
+  }
+
   /**
    * Viewport spec §5.2: a human takes over the agent's browser. Refused, in this order: an archived or terminated agent
    * (`agent_ended`), a takeover already on (`driver_present`), a live non-ambient background task without
@@ -1392,6 +1414,9 @@ export class AgentRuntime {
         await this.appendTakeover(state);
         this.takeover = state;
       }
+      // Browser spec §6.5: cut as the takeover enters `pausing`, in this job, so no agent connection stays open even
+      // while a turn is still being interrupted. A begin that fails below restores it (`abandonTakeover`).
+      this.d.browser?.cut(this.agent.id);
       try {
         // A raw command whose turn never opened ends as Stop ends it (U3 §13.3); an open turn takes the interrupt hold.
         if (this.proc && this.rawInFlight && !this.openTurnId) {
@@ -1467,6 +1492,10 @@ export class AgentRuntime {
     await this.endTakeoverInJob({ by, reason: "agent_ended" });
     // With or without a takeover, the open request ends with the agent (viewport spec §5.6).
     await this.resolveHandoff(by, "agent_ended");
+    // Browser spec §4.6: archive and terminate close the browser and remove its container; the profile stays. Cut
+    // first: the agent's process may still be alive, and an ended agent's browser is never restored (notifyTakeover).
+    this.d.browser?.cut(this.agent.id);
+    this.browserHook("remove", (b) => b.remove(this.agent.id, "ended"));
   }
 
   /**
@@ -1492,6 +1521,8 @@ export class AgentRuntime {
   handoffChanged(open: OpenHandoff | undefined): void {
     this.openHandoff = open;
     this.updateWarmTimer();
+    // Browser spec §4.2: an open request holds the browser awake; its end may let it sleep.
+    this.browserHook("reevaluate", (b) => b.reevaluate(this.agent.id));
     void this.run(async () => this.publishStatus()).catch((err) =>
       this.d.log.error({ err, agent: this.agent.handle }, "publishing the handoff change failed"),
     );
@@ -1961,8 +1992,35 @@ export class AgentRuntime {
     this.publishStatus();
   }
 
+  /**
+   * A browser hook that may touch Docker (browser spec §4): fire and forget, so no job of this agent waits on it. A
+   * failure is logged with the agent and its code only (never a message that could carry a path or a token).
+   */
+  private browserHook(what: "reevaluate" | "remove", fn: (b: BrowserPort) => Promise<void>) {
+    const b = this.d.browser;
+    if (!b) return;
+    const failed = (err: unknown) =>
+      this.d.log.warn(
+        { agent: this.agent.handle, code: browserErrorCode(err) },
+        `browser ${what} failed`,
+      );
+    try {
+      fn(b).catch(failed);
+    } catch (err) {
+      failed(err);
+    }
+  }
+
   private notifyTakeover(ended?: TakeoverEnded) {
     const s = this.takeover ? { ...this.takeover } : undefined;
+    // Browser spec §6.5: the cut holds while the takeover is on (from `pausing`); any end restores it, and the browser
+    // sleeps if nothing else holds it (§4.2, P11).
+    // An archived or terminated agent's browser stays cut: `endTakeoverForEnd` removes it next.
+    if (s) this.d.browser?.cut(this.agent.id);
+    else if (!this.archived && !this.terminated) {
+      this.d.browser?.restore(this.agent.id);
+      this.browserHook("reevaluate", (b) => b.reevaluate(this.agent.id));
+    }
     for (const l of this.takeoverListeners) {
       try {
         l(s, ended);
@@ -2103,6 +2161,8 @@ export class AgentRuntime {
   ): Promise<void> {
     await this.run(async () => {
       const now = opts.current ? await opts.current() : undefined;
+      const browserWasOn = this.browserLastOn;
+      if (now) this.browserLastOn = browserOn(now.doc);
       // Not running (or already going away): the next start reads the new values anyway.
       if (
         this.proc &&
@@ -2134,6 +2194,9 @@ export class AgentRuntime {
         // Still waiting (busy): leave a timeline row, once per pending restart, so the wait is visible everywhere.
         if (this.restartPending && this.pendingChanges.has(CREDENTIAL_CHANGED) && !this.stopping)
           await this.noteCredentialPending();
+      } else if (now && browserWasOn && !this.browserLastOn && !this.terminated) {
+        // No process to restart (asleep, or already going away): the setting off applies now (spec §4.6).
+        this.browserHook("remove", (b) => b.remove(this.agent.id, "setting_off"));
       }
       this.publishStatus();
     });
@@ -3656,6 +3719,7 @@ export class AgentRuntime {
       credentialId,
       credentialGeneration,
       effective,
+      browserNotice,
       ...prepSpec
     } = prepared;
     // prepareStart recorded the credential it resolved as the row's run state; the pause checks below and the
@@ -3703,6 +3767,11 @@ export class AgentRuntime {
       await this.releaseUnlaunchedCredential();
       return false;
     }
+    // Browser spec §6.1 (T19): a passive notice for a missing or mismatched agent-browser; it never fails the start.
+    if (browserNotice)
+      await this.addNotice(browserNotice.type, browserNotice.text).catch((err) =>
+        this.d.log.error({ err, agent: this.agent.handle }, "queuing the browser notice failed"),
+      );
     const proc = this.d.harnesses
       .get(spec.harness.id)
       .driver.start(spec, resumeSessionId ? { resumeSessionId } : {});
@@ -3711,6 +3780,7 @@ export class AgentRuntime {
     this.proc = proc;
     this.procHarness = spec.harness.id;
     this.started = effective;
+    this.browserLastOn = browserOn(effective.doc);
     this.runningImage = container?.image;
     this.procStartedAt = procStartedAt;
     // This process runs on the config the changes describe.
@@ -4353,6 +4423,9 @@ export class AgentRuntime {
             this.clearProgressTimer();
             this.liveState.endBefore(this.lineOf(proc, e), { subagents: true });
           }
+          // Browser spec §4.2: the process ended (a hibernate, a crash), so the browser sleeps unless something still
+          // holds it (a new start in flight, a takeover, an open request). After the exit's wake or recovery began.
+          this.browserHook("reevaluate", (b) => b.reevaluate(this.agent.id));
         }
         this.maybeRestart();
         break;
@@ -4469,11 +4542,16 @@ export class AgentRuntime {
     const wake = this.pendingWake; // honoured by a hibernate exit below; every other exit drops it
     this.pendingWake = false;
     const credentialApplied = this.pendingChanges.has(CREDENTIAL_CHANGED);
+    const browserTurnedOff = this.configChanges.includes(BROWSER_TURNED_OFF);
     this.credentialPendingNoted = false;
     this.pendingChanges.clear();
     this.configChanges = [];
     this.otherRestartCause = false;
     this.stopCronsPending = undefined; // the crons die with the process anyway (S9 §10.3)
+    // Browser spec §4.6: the config restart applying the setting turned off removes the container (graceful close
+    // first). An ended agent's own remove (`ended`) is the archive's and terminate's.
+    if (browserTurnedOff && !terminating)
+      this.browserHook("remove", (b) => b.remove(this.agent.id, "setting_off"));
     const attemptOwed = this.attemptOwedAtExit; // only this process's exit honours it
     this.attemptOwedAtExit = undefined;
     if (this.escalationTimer) clearTimeout(this.escalationTimer);
@@ -5567,4 +5645,10 @@ export class AgentRuntime {
     for (const u of new Set(userIds))
       if (u) this.d.bus.publishToUser(u, { type: "chat_changed", agent: this.agentRef });
   }
+}
+
+/** Whether a config has the Browser setting on (browser spec §9): `browser.enabled` as written. */
+function browserOn(doc: ConfigDoc): boolean {
+  const b = (doc.yaml as { browser?: unknown }).browser;
+  return !!b && typeof b === "object" && (b as { enabled?: unknown }).enabled === true;
 }

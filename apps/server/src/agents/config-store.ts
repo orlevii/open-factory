@@ -6,6 +6,8 @@ import {
   type AgentConfigFile,
   type AgentYaml,
   agentYamlSchema,
+  type BrowserConfig,
+  browserYamlSchema,
   type ConfigDoc,
   foreignConfigFile,
   HARNESS_CONFIG_FILES,
@@ -15,6 +17,7 @@ import {
   type ProfileIssue,
   schemaIssueMessage,
   settingsEnvRefused,
+  toBrowserConfig,
 } from "@open-factory/shared";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
@@ -122,6 +125,20 @@ export class AgentConfigStore {
       return h.success ? h.data : undefined;
     } catch {
       return undefined;
+    }
+  }
+
+  /**
+   * The Browser setting (browser spec §9): agent.yaml's `browser` key, read from that file alone and leniently. Off
+   * when it can't be read or doesn't parse: a side feature never starts on a guess.
+   */
+  async browserOf(ref: string): Promise<BrowserConfig> {
+    try {
+      const y = parseYaml((await readOne(new SafeFs(this.root(ref)), "agent.yaml")) ?? "");
+      const b = browserYamlSchema.safeParse(isObj(y.value) ? y.value.browser : undefined);
+      return toBrowserConfig(b.success ? b.data : undefined);
+    } catch {
+      return { enabled: false };
     }
   }
 

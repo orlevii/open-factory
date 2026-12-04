@@ -510,3 +510,35 @@ test("a removal that never answers is bounded", async () => {
     message: expect.stringMatching(/^Removing container .* didn't finish within 15 s\.$/),
   });
 });
+
+test("hostPort reads the port published after each start, and it changes across starts", async () => {
+  const id = await docker.create({
+    name: "browser-t-port",
+    Image: IMAGE,
+    HostConfig: { PortBindings: { "9410/tcp": [{ HostIp: "127.0.0.1", HostPort: "" }] } },
+  });
+  expect(await docker.hostPort(id, "9410/tcp")).toBeUndefined();
+  await docker.start(id);
+  const first = await docker.hostPort(id, "9410/tcp");
+  expect(first).toBeGreaterThan(0);
+  await docker.stop(id, 1);
+  await docker.start(id);
+  const second = await docker.hostPort(id, "9410/tcp");
+  expect(second).toBeGreaterThan(0);
+  expect(second).not.toBe(first);
+});
+
+test("fake ensureNetwork never recreates, wait resolves on stop or times out, info reports rootless", async () => {
+  await docker.ensureNetwork("n", { iccOff: true });
+  const net = docker.networks.get("n");
+  await docker.ensureNetwork("n", { iccOff: true });
+  expect(docker.networks.get("n")).toBe(net);
+  const id = await docker.create({ name: "browser-t-wait", Image: IMAGE });
+  expect(await docker.wait(id, 10)).toBe("exited"); // not running
+  await docker.start(id);
+  expect(await docker.wait(id, 10)).toBe("timeout");
+  const w = docker.wait(id, 5000);
+  await docker.stop(id, 1);
+  expect(await w).toBe("exited");
+  expect(await docker.info()).toEqual({ rootless: false });
+});

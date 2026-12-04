@@ -185,6 +185,10 @@ export class RuntimeHarness {
       harnesses?: RuntimeDeps["harnesses"];
       /** The handoff port (viewport spec §6): the open request read at init, and its resolution. */
       handoffs?: RuntimeDeps["handoffs"];
+      /** The built-in browser's hooks (browser spec §4.2, §6.5). */
+      browser?: RuntimeDeps["browser"];
+      /** The runtime's log (silent by default). */
+      log?: RuntimeDeps["log"];
     } = {},
   ) {
     // The previous test's runtime stops first: a timer it left (an interrupt hold, a retry) must not write into the
@@ -247,7 +251,7 @@ export class RuntimeHarness {
           opts.warmWindowMinutes !== undefined ? { warmWindowMinutes: opts.warmWindowMinutes } : {},
         );
       },
-      log: silentLog,
+      log: opts.log ?? silentLog,
       forward: async (f) => {
         if (this.forwardError) throw this.forwardError;
         this.forwarded.push(f);
@@ -258,6 +262,7 @@ export class RuntimeHarness {
       ...(opts.journal ? { journal: opts.journal } : {}),
       ...(opts.docker ? { docker: opts.docker } : {}),
       ...(opts.handoffs ? { handoffs: opts.handoffs } : {}),
+      ...(opts.browser ? { browser: opts.browser } : {}),
       ...(opts.memberUpdateDebounceMs !== undefined
         ? { memberUpdateDebounceMs: getter(opts.memberUpdateDebounceMs) }
         : {}),

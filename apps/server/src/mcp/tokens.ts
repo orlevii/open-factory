@@ -14,6 +14,7 @@ export class AgentTokens {
     { agentId: string; generation: number; digest: Buffer }
   >();
   private gen = 0;
+  private readonly revokeListeners = new Set<(agentId: string) => void>();
 
   mint(agentId: string): { token: string; generation: number } {
     const token = randomBytes(32).toString("base64url");
@@ -32,12 +33,37 @@ export class AgentTokens {
   }
 
   revoke(agentId: string, generation: number): void {
+    let found = false;
     for (const [k, v] of this.byHash) {
-      if (v.agentId === agentId && v.generation === generation) this.byHash.delete(k);
+      if (v.agentId === agentId && v.generation === generation) {
+        this.byHash.delete(k);
+        found = true;
+      }
     }
+    if (found) this.revoked(agentId);
   }
 
   revokeAll(): void {
+    const agents = new Set([...this.byHash.values()].map((v) => v.agentId));
     this.byHash.clear();
+    for (const agentId of agents) this.revoked(agentId);
+  }
+
+  /** Told the agent whose token was just revoked (its process ended): the browser relay closes its sockets. */
+  onRevoke(fn: (agentId: string) => void): () => void {
+    this.revokeListeners.add(fn);
+    return () => {
+      this.revokeListeners.delete(fn);
+    };
+  }
+
+  private revoked(agentId: string): void {
+    for (const fn of this.revokeListeners) {
+      try {
+        fn(agentId);
+      } catch {
+        // A listener's failure never undoes or blocks a revoke.
+      }
+    }
   }
 }

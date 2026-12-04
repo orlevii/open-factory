@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { browserConfigSchema, browserYamlSchema, toBrowserConfig } from "./browser-config.ts";
 import { capabilityViewSchema } from "./capabilities.ts";
 import { addInLayerEnvIssues, envMapSchema, secretsMapSchema, strict } from "./config-base.ts";
 import { harnessIdSchema, isForeignYamlKey } from "./harnesses/index.ts";
@@ -72,6 +73,8 @@ export const profileConfigSchema = z.object({
   secrets: z.record(z.string(), z.string()),
   env: z.record(z.string(), z.string()),
   warmWindowMinutes: z.number().int().min(1).max(1440).optional(),
+  /** The Browser setting (humans only); absent when the profile doesn't write it. */
+  browser: browserConfigSchema.optional(),
 });
 export type ProfileConfig = z.infer<typeof profileConfigSchema>;
 /** What the `profiles` index stores: the config plus the real folder names under `skills/`. */
@@ -93,6 +96,7 @@ export const profileYamlShape = {
   secrets: secretsMapSchema.optional(),
   env: envMapSchema.optional(),
   warm_window_minutes: z.number().int().min(1).max(1440).optional(),
+  browser: browserYamlSchema.optional(),
 };
 
 /**
@@ -131,6 +135,7 @@ export const profileYamlSchema = (name: string) =>
         ...(y.warm_window_minutes !== undefined
           ? { warmWindowMinutes: y.warm_window_minutes }
           : {}),
+        ...(y.browser ? { browser: toBrowserConfig(y.browser) } : {}),
       }),
     );
 export const parseProfileYaml = (name: string, y: unknown) => profileYamlSchema(name).safeParse(y);

@@ -40,6 +40,11 @@ export interface ReconcileDeps {
   /** Viewport spec §5.7, §6: a takeover closed at boot resolves its open handoff request. */
   handoffs?: Pick<HandoffService, "resolveOpen" | "openRequests">;
   /**
+   * Browser spec §4.6: the browser containers' boot reconcile, after the takeovers closed (so an open request is the
+   * truth) and before any wake (so it never closes a browser a waking agent just started). Never throws.
+   */
+  browsers?: () => Promise<void>;
+  /**
    * S6 §9.1: the Router's `forward`. Rows are persisted here; their hand-off to a manager waits for `bootDone()`, which
    * runs once this function has returned.
    */
@@ -184,6 +189,11 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
   await d.store.rejectPendingToTerminated();
   // S9 §5: no runtime is loaded yet, so a pending row's write mark is stale; cleared so a firing can replace it again.
   await d.store.clearStaleWriteMarks();
+
+  // Browser spec §4.6: every browser container closed, removed or (open request) kept, ahead of the wakes.
+  await d
+    .browsers?.()
+    .catch((err: unknown) => d.log.error({ err }, "reconciling the browser containers failed"));
 
   // 6. Reset timers first (a wake on a paused credential must wait, not start a process that can't write its first
   // line); a window that already passed resets at once, creating the owed continue notices.

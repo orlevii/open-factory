@@ -368,6 +368,27 @@ test("an agent actor (manage_org) changing the runtime is refused: Only a human 
   }
 });
 
+test.each([
+  ["enabled", "browser:\n  enabled: true\n"],
+  ["proxy", "browser:\n  proxy:\n    server: socks5://p.example.com:1080\n"],
+])(
+  "an agent actor (manage_org) changing browser %s is refused: The Browser setting is for humans.",
+  async (_n, extra) => {
+    const err = await refusal(saveYaml(`${YAML}${extra}`, agentActor));
+    expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(JSON.stringify(err.extra)).toContain("The Browser setting is for humans.");
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  },
+);
+
+test("a human's change to browser saves", async () => {
+  const content = `${YAML}browser:\n  enabled: true\n`;
+  await saveYaml(content, human);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(content);
+  await saveYaml(YAML, human);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+});
+
 test("a valid human save writes the file and appends a config_changed event; no process, no restart", async () => {
   const before = (await events()).length;
   const r = await cfg.save(

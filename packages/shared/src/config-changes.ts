@@ -3,7 +3,7 @@ import type { ConfigDoc } from "./config.ts";
 import { canonicalJson } from "./config-merge.ts";
 
 /**
- * Secret-safe change lines (spec §7.2). Values appear only for model, effort, image, permission mode, the
+ * Secret-safe change lines (spec §7.2). Values appear only for model, effort, image, permission mode, the Browser setting's on/off, the
  * credential's name, numbers, project, profile and secret names, and permission rules; env vars, MCP servers and unknown settings keys show a name and a kind.
  */
 
@@ -132,6 +132,22 @@ function skillLines(a: Record<string, string>, b: Record<string, string>): strin
   return out;
 }
 
+/** The line of the Browser setting turned off: the config restart that applies it removes the container (spec §4.6). */
+export const BROWSER_TURNED_OFF = "browser: on → off";
+
+/** The Browser setting (spec §9): on/off by value; the proxy by kind only, so no host, username or secret name shows. */
+function browserLines(a: Rec, b: Rec): string[] {
+  const out: string[] = [];
+  const onOff = (r: Rec) => (r.enabled === true ? "on" : "off");
+  if (onOff(a) !== onOff(b)) out.push(`browser: ${onOff(a)} → ${onOff(b)}`);
+  const pa = a.proxy;
+  const pb = b.proxy;
+  if (pa === undefined && pb !== undefined) out.push("browser proxy added");
+  else if (pa !== undefined && pb === undefined) out.push("browser proxy removed");
+  else if (canonicalJson(pa) !== canonicalJson(pb)) out.push("browser proxy changed");
+  return out;
+}
+
 /**
  * The doc-only part of `describeChanges`: what two merged docs differ in. The web's pre-save summary uses it, since
  * the browser has no Library. One line per change, sorted.
@@ -145,6 +161,7 @@ export function describeDocChanges(a: ConfigDoc, b: ConfigDoc): string[] {
     if (canonicalJson(ta[key]) !== canonicalJson(tb[key]))
       out.push(`${label}: ${shown(ta[key])} → ${shown(tb[key])}${unit}`);
 
+  out.push(...browserLines(rec(ta.browser), rec(tb.browser)));
   out.push(...listLines(ta.skills, tb.skills, "skill"));
   out.push(...secretLines(rec(ta.secrets), rec(tb.secrets)));
   out.push(...listLines(ta.projects, tb.projects, "project"));
@@ -275,6 +292,7 @@ const KINDS: readonly Kind[] = [
   { test: /^env /, label: "env var", plural: "env vars" },
   { test: /^MCP server /, label: "MCP server", plural: "MCP servers" },
   { test: /^settings key /, label: "settings key", plural: "settings keys" },
+  { test: /^browser proxy /, label: "browser proxy" },
 ];
 
 /** The pending-restart line a credential replace adds: the agent restarts to run on the new value. */

@@ -24,6 +24,8 @@ export interface Config {
   githubUrl: string;
   allowLocalRuntime: boolean;
   defaultImage: string;
+  /** The built-in browser's image (FACTORY_BROWSER_IMAGE). */
+  browserImage: string;
   /** Each harness's binary: on the host (`FACTORY_<ID>_BIN`) and in the image (`FACTORY_DOCKER_<ID>_BIN`). */
   harnessBins: Record<HarnessId, { host: string; docker: string }>;
   cliBundle: string;
@@ -81,6 +83,7 @@ const envSchema = z.object({
     .default("https://github.com"),
   FACTORY_ALLOW_LOCAL_RUNTIME: z.enum(["true", "false"]).default("false"),
   FACTORY_DEFAULT_IMAGE: z.string().min(1).default("ghcr.io/orlevii/open-factory/base:latest"),
+  FACTORY_BROWSER_IMAGE: z.string().min(1).default("ghcr.io/orlevii/open-factory/browser:latest"),
   FACTORY_DOCKER_CLAUDE_BIN: z.string().min(1).default("claude"),
   FACTORY_DOCKER_CODEX_BIN: z.string().min(1).default("codex"),
   FACTORY_CLI_BUNDLE: z.string().min(1).default(DEFAULT_CLI_BUNDLE),
@@ -147,6 +150,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     githubUrl: e.FACTORY_GITHUB_URL.replace(/\/$/, ""),
     allowLocalRuntime: e.FACTORY_ALLOW_LOCAL_RUNTIME === "true",
     defaultImage: e.FACTORY_DEFAULT_IMAGE,
+    browserImage: e.FACTORY_BROWSER_IMAGE,
     harnessBins: {
       claude: { host: e.FACTORY_CLAUDE_BIN, docker: e.FACTORY_DOCKER_CLAUDE_BIN },
       codex: { host: e.FACTORY_CODEX_BIN, docker: e.FACTORY_DOCKER_CODEX_BIN },

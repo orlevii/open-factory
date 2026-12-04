@@ -1094,3 +1094,139 @@ test("the stricter runtime of started and current counts: a spawner started in D
   loaded.clear(); // not loaded: its current local runtime alone counts
   await expect(prepareStart(child, { agentToken: "tok" })).resolves.toBeDefined();
 });
+
+// ---------- The built-in browser (browser spec §6.1, T19) ----------
+
+const BROWSER_YAML = `${LEAD_YAML}browser:\n  enabled: true\n`;
+const browserPrepare = (
+  run: (bin: string, args: string[]) => Promise<{ code: number; stdout: string }>,
+  browserSupported?: () => Promise<{ ok: boolean }>,
+) => {
+  const prepare = createPrepareStart({
+    db: t.db,
+    config: factoryConfig,
+    harnesses: testHarnesses(new FakeDriver()),
+    vault,
+    workspace,
+    resolver,
+    lock,
+    neighborhood: new Neighborhood(t.db),
+    memberUpdateDebounceMs: () => 30_000,
+    agentBrowserRun: run,
+    agentBrowserPin: "0.45.0",
+    ...(browserSupported ? { browserSupported } : {}),
+    serverEnv: { PATH: "/usr/bin", HOME: "/home/u" },
+  });
+  return (a: AgentRecord) => prepare(a, { agentToken: "tok-b", loaded: () => undefined });
+};
+const found = (v: string) => async () => ({ code: 0, stdout: `agent-browser ${v}\n` });
+
+test("with browser on, a local agent's env points at its own listener with its token", async () => {
+  writeConfig(agent, "agent.yaml", BROWSER_YAML);
+  const spec = await browserPrepare(found("0.45.0"))(agent);
+  expect(spec.env.AGENT_BROWSER_CDP).toBe(`ws://127.0.0.1:${factoryConfig.agentPort}/browser`);
+  expect(JSON.parse(spec.env.AGENT_BROWSER_CDP_HEADERS as string)).toEqual({
+    Authorization: "Bearer tok-b",
+  });
+});
+
+test("a Docker agent's browser URL uses the agentUrl host", async () => {
+  writeConfig(agent, "agent.yaml", BROWSER_YAML.replace("runtime: local", "runtime: docker"));
+  let checks = 0;
+  const prepare = createPrepareStart({
+    db: t.db,
+    config: { ...factoryConfig, agentUrl: "http://host.docker.internal:3999" },
+    harnesses: testHarnesses(new FakeDriver()),
+    vault,
+    workspace,
+    resolver,
+    lock,
+    containers: { stopIfRunning: async () => true, remove: async () => true },
+    neighborhood: new Neighborhood(t.db),
+    memberUpdateDebounceMs: () => 30_000,
+    agentBrowserRun: async () => {
+      checks += 1;
+      return { code: 1, stdout: "" };
+    },
+    serverEnv: {},
+  });
+  const spec = await prepare(agent, { agentToken: "tok-b", loaded: () => undefined });
+  expect(spec.env.AGENT_BROWSER_CDP).toBe("ws://host.docker.internal:3999/browser");
+  expect(spec.browserNotice).toBeUndefined();
+  expect(checks).toBe(0); // a Docker start never checks the host's agent-browser
+});
+
+test("with browser off, neither variable is set and nothing is checked", async () => {
+  const spec = await browserPrepare(async () => {
+    throw new Error("must not run");
+  })(agent);
+  expect(spec.env).not.toHaveProperty("AGENT_BROWSER_CDP");
+  expect(spec.env).not.toHaveProperty("AGENT_BROWSER_CDP_HEADERS");
+  expect(spec.browserNotice).toBeUndefined();
+});
+
+test("a missing agent-browser starts the agent with one notice carrying the install hint", async () => {
+  writeConfig(agent, "agent.yaml", BROWSER_YAML);
+  const spec = await browserPrepare(async () => {
+    throw new Error("ENOENT");
+  })(agent);
+  expect(spec.browserNotice).toEqual({
+    type: "browser_tool_missing",
+    text: "agent-browser isn't installed; the factory expects 0.45.0. Install it with `npm i -g agent-browser@0.45.0`.",
+  });
+});
+
+test("a different version starts the agent with a notice naming both versions", async () => {
+  writeConfig(agent, "agent.yaml", BROWSER_YAML);
+  const spec = await browserPrepare(found("0.44.1"))(agent);
+  expect(spec.browserNotice?.text).toContain("agent-browser 0.44.1 is installed");
+  expect(spec.browserNotice?.text).toContain("expects 0.45.0");
+});
+
+test("the matching version queues nothing", async () => {
+  writeConfig(agent, "agent.yaml", BROWSER_YAML);
+  expect((await browserPrepare(found("0.45.0"))(agent)).browserNotice).toBeUndefined();
+});
+
+test("with browser on, the agent's CLAUDE.md carries the browser lines", async () => {
+  writeConfig(agent, "agent.yaml", BROWSER_YAML);
+  await browserPrepare(found("0.45.0"))(agent);
+  expect(md(agent)).toContain("423 Locked");
+});
+
+test.each(["rootless", "remote", "root"])(
+  "an unsupported setup (%s) starts the agent with the one unsupported notice",
+  async (reason) => {
+    writeConfig(agent, "agent.yaml", BROWSER_YAML);
+    let checks = 0;
+    const spec = await browserPrepare(
+      async () => {
+        checks += 1;
+        return { code: 0, stdout: "agent-browser 0.45.0\n" };
+      },
+      async () => ({ ok: false, reason }),
+    )(agent);
+    expect(spec.browserNotice).toEqual({
+      type: "browser_unsupported",
+      text: "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",
+    });
+    expect(checks).toBe(0);
+  },
+);
+
+test("a throwing support probe never fails the start", async () => {
+  writeConfig(agent, "agent.yaml", BROWSER_YAML);
+  const spec = await browserPrepare(found("0.45.0"), async () => {
+    throw new Error("docker down");
+  })(agent);
+  expect(spec.browserNotice).toBeUndefined();
+});
+
+test("a supported setup with browser off never probes support", async () => {
+  let probes = 0;
+  await browserPrepare(found("0.45.0"), async () => {
+    probes += 1;
+    return { ok: false };
+  })(agent);
+  expect(probes).toBe(0);
+});

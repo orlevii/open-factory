@@ -593,3 +593,25 @@ test("every agent, local or Docker, is told to share its browser and how to ask 
   for (const line of lines) expect(md).toContain(line);
   expect(md.indexOf(lines[1] as string)).toBe(md.indexOf(lines[0] as string) + 1);
 });
+
+test("with the browser on, the instructions carry the 423, 504 and 502 lines and the upload and downloads line", () => {
+  const md = build({ ...input, browser: true }).split("\n");
+  for (const line of [
+    "- Your browser: agent-browser is already set up to use the factory's browser (AGENT_BROWSER_CDP). Never launch another browser or pass `--headless`.",
+    "- Files: `upload <path>` takes any path in your workspace; downloads land in `downloads/`.",
+    "- If agent-browser says 423 Locked, a person has your browser: end your turn; you'll be woken when they hand it back.",
+    "- If it says 504 Gateway Timeout, your browser is starting (the first start can take a minute while it downloads): try again in a minute.",
+    "- If it says 502 Bad Gateway, your browser couldn't start: a notice tells you why. Tell your human; don't retry in a loop.",
+    "- When you need a human at the browser (a login, 2FA, a checkbox that won't take your click), call `request_handoff` and end your turn.",
+  ])
+    expect(md).toContain(line);
+  expect(md).toContain(
+    "- Share your browser with `mcp__factory__register_viewport`, so people can watch it from your page.",
+  );
+});
+
+test("with the browser off, none of the browser lines appear", () => {
+  const text = build(input);
+  expect(text).not.toContain("423 Locked");
+  expect(text).not.toContain("AGENT_BROWSER_CDP");
+});

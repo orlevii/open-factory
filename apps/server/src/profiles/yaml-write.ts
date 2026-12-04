@@ -122,12 +122,18 @@ export const AGENT_ONLY_KEYS = ["credential", "projects", "may_spawn"] as const;
  * removed, `display_name` and `description` set first, through the YAML Document so comments and every other key
  * (`runtime` included) survive.
  */
-export function agentYamlToProfile(text: string, displayName: string, description: string): string {
+export function agentYamlToProfile(
+  text: string,
+  displayName: string,
+  description: string,
+  /** More keys to leave behind: an agent actor's copy drops `browser` (the Browser setting is for humans). */
+  drop: readonly string[] = [],
+): string {
   const doc = parseDocument(text) as unknown as Document;
   if (doc.contents === null) doc.contents = doc.createNode({});
   if (!isMap(doc.contents)) throw new Error("agent.yaml is not a mapping");
   const map = doc.contents;
-  for (const key of [...AGENT_ONLY_KEYS, "display_name", "description"]) map.delete(key);
+  for (const key of [...AGENT_ONLY_KEYS, "display_name", "description", ...drop]) map.delete(key);
   map.items.unshift(
     doc.createPair("display_name", displayName),
     doc.createPair("description", description),

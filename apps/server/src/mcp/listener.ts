@@ -1,6 +1,7 @@
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
+import type { BrowserRelay } from "../browser/relay.ts";
 import { BRIDGE_WARNING, inCidr } from "./bind-hosts.ts";
 import type { AgentTokens } from "./tokens.ts";
 
@@ -17,6 +18,8 @@ export interface AgentListenerInput {
   isEnded(agentId: string): Promise<boolean>;
   mcp: (req: Request, agentId: string) => Promise<Response>;
   log: FastifyBaseLogger;
+  /** The `/browser` WebSocket relay (browser spec §6.4); without it the listener answers no upgrade. */
+  relay?: BrowserRelay;
 }
 
 declare module "fastify" {
@@ -123,15 +126,21 @@ function buildInstance(i: AgentListenerInput, allowed: (addr: string | undefined
   return app;
 }
 
+/** The listener's source check (spec §5.1): a remote address inside one of the allowed ranges. */
+export function sourceAllowed(allowedSources: string[], addr: string | undefined): boolean {
+  return addr !== undefined && allowedSources.some((c) => inCidr(addr, c));
+}
+
 /** The agent listener (spec §5.1): one small Fastify instance per bind address, same routes and hooks. */
 export async function startAgentListener(
   i: AgentListenerInput,
 ): Promise<{ port: number; hosts: string[]; close(): Promise<void> }> {
-  const allowed = (addr: string | undefined) =>
-    addr !== undefined && i.allowedSources.some((c) => inCidr(addr, c));
+  const allowed = (addr: string | undefined) => sourceAllowed(i.allowedSources, addr);
   const started: FastifyInstance[] = [];
   const bound: string[] = [];
   const closeAll = async () => {
+    // Upgraded sockets are no longer the HTTP server's to close: the relay ends them first.
+    i.relay?.closeAll();
     await Promise.all(started.map((a) => a.close()));
   };
   let port = i.port;
@@ -142,6 +151,13 @@ export async function startAgentListener(
       app.server.on("connection", (socket) => {
         if (!allowed(socket.remoteAddress)) socket.destroy();
       });
+      // Every WebSocket upgrade goes to the relay, which answers 404 off `/browser`; the source check holds here too.
+      const relay = i.relay;
+      if (relay)
+        app.server.on("upgrade", (req, socket, head) => {
+          if (!allowed(req.socket.remoteAddress)) socket.destroy();
+          else relay.handleUpgrade(req, socket, head);
+        });
       try {
         await app.listen({ host, port });
       } catch (err) {

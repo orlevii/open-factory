@@ -10,6 +10,8 @@ export interface FakeContainer {
   running: boolean;
   labels: Record<string, string>;
   opts: ContainerCreateOptions;
+  /** Published host ports by container port, re-rolled on every `start` (F7). */
+  ports?: Record<string, number>;
 }
 
 /**
@@ -41,6 +43,14 @@ export class FakeDockerClient implements DockerClient {
   /** Overrides what `cat <pid file>` answers (the agent can write anything there). */
   pidFile: string | undefined;
   logs = "";
+  /** Networks by name, with the options they were created with. */
+  networks = new Map<string, { iccOff: boolean }>();
+  /** What `info` answers. */
+  rootless = false;
+  /** When set, `start` publishes this host port for every bound port instead of a random one (a fake CDP's port). */
+  portFor: ((c: FakeContainer) => number | undefined) | undefined;
+  private waiters = new Map<string, Set<() => void>>();
+  private nextPort = 40000;
   /** Processes running "in" each container, by container id. */
   readonly procs = new Map<string, Set<ChildProcess>>();
   private seq = 0;
@@ -61,7 +71,7 @@ export class FakeDockerClient implements DockerClient {
     if (!c) throw Object.assign(new Error("no such container"), { statusCode: 404 });
     return c;
   }
-  private info(c: FakeContainer): ContainerInfo {
+  private toInfo(c: FakeContainer): ContainerInfo {
     return { id: c.id, running: c.running, labels: c.labels };
   }
 
@@ -103,28 +113,48 @@ export class FakeDockerClient implements DockerClient {
   async findContainer(name: string) {
     this.rec("findContainer", name);
     const c = this.containers.get(name);
-    return c && this.info(c);
+    return c && this.toInfo(c);
   }
   async listByLabel(label: string) {
     this.rec("listByLabel", label);
-    return [...this.containers.values()].filter((c) => label in c.labels).map((c) => this.info(c));
+    return [...this.containers.values()]
+      .filter((c) => label in c.labels)
+      .map((c) => this.toInfo(c));
   }
   async create(opts: ContainerCreateOptions) {
     this.rec("create", opts);
     const id = `c${++this.seq}`;
     const name = opts.name ?? id;
-    this.containers.set(name, { id, name, running: false, labels: opts.Labels ?? {}, opts });
+    this.containers.set(name, {
+      id,
+      name,
+      running: false,
+      labels: opts.Labels ?? {},
+      opts,
+      ports: {},
+    });
     return id;
   }
   async start(id: string) {
     this.rec("start", id);
-    this.byId(id).running = true;
+    const c = this.byId(id);
+    c.running = true;
+    // A new random host port per start, for every port the create options publish.
+    c.ports = {};
+    const fixed = this.portFor?.(c);
+    for (const key of Object.keys(c.opts.HostConfig?.PortBindings ?? {}))
+      c.ports[key] = fixed ?? this.nextPort++ + Math.floor(Math.random() * 1000) * 10;
   }
   async stop(id: string, t: number) {
     this.rec("stop", id, t);
     if (this.stopError) throw this.stopError;
+    this.exit(id);
+  }
+  /** The container's main process exits by itself (not recorded as a call): `wait` resolves. */
+  exit(id: string) {
     this.byId(id).running = false;
     for (const c of this.procs.get(id) ?? []) c.kill("SIGKILL");
+    for (const w of this.waiters.get(id) ?? []) w();
   }
   async remove(id: string, opts?: { force?: boolean }) {
     this.rec("remove", id, opts);
@@ -185,6 +215,37 @@ export class FakeDockerClient implements DockerClient {
   async logsTail(id: string, n: number) {
     this.rec("logsTail", id, n);
     return this.logs;
+  }
+
+  async ensureNetwork(name: string, opts: { iccOff: true }) {
+    this.rec("ensureNetwork", name, opts);
+    if (!this.networks.has(name)) this.networks.set(name, { iccOff: opts.iccOff });
+  }
+  async hostPort(containerId: string, containerPort: "9410/tcp") {
+    this.rec("hostPort", containerId, containerPort);
+    return this.byId(containerId).ports?.[containerPort];
+  }
+  async info() {
+    this.rec("info");
+    return { rootless: this.rootless };
+  }
+  async wait(containerId: string, timeoutMs: number): Promise<"exited" | "timeout"> {
+    this.rec("wait", containerId, timeoutMs);
+    if (!this.byId(containerId).running) return "exited";
+    return new Promise((resolve) => {
+      const set = this.waiters.get(containerId) ?? new Set<() => void>();
+      this.waiters.set(containerId, set);
+      const done = () => {
+        clearTimeout(timer);
+        set.delete(done);
+        resolve("exited");
+      };
+      const timer = setTimeout(() => {
+        set.delete(done);
+        resolve("timeout");
+      }, timeoutMs);
+      set.add(done);
+    });
   }
 
   bridge: { gateway?: string; subnet?: string } = {};

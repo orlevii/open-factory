@@ -36,6 +36,8 @@ export function buildAgentEnv(
     env: Record<string, string>;
     agentUrl?: string;
     agentToken: string;
+    /** The Browser setting is on (browser spec §6.1): where the agent's `/browser` relay is. */
+    browser?: { cdpUrl: string };
   },
   runtime: "local" | "docker",
 ): Record<string, string> {
@@ -63,6 +65,14 @@ export function buildAgentEnv(
   if (runtime === "docker") {
     delete env.OPEN_FACTORY_URL;
     if (extra.agentUrl) env.OPEN_FACTORY_URL = extra.agentUrl;
+  }
+  // With the setting off the names are dropped, so an agent's own env never carries them (config issue, §6.1).
+  delete env.AGENT_BROWSER_CDP;
+  delete env.AGENT_BROWSER_CDP_HEADERS;
+  if (extra.browser) {
+    env.AGENT_BROWSER_CDP = extra.browser.cdpUrl;
+    // The process's MCP token (T2). Never log it.
+    env.AGENT_BROWSER_CDP_HEADERS = JSON.stringify({ Authorization: `Bearer ${extra.agentToken}` });
   }
   // Last, so no secret can override it. Never log it.
   env.OPEN_FACTORY_AGENT_TOKEN = extra.agentToken;

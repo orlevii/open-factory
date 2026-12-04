@@ -27,6 +27,10 @@ import { AgentRuntimes } from "./agents/runtimes.ts";
 import { createPrepareStart } from "./agents/start.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
 import type { PasswordHasher } from "./auth/options.ts";
+import { BrowserManager } from "./browser/manager.ts";
+import { closeBrowsersForShutdown, reconcileBrowsers } from "./browser/reconcile.ts";
+import { BrowserRelay } from "./browser/relay.ts";
+import { browserSupport } from "./browser/support.ts";
 import type { Config } from "./config.ts";
 import { CredentialService } from "./credentials/credential-service.ts";
 import { ExpiryCheck } from "./credentials/expiry-check.ts";
@@ -126,6 +130,7 @@ import { viewportRoutes } from "./viewports/route.ts";
 import { ViewportStore } from "./viewports/store.ts";
 import { KeyedMutex } from "./workspace/lock.ts";
 import { dockerSocketPaths } from "./workspace/mounts.ts";
+import { agentWorkdir } from "./workspace/paths.ts";
 import { Workspace } from "./workspace/workspace.ts";
 import { MAX_FRAME_BYTES, wsRoutes } from "./ws/route.ts";
 
@@ -366,6 +371,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     containers,
     neighborhood,
     memberUpdateDebounceMs: settings.memberUpdateDebounceMs,
+    browserSupported: () =>
+      browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
   });
   const viewports = new ViewportStore(deps.db, (ref) => configStore.runtimeOf(ref));
   const taskStore = new TaskStore({ db: deps.db, clock: () => store.clock() });
@@ -378,10 +385,36 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     tasks: taskStore,
     runtimes: () => runtimes,
   });
+  // Browser spec §4.1: one manager for every agent's browser container. Its holds read the runtimes live (built below;
+  // an unloaded runtime holds nothing: no process, no takeover, no open request it knows of).
+  const browsers = new BrowserManager({
+    docker,
+    config,
+    uid: process.getuid?.() ?? -1,
+    gid: process.getgid?.() ?? -1,
+    holds: {
+      agentAwake: (id) => runtimes.byId(id)?.hasProcess() ?? false,
+      takenOver: (id) => runtimes.byId(id)?.takenOver() ?? false,
+      requestOpen: (id) => runtimes.byId(id)?.requestOpen() ?? false,
+    },
+    agentOf: async (id) => {
+      const a = await store.agentById(id);
+      if (!a) return undefined;
+      return {
+        ref: a.ref,
+        workdir: agentWorkdir(config.factoryHome, a.ref),
+        browser: await configStore.browserOf(a.ref),
+      };
+    },
+    // The proxy password (Task 3.3) is the only secret the browser reads; none until then.
+    secrets: { valueOf: async () => undefined },
+    log: app.log,
+  });
   const runtimes = new AgentRuntimes({
     store,
     viewports,
     handoffs,
+    browser: browsers,
     configs: configStore,
     bus,
     prepareStart,
@@ -736,6 +769,12 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     await librarySweep.stop();
     // The closing latch first (spec §5.6): nothing may start once shutdown has begun. Then hibernate("shutdown").
     await runtimes.close();
+    // Browser spec §4.6: then every awake browser closes gracefully, except one with an open handoff request.
+    await closeBrowsersForShutdown(
+      browsers,
+      (id) => runtimes.byId(id)?.requestOpen() ?? false,
+      app.log,
+    );
     // Sign-in attempts hold a host process (I3 §5.4): ended before the DB closes.
     await app.signIn.closeAll();
     await app.codexSignIn.close();
@@ -823,6 +862,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         projects: app.projects,
         bus,
       },
+      browsers,
+      browserOn: async (id) => {
+        const a = await store.agentById(id);
+        return a ? (await configStore.browserOf(a.ref)).enabled : false;
+      },
       log: app.log,
     });
   } catch (err) {
@@ -842,6 +886,24 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       supervisor: runtimes.supervisor,
       runtimes,
       handoffs,
+      browsers: () =>
+        reconcileBrowsers({
+          docker,
+          manager: browsers,
+          agents: {
+            stateOf: async (id) => {
+              const a = await store.agentById(id);
+              if (!a) return "unknown";
+              return a.archivedAt || a.terminatedAt ? "ended" : "live";
+            },
+            browserOn: async (id) => {
+              const a = await store.agentById(id);
+              return a ? (await configStore.browserOf(a.ref)).enabled : false;
+            },
+            requestOpen: async (id) => (await handoffs.open(id)) !== undefined,
+          },
+          log: app.log,
+        }),
       forward: (f) => router.forward(f),
       log: app.log,
     });
@@ -896,6 +958,9 @@ async function listenForAgents(
     schedules: ScheduleService;
     /** The services the org tools call; the caller's own row is `store.agentById`. */
     org: Omit<OrgToolDeps, "loadAgent" | "principalRef" | "facing">;
+    /** The `/browser` relay's manager and the agent's Browser setting (browser spec §6.4). */
+    browsers: BrowserManager;
+    browserOn(agentId: string): Promise<boolean>;
     log: FastifyInstance["log"];
   },
 ) {
@@ -993,6 +1058,11 @@ async function listenForAgents(
       ];
     },
   });
+  // An unknown agent is treated like an ended (archived or terminated) one: its token can't act.
+  const isEnded = async (agentId: string) => {
+    const a = await d.store.agentById(agentId);
+    return !a || a.archivedAt !== null || a.terminatedAt !== null;
+  };
   const listener = await startAgentListener({
     hosts: bind.hosts,
     optionalHosts: bind.optionalHosts,
@@ -1000,13 +1070,16 @@ async function listenForAgents(
     allowedSources: bind.allowedSources,
     version: FACTORY_VERSION,
     tokens: d.tokens,
-    // An unknown agent is treated like an ended (archived or terminated) one: its token can't act.
-    isEnded: async (agentId) => {
-      const a = await d.store.agentById(agentId);
-      return !a || a.archivedAt !== null || a.terminatedAt !== null;
-    },
+    isEnded,
     mcp,
     log: d.log,
+    relay: new BrowserRelay({
+      tokens: d.tokens,
+      isEnded,
+      browserOn: d.browserOn,
+      manager: d.browsers,
+      log: d.log,
+    }),
   });
   if (config.agentPort === 0) {
     config.agentPort = listener.port;

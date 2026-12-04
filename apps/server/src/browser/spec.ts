@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { ContainerCreateOptions } from "../runtime/docker/client.ts";
+import { LABEL_IMAGE_ID, LABEL_SPEC_HASH } from "../runtime/docker/containers.ts";
 import { SECCOMP_PROFILE, seccompHash } from "./seccomp.ts";
 
 export const BROWSER_NETWORK = "open-factory-browser";
 export const browserContainerName = (ref: string) => `open-factory-browser-${ref}`;
 export const LABEL_BROWSER_OF = "io.open-factory.browser-of";
-export const LABEL_BROWSER_SPEC_HASH = "io.open-factory.browser-spec-hash";
-export const LABEL_BROWSER_IMAGE_ID = "io.open-factory.browser-image-id";
 /** The forwarder's port inside the container. */
 export const BROWSER_PORT = "9410/tcp";
 
@@ -25,6 +24,7 @@ export function browserCreateOptions(i: {
   lang: string;
   proxy?: { type: "http" | "socks5" };
 }): { options: ContainerCreateOptions; specHash: string } {
+  const user = `${i.uid}:${i.gid}`;
   const downloads = path.join(i.workdir, "downloads");
   const mounts = [
     { Type: "bind" as const, Source: i.profileDir, Target: "/profile", ReadOnly: false },
@@ -38,7 +38,7 @@ export function browserCreateOptions(i: {
     .update(
       JSON.stringify({
         image: i.imageId,
-        user: `${i.uid}:${i.gid}`,
+        user,
         mounts,
         ports: portBindings,
         seccomp: seccompHash,
@@ -53,13 +53,13 @@ export function browserCreateOptions(i: {
     options: {
       name: browserContainerName(i.ref),
       Image: i.imageId,
-      User: `${i.uid}:${i.gid}`,
+      User: user,
       Env: env,
       ExposedPorts: { [BROWSER_PORT]: {} },
       Labels: {
         [LABEL_BROWSER_OF]: i.agentId,
-        [LABEL_BROWSER_SPEC_HASH]: specHash,
-        [LABEL_BROWSER_IMAGE_ID]: i.imageId,
+        [LABEL_SPEC_HASH]: specHash,
+        [LABEL_IMAGE_ID]: i.imageId,
       },
       HostConfig: {
         NetworkMode: BROWSER_NETWORK,

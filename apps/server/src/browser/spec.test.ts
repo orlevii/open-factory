@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { BROWSER_NETWORK, browserContainerName, browserCreateOptions } from "./spec.ts";
 
 const base = {
@@ -13,6 +13,11 @@ const base = {
   tz: "Europe/Berlin",
   lang: "en_US.UTF-8",
 };
+
+afterEach(() => {
+  vi.doUnmock("./seccomp.ts");
+  vi.resetModules();
+});
 
 describe("browserCreateOptions", () => {
   test("the spec mounts the profile rw at /profile, the workdir ro at its own path, workdir/downloads rw, the run dir ro at /run/browser, and nothing else", () => {
@@ -73,15 +78,19 @@ describe("browserCreateOptions", () => {
       browserCreateOptions(withOther as never).specHash,
     );
     const a = browserCreateOptions(base);
-    expect(a.options.Labels?.["io.open-factory.browser-spec-hash"]).toBe(a.specHash);
-    // the seccomp profile is part of the hash
-    const sec = a.options.HostConfig?.SecurityOpt?.find((s: string) => s.startsWith("seccomp="));
-    expect(sec).toBeTruthy();
+    expect(a.options.Labels?.["io.open-factory.spec-hash"]).toBe(a.specHash);
   });
 
-  test("the seccomp profile hash feeds the spec hash", async () => {
-    const { seccompHash } = await import("./seccomp.ts");
-    expect(seccompHash).toMatch(/^[0-9a-f]{64}$/);
+  test("the seccomp profile feeds the spec hash", async () => {
+    const hashWith = async (seccompHash: string) => {
+      vi.resetModules();
+      vi.doMock("./seccomp.ts", () => ({ SECCOMP_PROFILE: "{}", seccompHash }));
+      const mod = await import("./spec.ts");
+      return mod.browserCreateOptions(base).specHash;
+    };
+    const one = await hashWith("a".repeat(64));
+    expect(await hashWith("a".repeat(64))).toBe(one);
+    expect(await hashWith("b".repeat(64))).not.toBe(one);
   });
 
   test("BROWSER_PROXY=1 only with a proxy", () => {
@@ -95,6 +104,6 @@ describe("browserCreateOptions", () => {
     const labels = browserCreateOptions(base).options.Labels ?? {};
     expect(labels).not.toHaveProperty("io.open-factory.agent-id");
     expect(labels["io.open-factory.browser-of"]).toBe("agent-1");
-    expect(labels["io.open-factory.browser-image-id"]).toBe("sha256:aaa");
+    expect(labels["io.open-factory.image-id"]).toBe("sha256:aaa");
   });
 });

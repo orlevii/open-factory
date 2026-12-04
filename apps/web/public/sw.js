@@ -43,7 +43,8 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-// Web Push. A push must always end in a visible notification: iOS revokes subscriptions that don't show one.
+// Web Push. A notification push must always end in a visible notification: iOS revokes subscriptions that don't
+// show one. The one exception is a dismiss, which the server never sends to Apple's push service (see below).
 const ICON = "/icons/icon-192.png";
 const BADGE = "/icons/badge-96.png";
 const FALLBACK_TITLE = "Open Factory";
@@ -75,13 +76,56 @@ function describe(event) {
     body: text(payload.body, FALLBACK_BODY),
     icon: ICON,
     badge: BADGE,
-    data: { url, key: text(payload.key, ""), itemIds },
+    data: { url, key: text(payload.key, ""), newestId: text(payload.newestId, ""), itemIds },
   };
   if (typeof payload.tag === "string" && payload.tag) options.tag = payload.tag;
   return { title: text(payload.title, FALLBACK_TITLE), options };
 }
 
+// The `[tag, newestId]` pairs of a dismiss payload, or null when the push is not a dismiss.
+function dismissal(event) {
+  let payload = null;
+  try {
+    payload = event.data ? event.data.json() : null;
+  } catch {}
+  if (typeof payload !== "object" || payload === null || payload.type !== "dismiss") return null;
+  const tags = Array.isArray(payload.tags) ? payload.tags : [];
+  return tags.filter(
+    (t) => Array.isArray(t) && typeof t[0] === "string" && t[0] && typeof t[1] === "string",
+  );
+}
+
+// A burst read or resolved on another device: close its notification here, and show nothing. It closes only a
+// notification that still shows what was read (its newest id), so one that grew since stays. Showing nothing is the
+// point; Chrome tolerates it while another of ours is on screen, else spends a small silent-push budget, and past
+// that shows its own "updated in the background" line (the server caps dismisses per device to keep that rare).
+function dismiss(pairs) {
+  const wanted = new Map(pairs.map(([tag, newestId]) => [tag, newestId]));
+  return self.registration.getNotifications().then((shown) => {
+    for (const n of shown) {
+      if (!wanted.has(n.tag)) continue;
+      const newestId = n.data && typeof n.data.newestId === "string" ? n.data.newestId : "";
+      if (!newestId || newestId === wanted.get(n.tag)) n.close();
+    }
+  });
+}
+
+// A burst's notification replaces the ones it shows a newer state of: same key, an older tag (a chat whose first
+// unread message moved). Only after the new one is shown, so a notification is always on screen.
+function closeOlder(options) {
+  const key = options.data.key;
+  if (!key || key === "test" || !options.tag) return Promise.resolve();
+  return self.registration.getNotifications().then((shown) => {
+    for (const n of shown) if (n.data && n.data.key === key && n.tag !== options.tag) n.close();
+  });
+}
+
 self.addEventListener("push", (event) => {
+  const pairs = dismissal(event);
+  if (pairs) {
+    event.waitUntil(dismiss(pairs).catch(() => {}));
+    return;
+  }
   const fallback = () =>
     self.registration.showNotification(FALLBACK_TITLE, {
       body: FALLBACK_BODY,
@@ -92,7 +136,10 @@ self.addEventListener("push", (event) => {
   let shown;
   try {
     const { title, options } = describe(event);
-    shown = Promise.resolve(self.registration.showNotification(title, options)).catch(fallback);
+    shown = Promise.resolve(self.registration.showNotification(title, options)).then(
+      () => closeOlder(options).catch(() => {}),
+      fallback,
+    );
   } catch {
     shown = fallback();
   }

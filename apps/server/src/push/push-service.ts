@@ -1,12 +1,12 @@
 import { type Db, schema } from "@open-factory/db";
 import { type Burst, burstsOf, burstUrl, viewShows } from "@open-factory/shared";
-import { and, eq, gt, notInArray } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or } from "drizzle-orm";
 import type { AgentService } from "../agents/agent-service.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore } from "../agents/event-store.ts";
 import { notifyPage } from "./notify-page.ts";
 import type { Presence } from "./presence.ts";
-import type { PushSender } from "./sender.ts";
+import { type DismissPayload, PUSH_TTL_S, type PushSender, type PushTarget } from "./sender.ts";
 
 type Log = {
   warn(o: object, msg?: string): void;
@@ -21,6 +21,31 @@ type Deps = {
   sender: PushSender;
   now: () => Date;
   log: Log;
+  /** Timers for the dismiss batching; the real ones when absent. */
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (t: unknown) => void;
+};
+
+/** Reads that close notifications elsewhere are gathered this long, so one reading session sends one dismiss. */
+export const DISMISS_DELAY_MS = 60_000;
+/** At most this many dismisses per device in a rolling day: past it the notifications stay, as before. */
+export const DISMISS_CAP = 4;
+/** A dismiss's JSON stays under this, well inside the Web Push payload limit (~4 KB after encryption). */
+export const DISMISS_MAX_BYTES = 3072;
+const DAY_MS = 86_400_000;
+/** Dismissed deliveries are carried for the push TTL (a newer dismiss replaces an undelivered one), plus a margin. */
+const CARRY_MS = PUSH_TTL_S * 1000 + 3_600_000;
+/** Bursts gone this long, and deliveries never dismissed this long, are pruned. */
+const PRUNE_MS = 30 * DAY_MS;
+
+/** Apple's push service (iOS and Safari): it revokes a subscription after three pushes that show nothing. */
+const isApple = (endpoint: string): boolean => {
+  try {
+    const host = new URL(endpoint).host;
+    return host === "push.apple.com" || host.endsWith(".push.apple.com");
+  } catch {
+    return true; // unknown: never risk it
+  }
 };
 
 /** The host of a push endpoint: the only part of it that is ever logged. */
@@ -36,6 +61,11 @@ const hostOf = (endpoint: string): string => {
  * Pushes a user's new notification bursts to all their devices, except a burst that one of their visible windows
  * shows (spec §5, Slack model): that one is suppressed on every device. A burst is new when any of its ids was not
  * seen before; what was sent or suppressed is recorded as seen either way, so a later id pushes again.
+ *
+ * A burst that goes (read or resolved, on any device and by any path) is dismissed on the devices that were shown it,
+ * after DISMISS_DELAY_MS: a silent push the worker answers by closing those notifications. Not on Apple's push service
+ * (it revokes a subscription that shows nothing), not on a device with a visible window (it tidies itself), and at
+ * most DISMISS_CAP a day per device. A burst that comes back (an Undo) is not new: it never pushes again.
  */
 export class PushService {
   private unsubscribe: (() => void) | undefined;
@@ -44,6 +74,8 @@ export class PushService {
   private readonly active = new Set<string>();
   private readonly trailing = new Set<string>();
   private readonly flights = new Set<Promise<void>>();
+  /** Users with a dismiss flush waiting for its delay. */
+  private readonly dismissTimers = new Map<string, unknown>();
 
   constructor(private readonly d: Deps) {}
 
@@ -60,6 +92,8 @@ export class PushService {
     this.stopped = true;
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    for (const t of this.dismissTimers.values()) (this.d.clearTimer ?? clearTimeout)(t as never);
+    this.dismissTimers.clear();
     await this.idle();
   }
 
@@ -107,7 +141,10 @@ export class PushService {
       ]),
     );
     // Ids and keys do not depend on the zone: any zone's list says which bursts are new.
-    const fresh = await this.record(userId, [...(copy.values().next().value?.values() ?? [])]);
+    const { fresh, gone } = await this.record(userId, [
+      ...(copy.values().next().value?.values() ?? []),
+    ]);
+    if (gone) this.armDismiss(userId);
     const views = this.d.presence.visibleViews(userId);
     const due = fresh.filter(
       ({ shownOn }) => shownOn === undefined || !views.some((v) => viewShows(v, shownOn)),
@@ -132,39 +169,150 @@ export class PushService {
           body: b.body,
           tag: b.tag,
           key: b.key,
+          newestId: b.newestId,
           url: burstUrl(b.open),
           itemIds: b.itemIds,
         };
-        try {
-          const { status } = await this.d.sender.send(target, payload);
-          if (status === 404 || status === 410) {
-            await db
-              .delete(schema.pushSubscriptions)
-              .where(eq(schema.pushSubscriptions.id, sub.id));
-          } else if (status >= 200 && status < 300) {
-            await db
-              .update(schema.pushSubscriptions)
-              .set({ lastNotifiedAt: now() })
-              .where(eq(schema.pushSubscriptions.id, sub.id));
-          } else {
-            this.d.log.warn({ status, host: hostOf(sub.endpoint) }, "web push: delivery refused");
-          }
-        } catch (err) {
-          this.d.log.warn(
-            { host: hostOf(sub.endpoint), err: err instanceof Error ? err.name : "error" },
-            "web push: delivery failed",
-          );
-        }
+        if (!(await this.deliver(sub.id, target, payload))) return;
+        const at = now();
+        await db
+          .update(schema.pushSubscriptions)
+          .set({ lastNotifiedAt: at })
+          .where(eq(schema.pushSubscriptions.id, sub.id));
+        const shown = { key: b.key, newestId: b.newestId, sentAt: at, dismissedAt: null };
+        await db
+          .insert(schema.pushDeliveries)
+          .values({ subscriptionId: sub.id, tag: b.tag, ...shown })
+          .onConflictDoUpdate({
+            target: [schema.pushDeliveries.subscriptionId, schema.pushDeliveries.tag],
+            set: shown,
+          });
       }),
     );
   }
 
   /**
-   * Writes each live burst's ids as seen, drops the rows of bursts that are gone, and returns the bursts with an id
-   * not seen before (all of them when the key has no row), in one transaction.
+   * Sends each of the user's devices a dismiss for the notifications it was shown whose bursts have gone. Runs after
+   * DISMISS_DELAY_MS (armed by a run that saw a burst go); tests call it directly.
    */
-  private async record(userId: string, bursts: Burst[]): Promise<Burst[]> {
-    const { pushBursts } = schema;
+  async flushDismisses(userId: string): Promise<void> {
+    const { db, now } = this.d;
+    const { pushDeliveries: dl, pushSubscriptions: ps, pushBursts: pb } = schema;
+    const at = now();
+    const due = await db
+      .select({ subscriptionId: dl.subscriptionId, tag: dl.tag })
+      .from(dl)
+      .innerJoin(ps, eq(ps.id, dl.subscriptionId))
+      .leftJoin(pb, and(eq(pb.userId, ps.userId), eq(pb.key, dl.key)))
+      .where(
+        and(
+          eq(ps.userId, userId),
+          isNull(dl.dismissedAt),
+          or(isNull(pb.key), isNotNull(pb.goneAt)),
+        ),
+      );
+    if (due.length === 0) return;
+    const subs = await db
+      .select({
+        id: ps.id,
+        endpoint: ps.endpoint,
+        p256dh: ps.p256dh,
+        auth: ps.auth,
+        sessionId: ps.sessionId,
+        windowStart: ps.dismissWindowStart,
+        count: ps.dismissCount,
+      })
+      .from(ps)
+      .innerJoin(schema.sessions, eq(schema.sessions.id, ps.sessionId))
+      .where(
+        and(
+          inArray(ps.id, [...new Set(due.map((d) => d.subscriptionId))]),
+          gt(schema.sessions.expiresAt, at),
+        ),
+      );
+    const inUse = this.d.presence.visibleSessions(userId);
+    for (const sub of subs) {
+      const tags = due.filter((d) => d.subscriptionId === sub.id).map((d) => d.tag);
+      // Dismissed whether sent or not: a skipped device keeps its notifications, as before this existed.
+      await db
+        .update(dl)
+        .set({ dismissedAt: at })
+        .where(and(eq(dl.subscriptionId, sub.id), inArray(dl.tag, tags)));
+      if (isApple(sub.endpoint) || inUse.has(sub.sessionId) || !sub.p256dh || !sub.auth) continue;
+      const fresh = !sub.windowStart || at.getTime() - sub.windowStart.getTime() >= DAY_MS;
+      const count = fresh ? 0 : sub.count;
+      if (count >= DISMISS_CAP) continue;
+      await db
+        .update(ps)
+        .set({ dismissWindowStart: fresh ? at : sub.windowStart, dismissCount: count + 1 })
+        .where(eq(ps.id, sub.id));
+      const carried = await db
+        .select({ tag: dl.tag, newestId: dl.newestId })
+        .from(dl)
+        .where(
+          and(eq(dl.subscriptionId, sub.id), gt(dl.dismissedAt, new Date(at.getTime() - CARRY_MS))),
+        )
+        .orderBy(desc(dl.dismissedAt), desc(dl.sentAt));
+      const target = { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth };
+      await this.deliver(sub.id, target, dismissOf(carried, new Set(tags)), {
+        urgency: "low",
+        topic: "dismiss",
+      });
+    }
+  }
+
+  /** Sends one push; true when the push service took it. A 404 or 410 deletes the subscription. Never throws. */
+  private async deliver(
+    subscriptionId: string,
+    target: PushTarget,
+    payload: Parameters<PushSender["send"]>[1],
+    options?: Parameters<PushSender["send"]>[2],
+  ): Promise<boolean> {
+    try {
+      const { status } = await this.d.sender.send(target, payload, options);
+      if (status === 404 || status === 410) {
+        await this.d.db
+          .delete(schema.pushSubscriptions)
+          .where(eq(schema.pushSubscriptions.id, subscriptionId));
+        return false;
+      }
+      if (status >= 200 && status < 300) return true;
+      this.d.log.warn({ status, host: hostOf(target.endpoint) }, "web push: delivery refused");
+    } catch (err) {
+      this.d.log.warn(
+        { host: hostOf(target.endpoint), err: err instanceof Error ? err.name : "error" },
+        "web push: delivery failed",
+      );
+    }
+    return false;
+  }
+
+  /** One flush per user per DISMISS_DELAY_MS: later reads join the one already waiting. */
+  private armDismiss(userId: string): void {
+    if (this.stopped || this.dismissTimers.has(userId)) return;
+    const timer = (this.d.setTimer ?? setTimeout)(() => {
+      this.dismissTimers.delete(userId);
+      if (this.stopped) return;
+      this.track(
+        this.flushDismisses(userId).catch((err) =>
+          this.d.log.error({ err, userId }, "web push: dismiss failed"),
+        ),
+      );
+    }, DISMISS_DELAY_MS);
+    this.dismissTimers.set(userId, timer);
+  }
+
+  /**
+   * Writes each live burst's ids as seen and marks the bursts that are gone (kept: one that comes back with the same
+   * ids, after an Undo, is not new), in one transaction. Returns the bursts with an id not seen before (all of them
+   * when the key has no row) and whether any burst went. Also prunes what is too old to matter.
+   */
+  private async record(
+    userId: string,
+    bursts: Burst[],
+  ): Promise<{ fresh: Burst[]; gone: boolean }> {
+    const { pushBursts, pushDeliveries: dl, pushSubscriptions: ps } = schema;
+    const at = this.d.now();
     return this.d.db.transaction(async (tx) => {
       const rows = await tx.select().from(pushBursts).where(eq(pushBursts.userId, userId));
       const seen = new Map(rows.map((r) => [r.key, new Set(r.seenIds)]));
@@ -178,19 +326,34 @@ export class PushService {
           .values({ userId, key: b.key, seenIds: idsOf(b) })
           .onConflictDoUpdate({
             target: [pushBursts.userId, pushBursts.key],
-            set: { seenIds: idsOf(b) },
+            set: { seenIds: idsOf(b), goneAt: null },
           });
       }
       const keys = bursts.map((b) => b.key);
-      await tx
-        .delete(pushBursts)
+      const gone = await tx
+        .update(pushBursts)
+        .set({ goneAt: at })
         .where(
           and(
             eq(pushBursts.userId, userId),
+            isNull(pushBursts.goneAt),
             keys.length > 0 ? notInArray(pushBursts.key, keys) : undefined,
           ),
+        )
+        .returning({ key: pushBursts.key });
+      await tx
+        .delete(pushBursts)
+        .where(and(eq(pushBursts.userId, userId), lt(pushBursts.goneAt, ago(at, PRUNE_MS))));
+      const mine = tx.select({ id: ps.id }).from(ps).where(eq(ps.userId, userId));
+      await tx
+        .delete(dl)
+        .where(
+          and(
+            inArray(dl.subscriptionId, mine),
+            or(lt(dl.dismissedAt, ago(at, CARRY_MS)), lt(dl.sentAt, ago(at, PRUNE_MS))),
+          ),
         );
-      return fresh;
+      return { fresh, gone: gone.length > 0 };
     });
   }
 
@@ -239,4 +402,26 @@ export class PushService {
 }
 
 const live = (bursts: Burst[]): Burst[] => bursts.filter((b) => !b.resolved);
+const ago = (at: Date, ms: number) => new Date(at.getTime() - ms);
+
+/**
+ * The dismiss for a device: what just went first, then what was dismissed in the last day (a newer dismiss replaces
+ * an undelivered older one, so each carries the older tags), newest first, cut to DISMISS_MAX_BYTES.
+ */
+function dismissOf(carried: { tag: string; newestId: string }[], now: Set<string>): DismissPayload {
+  const ordered = [
+    ...carried.filter((c) => now.has(c.tag)),
+    ...carried.filter((c) => !now.has(c.tag)),
+  ];
+  const out: DismissPayload = { type: "dismiss", tags: [] };
+  const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v));
+  let size = bytes(out);
+  for (const c of ordered) {
+    const add = bytes([c.tag, c.newestId]) + 1; // and its comma
+    if (size + add > DISMISS_MAX_BYTES) break;
+    out.tags.push([c.tag, c.newestId]);
+    size += add;
+  }
+  return out;
+}
 const idsOf = (b: Burst): string[] => [...new Set([...b.itemIds, b.newestId])];

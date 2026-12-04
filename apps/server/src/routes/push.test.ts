@@ -217,9 +217,11 @@ test("Send a test pushes the test copy even while a window is visible and leaves
         body: "Test notification",
         tag: "test",
         key: "test",
+        newestId: "test",
         url: "/inbox",
         itemIds: [],
       },
+      options: {},
     },
   ]);
   expect((await rows())[0]?.lastNotifiedAt).toBeNull();

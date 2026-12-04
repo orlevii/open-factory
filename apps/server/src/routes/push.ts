@@ -120,6 +120,7 @@ export const pushRoutes: FastifyPluginAsyncZod = async (app) => {
           body: "Test notification",
           tag: "test",
           key: "test",
+          newestId: "test",
           url: "/inbox",
           itemIds: [],
         },

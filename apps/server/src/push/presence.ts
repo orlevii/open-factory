@@ -3,7 +3,7 @@ import type { PushView } from "@open-factory/shared";
 /** A visible report counts this long; windows refresh it while they stay visible. */
 export const VISIBLE_TTL_MS = 60_000;
 
-type Report = { visible: boolean; view: PushView | null; at: number };
+type Report = { visible: boolean; view: PushView | null; at: number; sessionId?: string };
 
 /** What each window (socket) of a user shows, and whether it is visible, by its last report. */
 export class Presence {
@@ -11,13 +11,20 @@ export class Presence {
 
   constructor(private readonly now: () => number) {}
 
-  set(userId: string, socketId: string, visible: boolean, view: PushView | null): void {
+  /** `sessionId` is the login session of the window's device, so a dismiss can skip a device that is in use. */
+  set(
+    userId: string,
+    socketId: string,
+    visible: boolean,
+    view: PushView | null,
+    sessionId?: string,
+  ): void {
     let sockets = this.reports.get(userId);
     if (!sockets) {
       sockets = new Map();
       this.reports.set(userId, sockets);
     }
-    sockets.set(socketId, { visible, view, at: this.now() });
+    sockets.set(socketId, { visible, view, at: this.now(), ...(sessionId ? { sessionId } : {}) });
   }
 
   drop(userId: string, socketId: string): void {
@@ -33,6 +40,15 @@ export class Presence {
     const out: PushView[] = [];
     for (const r of this.reports.get(userId)?.values() ?? [])
       if (r.visible && r.view && now - r.at < VISIBLE_TTL_MS) out.push(r.view);
+    return out;
+  }
+
+  /** The login sessions with a visible window, by reports younger than VISIBLE_TTL_MS, whatever they show. */
+  visibleSessions(userId: string): Set<string> {
+    const now = this.now();
+    const out = new Set<string>();
+    for (const r of this.reports.get(userId)?.values() ?? [])
+      if (r.visible && r.sessionId && now - r.at < VISIBLE_TTL_MS) out.add(r.sessionId);
     return out;
   }
 }

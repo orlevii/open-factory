@@ -25,7 +25,15 @@ describe("webPushSender", () => {
       { publicKey: "pub", privateKey: "priv" },
       "mailto:x@example.invalid",
     );
-    const payload = { title: "t", body: "b", tag: "g", key: "k", url: "/", itemIds: ["i"] };
+    const payload = {
+      title: "t",
+      body: "b",
+      tag: "g",
+      key: "k",
+      newestId: "n",
+      url: "/",
+      itemIds: ["i"],
+    };
 
     const res = await sender.send(
       { endpoint: "https://push.example/1", p256dh: "p", auth: "a" },
@@ -37,6 +45,24 @@ describe("webPushSender", () => {
       { endpoint: "https://push.example/1", keys: { p256dh: "p", auth: "a" } },
       JSON.stringify(payload),
       expect.objectContaining({ TTL: 86_400, urgency: "high" }),
+    );
+  });
+
+  test("sends a dismiss with low urgency and its topic", async () => {
+    webPush.sendNotification.mockResolvedValueOnce({ statusCode: 201, body: "", headers: {} });
+    const sender = webPushSender(
+      { publicKey: "pub", privateKey: "priv" },
+      "mailto:x@example.invalid",
+    );
+    const payload = { type: "dismiss" as const, tags: [["g", "n"]] as [string, string][] };
+    await sender.send({ endpoint: "https://push.example/1", p256dh: "p", auth: "a" }, payload, {
+      urgency: "low",
+      topic: "dismiss",
+    });
+    expect(webPush.sendNotification).toHaveBeenLastCalledWith(
+      expect.anything(),
+      JSON.stringify(payload),
+      expect.objectContaining({ TTL: 86_400, urgency: "low", topic: "dismiss" }),
     );
   });
 });

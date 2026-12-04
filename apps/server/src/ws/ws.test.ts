@@ -1,4 +1,6 @@
 import type { AddressInfo } from "node:net";
+import { schema } from "@open-factory/db";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
@@ -55,6 +57,19 @@ test("a visible frame's view counts for its user, its ref in canonical form, and
   );
   ws.close();
   await vi.waitFor(() => expect(t.app.presence.visibleViews(userId)).toEqual([]));
+});
+
+test("a visible window marks its login session's device as in use", async () => {
+  const { ws } = await open({ cookie: session.cookie, origin: TEST_ORIGIN });
+  const userId = session.user.id;
+  const [row] = await t.db
+    .select({ id: schema.sessions.id })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.userId, userId));
+  ws.send(JSON.stringify({ type: "visibility", visible: true, view: null }));
+  await vi.waitFor(() => expect([...t.app.presence.visibleSessions(userId)]).toEqual([row?.id]));
+  ws.close();
+  await vi.waitFor(() => expect([...t.app.presence.visibleSessions(userId)]).toEqual([]));
 });
 
 test("a task view's key is reported in canonical form, and one that is not a task key shows nothing", async () => {

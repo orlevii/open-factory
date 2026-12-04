@@ -41,6 +41,7 @@ import {
   taskKey,
 } from "@open-factory/shared";
 import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
+import type { BrowserPort } from "../browser/manager.ts";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
@@ -114,6 +115,12 @@ export interface RuntimeDeps {
    * resolved by a hand-back, archive and terminate.
    */
   handoffs?: HandoffPort;
+  /**
+   * The built-in browser's hooks (browser spec §4.2, §4.6, §6.5): reevaluated on every exit, a takeover's end and a
+   * handoff change; cut and restored with a takeover; removed on archive and terminate. Fire and forget (`cut` and
+   * `restore` are synchronous and in memory): the runtime never waits on Docker inside its jobs.
+   */
+  browser?: BrowserPort;
   bus: EventBus;
   /** The adapters: the driver, the binary paths and the resume check come from `harnesses.get(spec.harness.id)`. */
   harnesses: HarnessRegistry;
@@ -472,6 +479,12 @@ export const stopFailedMessage = (pid: number | undefined) =>
 /** A local start found the previous process's journal and couldn't reap it (spec §9.6, §12). */
 const previousProcessMessage = (pid: number | undefined) =>
   `The agent's previous process couldn't be stopped. Check the host${pid ? ` (pid ${pid})` : ""}, then restart again.`;
+
+/** A browser hook's failure as a code for the log: a `BrowserStartError`'s (or a Docker error's) code, else "failed". */
+const browserErrorCode = (err: unknown): string => {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" || typeof code === "number" ? String(code) : "failed";
+};
 
 /** A start refused because the agent was terminated (S7 §8 step 1): not recorded as a start failure. */
 const TERMINATED_START = "The agent was terminated.";
@@ -1333,6 +1346,11 @@ export class AgentRuntime {
     return this.takeover !== undefined;
   }
 
+  /** Viewport spec §6: the agent has an open handoff request (browser spec §4.2: it holds the browser awake). */
+  requestOpen(): boolean {
+    return this.openHandoff !== undefined;
+  }
+
   /**
    * Viewport spec §5.2: a human takes over the agent's browser. Refused, in this order: an archived or terminated agent
    * (`agent_ended`), a takeover already on (`driver_present`), a live non-ambient background task without
@@ -1392,6 +1410,9 @@ export class AgentRuntime {
         await this.appendTakeover(state);
         this.takeover = state;
       }
+      // Browser spec §6.5: cut as the takeover enters `pausing`, in this job, so no agent connection stays open even
+      // while a turn is still being interrupted. A begin that fails below restores it (`abandonTakeover`).
+      this.d.browser?.cut(this.agent.id);
       try {
         // A raw command whose turn never opened ends as Stop ends it (U3 §13.3); an open turn takes the interrupt hold.
         if (this.proc && this.rawInFlight && !this.openTurnId) {
@@ -1467,6 +1488,8 @@ export class AgentRuntime {
     await this.endTakeoverInJob({ by, reason: "agent_ended" });
     // With or without a takeover, the open request ends with the agent (viewport spec §5.6).
     await this.resolveHandoff(by, "agent_ended");
+    // Browser spec §4.6: archive and terminate close the browser and remove its container; the profile stays.
+    this.browserHook("remove", (b) => b.remove(this.agent.id, "ended"));
   }
 
   /**
@@ -1492,6 +1515,8 @@ export class AgentRuntime {
   handoffChanged(open: OpenHandoff | undefined): void {
     this.openHandoff = open;
     this.updateWarmTimer();
+    // Browser spec §4.2: an open request holds the browser awake; its end may let it sleep.
+    this.browserHook("reevaluate", (b) => b.reevaluate(this.agent.id));
     void this.run(async () => this.publishStatus()).catch((err) =>
       this.d.log.error({ err, agent: this.agent.handle }, "publishing the handoff change failed"),
     );
@@ -1961,8 +1986,34 @@ export class AgentRuntime {
     this.publishStatus();
   }
 
+  /**
+   * A browser hook that may touch Docker (browser spec §4): fire and forget, so no job of this agent waits on it. A
+   * failure is logged with the agent and its code only (never a message that could carry a path or a token).
+   */
+  private browserHook(what: "reevaluate" | "remove", fn: (b: BrowserPort) => Promise<void>) {
+    const b = this.d.browser;
+    if (!b) return;
+    const failed = (err: unknown) =>
+      this.d.log.warn(
+        { agent: this.agent.handle, code: browserErrorCode(err) },
+        `browser ${what} failed`,
+      );
+    try {
+      fn(b).catch(failed);
+    } catch (err) {
+      failed(err);
+    }
+  }
+
   private notifyTakeover(ended?: TakeoverEnded) {
     const s = this.takeover ? { ...this.takeover } : undefined;
+    // Browser spec §6.5: the cut holds while the takeover is on (from `pausing`); any end restores it, and the browser
+    // sleeps if nothing else holds it (§4.2, P11).
+    if (s) this.d.browser?.cut(this.agent.id);
+    else {
+      this.d.browser?.restore(this.agent.id);
+      this.browserHook("reevaluate", (b) => b.reevaluate(this.agent.id));
+    }
     for (const l of this.takeoverListeners) {
       try {
         l(s, ended);
@@ -4353,6 +4404,9 @@ export class AgentRuntime {
             this.clearProgressTimer();
             this.liveState.endBefore(this.lineOf(proc, e), { subagents: true });
           }
+          // Browser spec §4.2: the process ended (a hibernate, a crash), so the browser sleeps unless something still
+          // holds it (a new start in flight, a takeover, an open request). After the exit's wake or recovery began.
+          this.browserHook("reevaluate", (b) => b.reevaluate(this.agent.id));
         }
         this.maybeRestart();
         break;

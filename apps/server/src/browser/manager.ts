@@ -43,6 +43,8 @@ export interface BrowserHolds {
   requestOpen(agentId: string): boolean;
 }
 export type BrowserChange = { state: BrowserState; pulling?: true; reason?: Unsupported };
+/** What the agent runtime calls (Task 2.6): reevaluate and remove fire and forget; cut and restore in memory. */
+export type BrowserPort = Pick<BrowserManager, "reevaluate" | "remove" | "cut" | "restore">;
 
 export type AttachController = (
   e: BrowserEndpoint,
@@ -163,6 +165,48 @@ export class BrowserManager {
     }
     const start = e.start as Promise<BrowserEndpoint>;
     return why === "takeover" ? start : this.bounded(start);
+  }
+
+  /**
+   * A watcher's lazy reattach (spec §4.6, Review Focus 3): a browser left running across a restart (an open handoff
+   * request) gets its controller and reads awake. Never starts a stopped or missing container (P11): undefined then.
+   * Shares a start already in flight.
+   */
+  attachIfRunning(agentId: string): Promise<BrowserController | undefined> {
+    const e = this.entry(agentId);
+    if (e.state === "awake" && e.controller && !e.start) return Promise.resolve(e.controller);
+    if (e.start)
+      return e.start.then(
+        () => e.controller,
+        () => undefined,
+      );
+    const ac = new AbortController();
+    e.abort = ac;
+    const p = this.serial(e, async () => {
+      if (e.state === "awake" && e.controller) return e.controller;
+      if (!(await this.containersOf(agentId)).some((c) => c.running)) return undefined;
+      try {
+        await this.runStart(agentId, e, ac.signal, { attachOnly: true });
+        return e.controller;
+      } catch {
+        return undefined;
+      }
+    });
+    const clear = () => {
+      if (e.abort === ac) e.abort = undefined;
+    };
+    p.then(clear, clear);
+    return p;
+  }
+
+  /** Agents whose browser may be up (starting, awake or unreachable): what a clean shutdown closes (spec §4.6). */
+  active(): string[] {
+    return [...this.entries]
+      .filter(
+        ([, e]) =>
+          e.start || e.state === "starting" || e.state === "awake" || e.state === "unreachable",
+      )
+      .map(([id]) => id);
   }
 
   /**
@@ -314,15 +358,25 @@ export class BrowserManager {
     );
   }
 
-  private async runStart(agentId: string, e: Entry, signal: AbortSignal): Promise<BrowserEndpoint> {
+  private async runStart(
+    agentId: string,
+    e: Entry,
+    signal: AbortSignal,
+    o: { attachOnly?: boolean } = {},
+  ): Promise<BrowserEndpoint> {
     // A start queued behind another one finds it awake.
     if (e.state === "awake" && e.endpoint && e.controller) return e.endpoint;
     this.set(agentId, e, "starting");
     try {
       if (signal.aborted) throw aborted();
       // The chain moves on at the abort even if a step never returns; the start itself stops at its next step.
-      return await Promise.race([this.start(agentId, e, signal), untilAborted(signal)]);
+      return await Promise.race([this.start(agentId, e, signal, o), untilAborted(signal)]);
     } catch (err) {
+      if (err instanceof NotRunning) {
+        // A watcher's attach found the container stopped meanwhile: still sleeping, nothing failed.
+        if (e.state === "starting") this.set(agentId, e, "sleeping");
+        throw err;
+      }
       const code = err instanceof BrowserStartError ? err.code : "start_failed";
       if (e.state === "starting") this.set(agentId, e, "unreachable");
       // The reason is logged, never shown raw; never the token.
@@ -334,7 +388,12 @@ export class BrowserManager {
     }
   }
 
-  private async start(agentId: string, e: Entry, signal: AbortSignal): Promise<BrowserEndpoint> {
+  private async start(
+    agentId: string,
+    e: Entry,
+    signal: AbortSignal,
+    o: { attachOnly?: boolean } = {},
+  ): Promise<BrowserEndpoint> {
     const { docker, config } = this.d;
     const step = () => {
       if (signal.aborted) throw aborted();
@@ -402,6 +461,9 @@ export class BrowserManager {
       await docker.remove(found.id);
       found = undefined;
     }
+
+    // A watcher never starts the browser (P11): only a running one is attached.
+    if (o.attachOnly && !found?.running) throw new NotRunning();
 
     let token: string | undefined;
     let id: string;
@@ -532,6 +594,9 @@ export class BrowserManager {
 }
 
 const aborted = () => new BrowserStartError("start_failed", "start aborted");
+
+/** `attachIfRunning` found no running container: not a failure, the browser is just asleep. */
+class NotRunning extends Error {}
 
 /** Rejects when the start is aborted (removed, or the server shutting down). */
 function untilAborted(signal: AbortSignal): Promise<never> {

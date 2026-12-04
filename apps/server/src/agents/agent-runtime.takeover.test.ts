@@ -1974,3 +1974,179 @@ test("terminating resolves the open request as agent_ended", async () => {
   await h.rt.settled();
   expect(req.resolved).toEqual([{ by: ENDER, resolution: "agent_ended" }]);
 });
+
+// ---------- Built-in browser, Task 2.6: the runtime's browser hooks (browser spec §4.2, §4.6, §6.5) ----------
+
+/** A browser port recording each hook call, in order. */
+function browserPort(o: { failReevaluate?: boolean } = {}) {
+  const calls: unknown[][] = [];
+  return {
+    calls,
+    port: {
+      reevaluate: async (id: string) => {
+        calls.push(["reevaluate", id]);
+        if (o.failReevaluate)
+          throw Object.assign(new Error("docker down"), { code: "start_failed" });
+      },
+      remove: async (id: string, why: string) => {
+        calls.push(["remove", id, why]);
+      },
+      cut: (id: string) => {
+        calls.push(["cut", id]);
+      },
+      restore: (id: string) => {
+        calls.push(["restore", id]);
+      },
+    },
+  };
+}
+const ops = (calls: unknown[][]) => calls.map((c) => c[0]);
+
+test.each([
+  "handed_back",
+  "cancelled",
+  "idle",
+  "disconnected",
+  "server_restart",
+  "agent_ended",
+] as const)(
+  "a takeover entering pausing cuts the agent's browser, and its end restores it (%s)",
+  async (reason) => {
+    const b = browserPort();
+    await h.makeRuntime({ browser: b.port });
+    await openTurn();
+    await take();
+    expect(takeover()?.phase).toBe("pausing");
+    expect(b.calls).toContainEqual(["cut", h.agentId]);
+    expect(ops(b.calls)).not.toContain("restore");
+
+    await h.rt.endTakeover({ by: BY, reason });
+    await h.rt.settled();
+
+    const tail = b.calls.slice(b.calls.findIndex((c) => c[0] === "restore"));
+    expect(tail.slice(0, 2)).toEqual([
+      ["restore", h.agentId],
+      ["reevaluate", h.agentId],
+    ]);
+  },
+);
+
+test("a takeover entering pausing cuts the agent's browser, and its end restores it (stop_failed)", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    const b = browserPort();
+    await h.makeRuntime({ browser: b.port });
+    await idle();
+    h.driver.last.emit(ev.background(TWO_TASKS));
+    await h.rt.settled();
+    await take({ stopBackground: true });
+    expect(b.calls).toContainEqual(["cut", h.agentId]);
+    await vi.advanceTimersByTimeAsync(10_500);
+    await h.rt.settled();
+
+    expect(h.rt.takenOver()).toBe(false);
+    expect(b.calls).toContainEqual(["restore", h.agentId]);
+    expect(ops(b.calls).lastIndexOf("restore")).toBeGreaterThan(ops(b.calls).lastIndexOf("cut"));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a takeover of a hibernated agent cuts at once and its cancel restores and reevaluates", async () => {
+  const b = browserPort();
+  await h.makeRuntime({ browser: b.port });
+  await take();
+  expect(b.calls).toContainEqual(["cut", h.agentId]);
+  await handBack({ reason: "cancelled" });
+  await h.rt.settled();
+  expect(b.calls.slice(-2)).toEqual([
+    ["restore", h.agentId],
+    ["reevaluate", h.agentId],
+  ]);
+});
+
+test("the agent's process exiting reevaluates the browser", async () => {
+  const b = browserPort();
+  await h.makeRuntime({ browser: b.port });
+  await idle();
+  expect(ops(b.calls)).not.toContain("reevaluate");
+
+  await h.rt.hibernate("warm_window");
+  await h.rt.settled();
+
+  expect((await events()).some((e) => e.type === "hibernated")).toBe(true);
+  expect(h.rt.hasProcess()).toBe(false);
+  expect(b.calls).toContainEqual(["reevaluate", h.agentId]);
+});
+
+test("a crash exit reevaluates the browser too", async () => {
+  const b = browserPort();
+  await h.makeRuntime({ browser: b.port });
+  await idle();
+  h.driver.last.exit(1);
+  await h.rt.settled();
+  expect(b.calls).toContainEqual(["reevaluate", h.agentId]);
+});
+
+test("a handoff request opening or resolving reevaluates the browser", async () => {
+  const b = browserPort();
+  await h.makeRuntime({ browser: b.port });
+  h.rt.handoffChanged(openRequest().open);
+  expect(b.calls).toEqual([["reevaluate", h.agentId]]);
+  h.rt.handoffChanged(undefined);
+  expect(b.calls).toEqual([
+    ["reevaluate", h.agentId],
+    ["reevaluate", h.agentId],
+  ]);
+  expect(h.rt.requestOpen()).toBe(false);
+});
+
+test("terminate and archive remove the browser container", async () => {
+  const archived = browserPort();
+  await h.makeRuntime({ browser: archived.port });
+  await idle();
+  h.rt.markArchived(ENDER);
+  await h.rt.stop();
+  await h.rt.settled();
+  expect(archived.calls).toContainEqual(["remove", h.agentId, "ended"]);
+
+  const terminated = browserPort();
+  await h.makeRuntime({ browser: terminated.port });
+  await idle();
+  h.rt.markTerminated({ committed: true });
+  await h.rt.terminateStop(ENDER);
+  await h.rt.settled();
+  expect(terminated.calls).toContainEqual(["remove", h.agentId, "ended"]);
+});
+
+test("a shutdown doesn't remove the browser", async () => {
+  const b = browserPort();
+  await h.makeRuntime({ browser: b.port });
+  await idle();
+  await h.rt.stop();
+  await h.rt.settled();
+  expect(ops(b.calls)).not.toContain("remove");
+  expect(ops(b.calls)).toContain("reevaluate");
+});
+
+test("a failing browser hook is logged with the agent and a code, and never fails the runtime", async () => {
+  const b = browserPort({ failReevaluate: true });
+  const warned: { obj: object; msg: string }[] = [];
+  const log = {
+    debug() {},
+    info() {},
+    warn: (obj: object, msg: string) => void warned.push({ obj, msg }),
+    error: (obj: object, msg: string) => void warned.push({ obj, msg }),
+  };
+  await h.makeRuntime({ browser: b.port, log });
+  await idle();
+  await h.rt.hibernate("warm_window");
+  await h.rt.settled();
+  await new Promise((r) => setTimeout(r, 0));
+
+  expect((await events()).some((e) => e.type === "hibernated")).toBe(true);
+  expect(warned).toContainEqual({
+    obj: { agent: h.rt.agent.handle, code: "start_failed" },
+    msg: expect.stringContaining("browser"),
+  });
+});

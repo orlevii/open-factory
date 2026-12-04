@@ -6,6 +6,7 @@ import {
   type QueueItem,
 } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
+import type { BrowserPort } from "../browser/manager.ts";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
@@ -39,6 +40,8 @@ export interface RuntimesDeps {
   viewports?: Pick<ViewportStore, "clear">;
   /** Viewport spec §6 (D38): each runtime reads its open handoff request at load, and resolves it. */
   handoffs?: HandoffPort;
+  /** The built-in browser's hooks (browser spec §4), passed to every runtime. */
+  browser?: BrowserPort;
   /** The runtime of record (agent.yaml's `runtime`), read when a runtime loads and for the next start's checks. */
   configs: Pick<AgentConfigStore, "runtimeOf">;
   bus: EventBus;
@@ -249,6 +252,7 @@ export class AgentRuntimes {
       store: this.d.store,
       ...(this.d.viewports ? { viewports: this.d.viewports } : {}),
       ...(this.d.handoffs ? { handoffs: this.d.handoffs } : {}),
+      ...(this.d.browser ? { browser: this.d.browser } : {}),
       bus: this.d.bus,
       harnesses: this.d.harnesses,
       // I2 §6.2: every start reads its spawner's running config through here, so no wiring can leave it out.

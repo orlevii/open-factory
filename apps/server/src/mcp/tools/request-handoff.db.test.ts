@@ -145,6 +145,7 @@ test("a human up the line who has no user row is the same no_human tool error", 
   const svc = new HandoffService({
     db: h.db,
     store: h.app.store,
+    inbox: h.app.inbox,
     bus: h.app.bus,
     browserOn: async () => true,
     tasks: { firstHumanUp: async () => "00000000-0000-0000-0000-000000000000" },
@@ -206,6 +207,7 @@ test("an agent the factory doesn't know is told to turn the setting on, and noth
   const svc = new HandoffService({
     db: h.db,
     store: h.app.store,
+    inbox: h.app.inbox,
     bus: h.app.bus,
     browserOn: async (id) => {
       const a = await h.app.store.agentById(id);
@@ -442,6 +444,7 @@ test("an archive queued behind a request leaves no open request on the runtime",
   const svc = new HandoffService({
     db: h.db,
     store: h.app.store,
+    inbox: h.app.inbox,
     bus: h.app.bus,
     browserOn: async () => true,
     tasks: new TaskStore({ db: h.db, clock: () => new Date() }),
@@ -464,9 +467,9 @@ const chatFromA = async () => {
 test("a handoff item is not an unread chat from its agent", async () => {
   await ask({ to: "@sam", reason: "Log in to X" });
   const aRef = h.seededRef("a");
-  expect((await h.app.store.unreadChats(sam.user.id)).find((c) => c.ref === aRef)).toBeUndefined();
+  expect((await h.app.inbox.unreadChats(sam.user.id)).find((c) => c.ref === aRef)).toBeUndefined();
   await chatFromA();
-  const chat = (await h.app.store.unreadChats(sam.user.id)).find((c) => c.ref === aRef);
+  const chat = (await h.app.inbox.unreadChats(sam.user.id)).find((c) => c.ref === aRef);
   const [, msg] = await itemsOf(sam.user.id);
   expect(chat).toMatchObject({
     unread: 1,
@@ -477,9 +480,9 @@ test("a handoff item is not an unread chat from its agent", async () => {
 
 test("a handoff item doesn't count toward its agent's unread badge", async () => {
   await ask({ to: "@sam", reason: "Log in to X" });
-  expect(await h.app.store.unreadByAgent(sam.user.id)).toEqual({});
+  expect(await h.app.inbox.unreadByAgent(sam.user.id)).toEqual({});
   await chatFromA();
-  expect(await h.app.store.unreadByAgent(sam.user.id)).toEqual({ [h.seededRef("a")]: 1 });
+  expect(await h.app.inbox.unreadByAgent(sam.user.id)).toEqual({ [h.seededRef("a")]: 1 });
 });
 
 test("opening the agent's chat doesn't mark its open handoff item read", async () => {

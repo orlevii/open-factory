@@ -60,7 +60,7 @@ async function subscribe(userId: string, endpoint: string, timeZone: string | nu
 const EP = "https://push.example.com/send/aaa-secret";
 const subs = () => h.db.select().from(schema.pushSubscriptions);
 const chatOf = async () =>
-  (await h.app.store.inboxPage(or.id, undefined, 50, { unread: true })).chats;
+  (await h.app.inbox.inboxPage(or.id, undefined, 50, { unread: true })).chats;
 const orActor = (): Actor => ({ kind: "human", id: or.id, ref: testRef(or.id), handle: "or" });
 const adaActor = async (): Promise<Actor> => {
   const id = await idOf("ada");
@@ -80,7 +80,7 @@ const onAgent = async (handle: string) =>
 const onTask = (key: string) => ({ kind: "task", key }) as const;
 /** An `agent_errored` notice about the agent, to all users: an item burst keyed `error:<handle>`. */
 async function errored(handle: string) {
-  await h.app.store.createHumanMessage({
+  await h.app.inbox.createHumanMessage({
     kind: "system",
     notice: "agent_errored",
     subjectAgentId: await idOf(handle),
@@ -93,7 +93,7 @@ async function errored(handle: string) {
   await h.app.push.idle();
 }
 const unreadItems = async () =>
-  (await h.app.store.inboxPage(or.id, undefined, 50, { unread: true, notify: true })).items;
+  (await h.app.inbox.inboxPage(or.id, undefined, 50, { unread: true, notify: true })).items;
 
 describe("a chat burst", () => {
   test("a message to a subscribed user with no visible window pushes the burst's title, body, tag and chat url", async () => {
@@ -253,7 +253,7 @@ describe("an item burst", () => {
     const r = await callTool(url, token, "request_handoff", { to: "@or", reason: "second" });
     expect(r.isError).not.toBe(true);
     await h.app.push.idle();
-    const unread = await h.app.store.inboxPage(or.id, undefined, 50, { unread: true });
+    const unread = await h.app.inbox.inboxPage(or.id, undefined, 50, { unread: true });
     expect(unread.items.map((i) => i.notice)).toEqual(["handoff_requested"]);
     expect(sender.sent.filter((s) => s.payload.key.startsWith("handoff:"))).toHaveLength(1);
   });
@@ -284,7 +284,7 @@ describe("an item burst", () => {
     });
     await subscribe(or.id, "https://push.example.com/nz", "Pacific/Auckland");
     await subscribe(or.id, "https://push.example.com/la", "America/Los_Angeles");
-    await h.app.store.createHumanMessage({
+    await h.app.inbox.createHumanMessage({
       kind: "system",
       notice: "credential_expiring",
       subjectCredentialId: "c-work",
@@ -402,7 +402,7 @@ describe("what a visible window is showing (Slack model)", () => {
     });
     await subscribe(or.id, EP);
     h.app.presence.set(or.id, "tab-1", true, onTask("T-1"));
-    await h.app.store.createHumanMessage({
+    await h.app.inbox.createHumanMessage({
       kind: "system",
       notice: "credential_expiring",
       subjectCredentialId: "c-work",

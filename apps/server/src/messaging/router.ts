@@ -12,6 +12,7 @@ import { AgentStartError } from "../agents/errors.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec, PendingRow, Tx } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 import { HUMANS_SEND_REFUSAL, resolveArgs } from "../principals/principal-args.ts";
 import {
   type AgentRecord,
@@ -110,6 +111,7 @@ export class Router {
     private readonly d: {
       db: Db;
       store: EventStore;
+      inbox: InboxStore;
       runtimes: AgentRuntimes;
       bus: EventBus;
       log: FastifyBaseLogger;
@@ -243,7 +245,7 @@ export class Router {
           );
         for (const target of accepted) {
           if (target.user) {
-            const { row } = await this.d.store.createHumanMessage(
+            const { row } = await this.d.inbox.createHumanMessage(
               {
                 kind: "message",
                 fromAgentId: (from as { agentId: string }).agentId,
@@ -655,7 +657,7 @@ export class Router {
     // A human's inbox holds only what is addressed to them: their report's text and facts stay in its session, and
     // only an errored report, which needs a human, becomes a notice.
     if (manager?.kind !== "human" || f.fact !== "errored") return undefined;
-    const { userIds } = await this.d.store.createHumanMessage(
+    const { userIds } = await this.d.inbox.createHumanMessage(
       {
         kind: "system",
         fromAgentId: null,

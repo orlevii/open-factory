@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
+import { InboxStore } from "../inbox/inbox-store.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import { Router } from "../messaging/router.ts";
 import { ContainerManager, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
@@ -556,6 +557,7 @@ async function world(o: { memberUpdateDebounceMs?: number } = {}) {
   router = new Router({
     db: h.t.db,
     store: h.store,
+    inbox: new InboxStore({ db: h.t.db, store: h.store }),
     runtimes,
     bus,
     log: silentLog as unknown as FastifyBaseLogger,

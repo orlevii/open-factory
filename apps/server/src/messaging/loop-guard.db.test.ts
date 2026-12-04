@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { EventStore } from "../agents/event-store.ts";
 import { insertAgent, insertSchedule } from "../agents/testing/rows.ts";
+import { InboxStore } from "../inbox/inbox-store.ts";
 import type { FactorySettings } from "../settings/factory-settings.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
@@ -33,6 +34,7 @@ beforeAll(async () => {
       loopGuardWindowMs: () => WINDOW_MIN * 60_000,
     } as FactorySettings,
     store,
+    inbox: new InboxStore({ db: t.db, store }),
     bus: { publishAll: (m: unknown) => void published.push(m) },
     runtimes: { adoptNotice: async (_a: string, id: string) => void adopted.push(id) },
     log: { error: () => {}, warn: () => {}, info: () => {} } as never,

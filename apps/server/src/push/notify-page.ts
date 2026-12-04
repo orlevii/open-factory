@@ -1,6 +1,6 @@
 import { type ChatRow, type InboxItem, inboxPageSchema } from "@open-factory/shared";
 import type { AgentService } from "../agents/agent-service.ts";
-import type { EventStore, UnreadChat } from "../agents/event-store.ts";
+import type { InboxStore, UnreadChat } from "../inbox/inbox-store.ts";
 
 /** The chat rows carry their agent's summary fields (I1 §6.7), built in one batch. */
 export async function enrichChats(agents: AgentService, chats: UnreadChat[]): Promise<ChatRow[]> {
@@ -25,10 +25,10 @@ export async function enrichChats(agents: AgentService, chats: UnreadChat[]): Pr
 
 /** What a user is notified about: the notifier's query (unread chats and the unread items that notify), in API shape. */
 export async function notifyPage(
-  d: { store: EventStore; agents: AgentService },
+  d: { inbox: InboxStore; agents: AgentService },
   userId: string,
 ): Promise<{ chats: ChatRow[]; items: InboxItem[] }> {
-  const raw = await d.store.inboxPage(userId, undefined, 200, { unread: true, notify: true });
+  const raw = await d.inbox.inboxPage(userId, undefined, 200, { unread: true, notify: true });
   const { chats, ...rest } = raw;
   const page = inboxPageSchema.parse({
     ...rest,

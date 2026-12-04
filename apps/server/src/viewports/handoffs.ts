@@ -7,6 +7,7 @@ import type { AgentRuntime, RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec } from "../agents/event-store.ts";
 import { notices } from "../agents/notices.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 import { resolveArg } from "../principals/principal-args.ts";
 import { principalsByRefs } from "../principals/principal-store.ts";
 import type { TaskStore } from "../tasks/task-store.ts";
@@ -45,7 +46,8 @@ type Target = { userId: string; ref: string; name: string; warning?: string };
 
 type HandoffDeps = {
   db: Db;
-  store: Pick<EventStore, "createHumanMessage" | "clock">;
+  store: Pick<EventStore, "clock">;
+  inbox: Pick<InboxStore, "createHumanMessage">;
   bus: Pick<EventBus, "publishToUser">;
   /** Whether the agent's Browser setting is on (agent.yaml's `browser.enabled`); false for an agent the factory doesn't know. */
   browserOn: (agentId: string) => Promise<boolean>;
@@ -129,7 +131,7 @@ export class HandoffService {
           reason: a.reason,
           createdAt: now,
         });
-        const { row } = await this.d.store.createHumanMessage(
+        const { row } = await this.d.inbox.createHumanMessage(
           {
             kind: "system",
             fromAgentId: agentId,

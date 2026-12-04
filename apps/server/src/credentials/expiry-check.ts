@@ -2,7 +2,7 @@ import { type Db, schema } from "@open-factory/db";
 import { and, eq, isNotNull, isNull, lte } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventBus } from "../agents/event-bus.ts";
-import type { EventStore } from "../agents/event-store.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 
 const { credentials } = schema;
 
@@ -33,7 +33,7 @@ export class ExpiryCheck {
   constructor(
     private readonly d: {
       db: Db;
-      store: EventStore;
+      inbox: InboxStore;
       bus: Pick<EventBus, "publishToUser">;
       zone: string;
       now: () => Date;
@@ -71,7 +71,7 @@ export class ExpiryCheck {
   }
 
   private async check(): Promise<void> {
-    const { db, store, zone } = this.d;
+    const { db, inbox, zone } = this.d;
     const at = this.d.now();
     const due = await db
       .select({ id: credentials.id, name: credentials.name, expiresAt: credentials.expiresAt })
@@ -94,7 +94,7 @@ export class ExpiryCheck {
           .returning({ id: credentials.id });
         if (!hit) return [];
         const verb = expiresAt <= at ? "expired" : "expires";
-        const out = await store.createHumanMessage(
+        const out = await inbox.createHumanMessage(
           {
             kind: "system",
             notice: "credential_expiring",

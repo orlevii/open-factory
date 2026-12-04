@@ -145,7 +145,7 @@ test("read-all with upTo marks chat items read and Undo restores them", async ()
 test("GET /api/inbox pages items with a cursor; a bad cursor or limit is a 400, not a 500", async () => {
   const ids: string[] = [];
   for (let i = 0; i < 3; i += 1) {
-    const { row } = await h.app.store.createHumanMessage({
+    const { row } = await h.app.inbox.createHumanMessage({
       kind: "system",
       notice: "agent_errored",
       subjectAgentId: (await agentRowOf(h.app, "ada"))?.id as string,
@@ -532,7 +532,7 @@ test("?unread=true&notify=true returns the chats and only mention, agent_errored
   const { or, agent } = await actors();
   const adaId = (await agentRowOf(h.app, "ada"))?.id as string;
   const notice = (n: string, body: string) =>
-    h.app.store.createHumanMessage({
+    h.app.inbox.createHumanMessage({
       kind: "system",
       notice: n,
       subjectAgentId: adaId,
@@ -554,7 +554,7 @@ test("?unread=true&notify=true returns the chats and only mention, agent_errored
     kind: "oauth_token",
     valueEnc: Buffer.from([0]),
   });
-  await h.app.store.createHumanMessage({
+  await h.app.inbox.createHumanMessage({
     kind: "system",
     notice: "credential_expiring",
     subjectCredentialId: "c-work",

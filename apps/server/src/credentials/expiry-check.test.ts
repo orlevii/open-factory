@@ -2,12 +2,14 @@ import { schema } from "@open-factory/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { EventStore } from "../agents/event-store.ts";
+import { InboxStore } from "../inbox/inbox-store.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql } from "../test/principals.ts";
 import { ExpiryCheck } from "./expiry-check.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let store: EventStore;
+let inbox: InboxStore;
 let now = new Date("2027-11-01T00:00:00Z");
 const published: { userId: string; type: string }[] = [];
 const errors: unknown[] = [];
@@ -16,7 +18,7 @@ const users = ["u1", "u2"];
 const check = () =>
   new ExpiryCheck({
     db: t.db,
-    store,
+    inbox,
     bus: { publishToUser: (userId, m) => void published.push({ userId, type: m.type }) },
     zone: "UTC",
     now: () => now,
@@ -26,6 +28,7 @@ const check = () =>
 beforeAll(async () => {
   t = await createTestDb();
   store = new EventStore(t.db);
+  inbox = new InboxStore({ db: t.db, store });
   for (const [i, id] of users.entries()) {
     await t.sql.unsafe(principalSql(id, "human", `h${i}`));
     await t.sql`insert into users (id, name, email) values (${id},${id},${`${id}@x.io`})`;
@@ -50,7 +53,7 @@ async function addCredential(name: string, expiresAt: Date | null) {
   });
 }
 const items = async (u = "u1") =>
-  (await store.inboxPage(u)).items.filter((i) => i.kind === "credential");
+  (await inbox.inboxPage(u)).items.filter((i) => i.kind === "credential");
 const count = async () =>
   (await t.sql`select count(*)::int as n from messages where subject_credential_id is not null`)[0]
     ?.n;
@@ -124,7 +127,7 @@ test("publishes inbox_changed to each addressee after commit", async () => {
 test("a failing run is logged, never thrown", async () => {
   const c = new ExpiryCheck({
     db: t.db,
-    store: { createHumanMessage: async () => Promise.reject(new Error("x")) } as never,
+    inbox: { createHumanMessage: async () => Promise.reject(new Error("x")) } as never,
     bus: { publishToUser: () => {} },
     zone: "UTC",
     now: () => now,

@@ -16,6 +16,7 @@ import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec, PendingRow, Tx } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { withDeadlockRetry } from "../db-errors.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 import { type GuardResult, type LoopGuard, loopNotes, pairOf } from "../messaging/loop-guard.ts";
 import type { Router } from "../messaging/router.ts";
 import { resolveArg } from "../principals/principal-args.ts";
@@ -103,6 +104,7 @@ export class TaskService {
     private readonly d: {
       db: Db;
       store: EventStore;
+      inbox: InboxStore;
       tasks: TaskStore;
       router: Router;
       runtimes: AgentRuntimes;
@@ -872,7 +874,7 @@ export class TaskService {
         else agentRows.push({ row, wake: p.wake });
       } else {
         if (p.kind === "task_assigned") continue; // humans are never assignees
-        await this.d.store.createHumanMessage(
+        await this.d.inbox.createHumanMessage(
           {
             kind: p.kind,
             taskId: p.taskId,

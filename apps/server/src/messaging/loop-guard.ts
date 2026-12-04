@@ -5,6 +5,7 @@ import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, PendingRow, Tx } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 import type { FactorySettings } from "../settings/factory-settings.ts";
 
 /** An unordered agent pair, smaller id first (the `loop_holds` CHECK). */
@@ -39,6 +40,7 @@ export const loopNotes = {
 type Deps = {
   settings: FactorySettings;
   store: EventStore;
+  inbox: InboxStore;
   bus: Pick<EventBus, "publishAll">;
   runtimes: Pick<AgentRuntimes, "adoptNotice">;
   log: RuntimeLog;
@@ -151,7 +153,7 @@ export class LoopGuard {
     const total = counts.ab + counts.ba;
     const exchanged = `${mentionOf(a.ref)} and ${mentionOf(b.ref)} exchanged ${plural(total, "message", "messages")} in ${plural(counts.minutes, "minute", "minutes")}`;
 
-    await this.d.store.createHumanMessage(
+    await this.d.inbox.createHumanMessage(
       {
         kind: "system",
         fromAgentId: null,

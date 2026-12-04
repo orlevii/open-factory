@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import type { UnreadChat } from "../agents/event-store.ts";
+import type { UnreadChat } from "../inbox/inbox-store.ts";
 import { makeTestApp, signUp } from "../test/helpers.ts";
 import { enrichChats } from "./notify-page.ts";
 

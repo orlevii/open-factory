@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { InboxStore } from "../inbox/inbox-store.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { EventStore } from "./event-store.ts";
 
@@ -11,7 +12,8 @@ afterAll(() => t.close());
 
 test("a factory fact for every human with no users still writes its row and no inbox items", async () => {
   const store = new EventStore(t.db);
-  const { row, userIds } = await store.createHumanMessage({
+  const inbox = new InboxStore({ db: t.db, store });
+  const { row, userIds } = await inbox.createHumanMessage({
     kind: "system",
     notice: "agent_errored",
     subjectCredentialId: "c1",

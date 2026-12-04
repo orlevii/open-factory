@@ -44,6 +44,7 @@ import { CodexDeviceLogin } from "./harnesses/codex/sign-in/device-login.ts";
 import { readAuthFile } from "./harnesses/codex/sign-in/read-auth.ts";
 import { buildHarnessRegistry } from "./harnesses/index.ts";
 import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./harnesses/types.ts";
+import { InboxStore } from "./inbox/inbox-store.ts";
 import { KitIndex } from "./kits/kit-index.ts";
 import { LibraryIndex } from "./library/library-index.ts";
 import { LibrarySweep, skillDirsInUse } from "./library/library-sweep.ts";
@@ -146,6 +147,7 @@ declare module "fastify" {
     /** Delivers Web Push messages (the push routes' Send a test uses it directly). */
     pushSender: PushSender;
     store: EventStore;
+    inbox: InboxStore;
     chat: ChatStore;
     vault: Vault;
     workspace: Workspace;
@@ -280,6 +282,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("factorySettings", settings);
 
   const store = new EventStore(deps.db);
+  const inbox = new InboxStore({ db: deps.db, store });
   const bus = new EventBus();
   const vault = new Vault(config.secretKey);
   // I5 §5.3: the Library validates profiles and resolves every start's skills. It reads the profile side through a
@@ -385,6 +388,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const handoffs = new HandoffService({
     db: deps.db,
     store,
+    inbox,
     bus,
     browserOn,
     tasks: taskStore,
@@ -461,6 +465,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const loopGuard = new LoopGuard({
     settings,
     store,
+    inbox,
     bus,
     runtimes,
     log: app.log,
@@ -470,6 +475,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const router = new Router({
     db: deps.db,
     store,
+    inbox,
     runtimes,
     bus,
     log: app.log,
@@ -646,6 +652,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("workspaceLock", lock);
   app.decorate("workspace", workspace);
   app.decorate("store", store);
+  app.decorate("inbox", inbox);
   app.decorate("chat", new ChatStore(deps.db));
   app.decorate("bus", bus);
   const presence = new Presence(() => Date.now());
@@ -656,7 +663,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("pushSender", pushSender);
   const push = new PushService({
     db: deps.db,
-    store,
+    inbox,
     agents,
     bus,
     presence,
@@ -699,6 +706,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const tasks = new TaskService({
     db: deps.db,
     store,
+    inbox,
     tasks: taskStore,
     router,
     runtimes,
@@ -732,7 +740,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const uploadSweep = new UploadSweep({ uploads, log: app.log, now: clock });
   const expiryCheck = new ExpiryCheck({
     db: deps.db,
-    store,
+    inbox,
     bus,
     zone: config.factoryTimezone,
     now: clock,

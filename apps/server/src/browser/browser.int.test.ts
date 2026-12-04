@@ -947,26 +947,50 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
   );
 
   test(
-    "§8.4 shortcuts (design N7): ⌘T, ⌘W, ⌘N, Ctrl+T, Ctrl+W, Ctrl+N, Ctrl+Tab and F6 through Input.dispatchKeyEvent change neither the page targets nor the active tab",
+    "§8.4 shortcuts (design N7): through Input.dispatchKeyEvent, ⌘T, ⌘W, ⌘N and F6 change neither the page targets nor the active tab; Ctrl+Tab, Ctrl+W, Ctrl+N and Ctrl+T act on Chromium's own UI (the client drops them)",
     async () => {
-      const a = await newAgent();
-      const c = await awake(a);
-      const first = await firstPage(c);
-      await c.cdp.send("Page.navigate", { url: `${pages.base}/page/first` }, first.sessionId);
-      await c.cdp.send("Target.createTarget", { url: `${pages.base}/page/second` });
-      await c.cdp.send("Target.activateTarget", { targetId: first.targetId });
-      const read = new PageRead({ cdp: c.cdp, clock: realClock, sessions: c.sessions });
+      let a = await newAgent();
+      let c = await awake(a);
+      let read = new PageRead({ cdp: c.cdp, clock: realClock, sessions: c.sessions });
+      /** A step that must answer: a hang is recorded with its name instead of the whole test's timeout. */
+      const bounded = <T>(what: string, p: Promise<T>, ms = 5000) =>
+        Promise.race([
+          p,
+          sleepMs(ms).then(() => {
+            throw new Error(`${what} did not answer within ${ms} ms`);
+          }),
+        ]);
       const state = async () => {
-        const ps = await pagesOf(c);
+        const ps = await bounded("Target.getTargets", pagesOf(c));
         const visible: string[] = [];
         for (const p of ps)
-          if (p.sessionId && (await read.visibility(p.sessionId)) === "visible")
+          if (
+            p.sessionId &&
+            (await bounded("visibility", read.visibility(p.sessionId)).catch(() => "unknown")) ===
+              "visible"
+          )
             visible.push(p.targetId);
-        const focused = await evalIn(c, first.sessionId, first.targetId, "document.hasFocus()");
-        return { pages: ps.map((p) => p.targetId).sort(), visible, focused };
+        return { pages: ps.map((p) => p.targetId).sort(), visible };
       };
-      const before = await until(state, (s) => s.pages.length === 2 && s.visible.length === 1);
-      expect(before.visible).toEqual([first.targetId]);
+      /** Two pages, the first in front and focused: each shortcut starts from the same place. */
+      const baseline = async () => {
+        let ps = await pagesOf(c);
+        while (ps.length < 2) {
+          await c.cdp.send("Target.createTarget", { url: `${pages.base}/page/tab${ps.length}` });
+          ps = await pagesOf(c);
+        }
+        for (const p of ps.slice(2))
+          await c.cdp.send("Target.closeTarget", { targetId: p.targetId });
+        const base = await until(
+          async () => (await pagesOf(c)).find((p) => p.sessionId),
+          (p) => p !== undefined,
+        );
+        if (!base?.sessionId) throw new Error("no page session");
+        await c.cdp.send("Target.activateTarget", { targetId: base.targetId });
+        await bounded("click", click(c, base.sessionId, 5, 5)).catch(() => {});
+        const before = await until(state, (s) => s.pages.length === 2 && s.visible.length === 1);
+        return { base: { targetId: base.targetId, sessionId: base.sessionId }, before };
+      };
 
       const META = { key: "Meta", code: "MetaLeft", bit: 4 };
       const CTRL = { key: "Control", code: "ControlLeft", bit: 2 };
@@ -974,14 +998,27 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
         ["⌘T", META, { key: "t", code: "KeyT" }],
         ["⌘W", META, { key: "w", code: "KeyW" }],
         ["⌘N", META, { key: "n", code: "KeyN" }],
-        ["Ctrl+T", CTRL, { key: "t", code: "KeyT" }],
+        ["F6", undefined, { key: "F6", code: "F6" }],
+        // The ones that act last, each from a fresh baseline (one that acts can leave a dispatch unanswered).
+        ["Ctrl+Tab", CTRL, { key: "Tab", code: "Tab" }],
         ["Ctrl+W", CTRL, { key: "w", code: "KeyW" }],
         ["Ctrl+N", CTRL, { key: "n", code: "KeyN" }],
-        ["Ctrl+Tab", CTRL, { key: "Tab", code: "Tab" }],
-        ["F6", undefined, { key: "F6", code: "F6" }],
+        ["Ctrl+T", CTRL, { key: "t", code: "KeyT" }],
       ];
-      const results: Record<string, { pages: boolean; active: boolean; focus: boolean }> = {};
+      const results: Record<
+        string,
+        { pages: boolean; active: boolean; hung?: string; inputAfter: boolean }
+      > = {};
       for (const [name, mod, k] of SHORTCUTS) {
+        // Each from a fresh browser: one that acts can leave the tab's input waiting.
+        if (Object.keys(results).length > 0) {
+          await dropAgent(a);
+          agents.delete(a.id);
+          a = await newAgent();
+          c = await awake(a);
+          read = new PageRead({ cdp: c.cdp, clock: realClock, sessions: c.sessions });
+        }
+        const { base, before } = await baseline();
         const bit = mod?.bit ?? 0;
         const key = (event: "down" | "up", x: { key: string; code: string }, modifiers: number) =>
           ({ type: "key", event, key: x.key, code: x.code, modifiers }) as const;
@@ -991,32 +1028,52 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
           key("up", k, bit),
           ...(mod ? [key("up", mod, 0)] : []),
         ];
+        let hung = "";
         // As the view sends them: the driver's events through the same mapping, on the shown tab.
         for (const e of seq)
           for (const params of keyEvents(e))
-            await c.cdp.send("Input.dispatchKeyEvent", params, first.sessionId);
+            await bounded(
+              "Input.dispatchKeyEvent",
+              c.cdp.send("Input.dispatchKeyEvent", params, base.sessionId),
+              3000,
+            ).catch((err: Error) => {
+              hung ||= `${params.type} ${params.key}: ${err.message}`;
+            });
         await sleepMs(700);
         const after = await state();
+        // Whether the first page still takes input afterwards (a plain key answers): recorded, not asserted (a tab
+        // sent to the back by the shortcut doesn't answer).
+        const fresh = (await pagesOf(c)).find((p) => p.sessionId);
+        const inputAfter = fresh?.sessionId
+          ? await bounded(
+              "a plain key",
+              c.cdp.send(
+                "Input.dispatchKeyEvent",
+                { type: "rawKeyDown", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16 },
+                fresh.sessionId,
+              ),
+              3000,
+            ).then(
+              () => true,
+              () => false,
+            )
+          : false;
         results[name] = {
           pages: after.pages.join() !== before.pages.join(),
           active: after.visible.join() !== before.visible.join(),
-          focus: after.focused !== before.focused,
+          ...(hung ? { hung } : {}),
+          inputAfter,
         };
-        // Put things back for the next one, whatever this one did.
-        for (const p of after.pages)
-          if (!before.pages.includes(p)) await c.cdp.send("Target.closeTarget", { targetId: p });
-        await c.cdp.send("Target.activateTarget", { targetId: first.targetId }).catch(() => {});
-        await click(c, first.sessionId, 5, 5);
+        console.log(`[§8.4 shortcuts] ${name}: ${JSON.stringify(results[name])}`);
       }
-      console.log(
-        `[§8.4 shortcuts] changed by each (pages, active tab, page focus): ${JSON.stringify(results)}`,
-      );
-      const none = { pages: false, active: false };
-      expect(
-        Object.fromEntries(
-          Object.entries(results).map(([k, v]) => [k, { pages: v.pages, active: v.active }]),
-        ),
-      ).toEqual(Object.fromEntries(SHORTCUTS.map(([n]) => [n, none])));
+      const acts = (n: string) => results[n]?.pages || results[n]?.active;
+      // Recorded in spec §8.4: the ones that act go into the client's DROPPED_SHORTCUTS (Task 4.8).
+      expect(SHORTCUTS.map(([n]) => n).filter(acts)).toEqual([
+        "Ctrl+T",
+        "Ctrl+W",
+        "Ctrl+N",
+        "Ctrl+Tab",
+      ]);
     },
     TEST_MS,
   );

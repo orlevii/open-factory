@@ -14,10 +14,16 @@ on:
       prefix:
         type: string
         required: true
-      # The moving tag of main builds: latest for base, browser for browser.
+      # The moving tag of main builds: latest for base, browser for the browser tag of base.
       latest:
         type: string
         required: true
+      # The image repository to tag. Its git tags are <name>-vX.Y.Z (base-v..., browser-v...),
+      # where <name> is the last path segment, and give :X.Y.Z and :X.Y.
+      image:
+        type: string
+        required: false
+        default: ghcr.io/orlevii/open-factory/base
     outputs:
       digest:
         description: The pushed manifest list's digest (sha256:...)
@@ -26,7 +32,7 @@ on:
 # No permissions block, as in base-image-build.yml: the caller's job grants packages: write.
 
 env:
-  IMAGE: ghcr.io/orlevii/open-factory/base
+  IMAGE: ${{ inputs.image }}
 
 jobs:
   merge:
@@ -75,6 +81,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
+      # The git tag prefix is the image's own name (base-v1.2.3 for .../base, browser-v1.2.3 for
+      # .../browser), so one image's tags never produce another's version tags.
+      - name: Image name
+        id: name
+        run: echo "name=${IMAGE##*/}" >> "$GITHUB_OUTPUT"
+
       - name: Compute tags
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -84,8 +96,8 @@ jobs:
           tags: |
             type=raw,value=${{ inputs.latest }},enable=${{ github.ref == 'refs/heads/main' }}
             type=sha,prefix=${{ inputs.prefix }}sha-,format=short,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-            type=match,prefix=${{ inputs.prefix }},pattern=base-v(\d+\.\d+\.\d+),group=1
-            type=match,prefix=${{ inputs.prefix }},pattern=base-v(\d+\.\d+)\.\d+,group=1
+            type=match,prefix=${{ inputs.prefix }},pattern=${{ steps.name.outputs.name }}-v(\d+\.\d+\.\d+),group=1
+            type=match,prefix=${{ inputs.prefix }},pattern=${{ steps.name.outputs.name }}-v(\d+\.\d+)\.\d+,group=1
 
       # The manifest list is read back from the first tag and must hold exactly the two tested
       # digests; its digest is this merge's output.

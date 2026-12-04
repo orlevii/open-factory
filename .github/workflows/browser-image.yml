@@ -1,0 +1,71 @@
+name: Browser image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - images/browser/**
+      - .github/workflows/browser-image.yml
+      - .github/workflows/browser-image-build.yml
+      - .github/workflows/base-image-merge.yml
+    # Only semver image tags; a non-matching browser-v* tag never starts a publish with no tags.
+    # (Path filters are not evaluated for tag pushes.)
+    tags:
+      - "browser-v[0-9]+.[0-9]+.[0-9]+"
+  pull_request:
+    paths:
+      - images/browser/**
+      - .github/workflows/browser-image.yml
+      - .github/workflows/browser-image-build.yml
+      - .github/workflows/base-image-merge.yml
+  schedule:
+    # Weekly no-cache rebuild: new Debian packages and Chromium security updates.
+    - cron: "43 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Publish condition:
+#   github.event_name != 'pull_request' &&
+#   (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/browser-v'))
+jobs:
+  build-test:
+    if: ${{ !(github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/browser-v'))) }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/browser-image-build.yml
+    with:
+      push: false
+      write_cache: false
+      no_cache: false
+
+  build-publish:
+    name: build-publish
+    if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/browser-v')) }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/browser-image-build.yml
+    with:
+      push: true
+      write_cache: ${{ github.ref == 'refs/heads/main' }}
+      no_cache: ${{ github.event_name == 'schedule' }}
+
+  # browser: latest, sha-<short>, X.Y.Z, X.Y.
+  merge:
+    name: merge
+    needs: [build-publish]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/base-image-merge.yml
+    with:
+      target: browser
+      image: ghcr.io/orlevii/open-factory/browser
+      prefix: ""
+      latest: latest

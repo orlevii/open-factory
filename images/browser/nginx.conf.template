@@ -1,0 +1,42 @@
+# The CDP forwarder (spec §6.3). launch.sh replaces __TOKEN__ and writes /tmp/nginx.conf.
+# nginx backgrounds itself (no "daemon off"); everything writable lives under /tmp.
+pid /tmp/nginx.pid;
+error_log /tmp/nginx-error.log warn;
+worker_processes 1;
+
+events {
+    worker_connections 256;
+}
+
+http {
+    access_log off;
+    client_body_temp_path /tmp/nginx-body;
+    proxy_temp_path /tmp/nginx-proxy;
+    fastcgi_temp_path /tmp/nginx-fastcgi;
+    uwsgi_temp_path /tmp/nginx-uwsgi;
+    scgi_temp_path /tmp/nginx-scgi;
+
+    map $http_upgrade $conn {
+        default upgrade;
+        ""      close;
+    }
+
+    server {
+        listen 0.0.0.0:9410;
+
+        if ($http_authorization != "Bearer __TOKEN__") {
+            return 401;
+        }
+
+        location / {
+            proxy_pass http://127.0.0.1:9222;
+            proxy_http_version 1.1;
+            proxy_set_header Host 127.0.0.1:9222;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $conn;
+            proxy_set_header Authorization "";
+            proxy_read_timeout 1d;
+            proxy_send_timeout 1d;
+        }
+    }
+}

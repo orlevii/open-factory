@@ -15,6 +15,7 @@ import { AgentDetails } from "@/features/session/agent-details";
 import { type StopCrons, useStopCrons } from "@/features/session/stop-crons";
 import { harnessesQueryOptions } from "@/features/settings/api";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
+import { sessionQueryOptions } from "@/lib/session";
 import { harnessesBothBody } from "@/test/agent-screens-fixtures";
 import { json, mockApi, validQuery } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
@@ -861,14 +862,24 @@ test.each([
   },
 );
 
-test("Runtime: the Browser setting off reads Off, linking to the configuration's Browser section", async () => {
-  setup({ agent: agentSummary({ handle: "ana", browser: null }) });
+test("Runtime: the Browser setting off reads Off, linking a person to the configuration's Browser section", async () => {
+  setup({
+    agent: agentSummary({ handle: "ana", browser: null }),
+    seed: (qc) => qc.setQueryData(sessionQueryOptions.queryKey, { user: { ref: "h_or" } } as never),
+  });
   const rt = within(await section("Runtime"));
   expect(rt.getByText("Browser").tagName).toBe("DT");
   expect(rt.getByRole("link", { name: "Off" })).toHaveAttribute(
     "href",
     `/agents/${refFor("ana")}/config?section=browser`,
   );
+});
+
+test("Runtime: for an agent viewer, the Browser setting off reads Off as plain text", async () => {
+  setup({ agent: agentSummary({ handle: "ana", browser: null }) });
+  const rt = within(await section("Runtime"));
+  expect(rt.getByText("Off").tagName).toBe("DD");
+  expect(rt.queryByRole("link", { name: "Off" })).toBeNull();
 });
 
 test("Runtime: a terminated agent has no Browser row", async () => {

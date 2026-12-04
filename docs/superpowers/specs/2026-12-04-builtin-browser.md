@@ -862,7 +862,7 @@ Tests check typed and pasted text appear in no event, log line or queue row, as 
   - "If agent-browser says 423 Locked, a person has your browser: end your turn; you'll be woken when they hand it back."
   - "If it says 504 Gateway Timeout, your browser is starting (the first start can take a minute while it downloads): try again in a minute."
   - "If it says 502 Bad Gateway, your browser couldn't start: a notice tells you why. Tell your human; don't retry in a loop."
-  - "When you need a human at the browser (a login, 2FA, a checkbox that won't take your click), call `request_handoff` and end your turn."
+  - "When you need a human at the browser (a sign-in, 2FA, a checkbox that won't take your click), call `request_handoff` and end your turn."
 
   The `register_viewport` line is removed, and the `request_handoff` line moves under the setting.
 

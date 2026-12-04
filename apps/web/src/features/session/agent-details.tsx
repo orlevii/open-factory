@@ -39,6 +39,7 @@ import { agentsUsageQuery } from "@/features/usage/api";
 import { formatCostTotal } from "@/features/usage/format";
 import { MOBILE, useMedia, WIDE, XWIDE } from "@/lib/breakpoints";
 import { usePref } from "@/lib/prefs";
+import { useViewerIsHuman } from "@/lib/session";
 import { useShortcut } from "@/lib/shortcuts";
 import { isTerminated } from "../agents/is-terminated";
 import { LocalFullAccessBadge, useLocalRiskLabel } from "../agents/local-risk";
@@ -560,9 +561,10 @@ const BROWSER_WORD: Record<BrowserState, string> = {
 
 /**
  * The Browser row (browser spec §8.3, P8): while the setting is on, the state links to the Browser view; "Off" links
- * to the configuration's Browser section. Not in the header (P8).
+ * to the configuration's Browser section for a human viewer (plain text for an agent). Not in the header (P8).
  */
 function BrowserRow({ agent }: { agent: AgentSummary }) {
+  const human = useViewerIsHuman();
   return (
     <>
       <dt className="text-muted-foreground">Browser</dt>
@@ -571,6 +573,9 @@ function BrowserRow({ agent }: { agent: AgentSummary }) {
           <Link to="/agents/$ref/browser" params={{ ref: agent.ref }} className={LINK_CLASS}>
             {BROWSER_WORD[agent.browser.state]}
           </Link>
+        ) : !human ? (
+          // The setting is for humans (browser spec §8.7): an agent viewer gets no way to it.
+          "Off"
         ) : (
           <Link
             to="/agents/$ref/config"

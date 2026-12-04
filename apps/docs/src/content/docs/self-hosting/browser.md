@@ -33,7 +33,7 @@ Open the agent's page and switch to the Browser view. Everyone signed in can wat
 - **Take over** pauses the agent: its open turn is interrupted and anything sent to it is held. You then drive the browser with mouse and keyboard.
 - **Stop and take over** appears when the agent has background tasks running. Takeover is refused while they run. This button stops them, and they can't be restarted. The agent is told you stopped them.
 - Everyone watching sees whatever the page shows while you type, so a password you type is hidden only if the page masks it.
-- **Hand back** ends the takeover. You can add a note ("logged in"), which the agent reads when it wakes. Held messages follow it.
+- **Hand back** ends the takeover. You can add a note ("signed in"), which the agent reads when it wakes. Held messages follow it.
 - The takeover also ends by itself after 10 minutes without input, or when the driver's connection has been gone for 2 minutes. The agent is told which.
 - If the factory restarts during a takeover, the takeover ends and the agent is told.
 

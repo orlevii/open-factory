@@ -56,7 +56,7 @@ export function requestHandoffTool(d: RequestHandoffDeps): ToolRegistration {
         "request_handoff",
         {
           description:
-            "Ask a person to take over your browser when you need a human there (a login, a 2FA code, a CAPTCHA). They get an Inbox item; when they hand back, you're woken with their note. After calling this, end your turn and don't use the browser until you're woken.",
+            "Ask a person to take over your browser when you need a human there (a sign-in, a 2FA code, a CAPTCHA). They get an Inbox item; when they hand back, you're woken with their note. After calling this, end your turn and don't use the browser until you're woken.",
           inputSchema: requestHandoffSchema,
         },
         async (args: z.infer<typeof requestHandoffSchema>, tctx: ToolContext) => {

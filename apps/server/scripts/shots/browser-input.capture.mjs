@@ -221,21 +221,25 @@ const focusFrame = async (page) => {
   await page.waitForTimeout(300);
 };
 
-// --- Inbox handoff requests (viewport spec §6, browser spec §8.9), seeded as request_handoff writes them ---
+// --- Inbox handoff requests (viewport spec §6, browser spec §8.9), seeded exactly as request_handoff writes them ---
+// (HandoffService.request → EventStore.createHumanMessage): one `system` message from the agent about itself, to the
+// person, delivered when written, and its `message` inbox item. A same-person update (`updateIn`) rewrites the body,
+// re-dates the item and leaves the message's own times; an expiry (`expireDue`) marks the item read as it resolves.
+// A `system` row reads as "Factory about @agent", whatever its from_id.
 const AT = (t) => `'2026-12-04T${t}:00Z'::timestamptz`;
 const handoff = (id, agent, reason, createdAt, extra = {}) => [
-  `insert into handoff_requests (id, agent_id, user_id, reason, created_at, updated_at, resolved_at, resolution)
+  `insert into handoff_requests (id, agent_id, user_id, reason, created_at, updated_at, resolved_at, resolved_by, resolution)
    select '${id}', a.id, u.id, '${reason.replaceAll("'", "''")}', ${createdAt}, ${extra.updatedAt ?? "null"},
-     ${extra.resolvedAt ?? "null"}, ${extra.resolution ? `'${extra.resolution}'` : "null"}
+     ${extra.resolvedAt ?? "null"}, null, ${extra.resolution ? `'${extra.resolution}'` : "null"}
    from principals a, principals u where a.handle = '${agent}' and u.handle = 'dana'`,
-  `insert into messages (id, kind, notice, from_id, subject_agent_id, to_id, handoff_request_id, body, state, created_at, delivered_at)
-   select 'msg-${id}', 'system', 'handoff_requested', a.id, a.id, u.id, '${id}',
-     '<@' || a.ref || '> asked you to take over its browser.', 'delivered',
-     ${extra.itemAt ?? createdAt}, ${extra.itemAt ?? createdAt}
+  `insert into messages (id, kind, notice, from_id, subject_agent_id, to_id, to_all_humans, handoff_request_id, body,
+     urgent, state, created_at, delivered_at)
+   select 'msg-${id}', 'system', 'handoff_requested', a.id, a.id, u.id, false, '${id}',
+     '<@' || a.ref || '> asked you to take over its browser.', false, 'delivered', ${createdAt}, ${createdAt}
    from principals a, principals u where a.handle = '${agent}' and u.handle = 'dana'`,
   `update handoff_requests set message_id = 'msg-${id}' where id = '${id}'`,
   `insert into inbox_items (id, user_id, kind, message_id, created_at, read_at)
-   select 'item-${id}', u.id, 'message', 'msg-${id}', ${extra.itemAt ?? createdAt}, ${extra.readAt ?? "null"}
+   select 'item-${id}', u.id, 'message', 'msg-${id}', ${extra.updatedAt ?? createdAt}, ${extra.resolvedAt ?? "null"}
    from principals u where u.handle = 'dana'`,
 ];
 
@@ -265,18 +269,14 @@ export default {
         "courier",
         "The code expired before anyone took over. Please sign in to the carrier portal again and type the new SMS code.",
         AT("09:10"),
-        { updatedAt: AT("09:55"), itemAt: AT("09:55") },
+        { updatedAt: AT("09:55") },
       ),
       ...handoff(
         "ho-expired",
         "ledger",
         "Tick the 'I'm not a robot' box on the bank's export page.",
         "'2026-12-03T08:30:00Z'::timestamptz",
-        {
-          resolvedAt: AT("08:30"),
-          resolution: "expired",
-          readAt: AT("09:00"),
-        },
+        { resolvedAt: AT("08:30"), resolution: "expired" },
       ),
     ])
       await s.sql(q);
@@ -403,6 +403,6 @@ export default {
     // --- the Inbox handoff pane (§8.9, A12) ---
     inboxShot("inbox-handoff-open", "ho-open", "Open since"),
     inboxShot("inbox-handoff-updated", "ho-updated", "Updated ·"),
-    inboxShot("inbox-handoff-expired", "ho-expired", "Expired ·"),
+    inboxShot("inbox-handoff-expired", "ho-expired", "Expired today ·"),
   ],
 };

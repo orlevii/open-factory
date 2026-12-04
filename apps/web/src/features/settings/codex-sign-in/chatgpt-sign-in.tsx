@@ -1,5 +1,5 @@
 import type { CodexAttemptView } from "@open-factory/shared";
-import { CircleAlert, Copy, TriangleAlert } from "lucide-react";
+import { CircleAlert, Copy } from "lucide-react";
 import { createContext, type ReactNode, use, useEffect, useId } from "react";
 import { CopyFailed, CopyIcon, useCopy } from "@/components/copy-feedback";
 import { Button } from "@/components/ui/button";
@@ -33,16 +33,6 @@ function useSignInCtx(): CodexSignIn {
   const s = use(Ctx);
   if (!s) throw new Error("ChatgptSignIn parts render inside <ChatgptSignIn>.");
   return s;
-}
-
-/** The untested badge (DESIGN.md, version-pin style): the warning icon plus the words, never colour alone. */
-export function UntestedBadge() {
-  return (
-    <span className="inline-flex items-center gap-1 text-[0.8125rem] leading-[1.125rem]">
-      <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
-      Untested · beta
-    </span>
-  );
 }
 
 type Part = "before" | "waiting" | "done";

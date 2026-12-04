@@ -422,7 +422,7 @@ it("with one installed harness the harness is a read-only line, not a radiogroup
   expect(within(dialog).getByText("Recommended for large fleets")).toBeInTheDocument();
 });
 
-it("Codex offers Sign in with ChatGPT after API key, with the Untested · beta badge and no footer primary", async () => {
+it("Codex offers Sign in with ChatGPT first and preselected, then API key, with no footer primary", async () => {
   routes["GET /api/codex-sign-in"] = () => ok({ available: true, attempt: null });
   const { dialog } = renderSheet({ harnesses: ["codex"] });
   const method = await within(dialog).findByRole("radio", { name: /Sign in with ChatGPT/ });
@@ -430,22 +430,16 @@ it("Codex offers Sign in with ChatGPT after API key, with the Untested · beta b
     within(dialog)
       .getAllByRole("radio")
       .map((r) => r.id),
-  ).toEqual(["credential-method-api_key", "credential-method-chatgpt"]);
-  // The badge and its help sit on the Method entry itself, before it is chosen.
-  expect(within(dialog).getAllByText("Untested · beta")).toHaveLength(1);
+  ).toEqual(["credential-method-chatgpt", "credential-method-api_key"]);
+  // The help sits on the Method entry itself, and nothing calls the sign-in untested.
   expect(
-    within(dialog).getByText(/Device sign-in is a ChatGPT beta: enable it in ChatGPT's security/),
+    within(dialog).getByText(
+      "Device sign-in is a ChatGPT beta: enable it in ChatGPT's security settings first.",
+    ),
   ).toBeInTheDocument();
-  expect(method.closest("label")).toHaveTextContent("Untested · beta");
-  expect(
-    within(dialog)
-      .queryByRole("radio", { name: /Paste an API key|API key/ })
-      ?.closest("label"),
-  ).not.toHaveTextContent("Untested");
-  await userEvent.click(method);
+  expect(within(dialog).queryByText(/untested/i)).toBeNull();
+  expect(method).toBeChecked();
   expect(await within(dialog).findByRole("button", { name: "Start sign-in" })).toBeVisible();
-  // Chosen: the panel does not repeat the badge.
-  expect(within(dialog).getAllByText("Untested · beta")).toHaveLength(1);
   expect(primary(dialog)).toBeNull();
 });
 

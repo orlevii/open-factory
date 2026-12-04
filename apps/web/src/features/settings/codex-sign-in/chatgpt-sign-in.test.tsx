@@ -78,7 +78,7 @@ function renderPanel(props: Partial<Parameters<typeof ChatgptSignIn>[0]> = {}) {
 const start = () => fireEvent.click(screen.getByRole("button", { name: "Start sign-in" }));
 
 describe("ChatgptSignIn", () => {
-  it("before starting, the beta notes are shown (the Untested · beta badge lives on the Method option only) and the button reads Start sign-in", () => {
+  it("before starting, the beta notes are shown and the button reads Start sign-in", () => {
     renderPanel();
     expect(
       screen.getByText(
@@ -86,7 +86,6 @@ describe("ChatgptSignIn", () => {
       ),
     ).toBeVisible();
     expect(screen.queryByText(/API keys are recommended/)).toBeNull();
-    expect(screen.queryByText("Untested · beta")).toBeNull();
     expect(screen.getByRole("button", { name: "Start sign-in" })).toBeVisible();
     expect(count(START)).toBe(0);
   });

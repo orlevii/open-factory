@@ -110,6 +110,15 @@ test("?section=browser (the Browser view's Open configuration) arrives at the Br
   expect(within(nav()).getByRole("button", { name: "Browser" })).toHaveAttribute("aria-current");
 });
 
+test("?section=browser scrolls to the section again after the router's scroll reset", async () => {
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  await open("?section=browser");
+  const centred = () =>
+    scroll.mock.calls.filter(([o]) => (o as ScrollIntoViewOptions)?.block === "center");
+  await waitFor(() => expect(centred().length).toBeGreaterThanOrEqual(2));
+  scroll.mockRestore();
+});
+
 test("an unknown ?section= is ignored", async () => {
   await open("?section=bogus");
   expect(document.querySelector("[data-arrived]")).toBeNull();

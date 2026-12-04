@@ -142,6 +142,10 @@ export function normalizeBrowserUrl(input: string): { ok: true; url: string } | 
   if (t === "") return { ok: false };
   // `host:port` has a colon too, so a scheme is letters then `:` and not followed by a port number.
   const hasScheme = /^[A-Za-z][A-Za-z0-9+.-]*:(?!\d+(?:[/?#]|$))/.test(t);
+  // Chromium's parser turns spaces in a host into %20 where Node's refuses them: judge the raw authority instead.
+  const rawAuthority =
+    (/^[A-Za-z][A-Za-z0-9+.-]*:\/\/(.*)$/s.exec(t)?.[1] ?? t).split(/[/?#]/, 1)[0] ?? "";
+  if (/[\s%]/.test(rawAuthority.slice(rawAuthority.lastIndexOf("@") + 1))) return { ok: false };
   let u: URL;
   try {
     u = new URL(hasScheme ? t : `https://${t}`);
@@ -151,7 +155,7 @@ export function normalizeBrowserUrl(input: string): { ok: true; url: string } | 
   if (
     (u.protocol !== "http:" && u.protocol !== "https:") ||
     u.hostname === "" ||
-    /\s/.test(u.hostname)
+    /[\s%]/.test(u.hostname)
   )
     return { ok: false };
   // A phrase with spaces (`cats near me`) becomes a host with spaces, which `URL` refuses above; a lone word is a host.

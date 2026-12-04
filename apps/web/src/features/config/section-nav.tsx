@@ -53,6 +53,17 @@ export function useSectionJump(initial: SectionId | undefined) {
     jump(initial, true);
     setArrivedId(initial);
     start();
+    // The router resets the window scroll to the top after this effect; scroll again once that has settled.
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() =>
+        document.getElementById(initial)?.scrollIntoView({ block: "center" }),
+      );
+    });
+    return () => {
+      cancelAnimationFrame(outer);
+      cancelAnimationFrame(inner);
+    };
   }, [initial, jump, start]);
   return {
     selected,

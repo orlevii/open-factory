@@ -46,7 +46,7 @@ function TabLabel({ tab }: { tab: ViewportTab }) {
   const title = visibleControls(tab.title).trim();
   const host = hostOf(tab.url);
   return (
-    <span className="min-w-0 flex-1 truncate">
+    <span dir="auto" className="min-w-0 flex-1 truncate">
       {title ? (
         <Isolated>{title}</Isolated>
       ) : host ? (
@@ -412,7 +412,7 @@ function DrawerTabList({ onPicked }: { onPicked(): void }) {
         const current = t.id === state.tabs?.active;
         const host = hostOf(t.url);
         return (
-          <li key={t.id} className="flex min-h-11 items-center gap-1">
+          <li key={t.id} className="flex min-h-11 min-w-0 items-center gap-1">
             <button
               type="button"
               aria-current={current ? "true" : undefined}

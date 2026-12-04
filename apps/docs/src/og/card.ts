@@ -16,7 +16,6 @@ export const DEFAULT_ALT = "Open Factory: a team of AI agents that talk to each 
 
 const GROUND = "#F1F6FF";
 const INK = "#061431";
-const BAND = "#122D62";
 const MUTED = "#4D5B75";
 
 const SECTIONS: Record<string, string> = {
@@ -146,18 +145,6 @@ export function cardTree(title: string, meta: string): Node {
       ]),
     ],
   );
-  const bar = el(
-    "div",
-    {
-      position: "absolute",
-      left: 0,
-      bottom: 0,
-      width: CARD_WIDTH,
-      height: 6,
-      backgroundColor: BAND,
-    },
-    "",
-  );
   return el(
     "div",
     {
@@ -167,7 +154,7 @@ export function cardTree(title: string, meta: string): Node {
       height: CARD_HEIGHT,
       backgroundColor: GROUND,
     },
-    [inner, bar],
+    [inner],
   );
 }
 

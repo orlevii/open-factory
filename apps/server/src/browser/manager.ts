@@ -2,12 +2,12 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { BrowserConfig } from "@open-factory/shared";
 import type { FastifyBaseLogger } from "fastify";
-import { WebSocket } from "ws";
 import type { Config } from "../config.ts";
 import type { ContainerInfo, DockerClient } from "../runtime/docker/client.ts";
 import { LABEL_SPEC_HASH } from "../runtime/docker/containers.ts";
 import type { SessionClock } from "../viewports/sessions.ts";
 import { browserProfileDir, browserRunDir } from "../workspace/paths.ts";
+import { BrowserController } from "./controller.ts";
 import { readForwarderToken, writeForwarderToken } from "./forwarder-token.ts";
 import {
   BROWSER_NETWORK,
@@ -44,19 +44,10 @@ export interface BrowserHolds {
 }
 export type BrowserChange = { state: BrowserState; pulling?: true; reason?: Unsupported };
 
-/** The manager's handle on an attached controller. Task 2.5's `BrowserController` satisfies it. */
-export interface BrowserControllerHandle {
-  /** `Browser.close` over the controller's connection. */
-  close(): Promise<void>;
-  /** The connection ended without `close()` (a crash, say). */
-  onDrop(fn: () => void): () => void;
-  /** Ends the connection without closing the browser. */
-  dispose(): void;
-}
 export type AttachController = (
   e: BrowserEndpoint,
   o: { downloadsDir: string; log: FastifyBaseLogger },
-) => Promise<BrowserControllerHandle>;
+) => Promise<BrowserController>;
 
 export type BrowserStartErrorCode =
   | "unsupported"
@@ -78,9 +69,10 @@ const START_BOUND_MS = 4000;
 const POLL_MS = 50;
 /** A started container whose forwarder never answers is a failed start, not a start in flight forever. */
 const READY_BOUND_MS = 30_000;
-/** The controller's WebSocket handshake: a forwarder that accepts but never upgrades fails the attach. */
-const HANDSHAKE_TIMEOUT_MS = 5000;
-/** The whole attach, whatever the controller does: past it the start fails instead of pending forever. */
+/**
+ * The whole attach, whatever the controller does: past it the start fails instead of pending forever. The controller
+ * bounds its own steps too (the WebSocket handshake, 5 s, and its setup commands, 5 s).
+ */
 const ATTACH_BOUND_MS = 10_000;
 /** Spec §4.3: the graceful close waits this long for the container to exit by itself. */
 const CLOSE_WAIT_MS = 5000;
@@ -107,7 +99,7 @@ type Entry = {
   abort?: AbortController;
   endpoint?: BrowserEndpoint;
   containerId?: string;
-  controller?: BrowserControllerHandle;
+  controller?: BrowserController;
   cut: boolean;
   /** Starts, sleeps and removes run one at a time per agent, in call order. */
   chain: Promise<unknown>;
@@ -128,7 +120,7 @@ export type BrowserManagerDeps = {
   startBoundMs?: number;
   /** The environment `browserSupport` reads (`DOCKER_HOST`); defaults to `process.env`. */
   env?: NodeJS.ProcessEnv;
-  /** Attaches the controller; defaults to a minimal CDP connection until Task 2.5's controller. */
+  /** Attaches the controller; defaults to `BrowserController.attach`. */
   attach?: AttachController;
 };
 
@@ -146,7 +138,7 @@ export class BrowserManager {
   constructor(private readonly d: BrowserManagerDeps) {
     this.clock = d.clock ?? systemClock;
     this.startBoundMs = d.startBoundMs ?? START_BOUND_MS;
-    this.attach = d.attach ?? attachMinimal;
+    this.attach = d.attach ?? BrowserController.attach;
   }
 
   /**
@@ -246,7 +238,7 @@ export class BrowserManager {
     return () => this.listeners.delete(listener);
   }
 
-  controller(agentId: string): BrowserControllerHandle | undefined {
+  controller(agentId: string): BrowserController | undefined {
     return this.entries.get(agentId)?.controller;
   }
 
@@ -487,7 +479,7 @@ export class BrowserManager {
   private async attachForClose(
     agentId: string,
     containerId: string,
-  ): Promise<BrowserControllerHandle | undefined> {
+  ): Promise<BrowserController | undefined> {
     try {
       const agent = await this.d.agentOf(agentId);
       if (!agent) return undefined;
@@ -509,7 +501,7 @@ export class BrowserManager {
   private attachBounded(
     endpoint: BrowserEndpoint,
     downloadsDir: string,
-  ): Promise<BrowserControllerHandle> {
+  ): Promise<BrowserController> {
     const attaching = this.attach(endpoint, { downloadsDir, log: this.d.log });
     return new Promise((resolve, reject) => {
       let late = false;
@@ -567,47 +559,3 @@ async function versionPath(port: number, token: string): Promise<string | undefi
     return undefined;
   }
 }
-
-/** The smallest controller: one browser-level connection that can send Browser.close. Task 2.5 replaces it. */
-const attachMinimal: AttachController = (e) =>
-  new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${e.port}${e.wsPath}`, {
-      headers: { authorization: `Bearer ${e.token}` },
-      perMessageDeflate: false,
-      handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
-    });
-    const drops = new Set<() => void>();
-    let ending = false;
-    ws.once("error", reject);
-    ws.once("open", () => {
-      ws.off("error", reject);
-      ws.on("error", () => {});
-      ws.on("close", () => {
-        if (!ending) for (const fn of drops) fn();
-      });
-      resolve({
-        close: () =>
-          new Promise<void>((done) => {
-            ending = true;
-            if (ws.readyState !== WebSocket.OPEN) return done();
-            ws.on("message", (data) => {
-              try {
-                if ((JSON.parse(String(data)) as { id?: number }).id === 1) done();
-              } catch {
-                // Not JSON: not the answer to Browser.close.
-              }
-            });
-            ws.once("close", () => done());
-            ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
-          }),
-        onDrop: (fn) => {
-          drops.add(fn);
-          return () => drops.delete(fn);
-        },
-        dispose: () => {
-          ending = true;
-          ws.terminate();
-        },
-      });
-    });
-  });

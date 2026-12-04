@@ -23,6 +23,12 @@ export type FakeCdpBrowser = {
   ready: boolean;
   /** How many times `/json/version` was asked, with any token. */
   readonly versionHits: number;
+  /** How many browser WebSockets were opened (upgrades accepted). */
+  readonly connections: number;
+  /** Browser WebSockets open right now. */
+  readonly openSockets: number;
+  /** The `Sec-WebSocket-Extensions` the last browser WebSocket asked for (permessage-deflate, say). */
+  readonly lastExtensions: string | undefined;
   readonly calls: CdpCall[];
   readonly targets: Map<string, FakeTarget>;
   /** Attaches a new target to every auto-attaching connection (a page, an iframe, a worker...). */
@@ -60,6 +66,8 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
   /** Sockets that asked for browser-level auto-attach. */
   const autoAttach = new Set<WebSocket>();
   let versionHits = 0;
+  let connections = 0;
+  let lastExtensions: string | undefined;
   let sessionSeq = 0;
   let worldSeq = 0;
 
@@ -214,6 +222,8 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
+      connections++;
+      lastExtensions = req.headers["sec-websocket-extensions"];
       sockets.add(ws);
       ws.on("close", () => {
         sockets.delete(ws);
@@ -263,6 +273,15 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
     },
     get versionHits() {
       return versionHits;
+    },
+    get connections() {
+      return connections;
+    },
+    get openSockets() {
+      return sockets.size;
+    },
+    get lastExtensions() {
+      return lastExtensions;
     },
     calls,
     targets,

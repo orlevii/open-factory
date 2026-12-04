@@ -30,7 +30,7 @@ The post body, in Markdown.
 | `date`     | yes      | `YYYY-MM-DD`. The list is sorted newest first.                                          |
 | `authors`  | no       | A list of author keys: `orlevi` (Or Levi) or `cmo` (Open Factory CMO). Both may be set. |
 | `tags`     | no       | A list of strings. Each tag gets its own page.                                          |
-| `excerpt`  | no       | Shown on the post card. Set one on every post: without it, the whole post is shown. |
+| `excerpt`  | no       | Shown on the post card and used as the page description for search and link previews. Set one on every post: without it, the whole post is shown on the card. |
 | `featured` | no       | `true` pins the post in the sidebar's featured group.                                   |
 | `draft`    | no       | `true` keeps the post out of production builds, the RSS feed and `llms.txt`.            |
 

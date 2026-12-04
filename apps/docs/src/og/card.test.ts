@@ -55,3 +55,19 @@ describe("social cards", () => {
     expect(formatDate(new Date("2026-12-03T23:59:00Z"))).toBe("Dec 3, 2026");
   });
 });
+
+describe("page descriptions", () => {
+  it("uses the excerpt for posts, as plain text, and the blog description for the index", async () => {
+    const { pageDescription, pageType, BLOG_DESCRIPTION } = await import("./meta");
+    expect(
+      pageDescription("blog/my-post", "A **bold** [link](https://example.com) and `code`."),
+    ).toBe("A bold link and code.");
+    expect(pageDescription("blog/my-post")).toBeUndefined();
+    expect(pageDescription("blog")).toBe(BLOG_DESCRIPTION);
+    expect(pageDescription("concepts/agents", "ignored")).toBeUndefined();
+    expect(pageType("")).toBe("website");
+    expect(pageType("index")).toBe("website");
+    expect(pageType("blog")).toBe("website");
+    expect(pageType("blog/my-post")).toBe("article");
+  });
+});

@@ -3,6 +3,7 @@ import { defineConfig } from "astro/config";
 import starlightBlog from "starlight-blog";
 import starlightLlmsTxt from "starlight-llms-txt";
 import { authors } from "./src/authors.mjs";
+import { SITE_DESCRIPTION } from "./src/og/meta.ts";
 
 const items = (dir, slugs) => slugs.map((slug) => ({ slug: `${dir}/${slug}` }));
 
@@ -12,8 +13,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "Open Factory",
-      description:
-        "Documentation for Open Factory, a self-hosted app that runs a team of Claude Code and Codex agents.",
+      description: SITE_DESCRIPTION,
       logo: {
         light: "../../brand/horizontal-color.svg",
         dark: "../../brand/horizontal-dark.svg",

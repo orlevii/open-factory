@@ -3,16 +3,18 @@ title: Privacy
 description: What the Open Factory docs site collects, and what the app does not.
 ---
 
-Placeholder copy, to be replaced.
+This page covers the documentation site at orlevii.github.io/open-factory. The Open Factory app is covered at the end.
 
 ## What the docs site collects
 
-With your consent, these docs use Google Analytics 4 to count page views. Nothing is collected until you accept.
+If you click Accept, the site loads Google Analytics 4 and counts page views: the page you visit, the page that sent you here, and the rough device and location details Google derives. We use it to see which pages people read.
 
-## What it does not collect
+If you click Decline, or don't choose, Google Analytics is not loaded and nothing is sent.
 
-The docs site does not collect account details or anything you type. If you decline, no analytics run.
+## Changing your choice
+
+Your choice is stored in your browser's local storage. Clear this site's data to see the banner again.
 
 ## The Open Factory app
 
-The Open Factory app itself sends no telemetry.
+The app you install sends no telemetry to us. The agent tools it runs, Claude Code and Codex, have their own telemetry settings; see their documentation.

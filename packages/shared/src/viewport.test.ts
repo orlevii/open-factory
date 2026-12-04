@@ -115,6 +115,12 @@ describe("viewport server protocol", () => {
     expect(s.safeParse({ ...m, tabs: [{ ...tab, title: "t".repeat(513) }] }).success).toBe(false);
     expect(s.safeParse({ ...m, tabs: [{ ...tab, url: "u".repeat(2049) }] }).success).toBe(false);
   });
+  test("tabs: more is a positive whole count up to 1000, and refused otherwise", () => {
+    const m = { type: "tabs", tabs: [], active: null };
+    for (const more of [1, 7, 1000]) expect(s.safeParse({ ...m, more }).success).toBe(true);
+    for (const more of [0, -1, 1.5, 1001, "3", null])
+      expect(s.safeParse({ ...m, more }).success).toBe(false);
+  });
   test("browser state is a closed list with an optional pulling and reason", () => {
     for (const state of ["unsupported", "sleeping", "starting", "awake", "unreachable"])
       expect(s.safeParse({ type: "browser", state }).success).toBe(true);

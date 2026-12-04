@@ -124,6 +124,50 @@ test("while the pointer is over the row a new tab never moves the others; the or
   expect(tabNames()).toEqual(["Tab a", "Tab x", "Tab c"]);
 });
 
+test("while the row is frozen the tabs keep their widths, so a new tab never shrinks them", () => {
+  setup();
+  drive();
+  showTabs([tab("a"), tab("b")]);
+  // jsdom has no layout: each slot measures 150px wide.
+  vi.spyOn(HTMLLIElement.prototype, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ width: 150, height: 28 }),
+  );
+  fireEvent.pointerEnter(tabList());
+  showTabs([tab("a"), tab("b"), tab("c")]);
+  const flex = () =>
+    within(tabList())
+      .getAllByRole("listitem")
+      .map((li) => li.style.flex);
+  expect(flex()).toEqual(["0 0 150px", "0 0 150px", ""]);
+  // A closed tab's empty slot keeps its width too.
+  showTabs([tab("b"), tab("c")]);
+  const slots = tabList().querySelectorAll("li");
+  expect((slots[0] as HTMLElement).style.flex).toBe("0 0 150px");
+  fireEvent.pointerLeave(tabList());
+  expect(flex()).toEqual(["", ""]);
+});
+
+test("the focused tab closes: focus moves to its neighbour", () => {
+  setup();
+  drive();
+  showTabs([tab("a"), tab("b"), tab("c")], "a");
+  act(() => within(tabList()).getByRole("button", { name: "Tab b" }).focus());
+  showTabs([tab("a"), tab("c")], "a");
+  expect(within(tabList()).getByRole("button", { name: "Tab c" })).toHaveFocus();
+});
+
+test("the focus freeze can't stick: every tab gone while one had focus, the next tabs show as they are", () => {
+  setup();
+  drive();
+  showTabs([tab("a"), tab("b")], "a");
+  act(() => within(tabList()).getByRole("button", { name: "Tab a" }).focus());
+  // A browser restart: the old tabs all go (no blur on Firefox or Safari), then new ones arrive.
+  showTabs([], null);
+  showTabs([tab("x"), tab("y")], "x");
+  expect(tabNames()).toEqual(["Tab x", "Tab y"]);
+  expect(tabList().querySelectorAll("li")).toHaveLength(2);
+});
+
 test("the active marker moves at once while the row is frozen", () => {
   setup();
   showTabs([tab("a"), tab("b")], "a");
@@ -219,4 +263,34 @@ test("on a phone a viewer's tab count is text, and one tab shows no count", () =
   expect(screen.queryByRole("button", { name: "3 tabs" })).toBeNull();
   showTabs([tab("a")]);
   expect(screen.queryByText(/\d tabs?$/)).toBeNull();
+});
+
+test("on a phone the drawer ends with '+N more', and the count includes them", async () => {
+  fakeMatchMedia.install(true);
+  setup();
+  drive();
+  showTabs([tab("a"), tab("b")], "a", 7);
+  await userEvent.click(screen.getByRole("button", { name: "9 tabs" }));
+  const drawer = await screen.findByRole("dialog", { name: "Tabs" });
+  expect(within(drawer).getAllByRole("listitem").at(-1)).toHaveTextContent("+7 more");
+});
+
+test("on a phone the drawer's list is frozen while the pointer is over it", async () => {
+  fakeMatchMedia.install(true);
+  setup();
+  drive();
+  showTabs([tab("a"), tab("b")], "a");
+  await userEvent.click(screen.getByRole("button", { name: "2 tabs" }));
+  const drawer = await screen.findByRole("dialog", { name: "Tabs" });
+  const list = within(drawer).getByRole("list");
+  const rows = () =>
+    within(list)
+      .getAllByRole("button")
+      .filter((b) => !b.getAttribute("aria-label")?.startsWith("Close tab"))
+      .map((b) => b.textContent);
+  fireEvent.pointerEnter(list);
+  showTabs([tab("a"), tab("x"), tab("b")], "a");
+  expect(rows()).toEqual(["Tab aexample.com", "Tab bexample.com", "Tab xexample.com"]);
+  fireEvent.pointerLeave(list);
+  expect(rows()).toEqual(["Tab aexample.com", "Tab xexample.com", "Tab bexample.com"]);
 });

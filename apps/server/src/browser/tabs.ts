@@ -1,6 +1,7 @@
 import {
   normalizeBrowserUrl,
   VIEWPORT_TABS_MAX,
+  VIEWPORT_TABS_MORE_MAX,
   VIEWPORT_TITLE_MAX,
   VIEWPORT_URL_MAX,
 } from "@open-factory/shared";
@@ -241,7 +242,7 @@ export class Tabs {
       tabs.push({ id, url: p.url, title: p.title });
     }
     const activeSession = this.active ? this.read.sessions.pageSession(this.active) : undefined;
-    const more = this.pages.size - tabs.length;
+    const more = Math.min(this.pages.size - tabs.length, VIEWPORT_TABS_MORE_MAX);
     const state: TabsState = {
       tabs,
       active: this.active,

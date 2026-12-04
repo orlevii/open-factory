@@ -136,14 +136,20 @@ test("'cats near me' shows the error in a popover that never moves the frame, an
   setup();
   drive();
   page("https://example.com/a");
-  const before = frameBox().getBoundingClientRect();
+  const chrome = document.querySelector("[data-browser-chrome]") as HTMLElement;
+  const shape = () => [...chrome.querySelectorAll("*")].map((e) => e.tagName).join(" ");
   act(() => field().focus());
+  const before = shape();
   await userEvent.keyboard("cats near me{Enter}");
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("Type a web address (http or https)");
   expect(field()).toHaveAttribute("aria-invalid", "true");
   expect(field()).toHaveFocus();
-  expect(frameBox().getBoundingClientRect()).toEqual(before);
+  // No line is reserved or added: the popover is portalled out of the chrome bar (whose height is fixed),
+  // and the chrome holds the same elements.
+  expect(chrome.contains(alert)).toBe(false);
+  expect(frameBox().contains(alert)).toBe(false);
+  expect(shape()).toBe(before);
   expect(sent().filter((m) => m.type === "navigate")).toEqual([]);
   // The keystroke that fixes it closes it.
   await userEvent.clear(field());
@@ -165,6 +171,14 @@ test.each([
   expect(sent().filter((m) => m.type === "key")).toEqual([]);
 });
 
+test("a page that isn't http(s) shows no nameless button: the title is plain text", () => {
+  setup();
+  page("chrome-error://chromewebdata/", "This site can't be reached");
+  expect(screen.queryByRole("button")).toBeNull();
+  // The tab and the address row both show it.
+  expect(screen.getAllByText("This site can't be reached")).toHaveLength(2);
+});
+
 // --- The phone ---
 
 test("on a phone the driver taps the host to type an address, Enter is Go, Cancel goes back", async () => {
@@ -184,6 +198,20 @@ test("on a phone the driver taps the host to type an address, Enter is Go, Cance
   await userEvent.keyboard("example.org{Enter}");
   expect(sent().at(-1)).toEqual({ type: "navigate", url: "https://example.org/" });
   expect(screen.queryByRole("textbox", { name: "Address" })).toBeNull();
+});
+
+test.each([
+  ["⌘L", { metaKey: true }],
+  ["Ctrl+L", { ctrlKey: true }],
+])("on a phone %s in the frame starts the address edit, and sends no key", (_name, mods) => {
+  fakeMatchMedia.install(true);
+  setup();
+  drive();
+  page("https://example.com/a");
+  expect(frameBox()).toHaveFocus();
+  fireEvent.keyDown(frameBox(), { key: "l", code: "KeyL", ...mods });
+  expect(field()).toHaveFocus();
+  expect(sent().filter((m) => m.type === "key")).toEqual([]);
 });
 
 test("on a phone a viewer sees the host only, never a field", () => {

@@ -18,6 +18,8 @@ export const VIEWPORT_TEXT_MAX = 8;
 export const VIEWPORT_TITLE_MAX = 512;
 export const VIEWPORT_URL_MAX = 2048;
 export const VIEWPORT_TABS_MAX = 50;
+/** The most a `tabs` message's `more` counts: past it the row's "+N more" says 1000. */
+export const VIEWPORT_TABS_MORE_MAX = 1000;
 export const VIEWPORT_PASTE_MAX = 10000;
 
 const modifiers = z.number().int().min(0).max(15);
@@ -116,8 +118,9 @@ export const viewportServerMessageSchema = z.discriminatedUnion("type", [
         )
         .max(VIEWPORT_TABS_MAX),
       active: z.string().nullable(),
-      /** Pages past the first `VIEWPORT_TABS_MAX`, left out of `tabs` (the tab row's "+N more"). */
-      more: z.number().int().positive().optional(),
+      /** Pages past the first `VIEWPORT_TABS_MAX`, left out of `tabs` (the tab row's "+N more"), capped at
+       *  `VIEWPORT_TABS_MORE_MAX`. */
+      more: z.number().int().positive().max(VIEWPORT_TABS_MORE_MAX).optional(),
     })
     .strict(),
   z

@@ -1,7 +1,8 @@
 /**
  * Browser spec §8.4 (design N7): the driver's key chords that act on Chromium's own UI instead of the page (a tab or
  * window opened, closed or switched, a native dialog or a browser page opened, the window's chrome changed). The
- * server drops them in the key path, and the client (Task 4.8) leaves them out before they go up. The list is the
+ * server drops them in the key path, and the client (the frame's key handler, `desktop-input.tsx`) drops them too,
+ * key down and up, before they are sent. The list is the
  * real-browser check's (`browser.int.test.ts`), plus the members of the same accelerator families it doesn't send.
  *
  * Matched on the physical key (`KeyboardEvent.code`, else derived from `key`) and the exact Ctrl, Alt and Shift state;

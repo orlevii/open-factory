@@ -5,7 +5,7 @@ import { MiddleTruncate } from "@/components/middle-truncate";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { UntrustedProse } from "@/components/untrusted-text";
+import { Isolated, UntrustedProse, visibleControls } from "@/components/untrusted-text";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { parseUrl } from "./page-url";
@@ -146,7 +146,8 @@ function useActivePage(): { tab: ViewportTab | undefined; url: URL | null } {
 /**
  * The address at rest, for viewers (and the driver's other phases): "Not secure", then the URL. The page
  * title is the agent's text: its full form is the URL's tooltip, which opens from the keyboard too (the
- * URL is then a button that does nothing).
+ * URL is then a button that does nothing). A page that isn't http(s) (an error page, `about:blank`) has
+ * no URL to show: its title is the text, muted, and there is no button.
  */
 export function AddressDisplay() {
   const { tab, url } = useActivePage();
@@ -154,7 +155,7 @@ export function AddressDisplay() {
   return (
     <AddressRow>
       <NotSecure url={url} />
-      {title ? (
+      {title && url ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -170,7 +171,15 @@ export function AddressDisplay() {
         </Tooltip>
       ) : (
         <span className="flex min-w-0 flex-1 px-1.5">
-          <UrlText url={url} />
+          {url ? (
+            <UrlText url={url} />
+          ) : (
+            title && (
+              <span className="min-w-0 truncate text-muted-foreground">
+                <Isolated>{visibleControls(title)}</Isolated>
+              </span>
+            )
+          )}
         </span>
       )}
     </AddressRow>
@@ -317,10 +326,18 @@ export function PhoneAddress() {
   const [editing, setEditing] = useState(false);
   const canEdit = driving(state);
   if (editing && !canEdit) setEditing(false);
-  const { addressRef, boxRef } = meta;
+  const { addressRef, boxRef, startAddressEdit } = meta;
   useEffect(() => {
     if (editing) addressRef.current?.focus();
   }, [editing, addressRef]);
+  // ⌘L / Ctrl+L in the frame (a phone with a keyboard): there is no field yet, so the edit mode starts.
+  useEffect(() => {
+    if (!canEdit) return;
+    startAddressEdit.current = () => setEditing(true);
+    return () => {
+      startAddressEdit.current = null;
+    };
+  }, [canEdit, startAddressEdit]);
   if (editing)
     return (
       <AddressRow>

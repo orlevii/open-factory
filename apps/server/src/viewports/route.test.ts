@@ -504,6 +504,18 @@ describe("a Take over and the view", () => {
     v.ws.close();
   });
 
+  test("past 50 pages the view forwards the count of the rest as more", async () => {
+    const a = await agent();
+    const v = await open(a.ref);
+    await drive(v);
+    for (let i = 0; i < 52; i++)
+      a.cdp.attachTarget({ url: `https://e.example/${i}`, title: `${i}` });
+    const tabs = await v.until((m) => m.type === "tabs" && m.more === 3);
+    expect(tabs).toMatchObject({ type: "tabs", more: 3 });
+    if (tabs.type === "tabs") expect(tabs.tabs).toHaveLength(50);
+    v.ws.close();
+  });
+
   test("tab_activate brings a tab to the front and the view follows it", async () => {
     const a = await agent();
     const v = await open(a.ref);

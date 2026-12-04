@@ -15,9 +15,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatTime } from "@/features/session/format";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMedia } from "@/lib/breakpoints";
-import { DelayedSpinner, ELAPSED_FROM_MS, minSec, useNow, useStartingText } from "./clock";
+import { ELAPSED_FROM_MS, minSec, useNow } from "./clock";
 import { handBackId, keysHintId } from "./desktop-input";
 import { KeyboardToggle } from "./keyboard-toggle";
+import { DelayedSpinner, useStartingText } from "./starting";
 import { useLiveTasks } from "./stop-confirm";
 import {
   agentName,

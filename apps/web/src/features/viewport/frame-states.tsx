@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { DelayedSpinner, useStartingText } from "./clock";
+import { DelayedSpinner, useStartingText } from "./starting";
 import { agentName, type BrowserUnsupported, useViewport } from "./viewport-context";
 
 /**

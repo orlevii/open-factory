@@ -161,6 +161,9 @@ export type ViewportMeta = {
   keyboardRef: RefObject<HTMLInputElement | null>;
   /** The driver's address field (Task 4.7): ⌘L / Ctrl+L in the frame focuses it. */
   addressRef: RefObject<HTMLInputElement | null>;
+  /** Starts the phone's address edit (no field until then): set by the phone's address row while it
+   *  can edit, for ⌘L / Ctrl+L. */
+  startAddressEdit: RefObject<(() => void) | null>;
   agent: { ref: string; name: string };
 };
 
@@ -215,6 +218,7 @@ export function ViewportProvider({
   const boxRef = useRef<HTMLDivElement | null>(null);
   const keyboardRef = useRef<HTMLInputElement | null>(null);
   const addressRef = useRef<HTMLInputElement | null>(null);
+  const startAddressEdit = useRef<(() => void) | null>(null);
   const { state, actions } = useViewportSocket({
     ref: agent.ref,
     available,
@@ -223,7 +227,14 @@ export function ViewportProvider({
   });
   const { ref, name } = agent;
   const meta = useMemo<ViewportMeta>(
-    () => ({ frameRef, boxRef, keyboardRef, addressRef, agent: { ref, name } }),
+    () => ({
+      frameRef,
+      boxRef,
+      keyboardRef,
+      addressRef,
+      startAddressEdit,
+      agent: { ref, name },
+    }),
     [ref, name],
   );
   const value = useMemo(() => ({ state, actions, meta }), [state, actions, meta]);

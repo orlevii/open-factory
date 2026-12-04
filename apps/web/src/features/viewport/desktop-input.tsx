@@ -190,7 +190,7 @@ export function DesktopInput() {
   const driving = state.you === "driver" && state.phase === "driving";
   const live = useRef({ driving, send: actions.send, notify: actions.notify });
   live.current = { driving, send: actions.send, notify: actions.notify };
-  const { boxRef, frameRef, addressRef, agent } = meta;
+  const { boxRef, frameRef, addressRef, startAddressEdit, agent } = meta;
   /** Forgets what the last drive held or still had to send: set by the listeners' effect. */
   const forget = useRef<() => void>(undefined);
 
@@ -225,7 +225,9 @@ export function DesktopInput() {
       e.preventDefault();
       e.stopPropagation();
       if (toTheAddress(e)) {
-        addressRef.current?.focus();
+        // The phone's row has no field until its edit mode starts (a phone or tablet with a keyboard).
+        if (addressRef.current) addressRef.current.focus();
+        else startAddressEdit.current?.();
         return;
       }
       if (e.key === "F6") {
@@ -425,7 +427,7 @@ export function DesktopInput() {
       forget.current?.();
       forget.current = undefined;
     };
-  }, [boxRef, frameRef, addressRef, agent.ref]);
+  }, [boxRef, frameRef, addressRef, startAddressEdit, agent.ref]);
 
   return null;
 }

@@ -25,6 +25,7 @@ const PROXY = ["yaml", "browser", "proxy"] as const;
 /** The Password picker's fixed first item: no password (a proxy without one). */
 const NO_SECRET = "__none";
 const ADD_PROXY_ID = "browser-add-proxy";
+const PROXY_FIELDS_ID = "browser-proxy-fields";
 
 /** The Browser setting as the draft holds it, read leniently: `bad` when Raw made `browser:` something else. */
 function useBrowserDoc() {
@@ -75,7 +76,13 @@ function BrowserForm() {
   const doc = useBrowserDoc();
   const [adding, setAdding] = useState(false);
   if (doc.bad) return <WrongType field="browserEnabled" label={COPY.label} />;
-  if (!doc.enabled) return <EnabledField />;
+  if (!doc.enabled)
+    return (
+      <>
+        <EnabledField />
+        <ProxyErrorWhileOff />
+      </>
+    );
   if (doc.proxy !== undefined && !isRec(doc.proxy))
     return (
       <>
@@ -87,12 +94,14 @@ function BrowserForm() {
   return (
     <>
       <EnabledField />
-      <div className="grid min-w-0 gap-3 border-l border-border pl-3">
+      <div id={PROXY_FIELDS_ID} className="grid min-w-0 gap-3 border-l border-border pl-3">
         {open ? (
           <ProxyFields onRemoved={() => setAdding(false)} />
         ) : (
           <Button
             id={ADD_PROXY_ID}
+            aria-expanded={false}
+            aria-controls={PROXY_FIELDS_ID}
             type="button"
             variant="ghost"
             inForm
@@ -108,6 +117,19 @@ function BrowserForm() {
       </div>
     </>
   );
+}
+
+/** The setting is off but its proxy (kept for when it is on again) has an error, from a check or a refused save: its
+ *  fields are hidden, so the first error shows here under the checkbox, where it can still be read. */
+function ProxyErrorWhileOff() {
+  const message = [
+    useFieldNote("proxyServer"),
+    useFieldNote("proxyUsername"),
+    useFieldNote("proxyPassword"),
+  ]
+    .map((n) => n.error)
+    .find((e) => e !== undefined);
+  return message ? <FieldNote id="field-proxyOff" error={message} /> : null;
 }
 
 /**

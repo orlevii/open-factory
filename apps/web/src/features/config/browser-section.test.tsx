@@ -1,5 +1,5 @@
 import { BROWSER_PROXY_MSG, type ProfileIssue, type SecretSummary } from "@open-factory/shared";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { resetSheets } from "@/features/sheets/sheet-store";
@@ -8,6 +8,7 @@ import { type HarnessProps, ScopeHarness } from "@/test/config-harness";
 import { json, type MockApi, mockApi } from "@/test/mock-api";
 import { alice } from "@/test/render-app";
 import { BrowserSection } from "./browser-section";
+import type { ConfigField } from "./fields";
 
 const secret = (key: string, displayName: string): SecretSummary => ({
   key,
@@ -29,7 +30,9 @@ beforeEach(() => {
 });
 afterEach(() => off());
 
-function show(props: HarnessProps & { readOnly?: boolean } = {}) {
+function show(
+  props: HarnessProps & { readOnly?: boolean; profileFields?: ReadonlySet<ConfigField> } = {},
+) {
   const { readOnly, ...draft } = props;
   return render(
     <ScopeHarness yaml={{ runtime: "docker" }} readOnly={readOnly} {...draft}>
@@ -91,7 +94,12 @@ test("Add a proxy opens the server, username and password fields behind the left
   show({ yaml: on, onYaml });
   await section();
   expect(screen.queryByRole("textbox", { name: "Server" })).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Add a proxy" }));
+  const toggle = screen.getByRole("button", { name: "Add a proxy" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  const controls = toggle.getAttribute("aria-controls") ?? "";
+  expect(controls).not.toBe("");
+  await userEvent.click(toggle);
+  expect(document.getElementById(controls)).toContainElement(serverBox());
   expect(serverBox()).toHaveFocus();
   expect(serverBox()).toHaveAttribute("placeholder", "socks5://proxy.example.com:1080");
   expect(serverBox()).toHaveAccessibleDescription("http:// or socks5://, then host:port");
@@ -139,7 +147,10 @@ test.each([
   );
   await userEvent.tab();
   expect(serverBox()).toHaveAccessibleDescription(message);
-  expect(message.length).toBeLessThanOrEqual(40);
+  // The rendered error is one short line (the rule's message, not a paragraph).
+  const shown = document.getElementById("field-proxyServer-error");
+  expect(shown).toHaveTextContent(message);
+  expect((shown?.textContent ?? "").length).toBeLessThanOrEqual(40);
 });
 
 test("a username with @ shows its error", async () => {
@@ -149,6 +160,42 @@ test("a username with @ shows its error", async () => {
   await userEvent.type(usernameBox(), "a@b");
   await userEvent.tab();
   expect(usernameBox()).toHaveAccessibleDescription(BROWSER_PROXY_MSG.username);
+});
+
+test("a username without a password: the server's refusal lands on the Password field", async () => {
+  const issue: ProfileIssue = {
+    severity: "error",
+    file: "agent.yaml",
+    path: "browser.proxy.password",
+    message: BROWSER_PROXY_MSG.usernameAlone,
+  };
+  show({
+    yaml: {
+      runtime: "docker",
+      browser: { enabled: true, proxy: { server: "socks5://p.test:1080", username: "alice" } },
+    },
+    issues: [issue],
+  });
+  await section();
+  const pw = screen.getByRole("combobox", { name: "Password" });
+  expect(pw).toHaveAccessibleDescription("Add a password, or remove the username");
+  expect(pw).toHaveAttribute("aria-invalid", "true");
+});
+
+test("a proxy error while the setting is off still shows, under the checkbox", async () => {
+  const issue: ProfileIssue = {
+    severity: "error",
+    file: "agent.yaml",
+    path: "browser.proxy.server",
+    message: BROWSER_PROXY_MSG.scheme,
+  };
+  show({
+    yaml: { runtime: "docker", browser: { proxy: { server: "ftp://p.test:21" } } },
+    issues: [issue],
+  });
+  await section();
+  expect(screen.queryByRole("textbox", { name: "Server" })).toBeNull();
+  expect(screen.getByText(BROWSER_PROXY_MSG.scheme)).toBeInTheDocument();
 });
 
 test("a secret with @ shows 'This secret has @, quotes or spaces' on the password, from the save's response", async () => {
@@ -184,6 +231,7 @@ test("the profile form's refused save lands on the password too (profile.yaml's 
   show({
     yaml: { browser: { enabled: true, proxy: { server: "socks5://p.test:1080" } } },
     issues: [issue],
+    profileFields: new Set(["proxyPassword"]),
   });
   await section();
   expect(screen.getByRole("combobox", { name: "Password" })).toHaveAccessibleDescription(
@@ -242,9 +290,11 @@ test("an agent viewer never sees the section", async () => {
   // `/api/me` answers only a signed-in person: an agent holds no session here.
   api.on("GET /api/me", () => json({ error: { code: "unauthorized", message: "x" } }, 401));
   show({ yaml: on });
+  // Wait for the session to resolve as a non-human (the 401 answered), then assert absence.
   await waitFor(() => expect(api.calls.some((c) => c.url === "/api/me")).toBe(true));
-  // Give the session query time to settle: the section must stay absent.
-  await new Promise((r) => setTimeout(r, 20));
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
   expect(screen.queryByRole("region", { name: "Browser" })).toBeNull();
   expect(screen.queryByRole("checkbox", { name: "Browser" })).toBeNull();
 });

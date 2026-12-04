@@ -26,9 +26,10 @@ export type { ConfigFormProps, RawTarget } from "./scope";
  */
 export function ConfigFormShell({ children, ...props }: ConfigFormProps & { children: ReactNode }) {
   const { issues } = props.state;
+  const { profileFields } = props;
   const unmapped = useMemo(
-    () => sortIssues(issues.filter((i) => issueOwner(i) === null)),
-    [issues],
+    () => sortIssues(issues.filter((i) => issueOwner(i, profileFields) === null)),
+    [issues, profileFields],
   );
   return (
     <ConfigFormScope {...props}>

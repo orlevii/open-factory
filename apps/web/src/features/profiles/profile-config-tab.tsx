@@ -20,6 +20,7 @@ import {
   type RawTarget,
 } from "@/features/config/config-form";
 import { EnvironmentSection } from "@/features/config/environment-section";
+import type { ConfigField } from "@/features/config/fields";
 import { KitsSection } from "@/features/config/kits-section";
 import { McpSection } from "@/features/config/mcp-section";
 import {
@@ -74,13 +75,22 @@ export const PROFILE_IDENTITY_COPY = {
  * profile's identity. Run settings read "Claude Code default" for an unset model and effort; there's no credential, projects, persona
  * (AGENTS.md is its own tab) or spawning. The profile's own `skills/` folders are its bundled skills.
  */
+/** The profile.yaml fields the profile form renders that own their issues (the Browser setting); the rest of its
+ *  profile.yaml issues (credential, projects, spawning, unknown keys) show in the issues block. */
+const PROFILE_FIELDS: ReadonlySet<ConfigField> = new Set([
+  "browserEnabled",
+  "proxyServer",
+  "proxyUsername",
+  "proxyPassword",
+]);
+
 export function ProfileConfigForm({
   name,
   harness,
   ...props
 }: ConfigFormProps & { name: string; harness: HarnessId | null }) {
   return (
-    <ConfigFormShell {...props} scopeRef={{ kind: "profile", name }}>
+    <ConfigFormShell {...props} scopeRef={{ kind: "profile", name }} profileFields={PROFILE_FIELDS}>
       <IdentitySection name={name} />
       <ProfileRunSettingsSection />
       <KitsSection />

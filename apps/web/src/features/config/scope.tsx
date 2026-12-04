@@ -35,6 +35,9 @@ export type ConfigFormProps = ConfigDraft & {
   scopeRef?: { kind: "profile" | "kit"; name: string };
   /** An agent's identity, edited beside its files under the same draft (spec §13.3a); absent in a profile or kit form. */
   identity?: IdentityDraft | undefined;
+  /** The fields a profile's form renders that its profile.yaml issues (rooted at `profile.`) land on. Any other
+   *  profile.yaml issue is not owned: it stays in the issues block, where a refused save shows its reason. */
+  profileFields?: ReadonlySet<ConfigField>;
 };
 
 /** A field's own issue, and the notes on its items (the path under the field: a list index, or an entry name and below), with their severity. */
@@ -94,12 +97,18 @@ const PART_OF: Partial<Record<ProfileIssue["file"], DocPart>> = {
 };
 
 /** The field an issue lands on (by its file and path) and the item under it; null when no field owns it. A
- *  profile.yaml issue's path starts at `profile.` (the server's validator roots it there): the form's yaml part is the
- *  same mapping without it. */
-export function issueOwner(i: ProfileIssue): ReturnType<typeof fieldForPath> {
+ *  profile.yaml issue's path starts at `profile.` (the server's validator roots it there): it lands on the field the
+ *  same path names in the yaml part, but only one the form renders (`profileFields`); the rest are unowned. */
+export function issueOwner(
+  i: ProfileIssue,
+  profileFields?: ReadonlySet<ConfigField>,
+): ReturnType<typeof fieldForPath> {
   const part = PART_OF[i.file];
-  const at = i.file === "profile.yaml" ? i.path?.replace(/^profile\./, "") : i.path;
-  return part && at ? fieldForPath(`${part}.${at}`) : null;
+  if (!part || !i.path) return null;
+  if (i.file !== "profile.yaml") return fieldForPath(`${part}.${i.path}`);
+  if (!profileFields || !i.path.startsWith("profile.")) return null;
+  const hit = fieldForPath(`${part}.${i.path.slice("profile.".length)}`);
+  return hit && profileFields.has(hit.field) ? hit : null;
 }
 
 const readValue = (root: unknown, path: readonly string[]): unknown => {
@@ -206,6 +215,7 @@ export function ConfigFormScope({
   ownGroup = CONFIG_COPY.thisAgent,
   scopeRef,
   identity,
+  profileFields,
   children,
 }: ConfigFormProps & { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
@@ -262,7 +272,7 @@ export function ConfigFormScope({
   const byField = useMemo(() => {
     const m = new Map<ConfigField, FieldIssues>();
     for (const i of issues) {
-      const hit = issueOwner(i);
+      const hit = issueOwner(i, profileFields);
       if (!hit) continue;
       const e = m.get(hit.field) ?? { items: new Map<string, RowNote>() };
       if (hit.item !== undefined) {
@@ -275,7 +285,7 @@ export function ConfigFormScope({
       m.set(hit.field, e);
     }
     return m;
-  }, [issues]);
+  }, [issues, profileFields]);
 
   const scope: ConfigScope = {
     state: { ...state, doc, savedYaml, byField },

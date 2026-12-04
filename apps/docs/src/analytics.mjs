@@ -1,7 +1,7 @@
 // Google Analytics 4 for the docs site. Everything tunable lives here.
 
-// Replace with the real Measurement ID before the PR is opened.
-export const MEASUREMENT_ID = "G-XXXXXXXXXX";
+// GA4 Measurement ID (direct gtag, no GTM).
+export const MEASUREMENT_ID = "G-2DJCC0KS93";
 
 // The only host that reports. Local previews of a production build stay silent.
 export const ANALYTICS_HOST = "orlevii.github.io";

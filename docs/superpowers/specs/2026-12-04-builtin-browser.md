@@ -55,7 +55,7 @@ The spikes settled the engine:
   - input through CDP;
   - a paste sink for ⌘V and a Paste button on phones;
   - the phone keyboard opening on a tapped text field.
-- **An optional browser proxy** per agent: HTTP, HTTPS or SOCKS5, with the password as a factory secret.
+- **An optional browser proxy** per agent: an `http://` or `socks5://` proxy, with or without a password (a factory secret); HTTPS sites work through either (CPO clarification 13).
 - **Agent files in the browser:** the workspace read-only at the agent's path, and a writable `downloads/`.
 - **Handoff changes:** one open request per agent (a new one updates the same Inbox item with no second push), and a 24 h expiry with a notice to the agent.
 - **Removed:** `register_viewport`, the agent-browser stream relay, the Docker exec bridge, Camoufox support and `base:browser`.
@@ -645,8 +645,8 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
 - **Turning it off** (dirty, and it was on): the note becomes "Its browser closes. Its sign-ins are kept for when you turn it back on."
 - **Unsupported setup:** the note carries the config issue with the warning icon, in warning tone (not crimson): "This factory can't run browsers: Docker is rootless". Saving it on stays allowed.
 - **Proxy:** under the checkbox, behind the 1px left rule (DESIGN: a choice's own settings). Closed, it's a ghost disclosure "Add a proxy"; it's open when a proxy is saved.
-  - **Server:** placeholder `socks5://proxy.example.com:1080`, with the note "http://, https:// or socks5://, then host:port". Errors, one per rule and at most 40 characters:
-    - "Use http://, https:// or socks5://";
+  - **Server:** placeholder `socks5://proxy.example.com:1080`, with the note "http:// or socks5://, then host:port". Errors, one per rule and at most 40 characters:
+    - "Use http:// or socks5://" (an `https://` address: "Use http:// or socks5:// for now");
     - "Add a port, like :1080";
     - "Put the username in its own field" (userinfo in the URL);
     - "Remove the path" (a path or query).
@@ -707,13 +707,13 @@ agent.yaml and profile.yaml gain:
 browser:
   enabled: true            # default false (the key may be omitted)
   proxy:                   # optional
-    server: socks5://proxy.example.com:1080    # http:// | https:// | socks5://  host:port, no path, no credentials in it
+    server: socks5://proxy.example.com:1080    # http:// | socks5://  host:port, no path, no credentials in it
     username: alice        # optional
     password: proxy-pw     # optional: the NAME of a factory secret
 ```
 
 - **Schema** (`packages/shared`, in one place; T4b, C3):
-  - `server` must parse as a URL with one of the three schemes, a host and a port, and no path, userinfo or query;
+  - `server` must parse as a URL with `http:` or `socks5:`, a host and a port, and no path, userinfo or query. `https:` gets "Use http:// or socks5:// for now" (CPO clarification 13);
   - `username` is ≤ 255 characters with no `@`, `:`, quotes or whitespace;
   - `password` names a factory secret.
   - **When the proxy is applied**, the secret's value is checked: a value containing `@`, a quote or whitespace is refused with "The proxy password can't contain @, quotes or spaces" (tinyproxy's parser limit, F10). It surfaces as a start error and a config issue on the agent's page.
@@ -741,7 +741,7 @@ browser:
   PidFile "/tmp/tinyproxy.pid"
   upstream <http|socks5> [<user>:<password>@]<host>:<port>
   ```
-  - `https://` proxy servers (TLS to the proxy itself) aren't supported by tinyproxy, so the schema refuses them ("Use http:// or socks5:// for now"). HTTPS sites work through either type. The CPO has been asked whether TLS-to-proxy is needed in v1; if so, gost replaces tinyproxy (T4b's fallback).
+  - `https://` proxy servers (TLS to the proxy itself) aren't supported by tinyproxy, so the schema refuses them ("Use http:// or socks5:// for now"). HTTPS sites work through either type. The CPO confirmed it (clarification 13): v1 is `http://` and `socks5://`, with or without a password; no gost.
   - The password is in this file only: never in Chromium's flags, `ps`, the environment, an event or a log (P10).
 - **Verified** (F10):
   - an HTTP upstream with a password, and a SOCKS5 upstream with a password, both carry HTTPS (CONNECT) and HTTP;
@@ -983,7 +983,7 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
 
 ## 19. Revisions
 
-- 2026-12-04 (plan): profiles copy `browser` at create/spawn (no read-time inheritance); real-browser tests are `*.int.test.ts`; the container user's wording; `https://` proxy servers refused pending the CPO.
+- 2026-12-04 (plan): profiles copy `browser` at create/spawn (no read-time inheritance); real-browser tests are `*.int.test.ts`; the container user's wording; `https://` proxy servers refused (CPO clarification 13).
 - 2026-12-04: design review folded in (§8 rewritten: B1–B11, N1–N13, amendments A1–A12); protocol `browser.pulling`/`reason`, `error{start_failed}`, a takeover's start waits for a pull and can be cancelled.
 - 2026-12-04: builder check folded in (base:browser removal moved to PR 4; handoff same-person update vs different-person replace; the Origin + token gate on Docker Desktop; label prefix; reserved names in `secrets:`; the listener's upgrade path). CPO clarification 12 (phone keyboard, no stream jump).
 - 2026-12-04: first version. Probes F1–F11, CPO rulings P1–P11, CTO steers C1–C4, owner-proxy T1–T19 folded in.

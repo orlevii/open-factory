@@ -197,7 +197,7 @@ export function normalizeBrowserUrl(input: string): { ok: true; url: string } | 
 
 - [ ] **Step 1: Write the failing tests** (`browser-config.test.ts`, `test.each`):
   - `server` accepts `socks5://p.example.com:1080`, `http://10.0.0.2:3128` and `https://p.example.com:443`.
-  - It refuses, each with its message: `ftp://x:1` → "Use http://, https:// or socks5://"; `socks5://x` → "Add a port, like :1080"; `http://u:p@x:1` → "Put the username in its own field"; `http://x:1/path` and `http://x:1?q` → "Remove the path".
+  - It refuses, each with its message: `ftp://x:1` → "Use http:// or socks5://"; `https://x:1` → "Use http:// or socks5:// for now"; `socks5://x` → "Add a port, like :1080"; `http://u:p@x:1` → "Put the username in its own field"; `http://x:1/path` and `http://x:1?q` → "Remove the path".
   - `username` refuses `a@b`, `a:b`, `a b`, `a"b` → "No @, :, quotes or spaces".
   - `proxyPasswordValueOk("p@ss")` is false, `("s3:cr#t!")` true, `("a b")` false.
   - `normalizeBrowserUrl`: `" example.com "` → `https://example.com/`, `http://a.b/c` → itself, and `javascript:alert(1)`, `file:///etc/passwd`, `chrome://settings`, `data:text/html,x`, `about:blank`, `view-source:https://a` and `cats near me` → `{ok: false}`.
@@ -550,7 +550,7 @@ export function renderProxyConf(p: { scheme: "http" | "https" | "socks5"; host: 
   - "a password with @ throws PROXY_PASSWORD_REFUSED";
   - "saving a proxy whose secret value has @ is refused on browser.proxy.password with 'This secret has @, quotes or spaces'";
   - "proxy.conf is 0600 and the password appears in no log line and in no container env or Cmd" (inspect the fake create options).
-  - `https://` servers: tinyproxy's `upstream http` doesn't speak TLS to the parent. **Plan call:** render `https://` as unsupported for now (refused at save with "Use http:// or socks5:// for now") and tell the tech lead, so the CPO is told (spec §10's stated fallback).
+  - `https://` servers: tinyproxy's `upstream http` doesn't speak TLS to the parent. Refused at save with "Use http:// or socks5:// for now" (CPO clarification 13: v1 is `http://` and `socks5://` only; no gost).
 - [ ] **Step 2: Run, implement, run.** Expected: FAIL, then PASS.
 - [ ] **Step 3: Verify items (§10)** in `browser.int.test.ts` (§16 item 6): a SOCKS5-with-password test proxy (`microsocks` in a sidecar container on the browser network) →
   - the test page's echoed client address is the proxy container's;
@@ -943,7 +943,7 @@ export function useKeyboardLift(): { liftY: number }; // recomputes on focus{edi
   - `*.int.test.ts` naming with `FACTORY_BROWSER_TESTS`;
   - the test-page server reached through the browser network gateway;
   - the agent-browser pin bundled as a constant;
-  - `https://` proxies refused until tinyproxy TLS-to-parent is confirmed;
+  - `https://` proxy addresses refused (CPO clarification 13);
   - old `viewport_registered` rows filtered, not rendered;
   - `expireDue` on the existing scheduler tick;
   - the `?debug=keyboard` timing flag;

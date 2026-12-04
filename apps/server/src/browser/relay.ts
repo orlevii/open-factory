@@ -15,9 +15,12 @@ export const CLIENT_MAX_PAYLOAD = 16 * 1024 * 1024;
 /** Browser → agent frames (screenshots). */
 export const UPSTREAM_MAX_PAYLOAD = 256 * 1024 * 1024;
 /** The forwarder's handshake; past it the upgrade answers 502. */
-const UPSTREAM_HANDSHAKE_MS = 5000;
+const UPSTREAM_HANDSHAKE_MS = 2000;
+/** How long a closed relay socket may take to answer the close frame before it is terminated. */
+const CLOSE_GRACE_MS = 1000;
 
 export type RelayReason =
+  | "bad_request"
   | "not_found"
   | "origin"
   | "unauthorized"
@@ -32,6 +35,7 @@ export type RelayReason =
  */
 export function relayStatus(reason: RelayReason): { code: number; text: string; body: string } {
   const code = {
+    bad_request: 400,
     not_found: 404,
     origin: 403,
     unauthorized: 401,
@@ -41,6 +45,7 @@ export function relayStatus(reason: RelayReason): { code: number; text: string; 
     start_failed: 502,
   }[reason];
   const body = {
+    bad_request: "Bad WebSocket handshake",
     not_found: "Not found",
     origin: "Origin not allowed",
     unauthorized: "Unauthorized",
@@ -61,6 +66,16 @@ const CLOSING_STATES: ReadonlySet<BrowserState> = new Set([
 ]);
 
 type Pair = { client: WebSocket; upstream: WebSocket };
+
+/** The checks `ws`'s `handleUpgrade` makes: one it would refuse never gets token, start or upstream work. */
+function validHandshake(req: IncomingMessage): boolean {
+  const version = Number(req.headers["sec-websocket-version"]);
+  return (
+    req.headers.upgrade?.toLowerCase() === "websocket" &&
+    /^[+/0-9A-Za-z]{22}==$/.test(req.headers["sec-websocket-key"] ?? "") &&
+    (version === 13 || version === 8)
+  );
+}
 
 function bearer(header: string | undefined): string | undefined {
   return /^Bearer (\S+)$/i.exec(header ?? "")?.[1];
@@ -123,6 +138,11 @@ export class BrowserRelay {
     for (const p of set) {
       p.client.close(1001, "browser connection closed");
       p.upstream.close();
+      // A peer that never answers the close frame doesn't hold the socket for ws's 30 s.
+      setTimeout(() => {
+        p.client.terminate();
+        p.upstream.terminate();
+      }, CLOSE_GRACE_MS).unref();
     }
     this.d.log.info({ agent: agentId, count: set.size }, "browser relay closed");
   }
@@ -147,10 +167,15 @@ export class BrowserRelay {
     const url = new URL(req.url ?? "/", "http://agent.local");
     if (req.method !== "GET" || url.pathname !== "/browser")
       return this.refuse(socket, "not_found");
+    if (!validHandshake(req)) return this.refuse(socket, "bad_request");
 
-    const id = this.d.tokens.verify(bearer(req.headers.authorization));
-    if (!id || (await this.d.isEnded(id.agentId))) return this.refuse(socket, "unauthorized");
+    const token = bearer(req.headers.authorization);
+    const id = this.d.tokens.verify(token);
+    if (!id) return this.refuse(socket, "unauthorized");
     const agentId = id.agentId;
+    // Before the first await: a revoke, cut, sleep or drop during any of them is seen below.
+    const epoch = this.epochs.get(agentId) ?? 0;
+    if (await this.d.isEnded(agentId)) return this.refuse(socket, "unauthorized");
     if (!(await this.d.browserOn(agentId))) return this.refuse(socket, "setting_off");
     // Review Focus 5: a cut agent retrying stays cheap, refused before any start, Docker call or upstream work.
     if (this.d.manager.isCut(agentId)) return this.refuse(socket, "cut", agentId);
@@ -162,31 +187,62 @@ export class BrowserRelay {
       const starting = err instanceof BrowserStartError && err.code === "start_timeout";
       return this.refuse(socket, starting ? "starting" : "start_failed", agentId);
     }
-    // A cut (or a sleep) that came while the start ran: the agent waits for the restore.
-    if (this.d.manager.isCut(agentId)) return this.refuse(socket, "cut", agentId);
-    const epoch = this.epochs.get(agentId) ?? 0;
-    if (socket.destroyed) return;
+    const stale = this.stale(agentId, epoch, token);
+    if (stale) return this.refuse(socket, stale, agentId);
+    if (!socket.readable || !socket.writable) return void socket.destroy();
 
+    // The agent leaving (or half-closing) mid-connect ends the upstream at once, not at its handshake timeout.
+    const abort = new AbortController();
+    const leave = () => abort.abort();
+    socket.once("close", leave);
+    socket.once("end", leave);
     let upstream: WebSocket;
     try {
-      upstream = await this.connectUpstream(endpoint);
+      upstream = await this.connectUpstream(endpoint, abort.signal);
     } catch {
+      if (abort.signal.aborted) return void socket.destroy();
       return this.refuse(socket, "start_failed", agentId);
+    } finally {
+      socket.off("close", leave);
+      socket.off("end", leave);
     }
-    if (socket.destroyed) {
+    const late = this.stale(agentId, epoch, token);
+    if (late) {
       upstream.terminate();
-      return;
+      return this.refuse(socket, late, agentId);
     }
-    if ((this.epochs.get(agentId) ?? 0) !== epoch) {
+    if (socket.destroyed || !socket.readable || !socket.writable) {
       upstream.terminate();
-      return this.refuse(socket, this.d.manager.isCut(agentId) ? "cut" : "start_failed", agentId);
+      return void socket.destroy();
     }
     this.pending.delete(socket);
-    this.wss.handleUpgrade(req, socket, head, (client) => this.pipe(agentId, client, upstream));
+    let piped = false;
+    this.wss.handleUpgrade(req, socket, head, (client) => {
+      piped = true;
+      this.pipe(agentId, client, upstream);
+    });
+    // ws refused it after all (its server closed, the socket gone): the upstream never outlives the request.
+    if (!piped) upstream.terminate();
   }
 
-  private connectUpstream(e: { port: number; token: string; wsPath: string }) {
+  /**
+   * Why an upgrade that began at `epoch` can't stand now: the token revoked or its process ended (401), a cut (423),
+   * or a sleep or drop since (504, try again). Undefined when nothing changed.
+   */
+  private stale(
+    agentId: string,
+    epoch: number,
+    token: string | undefined,
+  ): RelayReason | undefined {
+    if (this.d.tokens.verify(token)?.agentId !== agentId) return "unauthorized";
+    if (this.d.manager.isCut(agentId)) return "cut";
+    if ((this.epochs.get(agentId) ?? 0) !== epoch) return "starting";
+    return undefined;
+  }
+
+  private connectUpstream(e: { port: number; token: string; wsPath: string }, signal: AbortSignal) {
     return new Promise<WebSocket>((resolve, reject) => {
+      if (signal.aborted) return reject(new Error("client left"));
       const ws = new WebSocket(`ws://127.0.0.1:${e.port}${e.wsPath}`, {
         headers: { authorization: `Bearer ${e.token}` },
         perMessageDeflate: false,
@@ -194,10 +250,13 @@ export class BrowserRelay {
         handshakeTimeout: UPSTREAM_HANDSHAKE_MS,
       });
       const fail = () => {
+        signal.removeEventListener("abort", fail);
         ws.terminate();
         reject(new Error("upstream refused"));
       };
+      signal.addEventListener("abort", fail, { once: true });
       ws.once("open", () => {
+        signal.removeEventListener("abort", fail);
         ws.off("error", fail);
         ws.off("unexpected-response", fail);
         resolve(ws);

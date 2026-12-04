@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import net, { type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
@@ -187,6 +187,172 @@ async function echoUpstream() {
   });
   return { port: (server.address() as AddressInfo).port, seen, wss };
 }
+
+/** A forwarder that takes the TCP connection and holds its upgrade until `release()`; counts its open sockets. */
+async function heldUpstream() {
+  const held: (() => void)[] = [];
+  let open = 0;
+  let upgrades = 0;
+  const server = http.createServer((_q, r) => r.writeHead(404).end());
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
+  server.on("connection", (s) => {
+    open++;
+    s.once("close", () => open--);
+  });
+  server.on("upgrade", (req, socket, head) => {
+    upgrades++;
+    // Read while held, so the relay giving up is seen (the relay sends nothing before the 101).
+    socket.resume();
+    socket.once("end", () => socket.destroy());
+    held.push(() => {
+      if (!socket.destroyed) wss.handleUpgrade(req, socket, head, () => {});
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  closers.push(async () => {
+    for (const c of wss.clients) c.terminate();
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  });
+  return {
+    port: (server.address() as AddressInfo).port,
+    get open() {
+      return open;
+    },
+    get upgrades() {
+      return upgrades;
+    },
+    release: () => {
+      for (const h of held.splice(0)) h();
+    },
+  };
+}
+
+/** A raw upgrade request with the given headers: the HTTP status that answered it, or the upgraded socket. */
+function rawUpgrade(port: number, headers: Record<string, string>) {
+  return new Promise<{ status: number } | { socket: net.Socket }>((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, path: "/browser", headers });
+    req.once("response", (res) => {
+      res.resume();
+      resolve({ status: res.statusCode ?? 0 });
+    });
+    req.once("upgrade", (_res, socket) => resolve({ socket }));
+    req.once("error", reject);
+    req.end();
+  });
+}
+
+const goodHandshake = {
+  connection: "Upgrade",
+  upgrade: "websocket",
+  "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+  "sec-websocket-version": "13",
+};
+
+test("a malformed handshake gets 400 before the token check or any upstream work", async () => {
+  const m = manager();
+  const up = await heldUpstream();
+  const ensure = vi
+    .spyOn(m, "ensureAwake")
+    .mockResolvedValue({ port: up.port, token: "t", wsPath: "/x" });
+  const { port, isEnded } = await setup(m);
+  const { token } = tokens.mint(AGENT);
+  const authorization = `Bearer ${token}`;
+  for (const bad of [
+    { upgrade: "h2c" },
+    { "sec-websocket-key": "short" },
+    { "sec-websocket-key": "" },
+    { "sec-websocket-version": "12" },
+    { "sec-websocket-version": "" },
+  ]) {
+    const headers: Record<string, string> = { ...goodHandshake, authorization, ...bad };
+    for (const [k, v] of Object.entries(headers)) if (v === "") delete headers[k];
+    const r = await rawUpgrade(port, headers);
+    expect(r).toEqual({ status: 400 });
+  }
+  // Version 8 is a valid handshake too.
+  const v8 = rawUpgrade(port, {
+    ...goodHandshake,
+    authorization,
+    "sec-websocket-version": "8",
+  });
+  await vi.waitFor(() => expect(up.upgrades).toBe(1));
+  up.release();
+  const ok = await v8;
+  if (!("socket" in ok)) throw new Error(`refused ${ok.status}`);
+  ok.socket.destroy();
+  expect(isEnded).toHaveBeenCalledTimes(1);
+  expect(ensure).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(up.open).toBe(0));
+});
+
+test("the client closing while the upstream connects closes the upstream at once", async () => {
+  const m = manager();
+  const up = await heldUpstream();
+  vi.spyOn(m, "ensureAwake").mockResolvedValue({ port: up.port, token: "t", wsPath: "/x" });
+  const { port } = await setup(m);
+  const { token } = tokens.mint(AGENT);
+  for (const [i, quit] of (["destroy", "end"] as const).entries()) {
+    const socket = net.connect(port, "127.0.0.1");
+    socket.on("error", () => {});
+    const headers = { ...goodHandshake, authorization: `Bearer ${token}` };
+    socket.write(
+      `GET /browser HTTP/1.1\r\nHost: x\r\n${Object.entries(headers)
+        .map(([k, v]) => `${k}: ${v}\r\n`)
+        .join("")}\r\n`,
+    );
+    await vi.waitFor(() => expect(up.upgrades).toBe(i + 1));
+    expect(up.open).toBe(1);
+    // The agent gives up (or half-closes) before the forwarder answers.
+    socket[quit]();
+    await vi.waitFor(() => expect(up.open).toBe(0), { timeout: 1000 });
+    up.release();
+  }
+});
+
+test("a revoke while the start is in flight refuses the upgrade; no socket stays open", async () => {
+  cdp.ready = false;
+  const { port } = await setup();
+  const { token, generation } = tokens.mint(AGENT);
+  const pending = open(port, { token });
+  await vi.waitFor(() => expect(cdp.versionHits).toBeGreaterThan(0));
+  const before = cdp.openSockets;
+  tokens.revoke(AGENT, generation);
+  cdp.ready = true;
+  const r = await pending;
+  r.ws?.terminate();
+  expect(r.status).toBe(401);
+  // The relay's upstream never stayed: only the controller's connection is open.
+  await vi.waitFor(() => expect(cdp.openSockets).toBe(Math.max(before, 1)));
+});
+
+test("a sleep or drop while the upstream connects answers 504 (try again), not 502", async () => {
+  const m = manager();
+  const up = await heldUpstream();
+  vi.spyOn(m, "ensureAwake").mockResolvedValue({ port: up.port, token: "t", wsPath: "/x" });
+  const { port, relay } = await setup(m);
+  const { token } = tokens.mint(AGENT);
+  const pending = open(port, { token });
+  await vi.waitFor(() => expect(up.upgrades).toBe(1));
+  relay.closeAgent(AGENT);
+  up.release();
+  expect((await pending).status).toBe(504);
+  await vi.waitFor(() => expect(up.open).toBe(0));
+});
+
+test("a cut ends a client that never answers the close frame within a few seconds", async () => {
+  const { port, manager: m } = await setup();
+  const { token } = tokens.mint(AGENT);
+  const r = await rawUpgrade(port, { ...goodHandshake, authorization: `Bearer ${token}` });
+  if (!("socket" in r)) throw new Error(`refused ${r.status}`);
+  // Reads frames, never answers them.
+  r.socket.on("data", () => {});
+  const gone = new Promise<void>((resolve) => r.socket.once("close", () => resolve()));
+  const t0 = Date.now();
+  m.cut(AGENT);
+  await gone;
+  expect(Date.now() - t0).toBeLessThan(3000);
+}, 10_000);
 
 test("an upgrade without a token gets 401; a token of an ended process gets 401", async () => {
   const { port, ensureAwake } = await setup();
@@ -425,6 +591,7 @@ test("a failed start, an unsupported setup and a proxy secret with a bad value a
 
 test("every status comes from relayStatus, one code per meaning (spec §6.4)", () => {
   const table: Record<RelayReason, number> = {
+    bad_request: 400,
     not_found: 404,
     origin: 403,
     unauthorized: 401,

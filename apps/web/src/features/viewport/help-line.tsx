@@ -1,21 +1,22 @@
 import { agentName, useViewport } from "./viewport-context";
 
-/** Where Learn more goes: the Built-in browser page of the docs site, at its limits (D15). */
+/** Where Learn more goes: the Built-in browser page of the docs site (`browser.md`), at its limits (§8.8). */
 export const BROWSER_DOCS_URL =
   "https://orlevii.github.io/open-factory/self-hosting/browser/#limits";
 
-/** The help line (D15): the browser keeps what you sign in to, so only sign in for agents you trust. */
+/** The help line (browser spec §8.8, P1): the agent reads everything in this browser and stays signed in, so only
+ *  sign in for agents you trust. */
 export function HelpLine() {
   const { meta } = useViewport();
   const name = agentName(meta.agent);
   return (
     <p className="text-[0.8125rem] text-muted-foreground">
-      {`${name} keeps this browser, and anything you sign in to, after you hand back. Only sign in for agents you trust. `}
+      {`${name} can read everything in this browser, cookies included, and stays signed in to whatever you sign in to here. Only sign in for agents you trust. `}
       <a
         href={BROWSER_DOCS_URL}
         target="_blank"
         rel="noreferrer"
-        aria-label="Learn more about sharing a browser"
+        aria-label="Learn more about the built-in browser"
         className="text-foreground underline decoration-foreground/40 underline-offset-2 hover:decoration-signal"
       >
         Learn more

@@ -13,6 +13,7 @@ import { SaveBar } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { BrowserSection } from "@/features/config/browser-section";
 import {
   type ConfigFormProps,
   ConfigFormShell,
@@ -86,6 +87,7 @@ export function ProfileConfigForm({
       <EnvironmentSection />
       <McpSection />
       <SkillsSection />
+      <BrowserSection />
       <PermissionsSection harness={harness} />
     </ConfigFormShell>
   );

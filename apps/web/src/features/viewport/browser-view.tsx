@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { useAgentSummary } from "@/features/agents/use-agent-summary";
-import type { SectionId } from "@/features/config/sections";
 import { Address } from "./address-row";
 import { ChromeBar, Plate, PlateFrame } from "./browser-plate";
 import { Frame } from "./frame";
@@ -58,10 +57,6 @@ function HelpPlacement() {
   return <HelpLine />;
 }
 
-/** The configuration's Browser section (browser spec §8.7). Task 4.8 adds it to `CONFIG_SECTIONS`; until
- *  then the page opens at its top. */
-const BROWSER_SECTION = "browser" as unknown as SectionId;
-
 /** The Browser setting is off (browser spec §8.1): "<agent> doesn't have a browser", and how to give it
  *  one: Open configuration, at its Browser section. */
 function NoBrowser({ agentRef, name }: { agentRef: string; name: string }) {
@@ -72,11 +67,7 @@ function NoBrowser({ agentRef, name }: { agentRef: string; name: string }) {
         Turn on the Browser setting in its configuration.
       </p>
       <Button asChild variant="ghost" className="-ml-2.5 mt-1">
-        <Link
-          to="/agents/$ref/config"
-          params={{ ref: agentRef }}
-          search={{ section: BROWSER_SECTION }}
-        >
+        <Link to="/agents/$ref/config" params={{ ref: agentRef }} search={{ section: "browser" }}>
           Open configuration
         </Link>
       </Button>

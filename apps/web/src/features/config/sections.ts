@@ -5,7 +5,13 @@ import {
   type ProfileIssue,
 } from "@open-factory/shared";
 import type { IdentityKey } from "./identity";
-import { CONFIG_COPY, IDENTITY_COPY, KITS_COPY, RUN_SETTINGS_COPY } from "./messages";
+import {
+  BROWSER_SETTING_COPY,
+  CONFIG_COPY,
+  IDENTITY_COPY,
+  KITS_COPY,
+  RUN_SETTINGS_COPY,
+} from "./messages";
 import { readYamlRecord } from "./yaml-record";
 
 /**
@@ -20,6 +26,7 @@ export const CONFIG_SECTIONS = [
   { id: "mcp", title: "MCP servers" },
   { id: "skills", title: "Skills" },
   { id: "projects", title: "Projects" },
+  { id: "browser", title: BROWSER_SETTING_COPY.title },
   { id: "permissions", title: CONFIG_COPY.permissionsTitle, nav: CONFIG_COPY.permissionsNav },
   { id: "persona", title: "Persona" },
   { id: "spawning", title: "Spawning" },
@@ -34,6 +41,7 @@ export type SectionMarks = Readonly<Record<SectionId, SectionMark>>;
 /** The agent.yaml keys each section owns. */
 const YAML_KEYS: Partial<Record<SectionId, readonly string[]>> = {
   "run-settings": ["runtime", "image", "model", "effort", "warm_window_minutes", "credential"],
+  browser: ["browser"],
   kits: ["kits"],
   env: ["env", "secrets"],
   skills: ["skills"],

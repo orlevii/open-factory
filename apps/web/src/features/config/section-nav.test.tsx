@@ -74,13 +74,13 @@ async function open(search = "") {
 const nav = () => screen.getByRole("navigation", { name: "Sections" });
 const heading = (name: string) => screen.getByRole("heading", { level: 2, name });
 
-test("the nav lists the ten sections in order; a click scrolls to one and focuses its heading", async () => {
+test("the nav lists the eleven sections in order; a click scrolls to one and focuses its heading", async () => {
   await open();
   const names = within(nav())
     .getAllByRole("button")
     .map((b) => b.textContent);
   expect(names).toEqual(CONFIG_SECTIONS.map((s) => ("nav" in s ? s.nav : s.title)));
-  expect(names).toHaveLength(10);
+  expect(names).toHaveLength(11);
   // The nav says "Permissions"; the section heading keeps its full title.
   expect(names).toContain("Permissions");
   expect(heading("Permissions and harness settings")).toBeInTheDocument();
@@ -103,6 +103,13 @@ test("?section=identity arrives: focus on the heading and the arrival tint on th
   expect(within(nav()).getByRole("button", { name: "Identity" })).toHaveAttribute("aria-current");
 });
 
+test("?section=browser (the Browser view's Open configuration) arrives at the Browser section", async () => {
+  await open("?section=browser");
+  await waitFor(() => expect(heading("Browser")).toHaveFocus());
+  expect(document.getElementById("browser")).toHaveAttribute("data-arrived");
+  expect(within(nav()).getByRole("button", { name: "Browser" })).toHaveAttribute("aria-current");
+});
+
 test("an unknown ?section= is ignored", async () => {
   await open("?section=bogus");
   expect(document.querySelector("[data-arrived]")).toBeNull();
@@ -121,7 +128,7 @@ test("below 40rem the nav is a lighter Select, Go to section, showing the curren
   expect(options.map((o) => o.textContent)).toEqual(
     CONFIG_SECTIONS.map((s) => ("nav" in s ? s.nav : s.title)),
   );
-  await userEvent.click(options[8] as HTMLElement);
+  await userEvent.click(options[9] as HTMLElement);
   await waitFor(() => expect(heading("Persona")).toHaveFocus());
 });
 

@@ -270,3 +270,24 @@ export const CODEX_PERMISSIONS_COPY = {
   unclosedQuote: "Close the quote.",
   badQuote: "Use a valid escape inside the quotes.",
 } as const;
+
+/** The Browser setting's section (browser spec §8.7, design B10): "sign in", never "login". */
+export const BROWSER_SETTING_COPY = {
+  title: "Browser",
+  label: "Browser",
+  note: "A browser of its own, for sign-ins and web work. About 600 MB of memory while awake.",
+  turningOff: "Its browser closes. Its sign-ins are kept for when you turn it back on.",
+  addProxy: "Add a proxy",
+  removeProxy: "Remove proxy",
+  server: "Server",
+  serverPlaceholder: "socks5://proxy.example.com:1080",
+  serverNote: "http:// or socks5://, then host:port",
+  username: "Username",
+  usernameNote: "Optional.",
+  password: "Password",
+  passwordNote: "A factory secret, used only by the browser.",
+  pickSecret: "Pick a secret",
+  none: "None",
+  on: "On",
+  off: "Off",
+} as const;

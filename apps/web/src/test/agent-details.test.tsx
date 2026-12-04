@@ -119,6 +119,7 @@ function setup(props: Props = {}) {
       stub("/agents/$ref"),
       stub("/agents/$ref/usage"),
       stub("/agents/$ref/config"),
+      stub("/agents/$ref/browser"),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
@@ -839,4 +840,45 @@ test("every sr-only text is held by its own scroll box: nothing escapes to stret
   }
   // Not vacuous: the task status labels and the image refs' full text, at least, were checked inside the scroll box.
   expect(inScrollBox).toBeGreaterThan(2);
+});
+
+test.each([
+  ["awake", "Awake"],
+  ["sleeping", "Sleeping"],
+  ["starting", "Starting…"],
+  ["unreachable", "Can't reach"],
+  ["unsupported", "Unavailable"],
+] as const)(
+  "Runtime: the Browser row reads %s as %s, as text linking to the Browser view",
+  async (state, word) => {
+    setup({ agent: agentSummary({ handle: "ana", browser: { state } }) });
+    const rt = within(await section("Runtime"));
+    expect(rt.getByText("Browser").tagName).toBe("DT");
+    const link = rt.getByRole("link", { name: word });
+    expect(link).toHaveAttribute("href", `/agents/${refFor("ana")}/browser`);
+    // Text only: no dot, no colour.
+    expect(link.closest("dd")?.querySelector("[data-dot], svg")).toBeNull();
+  },
+);
+
+test("Runtime: the Browser setting off reads Off, linking to the configuration's Browser section", async () => {
+  setup({ agent: agentSummary({ handle: "ana", browser: null }) });
+  const rt = within(await section("Runtime"));
+  expect(rt.getByText("Browser").tagName).toBe("DT");
+  expect(rt.getByRole("link", { name: "Off" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("ana")}/config?section=browser`,
+  );
+});
+
+test("Runtime: a terminated agent has no Browser row", async () => {
+  setup({
+    agent: agentSummary({
+      status: "terminated",
+      terminatedAt: "2026-11-19T10:00:00.000Z",
+      browser: null,
+    }),
+  });
+  const rt = within(await section("Runtime"));
+  expect(rt.queryByText("Browser")).toBeNull();
 });

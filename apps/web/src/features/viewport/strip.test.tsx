@@ -881,11 +881,23 @@ test.each([
     expect(plate).toHaveClass("rounded-lg", "border");
     expect(plate.contains(frame)).toBe(true);
     expect(bar.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    const help = screen.getByRole("link", { name: "Learn more about sharing a browser" });
+    const help = screen.getByRole("link", { name: "Learn more about the built-in browser" });
     expect(strip().compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     expect(help.compareDocumentPosition(plate) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   },
 );
+
+test("the help line says what the agent can read and links to the browser docs' limits (§8.8)", () => {
+  setup(<Viewport.Help />);
+  const help = screen.getByRole("link", { name: "Learn more about the built-in browser" });
+  expect(help).toHaveAttribute(
+    "href",
+    "https://orlevii.github.io/open-factory/self-hosting/browser/#limits",
+  );
+  expect(help.parentElement).toHaveTextContent(
+    "Dev can read everything in this browser, cookies included, and stays signed in to whatever you sign in to here. Only sign in for agents you trust. Learn more",
+  );
+});
 
 const holding = { phase: "driving", driver: { ...ada, since: ago(60_000) }, you: "viewer" };
 const stopFailed = (background: object[]) => ({ type: "refused", code: "stop_failed", background });

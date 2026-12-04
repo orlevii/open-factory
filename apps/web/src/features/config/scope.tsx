@@ -1,8 +1,10 @@
 import type { ProfileIssue } from "@open-factory/shared";
 import {
+  browserProxySchema,
   canonicalJson,
   imageRefSchema,
   modelSchema,
+  parseProxyServer,
   profileDescriptionSchema,
 } from "@open-factory/shared";
 import { createContext, type ReactNode, use, useCallback, useMemo, useRef } from "react";
@@ -91,10 +93,13 @@ const PART_OF: Partial<Record<ProfileIssue["file"], DocPart>> = {
   "codex.toml": "codex",
 };
 
-/** The field an issue lands on (by its file and path) and the item under it; null when no field owns it. */
+/** The field an issue lands on (by its file and path) and the item under it; null when no field owns it. A
+ *  profile.yaml issue's path starts at `profile.` (the server's validator roots it there): the form's yaml part is the
+ *  same mapping without it. */
 export function issueOwner(i: ProfileIssue): ReturnType<typeof fieldForPath> {
   const part = PART_OF[i.file];
-  return part && i.path ? fieldForPath(`${part}.${i.path}`) : null;
+  const at = i.file === "profile.yaml" ? i.path?.replace(/^profile\./, "") : i.path;
+  return part && at ? fieldForPath(`${part}.${at}`) : null;
 }
 
 const readValue = (root: unknown, path: readonly string[]): unknown => {
@@ -156,6 +161,26 @@ function imageCheck(value: unknown): string | undefined {
   return p.success ? undefined : p.error.issues[0]?.message;
 }
 
+/** The proxy server's one rule at a time (browser spec §8.7): the shared parser's message, or none while empty. */
+function proxyServerCheck(value: unknown): string | undefined {
+  const r = readString(readAt(value, FIELD_PATHS.proxyServer));
+  if (!r.ok || r.value === undefined || r.value === "") return undefined;
+  const p = parseProxyServer(r.value);
+  return p.ok ? undefined : p.message;
+}
+
+/** The proxy username's rule: the shared schema's message for it (no @, :, quotes or spaces; 255 at most). */
+function proxyUsernameCheck(value: unknown): string | undefined {
+  const r = readString(readAt(value, FIELD_PATHS.proxyUsername));
+  if (!r.ok || r.value === undefined || r.value === "") return undefined;
+  const p = browserProxySchema.safeParse({
+    server: "http://proxy.test:1",
+    username: r.value,
+    password: "x",
+  });
+  return p.success ? undefined : p.error.issues.find((i) => i.path[0] === "username")?.message;
+}
+
 /** A profile's description (spec §13.5): required, one line, 200 characters at most. A pasted line break is kept in the
  *  draft (the input can't show it), so it is refused here rather than silently joined. */
 function descriptionCheck(value: unknown): string | undefined {
@@ -205,6 +230,8 @@ export function ConfigFormScope({
       warmWindow: () => numberCheck(doc, "warmWindow"),
       image: () => imageCheck(doc),
       description: () => descriptionCheck(doc),
+      proxyServer: () => proxyServerCheck(doc),
+      proxyUsername: () => proxyUsernameCheck(doc),
     },
     fields: CONFIG_FIELDS,
   });

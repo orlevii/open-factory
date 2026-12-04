@@ -8,9 +8,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useViewerIsHuman } from "@/lib/session";
 import { arrive, useArrivalTint } from "@/lib/use-arrival";
 import { CONFIG_PAGE_COPY } from "./messages";
 import { CONFIG_SECTIONS, type SectionId, type SectionMarks } from "./sections";
+
+/** The sections an agent viewer never sees. */
+const HUMANS_ONLY: ReadonlySet<SectionId> = new Set(["browser"]);
 
 /** A section's name in the jump nav: its short `nav` name, else its title. */
 const navName = (s: (typeof CONFIG_SECTIONS)[number]) => ("nav" in s ? s.nav : s.title);
@@ -73,11 +77,14 @@ export function SectionNav({
   selected: SectionId | null;
   onJump: (id: SectionId) => void;
 }) {
+  // The Browser section is for humans (browser spec §8.7): an agent viewer has no entry for it.
+  const human = useViewerIsHuman();
+  const sections = human ? CONFIG_SECTIONS : CONFIG_SECTIONS.filter((s) => !HUMANS_ONLY.has(s.id));
   return (
     <>
       <nav aria-label="Sections" className="hidden w-[11.25rem] min-w-0 @min-[40rem]:block">
         <ul className="sticky top-4 grid gap-0.5">
-          {CONFIG_SECTIONS.map((s) => {
+          {sections.map((s) => {
             const m = marks[s.id];
             const current = selected === s.id;
             return (
@@ -129,7 +136,7 @@ export function SectionNav({
           </SelectTrigger>
           {/* The pick moves focus to the section's heading: the trigger doesn't take it back. */}
           <SelectContent onCloseAutoFocus={(e) => e.preventDefault()}>
-            {CONFIG_SECTIONS.map((s) => (
+            {sections.map((s) => (
               <SelectItem key={s.id} value={s.id}>
                 {marked(navName(s), marks[s.id])}
               </SelectItem>

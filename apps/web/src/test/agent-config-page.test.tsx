@@ -897,3 +897,59 @@ test("a refused change to codex.toml shows the validator's message under the fie
   expect(shown).toHaveLength(1);
   expect(shown[0]?.closest("[data-sonner-toast]")).toBeNull();
 });
+
+test("the Browser section: a human turns it on; a refused save's secret-value error lands on the Password", async () => {
+  config = cfg({
+    files: {
+      ...cfg().files,
+      "agent.yaml": file(
+        "runtime: docker\nbrowser:\n  enabled: true\n  proxy:\n    server: socks5://p.example.com:1080\n    username: alice\n",
+        "h-yaml",
+      ),
+    },
+  });
+  api.on("GET /api/secrets", () =>
+    json({
+      secrets: [
+        {
+          key: "proxy-pw",
+          displayName: "Proxy password",
+          updatedAt: "2026-11-01T00:00:00Z",
+          usedBy: { kits: [], profiles: [], agents: [] },
+        },
+      ],
+    }),
+  );
+  put = () =>
+    json(
+      {
+        error: {
+          code: "config_invalid",
+          message: "The configuration has errors.",
+          issues: [
+            {
+              severity: "error",
+              file: "agent.yaml",
+              path: "browser.proxy.password",
+              message: "This secret has @, quotes or spaces",
+            },
+          ],
+        },
+      },
+      400,
+    );
+  await open();
+  const section = screen.getByRole("region", { name: "Browser" });
+  expect(within(section).getByRole("checkbox", { name: "Browser" })).toBeChecked();
+  await userEvent.click(within(section).getByRole("combobox", { name: "Password" }));
+  await userEvent.click(await screen.findByRole("option", { name: /Proxy password/ }));
+  await userEvent.click(save());
+  await waitFor(() =>
+    expect(within(section).getByRole("combobox", { name: "Password" })).toHaveAccessibleDescription(
+      "This secret has @, quotes or spaces",
+    ),
+  );
+  expect(puts()[0]?.body).toMatchObject({
+    files: { "agent.yaml": { content: expect.stringContaining("password: proxy-pw") } },
+  });
+});

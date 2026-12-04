@@ -9,13 +9,13 @@ import { useViewport } from "./viewport-context";
 /**
  * The Browser view (viewport spec §8.2), top to bottom: the page line, the request line, the control
  * strip, the frame and the help line. The socket is the layout's (`ViewportProvider`); this view only
- * reads it. Without a shared browser it is the empty state, with no Take over (an open request still shows:
- * it alone brings the Browser view).
+ * reads it. With the Browser setting off it is the empty state, with no Take over (an open request still
+ * shows: it alone brings the Browser view).
  */
 export function BrowserView({ agentRef }: { agentRef: string }) {
   const agent = useAgentSummary(agentRef, { refetchOnMount: false });
   if (!agent) return null;
-  if (!agent.viewport)
+  if (!agent.browser)
     return (
       <div className="flex flex-col gap-2 px-4 pt-2 md:px-6">
         <RequestLine />
@@ -48,14 +48,13 @@ function HelpPlacement() {
   return <HelpLine />;
 }
 
-/** "<agent> hasn't shared a browser", and how an agent shares one. */
+/** The Browser setting is off (browser spec §8.1): "<agent> doesn't have a browser", and how to give it one. */
 function NoBrowser({ name }: { name: string }) {
   return (
     <div className="flex flex-col gap-1 pt-4 pb-6">
-      <p className="text-sm">{`${name} hasn't shared a browser`}</p>
+      <p className="text-sm">{`${name} doesn't have a browser`}</p>
       <p className="text-[0.8125rem] text-muted-foreground">
-        An agent shares its browser with the <code className="font-mono">register_viewport</code>{" "}
-        tool, once its browser is running.
+        Turn on the Browser setting in its configuration.
       </p>
     </div>
   );

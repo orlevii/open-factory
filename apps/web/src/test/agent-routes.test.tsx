@@ -135,16 +135,16 @@ test("the Browser view is a route: its tab title names it and the sidebar row st
   );
 });
 
-test("the empty state reads <agent> hasn't shared a browser and offers no Take over", async () => {
+test("the empty state reads <agent> doesn't have a browser and offers no Take over", async () => {
   renderApp(`/agents/${refFor("dev")}/browser`, alice);
-  expect(await screen.findByText("Dev agent hasn't shared a browser")).toBeInTheDocument();
+  expect(await screen.findByText("Dev agent doesn't have a browser")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
 });
 
-test("without a viewport the header keeps the binary Chat ↔ Session switch", async () => {
+test("with the Browser setting off the header keeps the binary Chat ↔ Session switch", async () => {
   const banner = () => screen.getByRole("banner");
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  // Without a viewport: the binary switch to the Session, and no Browser link.
+  // Setting off: the binary switch to the Session, and no Browser link.
   await waitFor(() =>
     expect(within(banner()).getByRole("link", { name: "Session" })).toBeInTheDocument(),
   );
@@ -152,7 +152,7 @@ test("without a viewport the header keeps the binary Chat ↔ Session switch", a
   expect(within(banner()).queryByRole("link", { name: "Chat" })).toBeNull();
 });
 
-test("three views show only with a viewport: Chat, Session and Browser, the current one marked", async () => {
+test("three views show only with the Browser setting on: Chat, Session and Browser, the current one marked", async () => {
   vi.stubGlobal(
     "WebSocket",
     class {
@@ -161,7 +161,7 @@ test("three views show only with a viewport: Chat, Session and Browser, the curr
       close() {}
     },
   );
-  over = { viewport: { kind: "agent-browser" } };
+  over = { browser: { state: "sleeping" } };
   const banner = () => screen.getByRole("banner");
   const { router } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const views = await waitFor(() => within(banner()).getByRole("navigation", { name: "Views" }));
@@ -181,7 +181,7 @@ test("three views show only with a viewport: Chat, Session and Browser, the curr
 test("driving outside the Browser view, the header reads You have the browser · Return beside the short badge", async () => {
   stubViewportGlobals();
   over = {
-    viewport: { kind: "agent-browser" },
+    browser: { state: "sleeping" },
     status: "paused",
     takeover: {
       by: mentionOf(alice.user.ref),
@@ -280,7 +280,7 @@ test("a pending restart wins over the browser line of a paused agent", async () 
 test("while this window's takeover is pausing, the header reads Taking the browser · Open browser, never Return", async () => {
   stubViewportGlobals();
   over = {
-    viewport: { kind: "agent-browser" },
+    browser: { state: "sleeping" },
     status: "paused",
     takeover: {
       by: mentionOf(alice.user.ref),
@@ -314,7 +314,7 @@ test("while this window's takeover is pausing, the header reads Taking the brows
   expect(within(banner()).queryByRole("link", { name: "Return" })).toBeNull();
 });
 
-test("three views show with a takeover alone, without a viewport", async () => {
+test("three views show with a takeover alone, with the setting off", async () => {
   over = {
     takeover: {
       by: "<@ada>",
@@ -339,7 +339,7 @@ const openRequest = () => ({
   at: new Date().toISOString(),
 });
 
-test("three views show with an open handoff request alone, without a viewport", async () => {
+test("three views show with an open handoff request alone, with the setting off", async () => {
   over = { handoff: openRequest() };
   const banner = () => screen.getByRole("banner");
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
@@ -352,7 +352,7 @@ test("three views show with an open handoff request alone, without a viewport", 
 });
 
 test("the Browser view shows the request line above the strip", async () => {
-  over = { viewport: { kind: "agent-browser" }, handoff: openRequest() };
+  over = { browser: { state: "sleeping" }, handoff: openRequest() };
   renderApp(`/agents/${refFor("dev")}/browser`, alice);
   const reason = await screen.findByText("“Log in to X”");
   const strip = await screen.findByRole("region", { name: "Browser control" });
@@ -361,14 +361,14 @@ test("the Browser view shows the request line above the strip", async () => {
   expect(reason.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
 });
 
-test("without a shared browser the Browser view still shows an open request", async () => {
-  over = { viewport: null, handoff: openRequest() };
+test("with the setting off the Browser view still shows an open request", async () => {
+  over = { browser: null, handoff: openRequest() };
   renderApp(`/agents/${refFor("dev")}/browser`, alice);
   expect(await screen.findByText("“Log in to X”")).toBeInTheDocument();
-  expect(screen.getByText(/hasn't shared a browser/)).toBeInTheDocument();
+  expect(screen.getByText(/doesn't have a browser/)).toBeInTheDocument();
 });
 
-test("a status frame with a viewport brings the three views and the Browser, without a refetch; one without it takes them away", async () => {
+test("a status frame with a browser brings the three views and the Browser, without a refetch; one without it takes them away", async () => {
   // Only the socket: stubViewportGlobals' synchronous rAF would never let the status frames flush again.
   vi.stubGlobal("WebSocket", FakeWs);
   const detailFetches = () =>
@@ -396,8 +396,8 @@ test("a status frame with a viewport brings the three views and the Browser, wit
         ...more,
       }),
     );
-  // The agent calls register_viewport: the server publishes a status frame with the viewport.
-  status({ viewport: { kind: "agent-browser" } });
+  // The Browser setting goes on: the server publishes a status frame with the browser.
+  status({ browser: { state: "sleeping" } });
   const views = await waitFor(() => within(banner()).getByRole("navigation", { name: "Views" }));
   expect(
     within(views)
@@ -406,11 +406,11 @@ test("a status frame with a viewport brings the three views and the Browser, wit
   ).toEqual(["Chat", "Session", "Browser"]);
   await act(() => router.navigate({ to: "/agents/$ref/browser", params: { ref: refFor("dev") } }));
   expect(await screen.findByRole("region", { name: "Browser control" })).toBeInTheDocument();
-  expect(screen.queryByText(/hasn't shared a browser/)).toBeNull();
+  expect(screen.queryByText(/doesn't have a browser/)).toBeNull();
   expect(detailFetches()).toBe(fetched);
-  // Archived elsewhere: the frame omits the viewport, and this window drops it too.
+  // Archived elsewhere: the frame omits the browser, and this window drops it too.
   status({});
-  expect(await screen.findByText("Dev agent hasn't shared a browser")).toBeInTheDocument();
+  expect(await screen.findByText("Dev agent doesn't have a browser")).toBeInTheDocument();
   await act(() => router.navigate({ to: "/agents/$ref/chat", params: { ref: refFor("dev") } }));
   await waitFor(() =>
     expect(within(banner()).queryByRole("navigation", { name: "Views" })).toBeNull(),

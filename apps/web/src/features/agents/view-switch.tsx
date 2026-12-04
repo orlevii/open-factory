@@ -26,14 +26,14 @@ const ORDER = ["chat", "session", "browser"] as const;
  *  always lists Browser (viewport spec §8.1). */
 export const otherViews = (view: AgentView) => ORDER.filter((v) => v !== view).map((v) => VIEWS[v]);
 
-/** Whether the header offers three views: the agent shares a browser, has an open handoff request or is
- *  taken over (viewport spec §8.1). The Browser view itself always shows the three, so it has a way back. */
+/** Whether the header offers three views: the agent's Browser setting is on, it has an open handoff request
+ *  or is taken over (browser spec §8.1). The Browser view itself always shows the three, so it has a way back. */
 export const hasThreeViews = (
-  agent: Pick<AgentSummary, "viewport" | "takeover" | "handoff">,
+  agent: Pick<AgentSummary, "browser" | "takeover" | "handoff">,
   view: AgentView,
 ): boolean =>
   view === "browser" ||
-  agent.viewport != null ||
+  agent.browser != null ||
   agent.takeover != null ||
   handoffOf(agent) !== null;
 

@@ -95,8 +95,8 @@ function patchOf(m: AgentStatusFrame) {
     takeover: m.takeover ?? null,
     // A frame without a handoff request clears it (absent means none).
     handoff: m.handoff ?? null,
-    // A frame without a viewport clears it (absent means none: archiving drops it server-side).
-    viewport: m.viewport ?? null,
+    // A frame without a browser clears it (absent means none: archiving drops it server-side).
+    browser: m.browser ?? null,
   };
 }
 type Patch = ReturnType<typeof patchOf>;

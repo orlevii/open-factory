@@ -102,10 +102,14 @@ export async function secretDisplayNames(db: Db): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [r.key, r.displayName]));
 }
 
-/** What references in a config must name (spec §10.2 step 3): read fresh for every check, the kits rescanned. */
+/**
+ * What references in a config must name (spec §10.2 step 3), read fresh each time. A `"write"` check rescans the kits,
+ * so a write sees them as they are on disk now; a `"read"` takes the valid kits from their index rows.
+ */
 export async function configRefs(
   db: Db,
-  kits: Pick<KitIndex, "validNames">,
+  kits: Pick<KitIndex, "validNames" | "indexedValidNames">,
+  use: "read" | "write",
 ): Promise<ConfigWrite["refs"]> {
   const names = (rows: { name: string }[]) => new Set(rows.map((r) => r.name));
   const [projects, credentials, profiles, secrets, validKits] = await Promise.all([
@@ -118,7 +122,7 @@ export async function configRefs(
       .from(schema.profiles)
       .where(eq(schema.profiles.valid, true)),
     db.select({ key: schema.secrets.key }).from(schema.secrets),
-    kits.validNames(),
+    use === "write" ? kits.validNames() : kits.indexedValidNames(),
   ]);
   return {
     projects: names(projects),
@@ -139,7 +143,7 @@ export class ConfigService {
       lock: KeyedMutex;
       policy: Pick<PolicyInputs, "profileRuntimes">;
       /** Valid kits (references) and the local-runtime rule for an agent adding a kit (Or §18a item 3). */
-      kits: Pick<KitIndex, "validNames" | "locallyCarried">;
+      kits: Pick<KitIndex, "validNames" | "indexedValidNames" | "locallyCarried">;
       /** The factory's local-runtime gate, read live: a human may not switch an agent to local while it is off. */
       localRuntimeAllowed: () => boolean;
       runtimes: ConfigRuntimes;
@@ -209,8 +213,8 @@ export class ConfigService {
     }
   }
 
-  private refs() {
-    return configRefs(this.d.db, this.d.kits);
+  private refs(use: "read" | "write") {
+    return configRefs(this.d.db, this.d.kits, use);
   }
 
   /**
@@ -255,7 +259,7 @@ export class ConfigService {
       after: parsed.doc,
       actor: VIEWER,
       handle: row.handle,
-      refs: await this.refs(),
+      refs: await this.refs("read"),
       local: false,
       localKits: new Set(),
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
@@ -571,7 +575,7 @@ export class ConfigService {
       ...(persona !== undefined ? { afterPersona: persona } : {}),
       actor,
       handle: row.handle,
-      refs: await this.refs(),
+      refs: await this.refs("write"),
       local,
       localKits,
       localRuntimeAllowed: this.d.localRuntimeAllowed(),

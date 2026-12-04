@@ -71,7 +71,6 @@ const profile = (
     name,
     path: `/p/${name}`,
     config: { secrets, kits: kitNames, bundledSkills: [] } as never,
-    contentHash: name,
     valid,
     scannedAt: new Date(),
   });
@@ -82,7 +81,6 @@ const kit = (name: string, secrets: Record<string, string>, valid = true) =>
     name,
     path: `/k/${name}`,
     config: { secrets } as never,
-    contentHash: name,
     valid,
     scannedAt: new Date(),
   });
@@ -315,7 +313,6 @@ test("usedBy and profiles.usingSecret list an agent and a profile whose browser.
         proxy: { scheme: "socks5", host: "p.example.com", port: 1080, password: "proxy-pw" },
       },
     } as never,
-    contentHash: "browsing",
     valid: true,
     scannedAt: new Date(),
   });

@@ -37,7 +37,6 @@ test("GET /api/setup: a profile with issues still counts as hasProfile", async (
   await h.db.insert(schema.profiles).values({
     name: "broken",
     path: "/tmp/broken",
-    contentHash: "hash",
     issues: [{ severity: "error", file: "profile.yaml", message: "bad yaml" }],
     valid: false,
     scannedAt: new Date(),

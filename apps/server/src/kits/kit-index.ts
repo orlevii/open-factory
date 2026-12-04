@@ -31,7 +31,7 @@ import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import { KeyLock } from "../profiles/key-lock.ts";
-import { contentHash, fileHash, readNoFollow } from "../profiles/profile-index.ts";
+import { fileHash, readNoFollow } from "../profiles/profile-index.ts";
 import { copyIdentityToYaml } from "../profiles/yaml-write.ts";
 import { kitDir, kitsDir } from "../workspace/paths.ts";
 import { carriesAny, DEFAULT_KIT } from "./carries.ts";
@@ -169,7 +169,6 @@ export class KitIndex {
       path: dir,
       config: v.config ?? null,
       issues: v.issues,
-      contentHash: await contentHash(dir).catch(() => ""),
       valid,
       scannedAt: new Date(),
     };
@@ -335,6 +334,18 @@ export class KitIndex {
       }
     }
     return out;
+  }
+
+  /**
+   * The valid kits as last indexed: a lock-free read of the `kits` rows for read paths, which never re-index. A write
+   * checks its references with `validNames` instead, fresh from disk (spec §10.2 step 3).
+   */
+  async indexedValidNames(): Promise<Set<string>> {
+    const rows = await this.db
+      .select({ name: schema.kits.name })
+      .from(schema.kits)
+      .where(eq(schema.kits.valid, true));
+    return new Set(rows.map((r) => r.name));
   }
 
   private async refuseLocal(name: string, actor: Actor) {

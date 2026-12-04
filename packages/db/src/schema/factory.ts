@@ -30,7 +30,6 @@ export const profiles = pgTable("profiles", {
   /** The parsed profile.yaml plus `bundledSkills`: the real folder names under `skills/`. Null when it did not parse. */
   config: jsonb("config").$type<ProfileIndexed>(),
   issues: jsonb("issues").$type<ProfileIssue[]>().notNull().default([]),
-  contentHash: text("content_hash").notNull(),
   valid: boolean("valid").notNull().default(false),
   scannedAt: ts("scanned_at").notNull(),
 });
@@ -41,7 +40,6 @@ export const kits = pgTable("kits", {
   /** The parsed kit.yaml. Null when it did not parse. */
   config: jsonb("config").$type<KitYaml>(),
   issues: jsonb("issues").$type<ProfileIssue[]>().notNull().default([]),
-  contentHash: text("content_hash").notNull(),
   valid: boolean("valid").notNull().default(false),
   scannedAt: ts("scanned_at").notNull(),
 });

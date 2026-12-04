@@ -21,7 +21,6 @@ const row = (name: string, secrets: Record<string, string> | null, valid: boolea
     name,
     path: `/p/${name}`,
     config: secrets && ({ secrets, bundledSkills: [] } as never),
-    contentHash: name,
     valid,
     scannedAt: new Date(),
   });

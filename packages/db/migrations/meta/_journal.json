@@ -365,6 +365,13 @@
       "when": 1796387729586,
       "tag": "0051_worthless_rogue",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796404277207,
+      "tag": "0052_lowly_the_santerians",
+      "breakpoints": true
     }
   ]
 }

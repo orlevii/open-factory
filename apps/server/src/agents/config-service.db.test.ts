@@ -646,7 +646,6 @@ test("an agent may not add a local profile to may_spawn; one already there doesn
   const profileRow = (name: string, runtime?: "docker" | "local") => ({
     name,
     path: `/t/${name}`,
-    contentHash: "h",
     valid: true,
     config: {
       displayName: name,

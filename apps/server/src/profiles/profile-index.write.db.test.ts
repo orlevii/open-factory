@@ -396,13 +396,14 @@ test("the lock holds a write: a loadValid started mid-write waits and sees the w
   let first = true;
   vi.spyOn(ProfileIndex.prototype, "context").mockImplementation(async function (
     this: ProfileIndex,
+    use: "read" | "write",
   ) {
     if (first) {
       first = false;
       entered();
       await gate;
     }
-    return real.call(this);
+    return real.call(this, use);
   });
   const write = idx.writeFile(
     "dev",

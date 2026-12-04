@@ -196,7 +196,7 @@ export class AgentService {
       db: Db;
       profiles: ProfileIndex;
       /** The kits a create's copied `kits:` must name (spec §10.2). */
-      kits: Pick<KitIndex, "validNames" | "locallyCarried">;
+      kits: Pick<KitIndex, "validNames" | "indexedValidNames" | "locallyCarried">;
       workspace: Workspace;
       lock: KeyedMutex;
       /** The agents' `config/` folders: create writes them, the summaries read them. */
@@ -769,7 +769,7 @@ export class AgentService {
       ...(persona !== null ? { afterPersona: persona } : {}),
       actor: PROFILE_AUTHOR,
       handle: b.handle,
-      refs: await configRefs(db, this.d.kits),
+      refs: await configRefs(db, this.d.kits, "write"),
       local: false,
       // Read only for an agent actor: an agent's create is judged on its additions below.
       localKits: new Set(),

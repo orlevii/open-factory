@@ -276,21 +276,6 @@ test("remove deletes a folder, and only the link for a symlinked folder; 404 for
   await expect(idx.detail("linked")).rejects.toMatchObject({ code: "profile_not_found" });
 });
 
-test("content hash covers skills/ and files/", async () => {
-  await idx.create({ harness: "claude", name: "h1", description: "H." }, human);
-  const before = (await idx.scanOne("h1"))?.contentHash;
-  mkdirSync(h.fileOf("h1", "files"), { recursive: true });
-  writeFileSync(h.fileOf("h1", "files/x.txt"), "x");
-  const withFiles = (await idx.scanOne("h1"))?.contentHash;
-  expect(withFiles).not.toBe(before);
-  mkdirSync(h.fileOf("h1", "skills/x"), { recursive: true });
-  writeFileSync(h.fileOf("h1", "skills/x/SKILL.md"), "# x\n");
-  const withSkill = (await idx.scanOne("h1"))?.contentHash;
-  expect(withSkill).not.toBe(withFiles);
-  writeFileSync(h.fileOf("h1", "skills/x/SKILL.md"), "# y\n");
-  expect((await idx.scanOne("h1"))?.contentHash).not.toBe(withSkill);
-});
-
 test("create round-trips special-character descriptions and display names", async () => {
   const special = "see #1: a thing, really";
   await idx.create(
@@ -343,15 +328,22 @@ test("a folder that fails to index is skipped without pruning the others or its 
   await idx.create({ harness: "claude", name: "ok1", description: "O." }, human);
   await idx.create({ harness: "claude", name: "flaky1", description: "F." }, human);
   expect((await idx.scan()).map((r) => r.name)).toContain("flaky1");
-  const unreadable = h.fileOf("flaky1", "AGENTS.md");
-  chmodSync(unreadable, 0o000);
+  // The folder can't be indexed (an I/O error mid-read, say).
+  const index = (idx as unknown as { index: (n: string, ...rest: unknown[]) => Promise<unknown> })
+    .index;
+  const fail = vi
+    .spyOn(idx as unknown as { index: typeof index }, "index")
+    .mockImplementation(function (this: unknown, n: string, ...rest: unknown[]) {
+      if (n === "flaky1") return Promise.reject(new Error("EIO"));
+      return index.call(this, n, ...rest);
+    });
   try {
     const names = (await idx.scan()).map((r) => r.name);
     expect(names).toContain("ok1");
     expect(names).not.toContain("flaky1");
     expect(await hasRow("flaky1")).toBe(true);
   } finally {
-    chmodSync(unreadable, 0o644);
+    fail.mockRestore();
   }
   expect((await idx.scan()).map((r) => r.name)).toContain("flaky1");
 });

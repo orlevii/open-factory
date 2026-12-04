@@ -143,27 +143,6 @@ async function readOrNull(p: string): Promise<Buffer | null> {
   }
 }
 
-/** Every regular file under dir (no symlinks followed), as sorted relative paths. */
-async function listFiles(dir: string, rel = ""): Promise<string[]> {
-  const out: string[] = [];
-  for (const e of await readdir(path.join(dir, rel), { withFileTypes: true })) {
-    const r = rel ? `${rel}/${e.name}` : e.name;
-    if (e.isDirectory()) out.push(...(await listFiles(dir, r)));
-    else if (e.isFile()) out.push(r);
-  }
-  return out.sort();
-}
-
-export async function contentHash(dir: string) {
-  const h = createHash("sha256");
-  for (const rel of await listFiles(dir)) {
-    h.update(rel);
-    h.update("\0");
-    h.update(await readFile(path.join(dir, rel)));
-  }
-  return h.digest("hex");
-}
-
 export class ProfileIndex {
   readonly dir: string;
   private readonly db: Db;
@@ -173,7 +152,7 @@ export class ProfileIndex {
   private readonly configs: Pick<AgentConfigStore, "maySpawns" | "read">;
   private readonly kits: Pick<
     KitIndex,
-    "validNames" | "locallyCarried" | "indexed" | "bundledSkillsOf"
+    "validNames" | "indexedValidNames" | "locallyCarried" | "indexed" | "bundledSkillsOf"
   >;
   private readonly log: Pick<FastifyBaseLogger, "error"> | undefined;
   /**
@@ -196,7 +175,10 @@ export class ProfileIndex {
     /** The agents' config files: who may spawn a profile (delete, `spawnableBy`) and Save as profile's source. */
     configs: Pick<AgentConfigStore, "maySpawns" | "read">;
     /** The kits a `kits:` entry may name, and the local-runtime rule for an agent adding one (Or §18a item 3). */
-    kits: Pick<KitIndex, "validNames" | "locallyCarried" | "indexed" | "bundledSkillsOf">;
+    kits: Pick<
+      KitIndex,
+      "validNames" | "indexedValidNames" | "locallyCarried" | "indexed" | "bundledSkillsOf"
+    >;
     log?: Pick<FastifyBaseLogger, "error">;
     /** Judges an effort against the model (spec §13.6); without it no effort is checked. */
     harnesses?: Pick<HarnessRegistry, "get">;
@@ -255,7 +237,12 @@ export class ProfileIndex {
     return out.sort();
   }
 
-  async context(): Promise<ValidationContext> {
+  /**
+   * What a profile's references must name. `"write"` re-indexes the kits, so a write (and a full scan) checks them as
+   * they are on disk now (spec §10.2 step 3); `"read"`, for one profile's reads, takes them from the kits rows. Built
+   * once per operation.
+   */
+  async context(use: "read" | "write"): Promise<ValidationContext> {
     const secrets = await this.db.select({ key: schema.secrets.key }).from(schema.secrets);
     const credentials = await this.db
       .select({ name: schema.credentials.name, harness: schema.credentials.harness })
@@ -263,7 +250,7 @@ export class ProfileIndex {
     return {
       secrets: new Set(secrets.map((s) => s.key)),
       credentials: new Map(credentials.map((c) => [c.name, c.harness])),
-      kits: await this.kits.validNames(),
+      kits: use === "write" ? await this.kits.validNames() : await this.kits.indexedValidNames(),
       library: this.library,
       localRuntimeAllowed: this.serverConfig.allowLocalRuntime,
     };
@@ -431,7 +418,6 @@ export class ProfileIndex {
       path: dir,
       config: v.config ? { ...v.config, bundledSkills: v.bundledSkills } : null,
       issues: v.issues,
-      contentHash: await contentHash(dir),
       valid,
       scannedAt: new Date(),
     };
@@ -446,7 +432,8 @@ export class ProfileIndex {
 
   async scan(): Promise<ProfileRow[]> {
     const names = await this.names();
-    const ctx = await this.context();
+    // A full scan (the list, boot) indexes the kits afresh once, so a kit made by hand counts at once.
+    const ctx = await this.context("write");
     const rows: ProfileRow[] = [];
     for (const n of names) {
       try {
@@ -469,7 +456,7 @@ export class ProfileIndex {
         await this.deleteRowLocked(name);
         return undefined;
       }
-      return this.indexLocked(name, await this.context());
+      return this.indexLocked(name, await this.context("read"));
     });
   }
 
@@ -596,7 +583,7 @@ export class ProfileIndex {
   ): Promise<{ hash: string; issues: ProfileIssue[] }> {
     const dir = this.folder(name);
     return this.locks.run(name, async () => {
-      const ctx = await this.context();
+      const ctx = await this.context("write");
       if (!(await isDir(dir))) throw notFound(name);
       const target = path.join(dir, file);
       if (actor.kind === "agent") await this.refuseLinks(dir, name, target, file);
@@ -754,7 +741,7 @@ export class ProfileIndex {
       }
       return {
         hashes: await this.configHashes(dir),
-        full: await this.indexLocked(name, await this.context()),
+        full: await this.indexLocked(name, await this.context("read")),
       };
     });
     const { row, doc } = full;
@@ -900,12 +887,8 @@ export class ProfileIndex {
       else json("settings.json", doc.settings, {});
       json("mcp.json", doc.mcp, { mcpServers: {} });
 
-      const v = await validateProfile(
-        dir,
-        name,
-        { ...(await this.context()), mode: "write" },
-        next,
-      );
+      const ctx = await this.context("write");
+      const v = await validateProfile(dir, name, { ...ctx, mode: "write" }, next);
       if (v.issues.some((i) => i.severity === "error")) throw invalidConfig(v.issues);
       // Browser spec §8.7: a changed Browser setting's proxy password is resolved now, so a value the proxy can't take
       // is refused at save on that field (as an agent's configure does). Never the value.
@@ -936,7 +919,7 @@ export class ProfileIndex {
         await Promise.all(temps.map(([tmp]) => rm(tmp, { force: true })));
       }
       // Even after a failed write the index must match the disk, and the author is this caller.
-      const row = await this.indexLocked(name, await this.context()).catch(() => undefined);
+      const row = await this.indexLocked(name, ctx).catch(() => undefined);
       if (failure) throw failure;
       const after = { ...hashes };
       for (const [file, content] of Object.entries(next))
@@ -956,7 +939,7 @@ export class ProfileIndex {
       await validateProfile(
         dir,
         name,
-        { ...(await this.context()), mode: "write" },
+        { ...(await this.context("write")), mode: "write" },
         { [file]: content },
       )
     ).issues;
@@ -989,6 +972,7 @@ export class ProfileIndex {
       throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
     return this.locks.run(b.name, async () => {
       await this.mkdirNew(dir);
+      const ctx = await this.context("write");
       try {
         const displayName = b.displayName;
         const yaml = stringify(
@@ -1004,10 +988,7 @@ export class ProfileIndex {
         await writeFile(path.join(dir, "AGENTS.md"), `# ${displayName ?? b.name}\n`);
         // A credential is judged at the write, like a secret key: a refusal leaves nothing behind.
         if (b.credential !== undefined) {
-          const v = await validateProfile(dir, b.name, {
-            ...(await this.context()),
-            mode: "write",
-          });
+          const v = await validateProfile(dir, b.name, { ...ctx, mode: "write" });
           const issues = v.issues.filter((i) => i.severity === "error");
           if (issues.length) throw invalidConfig(issues);
         }
@@ -1015,7 +996,7 @@ export class ProfileIndex {
         await rm(dir, { recursive: true, force: true });
         throw e;
       }
-      const full = await this.indexLocked(b.name, await this.context());
+      const full = await this.indexLocked(b.name, ctx);
       return { issues: full.row.issues };
     });
   }
@@ -1065,8 +1046,9 @@ export class ProfileIndex {
     // The copy keeps its source's harness, which no actor can change.
     if (b.harness !== undefined && b.harness !== src.row.config.harness)
       throw new FieldError("harness", HARNESS_FIXED);
+    const ctx = await this.context("write");
     if (actor.kind === "agent") {
-      const issues = await this.agentRules(src.doc, src.doc, await this.context(), actor, b.name);
+      const issues = await this.agentRules(src.doc, src.doc, ctx, actor, b.name);
       if (issues.length) throw invalidConfig(issues);
     } else {
       // A copy of a local profile is a new local profile: its own acknowledgement (spec §13.1).
@@ -1081,12 +1063,12 @@ export class ProfileIndex {
       await this.mkdirNew(dir);
       try {
         await this.copyFiles(srcDir, dir, files, { displayName: b.displayName, description });
-        if (actor.kind === "agent") await this.refuseCopied(src.doc, dir, b.name, actor);
+        if (actor.kind === "agent") await this.refuseCopied(src.doc, dir, b.name, actor, ctx);
       } catch (e) {
         await rm(dir, { recursive: true, force: true });
         throw e;
       }
-      const full = await this.indexLocked(b.name, await this.context());
+      const full = await this.indexLocked(b.name, ctx);
       return { issues: full.row.issues };
     });
   }
@@ -1132,8 +1114,8 @@ export class ProfileIndex {
     dir: string,
     name: string,
     actor: Extract<Actor, { kind: "agent" }>,
+    ctx: ValidationContext,
   ) {
-    const ctx = await this.context();
     const v = await validateProfile(dir, name, { ...ctx, mode: "write" });
     const issues = dedupe([
       ...v.issues.filter((i) => i.severity === "error"),
@@ -1260,6 +1242,7 @@ export class ProfileIndex {
 
     return this.locks.run(b.name, async () => {
       if (await lstat(dir).catch(() => null)) throw exists();
+      const ctx = await this.context("write");
       await mkdir(this.dir, { recursive: true });
       const staging = path.join(this.dir, `.${b.name}.${randomBytes(4).toString("hex")}.new`);
       await mkdir(staging);
@@ -1270,7 +1253,6 @@ export class ProfileIndex {
           await writeFile(path.join(staging, rel), bytes);
         }
         await writeFile(path.join(staging, "profile.yaml"), profileYaml);
-        const ctx = await this.context();
         const v = await validateProfile(staging, b.name, { ...ctx, mode: "write" });
         const issues = dedupe([
           ...v.issues.filter((i) => i.severity === "error"),
@@ -1290,7 +1272,7 @@ export class ProfileIndex {
         await rm(staging, { recursive: true, force: true });
         throw e;
       }
-      const full = await this.indexLocked(b.name, await this.context());
+      const full = await this.indexLocked(b.name, ctx);
       return { issues: full.row.issues };
     });
   }

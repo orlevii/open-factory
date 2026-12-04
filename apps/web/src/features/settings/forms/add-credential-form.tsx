@@ -21,7 +21,7 @@ import { HarnessPicker } from "@/features/harnesses/harness-picker";
 import { useHarnessOptions } from "@/features/harnesses/use-harness-options";
 import { createCredential, credentialsQueryOptions } from "@/features/settings/api";
 import { codexSignInQueryOptions } from "@/features/settings/codex-sign-in/api";
-import { ChatgptSignIn, UntestedBadge } from "@/features/settings/codex-sign-in/chatgpt-sign-in";
+import { ChatgptSignIn } from "@/features/settings/codex-sign-in/chatgpt-sign-in";
 import { isLiveCreate, signInQueryOptions } from "@/features/settings/sign-in/api";
 import { SignInPanel } from "@/features/settings/sign-in/sign-in-panel";
 import { useSignIn } from "@/features/settings/sign-in/use-sign-in";
@@ -45,15 +45,16 @@ const FIELDS: readonly Field[] = ["name", "value", "code"];
 type Method = "sign_in" | "paste_token" | "api_key" | "chatgpt";
 type PasteMethod = "paste_token" | "api_key";
 const METHODS: readonly { value: Method; label: string }[] = [
+  // Codex only, offered while the server says device sign-in is available (not a harness credential kind of its own list).
+  // First, so Codex lists and preselects it ahead of the API key; Claude never offers it.
+  { value: "chatgpt", label: "Sign in with ChatGPT" },
   { value: "sign_in", label: "Sign in with Claude" },
   { value: "paste_token", label: "Paste a token" },
   { value: "api_key", label: "Paste an API key" },
-  // Codex only, offered while the server says device sign-in is available (not a harness credential kind of its own list).
-  { value: "chatgpt", label: "Sign in with ChatGPT" },
 ];
-/** Under the ChatGPT entry of the Method list, beside its Untested · beta badge. */
+/** Under the ChatGPT entry of the Method list. */
 const CHATGPT_ROW_HELP =
-  "Device sign-in is a ChatGPT beta: enable it in ChatGPT's security settings first. It hasn't been tested with a real account yet.";
+  "Device sign-in is a ChatGPT beta: enable it in ChatGPT's security settings first.";
 const KIND_OF: Record<PasteMethod, CredentialKind> = {
   paste_token: "oauth_token",
   api_key: "api_key",
@@ -343,10 +344,7 @@ export function AddCredentialForm({
                     disabled={methodLocked || chatgptLive || (m.value === "sign_in" && !available)}
                   />
                   <span className="grid">
-                    <span className="flex flex-wrap items-center gap-x-2">
-                      {labelOf(m)}
-                      {m.value === "chatgpt" ? <UntestedBadge /> : null}
-                    </span>
+                    <span className="flex flex-wrap items-center gap-x-2">{labelOf(m)}</span>
                     {m.value === "chatgpt" ? (
                       <span className="text-xs text-muted-foreground">{CHATGPT_ROW_HELP}</span>
                     ) : null}
@@ -365,6 +363,8 @@ export function AddCredentialForm({
           key={harness.id}
           purpose="create"
           name={name}
+          // The Method hint above already says it: no second beta line.
+          betaNote={false}
           beforeStart={() => f.submit(["name"])}
           onLive={setChatgptLive}
           onDone={({ name: n }) => void finishChatgpt(n)}

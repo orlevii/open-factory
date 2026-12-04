@@ -226,7 +226,10 @@ export interface AppDeps {
   passwordHasher?: PasswordHasher;
   /** Delivers Web Push messages; the real `web-push` sender unless a test injects a fake. */
   pushSender?: PushSender;
-  /** How long a viewport upstream has to send `status` (viewport spec §4.1); 5 s unless a test shortens it. */
+  /**
+   * Unused since the built-in browser's view replaced the bring-your-own upstream (browser spec §7); removed with it
+   * (Task 4.5).
+   */
   viewportStatusTimeoutMs?: number;
 }
 

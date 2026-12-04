@@ -41,7 +41,7 @@ export function containerSpec(i: SpecInputs): ContainerCreateOptions {
 }
 
 /** JSON with object keys sorted at every level, so the hash doesn't depend on key order. */
-function stableJson(v: unknown): string {
+export function stableJson(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
   if (v && typeof v === "object") {
     const o = v as Record<string, unknown>;

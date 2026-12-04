@@ -41,7 +41,7 @@ import {
   taskKey,
 } from "@open-factory/shared";
 import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
-import type { BrowserPort } from "../browser/manager.ts";
+import { type BrowserPort, browserErrorCode } from "../browser/manager.ts";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
@@ -479,12 +479,6 @@ export const stopFailedMessage = (pid: number | undefined) =>
 /** A local start found the previous process's journal and couldn't reap it (spec §9.6, §12). */
 const previousProcessMessage = (pid: number | undefined) =>
   `The agent's previous process couldn't be stopped. Check the host${pid ? ` (pid ${pid})` : ""}, then restart again.`;
-
-/** A browser hook's failure as a code for the log: a `BrowserStartError`'s (or a Docker error's) code, else "failed". */
-const browserErrorCode = (err: unknown): string => {
-  const code = (err as { code?: unknown } | null)?.code;
-  return typeof code === "string" || typeof code === "number" ? String(code) : "failed";
-};
 
 /** A start refused because the agent was terminated (S7 §8 step 1): not recorded as a start failure. */
 const TERMINATED_START = "The agent was terminated.";
@@ -1488,7 +1482,9 @@ export class AgentRuntime {
     await this.endTakeoverInJob({ by, reason: "agent_ended" });
     // With or without a takeover, the open request ends with the agent (viewport spec §5.6).
     await this.resolveHandoff(by, "agent_ended");
-    // Browser spec §4.6: archive and terminate close the browser and remove its container; the profile stays.
+    // Browser spec §4.6: archive and terminate close the browser and remove its container; the profile stays. Cut
+    // first: the agent's process may still be alive, and an ended agent's browser is never restored (notifyTakeover).
+    this.d.browser?.cut(this.agent.id);
     this.browserHook("remove", (b) => b.remove(this.agent.id, "ended"));
   }
 
@@ -2009,8 +2005,9 @@ export class AgentRuntime {
     const s = this.takeover ? { ...this.takeover } : undefined;
     // Browser spec §6.5: the cut holds while the takeover is on (from `pausing`); any end restores it, and the browser
     // sleeps if nothing else holds it (§4.2, P11).
+    // An archived or terminated agent's browser stays cut: `endTakeoverForEnd` removes it next.
     if (s) this.d.browser?.cut(this.agent.id);
-    else {
+    else if (!this.archived && !this.terminated) {
       this.d.browser?.restore(this.agent.id);
       this.browserHook("reevaluate", (b) => b.reevaluate(this.agent.id));
     }

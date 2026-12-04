@@ -56,6 +56,12 @@ export type BrowserStartErrorCode =
   | "start_timeout"
   | "start_failed"
   | "foreign_container";
+/** A browser failure as a code for the log: a `BrowserStartError`'s (or a Docker error's) code, else "failed". */
+export const browserErrorCode = (err: unknown): string => {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" || typeof code === "number" ? String(code) : "failed";
+};
+
 export class BrowserStartError extends Error {
   constructor(
     readonly code: BrowserStartErrorCode,

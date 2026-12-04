@@ -766,7 +766,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     // The closing latch first (spec §5.6): nothing may start once shutdown has begun. Then hibernate("shutdown").
     await runtimes.close();
     // Browser spec §4.6: then every awake browser closes gracefully, except one with an open handoff request.
-    await closeBrowsersForShutdown(browsers, (id) => runtimes.byId(id)?.requestOpen() ?? false);
+    await closeBrowsersForShutdown(
+      browsers,
+      (id) => runtimes.byId(id)?.requestOpen() ?? false,
+      app.log,
+    );
     // Sign-in attempts hold a host process (I3 §5.4): ended before the DB closes.
     await app.signIn.closeAll();
     await app.codexSignIn.close();

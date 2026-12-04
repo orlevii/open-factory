@@ -2023,6 +2023,7 @@ test.each([
     await h.rt.endTakeover({ by: BY, reason });
     await h.rt.settled();
 
+    expect(b.calls).toContainEqual(["restore", h.agentId]);
     const tail = b.calls.slice(b.calls.findIndex((c) => c[0] === "restore"));
     expect(tail.slice(0, 2)).toEqual([
       ["restore", h.agentId],
@@ -2150,3 +2151,40 @@ test("a failing browser hook is logged with the agent and a code, and never fail
     msg: expect.stringContaining("browser"),
   });
 });
+
+/**
+ * Archive and terminate cut the agent's browser immediately before removing it, and an ended agent's browser is never
+ * restored (browser spec §4.6, §6.5): its process may still be alive and must not reconnect.
+ */
+async function endedCalls(how: "archive" | "terminate", o: { takenOver: boolean }) {
+  const b = browserPort();
+  await h.makeRuntime({ browser: b.port });
+  await idle();
+  if (o.takenOver) await take();
+  if (how === "archive") {
+    h.rt.markArchived(ENDER);
+    await h.rt.stop();
+  } else {
+    h.rt.markTerminated({ committed: true });
+    await h.rt.terminateStop(ENDER);
+  }
+  await h.rt.settled();
+  return b.calls;
+}
+
+test.each([
+  ["archive", false],
+  ["archive", true],
+  ["terminate", false],
+  ["terminate", true],
+] as const)(
+  "%s (taken over: %s) cuts the browser right before removing it, and never restores it",
+  async (how, takenOver) => {
+    const calls = await endedCalls(how, { takenOver });
+    const removeAt = calls.findIndex((c) => c[0] === "remove");
+    expect(calls[removeAt]).toEqual(["remove", h.agentId, "ended"]);
+    expect(calls[removeAt - 1]).toEqual(["cut", h.agentId]);
+    const firstCut = calls.findIndex((c) => c[0] === "cut");
+    expect(calls.slice(firstCut).map((c) => c[0])).not.toContain("restore");
+  },
+);

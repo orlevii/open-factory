@@ -161,18 +161,22 @@ describe("reconcileBrowsers (spec §4.6)", () => {
     },
   );
 
-  test("an unknown agent's running browser is closed (forced: no ref, so no token to close it with) and removed; the profile is kept", async () => {
-    const a = await seed("a1", { running: true, state: "unknown", requestOpen: true });
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+  test.each([
+    ["running", true],
+    ["stopped", false],
+  ])(
+    "an agent unknown to this factory: its %s browser is left alone (another factory on the host may own it)",
+    async (_n, running) => {
+      const a = await seed("a1", { running, state: "unknown" });
 
-    const done = reconcileBrowsers({ docker, manager: manager(), agents: agentsPort });
-    await vi.advanceTimersByTimeAsync(5100);
-    await done;
+      await reconcileBrowsers({ docker, manager: manager(), agents: agentsPort, log });
 
-    expect(opsOn("wait", a)).toBe(1);
-    expect(containerOf(a)).toBeUndefined();
-    expect(existsSync(browserProfileDir(home, a.ref))).toBe(true);
-  });
+      expect(closed(a)).toBe(false);
+      expect(containerOf(a)?.running).toBe(running);
+      expect(docker.calls.filter((c) => c.args[0] === `c-${a.id}`)).toEqual([]);
+      expect(existsSync(browserProfileDir(home, a.ref))).toBe(true);
+    },
+  );
 
   test("an ended agent's stopped browser is removed without a close", async () => {
     const a = await seed("a1", { running: false, state: "ended" });
@@ -315,5 +319,24 @@ describe("closeBrowsersForShutdown (spec §4.6)", () => {
     expect(m.state(a.id)).toBe("sleeping");
     expect(closed(b)).toBe(false);
     expect(containerOf(b)?.running).toBe(true);
+  });
+
+  test("a close that fails is logged with the agent and its code, and never stops the others", async () => {
+    const m = manager();
+    vi.spyOn(m, "active").mockReturnValue(["a1", "b1"]);
+    const slept: string[] = [];
+    vi.spyOn(m, "sleep").mockImplementation(async (id) => {
+      if (id === "a1") throw Object.assign(new Error("docker down"), { code: "ECONNREFUSED" });
+      slept.push(id);
+      return true;
+    });
+
+    await closeBrowsersForShutdown(m, () => false, log);
+
+    expect(slept).toEqual(["b1"]);
+    expect(logged).toContainEqual({
+      level: "warn",
+      args: [{ agent: "a1", code: "ECONNREFUSED" }, expect.stringContaining("browser")],
+    });
   });
 });

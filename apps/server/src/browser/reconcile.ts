@@ -1,5 +1,5 @@
 import type { DockerClient } from "../runtime/docker/client.ts";
-import type { BrowserManager } from "./manager.ts";
+import { type BrowserManager, browserErrorCode } from "./manager.ts";
 import { LABEL_BROWSER_OF } from "./spec.ts";
 
 type ReconcileLog = {
@@ -7,16 +7,13 @@ type ReconcileLog = {
   warn(obj: object, msg: string): void;
 };
 
-const codeOf = (err: unknown): string => {
-  const code = (err as { code?: unknown } | null)?.code;
-  return typeof code === "string" || typeof code === "number" ? String(code) : "failed";
-};
-
 /**
  * Boot reconcile (spec §4.6), for every container labelled `browser-of`, after the takeover reconcile and before any
  * agent wakes:
- * - the agent unknown, terminated or archived, or its Browser setting off: graceful close (if running), then remove.
- *   The profile is never deleted here (only `deleteWorkspace` does);
+ * - the agent unknown to this factory: left alone, like agent containers (another factory on the same Docker host may
+ *   own it);
+ * - the agent terminated or archived, or its Browser setting off: graceful close (if running), then remove. The profile
+ *   is never deleted here (only `deleteWorkspace` does);
  * - an open handoff request: left running; the controller reattaches lazily (`ensureAwake` or a watcher's
  *   `attachIfRunning`);
  * - otherwise (every agent is hibernated at boot): graceful close, then stopped.
@@ -41,7 +38,7 @@ export async function reconcileBrowsers(d: {
     ids = [...new Set(listed.flatMap((c) => c.labels[LABEL_BROWSER_OF] || []))];
   } catch (err) {
     d.log?.info(
-      { code: codeOf(err) },
+      { code: browserErrorCode(err) },
       "Docker isn't reachable; browser containers were not checked",
     );
     return;
@@ -50,14 +47,18 @@ export async function reconcileBrowsers(d: {
     ids.map(async (agentId) => {
       try {
         const state = await d.agents.stateOf(agentId);
-        if (state !== "live" || !(await d.agents.browserOn(agentId))) {
+        if (state === "unknown") return;
+        if (state === "ended" || !(await d.agents.browserOn(agentId))) {
           await d.manager.remove(agentId, "boot");
           return;
         }
         if (await d.agents.requestOpen(agentId)) return;
         await d.manager.sleep(agentId, "boot");
       } catch (err) {
-        d.log?.warn({ agent: agentId, code: codeOf(err) }, "reconciling a browser at boot failed");
+        d.log?.warn(
+          { agent: agentId, code: browserErrorCode(err) },
+          "reconciling a browser at boot failed",
+        );
       }
     }),
   );
@@ -65,16 +66,27 @@ export async function reconcileBrowsers(d: {
 
 /**
  * The clean shutdown (spec §4.6), after the agents hibernate: every awake browser is closed gracefully, in parallel,
- * except one with an open handoff request, which stays running across the restart (D-T5).
+ * except one with an open handoff request, which stays running across the restart (D-T5). A failure is logged with the
+ * agent and its code, and never stops the others.
  */
 export async function closeBrowsersForShutdown(
   manager: BrowserManager,
   requestOpen: (id: string) => boolean,
+  log?: ReconcileLog,
 ): Promise<void> {
-  await Promise.allSettled(
+  await Promise.all(
     manager
       .active()
       .filter((id) => !requestOpen(id))
-      .map((id) => manager.sleep(id, "shutdown")),
+      .map((id) =>
+        manager
+          .sleep(id, "shutdown")
+          .catch((err) =>
+            log?.warn(
+              { agent: id, code: browserErrorCode(err) },
+              "closing a browser at shutdown failed",
+            ),
+          ),
+      ),
   );
 }

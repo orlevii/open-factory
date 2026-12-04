@@ -183,6 +183,9 @@ h6,
   box-shadow: 0 0 0 100vmax var(--of-band);
   clip-path: inset(0 -100vmax);
 }
+:root .sl-markdown-content .of-band + * {
+  margin-top: 2rem;
+}
 :root .of-band .card {
   background: color-mix(in oklab, var(--of-band), white 8%);
   border: 1px solid color-mix(in oklab, var(--of-band), white 20%);

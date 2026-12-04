@@ -63,7 +63,7 @@ export const browserProxySchema = strictObject({
   username: z
     .string()
     .min(1)
-    .max(128)
+    .max(255)
     .refine((u) => !/[@:"'\s]/.test(u), BROWSER_PROXY_MSG.username)
     .optional(),
   /** The NAME of a secret holding the password. */

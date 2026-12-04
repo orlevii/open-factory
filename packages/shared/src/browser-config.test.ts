@@ -39,6 +39,13 @@ describe("browserProxySchema", () => {
     ]);
   });
 
+  test("takes a username of up to 255 characters, and refuses 256 (spec §9)", () => {
+    const parse = (n: number) =>
+      browserProxySchema.safeParse({ server: "http://x:1", username: "u".repeat(n) }).success;
+    expect(parse(255)).toBe(true);
+    expect(parse(256)).toBe(false);
+  });
+
   test("takes a username and a password secret name", () => {
     expect(
       browserProxySchema.safeParse({ server: "http://x:1", username: "u", password: "proxy-pass" })

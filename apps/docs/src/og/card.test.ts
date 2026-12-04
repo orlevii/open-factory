@@ -71,3 +71,39 @@ describe("page descriptions", () => {
     expect(pageType("blog/my-post")).toBe("article");
   });
 });
+
+describe("blog table of contents", () => {
+  const item = (depth: number, slug: string, children: never[] = []) => ({
+    depth,
+    slug,
+    text: slug,
+    children,
+  });
+  const toc = (...items: ReturnType<typeof item>[]) => ({
+    minHeadingLevel: 2,
+    maxHeadingLevel: 3,
+    items,
+  });
+
+  it("shows a ToC only with three or more h2s, and drops the Overview item", async () => {
+    const { postToc, isPostId } = await import("./toc");
+    const three = toc(item(2, "_top"), item(2, "a"), item(2, "b"), item(2, "c"));
+    expect(postToc(three)?.items.map((i) => i.slug)).toEqual(["a", "b", "c"]);
+    expect(postToc(toc(item(2, "_top"), item(2, "a"), item(2, "b")))).toBeUndefined();
+    expect(isPostId("blog/my-post")).toBe(true);
+    expect(isPostId("blog")).toBe(false);
+    expect(isPostId("blog/tags/agents")).toBe(false);
+    expect(isPostId("blog/2")).toBe(false);
+  });
+
+  it("does not count h3s toward the threshold", async () => {
+    const { postToc } = await import("./toc");
+    const nested = toc(
+      item(2, "_top"),
+      item(2, "a", [item(3, "a1"), item(3, "a2"), item(3, "a3")] as never[]),
+      item(2, "b"),
+    );
+    expect(postToc(nested)).toBeUndefined();
+    expect(postToc(undefined)).toBeUndefined();
+  });
+});

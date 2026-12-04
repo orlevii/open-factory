@@ -1,6 +1,7 @@
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
 import { cardSlug, cardUrl, DEFAULT_ALT } from "./og/card";
 import { pageDescription, pageType } from "./og/meta";
+import { isPostId, postToc } from "./og/toc";
 
 type Tag = { tag: string; attrs?: Record<string, string | boolean | undefined> };
 
@@ -8,6 +9,9 @@ type Tag = { tag: string; attrs?: Record<string, string | boolean | undefined> }
 // Starlight already sets og:title, og:url and twitter:card.
 export const onRequest = defineRouteMiddleware((context) => {
   const route = context.locals.starlightRoute;
+  // Long posts get an "On this page" column; short ones get none.
+  if (isPostId(route.id)) route.toc = postToc(route.toc);
+
   const head = route.head as Tag[];
   const slug = cardSlug(route.id);
   const url = cardUrl(context.site ?? "https://orlevii.github.io", import.meta.env.BASE_URL, slug);

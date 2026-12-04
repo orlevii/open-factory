@@ -104,7 +104,7 @@ test("the status lists live crons: a one-shot with nextFireAt, a recurring one w
   expect(rt.background().crons).toBe(2);
 });
 
-test("a recurring cron expires after 7 days; a failed journal write then is logged, not an unhandled rejection", async () => {
+test("a failed journal write when a cron expires is logged, not an unhandled rejection", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   await started();
   driver.last.emit(ev.cron("r1", { recurring: true, humanSchedule: "every 5 minutes" }));

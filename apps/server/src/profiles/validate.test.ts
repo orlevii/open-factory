@@ -460,6 +460,14 @@ test("tier 1 covers process-critical names in env and MCP server env", async () 
   ]);
 });
 
+test("a malformed secrets: name is the schema's issue alone, not also a tier-1 one", async () => {
+  const issues = await validateEffective(
+    { ...baseDoc(), yaml: { ...baseDoc().yaml, secrets: { "my-key": "github-token" } } },
+    ctx,
+  );
+  expect(issues.map((i) => i.message)).not.toContain("Reserved by the factory.");
+});
+
 test("schema issues are rooted like the semantic ones; a name key is an unknown field", async () => {
   const r = await validateProfile(
     dirWith({ ...base, "profile.yaml": "name: other\ndescription: D.\n" }),

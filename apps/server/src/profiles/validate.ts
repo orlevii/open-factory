@@ -208,11 +208,13 @@ export async function validateEffective(
   // A name that fails the name rule may be a pasted value: never echo it.
   for (const name of Object.keys(env))
     if (!ENV_NAME.test(name)) add("error", "profile", ["env"], CONFIG_MSG.envName);
-  // Env tier 1, the same rule as a kit's and an agent's.
-  const named = Object.fromEntries(Object.entries(env).filter(([name]) => ENV_NAME.test(name)));
+  // Env tier 1, the same rule as a kit's and an agent's. A malformed name is the schema's issue (above for env:, the
+  // schema's for secrets:): not reported again here.
+  const named = (m: unknown) =>
+    Object.fromEntries(Object.entries(isObj(m) ? m : {}).filter(([name]) => ENV_NAME.test(name)));
   for (const t of tier1EnvIssues({
-    env: named,
-    secrets: doc.yaml.secrets,
+    env: named(env),
+    secrets: named(doc.yaml.secrets),
     mcpServers: doc.mcp.mcpServers,
   }))
     add("error", t.file === "mcp" ? "mcp" : "profile", t.path, t.message);

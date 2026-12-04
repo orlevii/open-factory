@@ -160,8 +160,9 @@ test("a schedule_message target given as an unknown mention is refused and creat
 test("two deadlocks in a row on a schedule write are a schedule tool error, never an internal one", async () => {
   const deadlock = () => Object.assign(new Error("deadlock detected"), { code: "40P01" });
   vi.spyOn(h.db, "transaction").mockImplementation((() => Promise.reject(deadlock())) as never);
-  const r = await call("dev", "schedule_message", { body: "x", cron: "0 9 * * *" });
-  vi.restoreAllMocks();
+  const r = await call("dev", "schedule_message", { body: "x", cron: "0 9 * * *" }).finally(() =>
+    vi.restoreAllMocks(),
+  );
   expect(r).toMatchObject({
     err: true,
     text: "The schedule changed while you were editing it; try again.",

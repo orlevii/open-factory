@@ -146,10 +146,12 @@ test("managerChain ends after 32 hops on a reports_to cycle instead of recursing
   await t.sql`insert into agents (id, display_name,kind,reports_to,started_credential_id) values
     ('a-cy1','Cy1','persistent',${ids.lead},'c1'), ('a-cy2','Cy2','persistent','a-cy1','c1')`;
   await t.sql`update agents set reports_to = 'a-cy2' where id = 'a-cy1'`;
-  const chain = await t.db.transaction(async (tx) => {
-    await tx.execute(sql`set local statement_timeout = 2000`);
-    return store.managerChain(tx, "a-cy2");
-  });
+  const chain = await t.db
+    .transaction(async (tx) => {
+      await tx.execute(sql`set local statement_timeout = 2000`);
+      return store.managerChain(tx, "a-cy2");
+    })
+    .finally(() => t.sql`update agents set reports_to = ${ids.lead} where id = 'a-cy1'`);
   expect(chain.slice(0, 3)).toEqual(["a-cy1", "a-cy2", "a-cy1"]);
   expect(chain).toHaveLength(32);
 });

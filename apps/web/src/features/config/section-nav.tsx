@@ -29,20 +29,23 @@ function marked(title: string, m: SectionMarks[SectionId]): string {
 
 /**
  * The jump state of the Configuration tab: the section jumped to or arrived at (no scroll-spy: scrolling never moves
- * it), a jump that scrolls there and focuses its heading, and the `?section=` arrival, which also tints the section.
+ * it), a jump that scrolls there and focuses its heading, and the `?section=` arrival, which centres, focuses and tints
+ * the section.
  */
 export function useSectionJump(initial: SectionId | undefined) {
   const [selected, setSelected] = useState<SectionId | null>(null);
   // The `?section=` arrival's section: the tint is its alone, a later jump to another entry never moves it.
   const [arrivedId, setArrivedId] = useState<SectionId>();
   const tint = useArrivalTint();
-  const jump = useCallback((id: SectionId, centre = false) => {
+  // A jump lands on the heading, at the top; an arrival centres the section and focuses the section itself, so the
+  // inset ring and the tint share its box (DESIGN.md → Deep-link arrival).
+  const jump = useCallback((id: SectionId, arriving = false) => {
     const el = document.getElementById(id);
     if (!el) return;
     setSelected(id);
-    el.scrollIntoView({ block: centre ? "center" : "start" });
-    const h = el.querySelector("h2");
-    if (h instanceof HTMLElement) arrive(h);
+    el.scrollIntoView({ block: arriving ? "center" : "start" });
+    const target = arriving ? el : el.querySelector("h2");
+    if (target instanceof HTMLElement) arrive(target);
   }, []);
   const { start } = tint;
   const arrivedAt = useRef<SectionId | undefined>(undefined);

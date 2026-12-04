@@ -116,18 +116,26 @@ test("Add a proxy opens the server, username and password fields behind the left
   });
 });
 
-test("the proxy is open when one is saved; the setting off hides it", async () => {
+test("the proxy is open when one is saved; the setting off hides it and keeps it for when it's on again", async () => {
+  const onYaml = vi.fn();
   show({
     yaml: {
       runtime: "docker",
       browser: { enabled: true, proxy: { server: "http://p.test:8080" } },
     },
+    onYaml,
   });
   await section();
   expect(serverBox()).toHaveValue("http://p.test:8080");
   expect(screen.queryByRole("button", { name: "Add a proxy" })).toBeNull();
   await userEvent.click(checkbox());
   expect(screen.queryByRole("textbox", { name: "Server" })).toBeNull();
+  expect(onYaml).toHaveBeenLastCalledWith({
+    runtime: "docker",
+    browser: { proxy: { server: "http://p.test:8080" } },
+  });
+  await userEvent.click(checkbox());
+  expect(serverBox()).toHaveValue("http://p.test:8080");
 });
 
 test.each([
@@ -158,7 +166,8 @@ test("a username with @ shows its error", async () => {
   await section();
   await userEvent.click(screen.getByRole("button", { name: "Add a proxy" }));
   await userEvent.type(usernameBox(), "a@b");
-  await userEvent.tab();
+  // Leaving for another field checks it (Tab would land on New secret, a prerequisite add that doesn't).
+  await userEvent.click(serverBox());
   expect(usernameBox()).toHaveAccessibleDescription(BROWSER_PROXY_MSG.username);
 });
 

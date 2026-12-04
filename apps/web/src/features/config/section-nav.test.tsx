@@ -96,16 +96,16 @@ test("the nav lists the eleven sections in order; a click scrolls to one and foc
   scroll.mockRestore();
 });
 
-test("?section=identity arrives: focus on the heading and the arrival tint on the section", async () => {
+test("?section=identity arrives: focus and the arrival tint on the section", async () => {
   await open("?section=identity");
-  await waitFor(() => expect(heading("Identity")).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("region", { name: "Identity" })).toHaveFocus());
   expect(document.getElementById("identity")).toHaveAttribute("data-arrived");
   expect(within(nav()).getByRole("button", { name: "Identity" })).toHaveAttribute("aria-current");
 });
 
 test("?section=browser (the Browser view's Open configuration) arrives at the Browser section", async () => {
   await open("?section=browser");
-  await waitFor(() => expect(heading("Browser")).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("region", { name: "Browser" })).toHaveFocus());
   expect(document.getElementById("browser")).toHaveAttribute("data-arrived");
   expect(within(nav()).getByRole("button", { name: "Browser" })).toHaveAttribute("aria-current");
 });
@@ -122,7 +122,7 @@ test("?section=browser scrolls to the section again after the router's scroll re
 test("an unknown ?section= is ignored", async () => {
   await open("?section=bogus");
   expect(document.querySelector("[data-arrived]")).toBeNull();
-  expect(heading("Identity")).not.toHaveFocus();
+  expect(document.getElementById("identity")).not.toHaveFocus();
   expect(nav().querySelector("[aria-current]")).toBeNull();
 });
 

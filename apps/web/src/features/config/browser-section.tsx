@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { FieldNote, noteDescribedBy } from "@/components/field-note";
@@ -111,6 +112,7 @@ function BrowserForm() {
               document.getElementById("field-proxyServer")?.focus();
             }}
           >
+            <Plus aria-hidden="true" data-icon="inline-start" />
             {COPY.addProxy}
           </Button>
         )}
@@ -287,6 +289,8 @@ function PasswordField() {
       help={COPY.passwordNote}
       error={note.error}
       warning={note.warning}
+      // On the label line, as a field's prerequisite add is: the note stays right under the picker.
+      action={<InlineAddTrigger add={create}>{CONFIG_COPY.newSecret}</InlineAddTrigger>}
       below={
         create.open ? (
           <AddSecretForm
@@ -309,23 +313,18 @@ function PasswordField() {
       }
     >
       {({ describedBy, invalid }) => (
-        <div className="grid min-w-0 justify-items-start gap-1">
-          <div className="w-full min-w-0">
-            <Combobox
-              id={pickerId}
-              value={r.value ?? NO_SECRET}
-              onValueChange={set}
-              options={options}
-              renderOption={renderSecret}
-              placeholder={COPY.pickSecret}
-              emptyText={pickEmpty(q, CONFIG_COPY.noSecrets)}
-              aria-label={COPY.password}
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-            />
-          </div>
-          <InlineAddTrigger add={create}>{CONFIG_COPY.newSecret}</InlineAddTrigger>
-        </div>
+        <Combobox
+          id={pickerId}
+          value={r.value ?? NO_SECRET}
+          onValueChange={set}
+          options={options}
+          renderOption={renderSecret}
+          placeholder={COPY.pickSecret}
+          emptyText={pickEmpty(q, CONFIG_COPY.noSecrets)}
+          aria-label={COPY.password}
+          aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
+        />
       )}
     </FieldShell>
   );

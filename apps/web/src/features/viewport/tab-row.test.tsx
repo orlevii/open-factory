@@ -1,0 +1,222 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { endAnimation } from "@/test/end-animation";
+import { fakeMatchMedia } from "@/test/fake-match-media";
+import { Viewport } from "./index";
+import { lastWs, stubViewportGlobals } from "./testing/fake-ws";
+
+const agent = { ref: "agent-1", name: "Dev" };
+const me = { ref: "me", name: "Or Levi" };
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+type Tab = { id: string; url: string; title: string };
+const tab = (id: string, o: Partial<Tab> = {}): Tab => ({
+  id,
+  url: `https://example.com/${id}`,
+  title: `Tab ${id}`,
+  ...o,
+});
+
+function setup() {
+  const view = render(
+    <TooltipProvider>
+      <Viewport.Provider agent={agent} available browserView>
+        <Viewport.Chrome>
+          <Viewport.Tabs />
+          <Viewport.Address />
+        </Viewport.Chrome>
+        <Viewport.Frame />
+      </Viewport.Provider>
+    </TooltipProvider>,
+  );
+  act(() => lastWs().open());
+  serve({ type: "browser", state: "awake" });
+  return view;
+}
+const serve = (m: unknown) => act(() => lastWs().serve(m));
+const control = (o: object) => serve({ type: "control", viewers: { count: 0, names: [] }, ...o });
+const drive = () =>
+  control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
+const showTabs = (tabs: Tab[], active: string | null = tabs[0]?.id ?? null, more?: number) =>
+  serve({ type: "tabs", tabs, active, ...(more ? { more } : {}) });
+const sent = () => lastWs().sent.filter((m) => m.type.startsWith("tab_"));
+const frameBox = () => screen.getByRole("application", { name: "Dev's browser" });
+const tabList = () => screen.getByRole("list", { name: "Dev's tabs" });
+/** The driver's tab buttons' names, in order (the close buttons left out). */
+const tabNames = () =>
+  within(tabList())
+    .getAllByRole("button")
+    .filter((b) => !b.getAttribute("aria-label")?.startsWith("Close tab"))
+    .map((b) => b.textContent);
+
+const realMatchMedia = window.matchMedia;
+beforeEach(() => stubViewportGlobals());
+afterEach(() => {
+  window.matchMedia = realMatchMedia;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+test("viewers see the tabs as a list with the active one current, and no buttons", () => {
+  setup();
+  showTabs([tab("a"), tab("b"), tab("c")], "b");
+  const items = within(tabList()).getAllByRole("listitem");
+  expect(items.map((li) => li.textContent)).toEqual(["Tab a", "Tab b", "Tab c"]);
+  expect(items.map((li) => li.getAttribute("aria-current"))).toEqual([null, "true", null]);
+  expect(within(tabList()).queryAllByRole("button")).toEqual([]);
+});
+
+test("the driver's tabs are one Tab stop: arrows move, Enter activates, Delete closes", async () => {
+  setup();
+  drive();
+  showTabs([tab("a"), tab("b"), tab("c")], "b");
+  // A granted takeover focuses the frame, where Tab goes to the page: start from the document.
+  act(() => frameBox().blur());
+  // The tab stop is the active tab; the others and every close button are out of the tab order.
+  await userEvent.tab();
+  const current = within(tabList()).getByRole("button", { name: "Tab b" });
+  expect(current).toHaveFocus();
+  expect(current).toHaveAttribute("aria-current", "true");
+  await userEvent.tab();
+  expect(within(tabList()).getByRole("button", { name: "Tab c" })).not.toHaveFocus();
+  expect(tabList().contains(document.activeElement)).toBe(false);
+  await userEvent.tab({ shift: true });
+  expect(current).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}");
+  expect(within(tabList()).getByRole("button", { name: "Tab c" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(sent()).toEqual([{ type: "tab_activate", id: "c" }]);
+  await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+  expect(within(tabList()).getByRole("button", { name: "Tab a" })).toHaveFocus();
+  await userEvent.keyboard("{Delete}");
+  expect(sent().at(-1)).toEqual({ type: "tab_close", id: "a" });
+});
+
+test("a tab's close button closes it; the only tab has none", async () => {
+  setup();
+  drive();
+  showTabs([tab("a"), tab("b")]);
+  const close = within(tabList()).getByRole("button", { name: "Close tab: Tab b" });
+  expect(close).toHaveAttribute("tabindex", "-1");
+  await userEvent.click(close);
+  expect(sent()).toEqual([{ type: "tab_close", id: "b" }]);
+  showTabs([tab("a")]);
+  expect(within(tabList()).queryByRole("button", { name: /^Close tab/ })).toBeNull();
+  // Delete on the only tab sends nothing: the server's refusal stays the guard, not the first line.
+  act(() => within(tabList()).getByRole("button", { name: "Tab a" }).focus());
+  await userEvent.keyboard("{Delete}");
+  expect(sent()).toEqual([{ type: "tab_close", id: "b" }]);
+});
+
+test("while the pointer is over the row a new tab never moves the others; the order applies when it leaves", () => {
+  setup();
+  drive();
+  showTabs([tab("a"), tab("b"), tab("c")]);
+  fireEvent.pointerEnter(tabList());
+  // Chromium puts a popup next to its opener, mid-row; and a tab closes.
+  showTabs([tab("a"), tab("x"), tab("b"), tab("c")]);
+  expect(tabNames()).toEqual(["Tab a", "Tab b", "Tab c", "Tab x"]);
+  showTabs([tab("a"), tab("x"), tab("c")]);
+  expect(tabNames()).toEqual(["Tab a", "Tab c", "Tab x"]);
+  fireEvent.pointerLeave(tabList());
+  expect(tabNames()).toEqual(["Tab a", "Tab x", "Tab c"]);
+});
+
+test("the active marker moves at once while the row is frozen", () => {
+  setup();
+  showTabs([tab("a"), tab("b")], "a");
+  fireEvent.pointerEnter(tabList());
+  showTabs([tab("a"), tab("b")], "b");
+  const items = within(tabList()).getAllByRole("listitem");
+  expect(items.map((li) => li.getAttribute("aria-current"))).toEqual([null, "true"]);
+});
+
+test.each([
+  { name: "an empty title shows the host", t: tab("a", { title: "" }), text: "example.com" },
+  {
+    name: "about:blank shows New tab",
+    t: tab("a", { url: "about:blank", title: "" }),
+    text: "New tab",
+  },
+])("$name", ({ t, text }) => {
+  setup();
+  showTabs([t]);
+  expect(within(tabList()).getByRole("listitem")).toHaveTextContent(text);
+});
+
+test("more than 50 tabs end with '+N more' as text, not a button", () => {
+  setup();
+  drive();
+  const fifty = Array.from({ length: 50 }, (_, i) => tab(`t${i}`));
+  showTabs(fifty, "t0", 7);
+  const items = within(tabList()).getAllByRole("listitem");
+  expect(items).toHaveLength(51);
+  expect(items.at(-1)).toHaveTextContent("+7 more");
+  expect(within(tabList()).queryByRole("button", { name: /more/ })).toBeNull();
+});
+
+test("a title with RLO renders inside a bidi isolate and the host is shown as xn--", () => {
+  setup();
+  showTabs([tab("a", { url: "https://shop.bücher.de/a", title: "Sign in‮gnp.exe" })]);
+  const title = within(tabList()).getByText("Sign in⟨U+202E⟩gnp.exe");
+  expect(title.closest("bdi")).not.toBeNull();
+  expect(tabList()).not.toHaveTextContent("‮");
+  expect(screen.getByText("xn--bcher-kva.de")).toBeInTheDocument();
+  expect(screen.queryByText(/bücher/)).toBeNull();
+});
+
+test("the tab's tooltip gives the full title and host", async () => {
+  setup();
+  drive();
+  showTabs([tab("a", { title: "A very long page title" })]);
+  act(() => frameBox().blur());
+  await userEvent.tab();
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(
+    "A very long page title · example.com",
+  );
+});
+
+// --- The phone (browser spec §8.4) ---
+
+test("on a phone the driver's '3 tabs' opens the Tabs drawer: a row activates and closes it, × keeps it open", async () => {
+  fakeMatchMedia.install(true);
+  setup();
+  drive();
+  showTabs([tab("a"), tab("b"), tab("c")], "a");
+  expect(screen.queryByRole("list", { name: "Dev's tabs" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "3 tabs" }));
+  const drawer = await screen.findByRole("dialog", { name: "Tabs" });
+  const rows = within(drawer).getAllByRole("button", { name: /^Tab / });
+  expect(rows.map((r) => r.getAttribute("aria-current"))).toEqual(["true", null, null]);
+  await userEvent.click(within(drawer).getByRole("button", { name: "Close tab: Tab c" }));
+  expect(sent()).toEqual([{ type: "tab_close", id: "c" }]);
+  expect(drawer).toHaveAttribute("data-state", "open");
+  await userEvent.click(within(drawer).getByRole("button", { name: /^Tab b/ }));
+  expect(sent().at(-1)).toEqual({ type: "tab_activate", id: "b" });
+  expect(drawer).toHaveAttribute("data-state", "closed");
+  endAnimation(drawer);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("on a phone the drawer's only tab has no ×", async () => {
+  fakeMatchMedia.install(true);
+  setup();
+  drive();
+  showTabs([tab("a"), tab("b")], "a");
+  await userEvent.click(screen.getByRole("button", { name: "2 tabs" }));
+  const drawer = await screen.findByRole("dialog", { name: "Tabs" });
+  showTabs([tab("a")], "a");
+  expect(within(drawer).queryByRole("button", { name: /^Close tab/ })).toBeNull();
+});
+
+test("on a phone a viewer's tab count is text, and one tab shows no count", () => {
+  fakeMatchMedia.install(true);
+  setup();
+  showTabs([tab("a"), tab("b"), tab("c")]);
+  expect(screen.getByText("3 tabs")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "3 tabs" })).toBeNull();
+  showTabs([tab("a")]);
+  expect(screen.queryByText(/\d tabs?$/)).toBeNull();
+});

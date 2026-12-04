@@ -153,6 +153,19 @@ test("a real Ctrl chord types nothing", () => {
   ]);
 });
 
+test.each([
+  ["Ctrl+T", { key: "t", code: "KeyT", ctrlKey: true }],
+  ["Ctrl+W", { key: "w", code: "KeyW", ctrlKey: true }],
+  ["Ctrl+Tab", { key: "Tab", code: "Tab", ctrlKey: true }],
+  ["F12", { key: "F12", code: "F12" }],
+])("%s acts on Chromium's own UI, so neither its down nor its up goes", (_name, k) => {
+  setup();
+  drive();
+  fireEvent.keyDown(frameBox(), k);
+  fireEvent.keyUp(frameBox(), k);
+  expect(input()).toEqual([]);
+});
+
 test("a key name longer than the wire allows is dropped", () => {
   setup();
   drive();

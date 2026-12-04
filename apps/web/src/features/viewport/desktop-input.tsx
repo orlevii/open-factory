@@ -1,5 +1,6 @@
 import type { ViewportInput } from "@open-factory/shared";
 import { VIEWPORT_CODE_MAX, VIEWPORT_KEY_MAX, VIEWPORT_TEXT_MAX } from "@open-factory/shared";
+import { droppedShortcut } from "@open-factory/shared/browser-shortcuts";
 import { useEffect, useRef } from "react";
 import { clampCoord, mapPoint } from "./map-point";
 import { useViewport, type ViewportActions } from "./viewport-context";
@@ -165,6 +166,12 @@ function leftToTheApp(e: KeyboardEvent): boolean {
   return k === "k" || k === "v" || e.code === "KeyV";
 }
 
+/** ⌘L / Ctrl+L: the address bar, as in every browser (design N7, A10). L by its key or its place. */
+function toTheAddress(e: KeyboardEvent): boolean {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return false;
+  return e.key.toLowerCase() === "l" || e.code === "KeyL";
+}
+
 type Button = NonNullable<Mouse["button"]>;
 const BUTTON: Record<number, Button | undefined> = { 0: "left", 1: "middle", 2: "right" };
 /** A wheel in lines or pages, as pixels. */
@@ -183,7 +190,7 @@ export function DesktopInput() {
   const driving = state.you === "driver" && state.phase === "driving";
   const live = useRef({ driving, send: actions.send, notify: actions.notify });
   live.current = { driving, send: actions.send, notify: actions.notify };
-  const { boxRef, frameRef, agent } = meta;
+  const { boxRef, frameRef, addressRef, agent } = meta;
   /** Forgets what the last drive held or still had to send: set by the listeners' effect. */
   const forget = useRef<() => void>(undefined);
 
@@ -217,6 +224,10 @@ export function DesktopInput() {
       if (leftToTheApp(e)) return;
       e.preventDefault();
       e.stopPropagation();
+      if (toTheAddress(e)) {
+        addressRef.current?.focus();
+        return;
+      }
       if (e.key === "F6") {
         // While the hand-back note is open its field stands in for Hand back: F6 always leaves the frame.
         for (const id of [handBackId(agent.ref), handBackNoteId(agent.ref)]) {
@@ -238,6 +249,9 @@ export function DesktopInput() {
       const text = typedText(e, altGr);
       // AltGr is how the character is typed, not a chord: its Ctrl and Alt don't go remote.
       const mods = modifierBits(e) & (altGr ? ~3 : ~0);
+      // A chord that acts on Chromium's own UI (a tab, a window, a browser page) never goes up: the server
+      // drops it too. Not held, so its key-up stays here as well.
+      if (droppedShortcut({ key: e.key, code: e.code, modifiers: mods })) return;
       const down: Key = {
         type: "key",
         event: "down",
@@ -411,7 +425,7 @@ export function DesktopInput() {
       forget.current?.();
       forget.current = undefined;
     };
-  }, [boxRef, frameRef, agent.ref]);
+  }, [boxRef, frameRef, addressRef, agent.ref]);
 
   return null;
 }

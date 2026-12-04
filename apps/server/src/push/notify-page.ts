@@ -1,11 +1,19 @@
-import { type ChatRow, type InboxItem, inboxPageSchema } from "@open-factory/shared";
+import type { Db } from "@open-factory/db";
+import {
+  type ChatRow,
+  inboxPageSchema,
+  mentionRefs,
+  type NotifyPage,
+  refOf,
+} from "@open-factory/shared";
 import type { AgentService } from "../agents/agent-service.ts";
 import type { InboxStore, UnreadChat } from "../inbox/inbox-store.ts";
+import { principalsByRefs } from "../principals/principal-store.ts";
 
-/** The chat rows carry their agent's summary fields (I1 §6.7), built in one batch. */
+/** The chat rows carry their agent's summary fields (I1 §6.7), built in one batch. The push copy's `body` stays on the server. */
 export async function enrichChats(agents: AgentService, chats: UnreadChat[]): Promise<ChatRow[]> {
   const summaries = await agents.summaries(chats.map((c) => c.ref));
-  return chats.map(({ ref: _ref, ...row }, i) => {
+  return chats.map(({ ref: _ref, body: _body, ...row }, i) => {
     const a = summaries[i] as (typeof summaries)[number];
     return {
       ...row,
@@ -23,16 +31,34 @@ export async function enrichChats(agents: AgentService, chats: UnreadChat[]): Pr
   });
 }
 
-/** What a user is notified about: the notifier's query (unread chats and the unread items that notify), in API shape. */
+/**
+ * What a user is notified about: the notifier's query (unread chats and the unread items that notify), in API shape,
+ * with each chat's newest markdown body and the handles the copy's text mentions (one lookup for the whole page).
+ */
 export async function notifyPage(
-  d: { inbox: InboxStore; agents: AgentService },
+  d: { db: Db; inbox: InboxStore; agents: AgentService },
   userId: string,
-): Promise<{ chats: ChatRow[]; items: InboxItem[] }> {
+): Promise<NotifyPage> {
   const raw = await d.inbox.inboxPage(userId, undefined, 200, { unread: true, notify: true });
   const { chats, ...rest } = raw;
   const page = inboxPageSchema.parse({
     ...rest,
     ...(chats ? { chats: await enrichChats(d.agents, chats) } : {}),
   });
-  return { chats: page.chats ?? [], items: page.items };
+  const bodies = new Map((chats ?? []).map((c) => [c.ref, c.body]));
+  const texts = [
+    ...bodies.values(),
+    ...page.items.flatMap((i) => [i.preview, ...(i.handoff ? [i.handoff.reason] : [])]),
+  ];
+  const principals = await principalsByRefs(d.db, mentionRefs(texts));
+  return {
+    chats: (page.chats ?? []).map((c) => {
+      const body = bodies.get(c.agent.ref);
+      return body === undefined ? c : { ...c, body };
+    }),
+    items: page.items,
+    handles: new Map([...principals].map(([ref, p]) => [ref, p.handle])),
+    // A user is a principal with the same id, and every principal's ref is `refOf(id)`: no query.
+    recipient: refOf(userId),
+  };
 }

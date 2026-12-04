@@ -1,0 +1,163 @@
+---
+import { ANALYTICS_ENABLED, CONSENT_BANNER, CONSENT_KEY } from "../analytics.mjs";
+
+// Copy lives here, in one place.
+const TEXT =
+  "We use cookies to count visits to these docs. The Open Factory app itself sends no telemetry.";
+const ACCEPT = "Accept";
+const DECLINE = "Decline";
+const PRIVACY = "Privacy";
+const privacyHref = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/privacy/`;
+
+const show = ANALYTICS_ENABLED && CONSENT_BANNER;
+---
+
+{
+  show && (
+    <div class="consent" role="region" aria-label="Cookie consent" data-key={CONSENT_KEY} hidden>
+      <p>{TEXT} <a href={privacyHref}>{PRIVACY}</a></p>
+      <div class="consent-actions">
+        <button type="button" class="consent-accept" data-choice="granted">{ACCEPT}</button>
+        <button type="button" class="consent-decline" data-choice="denied">{DECLINE}</button>
+      </div>
+    </div>
+  )
+}
+
+<script>
+  const bar = document.querySelector<HTMLElement>(".consent");
+  if (bar) {
+    const key = bar.dataset.key as string;
+    let stored: string | null = null;
+    try {
+      stored = localStorage.getItem(key);
+    } catch {}
+    if (!stored) bar.hidden = false;
+    // "Cookie settings" in the footer reopens the banner.
+    for (const b of document.querySelectorAll("[data-consent-open]")) b.addEventListener("click", () => (bar.hidden = false));
+    bar.addEventListener("click", (e) => {
+      const choice = (e.target as HTMLElement).closest<HTMLElement>("[data-choice]")?.dataset.choice;
+      if (!choice) return;
+      try {
+        localStorage.setItem(key, choice);
+      } catch {}
+      const w = window as unknown as { ofLoadAnalytics?: () => void; gtag?: (...a: unknown[]) => void };
+      if (choice === "granted") w.ofLoadAnalytics?.();
+      else {
+        // Withdrawn after accepting: stop measuring now, drop the GA cookies, and later pages never load it.
+        w.gtag?.("consent", "update", { analytics_storage: "denied" });
+        for (const c of document.cookie.split(";")) {
+          const name = c.split("=")[0].trim();
+          if (name.startsWith("_ga")) document.cookie = `${name}=; Max-Age=0; path=/`;
+        }
+      }
+      bar.hidden = true;
+    });
+  }
+</script>
+
+<style>
+  /* Banner colours are local to the banner, not global tokens. Dark is the default. */
+  .consent {
+    --c-card: #131d2e;
+    --c-edge: #546480;
+    --c-text: #ebeff4;
+    --c-btn: #a4aec2;
+    --c-hover: #1c2433;
+    --c-ring: #ff5a1f;
+    --c-link-hover: #ff8a5c;
+  }
+  :global(:root[data-theme="light"]) .consent {
+    --c-card: #fbfcff;
+    --c-edge: #7787a2;
+    --c-text: #061431;
+    --c-btn: #4d5b75;
+    --c-hover: #e5edfc;
+    --c-ring: #b93a0a;
+    --c-link-hover: #b93a0a;
+  }
+  /* Fixed to the viewport, so showing or hiding it never moves the page. */
+  .consent {
+    position: fixed;
+    inset: auto 1rem 1rem 1rem;
+    z-index: 1000;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    max-width: 44rem;
+    margin-inline: auto;
+    padding: 0.875rem 1rem;
+    background: var(--c-card);
+    border: 1px solid var(--c-edge);
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--c-text);
+  }
+  /* The docs sidebar paints over the left edge of a fixed element, so start the card to its right. */
+  @media (min-width: 50rem) {
+    .consent {
+      inset-inline: calc(var(--sl-sidebar-width) + 1rem) auto;
+      margin-inline: 0;
+      width: 44rem;
+      max-width: calc(100vw - var(--sl-sidebar-width) - 2rem);
+    }
+  }
+  /* With the "On this page" column showing, stop short of it for the same reason. */
+  @media (min-width: 72rem) {
+    .consent {
+      width: 40rem;
+      max-width: calc(100vw - var(--sl-sidebar-width) - 21rem);
+    }
+  }
+  .consent[hidden] {
+    display: none;
+  }
+  .consent p {
+    margin: 0;
+    flex: 1 1 18rem;
+  }
+  .consent-actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+  button {
+    min-height: 2.25rem;
+    padding: 0 1rem;
+    font: inherit;
+    font-weight: 500;
+    border-radius: 0.375rem;
+    border: 1px solid var(--c-btn);
+    background: transparent;
+    color: var(--c-text);
+    cursor: pointer;
+    transition: background-color 150ms ease, transform 160ms ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button:hover {
+      background: var(--c-hover);
+    }
+  }
+  button:active {
+    transform: scale(0.97);
+  }
+  .consent a {
+    color: var(--c-text);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .consent a:hover {
+      color: var(--c-link-hover);
+      text-decoration-thickness: 2px;
+    }
+  }
+  button:focus-visible,
+  .consent a:focus-visible {
+    outline: 2px solid var(--c-ring);
+    outline-offset: 2px;
+  }
+</style>

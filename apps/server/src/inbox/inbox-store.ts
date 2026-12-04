@@ -32,6 +32,8 @@ export type UnreadChat = {
   latest: { messageId: string; preview: string; createdAt: string; urgent: boolean };
   /** The oldest unread message from the agent. */
   firstUnreadId: string;
+  /** The newest message's markdown, its first PREVIEW_PREFIX characters: the push copy's text. Never sent to the web. */
+  body: string;
 };
 type LoopHoldInfo = NonNullable<InboxItem["loopHold"]>;
 type HandoffInfo = NonNullable<InboxItem["handoff"]>;
@@ -607,6 +609,7 @@ export class InboxStore {
           createdAt: r.createdAt,
           urgent: r.urgent,
         },
+        body: r.body,
       }))
       .sort((a, b) => (a.latest.createdAt < b.latest.createdAt ? 1 : -1));
   }

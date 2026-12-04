@@ -427,6 +427,64 @@ describe("a Take over and the view", () => {
     w.ws.close();
   });
 
+  test("a new driver or a drive's end lets go of a held button where the mouse was", async () => {
+    const a = await agent();
+    const v = await open(a.ref);
+    await drive(v);
+    const releases = () =>
+      callsOf(a.cdp, "Input.dispatchMouseEvent")
+        .map((c) => c.params)
+        .filter((p) => p.type === "mouseReleased");
+    v.send({ type: "mouse", event: "press", x: 10, y: 20, button: "left", clicks: 1 });
+    v.send({ type: "mouse", event: "move", x: 30, y: 40 });
+    await expect.poll(() => callsOf(a.cdp, "Input.dispatchMouseEvent").length).toBe(2);
+    // Drive here from Or's other window: the drag the first one held ends.
+    const v2 = await open(a.ref);
+    await v2.until(isTabs);
+    v2.send({ type: "take_over" });
+    await v2.until(isControl("driver", "driving"));
+    await expect.poll(releases).toEqual([
+      {
+        type: "mouseReleased",
+        x: 30,
+        y: 40,
+        button: "left",
+        buttons: 0,
+        clickCount: 1,
+        modifiers: 0,
+      },
+    ]);
+    v2.send({ type: "mouse", event: "move", x: 1, y: 1 });
+    await expect
+      .poll(() => callsOf(a.cdp, "Input.dispatchMouseEvent").at(-1)?.params)
+      .toMatchObject({ type: "mouseMoved", button: "none", buttons: 0 });
+    // A hand back with a button down lets go of it too.
+    v2.send({ type: "mouse", event: "press", x: 5, y: 6, button: "middle", clicks: 1 });
+    await expect
+      .poll(() => callsOf(a.cdp, "Input.dispatchMouseEvent").at(-1)?.params.type)
+      .toBe("mousePressed");
+    v2.send({ type: "hand_back" });
+    await expect.poll(() => releases().length).toBe(2);
+    expect(releases()[1]).toMatchObject({ x: 5, y: 6, button: "middle", buttons: 0 });
+    v.ws.close();
+    v2.ws.close();
+  });
+
+  test("a driver socket that closes with a button down lets go of it", async () => {
+    const a = await agent();
+    const v = await open(a.ref);
+    await drive(v);
+    const w = await open(a.ref, asAda());
+    await w.until(isTabs);
+    v.send({ type: "mouse", event: "press", x: 10, y: 20, button: "right", clicks: 1 });
+    await expect.poll(() => callsOf(a.cdp, "Input.dispatchMouseEvent").length).toBe(1);
+    v.ws.close();
+    await expect
+      .poll(() => callsOf(a.cdp, "Input.dispatchMouseEvent").at(-1)?.params)
+      .toMatchObject({ type: "mouseReleased", button: "right", buttons: 0, x: 10, y: 20 });
+    w.ws.close();
+  });
+
   test("navigate loads a normalised URL in the foreground tab; a bad one and closing the last tab are refused", async () => {
     const a = await agent();
     const v = await open(a.ref);

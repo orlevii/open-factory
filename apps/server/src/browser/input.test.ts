@@ -203,4 +203,37 @@ describe("mouse", () => {
     m.reset();
     expect(m.mouse({ type: "mouse", event: "move", x: 0, y: 0 }, 1)).toMatchObject({ buttons: 0 });
   });
+
+  test("release lets go of every held button where the mouse last was, and then nothing is held", () => {
+    const m = new InputMapper();
+    expect(m.release()).toEqual([]);
+    m.mouse({ type: "mouse", event: "press", x: 10, y: 20, button: "left" }, 0.5);
+    m.mouse({ type: "mouse", event: "press", x: 10, y: 20, button: "right" }, 0.5);
+    m.mouse({ type: "mouse", event: "move", x: 40, y: 60 }, 0.5);
+    expect(m.release()).toEqual([
+      {
+        type: "mouseReleased",
+        x: 20,
+        y: 30,
+        button: "left",
+        buttons: 2,
+        clickCount: 1,
+        modifiers: 0,
+      },
+      {
+        type: "mouseReleased",
+        x: 20,
+        y: 30,
+        button: "right",
+        buttons: 0,
+        clickCount: 1,
+        modifiers: 0,
+      },
+    ]);
+    expect(m.release()).toEqual([]);
+    expect(m.mouse({ type: "mouse", event: "move", x: 0, y: 0 }, 1)).toMatchObject({
+      button: "none",
+      buttons: 0,
+    });
+  });
 });

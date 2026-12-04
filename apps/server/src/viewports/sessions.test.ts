@@ -1383,3 +1383,23 @@ describe("browser commands (browser spec §7.3)", () => {
     expect(ada.inputs).toEqual([]);
   });
 });
+
+describe("the drive's changes, for the view's input", () => {
+  test("a take over, a Drive here and a hand back each tell onDriveChange", async () => {
+    const changes: string[] = [];
+    sessions = new ViewportSessions({
+      runtimeOf: async () => rt,
+      log: { error: () => {}, warn: () => {} },
+      onDriveChange: (agentId) => void changes.push(agentId),
+    });
+    const laptop = await attach(ADA);
+    const phone = await attach(ADA);
+    answerPings(laptop, phone);
+    await send(laptop, { type: "take_over" });
+    expect(changes).toEqual([AGENT]);
+    await send(phone, { type: "take_over" });
+    expect(changes).toEqual([AGENT, AGENT]);
+    await send(phone, { type: "hand_back" });
+    expect(changes).toEqual([AGENT, AGENT, AGENT]);
+  });
+});

@@ -64,9 +64,12 @@ export type MouseEventParams = {
 /** One driver's mouse: which buttons are down, so every event carries the same `buttons`. */
 export class InputMapper {
   private buttons = 0;
+  /** Where the mouse last was, in CSS px: a `release` lets go there. */
+  private at = { x: 0, y: 0 };
 
   mouse(m: MouseInput, scale: number): MouseEventParams {
     const { x, y } = toCss(scale, m.x, m.y);
+    this.at = { x, y };
     const modifiers = m.modifiers ?? 0;
     if (m.event === "press" || m.event === "release") {
       const button = m.button ?? "left";
@@ -96,9 +99,30 @@ export class InputMapper {
     return { type: "mouseMoved", x, y, button: this.held(), buttons: this.buttons, modifiers };
   }
 
-  /** A new driver or a new browser: nothing is held. */
+  /** A new browser: nothing is held (the old one is gone, so nothing is let go). */
   reset(): void {
     this.buttons = 0;
+  }
+
+  /**
+   * A drive ended or the driver changed: one `mouseReleased` per button still down, where the mouse last was, so the
+   * page sees no drag that never ends; then nothing is held.
+   */
+  release(): MouseEventParams[] {
+    const out: MouseEventParams[] = [];
+    for (const button of ["left", "right", "middle"] as const) {
+      if (!(this.buttons & BUTTON_BIT[button])) continue;
+      this.buttons &= ~BUTTON_BIT[button];
+      out.push({
+        type: "mouseReleased",
+        ...this.at,
+        button,
+        buttons: this.buttons,
+        clickCount: 1,
+        modifiers: 0,
+      });
+    }
+    return out;
   }
 
   /** The button a move drags with: the first one down. */

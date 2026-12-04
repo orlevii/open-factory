@@ -57,6 +57,8 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
       state: (agentId) => browsers.state(agentId),
       ensureAwake: (agentId) => browsers.ensureAwake(agentId, "takeover"),
     },
+    // A drive's end or a new driver lets go of the mouse buttons the last one held.
+    onDriveChange: (agentId) => views.driveChanged(agentId),
     ...(opts.clock ? { clock: opts.clock } : {}),
   });
   const targets = new WeakMap<FastifyRequest, Target>();

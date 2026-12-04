@@ -88,6 +88,11 @@ export class BrowserViews {
     return view.add(viewer);
   }
 
+  /** A drive began, moved or ended (`ViewportSessions.onDriveChange`): the last driver's held buttons are let go. */
+  driveChanged(agentId: string): void {
+    this.views.get(agentId)?.releaseInput();
+  }
+
   private partsOf(controller: BrowserController): Parts {
     let p = this.parts.get(controller);
     if (!p) {
@@ -112,6 +117,8 @@ class AgentView {
   private tabs: Extract<ViewportServerMessage, { type: "tabs" }> | undefined;
   private activeSession: string | undefined;
   private readonly input = new InputMapper();
+  /** The viewer whose mouse the input mapper holds: another one's mouse, or its socket closing, lets go first. */
+  private mouseOf: Entry | undefined;
 
   constructor(
     private readonly agentId: string,
@@ -147,6 +154,7 @@ class AgentView {
       close: () => {
         if (closed) return;
         closed = true;
+        if (this.mouseOf === e) this.releaseInput();
         this.entries.delete(e);
         e.tap?.remove();
         e.tap = undefined;
@@ -245,6 +253,17 @@ class AgentView {
     for (const e of this.entries) e.viewer.send(this.tabs);
   }
 
+  /** Lets go of every button the last driver held, on the shown tab (spec §7.3): no drag outlives its drive. */
+  releaseInput(): void {
+    const p = this.bound;
+    const s = this.activeSession;
+    this.mouseOf = undefined;
+    const released = this.input.release();
+    if (!p || !s) return;
+    for (const params of released)
+      p.controller.cdp.send("Input.dispatchMouseEvent", params, s).catch(() => {});
+  }
+
   /** The Page domain on one tab's session, for its `Page.frameNavigated` (spec §7.2). A failure changes nothing. */
   private pageDomain(p: Parts, what: "enable" | "disable", sessionId: string) {
     p.controller.cdp.send(`Page.${what}`, {}, sessionId).catch(() => {});
@@ -268,6 +287,8 @@ class AgentView {
     switch (c.type) {
       case "mouse": {
         if (!s) return;
+        if (this.mouseOf !== e) this.releaseInput();
+        this.mouseOf = e;
         const sent = send("Input.dispatchMouseEvent", this.input.mouse(c, e.scale));
         if (c.event !== "release") return;
         // Spec §7.4: after a tap or click, the focused field, so a phone can raise its keyboard.

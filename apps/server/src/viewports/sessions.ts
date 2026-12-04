@@ -88,6 +88,11 @@ export type ViewportSessionsDeps = {
   browser?: SessionBrowser;
   log: Pick<FastifyBaseLogger, "error" | "warn">;
   clock?: SessionClock;
+  /**
+   * A drive began, moved to another socket or ended: the view lets go of the mouse buttons the last driver held. Must
+   * not throw (a throw is logged).
+   */
+  onDriveChange?(agentId: string): void;
 };
 
 type Timer = { cancel: () => void };
@@ -518,6 +523,7 @@ export class ViewportSessions {
       idleWarned: false,
     };
     s.driver = nd;
+    this.driveChanged(s);
     this.armIdle(s, nd);
     s.viewersKey = undefined;
     this.broadcast(s);
@@ -528,6 +534,7 @@ export class ViewportSessions {
   private async move(s: Session, d: Driver, v: ViewerHandle, device?: string) {
     const from = d.device;
     d.socketId = v.socketId;
+    this.driveChanged(s);
     if (device) d.device = device;
     else delete d.device;
     this.clearGrace(d);
@@ -683,6 +690,15 @@ export class ViewportSessions {
     this.clearGrace(d);
     s.driver = undefined;
     s.viewersKey = undefined;
+    this.driveChanged(s);
+  }
+
+  private driveChanged(s: Session) {
+    try {
+      this.d.onDriveChange?.(s.agentId);
+    } catch (err) {
+      this.d.log.error({ err, agent: s.agentId }, "viewport drive change listener failed");
+    }
   }
 
   // --- timers ---

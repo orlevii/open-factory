@@ -13,9 +13,10 @@ import {
   sourceUpdateBodySchema,
   sourceViewSchema,
 } from "@open-factory/shared";
+import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { ApiError } from "../errors.ts";
 import { asciiFileName, servedFileHeaders } from "../http/served-file.ts";
 import { GitError } from "../library/git.ts";
@@ -28,15 +29,13 @@ const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 const idParams = z.object({ id: z.string().min(1) });
 
 /**
- * The Library (spec §9): skills and their sources. Humans only: `requireUser` takes a session, never an agent
+ * The Library (spec §9): skills and their sources. Humans only: the auth scope takes a session, never an agent
  * token, and the factory MCP server registers no Library tool (spec §11.1). The sources service publishes `library_changed` after every write.
  */
 export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
-  // onRequest, not preHandler: auth must come before validation (401 before 400).
-  app.addHook("onRequest", requireUser);
-  const by = (req: { user?: { id: string; handle: string; ref: string } }) => {
-    if (!req.user) throw new Error("requireUser did not set request.user");
-    return { id: req.user.id, ref: req.user.ref, handle: req.user.handle };
+  const by = (req: FastifyRequest) => {
+    const { id, ref, handle } = signedInUser(req);
+    return { id, ref, handle };
   };
 
   // Reads (§9.1).

@@ -3,7 +3,7 @@ import { type Burst, burstsOf, burstUrl, viewShows } from "@open-factory/shared"
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or } from "drizzle-orm";
 import type { AgentService } from "../agents/agent-service.ts";
 import type { EventBus } from "../agents/event-bus.ts";
-import type { EventStore } from "../agents/event-store.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 import { notifyPage } from "./notify-page.ts";
 import type { Presence } from "./presence.ts";
 import { type DismissPayload, PUSH_TTL_S, type PushSender, type PushTarget } from "./sender.ts";
@@ -14,7 +14,7 @@ type Log = {
 };
 type Deps = {
   db: Db;
-  store: EventStore;
+  inbox: InboxStore;
   agents: AgentService;
   bus: EventBus;
   presence: Presence;

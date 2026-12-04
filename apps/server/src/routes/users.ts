@@ -7,16 +7,13 @@ import {
 } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { signUpState } from "../users/sign-up-gate.ts";
 
 const idParams = z.object({ id: z.string() });
 
 /** S10 spec §9.2, §9.4: users and invites. Human session only. */
 export const usersRoutes: FastifyPluginAsyncZod = async (app) => {
-  // onRequest, not preHandler: auth must come before validation (401 before 400).
-  app.addHook("onRequest", requireUser);
-
   app.get("/api/users", { schema: { response: { 200: usersAdminListSchema } } }, async () => ({
     users: await app.userAdmin.list(),
   }));
@@ -29,11 +26,11 @@ export const usersRoutes: FastifyPluginAsyncZod = async (app) => {
         response: { 200: z.object({ revokedInvites: z.number().int() }) },
       },
     },
-    async (req) => app.userAdmin.disable((req.user as { id: string }).id, req.params.id),
+    async (req) => app.userAdmin.disable(signedInUser(req).id, req.params.id),
   );
 
   app.post("/api/users/:id/enable", { schema: { params: idParams } }, async (req, reply) => {
-    await app.userAdmin.enable((req.user as { id: string }).id, req.params.id);
+    await app.userAdmin.enable(signedInUser(req).id, req.params.id);
     return reply.code(204).send();
   });
 
@@ -41,7 +38,7 @@ export const usersRoutes: FastifyPluginAsyncZod = async (app) => {
     "/api/invites",
     { schema: { response: { 201: createInviteResponseSchema } } },
     async (req, reply) => {
-      const out = await app.invites.create((req.user as { id: string }).id);
+      const out = await app.invites.create(signedInUser(req).id);
       return reply.code(201).send(out);
     },
   );

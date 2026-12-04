@@ -6,7 +6,6 @@ import {
 } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
 import { ApiError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 
@@ -15,7 +14,6 @@ export const harnessRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }
   app,
   { harnesses },
 ) => {
-  app.addHook("onRequest", requireUser);
   app.get("/api/harnesses", { schema: { response: { 200: harnessListSchema } } }, async () => ({
     harnesses: harnesses.all().map((a) => ({
       id: a.id,

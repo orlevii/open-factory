@@ -7,7 +7,7 @@ import {
   refOf,
 } from "@open-factory/shared";
 import type { AgentService } from "../agents/agent-service.ts";
-import type { EventStore, UnreadChat } from "../agents/event-store.ts";
+import type { InboxStore, UnreadChat } from "../inbox/inbox-store.ts";
 import { principalsByRefs } from "../principals/principal-store.ts";
 
 /** The chat rows carry their agent's summary fields (I1 §6.7), built in one batch. The push copy's `body` stays on the server. */
@@ -36,10 +36,10 @@ export async function enrichChats(agents: AgentService, chats: UnreadChat[]): Pr
  * with each chat's newest markdown body and the handles the copy's text mentions (one lookup for the whole page).
  */
 export async function notifyPage(
-  d: { db: Db; store: EventStore; agents: AgentService },
+  d: { db: Db; inbox: InboxStore; agents: AgentService },
   userId: string,
 ): Promise<NotifyPage> {
-  const raw = await d.store.inboxPage(userId, undefined, 200, { unread: true, notify: true });
+  const raw = await d.inbox.inboxPage(userId, undefined, 200, { unread: true, notify: true });
   const { chats, ...rest } = raw;
   const page = inboxPageSchema.parse({
     ...rest,

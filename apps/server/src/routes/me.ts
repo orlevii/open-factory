@@ -2,28 +2,20 @@ import { schema } from "@open-factory/db";
 import { meSchema, patchMeBodySchema } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { isHandleTaken } from "../principals/principal-store.ts";
 
 export const meRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.get(
-    "/api/me",
-    { onRequest: requireUser, schema: { response: { 200: meSchema } } },
-    async (req) => {
-      if (!req.user) throw new Error("requireUser did not set request.user");
-      return req.user;
-    },
-  );
+  app.get("/api/me", { schema: { response: { 200: meSchema } } }, async (req) => signedInUser(req));
 
   // The person's own name (users.name) and handle (principals.handle), written together or not at all.
   app.patch(
     "/api/me",
-    { onRequest: requireUser, schema: { body: patchMeBodySchema, response: { 200: meSchema } } },
+    { schema: { body: patchMeBodySchema, response: { 200: meSchema } } },
     async (req) => {
-      if (!req.user) throw new Error("requireUser did not set request.user");
-      const { id } = req.user;
+      const { id } = signedInUser(req);
       const { name, handle } = req.body;
       try {
         await app.db.transaction(async (tx) => {
@@ -39,7 +31,7 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       if (name !== undefined || handle !== undefined) await app.publishPrincipal(id);
       return {
-        ...req.user,
+        ...signedInUser(req),
         ...(name !== undefined ? { name } : {}),
         ...(handle !== undefined ? { handle } : {}),
       };

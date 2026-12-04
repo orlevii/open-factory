@@ -12,6 +12,7 @@ import { AgentStartError } from "../agents/errors.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec, PendingRow, Tx } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 import { HUMANS_SEND_REFUSAL, resolveArgs } from "../principals/principal-args.ts";
 import {
   type AgentRecord,
@@ -110,6 +111,7 @@ export class Router {
     private readonly d: {
       db: Db;
       store: EventStore;
+      inbox: InboxStore;
       runtimes: AgentRuntimes;
       bus: EventBus;
       log: FastifyBaseLogger;
@@ -243,7 +245,7 @@ export class Router {
           );
         for (const target of accepted) {
           if (target.user) {
-            const { row } = await this.d.store.createHumanMessage(
+            const { row } = await this.d.inbox.createHumanMessage(
               {
                 kind: "message",
                 fromAgentId: (from as { agentId: string }).agentId,
@@ -329,8 +331,6 @@ export class Router {
     }
 
     this.d.loopGuard.afterCommit(written.flatMap((w) => (w.guard ? [w.guard] : [])));
-    for (const w of written)
-      if (w.target.user) this.d.bus.publishToUser(w.target.user.userId, { type: "inbox_changed" });
     // I1 §6.5: the human party's chat with each agent on the other side changed.
     if ("userId" in from) {
       for (const w of written)
@@ -613,8 +613,8 @@ export class Router {
     const agent = await this.d.store.agentById(f.agentId);
     if (!agent) return;
     // One transaction with the durable episode state (R4): a crash between the two would report the same errored
-    // episode again on the next boot. The hand-off and the inbox frame follow the commit.
-    const out = await this.d.store.transaction(async (tx) => {
+    // episode again on the next boot. The hand-off follows the commit (the inbox tells its person itself).
+    const update = await this.d.store.transaction(async (tx) => {
       // S7 §8, §9.3: nothing about a terminated agent is forwarded. Its row is locked FOR NO KEY UPDATE (the lock a
       // termination takes, so the two serialize; agent rows before message rows), and a forward that lost the race
       // writes nothing.
@@ -628,16 +628,14 @@ export class Router {
       if (f.fact === "errored") await this.d.store.setErroredReported(f.agentId, tx);
       return persisted;
     });
-    if (out?.update) this.handOff(out.update);
-    for (const userId of out?.userIds ?? [])
-      this.d.bus.publishToUser(userId, { type: "inbox_changed" });
+    if (update) this.handOff(update);
   }
 
   private async persistForward(
     agent: NonNullable<Awaited<ReturnType<EventStore["agentById"]>>>,
     f: Forward,
     tx: Tx,
-  ): Promise<{ update?: PendingRow; userIds?: string[] } | undefined> {
+  ): Promise<PendingRow | undefined> {
     const manager = await principalById(tx, agent.reportsTo);
     if (manager?.kind === "agent") {
       const update = await this.d.store.createOrgRow(
@@ -650,12 +648,12 @@ export class Router {
         },
         tx,
       );
-      return { update };
+      return update;
     }
     // A human's inbox holds only what is addressed to them: their report's text and facts stay in its session, and
     // only an errored report, which needs a human, becomes a notice.
     if (manager?.kind !== "human" || f.fact !== "errored") return undefined;
-    const { userIds } = await this.d.store.createHumanMessage(
+    await this.d.inbox.createHumanMessage(
       {
         kind: "system",
         fromAgentId: null,
@@ -667,7 +665,7 @@ export class Router {
       },
       tx,
     );
-    return { userIds };
+    return undefined;
   }
 
   /**

@@ -133,7 +133,7 @@ test("boot wakes an agent whose only pending row is a task row", async () => {
 });
 
 test("createHumanMessage: a task_update to a user is a task_event inbox item", async () => {
-  const { row, userIds } = await h.app.store.createHumanMessage({
+  const { row } = await h.app.inbox.createHumanMessage({
     kind: "task_update",
     taskId,
     notice: "done",
@@ -143,9 +143,9 @@ test("createHumanMessage: a task_update to a user is a task_event inbox item", a
     urgent: false,
   });
   expect(row?.state).toBe("delivered");
-  expect(userIds).toEqual([creatorId]);
-  const items = await h.sql`select kind from inbox_items where message_id = ${row?.id as string}`;
-  expect(items.map((i) => i.kind)).toEqual(["task_event"]);
+  const items =
+    await h.sql`select kind, user_id from inbox_items where message_id = ${row?.id as string}`;
+  expect(items.map((i) => [i.kind, i.user_id])).toEqual([["task_event", creatorId]]);
 });
 
 test("createHumanMessage: `all` is for factory facts only; a comment can't address every human", async () => {
@@ -153,7 +153,7 @@ test("createHumanMessage: `all` is for factory facts only; a comment can't addre
   const commentId = randomUUID();
   await h.sql`insert into task_comments (id, task_id, author_id, body) values (${commentId}, ${taskId}, ${creatorId}, 'hi')`;
   await expect(
-    h.app.store.createHumanMessage({
+    h.app.inbox.createHumanMessage({
       kind: "task_comment",
       taskId,
       commentId,
@@ -169,7 +169,7 @@ test("createHumanMessage: `all` is for factory facts only; a comment can't addre
 
 test("createHumanMessage per kind: a task_update has no sender; a comment needs exactly one author", async () => {
   await expect(
-    h.app.store.createHumanMessage({
+    h.app.inbox.createHumanMessage({
       kind: "task_update",
       taskId,
       notice: "done",
@@ -180,7 +180,7 @@ test("createHumanMessage per kind: a task_update has no sender; a comment needs 
     }),
   ).rejects.toThrow(/no sender/);
   await expect(
-    h.app.store.createHumanMessage({
+    h.app.inbox.createHumanMessage({
       kind: "task_comment",
       taskId,
       to: { userId: creatorId },
@@ -197,6 +197,7 @@ test("handOffTaskRows waits for bootDone, does nothing after close, and a reject
   const router = new Router({
     db: h.db,
     store: h.app.store,
+    inbox: h.app.inbox,
     runtimes: { deliver } as never,
     bus: h.app.bus,
     log: { info } as never,

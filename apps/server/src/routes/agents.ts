@@ -26,7 +26,7 @@ import {
   stopCronsResponseSchema,
 } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
-import type { FastifyReply } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import type { AgentRuntime } from "../agents/agent-runtime.ts";
@@ -47,7 +47,7 @@ import {
   NotSenderError,
 } from "../agents/message-cancel.ts";
 import { restartChanges, restartRuntimeAllowed } from "../agents/restart-changes.ts";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import { NO_AGENT_AT_REF, refParams, refSchema } from "./ref-params.ts";
@@ -63,18 +63,10 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
   app,
   { harnesses },
 ) => {
-  // onRequest, not preHandler: Fastify validates before preHandler, so auth must come first (401 before 400).
-  app.addHook("onRequest", requireUser);
-
-  const user = (req: { user?: { id: string; handle: string; ref: string } }) => {
-    if (!req.user) throw new Error("requireUser did not set request.user");
-    return req.user;
+  const human = (req: FastifyRequest): Actor => {
+    const { ref, handle } = signedInUser(req);
+    return { kind: "human", ref, handle };
   };
-  const human = (req: { user?: { id: string; handle: string; ref: string } }): Actor => ({
-    kind: "human",
-    ref: user(req).ref,
-    handle: user(req).handle,
-  });
 
   app.get(
     "/api/agents",
@@ -108,7 +100,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     async (req, reply) => {
       const rt = await app.runtimes.byRef(req.params.ref);
       if (!rt) return notFound(reply);
-      const me = user(req);
+      const me = signedInUser(req);
       const { before, around, limit } = req.query;
       if (before !== undefined && around !== undefined)
         return err(reply, 400, "validation_error", "before and around can't be combined");
@@ -238,7 +230,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     async (req, reply) => {
       const row = await app.store.agentByRef(req.params.ref);
       if (!row) return notFound(reply);
-      const { id, ref, handle } = user(req);
+      const { id, ref, handle } = signedInUser(req);
       await app.terminator.terminate(row.id, { id, kind: "human", ref, handle });
       return { agent: await app.agents.summary(req.params.ref) };
     },
@@ -319,16 +311,17 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
   /** The audit line (U3 §6.4): who, which agent, which message, and the refusal when there was one. */
   const queueAction = async <T>(
     action: "cancel" | "restore",
-    req: {
-      user?: { id: string; handle: string; ref: string };
-      params: { ref: string; messageId: string };
-    },
+    req: Pick<FastifyRequest, "user"> & { params: { ref: string; messageId: string } },
     reply: FastifyReply,
     run: (rt: AgentRuntime, userId: string) => Promise<T>,
   ) => {
     const rt = await app.runtimes.byRef(req.params.ref);
     if (!rt) return notFound(reply);
-    const o = { user: user(req).id, agent: req.params.ref, messageId: req.params.messageId };
+    const o = {
+      user: signedInUser(req).id,
+      agent: req.params.ref,
+      messageId: req.params.messageId,
+    };
     try {
       const out = await run(rt, o.user);
       app.log.info(o, `queued message ${action}`);
@@ -369,8 +362,8 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       try {
         const item = await rt.compact({
           ...(req.body.focus ? { focus: req.body.focus } : {}),
-          by: mentionOf(user(req).ref),
-          userId: user(req).id,
+          by: mentionOf(signedInUser(req).ref),
+          userId: signedInUser(req).id,
         });
         return reply.code(202).send(queueItemResponseSchema.parse({ item }));
       } catch (e) {
@@ -393,7 +386,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     "/api/agents/:ref/input",
     { schema: { params: refParams, body: inputBodySchema } },
     async (req, reply) => {
-      const u = user(req);
+      const u = signedInUser(req);
       const row = await app.store.agentByRef(req.params.ref);
       const rt = row && (await app.runtimes.byRef(req.params.ref));
       if (!row || !rt) return notFound(reply);
@@ -484,7 +477,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
         const row = await app.store.agentByRef(req.params.ref);
         if (!row) return notFound(reply);
         const outcome = await rt.restartNow({
-          by: mentionOf(user(req).ref),
+          by: mentionOf(signedInUser(req).ref),
           force: req.body?.force ?? false,
           changes: await restartChanges(app, row),
           // A Restart certain to fail isn't offered (spec §13).
@@ -508,7 +501,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       const rt = await app.runtimes.byRef(req.params.ref);
       if (!rt) return notFound(reply);
       try {
-        return await rt.stopCrons(mentionOf(user(req).ref));
+        return await rt.stopCrons(mentionOf(signedInUser(req).ref));
       } catch (e) {
         return recoveryError(reply, e);
       }
@@ -522,7 +515,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       const rt = await app.runtimes.byRef(req.params.ref);
       if (!rt) return notFound(reply);
       try {
-        await rt.resetSession({ by: mentionOf(user(req).ref) });
+        await rt.resetSession({ by: mentionOf(signedInUser(req).ref) });
         return reply.code(202).send({});
       } catch (e) {
         return recoveryError(reply, e);
@@ -534,7 +527,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     const rt = await app.runtimes.byRef(req.params.ref);
     if (!rt) return notFound(reply);
     try {
-      await rt.interrupt({ by: mentionOf(user(req).ref) });
+      await rt.interrupt({ by: mentionOf(signedInUser(req).ref) });
       return reply.code(202).send({});
     } catch (e) {
       if (e instanceof AgentArchivedError) return err(reply, 409, "agent_archived", e.message);

@@ -1,8 +1,8 @@
 import { schema } from "@open-factory/db";
 import { and, eq } from "drizzle-orm";
-import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, PendingRow } from "../agents/event-store.ts";
 import { ApiError } from "../errors.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 import type { LoopGuard } from "./loop-guard.ts";
 import type { Router } from "./router.ts";
 
@@ -15,7 +15,7 @@ export class LoopResume {
       store: EventStore;
       guard: LoopGuard;
       router: Pick<Router, "handOffResumed">;
-      bus: Pick<EventBus, "publishAll">;
+      inbox: Pick<InboxStore, "changed">;
     },
   ) {}
 
@@ -45,6 +45,8 @@ export class LoopResume {
         .update(loopHolds)
         .set({ resumedAt: this.d.store.clock(), resumedBy: userId })
         .where(eq(loopHolds.id, id));
+      // The hold's notice shows it resumed: everyone's Inbox is told once this commits.
+      this.d.inbox.changed(tx, "all");
       const flipped = await tx
         .update(messages)
         .set({ state: "pending" })
@@ -57,7 +59,6 @@ export class LoopResume {
       );
     });
     this.d.router.handOffResumed(rows);
-    this.d.bus.publishAll({ type: "inbox_changed" });
     return { sentOn: rows.length };
   }
 }

@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { EventStore } from "../agents/event-store.ts";
 import { insertAgent, insertSchedule } from "../agents/testing/rows.ts";
+import { InboxStore } from "../inbox/inbox-store.ts";
 import type { FactorySettings } from "../settings/factory-settings.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
@@ -33,7 +34,15 @@ beforeAll(async () => {
       loopGuardWindowMs: () => WINDOW_MIN * 60_000,
     } as FactorySettings,
     store,
-    bus: { publishAll: (m: unknown) => void published.push(m) },
+    inbox: new InboxStore({
+      db: t.db,
+      store,
+      bus: {
+        publishAll: (m) => void published.push(m),
+        publishToUser: (_u, m) => void published.push(m),
+      },
+      log: { error: () => {} },
+    }),
     runtimes: { adoptNotice: async (_a: string, id: string) => void adopted.push(id) },
     log: { error: () => {}, warn: () => {}, info: () => {} } as never,
     clock: () => NOW,
@@ -406,6 +415,35 @@ describe("notices on open", () => {
     expect(await notices(m)).toHaveLength(2);
   });
 
+  test("opening a hold tells everyone's Inbox once, after its transaction commits", async () => {
+    const a = await nextAgent();
+    const b = await nextAgent();
+    await rows(a, b, N);
+    await rows(b, a, N + 1);
+    await t.db.transaction(async (tx) => {
+      await guard.lockPairs(tx, [pairOf(a, b)]);
+      const r = await guard.check(tx, a, b);
+      expect(r).toMatchObject({ held: true, opened: true });
+      expect(published).toEqual([]);
+    });
+    expect(published).toEqual([{ type: "inbox_changed" }]);
+  });
+
+  test("a hold opened in a transaction that rolls back tells no one", async () => {
+    const a = await nextAgent();
+    const b = await nextAgent();
+    await rows(a, b, N);
+    await rows(b, a, N + 1);
+    await expect(
+      t.db.transaction(async (tx) => {
+        await guard.lockPairs(tx, [pairOf(a, b)]);
+        expect(await guard.check(tx, a, b)).toMatchObject({ held: true, opened: true });
+        throw new Error("rolled back");
+      }),
+    ).rejects.toThrow("rolled back");
+    expect(published).toEqual([]);
+  });
+
   test("afterCommit with the real rows hands each manager's notice over", async () => {
     const m = await nextAgent();
     const a = await nextAgent({ reportsTo: m });
@@ -426,10 +464,9 @@ describe("afterCommit", () => {
     managerRows: [{ id: "n1", toId: "a3" } as never],
   };
 
-  test("an opened hold refreshes inboxes and hands the manager notices over", async () => {
+  test("an opened hold hands the manager notices over", async () => {
     guard.afterCommit([{ held: false }, opened]);
     await vi.waitFor(() => expect(adopted).toEqual(["n1"]));
-    expect(published).toEqual([{ type: "inbox_changed" }]);
   });
 
   const failing = (over: Partial<ConstructorParameters<typeof LoopGuard>[0]>) => {
@@ -438,31 +475,16 @@ describe("afterCommit", () => {
     return { g, error };
   };
 
-  test("a failing inbox publish is logged and still hands the notices over", async () => {
-    const { g, error } = failing({
-      bus: {
-        publishAll: () => {
-          throw new Error("bus down");
-        },
-      },
-    });
-    expect(() => g.afterCommit([opened])).not.toThrow();
-    await vi.waitFor(() => expect(adopted).toEqual(["n1"]));
-    expect(error).toHaveBeenCalledTimes(1);
-  });
-
   test("a rejected notice hand-over is logged and does not throw", async () => {
     const { g, error } = failing({
       runtimes: { adoptNotice: () => Promise.reject(new Error("no runtime")) },
     });
     expect(() => g.afterCommit([opened])).not.toThrow();
     await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(1));
-    expect(published).toEqual([{ type: "inbox_changed" }]);
   });
 
   test("nothing happens when no result opened a hold", () => {
     guard.afterCommit([{ held: false }, { held: true, holdId: "h", opened: false }]);
-    expect(published).toEqual([]);
     expect(adopted).toEqual([]);
   });
 });

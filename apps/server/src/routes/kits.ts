@@ -9,7 +9,7 @@ import {
 import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { DEFAULT_KIT, type KitCarriers } from "../kits/kit-index.ts";
 
 const params = z.object({ name: nameSchema });
@@ -19,11 +19,9 @@ const params = z.object({ name: nameSchema });
  * and no PATCH, and a `name` in any body but create's is an Unknown field. (strict schemas).
  */
 export const kitsRoutes: FastifyPluginAsyncZod = async (app) => {
-  // onRequest, not preHandler: auth must come before validation (401 before 400).
-  app.addHook("onRequest", requireUser);
   const humanOf = (req: FastifyRequest): Extract<Actor, { kind: "human" }> => {
-    if (!req.user) throw new Error("requireUser did not set request.user");
-    return { kind: "human", ref: req.user.ref, handle: req.user.handle };
+    const { ref, handle } = signedInUser(req);
+    return { kind: "human", ref, handle };
   };
 
   /** Rescans; `default` first, then by name. */

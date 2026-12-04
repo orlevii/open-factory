@@ -2,6 +2,7 @@ import type { ServerMessage } from "@open-factory/shared";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { EventStore } from "../agents/event-store.ts";
 import { insertAgent, insertSchedule, insertScheduledMessage } from "../agents/testing/rows.ts";
+import { testInbox } from "../inbox/testing.ts";
 import { LoopGuard } from "../messaging/loop-guard.ts";
 import type { FactorySettings } from "../settings/factory-settings.ts";
 import { createTestDb } from "../test/helpers.ts";
@@ -56,7 +57,7 @@ beforeEach(async () => {
         loopGuardWindowMs: () => 10 * 60_000,
       } as FactorySettings,
       store: Object.assign(new EventStore(t.db), { clock: () => clock }),
-      bus: { publishAll: () => {} },
+      inbox: testInbox(t.db, new EventStore(t.db)),
       runtimes: { adoptNotice: async () => {} },
       log: silentLog as never,
       clock: () => clock,

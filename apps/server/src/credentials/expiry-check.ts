@@ -1,8 +1,7 @@
 import { type Db, schema } from "@open-factory/db";
 import { and, eq, isNotNull, isNull, lte } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
-import type { EventBus } from "../agents/event-bus.ts";
-import type { EventStore } from "../agents/event-store.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 
 const { credentials } = schema;
 
@@ -33,8 +32,7 @@ export class ExpiryCheck {
   constructor(
     private readonly d: {
       db: Db;
-      store: EventStore;
-      bus: Pick<EventBus, "publishToUser">;
+      inbox: InboxStore;
       zone: string;
       now: () => Date;
       log: RuntimeLog;
@@ -71,7 +69,7 @@ export class ExpiryCheck {
   }
 
   private async check(): Promise<void> {
-    const { db, store, zone } = this.d;
+    const { db, inbox, zone } = this.d;
     const at = this.d.now();
     const due = await db
       .select({ id: credentials.id, name: credentials.name, expiresAt: credentials.expiresAt })
@@ -86,15 +84,16 @@ export class ExpiryCheck {
     for (const c of due) {
       if (!c.expiresAt) continue;
       const expiresAt = c.expiresAt;
-      const userIds = await db.transaction(async (tx) => {
+      // The inbox tells everyone once this commits.
+      await db.transaction(async (tx) => {
         const [hit] = await tx
           .update(credentials)
           .set({ expiryNotifiedAt: at })
           .where(and(eq(credentials.id, c.id), isNull(credentials.expiryNotifiedAt)))
           .returning({ id: credentials.id });
-        if (!hit) return [];
+        if (!hit) return;
         const verb = expiresAt <= at ? "expired" : "expires";
-        const out = await store.createHumanMessage(
+        await inbox.createHumanMessage(
           {
             kind: "system",
             notice: "credential_expiring",
@@ -107,9 +106,7 @@ export class ExpiryCheck {
           },
           tx,
         );
-        return out.userIds;
       });
-      for (const userId of userIds) this.d.bus.publishToUser(userId, { type: "inbox_changed" });
     }
   }
 }

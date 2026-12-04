@@ -34,7 +34,7 @@ const guardOf = () =>
   new LoopGuard({
     settings: h.app.factorySettings,
     store: h.app.store,
-    bus: h.app.bus,
+    inbox: h.app.inbox,
     runtimes: h.app.runtimes,
     log: h.app.log,
     clock: () => new Date(),
@@ -248,6 +248,7 @@ test("hand-offs wait for bootDone", async () => {
   const router = new Router({
     db: h.db,
     store: h.app.store,
+    inbox: h.app.inbox,
     runtimes: h.app.runtimes,
     bus: h.app.bus,
     log: h.app.log,
@@ -283,6 +284,7 @@ test("after close() no hand-off runs: rows committed during shutdown stay pendin
   const router = new Router({
     db: h.db,
     store: h.app.store,
+    inbox: h.app.inbox,
     runtimes: h.app.runtimes,
     bus: h.app.bus,
     log: h.app.log,

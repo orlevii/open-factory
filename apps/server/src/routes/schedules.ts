@@ -4,9 +4,10 @@ import {
   scheduleListSchema,
   scheduleResponseSchema,
 } from "@open-factory/shared";
+import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { ScheduleError } from "../scheduling/errors.ts";
 import type { Actor } from "../scheduling/schedule-service.ts";
 import { refQuerySchema } from "./ref-params.ts";
@@ -18,14 +19,11 @@ const listQuery = z.object({
 });
 
 /**
- * Spec §11: the human schedule API. Human session only (`requireUser` as an `onRequest` hook, so an agent token gets
- * 401 like no auth); every change goes through `ScheduleService`.
+ * Spec §11: the human schedule API. Human session only (the auth scope, so an agent token gets 401 like no auth); every change goes through `ScheduleService`.
  */
 export const schedulesRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook("onRequest", requireUser);
-  const actorOf = (req: { user?: { id: string } }): Actor => {
-    if (!req.user) throw new Error("requireUser did not set request.user");
-    return { kind: "human", id: req.user.id };
+  const actorOf = (req: FastifyRequest): Actor => {
+    return { kind: "human", id: signedInUser(req).id };
   };
   const one = { params: keyParams, response: { 200: scheduleResponseSchema } };
 

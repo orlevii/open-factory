@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { testInbox } from "../inbox/testing.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { EventStore } from "./event-store.ts";
 
@@ -11,7 +12,8 @@ afterAll(() => t.close());
 
 test("a factory fact for every human with no users still writes its row and no inbox items", async () => {
   const store = new EventStore(t.db);
-  const { row, userIds } = await store.createHumanMessage({
+  const inbox = testInbox(t.db, store);
+  const { row } = await inbox.createHumanMessage({
     kind: "system",
     notice: "agent_errored",
     subjectCredentialId: "c1",
@@ -21,5 +23,5 @@ test("a factory fact for every human with no users still writes its row and no i
     urgent: false,
   });
   expect(row?.state).toBe("delivered");
-  expect(userIds).toEqual([]);
+  expect(await t.sql`select 1 from inbox_items where message_id = ${row.id}`).toEqual([]);
 });

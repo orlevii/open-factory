@@ -9,10 +9,11 @@ import {
   undoReadAllResponseSchema,
   unreadCountSchema,
 } from "@open-factory/shared";
+import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { InvalidCursorError } from "../agents/errors.ts";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { enrichChats } from "../push/notify-page.ts";
@@ -29,12 +30,7 @@ const inboxQuerySchema = z.object({
 
 /** Spec §11: the caller's inbox, newest first. Human session only: an agent token gets 401 like no auth. */
 export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
-  // onRequest: auth before validation (401 before 400).
-  app.addHook("onRequest", requireUser);
-  const userOf = (req: { user?: { id: string } }) => {
-    if (!req.user) throw new Error("requireUser did not set request.user");
-    return req.user.id;
-  };
+  const userOf = (req: FastifyRequest) => signedInUser(req).id;
 
   app.get(
     "/api/inbox",
@@ -42,7 +38,7 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       try {
         const notify = req.query.notify === "true";
-        const page = await app.store.inboxPage(
+        const page = await app.inbox.inboxPage(
           userOf(req),
           req.query.before,
           notify ? 200 : req.query.limit,
@@ -65,22 +61,21 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const u = userOf(req);
       const [count, byAgent] = await Promise.all([
-        app.store.unreadCount(u),
-        app.store.unreadByAgent(u),
+        app.inbox.unreadCount(u),
+        app.inbox.unreadByAgent(u),
       ]);
       return { count, byAgent };
     },
   );
 
-  // Read state is per user (one row per user per item): a change reaches that user's sockets only.
+  // Read state is per user (one row per user per item): the inbox tells that user's sockets only.
   app.post(
     "/api/inbox/read-all",
     { schema: { body: readAllBodySchema, response: { 200: readAllResponseSchema } } },
     async (req) => {
       const userId = userOf(req);
       try {
-        const r = await app.store.markAllRead(userId, req.body.upTo);
-        if (r.count) app.bus.publishToUser(userId, { type: "inbox_changed" });
+        const r = await app.inbox.markAllRead(userId, req.body.upTo);
         return r;
       } catch (err) {
         if (err instanceof InvalidCursorError) throw new FieldError("upTo", FIELD_MSG.invalidTime);
@@ -101,9 +96,8 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const userId = userOf(req);
       try {
-        const r = await app.store.markReadFrom(userId, req.params.ref, req.body.upTo);
+        const r = await app.inbox.markReadFrom(userId, req.params.ref, req.body.upTo);
         if (!r) throw new ApiError(404, "agent_not_found", NO_AGENT_AT_REF);
-        if (r.marked) app.bus.publishToUser(userId, { type: "inbox_changed" });
         return r;
       } catch (err) {
         if (err instanceof InvalidCursorError) throw new FieldError("upTo", FIELD_MSG.invalidTime);
@@ -118,8 +112,7 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const userId = userOf(req);
       try {
-        const r = await app.store.undoReadAll(userId, req.body.readAt);
-        if (r.count) app.bus.publishToUser(userId, { type: "inbox_changed" });
+        const r = await app.inbox.undoReadAll(userId, req.body.readAt);
         return r;
       } catch (err) {
         if (err instanceof InvalidCursorError)
@@ -140,9 +133,8 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const userId = userOf(req);
       // Scoped by user: someone else's item is simply not found.
-      if (!(await app.store.markRead(userId, req.params.id)))
+      if (!(await app.inbox.markRead(userId, req.params.id)))
         throw new ApiError(404, "inbox_item_not_found", "No such inbox item");
-      app.bus.publishToUser(userId, { type: "inbox_changed" });
       return { ok: true as const };
     },
   );
@@ -158,7 +150,7 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       // Scoped by user: someone else's item is simply not found.
-      const item = await app.store.inboxItem(userOf(req), req.params.id);
+      const item = await app.inbox.inboxItem(userOf(req), req.params.id);
       if (!item) throw new ApiError(404, "inbox_item_not_found", "No such inbox item");
       return { item };
     },

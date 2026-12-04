@@ -11,9 +11,10 @@ import {
   taskListQuerySchema,
   taskPageSchema,
 } from "@open-factory/shared";
+import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import type { Actor } from "../tasks/permission.ts";
 import type { TaskReads } from "../tasks/task-reads.ts";
 
@@ -60,14 +61,16 @@ function toDetail(d: Detail, usage: TaskDetail["usage"]): TaskDetail {
 }
 
 /**
- * Spec §12: the human task API. Human session only (`requireUser` as an `onRequest` hook, so an agent token gets 401
- * like no auth); every change goes through `TaskService`, the one place that decides who may do what.
+ * Spec §12: the human task API. Human session only (the auth scope, so an agent token gets 401 like no auth); every change goes through `TaskService`, the one place that decides who may do what.
  */
 export const tasksRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook("onRequest", requireUser);
-  const actorOf = (req: { user?: { id: string; ref: string; handle: string } }): Actor => {
-    if (!req.user) throw new Error("requireUser did not set request.user");
-    return { kind: "human", id: req.user.id, ref: req.user.ref, handle: req.user.handle };
+  const actorOf = (req: FastifyRequest): Actor => {
+    return {
+      kind: "human",
+      id: signedInUser(req).id,
+      ref: signedInUser(req).ref,
+      handle: signedInUser(req).handle,
+    };
   };
   const detail = async (key: string) => {
     const d = await app.tasks.detail(key, { comments: "all", events: true });

@@ -378,4 +378,86 @@ describe("Capture", () => {
     clock.advance(10_000);
     expect(clock.has(() => true)).toBe(false);
   });
+  test("listeners are subscribed while capturing and unsubscribed when the last viewer leaves", async () => {
+    const live = { frames: 0, close: 0 };
+    const on = client.on.bind(client);
+    const onClose = client.onClose.bind(client);
+    vi.spyOn(client, "on").mockImplementation((event, fn) => {
+      if (event !== "Page.screencastFrame") return on(event, fn);
+      live.frames++;
+      const off = on(event, fn);
+      return () => {
+        live.frames--;
+        off();
+      };
+    });
+    vi.spyOn(client, "onClose").mockImplementation((fn) => {
+      live.close++;
+      const off = onClose(fn);
+      return () => {
+        live.close--;
+        return off();
+      };
+    });
+    capture.setTarget(S1);
+    expect(live).toEqual({ frames: 0, close: 0 });
+    const a = viewer(8, true);
+    const b = viewer(8, true);
+    expect(live).toEqual({ frames: 1, close: 1 });
+    // Moving the capture keeps one subscription each.
+    capture.setTarget(S2);
+    expect(live).toEqual({ frames: 1, close: 1 });
+    a.tap.remove();
+    expect(live).toEqual({ frames: 1, close: 1 });
+    b.tap.remove();
+    expect(live).toEqual({ frames: 0, close: 0 });
+    await flush();
+  });
+
+  test("restart polls again at once while polling and does nothing while screencasting", async () => {
+    let n = 0;
+    cdp.respond("Page.captureScreenshot", () =>
+      n++ === 1 ? undefined : { data: jpeg(1280, 715, `poll${n}`) },
+    );
+    capture.setTarget(S1);
+    viewer(8, true);
+    await until(() => expect(calls("Page.startScreencast", S1)).toHaveLength(1));
+    capture.restart();
+    await flush();
+    expect(calls("Page.captureScreenshot")).toHaveLength(0);
+    expect(calls("Page.startScreencast")).toHaveLength(1);
+
+    await goBusy();
+    await until(() => expect(calls("Page.captureScreenshot")).toHaveLength(1));
+    await step(125);
+    // The second capture never answers (a navigation): restart doesn't wait for its timeout.
+    await until(() => expect(calls("Page.captureScreenshot")).toHaveLength(2));
+    capture.restart();
+    await until(() => expect(calls("Page.captureScreenshot")).toHaveLength(3));
+    // The stuck capture's timeout went with it: the next poll is scheduled with no capture timeout pending.
+    await until(() => expect(pollScheduled()).toBe(true));
+    await step(125);
+    await until(() => expect(calls("Page.captureScreenshot")).toHaveLength(4));
+  });
+
+  test("a viewer whose send throws still gets the next frame", async () => {
+    capture.setTarget(S1);
+    const got: Frame[] = [];
+    let fail = true;
+    const tap = capture.addViewer({
+      maxFps: 8,
+      send: (f) => {
+        if (fail) {
+          fail = false;
+          throw new Error("socket gone");
+        }
+        got.push(f);
+        queueMicrotask(() => tap.ack(f.seq));
+      },
+    });
+    await until(() => expect(calls("Page.startScreencast", S1)).toHaveLength(1));
+    await screencastFrame(S1, jpeg(1280, 715, "lost"));
+    await screencastFrame(S1, jpeg(1280, 715, "next"));
+    await until(() => expect(got.map((f) => f.jpeg)).toEqual([jpeg(1280, 715, "next")]));
+  });
 });

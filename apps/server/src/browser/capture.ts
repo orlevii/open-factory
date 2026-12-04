@@ -89,18 +89,14 @@ export class Capture {
   private lastChange = 0;
   private cancelTimer: (() => void) | undefined;
   private closed = false;
+  /** Subscribed while capturing (frames) and while any viewer is there (close). */
+  private offFrames: (() => void) | undefined;
+  private offClose: (() => void) | undefined;
 
   constructor(d: { cdp: CdpClient; clock: SessionClock; log: FastifyBaseLogger }) {
     this.cdp = d.cdp;
     this.clock = d.clock;
     this.log = d.log;
-    d.cdp.on("Page.screencastFrame", (p: ScreencastFrame, sessionId?: string) =>
-      this.onScreencastFrame(p, sessionId),
-    );
-    d.cdp.onClose(() => {
-      this.closed = true;
-      this.stop();
-    });
   }
 
   /** The foreground tab's session: a running capture moves there. */
@@ -110,6 +106,18 @@ export class Capture {
     this.target = sessionId;
     this.latest = undefined;
     this.start();
+  }
+
+  /**
+   * After a navigation of the foreground tab (spec §7.2): polling captures again at once (a capture in flight across
+   * a navigation never resolves); the screencast carries on by itself.
+   */
+  restart(): void {
+    if (this.mode !== "polling") return;
+    this.cancelTimer?.();
+    this.cancelTimer = undefined;
+    this.run++;
+    this.poll(this.run);
   }
 
   addViewer(v: CaptureViewer): ViewerTap {
@@ -133,6 +141,8 @@ export class Capture {
         if (this.viewers.size === 0) {
           this.stop();
           this.latest = undefined;
+          this.offClose?.();
+          this.offClose = undefined;
         }
       },
     };
@@ -141,6 +151,15 @@ export class Capture {
   private start() {
     if (this.closed || this.mode !== "off" || !this.target || this.viewers.size === 0) return;
     this.run++;
+    this.offFrames ??= this.cdp.on(
+      "Page.screencastFrame",
+      (p: ScreencastFrame, sessionId?: string) => this.onScreencastFrame(p, sessionId),
+    );
+    this.offClose ??= this.cdp.onClose(() => {
+      this.offClose = undefined;
+      this.closed = true;
+      this.stop();
+    });
     const s = this.target;
     // Pipelined: neither waits on the other.
     this.cdp
@@ -170,6 +189,8 @@ export class Capture {
   }
 
   private stop() {
+    this.offFrames?.();
+    this.offFrames = undefined;
     if (this.mode === "off") return;
     if (this.mode === "screencast") this.stopScreencast();
     this.cancelTimer?.();
@@ -275,6 +296,8 @@ export class Capture {
     }
     this.lastHash = hash;
     this.lastChange = now;
+    // A polled frame's size is its JPEG's pixels (CSS pixels at DPR 1); a screencast frame's is the metadata's
+    // deviceWidth/deviceHeight (CSS pixels of the viewport).
     const size = jpegSize(data) ?? this.latest;
     if (size) this.fanOut(data, size.width, size.height);
   }
@@ -295,6 +318,9 @@ export class Capture {
     try {
       v.send(frame);
     } catch (err) {
+      // Not waiting for an ack that will never come: the next frame is tried.
+      v.unacked = undefined;
+      v.pending = undefined;
       this.log.warn({ err }, "browser capture viewer send failed");
     }
   }

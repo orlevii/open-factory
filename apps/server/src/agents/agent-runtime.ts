@@ -3279,7 +3279,8 @@ export class AgentRuntime {
             err instanceof NotSenderError ||
             err instanceof AlreadyDeliveredError ||
             err instanceof AgentEndedError ||
-            err instanceof TakeoverRefusedError
+            err instanceof TakeoverRefusedError ||
+            err instanceof StopCronsError
           ) &&
           this.proc
         )

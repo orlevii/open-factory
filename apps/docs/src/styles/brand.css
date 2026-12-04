@@ -125,20 +125,17 @@ h6,
   }
 }
 
-/* Ink on Signal Orange (an approved pair) for the primary button; --sl-color-black is Steel in light mode. */
+/* The primary button is ink on Signal Orange (an approved pair) in both themes. --sl-color-black is Steel in light mode,
+   and Starlight's text accent is not the brand orange, so set all three. The active sidebar item keeps Signal Orange in light. */
 .sl-link-button.primary,
 .sl-link-button.primary:hover {
   color: var(--sl-color-text-invert);
+  background: var(--sl-color-accent);
+  border-color: var(--sl-color-accent);
 }
-/* The text accent is the darker orange in light mode; the primary button and the active sidebar item stay Signal Orange. */
 :root[data-theme="light"] .sidebar a[aria-current="page"],
 :root[data-theme="light"] .sidebar a[aria-current="page"]:hover {
   background-color: var(--sl-color-accent);
-}
-:root[data-theme="light"] .sl-link-button.primary,
-:root[data-theme="light"] .sl-link-button.primary:hover {
-  background: var(--sl-color-accent);
-  border-color: var(--sl-color-accent);
 }
 
 /* Buttons press in; cards lift on hover only where hover is real. Only transform and colour animate. */

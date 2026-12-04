@@ -366,3 +366,12 @@
 :root .page .blog-empty a {
   color: var(--sl-color-accent-high);
 }
+/* Previous and Next each take the full column, so a long title wraps late. */
+:root .page .sl-blog-pagination .card-grid {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto;
+  gap: 1rem;
+}
+:root .page .sl-blog-pagination .sl-link-card:has([rel="next"]) {
+  grid-column: 1;
+}

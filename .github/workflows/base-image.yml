@@ -19,8 +19,8 @@ on:
       - .github/workflows/base-image-build.yml
       - .github/workflows/base-image-merge.yml
   schedule:
-    # Weekly no-cache rebuild: new apt, Node 24.x and Rust stable. Claude Code, Codex, agent-browser
-    # and Playwright are pinned and change only through their images/base/*-version files.
+    # Weekly no-cache rebuild: new apt, Node 24.x and Rust stable. Claude Code, Codex and
+    # agent-browser are pinned and change only through their images/base/*-version files.
     - cron: "17 4 * * 1"
   workflow_dispatch:
 
@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: shellcheck
-        run: shellcheck images/base/entrypoint.sh images/base/test/smoke.sh images/base/test/smoke-browser.sh images/base/check-binaries.sh images/base/playwright-sha256.sh
+        run: shellcheck images/base/entrypoint.sh images/base/test/smoke.sh images/base/check-binaries.sh
 
   resolve:
     runs-on: ubuntu-24.04
@@ -48,7 +48,6 @@ jobs:
       claude_version: ${{ steps.claude.outputs.version }}
       codex_version: ${{ steps.codex.outputs.version }}
       agent_browser_version: ${{ steps.agent_browser.outputs.version }}
-      playwright_version: ${{ steps.playwright.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Read the pinned Claude Code version
@@ -81,41 +80,22 @@ jobs:
           fi
           echo "agent-browser $v"
           echo "version=$v" >> "$GITHUB_OUTPUT"
-      - name: Read the pinned Playwright version
-        id: playwright
-        run: |
-          v="$(tr -d '\n' < images/base/playwright-version)"
-          if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::images/base/playwright-version must be one x.y.z version, got: '$v'"
-            exit 1
-          fi
-          echo "Playwright $v"
-          echo "version=$v" >> "$GITHUB_OUTPUT"
 
   build-test:
     if: ${{ !(github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/base-v'))) }}
     needs: [lint, resolve]
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [base, browser]
     uses: ./.github/workflows/base-image-build.yml
     with:
-      target: ${{ matrix.target }}
       push: false
       claude_version: ${{ needs.resolve.outputs.claude_version }}
       codex_version: ${{ needs.resolve.outputs.codex_version }}
       agent_browser_version: ${{ needs.resolve.outputs.agent_browser_version }}
-      playwright_version: ${{ needs.resolve.outputs.playwright_version }}
       write_cache: false
       no_cache: false
 
-  # Publishing runs in order: base (build both arches, then merge), then browser FROM that exact
-  # published base digest (build-contexts), then its merge. A failed browser leg never holds back
-  # the base tags (they are already pushed) and still fails the run; a failed base leg skips the
-  # browser leg.
+  # Publishing: build both arches, then merge.
   build-publish-base:
     name: build-publish (base)
     if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/base-v')) }}
@@ -125,12 +105,10 @@ jobs:
       packages: write
     uses: ./.github/workflows/base-image-build.yml
     with:
-      target: base
       push: true
       claude_version: ${{ needs.resolve.outputs.claude_version }}
       codex_version: ${{ needs.resolve.outputs.codex_version }}
       agent_browser_version: ${{ needs.resolve.outputs.agent_browser_version }}
-      playwright_version: ${{ needs.resolve.outputs.playwright_version }}
       write_cache: ${{ github.ref == 'refs/heads/main' }}
       no_cache: ${{ github.event_name == 'schedule' }}
 
@@ -144,36 +122,3 @@ jobs:
     uses: ./.github/workflows/base-image-merge.yml
     with:
       target: base
-      prefix: ""
-      latest: latest
-
-  build-publish-browser:
-    name: build-publish (browser)
-    needs: [lint, resolve, merge-base]
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/base-image-build.yml
-    with:
-      target: browser
-      push: true
-      base_image: ghcr.io/orlevii/open-factory/base@${{ needs.merge-base.outputs.digest }}
-      claude_version: ${{ needs.resolve.outputs.claude_version }}
-      codex_version: ${{ needs.resolve.outputs.codex_version }}
-      agent_browser_version: ${{ needs.resolve.outputs.agent_browser_version }}
-      playwright_version: ${{ needs.resolve.outputs.playwright_version }}
-      write_cache: ${{ github.ref == 'refs/heads/main' }}
-      no_cache: ${{ github.event_name == 'schedule' }}
-
-  # browser: the base tags with a browser prefix (browser, browser-sha-<short>, browser-X.Y.Z, browser-X.Y).
-  merge-browser:
-    name: merge (browser)
-    needs: [build-publish-browser]
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/base-image-merge.yml
-    with:
-      target: browser
-      prefix: browser-
-      latest: browser

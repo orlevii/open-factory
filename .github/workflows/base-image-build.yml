@@ -3,17 +3,9 @@ name: Base image build
 # Reusable: one native build per arch. Test mode loads the image locally; push mode pushes
 # by digest (untagged), pulls that digest back for the smoke test, and only then uploads the
 # digest for the merge job. Nothing untested is ever tagged (spec §6.3).
-# target picks the Dockerfile stage: base, or browser (base + agent-browser and Chromium).
-# base_image (browser publish only, required there): the published, tested base manifest list
-# (<image>@sha256:...), passed as the named build context `base`, so the browser image is that exact
-# base plus the browser layers. Test mode leaves it empty and builds the base stage from the
-# Dockerfile, with the same build args and the base cache.
 on:
   workflow_call:
     inputs:
-      target:
-        type: string
-        required: true
       push:
         type: boolean
         required: true
@@ -26,13 +18,6 @@ on:
       agent_browser_version:
         type: string
         required: true
-      playwright_version:
-        type: string
-        required: true
-      base_image:
-        type: string
-        required: false
-        default: ""
       write_cache:
         type: boolean
         required: true
@@ -49,7 +34,7 @@ env:
 
 jobs:
   build:
-    name: build ${{ inputs.target }} (${{ matrix.arch }})
+    name: build (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
@@ -62,23 +47,6 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - name: Check the target
-        env:
-          TARGET: ${{ inputs.target }}
-          PUSH: ${{ inputs.push }}
-          BASE_IMAGE: ${{ inputs.base_image }}
-        run: |
-          case "$TARGET" in
-            base|browser) ;;
-            *) echo "::error::target must be base or browser, got '$TARGET'"; exit 1 ;;
-          esac
-          if [ "$TARGET" = browser ] && [ "$PUSH" = true ]; then
-            [[ "$BASE_IMAGE" =~ ^"${IMAGE}"@sha256:[0-9a-f]{64}$ ]] \
-              || { echo "::error::a published browser image needs base_image = ${IMAGE}@sha256:<base digest>, got '$BASE_IMAGE'"; exit 1; }
-          elif [ -n "$BASE_IMAGE" ]; then
-            echo "::error::base_image is only for publishing the browser target"; exit 1
-          fi
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -96,25 +64,18 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: images/base
-          target: ${{ inputs.target }}
           platforms: ${{ matrix.platform }}
           build-args: |
             CLAUDE_CODE_VERSION=${{ inputs.claude_version }}
             CODEX_VERSION=${{ inputs.codex_version }}
             AGENT_BROWSER_VERSION=${{ inputs.agent_browser_version }}
-            PLAYWRIGHT_VERSION=${{ inputs.playwright_version }}
           load: true
-          tags: ${{ inputs.target == 'base' && 'open-factory-base:test' || format('open-factory-base:{0}-test', inputs.target) }}
+          tags: open-factory-base:test
           provenance: false
           sbom: false
           no-cache: ${{ inputs.no_cache }}
-          # browser: mode=min. Every browser-stage step is a layer of the final image, so min still
-          # caches all of them; max would only add intermediates outside the final image, which the
-          # base scope already holds. (GHA cache blobs are keyed by digest, not by scope.)
-          cache-from: |
-            type=gha,scope=base-${{ matrix.arch }}
-            ${{ inputs.target != 'base' && format('type=gha,scope={0}-{1}', inputs.target, matrix.arch) || '' }}
-          cache-to: ${{ inputs.write_cache && format('type=gha,scope={0}-{1},mode={2}', inputs.target, matrix.arch, inputs.target == 'base' && 'max' || 'min') || '' }}
+          cache-from: type=gha,scope=base-${{ matrix.arch }}
+          cache-to: ${{ inputs.write_cache && format('type=gha,scope=base-{0},mode=max', matrix.arch) || '' }}
 
       - name: Build and push by digest
         id: push
@@ -122,44 +83,32 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: images/base
-          target: ${{ inputs.target }}
           platforms: ${{ matrix.platform }}
           build-args: |
             CLAUDE_CODE_VERSION=${{ inputs.claude_version }}
             CODEX_VERSION=${{ inputs.codex_version }}
             AGENT_BROWSER_VERSION=${{ inputs.agent_browser_version }}
-            PLAYWRIGHT_VERSION=${{ inputs.playwright_version }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           provenance: false
           sbom: false
           no-cache: ${{ inputs.no_cache }}
-          build-contexts: ${{ inputs.base_image != '' && format('base=docker-image://{0}', inputs.base_image) || '' }}
-          cache-from: |
-            ${{ inputs.base_image == '' && format('type=gha,scope=base-{0}', matrix.arch) || '' }}
-            ${{ inputs.target != 'base' && format('type=gha,scope={0}-{1}', inputs.target, matrix.arch) || '' }}
-          cache-to: ${{ inputs.write_cache && format('type=gha,scope={0}-{1},mode={2}', inputs.target, matrix.arch, inputs.target == 'base' && 'max' || 'min') || '' }}
+          cache-from: type=gha,scope=base-${{ matrix.arch }}
+          cache-to: ${{ inputs.write_cache && format('type=gha,scope=base-{0},mode=max', matrix.arch) || '' }}
 
       - name: Smoke test
         env:
           PUSH: ${{ inputs.push }}
           DIGEST: ${{ steps.push.outputs.digest }}
           CLAUDE_VERSION: ${{ inputs.claude_version }}
-          TARGET: ${{ inputs.target }}
         run: |
           if [ "$PUSH" = true ]; then
             [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad digest '$DIGEST'"; exit 1; }
             ref="${IMAGE}@${DIGEST}"
-          elif [ "$TARGET" = base ]; then
-            ref=open-factory-base:test
           else
-            ref="open-factory-base:${TARGET}-test"
+            ref=open-factory-base:test
           fi
-          # Every target is the base plus extras: the base smoke runs on all of them.
           images/base/test/smoke.sh "$ref" "$CLAUDE_VERSION"
           images/base/check-binaries.sh "$ref"
-          if [ "$TARGET" = browser ]; then
-            images/base/test/smoke-browser.sh "$ref"
-          fi
 
       - name: Export digest
         if: ${{ inputs.push }}
@@ -173,7 +122,7 @@ jobs:
         if: ${{ inputs.push }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: digest-${{ inputs.target }}-${{ matrix.arch }}
+          name: digest-base-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 1

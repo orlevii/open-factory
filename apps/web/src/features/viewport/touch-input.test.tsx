@@ -6,7 +6,13 @@ import { type Session, sessionQueryOptions } from "@/lib/session";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { Viewport } from "./index";
 import { frameMessage, lastWs, stubViewportGlobals } from "./testing/fake-ws";
-import { ANDROID_UA, fakeVirtualKeyboard, IPHONE_UA, userAgent } from "./testing/phone";
+import {
+  ANDROID_UA,
+  fakeVirtualKeyboard,
+  fakeVisualViewport,
+  IPHONE_UA,
+  userAgent,
+} from "./testing/phone";
 
 const agent = { ref: "agent-1", name: "Dev" };
 const me = { ref: "me", name: "Or Levi" };
@@ -512,4 +518,108 @@ test("iOS: a double-tap zooms and takes back the focus its first tap gave", asyn
   expect(zoomToggle()).toHaveAttribute("aria-pressed", "true");
   later();
   expect(input()).toEqual([]);
+});
+
+const canvas = () => screen.getByRole("img", { name: "Live view of Dev's browser" });
+/** A focused field in frame pixels: at fit 0.5, client y is half of `y`. */
+const focusAt = (y: number, height: number) =>
+  serve({ type: "focus", editable: true, rect: { x: 100, y, width: 400, height } });
+
+/** A touch-screen driver on a live 640x400 frame, with a visual viewport the keyboard can shrink. */
+async function phone() {
+  const vv = fakeVisualViewport(window.innerHeight);
+  setup({ touch: true });
+  drive();
+  await live();
+  return vv;
+}
+
+test("the frame box's getBoundingClientRect is identical with the keyboard up and down", async () => {
+  const vv = await phone();
+  try {
+    const before = { rect: box().getBoundingClientRect(), style: box().getAttribute("style") };
+    vv.resize(300);
+    focusAt(600, 40);
+    expect(box().getBoundingClientRect()).toEqual(before.rect);
+    expect(box().getAttribute("style")).toBe(before.style);
+    expect(box()).not.toHaveAttribute("data-keyboard-fit");
+    vv.resize(window.innerHeight);
+    expect(box().getAttribute("style")).toBe(before.style);
+  } finally {
+    vv.remove();
+  }
+});
+
+test("a field under the keyboard lifts the image above it, and taps map through the lift", async () => {
+  const vv = await phone();
+  try {
+    // The keyboard's top at 300: the field (client 300 to 320) clears it by 12px after a 32px lift.
+    vv.resize(300);
+    focusAt(600, 40);
+    expect(canvas().style.transform).toBe("translate(0px, -32px) scale(1)");
+    // Caused by the page's focus: it moves.
+    expect(canvas().style.transition).toBe("transform 200ms var(--ease-in-out)");
+    tap(100, 250);
+    later();
+    expect(input()).toEqual(click(200, 564));
+    // The keyboard grows: the lift follows at once (geometry never animates).
+    vv.resize(250);
+    expect(canvas().style.transform).toBe("translate(0px, -82px) scale(1)");
+    expect(canvas().style.transition).toBe("");
+    // The keyboard goes down: so does the lift.
+    vv.resize(window.innerHeight);
+    expect(canvas().style.transform).toBe("");
+  } finally {
+    vv.remove();
+  }
+});
+
+test("liftY returns to 0 on focus{editable:false}", async () => {
+  const vv = await phone();
+  try {
+    vv.resize(300);
+    focusAt(600, 40);
+    expect(canvas().style.transform).not.toBe("");
+    serve({ type: "focus", editable: false });
+    expect(canvas().style.transform).toBe("");
+    expect(canvas().style.transition).toBe("transform 200ms var(--ease-in-out)");
+  } finally {
+    vv.remove();
+  }
+});
+
+test("the lift composes after the zoom and follows a pan", async () => {
+  const vv = await phone();
+  try {
+    vv.resize(300);
+    // Zoomed 2.5x at the top-left: the field at frame y 200 (box 100) is client 250 to 300.
+    tap(0, 0);
+    later(100);
+    tap(0, 0);
+    later();
+    focusAt(200, 40);
+    expect(canvas().style.transform).toBe("translate(0px, -12px) scale(2.5)");
+    // Panned up 20px: the field is 20px higher, so the lift drops to 0.
+    gesture([300, 200], [300, 180]);
+    expect(canvas().style.transform).toBe("translate(0px, -20px) scale(2.5)");
+  } finally {
+    vv.remove();
+  }
+});
+
+test("under prefers-reduced-motion the transform has no transition", async () => {
+  const vv = await phone();
+  try {
+    // Every non-pointer query answers true here, prefers-reduced-motion: reduce among them.
+    fakeMatchMedia.install(true, { coarse: true });
+    vv.resize(300);
+    focusAt(600, 40);
+    expect(canvas().style.transform).toBe("translate(0px, -32px) scale(1)");
+    expect(canvas().style.transition).toBe("");
+    serve({ type: "focus", editable: false });
+    expect(canvas().style.transform).toBe("");
+    expect(canvas().style.transition).toBe("");
+  } finally {
+    vv.remove();
+  }
 });

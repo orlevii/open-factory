@@ -3,6 +3,7 @@ import { useMedia } from "@/lib/breakpoints";
 import { DesktopInput, keysHintId } from "./desktop-input";
 import { FrameState } from "./frame-states";
 import { TouchInput } from "./touch-input";
+import { useKeyboardLift } from "./use-keyboard-lift";
 import { activeTab, agentName, isLive, useViewport } from "./viewport-context";
 
 /** How much of the page title the frame's accessible name carries. */
@@ -40,6 +41,9 @@ export function Frame() {
   // (browser spec §8.5, A9). On a touch screen it stays the box's own: the phone keyboard's field inside
   // it holds focus for the whole drive, and the ring would never go.
   const fine = !useMedia("(pointer: coarse)");
+  // With the phone keyboard up, the image (never the box) lifts so the focused field clears it: the zoom's
+  // canvas transform carries it, `translate(x, y − liftY) scale(s)` (browser spec §8.6).
+  useKeyboardLift();
   // The frame takes focus (tabindex 0, a click, a granted takeover) while this window drives, or in its
   // grace; its focus ring is the only "keys go here" cue. While this window drives it is the remote
   // browser; otherwise a named group, out of the tab order with no ring (the strip moves its focus to the

@@ -60,7 +60,7 @@ export function TouchInput() {
   const live = useRef({ driving, send: actions.send, notify: actions.notify, hit: actions.hit });
   live.current = { driving, send: actions.send, notify: actions.notify, hit: actions.hit };
   const [queue] = useState(() => createInputQueue(live));
-  const { toggleAt, panBy, reset, reclamp, ref: zoomRef } = useZoom();
+  const { toggleAt, panBy, reset, reclamp, ref: zoomRef, liftRef } = useZoom();
   const { boxRef, frameRef, keyboardRef } = meta;
   const { open: openKeyboard, close: closeKeyboard, manual } = useKeyboard();
   /** The answer to the latest `hit`, read at touchend: a new object per answer, cleared on each ask. */
@@ -130,7 +130,7 @@ export function TouchInput() {
 
     const frame = () => ({ width: canvas.width, height: canvas.height });
     const point = (x: number, y: number) =>
-      mapPoint(x, y, box.getBoundingClientRect(), frame(), zoomRef.current);
+      mapPoint(x, y, box.getBoundingClientRect(), frame(), zoomRef.current, liftRef.current);
     const fit = () => {
       const r = box.getBoundingClientRect();
       const f = frame();
@@ -309,7 +309,7 @@ export function TouchInput() {
       forget.current?.();
       forget.current = undefined;
     };
-  }, [boxRef, frameRef, keyboardRef, manual, zoomRef, toggleAt, panBy, queue]);
+  }, [boxRef, frameRef, keyboardRef, manual, zoomRef, liftRef, toggleAt, panBy, queue]);
 
   return driving ? <KeyboardField queue={queue} live={live} /> : null;
 }

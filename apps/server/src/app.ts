@@ -140,6 +140,8 @@ declare module "fastify" {
     db: Db;
     config: Config;
     runtimes: AgentRuntimes;
+    /** Every agent's built-in browser (browser spec §4.1). */
+    browsers: BrowserManager;
     bus: EventBus;
     presence: Presence;
     push: PushService;
@@ -657,6 +659,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("push", push);
   push.start();
   app.decorate("runtimes", runtimes);
+  app.decorate("browsers", browsers);
   app.decorate("neighborhood", neighborhood);
   app.decorate("router", router);
   app.decorate("agentTokens", tokens);

@@ -66,6 +66,19 @@ test("editing a schedule body records the editor as its body author", async () =
   expect(await dbRow(s.key)).toMatchObject({ body_author_id: "u1", created_by_id: "dev" });
 });
 
+// An agent's plain @handle is stored as its longer <@ref>, as create counts it (only humans edit through the API today).
+test("an edited body is checked at its stored size: mentions that grow past the limit are refused", async () => {
+  const s = await mk();
+  const body = "@ceo ".repeat(13_000); // 65,000 bytes as written
+  expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(64 * 1024);
+  await rejects(svc.edit(agent("dev"), s.key, { body }), {
+    code: "invalid_schedule",
+    status: 400,
+    message: "Shorten this to 64 KB or less.",
+  });
+  expect((await dbRow(s.key)).body).toBe("Review");
+});
+
 test("edit only the body: the creator and the next run stay", async () => {
   const s = await mk({}, agent("dev"));
   const r = await svc.edit(or, s.key, { body: "New text" });

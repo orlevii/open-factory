@@ -397,6 +397,9 @@ export class ScheduleService {
         if (target) set.targetAgentId = target.id;
         if (patch.body !== undefined) {
           const { text: body } = await resolveField(tx, patch.body, actor.kind, "body");
+          // Checked again as stored: a mention grows to its `<@ref>`, as create checks it.
+          if (bytes(body) > SCHEDULE_BODY_MAX)
+            throw new ScheduleError("invalid_schedule", MSG.bodyTooLong, 400, "body");
           // Unchanged text: the editor is not its author.
           if (body !== row.body) {
             set.body = body;

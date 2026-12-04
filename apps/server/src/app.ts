@@ -109,7 +109,7 @@ import { ProcessJournal } from "./runtime/local/journal.ts";
 import { ScheduleService } from "./scheduling/schedule-service.ts";
 import { ScheduleStore } from "./scheduling/schedule-store.ts";
 import { Scheduler } from "./scheduling/scheduler.ts";
-import { SecretService } from "./secrets/secret-service.ts";
+import { SecretService, secretValue } from "./secrets/secret-service.ts";
 import { FactorySettings } from "./settings/factory-settings.ts";
 import { maySpawn } from "./spawning/may-spawn.ts";
 import { Reaper } from "./spawning/reaper.ts";
@@ -406,8 +406,17 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         browser: await configStore.browserOf(a.ref),
       };
     },
-    // The proxy password (Task 3.3) is the only secret the browser reads; none until then.
-    secrets: { valueOf: async () => undefined },
+    // Spec §10: the proxy password is the only secret the browser reads, at each start, written only to proxy.conf.
+    secrets: { valueOf: (key) => secretValue(deps.db, vault, key) },
+    // A start failed on the proxy: the agent's passive `browser_start_failed` notice (a loaded runtime: one that tried).
+    onStartProblem: (id, problem) => {
+      void runtimes
+        .byId(id)
+        ?.browserStartFailed(problem)
+        .catch((err: unknown) =>
+          app.log.error({ agent: id, err }, "queuing the browser notice failed"),
+        );
+    },
     log: app.log,
   });
   const runtimes = new AgentRuntimes({
@@ -536,6 +545,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     agents,
     log: app.log,
     harnesses,
+    secretValue: (key) => secretValue(deps.db, vault, key),
   });
   app.decorate("configs", configs);
   app.decorate("configStore", configStore);

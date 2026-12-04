@@ -6,7 +6,7 @@ import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { Vault } from "../crypto/vault.ts";
 import { makeProfileHarness } from "../profiles/testing/profile-harness.ts";
 import { seedTestUser } from "../test/principals.ts";
-import { SecretService } from "./secret-service.ts";
+import { SecretService, secretValue } from "./secret-service.ts";
 
 let h: Awaited<ReturnType<typeof makeProfileHarness>>;
 let t: { db: typeof h.db };
@@ -291,4 +291,49 @@ test("a key the default kit maps is used by every agent and profile; an invalid-
   await svc.replaceValue("dk", "v2");
   expect(restarts).toContain(a.id);
   await t.db.delete(schema.profiles);
+});
+
+test("usedBy and profiles.usingSecret list an agent and a profile whose browser.proxy.password names the secret; deleting it warns as for other uses (proxy review B4)", async () => {
+  await svc.create({ key: "proxy-pw", displayName: "Proxy", value: "pw" });
+  const a = await seedConfigAgent(t.db, home, {
+    handle: "surfer",
+    yaml: "harness: claude\nruntime: local\nbrowser:\n  enabled: true\n  proxy:\n    server: socks5://p.example.com:1080\n    username: u\n    password: proxy-pw\n",
+  });
+  await seedConfigAgent(t.db, home, {
+    handle: "other-proxy",
+    yaml: "harness: claude\nruntime: local\nbrowser:\n  proxy:\n    server: socks5://p.example.com:1080\n    password: elsewhere\n",
+  });
+  await t.db.insert(schema.profiles).values({
+    name: "browsing",
+    path: "/p/browsing",
+    config: {
+      secrets: {},
+      kits: [],
+      bundledSkills: [],
+      browser: {
+        enabled: true,
+        proxy: { scheme: "socks5", host: "p.example.com", port: 1080, password: "proxy-pw" },
+      },
+    } as never,
+    contentHash: "browsing",
+    valid: true,
+    scannedAt: new Date(),
+  });
+  const want = {
+    kits: [],
+    profiles: ["browsing"],
+    agents: [{ handle: "surfer", archived: false }],
+  };
+  expect(await profiles.usingSecret("proxy-pw")).toEqual(["browsing"]);
+  expect(await svc.usedBy("proxy-pw")).toEqual(want);
+  expect((await svc.list()).find((s) => s.key === "proxy-pw")?.usedBy).toEqual(want);
+  restarts.length = 0;
+  await svc.remove("proxy-pw");
+  expect(restarts).toEqual([a.id]);
+});
+
+test("secretValue opens a secret by key for the browser's proxy; a missing key is undefined", async () => {
+  await svc.create({ key: "pv", displayName: "P", value: VALUE });
+  expect(await secretValue(t.db, vault, "pv")).toBe(VALUE);
+  expect(await secretValue(t.db, vault, "nope")).toBeUndefined();
 });

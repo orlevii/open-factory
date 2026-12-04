@@ -31,6 +31,7 @@ import {
   type HandoffLive,
   type HarnessEvent,
   type HarnessId,
+  isBrowserProxyChange,
   type LiveCron as LiveCronView,
   type LiveFrame,
   type MessageKind,
@@ -43,7 +44,11 @@ import {
   taskKey,
 } from "@open-factory/shared";
 import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
-import { type BrowserPort, browserErrorCode } from "../browser/manager.ts";
+import {
+  type BrowserPort,
+  type BrowserStartProblem,
+  browserErrorCode,
+} from "../browser/manager.ts";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
@@ -336,7 +341,8 @@ const isPassive = (e: Entry): boolean =>
         e.row.notice === "report_config_changed" ||
         e.row.notice === "viewport_tasks_stopped" ||
         e.row.notice === "browser_tool_missing" ||
-        e.row.notice === "browser_unsupported")));
+        e.row.notice === "browser_unsupported" ||
+        e.row.notice === "browser_start_failed")));
 const kindOf = (row: MessageRow): MessageKind => row.kind as MessageKind;
 const byCreated = (a: MessageEntry, b: MessageEntry) =>
   a.row.createdAt.getTime() - b.row.createdAt.getTime() || a.row.id.localeCompare(b.row.id);
@@ -1201,6 +1207,17 @@ export class AgentRuntime {
     });
   }
 
+  /**
+   * Browser spec §10: a browser start failed on the agent's proxy (a refused or missing password). One passive
+   * `browser_start_failed` notice, refreshed by a later failure; it wakes nothing. Never for a terminated agent.
+   */
+  browserStartFailed(problem: BrowserStartProblem): Promise<void> {
+    return this.run(async () => {
+      if (this.terminationCommitted) return;
+      await this.addNotice("browser_start_failed", notices.browserStartFailed(problem));
+    });
+  }
+
   /** `addNotice` as its own job, then a flush (never starts a process). */
   postNotice(type: NoticeType, body: string): Promise<void> {
     return this.apiJob(async () => {
@@ -1996,7 +2013,10 @@ export class AgentRuntime {
    * A browser hook that may touch Docker (browser spec §4): fire and forget, so no job of this agent waits on it. A
    * failure is logged with the agent and its code only (never a message that could carry a path or a token).
    */
-  private browserHook(what: "reevaluate" | "remove", fn: (b: BrowserPort) => Promise<void>) {
+  private browserHook(
+    what: "reevaluate" | "remove" | "sleep",
+    fn: (b: BrowserPort) => Promise<void>,
+  ) {
     const b = this.d.browser;
     if (!b) return;
     const failed = (err: unknown) =>
@@ -4544,6 +4564,7 @@ export class AgentRuntime {
     this.pendingWake = false;
     const credentialApplied = this.pendingChanges.has(CREDENTIAL_CHANGED);
     const browserTurnedOff = this.configChanges.includes(BROWSER_TURNED_OFF);
+    const browserProxyChanged = this.configChanges.some(isBrowserProxyChange);
     this.credentialPendingNoted = false;
     this.pendingChanges.clear();
     this.configChanges = [];
@@ -4553,6 +4574,10 @@ export class AgentRuntime {
     // first). An ended agent's own remove (`ended`) is the archive's and terminate's.
     if (browserTurnedOff && !terminating)
       this.browserHook("remove", (b) => b.remove(this.agent.id, "setting_off"));
+    // Spec §9: a proxy change sleeps it gracefully (asked here, ahead of any start the exit leads to): the next start
+    // rewrites proxy.conf, and a new proxy type recreates the container through the spec hash.
+    else if (browserProxyChanged && !terminating)
+      this.browserHook("sleep", async (b) => void (await b.sleep(this.agent.id, "config")));
     const attemptOwed = this.attemptOwedAtExit; // only this process's exit honours it
     this.attemptOwedAtExit = undefined;
     if (this.escalationTimer) clearTimeout(this.escalationTimer);

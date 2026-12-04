@@ -775,6 +775,121 @@ describe("the forwarder token", () => {
   });
 });
 
+describe("the proxy (spec §10)", () => {
+  const PW = "s3:cr#t-pw";
+  const proxyFile = () => path.join(runDir(), "proxy.conf");
+  type Proxy = {
+    scheme: "http" | "socks5";
+    host: string;
+    port: number;
+    username?: string;
+    password?: string;
+  };
+  let proxy: Proxy | undefined;
+  let secretValues: Map<string, string>;
+  let problems: [string, string][];
+  const proxied = (over: Partial<ConstructorParameters<typeof BrowserManager>[0]> = {}) =>
+    manager({
+      agentOf: async (id) =>
+        id === AGENT
+          ? { ref: REF, workdir, browser: { enabled: true, ...(proxy ? { proxy } : {}) } }
+          : undefined,
+      secrets: { valueOf: async (k) => secretValues.get(k) },
+      onStartProblem: (id, problem) => void problems.push([id, problem]),
+      ...over,
+    });
+  beforeEach(() => {
+    proxy = {
+      scheme: "socks5",
+      host: "p.example.com",
+      port: 1080,
+      username: "alice",
+      password: "proxy-pw",
+    };
+    secretValues = new Map([["proxy-pw", PW]]);
+    problems = [];
+  });
+
+  test("proxy.conf is 0600 and the password appears in no log line and in no container env or Cmd", async () => {
+    const m = proxied();
+    await m.ensureAwake(AGENT, "agent");
+
+    expect(readFileSync(proxyFile(), "utf8")).toContain(
+      `upstream socks5 alice:${PW}@p.example.com:1080`,
+    );
+    expect(statSync(proxyFile()).mode & 0o777).toBe(0o600);
+    const opts = containerOf()?.opts;
+    expect(opts?.Env).toContain("BROWSER_PROXY=1");
+    expect(JSON.stringify(opts)).not.toContain(PW);
+    expect(opts?.Cmd).toBeUndefined();
+    expect(JSON.stringify(docker.calls)).not.toContain(PW);
+    await m.sleep(AGENT, "hibernated");
+    expect(JSON.stringify(logCalls)).not.toContain(PW);
+    expect(JSON.stringify(logCalls)).not.toContain("proxy-pw");
+  });
+
+  test("no proxy: no BROWSER_PROXY, and a stale proxy.conf is removed before the start", async () => {
+    mkdirSync(runDir(), { recursive: true, mode: 0o700 });
+    writeFileSync(proxyFile(), "old", { mode: 0o600 });
+    proxy = undefined;
+    await proxied().ensureAwake(AGENT, "agent");
+    expect(existsSync(proxyFile())).toBe(false);
+    expect(containerOf()?.opts.Env).not.toContain("BROWSER_PROXY=1");
+  });
+
+  test.each([
+    ["a value with @", "bad@pw", "proxy_password_refused"],
+    ["a missing secret", undefined, "proxy_secret_missing"],
+  ] as const)(
+    "a secret rotated to %s: the start fails start_failed with no container and no proxy.conf, and reports the problem",
+    async (_, value, problem) => {
+      if (value === undefined) secretValues.clear();
+      else secretValues.set("proxy-pw", value);
+      const m = proxied();
+
+      const err = await m.ensureAwake(AGENT, "takeover").catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(BrowserStartError);
+      expect((err as BrowserStartError).code).toBe("start_failed");
+      expect(m.state(AGENT)).toBe("unreachable");
+      expect(count("create")).toBe(0);
+      expect(existsSync(proxyFile())).toBe(false);
+      expect(problems).toEqual([[AGENT, problem]]);
+      if (value) expect(JSON.stringify(logCalls)).not.toContain(value);
+    },
+  );
+
+  test("the proxy's type changing recreates the stopped container; a new host or password only rewrites proxy.conf", async () => {
+    const m = proxied();
+    await m.ensureAwake(AGENT, "agent");
+    await m.sleep(AGENT, "hibernated");
+    proxy = { scheme: "socks5", host: "q.example.com", port: 1081 };
+    await m.ensureAwake(AGENT, "agent");
+    expect(count("create")).toBe(1);
+    expect(readFileSync(proxyFile(), "utf8")).toContain("upstream socks5 q.example.com:1081");
+    await m.sleep(AGENT, "hibernated");
+
+    proxy = { scheme: "http", host: "q.example.com", port: 3128 };
+    await m.ensureAwake(AGENT, "agent");
+    expect(count("remove")).toBe(1);
+    expect(count("create")).toBe(2);
+  });
+
+  test("a config sleep (a proxy change at the restart) ignores the agent's own hold, never a takeover's or a request's", async () => {
+    const m = proxied();
+    await m.ensureAwake(AGENT, "agent");
+    held.awake.add(AGENT); // the restarted process is already starting
+    held.taken.add(AGENT);
+    expect(await m.sleep(AGENT, "config")).toBe(false);
+    held.taken.delete(AGENT);
+    held.request.add(AGENT);
+    expect(await m.sleep(AGENT, "config")).toBe(false);
+    held.request.delete(AGENT);
+    expect(await m.sleep(AGENT, "config")).toBe(true);
+    expect(m.state(AGENT)).toBe("sleeping");
+  });
+});
+
 describe("cut", () => {
   test("cut, restore and isCut are in memory and don't touch Docker", () => {
     const m = manager();

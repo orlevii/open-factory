@@ -579,8 +579,8 @@ test("a failed start, an unsupported setup and a proxy secret with a bad value a
   for (const err of [
     new BrowserStartError("start_failed"),
     new BrowserStartError("foreign_container"),
-    // Task 3.3's bad proxy secret value fails the start.
-    new BrowserStartError("start_failed", "the proxy password has a value the proxy can't take"),
+    // A bad proxy secret value fails the start (the real path: the test below).
+    new BrowserStartError("start_failed", "proxy_password_refused"),
     new Error("docker said no"),
   ]) {
     const m = manager();
@@ -588,6 +588,31 @@ test("a failed start, an unsupported setup and a proxy secret with a bad value a
     const s = await setup(m);
     expect((await open(s.port, { token })).status).toBe(502);
   }
+});
+
+test("a secret rotated to a value with @ after saving: the next start fails with relay 502 and the problem reported, and the value is in no log line", async () => {
+  const problems: string[] = [];
+  const m = manager({
+    agentOf: async (id) =>
+      id === AGENT
+        ? {
+            ref: REF,
+            workdir,
+            browser: {
+              enabled: true,
+              proxy: { scheme: "socks5", host: "p.example.com", port: 1080, password: "pw-key" },
+            },
+          }
+        : undefined,
+    secrets: { valueOf: async (k) => (k === "pw-key" ? "rotated@bad" : undefined) },
+    onStartProblem: (_id, problem) => void problems.push(problem),
+  });
+  const s = await setup(m);
+  const { token } = tokens.mint(AGENT);
+  expect((await open(s.port, { token })).status).toBe(502);
+  expect(problems).toEqual(["proxy_password_refused"]);
+  expect(docker.containers.size).toBe(0);
+  expect(lines.join("")).not.toContain("rotated@bad");
 });
 
 test("every status comes from relayStatus, one code per meaning (spec §6.4)", () => {

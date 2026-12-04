@@ -282,6 +282,13 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   for (const [name, key] of secrets)
     if (!isReservedEnvName(name) && (typeof key !== "string" || !i.refs.secrets.has(key)))
       issue(yamlFile, MSG.noSuchSecret, `secrets.${name}`);
+  // The browser's proxy password names a secret (browser spec §9).
+  const proxy = isRec(yaml.browser) && isRec(yaml.browser.proxy) ? yaml.browser.proxy : undefined;
+  if (
+    proxy?.password !== undefined &&
+    (typeof proxy.password !== "string" || !i.refs.secrets.has(proxy.password))
+  )
+    issue(yamlFile, MSG.noSuchSecret, "browser.proxy.password");
   // A kit that is missing or invalid is refused at write (spec §10.2); the message names no kit.
   const kits = strs(yaml.kits);
   for (const [n, k] of kits.entries())

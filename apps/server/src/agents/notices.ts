@@ -1,5 +1,6 @@
 import type { HandbackReason } from "@open-factory/shared";
 import { agentBrowserNotice } from "../browser/agent-browser-check.ts";
+import type { BrowserStartProblem } from "../browser/manager.ts";
 
 /** The fixed texts of every `@factory` system message (spec §9.5). Every claim is literally true. */
 export type NoticeType =
@@ -19,7 +20,8 @@ export type NoticeType =
   | "viewport_tasks_stopped"
   | "viewport_handback"
   | "browser_tool_missing"
-  | "browser_unsupported";
+  | "browser_unsupported"
+  | "browser_start_failed";
 
 /**
  * Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn without new input, and a killed
@@ -118,6 +120,13 @@ function handbackNote(note: string | undefined): string | undefined {
 export const notices = {
   /** Browser spec §6.1 (T19): passive; a local agent's host has no agent-browser, or another version. */
   browserToolMissing: agentBrowserNotice,
+  /** Browser spec §10: passive; a browser start failed on the agent's proxy password. */
+  browserStartFailed: (problem: BrowserStartProblem) =>
+    `Your built-in browser couldn't start: ${
+      problem === "proxy_password_refused"
+        ? "its proxy password can't contain @, quotes or spaces"
+        : "the secret its proxy password names is missing"
+    }. A human can fix it in your Browser setting.`,
   /** Browser spec §4.5: passive; the setup can't run the built-in browser. */
   browserUnsupported: () =>
     "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",

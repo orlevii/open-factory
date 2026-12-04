@@ -9,6 +9,8 @@ export const BROWSER_PROXY_MSG = {
   userinfo: "Put the username in its own field",
   path: "Remove the path",
   username: "No @, :, quotes or spaces",
+  /** At save, on the password field: the secret it names has a value tinyproxy can't take (spec §8.7). */
+  passwordValue: "This secret has @, quotes or spaces",
 } as const;
 
 export const PROXY_PASSWORD_REFUSED = "The proxy password can't contain @, quotes or spaces";

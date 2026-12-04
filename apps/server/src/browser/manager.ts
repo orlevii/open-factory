@@ -11,6 +11,13 @@ import { fetchJsonVersion } from "./cdp-client.ts";
 import { BrowserController } from "./controller.ts";
 import { readForwarderToken, writeForwarderToken } from "./forwarder-token.ts";
 import {
+  ProxyConfError,
+  proxyPasswordProblem,
+  removeProxyConf,
+  renderProxyConf,
+  writeProxyConf,
+} from "./proxy-conf.ts";
+import {
   BROWSER_NETWORK,
   BROWSER_PORT,
   browserContainerName,
@@ -36,7 +43,9 @@ export type SleepReason =
   | "takeover_ended"
   | "request_resolved"
   | "shutdown"
-  | "boot";
+  | "boot"
+  /** A proxy change at the config restart (spec §9): the agent's restarting process doesn't hold it up. */
+  | "config";
 export type RemoveReason = "ended" | "setting_off" | "boot";
 export interface BrowserHolds {
   agentAwake(agentId: string): boolean;
@@ -45,7 +54,12 @@ export interface BrowserHolds {
 }
 export type BrowserChange = { state: BrowserState; pulling?: true; reason?: Unsupported };
 /** What the agent runtime calls (Task 2.6): reevaluate and remove fire and forget; cut and restore in memory. */
-export type BrowserPort = Pick<BrowserManager, "reevaluate" | "remove" | "cut" | "restore">;
+export type BrowserPort = Pick<
+  BrowserManager,
+  "reevaluate" | "remove" | "sleep" | "cut" | "restore"
+>;
+/** Why a start failed on the agent's proxy (spec §10): the agent gets a `browser_start_failed` notice naming it. */
+export type BrowserStartProblem = "proxy_password_refused" | "proxy_secret_missing";
 
 export type AttachController = (
   e: BrowserEndpoint,
@@ -127,7 +141,10 @@ export type BrowserManagerDeps = {
   agentOf(
     agentId: string,
   ): Promise<{ ref: string; workdir: string; browser: BrowserConfig } | undefined>;
+  /** A secret's value by key (the proxy password, spec §10); undefined when there is none. Never logged. */
   secrets: { valueOf(name: string): Promise<string | undefined> };
+  /** A start failed on the agent's proxy: the runtime queues the passive notice (spec §10). */
+  onStartProblem?(agentId: string, problem: BrowserStartProblem): void;
   log: FastifyBaseLogger;
   clock?: SessionClock;
   startBoundMs?: number;
@@ -243,7 +260,12 @@ export class BrowserManager {
     const e = this.entry(agentId);
     if (why === "shutdown" || why === "boot") e.abort?.abort();
     return this.serial(e, async () => {
-      if (why !== "shutdown" && why !== "boot" && this.held(agentId)) return false;
+      if (
+        why === "config"
+          ? this.heldByPeople(agentId)
+          : why !== "shutdown" && why !== "boot" && this.held(agentId)
+      )
+        return false;
       e.epoch++;
       // Closing from here on: an ensureAwake now waits for a fresh start instead of getting the dying endpoint.
       e.endpoint = undefined;
@@ -333,8 +355,13 @@ export class BrowserManager {
   }
 
   private held(agentId: string): boolean {
+    return this.d.holds.agentAwake(agentId) || this.heldByPeople(agentId);
+  }
+
+  /** A takeover or an open handoff request: a person may be using the browser. */
+  private heldByPeople(agentId: string): boolean {
     const h = this.d.holds;
-    return h.agentAwake(agentId) || h.takenOver(agentId) || h.requestOpen(agentId);
+    return h.takenOver(agentId) || h.requestOpen(agentId);
   }
 
   private serial<T>(e: Entry, fn: () => Promise<T>): Promise<T> {
@@ -472,7 +499,7 @@ export class BrowserManager {
     await mkdir(profileDir, { recursive: true, mode: 0o700 });
     await mkdir(downloadsDir, { recursive: true });
 
-    // proxy.conf and the proxy's type in the spec come with Task 3.3.
+    const proxy = agent.browser.proxy;
     const { options, specHash } = browserCreateOptions({
       ref: agent.ref,
       agentId,
@@ -484,6 +511,7 @@ export class BrowserManager {
       gid: this.d.gid,
       tz: config.factoryTimezone,
       lang: LANG,
+      ...(proxy ? { proxy: { type: proxy.scheme } } : {}),
     });
 
     const name = browserContainerName(agent.ref);
@@ -508,6 +536,8 @@ export class BrowserManager {
       token = await readForwarderToken(runDir);
       if (!token) throw new BrowserStartError("start_failed", "no token for a running browser");
     } else {
+      await this.writeProxy(agentId, runDir, proxy);
+      step();
       token = await writeForwarderToken(runDir);
       // A remove or shutdown that came during the lookup must not leave a container behind.
       step();
@@ -539,6 +569,50 @@ export class BrowserManager {
     e.endpoint = endpoint;
     this.set(agentId, e, "awake");
     return endpoint;
+  }
+
+  /**
+   * Spec §10: every start rewrites `proxy.conf` from the secret's value now (a rotation applies here), or removes it
+   * with no proxy. A missing secret or a value tinyproxy can't take fails the start, and the agent is told.
+   */
+  private async writeProxy(
+    agentId: string,
+    runDir: string,
+    proxy: BrowserConfig["proxy"],
+  ): Promise<void> {
+    if (!proxy) return removeProxyConf(runDir);
+    const password =
+      proxy.password !== undefined ? await this.d.secrets.valueOf(proxy.password) : undefined;
+    const problem: BrowserStartProblem | undefined =
+      proxy.password !== undefined && password === undefined
+        ? "proxy_secret_missing"
+        : password !== undefined && proxyPasswordProblem(password)
+          ? "proxy_password_refused"
+          : undefined;
+    if (problem) {
+      await removeProxyConf(runDir);
+      try {
+        this.d.onStartProblem?.(agentId, problem);
+      } catch (err) {
+        this.d.log.error({ agent: agentId, err }, "browser start problem listener failed");
+      }
+      throw new BrowserStartError("start_failed", problem);
+    }
+    let text: string;
+    try {
+      text = renderProxyConf({
+        scheme: proxy.scheme,
+        host: proxy.host,
+        port: proxy.port,
+        ...(proxy.username !== undefined ? { username: proxy.username } : {}),
+        ...(password !== undefined ? { password } : {}),
+      });
+    } catch (err) {
+      // A host or username the schema let through but the file can't hold: a constant message, never a value.
+      if (!(err instanceof ProxyConfError)) throw err;
+      throw new BrowserStartError("start_failed", err.message);
+    }
+    await writeProxyConf(runDir, text);
   }
 
   /**

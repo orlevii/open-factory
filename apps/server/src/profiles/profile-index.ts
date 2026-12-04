@@ -361,8 +361,8 @@ export class ProfileIndex {
   }
 
   /**
-   * Secret key -> the sorted names of the profiles whose indexed `secrets` map names it (invalid ones with a parsed
-   * config too), or that carry a kit `viaKits` says maps it (key -> kit names; `default` reaches every profile). A
+   * Secret key -> the sorted names of the profiles whose indexed `secrets` map or `browser.proxy.password` names it
+   * (invalid ones with a parsed config too), or that carry a kit `viaKits` says maps it (key -> kit names; `default` reaches every profile). A
    * spawn from such a profile is granted the key through the kit. Each profile once per key.
    */
   async secretUsers(viaKits: Map<string, string[]> = new Map()): Promise<Map<string, string[]>> {
@@ -374,6 +374,9 @@ export class ProfileIndex {
     for (const r of rows) {
       if (!r.config) continue;
       const keys = new Set(Object.values(r.config.secrets ?? {}));
+      // The browser's proxy password names a secret too (browser spec §10, proxy review B4).
+      const proxyPassword = r.config.browser?.proxy?.password;
+      if (proxyPassword !== undefined) keys.add(proxyPassword);
       for (const [key, carries] of carriers) if (carries(r.config.kits)) keys.add(key);
       for (const key of keys) out.set(key, [...(out.get(key) ?? []), r.name]);
     }
@@ -381,7 +384,7 @@ export class ProfileIndex {
     return out;
   }
 
-  /** The sorted names of the profiles whose indexed `secrets` map names `key`, or that carry one of `viaKits`. */
+  /** The sorted names of the profiles whose `secrets` map or proxy password names `key`, or that carry one of `viaKits`. */
   async usingSecret(key: string, viaKits: string[] = []): Promise<string[]> {
     return (await this.secretUsers(new Map([[key, viaKits]]))).get(key) ?? [];
   }

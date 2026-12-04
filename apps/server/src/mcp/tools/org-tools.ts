@@ -27,7 +27,7 @@ import { OrgRefusedError } from "../../agents/errors.ts";
 import type { EventBus } from "../../agents/event-bus.ts";
 import type { CredentialService } from "../../credentials/credential-service.ts";
 import { ApiError } from "../../errors.ts";
-import { DEFAULT_KIT, type KitIndex } from "../../kits/kit-index.ts";
+import { DEFAULT_KIT, type KitCarriers, type KitIndex } from "../../kits/kit-index.ts";
 import type { LibraryIndex } from "../../library/library-index.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import type { AgentFacing } from "../../principals/principal-text.ts";
@@ -307,9 +307,10 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
             Number(y.name === DEFAULT_KIT) - Number(x.name === DEFAULT_KIT) ||
             x.name.localeCompare(y.name),
         );
+        const carriers = await d.kits.carriedByEach(rows.map((r) => r.name));
         return Promise.all(
           rows.map(async (r) => {
-            const c = await d.kits.carriedBy(r.name);
+            const c = carriers.get(r.name) as KitCarriers;
             return {
               name: r.name,
               display_name: r.config?.display_name ?? r.name,

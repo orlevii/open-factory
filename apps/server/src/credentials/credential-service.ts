@@ -8,7 +8,7 @@ import {
   MSG,
 } from "@open-factory/shared";
 import { and, eq, sql } from "drizzle-orm";
-import type { ConfigReadModel } from "../agents/config-read-model.ts";
+import type { ConfigAgent, ConfigReadModel } from "../agents/config-read-model.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { type Vault, VaultError } from "../crypto/vault.ts";
@@ -43,7 +43,7 @@ export class CredentialService {
       vault: Vault;
       accounts: ChatgptAccounts;
       harnesses: HarnessRegistry;
-      readModel: Pick<ConfigReadModel, "credentialUsers">;
+      readModel: Pick<ConfigReadModel, "agents" | "credentialUsers">;
       runtimes: AgentRuntimes;
       bus: Pick<EventBus, "publishAll">;
       now: () => Date;
@@ -56,8 +56,8 @@ export class CredentialService {
    * children (spec §14). A spawned agent shows as its spawner: the human fixes the
    * persistent agent.
    */
-  private async users(name: string) {
-    const { agents, profiles } = await this.d.readModel.credentialUsers(name);
+  private async users(name: string, snapshot?: ConfigAgent[]) {
+    const { agents, profiles } = await this.d.readModel.credentialUsers(name, snapshot);
     const named = agents.map((u) => ({
       id: u.id,
       handle: u.spawnedBy ?? u.handle,
@@ -72,8 +72,11 @@ export class CredentialService {
     };
   }
 
-  private async summarize(row: typeof schema.credentials.$inferSelect): Promise<CredentialSummary> {
-    const u = await this.users(row.name);
+  private async summarize(
+    row: typeof schema.credentials.$inferSelect,
+    snapshot?: ConfigAgent[],
+  ): Promise<CredentialSummary> {
+    const u = await this.users(row.name, snapshot);
     return {
       name: row.name,
       harness: row.harness,
@@ -129,8 +132,10 @@ export class CredentialService {
 
   async list(): Promise<CredentialSummary[]> {
     const rows = await this.d.db.select().from(schema.credentials);
+    // One read of the agents' configs for every credential listed.
+    const snapshot = await this.d.readModel.agents();
     return Promise.all(
-      rows.sort((a, b) => a.name.localeCompare(b.name)).map((r) => this.summarize(r)),
+      rows.sort((a, b) => a.name.localeCompare(b.name)).map((r) => this.summarize(r, snapshot)),
     );
   }
 

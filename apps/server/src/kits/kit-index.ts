@@ -237,22 +237,39 @@ export class KitIndex {
    * every agent and every profile; one whose config can't be read counts as local (the policy fails closed).
    */
   async carriedBy(name: string): Promise<KitCarriers> {
-    const all = name === DEFAULT_KIT;
-    const agents = (await this.readModel.agents())
-      .filter((a) => all || (a.yaml?.kits ?? []).includes(name))
-      .map((a) => ({ handle: a.handle, archived: a.archived, runtime: a.yaml?.runtime ?? "local" }))
-      .sort((x, y) => x.handle.localeCompare(y.handle));
-    const rows = await this.db
-      .select({ name: schema.profiles.name, config: schema.profiles.config })
-      .from(schema.profiles);
-    const profiles = rows
-      .filter((r) => all || (r.config?.kits ?? []).includes(name))
-      .map((r) => ({
-        name: r.name,
-        runtime: r.config ? this.policy.runtimeOf(r.config.runtime) : "local",
-      }))
-      .sort((x, y) => x.name.localeCompare(y.name));
-    return { agents, profiles };
+    return (await this.carriedByEach([name])).get(name) as KitCarriers;
+  }
+
+  /** `carriedBy` for each of `names`, from one read of the agents' configs and the profile rows (a kits list). */
+  async carriedByEach(names: string[]): Promise<Map<string, KitCarriers>> {
+    const [agents, rows] = await Promise.all([
+      this.readModel.agents(),
+      this.db
+        .select({ name: schema.profiles.name, config: schema.profiles.config })
+        .from(schema.profiles),
+    ]);
+    const out = new Map<string, KitCarriers>();
+    for (const name of names) {
+      const all = name === DEFAULT_KIT;
+      out.set(name, {
+        agents: agents
+          .filter((a) => all || (a.yaml?.kits ?? []).includes(name))
+          .map((a) => ({
+            handle: a.handle,
+            archived: a.archived,
+            runtime: a.yaml?.runtime ?? "local",
+          }))
+          .sort((x, y) => x.handle.localeCompare(y.handle)),
+        profiles: rows
+          .filter((r) => all || (r.config?.kits ?? []).includes(name))
+          .map((r) => ({
+            name: r.name,
+            runtime: r.config ? this.policy.runtimeOf(r.config.runtime) : "local",
+          }))
+          .sort((x, y) => x.name.localeCompare(y.name)),
+      });
+    }
+    return out;
   }
 
   /**

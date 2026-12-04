@@ -291,8 +291,8 @@ export class BrowserManager {
   }
 
   /**
-   * Terminate, archive or the setting turned off: graceful close, then remove the container. The profile stays. A start
-   * in flight is aborted, not waited for.
+   * Terminate, archive or the setting turned off: graceful close, then remove the container and proxy.conf. The profile
+   * stays. A start in flight is aborted, not waited for.
    */
   remove(agentId: string, why: RemoveReason): Promise<void> {
     const e = this.entry(agentId);
@@ -310,10 +310,24 @@ export class BrowserManager {
       }
       this.dropController(e);
       e.containerId = undefined;
+      await this.dropProxyConf(agentId);
       // Again at the end: a drop that landed during the close never decides over it.
       e.epoch++;
       this.set(agentId, e, why === "setting_off" ? "off" : "sleeping");
     });
+  }
+
+  /** A removed browser leaves no proxy password on disk (spec §10). Best effort: never fails the remove. */
+  private async dropProxyConf(agentId: string): Promise<void> {
+    try {
+      const agent = await this.d.agentOf(agentId);
+      if (agent) await removeProxyConf(browserRunDir(this.d.config.factoryHome, agent.ref));
+    } catch (err) {
+      this.d.log.warn(
+        { agent: agentId, code: browserErrorCode(err) },
+        "browser proxy.conf not removed",
+      );
+    }
   }
 
   /** Spec §6.5: new relay upgrades answer 423 until `restore`, and the relay closes the agent's open sockets. */

@@ -870,6 +870,26 @@ describe("the proxy (spec §10)", () => {
     expect(JSON.stringify(logCalls)).not.toContain("proxy-pw");
   });
 
+  test.each(["setting_off", "ended"] as const)(
+    "a remove (%s) deletes proxy.conf: no password left on disk",
+    async (why) => {
+      const m = proxied();
+      await m.ensureAwake(AGENT, "agent");
+      expect(existsSync(proxyFile())).toBe(true);
+      await m.remove(AGENT, why);
+      expect(existsSync(proxyFile())).toBe(false);
+    },
+  );
+
+  test("a remove whose agent can't be read still removes the container", async () => {
+    const m = proxied();
+    await m.ensureAwake(AGENT, "agent");
+    const gone = proxied({ agentOf: async () => undefined });
+    await gone.remove(AGENT, "ended");
+    expect(containerOf()).toBeUndefined();
+    await m.remove(AGENT, "ended");
+  });
+
   test("no proxy: no BROWSER_PROXY, and a stale proxy.conf is removed before the start", async () => {
     mkdirSync(runDir(), { recursive: true, mode: 0o700 });
     writeFileSync(proxyFile(), "old", { mode: 0o600 });

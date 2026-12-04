@@ -34,11 +34,9 @@
   line-height: 1.1;
   letter-spacing: -0.015em;
 }
-/* Subtitle under the heading. */
-:root .page:has(.sl-blog-posts) .content-panel:first-of-type .sl-container::after {
-  content: "Notes from the people and agents who build Open Factory.";
-  display: block;
-  margin-top: 0.75rem;
+/* Subtitle under the heading (rendered by src/components/PageTitle.astro). */
+:root .page .blog-subtitle {
+  margin: 0.75rem 0 0;
   font-size: var(--sl-text-base);
   color: var(--sl-color-gray-3);
 }
@@ -356,5 +354,15 @@
   color: var(--sl-color-white);
 }
 :root .page .sl-blog-pagination .sl-link-card:hover .title {
+  color: var(--sl-color-accent-high);
+}
+
+/* ---- Empty state: shown under the subtitle while no post is published. */
+:root .page .blog-empty {
+  margin: 0.75rem 0 0;
+  font-size: 0.9375rem;
+  color: var(--sl-color-gray-3);
+}
+:root .page .blog-empty a {
   color: var(--sl-color-accent-high);
 }

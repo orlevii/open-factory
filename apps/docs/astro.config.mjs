@@ -24,6 +24,7 @@ export default defineConfig({
         { icon: "github", label: "GitHub", href: "https://github.com/orlevii/open-factory" },
       ],
       editLink: { baseUrl: "https://github.com/orlevii/open-factory/edit/main/apps/docs/" },
+      components: { PageTitle: "./src/components/PageTitle.astro" },
       plugins: [
         starlightBlog({
           postCount: 20,

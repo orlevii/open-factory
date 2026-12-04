@@ -12,6 +12,8 @@ export type FakeTarget = {
   openerId?: string;
   sessionId?: string;
   visible: boolean;
+  /** What `Target.attachedToTarget` says; true unless set (auto-attach pauses new targets). */
+  waitingForDebugger?: boolean;
 };
 
 export type FakeCdpBrowser = {
@@ -95,7 +97,11 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
     t.sessionId ??= `s${++sessionSeq}`;
     send(ws, {
       method: "Target.attachedToTarget",
-      params: { sessionId: t.sessionId, targetInfo: info(t), waitingForDebugger: true },
+      params: {
+        sessionId: t.sessionId,
+        targetInfo: info(t),
+        waitingForDebugger: t.waitingForDebugger ?? true,
+      },
     });
   };
   const addTarget = (p: Partial<FakeTarget>): FakeTarget => {
@@ -106,6 +112,7 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
       title: p.title ?? "",
       openerId: p.openerId,
       visible: p.visible ?? false,
+      waitingForDebugger: p.waitingForDebugger,
     };
     targets.set(t.targetId, t);
     broadcast("Target.targetCreated", { targetInfo: info(t) });

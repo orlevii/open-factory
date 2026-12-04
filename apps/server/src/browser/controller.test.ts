@@ -5,6 +5,7 @@ import path from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
+import { chromeMetadata } from "./brands.ts";
 import { CdpClient, FORBIDDEN_METHODS } from "./cdp-client.ts";
 import { BrowserController } from "./controller.ts";
 import { type BrowserEndpoint, BrowserManager, type BrowserState } from "./manager.ts";
@@ -147,6 +148,162 @@ describe("BrowserController", () => {
     c.onDrop(late);
     await new Promise((r) => setTimeout(r, 20));
     expect(late).not.toHaveBeenCalled();
+  });
+});
+
+describe("BrowserController: the brand list (spec §5.1)", () => {
+  const AUTO = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
+  const opts = () => ({ downloadsDir: workdir, log, agent: AGENT, arch: "arm" as const });
+  const methodsFor = (sessionId?: string) =>
+    cdp.calls.filter((c) => c.sessionId === sessionId).map((c) => c.method);
+
+  test("attach turns on browser-level auto-attach, paused, flat", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      expect(cdp.calls).toContainEqual({ method: "Target.setAutoAttach", params: AUTO });
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("existing targets are attached at controller start", async () => {
+    const [existing] = [...cdp.targets.values()];
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      await vi.waitFor(() => expect(existing?.sessionId).toBeDefined());
+      const s = existing?.sessionId;
+      await vi.waitFor(() =>
+        expect(methodsFor(s).sort()).toEqual(
+          [
+            "Emulation.setUserAgentOverride",
+            "Runtime.runIfWaitingForDebugger",
+            "Target.setAutoAttach",
+          ].sort(),
+        ),
+      );
+      const override = cdp.calls.find(
+        (x) => x.sessionId === s && x.method === "Emulation.setUserAgentOverride",
+      );
+      // /json/version's User-Agent unchanged, and the Chrome list for its Browser version.
+      expect(override?.params).toEqual({
+        userAgent: "Mozilla/5.0",
+        userAgentMetadata: chromeMetadata("158.0.7000.0", "arm"),
+      });
+      expect(cdp.calls).toContainEqual({
+        method: "Target.setAutoAttach",
+        params: AUTO,
+        sessionId: s,
+      });
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a new target gets the override, child auto-attach and runIfWaitingForDebugger sent without awaiting each other", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      cdp.neverAnswer("Emulation.setUserAgentOverride");
+      const t = cdp.openPopup([...cdp.targets.keys()][0] ?? "", "https://example.com/");
+      await vi.waitFor(() => expect(t.sessionId).toBeDefined());
+      // The override is never answered: the other two still went out, so the popup resumes (T6, F1).
+      await vi.waitFor(() =>
+        expect(methodsFor(t.sessionId)).toEqual(
+          expect.arrayContaining([
+            "Emulation.setUserAgentOverride",
+            "Target.setAutoAttach",
+            "Runtime.runIfWaitingForDebugger",
+          ]),
+        ),
+      );
+      // And the override was the first sent: nothing waited on it.
+      expect(methodsFor(t.sessionId)[0]).toBe("Emulation.setUserAgentOverride");
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a target that isn't waiting for the debugger isn't resumed", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      const t = cdp.attachTarget({ type: "iframe", waitingForDebugger: false });
+      await vi.waitFor(() => expect(methodsFor(t.sessionId)).toContain("Target.setAutoAttach"));
+      // A probe after it on the same connection: anything the controller sent for it has arrived.
+      await c.cdp.send("Browser.getVersion");
+      expect(methodsFor(t.sessionId)).not.toContain("Runtime.runIfWaitingForDebugger");
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("worker targets use Network.setUserAgentOverride", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      for (const type of ["worker", "shared_worker", "service_worker"]) {
+        const t = cdp.attachTarget({ type });
+        await vi.waitFor(() =>
+          expect(methodsFor(t.sessionId)).toContain("Runtime.runIfWaitingForDebugger"),
+        );
+        expect(methodsFor(t.sessionId)).toContain("Network.setUserAgentOverride");
+        expect(methodsFor(t.sessionId)).not.toContain("Emulation.setUserAgentOverride");
+        const call = cdp.calls.find(
+          (x) => x.sessionId === t.sessionId && x.method === "Network.setUserAgentOverride",
+        );
+        expect(call?.params.userAgentMetadata).toEqual(chromeMetadata("158.0.7000.0", "arm"));
+      }
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a refused override is logged with the agent and target type, and the target is resumed anyway", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      // The existing tab's attach first, so the refusal lands on the iframe's.
+      const [existing] = [...cdp.targets.values()];
+      await vi.waitFor(() =>
+        expect(methodsFor(existing?.sessionId)).toContain("Emulation.setUserAgentOverride"),
+      );
+      cdp.failNext("Emulation.setUserAgentOverride");
+      const t = cdp.attachTarget({ type: "iframe" });
+      await vi.waitFor(() =>
+        expect(methodsFor(t.sessionId)).toContain("Runtime.runIfWaitingForDebugger"),
+      );
+      await vi.waitFor(() =>
+        expect(logCalls).toContainEqual(
+          expect.objectContaining({
+            level: "warn",
+            args: expect.arrayContaining([
+              expect.objectContaining({ agent: AGENT, targetType: "iframe" }),
+            ]),
+          }),
+        ),
+      );
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("no forbidden method is ever sent", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      const [first] = [...cdp.targets.keys()];
+      const popup = cdp.openPopup(first ?? "");
+      const frame = cdp.attachTarget({ type: "iframe" });
+      const worker = cdp.attachTarget({ type: "service_worker" });
+      for (const t of [popup, frame, worker])
+        await vi.waitFor(() =>
+          expect(methodsFor(t.sessionId)).toContain("Runtime.runIfWaitingForDebugger"),
+        );
+      const sent = cdp.calls.map((x) => x.method);
+      expect(sent.length).toBeGreaterThan(10);
+      for (const m of sent) {
+        expect(FORBIDDEN_METHODS).not.toContain(m);
+        expect(m).not.toMatch(/^(Console|Debugger|Log)\./);
+        expect(m).not.toBe("Runtime.enable");
+      }
+    } finally {
+      c.dispose();
+    }
   });
 });
 

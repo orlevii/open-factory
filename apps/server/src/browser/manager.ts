@@ -48,7 +48,7 @@ export type BrowserPort = Pick<BrowserManager, "reevaluate" | "remove" | "cut" |
 
 export type AttachController = (
   e: BrowserEndpoint,
-  o: { downloadsDir: string; log: FastifyBaseLogger },
+  o: { downloadsDir: string; log: FastifyBaseLogger; agent?: string },
 ) => Promise<BrowserController>;
 
 export type BrowserStartErrorCode =
@@ -508,7 +508,7 @@ export class BrowserManager {
     const wsPath = await this.pollVersion(port, token, READY_BOUND_MS, signal);
     const endpoint: BrowserEndpoint = { port, token, wsPath };
 
-    const controller = await this.attachBounded(endpoint, downloadsDir);
+    const controller = await this.attachBounded(agentId, endpoint, downloadsDir);
     if (signal.aborted) {
       controller.dispose();
       throw aborted();
@@ -574,6 +574,7 @@ export class BrowserManager {
       const wsPath = await versionPath(port, token);
       if (!wsPath) return undefined;
       return await this.attachBounded(
+        agentId,
         { port, token, wsPath },
         path.join(agent.workdir, "downloads"),
       );
@@ -584,10 +585,11 @@ export class BrowserManager {
 
   /** `attach` within ATTACH_BOUND_MS: past it, start_failed, and a late controller is disposed. */
   private attachBounded(
+    agentId: string,
     endpoint: BrowserEndpoint,
     downloadsDir: string,
   ): Promise<BrowserController> {
-    const attaching = this.attach(endpoint, { downloadsDir, log: this.d.log });
+    const attaching = this.attach(endpoint, { downloadsDir, log: this.d.log, agent: agentId });
     return new Promise((resolve, reject) => {
       let late = false;
       const cancel = this.clock.set(() => {

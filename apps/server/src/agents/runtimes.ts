@@ -499,6 +499,18 @@ export class AgentRuntimes {
   }
 
   /**
+   * Browser spec §4.6, §9: the Browser setting was turned off while no process runs. The runtime, loaded if need be
+   * (an agent that never ran since boot may still have a stopped container), removes the container at once in its
+   * `requestRestart` job, which reads `current` there.
+   */
+  async browserTurnedOff(
+    agentId: string,
+    current: () => Promise<ConfigSnapshot | undefined>,
+  ): Promise<void> {
+    await (await this.load(agentId))?.requestRestart({ current });
+  }
+
+  /**
    * Viewport spec §3.3 (D11): the agent's runtime of record changed, so its registered viewport is cleared: through the
    * runtime when one exists (its status loses the viewport, which closes open views), else in the store. A runtime whose
    * load began during that store write may have read the old columns, so it is told afterwards too.

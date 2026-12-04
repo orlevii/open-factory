@@ -39,6 +39,7 @@ function wire(h: KitHarness) {
       refOfAgent: async (id: string) => id,
     },
     runtimes: {
+      browserTurnedOff: async () => {},
       get: async (id: string) =>
         ({
           hasProcess: () => running.has(id),

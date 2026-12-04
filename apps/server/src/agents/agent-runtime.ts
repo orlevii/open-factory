@@ -708,8 +708,8 @@ export class AgentRuntime {
   private otherRestartCause = false;
   /**
    * Browser spec §4.6, §9: the Browser setting as this runtime last saw it (a start's config, or a config change read
-   * while nothing runs); undefined before either. Turning it off removes the container: at the config restart that
-   * applies it, or at once when no process runs.
+   * while nothing runs); undefined before either (read as on). Turning it off removes the container: at the config
+   * restart that applies it, or at once when no process runs (`ConfigChanges` asks for that even then).
    */
   private browserLastOn: boolean | undefined;
   /**
@@ -2194,8 +2194,9 @@ export class AgentRuntime {
         // Still waiting (busy): leave a timeline row, once per pending restart, so the wait is visible everywhere.
         if (this.restartPending && this.pendingChanges.has(CREDENTIAL_CHANGED) && !this.stopping)
           await this.noteCredentialPending();
-      } else if (now && browserWasOn && !this.browserLastOn && !this.terminated) {
-        // No process to restart (asleep, or already going away): the setting off applies now (spec §4.6).
+      } else if (now && browserWasOn !== false && !this.browserLastOn && !this.terminated) {
+        // No process to restart (asleep, or already going away): the setting off applies now (spec §4.6). Unknown (no
+        // start or config read since boot) counts as on: removing a browser that has no container only sets it off.
         this.browserHook("remove", (b) => b.remove(this.agent.id, "setting_off"));
       }
       this.publishStatus();

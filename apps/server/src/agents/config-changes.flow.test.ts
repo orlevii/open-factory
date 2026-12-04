@@ -179,6 +179,7 @@ function world(
       refOfAgent: async (id: string) => testRef(id),
     },
     runtimes: {
+      browserTurnedOff: async () => {},
       get: async (id: string) => {
         const rt = runtimes.get(id);
         if (!rt) return undefined;

@@ -2,6 +2,7 @@ import { type Db, schema } from "@open-factory/db";
 import {
   type Actor,
   actorMention,
+  BROWSER_TURNED_OFF,
   type ConfigDoc,
   type ConfigSnapshot,
   capabilityChanges,
@@ -137,6 +138,7 @@ export class ConfigChanges {
         | "imageRef"
         | "startedOf"
         | "clearViewport"
+        | "browserTurnedOff"
       >;
       bus: Pick<EventBus, "publishAll">;
       log: Pick<RuntimeLog, "error">;
@@ -390,6 +392,11 @@ export class ConfigChanges {
           current: () => this.d.agents.currentEffective(agent.id),
           ...(wake ? { wake } : {}),
         }),
+      );
+    // Browser spec §4.6: with no process to restart, the setting turned off removes the container now.
+    else if (changes.includes(BROWSER_TURNED_OFF))
+      work.push(
+        runtimes.browserTurnedOff(agent.id, () => this.d.agents.currentEffective(agent.id)),
       );
     if (inherited.length) work.push(this.restartChildren(agent.id, inherited, inheritedProjects));
     return { changes, restartChecked, done: this.settle(agent, work) };

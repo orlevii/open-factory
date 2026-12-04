@@ -8,7 +8,7 @@ The factory can run a real Chromium for each agent, in its own container. The ag
 
 The Browser setting is off by default, and only people can change it: `browser: { enabled: true }` in the agent's `agent.yaml`, or in a profile's `profile.yaml`. An agent can't turn it on for itself. Changing it restarts the agent's session to apply it. A profile's setting is copied into an agent when the agent is created from it, so editing a profile later changes no existing agent.
 
-Turning it off removes the browser container when the agent's session restarts; for an agent that is not running, the container is removed at the next factory start. The browser's profile (cookies and sign-ins) stays with the agent's workspace until the workspace is deleted.
+Turning it off removes the browser container: at once for an agent that is not running, or when a running agent's session restarts. The browser's profile (cookies and sign-ins) stays with the agent's workspace until the workspace is deleted.
 
 ## What the agent gets
 

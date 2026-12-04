@@ -9,10 +9,11 @@ import {
   undoReadAllResponseSchema,
   unreadCountSchema,
 } from "@open-factory/shared";
+import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { InvalidCursorError } from "../agents/errors.ts";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { enrichChats } from "../push/notify-page.ts";
@@ -29,12 +30,7 @@ const inboxQuerySchema = z.object({
 
 /** Spec §11: the caller's inbox, newest first. Human session only: an agent token gets 401 like no auth. */
 export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
-  // onRequest: auth before validation (401 before 400).
-  app.addHook("onRequest", requireUser);
-  const userOf = (req: { user?: { id: string } }) => {
-    if (!req.user) throw new Error("requireUser did not set request.user");
-    return req.user.id;
-  };
+  const userOf = (req: FastifyRequest) => signedInUser(req).id;
 
   app.get(
     "/api/inbox",

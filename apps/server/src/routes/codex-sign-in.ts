@@ -5,14 +5,15 @@ import {
   startCodexSignInBodySchema,
   waitBodySchema,
 } from "@open-factory/shared";
+import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { ApiError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 
 // Spec §14. Mounted under /api/codex-sign-in, never /api/credentials (as claude-sign-in is, D19). Humans only:
-// requireUser takes a session, so an agent token is refused before anything runs. Attempts are per user, so another
+// The auth scope takes a session, so an agent token is refused before anything runs. Attempts are per user, so another
 // human's id is a 404. The attempt view is the device-login's own (the user code only while it is awaiting approval);
 // no body is logged and every refusal is a fixed ApiError.
 
@@ -22,11 +23,7 @@ export const codexSignInRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegist
   app,
   { harnesses },
 ) => {
-  app.addHook("onRequest", requireUser);
-  const userOf = (req: { user?: { id: string } }) => {
-    if (!req.user) throw new Error("requireUser did not set request.user");
-    return req.user.id;
-  };
+  const userOf = (req: FastifyRequest) => signedInUser(req).id;
 
   app.get(
     "/api/codex-sign-in",

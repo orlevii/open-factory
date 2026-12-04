@@ -8,15 +8,11 @@ import {
 } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
 
 const one = z.object({ secret: secretSummarySchema });
 
 /** Secrets by permanent key (spec §11). Values are write-only: no response carries one. */
 export const secretsRoutes: FastifyPluginAsyncZod = async (app) => {
-  // onRequest, not preHandler: auth must come before validation (401 before 400).
-  app.addHook("onRequest", requireUser);
-
   app.get("/api/secrets", { schema: { response: { 200: secretsListSchema } } }, async () => ({
     secrets: await app.secrets.list(),
   }));

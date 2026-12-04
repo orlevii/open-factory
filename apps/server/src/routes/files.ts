@@ -6,7 +6,6 @@ import {
 } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
 import { ApiError } from "../errors.ts";
 import { parseWalkedPath } from "../files/walked-path.ts";
 import { WorkspaceFiles } from "../files/workspace-files.ts";
@@ -19,7 +18,6 @@ import { NO_AGENT_AT_REF, refParams } from "./ref-params.ts";
  * workspace: the one place in the server that does.
  */
 export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook("onRequest", requireUser);
   const files = new WorkspaceFiles(app.config.factoryHome);
 
   /** Any agent at the ref, terminated or not; its workspace stays readable. */

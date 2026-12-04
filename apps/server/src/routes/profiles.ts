@@ -16,7 +16,7 @@ import {
 import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { ApiError } from "../errors.ts";
 import { readAvatar } from "../profiles/avatar.ts";
 import { profileView } from "../profiles/profile-view.ts";
@@ -25,11 +25,9 @@ const params = z.object({ name: nameSchema });
 const fileParams = z.object({ name: nameSchema, file: profileFileSchema });
 
 export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
-  // onRequest, not preHandler: auth must come before validation (401 before 400).
-  app.addHook("onRequest", requireUser);
   const humanOf = (req: FastifyRequest): Extract<Actor, { kind: "human" }> => {
-    if (!req.user) throw new Error("requireUser did not set request.user");
-    return { kind: "human", ref: req.user.ref, handle: req.user.handle };
+    const { ref, handle } = signedInUser(req);
+    return { kind: "human", ref, handle };
   };
 
   /** The detail with its effective view (`default`, its kits, its own). */

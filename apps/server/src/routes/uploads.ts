@@ -1,7 +1,7 @@
-import type { FastifyReply } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { servedFileHeaders } from "../http/served-file.ts";
 import { bodyStream, UploadIdleError } from "../uploads/body-stream.ts";
 import { UploadAgentEndedError, UploadLimitError } from "../uploads/service.ts";
@@ -27,16 +27,14 @@ const MAX_NAME_CHARS = 255;
  * upload is visible to its uploader only; a sent one is part of the session (any signed-in human may preview it).
  */
 export const uploadsRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook("onRequest", requireUser);
   // A pass-through parser: the route streams the body itself and counts its bytes, so Fastify's bodyLimit (which a
   // stream parser bypasses) is not what caps it. Scoped to this plugin.
   app.addContentTypeParser("application/octet-stream", (_req, payload, done) =>
     done(null, payload),
   );
 
-  const user = (req: { user?: { id: string } }) => {
-    if (!req.user) throw new Error("requireUser did not set request.user");
-    return req.user;
+  const user = (req: FastifyRequest) => {
+    return signedInUser(req);
   };
 
   app.post("/api/agents/:ref/uploads", { schema: { params: refParams } }, async (req, reply) => {

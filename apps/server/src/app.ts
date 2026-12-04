@@ -27,6 +27,7 @@ import { AgentRuntimes } from "./agents/runtimes.ts";
 import { createPrepareStart } from "./agents/start.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
 import type { PasswordHasher } from "./auth/options.ts";
+import { authScope } from "./auth/scope.ts";
 import { BrowserManager } from "./browser/manager.ts";
 import { closeBrowsersForShutdown, reconcileBrowsers } from "./browser/reconcile.ts";
 import { BrowserRelay } from "./browser/relay.ts";
@@ -267,6 +268,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("db", deps.db);
   app.decorate("auth", createAuth(config, deps.db, deps.passwordHasher));
   registerErrorHandlers(app);
+  // C2: every route registered from here on needs a signed-in human, except the public allow-list.
+  authScope(app);
 
   await mkdir(config.factoryHome, { recursive: true });
   config.factoryHome = await realpath(config.factoryHome);

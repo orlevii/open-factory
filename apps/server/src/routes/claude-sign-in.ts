@@ -8,10 +8,10 @@ import {
   submitCodeBodySchema,
   waitBodySchema,
 } from "@open-factory/shared";
-import type { FastifyReply } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import type { Outcome } from "../credentials/sign-in/attempts.ts";
 import { ApiError } from "../errors.ts";
 
@@ -27,12 +27,7 @@ const outcomeSchemas = {
 const attemptParams = z.object({ attemptId: z.string().min(1).max(64) });
 
 export const claudeSignInRoutes: FastifyPluginAsyncZod = async (app) => {
-  // onRequest: auth before validation (401 before 400).
-  app.addHook("onRequest", requireUser);
-  const userOf = (req: { user?: { id: string } }) => {
-    if (!req.user) throw new Error("requireUser did not set request.user");
-    return req.user.id;
-  };
+  const userOf = (req: FastifyRequest) => signedInUser(req).id;
   /** A credential (the outcome) or the attempt as it stands, still working (202). */
   const answer = (reply: FastifyReply, r: Outcome | AttemptView) =>
     "credential" in r

@@ -7,14 +7,11 @@ import {
 } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 
 const params = z.object({ name: nameSchema });
 
 export const credentialsRoutes: FastifyPluginAsyncZod = async (app) => {
-  // onRequest, not preHandler: auth must come before validation (401 before 400).
-  app.addHook("onRequest", requireUser);
-
   app.get(
     "/api/credentials",
     { schema: { response: { 200: credentialsListSchema } } },
@@ -27,8 +24,7 @@ export const credentialsRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const credential = await app.credentials.create({ ...req.body, expiresAt: null });
       // I3 §5.4: a successful paste or API-key add ends the caller's sign-in attempt.
-      if (!req.user) throw new Error("requireUser did not set request.user");
-      app.signIn.endFor(req.user.id);
+      app.signIn.endFor(signedInUser(req).id);
       return reply.code(201).send({ credential });
     },
   );

@@ -2,12 +2,9 @@ import type { Db } from "@open-factory/db";
 import { setupStatusSchema } from "@open-factory/shared";
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { requireUser } from "../auth/require-user.ts";
 
 /** I8 §4.1: the first-run checklist, derived from what exists. Human session only. */
 export const setupRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }) => {
-  app.addHook("onRequest", requireUser);
-
   app.get("/api/setup", { schema: { response: { 200: setupStatusSchema } } }, async () => {
     const [r] = await db.execute<{ c: boolean; p: boolean; a: boolean }>(sql`
       select exists(select 1 from credentials) as c,

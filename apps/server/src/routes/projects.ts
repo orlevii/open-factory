@@ -7,14 +7,10 @@ import {
 } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
 
 const params = z.object({ name: nameSchema });
 
 export const projectsRoutes: FastifyPluginAsyncZod = async (app) => {
-  // onRequest, not preHandler: auth must come before validation (401 before 400).
-  app.addHook("onRequest", requireUser);
-
   app.get("/api/projects", { schema: { response: { 200: projectsListSchema } } }, async () => ({
     projects: await app.projects.list(),
   }));

@@ -7,7 +7,7 @@ import {
 } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { principalsByRefs } from "../principals/principal-store.ts";
 import { NO_AGENT_AT_REF } from "./ref-params.ts";
@@ -21,8 +21,6 @@ const MANY_WITH_FILES = "Files go to one agent at a time.";
  * listener: an agent token gets 401 like no auth.
  */
 export const messagesRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook("onRequest", requireUser);
-
   app.get(
     "/api/messages/:id",
     { schema: { params: idParams, response: { 200: messageLookupSchema } } },
@@ -57,7 +55,7 @@ export const messagesRoutes: FastifyPluginAsyncZod = async (app) => {
       );
       if (refs.some((r) => r === undefined || !known.has(r)))
         throw new FieldError("to", NO_AGENT_AT_REF);
-      const u = req.user as { id: string; handle: string };
+      const u = signedInUser(req);
       const { results } = await app.router.send(
         { userId: u.id, handle: u.handle },
         refs as string[],

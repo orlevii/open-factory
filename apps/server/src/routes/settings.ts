@@ -8,14 +8,11 @@ import {
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { ApiError } from "../errors.ts";
 
 /** S10 §8.3: the factory settings, human session only; the local runtime flag is env-only (Q7) and read-only here. */
 export const settingsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }) => {
-  // onRequest, not preHandler: auth must come before validation (401 before 400).
-  app.addHook("onRequest", requireUser);
-
   app.get(
     "/api/settings/factory",
     { schema: { response: { 200: factorySettingsSchema } } },
@@ -51,8 +48,7 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { d
       ) as Partial<FactorySettingsValues>;
       // An empty patch changes nothing: no write, no editor stamp, no frame.
       if (Object.keys(patch).length === 0) return dto(app, db);
-      if (!req.user) throw new Error("requireUser did not set request.user");
-      await applyFactorySettings(app, patch, req.user);
+      await applyFactorySettings(app, patch, signedInUser(req));
       return dto(app, db);
     },
   );

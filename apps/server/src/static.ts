@@ -4,7 +4,8 @@ import fastifyStatic from "@fastify/static";
 import type { FastifyInstance } from "fastify";
 import { notFoundBody } from "./errors.ts";
 
-const isApiPath = (url: string) => {
+/** Whether a URL is the API's (`/api` and below), not the web build's. */
+export const isApiPath = (url: string) => {
   const p = url.split("?", 1)[0] ?? url;
   return p === "/api" || p.startsWith("/api/");
 };

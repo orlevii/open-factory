@@ -10,9 +10,10 @@ import {
 } from "@open-factory/shared";
 import { fromNodeHeaders } from "better-auth/node";
 import { and, desc, eq, gt } from "drizzle-orm";
+import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireUser } from "../auth/require-user.ts";
+import { signedInUser } from "../auth/scope.ts";
 import { ApiError } from "../errors.ts";
 import { vapidKeys } from "../push/vapid.ts";
 
@@ -33,11 +34,7 @@ const deviceOf = (r: Row) => ({
  * indistinguishable from one that does not exist. Endpoints and keys are never logged.
  */
 export const pushRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook("onRequest", requireUser);
-  const userOf = (req: { user?: { id: string } }) => {
-    if (!req.user) throw new Error("requireUser did not set request.user");
-    return req.user.id;
-  };
+  const userOf = (req: FastifyRequest) => signedInUser(req).id;
   const { publicKey } = vapidKeys(app.config.secretKey);
   const { pushSubscriptions: subs } = schema;
 

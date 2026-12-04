@@ -79,8 +79,8 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
     if (!row || row.terminatedAt || row.archivedAt) return notFound(reply);
     if (!(await app.configStore.browserOf(row.ref)).enabled) return notFound(reply);
     // The setting is on: an `off` its last remove left reads sleeping before the view reads it (the config change's
-    // own `settingOn` may not have landed yet).
-    await browsers.settingOn(row.id);
+    // own `settingOn` may not have landed yet). Only then: `settingOn` waits its turn behind a start in flight.
+    if (browsers.state(row.id) === "off") await browsers.settingOn(row.id);
     // Archive and terminate stop only a loaded runtime (`runtimes.get`), and it's that runtime's status frame
     // (`browser: null`) that closes the viewers: a viewer keeps the runtime loaded.
     await app.runtimes.load(row.id);

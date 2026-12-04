@@ -47,6 +47,14 @@ export interface DockerClient {
   logsTail(id: string, n: number): Promise<string>;
   /** The default bridge network's first IPAM entry (`GET /networks/bridge`). */
   bridgeNetwork(): Promise<{ gateway?: string; subnet?: string }>;
+  /** Creates the network when missing (inter-container traffic off); never recreates an existing one. */
+  ensureNetwork(name: string, opts: { iccOff: true }): Promise<void>;
+  /** The host port published for a container port (from inspect `NetworkSettings.Ports`), read after each start. */
+  hostPort(containerId: string, containerPort: "9410/tcp"): Promise<number | undefined>;
+  /** Whether the daemon is rootless (`SecurityOptions` contains `name=rootless`). */
+  info(): Promise<{ rootless: boolean }>;
+  /** Waits for the container to exit, or gives up after `timeoutMs`. */
+  wait(containerId: string, timeoutMs: number): Promise<"exited" | "timeout">;
 }
 
 const statusOf = (err: unknown) => (err as { statusCode?: number } | null)?.statusCode;
@@ -233,6 +241,54 @@ export function dockerodeClient(): DockerClient {
       };
       const cfg = info.IPAM?.Config?.find((c) => c.Gateway && !c.Gateway.includes(":"));
       return { gateway: cfg?.Gateway, subnet: cfg?.Subnet };
+    },
+
+    async ensureNetwork(name, opts) {
+      try {
+        await docker.getNetwork(name).inspect();
+        return;
+      } catch (err) {
+        if (statusOf(err) !== 404) throw err;
+      }
+      try {
+        await docker.createNetwork({
+          Name: name,
+          Driver: "bridge",
+          Options: opts.iccOff ? { "com.docker.network.bridge.enable_icc": "false" } : {},
+        });
+      } catch (err) {
+        if (statusOf(err) !== 409) throw err; // created concurrently
+      }
+    },
+
+    async hostPort(containerId, containerPort) {
+      const info = await docker.getContainer(containerId).inspect();
+      const bound = info.NetworkSettings?.Ports?.[containerPort]?.[0]?.HostPort;
+      const n = Number(bound);
+      return bound && Number.isInteger(n) ? n : undefined;
+    },
+
+    async info() {
+      const info = (await docker.info()) as { SecurityOptions?: string[] };
+      return { rootless: (info.SecurityOptions ?? []).includes("name=rootless") };
+    },
+
+    async wait(containerId, timeoutMs) {
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), timeoutMs);
+      });
+      try {
+        return await Promise.race([
+          docker
+            .getContainer(containerId)
+            .wait()
+            .then((): "exited" => "exited"),
+          timeout,
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }

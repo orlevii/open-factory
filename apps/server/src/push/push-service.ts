@@ -28,8 +28,6 @@ type Deps = {
 
 /** Reads that close notifications elsewhere are gathered this long, so one reading session sends one dismiss. */
 export const DISMISS_DELAY_MS = 60_000;
-/** At most this many dismisses per device in a 24 h window from its first one; past it the notifications wait. */
-export const DISMISS_CAP = 4;
 /** A dismiss's JSON stays under this, well inside the Web Push payload limit (~4 KB after encryption). */
 export const DISMISS_MAX_BYTES = 3072;
 const DAY_MS = 86_400_000;
@@ -66,8 +64,11 @@ const hostOf = (endpoint: string): string => {
  *
  * A burst that goes (read or resolved, on any device and by any path) is dismissed on the devices that were shown it,
  * after DISMISS_DELAY_MS: a silent push the worker answers by closing those notifications. Not on Apple's push service
- * (it revokes a subscription that shows nothing), not on a device with a visible window (it tidies itself), and at
- * most DISMISS_CAP a day per device. A burst that comes back (an Undo) is not new: it never pushes again.
+ * (it revokes a subscription that shows nothing), and not on a device with a visible window (it tidies itself). A
+ * dismiss is sent at high urgency, like a notification: a sleeping Android phone defers a low one for hours. There is
+ * no daily cap. The trade-off: Chrome lets a push that shows nothing pass silently only within a small budget, unless
+ * another of our notifications is still on screen; past it Chrome shows its own "site updated in the background"
+ * notice. We accept that. A burst that comes back (an Undo) is not new: it never pushes again.
  */
 export class PushService {
   private unsubscribe: (() => void) | undefined;
@@ -215,8 +216,6 @@ export class PushService {
         auth: ps.auth,
         sessionId: ps.sessionId,
         dismissable: ps.dismissable,
-        windowStart: ps.dismissWindowStart,
-        count: ps.dismissCount,
       })
       .from(dl)
       .innerJoin(ps, eq(ps.id, dl.subscriptionId))
@@ -238,17 +237,20 @@ export class PushService {
     }
     const inUse = this.d.presence.visibleSessions(userId);
     for (const { sub, tags } of bySub.values()) {
-      // Dismissed whether sent or not, so each is considered once; a later dismiss to this device carries it.
-      await db
-        .update(dl)
-        .set({ dismissedAt: at })
-        .where(and(eq(dl.subscriptionId, sub.id), inArray(dl.tag, tags)));
-      if (!sub.dismissable || isApple(sub.endpoint) || inUse.has(sub.sessionId)) continue;
-      if (!sub.p256dh || !sub.auth) continue;
-      const fresh = !sub.windowStart || at.getTime() - sub.windowStart.getTime() >= DAY_MS;
-      const count = fresh ? 0 : sub.count;
-      if (count >= DISMISS_CAP) continue;
-      // What was dismissed on this device in the last day, except bursts live again (an Undo): those are on screen.
+      const markDismissed = () =>
+        db
+          .update(dl)
+          .set({ dismissedAt: at })
+          .where(and(eq(dl.subscriptionId, sub.id), inArray(dl.tag, tags)));
+      // Never dismissed here, so marked done: an Apple device or an older worker never gets one, and a device in use
+      // closes its own notifications when the inbox changes.
+      const skip = !sub.dismissable || isApple(sub.endpoint) || inUse.has(sub.sessionId);
+      if (skip || !sub.p256dh || !sub.auth) {
+        await markDismissed();
+        continue;
+      }
+      // The due tags, and what was dismissed on this device in the last day except bursts live again (an Undo):
+      // those are on screen.
       const carried = await db
         .select({ tag: dl.tag, newestId: dl.newestId })
         .from(dl)
@@ -256,21 +258,18 @@ export class PushService {
         .where(
           and(
             eq(dl.subscriptionId, sub.id),
-            gt(dl.dismissedAt, ago(at, CARRY_MS)),
+            or(inArray(dl.tag, tags), gt(dl.dismissedAt, ago(at, CARRY_MS))),
             or(isNull(pb.key), isNotNull(pb.goneAt)),
           ),
         )
         .orderBy(desc(dl.dismissedAt), desc(dl.sentAt));
       const target = { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth };
       const sent = await this.deliver(sub.id, target, dismissOf(carried, new Set(tags)), {
-        urgency: "low",
+        urgency: "high",
         topic: "dismiss",
       });
-      if (!sent) continue; // a refused or failed send does not count against the cap
-      await db
-        .update(ps)
-        .set({ dismissWindowStart: fresh ? at : sub.windowStart, dismissCount: count + 1 })
-        .where(eq(ps.id, sub.id));
+      // A refused or failed send stays due: the next flush (the next read, or a restart) sends it again.
+      if (sent) await markDismissed();
     }
   }
 

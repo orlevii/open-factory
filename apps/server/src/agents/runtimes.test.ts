@@ -14,10 +14,11 @@ afterAll(() => t.close());
 
 test("get never creates a runtime; byRef caches one per agent; liveFields has defaults without one", async () => {
   const [row] =
-    await t.sql`select id, status from agents where id = (select id from principals where handle = 'dev')`;
+    await t.sql`select a.id, p.ref from agents a join principals p on p.id = a.id where p.handle = 'dev'`;
   const id = String(row?.id);
+  const ref = String(row?.ref);
   expect(await t.app.runtimes.get(id)).toBeUndefined();
-  expect(await t.app.runtimes.liveFields(id, { status: "hibernated" })).toEqual({
+  expect(await t.app.runtimes.liveFields(id, { ref, status: "hibernated" })).toEqual({
     status: "hibernated",
     turnOpen: false,
     restartPending: false,
@@ -27,8 +28,9 @@ test("get never creates a runtime; byRef caches one per agent; liveFields has de
     crons: [],
     cronZone: expect.any(String),
     stopCronsPending: false,
+    browser: null,
   });
-  expect((await t.app.runtimes.liveFields(id, { status: "errored" })).status).toBe("errored");
+  expect((await t.app.runtimes.liveFields(id, { ref, status: "errored" })).status).toBe("errored");
   await t.app.runtimes.refresh(id); // no-op without a runtime
   await t.app.runtimes.requestRestart(id); // likewise
   expect(await t.app.runtimes.get(id)).toBeUndefined();

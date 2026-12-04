@@ -87,6 +87,17 @@ test("GET /api/agents/:ref returns the agent with its ref and handle", async () 
   expect(res.json().agent).toMatchObject({ ref, handle: "dev" });
 });
 
+test("an unloaded agent with the Browser setting on lists a sleeping browser", async () => {
+  const web = await t.seedAgent({ handle: "web-list", yaml: { browser: { enabled: true } } });
+  expect(await t.app.runtimes.get(web.id)).toBeUndefined();
+  const listed = (await req("GET", "/api/agents")).json().agents as {
+    ref: string;
+    handle: string;
+  }[];
+  expect(listed.find((a) => a.ref === web.ref)).toMatchObject({ browser: { state: "sleeping" } });
+  expect(listed.find((a) => a.handle === "dev")).toMatchObject({ browser: null });
+});
+
 test("a handle is not an address: GET /api/agents/dev is 404", async () => {
   const res = await req("GET", "/api/agents/dev");
   expect(res.statusCode).toBe(404);

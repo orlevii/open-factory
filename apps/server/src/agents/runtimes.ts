@@ -250,13 +250,12 @@ export class AgentRuntimes {
   /** An unloaded agent's `live.browser`: agent.yaml is read only when the state and the agent need it. */
   private async unloadedBrowser(
     agentId: string,
-    row: { ref?: string; terminatedAt?: Date | null; archivedAt?: Date | null },
+    row: { ref: string; browserOn?: boolean; terminatedAt?: Date | null; archivedAt?: Date | null },
   ): Promise<ReturnType<typeof liveBrowser>> {
     const state = this.d.browser?.state?.(agentId);
     const ended = Boolean(row.terminatedAt || row.archivedAt);
-    // Without its ref the setting can't be read: left out rather than guessed.
-    if (!ended && !row.ref) return {};
-    const on = state === undefined || ended ? undefined : await this.browserOn(row.ref as string);
+    const on =
+      state === undefined || ended ? undefined : (row.browserOn ?? (await this.browserOn(row.ref)));
     return liveBrowser(state, { ended, on });
   }
 
@@ -608,7 +607,9 @@ export class AgentRuntimes {
   async liveFields(
     agentId: string,
     row: {
-      ref?: string;
+      ref: string;
+      /** The Browser setting when the caller already read agent.yaml; else it's read here. */
+      browserOn?: boolean;
       status: string;
       lastError?: string | null;
       errorKind?: string | null;

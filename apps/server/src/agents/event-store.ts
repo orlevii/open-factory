@@ -7,23 +7,17 @@ import {
   type Command,
   type ErrorKind,
   formatKey,
-  HANDOFF_TTL_MS,
-  type InboxItem,
   type MessageAttachment,
   type MessageKind,
   parseCommands,
-  plainPreview,
   type RequestRef,
   type SessionEvent,
   type TaskNotice,
-  taskKey,
 } from "@open-factory/shared";
 import { agentMentionOf, mentionOf } from "@open-factory/shared/mentions";
 import {
   and,
   asc,
-  count,
-  desc,
   eq,
   gt,
   inArray,
@@ -31,7 +25,6 @@ import {
   isNull,
   lt,
   lte,
-  ne,
   notInArray,
   or,
   type SQL,
@@ -51,7 +44,6 @@ import {
 import { type AgentFacing, agentFacing, mentionLookupFor } from "../principals/principal-text.ts";
 import { capPayload, scrubNul } from "./cap.ts";
 import type { RuntimeOfRecord } from "./config-store.ts";
-import { InvalidCursorError } from "./errors.ts";
 import { type NoticeType, parseConfigNotice, renderConfigNotice } from "./notices.ts";
 
 /**
@@ -88,20 +80,8 @@ export type OpenTakeover = {
   requestId?: string;
 };
 
-const {
-  agents,
-  credentials,
-  sessionEvents,
-  turns,
-  messages,
-  inboxItems,
-  tasks,
-  schedules,
-  users,
-  principals,
-  handoffRequests,
-  loopHolds,
-} = schema;
+const { agents, credentials, sessionEvents, turns, messages, tasks, schedules, users, principals } =
+  schema;
 
 type MessageRow = typeof messages.$inferSelect;
 /** The sender when it is a human (a chat_changed goes to people only); null for an agent, the factory or a schedule. */

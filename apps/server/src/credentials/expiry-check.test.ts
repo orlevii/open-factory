@@ -2,7 +2,8 @@ import { schema } from "@open-factory/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { EventStore } from "../agents/event-store.ts";
-import { InboxStore } from "../inbox/inbox-store.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
+import { testInbox } from "../inbox/testing.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql } from "../test/principals.ts";
 import { ExpiryCheck } from "./expiry-check.ts";
@@ -19,7 +20,6 @@ const check = () =>
   new ExpiryCheck({
     db: t.db,
     inbox,
-    bus: { publishToUser: (userId, m) => void published.push({ userId, type: m.type }) },
     zone: "UTC",
     now: () => now,
     log: { error: (o: unknown) => void errors.push(o) } as never,
@@ -28,7 +28,10 @@ const check = () =>
 beforeAll(async () => {
   t = await createTestDb();
   store = new EventStore(t.db);
-  inbox = new InboxStore({ db: t.db, store });
+  inbox = testInbox(t.db, store, {
+    publishToUser: (userId, m) => void published.push({ userId, type: m.type }),
+    publishAll: (m) => void published.push({ userId: "everyone", type: m.type }),
+  });
   for (const [i, id] of users.entries()) {
     await t.sql.unsafe(principalSql(id, "human", `h${i}`));
     await t.sql`insert into users (id, name, email) values (${id},${id},${`${id}@x.io`})`;
@@ -117,18 +120,16 @@ test("deleting the credential cascades the notice", async () => {
   expect(await items()).toHaveLength(0);
 });
 
-test("publishes inbox_changed to each addressee after commit", async () => {
+test("tells everyone's Inbox once, after the commit", async () => {
   await addCredential("work", new Date("2027-11-05T00:00:00Z"));
   await check().run();
-  expect(published.map((p) => p.userId).sort()).toEqual(users);
-  expect(published.every((p) => p.type === "inbox_changed")).toBe(true);
+  expect(published).toEqual([{ userId: "everyone", type: "inbox_changed" }]);
 });
 
 test("a failing run is logged, never thrown", async () => {
   const c = new ExpiryCheck({
     db: t.db,
     inbox: { createHumanMessage: async () => Promise.reject(new Error("x")) } as never,
-    bus: { publishToUser: () => {} },
     zone: "UTC",
     now: () => now,
     log: { error: (o: unknown) => void errors.push(o) } as never,

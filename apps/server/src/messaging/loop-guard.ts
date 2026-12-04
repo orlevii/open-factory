@@ -2,7 +2,6 @@ import { schema } from "@open-factory/db";
 import { mentionOf } from "@open-factory/shared/mentions";
 import { sql } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
-import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, PendingRow, Tx } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
@@ -41,7 +40,6 @@ type Deps = {
   settings: FactorySettings;
   store: EventStore;
   inbox: InboxStore;
-  bus: Pick<EventBus, "publishAll">;
   runtimes: Pick<AgentRuntimes, "adoptNotice">;
   log: RuntimeLog;
   clock: () => Date;
@@ -193,17 +191,11 @@ export class LoopGuard {
 
   /**
    * After the caller's commit, for every result of its transaction (the list is per attempt under a deadlock retry):
-   * when any opened a hold, tells every client to refresh its inbox and hands the managers' notices to their runtimes.
-   * Never throws.
+   * hands the managers' notices of each hold opened to their runtimes (the hold's Inbox notice told everyone at the
+   * commit). Never throws.
    */
   afterCommit(results: GuardResult[]): void {
     const opened = results.filter((r) => r.held && r.opened);
-    if (!opened.length) return;
-    try {
-      this.d.bus.publishAll({ type: "inbox_changed" });
-    } catch (err) {
-      this.d.log.error({ err }, "loop guard: publishing inbox_changed failed");
-    }
     for (const r of opened) {
       if (!r.held || !r.opened) continue;
       for (const row of r.managerRows) {

@@ -82,8 +82,6 @@ type Outcome = {
   view: TaskView;
   changed: string[];
   agentRows: { row: PendingRow; wake: "human" | "task_message" }[];
-  /** Users a human row was written for. */
-  userIds: string[];
   keys: string[];
   /** Recipients of a `task_assigned` row, for the errored note (computed after the commit). */
   assignedAgentIds: string[];
@@ -174,10 +172,11 @@ export class TaskService {
 
   /**
    * After the commit: the errored notes (a runtime read, never inside the transaction, read before the hand-off
-   * enqueues its wake), then the hand-offs and frames. Returns the notes.
+   * enqueues its wake), then the hand-offs and the tasks frame (the inbox told its people at the commit). Returns the
+   * notes.
    */
   private async finish(
-    out: { agentRows: Outcome["agentRows"]; userIds: string[]; keys: string[] },
+    out: { agentRows: Outcome["agentRows"]; keys: string[] },
     erroredCheck: string[],
   ): Promise<string[]> {
     const notes: string[] = [];
@@ -188,7 +187,6 @@ export class TaskService {
         );
     }
     this.d.router.handOffTaskRows(out.agentRows);
-    for (const userId of out.userIds) this.d.bus.publishToUser(userId, { type: "inbox_changed" });
     this.d.bus.publishAll({ type: "tasks_changed", keys: out.keys });
     return notes;
   }
@@ -362,7 +360,6 @@ export class TaskService {
     }
     return {
       agentRows: written.agentRows,
-      userIds: written.userIds,
       keys: [taskKey(task.number)],
       guards: written.loopHeld.map((g) => g.verdict),
       result: {
@@ -745,7 +742,6 @@ export class TaskService {
       view,
       changed: changedNames,
       agentRows: written.agentRows,
-      userIds: written.userIds,
       keys: [...new Set(keys)],
       assignedAgentIds: planned
         .filter((p) => p.kind === "task_assigned")

@@ -35,7 +35,6 @@ const guardOf = () =>
     settings: h.app.factorySettings,
     store: h.app.store,
     inbox: h.app.inbox,
-    bus: h.app.bus,
     runtimes: h.app.runtimes,
     log: h.app.log,
     clock: () => new Date(),

@@ -1,7 +1,6 @@
 import { type Db, schema } from "@open-factory/db";
 import { and, eq, isNotNull, isNull, lte } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
-import type { EventBus } from "../agents/event-bus.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
 
 const { credentials } = schema;
@@ -34,7 +33,6 @@ export class ExpiryCheck {
     private readonly d: {
       db: Db;
       inbox: InboxStore;
-      bus: Pick<EventBus, "publishToUser">;
       zone: string;
       now: () => Date;
       log: RuntimeLog;
@@ -86,15 +84,16 @@ export class ExpiryCheck {
     for (const c of due) {
       if (!c.expiresAt) continue;
       const expiresAt = c.expiresAt;
-      const userIds = await db.transaction(async (tx) => {
+      // The inbox tells everyone once this commits.
+      await db.transaction(async (tx) => {
         const [hit] = await tx
           .update(credentials)
           .set({ expiryNotifiedAt: at })
           .where(and(eq(credentials.id, c.id), isNull(credentials.expiryNotifiedAt)))
           .returning({ id: credentials.id });
-        if (!hit) return [];
+        if (!hit) return;
         const verb = expiresAt <= at ? "expired" : "expires";
-        const out = await inbox.createHumanMessage(
+        await inbox.createHumanMessage(
           {
             kind: "system",
             notice: "credential_expiring",
@@ -107,9 +106,7 @@ export class ExpiryCheck {
           },
           tx,
         );
-        return out.userIds;
       });
-      for (const userId of userIds) this.d.bus.publishToUser(userId, { type: "inbox_changed" });
     }
   }
 }

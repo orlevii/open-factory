@@ -282,8 +282,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("factorySettings", settings);
 
   const store = new EventStore(deps.db);
-  const inbox = new InboxStore({ db: deps.db, store });
   const bus = new EventBus();
+  // C1: every Inbox write tells its people once it has committed.
+  const inbox = new InboxStore({ db: deps.db, store, bus, log: app.log });
   const vault = new Vault(config.secretKey);
   // I5 §5.3: the Library validates profiles and resolves every start's skills. It reads the profile side through a
   // lazy port, because `ProfileIndex` is built with the Library.
@@ -389,7 +390,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     db: deps.db,
     store,
     inbox,
-    bus,
     browserOn,
     tasks: taskStore,
     runtimes: () => runtimes,
@@ -466,7 +466,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     settings,
     store,
     inbox,
-    bus,
     runtimes,
     log: app.log,
     clock: () => store.clock(),
@@ -574,7 +573,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     harnesses,
     readModel,
     runtimes,
-    bus,
+    inbox,
     now: clock,
     log: app.log,
   });
@@ -741,7 +740,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const expiryCheck = new ExpiryCheck({
     db: deps.db,
     inbox,
-    bus,
     zone: config.factoryTimezone,
     now: clock,
     log: app.log,
@@ -850,7 +848,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(pushRoutes);
   await app.register(setupRoutes, { db: deps.db });
   await app.register(loopHoldsRoutes, {
-    resume: new LoopResume({ store, guard: loopGuard, router, bus }),
+    resume: new LoopResume({ store, guard: loopGuard, router, inbox }),
   });
   await app.register(tasksRoutes);
   await app.register(schedulesRoutes);

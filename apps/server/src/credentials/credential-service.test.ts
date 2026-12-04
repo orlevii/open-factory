@@ -7,6 +7,7 @@ import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { ConfigReadModel } from "../agents/config-read-model.ts";
 import { AgentConfigStore } from "../agents/config-store.ts";
+import { EventStore } from "../agents/event-store.ts";
 import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { Vault } from "../crypto/vault.ts";
@@ -16,6 +17,7 @@ import { codexCredentialHooks } from "../harnesses/codex/adapter.ts";
 import { ChatgptAccounts } from "../harnesses/codex/sign-in/accounts.ts";
 import { createHarnessRegistry } from "../harnesses/registry.ts";
 import type { VerifyResult } from "../harnesses/types.ts";
+import { testInbox } from "../inbox/testing.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
@@ -75,7 +77,10 @@ beforeAll(async () => {
     harnesses,
     readModel,
     runtimes: runtimes as never,
-    bus: { publishAll: (m) => void published.push(m) },
+    inbox: testInbox(t.db, new EventStore(t.db), {
+      publishAll: (m) => void published.push(m),
+      publishToUser: (_u, m) => void published.push(m),
+    }),
     now: () => new Date(),
     log: { warn: (obj, msg) => void warns.push({ obj, msg }) },
   } as ConstructorParameters<typeof CredentialService>[0];

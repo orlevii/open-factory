@@ -146,7 +146,6 @@ test("a human up the line who has no user row is the same no_human tool error", 
     db: h.db,
     store: h.app.store,
     inbox: h.app.inbox,
-    bus: h.app.bus,
     browserOn: async () => true,
     tasks: { firstHumanUp: async () => "00000000-0000-0000-0000-000000000000" },
     runtimes: () => h.app.runtimes,
@@ -208,7 +207,6 @@ test("an agent the factory doesn't know is told to turn the setting on, and noth
     db: h.db,
     store: h.app.store,
     inbox: h.app.inbox,
-    bus: h.app.bus,
     browserOn: async (id) => {
       const a = await h.app.store.agentById(id);
       return a ? (await h.app.configStore.browserOf(a.ref)).enabled : false;
@@ -445,7 +443,6 @@ test("an archive queued behind a request leaves no open request on the runtime",
     db: h.db,
     store: h.app.store,
     inbox: h.app.inbox,
-    bus: h.app.bus,
     browserOn: async () => true,
     tasks: new TaskStore({ db: h.db, clock: () => new Date() }),
     runtimes: () => ({

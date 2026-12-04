@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { type Db, schema } from "@open-factory/db";
+import { type Db, onCommit, schema } from "@open-factory/db";
 import { HANDOFF_TTL_MS, type InboxItem, plainPreview, taskKey } from "@open-factory/shared";
 import { and, asc, count, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { InvalidCursorError } from "../agents/errors.ts";
+import type { EventBus } from "../agents/event-bus.ts";
 import { type EventStore, type Exec, isCursorInstant } from "../agents/event-store.ts";
 
 const {
@@ -76,8 +77,31 @@ export class InboxStore {
       db: Db;
       /** The clock owner and the agent lookup `markReadFrom` uses. */
       store: Pick<EventStore, "clock" | "agentByRef">;
+      /** Where `inbox_changed` goes: a person's sockets, or everyone's. */
+      bus: Pick<EventBus, "publishToUser" | "publishAll">;
+      log: { error: (o: object, msg: string) => void };
     },
   ) {}
+
+  /**
+   * C1: tells the people (or everyone) that their Inbox changed, once `exec`'s transaction has committed (at once
+   * outside one), once per person per transaction, and never when it rolls back. Every write here calls it; a change to
+   * what an item shows that is written elsewhere (a loop hold resumed, a credential re-armed or deleted) calls it in
+   * that write's transaction. A listener's failure is logged: the write has committed.
+   */
+  changed(exec: Exec, to: readonly string[] | "all"): void {
+    const publish = (userId: string | null) => () => {
+      try {
+        if (userId === null) this.d.bus.publishAll({ type: "inbox_changed" });
+        else this.d.bus.publishToUser(userId, { type: "inbox_changed" });
+      } catch (err) {
+        this.d.log.error({ err }, "publishing inbox_changed failed");
+      }
+    };
+    if (to === "all") onCommit(exec, "inbox_changed:all", publish(null));
+    else
+      for (const userId of new Set(to)) onCommit(exec, `inbox_changed:${userId}`, publish(userId));
+  }
 
   /**
    * A message (or factory fact) for humans: delivered at once, with one inbox item per existing user (or the one
@@ -112,7 +136,7 @@ export class InboxStore {
       fromToolUseId?: string | null;
     },
     outer: Exec = this.d.db,
-  ): Promise<{ row: MessageRow; userIds: string[] }> {
+  ): Promise<{ row: MessageRow }> {
     return outer.transaction(async (tx) => {
       // Per kind, the sender columns the schema's CHECK allows, said as a sentence before the database says it.
       const authors = (m.fromAgentId ? 1 : 0) + (m.fromUserId ? 1 : 0);
@@ -175,7 +199,8 @@ export class InboxStore {
             createdAt: now,
           })),
         );
-      return { row, userIds };
+      this.changed(tx, m.to === "all" ? "all" : userIds);
+      return { row };
     });
   }
 
@@ -595,6 +620,7 @@ export class InboxStore {
       })
       .where(and(eq(inboxItems.id, itemId), eq(inboxItems.userId, userId), SHOWN))
       .returning({ id: inboxItems.id });
+    if (rows.length) this.changed(this.d.db, [userId]);
     return rows.length > 0;
   }
 
@@ -617,6 +643,7 @@ export class InboxStore {
         ),
       )
       .returning({ id: inboxItems.id });
+    if (rows.length) this.changed(this.d.db, [userId]);
     return { readAt: readAt.toISOString(), count: rows.length };
   }
 
@@ -653,6 +680,7 @@ export class InboxStore {
         ),
       )
       .returning({ id: inboxItems.id });
+    if (rows.length) this.changed(this.d.db, [userId]);
     return { marked: rows.length, readAt: readAt.toISOString() };
   }
 
@@ -664,7 +692,39 @@ export class InboxStore {
       .set({ readAt: null })
       .where(and(eq(inboxItems.userId, userId), sql`${inboxItems.readAt} = ${readAt}::timestamptz`))
       .returning({ id: inboxItems.id });
+    if (rows.length) this.changed(this.d.db, [userId]);
     return { count: rows.length };
+  }
+
+  /**
+   * A message's items become read at `at` (an item read already keeps its time), in `exec`: its notice resolved (a
+   * handoff request answered, replaced or expired). Their people are told even when nothing was unread: the item shows
+   * its new state.
+   */
+  async resolveMessage(exec: Exec, messageId: string, at: Date): Promise<void> {
+    const rows = await exec
+      .update(inboxItems)
+      .set({ readAt: sql`coalesce(${inboxItems.readAt}, ${at.toISOString()}::timestamptz)` })
+      .where(eq(inboxItems.messageId, messageId))
+      .returning({ userId: inboxItems.userId });
+    this.changed(
+      exec,
+      rows.map((r) => r.userId),
+    );
+  }
+
+  /**
+   * The person's item of a message is unread again and dated `at`, so it moves to the top (a same-person handoff
+   * update, browser spec §11), in `exec`. Resolves to the items' ids.
+   */
+  async reopen(exec: Exec, o: { messageId: string; userId: string; at: Date }): Promise<string[]> {
+    const rows = await exec
+      .update(inboxItems)
+      .set({ readAt: null, createdAt: o.at })
+      .where(and(eq(inboxItems.messageId, o.messageId), eq(inboxItems.userId, o.userId)))
+      .returning({ id: inboxItems.id });
+    if (rows.length) this.changed(exec, [o.userId]);
+    return rows.map((r) => r.id);
   }
 
   async unreadCount(userId: string): Promise<number> {

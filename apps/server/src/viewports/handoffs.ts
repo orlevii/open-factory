@@ -4,7 +4,6 @@ import { HANDOFF_TTL_MS, type HandoffLive } from "@open-factory/shared";
 import { mentionOf, scanMentions } from "@open-factory/shared/mentions";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { AgentRuntime, RuntimeLog } from "../agents/agent-runtime.ts";
-import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec } from "../agents/event-store.ts";
 import { notices } from "../agents/notices.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
@@ -12,7 +11,7 @@ import { resolveArg } from "../principals/principal-args.ts";
 import { principalsByRefs } from "../principals/principal-store.ts";
 import type { TaskStore } from "../tasks/task-store.ts";
 
-const { handoffRequests, inboxItems, messages, principals, pushBursts, users } = schema;
+const { handoffRequests, messages, principals, pushBursts, users } = schema;
 
 /** Browser spec §11: a request is due to expire at `coalesce(updated_at, created_at) + HANDOFF_TTL` (derived, no index). */
 const dueBy = (now: Date): SQL =>
@@ -47,8 +46,7 @@ type Target = { userId: string; ref: string; name: string; warning?: string };
 type HandoffDeps = {
   db: Db;
   store: Pick<EventStore, "clock">;
-  inbox: Pick<InboxStore, "createHumanMessage">;
-  bus: Pick<EventBus, "publishToUser">;
+  inbox: Pick<InboxStore, "createHumanMessage" | "resolveMessage" | "reopen">;
   /** Whether the agent's Browser setting is on (agent.yaml's `browser.enabled`); false for an agent the factory doesn't know. */
   browserOn: (agentId: string) => Promise<boolean>;
   tasks: Pick<TaskStore, "firstHumanUp">;
@@ -79,7 +77,7 @@ export class HandoffService {
    * - otherwise the open request resolves as `replaced` (its item read), and the new one is inserted with its Inbox
    *   item (pushed as new);
    * and `handoff_requested{to, reason}` is appended either way. The runtime takes the request in that same job, so a
-   * stop queued behind it sees it. Then `inbox_changed`.
+   * stop queued behind it sees it. The Inbox tells each person whose item changed once it commits.
    * `warning` is resolveArgs' plain-mention warning for `to`, if any.
    */
   async request(
@@ -117,9 +115,9 @@ export class HandoffService {
           .for("update");
         if (open && open.userId === target.userId) {
           await this.updateIn(tx, open, { reason: a.reason, body, now });
-          return { id: open.id, at: now, oldUserId: undefined };
+          return { id: open.id, at: now };
         }
-        const old = await this.resolveIn(tx, agentId, now, {
+        await this.resolveIn(tx, agentId, now, {
           resolvedBy: agentId,
           resolution: "replaced",
         });
@@ -148,7 +146,7 @@ export class HandoffService {
           .update(handoffRequests)
           .set({ messageId: row.id })
           .where(eq(handoffRequests.id, id));
-        return { id, at: now, oldUserId: old?.userId };
+        return { id, at: now };
       },
       (out) => ({
         id: out.id,
@@ -157,8 +155,6 @@ export class HandoffService {
         at: out.at.toISOString(),
       }),
     );
-    for (const userId of new Set([target.userId, ...(out.oldUserId ? [out.oldUserId] : [])]))
-      this.d.bus.publishToUser(userId, { type: "inbox_changed" });
     return {
       id: out.id,
       userId: target.userId,
@@ -182,7 +178,6 @@ export class HandoffService {
       this.resolveIn(tx, agentId, now, { resolvedBy, resolution: o.resolution }),
     );
     if (!old) return;
-    this.d.bus.publishToUser(old.userId, { type: "inbox_changed" });
     this.d.runtimes().byId(agentId)?.handoffChanged(undefined);
   }
 
@@ -211,13 +206,12 @@ export class HandoffService {
             messageId: handoffRequests.messageId,
           });
         if (!r) return undefined;
-        if (r.messageId) await this.markRead(tx, r.messageId, now);
+        if (r.messageId) await this.d.inbox.resolveMessage(tx, r.messageId, now);
         const [u] = await tx.select({ name: users.name }).from(users).where(eq(users.id, r.userId));
         return { ...r, name: u?.name ?? "a person" };
       });
       if (!expired) continue;
       n++;
-      this.d.bus.publishToUser(expired.userId, { type: "inbox_changed" });
       // Per row: one runtime's failure never costs another row its notice.
       try {
         await this.afterExpiry(expired);
@@ -295,15 +289,8 @@ export class HandoffService {
       .where(and(eq(handoffRequests.agentId, agentId), isNull(handoffRequests.resolvedAt)))
       .returning({ userId: handoffRequests.userId, messageId: handoffRequests.messageId });
     if (!old) return undefined;
-    if (old.messageId) await this.markRead(tx, old.messageId, now);
+    if (old.messageId) await this.d.inbox.resolveMessage(tx, old.messageId, now);
     return { userId: old.userId };
-  }
-
-  private async markRead(tx: Exec, messageId: string, now: Date): Promise<void> {
-    await tx
-      .update(inboxItems)
-      .set({ readAt: now })
-      .where(and(eq(inboxItems.messageId, messageId), isNull(inboxItems.readAt)));
   }
 
   /**
@@ -322,12 +309,11 @@ export class HandoffService {
       .where(eq(handoffRequests.id, open.id));
     if (!open.messageId) return;
     await tx.update(messages).set({ body: u.body }).where(eq(messages.id, open.messageId));
-    const items = await tx
-      .update(inboxItems)
-      .set({ readAt: null, createdAt: u.now })
-      .where(and(eq(inboxItems.messageId, open.messageId), eq(inboxItems.userId, open.userId)))
-      .returning({ id: inboxItems.id });
-    const seenIds = items.map((i) => i.id);
+    const seenIds = await this.d.inbox.reopen(tx, {
+      messageId: open.messageId,
+      userId: open.userId,
+      at: u.now,
+    });
     if (!seenIds.length) return;
     await tx
       .insert(pushBursts)

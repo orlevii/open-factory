@@ -133,7 +133,7 @@ test("boot wakes an agent whose only pending row is a task row", async () => {
 });
 
 test("createHumanMessage: a task_update to a user is a task_event inbox item", async () => {
-  const { row, userIds } = await h.app.inbox.createHumanMessage({
+  const { row } = await h.app.inbox.createHumanMessage({
     kind: "task_update",
     taskId,
     notice: "done",
@@ -143,9 +143,9 @@ test("createHumanMessage: a task_update to a user is a task_event inbox item", a
     urgent: false,
   });
   expect(row?.state).toBe("delivered");
-  expect(userIds).toEqual([creatorId]);
-  const items = await h.sql`select kind from inbox_items where message_id = ${row?.id as string}`;
-  expect(items.map((i) => i.kind)).toEqual(["task_event"]);
+  const items =
+    await h.sql`select kind, user_id from inbox_items where message_id = ${row?.id as string}`;
+  expect(items.map((i) => [i.kind, i.user_id])).toEqual([["task_event", creatorId]]);
 });
 
 test("createHumanMessage: `all` is for factory facts only; a comment can't address every human", async () => {

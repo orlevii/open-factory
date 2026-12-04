@@ -9,13 +9,13 @@ import {
 } from "@open-factory/shared";
 import { and, eq, sql } from "drizzle-orm";
 import type { ConfigAgent, ConfigReadModel } from "../agents/config-read-model.ts";
-import type { EventBus } from "../agents/event-bus.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { type Vault, VaultError } from "../crypto/vault.ts";
 import { mentions, pgCode } from "../db-errors.ts";
 import { ApiError } from "../errors.ts";
 import type { ChatgptAccounts } from "../harnesses/codex/sign-in/accounts.ts";
 import type { HarnessRegistry, VerifyResult } from "../harnesses/types.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 import { toRateLimitState } from "./rate-limit-state.ts";
 
 const aad = (id: string) => `credentials:${id}`;
@@ -45,7 +45,8 @@ export class CredentialService {
       harnesses: HarnessRegistry;
       readModel: Pick<ConfigReadModel, "agents" | "credentialUsers">;
       runtimes: AgentRuntimes;
-      bus: Pick<EventBus, "publishAll">;
+      /** C1: a write that re-arms or deletes an expiry notice tells everyone's Inbox once it commits. */
+      inbox: Pick<InboxStore, "changed">;
       now: () => Date;
       log?: { warn: (obj: object, msg: string) => void };
     },
@@ -261,8 +262,8 @@ export class CredentialService {
     },
     opts: { newValue?: boolean } = {},
   ): Promise<CredentialSummary> {
-    // Lock the row so the prior expiry_notified_at we publish on is the one this write cleared.
-    const { updated, wasNotified } = await this.d.db.transaction(async (tx) => {
+    // Lock the row so the prior expiry_notified_at the Inbox is told about is the one this write cleared.
+    const updated = await this.d.db.transaction(async (tx) => {
       const [before] = await tx
         .select({ expiryNotifiedAt: schema.credentials.expiryNotifiedAt })
         .from(schema.credentials)
@@ -279,7 +280,9 @@ export class CredentialService {
         })
         .where(eq(schema.credentials.id, id))
         .returning();
-      return { updated: row, wasNotified: before?.expiryNotifiedAt != null };
+      // Its expiry notice is no longer current.
+      if (before?.expiryNotifiedAt != null) this.d.inbox.changed(tx, "all");
+      return row;
     });
     if (!updated) throw this.notFoundById();
     // One failed restart is logged by handle and never aborts the rest or the write.
@@ -293,7 +296,6 @@ export class CredentialService {
     });
     // After the restarts are queued: a resumed agent must not flush held messages into the old process first.
     if (opts.newValue) this.d.runtimes.credentialReplaced(id);
-    if (wasNotified) this.d.bus.publishAll({ type: "inbox_changed" });
     return this.summarize(updated);
   }
 
@@ -426,9 +428,11 @@ export class CredentialService {
     const row = await this.rowByName(name);
     const busy = await this.inUse(row.name);
     if (busy) throw busy;
-    await this.d.db.delete(schema.credentials).where(eq(schema.credentials.id, row.id));
-    // Its expiry notice and their inbox items cascade away with it.
-    if (row.expiryNotifiedAt) this.d.bus.publishAll({ type: "inbox_changed" });
+    await this.d.db.transaction(async (tx) => {
+      await tx.delete(schema.credentials).where(eq(schema.credentials.id, row.id));
+      // Its expiry notice and their inbox items cascade away with it.
+      if (row.expiryNotifiedAt) this.d.inbox.changed(tx, "all");
+    });
     if (row.harness === "codex" && row.accountKey) {
       // The row is gone either way: a folder that can't be removed is logged (no ids) and left for the next sweep.
       try {

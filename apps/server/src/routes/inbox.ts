@@ -72,7 +72,7 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-  // Read state is per user (one row per user per item): a change reaches that user's sockets only.
+  // Read state is per user (one row per user per item): the inbox tells that user's sockets only.
   app.post(
     "/api/inbox/read-all",
     { schema: { body: readAllBodySchema, response: { 200: readAllResponseSchema } } },
@@ -80,7 +80,6 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
       const userId = userOf(req);
       try {
         const r = await app.inbox.markAllRead(userId, req.body.upTo);
-        if (r.count) app.bus.publishToUser(userId, { type: "inbox_changed" });
         return r;
       } catch (err) {
         if (err instanceof InvalidCursorError) throw new FieldError("upTo", FIELD_MSG.invalidTime);
@@ -103,7 +102,6 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
       try {
         const r = await app.inbox.markReadFrom(userId, req.params.ref, req.body.upTo);
         if (!r) throw new ApiError(404, "agent_not_found", NO_AGENT_AT_REF);
-        if (r.marked) app.bus.publishToUser(userId, { type: "inbox_changed" });
         return r;
       } catch (err) {
         if (err instanceof InvalidCursorError) throw new FieldError("upTo", FIELD_MSG.invalidTime);
@@ -119,7 +117,6 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
       const userId = userOf(req);
       try {
         const r = await app.inbox.undoReadAll(userId, req.body.readAt);
-        if (r.count) app.bus.publishToUser(userId, { type: "inbox_changed" });
         return r;
       } catch (err) {
         if (err instanceof InvalidCursorError)
@@ -142,7 +139,6 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
       // Scoped by user: someone else's item is simply not found.
       if (!(await app.inbox.markRead(userId, req.params.id)))
         throw new ApiError(404, "inbox_item_not_found", "No such inbox item");
-      app.bus.publishToUser(userId, { type: "inbox_changed" });
       return { ok: true as const };
     },
   );

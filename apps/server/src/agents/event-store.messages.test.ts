@@ -1,6 +1,7 @@
 import { messageLookupSchema } from "@open-factory/shared";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { InboxStore } from "../inbox/inbox-store.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
+import { testInbox } from "../inbox/testing.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
 import { EventStore } from "./event-store.ts";
@@ -12,7 +13,7 @@ let inbox: InboxStore;
 beforeAll(async () => {
   t = await createTestDb();
   store = new EventStore(t.db);
-  inbox = new InboxStore({ db: t.db, store });
+  inbox = testInbox(t.db, store);
   await t.sql.unsafe(principalSql("u1", "human", "or"));
   await t.sql`insert into users (id, name, email) values ('u1', 'Or', 'or@x.io')`;
   await t.sql.unsafe(principalSql("u2", "human", "dana"));
@@ -99,7 +100,7 @@ test("boot wakes no agent for member updates or peer rows; an agent with a pendi
 });
 
 test("a factory fact fans out one inbox item per existing user, delivered at once", async () => {
-  const { row, userIds } = await inbox.createHumanMessage({
+  const { row } = await inbox.createHumanMessage({
     kind: "system",
     notice: "agent_errored",
     subjectAgentId: "a1",
@@ -109,7 +110,9 @@ test("a factory fact fans out one inbox item per existing user, delivered at onc
     urgent: true,
   });
   expect(row?.state).toBe("delivered");
-  expect([...userIds].sort()).toEqual(["u1", "u2"]);
+  const items =
+    await t.sql`select user_id from inbox_items where message_id = ${row.id} order by user_id`;
+  expect(items.map((i) => i.user_id)).toEqual(["u1", "u2"]);
   expect((await inbox.inboxPage("u1")).items[0]).toMatchObject({
     messageId: row?.id,
     urgent: true,

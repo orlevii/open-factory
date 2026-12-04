@@ -39,7 +39,10 @@ if (!live) throw new Error("fixture has no burst");
 const FIREFOX = "Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0";
 
 /** The browser's edge: permission granted, this device's shown notifications, a held subscription or none. */
+const postMessage = vi.fn();
+
 async function device(shown: Shown[], held: boolean, chats: ChatRow[] = [chat]) {
+  postMessage.mockClear();
   const sub = {
     endpoint: "https://push.example/e",
     options: { applicationServerKey: new Uint8Array([4, 1, 2]).buffer },
@@ -56,6 +59,7 @@ async function device(shown: Shown[], held: boolean, chats: ChatRow[] = [chat]) 
       ready: Promise.resolve({
         pushManager: { getSubscription: async () => (held ? sub : null) },
         getNotifications: async () => shown,
+        active: { postMessage },
       }),
     },
   });
@@ -92,6 +96,12 @@ test("closes a notification whose burst is gone or was replaced, and keeps the l
   await waitFor(() => expect(gone.close).toHaveBeenCalled());
   expect(replaced.close).toHaveBeenCalled();
   expect(kept.close).not.toHaveBeenCalled();
+});
+
+test("with push on, the worker is asked to report that it handles a dismiss", async () => {
+  await device([], true);
+  renderHook(() => useInboxNotifier());
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith({ type: "report-dismissable" }));
 });
 
 test("the test notification is never closed", async () => {

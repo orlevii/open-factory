@@ -3,6 +3,7 @@ import { schema } from "@open-factory/db";
 import {
   pushDeviceSchema,
   pushDevicesSchema,
+  pushDismissableBodySchema,
   pushKeySchema,
   pushSubscribeBodySchema,
   pushTestBodySchema,
@@ -104,6 +105,20 @@ export const pushRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  // The service worker says it handles a dismiss (an older one would show it as "New activity"). Always 204: a
+  // device that is not the caller's is left alone and indistinguishable.
+  app.post(
+    "/api/push/dismissable",
+    { schema: { body: pushDismissableBodySchema } },
+    async (req, reply) => {
+      await app.db
+        .update(subs)
+        .set({ dismissable: true })
+        .where(and(eq(subs.endpoint, req.body.endpoint), eq(subs.userId, userOf(req))));
+      return reply.code(204).send();
+    },
+  );
+
   // "Send a test": ignores window visibility and never touches last notified.
   app.post("/api/push/test", { schema: { body: pushTestBodySchema } }, async (req, reply) => {
     const [row] = await app.db
@@ -120,6 +135,7 @@ export const pushRoutes: FastifyPluginAsyncZod = async (app) => {
           body: "Test notification",
           tag: "test",
           key: "test",
+          newestId: "test",
           url: "/inbox",
           itemIds: [],
         },

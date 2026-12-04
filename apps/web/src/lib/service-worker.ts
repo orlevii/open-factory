@@ -14,6 +14,16 @@ export function serviceWorkerReady(): Promise<ServiceWorkerRegistration | undefi
   return navigator.serviceWorker.ready;
 }
 
+/**
+ * Asks the active worker to tell the server it handles a dismiss push (only such a worker is sent one). A worker
+ * from before dismisses ignores the message, so its device keeps getting none until it updates.
+ */
+export function askWorkerToReport(): void {
+  void serviceWorkerReady()
+    .then((reg) => reg?.active?.postMessage({ type: "report-dismissable" }))
+    .catch(() => {});
+}
+
 /** Subscribes to the worker's "open this url" messages (a notification click). Returns the unsubscribe. */
 export function onWorkerOpen(fn: (url: string) => void): () => void {
   if (!supported()) return () => {};

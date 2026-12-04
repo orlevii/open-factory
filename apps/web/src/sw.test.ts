@@ -9,6 +9,13 @@ type Listener = (event: unknown) => void;
 
 const ORIGIN = "https://f.example";
 
+type FakeNotification = { tag: string; data: unknown; close: () => void };
+
+/** A notification already on screen, as getNotifications returns it. */
+function shown(tag: string, data: Record<string, unknown> = {}): FakeNotification {
+  return { tag, data, close: vi.fn() };
+}
+
 type FakeClient = { url: string; focus: () => Promise<unknown>; postMessage: (m: unknown) => void };
 
 function fakeClient(url: string): FakeClient {
@@ -21,6 +28,8 @@ function loadWorker(
     existingCaches?: string[];
     network?: () => Promise<Response>;
     windows?: FakeClient[];
+    notifications?: FakeNotification[];
+    subscription?: { endpoint: string } | null;
   } = {},
 ) {
   const listeners = new Map<string, Listener>();
@@ -52,7 +61,11 @@ function loadWorker(
     clients: { claim, matchAll, openWindow },
     skipWaiting,
     location: { origin: ORIGIN },
-    registration: { showNotification },
+    registration: {
+      showNotification,
+      getNotifications: vi.fn(async () => opts.notifications ?? []),
+      pushManager: { getSubscription: vi.fn(async () => opts.subscription ?? null) },
+    },
     fetch: vi.fn(network),
   };
   const context = createContext({ self: scope, caches, fetch: scope.fetch, Response });
@@ -83,6 +96,13 @@ function loadWorker(
     await pending;
   }
 
+  /** Dispatches a message from a page and resolves its waitUntil. */
+  async function message(data: unknown) {
+    let pending: Promise<unknown> = Promise.resolve();
+    listeners.get("message")?.({ data, waitUntil: (p: Promise<unknown>) => (pending = p) });
+    await pending;
+  }
+
   /** Dispatches a notification click and resolves its waitUntil. */
   async function click(data: unknown) {
     let pending: Promise<unknown> = Promise.resolve();
@@ -99,6 +119,7 @@ function loadWorker(
     lifecycle,
     navigate,
     push,
+    message,
     click,
     stores,
     skipWaiting,
@@ -176,8 +197,9 @@ describe("service worker", () => {
     const payload = {
       title: "CTO",
       body: "3 new messages",
-      tag: "chat:cto",
+      tag: "chat:cto:m1",
       key: "chat:cto",
+      newestId: "m3",
       url: "/agents/cto/chat?message=m1",
       itemIds: ["i1", "i2"],
     };
@@ -190,10 +212,15 @@ describe("service worker", () => {
       expect(title).toBe("CTO");
       expect(options).toEqual({
         body: "3 new messages",
-        tag: "chat:cto",
+        tag: "chat:cto:m1",
         icon: "/icons/icon-192.png",
         badge: "/icons/badge-96.png",
-        data: { url: payload.url, key: payload.key, itemIds: payload.itemIds },
+        data: {
+          url: payload.url,
+          key: payload.key,
+          newestId: "m3",
+          itemIds: payload.itemIds,
+        },
       });
       for (const absent of ["renotify", "requireInteraction", "actions", "image"])
         expect(Object.keys(options as object)).not.toContain(absent);
@@ -232,12 +259,85 @@ describe("service worker", () => {
       expect(options).toMatchObject({ data: { url: "/" } });
     });
 
+    test("a push closes the same burst's notifications with an older tag, and nothing else", async () => {
+      const older = shown("chat:cto:m0", { key: "chat:cto" });
+      const same = shown("chat:cto:m1", { key: "chat:cto" });
+      const other = shown("chat:bob:m9", { key: "chat:bob" });
+      const test = shown("test", { key: "test" });
+      const worker = loadWorker({ notifications: [older, same, other, test] });
+      await worker.push(JSON.stringify(payload));
+      expect(worker.showNotification).toHaveBeenCalledTimes(1);
+      expect(older.close).toHaveBeenCalled();
+      for (const kept of [same, other, test]) expect(kept.close).not.toHaveBeenCalled();
+    });
+
     test("a failing showNotification is retried with the plain fallback", async () => {
       const worker = loadWorker();
       worker.showNotification.mockRejectedValueOnce(new Error("bad options"));
       await worker.push(JSON.stringify(payload));
       expect(worker.showNotification).toHaveBeenCalledTimes(2);
       expect(worker.showNotification.mock.calls[1]?.[0]).toBe("Open Factory");
+    });
+  });
+
+  describe("dismiss", () => {
+    const reported = (fetch: ReturnType<typeof vi.fn>) =>
+      fetch.mock.calls.filter(([url]) => url === "/api/push/dismissable");
+
+    test("activating, or the app asking, reports that this worker handles a dismiss, for its subscription", async () => {
+      const worker = loadWorker({
+        subscription: { endpoint: "https://fcm.googleapis.com/x" },
+        network: async () => new Response(null, { status: 204 }),
+      });
+      await worker.lifecycle("activate");
+      await worker.message({ type: "report-dismissable" });
+      await worker.message({ type: "something else" });
+      const calls = reported(worker.fetch);
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.[1]).toMatchObject({
+        method: "POST",
+        credentials: "same-origin",
+        body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/x" }),
+      });
+    });
+
+    test("with no subscription nothing is reported, and a failed report does not fail activation", async () => {
+      const none = loadWorker();
+      await none.lifecycle("activate");
+      expect(reported(none.fetch)).toEqual([]);
+      const failing = loadWorker({ subscription: { endpoint: "https://fcm.googleapis.com/x" } });
+      await failing.lifecycle("activate"); // the network rejects
+      expect(failing.claim).toHaveBeenCalled();
+    });
+
+    const dismiss = (tags: unknown) => JSON.stringify({ type: "dismiss", tags });
+
+    test("a dismiss closes the notifications it names, still showing that newest id, and shows nothing", async () => {
+      const named = shown("chat:cto:m1", { key: "chat:cto", newestId: "m3" });
+      const newer = shown("task:T-1:i1", { key: "task:T-1", newestId: "i7" }); // grew since: kept
+      const legacy = shown("error:ada:i2", { key: "error:ada" }); // shown before newestId existed
+      const other = shown("chat:bob:m9", { key: "chat:bob", newestId: "m9" });
+      const worker = loadWorker({ notifications: [named, newer, legacy, other] });
+      await worker.push(
+        dismiss([
+          ["chat:cto:m1", "m3"],
+          ["task:T-1:i1", "i5"],
+          ["error:ada:i2", "i2"],
+        ]),
+      );
+      expect(named.close).toHaveBeenCalled();
+      expect(legacy.close).toHaveBeenCalled();
+      expect(newer.close).not.toHaveBeenCalled();
+      expect(other.close).not.toHaveBeenCalled();
+      expect(worker.showNotification).not.toHaveBeenCalled();
+    });
+
+    test("a dismiss that matches nothing, or is malformed, shows nothing", async () => {
+      const worker = loadWorker({ notifications: [shown("chat:bob:m9", { key: "chat:bob" })] });
+      await worker.push(dismiss([["chat:cto:m1", "m3"]]));
+      await worker.push(dismiss("nope"));
+      await worker.push(dismiss([[1, 2], "x", null]));
+      expect(worker.showNotification).not.toHaveBeenCalled();
     });
   });
 

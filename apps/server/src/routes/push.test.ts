@@ -72,6 +72,7 @@ test.each([
   ["GET", "/api/push/subscriptions"],
   ["DELETE", "/api/push/subscriptions/x"],
   ["POST", "/api/push/test"],
+  ["POST", "/api/push/dismissable"],
 ] as const)(
   "every push route answers 401 without a session and to an agent token: %s %s",
   async (method, url) => {
@@ -217,9 +218,11 @@ test("Send a test pushes the test copy even while a window is visible and leaves
         body: "Test notification",
         tag: "test",
         key: "test",
+        newestId: "test",
         url: "/inbox",
         itemIds: [],
       },
+      options: {},
     },
   ]);
   expect((await rows())[0]?.lastNotifiedAt).toBeNull();
@@ -271,4 +274,19 @@ test("what was unread before subscribing is never pushed to the new device, even
   expect(sender.sent).toEqual([]);
   await say("after subscribing");
   expect(sender.sent).toHaveLength(1);
+});
+
+test("a service worker marks its own subscription dismissable; another user's endpoint is left alone, with the same answer", async () => {
+  await subscribe();
+  expect((await rows())[0]?.dismissable).toBe(false);
+  const sam = await signUp(h.app, { handle: "sam" });
+  const other = await call("POST", "/api/push/dismissable", { endpoint: EP }, sam.cookie);
+  expect(other.statusCode).toBe(204);
+  expect((await rows())[0]?.dismissable).toBe(false);
+  const mine = await call("POST", "/api/push/dismissable", { endpoint: EP });
+  expect(mine.statusCode).toBe(204);
+  expect((await rows())[0]?.dismissable).toBe(true);
+  const again = await subscribe(); // a re-subscribe of the same browser keeps it
+  expect(again.statusCode).toBe(201);
+  expect((await rows())[0]?.dismissable).toBe(true);
 });

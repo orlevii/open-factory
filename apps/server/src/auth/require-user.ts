@@ -13,6 +13,8 @@ export interface RequestUser {
 declare module "fastify" {
   interface FastifyRequest {
     user?: RequestUser;
+    /** The login session `getUser` found (a push subscription belongs to one); kept off `user`, which routes return. */
+    sessionId?: string;
   }
 }
 
@@ -32,6 +34,7 @@ export async function getUser(request: FastifyRequest): Promise<RequestUser | nu
   if (u.disabledAt) return null;
   const principal = await principalById(request.server.db, u.id);
   if (!principal) return null;
+  request.sessionId = session.session.id;
   return { id: u.id, email: u.email, name: u.name, handle: principal.handle, ref: principal.ref };
 }
 

@@ -54,3 +54,14 @@ test("two windows of one user count separately; another user's never count", () 
   expect(presence.visibleViews("u2")).toEqual([chatA]);
   expect(presence.visibleViews("nobody")).toEqual([]);
 });
+
+test("visible sessions are the devices with a fresh visible window, whatever it shows", () => {
+  const { clock, presence } = make();
+  presence.set("u1", "w1", true, null, "laptop");
+  presence.set("u1", "w2", false, chatA, "phone");
+  presence.set("u1", "w3", true, chatA); // no session known
+  presence.set("u2", "w4", true, chatA, "other-user");
+  expect([...presence.visibleSessions("u1")]).toEqual(["laptop"]);
+  clock.t += VISIBLE_TTL_MS;
+  expect([...presence.visibleSessions("u1")]).toEqual([]);
+});

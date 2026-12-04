@@ -31,6 +31,7 @@ export async function wsRoutes(app: FastifyInstance) {
   app.get("/api/ws", { websocket: true, preValidation: checkUpgrade(app) }, (socket, request) => {
     const userId = request.user?.id;
     if (!userId) return socket.close(1008, "unauthorized");
+    const sessionId = request.sessionId;
     // Bus listeners can fire after the socket closed.
     const send = (m: ServerMessage) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(m));
@@ -153,7 +154,7 @@ export async function wsRoutes(app: FastifyInstance) {
       const m = parsed.data;
       if (m.type === "ping") return send({ type: "pong" });
       if (m.type === "visibility")
-        return app.presence.set(userId, socketId, m.visible, viewOf(m.view));
+        return app.presence.set(userId, socketId, m.visible, viewOf(m.view), sessionId);
       // The canonical (lowercase) ref keys every map and appears in every frame sent back.
       const agent = normaliseRef(m.agent);
       if (!agent) {

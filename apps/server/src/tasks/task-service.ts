@@ -15,6 +15,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec, PendingRow, Tx } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
+import { withDeadlockRetry } from "../db-errors.ts";
 import { type GuardResult, type LoopGuard, loopNotes, pairOf } from "../messaging/loop-guard.ts";
 import type { Router } from "../messaging/router.ts";
 import { resolveArg } from "../principals/principal-args.ts";
@@ -65,25 +66,7 @@ const MAX_MENTIONS = 50;
 
 export const CONFLICT_SENTENCE = "The task changed while you were editing it; try again.";
 
-const isDeadlock = (err: unknown): boolean => {
-  const e = err as { code?: string; cause?: { code?: string } } | null;
-  return e?.code === "40P01" || e?.cause?.code === "40P01";
-};
-
-/** Spec §13.1: every task transaction is retried once from step 1 on a deadlock; a second one is a plain sentence. */
-export async function withDeadlockRetry<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (err) {
-    if (!isDeadlock(err)) throw err;
-  }
-  try {
-    return await fn();
-  } catch (err) {
-    if (isDeadlock(err)) throw new TaskError("task_conflict", CONFLICT_SENTENCE, 409);
-    throw err;
-  }
-}
+const taskConflict = () => new TaskError("task_conflict", CONFLICT_SENTENCE, 409);
 
 type Input = {
   title?: string;
@@ -162,8 +145,9 @@ export class TaskService {
 
   private async run(actor: Actor, key: string | null, input: Input): Promise<ChangeResult> {
     const warnings: string[] = [];
-    const out = await withDeadlockRetry(() =>
-      this.d.db.transaction((tx) => this.procedure(tx, actor, key, input, warnings)),
+    const out = await withDeadlockRetry(
+      () => this.d.db.transaction((tx) => this.procedure(tx, actor, key, input, warnings)),
+      taskConflict,
     );
     const notes = await this.finish(
       out,
@@ -215,10 +199,12 @@ export class TaskService {
     const parsed = taskCommentBodySchema.safeParse({ body });
     if (!parsed.success) throw validation(parsed.error);
     const warnings: string[] = [];
-    const out = await withDeadlockRetry(() =>
-      this.d.db.transaction((tx) =>
-        this.commentProcedure(tx, actor, key, parsed.data.body, warnings),
-      ),
+    const out = await withDeadlockRetry(
+      () =>
+        this.d.db.transaction((tx) =>
+          this.commentProcedure(tx, actor, key, parsed.data.body, warnings),
+        ),
+      taskConflict,
     );
     const notes = await this.finish(
       out,

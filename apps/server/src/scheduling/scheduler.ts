@@ -4,6 +4,7 @@ import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
+import { isDeadlock } from "../db-errors.ts";
 import { type GuardResult, type LoopGuard, pairOf } from "../messaging/loop-guard.ts";
 import { principalById } from "../principals/principal-store.ts";
 import { backoffMs, DUE_BATCH, LATE_MS, TICK_MAX_MS, TICK_MIN_MS } from "./limits.ts";
@@ -54,12 +55,6 @@ export function planFiring(row: ScheduleRow, now: Date): Firing {
     next: nextRun(row.cron, row.timezone, now),
   };
 }
-
-// Only 40P01: 40001 (serialization failure) can't happen at READ COMMITTED, the isolation every transaction here uses.
-const isDeadlock = (err: unknown): boolean => {
-  const e = err as { code?: string; cause?: { code?: string } } | null;
-  return e?.code === "40P01" || e?.cause?.code === "40P01";
-};
 
 type Outcome = { progress: boolean; handoff?: string; guard?: GuardResult };
 

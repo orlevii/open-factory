@@ -977,7 +977,6 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
   - The stream never resizes; the content pans locally above the keyboard.
   - Measured on real devices in PR 5.
 - **T21 (3): the proxy password follows the existing secrets model:** the factory never hands it to the agent, but an agent that can edit its own secrets mapping could map it. Documented, and the general fix is filed as its own issue.
-- **T24 (3): relay status codes:** 423 Locked for the cut, 504 while starting or downloading, 502 when the browser can't start; one instructions line each.
 - **T25 (3): a secret rotated to a bad value** fails the next start (502, a notice, a config issue); one value rule shared by the save check and the start.
 - **T19 (3): the agent-browser check never fails a start;** missing or a different version leaves a passive notice with the install hint.
 

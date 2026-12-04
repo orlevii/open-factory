@@ -237,16 +237,16 @@ export class PushService {
     }
     const inUse = this.d.presence.visibleSessions(userId);
     for (const { sub, tags } of bySub.values()) {
-      const markDismissed = () =>
+      const markDismissed = (done: string[]) =>
         db
           .update(dl)
           .set({ dismissedAt: at })
-          .where(and(eq(dl.subscriptionId, sub.id), inArray(dl.tag, tags)));
+          .where(and(eq(dl.subscriptionId, sub.id), inArray(dl.tag, done)));
       // Never dismissed here, so marked done: an Apple device or an older worker never gets one, and a device in use
       // closes its own notifications when the inbox changes.
       const skip = !sub.dismissable || isApple(sub.endpoint) || inUse.has(sub.sessionId);
       if (skip || !sub.p256dh || !sub.auth) {
-        await markDismissed();
+        await markDismissed(tags);
         continue;
       }
       // The due tags, and what was dismissed on this device in the last day except bursts live again (an Undo):
@@ -264,12 +264,18 @@ export class PushService {
         )
         .orderBy(desc(dl.dismissedAt), desc(dl.sentAt));
       const target = { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth };
-      const sent = await this.deliver(sub.id, target, dismissOf(carried, new Set(tags)), {
+      const payload = dismissOf(carried, new Set(tags));
+      const sent = await this.deliver(sub.id, target, payload, {
         urgency: "high",
         topic: "dismiss",
       });
       // A refused or failed send stays due: the next flush (the next read, or a restart) sends it again.
-      if (sent) await markDismissed();
+      if (!sent) continue;
+      // Only what the payload carried is done; due tags past its size limit go in another flush.
+      const carriedTags = new Set(payload.tags.map(([t]) => t));
+      const done = tags.filter((t) => carriedTags.has(t));
+      if (done.length > 0) await markDismissed(done);
+      if (done.length > 0 && done.length < tags.length) this.armDismiss(userId);
     }
   }
 

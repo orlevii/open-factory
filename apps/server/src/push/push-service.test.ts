@@ -690,7 +690,6 @@ describe("dismissing on other devices", () => {
       await h.app.push.flushDismisses(or.id);
     }
     expect(dismissesTo(PHONE)).toHaveLength(8);
-    expect(await undismissed()).toEqual([]);
   });
 
   test("a 410 on a dismiss removes the subscription", async () => {
@@ -720,6 +719,33 @@ describe("dismissing on other devices", () => {
     await readChat();
     await h.app.push.flushDismisses(or.id);
     expect(sender.dismissed).toEqual([]);
+  });
+
+  test("due tags past the 3 KB payload stay due and go in the next flush", async () => {
+    await device(or.id, PHONE);
+    const [sub] = await h.db
+      .select()
+      .from(schema.pushSubscriptions)
+      .where(eq(schema.pushSubscriptions.endpoint, PHONE));
+    await h.db.insert(schema.pushDeliveries).values(
+      Array.from({ length: 80 }, (_, i) => ({
+        subscriptionId: sub?.id as string,
+        tag: `chat:${"r".repeat(40)}:${String(i).padStart(36, "0")}`,
+        key: `chat:gone-${i}`, // no burst row: gone
+        newestId: "n".repeat(36),
+        sentAt: new Date(Date.now() - 3_600_000),
+      })),
+    );
+    await h.app.push.flushDismisses(or.id);
+    const first = new Set(dismissesTo(PHONE)[0]?.payload.tags.map(([t]) => t));
+    expect(first.size).toBeLessThan(80);
+    expect((await undismissed()).every((t) => !first.has(t))).toBe(true);
+    expect(await undismissed()).toHaveLength(80 - first.size);
+    for (let i = 0; i < 5 && (await undismissed()).length > 0; i++)
+      await h.app.push.flushDismisses(or.id);
+    expect(await undismissed()).toEqual([]);
+    const sentTags = new Set(dismissesTo(PHONE).flatMap((d) => d.payload.tags.map(([t]) => t)));
+    expect(sentTags.size).toBe(80);
   });
 
   test("a refused or failed dismiss leaves its notification due, and the next flush sends it", async () => {

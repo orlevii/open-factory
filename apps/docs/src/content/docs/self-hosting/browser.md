@@ -2,7 +2,9 @@
 title: Built-in browser
 ---
 
-The factory can run a real Chromium for each agent, in its own container. The agent drives it with `agent-browser`, and the factory keeps it up while the agent is awake, so cookies and sign-ins last across the agent's sleeps. The older [Viewports](../viewports/) page still covers bringing your own browser until that is removed.
+The factory can run a real Chromium for each agent, in its own container. The agent drives it with `agent-browser`, and the factory keeps it up while the agent is awake, so cookies and sign-ins last across the agent's sleeps.
+
+Removed: `register_viewport` and bring-your-own browsers (the agent-browser stream relay and the `base:browser` image). Agents that used Camoufox must log in again.
 
 ## Turn it on
 
@@ -23,6 +25,25 @@ If a command fails, the agent is told what it means: 504 means the browser is st
 - If the browser has to be force-stopped (the factory falls back to `docker stop` when the graceful close doesn't finish), tabs and cookies are not restored: the next start opens one empty tab and anything not yet written to disk is lost.
 - When the factory shuts down, awake browsers are closed gracefully, except the browser of an agent with an open handoff request: it stays running across the restart.
 - Terminating or archiving an agent removes its browser container. A browser container whose agent this factory doesn't know is left alone; remove it with `docker rm -f open-factory-browser-<ref>`.
+
+## Watch and take over
+
+Open the agent's page and switch to the Browser view. Everyone signed in can watch. The view is read-only until someone takes over. Watching never starts a sleeping browser; Take over does.
+
+- **Take over** pauses the agent: its open turn is interrupted and anything sent to it is held. You then drive the browser with mouse and keyboard.
+- **Stop and take over** appears when the agent has background tasks running. Takeover is refused while they run. This button stops them, and they can't be restarted. The agent is told you stopped them.
+- Everyone watching sees whatever the page shows while you type, so a password you type is hidden only if the page masks it.
+- **Hand back** ends the takeover. You can add a note ("logged in"), which the agent reads when it wakes. Held messages follow it.
+- The takeover also ends by itself after 10 minutes without input, or when the driver's connection has been gone for 2 minutes. The agent is told which.
+- If the factory restarts during a takeover, the takeover ends and the agent is told.
+
+## Handoffs
+
+An agent that needs a person at its browser calls `request_handoff` and ends its turn. It needs the Browser setting on; otherwise it is told to ask a person to turn it on. The request goes to the person it names, or by default to the first person up its reporting line, as an Inbox item, and is resolved on hand back. Cancelling a takeover leaves the request open. An agent has one open request at a time: a new one replaces the old, whose Inbox item is marked read. While a request is open the agent doesn't hibernate, and Stop crons waits for the hand-back.
+
+## Crons while paused
+
+A session cron that fires while a person has the browser is skipped, not replayed. So is any other turn the factory didn't start, such as a background task finishing. When the agent wakes, its notice lists what it skipped, so it can catch up. Messages, wakes, scheduled messages and task messages are not skipped. They are held and delivered after the notice.
 
 ## Proxy
 
@@ -75,4 +96,10 @@ Both runtimes need Docker on the factory's computer for the browser container. A
 - **The browser reaches your LAN**, like any desktop browser on this computer.
 - **The browser can be detected as automated** by sites that look for agent-browser's `Runtime.enable` trace. Cloudflare's managed checkbox fails with agent-browser's own click, so the agent asks for a handoff and a person clicks it. CreepJS rates the container 44% "like-headless" because it has no GPU. This is accepted.
 - **A proxy carries browser traffic only.** The agent's own traffic isn't proxied. The proxy password is a factory secret, and like every secret, an agent allowed to edit its own secrets mapping could map it ([#299](https://github.com/orlevii/open-factory/issues/299)).
+- **Anything the agent prepared before a takeover** is not stopped by it, for example a page script it injected, or a local process it detached on a local runtime.
 - **Memory:** about 580 MB per awake browser, with no cap.
+
+## Security
+
+- Only signed-in people reach the Browser view, through the same auth as the app's WebSocket. Agents can't connect to it.
+- Typed input is never logged or stored. It is not in events, log lines or queues.

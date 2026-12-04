@@ -444,6 +444,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     ...(Object.values(deps.harnesses ?? {}).some((o) => o?.driver) ? {} : { journal }),
     harnesses,
   });
+  // Browser spec §4.1: `live.browser` follows the manager's state on the agent's status frame.
+  browsers.onChange((id) => runtimes.byId(id)?.publishStatus());
   settings.onChange((prev, next) => {
     if (
       prev.warmWindowMinutes !== next.warmWindowMinutes ||
@@ -811,11 +813,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(async (sockets) => {
     await sockets.register(websocket, { options: { maxPayload: MAX_FRAME_BYTES } });
     await sockets.register(wsRoutes);
-    await sockets.register(viewportRoutes, {
-      viewports,
-      docker,
-      ...(deps.viewportStatusTimeoutMs ? { statusTimeoutMs: deps.viewportStatusTimeoutMs } : {}),
-    });
+    await sockets.register(viewportRoutes, { browsers });
   });
   await app.register(agentsRoutes, { harnesses });
   await app.register(credentialsRoutes);

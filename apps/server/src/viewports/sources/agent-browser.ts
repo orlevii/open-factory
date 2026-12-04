@@ -1,9 +1,4 @@
-import {
-  VIEWPORT_TITLE_MAX,
-  VIEWPORT_URL_MAX,
-  type ViewportInput,
-  type ViewportServerMessage,
-} from "@open-factory/shared";
+import { VIEWPORT_TITLE_MAX, VIEWPORT_URL_MAX, type ViewportInput } from "@open-factory/shared";
 import type { ViewportSource } from "./types.ts";
 
 const MOUSE_EVENT = {
@@ -34,7 +29,7 @@ export const agentBrowserSource: ViewportSource = {
   kind: "agent-browser",
   path: ({ maxFps }) => `/?pacing=ack&maxFps=${maxFps}`,
 
-  fromUpstream(raw: unknown): ViewportServerMessage[] {
+  fromUpstream(raw: unknown): unknown[] {
     if (!isRecord(raw)) return [];
     switch (raw.type) {
       case "frame": {

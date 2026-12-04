@@ -56,7 +56,9 @@ export type BrowserChange = { state: BrowserState; pulling?: true; reason?: Unsu
 export type BrowserPort = Pick<
   BrowserManager,
   "reevaluate" | "remove" | "sleep" | "cut" | "restore"
->;
+> &
+  /** The status frame's `live.browser` (spec §4.1). */
+  Partial<Pick<BrowserManager, "state">>;
 /** Why a start failed on the agent's proxy (spec §10): the agent gets a `browser_start_failed` notice naming it. */
 export type BrowserStartProblem = "proxy_password_refused" | "proxy_secret_missing";
 

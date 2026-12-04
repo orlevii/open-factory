@@ -623,11 +623,7 @@ export class AgentRuntimes {
       crons: [],
       cronZone: cronZoneOf(row.runtime === "docker" ? "docker" : "local"),
       stopCronsPending: false,
-      // The browser the agent shares outlives its runtime (a hibernate, a boot): its Browser view stays open. A takeover
-      // always has a loaded runtime, so an unloaded one has none.
-      ...(row.viewportKind === "agent-browser" && !row.terminatedAt && !row.archivedAt
-        ? { viewport: { kind: "agent-browser" as const } }
-        : {}),
+      // `live.browser` of an unloaded agent needs its Browser setting read: left out here (Task 4.5's live state).
       ...stuck,
     };
   }

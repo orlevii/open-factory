@@ -47,6 +47,7 @@ import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/
 import {
   type BrowserPort,
   type BrowserStartProblem,
+  type BrowserState,
   browserErrorCode,
 } from "../browser/manager.ts";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
@@ -653,8 +654,6 @@ export class AgentRuntime {
   private hold: ReturnType<typeof setTimeout> | undefined;
   /** Spec §5.1: a human holds the agent's browser (in memory only). Every write and wake is held while it is set. */
   private takeover: TakeoverState | undefined;
-  /** Viewport spec §3.3: whether the agent shares a browser (the port stays in the DB); loaded with the row. */
-  private viewport: { kind: "agent-browser" } | null;
   /**
    * Viewport spec §5.1, §6 (D38): the agent's open handoff request, from its `handoff_requests` row: read at `init()`
    * and kept by the handoff service (`handoffChanged`) after each commit, so a restart keeps the pin. It counts as busy.
@@ -822,7 +821,6 @@ export class AgentRuntime {
     this.archived = Boolean(d.agent.archivedAt);
     this.terminated = Boolean(d.agent.terminatedAt);
     this.terminationCommitted = this.terminated;
-    this.viewport = d.agent.viewportKind === "agent-browser" ? { kind: "agent-browser" } : null;
     this.slots = d.slots;
   }
 
@@ -1584,7 +1582,6 @@ export class AgentRuntime {
    * show as unreachable). A failed write is logged and never holds the stop.
    */
   private async clearViewportForEnd() {
-    this.viewport = null;
     try {
       await this.d.viewports?.clear(this.agent.id);
     } catch (err) {
@@ -1610,7 +1607,6 @@ export class AgentRuntime {
    */
   viewportChanged(v: { kind: "agent-browser" }): Promise<void> {
     return this.run(async () => {
-      this.viewport = { kind: v.kind };
       await this.append(this.openTurnId, { type: "viewport_registered", kind: v.kind });
       this.publishStatus();
     });
@@ -3051,7 +3047,7 @@ export class AgentRuntime {
     turnStartedAt?: string;
     compacting?: boolean;
     takeover?: TakeoverLive;
-    viewport?: { kind: "agent-browser" };
+    browser?: { state: Exclude<BrowserState, "off"> } | null;
     handoff?: HandoffLive;
   } {
     const pause = this.slots.pauseOf(this.agent.id);
@@ -3069,7 +3065,7 @@ export class AgentRuntime {
             },
           }
         : {}),
-      ...(this.viewport ? { viewport: this.viewport } : {}),
+      ...this.browserLive(),
       ...(this.openHandoff
         ? {
             handoff: {
@@ -3195,6 +3191,18 @@ export class AgentRuntime {
       !this.attempting &&
       (!this.hasDeliverable() || this.credentialPaused())
     );
+  }
+
+  /**
+   * Browser spec §4.1: `live.browser` is the manager's state, or null with the setting off and for an ended agent (the
+   * Browser view closes on null). Absent without a browser port.
+   */
+  private browserLive(): { browser?: { state: Exclude<BrowserState, "off"> } | null } {
+    const state = this.d.browser?.state?.(this.agent.id);
+    if (state === undefined) return {};
+    if (this.terminated || this.archived || this.browserLastOn === false || state === "off")
+      return { browser: null };
+    return { browser: { state } };
   }
 
   statusFrame(): AgentStatusFrame {

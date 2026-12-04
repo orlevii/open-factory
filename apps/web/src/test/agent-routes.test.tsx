@@ -135,9 +135,12 @@ test("the Browser view is a route: its tab title names it and the sidebar row st
   );
 });
 
-test("the empty state reads <agent> doesn't have a browser and offers no Take over", async () => {
+test("the empty state reads <agent> doesn't have a browser, links to its configuration's Browser section and offers no Take over", async () => {
   renderApp(`/agents/${refFor("dev")}/browser`, alice);
   expect(await screen.findByText("Dev agent doesn't have a browser")).toBeInTheDocument();
+  expect(screen.getByText("Turn on the Browser setting in its configuration.")).toBeInTheDocument();
+  const open = screen.getByRole("link", { name: "Open configuration" });
+  expect(open).toHaveAttribute("href", `/agents/${refFor("dev")}/config?section=browser`);
   expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
 });
 

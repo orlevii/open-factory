@@ -642,3 +642,27 @@ describe("the end of access", () => {
     expect(await v.closed).toBe(1000);
   });
 });
+
+describe("live.browser", () => {
+  test("live.browser follows BrowserManager state changes and is null with the setting off", async () => {
+    const a = await agent();
+    await runtimeOf(t.app, a.handle); // only a loaded runtime publishes its status
+    const seen: unknown[] = [];
+    const off = t.app.bus.subscribeAll((f) => {
+      const m = f as { type?: string; agent?: string; browser?: unknown };
+      if (m.type === "agent_status" && m.agent === a.ref && "browser" in m) seen.push(m.browser);
+    });
+    try {
+      const last = () => seen.at(-1);
+      await t.app.browsers.ensureAwake(a.id, "takeover");
+      await expect.poll(last).toEqual({ state: "awake" });
+      expect(seen).toContainEqual({ state: "starting" });
+      await t.app.browsers.sleep(a.id, "hibernated");
+      await expect.poll(last).toEqual({ state: "sleeping" });
+      await setBrowser(a.ref, false);
+      await expect.poll(last).toBeNull();
+    } finally {
+      off();
+    }
+  });
+});

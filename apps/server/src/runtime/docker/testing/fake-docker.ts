@@ -196,11 +196,8 @@ export class FakeDockerClient implements DockerClient {
     const env = Object.fromEntries(
       o.env.map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]),
     );
-    // cmd = ["node", "-e", <script>, ...argv] (the viewport bridge): this Node runs it, on the host's loopback, which
-    // stands in for the container's. Otherwise cmd = ["sh", "-c", <wrapper>, claudeBin, ...args]: run the claude path
-    // with its argv, like the wrapper's exec.
-    const [bin, ...args] =
-      o.cmd[0] === "node" ? [process.execPath, ...o.cmd.slice(1)] : o.cmd.slice(3);
+    // cmd = ["sh", "-c", <wrapper>, claudeBin, ...args]: run the claude path with its argv, like the wrapper's exec.
+    const [bin, ...args] = o.cmd.slice(3);
     if (!bin) throw new Error("no claude path in the exec");
     const child = spawn(bin, args, { cwd: o.workdir, env, stdio: ["pipe", "pipe", "pipe"] });
     this.track(id, child);

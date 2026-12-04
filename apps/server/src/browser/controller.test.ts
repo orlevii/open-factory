@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { brandHeader, chromeMetadata } from "./brands.ts";
 import { CdpClient, FORBIDDEN_METHODS } from "./cdp-client.ts";
-import { BrowserController } from "./controller.ts";
+import { BrowserController, FETCH_PATTERNS } from "./controller.ts";
 import { type BrowserEndpoint, BrowserManager, type BrowserState } from "./manager.ts";
 import { createFakeCdpBrowser, type FakeCdpBrowser } from "./testing/fake-cdp.ts";
 
@@ -366,7 +366,7 @@ describe("BrowserController: the document request rewrite (spec §5.1, T5)", () 
   test("Fetch.enable patterns are Document at the Request stage only", async () => {
     const c = await BrowserController.attach(endpoint(), opts());
     try {
-      const enables = cdp.calls.filter((x) => x.method.startsWith("Fetch.enable"));
+      const enables = cdp.calls.filter((x) => x.method === "Fetch.enable");
       // Browser level (no session): every target's document requests, and nothing else.
       expect(enables).toEqual([
         {
@@ -376,6 +376,69 @@ describe("BrowserController: the document request rewrite (spec §5.1, T5)", () 
           },
         },
       ]);
+      expect(enables[0]?.params).toEqual({ patterns: FETCH_PATTERNS });
+      // Sent before the browser-level auto-attach: a target attached from then on has its first request paused.
+      const methods = cdp.calls.filter((x) => !x.sessionId).map((x) => x.method);
+      expect(methods.indexOf("Fetch.enable")).toBeGreaterThanOrEqual(0);
+      expect(methods.indexOf("Fetch.enable")).toBeLessThan(methods.indexOf("Target.setAutoAttach"));
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a rejected Fetch.continueRequest is logged at debug only and the next paused request is still continued", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      cdp.failNext("Fetch.continueRequest");
+      const refused = cdp.pauseRequest({ url: "https://example.com/a", headers: {} });
+      await vi.waitFor(() =>
+        expect(logCalls.filter((l) => l.level === "debug").map((l) => l.args[1])).toContain(
+          "browser request continue failed",
+        ),
+      );
+      expect(continued(refused)).toBeDefined();
+      const next = cdp.pauseRequest({
+        url: "https://example.com/b",
+        headers: { "sec-ch-ua": CHROMIUM_UA },
+      });
+      await vi.waitFor(() => expect(continued(next)).toBeDefined());
+      expect(continued(next)?.params).toEqual({
+        requestId: next,
+        headers: [{ name: "sec-ch-ua", value: CHROME_UA }],
+      });
+      // The URL stays out of the log.
+      expect(JSON.stringify(logCalls)).not.toContain("example.com");
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a malformed paused event never throws or hangs, and the next paused request is still continued", async () => {
+    const c = await BrowserController.attach(endpoint(), opts());
+    try {
+      for (const params of [
+        null,
+        "paused",
+        {},
+        { requestId: "m-1" },
+        { requestId: "m-2", request: null },
+        { requestId: "m-3", request: { headers: "not headers" } },
+        { requestId: "m-4", request: { headers: null } },
+      ])
+        cdp.pauseRaw(params);
+      const next = cdp.pauseRequest({
+        url: "https://example.com/",
+        headers: { "sec-ch-ua": CHROMIUM_UA },
+      });
+      await vi.waitFor(() => expect(continued(next)).toBeDefined());
+      expect(continued(next)?.params).toEqual({
+        requestId: next,
+        headers: [{ name: "sec-ch-ua", value: CHROME_UA }],
+      });
+      // Each one with an id was continued untouched rather than left paused.
+      for (const id of ["m-1", "m-2", "m-3", "m-4"])
+        expect(continued(id)?.params).toEqual({ requestId: id });
+      await c.cdp.send("Browser.getVersion");
     } finally {
       c.dispose();
     }

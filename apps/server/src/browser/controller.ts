@@ -11,7 +11,9 @@ const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: t
  * Browser level, every target: a document request (a navigation, an iframe) pauses before it leaves, so its brand
  * headers can be fixed (§5.1, T5). Subresources aren't paused: they leave after the override has landed.
  */
-const FETCH_PATTERNS = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }];
+export const FETCH_PATTERNS = [
+  { urlPattern: "*", resourceType: "Document", requestStage: "Request" },
+];
 /** Targets without `Emulation`: their override goes through `Network`. */
 const WORKER_TYPES = new Set(["worker", "shared_worker", "service_worker"]);
 

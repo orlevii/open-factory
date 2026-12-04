@@ -51,6 +51,8 @@ export type FakeCdpBrowser = {
     request: { url: string; headers: Record<string, string> },
     resourceType?: string,
   ): string;
+  /** Sends `Fetch.requestPaused` with `params` as they are (a malformed event) to every connection that enabled Fetch. */
+  pauseRaw(params: unknown): void;
   /** Runs when `Browser.close` arrives (the harness makes its container exit). */
   onBrowserClose(fn: () => void): void;
   /** Drops every browser WebSocket without a close frame's reason (a crash). */
@@ -338,6 +340,9 @@ export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
           },
         });
       return requestId;
+    },
+    pauseRaw: (params) => {
+      for (const ws of fetching) send(ws, { method: "Fetch.requestPaused", params });
     },
     onBrowserClose: (fn) => void closeHooks.push(fn),
     dropConnections: () => {

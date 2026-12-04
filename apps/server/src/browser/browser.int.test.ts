@@ -13,6 +13,7 @@ import { startAgentListener } from "../mcp/listener.ts";
 import { AgentTokens } from "../mcp/tokens.ts";
 import { dockerodeClient } from "../runtime/docker/client.ts";
 import { CdpClient } from "./cdp-client.ts";
+import { FETCH_PATTERNS } from "./controller.ts";
 import { type BrowserEndpoint, BrowserManager } from "./manager.ts";
 import { BrowserRelay } from "./relay.ts";
 import { BROWSER_NETWORK, browserContainerName, LABEL_BROWSER_OF } from "./spec.ts";
@@ -378,6 +379,8 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
       await ok(a, "open", `${origin}/opener`);
       await ok(a, "click", "#pop");
       await expectChromeEverywhere("popup");
+      // The rewritten popup document kept the Referer the click gave it.
+      expect((await seenFor("/brands/popup"))?.referer).toBe(`${origin}/opener`);
       // The click may have moved agent-browser to the popup: back to an opener first.
       await ok(a, "open", `${origin}/opener`);
       await ok(a, "click", "#pop2");
@@ -429,7 +432,6 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
           await loaded;
           return performance.now() - t0;
         };
-        const PATTERNS = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }];
         for (let i = 0; i < 5; i++) await navigate(); // warm up (with the rewrite on)
 
         // Alternating, so drift on a busy host lands on both sides alike.
@@ -439,7 +441,7 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
           withRewrite.push(await navigate());
           await ctl.cdp.send("Fetch.disable");
           without.push(await navigate());
-          await ctl.cdp.send("Fetch.enable", { patterns: PATTERNS });
+          await ctl.cdp.send("Fetch.enable", { patterns: FETCH_PATTERNS });
         }
         const median = (xs: number[]) => {
           const s = [...xs].sort((x, y) => x - y);

@@ -5,7 +5,11 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import type { BrowserConfig, ViewportServerMessage } from "@open-factory/shared";
+import {
+  type BrowserConfig,
+  droppedShortcut,
+  type ViewportServerMessage,
+} from "@open-factory/shared";
 import Docker from "dockerode";
 import Fastify from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -946,137 +950,281 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
     TEST_MS,
   );
 
-  test(
-    "§8.4 shortcuts (design N7): through Input.dispatchKeyEvent, ⌘T, ⌘W, ⌘N and F6 change neither the page targets nor the active tab; Ctrl+Tab, Ctrl+W, Ctrl+N and Ctrl+T act on Chromium's own UI (the client drops them)",
-    async () => {
-      let a = await newAgent();
-      let c = await awake(a);
-      let read = new PageRead({ cdp: c.cdp, clock: realClock, sessions: c.sessions });
-      /** A step that must answer: a hang is recorded with its name instead of the whole test's timeout. */
-      const bounded = <T>(what: string, p: Promise<T>, ms = 5000) =>
-        Promise.race([
-          p,
-          sleepMs(ms).then(() => {
-            throw new Error(`${what} did not answer within ${ms} ms`);
-          }),
-        ]);
-      const state = async () => {
-        const ps = await bounded("Target.getTargets", pagesOf(c));
-        const visible: string[] = [];
-        for (const p of ps)
-          if (
-            p.sessionId &&
-            (await bounded("visibility", read.visibility(p.sessionId)).catch(() => "unknown")) ===
-              "visible"
-          )
-            visible.push(p.targetId);
-        return { pages: ps.map((p) => p.targetId).sort(), visible };
-      };
-      /** Two pages, the first in front and focused: each shortcut starts from the same place. */
-      const baseline = async () => {
-        let ps = await pagesOf(c);
-        while (ps.length < 2) {
-          await c.cdp.send("Target.createTarget", { url: `${pages.base}/page/tab${ps.length}` });
-          ps = await pagesOf(c);
-        }
-        for (const p of ps.slice(2))
-          await c.cdp.send("Target.closeTarget", { targetId: p.targetId });
-        const base = await until(
-          async () => (await pagesOf(c)).find((p) => p.sessionId),
-          (p) => p !== undefined,
-        );
-        if (!base?.sessionId) throw new Error("no page session");
-        await c.cdp.send("Target.activateTarget", { targetId: base.targetId });
-        await bounded("click", click(c, base.sessionId, 5, 5)).catch(() => {});
-        const before = await until(state, (s) => s.pages.length === 2 && s.visible.length === 1);
-        return { base: { targetId: base.targetId, sessionId: base.sessionId }, before };
-      };
-
-      const META = { key: "Meta", code: "MetaLeft", bit: 4 };
-      const CTRL = { key: "Control", code: "ControlLeft", bit: 2 };
-      const SHORTCUTS: [string, typeof META | undefined, { key: string; code: string }][] = [
-        ["⌘T", META, { key: "t", code: "KeyT" }],
-        ["⌘W", META, { key: "w", code: "KeyW" }],
-        ["⌘N", META, { key: "n", code: "KeyN" }],
-        ["F6", undefined, { key: "F6", code: "F6" }],
-        // The ones that act last, each from a fresh baseline (one that acts can leave a dispatch unanswered).
-        ["Ctrl+Tab", CTRL, { key: "Tab", code: "Tab" }],
-        ["Ctrl+W", CTRL, { key: "w", code: "KeyW" }],
-        ["Ctrl+N", CTRL, { key: "n", code: "KeyN" }],
-        ["Ctrl+T", CTRL, { key: "t", code: "KeyT" }],
-      ];
-      const results: Record<
-        string,
-        { pages: boolean; active: boolean; hung?: string; inputAfter: boolean }
-      > = {};
-      for (const [name, mod, k] of SHORTCUTS) {
-        // Each from a fresh browser: one that acts can leave the tab's input waiting.
-        if (Object.keys(results).length > 0) {
-          await dropAgent(a);
-          agents.delete(a.id);
-          a = await newAgent();
-          c = await awake(a);
-          read = new PageRead({ cdp: c.cdp, clock: realClock, sessions: c.sessions });
-        }
-        const { base, before } = await baseline();
-        const bit = mod?.bit ?? 0;
-        const key = (event: "down" | "up", x: { key: string; code: string }, modifiers: number) =>
-          ({ type: "key", event, key: x.key, code: x.code, modifiers }) as const;
-        const seq = [
-          ...(mod ? [key("down", mod, bit)] : []),
-          key("down", k, bit),
-          key("up", k, bit),
-          ...(mod ? [key("up", mod, 0)] : []),
-        ];
-        let hung = "";
-        // As the view sends them: the driver's events through the same mapping, on the shown tab.
-        for (const e of seq)
-          for (const params of keyEvents(e))
-            await bounded(
-              "Input.dispatchKeyEvent",
-              c.cdp.send("Input.dispatchKeyEvent", params, base.sessionId),
-              3000,
-            ).catch((err: Error) => {
-              hung ||= `${params.type} ${params.key}: ${err.message}`;
-            });
-        await sleepMs(700);
-        const after = await state();
-        // Whether the first page still takes input afterwards (a plain key answers): recorded, not asserted (a tab
-        // sent to the back by the shortcut doesn't answer).
-        const fresh = (await pagesOf(c)).find((p) => p.sessionId);
-        const inputAfter = fresh?.sessionId
-          ? await bounded(
-              "a plain key",
-              c.cdp.send(
-                "Input.dispatchKeyEvent",
-                { type: "rawKeyDown", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16 },
-                fresh.sessionId,
-              ),
-              3000,
-            ).then(
-              () => true,
-              () => false,
-            )
-          : false;
-        results[name] = {
-          pages: after.pages.join() !== before.pages.join(),
-          active: after.visible.join() !== before.visible.join(),
-          ...(hung ? { hung } : {}),
-          inputAfter,
-        };
-        console.log(`[§8.4 shortcuts] ${name}: ${JSON.stringify(results[name])}`);
-      }
-      const acts = (n: string) => results[n]?.pages || results[n]?.active;
-      // Recorded in spec §8.4: the ones that act go into the client's DROPPED_SHORTCUTS (Task 4.8).
-      expect(SHORTCUTS.map(([n]) => n).filter(acts)).toEqual([
-        "Ctrl+Tab",
-        "Ctrl+W",
-        "Ctrl+N",
-        "Ctrl+T",
+  test("§8.4 shortcuts (design N7): through Input.dispatchKeyEvent, which chords act on Chromium's own UI; every one that does is in the server's drop list", async () => {
+    let a = await newAgent();
+    let c = await awake(a);
+    let read = new PageRead({ cdp: c.cdp, clock: realClock, sessions: c.sessions });
+    /** A step that must answer: a hang is recorded with its name instead of the whole test's timeout. */
+    const bounded = <T>(what: string, p: Promise<T>, ms = 5000) =>
+      Promise.race([
+        p,
+        sleepMs(ms).then(() => {
+          throw new Error(`${what} did not answer within ${ms} ms`);
+        }),
       ]);
-    },
-    TEST_MS,
-  );
+    /** What a shortcut could change: the page targets, the other targets, the tab in front, the window, the viewport. */
+    const state = async (base: { targetId: string; sessionId: string }) => {
+      const all = (
+        await bounded(
+          "Target.getTargets",
+          c.cdp.send<{ targetInfos: { targetId: string; type: string; url: string }[] }>(
+            "Target.getTargets",
+          ),
+        )
+      ).targetInfos;
+      const ps = all.filter((t) => t.type === "page");
+      const visible: string[] = [];
+      for (const p of ps) {
+        const sid = c.sessions.pageSession(p.targetId);
+        if (
+          sid &&
+          (await bounded("visibility", read.visibility(sid)).catch(() => "unknown")) === "visible"
+        )
+          visible.push(p.targetId);
+      }
+      const window = await bounded(
+        "Browser.getWindowForTarget",
+        c.cdp.send<{ bounds: object }>("Browser.getWindowForTarget", {
+          targetId: base.targetId,
+        }),
+        2000,
+      ).then(
+        (r) => JSON.stringify(r.bounds),
+        () => "gone",
+      );
+      const viewport = await bounded(
+        "Runtime.evaluate",
+        c.cdp.send<{ result: { value?: unknown } }>(
+          "Runtime.evaluate",
+          { expression: 'innerWidth + "x" + innerHeight', returnByValue: true },
+          base.sessionId,
+        ),
+        2000,
+      ).then(
+        (r) => String(r.result.value),
+        () => "no answer",
+      );
+      return {
+        pages: ps.map((p) => `${p.targetId} ${p.url.split(":")[0]}`).sort(),
+        others: all
+          .filter((t) => t.type !== "page")
+          .map((t) => `${t.type} ${t.url.split(":")[0]}`)
+          .sort(),
+        visible,
+        window,
+        viewport,
+      };
+    };
+    /** Two pages, the first in front and focused, and a tab closed before: each shortcut starts from the same place. */
+    const baseline = async () => {
+      let ps = await pagesOf(c);
+      while (ps.length < 2) {
+        await c.cdp.send("Target.createTarget", { url: `${pages.base}/page/tab${ps.length}` });
+        ps = await pagesOf(c);
+      }
+      for (const p of ps.slice(2)) await c.cdp.send("Target.closeTarget", { targetId: p.targetId });
+      // A closed tab for Ctrl+Shift+T to reopen.
+      const extra = await c.cdp.send<{ targetId: string }>("Target.createTarget", {
+        url: `${pages.base}/page/closed`,
+      });
+      await c.cdp.send("Target.closeTarget", { targetId: extra.targetId });
+      const base = await until(
+        async () => {
+          const ps = await pagesOf(c);
+          return ps.some((p) => p.targetId === extra.targetId)
+            ? undefined
+            : ps.find((p) => p.sessionId);
+        },
+        (p) => p !== undefined,
+      );
+      if (!base?.sessionId) throw new Error("no page session");
+      const b = { targetId: base.targetId, sessionId: base.sessionId };
+      await c.cdp.send("Target.activateTarget", { targetId: base.targetId });
+      await bounded("click", click(c, base.sessionId, 5, 5)).catch(() => {});
+      const before = await until(
+        () => state(b),
+        (s) => s.pages.length === 2 && s.visible.length === 1,
+      );
+      return { base: b, before };
+    };
+
+    type Key = { key: string; code: string };
+    const MOD: Record<string, Key & { bit: number }> = {
+      Ctrl: { key: "Control", code: "ControlLeft", bit: 2 },
+      Shift: { key: "Shift", code: "ShiftLeft", bit: 8 },
+      Alt: { key: "Alt", code: "AltLeft", bit: 1 },
+      "⌘": { key: "Meta", code: "MetaLeft", bit: 4 },
+    };
+    const letter = (l: string, shift: boolean): Key => ({
+      key: shift ? l : l.toLowerCase(),
+      code: `Key${l}`,
+    });
+    const named = (k: string): Key => ({ key: k, code: k });
+    /** "Ctrl+Shift+T" → its modifiers and key. */
+    const parse = (name: string) => {
+      const parts = name.split("+");
+      const last = parts.pop() as string;
+      const mods = parts.map((m) => MOD[m] as Key & { bit: number });
+      const shift = parts.includes("Shift");
+      const k = /^[A-Z]$/.test(last)
+        ? letter(last, shift)
+        : /^[0-9]$/.test(last)
+          ? { key: last, code: `Digit${last}` }
+          : named(last);
+      return { mods, k };
+    };
+    const SHORTCUTS = [
+      // Controls: editing chords, ⌘ (no accelerator on Linux) and plain keys.
+      "Ctrl+A",
+      "Ctrl+Z",
+      "Ctrl+Backspace",
+      "⌘T",
+      "⌘W",
+      "⌘N",
+      "F5",
+      "F6",
+      // Tabs and windows.
+      "Ctrl+Tab",
+      "Ctrl+Shift+Tab",
+      "Ctrl+PageDown",
+      "Ctrl+PageUp",
+      "Ctrl+1",
+      "Ctrl+9",
+      "Alt+1",
+      "Ctrl+W",
+      "Ctrl+F4",
+      "Ctrl+N",
+      "Ctrl+T",
+      "Ctrl+Shift+T",
+      "Ctrl+Shift+N",
+      "Ctrl+Shift+W",
+      "Ctrl+Shift+Q",
+      "Alt+F4",
+      // Dialogs, browser pages and the window's chrome.
+      "Ctrl+O",
+      "Ctrl+S",
+      "Ctrl+P",
+      "Ctrl+H",
+      "Ctrl+J",
+      "Ctrl+L",
+      "Ctrl+D",
+      "Ctrl+U",
+      "Ctrl+Shift+O",
+      "Ctrl+Shift+B",
+      "Ctrl+Shift+Delete",
+      "Ctrl+Shift+I",
+      "Ctrl+Shift+J",
+      "Shift+Escape",
+      "Alt+F",
+      "F10",
+      "F11",
+      "F12",
+    ].map((n) => n.replace(/^⌘/, "⌘+"));
+    type Result = {
+      changed: string[];
+      hung?: string;
+      inputAfter: boolean;
+    };
+    const results: Record<string, Result> = {};
+    /** What changed, before and after, per shortcut that changed something. */
+    const details: Record<string, object> = {};
+    let fresh = true;
+    for (const name of SHORTCUTS) {
+      // A fresh browser after one that acted or hung: it can leave the tab's input waiting.
+      if (!fresh) {
+        await dropAgent(a);
+        agents.delete(a.id);
+        a = await newAgent();
+        c = await awake(a);
+        read = new PageRead({ cdp: c.cdp, clock: realClock, sessions: c.sessions });
+      }
+      const { base, before } = await baseline();
+      const { mods, k } = parse(name);
+      const bits = mods.reduce((n, m) => n | m.bit, 0);
+      const key = (event: "down" | "up", x: Key, modifiers: number) =>
+        ({ type: "key", event, key: x.key, code: x.code, modifiers }) as const;
+      let held = 0;
+      const seq: ReturnType<typeof key>[] = [];
+      for (const m of mods) {
+        held |= m.bit;
+        seq.push(key("down", m, held));
+      }
+      seq.push(key("down", k, bits), key("up", k, bits));
+      for (const m of [...mods].reverse()) {
+        held &= ~m.bit;
+        seq.push(key("up", m, held));
+      }
+      let hung = "";
+      // As the view would send them unfiltered: the driver's events through the same mapping, on the shown tab.
+      for (const e of seq)
+        for (const params of keyEvents(e))
+          await bounded(
+            "Input.dispatchKeyEvent",
+            c.cdp.send("Input.dispatchKeyEvent", params, base.sessionId),
+            3000,
+          ).catch((err: Error) => {
+            hung ||= `${params.type} ${params.key}: ${err.message}`;
+          });
+      await sleepMs(700);
+      const after = await state(base).catch(() => undefined);
+      // Whether a page still takes input afterwards (a plain key answers).
+      const page = after ? (await pagesOf(c).catch(() => [])).find((p) => p.sessionId) : undefined;
+      const inputAfter = page?.sessionId
+        ? await bounded(
+            "a plain key",
+            c.cdp.send(
+              "Input.dispatchKeyEvent",
+              { type: "rawKeyDown", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16 },
+              page.sessionId,
+            ),
+            3000,
+          ).then(
+            () => true,
+            () => false,
+          )
+        : false;
+      const changed = after
+        ? (Object.keys(before) as (keyof typeof before)[]).filter(
+            (f) => JSON.stringify(after[f]) !== JSON.stringify(before[f]),
+          )
+        : ["browser"];
+      results[name] = { changed, ...(hung ? { hung } : {}), inputAfter };
+      fresh = changed.length === 0 && !hung && inputAfter;
+      if (changed.length)
+        details[name] = after
+          ? Object.fromEntries(
+              changed.map((f) => [
+                f,
+                [before[f as keyof typeof before], after[f as keyof typeof after]],
+              ]),
+            )
+          : { browser: "gone" };
+    }
+    const acts = (n: string) => {
+      const r = results[n];
+      return !!r && (r.changed.length > 0 || !!r.hung || !r.inputAfter);
+    };
+    const dropped = (n: string) => {
+      const { mods, k } = parse(n);
+      return (
+        droppedShortcut({ ...k, modifiers: mods.reduce((b, m) => b | m.bit, 0) }) !== undefined
+      );
+    };
+    // The measurement, for spec §8.4: written where FACTORY_BROWSER_SHORTCUTS_OUT says.
+    const out = process.env.FACTORY_BROWSER_SHORTCUTS_OUT;
+    if (out)
+      await writeFile(
+        out,
+        JSON.stringify({ acting: SHORTCUTS.filter(acts), results, details }, null, 1),
+      );
+    // Recorded in spec §8.4. Every chord that acts on Chromium's UI is in the server's drop list (and the client's).
+    expect(SHORTCUTS.filter((n) => acts(n) && !dropped(n))).toEqual([]);
+    // The controls pass and act on nothing.
+    for (const n of ["Ctrl+A", "Ctrl+Z", "Ctrl+Backspace", "⌘+T", "⌘+W", "⌘+N", "F5"]) {
+      expect(dropped(n)).toBe(false);
+      expect(acts(n)).toBe(false);
+    }
+  }, 900_000);
 
   test(
     "§16 item 4: frames arrive while watched and stop with no viewer; paste types into a test field; navigate loads a page",

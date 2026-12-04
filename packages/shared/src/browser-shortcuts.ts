@@ -72,7 +72,8 @@ export const DROPPED_SHORTCUTS: readonly DroppedShortcut[] = [
   chord("Shift", "Escape"),
   chord("Alt", "KeyF"),
   chord("", "F10"),
-  // The window's chrome: full screen, DevTools.
+  // The window's chrome: the toolbar's focus, full screen, DevTools.
+  chord("", "F6"),
   chord("", "F11"),
   chord("", "F12"),
   chord("Ctrl+Shift", "KeyI"),

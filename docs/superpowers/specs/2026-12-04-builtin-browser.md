@@ -579,11 +579,16 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
   - A row press activates the tab and closes the drawer; × closes the tab and keeps the drawer open.
 - **For a driver,** tapping the host turns the row into the URL field (16px, full width) with a ghost Cancel. Enter is Go (`enterkeyhint="go"`, `inputmode="url"`, autocapitalize, autocorrect and spellcheck off).
 
-**Shortcuts check** (design N7): PR 4 verifies that CDP-dispatched ⌘T, ⌘W, ⌘N, Ctrl+Tab and F6 can't act on Chromium's own UI (off-frame and invisible). If any can, the client drops it.
-- **Result (PR 4, `browser.int.test.ts`, Linux arm64, Debian bookworm Chromium; each shortcut from a fresh browser with two tabs, sent as the view sends it, modifier key events included):**
-  - ⌘T, ⌘W, ⌘N (Meta) and F6 change neither the page targets nor the active tab: on Linux Chromium ⌘ is no accelerator, and F6's focus move is invisible off-frame.
-  - **Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Tab act on Chromium's own UI**: a new tab, the tab closed, a new window, the next tab in front. The browser takes the accelerator, and the key's `Input.dispatchKeyEvent` may never be answered (Ctrl+T, Ctrl+W, Ctrl+Tab).
-  - So the client's `DROPPED_SHORTCUTS` (Task 4.8) holds Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Tab (Ctrl+Shift+Tab was not tested; it is the same accelerator family), whatever the client's OS: a Windows or Linux driver's Ctrl chords are the ones that reach Chromium's accelerators. Tabs are opened and closed through the tab row instead.
+**Shortcuts check** (design N7): PR 4 verifies which CDP-dispatched chords act on Chromium's own UI (off-frame and invisible) instead of the page. Those are dropped: on the **server**, in the view's key path (`droppedShortcut`), and on the client before they go up.
+- **Method (PR 4, `browser.int.test.ts`, Linux arm64, Debian bookworm Chromium):** each chord from a browser with two tabs (the first in front and focused, a tab closed before), sent as the view sends it (`keyEvents`, modifier key events included), with a fresh browser after any chord that acted. Watched: the page targets, the other targets (DevTools, browser UI), the tab in front, the window (bounds, full screen), the page's viewport size, a dispatch never answered, and whether the page still takes a key.
+- **Measured acting on Chromium's UI:**
+  - Tabs: Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageDown, Ctrl+PageUp, Ctrl+1, Alt+1 (another tab in front; the four Tab/Page chords' dispatch is never answered). Ctrl+W and Ctrl+F4 close the tab (never answered). Ctrl+T opens a tab (never answered).
+  - Windows: Ctrl+N and Ctrl+Shift+N open a window. Ctrl+Shift+W and Alt+F4 close the window, and with it the browser.
+  - Browser pages: Ctrl+P (print preview), Ctrl+H (history), Ctrl+J (downloads), Ctrl+U (view source), Ctrl+Shift+O (bookmarks), Ctrl+Shift+Delete (clear data) open a tab.
+  - The window's chrome: Ctrl+Shift+B shows the bookmarks bar (the page viewport shrinks 34 px), F11 goes full screen, F12, Ctrl+Shift+I and Ctrl+Shift+J open DevTools. F6 acted in one run of two (it moves focus into the toolbar).
+- **No change CDP can see, dropped by family:** Ctrl+9, Ctrl+Shift+T (a tab closed through CDP isn't reopened), Ctrl+Shift+Q (Chromium asks for a second press), Ctrl+O and Ctrl+S (a native file dialog is no target), Ctrl+L (the address bar's focus), Ctrl+D (the bookmark bubble), Shift+Esc (the task manager), Alt+F and F10 (the app menu), Ctrl+Shift+C (DevTools' inspect), Ctrl+Shift+PageUp/PageDown (tab moves), Ctrl/Alt+2..8 and the numpad digits.
+- **Pass, measured acting on nothing:** ⌘T, ⌘W, ⌘N (on Linux Chromium ⌘ is no accelerator), F5 (a page reload), Ctrl+A, Ctrl+Z, Ctrl+Backspace. Every other key passes, editing chords (Ctrl/⌘ A, C, V, X, Z, Y, Ctrl+Arrow) and plain keys (Tab included).
+- **The list** is `DROPPED_SHORTCUTS` in `packages/shared/src/browser-shortcuts.ts` (Task 4.8's client imports it). It matches the physical key (`code`, else from `key`) with the exact Ctrl, Alt and Shift state; ⌘ is ignored, whatever the client's OS. Both the key's down and up are dropped; the modifier keys' own events pass. Tabs are opened and closed through the tab row instead. The test fails if a chord that acts is missing from the list.
 
 ### 8.5 Desktop paste (D-T11, design B4)
 

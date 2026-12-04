@@ -1,4 +1,8 @@
-import type { ViewportInput, ViewportServerMessage } from "@open-factory/shared";
+import {
+  droppedShortcut,
+  type ViewportInput,
+  type ViewportServerMessage,
+} from "@open-factory/shared";
 import type { FastifyBaseLogger } from "fastify";
 import type { BrowserCommand, SessionClock } from "../viewports/sessions.ts";
 import { Capture, type ViewerTap } from "./capture.ts";
@@ -265,7 +269,8 @@ class AgentView {
         return;
       }
       case "key":
-        if (!s) return;
+        // Spec §8.4: a chord that acts on Chromium's own UI (a tab, a window, a dialog) never reaches it.
+        if (!s || droppedShortcut(c)) return;
         for (const params of keyEvents(c)) void send("Input.dispatchKeyEvent", params);
         return;
       case "paste":

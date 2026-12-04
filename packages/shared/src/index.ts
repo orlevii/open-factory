@@ -6,6 +6,7 @@ export * from "./api-fetch.ts";
 export * from "./avatar.ts";
 export * from "./background.ts";
 export * from "./browser-config.ts";
+export * from "./browser-shortcuts.ts";
 export * from "./capabilities.ts";
 export * from "./chat.ts";
 export * from "./claude-builtins.ts";

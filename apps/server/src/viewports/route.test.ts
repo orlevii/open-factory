@@ -355,6 +355,42 @@ describe("a Take over and the view", () => {
     w.ws.close();
   });
 
+  test("the driver's chords on Chromium's own UI are dropped on the server; editing chords and plain keys go through", async () => {
+    const a = await agent();
+    const v = await open(a.ref);
+    await drive(v);
+    const CTRL = 2;
+    const SHIFT = 8;
+    const chord = (key: string, code: string, modifiers: number) => {
+      v.send({ type: "key", event: "down", key, code, modifiers });
+      v.send({ type: "key", event: "up", key, code, modifiers });
+    };
+    chord("t", "KeyT", CTRL);
+    chord("T", "KeyT", CTRL | SHIFT);
+    chord("Tab", "Tab", CTRL);
+    chord("o", "KeyO", CTRL);
+    chord("F12", "F12", 0);
+    chord("a", "KeyA", CTRL);
+    chord("Tab", "Tab", 0);
+    chord("Backspace", "Backspace", CTRL);
+    v.send({ type: "key", event: "down", key: "x", code: "KeyX", text: "x" });
+    await expect
+      .poll(() => callsOf(a.cdp, "Input.dispatchKeyEvent").some((c) => c.params.key === "x"))
+      .toBe(true);
+    expect(
+      callsOf(a.cdp, "Input.dispatchKeyEvent").map((c) => `${c.params.type} ${c.params.code}`),
+    ).toEqual([
+      "rawKeyDown KeyA",
+      "keyUp KeyA",
+      "rawKeyDown Tab",
+      "keyUp Tab",
+      "rawKeyDown Backspace",
+      "keyUp Backspace",
+      "keyDown KeyX",
+    ]);
+    v.ws.close();
+  });
+
   test("the driver's mouse goes out as CSS px; a release answers focus and a hit answers hit, to the driver only", async () => {
     const a = await agent();
     const v = await open(a.ref);

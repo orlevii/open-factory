@@ -1,6 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 import { chromeMetadata, type UaMetadata } from "./brands.ts";
-import { CdpClient } from "./cdp-client.ts";
+import { CdpClient, fetchJsonVersion } from "./cdp-client.ts";
 import type { BrowserEndpoint } from "./manager.ts";
 
 /** The attach's own commands: a browser that never answers them fails the attach instead of leaving it pending. */
@@ -36,7 +36,8 @@ export class BrowserController {
     readonly cdp: CdpClient,
     private readonly log: FastifyBaseLogger,
     private readonly agent: string | undefined,
-    private readonly brand: Brand,
+    /** Undefined on a close-only connection, which never attaches targets. */
+    private readonly brand: Brand | undefined,
   ) {
     cdp.onClose(() => {
       if (this.ending) return;
@@ -48,11 +49,20 @@ export class BrowserController {
   /**
    * Connects through the forwarder, sets downloads to the agent's folder and turns on auto-attach with Chrome's brand
    * list, built once from `/json/version` (§5.1). Rejects (and closes) on any failure. `arch` defaults to the host's.
+   * `closeOnly` connects and nothing else: a close needs only `Browser.close`, and no setup step may fail it (§4.3).
    */
   static async attach(
     e: BrowserEndpoint,
-    o: { downloadsDir: string; log: FastifyBaseLogger; agent?: string; arch?: "x86" | "arm" },
+    o: {
+      downloadsDir: string;
+      log: FastifyBaseLogger;
+      agent?: string;
+      arch?: "x86" | "arm";
+      closeOnly?: boolean;
+    },
   ): Promise<BrowserController> {
+    if (o.closeOnly)
+      return new BrowserController(await CdpClient.connect(e), o.log, o.agent, undefined);
     const version = readVersion(e);
     version.catch(() => {}); // awaited below once connected; a failed connect wins
     const cdp = await CdpClient.connect(e);
@@ -96,7 +106,7 @@ export class BrowserController {
    */
   private attached(p: AttachedToTarget) {
     const s = p.sessionId;
-    if (!s) return;
+    if (!s || !this.brand) return;
     const targetType = p.targetInfo?.type ?? "unknown";
     const override = this.cdp.send(
       WORKER_TYPES.has(targetType)
@@ -109,12 +119,21 @@ export class BrowserController {
     const run = p.waitingForDebugger
       ? this.cdp.send("Runtime.runIfWaitingForDebugger", undefined, s)
       : undefined;
-    void Promise.allSettled([override, child, run]).then(([o]) => {
-      if (o?.status !== "rejected" || this.ending || this.dropped) return;
-      this.log.warn(
-        { agent: this.agent, targetType, err: o.reason },
-        "browser brand override failed",
-      );
+    void Promise.allSettled([override, child, run]).then(([o, ch, r]) => {
+      if (this.ending || this.dropped) return;
+      if (o?.status === "rejected")
+        this.log.warn(
+          { agent: this.agent, targetType, err: o.reason },
+          "browser brand override failed",
+        );
+      // Often a target that went away at once; logged so a stuck one can be traced.
+      if (ch?.status === "rejected")
+        this.log.debug(
+          { agent: this.agent, targetType, err: ch.reason },
+          "browser child auto-attach failed",
+        );
+      if (r?.status === "rejected")
+        this.log.debug({ agent: this.agent, targetType, err: r.reason }, "browser resume failed");
     });
   }
 
@@ -163,12 +182,7 @@ export class BrowserController {
 async function readVersion(
   e: BrowserEndpoint,
 ): Promise<{ fullVersion: string; userAgent: string }> {
-  const res = await fetch(`http://127.0.0.1:${e.port}/json/version`, {
-    headers: { authorization: `Bearer ${e.token}` },
-    signal: AbortSignal.timeout(SETUP_TIMEOUT_MS),
-  });
-  if (!res.ok) throw new Error(`/json/version answered ${res.status}`);
-  const v = (await res.json()) as { Browser?: unknown; "User-Agent"?: unknown };
+  const v = await fetchJsonVersion(e.port, e.token, SETUP_TIMEOUT_MS);
   const fullVersion = typeof v.Browser === "string" ? v.Browser.split("/")[1] : undefined;
   const userAgent = v["User-Agent"];
   if (!fullVersion || !/^\d+\./.test(fullVersion) || typeof userAgent !== "string")

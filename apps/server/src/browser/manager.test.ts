@@ -589,6 +589,26 @@ describe("sleep, reevaluate, remove", () => {
     expect(m.state(AGENT)).toBe("sleeping");
   });
 
+  test("after a restart, the close's one-off connection runs no brand setup: a hanging setAutoAttach can't force a stop", async () => {
+    mkdirSync(runDir(), { recursive: true, mode: 0o700 });
+    writeFileSync(tokenFile(), "the-running-token", { mode: 0o600 });
+    cdp.token = "the-running-token";
+    cdp.neverAnswer("Target.setAutoAttach");
+    seedContainer({ running: true, labels: { [LABEL_BROWSER_OF]: AGENT } });
+    const m = manager();
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+    const slept = m.sleep(AGENT, "hibernated");
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(await slept).toBe(true);
+    // Only the lookup of the WebSocket path, never the brand's.
+    expect(cdp.versionHits).toBe(1);
+    expect(cdp.calls.map((c) => c.method)).toEqual(["Browser.close"]);
+    expect(count("stop")).toBe(0);
+    expect(containerOf()?.running).toBe(false);
+  });
+
   test("an ensureAwake that arrives while a sleep is closing starts fresh instead of returning the dying endpoint", async () => {
     const m = manager();
     const first = await m.ensureAwake(AGENT, "agent");

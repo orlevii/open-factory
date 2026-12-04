@@ -140,6 +140,21 @@ describe("BrowserController", () => {
     expect(first).toHaveBeenCalledTimes(1);
   });
 
+  test("a closeOnly attach skips the brand setup: a failing /json/version and a hanging setAutoAttach can't stop the close", async () => {
+    cdp.ready = false; // /json/version answers 502
+    cdp.neverAnswer("Target.setAutoAttach");
+    const hits = cdp.versionHits;
+    const c = await BrowserController.attach(endpoint(), {
+      downloadsDir: workdir,
+      log,
+      closeOnly: true,
+    });
+    await c.close();
+    expect(cdp.versionHits).toBe(hits);
+    expect(cdp.calls.map((x) => x.method)).toEqual(["Browser.close"]);
+    c.dispose();
+  });
+
   test("onDrop registered after dispose never fires", async () => {
     const c = await BrowserController.attach(endpoint(), { downloadsDir: workdir, log });
     c.dispose();
@@ -282,6 +297,36 @@ describe("BrowserController: the brand list (spec §5.1)", () => {
       c.dispose();
     }
   });
+
+  test.each(["Target.setAutoAttach", "Runtime.runIfWaitingForDebugger"])(
+    "a failed child %s is logged at debug with the agent and target type",
+    async (method) => {
+      const c = await BrowserController.attach(endpoint(), opts());
+      try {
+        const [existing] = [...cdp.targets.values()];
+        await vi.waitFor(() =>
+          expect(methodsFor(existing?.sessionId)).toContain("Runtime.runIfWaitingForDebugger"),
+        );
+        cdp.failNext(method);
+        const t = cdp.attachTarget({ type: "iframe" });
+        await vi.waitFor(() =>
+          expect(methodsFor(t.sessionId)).toContain("Runtime.runIfWaitingForDebugger"),
+        );
+        await vi.waitFor(() =>
+          expect(logCalls).toContainEqual(
+            expect.objectContaining({
+              level: "debug",
+              args: expect.arrayContaining([
+                expect.objectContaining({ agent: AGENT, targetType: "iframe" }),
+              ]),
+            }),
+          ),
+        );
+      } finally {
+        c.dispose();
+      }
+    },
+  );
 
   test("no forbidden method is ever sent", async () => {
     const c = await BrowserController.attach(endpoint(), opts());

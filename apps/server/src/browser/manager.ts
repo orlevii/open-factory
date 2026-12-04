@@ -7,6 +7,7 @@ import type { ContainerInfo, DockerClient } from "../runtime/docker/client.ts";
 import { LABEL_SPEC_HASH } from "../runtime/docker/containers.ts";
 import type { SessionClock } from "../viewports/sessions.ts";
 import { browserProfileDir, browserRunDir } from "../workspace/paths.ts";
+import { fetchJsonVersion } from "./cdp-client.ts";
 import { BrowserController } from "./controller.ts";
 import { readForwarderToken, writeForwarderToken } from "./forwarder-token.ts";
 import {
@@ -48,7 +49,7 @@ export type BrowserPort = Pick<BrowserManager, "reevaluate" | "remove" | "cut" |
 
 export type AttachController = (
   e: BrowserEndpoint,
-  o: { downloadsDir: string; log: FastifyBaseLogger; agent?: string },
+  o: { downloadsDir: string; log: FastifyBaseLogger; agent?: string; closeOnly?: boolean },
 ) => Promise<BrowserController>;
 
 export type BrowserStartErrorCode =
@@ -573,10 +574,12 @@ export class BrowserManager {
       if (!token || port === undefined) return undefined;
       const wsPath = await versionPath(port, token);
       if (!wsPath) return undefined;
+      // Connection only: no brand setup step may cost the graceful close (the cookie flush).
       return await this.attachBounded(
         agentId,
         { port, token, wsPath },
         path.join(agent.workdir, "downloads"),
+        { closeOnly: true },
       );
     } catch {
       return undefined;
@@ -588,8 +591,14 @@ export class BrowserManager {
     agentId: string,
     endpoint: BrowserEndpoint,
     downloadsDir: string,
+    o: { closeOnly?: boolean } = {},
   ): Promise<BrowserController> {
-    const attaching = this.attach(endpoint, { downloadsDir, log: this.d.log, agent: agentId });
+    const attaching = this.attach(endpoint, {
+      downloadsDir,
+      log: this.d.log,
+      agent: agentId,
+      ...(o.closeOnly ? { closeOnly: true } : {}),
+    });
     return new Promise((resolve, reject) => {
       let late = false;
       const cancel = this.clock.set(() => {
@@ -634,15 +643,7 @@ function untilAborted(signal: AbortSignal): Promise<never> {
 /** One `/json/version` through the forwarder: the browser's WebSocket path, or undefined when it isn't up. */
 async function versionPath(port: number, token: string): Promise<string | undefined> {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(1000),
-    });
-    if (!res.ok) {
-      await res.body?.cancel();
-      return undefined;
-    }
-    const body = (await res.json()) as { webSocketDebuggerUrl?: unknown };
+    const body = await fetchJsonVersion(port, token, 1000);
     if (typeof body.webSocketDebuggerUrl !== "string") return undefined;
     return new URL(body.webSocketDebuggerUrl).pathname;
   } catch {

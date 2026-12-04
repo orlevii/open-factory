@@ -20,6 +20,26 @@ const forbidden = (method: string) =>
   method.startsWith("Console.") ||
   method.startsWith("Debugger.");
 
+/**
+ * One `/json/version` through the forwarder with the token: its JSON body. Throws on a non-ok answer (its body
+ * cancelled), a timeout or a body that isn't JSON.
+ */
+export async function fetchJsonVersion(
+  port: number,
+  token: string,
+  timeoutMs: number,
+): Promise<Record<string, unknown>> {
+  const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`/json/version answered ${res.status}`);
+  }
+  return (await res.json()) as Record<string, unknown>;
+}
+
 export class CdpError extends Error {
   constructor(
     readonly method: string,

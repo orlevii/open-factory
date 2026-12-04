@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { brandHeader, chromeMetadata } from "./brands.ts";
 
 describe("chromeMetadata", () => {
-  test("Chrome 158 reproduces real Chrome 158's measured brand list (HANDOFF, T-6)", () => {
+  test("Chrome 158 gets the brand list per §5.1 (HANDOFF, T-6)", () => {
     const m = chromeMetadata("158.0.8127.107", "x86");
     expect(m.brands).toEqual([
       { brand: "Chromium", version: "158" },

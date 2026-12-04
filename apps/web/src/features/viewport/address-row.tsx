@@ -1,6 +1,6 @@
 import { normalizeBrowserUrl } from "@open-factory/shared/browser-config";
 import { CircleAlert } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { MiddleTruncate } from "@/components/middle-truncate";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -95,7 +95,7 @@ const driving = (s: { you: string; phase: string }) => s.you === "driver" && s.p
 /** The row's box: 32px with 4px insets on a desktop (the chrome bar's second row), 40px on a phone. */
 function AddressRow({ children }: { children: ReactNode }) {
   return (
-    <div className="flex h-8 min-w-0 items-center gap-2 px-1 text-[0.8125rem] max-md:h-10">
+    <div className="flex h-8 min-w-0 items-center gap-2 px-1 text-[0.8125rem] max-md:h-auto max-md:min-h-10">
       {children}
     </div>
   );
@@ -107,13 +107,36 @@ function NotSecure({ url }: { url: URL | null }) {
   return <span className="shrink-0 pl-1.5 text-muted-foreground">Not secure</span>;
 }
 
-/** The host, never truncated, in mono: its registrable domain in ink and the rest muted. */
+/** A host's text with a break opportunity after each dot (a phone's narrow row wraps there, never cuts). */
+function Dotted({ text }: { text: string }) {
+  const parts = text.split(".");
+  return parts.map((part, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a fixed split of one string
+    <Fragment key={i}>
+      {i > 0 && (
+        <>
+          .<wbr />
+        </>
+      )}
+      {part}
+    </Fragment>
+  ));
+}
+
+/** The host, never truncated, in mono: its registrable domain in ink and the rest muted. On a phone it
+ *  wraps at the dots when it doesn't fit (the row grows); on a desktop it never shrinks. */
 function HostText({ host }: { host: string }) {
   const { head, registrable } = splitHost(host);
   return (
-    <span className="shrink-0 font-mono">
-      {head && <span className="text-muted-foreground">{head}</span>}
-      <span className="text-foreground">{registrable}</span>
+    <span className="font-mono md:shrink-0 max-md:min-w-0">
+      {head && (
+        <span className="text-muted-foreground">
+          <Dotted text={head} />
+        </span>
+      )}
+      <span className="text-foreground">
+        <Dotted text={registrable} />
+      </span>
     </span>
   );
 }
@@ -242,6 +265,8 @@ function AddressField({
               setFocused(true);
               if (draft === null) setDraft(href);
               e.currentTarget.select();
+              // The whole URL stays selected, but the field shows its start: the origin first.
+              e.currentTarget.scrollLeft = 0;
               selecting.current = true;
             }}
             onMouseUp={(e) => {
@@ -364,12 +389,12 @@ export function PhoneAddress() {
           type="button"
           aria-label={host ? `Edit address: ${host}` : "Edit address"}
           onClick={() => setEditing(true)}
-          className="flex h-10 min-w-0 flex-1 items-center overflow-hidden rounded-md px-1.5 text-left"
+          className="flex min-h-10 min-w-0 flex-1 items-center rounded-md px-1.5 text-left"
         >
           {host && <HostText host={host} />}
         </button>
       ) : (
-        <span className="flex min-w-0 flex-1 overflow-hidden px-1.5">
+        <span className="flex min-h-10 min-w-0 flex-1 items-center px-1.5">
           {host && <HostText host={host} />}
         </span>
       )}

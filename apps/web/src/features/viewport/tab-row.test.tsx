@@ -211,15 +211,40 @@ test("a title with RLO renders inside a bidi isolate and the host is shown as xn
   expect(screen.queryByText(/bücher/)).toBeNull();
 });
 
-test("the tab's tooltip gives the full title and host", async () => {
+test("the tab's tooltip is the title, then the host on its own line, with no dot", async () => {
   setup();
   drive();
-  showTabs([tab("a", { title: "A very long page title" })]);
+  showTabs([tab("a", { title: "A very long page title" }), tab("b")], "b");
+  act(() => frameBox().blur());
+  await userEvent.hover(within(tabList()).getByRole("button", { name: /^A very long page title/ }));
+  const tip = await screen.findByRole("tooltip");
+  // Two lines: the title and the host are separate blocks (the tooltip's accessible copy repeats them).
+  const lines = [...document.querySelectorAll("[data-slot=tooltip-content] div > span")].map(
+    (l) => l.textContent,
+  );
+  expect(lines.slice(0, 2)).toEqual(["A very long page title", "example.com"]);
+  expect(tip).not.toHaveTextContent("·");
+  expect(tip).not.toHaveTextContent("closes the tab");
+});
+
+test("keyboard focus adds a third tooltip line: Del closes the tab", async () => {
+  setup();
+  drive();
+  showTabs([tab("a", { title: "First" }), tab("b")], "a");
   act(() => frameBox().blur());
   await userEvent.tab();
-  expect(await screen.findByRole("tooltip")).toHaveTextContent(
-    "A very long page title · example.com",
-  );
+  const tip = await screen.findByRole("tooltip");
+  expect(tip).toHaveTextContent("Firstexample.comDelcloses the tab");
+});
+
+test("every driver tab button announces the Delete shortcut; the × stays out of the tab order", () => {
+  setup();
+  drive();
+  showTabs([tab("a"), tab("b")], "a");
+  for (const b of within(tabList()).getAllByRole("button", { name: /^Tab / }))
+    expect(b).toHaveAttribute("aria-keyshortcuts", "Delete");
+  for (const b of within(tabList()).getAllByRole("button", { name: /^Close tab/ }))
+    expect(b).toHaveAttribute("tabindex", "-1");
 });
 
 // --- The phone (browser spec §8.4) ---
@@ -230,7 +255,10 @@ test("on a phone the driver's '3 tabs' opens the Tabs drawer: a row activates an
   drive();
   showTabs([tab("a"), tab("b"), tab("c")], "a");
   expect(screen.queryByRole("list", { name: "Dev's tabs" })).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "3 tabs" }));
+  const count = screen.getByRole("button", { name: "3 tabs" });
+  expect(count).toHaveTextContent(/^3$/);
+  expect(count).toHaveAttribute("aria-haspopup", "dialog");
+  await userEvent.click(count);
   const drawer = await screen.findByRole("dialog", { name: "Tabs" });
   const rows = within(drawer).getAllByRole("button", { name: /^Tab / });
   expect(rows.map((r) => r.getAttribute("aria-current"))).toEqual(["true", null, null]);

@@ -58,17 +58,41 @@ function TabLabel({ tab }: { tab: ViewportTab }) {
   );
 }
 
-/** The tooltip's full "title · host" (either alone when the other is missing). */
-function TabTip({ tab }: { tab: ViewportTab }) {
+/** The tooltip, in lines: the title (bidi-isolated, wrapping), the host on its own line, muted; with
+ *  `closeHint` (the tab has keyboard focus) a third: the Del key and what it does. */
+function TabTip({ tab, closeHint }: { tab: ViewportTab; closeHint?: ReactNode }) {
   const title = visibleControls(tab.title).trim();
   const host = hostOf(tab.url);
   return (
-    <>
-      {title && <Isolated>{title}</Isolated>}
-      {title && host && " · "}
-      {host}
-    </>
+    <div className="flex flex-col items-start gap-0.5">
+      {title && (
+        <span dir="auto" className="break-words">
+          <Isolated>{title}</Isolated>
+        </span>
+      )}
+      {host && <span className="break-all text-muted-foreground">{host}</span>}
+      {closeHint}
+    </div>
   );
+}
+
+/** The keyboard hint under a focused tab's tooltip. */
+function CloseHint() {
+  return (
+    <span className="flex items-center gap-1.5 text-muted-foreground">
+      <Kbd keys={["Del"]} />
+      closes the tab
+    </span>
+  );
+}
+
+/** `:focus-visible` on an element (false where the selector isn't understood). */
+function focusVisible(el: HTMLElement): boolean {
+  try {
+    return el.matches(":focus-visible");
+  } catch {
+    return false;
+  }
 }
 
 /** Each slot's width in px, by tab id, measured as the row freezes. */
@@ -233,6 +257,8 @@ export function DriverTabs() {
   const active = state.tabs?.active ?? null;
   const listRef = useActiveInView(active);
   const [focusId, setFocusId] = useState<string | null>(null);
+  /** Whether the focus on `focusId` came from the keyboard (:focus-visible), which adds the Del hint. */
+  const [keyFocus, setKeyFocus] = useState(false);
   const row = useRowFreeze(listRef, () => setFocusId(null));
   const { frozen, handlers, slotStyle } = row;
   const slots = useFrozenList(tabs, frozen);
@@ -308,7 +334,12 @@ export function DriverTabs() {
                   data-tab-id={t.id}
                   tabIndex={t.id === stop ? 0 : -1}
                   aria-current={current ? "true" : undefined}
-                  onFocus={() => setFocusId(t.id)}
+                  aria-keyshortcuts="Delete"
+                  onFocus={(e) => {
+                    setFocusId(t.id);
+                    setKeyFocus(focusVisible(e.currentTarget));
+                  }}
+                  onBlur={() => setKeyFocus(false)}
                   onKeyDown={(e) => onKeyDown(e, t.id)}
                   onClick={() => actions.activateTab(t.id)}
                   className="flex h-full min-w-0 flex-1 items-center rounded-md px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -317,7 +348,10 @@ export function DriverTabs() {
                 </button>
               </TooltipTrigger>
               <TooltipContent className="max-w-sm">
-                <TabTip tab={t} />
+                <TabTip
+                  tab={t}
+                  closeHint={keyFocus && focusId === t.id && !only && <CloseHint />}
+                />
               </TooltipContent>
             </Tooltip>
             {!only && (
@@ -361,7 +395,7 @@ export function PhoneTabs() {
   const total = (state.tabs?.tabs.length ?? 0) + (state.tabs?.more ?? 0);
   const canDrive = driving(state);
   if (open && !canDrive) setOpen(false);
-  const label = `${total} tabs`;
+  const label = `${total} ${total === 1 ? "tab" : "tabs"}`;
   if (!canDrive)
     return total < 2 ? null : <span className="shrink-0 px-2 text-muted-foreground">{label}</span>;
   return (
@@ -369,12 +403,13 @@ export function PhoneTabs() {
       {total >= 2 && (
         <Button
           variant="ghost"
+          aria-label={label}
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => setOpen(true)}
           className="h-10 shrink-0 font-normal"
         >
-          {label}
+          {total}
           <ChevronDown aria-hidden="true" className="size-4" />
         </Button>
       )}

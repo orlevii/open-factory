@@ -537,7 +537,7 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
 
 **Desktop sizes:**
 - **The tab row** is 32px.
-  - Tabs are `flex: 1 1 200px`, min 96px, max 240px, with 13px Geist titles cut at the end (bidi-isolated) and the full "title · host" in a tooltip.
+  - Tabs are `flex: 1 1 200px`, min 96px, max 240px, with 13px Geist titles cut at the end (bidi-isolated) and a two-line tooltip: the full title (bidi-isolated, wrapping, max-w-sm), then the host on its own line, muted, no "·".
   - The active tab takes `steel-selected` and medium weight, as the view switch does.
   - An empty title shows the host. Both empty (`about:blank`) shows "New tab", muted (design N10).
   - More than 50 tabs: the last item is muted text "+N more", not a button (design N11).
@@ -545,7 +545,7 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
 
 **Markup** (design B8; not a `tablist`, which can't hold a close button and hides the active state when disabled):
 - **Viewers:** `<ul aria-label="<agent>'s tabs">`. Each `<li>` is text; the active one has `aria-current="true"` and a visible marker.
-- **The driver:** each `<li>` holds a tab `<button>` (its accessible name is the title, else the host; the active one has `aria-current="true"`) and a close `<button aria-label="Close tab: <title>" tabindex="-1">` with the tooltip "Close tab" and the Del key.
+- **The driver:** each `<li>` holds a tab `<button>` (its accessible name is the title, else the host; the active one has `aria-current="true"`) and a close `<button aria-label="Close tab: <title>" tabindex="-1">` with the tooltip "Close tab" and the Del key. Every tab button has `aria-keyshortcuts="Delete"`; when it has keyboard focus (`:focus-visible`) its tooltip adds a third line, muted: the Kbd "Del" and "closes the tab".
   - The tab buttons use a roving tabindex: one Tab stop; ←/→ move; Enter/Space activate (`tab_activate`); **Delete** closes the focused tab (`tab_close`).
   - On the only tab, the close button is **absent**, not disabled. The server refusal stays the guard.
 - No "+" (P4).

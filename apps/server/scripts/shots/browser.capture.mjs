@@ -447,7 +447,18 @@ export default {
     browserShot(
       "view-awake-driver-12-tabs",
       (now, me) => [
-        ...awake(TWELVE_TABS),
+        // A 40-character host on the active tab (t3): the phone's row must wrap it at the dots, never cut it.
+        ...awake({
+          ...TWELVE_TABS,
+          tabs: TWELVE_TABS.tabs.map((t) =>
+            t.id === "t3"
+              ? {
+                  ...t,
+                  url: "https://accounts.northwind-portals.example.co.uk/signin?continue=%2Fdashboard",
+                }
+              : t,
+          ),
+        }),
         driving(me, now, { viewers: { count: 2, names: ["Sam Rivera", "Noa Levi"] } }),
       ],
       { waitFor: "Hand back" },

@@ -181,6 +181,30 @@ test("a page that isn't http(s) shows no nameless button: the title is plain tex
 
 // --- The phone ---
 
+test("on a phone editing selects the whole URL but scrolls the field to its start", async () => {
+  fakeMatchMedia.install(true);
+  setup();
+  drive();
+  page("https://accounts.example.com/a?b=1");
+  const set = vi.spyOn(Element.prototype, "scrollLeft", "set");
+  await userEvent.click(screen.getByRole("button", { name: /^Edit address/ }));
+  const f = field() as HTMLInputElement;
+  expect([f.selectionStart, f.selectionEnd]).toEqual([0, f.value.length]);
+  expect(set).toHaveBeenCalledWith(0);
+  set.mockRestore();
+});
+
+test("on a phone a long host wraps at its dots, never truncated", () => {
+  fakeMatchMedia.install(true);
+  setup();
+  drive();
+  page("https://accounts.northwind-secure-portal.example.co.uk/");
+  const btn = screen.getByRole("button", { name: /^Edit address/ });
+  expect(btn).toHaveTextContent("accounts.northwind-secure-portal.example.co.uk");
+  expect(btn.querySelectorAll("wbr").length).toBeGreaterThan(2);
+  expect(btn.className).not.toMatch(/overflow-hidden|truncate/);
+});
+
 test("on a phone the driver taps the host to type an address, Enter is Go, Cancel goes back", async () => {
   fakeMatchMedia.install(true);
   setup();

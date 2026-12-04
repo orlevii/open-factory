@@ -5,7 +5,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { agentDetailQueryOptions, summaryFromAgentsList } from "@/features/session/api";
 import { TASK_ICON, titleOf } from "@/features/session/background-task-row";
-import { agentName, type RefusedTask, useViewport } from "./viewport-context";
+import { agentName, canTakeOver, type RefusedTask, useViewport } from "./viewport-context";
 
 const NONE: BackgroundTask[] = [];
 const selectTasks = (d: AgentDetail) => d.agent.background.tasks;
@@ -97,8 +97,8 @@ export function StopConfirm({
       confirmLabel={`Stop ${n} ${n === 1 ? "task" : "tasks"} and take over`}
       pendingLabel="Stopping…"
       onConfirm={() => {
-        // With no source there is nothing to take over: the action closes the confirm, sending nothing.
-        if (!open || state.source !== "live") return;
+        // Take over held meanwhile (the connection dropped): the action closes the confirm, sending nothing.
+        if (!open || !canTakeOver(state)) return;
         actions.takeOver({ stopBackground: true });
         onConfirmed();
       }}

@@ -1,4 +1,6 @@
 import type {
+  BrowserState,
+  browserUnsupportedReasonSchema,
   HandbackReason,
   ViewportInput,
   ViewportPhase,
@@ -9,14 +11,23 @@ import type { z } from "zod";
 import { useViewportSocket } from "./use-viewport-socket";
 import { useZoomState, type Zoom } from "./use-zoom";
 
-/** `hibernated`: a Docker agent with no container running (the relay never starts one to watch it). */
-export type ViewportSource =
-  | "connecting"
-  | "live"
-  | "stopped"
-  | "unreachable"
-  | "hibernated"
-  | "reconnecting";
+/** Why this factory can't run the browser (browser spec §4.5). */
+export type BrowserUnsupported = z.infer<typeof browserUnsupportedReasonSchema>;
+
+/**
+ * The browser as this window knows it (browser spec §8.3): the server's `browser{state}`, or, before the
+ * socket hears it, `connecting` / `reconnecting`. `pulling` while a start waits for the image; `reason`
+ * with `unsupported`; `since` (this window's clock) when it went `starting`, for the elapsed time.
+ */
+export type ViewportBrowser = {
+  state: BrowserState | "connecting" | "reconnecting";
+  pulling?: boolean;
+  reason?: BrowserUnsupported;
+  since?: string;
+};
+
+/** One of the browser's tabs (browser spec §7.3): `id` is the CDP target id. */
+export type ViewportTab = { id: string; url: string; title: string };
 
 /** A task the server named in a refusal: never its command. */
 export type RefusedTask = { taskId: string; kind: string; description: string };
@@ -34,6 +45,11 @@ export type NoticeBody =
   | { kind: "pausing" }
   // The server couldn't hand the browser back: this window still drives and can try again.
   | { kind: "hand_back_failed" }
+  // This window's Take over couldn't start the browser: the takeover ended (browser spec §8.3, design B6).
+  | { kind: "start_failed" }
+  // The server refused to close the only tab, or a typed address (its client check is the first guard).
+  | { kind: "last_tab" }
+  | { kind: "bad_url" }
   // This window drove and the same person took the drive to another window ("Drive here").
   | { kind: "moved" }
   // This window's paste was longer than the cap: only its first `PASTE_MAX` characters went.
@@ -72,8 +88,15 @@ export type ViewportState = {
    *  `idleAt`, `graceUntil`) are read through `onLocalClock`, so a wrong client clock never moves a countdown. */
   skew?: number;
   viewers: { count: number; names: string[] };
-  page?: { url: string; title: string };
-  source: ViewportSource;
+  /** The browser's tabs, while awake: dropped on this window's own reconnect until the server sends them. */
+  tabs?: { tabs: ViewportTab[]; active: string | null };
+  browser: ViewportBrowser;
+  /** The socket gave up after `MAX_FAILED_ATTEMPTS` attempts that never opened: Retry starts over. */
+  gaveUp: boolean;
+  /** The driver's focused field, after a tap (browser spec §7.4). */
+  focus?: { editable: boolean; rect?: { x: number; y: number; width: number; height: number } };
+  /** The answer to this window's latest `hit` (cleared when it asks again). */
+  hit?: { editable: boolean };
   /** width / height of the last frame (or the remembered one): the only frame fact in React state. */
   aspect: number;
   /** This window drove and its own socket is down (the raw `you` before the mask): the server's grace. */
@@ -87,6 +110,22 @@ export type ViewportState = {
 /** The agent as the view names it in prose: its display name, else its ref. */
 export const agentName = (agent: { ref: string; name: string }) => agent.name || agent.ref;
 
+/** The browser is awake: frames, tabs and input. Every other state replaces the image with a line. */
+export const isLive = (s: Pick<ViewportState, "browser">): boolean => s.browser.state === "awake";
+
+/** Take over can be pressed: the browser is there, or a Take over starts it (sleeping, unreachable), or the
+ *  agent is starting it. Held while the socket hasn't heard the state, gave up, or the setup can't run it. */
+export const canTakeOver = (s: Pick<ViewportState, "browser" | "gaveUp">): boolean =>
+  !s.gaveUp &&
+  (s.browser.state === "awake" ||
+    s.browser.state === "sleeping" ||
+    s.browser.state === "starting" ||
+    s.browser.state === "unreachable");
+
+/** The active tab, when the browser is awake and has one. */
+export const activeTab = (s: Pick<ViewportState, "tabs">): ViewportTab | undefined =>
+  s.tabs?.tabs.find((t) => t.id === s.tabs?.active);
+
 /** A server clock time (ISO) on this window's clock. */
 export const onLocalClock = (iso: string, skew: number | undefined): string =>
   skew ? new Date(Date.parse(iso) + skew).toISOString() : iso;
@@ -95,10 +134,18 @@ export type ViewportActions = {
   takeOver(o?: { stopBackground?: true }): void;
   handBack(note?: string): void;
   keepalive(): void;
-  /** Starts over after the socket gave up (source "unreachable"). */
+  /** Starts the socket over after it gave up (`gaveUp`). The driver's Retry on a browser that can't be
+   *  reached is `takeOver()`: the server starts it again. */
   retry(): void;
   /** Forwards input to the socket only while this window drives. */
   send(i: ViewportInput): void;
+  /** The driver's tab commands (browser spec §7.3); like `send`, only while this window drives. */
+  activateTab(id: string): void;
+  closeTab(id: string): void;
+  navigate(url: string): void;
+  paste(text: string): void;
+  /** Asks whether the page has a text field at (x, y), in frame pixels; the answer lands in `state.hit`. */
+  hit(x: number, y: number): void;
   /** Drops the pending `background_work` refusal (the Stop confirm was dismissed). */
   dismissRefusal(): void;
   /** Shows a line of this window's own making in the strip's notice (a cut paste). */
@@ -111,6 +158,8 @@ export type ViewportMeta = {
   boxRef: RefObject<HTMLDivElement | null>;
   /** The phone keyboard's hidden field in the frame (while driving): the Keyboard toggle focuses it. */
   keyboardRef: RefObject<HTMLInputElement | null>;
+  /** The driver's address field (Task 4.7): ⌘L / Ctrl+L in the frame focuses it. */
+  addressRef: RefObject<HTMLInputElement | null>;
   agent: { ref: string; name: string };
 };
 
@@ -155,7 +204,7 @@ export function ViewportProvider({
   children,
 }: {
   agent: { ref: string; name: string };
-  /** The agent shares a browser (live.viewport), so there is something to open. */
+  /** The agent's Browser setting is on (live.browser), so there is something to open. */
   available: boolean;
   /** The Browser view is the current route. */
   browserView: boolean;
@@ -164,6 +213,7 @@ export function ViewportProvider({
   const frameRef = useRef<HTMLCanvasElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const keyboardRef = useRef<HTMLInputElement | null>(null);
+  const addressRef = useRef<HTMLInputElement | null>(null);
   const { state, actions } = useViewportSocket({
     ref: agent.ref,
     available,
@@ -172,7 +222,7 @@ export function ViewportProvider({
   });
   const { ref, name } = agent;
   const meta = useMemo<ViewportMeta>(
-    () => ({ frameRef, boxRef, keyboardRef, agent: { ref, name } }),
+    () => ({ frameRef, boxRef, keyboardRef, addressRef, agent: { ref, name } }),
     [ref, name],
   );
   const value = useMemo(() => ({ state, actions, meta }), [state, actions, meta]);

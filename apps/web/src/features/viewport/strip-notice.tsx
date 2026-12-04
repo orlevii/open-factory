@@ -25,7 +25,7 @@ function handedBackText(
   }
 }
 
-/** The alert icon before an error line that needs acting on (designer: a stop that failed; a hand-back that failed). */
+/** The alert icon before an error line that needs acting on (designer: a stop, a hand-back or a start that failed). */
 function AlertIcon() {
   return (
     <CircleAlert
@@ -85,6 +85,17 @@ function NoticeText({
           Couldn't hand back. Try again.
         </>
       );
+    case "start_failed":
+      return (
+        <>
+          <AlertIcon />
+          Couldn't start the browser. Try again.
+        </>
+      );
+    case "last_tab":
+      return <>The browser keeps its last tab open.</>;
+    case "bad_url":
+      return <>Type a web address (http or https)</>;
     case "moved":
       return <>{`Moved to another window · ${formatTime(notice.at)}`}</>;
     case "handed_back":
@@ -94,9 +105,11 @@ function NoticeText({
   }
 }
 
-/** Only a real failure the person can act on is crimson, with the alert icon: a stop or a hand-back that
- *  didn't happen. Everything else (a hand-back and why, a race lost, a refusal) is an outcome, muted. */
-const isError = (n: ViewportNotice) => n.kind === "stop_failed" || n.kind === "hand_back_failed";
+/** Only a real failure the person can act on is crimson, with the alert icon: a stop, a hand-back or a
+ *  browser start that didn't happen. Everything else (a hand-back and why, a race lost, a refusal) is an
+ *  outcome, muted. */
+const isError = (n: ViewportNotice) =>
+  n.kind === "stop_failed" || n.kind === "hand_back_failed" || n.kind === "start_failed";
 
 /**
  * The strip's transient line: a refusal or a race, a moved drive, or a hand-back and why. Inline, never

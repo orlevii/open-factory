@@ -6,11 +6,13 @@ import {
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { isMobileNow } from "@/hooks/use-mobile";
 import { viewportDevice } from "./device";
-import type {
-  NoticeBody,
-  ViewportActions,
-  ViewportNotice,
-  ViewportState,
+import {
+  canTakeOver,
+  type NoticeBody,
+  type ViewportActions,
+  type ViewportBrowser,
+  type ViewportNotice,
+  type ViewportState,
 } from "./viewport-context";
 
 /** Reconnect backoff after an unexpected close: 500 ms doubling, capped at 15 s, no jitter (one socket
@@ -20,7 +22,7 @@ export const RECONNECT_BASE_MS = 500;
 export const RECONNECT_MAX_MS = 15_000;
 export const STABLE_MS = 5_000;
 /** Consecutive attempts that never reached `open` (a refused upgrade shows as close 1006) before giving up
- *  as `unreachable`; the Retry action starts over. */
+ *  (`gaveUp`); the Retry action starts over. */
 export const MAX_FAILED_ATTEMPTS = 5;
 const DEFAULT_ASPECT = 16 / 10;
 const DESKTOP_FPS = 10;
@@ -71,6 +73,25 @@ const withNotice = (prev: ViewportState, body: NoticeBody): ViewportState => ({
   } as ViewportNotice,
 });
 
+/** The browser's new state; a start keeps the time it began (this window's clock), for its elapsed time. */
+function nextBrowser(
+  prev: ViewportBrowser,
+  m: Extract<ViewportServerMessage, { type: "browser" }>,
+): ViewportBrowser {
+  const since =
+    m.state === "starting"
+      ? prev.state === "starting" && prev.since
+        ? prev.since
+        : new Date().toISOString()
+      : undefined;
+  return {
+    state: m.state,
+    ...(m.pulling && { pulling: true }),
+    ...(m.reason && { reason: m.reason }),
+    ...(since && { since }),
+  };
+}
+
 /** The one write each server message may make; nothing here is logged or persisted. */
 export function apply(prev: ViewportState, m: ViewportServerMessage): ViewportState {
   switch (m.type) {
@@ -97,13 +118,26 @@ export function apply(prev: ViewportState, m: ViewportServerMessage): ViewportSt
         m.driver.ref === prev.driver?.ref;
       return moved ? withNotice(next, { kind: "moved" }) : next;
     }
-    case "page":
-      return { ...prev, page: { url: m.url, title: m.title } };
+    case "tabs":
+      return { ...prev, tabs: { tabs: m.tabs, active: m.active } };
+    case "browser": {
+      const browser = nextBrowser(prev.browser, m);
+      // Tabs belong to an awake browser: a sleeping or failed one has none to show, and a woken one sends its own.
+      return {
+        ...prev,
+        browser,
+        ...(m.state !== "awake" && { tabs: undefined, focus: undefined, hit: undefined }),
+      };
+    }
+    case "focus":
+      return { ...prev, focus: { editable: m.editable, ...(m.rect && { rect: m.rect }) } };
+    case "hit":
+      return { ...prev, hit: { editable: m.editable } };
     case "refused":
       switch (m.code) {
         case "background_work":
-          // No source, nothing to take over: no Stop confirm opens (now or once the source is back).
-          if (prev.source !== "live") return prev;
+          // Take over is held (no state yet, or a setup that can't run it): no Stop confirm opens.
+          if (!canTakeOver(prev)) return prev;
           return {
             ...prev,
             backgroundRefusal: { tasks: m.background ?? [], at: new Date().toISOString() },
@@ -126,8 +160,9 @@ export function apply(prev: ViewportState, m: ViewportServerMessage): ViewportSt
       });
     case "error":
       if (m.code === "bad_message") return prev;
-      // Input during a pause answers every move: one line, not one per event. A failed hand-back is said again.
-      if (m.code !== "hand_back_failed" && prev.notice?.kind === m.code) return prev;
+      // Input refused answers every move: one line, not one per event. Any other failure is said again.
+      if ((m.code === "not_driver" || m.code === "pausing") && prev.notice?.kind === m.code)
+        return prev;
       return withNotice(prev, { kind: m.code });
     default:
       return prev;
@@ -139,7 +174,8 @@ const initialState = (ref: string): ViewportState => ({
   you: "viewer",
   driver: null,
   viewers: { count: 0, names: [] },
-  source: "connecting",
+  browser: { state: "connecting" },
+  gaveUp: false,
   aspect: readAspect(ref),
   wasDriving: false,
 });
@@ -178,8 +214,6 @@ export function useViewportSocket(o: {
   youRef.current = state.you;
   const aspectRef = useRef(state.aspect);
   aspectRef.current = state.aspect;
-  /** Whether a frame has arrived on this page of the viewer's life: tells "stopped" from "unreachable". */
-  const hadFrame = useRef(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `nonce` only exists to restart the socket (Retry).
   useEffect(() => {
@@ -192,16 +226,24 @@ export function useViewportSocket(o: {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stableTimer: ReturnType<typeof setTimeout> | undefined;
     let chain: Promise<void> = Promise.resolve();
-    let live = false;
     let ws: WebSocket | null = null;
     /** Settles the draw waiting on a frame or a hidden tab, so teardown leaves no listener or bitmap behind. */
     let pending: (() => void) | undefined;
 
-    const markLive = () => {
-      if (live) return;
-      live = true;
-      setState((s) => (s.source === "live" ? s : { ...s, source: "live" }));
-    };
+    /** Before the server says (each socket opens with `browser{state}`), and after a drop: what the socket is doing. */
+    const connection = (state: "connecting" | "reconnecting") =>
+      setState((s) =>
+        s.browser.state === state && !s.tabs && !s.gaveUp
+          ? s
+          : {
+              ...s,
+              browser: { state },
+              tabs: undefined,
+              focus: undefined,
+              hit: undefined,
+              gaveUp: false,
+            },
+      );
 
     /** Every received frame gets exactly one ack, in order, whatever happens to its drawing: a hidden tab
      *  (rAF does not fire), a superseded frame, a decode failure or a throwing draw all still ack. */
@@ -211,8 +253,6 @@ export function useViewportSocket(o: {
     ) => {
       if (closed) return;
       try {
-        hadFrame.current = true;
-        markLive();
         const aspect = m.width / m.height;
         if (aspect !== aspectRef.current) {
           aspectRef.current = aspect;
@@ -292,23 +332,11 @@ export function useViewportSocket(o: {
         chain = chain.then(() => draw(m, socket)).catch(() => {});
         return;
       }
-      if (m.type === "source") {
-        live = m.connected;
-        // The relay's reason when it knows one; otherwise (the browser's own status) frames tell the two apart.
-        const source = m.connected
-          ? "live"
-          : (m.reason ?? (hadFrame.current ? "stopped" : "unreachable"));
-        setState((s) => (s.source === source ? s : { ...s, source }));
-        return;
-      }
       if (m.type === "handed_back" && m.reason === "agent_ended") ended = true;
       setState((s) => apply(s, m));
     };
 
     const connect = () => {
-      hadFrame.current = false;
-      // Each socket hears the page from the relay as it opens: never a page left from an older one.
-      setState((s) => (s.page ? { ...s, page: undefined } : s));
       const socket = new WebSocket(url(ref));
       ws = socket;
       wsRef.current = socket;
@@ -326,23 +354,32 @@ export function useViewportSocket(o: {
       socket.onclose = (e) => {
         if (closed || ws !== socket) return;
         wsRef.current = null;
-        live = false;
         clearTimeout(stableTimer);
         setSockOpen(false);
-        // 1008 is a refused upgrade and "agent ended" the agent's end: neither comes back by retrying.
-        if (ended || e.code === 1008 || (e.code === 1000 && e.reason === "agent ended")) return;
+        // 1008 is a refused upgrade, "agent ended" the agent's end and "browser off" its Browser setting
+        // turning off (the layout closes the view): none comes back by retrying.
+        if (
+          ended ||
+          e.code === 1008 ||
+          (e.code === 1000 && (e.reason === "agent ended" || e.reason === "browser off"))
+        )
+          return;
         if (!opened && ++failed >= MAX_FAILED_ATTEMPTS) {
-          setState((s) => (s.source === "unreachable" ? s : { ...s, source: "unreachable" }));
+          setState((s) =>
+            s.gaveUp
+              ? s
+              : { ...s, gaveUp: true, tabs: undefined, focus: undefined, hit: undefined },
+          );
           return;
         }
-        setState((s) => (s.source === "reconnecting" ? s : { ...s, source: "reconnecting" }));
+        // Each socket hears the state and the tabs from the server as it opens: never ones left from an older one.
+        connection("reconnecting");
         const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt++);
         timer = setTimeout(connect, delay);
       };
     };
 
-    hadFrame.current = false;
-    setState((s) => (s.source === "connecting" ? s : { ...s, source: "connecting" }));
+    connection("connecting");
     connect();
     return () => {
       closed = true;
@@ -376,6 +413,10 @@ export function useViewportSocket(o: {
       const ws = wsRef.current;
       if (ws?.readyState === 1) ws.send(JSON.stringify(m));
     };
+    /** The driver's own messages: a viewer's would only be refused. */
+    const drive = (m: object) => {
+      if (youRef.current === "driver") post(m);
+    };
     return {
       takeOver: (opt) => {
         setState((s) => (s.backgroundRefusal ? { ...s, backgroundRefusal: undefined } : s));
@@ -391,8 +432,15 @@ export function useViewportSocket(o: {
       handBack: (note) => post({ type: "hand_back", ...(note !== undefined && { note }) }),
       retry: () => setNonce((n) => n + 1),
       keepalive: () => post({ type: "keepalive" }),
-      send: (i: ViewportInput) => {
-        if (youRef.current === "driver") post(i);
+      send: (i: ViewportInput) => drive(i),
+      activateTab: (id) => drive({ type: "tab_activate", id }),
+      closeTab: (id) => drive({ type: "tab_close", id }),
+      navigate: (url) => drive({ type: "navigate", url }),
+      paste: (text) => drive({ type: "paste", text }),
+      hit: (x, y) => {
+        if (youRef.current !== "driver") return;
+        setState((s) => (s.hit ? { ...s, hit: undefined } : s));
+        post({ type: "hit", x, y });
       },
     };
   }, []);

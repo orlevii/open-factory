@@ -440,6 +440,8 @@ it("Codex offers Sign in with ChatGPT first and preselected, then API key, with 
   expect(within(dialog).queryByText(/untested/i)).toBeNull();
   expect(method).toBeChecked();
   expect(await within(dialog).findByRole("button", { name: "Start sign-in" })).toBeVisible();
+  // The panel doesn't repeat the beta step the Method hint states.
+  expect(within(dialog).getAllByText(/Device sign-in is (a ChatGPT )?beta/)).toHaveLength(1);
   expect(primary(dialog)).toBeNull();
 });
 

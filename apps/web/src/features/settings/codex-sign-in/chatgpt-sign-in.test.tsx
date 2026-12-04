@@ -90,6 +90,12 @@ describe("ChatgptSignIn", () => {
     expect(count(START)).toBe(0);
   });
 
+  it("with betaNote false (a host that states the beta step itself) the beta note is not shown", () => {
+    renderPanel({ betaNote: false });
+    expect(screen.queryByText(/Device sign-in is beta/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Start sign-in" })).toBeVisible();
+  });
+
   it("waiting shows the link, the code with a spaced accessible name, Copy code, a polite pending line and a static expiry note", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });

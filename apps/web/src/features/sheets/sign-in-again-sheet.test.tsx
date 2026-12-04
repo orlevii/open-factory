@@ -253,7 +253,10 @@ it("a chatgpt credential opens the ChatGPT panel in replace mode and closes with
   const { dialog, close } = renderSheet({
     credential: cred({ harness: "codex", kind: "chatgpt" }),
   });
-  fireEvent.click(await within(dialog).findByRole("button", { name: "Start sign-in" }));
+  const startBtn = await within(dialog).findByRole("button", { name: "Start sign-in" });
+  // No Method list here, so the panel itself states the beta step.
+  expect(within(dialog).getByText(/Device sign-in is beta: turn it on in ChatGPT/)).toBeVisible();
+  fireEvent.click(startBtn);
   await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
   expect(bodyOf("POST /api/codex-sign-in")).toEqual({ replace: "work" });
   expect(notify).toHaveBeenCalledWith({ text: "Updated work" });

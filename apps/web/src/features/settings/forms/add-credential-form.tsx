@@ -363,6 +363,8 @@ export function AddCredentialForm({
           key={harness.id}
           purpose="create"
           name={name}
+          // The Method hint above already says it: no second beta line.
+          betaNote={false}
           beforeStart={() => f.submit(["name"])}
           onLive={setChatgptLive}
           onDone={({ name: n }) => void finishChatgpt(n)}

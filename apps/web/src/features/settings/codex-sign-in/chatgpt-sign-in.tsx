@@ -52,9 +52,12 @@ export function ChatgptSignIn({
   beforeStart,
   onDone,
   onLive,
+  betaNote = true,
 }: {
   purpose: "create" | "replace";
   name?: string;
+  /** False where the host already states the beta step (the add-credential form's Method hint). */
+  betaNote?: boolean;
   beforeStart?: () => boolean;
   /** True while an attempt is in flight, so the host can lock its Name field. */
   onLive?(live: boolean): void;
@@ -77,7 +80,7 @@ export function ChatgptSignIn({
   return (
     <Ctx value={s}>
       <div data-chatgpt-sign-in="" className="field-stack min-w-0">
-        {part === "before" ? <ChatgptSignIn.Before /> : null}
+        {part === "before" ? <ChatgptSignIn.Before betaNote={betaNote} /> : null}
         {part === "waiting" ? <ChatgptSignIn.Waiting /> : null}
         {part === "done" ? <ChatgptSignIn.Done name={name} /> : null}
       </div>
@@ -94,14 +97,16 @@ function ErrorLine({ children }: { children: ReactNode }) {
   );
 }
 
-function Before() {
+function Before({ betaNote = true }: { betaNote?: boolean }) {
   const s = useSignInCtx();
   return (
     <>
       {s.error ? <ErrorLine>{s.error}</ErrorLine> : null}
-      <div className="grid gap-1 text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
-        <p>{CHATGPT_MSG.beta}</p>
-      </div>
+      {betaNote ? (
+        <div className="grid gap-1 text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
+          <p>{CHATGPT_MSG.beta}</p>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <Button
           type="button"

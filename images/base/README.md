@@ -49,11 +49,11 @@ RUN npx -y playwright install --with-deps chromium && chmod -R a+rwX /opt/playwr
 
 ## Browser image
 
-`ghcr.io/orlevii/open-factory/base:browser` is the base plus `agent-browser` and a headless Chromium (from Playwright, in `/opt/ms-playwright`), so an agent can share a browser as a [viewport](https://orlevii.github.io/open-factory/self-hosting/viewports/). It is about 1.2 GB larger than `base`, and the default base image has no browser. Set it as the agent's `image:`.
+`ghcr.io/orlevii/open-factory/base:browser` is the base plus a headless Chromium (from Playwright, in `/opt/ms-playwright`), so an agent can share a browser as a [viewport](https://orlevii.github.io/open-factory/self-hosting/viewports/). It is about 1.2 GB larger than `base`, and the default base image has no browser. Set it as the agent's `image:`. The `agent-browser` CLI itself is in every base image, pinned by `agent-browser-version`; only the Chromium it drives is browser-only.
 
 The published browser image is built from the exact published base digest of the same run, so `browser-sha-<short>` is `sha-<short>` plus the browser layers.
 
-Trust: `agent-browser` and Playwright are npm packages installed by exact version, so npm's registry integrity covers them. The Chromium and ffmpeg archives are not npm packages: the build asks the pinned Playwright for their URLs, downloads them itself and checks each against the committed `playwright-chromium.sha256` / `playwright-ffmpeg.sha256` before extracting it; a mismatch fails the build, and so does anything else Playwright would add to `/opt/ms-playwright`. The image sets `PLAYWRIGHT_SKIP_BROWSER_GC=1`, so a project's own `playwright install` (another version) adds its browsers next to this Chromium instead of deleting it. Chromium runs without its own sandbox inside the container, so the container is the only isolation boundary around the browser.
+Trust: `agent-browser` (in the base) and Playwright are npm packages installed by exact version, so npm's registry integrity covers them. The Chromium and ffmpeg archives are not npm packages: the build asks the pinned Playwright for their URLs, downloads them itself and checks each against the committed `playwright-chromium.sha256` / `playwright-ffmpeg.sha256` before extracting it; a mismatch fails the build, and so does anything else Playwright would add to `/opt/ms-playwright`. The image sets `PLAYWRIGHT_SKIP_BROWSER_GC=1`, so a project's own `playwright install` (another version) adds its browsers next to this Chromium instead of deleting it. Chromium runs without its own sandbox inside the container, so the container is the only isolation boundary around the browser.
 
 ## Tags
 
@@ -71,11 +71,11 @@ Every tag is a manifest list for linux/amd64 and linux/arm64. Pin a digest for f
 
 ```
 v=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest)
-docker build --target base -t open-factory-base:test --build-arg CLAUDE_CODE_VERSION=$v --build-arg CODEX_VERSION=$(cat images/base/codex-version) images/base
+docker build --target base -t open-factory-base:test --build-arg CLAUDE_CODE_VERSION=$v --build-arg CODEX_VERSION=$(cat images/base/codex-version) --build-arg AGENT_BROWSER_VERSION=$(cat images/base/agent-browser-version) images/base
 images/base/test/smoke.sh open-factory-base:test $v   # on macOS add SMOKE_SKIP_OWNERSHIP=1
 ```
 
-The browser image is the `browser` stage of the same Dockerfile. It also needs the pinned agent-browser and Playwright versions:
+The browser image is the `browser` stage of the same Dockerfile. Every build needs the pinned agent-browser version (the base installs the CLI); the browser stage also needs the Playwright version:
 
 ```
 docker build --target browser -t open-factory-base:browser-test --build-arg CLAUDE_CODE_VERSION=$v --build-arg CODEX_VERSION=$(cat images/base/codex-version) --build-arg AGENT_BROWSER_VERSION=$(cat images/base/agent-browser-version) --build-arg PLAYWRIGHT_VERSION=$(cat images/base/playwright-version) images/base

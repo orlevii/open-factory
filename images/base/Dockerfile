@@ -222,20 +222,49 @@ cd /
 rm -rf "$tmp" /tmp/codex.sha256 /tmp/codex-code-mode-host.sha256
 EOF
 
-# 13. metadata
+# 13. agent-browser: exact pinned npm package (npm's registry integrity covers it). Part of the base
+# so that every image has the CLI; the browser stage adds the Chromium it drives.
+ARG AGENT_BROWSER_VERSION
+RUN <<'EOF2'
+set -euo pipefail
+if [[ ! "${AGENT_BROWSER_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "build-arg AGENT_BROWSER_VERSION is required (see images/base/agent-browser-version), got '${AGENT_BROWSER_VERSION:-}'" >&2
+  exit 1
+fi
+# --ignore-scripts: agent-browser's postinstall falls back to an unverified GitHub download when
+# its platform package is missing. The native binary must come from the platform package instead;
+# the launcher links it on the first run.
+npm i -g --ignore-scripts "agent-browser@${AGENT_BROWSER_VERSION}"
+root="$(npm root -g)"
+case "$(uname -m)" in
+  x86_64) pkg=cli-linux-x64-gnu ;;
+  aarch64) pkg=cli-linux-arm64-gnu ;;
+  *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
+esac
+test -x "$root/agent-browser/node_modules/@agent-browser/$pkg/bin/agent-browser" \
+  || { echo "agent-browser platform package @agent-browser/$pkg is missing" >&2; exit 1; }
+[ "$(agent-browser --version)" = "agent-browser ${AGENT_BROWSER_VERSION}" ]
+npm cache clean --force
+rm -rf /root/.npm /root/.cache
+# Like the toolchains above: agent can upgrade agent-browser.
+chmod -R a+rwX "$root/agent-browser"
+EOF2
+
+# 14. metadata
 LABEL org.opencontainers.image.source="https://github.com/orlevii/open-factory" \
-      org.opencontainers.image.description="Open Factory agent base image: Ubuntu 24.04, developer toolchain, Claude Code and Codex" \
+      org.opencontainers.image.description="Open Factory agent base image: Ubuntu 24.04, developer toolchain, Claude Code, Codex and agent-browser" \
       org.opencontainers.image.licenses="MIT" \
       io.open-factory.claude.version="${CLAUDE_CODE_VERSION}" \
-      io.open-factory.codex.version="${CODEX_VERSION}"
+      io.open-factory.codex.version="${CODEX_VERSION}" \
+      io.open-factory.agent-browser.version="${AGENT_BROWSER_VERSION}"
 
 USER root
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/open-factory-entrypoint"]
 CMD ["sleep", "infinity"]
 
 # ---------------------------------------------------------------------------------------------
-# browser: the base plus agent-browser and a headless Chromium (spec 2026-12-03-viewport §10).
-# Published as the browser-* tags; the base stage above is unchanged by it.
+# browser: the base (which has agent-browser) plus a headless Chromium (spec 2026-12-03-viewport §10).
+# Published as the browser-* tags until the standalone browser image replaces it.
 # agent-browser's own `install` downloads Chrome for Testing, which has no linux/arm64 build, so
 # Chromium comes from Playwright (pinned in playwright-version). Trust: both npm packages are
 # installed by exact version, so npm's registry integrity covers them. The Chromium and ffmpeg
@@ -256,7 +285,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
     PLAYWRIGHT_SKIP_BROWSER_GC=1 \
     AGENT_BROWSER_EXECUTABLE_PATH=/usr/local/bin/chromium
 COPY playwright-*.sha256 /tmp/playwright-sha256/
-# Chromium and its apt deps first (the ~1 GB layer), so bumping agent-browser doesn't download it again.
+# Chromium and its apt deps (the ~1 GB layer).
 RUN <<'EOF2'
 set -euo pipefail
 if [[ ! "${PLAYWRIGHT_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -330,35 +359,7 @@ rm -rf "$tmp" /tmp/playwright-sha256 /var/lib/apt/lists/* /root/.npm /root/.cach
 chmod -R a+rwX "$PLAYWRIGHT_BROWSERS_PATH"
 EOF2
 
-# Declared after the Chromium layer so that its value doesn't invalidate that layer's cache.
-ARG AGENT_BROWSER_VERSION
-RUN <<'EOF2'
-set -euo pipefail
-if [[ ! "${AGENT_BROWSER_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "build-arg AGENT_BROWSER_VERSION is required (see images/base/agent-browser-version), got '${AGENT_BROWSER_VERSION:-}'" >&2
-  exit 1
-fi
-# --ignore-scripts: agent-browser's postinstall falls back to an unverified GitHub download when
-# its platform package is missing. The native binary must come from the platform package instead;
-# the launcher links it on the first run below.
-npm i -g --ignore-scripts "agent-browser@${AGENT_BROWSER_VERSION}"
-root="$(npm root -g)"
-case "$(uname -m)" in
-  x86_64) pkg=cli-linux-x64-gnu ;;
-  aarch64) pkg=cli-linux-arm64-gnu ;;
-  *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
-esac
-test -x "$root/agent-browser/node_modules/@agent-browser/$pkg/bin/agent-browser" \
-  || { echo "agent-browser platform package @agent-browser/$pkg is missing" >&2; exit 1; }
-[ "$(agent-browser --version)" = "agent-browser ${AGENT_BROWSER_VERSION}" ]
-npm cache clean --force
-rm -rf /root/.npm /root/.cache
-# Like the toolchains above: agent can upgrade agent-browser.
-chmod -R a+rwX "$root/agent-browser"
-EOF2
-
-LABEL org.opencontainers.image.description="Open Factory agent browser image: the base image plus a browser (agent-browser and a headless Chromium)" \
-      io.open-factory.agent-browser.version="${AGENT_BROWSER_VERSION}" \
+LABEL org.opencontainers.image.description="Open Factory agent browser image: the base image plus a headless Chromium (agent-browser comes with the base)" \
       io.open-factory.playwright.version="${PLAYWRIGHT_VERSION}"
 
 # A plain docker build (no --target) builds the base; the browser stage is opt-in.

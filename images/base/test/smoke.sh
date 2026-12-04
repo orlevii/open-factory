@@ -9,6 +9,7 @@ set -euo pipefail
 image="${1:?usage: smoke.sh IMAGE_REF CLAUDE_VERSION}"
 claude_version="${2:?usage: smoke.sh IMAGE_REF CLAUDE_VERSION}"
 sections="${SMOKE_SECTIONS:-tools contract entrypoint ownership}"
+agent_browser_version="$(tr -d '\n' <"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/agent-browser-version")"
 
 # Never let a Claude credential reach a container: CI must not talk to a live model.
 unset ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
@@ -68,6 +69,7 @@ check_tools() {
     uv --version; poetry --version
     rustc -V; cargo -V; rustup -V 2>/dev/null
     claude --dangerously-skip-permissions --version
+    agent-browser --version
     test -x /usr/local/bin/codex-code-mode-host && echo codex-code-mode-host=ok
     gh --version; git --version; rg --version; fd --version; jq --version; yq --version
     zsh --version; tmux -V; setpriv --version
@@ -78,6 +80,7 @@ check_tools() {
   want "python3 is uv-managed" '^prefix=/opt/uv/' "$out"
   want "python3.12" '^Python 3\.12\.' "$out"
   want "claude version" "$claude_version" "$out"
+  want "agent-browser version" "^agent-browser ${agent_browser_version//./\\.}\$" "$out"
   want "codex code-mode host next to codex" '^codex-code-mode-host=ok$' "$out"
   want "yq is mikefarah's" 'mikefarah' "$out"
   want "runs as host uid" "^uid=${host_uid}\$" "$out"

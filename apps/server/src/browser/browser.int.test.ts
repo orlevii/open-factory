@@ -312,13 +312,13 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
       const container = dk.getContainer(browserContainerName(a.ref));
       await container.stop({ t: 10 });
       const exitCode = (await container.inspect()).State.ExitCode;
-      // The controller's connection drops with the browser.
+      // The controller's connection drops with the browser, and the container has exited: sleeping (spec §4.1).
       expect(
         await until(
           async () => manager.state(a.id),
-          (s) => s === "unreachable",
+          (s) => s === "sleeping",
         ),
-      ).toBe("unreachable");
+      ).toBe("sleeping");
 
       const e = await manager.ensureAwake(a.id, "takeover");
       const urls = await until(

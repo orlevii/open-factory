@@ -664,6 +664,96 @@ describe("sleep, reevaluate, remove", () => {
   });
 });
 
+describe("a dropped controller", () => {
+  const fake = () =>
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  test("closes the relay sockets, and with the container exited reads sleeping and logs browser_exited", async () => {
+    const m = manager();
+    await m.ensureAwake(AGENT, "agent");
+    const states: BrowserState[] = [];
+    m.onChange((id, s) => id === AGENT && states.push(s.state));
+    const closed: string[] = [];
+    m.onCut((id) => void closed.push(id));
+
+    cdp.dropConnections(); // the agent closed its last tab: Chromium quits...
+    await vi.waitFor(() => expect(closed).toEqual([AGENT]));
+    expect(m.controller(AGENT)).toBeUndefined();
+    const id = containerOf()?.id ?? "";
+    docker.exit(id); // ...and the container exits
+
+    await vi.waitFor(() => expect(m.state(AGENT)).toBe("sleeping"));
+    expect(states).toEqual(["sleeping"]);
+    expect(docker.calls.find((c) => c.op === "wait")?.args).toEqual([id, 2000]);
+    expect(m.isCut(AGENT)).toBe(false);
+    expect(logCalls).toContainEqual({ level: "info", args: [{ agent: AGENT }, "browser_exited"] });
+  });
+
+  test("with the container still running after 2 s it reads unreachable, and the next ensureAwake reattaches", async () => {
+    const m = manager();
+    await m.ensureAwake(AGENT, "agent");
+    fake();
+    const closed: string[] = [];
+    m.onCut((id) => void closed.push(id));
+
+    cdp.dropConnections();
+    await vi.waitFor(() => expect(closed).toEqual([AGENT]));
+    await vi.advanceTimersByTimeAsync(1900);
+    expect(m.state(AGENT)).toBe("awake"); // not decided yet; its controller is gone
+    await vi.advanceTimersByTimeAsync(200);
+    expect(m.state(AGENT)).toBe("unreachable");
+    expect(containerOf()?.running).toBe(true);
+
+    await m.ensureAwake(AGENT, "agent");
+    expect(m.state(AGENT)).toBe("awake");
+    expect(count("create")).toBe(1);
+  });
+
+  test("a start during the check keeps its state: a late timeout never overwrites awake", async () => {
+    const m = manager();
+    await m.ensureAwake(AGENT, "agent");
+    fake();
+
+    cdp.dropConnections();
+    await vi.waitFor(() => expect(m.controller(AGENT)).toBeUndefined());
+    await m.ensureAwake(AGENT, "agent"); // reattaches to the running container
+    await vi.advanceTimersByTimeAsync(2100);
+
+    expect(m.state(AGENT)).toBe("awake");
+    expect(m.controller(AGENT)).toBeDefined();
+  });
+
+  test("a sleep refused by a hold during the check doesn't stop the drop's state", async () => {
+    const m = manager();
+    await m.ensureAwake(AGENT, "agent");
+    held.awake.add(AGENT);
+    fake();
+
+    cdp.dropConnections();
+    await vi.waitFor(() => expect(m.controller(AGENT)).toBeUndefined());
+    expect(await m.sleep(AGENT, "takeover_ended")).toBe(false);
+    await vi.advanceTimersByTimeAsync(2100);
+
+    expect(m.state(AGENT)).toBe("unreachable");
+  });
+
+  test("a remove during the check keeps its state: the drop's exit never reads sleeping over it", async () => {
+    const m = manager();
+    await m.ensureAwake(AGENT, "agent");
+    const states: BrowserState[] = [];
+    m.onChange((id, s) => id === AGENT && states.push(s.state));
+
+    cdp.dropConnections();
+    await vi.waitFor(() => expect(m.controller(AGENT)).toBeUndefined());
+    // The remove's graceful close makes the container exit, which also ends the drop's wait.
+    await m.remove(AGENT, "setting_off");
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(states).toEqual(["off"]);
+    expect(m.state(AGENT)).toBe("off");
+  });
+});
+
 describe("the forwarder token", () => {
   test("the forwarder token file is rewritten (0600) before every start and never logged", async () => {
     const m = manager();

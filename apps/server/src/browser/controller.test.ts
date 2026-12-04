@@ -452,7 +452,7 @@ describe("CdpClient", () => {
 });
 
 describe("BrowserManager with the controller", () => {
-  test("a dropped connection fires onDrop; BrowserManager then reports unreachable and closes the agent's relay sockets, and reconnects only on the next ensureAwake", async () => {
+  test("a dropped connection fires onDrop; BrowserManager then closes the agent's relay sockets, reports unreachable while the container runs, and reconnects only on the next ensureAwake", async () => {
     const docker = new FakeDockerClient();
     docker.images.set(IMAGE, { id: "sha256:browser1", labels: {} });
     docker.portFor = (c) => {
@@ -473,14 +473,11 @@ describe("BrowserManager with the controller", () => {
       log,
       env: {},
     });
-    // The relay (Task 2.7) closes the agent's sockets on this change; here a stand-in socket set.
+    // The relay (Task 2.7) closes the agent's sockets when told; here a stand-in socket set.
     const relaySockets = new Set(["socket-1", "socket-2"]);
+    m.onCut((id) => id === AGENT && relaySockets.clear());
     const states: BrowserState[] = [];
-    m.onChange((id, s) => {
-      if (id !== AGENT) return;
-      states.push(s.state);
-      if (s.state === "unreachable") relaySockets.clear();
-    });
+    m.onChange((id, s) => id === AGENT && states.push(s.state));
 
     await m.ensureAwake(AGENT, "agent");
     const controller = m.controller(AGENT);
@@ -495,10 +492,12 @@ describe("BrowserManager with the controller", () => {
     });
     cdp.dropConnections();
     await vi.waitFor(() => expect(drop).toHaveBeenCalledTimes(1));
-    expect(m.state(AGENT)).toBe("unreachable");
-    expect(states).toEqual(["starting", "awake", "unreachable"]);
     expect(relaySockets.size).toBe(0);
     expect(m.controller(AGENT)).toBeUndefined();
+    // The container is still running (the fake never exits it): unreachable once the 2 s check ends.
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(m.state(AGENT)).toBe("unreachable");
+    expect(states).toEqual(["starting", "awake", "unreachable"]);
     expect(logCalls.some((l) => l.args.includes("browser controller dropped"))).toBe(true);
 
     // No background retry loop (T15).

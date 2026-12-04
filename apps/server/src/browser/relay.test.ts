@@ -487,7 +487,8 @@ test("the browser going to sleep, or its controller dropping, closes the agent's
   const gone = closed(b.ws);
   cdp.dropConnections();
   await gone;
-  await vi.waitFor(() => expect(m.state(AGENT)).toBe("unreachable"));
+  // The container still runs: unreachable after the 2 s exit check.
+  await vi.waitFor(() => expect(m.state(AGENT)).toBe("unreachable"), { timeout: 3000 });
 });
 
 test("text and binary frames pass through with their flag, with the forwarder token upstream", async () => {

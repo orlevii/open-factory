@@ -173,8 +173,8 @@ interface BrowserManager {
   - `sleeping`: no container, or a stopped one;
   - `starting`: a start in flight;
   - `awake`: running, with the controller attached;
-  - `unreachable`: the start or attach failed (with a reason logged, never shown raw).
-- **A dropped controller connection** (a browser crash, say) sets the state to `unreachable` and closes the agent's relay sockets. It reconnects only on the next agent connection or Take over (`ensureAwake`), never in a background retry loop (T15).
+  - `unreachable`: the start or attach failed (with a reason logged, never shown raw), or the controller dropped while the container kept running.
+- **A dropped controller connection** closes the agent's relay sockets, then checks the container (`docker.wait`, 2 s): if it has exited (Chromium quit: the agent closed its last tab, or a crash), the state is `sleeping`, as §4.1 derives for a stopped container; if it's still running, `unreachable`. It reconnects only on the next agent connection or Take over (`ensureAwake`), never in a background retry loop (T15).
 - **It is published** on the agent's live state as `live.browser: { state } | null` (null when off), so the web reads one field (§8).
 
 ### 4.2 Lazy start, staying up, sleep
@@ -437,7 +437,7 @@ What stays as shipped (D-T7):
   - `tabs` is sent on every socket open while awake. The client drops it on its own reconnect and hides the strip with no browser.
 - `browser{state: "unsupported" | "sleeping" | "starting" | "awake" | "unreachable", pulling?: true, reason?: "rootless" | "remote" | "root"}` replaces `source{connected, reason}`. `pulling` is set while a start waits for the image (§8.3 "Downloading the browser"); `reason` comes with `unsupported` (§4.5).
   - `starting` covers a Take over on a sleeping browser (P11) and a start the agent triggered.
-  - `unreachable` means a start or attach failed.
+  - `unreachable` means a start or attach failed, or the controller dropped while the container kept running (§4.1).
 - `frame{seq, jpeg, width, height}`: unchanged.
 - `focus{editable, rect?}` and `hit{editable}`, to the driver's socket only (§7.4).
 
@@ -998,6 +998,7 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
 
 ## 19. Revisions
 
+- 2026-12-04 (before PR 4): a dropped controller with the container exited is `sleeping`, not `unreachable` (§4.1, §5.4).
 - 2026-12-04 (PR 2, Task 2.6): boot leaves browser containers of unknown agents alone, as agent containers do (two factories can share a Docker host); no factory-scoped label (a reversible deviation; follow-up: #302).
 - 2026-12-04 (plan review, proxy): relay codes 423 (cut) / 504 (starting) / 502 (couldn't start) with one instructions line each; handoff expiry derived from `updated_at`/`created_at`; the proxy secret counted by `usedBy` with one value rule at save and at start; a proxy change is a graceful sleep; no image user; two Deviations added.
 - 2026-12-04 (plan): profiles copy `browser` at create/spawn (no read-time inheritance); real-browser tests are `*.int.test.ts`; the container user's wording; `https://` proxy servers refused (CPO clarification 13).

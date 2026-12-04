@@ -85,6 +85,8 @@ const READY_BOUND_MS = 30_000;
 const ATTACH_BOUND_MS = 10_000;
 /** Spec §4.3: the graceful close waits this long for the container to exit by itself. */
 const CLOSE_WAIT_MS = 5000;
+/** Spec §4.1: after a controller drop, how long the container gets to show it exited (sleeping) or not (unreachable). */
+const DROP_WAIT_MS = 2000;
 /** `docker stop`'s grace before SIGKILL. */
 const STOP_SECONDS = 10;
 const LANG = "en-US.UTF-8";
@@ -112,6 +114,8 @@ type Entry = {
   cut: boolean;
   /** Starts, sleeps and removes run one at a time per agent, in call order. */
   chain: Promise<unknown>;
+  /** Bumped by every start, attach, sleep and remove: a drop's late check never overwrites what they decided. */
+  epoch: number;
 };
 
 export type BrowserManagerDeps = {
@@ -160,6 +164,7 @@ export class BrowserManager {
     if (e.state === "awake" && e.endpoint && e.controller && !e.start)
       return Promise.resolve(e.endpoint);
     if (!e.start) {
+      e.epoch++;
       this.set(agentId, e, "starting");
       const ac = new AbortController();
       const p = this.serial(e, () => this.runStart(agentId, e, ac.signal));
@@ -190,6 +195,7 @@ export class BrowserManager {
       );
     const ac = new AbortController();
     e.abort = ac;
+    e.epoch++;
     const p = this.serial(e, async () => {
       if (e.state === "awake" && e.controller) return e.controller;
       if (!(await this.containersOf(agentId)).some((c) => c.running)) return undefined;
@@ -238,6 +244,7 @@ export class BrowserManager {
     if (why === "shutdown" || why === "boot") e.abort?.abort();
     return this.serial(e, async () => {
       if (why !== "shutdown" && why !== "boot" && this.held(agentId)) return false;
+      e.epoch++;
       // Closing from here on: an ensureAwake now waits for a fresh start instead of getting the dying endpoint.
       e.endpoint = undefined;
       for (const c of await this.containersOf(agentId))
@@ -254,6 +261,7 @@ export class BrowserManager {
    */
   remove(agentId: string, why: RemoveReason): Promise<void> {
     const e = this.entry(agentId);
+    e.epoch++;
     e.abort?.abort();
     return this.serial(e, async () => {
       e.endpoint = undefined;
@@ -273,6 +281,11 @@ export class BrowserManager {
   /** Spec §6.5: new relay upgrades answer 423 until `restore`, and the relay closes the agent's open sockets. */
   cut(agentId: string): void {
     this.entry(agentId).cut = true;
+    this.closeSockets(agentId);
+  }
+
+  /** Tells the cut listeners: the relay closes the agent's open sockets. */
+  private closeSockets(agentId: string): void {
     for (const l of this.cutListeners) {
       try {
         l(agentId);
@@ -298,7 +311,7 @@ export class BrowserManager {
     return () => this.listeners.delete(listener);
   }
 
-  /** Told every cut (the relay closes the agent's sockets). */
+  /** Told every cut and every controller drop (the relay closes the agent's sockets). */
   onCut(listener: (agentId: string) => void): () => void {
     this.cutListeners.add(listener);
     return () => this.cutListeners.delete(listener);
@@ -313,7 +326,7 @@ export class BrowserManager {
   private entry(agentId: string): Entry {
     let e = this.entries.get(agentId);
     if (!e) {
-      e = { state: "sleeping", cut: false, chain: Promise.resolve() };
+      e = { state: "sleeping", cut: false, chain: Promise.resolve(), epoch: 0 };
       this.entries.set(agentId, e);
     }
     return e;
@@ -520,13 +533,31 @@ export class BrowserManager {
       if (e.controller !== controller) return;
       e.controller = undefined;
       e.endpoint = undefined;
-      // No background reconnect (T15): the next ensureAwake starts or reattaches.
-      this.set(agentId, e, "unreachable");
-      this.d.log.warn({ agent: agentId, code: "controller_dropped" }, "browser controller dropped");
+      this.closeSockets(agentId);
+      void this.afterDrop(agentId, e, id);
     });
     e.endpoint = endpoint;
     this.set(agentId, e, "awake");
     return endpoint;
+  }
+
+  /**
+   * Spec §4.1: a dropped controller's container exited (the last tab closed, a crash) reads sleeping; still running,
+   * unreachable. No background reconnect (T15): the next ensureAwake starts or reattaches. A start, attach, sleep or
+   * remove since the drop owns the state.
+   */
+  private async afterDrop(agentId: string, e: Entry, containerId: string): Promise<void> {
+    const epoch = e.epoch;
+    const r = await this.d.docker.wait(containerId, DROP_WAIT_MS).catch(() => "timeout" as const);
+    if (e.epoch !== epoch || e.start || e.controller) return;
+    if (e.state === "off" || e.state === "unsupported") return;
+    if (r === "exited") {
+      this.set(agentId, e, "sleeping");
+      this.d.log.info({ agent: agentId }, "browser_exited");
+    } else {
+      this.set(agentId, e, "unreachable");
+      this.d.log.warn({ agent: agentId, code: "controller_dropped" }, "browser controller dropped");
+    }
   }
 
   /** Polls the forwarder's `/json/version` every 50 ms until it answers; returns the browser's WebSocket path. */

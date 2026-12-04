@@ -93,21 +93,7 @@ jobs:
   browser-int:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # The Postgres service is for the DB-backed cases PRs 3-4 add; the PR 2 tests do not use it.
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: factory
-          POSTGRES_PASSWORD: factory
-          POSTGRES_DB: factory
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U factory"
-          --health-interval 2s --health-timeout 5s --health-retries 20
-    env:
-      DATABASE_URL: postgres://factory:factory@localhost:5432/factory
-      FACTORY_SECRET_KEY: ci-only-secret-key-that-is-long-enough-123
+    # No database: these tests use none. A later PR adds Postgres here with its DB-backed cases.
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

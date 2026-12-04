@@ -127,7 +127,7 @@ type Entry = {
   cut: boolean;
   /** Starts, sleeps and removes run one at a time per agent, in call order. */
   chain: Promise<unknown>;
-  /** Bumped by every start, attach, sleep and remove: a drop's late check never overwrites what they decided. */
+  /** Bumped by every start and attach, and by every sleep and remove as it begins and ends: a drop's late check never overwrites what they decided. */
   epoch: number;
   /**
    * A proxy change's sleep (`sleep("config")`) refused by a person's hold: the browser still runs on the old proxy, so
@@ -283,6 +283,8 @@ export class BrowserManager {
       for (const c of await this.containersOf(agentId))
         if (c.running) await this.gracefulClose(agentId, e, c.id);
       this.dropController(e);
+      // Again at the end: a drop that landed during the close never decides over it.
+      e.epoch++;
       if (e.state !== "off" && e.state !== "unsupported") this.set(agentId, e, "sleeping");
       return true;
     });
@@ -308,6 +310,8 @@ export class BrowserManager {
       }
       this.dropController(e);
       e.containerId = undefined;
+      // Again at the end: a drop that landed during the close never decides over it.
+      e.epoch++;
       this.set(agentId, e, why === "setting_off" ? "off" : "sleeping");
     });
   }
@@ -634,20 +638,26 @@ export class BrowserManager {
   /**
    * Spec §4.1: a dropped controller's container exited (the last tab closed, a crash) reads sleeping; still running,
    * unreachable. No background reconnect (T15): the next ensureAwake starts or reattaches. A start, attach, sleep or
-   * remove since the drop owns the state.
+   * remove since the drop owns the state: the decision waits its turn in the agent's chain (never in the middle of a
+   * close), and those bump the epoch when they begin and when they finish.
    */
   private async afterDrop(agentId: string, e: Entry, containerId: string): Promise<void> {
     const epoch = e.epoch;
     const r = await this.d.docker.wait(containerId, DROP_WAIT_MS).catch(() => "timeout" as const);
-    if (e.epoch !== epoch || e.start || e.controller) return;
-    if (e.state === "off" || e.state === "unsupported") return;
-    if (r === "exited") {
-      this.set(agentId, e, "sleeping");
-      this.d.log.info({ agent: agentId }, "browser_exited");
-    } else {
-      this.set(agentId, e, "unreachable");
-      this.d.log.warn({ agent: agentId, code: "controller_dropped" }, "browser controller dropped");
-    }
+    await this.serial(e, async () => {
+      if (e.epoch !== epoch || e.start || e.controller) return;
+      if (e.state === "off" || e.state === "unsupported") return;
+      if (r === "exited") {
+        this.set(agentId, e, "sleeping");
+        this.d.log.info({ agent: agentId }, "browser_exited");
+      } else {
+        this.set(agentId, e, "unreachable");
+        this.d.log.warn(
+          { agent: agentId, code: "controller_dropped" },
+          "browser controller dropped",
+        );
+      }
+    });
   }
 
   /** Polls the forwarder's `/json/version` every 50 ms until it answers; returns the browser's WebSocket path. */

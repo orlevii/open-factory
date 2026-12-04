@@ -752,6 +752,48 @@ describe("a dropped controller", () => {
     expect(states).toEqual(["off"]);
     expect(m.state(AGENT)).toBe("off");
   });
+
+  test.each([
+    ["remove", (m: BrowserManager) => m.remove(AGENT, "ended")],
+    ["sleep", (m: BrowserManager) => m.sleep(AGENT, "shutdown").then(() => {})],
+  ])(
+    "a drop landing during a %s's container lookup never reads unreachable mid-close",
+    async (_, close) => {
+      // Its own log: an earlier test's late drop check can't reach it.
+      const warned: unknown[] = [];
+      const m = manager({
+        log: {
+          ...log,
+          warn: (_o: unknown, msg: unknown) => void warned.push(msg),
+        } as FastifyBaseLogger,
+      });
+      await m.ensureAwake(AGENT, "agent");
+      exitOnClose = false; // the close takes its full 5 s, past the drop's 2 s check
+      fake();
+      const states: BrowserState[] = [];
+      m.onChange((id, s) => id === AGENT && states.push(s.state));
+      // The drop arrives while the close is listing the agent's containers: after its epoch bump.
+      const list = docker.listByLabel.bind(docker);
+      let dropped = false;
+      docker.listByLabel = async (label: string) => {
+        if (!dropped) {
+          dropped = true;
+          cdp.dropConnections();
+          await vi.waitFor(() => expect(m.controller(AGENT)).toBeUndefined());
+        }
+        return list(label);
+      };
+
+      const done = close(m);
+      await vi.advanceTimersByTimeAsync(20_000);
+      await done;
+      await vi.advanceTimersByTimeAsync(3000);
+
+      expect(states).toEqual(["sleeping"]);
+      expect(m.state(AGENT)).toBe("sleeping");
+      expect(warned).not.toContain("browser controller dropped");
+    },
+  );
 });
 
 describe("the forwarder token", () => {

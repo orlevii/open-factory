@@ -16,6 +16,8 @@ import {
   type AgentStatusFrame,
   type AnyEvent,
   type Background,
+  BROWSER_TURNED_OFF,
+  type ConfigDoc,
   type ConfigSnapshot,
   CREDENTIAL_CHANGED,
   describeChanges,
@@ -704,6 +706,12 @@ export class AgentRuntime {
   private configChanges: string[] = [];
   /** A pending restart was also asked for by something other than a config change (credential, grants, manager). */
   private otherRestartCause = false;
+  /**
+   * Browser spec §4.6, §9: the Browser setting as this runtime last saw it (a start's config, or a config change read
+   * while nothing runs); undefined before either. Turning it off removes the container: at the config restart that
+   * applies it, or at once when no process runs.
+   */
+  private browserLastOn: boolean | undefined;
   /**
    * I2 §6.2: the config the current process started with (`PreparedSpec.effective`), set at the launch and cleared at
    * its exit; undefined while nothing runs. Whatever describes the running process reads it. Holds env values: never log
@@ -2153,6 +2161,8 @@ export class AgentRuntime {
   ): Promise<void> {
     await this.run(async () => {
       const now = opts.current ? await opts.current() : undefined;
+      const browserWasOn = this.browserLastOn;
+      if (now) this.browserLastOn = browserOn(now.doc);
       // Not running (or already going away): the next start reads the new values anyway.
       if (
         this.proc &&
@@ -2184,6 +2194,9 @@ export class AgentRuntime {
         // Still waiting (busy): leave a timeline row, once per pending restart, so the wait is visible everywhere.
         if (this.restartPending && this.pendingChanges.has(CREDENTIAL_CHANGED) && !this.stopping)
           await this.noteCredentialPending();
+      } else if (now && browserWasOn && !this.browserLastOn && !this.terminated) {
+        // No process to restart (asleep, or already going away): the setting off applies now (spec §4.6).
+        this.browserHook("remove", (b) => b.remove(this.agent.id, "setting_off"));
       }
       this.publishStatus();
     });
@@ -3767,6 +3780,7 @@ export class AgentRuntime {
     this.proc = proc;
     this.procHarness = spec.harness.id;
     this.started = effective;
+    this.browserLastOn = browserOn(effective.doc);
     this.runningImage = container?.image;
     this.procStartedAt = procStartedAt;
     // This process runs on the config the changes describe.
@@ -4528,11 +4542,16 @@ export class AgentRuntime {
     const wake = this.pendingWake; // honoured by a hibernate exit below; every other exit drops it
     this.pendingWake = false;
     const credentialApplied = this.pendingChanges.has(CREDENTIAL_CHANGED);
+    const browserTurnedOff = this.configChanges.includes(BROWSER_TURNED_OFF);
     this.credentialPendingNoted = false;
     this.pendingChanges.clear();
     this.configChanges = [];
     this.otherRestartCause = false;
     this.stopCronsPending = undefined; // the crons die with the process anyway (S9 §10.3)
+    // Browser spec §4.6: the config restart applying the setting turned off removes the container (graceful close
+    // first). An ended agent's own remove (`ended`) is the archive's and terminate's.
+    if (browserTurnedOff && !terminating)
+      this.browserHook("remove", (b) => b.remove(this.agent.id, "setting_off"));
     const attemptOwed = this.attemptOwedAtExit; // only this process's exit honours it
     this.attemptOwedAtExit = undefined;
     if (this.escalationTimer) clearTimeout(this.escalationTimer);
@@ -5626,4 +5645,10 @@ export class AgentRuntime {
     for (const u of new Set(userIds))
       if (u) this.d.bus.publishToUser(u, { type: "chat_changed", agent: this.agentRef });
   }
+}
+
+/** Whether a config has the Browser setting on (browser spec §9): `browser.enabled` as written. */
+function browserOn(doc: ConfigDoc): boolean {
+  const b = (doc.yaml as { browser?: unknown }).browser;
+  return !!b && typeof b === "object" && (b as { enabled?: unknown }).enabled === true;
 }

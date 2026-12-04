@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { localTransport } from "@open-factory/harness";
 import { createFakeCodex } from "@open-factory/harness/testing";
-import type { QueueItem, ServerMessage } from "@open-factory/shared";
+import type { ConfigSnapshot, QueueItem, ServerMessage } from "@open-factory/shared";
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { createCodexAdapter } from "../harnesses/codex/adapter.ts";
 import { createHarnessRegistry } from "../harnesses/registry.ts";
@@ -2188,3 +2188,107 @@ test.each([
     expect(calls.slice(firstCut).map((c) => c[0])).not.toContain("restore");
   },
 );
+
+// ---------- The Browser setting turned off (browser spec §4.6, §9): the config restart removes the container ----------
+
+/** A config with the Browser setting on or off, as `current` reads it after a save. */
+const browserDoc = (enabled: boolean, proxy?: Record<string, unknown>): ConfigSnapshot => ({
+  doc: {
+    yaml: { browser: { enabled, ...(proxy ? { proxy } : {}) } },
+    settings: {},
+    mcp: { mcpServers: {} },
+  },
+  library: { skills: {} },
+  persona: null,
+});
+
+/** A runtime whose process starts with the Browser setting on. */
+async function browserOnRuntime() {
+  const b = browserPort();
+  await h.makeRuntime({
+    browser: b.port,
+    spec: (a) => {
+      const s = okSpec(a);
+      s.effective.doc.yaml = { browser: { enabled: true } };
+      return s;
+    },
+  });
+  return b;
+}
+
+test("turning the Browser setting off removes the container at the config restart, not mid-turn", async () => {
+  const b = await browserOnRuntime();
+  await openTurn();
+  await h.rt.requestRestart({ current: async () => browserDoc(false) });
+  await h.rt.settled();
+  expect(ops(b.calls)).not.toContain("remove"); // the turn holds the restart
+
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+
+  expect(h.rt.hasProcess()).toBe(false);
+  expect(b.calls).toContainEqual(["remove", h.agentId, "setting_off"]);
+});
+
+test("a proxy change, or the setting turned off and on again, removes nothing", async () => {
+  const b = await browserOnRuntime();
+  await openTurn();
+  await h.rt.requestRestart({ current: async () => browserDoc(false) });
+  await h.rt.requestRestart({
+    current: async () => browserDoc(true, { server: "socks5://10.0.0.1:1080" }),
+  });
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(h.rt.hasProcess()).toBe(false); // the proxy change restarted it
+  expect(ops(b.calls)).not.toContain("remove");
+});
+
+test("turning the Browser setting off for a hibernated agent removes the container at once", async () => {
+  const b = await browserOnRuntime();
+  await idle();
+  await h.rt.hibernate("warm_window");
+  await h.rt.settled();
+  expect(h.rt.hasProcess()).toBe(false);
+
+  await h.rt.requestRestart({ current: async () => browserDoc(true) });
+  await h.rt.settled();
+  expect(ops(b.calls)).not.toContain("remove");
+
+  await h.rt.requestRestart({ current: async () => browserDoc(false) });
+  await h.rt.settled();
+  expect(b.calls).toContainEqual(["remove", h.agentId, "setting_off"]);
+});
+
+test("a failing setting_off remove is logged and never fails the restart", async () => {
+  const b = browserPort();
+  b.port.remove = async (id: string, why: string) => {
+    b.calls.push(["remove", id, why]);
+    throw Object.assign(new Error("docker down"), { code: "start_failed" });
+  };
+  const warned: { obj: object; msg: string }[] = [];
+  const log = {
+    debug() {},
+    info() {},
+    warn: (obj: object, msg: string) => void warned.push({ obj, msg }),
+    error: (obj: object, msg: string) => void warned.push({ obj, msg }),
+  };
+  await h.makeRuntime({
+    browser: b.port,
+    log,
+    spec: (a) => {
+      const s = okSpec(a);
+      s.effective.doc.yaml = { browser: { enabled: true } };
+      return s;
+    },
+  });
+  await idle();
+  await h.rt.requestRestart({ current: async () => browserDoc(false) });
+  await h.rt.settled();
+  await new Promise((r) => setTimeout(r, 0));
+
+  expect(h.rt.hasProcess()).toBe(false);
+  expect(warned).toContainEqual({
+    obj: { agent: h.rt.agent.handle, code: "start_failed" },
+    msg: "browser remove failed",
+  });
+});

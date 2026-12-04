@@ -6,7 +6,7 @@ The factory can run a real Chromium for each agent, in its own container. The ag
 
 ## Turn it on
 
-The Browser setting is off by default, and only people can change it: in the agent's settings or in a profile. An agent can't turn it on for itself. Changing it restarts the agent's session to apply it. A profile's setting is copied into an agent when the agent is created from it, so editing a profile later changes no existing agent.
+The Browser setting is off by default, and only people can change it: `browser: { enabled: true }` in the agent's `agent.yaml`, or in a profile's `profile.yaml`. An agent can't turn it on for itself. Changing it restarts the agent's session to apply it. A profile's setting is copied into an agent when the agent is created from it, so editing a profile later changes no existing agent.
 
 Turning it off removes the browser container. The browser's profile (cookies and sign-ins) stays with the agent's workspace until the workspace is deleted.
 
@@ -21,7 +21,7 @@ If a command fails, the agent is told what it means: 504 means the browser is st
 - The browser starts when the agent first uses it and stays up while the agent is awake. It has no idle timer of its own.
 - When the agent hibernates, the factory closes the browser gracefully and stops its container. A graceful close keeps cookies and the open tabs, and they come back on the next start.
 - If the browser has to be force-stopped (the factory falls back to `docker stop` when the graceful close doesn't finish), tabs and cookies are not restored: the next start opens one empty tab and anything not yet written to disk is lost.
-- When the factory shuts down, awake browsers are closed gracefully.
+- When the factory shuts down, awake browsers are closed gracefully, except the browser of an agent with an open handoff request: it stays running across the restart.
 - Terminating or archiving an agent removes its browser container. A browser container whose agent this factory doesn't know is left alone; remove it with `docker rm -f open-factory-browser-<ref>`.
 
 ## Memory and size
@@ -41,7 +41,7 @@ Only setups someone has checked are listed as supported:
 - Linux with rootful Docker: checked in CI and on a Linux host.
 - Docker Desktop for Mac and for Windows: unverified. They are expected to work, but nobody has checked yet.
 
-Not supported: rootless Docker, a remote `DOCKER_HOST`, and a factory running as root. On these the agent still runs, but its browser doesn't start: the agent gets a notice, and the Browser setting shows why.
+Not supported: rootless Docker, a remote `DOCKER_HOST`, and a factory running as root. On these the agent still runs, but its browser doesn't start, and the agent gets a notice.
 
 ## Prerequisites
 

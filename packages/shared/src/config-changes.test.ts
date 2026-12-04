@@ -203,6 +203,30 @@ describe("describeDocChanges", () => {
     ).toEqual(["image: a → b", "permission mode: auto → bypass"]);
   });
 
+  it("shows the Browser setting turned on or off (a restart-class change, spec §9)", () => {
+    expect(diff({}, { yaml: { browser: { enabled: true } } })).toEqual(["browser: off → on"]);
+    expect(
+      diff({ yaml: { browser: { enabled: true } } }, { yaml: { browser: { enabled: false } } }),
+    ).toEqual(["browser: on → off"]);
+    expect(diff({ yaml: { browser: { enabled: true } } }, {})).toEqual(["browser: on → off"]);
+    expect(diff({}, { yaml: { browser: { enabled: false } } })).toEqual([]);
+  });
+
+  it("names a browser proxy change without its server, username or secret", () => {
+    const proxy = { server: "socks5://10.0.0.1:1080", username: "bob", password: "PW" };
+    const on = (p?: Record<string, unknown>) => ({
+      yaml: { browser: { enabled: true, ...(p ? { proxy: p } : {}) } },
+    });
+    expect(diff(on(), on(proxy))).toEqual(["browser proxy added"]);
+    expect(diff(on(proxy), on())).toEqual(["browser proxy removed"]);
+    const changed = diff(on(proxy), on({ ...proxy, server: "http://10.0.0.2:8080" }));
+    expect(changed).toEqual(["browser proxy changed"]);
+    expect(changed.join()).not.toMatch(/10\.0\.0|bob|PW/);
+    expect(summarizeChanges(["browser: off → on", "browser proxy added"])).toBe(
+      "browser, browser proxy",
+    );
+  });
+
   it("ignores keys that never reach a running agent", () => {
     expect(
       diff(

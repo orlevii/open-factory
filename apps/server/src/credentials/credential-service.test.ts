@@ -567,6 +567,21 @@ test("replaceVerified keeps the id, sets expiry, clears notified/rejected and pu
   expect(published).toContainEqual({ type: "inbox_changed" });
 });
 
+test("remove publishes inbox_changed when its expiry notice was sent (the notice cascades away), nothing otherwise", async () => {
+  result = { ok: true };
+  for (const name of ["rm-notified", "rm-quiet"])
+    await svc.create({ name, harness: "claude", kind: "oauth_token", value: "a", expiresAt: null });
+  await t.db
+    .update(schema.credentials)
+    .set({ expiryNotifiedAt: new Date() })
+    .where(eq(schema.credentials.id, (await rowOf("rm-notified")).id));
+  published.length = 0;
+  await svc.remove("rm-quiet");
+  expect(published).toEqual([]);
+  await svc.remove("rm-notified");
+  expect(published).toEqual([{ type: "inbox_changed" }]);
+});
+
 test("replaceVerified publishes nothing when no expiry notice was sent", async () => {
   const row = await rowOf("w-rv");
   published.length = 0;

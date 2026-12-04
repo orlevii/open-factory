@@ -422,6 +422,8 @@ export class CredentialService {
     const busy = await this.inUse(row.name);
     if (busy) throw busy;
     await this.d.db.delete(schema.credentials).where(eq(schema.credentials.id, row.id));
+    // Its expiry notice and their inbox items cascade away with it.
+    if (row.expiryNotifiedAt) this.d.bus.publishAll({ type: "inbox_changed" });
     if (row.harness === "codex" && row.accountKey) {
       // The row is gone either way: a folder that can't be removed is logged (no ids) and left for the next sweep.
       try {

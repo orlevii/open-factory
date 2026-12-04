@@ -2,6 +2,7 @@ import type { Mount } from "@open-factory/harness";
 import type { HarnessId } from "@open-factory/shared";
 import type { RuntimeLog } from "../../agents/agent-runtime.ts";
 import { AgentStartError } from "../../agents/errors.ts";
+import { withTimeout } from "../../with-timeout.ts";
 import { checkMounts, type MountCheckContext } from "../../workspace/mounts.ts";
 import type { ContainerCreateOptions, ContainerInfo, DockerClient } from "./client.ts";
 import { containerSpec, specHash } from "./spec-hash.ts";
@@ -26,19 +27,6 @@ const LOGS_BOUND_MS = 5_000;
 const LIST_BOUND_MS = 10_000;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-/** Rejects with `message` when `p` hasn't settled within `ms`. */
-async function bounded<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const bound = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), ms);
-  });
-  try {
-    return await Promise.race([p, bound]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 export const ROOT_REFUSED = "The factory runs as root; Docker agents need a non-root host user.";
 
@@ -227,7 +215,7 @@ export class ContainerManager {
   async forceRemove(agentId: string, ref: string): Promise<boolean> {
     const c = await this.ours(agentId, ref);
     if (!c) return false;
-    await bounded(
+    await withTimeout(
       this.docker.remove(c.id, { force: true }),
       STOP_BOUND_MS,
       `Removing container ${c.id} didn't finish within ${STOP_BOUND_MS / 1000} s.`,
@@ -244,7 +232,7 @@ export class ContainerManager {
     const c = await this.ours(agentId, ref);
     if (!c) return false;
     if (c.running) await this.boundedStop(c.id);
-    await bounded(
+    await withTimeout(
       this.docker.remove(c.id),
       STOP_BOUND_MS,
       `Removing container ${c.id} didn't finish within ${STOP_BOUND_MS / 1000} s.`,
@@ -258,7 +246,7 @@ export class ContainerManager {
    * by id and with force (Docker kills it first). Bounded like a stop.
    */
   async removeListed(id: string): Promise<void> {
-    await bounded(
+    await withTimeout(
       this.docker.remove(id, { force: true }),
       STOP_BOUND_MS,
       `Removing container ${id} didn't finish within ${STOP_BOUND_MS / 1000} s.`,
@@ -283,7 +271,7 @@ export class ContainerManager {
 
   /** Every container labelled with an agent id (spec §5.7 step 2), bounded so a hung daemon can't hold up boot. */
   async listOurs(): Promise<{ id: string; agentId: string; running: boolean }[]> {
-    const listed = await bounded(
+    const listed = await withTimeout(
       this.docker.listByLabel(LABEL_AGENT_ID),
       LIST_BOUND_MS,
       `Listing containers didn't finish within ${LIST_BOUND_MS / 1000} s.`,
@@ -304,7 +292,7 @@ export class ContainerManager {
 
   /** `container.stop({t: 5})`, bounded so a Docker daemon that never answers can't hang the caller. */
   private async boundedStop(id: string): Promise<void> {
-    await bounded(
+    await withTimeout(
       this.docker.stop(id, STOP_T_SECONDS),
       STOP_BOUND_MS,
       `Stopping container ${id} didn't finish within ${STOP_BOUND_MS / 1000} s.`,
@@ -318,7 +306,7 @@ export class ContainerManager {
       const left = () => Math.max(0, deadline - Date.now());
       try {
         // Each call is bounded by the time left, so one exec the daemon never answers can't outlast the deadline.
-        const r = await bounded(
+        const r = await withTimeout(
           this.docker.execRun(id, { cmd: ["test", "-f", READY_MARKER], user: "root" }),
           left(),
           "ready check timed out",
@@ -327,7 +315,7 @@ export class ContainerManager {
       } catch {
         // An exec fails once the container has exited (checked below) or when the deadline passes.
       }
-      const state = await bounded(
+      const state = await withTimeout(
         this.docker.findContainer(name),
         left(),
         "inspect timed out",
@@ -350,7 +338,7 @@ export class ContainerManager {
     let logs: string;
     try {
       logs = (
-        await bounded(this.docker.logsTail(id, LOG_TAIL_LINES), LOGS_BOUND_MS, "timed out")
+        await withTimeout(this.docker.logsTail(id, LOG_TAIL_LINES), LOGS_BOUND_MS, "timed out")
       ).trimEnd();
     } catch (err) {
       logs = `(container logs unavailable: ${(err as Error).message})`;

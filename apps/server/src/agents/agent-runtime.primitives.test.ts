@@ -171,3 +171,20 @@ test("handed-over rows queue in (created_at, id) order whatever order their jobs
   expect(h.rt.queueItems().map((q) => q.body)).toEqual(["older", "newer"]);
   expect(h.driver.starts).toHaveLength(0);
 });
+
+test("a tool result carrying a NUL is recorded and does not error the agent (#304)", async () => {
+  await h.send("hi");
+  h.driver.last.emit(
+    ev.session("sess-1"),
+    ev.turn(),
+    { type: "tool_result", callId: "c1", isError: false, text: "\u0000binary" },
+    ev.usage(),
+    ev.end(),
+  );
+  await h.rt.settled();
+  expect(h.rt.live().status).not.toBe("errored");
+  const results = (await h.store.after(h.agentId, 0, 1000)).flatMap((e) =>
+    e.event.type === "tool_result" ? [e.event.text] : [],
+  );
+  expect(results).toEqual(["\uFFFDbinary"]);
+});

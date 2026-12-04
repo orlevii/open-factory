@@ -48,7 +48,7 @@ import {
   terminatorMention,
 } from "../principals/principal-store.ts";
 import { type AgentFacing, agentFacing, mentionLookupFor } from "../principals/principal-text.ts";
-import { capPayload } from "./cap.ts";
+import { capPayload, scrubNul } from "./cap.ts";
 import type { RuntimeOfRecord } from "./config-store.ts";
 import { InvalidCursorError } from "./errors.ts";
 import { type NoticeType, parseConfigNotice, renderConfigNotice } from "./notices.ts";
@@ -874,9 +874,11 @@ export class EventStore {
   async append(
     agentId: string,
     turnId: string | null,
-    event: AnyEvent,
+    raw: AnyEvent,
     tx: Exec = this.db,
   ): Promise<SessionEvent> {
+    // The one recording path for harness events: a NUL would fail the ::jsonb cast and error the agent (#304).
+    const event = scrubNul(raw);
     const { payload, truncated } = capPayload(event);
     const stored = truncated ? { ...payload, truncated } : payload;
     // Seq = max + 1 in the same statement. Safe because the agent's serial job queue is the only writer;
@@ -892,7 +894,7 @@ export class EventStore {
       agentRef: row.ref,
       turnId,
       at: new Date(row.at).toISOString(),
-      // Live frames must equal replayed history, so the DTO carries the capped payload (spec §6.4).
+      // Live frames must equal replayed history, so the DTO carries the scrubbed, capped payload (spec §6.4).
       event: truncated ? ({ type: event.type, ...payload } as AnyEvent) : event,
       ...(truncated ? { truncated } : {}),
     };

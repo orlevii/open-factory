@@ -293,6 +293,8 @@ export const handoffRequests = pgTable(
       onDelete: "set null",
     }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    /** Browser spec §11: when a request to the same person last updated it in place; restarts the 24 h expiry. */
+    updatedAt: timestamp("updated_at", { withTimezone: true }),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     /** The principal who resolved it (the replacing agent, the human who handed back); null for the factory. */
     resolvedBy: text("resolved_by").references(() => principals.id),
@@ -302,7 +304,7 @@ export const handoffRequests = pgTable(
     uniqueIndex("handoff_requests_open_unique").on(t.agentId).where(sql`${t.resolvedAt} is null`),
     check(
       "handoff_requests_resolution",
-      sql`${t.resolution} IS NULL OR ${t.resolution} IN ('handed_back','replaced','agent_ended')`,
+      sql`${t.resolution} IS NULL OR ${t.resolution} IN ('handed_back','replaced','agent_ended','expired')`,
     ),
     check("handoff_requests_resolved", sql`(${t.resolvedAt} IS NULL) = (${t.resolution} IS NULL)`),
     check("handoff_requests_reason", sql`char_length(${t.reason}) BETWEEN 1 AND 500`),

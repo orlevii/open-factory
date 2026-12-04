@@ -646,7 +646,10 @@ test("a replaced request reads as replaced", async () => {
   // Inbox items are ordered by createdAt then a random id: two requests in the same millisecond would tie, so the
   // first is dated a minute back and the order is the product's, not the clock's.
   await h.sql`update inbox_items set created_at = created_at - interval '1 minute'`;
-  await adaAsks("second");
+  // A different person: a request to the same one updates it in place (browser spec §11).
+  await signUp(h.app, { handle: "sam", name: "Sam" });
+  await adaAsks("second", "@sam");
+  await adaAsks("third");
   const page = (await get("/api/inbox")).json();
   const states = page.items
     .filter((i: { notice?: string }) => i.notice === "handoff_requested")
@@ -655,7 +658,7 @@ test("a replaced request reads as replaced", async () => {
       i.handoff.state,
     ]);
   expect(states).toEqual([
-    ["second", "open"],
+    ["third", "open"],
     ["first", "replaced"],
   ]);
 });
@@ -691,4 +694,35 @@ test("a request still open when the agent is archived reads as ended", async () 
   const item = await handoffItem();
   expect(item.read).toBe(true);
   expect(item.handoff.state).toBe("ended");
+});
+
+// Browser spec §11: the item carries the update time and the expiry; an expired request reads as expired.
+test("an open request carries its expiry; a same-person update its update time", async () => {
+  await adaAsks("first");
+  const [req] = await h.sql<{ created_at: string }[]>`select created_at from handoff_requests`;
+  const first = (await handoffItem()).handoff;
+  expect(first.updatedAt).toBeUndefined();
+  expect(first.expiresAt).toBe(
+    new Date(Date.parse(req?.created_at ?? "") + 86_400_000).toISOString(),
+  );
+  await adaAsks("second");
+  const [row] = await h.sql<{ updated_at: string }[]>`select updated_at from handoff_requests`;
+  const second = (await handoffItem()).handoff;
+  const updated = Date.parse(row?.updated_at ?? "");
+  expect(second).toMatchObject({
+    reason: "second",
+    state: "open",
+    updatedAt: new Date(updated).toISOString(),
+    expiresAt: new Date(updated + 86_400_000).toISOString(),
+  });
+});
+
+test("an expired request reads as expired, read, with no expiry", async () => {
+  await adaAsks("Log in to X");
+  await h.app.handoffs.expireDue(new Date(Date.now() + 86_400_000));
+  const item = await handoffItem();
+  expect(item.read).toBe(true);
+  expect(item.handoff.state).toBe("expired");
+  expect(item.handoff.expiresAt).toBeUndefined();
+  expect(item.handoff.resolvedBy).toBeUndefined();
 });

@@ -60,11 +60,43 @@ function StateLine({ handoff, about }: { handoff: Handoff; about: string | undef
         </>
       );
       break;
+    case "expired":
+      // Browser spec §8.9: nobody took over within 24 hours.
+      line = (
+        <>
+          Expired · <When at={handoff.at} />
+        </>
+      );
+      break;
   }
   return (
     <p role="status" className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
       {line}
     </p>
+  );
+}
+
+/**
+ * Browser spec §8.9 (A12): an open request's "Updated · <time>" after a same-person update, and its deadline as a
+ * clock time, never relative ("Expires at 11:51" today, "Expires 5 Dec, 11:51" another day).
+ */
+function OpenLines({ handoff }: { handoff: Handoff }) {
+  const now = new Date();
+  const expires = handoff.expiresAt;
+  return (
+    <>
+      {handoff.updatedAt && (
+        <p className="text-sm text-muted-foreground">
+          Updated · <When at={handoff.updatedAt} />
+        </p>
+      )}
+      {expires && (
+        <p className="text-sm text-muted-foreground">
+          Expires {new Date(expires).toDateString() === now.toDateString() ? "at " : ""}
+          <When at={expires} />
+        </p>
+      )}
+    </>
   );
 }
 
@@ -86,7 +118,8 @@ export function HandoffPane({ item, handoff }: { item: InboxItem; handoff: Hando
           <UntrustedReason text={handoff.reason} />
         </p>
         <StateLine handoff={handoff} about={item.about} />
-        {agentRef && handoff.state !== "ended" && (
+        {open && <OpenLines handoff={handoff} />}
+        {agentRef && handoff.state !== "ended" && handoff.state !== "expired" && (
           // Primary while open; after a hand-back or a replacement the person can still look, as a ghost pulled
           // back by its own padding so its label keeps the text's edge.
           <Button

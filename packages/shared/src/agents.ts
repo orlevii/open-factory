@@ -74,6 +74,12 @@ export const handoffLiveSchema = z.object({
 });
 export type HandoffLive = z.infer<typeof handoffLiveSchema>;
 
+/**
+ * Browser spec §11: an open handoff request expires 24 hours after it was made or last updated. Derived, never
+ * stored: `coalesce(updated_at, created_at) + HANDOFF_TTL_MS`.
+ */
+export const HANDOFF_TTL_MS = 24 * 60 * 60 * 1000;
+
 /** Live fields shared by the agent summary and the `agent_status` frame. */
 export const agentLiveShape = {
   rateLimitedUntil: z.string().optional(),

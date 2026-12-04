@@ -6,4 +6,5 @@ export const HANDOFF_STATE_WORD: Record<NonNullable<InboxItem["handoff"]>["state
   handed_back: "Handed back",
   replaced: "Replaced",
   ended: "Ended",
+  expired: "Expired",
 };

@@ -331,7 +331,8 @@ const isPeer = (e: MessageEntry) => e.row.kind === "peer_joined" || e.row.kind =
  * S9 §10.3, I2 §7.3, I9 §4.8: a queued item that never makes an agent wake, stay up or be kept alive by itself
  * (`crons_stopped`: the agent was stopped on purpose; `config_changed`: the change applies at the next start;
  * `report_config_changed` (I7 §8.2): a report's config change is information for a manager, never work;
- * `viewport_tasks_stopped` (viewport spec §5.2): what a failed Stop and take over stopped; a peer event: the
+ * `viewport_tasks_stopped` (viewport spec §5.2): what a failed Stop and take over stopped; `handoff_expired` (browser
+ * spec §11, P6): a request nobody answered in 24 hours; a peer event: the
  * neighborhood changed). It rides along with the next batch that has something else. The one predicate every
  * place that counts a queued item as a reason to act uses.
  */
@@ -345,7 +346,8 @@ const isPassive = (e: Entry): boolean =>
         e.row.notice === "viewport_tasks_stopped" ||
         e.row.notice === "browser_tool_missing" ||
         e.row.notice === "browser_unsupported" ||
-        e.row.notice === "browser_start_failed")));
+        e.row.notice === "browser_start_failed" ||
+        e.row.notice === "handoff_expired")));
 const kindOf = (row: MessageRow): MessageKind => row.kind as MessageKind;
 const byCreated = (a: MessageEntry, b: MessageEntry) =>
   a.row.createdAt.getTime() - b.row.createdAt.getTime() || a.row.id.localeCompare(b.row.id);

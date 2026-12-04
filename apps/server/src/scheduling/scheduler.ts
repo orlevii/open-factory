@@ -23,6 +23,11 @@ export interface SchedulerDeps {
   now: () => Date;
   setTimer?: (fn: () => void, ms: number) => Timer;
   clearTimer?: (t: Timer) => void;
+  /**
+   * Browser spec §11: the handoff sweep, run at the start of every tick (at least once a minute). A failure is
+   * logged and never holds the schedules.
+   */
+  expireHandoffs?: (now: Date) => Promise<unknown>;
 }
 
 /** The result of the occurrence math of §8.1 step 3. */
@@ -184,6 +189,10 @@ export class Scheduler {
   /** Returns whether any schedule made progress (fired, advanced, skipped for an archived target, or was removed). */
   private async runTick(): Promise<boolean> {
     const now = this.d.now();
+    if (this.d.expireHandoffs)
+      await this.d
+        .expireHandoffs(now)
+        .catch((err: unknown) => this.d.log.error({ err }, "expiring handoff requests failed"));
     const due = await this.d.schedules.dueIds(this.d.db, now, DUE_BATCH);
     let progress = false;
     for (const s of due) {

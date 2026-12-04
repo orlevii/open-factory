@@ -21,7 +21,8 @@ export type NoticeType =
   | "viewport_handback"
   | "browser_tool_missing"
   | "browser_unsupported"
-  | "browser_start_failed";
+  | "browser_start_failed"
+  | "handoff_expired";
 
 /**
  * Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn without new input, and a killed
@@ -127,6 +128,9 @@ export const notices = {
         ? "its proxy password can't contain @, quotes or spaces"
         : "the secret its proxy password names is missing"
     }. A human can fix it in your Browser setting.`,
+  /** Browser spec §11 (P6): passive; the agent's handoff request expired unanswered. `name` is the person's name. */
+  handoffExpired: (name: string) =>
+    `Your request to ${name} to take over your browser expired after 24 hours. Ask again if you still need it.`,
   /** Browser spec §4.5: passive; the setup can't run the built-in browser. */
   browserUnsupported: () =>
     "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",

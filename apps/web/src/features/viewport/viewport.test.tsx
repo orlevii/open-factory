@@ -46,7 +46,7 @@ function Reader() {
   renders++;
   return (
     <p>
-      reader {state.source} {state.aspect.toFixed(2)} {state.you}
+      reader {state.gaveUp ? "gave-up" : state.browser.state} {state.aspect.toFixed(2)} {state.you}
     </p>
   );
 }
@@ -70,6 +70,7 @@ const frame = (seq: number, w = 1280, h = 800) => ({
   width: w,
   height: h,
 });
+const awake = { type: "browser", state: "awake" };
 const control = (you: "viewer" | "driver", extra: object = {}) => ({
   type: "control",
   phase: you === "driver" ? "driving" : "watching",
@@ -146,9 +147,10 @@ test("a frame is drawn without re-rendering the view", async () => {
 test("only a changed width/height updates the aspect, which is remembered per agent", async () => {
   setup();
   act(() => last().open());
+  act(() => last().serve(awake));
   act(() => last().serve(frame(1, 1000, 500)));
   await flush();
-  expect(screen.getByText(/reader live 2\.00/)).toBeTruthy();
+  expect(screen.getByText(/reader awake 2\.00/)).toBeTruthy();
   expect(sessionStorage.getItem("viewport-aspect:agent-1")).toBe("2");
 });
 
@@ -198,14 +200,126 @@ test("a driver's socket stays open while the tab is hidden", () => {
   expect(sockets()).toHaveLength(1);
 });
 
-test("source stopped replaces the frame with The browser stopped", async () => {
+test("a browser that goes to sleep replaces the image with its line, never a frozen frame", async () => {
   setup();
   act(() => last().open());
+  act(() => last().serve(awake));
   act(() => last().serve(frame(1)));
   await flush();
-  act(() => last().serve({ type: "source", connected: false }));
-  expect(screen.getAllByText("The browser stopped").length).toBeGreaterThan(0);
-  expect(screen.getByText(/reader stopped/)).toBeTruthy();
+  expect(screen.getByLabelText("Live view of Dev's browser", { selector: "canvas" })).toBeVisible();
+  act(() => last().serve({ type: "browser", state: "sleeping" }));
+  expect(screen.getByRole("status")).toHaveTextContent("Dev's browser is sleeping");
+  expect(screen.getByText(/reader sleeping/)).toBeTruthy();
+  expect(
+    screen.getByLabelText("Live view of Dev's browser", { selector: "canvas" }),
+  ).not.toBeVisible();
+});
+
+test("the server's browser, tabs, focus and hit messages land in the state", () => {
+  let api: ReturnType<typeof useViewport> | undefined;
+  render(
+    <Viewport.Provider agent={agent} available browserView>
+      <Grab onApi={(a) => (api = a)} />
+    </Viewport.Provider>,
+  );
+  act(() => last().open());
+  act(() => last().serve({ type: "browser", state: "unsupported", reason: "rootless" }));
+  expect(api?.state.browser).toEqual({ state: "unsupported", reason: "rootless" });
+  act(() => last().serve({ type: "browser", state: "starting", pulling: true }));
+  const since = api?.state.browser.since;
+  expect(api?.state.browser).toEqual({
+    state: "starting",
+    pulling: true,
+    since: expect.any(String),
+  });
+  // Still the same start: its clock keeps the time it began.
+  act(() => last().serve({ type: "browser", state: "starting" }));
+  expect(api?.state.browser).toEqual({ state: "starting", since });
+  act(() => last().serve(awake));
+  const tabs = [
+    { id: "t1", url: "https://example.com/", title: "Example" },
+    { id: "t2", url: "https://other.example/", title: "Other" },
+  ];
+  act(() => last().serve({ type: "tabs", tabs, active: "t2" }));
+  expect(api?.state.tabs).toEqual({ tabs, active: "t2" });
+  const rect = { x: 1, y: 2, width: 3, height: 4 };
+  act(() => last().serve({ type: "focus", editable: true, rect }));
+  expect(api?.state.focus).toEqual({ editable: true, rect });
+  act(() => last().serve({ type: "hit", editable: false }));
+  expect(api?.state.hit).toEqual({ editable: false });
+  // A browser that goes to sleep has no tabs to show; a woken one sends its own.
+  act(() => last().serve({ type: "browser", state: "sleeping" }));
+  expect(api?.state.tabs).toBeUndefined();
+  expect(api?.state.focus).toBeUndefined();
+});
+
+test("the driver's tab, address, paste and hit commands are sent only while this window drives", () => {
+  let api: ReturnType<typeof useViewport> | undefined;
+  render(
+    <Viewport.Provider agent={agent} available browserView>
+      <Grab onApi={(a) => (api = a)} />
+    </Viewport.Provider>,
+  );
+  act(() => last().open());
+  act(() => last().serve(control("viewer")));
+  const all = () => {
+    api?.actions.activateTab("t1");
+    api?.actions.closeTab("t2");
+    api?.actions.navigate("example.com");
+    api?.actions.paste("hello");
+    api?.actions.hit(10, 20);
+  };
+  act(all);
+  expect(last().sent).toEqual([]);
+  act(() => last().serve(control("driver")));
+  act(() => last().serve({ type: "hit", editable: true }));
+  act(all);
+  expect(last().sent).toEqual([
+    { type: "tab_activate", id: "t1" },
+    { type: "tab_close", id: "t2" },
+    { type: "navigate", url: "example.com" },
+    { type: "paste", text: "hello" },
+    { type: "hit", x: 10, y: 20 },
+  ]);
+  // A new question clears the last answer.
+  expect(api?.state.hit).toBeUndefined();
+});
+
+test("the Browser setting turning off closes the socket for good: no reconnect", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  setup();
+  act(() => last().open());
+  act(() => last().drop(1000, "browser off"));
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(sockets()).toHaveLength(1);
+});
+
+test("a socket that reconnects drops the old tabs until the server sends the current ones", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let api: ReturnType<typeof useViewport> | undefined;
+  render(
+    <Viewport.Provider agent={agent} available browserView>
+      <Grab onApi={(a) => (api = a)} />
+      <Reader />
+    </Viewport.Provider>,
+  );
+  act(() => last().open());
+  act(() => last().serve(awake));
+  act(() =>
+    last().serve({
+      type: "tabs",
+      tabs: [{ id: "t1", url: "https://old.example/", title: "" }],
+      active: "t1",
+    }),
+  );
+  act(() => last().drop());
+  expect(screen.getByText(/reader reconnecting/)).toBeTruthy();
+  expect(api?.state.tabs).toBeUndefined();
+  act(() => void vi.advanceTimersByTime(500));
+  act(() => last().open());
+  expect(api?.state.tabs).toBeUndefined();
+  act(() => last().serve(awake));
+  expect(screen.getByText(/reader awake/)).toBeTruthy();
 });
 
 test("a server control message updates the state", () => {
@@ -508,12 +622,12 @@ test("a frame queued behind a pending draw does not touch the next connection af
   await raf.fire();
   await flush();
   expect(old.sent.filter((m) => (m as { type: string }).type === "ack")).toEqual([]);
-  act(() => last().serve({ type: "source", connected: false }));
+  act(() => last().serve({ type: "browser", state: "unreachable" }));
   expect(screen.getByText(/reader unreachable/)).toBeTruthy();
   expect(last().sent).toEqual([]);
 });
 
-test("after five attempts that never open it gives up as unreachable until retry", async () => {
+test("after five attempts that never open it gives up until retry", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   let api: ReturnType<typeof useViewport> | undefined;
   render(
@@ -527,7 +641,7 @@ test("after five attempts that never open it gives up as unreachable until retry
     act(() => void vi.advanceTimersByTime(20_000));
   }
   expect(sockets()).toHaveLength(5);
-  expect(screen.getByText(/reader unreachable/)).toBeTruthy();
+  expect(screen.getByText(/reader gave-up/)).toBeTruthy();
   act(() => api?.actions.retry());
   expect(sockets()).toHaveLength(6);
   expect(screen.getByText(/reader connecting/)).toBeTruthy();
@@ -560,11 +674,12 @@ test("a server that opens then closes keeps backing off; a stable socket resets 
   expect(sockets()).toHaveLength(4);
 });
 
-test("a reconnecting driver reads as viewer, and a stop after reconnect is unreachable", async () => {
+test("a reconnecting driver reads as viewer, and the browser's state after reconnect is the server's", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   setup();
   act(() => last().open());
   act(() => last().serve(control("driver")));
+  act(() => last().serve(awake));
   act(() => last().serve(frame(1)));
   await act(async () => {});
   expect(screen.getByText(/driver$/)).toBeTruthy();
@@ -573,7 +688,7 @@ test("a reconnecting driver reads as viewer, and a stop after reconnect is unrea
   act(() => void vi.advanceTimersByTime(500));
   expect(sockets()).toHaveLength(2);
   act(() => last().open());
-  act(() => last().serve({ type: "source", connected: false }));
+  act(() => last().serve({ type: "browser", state: "unreachable" }));
   expect(screen.getByText(/reader unreachable/)).toBeTruthy();
 });
 
@@ -603,9 +718,15 @@ test("a late message from the previous agent's socket never lands in the new age
   const b = last();
   expect(b).not.toBe(a);
   expect(a.closed).toBe(true);
-  act(() => a.serve({ type: "source", connected: true }));
+  act(() => a.serve(awake));
   act(() => a.serve(control("driver")));
-  act(() => a.serve({ type: "page", url: "https://old.example/", title: "Old" }));
+  act(() =>
+    a.serve({
+      type: "tabs",
+      tabs: [{ id: "t", url: "https://old.example/", title: "Old" }],
+      active: "t",
+    }),
+  );
   act(() => a.open());
   await flush();
   expect(screen.getByText(/reader connecting 1\.60 viewer/)).toBeTruthy();

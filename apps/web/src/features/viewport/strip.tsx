@@ -40,13 +40,15 @@ export type StripVariant =
   | { kind: "grace"; holder: "you" | { name: string }; until?: string }
   | { kind: "hand-back" };
 
-/** A takeover is starting the browser (browser spec §8.3): the server says `starting`, or the takeover is
- *  pausing on a browser that isn't up (the server starts it, and says so next). */
+/** A takeover is starting the browser (browser spec §8.3), in the pausing state's slot: the server says
+ *  `starting`, or the takeover is pausing on a browser that isn't up (the server starts it, and says so
+ *  next). Once driving (a hibernated agent's quiet takeover, or the driver's Retry) the strip is the
+ *  driving one, whose Hand back ends it, and the frame says the browser is starting. */
 const startingBrowser = (state: Pick<ViewportState, "phase" | "browser">): boolean =>
-  (state.phase === "pausing" || state.phase === "driving") &&
+  state.phase === "pausing" &&
   (state.browser.state === "starting" ||
-    (state.phase === "pausing" &&
-      (state.browser.state === "sleeping" || state.browser.state === "unreachable")));
+    state.browser.state === "sleeping" ||
+    state.browser.state === "unreachable");
 
 /** Picks the strip's state from `phase`, `you`, `wasDriving`, who `driver` is (`selfRef`: the signed-in
  *  person) and whether the browser is starting for the takeover. */

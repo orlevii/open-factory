@@ -9,7 +9,6 @@ import {
   HARNESSES,
   type HarnessId,
   harnessIdSchema,
-  isFactoryEnvName,
   isReservedEnvName,
   KIT_MSG,
   MSG,
@@ -19,10 +18,10 @@ import {
   profileYamlSchema,
   schemaIssueMessage,
   settingsEnvRefused,
+  tier1EnvIssues,
 } from "@open-factory/shared";
 import { credentialHarnessIssue } from "../agents/config-validate.ts";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
-import { FIELD_MSG } from "../field-messages.ts";
 import { type LibraryIndex, skillProblem } from "../library/library-index.ts";
 import { redactOutput } from "../redact.ts";
 import { parseCodexToml, parseJson, parseYaml } from "./parse.ts";
@@ -164,13 +163,11 @@ export async function validateEffective(
     if (config.permissionMode === "bypass" && config.runtime === "local")
       t("error", ["permission_mode"], "permission_mode: bypass needs runtime: docker.");
 
-    // `secrets:` (ENV: key, spec §6): env tier 1 for everyone (tier 2 is the agent policy's), then the key must name a
+    // `secrets:` (ENV: key, spec §6): past env tier 1 (below; tier 2 is the agent policy's), the key must name a
     // secret. Constant messages only: a pasted token could stand in for the name or the key.
-    for (const [name, key] of Object.entries(config.secrets)) {
-      if (isReservedEnvName(name)) t("error", ["secrets", name], MSG.reservedEnv);
-      else if (!ctx.secrets.has(key))
+    for (const [name, key] of Object.entries(config.secrets))
+      if (!isReservedEnvName(name) && !ctx.secrets.has(key))
         t(ctx.mode === "write" ? "error" : "warning", ["secrets", name], MSG.noSuchSecret);
-    }
     // The browser's proxy password names a secret too (browser spec §9): the same rule and constant.
     const proxyPassword = config.browser?.proxy?.password;
     if (proxyPassword !== undefined && !ctx.secrets.has(proxyPassword))
@@ -208,12 +205,17 @@ export async function validateEffective(
   if (settingsEnvRefused(doc.settings))
     s('settings.json can\'t hold "env": set environment in profile.yaml.', ["env"], "error");
   const env = isObj(doc.yaml.env) ? doc.yaml.env : {};
-  for (const name of Object.keys(env)) {
-    // A name that fails the name rule may be a pasted value: never echo it.
+  // A name that fails the name rule may be a pasted value: never echo it.
+  for (const name of Object.keys(env))
     if (!ENV_NAME.test(name)) add("error", "profile", ["env"], CONFIG_MSG.envName);
-    else if (isFactoryEnvName(name))
-      add("error", "profile", ["env", name], FIELD_MSG.factoryEnv(name));
-  }
+  // Env tier 1, the same rule as a kit's and an agent's.
+  const named = Object.fromEntries(Object.entries(env).filter(([name]) => ENV_NAME.test(name)));
+  for (const t of tier1EnvIssues({
+    env: named,
+    secrets: doc.yaml.secrets,
+    mcpServers: doc.mcp.mcpServers,
+  }))
+    add("error", t.file === "mcp" ? "mcp" : "profile", t.path, t.message);
 
   const servers = doc.mcp.mcpServers;
   if (Object.hasOwn(servers, "factory"))

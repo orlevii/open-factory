@@ -83,10 +83,11 @@ const toInfo = (c: Docker.ContainerInfo): ContainerInfo => ({
   labels: c.Labels ?? {},
 });
 
-/** The dockerode adapter. Honours `DOCKER_HOST` through dockerode's defaults; no docker CLI on the host. */
-export function dockerodeClient(): DockerClient {
-  const docker = new Docker();
-
+/**
+ * The dockerode adapter. Honours `DOCKER_HOST` through dockerode's defaults; no docker CLI on the host. `docker` is
+ * for tests (a stand-in for the calls under test).
+ */
+export function dockerodeClient(docker: Docker = new Docker()): DockerClient {
   const exitCode = async (exec: Docker.Exec): Promise<number | null> => {
     try {
       const info = await exec.inspect();
@@ -254,6 +255,8 @@ export function dockerodeClient(): DockerClient {
         await docker.createNetwork({
           Name: name,
           Driver: "bridge",
+          // Older daemons otherwise allow two networks of one name (a concurrent create); this makes it a 409.
+          CheckDuplicate: true,
           Options: opts.iccOff ? { "com.docker.network.bridge.enable_icc": "false" } : {},
         });
       } catch (err) {

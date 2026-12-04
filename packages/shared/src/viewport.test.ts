@@ -106,27 +106,66 @@ describe("viewport server protocol", () => {
     expect(s.safeParse({ ...m, stopping: 1 }).success).toBe(false);
     expect(s.safeParse({ ...m, stopping: [{ taskId: "t1" }] }).success).toBe(false);
   });
-  test("a page title over 512 chars or a URL over 2048 chars is refused", () => {
-    const p = {
-      type: "page",
-      url: `https://a.test/${"u".repeat(2048 - 15)}`,
-      title: "t".repeat(512),
-    };
-    expect(s.safeParse(p).success).toBe(true);
-    expect(s.safeParse({ ...p, title: "t".repeat(513) }).success).toBe(false);
-    expect(s.safeParse({ ...p, url: `${p.url}u` }).success).toBe(false);
+  test("tabs: 50 entries parse, 51 are refused, and title and url are capped", () => {
+    const tab = { id: "t", url: "https://a.test/", title: "x" };
+    const m = { type: "tabs", tabs: Array.from({ length: 50 }, () => tab), active: "t" };
+    expect(s.safeParse(m).success).toBe(true);
+    expect(s.safeParse({ ...m, active: null }).success).toBe(true);
+    expect(s.safeParse({ ...m, tabs: Array.from({ length: 51 }, () => tab) }).success).toBe(false);
+    expect(s.safeParse({ ...m, tabs: [{ ...tab, title: "t".repeat(513) }] }).success).toBe(false);
+    expect(s.safeParse({ ...m, tabs: [{ ...tab, url: "u".repeat(2049) }] }).success).toBe(false);
   });
-  test("source carries an optional reason from a closed list, and nothing else (strict)", () => {
-    expect(s.safeParse({ type: "source", connected: true }).success).toBe(true);
-    for (const reason of ["hibernated", "unreachable", "stopped"])
-      expect(s.safeParse({ type: "source", connected: false, reason }).success).toBe(true);
-    expect(s.safeParse({ type: "source", connected: false, reason: "gone" }).success).toBe(false);
-    expect(s.safeParse({ type: "source", connected: false, port: 35031 }).success).toBe(false);
+  test("browser state is a closed list with an optional pulling and reason", () => {
+    for (const state of ["unsupported", "sleeping", "starting", "awake", "unreachable"])
+      expect(s.safeParse({ type: "browser", state }).success).toBe(true);
+    expect(s.safeParse({ type: "browser", state: "gone" }).success).toBe(false);
+    expect(
+      s.safeParse({ type: "browser", state: "starting", pulling: true, reason: "rootless" })
+        .success,
+    ).toBe(true);
+    expect(s.safeParse({ type: "browser", state: "unsupported", reason: "other" }).success).toBe(
+      false,
+    );
+    expect(s.safeParse({ type: "browser", state: "awake", pulling: false }).success).toBe(false);
+  });
+  test("focus and hit carry editable, focus an optional rect", () => {
+    expect(s.safeParse({ type: "focus", editable: true }).success).toBe(true);
+    const rect = { x: 1, y: 2, width: 3, height: 4 };
+    expect(s.safeParse({ type: "focus", editable: true, rect }).success).toBe(true);
+    expect(s.safeParse({ type: "focus", editable: true, rect: { x: 1 } }).success).toBe(false);
+    expect(s.safeParse({ type: "hit", editable: false }).success).toBe(true);
+    expect(s.safeParse({ type: "hit" }).success).toBe(false);
+  });
+  test("the page and source messages are gone", () => {
+    expect(s.safeParse({ type: "page", url: "u", title: "t" }).success).toBe(false);
+    expect(s.safeParse({ type: "source", connected: true }).success).toBe(false);
+  });
+  test("error codes gain last_tab, bad_url and start_failed", () => {
+    for (const code of ["last_tab", "bad_url", "start_failed"])
+      expect(s.safeParse({ type: "error", code }).success).toBe(true);
   });
   test("a frame and an error parse", () => {
     expect(s.safeParse({ type: "frame", seq: 1, jpeg: "AA", width: 1, height: 2 }).success).toBe(
       true,
     );
     expect(s.safeParse({ type: "error", code: "nope" }).success).toBe(false);
+  });
+  test("paste over 10 000 characters is refused", () => {
+    expect(c.safeParse({ type: "paste", text: "p".repeat(10000) }).success).toBe(true);
+    expect(c.safeParse({ type: "paste", text: "p".repeat(10001) }).success).toBe(false);
+  });
+  test("navigate over 2048 is refused", () => {
+    expect(c.safeParse({ type: "navigate", url: "u".repeat(2048) }).success).toBe(true);
+    expect(c.safeParse({ type: "navigate", url: "u".repeat(2049) }).success).toBe(false);
+  });
+  test("an unknown field on tab_activate is refused (strict)", () => {
+    expect(c.safeParse({ type: "tab_activate", id: "a" }).success).toBe(true);
+    expect(c.safeParse({ type: "tab_activate", id: "a", extra: 1 }).success).toBe(false);
+    expect(c.safeParse({ type: "tab_close", id: "a" }).success).toBe(true);
+    expect(c.safeParse({ type: "tab_close", id: "a", extra: 1 }).success).toBe(false);
+  });
+  test("hit takes finite coordinates", () => {
+    expect(c.safeParse({ type: "hit", x: 1, y: 2 }).success).toBe(true);
+    expect(c.safeParse({ type: "hit", x: Number.NaN, y: 2 }).success).toBe(false);
   });
 });

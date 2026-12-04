@@ -14,9 +14,11 @@ export const VIEWPORT_DEVICE_MAX = 60;
 export const VIEWPORT_KEY_MAX = 32;
 export const VIEWPORT_CODE_MAX = 32;
 export const VIEWPORT_TEXT_MAX = 8;
-/** The page line's limits (§4.2): the relay cuts an upstream title and URL to these before they reach the wire. */
+/** The tab list's limits (§11): the relay cuts an upstream title and URL to these before they reach the wire. */
 export const VIEWPORT_TITLE_MAX = 512;
 export const VIEWPORT_URL_MAX = 2048;
+export const VIEWPORT_TABS_MAX = 50;
+export const VIEWPORT_PASTE_MAX = 10000;
 
 const modifiers = z.number().int().min(0).max(15);
 
@@ -59,6 +61,11 @@ export const viewportClientMessageSchema = z.discriminatedUnion("type", [
       modifiers: modifiers.optional(),
     })
     .strict(),
+  z.object({ type: z.literal("tab_activate"), id: z.string() }).strict(),
+  z.object({ type: z.literal("tab_close"), id: z.string() }).strict(),
+  z.object({ type: z.literal("navigate"), url: z.string().max(VIEWPORT_URL_MAX) }).strict(),
+  z.object({ type: z.literal("paste"), text: z.string().max(VIEWPORT_PASTE_MAX) }).strict(),
+  z.object({ type: z.literal("hit"), x: coord, y: coord }).strict(),
 ]);
 export type ViewportClientMessage = z.infer<typeof viewportClientMessageSchema>;
 export type ViewportInput = Extract<ViewportClientMessage, { type: "mouse" | "key" }>;
@@ -75,8 +82,16 @@ export const viewportRefusedCodeSchema = z.enum([
   "agent_ended",
 ]);
 
-export const viewportSourceReasonSchema = z.enum(["hibernated", "unreachable", "stopped"]);
-export type ViewportSourceReason = z.infer<typeof viewportSourceReasonSchema>;
+export const browserStateSchema = z.enum([
+  "unsupported",
+  "sleeping",
+  "starting",
+  "awake",
+  "unreachable",
+]);
+export type BrowserState = z.infer<typeof browserStateSchema>;
+
+export const browserUnsupportedReasonSchema = z.enum(["rootless", "remote", "root"]);
 
 export const viewportServerMessageSchema = z.discriminatedUnion("type", [
   z.object({
@@ -86,21 +101,43 @@ export const viewportServerMessageSchema = z.discriminatedUnion("type", [
     width: z.number().int().positive(),
     height: z.number().int().positive(),
   }),
-  z.object({
-    type: z.literal("page"),
-    url: z.string().max(VIEWPORT_URL_MAX),
-    title: z.string().max(VIEWPORT_TITLE_MAX),
-  }),
   z
     .object({
-      type: z.literal("source"),
-      connected: z.boolean(),
-      /** Why there is no source, when the relay knows (spec §8.2): `hibernated` is a Docker agent with no running
-       *  container (watching never starts one), `stopped` an upstream that was live and ended, `unreachable` one that
-       *  never answered. Strict: nothing else (a port, a host) ever rides along. */
-      reason: viewportSourceReasonSchema.optional(),
+      type: z.literal("tabs"),
+      tabs: z
+        .array(
+          z
+            .object({
+              id: z.string(),
+              url: z.string().max(VIEWPORT_URL_MAX),
+              title: z.string().max(VIEWPORT_TITLE_MAX),
+            })
+            .strict(),
+        )
+        .max(VIEWPORT_TABS_MAX),
+      active: z.string().nullable(),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal("browser"),
+      state: browserStateSchema,
+      pulling: z.literal(true).optional(),
+      reason: browserUnsupportedReasonSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("focus"),
+      editable: z.boolean(),
+      /** The focused field's box, in frame pixels. */
+      rect: z
+        .object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() })
+        .strict()
+        .optional(),
+    })
+    .strict(),
+  z.object({ type: z.literal("hit"), editable: z.boolean() }).strict(),
   z.object({
     type: z.literal("control"),
     phase: viewportPhaseSchema,
@@ -129,7 +166,15 @@ export const viewportServerMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("handed_back"), by: z.string(), reason: handbackReasonSchema }),
   z.object({
     type: z.literal("error"),
-    code: z.enum(["bad_message", "not_driver", "pausing", "hand_back_failed"]),
+    code: z.enum([
+      "bad_message",
+      "not_driver",
+      "pausing",
+      "hand_back_failed",
+      "last_tab",
+      "bad_url",
+      "start_failed",
+    ]),
   }),
 ]);
 export type ViewportServerMessage = z.infer<typeof viewportServerMessageSchema>;

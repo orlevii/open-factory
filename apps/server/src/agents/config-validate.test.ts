@@ -187,6 +187,32 @@ describe("validateConfigWrite", () => {
     ]);
   });
 
+  test("AGENT_BROWSER_CDP and AGENT_BROWSER_CDP_HEADERS are set by the factory, in env and secrets", () => {
+    for (const name of ["AGENT_BROWSER_CDP", "AGENT_BROWSER_CDP_HEADERS"]) {
+      expect(check(doc({ env: { [name]: "x" } }))).toEqual([
+        {
+          severity: "error",
+          file: "agent.yaml",
+          path: `env.${name}`,
+          message: `${name} is set by the factory.`,
+        },
+      ]);
+      expect(messages(doc({ secrets: { [name]: "github-token" } }))).toEqual([
+        "Reserved by the factory.",
+      ]);
+    }
+  });
+
+  test("an agent actor can't change browser; a human can; a copy that keeps it is fine", () => {
+    const on = doc({ browser: { enabled: true } });
+    expect(messages(on, { actor: agent })).toEqual(["The Browser setting is for humans."]);
+    expect(
+      messages(doc({ browser: { proxy: { server: "http://10.0.0.2:3128" } } }), { actor: agent }),
+    ).toEqual(["The Browser setting is for humans."]);
+    expect(messages(on)).toEqual([]);
+    expect(messages(on, { actor: agent, before: on })).toEqual([]);
+  });
+
   test("tier 1 covers process-critical names in env, secrets and MCP server env", () => {
     expect(
       messages(

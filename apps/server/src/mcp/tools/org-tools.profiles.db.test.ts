@@ -10,6 +10,7 @@ import { parse } from "yaml";
 import { agentRecords } from "../../principals/principal-store.ts";
 import { makeTestApp } from "../../test/helpers.ts";
 import { seedTestUser } from "../../test/principals.ts";
+import { agentConfigDir } from "../../workspace/paths.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 const PROFILE_TOOLS = [
@@ -536,4 +537,50 @@ test("no profile tool result holds a secret value, a credential token or a host 
   for (const r of [g, written])
     for (const bad of leaks()) expect(r.text, `leaked ${bad}`).not.toContain(bad);
   expect(g.text).toContain("$" + "{S}");
+});
+
+test("create_profile from_agent by an agent leaves the agent's browser key out of the profile", async () => {
+  const ref = await t.refOf("seasoned");
+  const file = path.join(agentConfigDir(t.factoryHome, ref), "agent.yaml");
+  const original = readFileSync(file, "utf8");
+  writeFileSync(file, `${original}browser:\n  enabled: true\n`);
+  try {
+    const r = await call("hr-bot", "create_profile", {
+      harness: "claude",
+      name: "seasoned-nobrowser",
+      description: "Saved from an agent",
+      from_agent: ref,
+    });
+    expect(r.err, r.text).toBe(false);
+    expect(parse(read("seasoned-nobrowser", "profile.yaml"))).not.toHaveProperty("browser");
+  } finally {
+    writeFileSync(file, original);
+  }
+});
+
+test.each([
+  ["enabled", "browser:\n  enabled: true\n"],
+  ["proxy", "browser:\n  proxy:\n    server: socks5://p.example.com:1080\n"],
+])(
+  "write_profile_file refuses a browser %s change: the Browser setting is for humans",
+  async (_n, extra) => {
+    const before = read("dev", "profile.yaml");
+    const r = await call("hr-bot", "write_profile_file", {
+      name: "dev",
+      file: "profile.yaml",
+      content: `${before}${extra}`,
+      base_hash: await hashOf("hr-bot", "dev", "profile.yaml"),
+    });
+    expect(r.err).toBe(true);
+    expect(r.text).toContain("The Browser setting is for humans.");
+    expect(read("dev", "profile.yaml")).toBe(before);
+  },
+);
+
+test("write_profile_file's description says the Browser setting is for humans", async () => {
+  const tools = (await mcpCall(url, tok["hr-bot"] as string, "tools/list", {})).json.result
+    .tools as { name: string; description: string }[];
+  expect(tools.find((x) => x.name === "write_profile_file")?.description).toContain(
+    "runtime, image, permission mode and the Browser setting are for humans",
+  );
 });

@@ -24,6 +24,9 @@ export const FACTORY_ENV_NAMES: readonly string[] = [
   "GIT_COMMITTER_EMAIL",
   "DISABLE_AUTOUPDATER",
   "DISABLE_UPDATES",
+  // The built-in browser's connection (an agent's own, set at start): no config file sets them.
+  "AGENT_BROWSER_CDP",
+  "AGENT_BROWSER_CDP_HEADERS",
 ];
 const FACTORY_ENV_PREFIX = "OPEN_FACTORY_";
 export const isFactoryEnvName = (name: string): boolean =>

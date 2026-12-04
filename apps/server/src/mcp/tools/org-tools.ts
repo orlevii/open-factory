@@ -273,7 +273,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "write_profile_file",
-      "Replace one of a profile's four files (profile.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content. base_hash is the hash get_profile gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole, and runtime, image and permission mode are for humans. Editing a profile changes no agent created from it. In profile.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash and the profile's issues.",
+      "Replace one of a profile's four files (profile.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content. base_hash is the hash get_profile gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole, and runtime, image, permission mode and the Browser setting are for humans. Editing a profile changes no agent created from it. In profile.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash and the profile's issues.",
       writeProfileFileToolSchema,
       async (a, actor) => {
         try {

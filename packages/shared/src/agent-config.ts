@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { toBrowserConfig } from "./browser-config.ts";
 import {
   addInLayerEnvIssues,
   CONFIG_LIMITS,
@@ -63,6 +64,7 @@ export const agentYamlSchema = strict(
     kits: profileYamlShape.kits.default([]),
     env: envMapSchema.default({}),
     secrets: profileYamlShape.secrets.default({}),
+    browser: profileYamlShape.browser,
   },
   isForeignYamlKey,
 )
@@ -82,6 +84,7 @@ export const agentYamlSchema = strict(
     kits: y.kits,
     env: y.env,
     secrets: y.secrets,
+    ...(y.browser ? { browser: toBrowserConfig(y.browser) } : {}),
   }));
 export type AgentYaml = z.output<typeof agentYamlSchema>;
 

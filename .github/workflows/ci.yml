@@ -92,6 +92,8 @@ jobs:
   # The real-browser smoke tests: the browser image built here, stock agent-browser at the pinned version.
   browser-int:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The Postgres service is for the DB-backed cases PRs 3-4 add; the PR 2 tests do not use it.
     services:
       postgres:
         image: postgres:18

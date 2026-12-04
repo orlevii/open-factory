@@ -302,7 +302,7 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
   );
 
   test(
-    "after a docker stop (no Browser.close), the next wake starts a working browser; the restore is partial (spec §5.5)",
+    "after a docker stop the next wake starts a working browser; tabs and cookie are not restored (spec §5.5)",
     async () => {
       const a = await newAgent();
       await ok(a, "open", `${pages.base}/cookie/stopped`);
@@ -329,7 +329,8 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
       // agent-browser reconnects through the relay and drives the restarted browser.
       await ok(a, "open", `${pages.base}/page/check-stopped`);
       expect(await ok(a, "get", "title")).toBe("check-stopped");
-      // The observed restore (T8), recorded in spec §5.5: after a forced stop it may be partial, which is accepted.
+      // Observational (T8, spec §5.5): on the measured setup nothing was restored (one new-tab page, cookie gone).
+      // Not asserted, so a Chromium that restores more does not fail the test; the log line records what happened.
       console.log(
         `[T8 docker stop] exit code ${exitCode}; tabs after wake: ${JSON.stringify(urls)}; cookie sent after wake: ${JSON.stringify(cookieSeenOn("/page/check-stopped"))}`,
       );

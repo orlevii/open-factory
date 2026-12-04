@@ -197,7 +197,7 @@ interface BrowserManager {
 
 ### 4.3 Graceful close and the cookie flush
 
-Chromium writes cookies to disk lazily, about every 30 s. A SIGTERM soon after a login loses them, but a graceful close keeps them (spike T-4/T-5). So every sleep and every remove is:
+Chromium writes cookies to disk lazily, on a delay. A SIGTERM soon after a login loses them, but a graceful close keeps them (spike T-4/T-5). So every sleep and every remove is:
 
 1. `Browser.close` over the controller's connection.
 2. Wait up to 5 s for the container to exit by itself (measured 0.41 s; Chromium is the main process).
@@ -233,7 +233,7 @@ Labels:       browser-of, spec-hash, image-id
 - **Seccomp (T11):**
   - The profile is generated from Docker's default with a small recorded diff: the namespace syscalls Chromium's sandbox needs (`clone`/`clone3` with namespace flags, `unshare`, `setns`), plus a comment block saying why.
   - A script (`images/browser/seccomp/generate.sh`) regenerates it from a pinned upstream copy, so it stays syncable.
-  - PR 1 measures it on an Ubuntu host with `kernel.apparmor_restrict_unprivileged_userns=1` and on Docker Desktop for Mac.
+  - PR 1 measures it on an Ubuntu host with `kernel.apparmor_restrict_unprivileged_userns=1` and on Docker Desktop for Mac (the Mac check is unverified so far).
   - If AppArmor blocks it there, the fallback is `seccomp=unconfined` for that host class, documented. Never `--no-sandbox`.
   - **Result (PR 1):** the profile is built from `moby/profiles` `seccomp/default.json` at commit `9ee3204f` (the file moved out of moby/moby), with `clone`, `clone3`, `unshare`, `setns` and `chroot` allowed without capability or argument filters (`images/browser/seccomp/diff.json`). Smoke on a Linux host without the AppArmor userns restriction: passes. The `ubuntu-24.04` and `ubuntu-24.04-arm` runners (AppArmor userns restriction on) pass the same smoke test in CI, so no host-class fallback is needed there. Docker Desktop for Mac is unverified so far.
 - **The spec hash** covers: the image id, the mounts, the published port spec, the seccomp profile hash and the proxy's presence and type (not its password, §10). It doesn't cover the token, which changes every start.
@@ -312,11 +312,11 @@ Closing the last tab quits headful Chromium. Every factory close of the last pag
 
 ### 5.5 Tabs on wake (P3)
 
-`--restore-last-session` restores the tabs open at the last graceful close (F5). The factory keeps no list. PR 2 verifies it after both a `Browser.close` and a `docker stop` (T8). After a forced stop the restore may be partial; that's accepted.
+`--restore-last-session` restores the tabs open at the last graceful close (F5). The factory keeps no list. PR 2 verifies it after both a `Browser.close` and a `docker stop` (T8). After a forced stop the restore may be partial or absent; that's accepted.
 
 **Result (PR 2, `browser.int.test.ts`, Linux arm64, Debian bookworm Chromium):**
 - After `Browser.close` (the graceful close): both tabs came back, and a persistent cookie set a second before the close was sent on the next request.
-- After `docker stop` (SIGTERM through tini; Chromium exited with code 0 well inside Docker's 10 s): **nothing was restored**. The browser woke with one `chrome://newtab/` tab, and the cookie set a second before the stop was lost. Agent-browser reconnected and drove the new tab normally. So a forced stop loses the session and any cookie not yet flushed (about 30 s); this is why every sleep goes through `Browser.close` (§4.3).
+- After `docker stop` (SIGTERM through tini; Chromium exited with code 0 well inside Docker's 10 s): **nothing was restored**. The browser woke with one `chrome://newtab/` tab, and the cookie set a second before the stop was lost. Agent-browser reconnected and drove the new tab normally. So a forced stop loses the session and any cookie not yet flushed to disk; this is why every sleep goes through `Browser.close` (§4.3).
 
 ## 6. The agent's connection: networking, the relay, the token, the cut
 

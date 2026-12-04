@@ -200,8 +200,9 @@ const WHAT_YOU_GET = (
     </h3>
     <p className="text-sm text-muted-foreground">
       Messages from agents, and Inbox items: mentions, errors, held conversations, credentials about
-      to expire. One notification per agent, showing who and how many, never the message itself.
-      Nothing for the chat, task or agent you have open in front of you.
+      to expire. One notification per agent, showing who wrote and the start of what they said (your
+      phone's lock-screen settings can hide it). Nothing for the chat, task or agent you have open
+      in front of you.
     </p>
   </section>
 );

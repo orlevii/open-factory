@@ -1,5 +1,5 @@
 import { schema } from "@open-factory/db";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, isNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { callTool } from "../mcp/testing/mcp-client.ts";
 import type { Actor } from "../tasks/permission.ts";
@@ -58,6 +58,8 @@ async function subscribe(userId: string, endpoint: string, timeZone: string | nu
   return session.id;
 }
 const EP = "https://push.example.com/send/aaa-secret";
+/** Someone's words as the copy shows them, in a first-strong isolate. */
+const iso = (text: string) => `\u2068${text}\u2069`;
 const subs = () => h.db.select().from(schema.pushSubscriptions);
 const chatOf = async () =>
   (await h.app.store.inboxPage(or.id, undefined, 50, { unread: true })).chats;
@@ -98,7 +100,7 @@ const unreadItems = async () =>
 describe("a chat burst", () => {
   test("a message to a subscribed user with no visible window pushes the burst's title, body, tag and chat url", async () => {
     await subscribe(or.id, EP);
-    await say("the secret message text");
+    await say("the message text");
     const ref = await h.refOf("ada");
     const messageId = (await chatOf())?.[0]?.firstUnreadId;
     expect(sender.sent).toHaveLength(1);
@@ -106,18 +108,27 @@ describe("a chat burst", () => {
     expect(target.endpoint).toBe(EP);
     expect(payload).toMatchObject({
       title: "Test agent",
-      body: "1 new message",
+      body: iso("the message text"),
       tag: `chat:${ref}:${messageId}`,
       url: `/agents/${ref}/chat?message=${messageId}`,
     });
-    expect(JSON.stringify(payload)).not.toContain("secret message text");
   });
 
-  test("a second message re-pushes with the same tag and says 2 new messages", async () => {
+  test("the body is the newest message as plain text: markdown and code cleaned, mentions as their handles; a leading mention of the reader left out", async () => {
+    await subscribe(or.id, EP);
+    await say(
+      `@or **Fixed** in [the PR](https://example.com/pr/1), @bob please check:\n\n\`\`\`ts\n${"const a = 1;\n".repeat(400)}\`\`\`\n\nThen ship.`,
+    );
+    expect(sender.sent[0]?.payload.body).toBe(
+      iso("Fixed in the PR, @bob please check: [code] Then ship."),
+    );
+  });
+
+  test("a second message re-pushes with the same tag, with the newest text and how many more", async () => {
     await subscribe(or.id, EP);
     await say("one");
     await say("two");
-    expect(sender.sent.map((s) => s.payload.body)).toEqual(["1 new message", "2 new messages"]);
+    expect(sender.sent.map((s) => s.payload.body)).toEqual([iso("one"), `${iso("two")} (+1 more)`]);
     expect(sender.sent[1]?.payload.tag).toBe(sender.sent[0]?.payload.tag);
   });
 
@@ -138,7 +149,7 @@ describe("a chat burst", () => {
     expect(sender.sent).toEqual([]);
     await say("after subscribing");
     expect(sender.sent).toHaveLength(1);
-    expect(sender.sent[0]?.payload.body).toBe("2 new messages");
+    expect(sender.sent[0]?.payload.body).toBe(`${iso("after subscribing")} (+1 more)`);
   });
 
   test("a read burst that gets a new item pushes again", async () => {
@@ -153,7 +164,7 @@ describe("a chat burst", () => {
     });
     await h.app.push.idle();
     await say("two");
-    expect(sender.sent.map((s) => s.payload.body)).toEqual(["1 new message", "1 new message"]);
+    expect(sender.sent.map((s) => s.payload.body)).toEqual([iso("one"), iso("two")]);
     expect(sender.sent[1]?.payload.tag).not.toBe(sender.sent[0]?.payload.tag);
   });
 });
@@ -179,7 +190,7 @@ describe("an item burst", () => {
 
     await mention("third"); // a new item: the burst pushes again
     expect(sender.sent).toHaveLength(1);
-    expect(sender.sent[0]?.payload).toMatchObject({ body: "Mentioned you on T-1" });
+    expect(sender.sent[0]?.payload).toMatchObject({ title: "@ada on T-1", body: iso("third") });
   });
 
   test("a burst whose newest item is read while older items stay unread pushes nothing new", async () => {
@@ -221,10 +232,10 @@ describe("an item burst", () => {
     });
   });
 
-  test("a handoff request pushes '<agent> needs you at its browser' with no reason text", async () => {
+  test("a handoff request pushes '<agent> needs you at its browser' with its reason in quotes", async () => {
     await subscribe(or.id, EP);
     const id = await idOf("ada");
-    const reason = "SECRET-REASON-5521 log in";
+    const reason = "Please **log in** to the bank";
     const url = `http://127.0.0.1:${h.app.agentListener.port}`;
     const token = h.app.agentTokens.mint(id).token;
     const r = await callTool(url, token, "request_handoff", { to: "@or", reason });
@@ -234,10 +245,9 @@ describe("an item burst", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.payload).toMatchObject({
       title: "@ada needs you at its browser",
-      body: "Open its Browser view to take over.",
+      body: `“${iso("Please log in to the bank")}”`,
       url: `/agents/${h.seededRef("ada")}/browser`,
     });
-    expect(JSON.stringify(sent[0]?.payload)).not.toContain("SECRET-REASON");
   });
 
   test("a second request to the same person, after the first was read, sends no second push", async () => {
@@ -339,7 +349,7 @@ describe("what a visible window is showing (Slack model)", () => {
     await say("one");
     h.app.presence.set(or.id, "tab-1", true, null);
     await say("two");
-    expect(sender.sent.map((s) => s.payload.body)).toEqual(["2 new messages"]);
+    expect(sender.sent.map((s) => s.payload.body)).toEqual([`${iso("two")} (+1 more)`]);
   });
 
   test("a match in one window suppresses the burst for every device of the user", async () => {
@@ -364,7 +374,7 @@ describe("what a visible window is showing (Slack model)", () => {
     h.app.presence.set(or.id, "tab-1", true, onTask("T-2"));
     await mention("elsewhere");
     expect(keys()).toEqual(["task"]);
-    expect(sender.sent[0]?.payload.body).toBe("2 mentions on T-1");
+    expect(sender.sent[0]?.payload.body).toBe(`${iso("elsewhere")} (+1 more)`);
   });
 
   test("an agent error is suppressed while a visible window is on any of that agent's pages, chat included", async () => {
@@ -561,6 +571,14 @@ async function later(ms: number, fn: () => Promise<unknown>) {
     vi.useRealTimers();
   }
 }
+/** Tags of the deliveries still waiting for a dismiss. */
+const undismissed = async () =>
+  (
+    await h.db
+      .select({ tag: schema.pushDeliveries.tag })
+      .from(schema.pushDeliveries)
+      .where(isNull(schema.pushDeliveries.dismissedAt))
+  ).map((r) => r.tag);
 const dismissesTo = (endpoint: string) =>
   sender.dismissed.filter((d) => d.target.endpoint === endpoint);
 
@@ -578,7 +596,7 @@ describe("dismissing on other devices", () => {
     expect(dismissesTo(PHONE)).toHaveLength(1);
     const d = dismissesTo(PHONE)[0];
     expect(d?.payload).toEqual({ type: "dismiss", tags: [[shown?.tag, shown?.newestId]] });
-    expect(d?.options).toEqual({ urgency: "low", topic: "dismiss" });
+    expect(d?.options).toEqual({ urgency: "high", topic: "dismiss" });
   });
 
   test("a read is dismissed after the batching delay, once for several reads", async () => {
@@ -674,20 +692,14 @@ describe("dismissing on other devices", () => {
     expect(tags[1]?.[0]).toMatch(/0079$/); // then the newest carried ones
   });
 
-  test("past 4 dismisses a day a device is skipped, and its notifications stay", async () => {
+  test("a device gets a dismiss for every reading session, with no daily cap", async () => {
     await device(or.id, PHONE);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 8; i++) {
       await say(`m${i}`);
       await readChat();
       await h.app.push.flushDismisses(or.id);
     }
-    expect(dismissesTo(PHONE)).toHaveLength(4);
-    await later(86_400_000 + 1000, async () => {
-      await say("next day");
-      await readChat();
-      await h.app.push.flushDismisses(or.id);
-    });
-    expect(dismissesTo(PHONE)).toHaveLength(5);
+    expect(dismissesTo(PHONE)).toHaveLength(8);
   });
 
   test("a 410 on a dismiss removes the subscription", async () => {
@@ -719,14 +731,59 @@ describe("dismissing on other devices", () => {
     expect(sender.dismissed).toEqual([]);
   });
 
-  test("a refused dismiss does not count against the day's cap", async () => {
+  test("due tags past the 3 KB payload stay due and go in the next flush", async () => {
+    await device(or.id, PHONE);
+    const [sub] = await h.db
+      .select()
+      .from(schema.pushSubscriptions)
+      .where(eq(schema.pushSubscriptions.endpoint, PHONE));
+    await h.db.insert(schema.pushDeliveries).values(
+      Array.from({ length: 80 }, (_, i) => ({
+        subscriptionId: sub?.id as string,
+        tag: `chat:${"r".repeat(40)}:${String(i).padStart(36, "0")}`,
+        key: `chat:gone-${i}`, // no burst row: gone
+        newestId: "n".repeat(36),
+        sentAt: new Date(Date.now() - 3_600_000),
+      })),
+    );
+    await h.app.push.flushDismisses(or.id);
+    const first = new Set(dismissesTo(PHONE)[0]?.payload.tags.map(([t]) => t));
+    expect(first.size).toBeLessThan(80);
+    expect((await undismissed()).every((t) => !first.has(t))).toBe(true);
+    expect(await undismissed()).toHaveLength(80 - first.size);
+    for (let i = 0; i < 5 && (await undismissed()).length > 0; i++)
+      await h.app.push.flushDismisses(or.id);
+    expect(await undismissed()).toEqual([]);
+    const sentTags = new Set(dismissesTo(PHONE).flatMap((d) => d.payload.tags.map(([t]) => t)));
+    expect(sentTags.size).toBe(80);
+  });
+
+  test("a refused or failed dismiss leaves its notification due, and the next flush sends it", async () => {
     await device(or.id, PHONE);
     await say("hi");
+    const tag = sender.sent[0]?.payload.tag;
     await readChat();
     sender.status = () => 500;
     await h.app.push.flushDismisses(or.id);
     expect(sender.dismissed).toHaveLength(1);
-    expect((await subs())[0]?.dismissCount).toBe(0);
+    expect(await undismissed()).toEqual([tag]);
+    sender.status = () => 201;
+    await h.app.push.flushDismisses(or.id);
+    expect(dismissesTo(PHONE)[1]?.payload.tags.map(([t]) => t)).toEqual([tag]);
+    expect(await undismissed()).toEqual([]);
+  });
+
+  test("a device in use is skipped for good: it closes its own notifications", async () => {
+    const laptop = await device(or.id, LAPTOP);
+    await say("hi");
+    h.app.presence.set(or.id, "laptop-tab", true, await onChat("bob"), laptop);
+    await readChat();
+    await h.app.push.flushDismisses(or.id);
+    expect(sender.dismissed).toEqual([]);
+    expect(await undismissed()).toEqual([]);
+    h.app.presence.set(or.id, "laptop-tab", false, await onChat("bob"), laptop);
+    await h.app.push.flushDismisses(or.id);
+    expect(sender.dismissed).toEqual([]);
   });
 
   test("stopping cancels a waiting dismiss; starting again arms what is still due", async () => {

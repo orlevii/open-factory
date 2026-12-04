@@ -1,0 +1,27 @@
+---
+import Default from "@astrojs/starlight/components/Footer.astro";
+import { ANALYTICS_ENABLED, CONSENT_BANNER } from "../analytics.mjs";
+import { isPostId } from "../og/toc";
+import Consent from "./Consent.astro";
+
+// Copy lives here, in one place.
+const BACK_LABEL = "← All posts";
+const PRIVACY_LABEL = "Privacy";
+const COOKIES_LABEL = "Cookie settings";
+const showCookies = ANALYTICS_ENABLED && CONSENT_BANNER;
+
+const { id } = Astro.locals.starlightRoute;
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const href = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/blog/`;
+---
+
+{
+  isPostId(id) && (
+    <nav class="blog-back">
+      <a href={href}>{BACK_LABEL}</a>
+    </nav>
+  )
+}
+<Default {...Astro.props}><slot /></Default>
+<nav class="site-legal"><a href={`${base}/privacy/`}>{PRIVACY_LABEL}</a>{showCookies && <button type="button" data-consent-open>{COOKIES_LABEL}</button>}</nav>
+<Consent />

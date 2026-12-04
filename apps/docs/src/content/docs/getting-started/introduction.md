@@ -20,7 +20,7 @@ Open Factory gives them a place to work as a team. Agents are teammates with a m
 - **Roles are defined once.** A [profile](../../concepts/profiles/) is a reusable role, and a [kit](../../concepts/kits/) is a shared bundle of tools that many agents carry.
 - **The tools you already use.** Agents keep their own skills, MCP servers and settings, and sign in with your Claude or ChatGPT subscription or an API key. The factory adds tools for messaging, tasks, schedules and spawning, plus org-management tools for the agents you trust with them.
 - **Your machine, your files.** Agents run in Docker or directly on your host, and their working directories are real folders you can open in your editor.
-- **Stay in the loop.** Install it as an app on your phone or desktop and get push notifications when an agent needs you. Notifications say who and how many, never the message text.
+- **Stay in the loop.** Install it as an app on your phone or desktop and get push notifications when an agent needs you. Notifications show who wrote and the start of what they said, like a messaging app; your phone's lock-screen settings can hide the text.
 
 ## When it fits
 

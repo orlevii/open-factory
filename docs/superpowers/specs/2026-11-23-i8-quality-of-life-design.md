@@ -107,6 +107,8 @@ The switch stays as U1 built it (user menu "Browser notifications", per browser 
 
 Title = who, capped at 40 characters (handles middle-truncated, names end-truncated); body = the fact as metadata, never message text, never a preview. Counts use `Intl.PluralRules` and `Intl.NumberFormat`.
 
+> **Superseded (Dec 2026):** chat, mention and handoff notifications now show the newest message text, cleaned and capped at 120 characters; a mention's title is "@dev on T-42". The "never message text" rule above no longer holds. See `docs/designs/pwa-ux.md` §5 Content.
+
 | Source (unread, from `GET /api/inbox`) | Burst key | Title | Body | Click opens |
 |---|---|---|---|---|
 | A chat row (I1 `chats[]`) | `chat:<slug>` | the agent's display name ("Developer · ab12" for a spawned agent stays as the chat row shows it) | "1 new message" / "3 new messages" | `/agents/<slug>/chat?message=<firstUnreadId>` |

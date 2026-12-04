@@ -1,43 +1,57 @@
-/* Open Factory brand: Signal Orange #FF5A1F, Ink #16140F, Paper #F4F1EA (brand/USAGE.md). */
+/* Open Factory docs palette: Cobalt (option A, softer band). Cool blue grounds and one deep navy band on the landing page.
+   Signal Orange #FF5A1F is for interaction only (links, hover, focus, the Blog nav item, card icons). It is never a ground
+   and never a title. The logo files keep their own colours. */
 :root {
   --sl-font: "Geist Variable", system-ui, sans-serif;
   --sl-font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --of-heading-font: "Archivo Variable", "Geist Variable", system-ui, sans-serif;
 
-  /* Dark is the default theme block in Starlight: Ink-based. */
-  --sl-color-white: #f4f1ea;
-  --sl-color-gray-1: #ece8df;
-  --sl-color-gray-2: #cfcac0;
-  --sl-color-gray-3: #a19b8e;
-  --sl-color-gray-4: #6f6a5e;
-  --sl-color-gray-5: #45413a;
-  --sl-color-gray-6: #2a2721;
-  --sl-color-gray-7: #1e1b16;
-  --sl-color-black: #16140f;
+  /* Dark is the default theme block in Starlight: navy ground. */
+  --sl-color-white: #ebeff4;
+  --sl-color-gray-1: #dadee6;
+  --sl-color-gray-2: #bdc4d1;
+  --sl-color-gray-3: #a4aec2;
+  --sl-color-gray-4: #65728a;
+  --sl-color-gray-5: #2d3645;
+  --sl-color-gray-6: #1c2433;
+  --sl-color-gray-7: #131d2e;
+  --sl-color-black: #0b1424;
 
-  --sl-color-accent-low: #3a1a0d;
+  --sl-color-accent-low: #3b1d13;
   --sl-color-accent: #ff5a1f;
   --sl-color-accent-high: #ff8a5c;
-  /* Ink on Signal Orange (an approved pair, 5.9:1) for buttons and active items. */
-  --sl-color-text-invert: #16140f;
+  /* Ink on Signal Orange for buttons and active items. */
+  --sl-color-text-invert: #14161a;
+
+  --of-band: #0c1f45;
+  --of-band-text: #f1f5fc;
+  --of-edge: #546480;
+  --of-plate: #131d2e;
 }
 
 :root[data-theme="light"] {
-  --sl-color-white: #16140f;
-  --sl-color-gray-1: #2a2721;
-  --sl-color-gray-2: #3f3b33;
-  --sl-color-gray-3: #5c574c;
-  --sl-color-gray-4: #8a8477;
-  --sl-color-gray-5: #c4beb0;
-  --sl-color-gray-6: #e3decf;
-  --sl-color-gray-7: #ede9df;
-  --sl-color-black: #f4f1ea;
+  --sl-color-white: #061431;
+  --sl-color-gray-1: #1c263a;
+  --sl-color-gray-2: #303d55;
+  --sl-color-gray-3: #4d5b75;
+  --sl-color-gray-4: #738199;
+  --sl-color-gray-5: #c8d1e3;
+  --sl-color-gray-6: #dde5f4;
+  --sl-color-gray-7: #e5edfc;
+  --sl-color-black: #f1f6ff;
 
-  --sl-color-accent-low: #ffe3d6;
+  --sl-color-accent-low: #ffe3d7;
   --sl-color-accent: #ff5a1f;
-  /* Link text: #FF5A1F is 2.8:1 on Paper, so text uses a darker orange (5.1:1). */
+  /* Link text: #FF5A1F is too light on the ground, so text uses a darker orange (5.3:1). */
   --sl-color-accent-high: #b93a0a;
-  --sl-color-text-invert: #16140f;
+  --sl-color-text-invert: #14161a;
+  /* Starlight points orange text at the bright accent, which is under 3:1 on the ground, so text uses accent-high. */
+  --sl-color-text-accent: var(--sl-color-accent-high);
+
+  --of-band: #122d62;
+  --of-band-text: #f1f5fc;
+  --of-edge: #7787a2;
+  --of-plate: #fbfcff;
 }
 
 h1,
@@ -51,12 +65,152 @@ h6,
   font-family: var(--of-heading-font);
 }
 
+/* Landing page: the first screen shows the product. A compact hero over the app screenshot, on the same two edges. */
+:root:root .hero {
+  grid-template-columns: 100%;
+  gap: 1rem;
+  padding-block: 3rem 1.5rem;
+}
+:root:root .hero h1 {
+  max-width: 18ch;
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  line-height: 1.1;
+}
+:root:root .hero .tagline {
+  max-width: 52ch;
+  font-size: 1.0625rem;
+}
+
+:root .content-panel:has(.hero-shot) {
+  padding-top: 0;
+  border-top: 0;
+}
 .hero-shot {
   display: block;
   width: 100%;
-  margin-top: 2rem;
+  margin-top: 0;
   border: 1px solid var(--sl-color-gray-5);
   border-radius: 0.5rem;
+}
+
+/* One entrance on load: the hero parts rise in order, the screenshot last. Opacity only when motion is reduced. */
+@keyframes of-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes of-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+:root .hero h1,
+:root .hero .tagline,
+:root .hero .actions,
+:root .hero-shot {
+  animation: of-rise 300ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+:root .hero .tagline {
+  animation-delay: 60ms;
+}
+:root .hero .actions {
+  animation-delay: 120ms;
+}
+:root .hero-shot {
+  animation-delay: 180ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root .hero h1,
+  :root .hero .tagline,
+  :root .hero .actions,
+  :root .hero-shot {
+    animation-name: of-fade;
+  }
+}
+
+/* The primary button is ink on Signal Orange (an approved pair) in both themes. --sl-color-black is Steel in light mode,
+   and Starlight's text accent is not the brand orange, so set all three. The active sidebar item keeps Signal Orange in light. */
+.sl-link-button.primary,
+.sl-link-button.primary:hover {
+  color: var(--sl-color-text-invert);
+  background: var(--sl-color-accent);
+  border-color: var(--sl-color-accent);
+}
+:root[data-theme="light"] .sidebar a[aria-current="page"],
+:root[data-theme="light"] .sidebar a[aria-current="page"]:hover {
+  background-color: var(--sl-color-accent);
+}
+
+/* Buttons press in; cards lift on hover only where hover is real. Only transform and colour animate. */
+.sl-link-button {
+  transition:
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    color 160ms,
+    background-color 160ms,
+    border-color 160ms;
+}
+.sl-link-button:active {
+  transform: scale(0.97);
+}
+.sl-markdown-content .card {
+  transition:
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 160ms;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sl-markdown-content .card:hover {
+    transform: translateY(-2px);
+    border-color: var(--sl-color-gray-3);
+  }
+}
+
+/* Landing page band: one full-bleed navy band behind the four cards. The content stays on the hero's edges; the band's
+   ground reaches the viewport edges with a 100vmax box-shadow that clip-path trims to the sides, so no negative margins
+   and no horizontal scroll. No entrance animation (the hero has the page's one). Landing page only. */
+:root .of-band {
+  margin-top: 3rem;
+  padding-block: 3.5rem;
+  color: var(--of-band-text);
+  background: var(--of-band);
+  box-shadow: 0 0 0 100vmax var(--of-band);
+  clip-path: inset(0 -100vmax);
+}
+:root .sl-markdown-content .of-band + * {
+  margin-top: 2rem;
+}
+:root .of-band .card {
+  background: color-mix(in oklab, var(--of-band), white 8%);
+  border: 1px solid color-mix(in oklab, var(--of-band), white 20%);
+  border-radius: 0.625rem;
+  box-shadow: none;
+  color: var(--of-band-text);
+}
+:root .of-band .card .title {
+  color: var(--of-band-text);
+  font-family: var(--of-heading-font);
+  font-weight: 700;
+}
+:root .of-band .card .icon {
+  color: var(--sl-color-accent);
+  background: transparent;
+  border: 0;
+}
+:root .of-band .card .body {
+  color: var(--of-band-text);
+  opacity: 0.82;
+}
+@media (hover: hover) and (pointer: fine) {
+  :root .sl-markdown-content .of-band .card:hover {
+    border-color: color-mix(in oklab, var(--of-band), white 36%);
+  }
 }
 
 :root[data-theme="light"] .only-dark,
@@ -119,4 +273,39 @@ h6,
   .env-table td:nth-child(4) {
     margin-top: 0.4rem;
   }
+}
+
+/* Quiet footer link to the privacy page. */
+.site-legal {
+  margin-top: 1rem;
+  font-size: 0.875rem;
+}
+.site-legal {
+  display: flex;
+  gap: 1.25rem;
+}
+.site-legal button {
+  padding: 0;
+  font: inherit;
+  color: var(--sl-color-gray-3);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.site-legal button:hover {
+  color: var(--sl-color-accent-high);
+  text-decoration: underline;
+}
+.site-legal button:focus-visible,
+.site-legal a:focus-visible {
+  outline: 2px solid var(--sl-color-accent-high);
+  outline-offset: 2px;
+}
+.site-legal a {
+  color: var(--sl-color-gray-3);
+  text-decoration: none;
+}
+.site-legal a:hover {
+  color: var(--sl-color-accent-high);
+  text-decoration: underline;
 }

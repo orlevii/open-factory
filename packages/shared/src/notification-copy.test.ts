@@ -6,15 +6,18 @@ import { burstsOf, burstUrl, capTitle, viewShows } from "./notification-copy.ts"
 // A stable fake ref per handle: these fixtures only need distinct, repeatable strings.
 const refFor = (handle: string) => handle.padEnd(8, "0").slice(0, 8);
 
-type ChatFixture = ChatRow;
+type ChatFixture = ChatRow & { body?: string };
 type ItemFixture = InboxItem;
 type LoopHold = NonNullable<InboxItem["loopHold"]>;
 
 const PREVIEW = "SECRET-PREVIEW-MARKER-7431";
+/** Someone's words as the copy shows them: in a first-strong isolate, so RTL text never reorders the copy around it. */
+const iso = (text: string) => `\u2068${text}\u2069`;
 
 const chat = (
   over: Partial<ChatFixture> & { handle?: string; name?: string } = {},
 ): ChatFixture => ({
+  ...(over.body !== undefined ? { body: over.body } : {}),
   agent: {
     ref: refFor(over.handle ?? "ada"),
     handle: over.handle ?? "ada",
@@ -115,7 +118,7 @@ afterEach(() => {
 });
 
 describe("chat bursts", () => {
-  test("title is the agent's display name, body counts unread messages, tag follows the first unread", () => {
+  test("title is the agent's display name, tag follows the first unread", () => {
     const [b] = burstsOf({
       chats: [chat({ name: "Ada", unread: 3, firstUnreadId: "m-first" })],
       items: [],
@@ -124,22 +127,66 @@ describe("chat bursts", () => {
       key: `chat:${refFor("ada")}`,
       tag: `chat:${refFor("ada")}:m-first`,
       title: "Ada",
-      body: "3 new messages",
+      body: `${iso(PREVIEW)} (+2 more)`,
       newestId: "m-latest",
       itemIds: [],
       open: { to: `/agents/${refFor("ada")}/chat`, search: { message: "m-first" } },
     });
   });
 
-  test("one unread message reads singular", () => {
-    const [b] = burstsOf({ chats: [chat({ unread: 1 })], items: [] });
-    expect(b?.body).toBe("1 new message");
-  });
-
   test("the tag changes when the first unread changes", () => {
     const before = burstsOf({ chats: [chat({ firstUnreadId: "m-1" })], items: [] })[0]?.tag;
     const after = burstsOf({ chats: [chat({ firstUnreadId: "m-2" })], items: [] })[0]?.tag;
     expect(after).not.toBe(before);
+  });
+
+  test("the body is the newest message's text, cleaned, from its markdown body when the server sends it", () => {
+    const [b] = burstsOf({
+      chats: [chat({ body: "**Done.** PR is up: [#312](https://x/312), ask <@a1b2c3d4>" })],
+      items: [],
+      handles: new Map([["a1b2c3d4", "maya"]]),
+    });
+    expect(b?.body).toBe(iso("Done. PR is up: #312, ask @maya"));
+  });
+
+  test("without a body the row's preview is the text", () => {
+    const [b] = burstsOf({ chats: [chat()], items: [] });
+    expect(b?.body).toBe(iso(PREVIEW));
+  });
+
+  test("a leading mention of the person notified is left out", () => {
+    const [b] = burstsOf({
+      chats: [chat({ body: "<@a1b2c3d4> the PR is ready" })],
+      items: [],
+      handles: new Map([["a1b2c3d4", "or"]]),
+      recipient: "a1b2c3d4",
+    });
+    expect(b?.body).toBe(iso("the PR is ready"));
+  });
+
+  test("Hebrew text is isolated, so the count stays after it", () => {
+    const [b] = burstsOf({
+      chats: [chat({ unread: 2, body: "**שלום!** הבדיקות עברו" })],
+      items: [],
+    });
+    expect(b?.body).toBe("\u2068שלום! הבדיקות עברו\u2069 (+1 more)");
+  });
+
+  test("more unread messages are counted after the newest one's text", () => {
+    const [b] = burstsOf({ chats: [chat({ unread: 3, body: "Tests pass" })], items: [] });
+    expect(b?.body).toBe(`${iso("Tests pass")} (+2 more)`);
+  });
+
+  test("a long message is cut to 120 characters before the count", () => {
+    const [b] = burstsOf({ chats: [chat({ unread: 2, body: "x".repeat(300) })], items: [] });
+    expect(b?.body).toBe(`${iso(`${"x".repeat(119)}…`)} (+1 more)`);
+  });
+
+  test("a message with no text (only code, or an attachment) falls back to the count", () => {
+    const code = burstsOf({ chats: [chat({ unread: 1, body: "```\nls\n```" })], items: [] });
+    expect(code[0]?.body).toBe("1 new message");
+    const empty = burstsOf({ chats: [chat({ unread: 3, body: "" })], items: [] });
+    expect(empty[0]?.body).toBe("3 new messages");
   });
 });
 
@@ -148,10 +195,29 @@ describe("mention bursts", () => {
     const [b] = burstsOf({ chats: [], items: [mention()] });
     expect(b).toMatchObject({
       key: "task:T-42",
-      title: "@dev",
-      body: "Mentioned you on T-42",
+      title: "@dev on T-42",
+      body: iso(PREVIEW),
       open: { to: "/tasks/T-42", search: { comment: "c-1" } },
     });
+  });
+
+  test("the body is the newest comment's start, cleaned, with how many more", () => {
+    const older = mention({ preview: "first", createdAt: "2026-11-25T10:01:00.000Z" });
+    const newer = mention({
+      preview: "<@a1b2c3d4> can you **review** this?\n```diff\n+ a\n```",
+      createdAt: "2026-11-25T10:09:00.000Z",
+    });
+    const [b] = burstsOf({
+      chats: [],
+      items: [older, newer],
+      handles: new Map([["a1b2c3d4", "or"]]),
+    });
+    expect(b?.body).toBe(`${iso("@or can you review this? [code]")} (+1 more)`);
+  });
+
+  test("a mention with no text says so; the title has the task key", () => {
+    const [b] = burstsOf({ chats: [], items: [mention({ preview: "" })] });
+    expect(b?.body).toBe("Mentioned you");
   });
 
   test("several mentions on one task count them, and the open comment is the first unread", () => {
@@ -165,7 +231,7 @@ describe("mention bursts", () => {
     });
     const [b] = burstsOf({ chats: [], items: [newer, older] });
     expect(b).toMatchObject({
-      body: "2 mentions on T-42",
+      body: `${iso(PREVIEW)} (+1 more)`,
       open: { to: "/tasks/T-42", search: { comment: "c-old" } },
       newestId: newer.id,
       itemIds: [older.id, newer.id],
@@ -182,6 +248,40 @@ describe("mention bursts", () => {
       ],
     });
     expect(b?.title).toBe("T-42");
+  });
+
+  test("mentions from several people start the body with the newest sender", () => {
+    const [b] = burstsOf({
+      chats: [],
+      items: [
+        mention({ from: { kind: "agent", ref: refFor("dev"), handle: "dev" }, preview: "ok" }),
+        mention({
+          from: { kind: "agent", ref: refFor("qa"), handle: "qa" },
+          preview: "<@a1b2c3d4> QA found two issues on Android:\n1. title cut\n2. no badge",
+        }),
+      ],
+      handles: new Map([["a1b2c3d4", "or"]]),
+    });
+    expect(b?.body).toBe(
+      `@qa: ${iso("@or QA found two issues on Android: title cut, no badge")} (+1 more)`,
+    );
+  });
+
+  test("several mentions with no text count them", () => {
+    const [b] = burstsOf({
+      chats: [],
+      items: [mention({ preview: "" }), mention({ preview: "```\nx\n```" })],
+    });
+    expect(b?.body).toBe("2 mentions");
+  });
+
+  test("a long handle is capped in the title, the task key kept whole", () => {
+    const long = `dev-${"x".repeat(60)}`;
+    const [b] = burstsOf({
+      chats: [],
+      items: [mention({ from: { kind: "agent", ref: refFor("dev"), handle: long } })],
+    });
+    expect(b?.title).toBe(`${capTitle(`@${long}`, "handle")} on T-42`);
   });
 
   test("read mentions do not notify", () => {
@@ -264,19 +364,31 @@ const handoffItem = (
   });
 
 describe("handoff bursts", () => {
-  test("an open request says who needs you at its browser, with no reason, and opens its Browser view", () => {
+  test("an open request says who needs you at its browser, quotes its reason, and opens its Browser view", () => {
     const held = handoffItem("h-1");
     const [b] = burstsOf({ chats: [], items: [held] });
     expect(b).toMatchObject({
       key: "handoff:h-1",
       tag: "handoff:h-1",
       title: "@ada needs you at its browser",
-      body: "Open its Browser view to take over.",
+      body: `“${iso("SECRET-REASON-5521")}”`,
       itemIds: [held.id],
       open: { to: `/agents/${refFor("ada")}/browser` },
     });
     expect(b?.resolved).toBeFalsy();
-    expect(JSON.stringify(b)).not.toContain("SECRET-REASON-5521");
+  });
+
+  test("the reason is cleaned and capped inside the quotes", () => {
+    const reason = `Please **sign in** to [GitHub](https://github.com/login) ${"and approve ".repeat(20)}`;
+    const [b] = burstsOf({ chats: [], items: [handoffItem("h-1", { reason })] });
+    expect(b?.body.startsWith("“\u2068Please sign in to GitHub and approve")).toBe(true);
+    expect(b?.body).toMatch(/ (and|approve)…\u2069”$/);
+    expect(Array.from(b?.body ?? "").length).toBeLessThanOrEqual(124);
+  });
+
+  test("a request with no reason keeps today's body", () => {
+    const [b] = burstsOf({ chats: [], items: [handoffItem("h-1", { reason: "  " })] });
+    expect(b?.body).toBe("Open its Browser view to take over");
   });
 
   test("a resolved request is marked resolved so the notifier can close it", () => {
@@ -335,18 +447,13 @@ describe("what does not notify", () => {
   });
 });
 
-describe("copy never carries message text", () => {
-  test("no title or body contains a message preview", () => {
+describe("errors, credentials and held loops carry no message text", () => {
+  test("their titles and bodies never contain the item's preview", () => {
     const bursts = burstsOf({
-      chats: [chat({ unread: 2 })],
-      items: [
-        mention(),
-        errored("dev"),
-        credential("work", "2026-12-03T09:00:00.000Z"),
-        loopItem("h-1"),
-      ],
+      chats: [],
+      items: [errored("dev"), credential("work", "2026-12-03T09:00:00.000Z"), loopItem("h-1")],
     });
-    expect(bursts.length).toBe(5);
+    expect(bursts.length).toBe(3);
     for (const b of bursts) {
       expect(b.title).not.toContain(PREVIEW);
       expect(b.body).not.toContain(PREVIEW);
@@ -388,8 +495,13 @@ describe("plurals", () => {
   test.each([
     [1, "1 new message"],
     [2, "2 new messages"],
-  ])("%i unread reads %s", (n, body) => {
-    expect(burstsOf({ chats: [chat({ unread: n })], items: [] })[0]?.body).toBe(body);
+  ])("%i unread with no text reads %s", (n, body) => {
+    expect(burstsOf({ chats: [chat({ unread: n, body: "" })], items: [] })[0]?.body).toBe(body);
+  });
+
+  test("the more count is formatted", () => {
+    const [b] = burstsOf({ chats: [chat({ unread: 1235, body: "hi" })], items: [] });
+    expect(b?.body).toBe(`${iso("hi")} (+1,234 more)`);
   });
 });
 

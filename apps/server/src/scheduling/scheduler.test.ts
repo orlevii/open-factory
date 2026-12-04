@@ -7,11 +7,12 @@ import type { FactorySettings } from "../settings/factory-settings.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql } from "../test/principals.ts";
 import { ScheduleStore } from "./schedule-store.ts";
-import { Scheduler } from "./scheduler.ts";
+import { Scheduler, type SchedulerDeps } from "./scheduler.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let store: ScheduleStore;
 let sched: Scheduler;
+let deps: SchedulerDeps;
 let clock: Date;
 let timers: { fn: () => void; ms: number; cleared: boolean }[];
 let frames: ServerMessage[];
@@ -45,7 +46,7 @@ beforeEach(async () => {
   await insertAgent(t.sql, { id: "ceo", handle: "ceo" });
   await insertAgent(t.sql, { id: "dev", handle: "dev" });
   store = new ScheduleStore();
-  sched = new Scheduler({
+  deps = {
     db: t.db,
     store: new EventStore(t.db),
     schedules: store,
@@ -73,7 +74,8 @@ beforeEach(async () => {
     clearTimer: (h) => {
       (h as never as { cleared: boolean }).cleared = true;
     },
-  });
+  };
+  sched = new Scheduler(deps);
 });
 
 const lastTimer = () => timers.filter((x) => !x.cleared).at(-1);
@@ -474,4 +476,27 @@ describe("loop guard on agent-authored schedules", () => {
     expect(await t.sql`select 1 from loop_holds`).toHaveLength(0);
     expect(deliver).toHaveBeenCalledTimes(1);
   });
+});
+
+test("the handoff sweep runs alongside the tick: a slow one never holds a firing, a tick during it starts none, a failure is logged", async () => {
+  await sched1();
+  clock = new Date("2026-11-23T08:00:00Z");
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const expireHandoffs = vi.fn(async () => {
+    await gate;
+    throw new Error("db down");
+  });
+  const error = vi.fn();
+  sched = new Scheduler({ ...deps, expireHandoffs, log: { ...silentLog, error } });
+  await sched.tick();
+  // The schedule fired while the sweep still waits.
+  expect((await schedRow()).last_fired_at).not.toBeNull();
+  await sched.tick();
+  expect(expireHandoffs).toHaveBeenCalledTimes(1);
+  release();
+  await sched.idle();
+  expect(error).toHaveBeenCalledWith(expect.anything(), "expiring handoff requests failed");
+  await sched.tick();
+  expect(expireHandoffs).toHaveBeenCalledTimes(2);
 });

@@ -3,7 +3,7 @@ import { type Db, schema } from "@open-factory/db";
 import { HANDOFF_TTL_MS, type HandoffLive } from "@open-factory/shared";
 import { mentionOf, scanMentions } from "@open-factory/shared/mentions";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
-import type { AgentRuntime } from "../agents/agent-runtime.ts";
+import type { AgentRuntime, RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec } from "../agents/event-store.ts";
 import { notices } from "../agents/notices.ts";
@@ -55,6 +55,8 @@ type HandoffDeps = {
     load(agentId: string): Promise<AgentRuntime | undefined>;
     byId(agentId: string): Pick<AgentRuntime, "handoffChanged"> | undefined;
   };
+  /** The sweep's after-commit failures (ids only, never content). */
+  log?: Pick<RuntimeLog, "error">;
 };
 
 /**
@@ -214,12 +216,33 @@ export class HandoffService {
       if (!expired) continue;
       n++;
       this.d.bus.publishToUser(expired.userId, { type: "inbox_changed" });
-      const rt = await this.d.runtimes().load(expired.agentId);
-      if (!rt) continue;
-      rt.handoffChanged(await this.open(expired.agentId));
-      await rt.postNotice("handoff_expired", notices.handoffExpired(expired.name));
+      // Per row: one runtime's failure never costs another row its notice.
+      try {
+        await this.afterExpiry(expired);
+      } catch (err) {
+        this.d.log?.error(
+          { err, agent: expired.agentId, request: id },
+          "telling the runtime its handoff request expired failed",
+        );
+      }
     }
     return n;
+  }
+
+  /** After an expiry's commit: the runtime drops the request (its busy pin) and queues the passive notice. */
+  private async afterExpiry(e: { agentId: string; name: string }): Promise<void> {
+    let rt: AgentRuntime | undefined;
+    try {
+      rt = await this.d.runtimes().load(e.agentId);
+    } catch (err) {
+      // A runtime already in memory still drops the pin (one not loaded reads the row when it loads).
+      this.d.runtimes().byId(e.agentId)?.handoffChanged(undefined);
+      throw err;
+    }
+    if (!rt) return;
+    // The row is resolved: unread, the runtime holds none (a newer request tells it itself).
+    rt.handoffChanged(await this.open(e.agentId).catch(() => undefined));
+    await rt.postNotice("handoff_expired", notices.handoffExpired(e.name));
   }
 
   /** The agent's open request, if any: what its runtime loads (D38). */

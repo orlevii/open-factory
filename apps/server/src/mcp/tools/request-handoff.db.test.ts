@@ -627,6 +627,8 @@ async function withClock(o: { warmWindowMinutes?: number } = {}) {
     advance: async (ms: number) => {
       vi.setSystemTime(Date.now() + ms);
       await h.app.scheduler.tick();
+      // The handoff sweep runs alongside the tick.
+      await h.app.scheduler.idle();
     },
   };
 }
@@ -683,4 +685,25 @@ test("an expiry during a takeover doesn't end the takeover; the hand-back finds 
   expect(rt.live().takeover).toBeTruthy();
   await rt.endTakeover({ by, reason: "handed_back" });
   expect((await requests())[0]).toMatchObject({ resolution: "expired", resolved_by: null });
+});
+
+test("a runtime that fails to load costs neither the pin of one in memory nor another row its notice", async () => {
+  const clock = await withClock();
+  const rt = await runtimeOf(h.app, "a");
+  if (!rt) throw new Error("no runtime");
+  await ask({ to: "@sam", reason: "Log in to X" });
+  await ask({ to: "@sam", reason: "Log in to Y" }, "box");
+  await idle(rt);
+  expect(rt.live().handoff).toBeTruthy();
+  const load = h.app.runtimes.load.bind(h.app.runtimes);
+  vi.spyOn(h.app.runtimes, "load").mockImplementation(async (id) => {
+    if (id === ids.a) throw new Error("load failed");
+    return load(id);
+  });
+  await clock.advance(24 * HOUR + 60_000);
+  await rt.settled();
+  expect(rt.live().handoff).toBeUndefined();
+  const [boxNotice] = await h.sql<{ body: string }[]>`
+    select body from messages where notice = 'handoff_expired' and to_id = ${ids.box as string}`;
+  expect(boxNotice?.body).toBe(EXPIRED);
 });

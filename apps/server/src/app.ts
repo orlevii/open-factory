@@ -389,6 +389,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     browserOn,
     tasks: taskStore,
     runtimes: () => runtimes,
+    log: app.log,
   });
   // Browser spec §4.1: one manager for every agent's browser container. Its holds read the runtimes live (built below;
   // an unloaded runtime holds nothing: no process, no takeover, no open request it knows of).

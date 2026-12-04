@@ -820,12 +820,12 @@ test("the driven frame's focus ring goes when the browser drops, and comes back 
   browser("awake");
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   const frame = screen.getByRole("application", { name: "Dev's browser" });
-  expect(frame).toHaveClass("focus:outline-ring");
+  expect(frame).toHaveClass("focus-within:outline-ring");
   browser("unreachable");
-  expect(frame).not.toHaveClass("focus:outline-ring");
+  expect(frame).not.toHaveClass("focus-within:outline-ring");
   expect(frame.className).not.toMatch(/signal|ring/);
   browser("awake");
-  expect(frame).toHaveClass("focus:outline-ring");
+  expect(frame).toHaveClass("focus-within:outline-ring");
 });
 
 test("Connecting… gets its spinner only after 200 ms (spec §8.2)", async () => {
@@ -1359,7 +1359,8 @@ test.each([
     when: "the takeover holds",
     change: () =>
       control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" }),
-    focused: () => screen.getByRole("application", { name: "Dev's browser" }),
+    // The frame's focus, held by its paste sink (browser spec §8.5).
+    focused: () => screen.getByRole("textbox", { name: "Dev's browser" }),
   },
   {
     when: "the takeover ends",

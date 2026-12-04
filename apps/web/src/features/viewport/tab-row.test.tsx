@@ -42,7 +42,6 @@ const drive = () =>
 const showTabs = (tabs: Tab[], active: string | null = tabs[0]?.id ?? null, more?: number) =>
   serve({ type: "tabs", tabs, active, ...(more ? { more } : {}) });
 const sent = () => lastWs().sent.filter((m) => m.type.startsWith("tab_"));
-const frameBox = () => screen.getByRole("application", { name: "Dev's browser" });
 const tabList = () => screen.getByRole("list", { name: "Dev's tabs" });
 /** The driver's tab buttons' names, in order (the close buttons left out). */
 const tabNames = () =>
@@ -73,7 +72,7 @@ test("the driver's tabs are one Tab stop: arrows move, Enter activates, Delete c
   drive();
   showTabs([tab("a"), tab("b"), tab("c")], "b");
   // A granted takeover focuses the frame, where Tab goes to the page: start from the document.
-  act(() => frameBox().blur());
+  act(() => (document.activeElement as HTMLElement).blur());
   // The tab stop is the active tab; the others and every close button are out of the tab order.
   await userEvent.tab();
   const current = within(tabList()).getByRole("button", { name: "Tab b" });
@@ -215,7 +214,7 @@ test("the tab's tooltip is the title, then the host on its own line, with no dot
   setup();
   drive();
   showTabs([tab("a", { title: "A very long page title" }), tab("b")], "b");
-  act(() => frameBox().blur());
+  act(() => (document.activeElement as HTMLElement).blur());
   await userEvent.hover(within(tabList()).getByRole("button", { name: /^A very long page title/ }));
   const tip = await screen.findByRole("tooltip");
   // Two lines: the title and the host are separate blocks (the tooltip's accessible copy repeats them).
@@ -231,7 +230,7 @@ test("keyboard focus adds a third tooltip line: Del closes the tab", async () =>
   setup();
   drive();
   showTabs([tab("a", { title: "First" }), tab("b")], "a");
-  act(() => frameBox().blur());
+  act(() => (document.activeElement as HTMLElement).blur());
   await userEvent.tab();
   const tip = await screen.findByRole("tooltip");
   expect(tip).toHaveTextContent("Firstexample.comDelcloses the tab");

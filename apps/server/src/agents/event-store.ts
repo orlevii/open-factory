@@ -7,6 +7,7 @@ import {
   type Command,
   type ErrorKind,
   formatKey,
+  HANDOFF_TTL_MS,
   type InboxItem,
   type MessageAttachment,
   type MessageKind,
@@ -543,7 +544,7 @@ export class EventStore {
   }
   /** Pending rows that wake an agent at boot; member updates don't: their runtime's debounce timer does (I9 §4.8). */
   private deliverableWhere() {
-    return sql`(${messages.kind} in ('message', 'task_assigned', 'task_comment', 'task_update', 'scheduled') or (${messages.kind} = 'system' and ${messages.notice} not in ('crons_stopped', 'config_changed', 'report_config_changed', 'viewport_tasks_stopped', 'browser_tool_missing', 'browser_unsupported', 'browser_start_failed')))`;
+    return sql`(${messages.kind} in ('message', 'task_assigned', 'task_comment', 'task_update', 'scheduled') or (${messages.kind} = 'system' and ${messages.notice} not in ('crons_stopped', 'config_changed', 'report_config_changed', 'viewport_tasks_stopped', 'browser_tool_missing', 'browser_unsupported', 'browser_start_failed', 'handoff_expired')))`;
   }
   /** Live (not archived, not terminated), non-errored agents with at least one pending member update. */
   async agentsWithPendingUpdates(): Promise<string[]> {
@@ -1829,6 +1830,7 @@ export class EventStore {
         id: handoffRequests.id,
         reason: handoffRequests.reason,
         createdAt: handoffRequests.createdAt,
+        updatedAt: handoffRequests.updatedAt,
         resolvedAt: handoffRequests.resolvedAt,
         resolution: handoffRequests.resolution,
         byRef: rb.ref,
@@ -1847,11 +1849,22 @@ export class EventStore {
             ? "handed_back"
             : r.resolution === "replaced"
               ? "replaced"
-              : "ended",
+              : r.resolution === "expired"
+                ? "expired"
+                : "ended",
         ...(r.resolvedAt && r.byRef && r.byHandle
           ? { resolvedBy: { ref: r.byRef, handle: r.byHandle } }
           : {}),
         at: (r.resolvedAt ?? r.createdAt).toISOString(),
+        // Browser spec §11: a same-person update, and the derived deadline while open.
+        ...(r.updatedAt ? { updatedAt: r.updatedAt.toISOString() } : {}),
+        ...(r.resolvedAt
+          ? {}
+          : {
+              expiresAt: new Date(
+                (r.updatedAt ?? r.createdAt).getTime() + HANDOFF_TTL_MS,
+              ).toISOString(),
+            }),
       });
     return out;
   }

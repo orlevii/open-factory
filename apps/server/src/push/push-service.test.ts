@@ -239,6 +239,39 @@ describe("an item burst", () => {
     expect(JSON.stringify(sent[0]?.payload)).not.toContain("SECRET-REASON");
   });
 
+  test("a second request to the same person, after the first was read, sends no second push", async () => {
+    await subscribe(or.id, EP);
+    const id = await idOf("ada");
+    const url = `http://127.0.0.1:${h.app.agentListener.port}`;
+    const token = h.app.agentTokens.mint(id).token;
+    await callTool(url, token, "request_handoff", { to: "@or", reason: "first" });
+    await h.app.push.idle();
+    await h.db.update(schema.inboxItems).set({ readAt: new Date() });
+    h.app.bus.publishToUser(or.id, { type: "inbox_changed" });
+    await h.app.push.idle();
+    const r = await callTool(url, token, "request_handoff", { to: "@or", reason: "second" });
+    expect(r.isError).not.toBe(true);
+    await h.app.push.idle();
+    const unread = await h.app.store.inboxPage(or.id, undefined, 50, { unread: true });
+    expect(unread.items.map((i) => i.notice)).toEqual(["handoff_requested"]);
+    expect(sender.sent.filter((s) => s.payload.key.startsWith("handoff:"))).toHaveLength(1);
+  });
+
+  test("a request to a different person pushes the new person", async () => {
+    const sam = await signUp(h.app, { handle: "sam", name: "Sam" });
+    await subscribe(or.id, EP);
+    await subscribe(sam.user.id, "https://push.example.com/sam");
+    const id = await idOf("ada");
+    const url = `http://127.0.0.1:${h.app.agentListener.port}`;
+    const token = h.app.agentTokens.mint(id).token;
+    await callTool(url, token, "request_handoff", { to: "@or", reason: "first" });
+    await h.app.push.idle();
+    await callTool(url, token, "request_handoff", { to: "@sam", reason: "second" });
+    await h.app.push.idle();
+    const sent = sender.sent.filter((s) => s.payload.key.startsWith("handoff:"));
+    expect(sent.map((s) => s.target.endpoint)).toEqual([EP, "https://push.example.com/sam"]);
+  });
+
   test("each device gets the credential date in its own time zone", async () => {
     await h.db.insert(schema.credentials).values({
       id: "c-work",

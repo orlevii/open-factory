@@ -6,6 +6,13 @@ import { type Session, sessionQueryOptions } from "@/lib/session";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { Viewport } from "./index";
 import { frameMessage, lastWs, stubViewportGlobals } from "./testing/fake-ws";
+import {
+  ANDROID_UA,
+  fakeVirtualKeyboard,
+  fakeVisualViewport,
+  IPHONE_UA,
+  userAgent,
+} from "./testing/phone";
 
 const agent = { ref: "agent-1", name: "Dev" };
 const me = { ref: "me", name: "Or Levi" };
@@ -375,4 +382,261 @@ test("a resized frame keeps its zoom inside the image", async () => {
   tap(160, 100);
   later();
   expect(input()).toEqual(click(1024, 640));
+});
+
+const field = () => screen.getByLabelText("Type in Dev's browser") as HTMLInputElement;
+const hits = () => lastWs().sent.filter((m) => m.type === "hit");
+const touchStart = (x: number, y: number) =>
+  fireEvent.touchStart(box(), { touches: at(x, y), changedTouches: at(x, y) });
+const touchEnd = (x: number, y: number) =>
+  fireEvent.touchEnd(box(), { touches: [], changedTouches: at(x, y) });
+
+test("Android: inputmode stays none until focus{editable:true}, then text and virtualKeyboard.show()", async () => {
+  userAgent(ANDROID_UA);
+  const { vk, remove } = fakeVirtualKeyboard();
+  try {
+    setup({ touch: true });
+    drive();
+    await live();
+    tap(100, 50);
+    // The tap keeps the field focused, with no keyboard, and asks the page nothing first.
+    expect(field()).toHaveFocus();
+    expect(field()).toHaveAttribute("inputmode", "none");
+    expect(hits()).toEqual([]);
+    later();
+    expect(input()).toEqual(click(200, 100));
+    expect(vk.show).not.toHaveBeenCalled();
+    serve({ type: "focus", editable: true, rect: { x: 180, y: 90, width: 200, height: 30 } });
+    expect(field()).toHaveAttribute("inputmode", "text");
+    expect(vk.show).toHaveBeenCalledTimes(1);
+  } finally {
+    remove();
+  }
+});
+
+test("Android: focus{editable:false} goes back to none and hide()", async () => {
+  userAgent(ANDROID_UA);
+  const { vk, remove } = fakeVirtualKeyboard();
+  try {
+    setup({ touch: true });
+    drive();
+    await live();
+    tap(100, 50);
+    later();
+    serve({ type: "focus", editable: true });
+    expect(field()).toHaveAttribute("inputmode", "text");
+    vk.hide.mockClear();
+    tap(300, 300);
+    later();
+    serve({ type: "focus", editable: false });
+    expect(field()).toHaveAttribute("inputmode", "none");
+    expect(vk.hide).toHaveBeenCalledTimes(1);
+    // The field keeps its focus: the next tap on a text field needs no new gesture.
+    expect(field()).toHaveFocus();
+  } finally {
+    remove();
+  }
+});
+
+test("iOS: touchstart sends hit; touchend after hit{editable:true} focuses the field before sending the tap", async () => {
+  userAgent(IPHONE_UA);
+  setup({ touch: true });
+  drive();
+  await live();
+  touchStart(100, 50);
+  expect(hits()).toEqual([{ type: "hit", x: 200, y: 100 }]);
+  serve({ type: "hit", editable: true });
+  expect(field()).not.toHaveFocus();
+  touchEnd(100, 50);
+  expect(field()).toHaveFocus();
+  expect(input()).toEqual([]);
+  later();
+  expect(input()).toEqual(click(200, 100));
+  // The page agrees: the field stays focused.
+  serve({ type: "focus", editable: true });
+  expect(field()).toHaveFocus();
+});
+
+test("iOS: after hit{editable:false} it doesn't focus", async () => {
+  userAgent(IPHONE_UA);
+  setup({ touch: true });
+  drive();
+  await live();
+  touchStart(100, 50);
+  serve({ type: "hit", editable: false });
+  touchEnd(100, 50);
+  expect(field()).not.toHaveFocus();
+  later();
+  expect(input()).toEqual(click(200, 100));
+});
+
+test("iOS: with no answer by touchend it focuses, and a later focus{editable:false} blurs", async () => {
+  userAgent(IPHONE_UA);
+  setup({ touch: true });
+  drive();
+  await live();
+  // A stale answer to an earlier touch is not this one's.
+  touchStart(10, 10);
+  serve({ type: "hit", editable: false });
+  touchEnd(10, 10);
+  later();
+  touchStart(100, 50);
+  touchEnd(100, 50);
+  expect(field()).toHaveFocus();
+  serve({ type: "hit", editable: false });
+  later();
+  serve({ type: "focus", editable: false });
+  expect(field()).not.toHaveFocus();
+});
+
+test("iOS: a late answer to an earlier touch's hit isn't the latest touch's", async () => {
+  userAgent(IPHONE_UA);
+  setup({ touch: true });
+  drive();
+  await live();
+  touchStart(10, 10);
+  touchEnd(10, 10);
+  later();
+  act(() => field().blur());
+  touchStart(100, 50);
+  // The first touch's answer lands after the second asked: it says nothing about this one.
+  serve({ type: "hit", editable: false });
+  touchEnd(100, 50);
+  expect(field()).toHaveFocus();
+  expect(hits()).toHaveLength(2);
+});
+
+test("iOS: a drag and a touch off the image never focus the field", async () => {
+  userAgent(IPHONE_UA);
+  setup({ touch: true });
+  drive();
+  await live();
+  gesture([100, 100], [100, 40]);
+  // Below the 640x400 box: off the image, so no hit either.
+  touchStart(100, 500);
+  touchEnd(100, 500);
+  later();
+  expect(field()).not.toHaveFocus();
+  expect(hits()).toEqual([{ type: "hit", x: 200, y: 200 }]);
+});
+
+test("iOS: a double-tap zooms and takes back the focus its first tap gave", async () => {
+  userAgent(IPHONE_UA);
+  setup({ touch: true });
+  drive();
+  await live();
+  touchStart(100, 50);
+  touchEnd(100, 50);
+  expect(field()).toHaveFocus();
+  later(100);
+  touchStart(100, 50);
+  touchEnd(100, 50);
+  expect(field()).not.toHaveFocus();
+  expect(zoomToggle()).toHaveAttribute("aria-pressed", "true");
+  later();
+  expect(input()).toEqual([]);
+});
+
+const canvas = () => screen.getByRole("img", { name: "Live view of Dev's browser" });
+/** A focused field in frame pixels: at fit 0.5, client y is half of `y`. */
+const focusAt = (y: number, height: number) =>
+  serve({ type: "focus", editable: true, rect: { x: 100, y, width: 400, height } });
+
+/** A touch-screen driver on a live 640x400 frame, with a visual viewport the keyboard can shrink. */
+async function phone() {
+  const vv = fakeVisualViewport(window.innerHeight);
+  setup({ touch: true });
+  drive();
+  await live();
+  return vv;
+}
+
+test("the frame box's getBoundingClientRect is identical with the keyboard up and down", async () => {
+  const vv = await phone();
+  try {
+    const before = { rect: box().getBoundingClientRect(), style: box().getAttribute("style") };
+    vv.resize(300);
+    focusAt(600, 40);
+    expect(box().getBoundingClientRect()).toEqual(before.rect);
+    expect(box().getAttribute("style")).toBe(before.style);
+    expect(box()).not.toHaveAttribute("data-keyboard-fit");
+    vv.resize(window.innerHeight);
+    expect(box().getAttribute("style")).toBe(before.style);
+  } finally {
+    vv.remove();
+  }
+});
+
+test("a field under the keyboard lifts the image above it, and taps map through the lift", async () => {
+  const vv = await phone();
+  try {
+    // The keyboard's top at 300: the field (client 300 to 320) clears it by 12px after a 32px lift.
+    vv.resize(300);
+    focusAt(600, 40);
+    expect(canvas().style.transform).toBe("translate(0px, -32px) scale(1)");
+    // Caused by the page's focus: it moves.
+    expect(canvas().style.transition).toBe("transform 200ms var(--ease-in-out)");
+    tap(100, 250);
+    later();
+    expect(input()).toEqual(click(200, 564));
+    // The keyboard grows: the lift follows at once (geometry never animates).
+    vv.resize(250);
+    expect(canvas().style.transform).toBe("translate(0px, -82px) scale(1)");
+    expect(canvas().style.transition).toBe("");
+    // The keyboard goes down: so does the lift.
+    vv.resize(window.innerHeight);
+    expect(canvas().style.transform).toBe("");
+  } finally {
+    vv.remove();
+  }
+});
+
+test("liftY returns to 0 on focus{editable:false}", async () => {
+  const vv = await phone();
+  try {
+    vv.resize(300);
+    focusAt(600, 40);
+    expect(canvas().style.transform).not.toBe("");
+    serve({ type: "focus", editable: false });
+    expect(canvas().style.transform).toBe("");
+    expect(canvas().style.transition).toBe("transform 200ms var(--ease-in-out)");
+  } finally {
+    vv.remove();
+  }
+});
+
+test("the lift composes after the zoom and follows a pan", async () => {
+  const vv = await phone();
+  try {
+    vv.resize(300);
+    // Zoomed 2.5x at the top-left: the field at frame y 200 (box 100) is client 250 to 300.
+    tap(0, 0);
+    later(100);
+    tap(0, 0);
+    later();
+    focusAt(200, 40);
+    expect(canvas().style.transform).toBe("translate(0px, -12px) scale(2.5)");
+    // Panned up 20px: the field is 20px higher, so the lift drops to 0.
+    gesture([300, 200], [300, 180]);
+    expect(canvas().style.transform).toBe("translate(0px, -20px) scale(2.5)");
+  } finally {
+    vv.remove();
+  }
+});
+
+test("under prefers-reduced-motion the transform has no transition", async () => {
+  const vv = await phone();
+  try {
+    // Every non-pointer query answers true here, prefers-reduced-motion: reduce among them.
+    fakeMatchMedia.install(true, { coarse: true });
+    vv.resize(300);
+    focusAt(600, 40);
+    expect(canvas().style.transform).toBe("translate(0px, -32px) scale(1)");
+    expect(canvas().style.transition).toBe("");
+    serve({ type: "focus", editable: false });
+    expect(canvas().style.transform).toBe("");
+    expect(canvas().style.transition).toBe("");
+  } finally {
+    vv.remove();
+  }
 });

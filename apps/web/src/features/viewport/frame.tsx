@@ -1,8 +1,8 @@
 import { visibleControls } from "@/components/untrusted-text";
 import { DesktopInput, keysHintId } from "./desktop-input";
 import { FrameState } from "./frame-states";
-import { useKeyboardFit } from "./keyboard-fit";
 import { TouchInput } from "./touch-input";
+import { useKeyboardLift } from "./use-keyboard-lift";
 import { activeTab, agentName, isLive, useViewport } from "./viewport-context";
 
 /** How much of the page title the frame's accessible name carries. */
@@ -14,6 +14,9 @@ export function labelTitle(title: string): string {
   const t = visibleControls(title).replace(/\s+/g, " ").trim();
   return t.length > LABEL_TITLE_MAX ? `${t.slice(0, LABEL_TITLE_MAX - 1)}…` : t;
 }
+
+const RING =
+  "focus-within:outline-solid focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-ring";
 
 /** Whether the frame is where this window's keys go: while it drives, and in its grace (the drive is
  *  still its own). Otherwise the frame is out of the tab order. */
@@ -32,9 +35,12 @@ export function Frame() {
   const keys = holdsKeys(state);
   // The focus ring says keys go to the browser: only while there is one (signal is for what's live).
   const ring = keys && live;
-  // With the phone keyboard up the box fits what the screen still shows, keeping its aspect (so zoom and pan
-  // map as before): narrower, centred, never taller than the room above the keyboard.
-  const fit = useKeyboardFit(meta.boxRef, meta.keyboardRef);
+  // It follows `focus-within`: the box's focus is held by a field inside it, the paste sink with a fine
+  // pointer (browser spec §8.5, A9), the phone keyboard's field on a touch screen. The ring is the cue
+  // that keys go to the page, so it stays while that field has focus (designer).
+  // With the phone keyboard up, the image (never the box) lifts so the focused field clears it: the zoom's
+  // canvas transform carries it, `translate(x, y − liftY) scale(s)` (browser spec §8.6).
+  useKeyboardLift();
   // The frame takes focus (tabindex 0, a click, a granted takeover) while this window drives, or in its
   // grace; its focus ring is the only "keys go here" cue. While this window drives it is the remote
   // browser; otherwise a named group, out of the tab order with no ring (the strip moves its focus to the
@@ -50,15 +56,12 @@ export function Frame() {
       aria-describedby={driving ? keysHintId(meta.agent.ref) : undefined}
       data-remote-frame=""
       aria-label={`${name}'s browser`}
-      data-keyboard-fit={fit ?? undefined}
-      style={{
-        aspectRatio: state.aspect,
-        ...(fit && { width: `min(100%, calc(${fit} * ${state.aspect}))`, marginInline: "auto" }),
-      }}
+      // The keyboard never resizes or moves the box: it covers the bottom (browser spec §8.6).
+      style={{ aspectRatio: state.aspect }}
       // The ring needs `outline-solid`: `outline-none` also sets the style variable `outline-2` reads.
       // Zoomed, the canvas is scaled inside the box, which clips it. While driving, a touch on the frame is
       // the remote page's, never the app's scroll or zoom (amendment E).
-      className={`relative w-full overflow-hidden outline-none ${ring ? "focus:outline-solid focus:outline-2 focus:-outline-offset-2 focus:outline-ring" : ""} ${driving ? "touch-none select-none [-webkit-touch-callout:none]" : ""}`}
+      className={`relative w-full overflow-hidden outline-none ${ring ? RING : ""} ${driving ? "touch-none select-none [-webkit-touch-callout:none]" : ""}`}
     >
       <DesktopInput />
       <TouchInput />

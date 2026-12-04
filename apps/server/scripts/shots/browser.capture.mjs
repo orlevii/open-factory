@@ -32,16 +32,18 @@ const FAKE_PAGE = `<!doctype html><html><head><style>
   </div></main>
 </body></html>`;
 
-let jpegB64;
-/** The frame's JPEG (base64), rendered once by the shot's own Chromium and reused by every shot. */
-async function frameJpeg(page) {
-  if (jpegB64) return jpegB64;
+const jpegs = new Map();
+/** A made-up page's JPEG (base64; the sign-in page by default), rendered once by the shot's own Chromium and
+ *  reused by every shot. */
+export async function frameJpeg(page, html = FAKE_PAGE) {
+  if (jpegs.has(html)) return jpegs.get(html);
   const p = await page.context().newPage();
   await p.setViewportSize({ width: 1280, height: 800 });
-  await p.setContent(FAKE_PAGE);
-  jpegB64 = (await p.screenshot({ type: "jpeg", quality: 80 })).toString("base64");
+  await p.setContent(html);
+  const b64 = (await p.screenshot({ type: "jpeg", quality: 80 })).toString("base64");
   await p.close();
-  return jpegB64;
+  jpegs.set(html, b64);
+  return b64;
 }
 
 /** Exactly 50 characters each (checked at load): Japanese and Hebrew (right to left). */
@@ -51,7 +53,7 @@ const TITLE_HE = "הזמנת כרטיסים להופעות ולהצגות בתל
 for (const t of [TITLE_JA, TITLE_HE])
   if ([...t].length !== 50) throw new Error(`title is ${[...t].length} characters, not 50`);
 
-const ONE_TAB = {
+export const ONE_TAB = {
   tabs: [
     {
       id: "t1",
@@ -115,7 +117,7 @@ const MANY_TABS = {
   more: 23,
 };
 
-const iso = (ms) => new Date(ms).toISOString();
+export const iso = (ms) => new Date(ms).toISOString();
 
 /** Someone else, for the other-person states. */
 const SAM = (since) => ({ ref: "h_sam", name: "Sam Rivera", since });
@@ -128,7 +130,7 @@ const watching = (now) => ({
   you: "viewer",
   now: iso(now),
 });
-const driving = (me, now, extra = {}) => ({
+export const driving = (me, now, extra = {}) => ({
   type: "control",
   phase: "driving",
   driver: { ...me, since: iso(now - 4 * 60_000) },
@@ -141,35 +143,47 @@ const driving = (me, now, extra = {}) => ({
  * Routes the page's viewport socket to `script` and opens the agent's Browser view. `script(now, me)` returns the
  * server messages for the first socket (`{frame: true}` sends the JPEG frame; `{close: code}` drops the socket);
  * later sockets (a reconnect) hear nothing, so they stay where the first left them.
+ *
+ * Options: `html` (the frame's made-up page), `before(page, s)` (run before the Browser view loads, e.g. page init
+ * scripts for a phone's user agent and keyboard) and `respond(msg, send)` (answers the client's messages on the
+ * first socket: `msg` parsed, `send(obj)` a server message).
  */
-const view = (agent, script, waitFor) => async (page, s) => {
-  const jpeg = await frameJpeg(page);
-  let sockets = 0;
-  const now = await page.evaluate(() => Date.now());
-  const msgs = script(now, s.me);
-  const state = msgs.findLast((m) => m.type === "browser")?.state;
-  const control = msgs.findLast((m) => m.type === "control");
-  const live = {
-    ...(state ? { browser: { state } } : {}),
-    // A takeover (pausing or held) pauses the agent, as the server's status says (statusOf: `takeover` → paused).
-    ...(control?.driver ? { status: "paused", takeover: takeoverLive(control) } : {}),
+export const view =
+  (agent, script, waitFor, o = {}) =>
+  async (page, s) => {
+    const jpeg = await frameJpeg(page, o.html);
+    if (o.before) await o.before(page, s);
+    let sockets = 0;
+    const now = await page.evaluate(() => Date.now());
+    const msgs = script(now, s.me);
+    const state = msgs.findLast((m) => m.type === "browser")?.state;
+    const control = msgs.findLast((m) => m.type === "control");
+    const live = {
+      ...(state ? { browser: { state } } : {}),
+      // A takeover (pausing or held) pauses the agent, as the server's status says (statusOf: `takeover` → paused).
+      ...(control?.driver ? { status: "paused", takeover: takeoverLive(control) } : {}),
+    };
+    if (Object.keys(live).length) await liveFields(page, s.refs[agent], live);
+    await page.routeWebSocket(/\/api\/agents\/[^/]+\/viewport/, async (ws) => {
+      const first = sockets++ === 0;
+      ws.onMessage((m) => {
+        // Acks and the like: nobody listens, unless the shot answers.
+        if (!first || !o.respond || typeof m !== "string") return;
+        o.respond(JSON.parse(m), (obj) => ws.send(JSON.stringify(obj)));
+      });
+      if (!first) return;
+      for (const m of script(now, s.me)) {
+        if (m.frame)
+          ws.send(JSON.stringify({ type: "frame", seq: 1, jpeg, width: 1280, height: 800 }));
+        else if (m.close) ws.close({ code: m.close, reason: "" });
+        else ws.send(JSON.stringify(m));
+      }
+    });
+    await page.goto(`${s.base}/agents/${s.refs[agent]}/browser`, { waitUntil: "load" });
+    await page.locator("[data-browser-chrome]").first().waitFor({ timeout: 15_000 });
+    if (waitFor) await page.getByText(waitFor).first().waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(400);
   };
-  if (Object.keys(live).length) await liveFields(page, s.refs[agent], live);
-  await page.routeWebSocket(/\/api\/agents\/[^/]+\/viewport/, async (ws) => {
-    ws.onMessage(() => {}); // acks and the like: nobody listens
-    if (sockets++ > 0) return;
-    for (const m of script(now, s.me)) {
-      if (m.frame)
-        ws.send(JSON.stringify({ type: "frame", seq: 1, jpeg, width: 1280, height: 800 }));
-      else if (m.close) ws.close({ code: m.close, reason: "" });
-      else ws.send(JSON.stringify(m));
-    }
-  });
-  await page.goto(`${s.base}/agents/${s.refs[agent]}/browser`, { waitUntil: "load" });
-  await page.locator("[data-browser-chrome]").first().waitFor({ timeout: 15_000 });
-  if (waitFor) await page.getByText(waitFor).first().waitFor({ timeout: 15_000 });
-  await page.waitForTimeout(400);
-};
 
 /** The agent's live `takeover` while the fake viewport socket's control message names a driver. */
 const takeoverLive = (control) => ({
@@ -210,15 +224,15 @@ async function liveFields(page, ref, live) {
 }
 
 /** A shot of the Browser view; it starts on the agent's chat (no viewport socket) and `view` opens the Browser. */
-const browserShot = (name, script, o = {}) => ({
+export const browserShot = (name, script, o = {}) => ({
   name,
   route: (s) => `/agents/${s.refs[o.agent ?? "scout"]}`,
   waitFor: "main",
   ...(o.widths && { widths: o.widths }),
-  setup: [view(o.agent ?? "scout", script, o.waitFor), ...(o.after ?? [])],
+  setup: [view(o.agent ?? "scout", script, o.waitFor, o), ...(o.after ?? [])],
 });
 
-const awake = (tabs) => [
+export const awake = (tabs) => [
   { type: "browser", state: "awake" },
   { type: "tabs", ...tabs },
   { frame: true },

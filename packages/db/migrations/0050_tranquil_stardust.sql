@@ -1,0 +1,3 @@
+ALTER TABLE "handoff_requests" DROP CONSTRAINT "handoff_requests_resolution";--> statement-breakpoint
+ALTER TABLE "handoff_requests" ADD COLUMN "updated_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "handoff_requests" ADD CONSTRAINT "handoff_requests_resolution" CHECK ("handoff_requests"."resolution" IS NULL OR "handoff_requests"."resolution" IN ('handed_back','replaced','agent_ended','expired'));

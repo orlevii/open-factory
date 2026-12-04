@@ -23,6 +23,11 @@ export interface SchedulerDeps {
   now: () => Date;
   setTimer?: (fn: () => void, ms: number) => Timer;
   clearTimer?: (t: Timer) => void;
+  /**
+   * Browser spec §11: the handoff sweep, started with every tick (at least once a minute) and run alongside it,
+   * one at a time. It is never awaited by the tick: a failure is logged and never holds the schedules.
+   */
+  expireHandoffs?: (now: Date) => Promise<unknown>;
 }
 
 /** The result of the occurrence math of §8.1 step 3. */
@@ -73,6 +78,8 @@ export class Scheduler {
   private rearmWanted = false;
   private readonly rearms = new Set<Promise<unknown>>();
   private readonly handoffs = new Set<Promise<unknown>>();
+  /** The handoff sweep in flight: a tick while it runs starts none. */
+  private sweeping: Promise<unknown> | undefined;
   private readonly setTimer: NonNullable<SchedulerDeps["setTimer"]>;
   private readonly clearTimer: NonNullable<SchedulerDeps["clearTimer"]>;
 
@@ -184,6 +191,7 @@ export class Scheduler {
   /** Returns whether any schedule made progress (fired, advanced, skipped for an archived target, or was removed). */
   private async runTick(): Promise<boolean> {
     const now = this.d.now();
+    this.sweepHandoffs(now);
     const due = await this.d.schedules.dueIds(this.d.db, now, DUE_BATCH);
     let progress = false;
     for (const s of due) {
@@ -300,6 +308,20 @@ export class Scheduler {
       };
     });
     return out;
+  }
+
+  /** The handoff expiry sweep, alongside the tick: never awaited by it, never thrown, one at a time. */
+  private sweepHandoffs(now: Date): void {
+    const expire = this.d.expireHandoffs;
+    if (!expire || this.sweeping || this.stopped) return;
+    const p = expire(now)
+      .catch((err: unknown) => this.d.log.error({ err }, "expiring handoff requests failed"))
+      .finally(() => {
+        this.sweeping = undefined;
+        this.handoffs.delete(p);
+      });
+    this.sweeping = p;
+    this.handoffs.add(p);
   }
 
   /** After the commit: hand the row to its runtime. Never awaited by the tick, never thrown, skipped once stopped. */

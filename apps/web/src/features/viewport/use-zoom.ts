@@ -4,6 +4,8 @@ import type { FrameZoom } from "./map-point";
 /** The one zoom step a double-tap or the Zoom toggle switches to (spec §8.3: fit or 2.5x). */
 export const ZOOM_IN = 2.5;
 const FIT: FrameZoom = { scale: 1, x: 0, y: 0 };
+/** How long a lift a `focus{}` caused takes (browser spec §8.6). */
+const LIFT_MS = 200;
 
 type Size = { width: number; height: number };
 
@@ -41,6 +43,12 @@ export function clampZoom(z: FrameZoom, box: Size, frame: Size): FrameZoom {
  * - `panBy(dx, dy)`: moves the zoomed image with the finger, clamped to its edges; nothing at fit.
  * - `reclamp()`: pulls the zoom back inside the image after the box resized.
  * - `reset()`: back to fit.
+ *
+ * **The lift** (browser spec §8.6): `liftY ≥ 0` px the image is moved up by, above the phone keyboard,
+ * composed after the zoom (`translate(x, y − liftY) scale(s)`) and never clamped by `clampZoom`.
+ * `setLift(y, motion)` sets it (`"animate"`: 200ms on `--ease-in-out`, from where it is, so it can
+ * reverse); `liftRef` is the target value, which `mapPoint` subtracts (a tap mid-transition maps with
+ * it); `subscribe(fn)` hears every zoom change (a toggle or a pan), so the lift can follow.
  */
 export function useZoomState(
   boxRef: RefObject<HTMLDivElement | null>,
@@ -49,6 +57,8 @@ export function useZoomState(
   agentRef: string,
 ) {
   const ref = useRef<FrameZoom>(FIT);
+  const liftRef = useRef(0);
+  const listeners = useRef(new Set<() => void>());
   const [scale, setScale] = useState<1 | typeof ZOOM_IN>(1);
   const [zoomRef, setZoomRef] = useState(agentRef);
   if (zoomRef !== agentRef) {
@@ -64,19 +74,46 @@ export function useZoomState(
     return { box, frame: { width: canvas.width, height: canvas.height } };
   }, [boxRef, frameRef]);
 
-  const set = useCallback(
-    (z: FrameZoom) => {
-      ref.current = z;
+  /** Writes the zoom and the lift to the canvas: the one place its transform is set. */
+  const apply = useCallback(
+    (transition: string) => {
       const canvas = frameRef.current;
-      if (canvas) {
-        canvas.style.transformOrigin = "0 0";
-        canvas.style.transform =
-          z.scale === 1 ? "" : `translate(${z.x}px, ${z.y}px) scale(${z.scale})`;
-      }
-      setScale(z.scale === 1 ? 1 : ZOOM_IN);
+      if (!canvas) return;
+      const z = ref.current;
+      const lift = liftRef.current;
+      canvas.style.transformOrigin = "0 0";
+      canvas.style.transition = transition;
+      canvas.style.transform =
+        z.scale === 1 && lift === 0 ? "" : `translate(${z.x}px, ${z.y - lift}px) scale(${z.scale})`;
     },
     [frameRef],
   );
+
+  const set = useCallback(
+    (z: FrameZoom) => {
+      ref.current = z;
+      apply("");
+      setScale(z.scale === 1 ? 1 : ZOOM_IN);
+      for (const l of listeners.current) l();
+    },
+    [apply],
+  );
+
+  const setLift = useCallback(
+    (y: number, motion: "animate" | "instant") => {
+      if (liftRef.current === y) return;
+      liftRef.current = y;
+      apply(motion === "animate" ? `transform ${LIFT_MS}ms var(--ease-in-out)` : "");
+    },
+    [apply],
+  );
+
+  const subscribe = useCallback((fn: () => void) => {
+    listeners.current.add(fn);
+    return () => {
+      listeners.current.delete(fn);
+    };
+  }, []);
 
   const toggleAt = useCallback(
     (p: { x: number; y: number }) => {
@@ -131,13 +168,16 @@ export function useZoomState(
         return ref.current.y;
       },
       ref,
+      liftRef,
+      setLift,
+      subscribe,
       toggleAt,
       toggle,
       panBy,
       reclamp,
       reset,
     }),
-    [scale, toggleAt, toggle, panBy, reclamp, reset],
+    [scale, setLift, subscribe, toggleAt, toggle, panBy, reclamp, reset],
   );
 }
 

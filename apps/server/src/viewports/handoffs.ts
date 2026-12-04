@@ -1,20 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
-import type { HandoffLive } from "@open-factory/shared";
+import { HANDOFF_TTL_MS, type HandoffLive } from "@open-factory/shared";
 import { mentionOf, scanMentions } from "@open-factory/shared/mentions";
-import { and, eq, isNull } from "drizzle-orm";
-import type { AgentRuntime } from "../agents/agent-runtime.ts";
+import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
+import type { AgentRuntime, RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec } from "../agents/event-store.ts";
+import { notices } from "../agents/notices.ts";
 import { resolveArg } from "../principals/principal-args.ts";
 import { principalsByRefs } from "../principals/principal-store.ts";
 import type { TaskStore } from "../tasks/task-store.ts";
 
-const { handoffRequests, inboxItems, principals, users } = schema;
+const { handoffRequests, inboxItems, messages, principals, pushBursts, users } = schema;
+
+/** Browser spec §11: a request is due to expire at `coalesce(updated_at, created_at) + HANDOFF_TTL` (derived, no index). */
+const dueBy = (now: Date): SQL =>
+  sql`coalesce(${handoffRequests.updatedAt}, ${handoffRequests.createdAt}) + ${HANDOFF_TTL_MS} * interval '1 millisecond' <= ${now.toISOString()}::timestamptz`;
 
 /** The agent's open request as the runtime keeps it: the live `handoff` plus its id (a takeover's `requestId`). */
 export type OpenHandoff = HandoffLive & { id: string };
-export type HandoffResolution = "handed_back" | "replaced" | "agent_ended";
+export type HandoffResolution = "handed_back" | "replaced" | "agent_ended" | "expired";
 export type HandoffRefusal = "browser_off" | "not_human" | "unknown" | "disabled" | "no_human";
 
 /** What the runtime asks of the handoff service (viewport spec §6, D38). */
@@ -50,6 +55,8 @@ type HandoffDeps = {
     load(agentId: string): Promise<AgentRuntime | undefined>;
     byId(agentId: string): Pick<AgentRuntime, "handoffChanged"> | undefined;
   };
+  /** The sweep's after-commit failures (ids only, never content). */
+  log?: Pick<RuntimeLog, "error">;
 };
 
 /**
@@ -63,9 +70,14 @@ export class HandoffService {
 
   /**
    * `request_handoff`, for local and Docker agents alike: refused with the Browser setting off (an agent the factory
-   * doesn't know has it off), for a `to` that isn't an enabled human, or with no human up the line. In one transaction, inside the agent's job: the open request resolves as `replaced` (its
-   * item read), the new one is inserted with its Inbox item, and `handoff_requested{to, reason}` is appended; the
-   * runtime takes the new request in that same job, so a stop queued behind it sees it. Then `inbox_changed`.
+   * doesn't know has it off), for a `to` that isn't an enabled human, or with no human up the line. In one transaction, inside the agent's job:
+   * - an open request to the same person is updated in place (browser spec §11): its reason and `updated_at` (which
+   *   restarts the expiry), its Inbox item unread again and moved to the top, and its push burst marked seen, so no
+   *   second push is sent; the row id stays, so a takeover's `requestId` still points at it;
+   * - otherwise the open request resolves as `replaced` (its item read), and the new one is inserted with its Inbox
+   *   item (pushed as new);
+   * and `handoff_requested{to, reason}` is appended either way. The runtime takes the request in that same job, so a
+   * stop queued behind it sees it. Then `inbox_changed`.
    * `warning` is resolveArgs' plain-mention warning for `to`, if any.
    */
   async request(
@@ -86,6 +98,25 @@ export class HandoffService {
       event,
       async (tx) => {
         const now = this.d.store.clock();
+        const [self] = await tx
+          .select({ ref: principals.ref })
+          .from(principals)
+          .where(eq(principals.id, agentId));
+        // Never the reason: it is the agent's text, read from the request as plain text only.
+        const body = `${self ? mentionOf(self.ref) : "An agent"} asked you to take over its browser.`;
+        const [open] = await tx
+          .select({
+            id: handoffRequests.id,
+            userId: handoffRequests.userId,
+            messageId: handoffRequests.messageId,
+          })
+          .from(handoffRequests)
+          .where(and(eq(handoffRequests.agentId, agentId), isNull(handoffRequests.resolvedAt)))
+          .for("update");
+        if (open && open.userId === target.userId) {
+          await this.updateIn(tx, open, { reason: a.reason, body, now });
+          return { id: open.id, at: now, oldUserId: undefined };
+        }
         const old = await this.resolveIn(tx, agentId, now, {
           resolvedBy: agentId,
           resolution: "replaced",
@@ -98,10 +129,6 @@ export class HandoffService {
           reason: a.reason,
           createdAt: now,
         });
-        const [self] = await tx
-          .select({ ref: principals.ref })
-          .from(principals)
-          .where(eq(principals.id, agentId));
         const { row } = await this.d.store.createHumanMessage(
           {
             kind: "system",
@@ -110,8 +137,7 @@ export class HandoffService {
             notice: "handoff_requested",
             handoffRequestId: id,
             to: { userId: target.userId },
-            // Never the reason: it is the agent's text, read from the request as plain text only.
-            body: `${self ? mentionOf(self.ref) : "An agent"} asked you to take over its browser.`,
+            body,
             urgent: false,
           },
           tx,
@@ -146,7 +172,7 @@ export class HandoffService {
    */
   async resolveOpen(
     agentId: string,
-    o: { by: string; resolution: Exclude<HandoffResolution, "replaced"> },
+    o: { by: string; resolution: Exclude<HandoffResolution, "replaced" | "expired"> },
   ): Promise<void> {
     const resolvedBy = await this.principalIdOf(o.by);
     const now = this.d.store.clock();
@@ -158,6 +184,67 @@ export class HandoffService {
     this.d.runtimes().byId(agentId)?.handoffChanged(undefined);
   }
 
+  /**
+   * Browser spec §11 (P6): the sweep, on the scheduler's tick. Each open request whose 24 h ran out by `now` resolves
+   * as `expired` (by the factory), its item read; the person's Inbox is told, the runtime drops it (the busy pin and
+   * the browser hold go with it), and the agent gets a passive notice for its next wake. A takeover in progress is
+   * left alone: its hand-back then finds no open request. Returns how many expired.
+   */
+  async expireDue(now: Date): Promise<number> {
+    const due = await this.d.db
+      .select({ id: handoffRequests.id })
+      .from(handoffRequests)
+      .where(and(isNull(handoffRequests.resolvedAt), dueBy(now)));
+    let n = 0;
+    for (const { id } of due) {
+      // Re-checked under the update: a same-person request may have restarted the expiry since the read.
+      const expired = await this.d.db.transaction(async (tx) => {
+        const [r] = await tx
+          .update(handoffRequests)
+          .set({ resolvedAt: now, resolvedBy: null, resolution: "expired" })
+          .where(and(eq(handoffRequests.id, id), isNull(handoffRequests.resolvedAt), dueBy(now)))
+          .returning({
+            agentId: handoffRequests.agentId,
+            userId: handoffRequests.userId,
+            messageId: handoffRequests.messageId,
+          });
+        if (!r) return undefined;
+        if (r.messageId) await this.markRead(tx, r.messageId, now);
+        const [u] = await tx.select({ name: users.name }).from(users).where(eq(users.id, r.userId));
+        return { ...r, name: u?.name ?? "a person" };
+      });
+      if (!expired) continue;
+      n++;
+      this.d.bus.publishToUser(expired.userId, { type: "inbox_changed" });
+      // Per row: one runtime's failure never costs another row its notice.
+      try {
+        await this.afterExpiry(expired);
+      } catch (err) {
+        this.d.log?.error(
+          { err, agent: expired.agentId, request: id },
+          "telling the runtime its handoff request expired failed",
+        );
+      }
+    }
+    return n;
+  }
+
+  /** After an expiry's commit: the runtime drops the request (its busy pin) and queues the passive notice. */
+  private async afterExpiry(e: { agentId: string; name: string }): Promise<void> {
+    let rt: AgentRuntime | undefined;
+    try {
+      rt = await this.d.runtimes().load(e.agentId);
+    } catch (err) {
+      // A runtime already in memory still drops the pin (one not loaded reads the row when it loads).
+      this.d.runtimes().byId(e.agentId)?.handoffChanged(undefined);
+      throw err;
+    }
+    if (!rt) return;
+    // The row is resolved: unread, the runtime holds none (a newer request tells it itself).
+    rt.handoffChanged(await this.open(e.agentId).catch(() => undefined));
+    await rt.postNotice("handoff_expired", notices.handoffExpired(e.name));
+  }
+
   /** The agent's open request, if any: what its runtime loads (D38). */
   async open(agentId: string, tx: Exec = this.d.db): Promise<OpenHandoff | undefined> {
     const [r] = await tx
@@ -165,6 +252,7 @@ export class HandoffService {
         id: handoffRequests.id,
         reason: handoffRequests.reason,
         createdAt: handoffRequests.createdAt,
+        updatedAt: handoffRequests.updatedAt,
         ref: principals.ref,
         name: users.name,
       })
@@ -177,7 +265,8 @@ export class HandoffService {
           id: r.id,
           reason: r.reason,
           to: { ref: r.ref, name: r.name },
-          at: r.createdAt.toISOString(),
+          // Browser spec §11: a same-person update moves the request's time.
+          at: (r.updatedAt ?? r.createdAt).toISOString(),
         }
       : undefined;
   }
@@ -204,12 +293,44 @@ export class HandoffService {
       .where(and(eq(handoffRequests.agentId, agentId), isNull(handoffRequests.resolvedAt)))
       .returning({ userId: handoffRequests.userId, messageId: handoffRequests.messageId });
     if (!old) return undefined;
-    if (old.messageId)
-      await tx
-        .update(inboxItems)
-        .set({ readAt: now })
-        .where(and(eq(inboxItems.messageId, old.messageId), isNull(inboxItems.readAt)));
+    if (old.messageId) await this.markRead(tx, old.messageId, now);
     return { userId: old.userId };
+  }
+
+  private async markRead(tx: Exec, messageId: string, now: Date): Promise<void> {
+    await tx
+      .update(inboxItems)
+      .set({ readAt: now })
+      .where(and(eq(inboxItems.messageId, messageId), isNull(inboxItems.readAt)));
+  }
+
+  /**
+   * Browser spec §11: the same-person update, in `tx`. The row keeps its id, user and message; the item is unread
+   * again and dated now (it moves to the top), and its push burst (`handoff:<id>`, the item) is written as seen, so
+   * the push service finds nothing new in it: no second push, even after the person read the first.
+   */
+  private async updateIn(
+    tx: Exec,
+    open: { id: string; userId: string; messageId: string | null },
+    u: { reason: string; body: string; now: Date },
+  ): Promise<void> {
+    await tx
+      .update(handoffRequests)
+      .set({ reason: u.reason, updatedAt: u.now })
+      .where(eq(handoffRequests.id, open.id));
+    if (!open.messageId) return;
+    await tx.update(messages).set({ body: u.body }).where(eq(messages.id, open.messageId));
+    const items = await tx
+      .update(inboxItems)
+      .set({ readAt: null, createdAt: u.now })
+      .where(and(eq(inboxItems.messageId, open.messageId), eq(inboxItems.userId, open.userId)))
+      .returning({ id: inboxItems.id });
+    const seenIds = items.map((i) => i.id);
+    if (!seenIds.length) return;
+    await tx
+      .insert(pushBursts)
+      .values({ userId: open.userId, key: `handoff:${open.id}`, seenIds })
+      .onConflictDoUpdate({ target: [pushBursts.userId, pushBursts.key], set: { seenIds } });
   }
 
   /** Who gets the request: the named human (resolved as `send_message` resolves recipients), else the first one up. */

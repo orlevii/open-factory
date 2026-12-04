@@ -186,6 +186,8 @@ declare module "fastify" {
     reaper: Reaper;
     schedules: ScheduleService;
     scheduler: Scheduler;
+    /** Viewport spec §6, browser spec §11: handoff requests (in-place update, 24 h expiry). */
+    handoffs: HandoffService;
     agentListener: { port: number; close(): Promise<void> };
     uploads: UploadService;
     /** I5 §5.3: the Library's skills, discovered live. */
@@ -387,6 +389,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     browserOn,
     tasks: taskStore,
     runtimes: () => runtimes,
+    log: app.log,
   });
   // Browser spec §4.1: one manager for every agent's browser container. Its holds read the runtimes live (built below;
   // an unloaded runtime holds nothing: no process, no takeover, no open request it knows of).
@@ -496,6 +499,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
     now: clock,
     ...deps.schedulerTimers,
+    // Browser spec §11: the handoff expiry rides the scheduler's tick (at least once a minute).
+    expireHandoffs: (now) => handoffs.expireDue(now),
   });
   const schedules = new ScheduleService({
     db: deps.db,
@@ -511,6 +516,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   app.decorate("schedules", schedules);
   app.decorate("scheduler", scheduler);
+  app.decorate("handoffs", handoffs);
   const publishPrincipalFrame: PublishPrincipal = async (id) => {
     try {
       await publishPrincipal({ bus, db: deps.db, configs: configStore }, id);

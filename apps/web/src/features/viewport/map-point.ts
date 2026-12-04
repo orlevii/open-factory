@@ -15,7 +15,8 @@ export type FrameZoom = { scale: number; x: number; y: number };
  *
  * - `rect`: the frame's box on screen, unzoomed (the image is fitted into it, `object-fit: contain`,
  *   centred, so a box of another aspect has bars on two sides).
- * - `zoom`: undone first: the box point is `(client - rect.topLeft - (x, y)) / scale`.
+ * - `zoom`: undone first: the box point is `(client - rect.topLeft - (x, y - liftY)) / scale`.
+ * - `liftY`: how far the image is lifted above the phone keyboard (browser spec §8.6), on top of the zoom.
  * - Rounding: the result is the pixel the point is in, `Math.floor`, so it is always an integer in
  *   `[0, width - 1] x [0, height - 1]`; the image's right and bottom edges themselves are outside.
  *
@@ -27,11 +28,12 @@ export function mapPoint(
   rect: Pick<DOMRect, "left" | "top" | "width" | "height">,
   frame: { width: number; height: number },
   zoom: FrameZoom,
+  liftY = 0,
 ): { x: number; y: number } | null {
   if (!(frame.width > 0 && frame.height > 0 && rect.width > 0 && rect.height > 0)) return null;
   if (!(zoom.scale > 0)) return null;
   const bx = (clientX - rect.left - zoom.x) / zoom.scale;
-  const by = (clientY - rect.top - zoom.y) / zoom.scale;
+  const by = (clientY - rect.top - (zoom.y - liftY)) / zoom.scale;
   const fit = Math.min(rect.width / frame.width, rect.height / frame.height);
   const x = (bx - (rect.width - frame.width * fit) / 2) / fit;
   const y = (by - (rect.height - frame.height * fit) / 2) / fit;

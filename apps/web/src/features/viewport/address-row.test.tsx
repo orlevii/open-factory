@@ -36,6 +36,8 @@ const page = (url: string, title = "A page") =>
 const sent = () => lastWs().sent.filter((m) => m.type !== "ack");
 const field = () => screen.getByRole("textbox", { name: "Address" });
 const frameBox = () => screen.getByRole("application", { name: "Dev's browser" });
+/** The frame's paste sink: it holds the frame's focus with a fine pointer (browser spec §8.5). */
+const sink = () => screen.getByRole("textbox", { name: "Dev's browser" });
 
 const realMatchMedia = window.matchMedia;
 beforeEach(() => stubViewportGlobals());
@@ -117,7 +119,7 @@ test("Enter sends navigate, shows the live URL again and puts focus back in the 
   act(() => field().focus());
   await userEvent.keyboard("example.org/b{Enter}");
   expect(sent().at(-1)).toEqual({ type: "navigate", url: "https://example.org/b" });
-  expect(frameBox()).toHaveFocus();
+  expect(sink()).toHaveFocus();
   expect(field()).toHaveValue("https://example.com/a");
 });
 
@@ -128,7 +130,7 @@ test("Esc restores the URL and puts focus back in the frame", async () => {
   act(() => field().focus());
   await userEvent.keyboard("something else{Escape}");
   expect(field()).toHaveValue("https://example.com/a");
-  expect(frameBox()).toHaveFocus();
+  expect(sink()).toHaveFocus();
   expect(sent().filter((m) => m.type === "navigate")).toEqual([]);
 });
 
@@ -165,8 +167,8 @@ test.each([
   setup();
   drive();
   page("https://example.com/a");
-  expect(frameBox()).toHaveFocus();
-  fireEvent.keyDown(frameBox(), { key: "l", code: "KeyL", ...mods });
+  expect(sink()).toHaveFocus();
+  fireEvent.keyDown(sink(), { key: "l", code: "KeyL", ...mods });
   expect(field()).toHaveFocus();
   expect(sent().filter((m) => m.type === "key")).toEqual([]);
 });
@@ -232,8 +234,8 @@ test.each([
   setup();
   drive();
   page("https://example.com/a");
-  expect(frameBox()).toHaveFocus();
-  fireEvent.keyDown(frameBox(), { key: "l", code: "KeyL", ...mods });
+  expect(sink()).toHaveFocus();
+  fireEvent.keyDown(sink(), { key: "l", code: "KeyL", ...mods });
   expect(field()).toHaveFocus();
   expect(sent().filter((m) => m.type === "key")).toEqual([]);
 });

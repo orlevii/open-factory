@@ -24,9 +24,11 @@ const REASON = "Log in to X with the team account";
 type Handoff = {
   id: string;
   reason: string;
-  state: "open" | "handed_back" | "replaced" | "ended";
+  state: "open" | "handed_back" | "replaced" | "ended" | "expired";
   resolvedBy?: { ref: string; handle: string };
   at: string;
+  updatedAt?: string;
+  expiresAt?: string;
 };
 /** A `handoff_requested` notice as GET /api/inbox sends it (viewport spec §6.3). */
 const handoffItem = (o: Partial<Handoff> = {}, item: Record<string, unknown> = {}) => ({
@@ -119,6 +121,11 @@ test.each([
   ],
   ["replaced", { state: "replaced" as const }, "Replaced by a newer request"],
   ["ended", { state: "ended" as const }, "Ended: @ada was archived or terminated"],
+  [
+    "expired",
+    { state: "expired" as const, at: new Date(2026, 11, 3, 11, 51).toISOString() },
+    "Expired · 11:51",
+  ],
 ])("%s: the state line reads its live state", async (_name, o, line) => {
   await open(o);
   const state = within(pane()).getByRole("status");
@@ -154,6 +161,7 @@ test.each([
   ],
   ["replaced", { state: "replaced" as const }, "ghost"],
   ["ended", { state: "ended" as const }, null],
+  ["expired", { state: "expired" as const }, null],
 ])(
   "%s: Open browser is the primary only while open, a ghost after, gone once ended",
   async (_name, o, variant) => {
@@ -218,6 +226,7 @@ test.each([
   ["handed back", { state: "handed_back" as const }, "Handed back", ", handed back"],
   ["replaced", { state: "replaced" as const }, "Replaced", ", replaced"],
   ["ended", { state: "ended" as const }, "Ended", ", ended"],
+  ["expired", { state: "expired" as const }, "Expired", ", expired"],
 ])(
   "the %s row says what the agent asked and its state, never the reason",
   async (_n, o, word, label) => {
@@ -234,3 +243,52 @@ test.each([
     expect(row).toHaveAttribute("href", "/inbox?item=i1");
   },
 );
+
+// Browser spec §8.9, §11 (A12): the deadline is a clock time; an expired request has no buttons.
+test("the pane shows 'Expires at 11:51' today and 'Expired · 11:51' with no buttons when expired", async () => {
+  await open({ expiresAt: new Date(2026, 11, 3, 23, 51).toISOString() });
+  expect(within(pane()).getByText(/^Expires/)).toHaveTextContent(/^Expires at 23:51$/);
+
+  items = [handoffItem({ state: "expired", at: new Date(2026, 11, 3, 11, 51).toISOString() })];
+  act(() => ws.onMessage?.({ type: "inbox_changed" }));
+  await waitFor(() =>
+    expect(within(pane()).getByRole("status")).toHaveTextContent(/^Expired · 11:51$/),
+  );
+  expect(within(pane()).queryByRole("link")).toBeNull();
+  expect(within(pane()).queryByRole("button")).toBeNull();
+  expect(within(pane()).queryByText(/^Expires/)).toBeNull();
+});
+
+test("a deadline on another day shows its date", async () => {
+  await open({ expiresAt: new Date(2026, 11, 4, 14, 20).toISOString() });
+  expect(within(pane()).getByText(/^Expires/)).toHaveTextContent(/^Expires 4 Dec, 14:20$/);
+});
+
+test("an expiry on a previous day shows its date", async () => {
+  await open({ state: "expired", at: new Date(2026, 11, 2, 11, 51).toISOString() });
+  expect(within(pane()).getByRole("status")).toHaveTextContent(/^Expired · 2 Dec, 11:51$/);
+});
+
+test("an expiry today under an item from another day says 'Expired today'", async () => {
+  await open({ state: "expired", at: new Date(2026, 11, 3, 8, 30).toISOString() }, 1280, {
+    createdAt: new Date(2026, 11, 2, 8, 30).toISOString(),
+  });
+  expect(within(pane()).getByRole("status")).toHaveTextContent(/^Expired today · 08:30$/);
+});
+
+test("a same-person update shows 'Updated · <time>' and the new reason", async () => {
+  await open({
+    reason: "Enter the 2FA code",
+    updatedAt: new Date(2026, 11, 3, 14, 32).toISOString(),
+    expiresAt: new Date(2026, 11, 4, 14, 32).toISOString(),
+  });
+  const p = pane();
+  expect(within(p).getByText("Enter the 2FA code")).toBeInTheDocument();
+  expect(within(p).getByText(/^Updated/)).toHaveTextContent(/^Updated · 14:32$/);
+  expect(within(p).getByRole("status")).toHaveTextContent(/^Open since 14:20$/);
+});
+
+test("a request never updated shows no update line", async () => {
+  await open();
+  expect(within(pane()).queryByText(/^Updated/)).toBeNull();
+});

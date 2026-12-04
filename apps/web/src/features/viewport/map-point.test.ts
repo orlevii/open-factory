@@ -74,3 +74,12 @@ test.each([
 ])("%s maps nothing", (_, r, f, z) => {
   expect(mapPoint(1, 1, r, f, z)).toBeNull();
 });
+
+test("mapPoint subtracts liftY", () => {
+  const r = rect(0, 0, 640, 400);
+  // Lifted 100px above the keyboard: what shows at y 50 is the box's y 150, frame y 300.
+  expect(mapPoint(100, 50, r, frame, fit, 100)).toEqual({ x: 200, y: 300 });
+  // On top of a zoom: 2.5x at the top-left, lifted 40px.
+  expect(mapPoint(100, 60, r, frame, { scale: 2.5, x: 0, y: 0 }, 40)).toEqual({ x: 80, y: 80 });
+  expect(mapPoint(100, 50, r, frame, fit, 0)).toEqual(mapPoint(100, 50, r, frame, fit));
+});

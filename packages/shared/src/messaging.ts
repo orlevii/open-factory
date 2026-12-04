@@ -126,11 +126,15 @@ export const resumeLoopHoldResponseSchema = z.object({ sentOn: z.number().int() 
 export const handoffInfoSchema = z.object({
   id: z.string(),
   reason: z.string(),
-  state: z.enum(["open", "handed_back", "replaced", "ended"]),
+  state: z.enum(["open", "handed_back", "replaced", "ended", "expired"]),
   /** Who resolved it; absent while open and for the factory's own resolutions (a restart, an idle hand-back). */
   resolvedBy: z.object({ ref: z.string(), handle: z.string() }).optional(),
   /** When it was resolved; the request time while open. */
   at: z.string(),
+  /** Browser spec §11: when a same-person request last updated it in place; absent when never updated. */
+  updatedAt: z.string().optional(),
+  /** Browser spec §11: when it expires (24 h after it was made or last updated); only while open. */
+  expiresAt: z.string().optional(),
 });
 
 export const inboxItemSchema = z.object({

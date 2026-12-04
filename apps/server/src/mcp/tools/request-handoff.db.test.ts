@@ -60,11 +60,12 @@ const requests = () =>
       user_id: string;
       reason: string;
       message_id: string | null;
+      updated_at: Date | null;
       resolved_at: Date | null;
       resolved_by: string | null;
       resolution: string | null;
     }[]
-  >`select id, user_id, reason, message_id, resolved_at, resolved_by, resolution from handoff_requests where agent_id = ${ids.a as string} order by created_at, id`;
+  >`select id, user_id, reason, message_id, updated_at, resolved_at, resolved_by, resolution from handoff_requests where agent_id = ${ids.a as string} order by created_at, id`;
 const itemsOf = (userId: string) =>
   h.sql<
     {
@@ -562,4 +563,147 @@ test.each(["archive", "termination"])("a request queued behind %s writes nothing
   expect(await itemsOf(sam.user.id)).toEqual([]);
   expect(await handoffEvents()).toEqual([]);
   expect(rt.live().handoff).toBeUndefined();
+});
+
+// Browser spec §11: one open request per agent, updated in place for the same person, and a 24 h expiry.
+test("a second request to the same person updates the same row and Inbox item and marks it unread", async () => {
+  await ask({ to: "@sam", reason: "first" });
+  const [before] = await requests();
+  await h.sql`update inbox_items set read_at = now() where user_id = ${sam.user.id}`;
+  const toUser = vi.spyOn(h.app.bus, "publishToUser");
+  expect(await ask({ to: "@sam", reason: "second" })).toEqual({ err: false, text: RESULT("Sam") });
+  const rows = await requests();
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    id: before?.id,
+    user_id: sam.user.id,
+    message_id: before?.message_id,
+    reason: "second",
+    resolved_at: null,
+  });
+  expect(rows[0]?.updated_at).toBeTruthy();
+  const items = await itemsOf(sam.user.id);
+  expect(items).toHaveLength(1);
+  expect(items[0]).toMatchObject({ message_id: before?.message_id, read_at: null });
+  expect(toUser.mock.calls).toEqual([[sam.user.id, { type: "inbox_changed" }]]);
+  expect(await handoffEvents()).toEqual([
+    { to: `<@${sam.user.ref}>`, reason: "first" },
+    { to: `<@${sam.user.ref}>`, reason: "second" },
+  ]);
+  expect((await runtimeOf(h.app, "a"))?.live().handoff).toEqual({
+    reason: "second",
+    to: { ref: sam.user.ref, name: "Sam" },
+    at: new Date(rows[0]?.updated_at ?? 0).toISOString(),
+  });
+});
+
+test("a takeover's requestId still points at the updated row", async () => {
+  await ask({ to: "@sam", reason: "first" });
+  await ask({ to: "@sam", reason: "second" });
+  const [req] = await requests();
+  const rt = await runtimeOf(h.app, "a");
+  const by = `<@${sam.user.ref}>`;
+  await rt?.beginTakeover({ by, name: "Sam" });
+  await rt?.endTakeover({ by, reason: "handed_back" });
+  expect(await requests()).toEqual([
+    expect.objectContaining({ id: req?.id, resolution: "handed_back" }),
+  ]);
+  const [takeover] = await h.sql<{ payload: { requestId?: string } }[]>`
+    select payload from session_events where agent_id = ${ids.a as string} and type = 'viewport_takeover' order by seq desc limit 1`;
+  expect(takeover?.payload.requestId).toBe(req?.id);
+});
+
+const EXPIRED =
+  "Your request to Sam to take over your browser expired after 24 hours. Ask again if you still need it.";
+const HOUR = 60 * 60_000;
+/** A fake clock (Date only) the test moves; the scheduler's tick is run by hand after each move. */
+async function withClock(o: { warmWindowMinutes?: number } = {}) {
+  if (o.warmWindowMinutes) {
+    await h.close();
+    await setup(o);
+  }
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+  return {
+    advance: async (ms: number) => {
+      vi.setSystemTime(Date.now() + ms);
+      await h.app.scheduler.tick();
+      // The handoff sweep runs alongside the tick.
+      await h.app.scheduler.idle();
+    },
+  };
+}
+const expiredNotices = () =>
+  h.sql<{ body: string; state: string }[]>`
+    select body, state from messages where notice = 'handoff_expired' and to_id = ${ids.a as string}`;
+
+test("after 24 h the request resolves expired, its item is read, the agent gets the passive notice, and the agent may hibernate", async () => {
+  const clock = await withClock({ warmWindowMinutes: 1 });
+  const rt = await runtimeOf(h.app, "a");
+  if (!rt) throw new Error("no runtime");
+  await ask({ to: "@sam", reason: "Log in to X" });
+  await idle(rt);
+  expect(rt.hibernatable()).toBe(false);
+  const toUser = vi.spyOn(h.app.bus, "publishToUser");
+
+  await clock.advance(24 * HOUR - 60_000);
+  expect((await requests())[0]).toMatchObject({ resolved_at: null });
+
+  await clock.advance(2 * 60_000);
+  const [req] = await requests();
+  expect(req).toMatchObject({ resolution: "expired", resolved_by: null });
+  expect((await itemsOf(sam.user.id))[0]?.read_at).toBeTruthy();
+  expect(toUser.mock.calls).toEqual([[sam.user.id, { type: "inbox_changed" }]]);
+  expect(await expiredNotices()).toEqual([{ body: EXPIRED, state: "pending" }]);
+  await rt.settled();
+  expect(rt.live().handoff).toBeUndefined();
+  // Passive: it waits for the next wake and neither wakes the agent nor keeps it up.
+  expect(rt.hibernatable()).toBe(true);
+  expect(driver.starts.filter((s) => s.spec.agentId === ids.a)).toHaveLength(1);
+});
+
+test("an update restarts the expiry", async () => {
+  const clock = await withClock();
+  await ask({ to: "@sam", reason: "first" });
+  await clock.advance(20 * HOUR);
+  await ask({ to: "@sam", reason: "second" });
+  await clock.advance(20 * HOUR);
+  expect((await requests())[0]).toMatchObject({ reason: "second", resolved_at: null });
+  await clock.advance(4 * HOUR + 60_000);
+  expect((await requests())[0]).toMatchObject({ resolution: "expired" });
+});
+
+test("an expiry during a takeover doesn't end the takeover; the hand-back finds no open request", async () => {
+  const clock = await withClock();
+  await ask({ to: "@sam", reason: "Log in to X" });
+  const rt = await runtimeOf(h.app, "a");
+  if (!rt) throw new Error("no runtime");
+  const by = `<@${sam.user.ref}>`;
+  await rt.beginTakeover({ by, name: "Sam" });
+  await clock.advance(24 * HOUR + 60_000);
+  await rt.settled();
+  expect((await requests())[0]).toMatchObject({ resolution: "expired" });
+  expect(rt.live().takeover).toBeTruthy();
+  await rt.endTakeover({ by, reason: "handed_back" });
+  expect((await requests())[0]).toMatchObject({ resolution: "expired", resolved_by: null });
+});
+
+test("a runtime that fails to load costs neither the pin of one in memory nor another row its notice", async () => {
+  const clock = await withClock();
+  const rt = await runtimeOf(h.app, "a");
+  if (!rt) throw new Error("no runtime");
+  await ask({ to: "@sam", reason: "Log in to X" });
+  await ask({ to: "@sam", reason: "Log in to Y" }, "box");
+  await idle(rt);
+  expect(rt.live().handoff).toBeTruthy();
+  const load = h.app.runtimes.load.bind(h.app.runtimes);
+  vi.spyOn(h.app.runtimes, "load").mockImplementation(async (id) => {
+    if (id === ids.a) throw new Error("load failed");
+    return load(id);
+  });
+  await clock.advance(24 * HOUR + 60_000);
+  await rt.settled();
+  expect(rt.live().handoff).toBeUndefined();
+  const [boxNotice] = await h.sql<{ body: string }[]>`
+    select body from messages where notice = 'handoff_expired' and to_id = ${ids.box as string}`;
+  expect(boxNotice?.body).toBe(EXPIRED);
 });

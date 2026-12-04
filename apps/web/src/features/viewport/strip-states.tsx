@@ -18,6 +18,8 @@ import { useMedia } from "@/lib/breakpoints";
 import { ELAPSED_FROM_MS, minSec, useNow } from "./clock";
 import { handBackId, keysHintId } from "./desktop-input";
 import { KeyboardToggle } from "./keyboard-toggle";
+import { PasteButton, PasteProvider } from "./paste-button";
+import { PasteRow } from "./paste-row";
 import { DelayedSpinner, useStartingText } from "./starting";
 import { useLiveTasks } from "./stop-confirm";
 import {
@@ -358,8 +360,9 @@ export function StripPausing({
 }
 
 /** Driving: the paused banner (of-cpo), who else watches, the idle countdown when it runs, and Hand back.
- *  On a touch screen the Zoom and Keyboard toggles sit before Hand back (spec §8.3, amendment E); Keep
- *  the browser joins the buttons while the countdown runs. */
+ *  On a touch screen Zoom, Keyboard and Paste sit before Hand back (spec §8.3, amendment E; browser spec
+ *  §8.6), and Paste's fallback row expands the strip under them; Keep the browser joins the buttons
+ *  while the countdown runs. */
 export function StripDriving({
   onHandBack,
   handBackRef,
@@ -374,7 +377,7 @@ export function StripDriving({
   const watchers = state.viewers.count > 0;
   const live = isLive(state);
   return (
-    <>
+    <PasteProvider>
       <Status>
         <Lead glyph={<StatusMark status="paused" size={12} />}>
           <span>{`${name} is paused while you have the browser. Messages to it wait until you hand back.`}</span>
@@ -404,12 +407,13 @@ export function StripDriving({
       </Status>
       <Primary>
         {/* Two groups, so on a phone that can't fit them in one row Keep the browser wraps with Hand
-            back, never Hand back alone. With no source both toggles go (Hand back stays the action);
+            back, never Hand back alone. With no source the group's buttons go (Hand back stays the action);
             the group stays mounted, empty, so the Keyboard toggle can put the keyboard away. */}
         {touch && (
           <span className="flex gap-2 empty:hidden">
             <ZoomToggle />
             <KeyboardToggle />
+            <PasteButton />
           </span>
         )}
         <span className="flex gap-2">
@@ -423,7 +427,8 @@ export function StripDriving({
           </Button>
         </span>
       </Primary>
-    </>
+      {touch && <PasteRow />}
+    </PasteProvider>
   );
 }
 

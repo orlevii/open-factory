@@ -18,7 +18,16 @@ function When({ at }: { at: string }) {
 }
 
 /** The live state, from the item's `handoff.state` only (the request's row; viewport spec §6.3, §8.5). */
-function StateLine({ handoff, about }: { handoff: Handoff; about: string | undefined }) {
+function StateLine({
+  handoff,
+  about,
+  itemAt,
+}: {
+  handoff: Handoff;
+  about: string | undefined;
+  /** When the item was written: the day the pane's header shows. */
+  itemAt: string;
+}) {
   const selfRef = useSelfRef();
   const by = handoff.resolvedBy;
   let line: ReactNode;
@@ -60,11 +69,48 @@ function StateLine({ handoff, about }: { handoff: Handoff; about: string | undef
         </>
       );
       break;
+    case "expired": {
+      // Browser spec §8.9: nobody took over within 24 hours. A bare time under a header with another day
+      // would read as that day's: an expiry today then says so (another day's carries its date).
+      const today = new Date().toDateString();
+      const sayToday =
+        new Date(handoff.at).toDateString() === today && new Date(itemAt).toDateString() !== today;
+      line = (
+        <>
+          Expired{sayToday ? " today" : ""} · <When at={handoff.at} />
+        </>
+      );
+      break;
+    }
   }
   return (
     <p role="status" className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
       {line}
     </p>
+  );
+}
+
+/**
+ * Browser spec §8.9 (A12): an open request's "Updated · <time>" after a same-person update, and its deadline as a
+ * clock time, never relative ("Expires at 11:51" today, "Expires 5 Dec, 11:51" another day).
+ */
+function OpenLines({ handoff }: { handoff: Handoff }) {
+  const now = new Date();
+  const expires = handoff.expiresAt;
+  return (
+    <>
+      {handoff.updatedAt && (
+        <p className="text-sm text-muted-foreground">
+          Updated · <When at={handoff.updatedAt} />
+        </p>
+      )}
+      {expires && (
+        <p className="text-sm text-muted-foreground">
+          Expires {new Date(expires).toDateString() === now.toDateString() ? "at " : ""}
+          <When at={expires} />
+        </p>
+      )}
+    </>
   );
 }
 
@@ -85,14 +131,18 @@ export function HandoffPane({ item, handoff }: { item: InboxItem; handoff: Hando
         <p className="text-sm">
           <UntrustedReason text={handoff.reason} />
         </p>
-        <StateLine handoff={handoff} about={item.about} />
-        {agentRef && handoff.state !== "ended" && (
+        {/* The state and, while open, its update and deadline: one muted block, 4px between lines. */}
+        <div className="grid gap-1">
+          <StateLine handoff={handoff} about={item.about} itemAt={item.createdAt} />
+          {open && <OpenLines handoff={handoff} />}
+        </div>
+        {agentRef && handoff.state !== "ended" && handoff.state !== "expired" && (
           // Primary while open; after a hand-back or a replacement the person can still look, as a ghost pulled
           // back by its own padding so its label keeps the text's edge.
           <Button
             asChild
             variant={open ? "default" : "ghost"}
-            className={open ? "mt-1" : "mt-1 -ml-2.5"}
+            className={open ? undefined : "mt-1 -ml-2.5"}
           >
             <Link to="/agents/$ref/browser" params={{ ref: agentRef }}>
               Open browser

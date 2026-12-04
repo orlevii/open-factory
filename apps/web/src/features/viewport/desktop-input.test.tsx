@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { agentDetailQueryOptions } from "@/features/session/api";
 import { type Session, sessionQueryOptions } from "@/lib/session";
+import { createInputQueue } from "./desktop-input";
 import { Viewport } from "./index";
 import { frameMessage, lastWs, stubViewportGlobals } from "./testing/fake-ws";
 
@@ -67,20 +68,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+/** The paste sink: the focused field that holds the frame's focus while this window drives. */
+const sink = () => screen.getByRole("textbox", { name: "Dev's browser" });
+const pastes = () => lastWs().sent.filter((m) => m.type === "paste");
+/** A native paste of `text` on `el`; false when its default was prevented. */
+const paste = (el: Element | Document, text: string) =>
+  fireEvent.paste(el, {
+    clipboardData: { getData: (t: string) => (t === "text/plain" ? text : "") },
+  });
 
 test("keys go to the browser only while the frame has focus", () => {
   setup();
   drive();
-  const box = frameBox();
-  expect(box).toHaveFocus(); // a granted takeover focuses the frame
+  expect(sink()).toHaveFocus(); // a granted takeover focuses the frame (its sink)
   const hand = within(strip()).getByRole("button", { name: "Hand back" });
   act(() => hand.focus());
   fireEvent.keyDown(hand, { key: "a", code: "KeyA" });
   fireEvent.keyDown(document.body, { key: "b", code: "KeyB" });
   expect(input()).toEqual([]);
-  act(() => box.focus());
-  const notPrevented = fireEvent.keyDown(box, { key: "a", code: "KeyA" });
-  fireEvent.keyUp(box, { key: "a", code: "KeyA" });
+  act(() => frameBox().focus());
+  const notPrevented = fireEvent.keyDown(sink(), { key: "a", code: "KeyA" });
+  fireEvent.keyUp(sink(), { key: "a", code: "KeyA" });
   expect(notPrevented).toBe(false);
   expect(input()).toEqual([
     { type: "key", event: "down", key: "a", code: "KeyA", text: "a" },
@@ -95,9 +103,8 @@ test.each([
 ])("%s goes to the browser, not to the page", (_, key, mods, modifiers) => {
   setup();
   drive();
-  const box = frameBox();
-  expect(fireEvent.keyDown(box, { key, code: key, ...mods })).toBe(false);
-  expect(box).toHaveFocus();
+  expect(fireEvent.keyDown(sink(), { key, code: key, ...mods })).toBe(false);
+  expect(sink()).toHaveFocus();
   expect(input()).toEqual([
     { type: "key", event: "down", key, code: key, ...(modifiers ? { modifiers } : {}) },
   ]);
@@ -106,7 +113,7 @@ test.each([
 test("Enter goes to the browser as a carriage return", () => {
   setup();
   drive();
-  expect(fireEvent.keyDown(frameBox(), { key: "Enter", code: "Enter" })).toBe(false);
+  expect(fireEvent.keyDown(sink(), { key: "Enter", code: "Enter" })).toBe(false);
   expect(input()).toEqual([
     { type: "key", event: "down", key: "Enter", code: "Enter", text: "\r" },
   ]);
@@ -115,8 +122,8 @@ test("Enter goes to the browser as a carriage return", () => {
 test("a held modifier goes with the key as the CDP bitmask (Alt 1, Ctrl 2, Meta 4, Shift 8)", () => {
   setup();
   drive();
-  fireEvent.keyDown(frameBox(), { key: "A", code: "KeyA", shiftKey: true });
-  fireEvent.keyDown(frameBox(), { key: "a", code: "KeyA", ctrlKey: true, altKey: true });
+  fireEvent.keyDown(sink(), { key: "A", code: "KeyA", shiftKey: true });
+  fireEvent.keyDown(sink(), { key: "a", code: "KeyA", ctrlKey: true, altKey: true });
   expect(input()).toEqual([
     { type: "key", event: "down", key: "A", code: "KeyA", text: "A", modifiers: 8 },
     // A chord types nothing: no text.
@@ -130,11 +137,10 @@ test.each([
 ])("an AltGr character types its text without Ctrl and Alt: %s", (_, extra) => {
   setup();
   drive();
-  const box = frameBox();
   const altGr = { ctrlKey: true, altKey: true, ...extra };
-  fireEvent.keyDown(box, { key: "@", code: "KeyQ", ...altGr });
-  fireEvent.keyDown(box, { key: "Ą", code: "KeyA", shiftKey: true, ...altGr });
-  fireEvent.keyDown(box, { key: "\\", code: "Minus", ...altGr });
+  fireEvent.keyDown(sink(), { key: "@", code: "KeyQ", ...altGr });
+  fireEvent.keyDown(sink(), { key: "Ą", code: "KeyA", shiftKey: true, ...altGr });
+  fireEvent.keyDown(sink(), { key: "\\", code: "Minus", ...altGr });
   expect(input()).toEqual([
     { type: "key", event: "down", key: "@", code: "KeyQ", text: "@" },
     { type: "key", event: "down", key: "Ą", code: "KeyA", text: "Ą", modifiers: 8 },
@@ -145,8 +151,8 @@ test.each([
 test("a real Ctrl chord types nothing", () => {
   setup();
   drive();
-  fireEvent.keyDown(frameBox(), { key: "a", code: "KeyA", ctrlKey: true });
-  fireEvent.keyDown(frameBox(), { key: "1", code: "Digit1", ctrlKey: true, altKey: true });
+  fireEvent.keyDown(sink(), { key: "a", code: "KeyA", ctrlKey: true });
+  fireEvent.keyDown(sink(), { key: "1", code: "Digit1", ctrlKey: true, altKey: true });
   expect(input()).toEqual([
     { type: "key", event: "down", key: "a", code: "KeyA", modifiers: 2 },
     { type: "key", event: "down", key: "1", code: "Digit1", modifiers: 3 },
@@ -161,15 +167,15 @@ test.each([
 ])("%s acts on Chromium's own UI, so neither its down nor its up goes", (_name, k) => {
   setup();
   drive();
-  fireEvent.keyDown(frameBox(), k);
-  fireEvent.keyUp(frameBox(), k);
+  fireEvent.keyDown(sink(), k);
+  fireEvent.keyUp(sink(), k);
   expect(input()).toEqual([]);
 });
 
 test("a key name longer than the wire allows is dropped", () => {
   setup();
   drive();
-  expect(fireEvent.keyDown(frameBox(), { key: "x".repeat(33), code: "KeyX" })).toBe(false);
+  expect(fireEvent.keyDown(sink(), { key: "x".repeat(33), code: "KeyX" })).toBe(false);
   expect(input()).toEqual([]);
 });
 
@@ -187,7 +193,7 @@ test("a key on a control inside the frame (Retry) isn't sent", async () => {
 test("F6 moves focus to Hand back", () => {
   setup();
   drive();
-  expect(fireEvent.keyDown(frameBox(), { key: "F6", code: "F6" })).toBe(false);
+  expect(fireEvent.keyDown(sink(), { key: "F6", code: "F6" })).toBe(false);
   expect(within(strip()).getByRole("button", { name: "Hand back" })).toHaveFocus();
   expect(input()).toEqual([]);
 });
@@ -198,7 +204,7 @@ test("F6 leaves the frame for the note field while the hand-back note is open", 
   await userEvent.click(within(strip()).getByRole("button", { name: "Hand back" }));
   const note = within(strip()).getByRole("textbox", { name: "Note for Dev (optional)" });
   act(() => frameBox().focus());
-  expect(fireEvent.keyDown(frameBox(), { key: "F6", code: "F6" })).toBe(false);
+  expect(fireEvent.keyDown(sink(), { key: "F6", code: "F6" })).toBe(false);
   expect(note).toHaveFocus();
   expect(input()).toEqual([]);
 });
@@ -210,30 +216,144 @@ test("the driving frame is a remote browser described by the F6 hint", () => {
   expect(frameBox()).toHaveAccessibleDescription("Typing goes to the browser · F6 to leave");
 });
 
+// --- the paste sink (browser spec §8.5) ---
+
+test("while driving with a fine pointer, focusing the frame focuses a textarea named for the browser, never aria-hidden", () => {
+  setup();
+  drive();
+  const hand = within(strip()).getByRole("button", { name: "Hand back" });
+  act(() => hand.focus());
+  act(() => frameBox().focus());
+  const field = sink();
+  expect(field.tagName).toBe("TEXTAREA");
+  expect(field).toHaveFocus();
+  expect(frameBox()).toContainElement(field);
+  expect(field).toHaveAttribute("aria-roledescription", "remote browser");
+  expect(field).toHaveAccessibleDescription("Typing goes to the browser · F6 to leave");
+  expect(field).not.toHaveAttribute("aria-hidden");
+  expect(field.closest("[aria-hidden]")).toBeNull();
+  expect(field).toHaveAttribute("tabindex", "-1");
+  expect(field).toHaveAttribute("autocomplete", "off");
+  expect(field).toHaveAttribute("autocorrect", "off");
+  expect(field).toHaveAttribute("spellcheck", "false");
+});
+
+test("a viewer's frame has no sink", () => {
+  setup();
+  watch();
+  expect(screen.queryByRole("textbox", { name: "Dev's browser" })).toBeNull();
+});
+
+test("the ring class applies while the sink has focus (focus-within)", () => {
+  setup();
+  drive();
+  expect(sink()).toHaveFocus();
+  expect(frameBox().className).toContain("focus-within:outline-solid");
+  expect(frameBox().className).toContain("focus-within:outline-ring");
+  watch();
+  expect(screen.getByRole("group", { name: "Dev's browser" }).className).not.toContain(
+    "focus-within:outline",
+  );
+});
+
+test("a paste event sends one paste{text} and clears the field", () => {
+  setup();
+  drive();
+  const field = sink() as HTMLTextAreaElement;
+  field.value = "stale";
+  expect(paste(field, "P@ss w0rd!#é\nline two")).toBe(false);
+  expect(pastes()).toEqual([{ type: "paste", text: "P@ss w0rd!#é\nline two" }]);
+  expect(field.value).toBe("");
+  // No key pairs: the server inserts the text.
+  expect(input()).toEqual([]);
+  expect(within(strip()).getByRole("status")).toBeEmptyDOMElement();
+});
+
+test("a paste over 10 000 sends the first 10 000 and shows 'Pasted the first 10,000 characters'", () => {
+  setup();
+  drive();
+  const text = "😀".repeat(10_001);
+  paste(sink(), text);
+  expect(pastes()).toHaveLength(1);
+  const sentText = String(pastes()[0]?.text);
+  // Cut at the wire's limit, never inside a surrogate pair.
+  expect(sentText.length).toBeLessThanOrEqual(10_000);
+  expect(sentText).toBe("😀".repeat(5_000));
+  for (const m of pastes()) expect(viewportClientMessageSchema.safeParse(m).success).toBe(true);
+  expect(within(strip()).getByRole("status")).toHaveTextContent(
+    "Pasted the first 10,000 characters",
+  );
+});
+
+test("Ctrl+V, ⌘V and Shift+Insert reach the sink's paste: no key goes, the default isn't prevented", () => {
+  setup();
+  drive();
+  for (const init of [
+    { key: "v", code: "KeyV", ctrlKey: true },
+    { key: "v", code: "KeyV", metaKey: true },
+    { key: "м", code: "KeyV", ctrlKey: true },
+    { key: "Insert", code: "Insert", shiftKey: true },
+  ])
+    expect(fireEvent.keyDown(sink(), init)).toBe(true);
+  expect(input()).toEqual([]);
+});
+
+test("a paste with ⌘ held sends the text alone: no lift or re-press of the held keys", () => {
+  setup();
+  drive();
+  fireEvent.keyDown(sink(), { key: "Meta", code: "MetaLeft", metaKey: true });
+  fireEvent.keyDown(sink(), { key: "v", code: "KeyV", metaKey: true });
+  paste(sink(), "48");
+  expect(input()).toEqual([
+    { type: "key", event: "down", key: "Meta", code: "MetaLeft", modifiers: 4 },
+  ]);
+  expect(pastes()).toEqual([{ type: "paste", text: "48" }]);
+});
+
+test("a paste aimed at the body is not the frame's (no document-level listener)", () => {
+  setup();
+  drive();
+  expect(paste(document.body, "482913")).toBe(true);
+  expect(pastes()).toEqual([]);
+});
+
+test("Safari's beforepaste on the sink is cancelled", () => {
+  setup();
+  drive();
+  const e = new Event("beforepaste", { bubbles: true, cancelable: true });
+  sink().dispatchEvent(e);
+  expect(e.defaultPrevented).toBe(true);
+});
+
+test("keys typed into the sink still go out as key messages, and nothing is typed into the textarea's value", async () => {
+  setup();
+  drive();
+  const field = sink() as HTMLTextAreaElement;
+  await userEvent.keyboard("ab");
+  expect(field.value).toBe("");
+  expect(input()).toEqual([
+    { type: "key", event: "down", key: "a", code: "KeyA", text: "a" },
+    { type: "key", event: "up", key: "a", code: "KeyA" },
+    { type: "key", event: "down", key: "b", code: "KeyB", text: "b" },
+    { type: "key", event: "up", key: "b", code: "KeyB" },
+  ]);
+  // Text an IME leaves in it is wiped, never kept.
+  field.value = "か";
+  fireEvent.input(field);
+  expect(field.value).toBe("");
+});
+
 test.each([
   ["⌘K", { key: "k", code: "KeyK", metaKey: true }],
   ["Ctrl+K", { key: "k", code: "KeyK", ctrlKey: true }],
 ])("%s stays with the app: not sent, default not prevented", (_, init) => {
   setup();
   drive();
-  const box = frameBox();
   const seen = vi.fn();
   window.addEventListener("keydown", seen);
-  expect(fireEvent.keyDown(box, init)).toBe(true);
+  expect(fireEvent.keyDown(sink(), init)).toBe(true);
   window.removeEventListener("keydown", seen);
   expect(seen).toHaveBeenCalledTimes(1);
-  expect(input()).toEqual([]);
-});
-
-test.each([
-  ["Ctrl+V", { key: "v", code: "KeyV", ctrlKey: true }],
-  ["⌘V", { key: "v", code: "KeyV", metaKey: true }],
-  ["Ctrl+V on a Cyrillic layout", { key: "м", code: "KeyV", ctrlKey: true }],
-  ["Shift+Insert", { key: "Insert", code: "Insert", shiftKey: true }],
-])("%s is left to the browser's paste: not sent, default not prevented", (_, init) => {
-  setup();
-  drive();
-  expect(fireEvent.keyDown(frameBox(), init)).toBe(true);
   expect(input()).toEqual([]);
 });
 
@@ -248,56 +368,23 @@ test("a viewer's keys are never sent, and Tab moves focus as usual", () => {
   expect(input()).toEqual([]);
 });
 
-test("another person driving: this window's keys are never sent", () => {
+test("another person driving: this window's keys and pastes are never sent", () => {
   setup();
   control({ phase: "driving", driver: { ...ada, since: ago(1_000) }, you: "viewer" });
   const box = screen.getByRole("group", { name: "Dev's browser" });
   act(() => box.focus());
   fireEvent.keyDown(box, { key: "a", code: "KeyA" });
-  fireEvent.paste(box, { clipboardData: { getData: () => "secret" } });
+  paste(box, "secret");
   expect(input()).toEqual([]);
+  expect(pastes()).toEqual([]);
 });
 
 test("IME composition keys never send", () => {
   setup();
   drive();
-  fireEvent.keyDown(frameBox(), { key: "Process", code: "KeyA", isComposing: true });
-  fireEvent.keyDown(frameBox(), { key: "Process", code: "KeyA", keyCode: 229 });
+  fireEvent.keyDown(sink(), { key: "Process", code: "KeyA", isComposing: true });
+  fireEvent.keyDown(sink(), { key: "Process", code: "KeyA", keyCode: 229 });
   expect(input()).toEqual([]);
-});
-
-test("pasting P@ss w0rd!#é sends 12 key pairs in order", () => {
-  setup();
-  drive();
-  const box = frameBox();
-  const notPrevented = fireEvent.paste(box, {
-    clipboardData: { getData: (t: string) => (t === "text" ? "P@ss w0rd!#é" : "") },
-  });
-  expect(notPrevented).toBe(false);
-  const chars = Array.from("P@ss w0rd!#é");
-  expect(chars).toHaveLength(12);
-  expect(input()).toEqual(
-    chars.flatMap((c) => [
-      { type: "key", event: "down", key: c, text: c },
-      { type: "key", event: "up", key: c },
-    ]),
-  );
-});
-
-test("a paste aimed at the body while the frame has focus is sent (Firefox and Safari target the body)", () => {
-  setup();
-  drive();
-  expect(frameBox()).toHaveFocus();
-  const notPrevented = fireEvent.paste(document.body, {
-    clipboardData: { getData: () => "482913" },
-  });
-  expect(notPrevented).toBe(false);
-  expect(
-    input()
-      .filter((m) => m.event === "down")
-      .map((m) => m.key)
-      .join(""),
-  ).toBe("482913");
 });
 
 test("a paste into the hand-back note stays in the note", async () => {
@@ -306,241 +393,19 @@ test("a paste into the hand-back note stays in the note", async () => {
   await userEvent.click(within(strip()).getByRole("button", { name: "Hand back" }));
   const note = within(strip()).getByRole("textbox", { name: "Note for Dev (optional)" });
   act(() => note.focus());
-  const notPrevented = fireEvent.paste(note, { clipboardData: { getData: () => "done" } });
-  expect(notPrevented).toBe(true);
-  expect(input()).toEqual([]);
-});
-
-test("a paste while not driving is left alone, even with the frame focused", () => {
-  setup();
-  watch();
-  const box = screen.getByRole("group", { name: "Dev's browser" });
-  act(() => box.focus());
-  expect(fireEvent.paste(document.body, { clipboardData: { getData: () => "x" } })).toBe(true);
-  expect(input()).toEqual([]);
-});
-
-test.each([
-  ["⌘V", "Meta", "MetaLeft", { metaKey: true }, 4],
-  ["Ctrl+V", "Control", "ControlLeft", { ctrlKey: true }, 2],
-])(
-  "%s lifts its modifier remotely around the pasted text; the remote side still mirrors the keys held",
-  (_, key, code, mods, bit) => {
-    setup();
-    drive();
-    const box = frameBox();
-    const modDown = { type: "key", event: "down", key, code, modifiers: bit };
-    const modUp = { type: "key", event: "up", key, code };
-    fireEvent.keyDown(box, { key, code, ...mods });
-    expect(fireEvent.keyDown(box, { key: "v", code: "KeyV", ...mods })).toBe(true);
-    fireEvent.paste(box, { clipboardData: { getData: () => "48" } });
-    expect(input()).toEqual([
-      modDown,
-      // Lifted for the text: a modifier still down remotely turns each digit into a chord.
-      modUp,
-      { type: "key", event: "down", key: "4", text: "4" },
-      { type: "key", event: "up", key: "4" },
-      { type: "key", event: "down", key: "8", text: "8" },
-      { type: "key", event: "up", key: "8" },
-      // Still held here, so down again there: a chord that follows (⌘A) has its modifier remotely.
-      modDown,
-    ]);
-    fireEvent.keyDown(box, { key: "a", code: "KeyA", ...mods });
-    fireEvent.keyUp(box, { key: "v", code: "KeyV", ...mods });
-    fireEvent.keyUp(box, { key: "a", code: "KeyA", ...mods });
-    fireEvent.keyUp(box, { key, code });
-    expect(input().slice(7)).toEqual([
-      { type: "key", event: "down", key: "a", code: "KeyA", modifiers: bit },
-      { type: "key", event: "up", key: "a", code: "KeyA" },
-      modUp,
-    ]);
-  },
-);
-
-test("a paste with a key still held (no chord: the context menu) lifts it around the text", () => {
-  setup();
-  drive();
-  const box = frameBox();
-  const shiftDown = { type: "key", event: "down", key: "Shift", code: "ShiftLeft", modifiers: 8 };
-  fireEvent.keyDown(box, { key: "Shift", code: "ShiftLeft", shiftKey: true });
-  fireEvent.paste(box, { clipboardData: { getData: () => "a" } });
-  expect(input()).toEqual([
-    shiftDown,
-    { type: "key", event: "up", key: "Shift", code: "ShiftLeft" },
-    { type: "key", event: "down", key: "a", text: "a" },
-    { type: "key", event: "up", key: "a" },
-    shiftDown,
-  ]);
-});
-
-test("blur mid-paste drops the re-press with the rest, and releases what is held", () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  setup();
-  drive();
-  const box = frameBox();
-  fireEvent.keyDown(box, { key: "Control", code: "ControlLeft", ctrlKey: true });
-  fireEvent.paste(box, { clipboardData: { getData: () => letters(1000) } });
-  // Control down, its lift, then the first batch of the text.
-  expect(input()).toHaveLength(402);
-  act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
-  act(() => vi.runAllTimers());
-  // The batch ended on a key up; then Control's release. No Control down was sent again.
-  expect(input().slice(402)).toEqual([
-    { type: "key", event: "up", key: "Control", code: "ControlLeft" },
-  ]);
+  expect(paste(note, "done")).toBe(true);
+  expect(pastes()).toEqual([]);
 });
 
 test("⌘K stays with the app; ⌘ stays down remotely only while it is held here", () => {
   setup();
   drive();
-  const box = frameBox();
   const metaDown = { type: "key", event: "down", key: "Meta", code: "MetaLeft", modifiers: 4 };
-  fireEvent.keyDown(box, { key: "Meta", code: "MetaLeft", metaKey: true });
-  expect(fireEvent.keyDown(box, { key: "k", code: "KeyK", metaKey: true })).toBe(true);
+  fireEvent.keyDown(sink(), { key: "Meta", code: "MetaLeft", metaKey: true });
+  expect(fireEvent.keyDown(sink(), { key: "k", code: "KeyK", metaKey: true })).toBe(true);
   expect(input()).toEqual([metaDown]);
-  fireEvent.keyUp(box, { key: "Meta", code: "MetaLeft" });
+  fireEvent.keyUp(sink(), { key: "Meta", code: "MetaLeft" });
   expect(input()).toEqual([metaDown, { type: "key", event: "up", key: "Meta", code: "MetaLeft" }]);
-});
-
-test("a pasted surrogate pair is one character, a newline is Enter, a tab is Tab", () => {
-  setup();
-  drive();
-  fireEvent.paste(frameBox(), { clipboardData: { getData: () => "😀\na\tb" } });
-  expect(input().filter((m) => m.event === "down")).toEqual([
-    { type: "key", event: "down", key: "😀", text: "😀" },
-    { type: "key", event: "down", key: "Enter", text: "\r" },
-    { type: "key", event: "down", key: "a", text: "a" },
-    { type: "key", event: "down", key: "Tab" },
-    { type: "key", event: "down", key: "b", text: "b" },
-  ]);
-});
-
-test("a paste longer than any wire limit is split into valid key messages, in order", () => {
-  setup();
-  drive();
-  const long = "x".repeat(40) + "é".repeat(40);
-  fireEvent.paste(frameBox(), { clipboardData: { getData: () => long } });
-  const sentInput = input();
-  expect(sentInput).toHaveLength(160);
-  for (const m of sentInput) expect(viewportClientMessageSchema.safeParse(m).success).toBe(true);
-  expect(
-    sentInput
-      .filter((m) => m.event === "down")
-      .map((m) => m.key)
-      .join(""),
-  ).toBe(long);
-});
-
-const letters = (n: number) =>
-  Array.from({ length: n }, (_, i) => String.fromCharCode(97 + (i % 26))).join("");
-
-test("a paste is cut at 2,000 characters, sent in batches, and the strip says so", () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  setup();
-  drive();
-  const text = letters(5000);
-  fireEvent.paste(frameBox(), { clipboardData: { getData: () => text } });
-  // The first batch goes at once; the rest follow without freezing the tab.
-  expect(input()).toHaveLength(400);
-  expect(within(strip()).getByRole("status")).toHaveTextContent(
-    "Pasted the first 2,000 characters",
-  );
-  // Every batch has gone, and nothing past the cut.
-  act(() => vi.runAllTimers());
-  expect(input()).toHaveLength(4000);
-  expect(
-    input()
-      .filter((m) => m.event === "down")
-      .map((m) => m.key)
-      .join(""),
-  ).toBe(text.slice(0, 2000));
-});
-
-test("a short paste says nothing in the strip", () => {
-  setup();
-  drive();
-  fireEvent.paste(frameBox(), { clipboardData: { getData: () => letters(2000) } });
-  expect(within(strip()).getByRole("status")).toBeEmptyDOMElement();
-});
-
-test("a key typed while a paste is still going out follows it", async () => {
-  setup();
-  drive();
-  fireEvent.paste(frameBox(), { clipboardData: { getData: () => letters(1000) } });
-  fireEvent.keyDown(frameBox(), { key: "Z", code: "KeyZ", shiftKey: true });
-  await vi.waitFor(() => expect(input()).toHaveLength(2001));
-  expect(input().at(-1)).toMatchObject({ event: "down", key: "Z" });
-});
-
-test("blur mid-paste stops the rest of the paste", () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  setup();
-  drive();
-  fireEvent.paste(frameBox(), { clipboardData: { getData: () => letters(1000) } });
-  expect(input()).toHaveLength(400);
-  act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
-  act(() => vi.runAllTimers());
-  // Nothing more was typed, and nothing was left down.
-  expect(input()).toHaveLength(400);
-});
-
-test("a drain tick that fires after the driver role ended sends nothing", () => {
-  const ticks: (() => void)[] = [];
-  const real = globalThis.setTimeout;
-  vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
-    if (ms === 0) {
-      ticks.push(fn);
-      return 0 as never;
-    }
-    return real(fn, ms);
-  }) as never);
-  setup();
-  drive();
-  fireEvent.paste(frameBox(), { clipboardData: { getData: () => letters(1000) } });
-  expect(input()).toHaveLength(400);
-  watch();
-  // The stale timer (clearTimeout was a no-op on our fake handle) still fires.
-  for (const tick of ticks) tick();
-  expect(input()).toHaveLength(400);
-});
-
-test("a cancel between a batch's down and up sends the matching up while driving", async () => {
-  setup();
-  drive();
-  const canvas = await liveCanvas();
-  vi.useFakeTimers();
-  const box = frameBox();
-  fireEvent.paste(box, { clipboardData: { getData: () => letters(250) } }); // 400 out, 100 pairs queued
-  // One lone message shifts the pairs: a mouse press (a held key would be released by the next paste).
-  fireEvent.mouseDown(canvas, { clientX: 100, clientY: 50, button: 0, detail: 1 });
-  fireEvent.paste(box, { clipboardData: { getData: () => letters(200) } });
-  act(() => {
-    vi.advanceTimersByTime(0);
-  });
-  expect(input()).toHaveLength(800);
-  const last = input().at(-1);
-  expect(last).toMatchObject({ event: "down" });
-  act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
-  expect(input().slice(800)).toEqual([
-    { type: "key", event: "up", key: String(last?.key) },
-    release,
-  ]);
-  act(() => {
-    vi.advanceTimersByTime(50);
-  });
-  expect(input()).toHaveLength(802);
-});
-
-test("a cancel while not driving sends nothing", () => {
-  vi.useFakeTimers();
-  setup();
-  drive();
-  fireEvent.paste(frameBox(), { clipboardData: { getData: () => letters(1000) } });
-  watch();
-  act(() => {
-    vi.advanceTimersByTime(50);
-  });
-  expect(input()).toHaveLength(400);
 });
 
 test("F6 with no Hand back or note field goes to a focusable element outside the frame", () => {
@@ -549,7 +414,7 @@ test("F6 with no Hand back or note field goes to a focusable element outside the
   const outside = document.createElement("button");
   document.body.append(outside);
   try {
-    expect(fireEvent.keyDown(frameBox(), { key: "F6", code: "F6" })).toBe(false);
+    expect(fireEvent.keyDown(sink(), { key: "F6", code: "F6" })).toBe(false);
     expect(outside).toHaveFocus();
     expect(input()).toEqual([]);
   } finally {
@@ -557,7 +422,7 @@ test("F6 with no Hand back or note field goes to a focusable element outside the
   }
 });
 
-test("typing writes nothing to the console or to storage", () => {
+test("typing and pasting write nothing to the console or to storage", () => {
   const spies = [
     vi.spyOn(console, "log"),
     vi.spyOn(console, "info"),
@@ -568,25 +433,35 @@ test("typing writes nothing to the console or to storage", () => {
   ];
   setup();
   drive();
-  const box = frameBox();
   for (const c of "hunter2") {
-    fireEvent.keyDown(box, { key: c, code: `Key${c.toUpperCase()}` });
-    fireEvent.keyUp(box, { key: c, code: `Key${c.toUpperCase()}` });
+    fireEvent.keyDown(sink(), { key: c, code: `Key${c.toUpperCase()}` });
+    fireEvent.keyUp(sink(), { key: c, code: `Key${c.toUpperCase()}` });
   }
-  fireEvent.paste(box, { clipboardData: { getData: () => "P@ss w0rd!#é" } });
+  paste(sink(), "P@ss w0rd!#é");
   expect(input().length).toBeGreaterThan(0);
+  expect(pastes()).toHaveLength(1);
   for (const spy of spies) expect(spy).not.toHaveBeenCalled();
 });
 
 test("leaving the frame releases the keys still held", () => {
   setup();
   drive();
-  const box = frameBox();
-  fireEvent.keyDown(box, { key: "Shift", code: "ShiftLeft", shiftKey: true });
+  fireEvent.keyDown(sink(), { key: "Shift", code: "ShiftLeft", shiftKey: true });
   act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
   expect(input()).toEqual([
     { type: "key", event: "down", key: "Shift", code: "ShiftLeft", modifiers: 8 },
     { type: "key", event: "up", key: "Shift", code: "ShiftLeft" },
+  ]);
+});
+
+test("focus moving between the box and its sink releases nothing", () => {
+  setup();
+  drive();
+  fireEvent.keyDown(sink(), { key: "Shift", code: "ShiftLeft", shiftKey: true });
+  act(() => frameBox().focus());
+  expect(sink()).toHaveFocus();
+  expect(input()).toEqual([
+    { type: "key", event: "down", key: "Shift", code: "ShiftLeft", modifiers: 8 },
   ]);
 });
 
@@ -616,7 +491,7 @@ test("a click is a press and a release at the mapped point, and focuses the fram
   act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
   fireEvent.mouseDown(canvas, { clientX: 100, clientY: 50, button: 0, detail: 1 });
   fireEvent.mouseUp(canvas, { clientX: 100, clientY: 50, button: 0, detail: 1 });
-  expect(frameBox()).toHaveFocus();
+  expect(sink()).toHaveFocus();
   expect(input()).toEqual([
     { type: "mouse", event: "press", x: 200, y: 100, button: "left", clicks: 1 },
     { type: "mouse", event: "release", x: 200, y: 100, button: "left", clicks: 1 },
@@ -708,11 +583,11 @@ test("a button or key held when the drive ended sends no lone release in the nex
   drive();
   const canvas = await liveCanvas();
   fireEvent.mouseDown(canvas, { clientX: 100, clientY: 50, button: 0, detail: 1 });
-  fireEvent.keyDown(frameBox(), { key: "a", code: "KeyA" });
+  fireEvent.keyDown(sink(), { key: "a", code: "KeyA" });
   watch();
   drive();
   fireEvent.mouseUp(window, { clientX: 100, clientY: 50, button: 0, detail: 1 });
-  fireEvent.keyUp(frameBox(), { key: "a", code: "KeyA" });
+  fireEvent.keyUp(sink(), { key: "a", code: "KeyA" });
   expect(input()).toEqual([
     press,
     { type: "key", event: "down", key: "a", code: "KeyA", text: "a" },
@@ -849,4 +724,45 @@ test("the confirm closes when the tasks finish while it is open", async () => {
   liveTasks([]);
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
   expect(sent()).toEqual([{ type: "take_over", device: expect.any(String) }]);
+});
+
+// --- the input queue (the phone keyboard's text goes through it) ---
+
+const letters = (n: number) =>
+  Array.from({ length: n }, (_, i) => String.fromCharCode(97 + (i % 26))).join("");
+
+function queueFor() {
+  const out: { type: string; event?: string; key?: string }[] = [];
+  const live = {
+    current: { driving: true, send: (m: never) => void out.push(m), notify: vi.fn() },
+  };
+  return { out, live, queue: createInputQueue(live as never) };
+}
+
+test("a queue's drain tick that fires after the drive ended sends nothing", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { out, live, queue } = queueFor();
+  queue.sendText(letters(1000));
+  expect(out).toHaveLength(400);
+  live.current.driving = false;
+  act(() => vi.runAllTimers());
+  expect(out).toHaveLength(400);
+});
+
+test("a queue cancelled between a batch's down and up sends the matching up while driving", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { out, queue } = queueFor();
+  queue.sendText(letters(250)); // 400 out, 100 pairs queued
+  queue.send({ type: "mouse", event: "press", x: 1, y: 1, button: "left", clicks: 1 });
+  queue.sendText(letters(200));
+  act(() => {
+    vi.advanceTimersByTime(0);
+  });
+  expect(out).toHaveLength(800);
+  const last = out.at(-1);
+  expect(last).toMatchObject({ event: "down" });
+  queue.cancel();
+  expect(out.slice(800)).toEqual([{ type: "key", event: "up", key: String(last?.key) }]);
+  act(() => vi.runAllTimers());
+  expect(out).toHaveLength(801);
 });

@@ -8,6 +8,7 @@ import type {
 } from "@open-factory/shared";
 import { createContext, type ReactNode, type RefObject, useContext, useMemo, useRef } from "react";
 import type { z } from "zod";
+import { type PhoneKeyboard, usePhoneKeyboardState } from "./phone-keyboard";
 import { useViewportSocket } from "./use-viewport-socket";
 import { useZoomState, type Zoom } from "./use-zoom";
 
@@ -52,8 +53,13 @@ export type NoticeBody =
   | { kind: "bad_url" }
   // This window drove and the same person took the drive to another window ("Drive here").
   | { kind: "moved" }
-  // This window's paste was longer than the cap: only its first `PASTE_MAX` characters went.
-  | { kind: "paste_truncated" }
+  // This window's paste was longer than its cap: only its first `max` characters went (the desktop
+  // sink's `paste` at the wire's 10,000, the phone keyboard's key pairs at `PASTE_MAX`).
+  | { kind: "paste_truncated"; max: number }
+  // The phone's paste row sent its paste (the outcome line: never the text or its length, browser spec §8.6).
+  | { kind: "pasted" }
+  // The phone's Paste with no text field focused in the page (the last `focus{}` said not editable).
+  | { kind: "paste_no_field" }
   // The drive ended; `driver` is who drove (from the control before it), for "your" vs "their".
   | {
       kind: "handed_back";
@@ -96,8 +102,10 @@ export type ViewportState = {
   gaveUp: boolean;
   /** The driver's focused field, after a tap (browser spec §7.4). */
   focus?: { editable: boolean; rect?: { x: number; y: number; width: number; height: number } };
-  /** The answer to this window's latest `hit` (cleared when it asks again). */
+  /** The answer to this window's latest `hit` (cleared when it asks again). An answer to an earlier ask
+   *  that lands after a later one is dropped: `hitsPending` counts the asks not answered yet. */
   hit?: { editable: boolean };
+  hitsPending?: number;
   /** width / height of the last frame (or the remembered one): the only frame fact in React state. */
   aspect: number;
   /** This window drove and its own socket is down (the raw `you` before the mask): the server's grace. */
@@ -191,6 +199,16 @@ export function useZoom(): Zoom {
   return z;
 }
 
+const KeyboardContext = createContext<PhoneKeyboard | null>(null);
+
+/** The phone keyboard while this window drives (`usePhoneKeyboardState`), one per provider: the frame's
+ *  touches, the Keyboard toggle and the lift share it. */
+export function useKeyboard(): PhoneKeyboard {
+  const k = useContext(KeyboardContext);
+  if (!k) throw new Error("Viewport parts must be inside a Viewport.Provider");
+  return k;
+}
+
 /** The viewport when inside a provider, else null: for parts that live outside the Browser view (the
  *  header's live line) and also render where no agent layout is mounted. */
 export function useViewportOptional(): ViewportContextValue | null {
@@ -239,9 +257,15 @@ export function ViewportProvider({
   );
   const value = useMemo(() => ({ state, actions, meta }), [state, actions, meta]);
   const zoom = useZoomState(boxRef, frameRef, agent.ref);
+  const keyboard = usePhoneKeyboardState(
+    keyboardRef,
+    state.you === "driver" && state.phase === "driving",
+  );
   return (
     <ViewportContext.Provider value={value}>
-      <ZoomContext.Provider value={zoom}>{children}</ZoomContext.Provider>
+      <ZoomContext.Provider value={zoom}>
+        <KeyboardContext.Provider value={keyboard}>{children}</KeyboardContext.Provider>
+      </ZoomContext.Provider>
     </ViewportContext.Provider>
   );
 }

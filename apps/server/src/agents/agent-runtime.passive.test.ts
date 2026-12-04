@@ -1,5 +1,5 @@
 import { mentionOf } from "@open-factory/shared/mentions";
-import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
 import { AgentRuntime } from "./agent-runtime.ts";
@@ -7,6 +7,7 @@ import { EventBus } from "./event-bus.ts";
 import { EventStore } from "./event-store.ts";
 import { liveCredentialId } from "./live-credential.ts";
 import { notices } from "./notices.ts";
+import type { PreparedSpec } from "./start.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
@@ -28,7 +29,7 @@ let driver: FakeDriver;
 let rt: AgentRuntime;
 let id: string;
 const forwarded: unknown[] = [];
-async function make(o: { spawned?: boolean } = {}) {
+async function make(o: { spawned?: boolean; browserNotice?: PreparedSpec["browserNotice"] } = {}) {
   n += 1;
   id = `p${n}`;
   if (o.spawned) {
@@ -59,6 +60,7 @@ async function make(o: { spawned?: boolean } = {}) {
       harness: { id: "claude", permissionMode: "auto" },
       mounts: [],
       effective: testEffective(),
+      ...(o.browserNotice ? { browserNotice: o.browserNotice } : {}),
     }),
     log: { debug() {}, info() {}, warn() {}, error() {} },
     slots: new RecordingSlots(),
@@ -190,3 +192,40 @@ test("recordReportNotice on a running idle manager queues the notice without sen
     ["message", `<@${testRef("u1")}|or>`, "hello again"],
   ]);
 });
+
+// ---------- Browser notices queued at the launch (browser spec §4.5, §6.1) ----------
+
+test.each([
+  ["browser_tool_missing", notices.browserToolMissing({}, "0.45.0")],
+  ["browser_unsupported", notices.browserUnsupported()],
+] as const)(
+  "launching queues %s as a passive notice that wakes nothing by itself",
+  async (type, text) => {
+    await make({ browserNotice: { type, text } });
+    await send("boot");
+    expect(driver.last).toBeDefined();
+    const sent = (driver.last.sent[0] ?? []).filter((m) => m.kind === "system");
+    expect(sent.map((m) => m.body)).toEqual([text]);
+    driver.last.emit(ev.session(), ev.turn(), ev.usage(), ev.end());
+    await rt.settled();
+    expect(rt.hasDeliverable()).toBe(false);
+  },
+);
+
+test("a failing addNotice at the launch never blocks it", async () => {
+  await make({ browserNotice: { type: "browser_tool_missing", text: "x" } });
+  vi.spyOn(rt, "addNotice").mockRejectedValue(new Error("db down"));
+  await send("boot");
+  expect(driver.last).toBeDefined();
+  expect(driver.last.sent[0]?.map((m) => m.kind)).toEqual(["message"]);
+});
+
+test.each(["browser_tool_missing", "browser_unsupported"] as const)(
+  "a queued %s never wakes the agent at boot",
+  async (notice) => {
+    await store.createNotice({ toAgentId: id, notice, body: "x" });
+    await rt.init();
+    expect(rt.hasDeliverable()).toBe(false);
+    expect((await store.bootWakes()).map((w) => w.id)).not.toContain(id);
+  },
+);

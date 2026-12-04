@@ -110,9 +110,8 @@ export interface InstructionsInput {
   browser?: boolean;
 }
 
-const HANDOFF_LINE = [
-  "- When you need a human at the browser (a login, a 2FA code), call `mcp__factory__request_handoff` and end your turn.",
-];
+const HANDOFF_LINE =
+  "- When you need a human at the browser (a login, a 2FA code), call `mcp__factory__request_handoff` and end your turn.";
 
 /** Browser spec §13 (and §6.4: one line per relay code), for agents with the Browser setting on. */
 const BROWSER_LINES = [
@@ -368,7 +367,7 @@ export function buildInstructions(
     "- To change code in a project, create your own git worktree under `<repo>/.worktrees/<ref>-<branch>` instead of editing the main checkout, so you never disturb the humans' or other agents' work.",
     // Every agent, local or Docker (viewport spec §9).
     "- Share your browser with `mcp__factory__register_viewport`, so people can watch it from your page.",
-    ...(i.browser ? BROWSER_LINES : HANDOFF_LINE),
+    ...(i.browser ? BROWSER_LINES : [HANDOFF_LINE]),
     ...(secretNames.length
       ? [
           `- Environment variables provided to you: ${secretNames.join(", ")}. Use them; never print their values.`,

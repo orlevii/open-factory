@@ -30,6 +30,7 @@ import type { PasswordHasher } from "./auth/options.ts";
 import { BrowserManager } from "./browser/manager.ts";
 import { closeBrowsersForShutdown, reconcileBrowsers } from "./browser/reconcile.ts";
 import { BrowserRelay } from "./browser/relay.ts";
+import { browserSupport } from "./browser/support.ts";
 import type { Config } from "./config.ts";
 import { CredentialService } from "./credentials/credential-service.ts";
 import { ExpiryCheck } from "./credentials/expiry-check.ts";
@@ -370,6 +371,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     containers,
     neighborhood,
     memberUpdateDebounceMs: settings.memberUpdateDebounceMs,
+    browserSupported: () =>
+      browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
   });
   const viewports = new ViewportStore(deps.db, (ref) => configStore.runtimeOf(ref));
   const taskStore = new TaskStore({ db: deps.db, clock: () => store.clock() });

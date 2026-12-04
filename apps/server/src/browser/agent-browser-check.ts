@@ -17,7 +17,7 @@ export type RunBin = (bin: string, args: string[]) => Promise<{ code: number; st
 /** Runs a binary from PATH; a missing one or a timeout is a non-zero code, never a throw. */
 export const runBin: RunBin = (bin, args) =>
   new Promise((resolve) => {
-    execFile(bin, args, { timeout: 10_000, maxBuffer: 64 * 1024 }, (err, stdout) => {
+    execFile(bin, args, { timeout: 3_000, maxBuffer: 64 * 1024 }, (err, stdout) => {
       const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
       resolve({ code, stdout: String(stdout ?? "") });
     });

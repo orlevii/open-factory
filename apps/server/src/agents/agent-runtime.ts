@@ -3756,7 +3756,7 @@ export class AgentRuntime {
     }
     // Browser spec §6.1 (T19): a passive notice for a missing or mismatched agent-browser; it never fails the start.
     if (browserNotice)
-      await this.addNotice("browser_tool_missing", browserNotice).catch((err) =>
+      await this.addNotice(browserNotice.type, browserNotice.text).catch((err) =>
         this.d.log.error({ err, agent: this.agent.handle }, "queuing the browser notice failed"),
       );
     const proc = this.d.harnesses

@@ -314,6 +314,10 @@ Closing the last tab quits headful Chromium. Every factory close of the last pag
 
 `--restore-last-session` restores the tabs open at the last graceful close (F5). The factory keeps no list. PR 2 verifies it after both a `Browser.close` and a `docker stop` (T8). After a forced stop the restore may be partial; that's accepted.
 
+**Result (PR 2, `browser.int.test.ts`, Linux arm64, Debian bookworm Chromium):**
+- After `Browser.close` (the graceful close): both tabs came back, and a persistent cookie set a second before the close was sent on the next request.
+- After `docker stop` (SIGTERM through tini; Chromium exited with code 0 well inside Docker's 10 s): **nothing was restored**. The browser woke with one `chrome://newtab/` tab, and the cookie set a second before the stop was lost. Agent-browser reconnected and drove the new tab normally. So a forced stop loses the session and any cookie not yet flushed (about 30 s); this is why every sleep goes through `Browser.close` (§4.3).
+
 ## 6. The agent's connection: networking, the relay, the token, the cut
 
 ### 6.1 Agent environment

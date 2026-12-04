@@ -1,0 +1,19 @@
+{
+  "syscalls": [
+    {
+      "names": ["clone", "clone3"],
+      "action": "SCMP_ACT_ALLOW",
+      "comment": "Chromium's sandbox creates its zygote and renderers with clone(CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET...). Docker's default filters out namespace flags unless CAP_SYS_ADMIN, and returns ENOSYS for clone3 (so glibc falls back to clone); the container has no capabilities, so allow both without argument filters."
+    },
+    {
+      "names": ["unshare", "setns"],
+      "action": "SCMP_ACT_ALLOW",
+      "comment": "Chromium's sandbox enters new user, pid and network namespaces (unshare) and joins them (setns). Docker allows both only with CAP_SYS_ADMIN, which the container drops."
+    },
+    {
+      "names": ["chroot"],
+      "action": "SCMP_ACT_ALLOW",
+      "comment": "Chromium's setuid-less sandbox chroots the zygote into an empty directory after entering its user namespace. Docker allows chroot only with CAP_SYS_CHROOT, which the container drops."
+    }
+  ]
+}

@@ -14,9 +14,10 @@ export const DEFAULT_TITLE = "Open Factory";
 export const DEFAULT_META = "A team of AI agents that talk to each other, and to you.";
 export const DEFAULT_ALT = "Open Factory: a team of AI agents that talk to each other, and to you.";
 
-const STEEL = "#F2F4F5";
-const GRAPHITE = "#14161A";
-const GRAY = "#575D64";
+const GROUND = "#F1F6FF";
+const INK = "#061431";
+const BAND = "#122D62";
+const MUTED = "#4D5B75";
 
 const SECTIONS: Record<string, string> = {
   "getting-started": "Getting started",
@@ -131,7 +132,7 @@ export function cardTree(title: string, meta: string): Node {
             fontWeight: 700,
             fontSize: 68,
             lineHeight: 1.1,
-            color: GRAPHITE,
+            color: INK,
             lineClamp: 3,
             textOverflow: "ellipsis",
           },
@@ -139,7 +140,7 @@ export function cardTree(title: string, meta: string): Node {
         ),
         el(
           "div",
-          { fontFamily: "Geist", fontWeight: 500, fontSize: 28, color: GRAY, marginTop: 28 },
+          { fontFamily: "Geist", fontWeight: 500, fontSize: 28, color: MUTED, marginTop: 28 },
           meta,
         ),
       ]),
@@ -153,7 +154,7 @@ export function cardTree(title: string, meta: string): Node {
       bottom: 0,
       width: CARD_WIDTH,
       height: 6,
-      backgroundColor: GRAPHITE,
+      backgroundColor: BAND,
     },
     "",
   );
@@ -164,7 +165,7 @@ export function cardTree(title: string, meta: string): Node {
       position: "relative",
       width: CARD_WIDTH,
       height: CARD_HEIGHT,
-      backgroundColor: STEEL,
+      backgroundColor: GROUND,
     },
     [inner, bar],
   );

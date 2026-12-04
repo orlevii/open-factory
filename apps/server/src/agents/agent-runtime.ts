@@ -332,7 +332,9 @@ const isPassive = (e: Entry): boolean =>
       (e.row.notice === "crons_stopped" ||
         e.row.notice === "config_changed" ||
         e.row.notice === "report_config_changed" ||
-        e.row.notice === "viewport_tasks_stopped")));
+        e.row.notice === "viewport_tasks_stopped" ||
+        e.row.notice === "browser_tool_missing" ||
+        e.row.notice === "browser_unsupported")));
 const kindOf = (row: MessageRow): MessageKind => row.kind as MessageKind;
 const byCreated = (a: MessageEntry, b: MessageEntry) =>
   a.row.createdAt.getTime() - b.row.createdAt.getTime() || a.row.id.localeCompare(b.row.id);
@@ -3704,6 +3706,7 @@ export class AgentRuntime {
       credentialId,
       credentialGeneration,
       effective,
+      browserNotice,
       ...prepSpec
     } = prepared;
     // prepareStart recorded the credential it resolved as the row's run state; the pause checks below and the
@@ -3751,6 +3754,11 @@ export class AgentRuntime {
       await this.releaseUnlaunchedCredential();
       return false;
     }
+    // Browser spec §6.1 (T19): a passive notice for a missing or mismatched agent-browser; it never fails the start.
+    if (browserNotice)
+      await this.addNotice("browser_tool_missing", browserNotice).catch((err) =>
+        this.d.log.error({ err, agent: this.agent.handle }, "queuing the browser notice failed"),
+      );
     const proc = this.d.harnesses
       .get(spec.harness.id)
       .driver.start(spec, resumeSessionId ? { resumeSessionId } : {});

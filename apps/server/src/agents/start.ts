@@ -3,6 +3,13 @@ import { type Db, schema } from "@open-factory/db";
 import type { AgentRuntimeSpec } from "@open-factory/harness";
 import { renderMentions } from "@open-factory/shared/mentions";
 import { asc, eq, inArray } from "drizzle-orm";
+import {
+  AGENT_BROWSER_VERSION,
+  agentBrowserNotice,
+  checkAgentBrowser,
+  type RunBin,
+  runBin,
+} from "../browser/agent-browser-check.ts";
 import { type Config, LOCAL_RUNTIME_START_MESSAGE } from "../config.ts";
 import { type Vault, VaultError } from "../crypto/vault.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
@@ -56,6 +63,8 @@ export type PreparedSpec = AgentRuntimeSpec & {
   credentialGeneration: number;
   /** The config this start prepared; the runtime keeps it as `started` (spec §6.2). It holds env values: never log it. */
   effective: Effective;
+  /** A passive notice for the runtime to queue before the launch (browser spec §6.1, T19); never fails the start. */
+  browserNotice?: string;
 };
 
 /** I2 §6.2: a loaded runtime's `started` config (what its running process started with); undefined when none runs. */
@@ -195,6 +204,10 @@ export function createPrepareStart(d: {
   /** The member-update debounce, read live (the factory setting); CLAUDE.md states it (I9 §4.8). */
   memberUpdateDebounceMs: () => number;
   serverEnv?: NodeJS.ProcessEnv;
+  /** Runs `agent-browser --version` for a local agent's check (a test injects it). */
+  agentBrowserRun?: RunBin;
+  /** The expected agent-browser version (a test injects it). */
+  agentBrowserPin?: string;
 }): PrepareStart {
   const serverEnv = d.serverEnv ?? process.env;
   return async (stale, { agentToken, loaded }) => {
@@ -218,6 +231,7 @@ export function createPrepareStart(d: {
         ? await deriveInheritance({ ...d, loaded }, agent, effective)
         : null;
       const docker = config.runtime === "docker";
+      const browserOn = config.browser?.enabled === true;
       if (docker) {
         if (!d.containers)
           throw new AgentStartError("The Docker runtime isn't configured on this factory.");
@@ -389,6 +403,7 @@ export function createPrepareStart(d: {
           manageOrg: agent.manageOrg,
           descriptionWrittenBy: writtenBy(agent) ?? null,
           memberUpdateSeconds: Math.round(d.memberUpdateDebounceMs() / 1000),
+          browser: browserOn,
           mcpUrl:
             config.runtime === "docker"
               ? `${d.config.agentUrl}/mcp`
@@ -414,6 +429,14 @@ export function createPrepareStart(d: {
         .set({ startedCredentialId: credentialId })
         .where(eq(schema.agents.id, agent.id));
 
+      // Browser spec §6.1: a local agent's host agent-browser is checked before the launch; a miss only queues a notice (T19).
+      let browserNotice: string | undefined;
+      if (browserOn && !docker) {
+        const pin = d.agentBrowserPin ?? AGENT_BROWSER_VERSION;
+        const r = await checkAgentBrowser(d.agentBrowserRun ?? runBin, pin);
+        if (!r.ok) browserNotice = agentBrowserNotice(r, pin);
+      }
+
       const spec = buildRuntimeSpec({
         agentId: agent.id,
         ref,
@@ -429,6 +452,15 @@ export function createPrepareStart(d: {
             env: literals,
             agentUrl: d.config.agentUrl,
             agentToken,
+            ...(browserOn
+              ? {
+                  browser: {
+                    cdpUrl: docker
+                      ? `${d.config.agentUrl.replace(/^http/, "ws")}/browser`
+                      : `ws://127.0.0.1:${d.config.agentPort}/browser`,
+                  },
+                }
+              : {}),
           },
           config.runtime,
         ),
@@ -437,9 +469,11 @@ export function createPrepareStart(d: {
         config,
         mounts: prepared.mounts,
       });
+      const withNotice = browserNotice ? { browserNotice } : {};
       return docker && prepared.mountCheck
         ? {
             ...spec,
+            ...withNotice,
             credentialId,
             credentialGeneration: cred.generation,
             effective,
@@ -448,7 +482,13 @@ export function createPrepareStart(d: {
               mountCheck: prepared.mountCheck,
             },
           }
-        : { ...spec, credentialId, credentialGeneration: cred.generation, effective };
+        : {
+            ...spec,
+            ...withNotice,
+            credentialId,
+            credentialGeneration: cred.generation,
+            effective,
+          };
     });
   };
 }

@@ -1,4 +1,5 @@
 import type { HandbackReason } from "@open-factory/shared";
+import { agentBrowserNotice } from "../browser/agent-browser-check.ts";
 
 /** The fixed texts of every `@factory` system message (spec §9.5). Every claim is literally true. */
 export type NoticeType =
@@ -16,7 +17,9 @@ export type NoticeType =
   | "loop_held"
   | "turn_cut_off"
   | "viewport_tasks_stopped"
-  | "viewport_handback";
+  | "viewport_handback"
+  | "browser_tool_missing"
+  | "browser_unsupported";
 
 /**
  * Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn without new input, and a killed
@@ -113,6 +116,11 @@ function handbackNote(note: string | undefined): string | undefined {
 
 /** The `by` of a notice is the requester's mention (`<@ref>`) or `@factory` / `@scheduler`, written as the caller holds it. */
 export const notices = {
+  /** Browser spec §6.1 (T19): passive; a local agent's host has no agent-browser, or another version. */
+  browserToolMissing: agentBrowserNotice,
+  /** Browser spec §4.5: passive; the setup can't run the built-in browser. */
+  browserUnsupported: () =>
+    "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",
   /**
    * `cutOff`: a turn was cut short, so `turn_cut_off` carries the nudge (and the tasks-stopped line); this notice then only
    * says the exit cause and names what was stopped. `ambient`: an ambient task was live.

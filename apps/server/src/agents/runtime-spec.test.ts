@@ -378,3 +378,44 @@ test("a credential delivery's files never reach the env: the workspace prepare m
   );
   expect(JSON.stringify(env)).not.toContain("k.json");
 });
+
+const browserExtra = {
+  harnessEnv: {},
+  handle: "lead",
+  ref: "p3dh8vcn",
+  credential: cred("oauth_token", "agent-token"),
+  secrets: {},
+  env: {},
+  agentToken: "tok-9",
+};
+
+test("with browser on, both variables are set from the cdp URL and the agent's token", () => {
+  const env = buildAgentEnv(
+    serverEnv,
+    { ...browserExtra, browser: { cdpUrl: "ws://127.0.0.1:3001/browser" } },
+    "local",
+  );
+  expect(env.AGENT_BROWSER_CDP).toBe("ws://127.0.0.1:3001/browser");
+  expect(JSON.parse(env.AGENT_BROWSER_CDP_HEADERS as string)).toEqual({
+    Authorization: "Bearer tok-9",
+  });
+});
+
+test("a Docker agent gets the URL it was given", () => {
+  const env = buildAgentEnv(
+    serverEnv,
+    { ...browserExtra, browser: { cdpUrl: "ws://host.docker.internal:3001/browser" } },
+    "docker",
+  );
+  expect(env.AGENT_BROWSER_CDP).toBe("ws://host.docker.internal:3001/browser");
+});
+
+test("with browser off, neither variable is set, even if the agent's env names them", () => {
+  const env = buildAgentEnv(
+    serverEnv,
+    { ...browserExtra, env: { AGENT_BROWSER_CDP: "ws://x", AGENT_BROWSER_CDP_HEADERS: "{}" } },
+    "local",
+  );
+  expect(env).not.toHaveProperty("AGENT_BROWSER_CDP");
+  expect(env).not.toHaveProperty("AGENT_BROWSER_CDP_HEADERS");
+});

@@ -13,6 +13,8 @@ export class BrowserController {
   private readonly drops = new Set<() => void>();
   /** close() or dispose() was called: the connection's end is expected, not a drop. */
   private ending = false;
+  /** The connection already ended by itself: a listener registered now is told at once. */
+  private dropped = false;
 
   private constructor(
     readonly cdp: CdpClient,
@@ -20,13 +22,8 @@ export class BrowserController {
   ) {
     cdp.onClose(() => {
       if (this.ending) return;
-      for (const fn of [...this.drops]) {
-        try {
-          fn();
-        } catch (err) {
-          this.log.error({ err }, "browser controller drop listener failed");
-        }
-      }
+      this.dropped = true;
+      for (const fn of [...this.drops]) this.fire(fn);
     });
   }
 
@@ -67,10 +64,25 @@ export class BrowserController {
     }
   }
 
-  /** The connection ended without `close()` or `dispose()` (a crash, the last tab closed). */
+  /**
+   * The connection ended without `close()` or `dispose()` (a crash, the last tab closed). Registered after such a drop,
+   * `fn` runs at once (and only then), so a drop between the attach and this call is never missed.
+   */
   onDrop(fn: () => void): () => void {
+    if (this.dropped) {
+      this.fire(fn);
+      return () => {};
+    }
     this.drops.add(fn);
     return () => this.drops.delete(fn);
+  }
+
+  private fire(fn: () => void) {
+    try {
+      fn();
+    } catch (err) {
+      this.log.error({ err }, "browser controller drop listener failed");
+    }
   }
 
   /** Ends the connection without closing the browser. */

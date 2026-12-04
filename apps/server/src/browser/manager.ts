@@ -495,6 +495,8 @@ export class BrowserManager {
       if (!token) throw new BrowserStartError("start_failed", "no token for a running browser");
     } else {
       token = await writeForwarderToken(runDir);
+      // A remove or shutdown that came during the lookup must not leave a container behind.
+      step();
       id = found ? found.id : await docker.create(options);
       step();
       await docker.start(id);

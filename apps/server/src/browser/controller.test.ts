@@ -122,6 +122,32 @@ describe("BrowserController", () => {
     c.dispose();
     expect(drop).toHaveBeenCalledTimes(1);
   });
+
+  test("onDrop registered after the connection dropped fires at once, once", async () => {
+    const c = await BrowserController.attach(endpoint(), { downloadsDir: workdir, log });
+    const first = vi.fn();
+    c.onDrop(first);
+    cdp.dropConnections();
+    await vi.waitFor(() => expect(first).toHaveBeenCalledTimes(1));
+
+    const late = vi.fn();
+    c.onDrop(late);
+    expect(late).toHaveBeenCalledTimes(1);
+    c.dispose();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(late).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledTimes(1);
+  });
+
+  test("onDrop registered after dispose never fires", async () => {
+    const c = await BrowserController.attach(endpoint(), { downloadsDir: workdir, log });
+    c.dispose();
+    await vi.waitFor(() => expect(cdp.openSockets).toBe(0));
+    const late = vi.fn();
+    c.onDrop(late);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(late).not.toHaveBeenCalled();
+  });
 });
 
 describe("CdpClient", () => {

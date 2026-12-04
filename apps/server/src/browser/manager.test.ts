@@ -503,6 +503,38 @@ describe("sleep, reevaluate, remove", () => {
     },
   );
 
+  test.each([
+    ["remove", (m: BrowserManager) => m.remove(AGENT, "ended")],
+    ["sleep(shutdown)", (m: BrowserManager) => m.sleep(AGENT, "shutdown")],
+  ] as const)(
+    "%s while the start looks for its container never lets it create one",
+    async (_, op) => {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      const find = docker.findContainer.bind(docker);
+      docker.findContainer = async (name) => {
+        const found = await find(name);
+        await gate;
+        return found;
+      };
+      const m = manager();
+      const start = m.ensureAwake(AGENT, "takeover");
+      start.catch(() => {});
+      await vi.waitFor(() => expect(count("findContainer")).toBe(1));
+
+      await op(m);
+      release();
+      await start.catch(() => {});
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(count("create")).toBe(0);
+      expect(count("start")).toBe(0);
+      expect(docker.containers.size).toBe(0);
+    },
+  );
+
   test("a forwarder that accepts but never upgrades the WebSocket fails the start within the bound", async () => {
     const sockets = new Set<Duplex>();
     const hang = http.createServer((req, res) => {

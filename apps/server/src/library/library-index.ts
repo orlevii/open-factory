@@ -44,10 +44,10 @@ export interface ProfilesPort {
   /** The real folder names under a valid profile's `skills/` (empty for an invalid profile). */
   bundledSkillsOf(name: string): Promise<string[]>;
   /**
-   * The profile's indexed config, valid or not (null when profile.yaml doesn't parse): a profile listing a skill that
-   * went missing still lists it.
+   * Every indexed profile's config, valid or not, by name (one read; a profile.yaml that doesn't parse has none): a
+   * profile listing a skill that went missing still lists it.
    */
-  config(name: string): Promise<{ skills: string[] } | null>;
+  indexedConfigs(): Promise<Map<string, { skills: string[] }>>;
 }
 
 /**
@@ -119,6 +119,29 @@ export async function inspect(name: string, dir: string, missing = "Missing"): P
   const description = md.description ?? "";
   return { state: "ok", dir, description };
 }
+
+const NO_USERS = { kits: 0, profiles: 0, agents: 0 };
+
+/** A skill's row in the listing: its state (hidden over the found one), the why, and how many list it. */
+function skillRow(name: string, f: Found, usedBy: SkillRow["usedBy"], hidden?: string): SkillRow {
+  return {
+    name,
+    description: f.description,
+    state: hidden ? "hidden" : f.state,
+    ...(hidden ? { stateDetail: hidden } : f.detail ? { stateDetail: f.detail } : {}),
+    ...(!hidden && f.fetchAgain ? { fetchAgain: true } : {}),
+    usedBy,
+  };
+}
+
+/** `f()` once, on first use. */
+const once = <T>(f: () => Promise<T>) => {
+  let p: Promise<T> | undefined;
+  return () => {
+    p ??= f();
+    return p;
+  };
+};
 
 const sourceLabel = (s: SkillSourceRow) => (s.kind === "github" ? (s.repo ?? "") : (s.path ?? ""));
 
@@ -268,8 +291,9 @@ export class LibraryIndex {
     };
     for (const k of await this.kits().indexed())
       for (const n of k.config.skills ?? []) of(n).kits.add(k.name);
+    const configs = await port.indexedConfigs();
     for (const p of await port.names()) {
-      for (const n of (await port.config(p))?.skills ?? []) of(n).profiles.add(p);
+      for (const n of configs.get(p)?.skills ?? []) of(n).profiles.add(p);
     }
     for (const a of await this.store.agents())
       for (const n of a.skills) of(n).agents.set(a.handle, a.ref);
@@ -304,16 +328,9 @@ export class LibraryIndex {
       profiles: usage.get(n)?.profiles.size ?? 0,
       agents: usage.get(n)?.agents.size ?? 0,
     });
-    const none = { kits: 0, profiles: 0, agents: 0 };
-    const row = (name: string, f: Found, hidden?: string, bundled = false): SkillRow => ({
-      name,
-      description: f.description,
-      state: hidden ? "hidden" : f.state,
-      ...(hidden ? { stateDetail: hidden } : f.detail ? { stateDetail: f.detail } : {}),
-      ...(!hidden && f.fetchAgain ? { fetchAgain: true } : {}),
+    const row = (name: string, f: Found, hidden?: string, bundled = false): SkillRow =>
       // A bundled skill is not in the Library namespace, so a same-named entry's users aren't its users.
-      usedBy: bundled ? none : usedBy(name),
-    });
+      skillRow(name, f, bundled ? NO_USERS : usedBy(name), hidden);
 
     const sources = await this.store.sources();
     const registeredBy = new Map<string, SkillSourceRow>();
@@ -391,41 +408,81 @@ export class LibraryIndex {
   }
 
   /**
-   * The real folder of skill `name` in `group` (`host`, `source:<id>`, `profile:<name>`, `kit:<name>`), only when it is
-   * usable: a missing, unusable or linked skill has none, so its files are never read.
+   * One skill's row and what it was read from, built as `skills()` builds that row but alone (no other group or skill
+   * is read); undefined when the group has no such skill. `usage` is read only when the row needs it: for the
+   * `unknown` group, and for the counts unless `counts` is false (they are then zero).
    */
-  private async dirOf(group: string, name: string): Promise<string | undefined> {
-    let f: Found | undefined;
+  private async lookup(
+    group: string,
+    name: string,
+    usage: () => Promise<Map<string, Usage>>,
+    counts = true,
+  ): Promise<{ row: SkillRow; found: Found } | undefined> {
+    const listed = async (found: Found, hidden?: string) => {
+      if (!counts) return { row: skillRow(name, found, NO_USERS, hidden), found };
+      const u = (await usage()).get(name);
+      const usedBy = {
+        kits: u?.kits.size ?? 0,
+        profiles: u?.profiles.size ?? 0,
+        agents: u?.agents.size ?? 0,
+      };
+      return { row: skillRow(name, found, usedBy, hidden), found };
+    };
+    const bundled = (found: Found) => ({ row: skillRow(name, found, NO_USERS), found });
     if (group === "host") {
-      if ((await this.hostNames()).includes(name)) f = await this.host(name);
-    } else if (group.startsWith("source:")) {
-      const s = (await this.store.sources()).find((x) => `source:${x.id}` === group);
-      if (s?.state === "ready" && s.skills.includes(name)) f = await this.registered(s, name);
-    } else if (group.startsWith("profile:")) {
-      const p = group.slice("profile:".length);
-      if ((await this.profiles().bundledSkillsOf(p)).includes(name)) {
-        f = await inspect(name, this.bundledDir(p, name));
-      }
-    } else if (group.startsWith("kit:")) {
-      const k = group.slice("kit:".length);
-      if ((await this.kits().bundledSkillsOf(k)).includes(name)) {
-        f = await inspect(name, this.kitBundledDir(k, name));
-      }
+      if (!(await this.hostNames()).includes(name)) return undefined;
+      const s = (await this.store.sources()).find(
+        (x) => x.state === "ready" && x.skills.includes(name),
+      );
+      return listed(await this.host(name), s && `the name is used by ${sourceLabel(s)}`);
     }
-    if (f?.state !== "ok") return undefined;
-    return realpath(f.dir).catch(() => undefined);
+    if (group.startsWith("source:")) {
+      const s = (await this.store.sources()).find((x) => `source:${x.id}` === group);
+      if (s?.state !== "ready" || !s.skills.includes(name)) return undefined;
+      return listed(await this.registered(s, name));
+    }
+    if (group.startsWith("profile:")) {
+      const p = group.slice("profile:".length);
+      const port = this.profiles();
+      if (!(await port.names()).includes(p) || !(await port.bundledSkillsOf(p)).includes(name))
+        return undefined;
+      return bundled(await inspect(name, this.bundledDir(p, name)));
+    }
+    if (group.startsWith("kit:")) {
+      const k = group.slice("kit:".length);
+      const kits = this.kits();
+      if (
+        !(await kits.indexed()).some((x) => x.name === k) ||
+        !(await kits.bundledSkillsOf(k)).includes(name)
+      )
+        return undefined;
+      return bundled(await inspect(name, this.kitBundledDir(k, name)));
+    }
+    if (group === "unknown") {
+      if (!(await usage()).has(name)) return undefined;
+      if ((await this.hostNames()).includes(name)) return undefined;
+      if ((await this.store.sources()).some((x) => x.skills.includes(name))) return undefined;
+      return listed({ state: "missing", dir: "", description: "" });
+    }
+    return undefined;
+  }
+
+  /** The real folder of a found skill, only when it is usable: a missing or unusable one's files are never read. */
+  private async dirOf(found: Found): Promise<string | undefined> {
+    if (found.state !== "ok") return undefined;
+    return realpath(found.dir).catch(() => undefined);
   }
 
   /** One skill's row, hooks, users, frontmatter and file counts (spec §9.1); a 404 when the group has no such skill. */
   async detail(group: string, name: string): Promise<SkillDetail> {
-    const row = (await this.skills())
-      .find((g) => g.group === group)
-      ?.skills.find((r) => r.name === name);
-    if (!row) throw new ApiError(404, "skill_not_found", "That skill isn't in the Library.");
-    const dir = await this.dirOf(group, name);
+    const usage = once(() => this.usage());
+    const hit = await this.lookup(group, name, usage);
+    if (!hit) throw new ApiError(404, "skill_not_found", "That skill isn't in the Library.");
+    const { row } = hit;
+    const dir = await this.dirOf(hit.found);
     // A bundled skill is outside the Library namespace: only its own profile or kit "uses" it.
     const bundled = group.startsWith("profile:") || group.startsWith("kit:");
-    const use = bundled ? undefined : (await this.usage()).get(name);
+    const use = bundled ? undefined : (await usage()).get(name);
     const users = {
       agents: [...(use?.agents ?? [])]
         .map(([handle, ref]) => ({ ref, handle }))
@@ -453,13 +510,21 @@ export class LibraryIndex {
    * `skill_unavailable` (the row's `stateDetail` as the message) when it is missing or unusable, so no file is read.
    */
   async skillDir(group: string, name: string): Promise<string> {
-    const row = (await this.skills())
-      .find((g) => g.group === group)
-      ?.skills.find((r) => r.name === name);
-    if (!row) throw new ApiError(404, "skill_not_found", "That skill isn't in the Library.");
-    const dir = await this.dirOf(group, name);
+    // Only the row's state is read here: no counts.
+    const hit = await this.lookup(
+      group,
+      name,
+      once(() => this.usage()),
+      false,
+    );
+    if (!hit) throw new ApiError(404, "skill_not_found", "That skill isn't in the Library.");
+    const dir = await this.dirOf(hit.found);
     if (!dir) {
-      throw new ApiError(409, "skill_unavailable", row.stateDetail ?? "This skill can't be read.");
+      throw new ApiError(
+        409,
+        "skill_unavailable",
+        hit.row.stateDetail ?? "This skill can't be read.",
+      );
     }
     return dir;
   }

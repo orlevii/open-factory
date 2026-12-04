@@ -357,15 +357,14 @@ export class ProfileIndex {
   }
 
   /**
-   * The profile's indexed config, valid or not: null when it isn't indexed or its profile.yaml doesn't parse. The
-   * Library counts the skills it lists even while one of them is missing.
+   * Every indexed profile's config, valid or not, by name, in one read (one whose profile.yaml doesn't parse has none).
+   * The Library counts the skills each lists even while one of them is missing.
    */
-  async config(name: string): Promise<ProfileIndexed | null> {
-    const [row] = await this.db
-      .select({ config: schema.profiles.config })
-      .from(schema.profiles)
-      .where(eq(schema.profiles.name, name));
-    return row?.config ?? null;
+  async indexedConfigs(): Promise<Map<string, ProfileIndexed>> {
+    const rows = await this.db
+      .select({ name: schema.profiles.name, config: schema.profiles.config })
+      .from(schema.profiles);
+    return new Map(rows.flatMap((r) => (r.config ? [[r.name, r.config] as const] : [])));
   }
 
   /**

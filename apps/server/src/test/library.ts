@@ -51,7 +51,7 @@ export function hostOnlyLibrary(
     profiles: () => ({
       names: async () => [],
       bundledSkillsOf: async () => [],
-      config: async () => null,
+      indexedConfigs: async () => new Map(),
     }),
   });
 }

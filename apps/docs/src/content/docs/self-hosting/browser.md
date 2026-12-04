@@ -47,9 +47,17 @@ Under the tabs, the address shows the page's host, with the part that names the 
 
 While you drive, the address is a field: click it (or press ⌘L / Ctrl+L while the page has the keyboard), type an address and press Enter to go there. Only `http://` and `https://` addresses are accepted, and an address without a scheme gets `https://`. Anything else, a search phrase included, says "Type a web address (http or https)". Esc puts the address back. On a phone, tap the host to type an address.
 
+### Paste
+
+While you drive, paste with ⌘V / Ctrl+V on a desktop: it goes through the focused frame into the page's focused field. On a phone, tap a text field in the page, then **Paste** in the strip; the browser may show its own Paste prompt first. If the clipboard can't be read, a "Paste here" field opens inline: long-press it and choose Paste. Pasted text is cut at 10,000 characters, and the strip says so when it was cut. It is sent to the browser and never kept or shown.
+
+### Phone keyboard
+
+On a phone the keyboard opens on its own when you tap a text field in the page. The **Keyboard** toggle forces it open or shut, and its press holds until you toggle it again. The keyboard never resizes or moves the frame: it covers the bottom, and if the focused field would be hidden, the page image lifts until the field is clear. What you type goes to the browser through a password-style field, so it suits sign in forms but has no autocorrect, voice, emoji or CJK input, and password-manager fill doesn't work through it.
+
 ## Handoffs
 
-An agent that needs a person at its browser calls `request_handoff` and ends its turn. It needs the Browser setting on; otherwise it is told to ask a person to turn it on. The request goes to the person it names, or by default to the first person up its reporting line, as an Inbox item, and is resolved on hand back. Cancelling a takeover leaves the request open. An agent has one open request at a time: a new one replaces the old, whose Inbox item is marked read. While a request is open the agent doesn't hibernate, and Stop crons waits for the hand-back.
+An agent that needs a person at its browser calls `request_handoff` and ends its turn. It needs the Browser setting on; otherwise it is told to ask a person to turn it on. The request goes to the person it names, or by default to the first person up its reporting line, as an Inbox item, and is resolved on hand back. Cancelling a takeover leaves the request open. An agent has one open request at a time. A new one to the same person updates it in place (the reason changes, the Inbox item is unread again, and the 24 hours start over); a new one to someone else replaces it, and the old Inbox item is marked read. A request nobody answers expires after 24 hours: the person's Inbox is told, and the agent gets a notice. While a request is open the agent doesn't hibernate, and Stop crons waits for the hand-back.
 
 ## Crons while paused
 

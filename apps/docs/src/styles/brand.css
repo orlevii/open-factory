@@ -1,43 +1,44 @@
-/* Open Factory brand: Signal Orange #FF5A1F, Ink #16140F, Paper #F4F1EA (brand/USAGE.md). */
+/* Open Factory docs palette: Steel (light) and Graphite (dark) neutrals, with Signal Orange #FF5A1F for interaction only
+   (links, hover, focus, the Blog nav item). Orange is never a ground and never a title. The logo files keep their own colours. */
 :root {
   --sl-font: "Geist Variable", system-ui, sans-serif;
   --sl-font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --of-heading-font: "Archivo Variable", "Geist Variable", system-ui, sans-serif;
 
-  /* Dark is the default theme block in Starlight: Ink-based. */
-  --sl-color-white: #f4f1ea;
-  --sl-color-gray-1: #ece8df;
-  --sl-color-gray-2: #cfcac0;
-  --sl-color-gray-3: #a19b8e;
-  --sl-color-gray-4: #6f6a5e;
-  --sl-color-gray-5: #45413a;
-  --sl-color-gray-6: #2a2721;
-  --sl-color-gray-7: #1e1b16;
-  --sl-color-black: #16140f;
+  /* Dark is the default theme block in Starlight: Graphite ground. */
+  --sl-color-white: #f0f2f3;
+  --sl-color-gray-1: #e1e4e7;
+  --sl-color-gray-2: #c8ccd1;
+  --sl-color-gray-3: #a3a9b0;
+  --sl-color-gray-4: #6b7178;
+  --sl-color-gray-5: #34383d;
+  --sl-color-gray-6: #24272b;
+  --sl-color-gray-7: #1b1d21;
+  --sl-color-black: #15171a;
 
   --sl-color-accent-low: #3a1a0d;
   --sl-color-accent: #ff5a1f;
   --sl-color-accent-high: #ff8a5c;
-  /* Ink on Signal Orange (an approved pair, 5.9:1) for buttons and active items. */
-  --sl-color-text-invert: #16140f;
+  /* Ink on Signal Orange for buttons and active items. */
+  --sl-color-text-invert: #14161a;
 }
 
 :root[data-theme="light"] {
-  --sl-color-white: #16140f;
-  --sl-color-gray-1: #2a2721;
-  --sl-color-gray-2: #3f3b33;
-  --sl-color-gray-3: #5c574c;
-  --sl-color-gray-4: #8a8477;
-  --sl-color-gray-5: #c4beb0;
-  --sl-color-gray-6: #e3decf;
-  --sl-color-gray-7: #ede9df;
-  --sl-color-black: #f4f1ea;
+  --sl-color-white: #14161a;
+  --sl-color-gray-1: #23272c;
+  --sl-color-gray-2: #3a3f45;
+  --sl-color-gray-3: #575d64;
+  --sl-color-gray-4: #7a8088;
+  --sl-color-gray-5: #c9ced2;
+  --sl-color-gray-6: #e3e6e8;
+  --sl-color-gray-7: #eceeef;
+  --sl-color-black: #f2f4f5;
 
-  --sl-color-accent-low: #ffe3d6;
+  --sl-color-accent-low: #ffe6db;
   --sl-color-accent: #ff5a1f;
-  /* Link text: #FF5A1F is 2.8:1 on Paper, so text uses a darker orange (5.1:1). */
+  /* Link text: #FF5A1F is too light on Steel, so text uses a darker orange (5.2:1). */
   --sl-color-accent-high: #b93a0a;
-  --sl-color-text-invert: #16140f;
+  --sl-color-text-invert: #14161a;
 }
 
 h1,

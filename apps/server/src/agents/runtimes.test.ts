@@ -14,10 +14,11 @@ afterAll(() => t.close());
 
 test("get never creates a runtime; byRef caches one per agent; liveFields has defaults without one", async () => {
   const [row] =
-    await t.sql`select id, status from agents where id = (select id from principals where handle = 'dev')`;
+    await t.sql`select a.id, p.ref from agents a join principals p on p.id = a.id where p.handle = 'dev'`;
   const id = String(row?.id);
+  const ref = String(row?.ref);
   expect(await t.app.runtimes.get(id)).toBeUndefined();
-  expect(await t.app.runtimes.liveFields(id, { status: "hibernated" })).toEqual({
+  expect(await t.app.runtimes.liveFields(id, { ref, status: "hibernated" })).toEqual({
     status: "hibernated",
     turnOpen: false,
     restartPending: false,
@@ -27,8 +28,9 @@ test("get never creates a runtime; byRef caches one per agent; liveFields has de
     crons: [],
     cronZone: expect.any(String),
     stopCronsPending: false,
+    browser: null,
   });
-  expect((await t.app.runtimes.liveFields(id, { status: "errored" })).status).toBe("errored");
+  expect((await t.app.runtimes.liveFields(id, { ref, status: "errored" })).status).toBe("errored");
   await t.app.runtimes.refresh(id); // no-op without a runtime
   await t.app.runtimes.requestRestart(id); // likewise
   expect(await t.app.runtimes.get(id)).toBeUndefined();
@@ -64,30 +66,6 @@ test("the first GET /api/agents after boot carries runtimeDisabled for a local a
   }
   expect((await list())?.runtimeDisabled).toBeUndefined();
   expect(await t.app.runtimes.get(String(row?.id))).toBeUndefined(); // listing never loads one
-});
-
-test("an agent whose runtime isn't loaded keeps its registered browser in the live payload", async () => {
-  await t.seedAgent({ handle: "sharer" });
-  const { cookie } = await t.signUpUser({ handle: "watcher" });
-  const [row] =
-    await t.sql`select id from agents where id = (select id from principals where handle = 'sharer')`;
-  const id = String(row?.id);
-  await t.sql`update agents set viewport_kind = 'agent-browser', viewport_port = 35031, viewport_registered_at = now() where id = ${id}`;
-  const list = async () => {
-    const r = await t.app.inject({ method: "GET", url: "/api/agents", headers: { cookie } });
-    expect(r.statusCode).toBe(200);
-    return (
-      r.json() as { agents: { handle: string; viewport?: unknown; takeover?: unknown }[] }
-    ).agents.find((a) => a.handle === "sharer");
-  };
-  expect(await t.app.runtimes.get(id)).toBeUndefined();
-  const agent = await list();
-  expect(agent?.viewport).toEqual({ kind: "agent-browser" });
-  expect(agent?.takeover ?? null).toBeNull();
-  expect(JSON.stringify(agent)).not.toContain("35031");
-  await t.sql`update agents set viewport_kind = null, viewport_port = null, viewport_registered_at = null where id = ${id}`;
-  expect((await list())?.viewport).toBeUndefined();
-  expect(await t.app.runtimes.get(id)).toBeUndefined(); // listing never loads one
 });
 
 test("app.close stops running agents gracefully", async () => {
@@ -245,4 +223,24 @@ describe("backgroundOf", () => {
     expect(rt.live().status).toBe("waiting");
     expect(t.app.runtimes.backgroundOf({ id })).toBe("1 shell, 1 monitor");
   });
+});
+
+test("live.browser follows the Browser setting read from agent.yaml, loaded or not (browser spec §4.1)", async () => {
+  const on = await t.seedAgent({ handle: "web-on", yaml: { browser: { enabled: true } } });
+  const off = await t.seedAgent({ handle: "web-off", yaml: { browser: { enabled: false } } });
+  const unset = await t.seedAgent({ handle: "web-unset" });
+  const live = (a: { id: string; ref: string }, extra: { archivedAt?: Date } = {}) =>
+    t.app.runtimes.liveFields(a.id, { status: "hibernated", ref: a.ref, ...extra });
+  expect((await live(on)).browser).toEqual({ state: "sleeping" });
+  expect((await live(off)).browser).toBeNull();
+  expect((await live(unset)).browser).toBeNull();
+  expect((await live(on, { archivedAt: new Date() })).browser).toBeNull();
+  expect(await t.app.runtimes.get(on.id)).toBeUndefined();
+  // Loaded, a runtime that never started reads the setting at load: off is null, not sleeping.
+  expect((await runtimeOf(t.app, "web-off"))?.statusFrame().browser).toBeNull();
+  expect((await runtimeOf(t.app, "web-on"))?.statusFrame().browser).toEqual({ state: "sleeping" });
+  // The manager's off (the setting's last remove) reads sleeping while the setting is on.
+  await t.app.browsers.remove(on.id, "setting_off");
+  expect(t.app.browsers.state(on.id)).toBe("off");
+  expect((await runtimeOf(t.app, "web-on"))?.statusFrame().browser).toEqual({ state: "sleeping" });
 });

@@ -3,6 +3,7 @@ import { memo, type ReactNode, useId, useMemo } from "react";
 import { IssueIcon, sortIssues } from "@/components/code-editor/issue-list";
 import { CodeText } from "@/components/code-text";
 import { Button } from "@/components/ui/button";
+import { BrowserSection } from "./browser-section";
 import { EnvironmentSection } from "./environment-section";
 import { IdentitySection } from "./identity-section";
 import { KitsSection } from "./kits-section";
@@ -25,9 +26,10 @@ export type { ConfigFormProps, RawTarget } from "./scope";
  */
 export function ConfigFormShell({ children, ...props }: ConfigFormProps & { children: ReactNode }) {
   const { issues } = props.state;
+  const { profileFields } = props;
   const unmapped = useMemo(
-    () => sortIssues(issues.filter((i) => issueOwner(i) === null)),
-    [issues],
+    () => sortIssues(issues.filter((i) => issueOwner(i, profileFields) === null)),
+    [issues, profileFields],
   );
   return (
     <ConfigFormScope {...props}>
@@ -38,7 +40,8 @@ export function ConfigFormShell({ children, ...props }: ConfigFormProps & { chil
 }
 
 /**
- * An agent's Configuration form (spec §13.3, §13.3a): Identity, Run settings, Kits, its capability sections, then
+ * An agent's Configuration form (spec §13.3, §13.3a): Identity, Run settings, Kits, its capability sections, the
+ * Browser setting (humans only, browser spec §8.7), then
  * permissions, persona and spawning, over the one draft of its identity and config files (`useAgentConfigDraft`), shared
  * with the raw tabs. Every edit is a draft change. `avatarVersion`: the agent's own avatar.svg, which takes the colour's place.
  */
@@ -60,6 +63,7 @@ export function AgentConfigForm({
       <McpSection />
       <SkillsSection />
       <ProjectsSection />
+      <BrowserSection />
       <PermissionsSection harness={harness} />
       <PersonaSection />
       <SpawningSection />

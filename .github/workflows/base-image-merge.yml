@@ -3,19 +3,11 @@ name: Base image merge
 # Reusable: tags one target's two tested per-arch digests as a manifest list. It downloads only
 # that target's digest artifacts and requires exactly one digest per arch (amd64 and arm64):
 # anything else, including none at all, fails this merge closed before anything is tagged.
-# Outputs the manifest list's digest, which the browser build uses as its base.
+# Used by the base and browser images; outputs the manifest list's digest.
 on:
   workflow_call:
     inputs:
       target:
-        type: string
-        required: true
-      # Tag prefix: "" for base, "browser-" for browser.
-      prefix:
-        type: string
-        required: true
-      # The moving tag of main builds: latest for base, browser for the browser tag of base.
-      latest:
         type: string
         required: true
       # The image repository to tag. Its git tags are <name>-vX.Y.Z (base-v..., browser-v...),
@@ -94,10 +86,10 @@ jobs:
           images: ${{ env.IMAGE }}
           flavor: latest=false
           tags: |
-            type=raw,value=${{ inputs.latest }},enable=${{ github.ref == 'refs/heads/main' }}
-            type=sha,prefix=${{ inputs.prefix }}sha-,format=short,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-            type=match,prefix=${{ inputs.prefix }},pattern=${{ steps.name.outputs.name }}-v(\d+\.\d+\.\d+),group=1
-            type=match,prefix=${{ inputs.prefix }},pattern=${{ steps.name.outputs.name }}-v(\d+\.\d+)\.\d+,group=1
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-,format=short,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+            type=match,pattern=${{ steps.name.outputs.name }}-v(\d+\.\d+\.\d+),group=1
+            type=match,pattern=${{ steps.name.outputs.name }}-v(\d+\.\d+)\.\d+,group=1
 
       # The manifest list is read back from the first tag and must hold exactly the two tested
       # digests; its digest is this merge's output.

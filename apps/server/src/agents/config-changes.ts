@@ -3,6 +3,7 @@ import {
   type Actor,
   actorMention,
   BROWSER_TURNED_OFF,
+  BROWSER_TURNED_ON,
   type ConfigDoc,
   type ConfigSnapshot,
   capabilityChanges,
@@ -138,7 +139,6 @@ export class ConfigChanges {
         | "setNextImage"
         | "imageRef"
         | "startedOf"
-        | "clearViewport"
         | "browserChanged"
       >;
       bus: Pick<EventBus, "publishAll">;
@@ -349,13 +349,6 @@ export class ConfigChanges {
     if (before && !changes.length && !inherited.length)
       return { changes, restartChecked: false, done: Promise.resolve() };
     const work: Promise<unknown>[] = [];
-    // Viewport spec §3.3 (D11): a browser never survives a runtime switch, and a port registered under the old runtime
-    // (a Docker agent's, never checked against local agents') must not reach another agent's browser under the new one.
-    // Pushed, never awaited: a loaded runtime clears in its queue, and a start in progress there waits on the config
-    // lock this save holds. Until it lands, a local agent's port is refused by the relay only when another live local
-    // agent has registered it (the relay's D11 check, `ViewportStore.portHolder`).
-    if (before && before.doc.yaml.runtime !== after.doc.yaml.runtime)
-      work.push(runtimes.clearViewport(agent.id));
     const rt = await runtimes.get(agent.id);
     if (changes.length) {
       // Through the runtime when loaded, so it publishes in seq order; else straight to the store.
@@ -395,11 +388,14 @@ export class ConfigChanges {
         }),
       );
     // Browser spec §4.6, §9: with no process to restart, the setting turned off removes the container now, and a proxy
-    // change sleeps it now (owed until a person's hold clears, so a wake can't keep the old proxy). A deferred restart
-    // is the caller's: its own restart applies it (running this too would race it).
+    // change sleeps it now (owed until a person's hold clears, so a wake can't keep the old proxy). The setting turned
+    // on clears the `off` the last remove left (§4.1). A deferred restart is the caller's: its own restart applies it
+    // (running this too would race it).
     else if (
       !restartChecked &&
-      (changes.includes(BROWSER_TURNED_OFF) || changes.some(isBrowserProxyChange))
+      (changes.includes(BROWSER_TURNED_OFF) ||
+        changes.includes(BROWSER_TURNED_ON) ||
+        changes.some(isBrowserProxyChange))
     )
       work.push(
         runtimes.browserChanged(

@@ -18,12 +18,12 @@ import type { ProcessJournal } from "../runtime/local/journal.ts";
 import type { WakeReason } from "../supervisor/slots.ts";
 import { Supervisor } from "../supervisor/supervisor.ts";
 import type { HandoffPort } from "../viewports/handoffs.ts";
-import type { ViewportStore } from "../viewports/store.ts";
 import {
   AgentRuntime,
   type CleanupResult,
   type CleanupTarget,
   cronZoneOf,
+  liveBrowser,
   type RuntimeLog,
 } from "./agent-runtime.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
@@ -36,14 +36,15 @@ import type { PrepareStart } from "./start.ts";
 
 export interface RuntimesDeps {
   store: EventStore;
-  /** Archive and terminate clear an agent's viewport through it. */
-  viewports?: Pick<ViewportStore, "clear">;
   /** Viewport spec §6 (D38): each runtime reads its open handoff request at load, and resolves it. */
   handoffs?: HandoffPort;
   /** The built-in browser's hooks (browser spec §4), passed to every runtime. */
   browser?: BrowserPort;
-  /** The runtime of record (agent.yaml's `runtime`), read when a runtime loads and for the next start's checks. */
-  configs: Pick<AgentConfigStore, "runtimeOf">;
+  /**
+   * The runtime of record (agent.yaml's `runtime`), read when a runtime loads and for the next start's checks; and the
+   * Browser setting, read when a runtime loads and for an unloaded agent's `live.browser` (unknown without it).
+   */
+  configs: Pick<AgentConfigStore, "runtimeOf"> & Partial<Pick<AgentConfigStore, "browserOf">>;
   bus: EventBus;
   harnesses: HarnessRegistry;
   prepareStart: PrepareStart;
@@ -227,9 +228,11 @@ export class AgentRuntimes {
   private runtimeOf(row: AgentRecord): Promise<AgentRuntime> {
     let rt = this.inits.get(row.id);
     if (!rt) {
-      const pending: Promise<AgentRuntime> = this.d.configs
-        .runtimeOf(row.ref)
-        .then((recorded) => this.create(row, recorded))
+      const pending: Promise<AgentRuntime> = Promise.all([
+        this.d.configs.runtimeOf(row.ref),
+        this.browserOn(row.ref),
+      ])
+        .then(([recorded, browserOn]) => this.create(row, recorded, browserOn))
         .then((runtime) => {
           if (this.inits.get(row.id) === pending) this.loaded.set(row.id, runtime);
           return runtime;
@@ -244,13 +247,37 @@ export class AgentRuntimes {
     return rt;
   }
 
-  /** Constructs and initialises a runtime, with the runtime of record read at load (`RuntimeDeps.runtime`). */
-  private async create(row: AgentRecord, recorded: RuntimeOfRecord): Promise<AgentRuntime> {
+  /** An unloaded agent's `live.browser`: agent.yaml is read only when the state and the agent need it. */
+  private async unloadedBrowser(
+    agentId: string,
+    row: { ref: string; browserOn?: boolean; terminatedAt?: Date | null; archivedAt?: Date | null },
+  ): Promise<ReturnType<typeof liveBrowser>> {
+    const state = this.d.browser?.state?.(agentId);
+    const ended = Boolean(row.terminatedAt || row.archivedAt);
+    const on =
+      state === undefined || ended ? undefined : (row.browserOn ?? (await this.browserOn(row.ref)));
+    return liveBrowser(state, { ended, on });
+  }
+
+  /** The Browser setting (agent.yaml's `browser.enabled`); unknown without a config store that reads it. */
+  private async browserOn(ref: string): Promise<boolean | undefined> {
+    return this.d.configs.browserOf ? (await this.d.configs.browserOf(ref)).enabled : undefined;
+  }
+
+  /**
+   * Constructs and initialises a runtime, with the runtime of record and the Browser setting read at load
+   * (`RuntimeDeps.runtime`, `RuntimeDeps.browserOn`).
+   */
+  private async create(
+    row: AgentRecord,
+    recorded: RuntimeOfRecord,
+    browserOn: boolean | undefined,
+  ): Promise<AgentRuntime> {
     const runtime = new AgentRuntime({
       agent: row,
       runtime: recorded,
+      ...(browserOn !== undefined ? { browserOn } : {}),
       store: this.d.store,
-      ...(this.d.viewports ? { viewports: this.d.viewports } : {}),
       ...(this.d.handoffs ? { handoffs: this.d.handoffs } : {}),
       ...(this.d.browser ? { browser: this.d.browser } : {}),
       bus: this.d.bus,
@@ -499,10 +526,10 @@ export class AgentRuntimes {
   }
 
   /**
-   * Browser spec §4.6, §9: the Browser setting was turned off, or its proxy changed, while no process runs. The runtime,
-   * loaded if need be (an agent that never ran since boot may still have a stopped container), applies it at once in
-   * its `requestRestart` job, which reads `current` there: the setting off removes the container, a proxy change sleeps
-   * it (`config`).
+   * Browser spec §4.6, §9: the Browser setting was turned off or on, or its proxy changed, while no process runs. The
+   * runtime, loaded if need be (an agent that never ran since boot may still have a stopped container), applies it at
+   * once in its `requestRestart` job, which reads `current` there: the setting off removes the container, on clears the
+   * manager's `off`, a proxy change sleeps it (`config`).
    */
   async browserChanged(
     agentId: string,
@@ -513,18 +540,6 @@ export class AgentRuntimes {
       current,
       ...(proxyChanged ? { browserProxyChanged: true } : {}),
     });
-  }
-
-  /**
-   * Viewport spec §3.3 (D11): the agent's runtime of record changed, so its registered viewport is cleared: through the
-   * runtime when one exists (its status loses the viewport, which closes open views), else in the store. A runtime whose
-   * load began during that store write may have read the old columns, so it is told afterwards too.
-   */
-  async clearViewport(agentId: string): Promise<void> {
-    const rt = await this.get(agentId);
-    if (rt) return rt.clearViewportForMove();
-    await this.d.viewports?.clear(agentId);
-    await (await this.get(agentId))?.clearViewportForMove();
   }
 
   /**
@@ -592,6 +607,9 @@ export class AgentRuntimes {
   async liveFields(
     agentId: string,
     row: {
+      ref: string;
+      /** The Browser setting when the caller already read agent.yaml; else it's read here. */
+      browserOn?: boolean;
       status: string;
       lastError?: string | null;
       errorKind?: string | null;
@@ -599,7 +617,6 @@ export class AgentRuntimes {
       terminatedAt?: Date | null;
       archivedAt?: Date | null;
       runtimeJournal?: AgentRecord["runtimeJournal"];
-      viewportKind?: string | null;
     },
   ): Promise<LiveFields & { stuck?: true }> {
     const rt = await this.get(agentId);
@@ -623,11 +640,8 @@ export class AgentRuntimes {
       crons: [],
       cronZone: cronZoneOf(row.runtime === "docker" ? "docker" : "local"),
       stopCronsPending: false,
-      // The browser the agent shares outlives its runtime (a hibernate, a boot): its Browser view stays open. A takeover
-      // always has a loaded runtime, so an unloaded one has none.
-      ...(row.viewportKind === "agent-browser" && !row.terminatedAt && !row.archivedAt
-        ? { viewport: { kind: "agent-browser" as const } }
-        : {}),
+      // Browser spec §4.1: the manager's state, as a loaded runtime shows it, with the setting read from agent.yaml.
+      ...(await this.unloadedBrowser(agentId, row)),
       ...stuck,
     };
   }

@@ -167,7 +167,7 @@ export function AgentLayout({
         {/* The viewport socket lives here so a driver keeps the drive across Chat and Session. */}
         <Viewport.Provider
           agent={viewportAgent}
-          available={!terminated && agent?.viewport != null}
+          available={!terminated && agent?.browser != null}
           browserView={browserView}
         >
           <div className="flex h-svh min-h-0">

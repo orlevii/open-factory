@@ -7,7 +7,6 @@ import { loadConfig } from "../config.ts";
 import { fakeKitRefs, noKitSaves } from "../kits/testing/fake-kits.ts";
 import { ProfileIndex } from "../profiles/profile-index.ts";
 import { folderSource, hostOnlyLibrary } from "../test/library.ts";
-import { ViewportStore } from "../viewports/store.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
@@ -104,7 +103,6 @@ function world(
     log: silentLog,
     forward: noForward,
     configs: { runtimeOf: async () => "local" },
-    viewports: new ViewportStore(h.t.db, async () => "local"),
   });
   closers.push(() => runtimes.stopAll());
   const current = new Map<string, ConfigDoc>();
@@ -349,51 +347,6 @@ test("a save on an archived agent writes the event only; values never reach rows
   expect(await noticeLines(id)).toEqual([]);
   const all = await h.t.sql`select payload::text as p from session_events where agent_id = ${id}`;
   expect(JSON.stringify(all)).not.toContain(SECRET);
-});
-
-const viewportOf = async (id: string) =>
-  (
-    await h.t.sql<{ kind: string | null; port: number | null }[]>`
-      select viewport_kind as kind, viewport_port as port from agents where id = ${id}`
-  )[0];
-
-test("viewport spec §3.3 (D11): a runtime switch clears the viewport, loaded or not; a loaded one's status loses it", async () => {
-  const w = world(doc());
-  const or = { kind: "human" as const, ref: "k7x2m9qd", handle: "or" };
-  const [idle, loaded, kept] = [await agent(), await agent(), await agent()];
-  for (const id of [idle, loaded, kept])
-    await h.t.sql`update agents set viewport_kind = 'agent-browser', viewport_port = 9223,
-      viewport_registered_at = now() where id = ${id}`;
-  const rt = await w.runtimes.load(loaded);
-  expect(rt?.statusFrame()).toMatchObject({ viewport: { kind: "agent-browser" } });
-  const ref = rt?.statusFrame().agent;
-  const from = w.frames.length;
-
-  for (const id of [idle, loaded])
-    await w.changes.configSaved(
-      await rowOf(id),
-      or,
-      eff(doc({ runtime: "docker" })),
-      eff(doc({ runtime: "local" })),
-    );
-  await w.changes.configSaved(await rowOf(kept), or, eff(doc()), eff(doc({ model: "opus" })));
-
-  await expect.poll(() => viewportOf(idle)).toEqual({ kind: null, port: null });
-  await expect.poll(() => viewportOf(loaded)).toEqual({ kind: null, port: null });
-  expect(await viewportOf(kept)).toEqual({ kind: "agent-browser", port: 9223 });
-  await expect
-    .poll(() =>
-      w.frames
-        .slice(from)
-        .some(
-          (f) =>
-            (f as { type: string }).type === "agent_status" &&
-            (f as { agent: string }).agent === ref &&
-            !("viewport" in (f as object)),
-        ),
-    )
-    .toBe(true);
-  expect(rt?.statusFrame()).not.toHaveProperty("viewport");
 });
 
 const GH = (c: string) => `github:${c.repeat(40)}`;

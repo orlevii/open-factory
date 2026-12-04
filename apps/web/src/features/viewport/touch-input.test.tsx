@@ -59,6 +59,7 @@ function boxRect(width: number, height: number) {
 
 /** A live 1280x800 frame in a 640x400 box at the page's top-left: fit is 0.5, no letterbox. */
 async function live() {
+  serve({ type: "browser", state: "awake" });
   await act(async () => lastWs().serve(frameMessage(1)));
   const canvas = await screen.findByRole("img", { name: "Live view of Dev's browser" });
   await vi.waitFor(() => expect((canvas as HTMLCanvasElement).width).toBe(1280));
@@ -265,28 +266,29 @@ test("the Zoom and Keyboard toggles are in the strip only while driving on a tou
     you: "viewer",
   });
   expect(toggles()).toEqual([]);
-  serve({ type: "source", connected: true });
+  serve({ type: "browser", state: "awake" });
   drive();
   expect(toggles()).toEqual(["Zoom", "Keyboard"]);
 });
 
-test.each(["stopped", "hibernated"])(
-  "with the source %s a phone driver has no Zoom or Keyboard, and the keyboard goes down",
-  (reason) => {
+test.each(["sleeping", "unreachable", "starting"])(
+  "with the browser %s a phone driver has no Zoom or Keyboard, and the keyboard goes down",
+  (state) => {
     const toggles = () =>
       ["Zoom", "Keyboard"].filter((name) => within(strip()).queryByRole("button", { name }));
     setup({ touch: true });
-    serve({ type: "source", connected: true });
+    serve({ type: "browser", state: "awake" });
     drive();
     const field = screen.getByLabelText("Type in Dev's browser");
     act(() => field.focus());
     expect(field).toHaveFocus();
-    serve({ type: "source", connected: false, reason });
+    serve({ type: "browser", state });
     expect(toggles()).toEqual([]);
     expect(field).not.toHaveFocus();
-    // Hand back stays the primary action.
-    expect(within(strip()).getByRole("button", { name: "Hand back" })).toBeInTheDocument();
-    serve({ type: "source", connected: true });
+    // Hand back stays the primary action; while the browser starts it is the starting strip's Cancel.
+    const primary = state === "starting" ? "Cancel" : "Hand back";
+    expect(within(strip()).getByRole("button", { name: primary })).toBeInTheDocument();
+    serve({ type: "browser", state: "awake" });
     expect(toggles()).toEqual(["Zoom", "Keyboard"]);
   },
 );

@@ -15,10 +15,18 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatTime } from "@/features/session/format";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMedia } from "@/lib/breakpoints";
+import { ELAPSED_FROM_MS, minSec, useNow } from "./clock";
 import { handBackId, keysHintId } from "./desktop-input";
 import { KeyboardToggle } from "./keyboard-toggle";
+import { DelayedSpinner, useStartingText } from "./starting";
 import { useLiveTasks } from "./stop-confirm";
-import { agentName, onLocalClock, useViewport, type ViewportState } from "./viewport-context";
+import {
+  agentName,
+  isLive,
+  onLocalClock,
+  useViewport,
+  type ViewportState,
+} from "./viewport-context";
 import { ZoomToggle } from "./zoom-toggle";
 
 /** A takeover held at `pausing` by the agent's background tasks (designer's copy, spec §8.2): the
@@ -44,28 +52,8 @@ export const PAUSING_REASON: Record<NonNullable<ViewportState["pausingFor"]>, st
   tasks: `its ${PAUSING_FOR_TASKS}`,
 };
 
-/** Whole seconds as m:ss, for the pause's elapsed time and the idle countdown: "0:42", "1:05". */
-export function minSec(seconds: number): string {
-  const s = Math.max(0, seconds);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-/** The elapsed time of a pause shows from 10 s (design 4). */
-const ELAPSED_FROM_MS = 10_000;
 /** The idle countdown starts 60 s before the hand-back (design 8). */
 const COUNTDOWN_MS = 60_000;
-
-/** The clock, re-read every `every` ms while given (null: read once). */
-function useNow(every: number | null): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (every === null) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(id);
-  }, [every]);
-  return now;
-}
 
 /** Take over, held in its slot while someone else has the browser: focusable, `aria-disabled`, and the
  *  line saying why is its description. Pressing it does nothing; there is never a force option. */
@@ -128,55 +116,86 @@ function Primary({ children }: { children?: ReactNode }) {
   );
 }
 
-/** Watching: "Live" as a still 6px signal dot (never pulsing), and Take over. When the agent's live
- *  summary already lists background work, Take over opens the Stop confirm directly (`onStop`); the
- *  server's `background_work` refusal stays the guard. Right after a `stop_failed` (its notice still
- *  showing) it reads Stop and take over…: the stop can be tried again (designer). */
+/** Watching: the browser's state as a word ("Live" with a still 6px signal dot, never pulsing; else the
+ *  frame's state, browser spec §8.3), and Take over. Take over is pressable while the browser is awake,
+ *  sleeping (it starts it: P11), starting or unreachable; held while the socket hasn't heard, gave up, or
+ *  the setup can't run the browser. When the agent's live summary already lists background work, Take
+ *  over opens the Stop confirm directly (`onStop`); the server's `background_work` refusal stays the
+ *  guard. Right after a `stop_failed` (its notice still showing) it reads Stop and take over…: the stop
+ *  can be tried again (designer). */
 export function StripWatching({ onStop }: { onStop(): void }) {
   const { state, actions, meta } = useViewport();
   const tasks = useLiveTasks(meta.agent.ref);
-  const reason = useId();
+  const described = useId();
   const retry = tasks.length > 0 && state.notice?.kind === "stop_failed";
   const label = retry ? "Stop and take over…" : "Take over";
-  // No source, nothing to take over: the left side says so, mirroring the frame, and Take over is held.
-  if (state.source !== "live")
-    return (
-      <>
-        <Status>
-          <span className="text-muted-foreground">{NOT_LIVE[state.source]}</span>
-          <span id={reason} className="sr-only">
-            The browser isn't connected
-          </span>
-        </Status>
-        <Primary>
-          <Button aria-disabled="true" aria-describedby={reason}>
-            {label}
-          </Button>
-        </Primary>
-      </>
-    );
+  const why = takeOverNote(state);
   return (
     <>
       <Status>
-        <span className="inline-flex items-center gap-1.5">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-signal" />
-          Live
-        </span>
+        <WatchingWord />
+        {why && (
+          <span id={described} className="sr-only">
+            {why.text}
+          </span>
+        )}
       </Status>
       <Primary>
-        <Button onClick={() => (tasks.length > 0 ? onStop() : actions.takeOver())}>{label}</Button>
+        {why?.held ? (
+          <Button aria-disabled="true" aria-describedby={described}>
+            {label}
+          </Button>
+        ) : (
+          <Button
+            aria-describedby={why ? described : undefined}
+            onClick={() => (tasks.length > 0 ? onStop() : actions.takeOver())}
+          >
+            {label}
+          </Button>
+        )}
       </Primary>
     </>
   );
 }
 
-/** The watching strip's word while there is no source, as the frame says it. */
-const NOT_LIVE: Record<Exclude<ViewportState["source"], "live">, string> = {
+/** What describes Take over while watching: why it is held, or (sleeping) that it starts the browser. */
+function takeOverNote(state: ViewportState): { text: string; held: boolean } | null {
+  if (state.gaveUp) return { text: "The browser isn't connected", held: true };
+  switch (state.browser.state) {
+    case "connecting":
+    case "reconnecting":
+      return { text: "The browser isn't connected", held: true };
+    case "unsupported":
+      return { text: "Can't start the browser on this setup", held: true };
+    case "sleeping":
+      return { text: "Starts the browser", held: false };
+    default:
+      return null;
+  }
+}
+
+/** The watching strip's word: "Live" with the dot, else the browser's state as the frame says it. */
+function WatchingWord() {
+  const { state } = useViewport();
+  if (state.gaveUp) return <span className="text-muted-foreground">Not live</span>;
+  if (state.browser.state === "awake")
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-signal" />
+        Live
+      </span>
+    );
+  return <span className="text-muted-foreground">{NOT_LIVE[state.browser.state]}</span>;
+}
+
+/** The watching strip's muted word for a browser that isn't live. */
+const NOT_LIVE: Record<Exclude<ViewportState["browser"]["state"], "awake">, string> = {
+  unreachable: "Not live",
   connecting: "Connecting…",
   reconnecting: "Reconnecting…",
-  stopped: "Not live",
-  unreachable: "Not live",
-  hibernated: "Hibernated",
+  sleeping: "Sleeping",
+  starting: "Starting…",
+  unsupported: "Unavailable",
 };
 
 /** Someone else has the browser: Take over stays in its slot, held. The duration is settled (minutes,
@@ -227,6 +246,45 @@ export function StripOtherPausing({
         </Lead>
       </Status>
       <Primary>{!tasks && !stopping && <HeldTakeOver reason={id} />}</Primary>
+    </>
+  );
+}
+
+/** Someone else's Take over is starting the browser (browser spec §8.3): their avatar, "<name> is taking
+ *  over · starting the browser", and Take over held in its slot. */
+export function StripOtherStarting({ driver }: { driver: NonNullable<ViewportState["driver"]> }) {
+  const id = useId();
+  return (
+    <>
+      <Status>
+        <Lead glyph={<HumanAvatar name={driver.name} />} wide>
+          <span id={id}>{`${driver.name} is taking over · starting the browser`}</span>
+        </Lead>
+      </Status>
+      <Primary>
+        <HeldTakeOver reason={id} />
+      </Primary>
+    </>
+  );
+}
+
+/** This window's Take over is starting the browser (browser spec §8.3, P11), in the pausing state's slot:
+ *  "Starting the browser…" (or the image's download) with its elapsed time, and Cancel, which hands back
+ *  (→ `cancelled`): a start held by an image pull must never trap the person. */
+export function StripStarting({ since, onCancel }: { since?: string; onCancel(): void }) {
+  const { words, time } = useStartingText(since);
+  return (
+    <>
+      <Status>
+        <Lead glyph={<DelayedSpinner className="size-3" />}>
+          <span>{`${words}${time}`}</span>
+        </Lead>
+      </Status>
+      <Primary>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </Primary>
     </>
   );
 }
@@ -314,7 +372,7 @@ export function StripDriving({
   const touch = useMedia("(pointer: coarse)");
   const countdown = useIdleCountdown(state.idleAt && onLocalClock(state.idleAt, state.skew));
   const watchers = state.viewers.count > 0;
-  const live = state.source === "live";
+  const live = isLive(state);
   return (
     <>
       <Status>

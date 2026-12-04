@@ -13,6 +13,12 @@ test("issue paths map to their field, with the item for a list row", () => {
     item: "github.env.TOKEN",
   });
   expect(fieldForPath("mcp.mcpServers.ctx.io.url")).toEqual({ field: "mcp", item: "ctx.io.url" });
+  // The Browser setting's fields (browser spec §8.7): four segments deep for the proxy's.
+  expect(fieldForPath("yaml.browser.enabled")).toEqual({ field: "browserEnabled" });
+  expect(fieldForPath("yaml.browser.proxy.server")).toEqual({ field: "proxyServer" });
+  expect(fieldForPath("yaml.browser.proxy.username")).toEqual({ field: "proxyUsername" });
+  expect(fieldForPath("yaml.browser.proxy.password")).toEqual({ field: "proxyPassword" });
+  expect(fieldForPath("yaml.browser.proxy")).toBeNull();
 });
 
 test("a path no field owns maps to nothing", () => {

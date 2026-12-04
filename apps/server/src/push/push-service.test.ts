@@ -19,7 +19,7 @@ beforeEach(async () => {
   taskMade = false;
   sender = new FakePushSender();
   h = await makeTestApp({ pushSender: sender });
-  await h.seedAgent({ handle: "ada" });
+  await h.seedAgent({ handle: "ada", yaml: { browser: { enabled: true } } }); // its handoffs need the setting
   await h.seedAgent({ handle: "bob" });
   const me = await signUp(h.app, { handle: "or" });
   or = { cookie: me.cookie, id: me.user.id };
@@ -223,7 +223,6 @@ describe("an item burst", () => {
   test("a handoff request pushes '<agent> needs you at its browser' with no reason text", async () => {
     await subscribe(or.id, EP);
     const id = await idOf("ada");
-    await h.sql`update agents set viewport_kind = 'agent-browser', viewport_port = 35031, viewport_registered_at = now() where id = ${id}`;
     const reason = "SECRET-REASON-5521 log in";
     const url = `http://127.0.0.1:${h.app.agentListener.port}`;
     const token = h.app.agentTokens.mint(id).token;

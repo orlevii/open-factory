@@ -5,7 +5,6 @@ import { sendAs } from "../../agents/testing/runtime-harness.ts";
 import { TaskStore } from "../../tasks/task-store.ts";
 import { makeTestApp, runtimeOf, signUp } from "../../test/helpers.ts";
 import { HandoffService } from "../../viewports/handoffs.ts";
-import { ViewportStore } from "../../viewports/store.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 // Viewport spec §6: request_handoff(to?, reason), the handoff_requests row and its Inbox item.
@@ -22,8 +21,7 @@ const RESULT = (name: string) =>
   `Requested: ${name} got an Inbox item. End your turn now. A human will take over your browser; you'll be woken with their hand-back note. Don't use the browser until then.`;
 const NO_HUMAN =
   "There's no person up your reporting line to ask. Name one with `to`; list_peers lists them.";
-const REGISTER_FIRST =
-  "Register your browser first: run `agent-browser stream status --json` and call register_viewport with its port";
+const BROWSER_OFF = "Turn on the Browser setting first: a human can do it in your settings.";
 
 async function setup(o: { warmWindowMinutes?: number } = {}) {
   driver = new FakeDriver();
@@ -35,17 +33,15 @@ async function setup(o: { warmWindowMinutes?: number } = {}) {
   or = await signUp(h.app, { handle: "or", name: "Or Levi" });
   sam = await signUp(h.app, { handle: "sam", name: "Sam" });
   for (const [handle, yaml] of [
-    ["a", undefined],
+    ["a", { browser: { enabled: true } }],
     ["lead", undefined],
     ["top", undefined],
-    ["box", { runtime: "docker" }],
+    ["box", { runtime: "docker", browser: { enabled: true } }],
   ] as const) {
     ids[handle] = (await h.seedAgent({ handle, ...(yaml ? { yaml } : {}) })).id;
     tok[handle] = h.app.agentTokens.mint(ids[handle] as string).token;
   }
-  // a shares a browser (register_viewport's columns); so does box, from before it moved to Docker.
-  for (const who of ["a", "box"])
-    await h.sql`update agents set viewport_kind = 'agent-browser', viewport_port = 35031, viewport_registered_at = now() where id = ${ids[who] as string}`;
+  // a and box (a Docker agent) have the Browser setting on (browser spec §11, P5).
 }
 beforeEach(() => setup());
 afterEach(async () => {
@@ -149,7 +145,7 @@ test("a human up the line who has no user row is the same no_human tool error", 
     db: h.db,
     store: h.app.store,
     bus: h.app.bus,
-    viewports: { get: async () => ({}) as never },
+    browserOn: async () => true,
     tasks: { firstHumanUp: async () => "00000000-0000-0000-0000-000000000000" },
     runtimes: () => h.app.runtimes,
   });
@@ -186,13 +182,15 @@ test.each([
   expect(await handoffEvents()).toEqual([]);
 });
 
-test("no viewport is a tool error telling the agent to register first", async () => {
-  await h.sql`update agents set viewport_kind = null, viewport_port = null, viewport_registered_at = null where id = ${ids.a as string}`;
-  expect(await ask({ to: "@sam", reason: "Log in to X" })).toEqual({
+test("request_handoff with the Browser setting off is refused with 'Turn on the Browser setting first: a human can do it in your settings.'", async () => {
+  expect(await ask({ to: "@sam", reason: "Log in to X" }, "lead")).toEqual({
     err: true,
-    text: REGISTER_FIRST,
+    text: BROWSER_OFF,
   });
-  expect(await requests()).toEqual([]);
+  expect(
+    await h.sql`select id from handoff_requests where agent_id = ${ids.lead as string}`,
+  ).toEqual([]);
+  expect(await itemsOf(sam.user.id)).toEqual([]);
 });
 
 test("a Docker agent with a browser asks like a local one", async () => {
@@ -203,19 +201,22 @@ test("a Docker agent with a browser asks like a local one", async () => {
   ).toEqual([{ user_id: sam.user.id, reason: "Log in to X" }]);
 });
 
-test("an agent the factory doesn't know is told to register first, and nothing is written", async () => {
+test("an agent the factory doesn't know is told to turn the setting on, and nothing is written", async () => {
   const svc = new HandoffService({
     db: h.db,
     store: h.app.store,
     bus: h.app.bus,
-    viewports: new ViewportStore(h.db, (ref) => h.app.configStore.runtimeOf(ref)),
+    browserOn: async (id) => {
+      const a = await h.app.store.agentById(id);
+      return a ? (await h.app.configStore.browserOf(a.ref)).enabled : false;
+    },
     tasks: new TaskStore({ db: h.db, clock: () => new Date() }),
     runtimes: () => h.app.runtimes,
   });
   const unknown = "00000000-0000-0000-0000-000000000000";
   await expect(svc.request(unknown, { to: "@sam", reason: "2FA code" })).rejects.toMatchObject({
-    code: "no_viewport",
-    message: REGISTER_FIRST,
+    code: "browser_off",
+    message: BROWSER_OFF,
   });
   expect(await h.sql`select id from handoff_requests where agent_id = ${unknown}`).toEqual([]);
 });
@@ -441,9 +442,7 @@ test("an archive queued behind a request leaves no open request on the runtime",
     db: h.db,
     store: h.app.store,
     bus: h.app.bus,
-    viewports: {
-      get: async () => ({ kind: "agent-browser", port: 35031 }),
-    },
+    browserOn: async () => true,
     tasks: new TaskStore({ db: h.db, clock: () => new Date() }),
     runtimes: () => ({
       load: async () => ({ recordHandoff: record }) as unknown as AgentRuntime,

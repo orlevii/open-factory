@@ -24,6 +24,8 @@ export const FORM_OWNED_KEYS = [
   "runtime",
   "image",
   "permission_mode",
+  // The Browser setting (browser spec §8.7): the profile editor's Configuration tab has its section.
+  "browser",
 ] as const;
 
 /**

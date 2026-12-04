@@ -3,7 +3,7 @@ import { KeyboardIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { createInputQueue } from "./desktop-input";
-import { agentName, useViewport } from "./viewport-context";
+import { agentName, isLive, useViewport } from "./viewport-context";
 
 /**
  * The phone keyboard (spec §8.3, design 14). A phone has no key events worth the name: the keyboard
@@ -174,7 +174,7 @@ export function KeyboardToggle() {
   const { state, meta } = useViewport();
   const { keyboardRef } = meta;
   const driving = state.you === "driver" && state.phase === "driving";
-  const live = state.source === "live";
+  const live = isLive(state);
   const [up, setUp] = useState(false);
   useEffect(() => {
     const field = keyboardRef.current;

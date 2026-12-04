@@ -319,11 +319,6 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("restart_applied"), cause: z.literal("credential") }),
   z.object({ type: z.literal("mcp_unavailable"), status: z.string() }),
   z.object({ type: z.literal("interrupt_unconfirmed") }),
-  // The port stays server-side (agents.viewport_port): no client ever sees it (viewport spec §3.1, §7).
-  z.object({
-    type: z.literal("viewport_registered"),
-    kind: z.literal("agent-browser"),
-  }),
   // Viewport spec §6.1: `to` is the human's `<@ref>`; `reason` is the agent's own text, shown as plain text only.
   z.object({
     type: z.literal("handoff_requested"),

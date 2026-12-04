@@ -98,6 +98,7 @@ test("PROXY_PASSWORD_REFUSED", () => {
 describe("normalizeBrowserUrl", () => {
   test.each([
     [" example.com ", "https://example.com/"],
+    ["example.com/a b?q=1 2", "https://example.com/a%20b?q=1%202"],
     ["http://a.b/c", "http://a.b/c"],
   ])("%j -> %s", (input, url) => {
     expect(normalizeBrowserUrl(input)).toEqual({ ok: true, url });
@@ -111,6 +112,10 @@ describe("normalizeBrowserUrl", () => {
     "about:blank",
     "view-source:https://a",
     "cats near me",
+    "https://cats near me",
+    "a b.com/path",
+    "http://a%20b.com",
+    "cats%20near",
   ])("refuses %j", (input) => {
     expect(normalizeBrowserUrl(input)).toEqual({ ok: false });
   });

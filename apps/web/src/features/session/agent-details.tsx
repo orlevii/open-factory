@@ -1,6 +1,7 @@
 import {
   type AgentSummary,
   type AgentsUsage,
+  type BrowserState,
   CREDENTIAL_CHANGED,
   summarizeChanges,
   type UserAdminItem,
@@ -38,6 +39,7 @@ import { agentsUsageQuery } from "@/features/usage/api";
 import { formatCostTotal } from "@/features/usage/format";
 import { MOBILE, useMedia, WIDE, XWIDE } from "@/lib/breakpoints";
 import { usePref } from "@/lib/prefs";
+import { useViewerIsHuman } from "@/lib/session";
 import { useShortcut } from "@/lib/shortcuts";
 import { isTerminated } from "../agents/is-terminated";
 import { LocalFullAccessBadge, useLocalRiskLabel } from "../agents/local-risk";
@@ -548,6 +550,47 @@ function ImageRef({ reference }: { reference: string }) {
   );
 }
 
+/** The browser's state as Agent details words it (browser spec §8.3, design N1): text only, no dot, no orange. */
+const BROWSER_WORD: Record<BrowserState, string> = {
+  awake: "Awake",
+  sleeping: "Sleeping",
+  starting: "Starting…",
+  unreachable: "Can't reach",
+  unsupported: "Unavailable",
+};
+
+/**
+ * The Browser row (browser spec §8.3, P8): while the setting is on, the state links to the Browser view; "Off" links
+ * to the configuration's Browser section for a human viewer (plain text for an agent). Not in the header (P8).
+ */
+function BrowserRow({ agent }: { agent: AgentSummary }) {
+  const human = useViewerIsHuman();
+  return (
+    <>
+      <dt className="text-muted-foreground">Browser</dt>
+      <dd className="min-w-0">
+        {agent.browser ? (
+          <Link to="/agents/$ref/browser" params={{ ref: agent.ref }} className={LINK_CLASS}>
+            {BROWSER_WORD[agent.browser.state]}
+          </Link>
+        ) : !human ? (
+          // The setting is for humans (browser spec §8.7): an agent viewer gets no way to it.
+          "Off"
+        ) : (
+          <Link
+            to="/agents/$ref/config"
+            params={{ ref: agent.ref }}
+            search={{ section: "browser" }}
+            className={LINK_CLASS}
+          >
+            Off
+          </Link>
+        )}
+      </dd>
+    </>
+  );
+}
+
 function Runtime({ agent }: { agent: AgentSummary }) {
   const riskLabel = useLocalRiskLabel(agent.harness, agent.runtime);
   // The restart that is pending applies these lines ("model: sonnet → opus"); a row says so only for its own.
@@ -621,6 +664,7 @@ function Runtime({ agent }: { agent: AgentSummary }) {
             </dd>
           </>
         )}
+        {!isTerminated(agent) && <BrowserRow agent={agent} />}
         {agent.manageOrg && (
           <>
             <dt className="text-muted-foreground">Manages the org</dt>

@@ -282,8 +282,6 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
           take over the browser{e.tookOver ? "" : "; the takeover didn't go ahead"}
         </>
       );
-    case "viewport_registered":
-      return "Shared its browser";
     case "handoff_requested":
       // The reason is the agent's own text: plain, bidi-isolated, controls as tokens, never markdown (viewport spec §7).
       return (
@@ -308,12 +306,6 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
     }
   }
 }
-
-/** Repeats merged into one quiet row (a re-registered browser): "· 3 times · last 19:32". */
-const repeats = (row: Extract<Row, { kind: "quiet" }>) =>
-  row.count !== undefined && row.lastAt !== undefined ? (
-    <span className="tabular-nums">{` · ${row.count} times · last ${formatLastAt(new Date(row.lastAt), new Date())}`}</span>
-  ) : null;
 
 /** Expandable detail for quiet lines that carry one (exit code and stderr tail, the raw auto-compact
  *  error). */
@@ -706,7 +698,6 @@ export function TimelineRow(props: TimelineRowProps) {
       return (
         <QuietLine rowProps={rp} icon={quietIcon(row.event)} detail={quietDetail(row.event)}>
           {quietText(row.event, interruptedEnds.has(row.seq))}
-          {repeats(row)}
         </QuietLine>
       );
   }

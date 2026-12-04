@@ -213,18 +213,22 @@ test("a runtime whose load began during the store write adopts the row", async (
 test("restartChanges: the runtime's while pending; empty for an agent with no runtime", async () => {
   const w = world();
   const id = await agent();
-  expect((await w.runtimes.liveFields(id, { status: "hibernated" })).restartChanges).toEqual([]);
+  expect(
+    (await w.runtimes.liveFields(id, { ref: id, status: "hibernated" })).restartChanges,
+  ).toEqual([]);
   await w.send(id, "hi");
   w.driver.last.emit(...ev.fullTurn("sess-1"), ev.turn());
   const rt = await w.runtimes.get(id);
   await rt?.settled();
   await w.runtimes.requestRestart(id, { changes: ["model: sonnet → opus"] });
-  expect((await w.runtimes.liveFields(id, { status: "running" })).restartChanges).toEqual([
+  expect((await w.runtimes.liveFields(id, { ref: id, status: "running" })).restartChanges).toEqual([
     "model: sonnet → opus",
   ]);
   w.driver.last.emit(ev.usage(), ev.end());
   await rt?.settled();
-  expect((await w.runtimes.liveFields(id, { status: "hibernated" })).restartChanges).toEqual([]);
+  expect(
+    (await w.runtimes.liveFields(id, { ref: id, status: "hibernated" })).restartChanges,
+  ).toEqual([]);
 });
 
 test("refOf reads nextImage: set at load, refreshed by setNextImage, undefined for a config invalid at load", async () => {

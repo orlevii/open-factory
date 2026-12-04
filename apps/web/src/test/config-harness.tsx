@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { stringify } from "yaml";
+import type { ConfigField } from "@/features/config/fields";
 import type { IdentityDraft } from "@/features/config/identity";
 import { ConfigFormScope, type RawTarget } from "@/features/config/scope";
 import type { ConfigDraft } from "@/features/config/use-config-draft";
@@ -146,6 +147,7 @@ export function ScopeHarness({
   onShowRaw,
   identity,
   scopeRef,
+  profileFields,
   children,
   ...props
 }: HarnessProps & {
@@ -156,6 +158,8 @@ export function ScopeHarness({
   identity?: IdentityDraft;
   /** The profile or kit a form edits; absent for an agent. */
   scopeRef?: { kind: "profile" | "kit"; name: string };
+  /** The fields a profile's form owns profile.yaml issues for. */
+  profileFields?: ReadonlySet<ConfigField>;
   children: ReactNode;
 }) {
   return (
@@ -168,6 +172,7 @@ export function ScopeHarness({
           onShowRaw={onShowRaw}
           identity={identity}
           scopeRef={scopeRef}
+          profileFields={profileFields}
         >
           {children}
         </ConfigFormScope>

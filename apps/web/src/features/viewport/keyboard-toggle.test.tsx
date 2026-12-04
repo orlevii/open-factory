@@ -38,7 +38,7 @@ const serve = (m: unknown) => act(() => lastWs().serve(m));
 const control = (o: object) => serve({ type: "control", viewers: { count: 0, names: [] }, ...o });
 /** Driving a live browser (the Keyboard toggle is there only while one is). */
 const drive = () => {
-  serve({ type: "source", connected: true });
+  serve({ type: "browser", state: "awake" });
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
 };
 const watch = () => control({ phase: "watching", driver: null, you: "viewer" });

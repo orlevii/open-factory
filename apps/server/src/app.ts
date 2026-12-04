@@ -54,7 +54,6 @@ import { createFactoryMcp } from "./mcp/server.ts";
 import { AgentTokens } from "./mcp/tokens.ts";
 import { listPeersTool } from "./mcp/tools/list-peers.ts";
 import { type OrgToolDeps, orgTools } from "./mcp/tools/org-tools.ts";
-import { registerViewportTool } from "./mcp/tools/register-viewport.ts";
 import { requestHandoffTool } from "./mcp/tools/request-handoff.ts";
 import { restartAgentTool } from "./mcp/tools/restart-agent.ts";
 import { scheduleTools } from "./mcp/tools/schedule-tools.ts";
@@ -127,7 +126,6 @@ import { UserAdminService } from "./users/user-admin.ts";
 import { FACTORY_VERSION } from "./version.ts";
 import { HandoffService } from "./viewports/handoffs.ts";
 import { viewportRoutes } from "./viewports/route.ts";
-import { ViewportStore } from "./viewports/store.ts";
 import { KeyedMutex } from "./workspace/lock.ts";
 import { dockerSocketPaths } from "./workspace/mounts.ts";
 import { agentWorkdir } from "./workspace/paths.ts";
@@ -140,6 +138,8 @@ declare module "fastify" {
     db: Db;
     config: Config;
     runtimes: AgentRuntimes;
+    /** Every agent's built-in browser (browser spec §4.1). */
+    browsers: BrowserManager;
     bus: EventBus;
     presence: Presence;
     push: PushService;
@@ -224,8 +224,6 @@ export interface AppDeps {
   passwordHasher?: PasswordHasher;
   /** Delivers Web Push messages; the real `web-push` sender unless a test injects a fake. */
   pushSender?: PushSender;
-  /** How long a viewport upstream has to send `status` (viewport spec §4.1); 5 s unless a test shortens it. */
-  viewportStatusTimeoutMs?: number;
 }
 
 export function loggerOptions(config: Config) {
@@ -344,6 +342,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     kits,
     log: app.log,
     harnesses,
+    secretValue: (key) => secretValue(deps.db, vault, key),
   });
   const resolver = new ConfigResolver({
     configs: configStore,
@@ -374,14 +373,18 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     browserSupported: () =>
       browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
   });
-  const viewports = new ViewportStore(deps.db, (ref) => configStore.runtimeOf(ref));
+  // Browser spec §9: an agent's Browser setting as written in its agent.yaml (false for an agent the factory doesn't know).
+  const browserOn = async (id: string) => {
+    const a = await store.agentById(id);
+    return a ? (await configStore.browserOf(a.ref)).enabled : false;
+  };
   const taskStore = new TaskStore({ db: deps.db, clock: () => store.clock() });
   // Viewport spec §6: the runtimes read and resolve each agent's open request through it (built lazily, after them).
   const handoffs = new HandoffService({
     db: deps.db,
     store,
     bus,
-    viewports,
+    browserOn,
     tasks: taskStore,
     runtimes: () => runtimes,
   });
@@ -421,7 +424,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   const runtimes = new AgentRuntimes({
     store,
-    viewports,
     handoffs,
     browser: browsers,
     configs: configStore,
@@ -444,6 +446,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     ...(Object.values(deps.harnesses ?? {}).some((o) => o?.driver) ? {} : { journal }),
     harnesses,
   });
+  // Browser spec §4.1: `live.browser` follows the manager's state on the agent's status frame.
+  browsers.onChange((id) => runtimes.byId(id)?.publishStatus());
   settings.onChange((prev, next) => {
     if (
       prev.warmWindowMinutes !== next.warmWindowMinutes ||
@@ -546,6 +550,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
     harnesses,
     secretValue: (key) => secretValue(deps.db, vault, key),
+    browserSupport: () =>
+      browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
   });
   app.decorate("configs", configs);
   app.decorate("configStore", configStore);
@@ -655,6 +661,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("push", push);
   push.start();
   app.decorate("runtimes", runtimes);
+  app.decorate("browsers", browsers);
   app.decorate("neighborhood", neighborhood);
   app.decorate("router", router);
   app.decorate("agentTokens", tokens);
@@ -811,11 +818,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(async (sockets) => {
     await sockets.register(websocket, { options: { maxPayload: MAX_FRAME_BYTES } });
     await sockets.register(wsRoutes);
-    await sockets.register(viewportRoutes, {
-      viewports,
-      docker,
-      ...(deps.viewportStatusTimeoutMs ? { statusTimeoutMs: deps.viewportStatusTimeoutMs } : {}),
-    });
+    await sockets.register(viewportRoutes, { browsers });
   });
   await app.register(agentsRoutes, { harnesses });
   await app.register(credentialsRoutes);
@@ -849,7 +852,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       docker,
       tokens,
       store,
-      viewports,
       handoffs,
       router,
       neighborhood,
@@ -873,10 +875,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         bus,
       },
       browsers,
-      browserOn: async (id) => {
-        const a = await store.agentById(id);
-        return a ? (await configStore.browserOf(a.ref)).enabled : false;
-      },
+      browserOn,
       log: app.log,
     });
   } catch (err) {
@@ -906,10 +905,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
               if (!a) return "unknown";
               return a.archivedAt || a.terminatedAt ? "ended" : "live";
             },
-            browserOn: async (id) => {
-              const a = await store.agentById(id);
-              return a ? (await configStore.browserOf(a.ref)).enabled : false;
-            },
+            browserOn,
             requestOpen: async (id) => (await handoffs.open(id)) !== undefined,
           },
           log: app.log,
@@ -954,7 +950,6 @@ async function listenForAgents(
     docker: ReturnType<typeof dockerodeClient>;
     tokens: AgentTokens;
     store: EventStore;
-    viewports: ViewportStore;
     handoffs: HandoffService;
     router: Router;
     neighborhood: Neighborhood;
@@ -1032,11 +1027,6 @@ async function listenForAgents(
               }),
             ]
           : []),
-        registerViewportTool({
-          caller,
-          viewports: d.viewports,
-          runtimes: d.runtimes,
-        }),
         requestHandoffTool({ caller, handoffs: d.handoffs }),
         listPeersTool({
           neighborhood: d.neighborhood,

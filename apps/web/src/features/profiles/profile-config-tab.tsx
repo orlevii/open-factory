@@ -13,12 +13,14 @@ import { SaveBar } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { BrowserSection } from "@/features/config/browser-section";
 import {
   type ConfigFormProps,
   ConfigFormShell,
   type RawTarget,
 } from "@/features/config/config-form";
 import { EnvironmentSection } from "@/features/config/environment-section";
+import type { ConfigField } from "@/features/config/fields";
 import { KitsSection } from "@/features/config/kits-section";
 import { McpSection } from "@/features/config/mcp-section";
 import {
@@ -68,10 +70,20 @@ export const PROFILE_IDENTITY_COPY = {
   description: "Description",
 } as const;
 
+/** The profile.yaml fields the profile form renders that own their issues (the Browser setting); the rest of its
+ *  profile.yaml issues (credential, projects, spawning, unknown keys) show in the issues block. */
+const PROFILE_FIELDS: ReadonlySet<ConfigField> = new Set([
+  "browserEnabled",
+  "proxyServer",
+  "proxyUsername",
+  "proxyPassword",
+]);
+
 /**
  * A profile's Configuration form (spec §13.5): the same sections as an agent's Configure in profile mode, under the
  * profile's identity. Run settings read "Claude Code default" for an unset model and effort; there's no credential, projects, persona
- * (AGENTS.md is its own tab) or spawning. The profile's own `skills/` folders are its bundled skills.
+ * (AGENTS.md is its own tab) or spawning. The profile's own `skills/` folders are its bundled skills, and its Browser
+ * setting is copied into each agent made from it.
  */
 export function ProfileConfigForm({
   name,
@@ -79,13 +91,14 @@ export function ProfileConfigForm({
   ...props
 }: ConfigFormProps & { name: string; harness: HarnessId | null }) {
   return (
-    <ConfigFormShell {...props} scopeRef={{ kind: "profile", name }}>
+    <ConfigFormShell {...props} scopeRef={{ kind: "profile", name }} profileFields={PROFILE_FIELDS}>
       <IdentitySection name={name} />
       <ProfileRunSettingsSection />
       <KitsSection />
       <EnvironmentSection />
       <McpSection />
       <SkillsSection />
+      <BrowserSection />
       <PermissionsSection harness={harness} />
     </ConfigFormShell>
   );

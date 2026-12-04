@@ -233,3 +233,61 @@ describe("secrets: ENV: key assignments on profile writes", () => {
     expect(h.read("uses", "profile.yaml")).toContain("GH_TOKEN: github-token");
   });
 });
+
+describe("the browser proxy password on a profile's form save (browser spec §8.7)", () => {
+  const me = human as Extract<Actor, { kind: "human" }>;
+  beforeAll(async () => {
+    for (const key of ["proxy-ok", "proxy-at"])
+      await h.db
+        .insert(schema.secrets)
+        .values({ id: randomUUID(), key, displayName: key, valueEnc: Buffer.from("x") });
+    h.secretValues.set("proxy-ok", "s3:cr#t");
+    h.secretValues.set("proxy-at", "has@sign");
+  });
+  const browser = (password: string) => ({
+    enabled: true,
+    proxy: { server: "socks5://p.example.com:1080", username: "alice", password },
+  });
+  const formSave = async (name: string, b: unknown) => {
+    const cfg = await h.idx.readConfig(name);
+    if (!cfg.doc) throw new Error(`${name} should be valid`);
+    return h.idx.writeConfig(
+      name,
+      { ...cfg.doc, yaml: { ...cfg.doc.yaml, browser: b } },
+      cfg.hashes,
+      me,
+    );
+  };
+
+  test("a secret whose value has @ is refused on the password field, and nothing is written", async () => {
+    h.write("px", { "profile.yaml": "description: P.\nharness: claude\nruntime: docker\n" });
+    await h.idx.scan();
+    const before = h.read("px", "profile.yaml");
+    const e = await formSave("px", browser("proxy-at")).then(
+      () => undefined,
+      (x: unknown) => x as { status: number; extra: unknown },
+    );
+    expect(e).toMatchObject({
+      status: 400,
+      extra: {
+        issues: [
+          {
+            severity: "error",
+            file: "profile.yaml",
+            path: "profile.browser.proxy.password",
+            message: "This secret has @, quotes or spaces",
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(e)).not.toContain("has@sign");
+    expect(h.read("px", "profile.yaml")).toBe(before);
+  });
+
+  test("a fine value saves", async () => {
+    h.write("py", { "profile.yaml": "description: P.\nharness: claude\nruntime: docker\n" });
+    await h.idx.scan();
+    await formSave("py", browser("proxy-ok"));
+    expect(h.read("py", "profile.yaml")).toContain("password: proxy-ok");
+  });
+});

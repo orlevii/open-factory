@@ -57,8 +57,6 @@ export interface TestAppOptions {
   factorySettings?: Partial<FactorySettingsValues>;
   /** Stands in for the Web Push service; a recording `FakePushSender` answering 201 when absent. */
   pushSender?: AppDeps["pushSender"];
-  /** How long a viewport upstream has to send `status`; 5 s when absent. */
-  viewportStatusTimeoutMs?: AppDeps["viewportStatusTimeoutMs"];
 }
 
 /**
@@ -125,7 +123,6 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
       ...(o.codexReadAuth ? { codexReadAuth: o.codexReadAuth } : {}),
       ...(o.clock ? { clock: o.clock } : {}),
       ...(o.schedulerTimers ? { schedulerTimers: o.schedulerTimers } : {}),
-      ...(o.viewportStatusTimeoutMs ? { viewportStatusTimeoutMs: o.viewportStatusTimeoutMs } : {}),
     });
     appDbs.set(app, db);
     return { app, config, db, sql, closeDb };

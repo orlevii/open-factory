@@ -55,6 +55,17 @@ test("page: newest, before, around, missing around", async () => {
   expect(await store.page("a1", { around: 999, limit: 5 })).toBeNull();
 });
 
+test("a stored row of a type the factory no longer writes is left out of pages and catch-up (browser spec §14)", async () => {
+  await insertAgent(t.sql, { id: "old1", handle: "old" });
+  await store.append("old1", null, { type: "turn_started" });
+  // An event type removed since (no data migration: the row stays): no render, and no failure for the rest.
+  await t.sql`insert into session_events (agent_id, seq, turn_id, type, payload)
+    values ('old1', 2, null, 'removed_kind', '{"kind":"x"}'::jsonb)`;
+  await store.append("old1", null, { type: "turn_started" });
+  expect((await store.page("old1", { limit: 10 }))?.events.map((e) => e.seq)).toEqual([1, 3]);
+  expect((await store.after("old1", 0, 10)).map((e) => e.seq)).toEqual([1, 3]);
+});
+
 test("turns and messages", async () => {
   const turnId = await store.openTurn("a1", null);
   await store.closeTurn(turnId, {

@@ -518,7 +518,7 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
 | Sleeping | muted "Sleeping" (no dot) | ink "<agent>'s browser is sleeping"; muted "It wakes when <agent> uses it, or when you take over." | **enabled**, `aria-describedby` "Starts the browser" (P11) |
 | Starting (the agent's start, or someone else's) | muted "Starting…" | muted "Starting the browser…", spinner after 200 ms | enabled |
 | Unreachable | "Not live" | ink "Can't reach the browser". Driver: ghost **Retry** (`ensureAwake`). Viewers: muted "Take over to try starting it again." and no Retry (watching never starts it, so a viewer's Retry would be a dead button) | enabled |
-| Unsupported | muted "Unavailable" | ink "This factory can't run the browser"; muted: the reason in plain words ("Docker here is rootless.", "Docker here is remote.", "The factory runs as root.") | held, described by "Can't start the browser on this setup" |
+| Unsupported | muted "Unavailable" | ink "This factory can't run the browser"; muted: the reason in plain words ("Docker runs rootless here.", "Docker runs on another computer.", "The factory runs as root.") | held, described by "Can't start the browser on this setup" |
 | Connecting… / Reconnecting… | as Viewports | as Viewports | held |
 
 "Hibernated" (the strip word and the frame line) is gone: a hibernated agent's browser is just Sleeping.
@@ -526,7 +526,7 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
 **Your Take over on a sleeping browser** uses the pausing state's slot:
 - "Starting the browser…" (spinner after 200 ms), " · 0:12" after 10 s (the Long operations rule), and a ghost **Cancel** that sends `hand_back` (→ `cancelled`). Without Cancel, a start held by an image pull would trap the person.
 - Then "Pausing <agent>…" if the agent is awake. A hibernated agent goes straight to driving (it's quiet).
-- **First use with the image missing:** the takeover **waits** for the pull; it doesn't fail at 4 s. Strip and frame read "Downloading the browser (first use)…" with the elapsed time.
+- **First use with the image missing:** the takeover **waits** for the pull; it doesn't fail at 4 s. Strip and frame read "Downloading the browser (first use)…"; the elapsed time is in the strip only.
 - **On a failed start:** the crimson strip line "Couldn't start the browser. Try again." with the alert icon, and the takeover ends as `cancelled`.
 - Viewers of another person's start see that person's avatar and "<name> is taking over · starting the browser".
 - The first frame after Starting appears at once, with no fade (design N9).
@@ -537,7 +537,7 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
 
 **Desktop sizes:**
 - **The tab row** is 32px.
-  - Tabs are `flex: 1 1 200px`, min 96px, max 240px, with 13px Geist titles cut at the end (bidi-isolated) and the full "title · host" in a tooltip.
+  - Tabs are `flex: 1 1 200px`, min 96px, max 240px, with 13px Geist titles cut at the end (bidi-isolated) and a two-line tooltip: the full title (bidi-isolated, wrapping, max-w-sm), then the host on its own line, muted, no "·".
   - The active tab takes `steel-selected` and medium weight, as the view switch does.
   - An empty title shows the host. Both empty (`about:blank`) shows "New tab", muted (design N10).
   - More than 50 tabs: the last item is muted text "+N more", not a button (design N11).
@@ -545,7 +545,7 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
 
 **Markup** (design B8; not a `tablist`, which can't hold a close button and hides the active state when disabled):
 - **Viewers:** `<ul aria-label="<agent>'s tabs">`. Each `<li>` is text; the active one has `aria-current="true"` and a visible marker.
-- **The driver:** each `<li>` holds a tab `<button>` (its accessible name is the title, else the host; the active one has `aria-current="true"`) and a close `<button aria-label="Close tab: <title>" tabindex="-1">` with the tooltip "Close tab" and the Del key.
+- **The driver:** each `<li>` holds a tab `<button>` (its accessible name is the title, else the host; the active one has `aria-current="true"`) and a close `<button aria-label="Close tab: <title>" tabindex="-1">` with the tooltip "Close tab" and the Del key. Every tab button has `aria-keyshortcuts="Delete"`; when it has keyboard focus (`:focus-visible`) its tooltip adds a third line, muted: the Kbd "Del" and "closes the tab".
   - The tab buttons use a roving tabindex: one Tab stop; ←/→ move; Enter/Space activate (`tab_activate`); **Delete** closes the focused tab (`tab_close`).
   - On the only tab, the close button is **absent**, not disabled. The server refusal stays the guard.
 - No "+" (P4).
@@ -579,7 +579,16 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
   - A row press activates the tab and closes the drawer; × closes the tab and keeps the drawer open.
 - **For a driver,** tapping the host turns the row into the URL field (16px, full width) with a ghost Cancel. Enter is Go (`enterkeyhint="go"`, `inputmode="url"`, autocapitalize, autocorrect and spellcheck off).
 
-**Shortcuts check** (design N7): PR 4 verifies that CDP-dispatched ⌘T, ⌘W, ⌘N, Ctrl+Tab and F6 can't act on Chromium's own UI (off-frame and invisible). If any can, the client drops it.
+**Shortcuts check** (design N7): PR 4 verifies which CDP-dispatched chords act on Chromium's own UI (off-frame and invisible) instead of the page. Those are dropped: on the **server**, in the view's key path (`droppedShortcut`), and on the client before they go up.
+- **Method (PR 4, `browser.int.test.ts`, Linux arm64, Debian bookworm Chromium):** each chord from a browser with two tabs (the first in front and focused, a tab closed before), sent as the view sends it (`keyEvents`, modifier key events included), with a fresh browser after any chord that acted. Watched: the page targets, the other targets (DevTools, browser UI), the tab in front, the window (bounds, full screen), the page's viewport size, a dispatch never answered, and whether the page still takes a key.
+- **Measured acting on Chromium's UI:**
+  - Tabs: Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageDown, Ctrl+PageUp, Ctrl+1, Alt+1 (another tab in front; the four Tab/Page chords' dispatch is never answered). Ctrl+W and Ctrl+F4 close the tab (never answered). Ctrl+T opens a tab (never answered).
+  - Windows: Ctrl+N and Ctrl+Shift+N open a window. Ctrl+Shift+W and Alt+F4 close the window, and with it the browser.
+  - Browser pages: Ctrl+P (print preview), Ctrl+H (history), Ctrl+J (downloads), Ctrl+U (view source), Ctrl+Shift+O (bookmarks), Ctrl+Shift+Delete (clear data) open a tab.
+  - The window's chrome: Ctrl+Shift+B shows the bookmarks bar (the page viewport shrinks 34 px), F11 goes full screen, F12, Ctrl+Shift+I and Ctrl+Shift+J open DevTools. F6 acted in one run of two (it moves focus into the toolbar).
+- **No change CDP can see, dropped by family:** Ctrl+9, Ctrl+Shift+T (a tab closed through CDP isn't reopened), Ctrl+Shift+Q (Chromium asks for a second press), Ctrl+O and Ctrl+S (a native file dialog is no target), Ctrl+L (the address bar's focus), Ctrl+D (the bookmark bubble), Shift+Esc (the task manager), Alt+F and F10 (the app menu), Ctrl+Shift+C (DevTools' inspect), Ctrl+Shift+PageUp/PageDown (tab moves), Ctrl/Alt+2..8 and the numpad digits.
+- **Pass, measured acting on nothing:** ⌘T, ⌘W, ⌘N (on Linux Chromium ⌘ is no accelerator), F5 (a page reload), Ctrl+A, Ctrl+Z, Ctrl+Backspace. Every other key passes, editing chords (Ctrl/⌘ A, C, V, X, Z, Y, Ctrl+Arrow) and plain keys (Tab included).
+- **The list** is `DROPPED_SHORTCUTS` in `packages/shared/src/browser-shortcuts.ts` (Task 4.8's client imports it). It matches the physical key (`code`, else from `key`) with the exact Ctrl, Alt and Shift state; ⌘ is ignored, whatever the client's OS. Both the key's down and up are dropped; the modifier keys' own events pass. Tabs are opened and closed through the tab row instead. The test fails if a chord that acts is missing from the list.
 
 ### 8.5 Desktop paste (D-T11, design B4)
 
@@ -853,7 +862,7 @@ Tests check typed and pasted text appear in no event, log line or queue row, as 
   - "If agent-browser says 423 Locked, a person has your browser: end your turn; you'll be woken when they hand it back."
   - "If it says 504 Gateway Timeout, your browser is starting (the first start can take a minute while it downloads): try again in a minute."
   - "If it says 502 Bad Gateway, your browser couldn't start: a notice tells you why. Tell your human; don't retry in a loop."
-  - "When you need a human at the browser (a login, 2FA, a checkbox that won't take your click), call `request_handoff` and end your turn."
+  - "When you need a human at the browser (a sign-in, 2FA, a checkbox that won't take your click), call `request_handoff` and end your turn."
 
   The `register_viewport` line is removed, and the `request_handoff` line moves under the setting.
 

@@ -22,6 +22,10 @@ export const CONFIG_FIELDS = [
   "mcp",
   "codexWebSearch",
   "forbiddenCommands",
+  "browserEnabled",
+  "proxyServer",
+  "proxyUsername",
+  "proxyPassword",
 ] as const;
 export type ConfigField = (typeof CONFIG_FIELDS)[number];
 
@@ -44,6 +48,10 @@ export const FIELD_PATHS: Readonly<Record<ConfigField, readonly string[]>> = {
   mcp: ["mcp", "mcpServers"],
   codexWebSearch: ["codex", "web_search"],
   forbiddenCommands: ["codex", "forbidden_commands"],
+  browserEnabled: ["yaml", "browser", "enabled"],
+  proxyServer: ["yaml", "browser", "proxy", "server"],
+  proxyUsername: ["yaml", "browser", "proxy", "username"],
+  proxyPassword: ["yaml", "browser", "proxy", "password"],
 };
 
 const BY_PATH = new Map<string, ConfigField>(
@@ -58,8 +66,8 @@ const BY_PATH = new Map<string, ConfigField>(
  */
 export function fieldForPath(path: string): { field: ConfigField; item?: string } | null {
   const parts = path.split(".");
-  // Field paths are two or three segments long: try the longest prefix first.
-  for (const len of [3, 2]) {
+  // Field paths are two to four segments long: try the longest prefix first.
+  for (const len of [4, 3, 2]) {
     if (parts.length < len) continue;
     const field = BY_PATH.get(parts.slice(0, len).join("."));
     if (!field) continue;

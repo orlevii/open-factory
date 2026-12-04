@@ -47,6 +47,7 @@ import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/
 import {
   type BrowserPort,
   type BrowserStartProblem,
+  type BrowserState,
   browserErrorCode,
 } from "../browser/manager.ts";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
@@ -64,7 +65,6 @@ import {
 import { dockerStartError } from "../runtime/docker/errors.ts";
 import type { SlotPort, WakeReason } from "../supervisor/slots.ts";
 import type { HandoffPort, OpenHandoff } from "../viewports/handoffs.ts";
-import type { ViewportStore } from "../viewports/store.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import { BackgroundTasks } from "./background-tasks.ts";
 import { capText } from "./cap.ts";
@@ -114,9 +114,12 @@ export interface RuntimeDeps {
    * until a process starts. Never what a cleanup follows. Unknown when absent.
    */
   runtime?: RuntimeOfRecord;
+  /**
+   * The Browser setting (agent.yaml's `browser.enabled`, read at load; `AgentConfigStore.browserOf`): what `live.browser`
+   * follows until a start or a config change says otherwise. Unknown when absent.
+   */
+  browserOn?: boolean;
   store: EventStore;
-  /** Archive and terminate clear the agent's registered viewport through it (viewport spec §3.3). */
-  viewports?: Pick<ViewportStore, "clear">;
   /**
    * Viewport spec §6 (D38): the open handoff request, read when the runtime loads (the row is the one truth), and
    * resolved by a hand-back, archive and terminate.
@@ -653,8 +656,6 @@ export class AgentRuntime {
   private hold: ReturnType<typeof setTimeout> | undefined;
   /** Spec §5.1: a human holds the agent's browser (in memory only). Every write and wake is held while it is set. */
   private takeover: TakeoverState | undefined;
-  /** Viewport spec §3.3: whether the agent shares a browser (the port stays in the DB); loaded with the row. */
-  private viewport: { kind: "agent-browser" } | null;
   /**
    * Viewport spec §5.1, §6 (D38): the agent's open handoff request, from its `handoff_requests` row: read at `init()`
    * and kept by the handoff service (`handoffChanged`) after each commit, so a restart keeps the pin. It counts as busy.
@@ -713,8 +714,8 @@ export class AgentRuntime {
   /** A pending restart was also asked for by something other than a config change (credential, grants, manager). */
   private otherRestartCause = false;
   /**
-   * Browser spec §4.6, §9: the Browser setting as this runtime last saw it (a start's config, or a config change read
-   * while nothing runs); undefined before either (read as on). Turning it off removes the container: at the config
+   * Browser spec §4.6, §9: the Browser setting as this runtime last saw it (read at load, a start's config, or a config
+   * change read while nothing runs); undefined before any (read as on). Turning it off removes the container: at the config
    * restart that applies it, or at once when no process runs (`ConfigChanges` asks for that even then).
    */
   private browserLastOn: boolean | undefined;
@@ -813,6 +814,7 @@ export class AgentRuntime {
   constructor(private readonly d: RuntimeDeps) {
     this.agent = d.agent;
     this.runtime = d.runtime ?? "unknown";
+    this.browserLastOn = d.browserOn;
     this.errored = d.agent.status === "errored";
     this.erroredForwarded = d.agent.erroredReported;
     this.lastError = d.agent.lastError ?? undefined;
@@ -822,7 +824,6 @@ export class AgentRuntime {
     this.archived = Boolean(d.agent.archivedAt);
     this.terminated = Boolean(d.agent.terminatedAt);
     this.terminationCommitted = this.terminated;
-    this.viewport = d.agent.viewportKind === "agent-browser" ? { kind: "agent-browser" } : null;
     this.slots = d.slots;
   }
 
@@ -1580,43 +1581,6 @@ export class AgentRuntime {
   }
 
   /**
-   * Viewport spec §3.3: archive and terminate clear the registered viewport, one way, with no event (a dead port would
-   * show as unreachable). A failed write is logged and never holds the stop.
-   */
-  private async clearViewportForEnd() {
-    this.viewport = null;
-    try {
-      await this.d.viewports?.clear(this.agent.id);
-    } catch (err) {
-      this.d.log.error({ err, agent: this.agent.handle }, "clearing the agent's viewport failed");
-    }
-  }
-
-  /**
-   * Viewport spec §3.3 (D11): the runtime of record changed (config changes), so the registered viewport is cleared, as
-   * on archive and terminate, and the status republished without it: open views close.
-   */
-  clearViewportForMove(): Promise<void> {
-    return this.run(async () => {
-      await this.clearViewportForEnd();
-      this.publishStatus();
-    });
-  }
-
-  /**
-   * `register_viewport` (viewport spec §3.3), once the store has the new port: `viewport_registered{kind}` is recorded
-   * (the port stays in the store, never in an event a client reads) and the live status republished, so viewers
-   * reconnect to the new port.
-   */
-  viewportChanged(v: { kind: "agent-browser" }): Promise<void> {
-    return this.run(async () => {
-      this.viewport = { kind: v.kind };
-      await this.append(this.openTurnId, { type: "viewport_registered", kind: v.kind });
-      this.publishStatus();
-    });
-  }
-
-  /**
    * "Drive here" (viewport spec §4.2): the driver moved the drive to another of their sockets. No hand-back, wake or
    * notice: only `viewport_driver_moved{by, from, to}` (the client's device labels) is recorded.
    */
@@ -2014,7 +1978,7 @@ export class AgentRuntime {
    * failure is logged with the agent and its code only (never a message that could carry a path or a token).
    */
   private browserHook(
-    what: "reevaluate" | "remove" | "sleep",
+    what: "reevaluate" | "remove" | "sleep" | "settingOn",
     fn: (b: BrowserPort) => Promise<void>,
   ) {
     const b = this.d.browser;
@@ -2185,6 +2149,10 @@ export class AgentRuntime {
       const now = opts.current ? await opts.current() : undefined;
       const browserWasOn = this.browserLastOn;
       if (now) this.browserLastOn = browserOn(now.doc);
+      // The setting on (again): an `off` its last remove left reads sleeping, so the Browser view opens and Take over
+      // starts it.
+      if (now && this.browserLastOn && !this.terminated)
+        this.browserHook("settingOn", async (b) => void (await b.settingOn?.(this.agent.id)));
       // Not running (or already going away): the next start reads the new values anyway.
       if (
         this.proc &&
@@ -2651,7 +2619,6 @@ export class AgentRuntime {
   terminateStop(by: string): Promise<void> {
     return this.run(async () => {
       await this.endTakeoverForEnd(by); // viewport spec §5.6: the hand-back comes before `terminated`
-      await this.clearViewportForEnd();
       await this.ensureTerminatedEvent(by);
       const proc = this.proc;
       if (proc && proc !== this.deadProc)
@@ -3051,7 +3018,7 @@ export class AgentRuntime {
     turnStartedAt?: string;
     compacting?: boolean;
     takeover?: TakeoverLive;
-    viewport?: { kind: "agent-browser" };
+    browser?: { state: Exclude<BrowserState, "off"> } | null;
     handoff?: HandoffLive;
   } {
     const pause = this.slots.pauseOf(this.agent.id);
@@ -3069,7 +3036,7 @@ export class AgentRuntime {
             },
           }
         : {}),
-      ...(this.viewport ? { viewport: this.viewport } : {}),
+      ...this.browserLive(),
       ...(this.openHandoff
         ? {
             handoff: {
@@ -3197,6 +3164,17 @@ export class AgentRuntime {
     );
   }
 
+  /**
+   * Browser spec §4.1: `live.browser` is the manager's state, or null with the setting off and for an ended agent (the
+   * Browser view closes on null). Absent without a browser port.
+   */
+  private browserLive(): { browser?: { state: Exclude<BrowserState, "off"> } | null } {
+    return liveBrowser(this.d.browser?.state?.(this.agent.id), {
+      ended: this.terminated || this.archived,
+      on: this.browserLastOn,
+    });
+  }
+
   statusFrame(): AgentStatusFrame {
     const l = this.live();
     return { type: "agent_status", agent: this.agentRef, ...l };
@@ -3229,10 +3207,7 @@ export class AgentRuntime {
         this.restartPending = false;
         this.pendingWake = false;
         // Viewport spec §5.6: an archive ends a takeover first; a shutdown leaves it for boot to close (§5.7).
-        if (this.archived) {
-          await this.endTakeoverForEnd(this.archivedBy ?? "@factory");
-          await this.clearViewportForEnd();
-        }
+        if (this.archived) await this.endTakeoverForEnd(this.archivedBy ?? "@factory");
         // Task 15b: journaled before the stop, so a factory killed before the exit is recorded still nudges.
         if (this.proc && this.openTurnId && !this.archived) await this.markTurnCut();
         // After the stop begins, so no write slips in between: `stopping` holds them from here.
@@ -5681,6 +5656,21 @@ export class AgentRuntime {
     for (const u of new Set(userIds))
       if (u) this.d.bus.publishToUser(u, { type: "chat_changed", agent: this.agentRef });
   }
+}
+
+/**
+ * `live.browser` (browser spec §4.1) from the manager's state and the setting: absent without a state, null for an
+ * ended agent and with the setting off. The manager's `off` reads sleeping while the setting is on (a remove for the
+ * setting off whose `settingOn` hasn't landed yet); unknown, it reads null.
+ */
+export function liveBrowser(
+  state: BrowserState | undefined,
+  o: { ended: boolean; on: boolean | undefined },
+): { browser?: { state: Exclude<BrowserState, "off"> } | null } {
+  if (state === undefined) return {};
+  if (o.ended || o.on === false) return { browser: null };
+  if (state === "off") return o.on ? { browser: { state: "sleeping" } } : { browser: null };
+  return { browser: { state } };
 }
 
 /** Whether a config has the Browser setting on (browser spec §9): `browser.enabled` as written. */

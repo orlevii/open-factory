@@ -1,6 +1,6 @@
 import { ZoomInIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useViewport, useZoom } from "./viewport-context";
+import { isLive, useViewport, useZoom } from "./viewport-context";
 
 /**
  * The 40px Zoom toggle (`Viewport.Zoom`), in the driving strip on a touch screen (spec §8.3, amendment E):
@@ -12,7 +12,7 @@ export function ZoomToggle() {
   const { state } = useViewport();
   const zoom = useZoom();
   // With no source there is nothing to zoom into.
-  if (state.you !== "driver" || state.phase !== "driving" || state.source !== "live") return null;
+  if (state.you !== "driver" || state.phase !== "driving" || !isLive(state)) return null;
   return (
     <Button
       variant="ghost"

@@ -5,15 +5,17 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ProfileConfigForm } from "@/features/profiles/profile-config-tab";
 import { installInputModality } from "@/lib/input-modality";
 import { DraftHarness, type HarnessProps } from "@/test/config-harness";
-import { json, mockApi } from "@/test/mock-api";
+import { json, type MockApi, mockApi } from "@/test/mock-api";
+import { alice } from "@/test/render-app";
 import { renderInRouter } from "@/test/render-in-router";
 import { AgentConfigForm } from "./config-form";
 import type { RawTarget } from "./scope";
 
+let api: MockApi;
 let off = () => {};
 beforeEach(() => {
   off = installInputModality();
-  mockApi({
+  api = mockApi({
     "GET /api/settings/factory": () =>
       json({
         warmWindowMinutes: 70,
@@ -114,6 +116,44 @@ test("issues no field owns are listed at the top with 'Show in file' to their fi
     within(block).getAllByRole("button", { name: "Show in file" })[0] as HTMLElement,
   );
   expect(onShowRaw).toHaveBeenCalledWith({ file: "agent.yaml", line: 4 });
+});
+
+test("a profile's form: credential and unknown-key issues still reach the issues block; browser.proxy ones land on their fields", async () => {
+  api.on("GET /api/me", () => json(alice.user));
+  renderInRouter(
+    <DraftHarness
+      yaml={{
+        harness: "claude",
+        description: "d",
+        browser: { enabled: true, proxy: { server: "x" } },
+      }}
+      issues={[
+        issue({
+          file: "profile.yaml",
+          path: "profile.credential",
+          message: "Credential not allowed.",
+        }),
+        issue({ file: "profile.yaml", path: "profile.colour", message: "Unknown key colour." }),
+        issue({
+          file: "profile.yaml",
+          path: "profile.browser.proxy.server",
+          message: "Use http:// or socks5://",
+        }),
+      ]}
+    >
+      {(d) => <ProfileConfigForm {...d} name="designer" harness="claude" />}
+    </DraftHarness>,
+  );
+  const block = (await screen.findByText("Issues the form can't show")).closest(
+    "section",
+  ) as HTMLElement;
+  expect(within(block).getByText("Credential not allowed.")).toBeInTheDocument();
+  expect(within(block).getByText("Unknown key colour.")).toBeInTheDocument();
+  expect(within(block).queryByText("Use http:// or socks5://")).toBeNull();
+  await screen.findByRole("textbox", { name: "Server" });
+  expect(document.getElementById("field-proxyServer-error")).toHaveTextContent(
+    "Use http:// or socks5://",
+  );
 });
 
 test("no issues, no block", async () => {

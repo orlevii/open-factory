@@ -74,13 +74,13 @@ async function open(search = "") {
 const nav = () => screen.getByRole("navigation", { name: "Sections" });
 const heading = (name: string) => screen.getByRole("heading", { level: 2, name });
 
-test("the nav lists the ten sections in order; a click scrolls to one and focuses its heading", async () => {
+test("the nav lists the eleven sections in order; a click scrolls to one and focuses its heading", async () => {
   await open();
   const names = within(nav())
     .getAllByRole("button")
     .map((b) => b.textContent);
   expect(names).toEqual(CONFIG_SECTIONS.map((s) => ("nav" in s ? s.nav : s.title)));
-  expect(names).toHaveLength(10);
+  expect(names).toHaveLength(11);
   // The nav says "Permissions"; the section heading keeps its full title.
   expect(names).toContain("Permissions");
   expect(heading("Permissions and harness settings")).toBeInTheDocument();
@@ -96,17 +96,33 @@ test("the nav lists the ten sections in order; a click scrolls to one and focuse
   scroll.mockRestore();
 });
 
-test("?section=identity arrives: focus on the heading and the arrival tint on the section", async () => {
+test("?section=identity arrives: focus and the arrival tint on the section", async () => {
   await open("?section=identity");
-  await waitFor(() => expect(heading("Identity")).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("region", { name: "Identity" })).toHaveFocus());
   expect(document.getElementById("identity")).toHaveAttribute("data-arrived");
   expect(within(nav()).getByRole("button", { name: "Identity" })).toHaveAttribute("aria-current");
+});
+
+test("?section=browser (the Browser view's Open configuration) arrives at the Browser section", async () => {
+  await open("?section=browser");
+  await waitFor(() => expect(screen.getByRole("region", { name: "Browser" })).toHaveFocus());
+  expect(document.getElementById("browser")).toHaveAttribute("data-arrived");
+  expect(within(nav()).getByRole("button", { name: "Browser" })).toHaveAttribute("aria-current");
+});
+
+test("?section=browser scrolls to the section again after the router's scroll reset", async () => {
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  await open("?section=browser");
+  const centred = () =>
+    scroll.mock.calls.filter(([o]) => (o as ScrollIntoViewOptions)?.block === "center");
+  await waitFor(() => expect(centred().length).toBeGreaterThanOrEqual(2));
+  scroll.mockRestore();
 });
 
 test("an unknown ?section= is ignored", async () => {
   await open("?section=bogus");
   expect(document.querySelector("[data-arrived]")).toBeNull();
-  expect(heading("Identity")).not.toHaveFocus();
+  expect(document.getElementById("identity")).not.toHaveFocus();
   expect(nav().querySelector("[aria-current]")).toBeNull();
 });
 
@@ -121,7 +137,7 @@ test("below 40rem the nav is a lighter Select, Go to section, showing the curren
   expect(options.map((o) => o.textContent)).toEqual(
     CONFIG_SECTIONS.map((s) => ("nav" in s ? s.nav : s.title)),
   );
-  await userEvent.click(options[8] as HTMLElement);
+  await userEvent.click(options[9] as HTMLElement);
   await waitFor(() => expect(heading("Persona")).toHaveFocus());
 });
 

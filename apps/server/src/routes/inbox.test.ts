@@ -17,7 +17,7 @@ beforeEach(async () => {
   driver = new FakeDriver();
   h = await makeTestApp({ harnesses: { claude: { driver } } });
   url = `http://127.0.0.1:${h.app.agentListener.port}`;
-  await h.seedAgent({ handle: "ada" });
+  await h.seedAgent({ handle: "ada", yaml: { browser: { enabled: true } } }); // its handoffs need the setting
   await h.seedAgent({ handle: "bob" });
   const or = await signUp(h.app, { handle: "or" });
   cookie = or.cookie;
@@ -592,7 +592,6 @@ test("?unread=true&notify=true returns the chats and only mention, agent_errored
 
 // Viewport spec §6.3: a handoff request's Inbox item shows the live state of its handoff_requests row.
 async function adaAsks(reason: string, to = "@or") {
-  await h.sql`update agents set viewport_kind = 'agent-browser', viewport_port = 35031, viewport_registered_at = now() where id = ${(await agentRowOf(h.app, "ada"))?.id as string}`;
   const r = await callTool(url, tokA, "request_handoff", { to, reason });
   expect(r.isError).not.toBe(true);
 }

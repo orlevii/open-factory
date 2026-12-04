@@ -801,7 +801,7 @@ export function sessionReducer(s: SessionState, a: SessionAction): SessionState 
           compacting: m.compacting,
           takeover: m.takeover,
           handoff: m.handoff,
-          viewport: m.viewport,
+          browser: m.browser,
         });
       }
       if (m.type === "resync") return { ...s, needsReload: true };

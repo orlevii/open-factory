@@ -1204,3 +1204,202 @@ describe("driver in step with the runtime", () => {
     expect(rt.ends).toEqual([{ by: "@factory", reason: "idle" }]);
   });
 });
+
+/** The manager's side of a Take over (browser spec §7.3, P11): its state, and a start the test settles. */
+class FakeBrowser {
+  state: "sleeping" | "starting" | "awake" | "unreachable" = "sleeping";
+  starts = 0;
+  private settle: { resolve: () => void; reject: (e: Error) => void } | undefined;
+  ensureAwake() {
+    this.starts++;
+    this.state = "starting";
+    return new Promise<void>((resolve, reject) => {
+      this.settle = {
+        resolve: () => {
+          this.state = "awake";
+          resolve();
+        },
+        reject: (e) => {
+          this.state = "unreachable";
+          reject(e);
+        },
+      };
+    });
+  }
+  async awake() {
+    this.settle?.resolve();
+    await sessions.settled(AGENT);
+    await sessions.settled(AGENT);
+  }
+  async fail() {
+    this.settle?.reject(new Error("start_failed"));
+    await sessions.settled(AGENT);
+    await sessions.settled(AGENT);
+  }
+}
+
+describe("a Take over starts a sleeping browser (browser spec §7.3, P11)", () => {
+  let browser: FakeBrowser;
+  beforeEach(() => {
+    browser = new FakeBrowser();
+    const log = (...args: unknown[]) => {
+      logged.push(args);
+    };
+    sessions = new ViewportSessions({
+      runtimeOf: async () => rt,
+      log: { error: log, warn: log },
+      browser: {
+        state: () => browser.state,
+        ensureAwake: () => browser.ensureAwake(),
+      },
+    });
+  });
+
+  test("take_over on a sleeping browser sends starting, starts it, and a hibernated agent is held at once (driving)", async () => {
+    const ada = await attach(ADA);
+    const bob = await attach(BOB);
+    await send(ada, { type: "take_over" });
+
+    expect(browser.starts).toBe(1);
+    for (const v of [ada, bob])
+      expect(v.of("browser")).toEqual([{ type: "browser", state: "starting" }]);
+    // A hibernated agent is quiet: the runtime holds at once, so the drive is on while the browser starts.
+    expect(ada.control()).toMatchObject({ phase: "driving", you: "driver" });
+    // Input while the browser starts has nowhere to go: dropped, not an error.
+    await send(ada, KEY);
+    expect(ada.inputs).toEqual([]);
+    expect(ada.of("error")).toEqual([]);
+
+    await browser.awake();
+    expect(ada.control()).toMatchObject({ phase: "driving", you: "driver" });
+    await send(ada, KEY);
+    expect(ada.inputs).toEqual([KEY]);
+    expect(rt.ends).toEqual([]);
+  });
+
+  test("an awake browser starts nothing", async () => {
+    browser.state = "awake";
+    const ada = await attach(ADA);
+    await send(ada, { type: "take_over" });
+    expect(browser.starts).toBe(0);
+    expect(ada.of("browser")).toEqual([]);
+  });
+
+  test("a refused take over starts nothing", async () => {
+    rt.next = new TakeoverRefusedError("background_work", "busy", []);
+    const ada = await attach(ADA);
+    await send(ada, { type: "take_over" });
+    expect(browser.starts).toBe(0);
+  });
+
+  test("hand_back while starting cancels with reason cancelled", async () => {
+    const ada = await attach(ADA);
+    const bob = await attach(BOB);
+    await send(ada, { type: "take_over" });
+    await send(ada, { type: "hand_back", note: "never mind" });
+
+    expect(rt.ends).toEqual([{ by: mention(ADA), reason: "cancelled" }]);
+    expect(bob.last("handed_back")).toEqual({
+      type: "handed_back",
+      by: mention(ADA),
+      reason: "cancelled",
+    });
+    expect(ada.control()).toMatchObject({ phase: "watching", driver: null });
+
+    // The start finishing afterwards changes nothing here.
+    await browser.awake();
+    expect(ada.control()).toMatchObject({ phase: "watching", driver: null });
+    expect(rt.ends).toHaveLength(1);
+  });
+
+  test("a failed start sends error{start_failed} and ends the takeover as cancelled", async () => {
+    const ada = await attach(ADA);
+    const bob = await attach(BOB);
+    await send(ada, { type: "take_over" });
+    await browser.fail();
+
+    expect(ada.of("error")).toEqual([{ type: "error", code: "start_failed" }]);
+    expect(bob.of("error")).toEqual([]);
+    expect(rt.ends).toEqual([{ by: mention(ADA), reason: "cancelled" }]);
+    for (const v of [ada, bob]) {
+      expect(v.last("handed_back")).toEqual({
+        type: "handed_back",
+        by: mention(ADA),
+        reason: "cancelled",
+      });
+      expect(v.control()).toMatchObject({ phase: "watching", driver: null });
+    }
+    // Not wedged: a new take over starts it again.
+    await send(ada, { type: "take_over" });
+    expect(browser.starts).toBe(2);
+    expect(ada.control()).toMatchObject({ phase: "driving", you: "driver" });
+  });
+
+  test("the driver's take_over on a browser that went down tries starting it again (Retry)", async () => {
+    browser.state = "awake";
+    const ada = await attach(ADA);
+    await send(ada, { type: "take_over" });
+    browser.state = "unreachable";
+    await send(ada, { type: "take_over" });
+    expect(browser.starts).toBe(1);
+    expect(ada.of("browser")).toEqual([{ type: "browser", state: "starting" }]);
+    // A second one while it starts starts nothing more.
+    await send(ada, { type: "take_over" });
+    expect(browser.starts).toBe(1);
+    await browser.awake();
+    expect(ada.control()).toMatchObject({ phase: "driving", you: "driver" });
+  });
+});
+
+describe("browser commands (browser spec §7.3)", () => {
+  const COMMANDS = [
+    { type: "tab_activate", id: "T1" },
+    { type: "tab_close", id: "T1" },
+    { type: "navigate", url: "example.com" },
+    { type: "paste", text: "hunter2" },
+    { type: "hit", x: 1, y: 2 },
+  ] as const;
+
+  test("tab_activate/tab_close/navigate/paste from a viewer get not_driver", async () => {
+    const ada = await attach(ADA);
+    const bob = await attach(BOB);
+    await send(ada, { type: "take_over" });
+    for (const c of COMMANDS) await send(bob, c);
+    expect(bob.of("error")).toEqual(COMMANDS.map(() => ({ type: "error", code: "not_driver" })));
+    expect(bob.inputs).toEqual([]);
+    expect(ada.inputs).toEqual([]);
+
+    // The driver's go through, and count as activity.
+    for (const c of COMMANDS) await send(ada, c);
+    expect(ada.inputs).toEqual([...COMMANDS]);
+  });
+
+  test("a command while pausing is answered pausing", async () => {
+    rt.next = "pausing";
+    const ada = await attach(ADA);
+    await send(ada, { type: "take_over" });
+    await send(ada, { type: "paste", text: "x" });
+    expect(ada.of("error")).toEqual([{ type: "error", code: "pausing" }]);
+    expect(ada.inputs).toEqual([]);
+  });
+});
+
+describe("the drive's changes, for the view's input", () => {
+  test("a take over, a Drive here and a hand back each tell onDriveChange", async () => {
+    const changes: string[] = [];
+    sessions = new ViewportSessions({
+      runtimeOf: async () => rt,
+      log: { error: () => {}, warn: () => {} },
+      onDriveChange: (agentId) => void changes.push(agentId),
+    });
+    const laptop = await attach(ADA);
+    const phone = await attach(ADA);
+    answerPings(laptop, phone);
+    await send(laptop, { type: "take_over" });
+    expect(changes).toEqual([AGENT]);
+    await send(phone, { type: "take_over" });
+    expect(changes).toEqual([AGENT, AGENT]);
+    await send(phone, { type: "hand_back" });
+    expect(changes).toEqual([AGENT, AGENT, AGENT]);
+  });
+});

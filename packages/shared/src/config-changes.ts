@@ -134,6 +134,8 @@ function skillLines(a: Record<string, string>, b: Record<string, string>): strin
 
 /** The line of the Browser setting turned off: the config restart that applies it removes the container (spec §4.6). */
 export const BROWSER_TURNED_OFF = "browser: on → off";
+/** The line of the Browser setting turned on: an `off` the last remove left reads sleeping again (spec §4.1). */
+export const BROWSER_TURNED_ON = "browser: off → on";
 
 /** A proxy line (added, removed, changed): the config restart that applies it sleeps the browser (spec §9). */
 export const isBrowserProxyChange = (line: string): boolean => line.startsWith("browser proxy ");

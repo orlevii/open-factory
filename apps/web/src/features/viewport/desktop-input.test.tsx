@@ -46,8 +46,8 @@ function setup(o: { tasks?: ReturnType<typeof task>[]; parts?: ReactNode } = {})
     </QueryClientProvider>,
   );
   act(() => lastWs().open());
-  // The browser is connected: Take over is offered only while it is.
-  act(() => lastWs().serve({ type: "source", connected: true }));
+  // The browser is awake: input goes to it.
+  act(() => lastWs().serve({ type: "browser", state: "awake" }));
   return { ...view, qc };
 }
 const serve = (m: unknown) => act(() => lastWs().serve(m));
@@ -153,6 +153,19 @@ test("a real Ctrl chord types nothing", () => {
   ]);
 });
 
+test.each([
+  ["Ctrl+T", { key: "t", code: "KeyT", ctrlKey: true }],
+  ["Ctrl+W", { key: "w", code: "KeyW", ctrlKey: true }],
+  ["Ctrl+Tab", { key: "Tab", code: "Tab", ctrlKey: true }],
+  ["F12", { key: "F12", code: "F12" }],
+])("%s acts on Chromium's own UI, so neither its down nor its up goes", (_name, k) => {
+  setup();
+  drive();
+  fireEvent.keyDown(frameBox(), k);
+  fireEvent.keyUp(frameBox(), k);
+  expect(input()).toEqual([]);
+});
+
 test("a key name longer than the wire allows is dropped", () => {
   setup();
   drive();
@@ -163,7 +176,8 @@ test("a key name longer than the wire allows is dropped", () => {
 test("a key on a control inside the frame (Retry) isn't sent", async () => {
   setup();
   drive();
-  serve({ type: "source", connected: false });
+  // The driver's Retry: the browser can't be reached.
+  serve({ type: "browser", state: "unreachable" });
   const retry = within(frameBox()).getByRole("button", { name: "Retry" });
   act(() => retry.focus());
   expect(fireEvent.keyDown(retry, { key: "Enter", code: "Enter" })).toBe(true);
@@ -778,27 +792,27 @@ test("a refusal's confirm says Stop 1 task for one task and sends stopBackground
   expect(sent()).toEqual([{ type: "take_over", stopBackground: true, device: expect.any(String) }]);
 });
 
-test("a background_work refusal that arrives with no source opens no confirm", async () => {
+test("a background_work refusal that arrives while Take over is held opens no confirm", async () => {
   setup();
   watch();
-  serve({ type: "source", connected: false });
+  serve({ type: "browser", state: "unsupported", reason: "root" });
   serve({
     type: "refused",
     code: "background_work",
     background: [{ taskId: "t9", kind: "monitor", description: "Watch the deploy" }],
   });
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  // Nor later, once the source is back: the refusal was never kept.
-  serve({ type: "source", connected: true });
+  // Nor later, once the browser is there: the refusal was never kept.
+  serve({ type: "browser", state: "awake" });
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
-test("the Stop confirm's action is inert once the source is gone", async () => {
+test("the Stop confirm's action is inert once Take over is held", async () => {
   setup({ tasks: LIVE });
   watch();
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
   const dialog = screen.getByRole("alertdialog");
-  serve({ type: "source", connected: false });
+  serve({ type: "browser", state: "unsupported", reason: "root" });
   await userEvent.click(
     within(dialog).getByRole("button", { name: /^Stop \d tasks? and take over$/ }),
   );

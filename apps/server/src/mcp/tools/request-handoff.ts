@@ -45,7 +45,7 @@ const requestHandoffSchema = z.object({
 
 /**
  * `request_handoff(to?, reason)` (viewport spec §6.1), registered for every agent: asks one human to take over the
- * agent's browser with an Inbox item, for local and Docker agents alike. Refused without a registered viewport, for a
+ * agent's browser with an Inbox item, for local and Docker agents alike. Refused with the Browser setting off, for a
  * `to` that isn't an enabled person, and with no person up the line. The result tells the agent to end its turn: the instruction is the mechanism, the
  * takeover the enforcement (D12).
  */
@@ -56,7 +56,7 @@ export function requestHandoffTool(d: RequestHandoffDeps): ToolRegistration {
         "request_handoff",
         {
           description:
-            "Ask a person to take over your browser when you need a human there (a login, a 2FA code, a CAPTCHA). They get an Inbox item; when they hand back, you're woken with their note. Register your browser with register_viewport first. After calling this, end your turn and don't use the browser until you're woken.",
+            "Ask a person to take over your browser when you need a human there (a sign-in, a 2FA code, a CAPTCHA). They get an Inbox item; when they hand back, you're woken with their note. After calling this, end your turn and don't use the browser until you're woken.",
           inputSchema: requestHandoffSchema,
         },
         async (args: z.infer<typeof requestHandoffSchema>, tctx: ToolContext) => {

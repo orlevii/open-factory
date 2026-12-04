@@ -39,11 +39,15 @@ export function Section({
   const arrived = use(SectionArrivalContext);
   const mine = arrived && sectionId !== undefined && arrived.id === sectionId;
   return (
+    // The arrival's box: padded out by its own negative margin (no layout change), so the inset ring and the tint
+    // clear the content. Focusable by script for the arrival.
     <section
       id={sectionId}
       ref={ref}
       aria-labelledby={id}
-      className="grid gap-3"
+      tabIndex={-1}
+      data-config-section=""
+      className="-m-2 grid gap-3 rounded-lg p-2"
       {...(mine ? arrivalProps(arrived.arrival, arrived.onArrivedEnd) : {})}
     >
       <div className="flex min-h-7 items-center justify-between gap-2">

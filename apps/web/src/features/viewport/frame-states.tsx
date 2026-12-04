@@ -1,0 +1,162 @@
+import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { DelayedSpinner, startingWords } from "./starting";
+import { agentName, type BrowserUnsupported, useViewport } from "./viewport-context";
+
+/**
+ * The frame's lines with no live browser (browser spec §8.3): each state is its own component, chosen by
+ * `browser.state` in `Frame`. They replace the image in the same box, never a frozen frame: the state
+ * first (in ink when a muted hint follows), then the hint. No orange anywhere: that is the focus ring's.
+ */
+
+/** The lines' box over the hidden canvas. */
+function FrameLines({ children }: { children: ReactNode }) {
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground">
+      {children}
+    </div>
+  );
+}
+
+/** The state's line, announced (status). In ink when a hint or an action follows it. */
+function InkTitle({ children }: { children: ReactNode }) {
+  return (
+    <p role="status" className="text-foreground">
+      {children}
+    </p>
+  );
+}
+
+/** A state's line that stands alone, muted. */
+function MutedTitle({ children }: { children: ReactNode }) {
+  return <p role="status">{children}</p>;
+}
+
+function Hint({ children }: { children: ReactNode }) {
+  return <p className="text-muted-foreground">{children}</p>;
+}
+
+/** Before the socket hears the browser's state: "Connecting…", with its spinner after 200 ms. */
+export function ConnectingFrame() {
+  return (
+    <FrameLines>
+      <p role="status" data-connecting="" className="inline-flex items-center gap-2">
+        <DelayedSpinner />
+        Connecting…
+      </p>
+    </FrameLines>
+  );
+}
+
+/** This window's socket dropped and is coming back. */
+export function ReconnectingFrame() {
+  return (
+    <FrameLines>
+      <MutedTitle>Reconnecting…</MutedTitle>
+    </FrameLines>
+  );
+}
+
+/** The socket gave up after its attempts: Retry starts it over (the connection, never the browser). */
+export function ConnectionLostFrame() {
+  const { actions } = useViewport();
+  return (
+    <FrameLines>
+      <InkTitle>Can't reach the browser</InkTitle>
+      <Button variant="ghost" className="text-foreground" onClick={actions.retry}>
+        Retry
+      </Button>
+    </FrameLines>
+  );
+}
+
+/** Sleeping: watching never starts it; the agent using it or a Take over does (P11). */
+export function SleepingFrame() {
+  const { meta } = useViewport();
+  const name = agentName(meta.agent);
+  return (
+    <FrameLines>
+      <InkTitle>{`${name}'s browser is sleeping`}</InkTitle>
+      <Hint>{`It wakes when ${name} uses it, or when you take over.`}</Hint>
+    </FrameLines>
+  );
+}
+
+/**
+ * Starting (the agent's start, or a Take over's): muted, with the spinner after 200 ms. The elapsed time is the
+ * strip's alone; the frame shows only the words.
+ */
+export function StartingFrame() {
+  const { state } = useViewport();
+  const words = startingWords(state.browser.pulling === true);
+  return (
+    <FrameLines>
+      <p className="inline-flex items-center gap-2">
+        <DelayedSpinner />
+        <span role="status">{words}</span>
+      </p>
+    </FrameLines>
+  );
+}
+
+/**
+ * Unreachable: a start or attach failed, or the browser dropped. The driver's Retry asks the server to
+ * start it again (a Take over from the driver's own socket). A viewer gets no Retry: watching never starts
+ * the browser, so it would be a dead button; Take over does.
+ */
+export function UnreachableFrame() {
+  const { state, actions } = useViewport();
+  return (
+    <FrameLines>
+      <InkTitle>Can't reach the browser</InkTitle>
+      {state.you === "driver" ? (
+        <Button variant="ghost" className="text-foreground" onClick={() => actions.takeOver()}>
+          Retry
+        </Button>
+      ) : (
+        <Hint>Take over to try starting it again.</Hint>
+      )}
+    </FrameLines>
+  );
+}
+
+/** Why this setup can't run the browser, in plain words (browser spec §4.5). */
+export const UNSUPPORTED_REASON: Record<BrowserUnsupported, string> = {
+  rootless: "Docker runs rootless here.",
+  remote: "Docker runs on another computer.",
+  root: "The factory runs as root.",
+};
+
+/** Unsupported: this factory can't run the browser; Take over is held. */
+export function UnsupportedFrame() {
+  const { state } = useViewport();
+  const reason = state.browser.reason;
+  return (
+    <FrameLines>
+      <InkTitle>This factory can't run the browser</InkTitle>
+      {reason && <Hint>{UNSUPPORTED_REASON[reason]}</Hint>}
+    </FrameLines>
+  );
+}
+
+/** The line for the browser's state, or nothing while it is live (the image shows). */
+export function FrameState() {
+  const { state } = useViewport();
+  if (state.gaveUp) return <ConnectionLostFrame />;
+  switch (state.browser.state) {
+    case "awake":
+      return null;
+    case "connecting":
+      return <ConnectingFrame />;
+    case "reconnecting":
+      return <ReconnectingFrame />;
+    case "sleeping":
+      return <SleepingFrame />;
+    case "starting":
+      return <StartingFrame />;
+    case "unreachable":
+      return <UnreachableFrame />;
+    case "unsupported":
+      return <UnsupportedFrame />;
+  }
+}

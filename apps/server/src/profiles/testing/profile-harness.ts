@@ -33,7 +33,17 @@ export async function makeProfileHarness() {
   const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
   const library = hostOnlyLibrary(hostClaude, home);
   const kits = testKitIndex({ db: t.db, factoryHome: home, library, configs, policy });
-  const idx = new ProfileIndex({ db: t.db, config, library, policy, configs, kits });
+  /** The vault's secret values by key, as the proxy password's value check reads them (browser spec §8.7). */
+  const secretValues = new Map<string, string>();
+  const idx = new ProfileIndex({
+    db: t.db,
+    config,
+    library,
+    policy,
+    configs,
+    kits,
+    secretValue: async (key) => secretValues.get(key),
+  });
   const dirOf = (n: string) => path.join(home, "profiles", n);
   const fileOf = (n: string, f: string) => path.join(dirOf(n), f);
   return {
@@ -43,6 +53,7 @@ export async function makeProfileHarness() {
     idx,
     kits,
     configs,
+    secretValues,
     dirOf,
     fileOf,
     read: (n: string, f: string) => readFileSync(fileOf(n, f), "utf8"),

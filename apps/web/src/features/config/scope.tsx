@@ -1,8 +1,10 @@
 import type { ProfileIssue } from "@open-factory/shared";
 import {
+  browserProxySchema,
   canonicalJson,
   imageRefSchema,
   modelSchema,
+  parseProxyServer,
   profileDescriptionSchema,
 } from "@open-factory/shared";
 import { createContext, type ReactNode, use, useCallback, useMemo, useRef } from "react";
@@ -33,6 +35,9 @@ export type ConfigFormProps = ConfigDraft & {
   scopeRef?: { kind: "profile" | "kit"; name: string };
   /** An agent's identity, edited beside its files under the same draft (spec §13.3a); absent in a profile or kit form. */
   identity?: IdentityDraft | undefined;
+  /** The fields a profile's form renders that its profile.yaml issues (rooted at `profile.`) land on. Any other
+   *  profile.yaml issue is not owned: it stays in the issues block, where a refused save shows its reason. */
+  profileFields?: ReadonlySet<ConfigField>;
 };
 
 /** A field's own issue, and the notes on its items (the path under the field: a list index, or an entry name and below), with their severity. */
@@ -91,10 +96,19 @@ const PART_OF: Partial<Record<ProfileIssue["file"], DocPart>> = {
   "codex.toml": "codex",
 };
 
-/** The field an issue lands on (by its file and path) and the item under it; null when no field owns it. */
-export function issueOwner(i: ProfileIssue): ReturnType<typeof fieldForPath> {
+/** The field an issue lands on (by its file and path) and the item under it; null when no field owns it. A
+ *  profile.yaml issue's path starts at `profile.` (the server's validator roots it there): it lands on the field the
+ *  same path names in the yaml part, but only one the form renders (`profileFields`); the rest are unowned. */
+export function issueOwner(
+  i: ProfileIssue,
+  profileFields?: ReadonlySet<ConfigField>,
+): ReturnType<typeof fieldForPath> {
   const part = PART_OF[i.file];
-  return part && i.path ? fieldForPath(`${part}.${i.path}`) : null;
+  if (!part || !i.path) return null;
+  if (i.file !== "profile.yaml") return fieldForPath(`${part}.${i.path}`);
+  if (!profileFields || !i.path.startsWith("profile.")) return null;
+  const hit = fieldForPath(`${part}.${i.path.slice("profile.".length)}`);
+  return hit && profileFields.has(hit.field) ? hit : null;
 }
 
 const readValue = (root: unknown, path: readonly string[]): unknown => {
@@ -156,6 +170,26 @@ function imageCheck(value: unknown): string | undefined {
   return p.success ? undefined : p.error.issues[0]?.message;
 }
 
+/** The proxy server's one rule at a time (browser spec §8.7): the shared parser's message, or none while empty. */
+function proxyServerCheck(value: unknown): string | undefined {
+  const r = readString(readAt(value, FIELD_PATHS.proxyServer));
+  if (!r.ok || r.value === undefined || r.value === "") return undefined;
+  const p = parseProxyServer(r.value);
+  return p.ok ? undefined : p.message;
+}
+
+/** The proxy username's rule: the shared schema's message for it (no @, :, quotes or spaces; 255 at most). */
+function proxyUsernameCheck(value: unknown): string | undefined {
+  const r = readString(readAt(value, FIELD_PATHS.proxyUsername));
+  if (!r.ok || r.value === undefined || r.value === "") return undefined;
+  const p = browserProxySchema.safeParse({
+    server: "http://proxy.test:1",
+    username: r.value,
+    password: "x",
+  });
+  return p.success ? undefined : p.error.issues.find((i) => i.path[0] === "username")?.message;
+}
+
 /** A profile's description (spec §13.5): required, one line, 200 characters at most. A pasted line break is kept in the
  *  draft (the input can't show it), so it is refused here rather than silently joined. */
 function descriptionCheck(value: unknown): string | undefined {
@@ -181,6 +215,7 @@ export function ConfigFormScope({
   ownGroup = CONFIG_COPY.thisAgent,
   scopeRef,
   identity,
+  profileFields,
   children,
 }: ConfigFormProps & { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
@@ -205,6 +240,8 @@ export function ConfigFormScope({
       warmWindow: () => numberCheck(doc, "warmWindow"),
       image: () => imageCheck(doc),
       description: () => descriptionCheck(doc),
+      proxyServer: () => proxyServerCheck(doc),
+      proxyUsername: () => proxyUsernameCheck(doc),
     },
     fields: CONFIG_FIELDS,
   });
@@ -235,7 +272,7 @@ export function ConfigFormScope({
   const byField = useMemo(() => {
     const m = new Map<ConfigField, FieldIssues>();
     for (const i of issues) {
-      const hit = issueOwner(i);
+      const hit = issueOwner(i, profileFields);
       if (!hit) continue;
       const e = m.get(hit.field) ?? { items: new Map<string, RowNote>() };
       if (hit.item !== undefined) {
@@ -248,7 +285,7 @@ export function ConfigFormScope({
       m.set(hit.field, e);
     }
     return m;
-  }, [issues]);
+  }, [issues, profileFields]);
 
   const scope: ConfigScope = {
     state: { ...state, doc, savedYaml, byField },

@@ -17,6 +17,17 @@ export const BROWSER_PROXY_MSG = {
   passwordValue: "This secret has @, quotes or spaces",
 } as const;
 
+/** Why this setup can't run the browser (spec §4.5), as the Browser setting's note words it (spec §8.7). */
+const UNSUPPORTED_WHY = {
+  rootless: "Docker is rootless",
+  remote: "Docker is remote",
+  root: "it runs as root",
+} as const;
+
+/** The Browser setting's config issue on a setup that can't run it (a warning: saving it on stays allowed, §8.7). */
+export const browserUnsupportedMessage = (reason: keyof typeof UNSUPPORTED_WHY): string =>
+  `This factory can't run browsers: ${UNSUPPORTED_WHY[reason]}`;
+
 export const PROXY_PASSWORD_REFUSED = "The proxy password can't contain @, quotes or spaces";
 
 /** Whether a proxy password's value can sit in a proxy URL and the browser's auth fields: no `@`, quote or whitespace. */
@@ -131,6 +142,10 @@ export function normalizeBrowserUrl(input: string): { ok: true; url: string } | 
   if (t === "") return { ok: false };
   // `host:port` has a colon too, so a scheme is letters then `:` and not followed by a port number.
   const hasScheme = /^[A-Za-z][A-Za-z0-9+.-]*:(?!\d+(?:[/?#]|$))/.test(t);
+  // Chromium's parser turns spaces in a host into %20 where Node's refuses them: judge the raw authority instead.
+  const rawAuthority =
+    (/^[A-Za-z][A-Za-z0-9+.-]*:\/\/(.*)$/s.exec(t)?.[1] ?? t).split(/[/?#]/, 1)[0] ?? "";
+  if (/[\s%]/.test(rawAuthority.slice(rawAuthority.lastIndexOf("@") + 1))) return { ok: false };
   let u: URL;
   try {
     u = new URL(hasScheme ? t : `https://${t}`);
@@ -140,7 +155,7 @@ export function normalizeBrowserUrl(input: string): { ok: true; url: string } | 
   if (
     (u.protocol !== "http:" && u.protocol !== "https:") ||
     u.hostname === "" ||
-    /\s/.test(u.hostname)
+    /[\s%]/.test(u.hostname)
   )
     return { ok: false };
   // A phrase with spaces (`cats near me`) becomes a host with spaces, which `URL` refuses above; a lone word is a host.

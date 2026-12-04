@@ -2070,6 +2070,37 @@ test("a takeover of a hibernated agent cuts at once and its cancel restores and 
   ]);
 });
 
+// Either end leaves a hand-back notice (first in the queue), so the agent wakes once to read it: working, not paused.
+test.each(["cancelled", "handed_back"] as const)(
+  "a hibernated agent taken over is published paused while held; %s, the notice wakes it and its browser is reevaluated",
+  async (reason) => {
+    const b = browserPort();
+    await h.makeRuntime({ browser: b.port });
+    const statuses = () =>
+      h.frames
+        .filter(
+          (f): f is Extract<ServerMessage, { type: "agent_status" }> => f.type === "agent_status",
+        )
+        .map((f) => f.status);
+    expect(h.rt.live().status).toBe("hibernated");
+    const s = await take();
+    expect(s.phase).toBe("held");
+    expect(h.rt.live().status).toBe("paused");
+    expect(statuses().at(-1)).toBe("paused");
+    // The row keeps what an unloaded agent reads as (hibernated or errored only); the live status is the runtime's.
+    expect((await h.store.agentById(h.agentId))?.status).toBe("hibernated");
+    const before = b.calls.length;
+    await handBack({ reason });
+    await h.rt.settled();
+    expect(h.rt.live().status).toBe("working");
+    expect(statuses().at(-1)).toBe("working");
+    expect(b.calls.slice(before).slice(0, 2)).toEqual([
+      ["restore", h.agentId],
+      ["reevaluate", h.agentId],
+    ]);
+  },
+);
+
 test("the agent's process exiting reevaluates the browser", async () => {
   const b = browserPort();
   await h.makeRuntime({ browser: b.port });

@@ -6,7 +6,7 @@ import { schema } from "@open-factory/db";
 import { localTransport } from "@open-factory/harness";
 import { type Actor, HARNESS_FIXED, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
 import { createClaudeAdapter } from "../harnesses/claude/index.ts";
 import { createCodexAdapter } from "../harnesses/codex/adapter.ts";
@@ -53,6 +53,8 @@ const drainAppends = async () => {
 const requestRestart = vi.fn(async () => {});
 /** The vault's secret values by key, as ConfigService reads them for the proxy password (browser spec §9). */
 const secretValues = new Map<string, string>();
+/** Whether this factory can run the browser (browser spec §4.5), as ConfigService asks it. */
+let support: { ok: true } | { ok: false; reason: "rootless" | "remote" | "root" } = { ok: true };
 
 const library = {
   resolveSkill: async () => ({ ok: false as const, reason: "not_added" as const }),
@@ -135,7 +137,6 @@ beforeAll(async () => {
       };
     },
     startedOf: (id: string) => loaded.get(id)?.started,
-    clearViewport: async () => {},
     browserChanged: async () => {},
     recordConfigNotice: async () => {},
     recordReportNotice: async () => {},
@@ -169,6 +170,7 @@ beforeAll(async () => {
     agents: {} as never,
     log: { error: () => {} },
     secretValue: async (key: string) => secretValues.get(key),
+    browserSupport: async () => support,
   };
   cfg = new ConfigService(svcDeps);
   await store.create(ref, { "agent.yaml": YAML, "AGENTS.md": "You review UI.\n" });
@@ -895,6 +897,35 @@ describe("the browser proxy password (browser spec §8.7, §9, §10)", () => {
     expect(readFileSync(configFile("agent.yaml"), "utf8")).toContain("model: opus");
 
     secretValues.set("proxy-good", "s3:cr#t");
+    await saveYaml(YAML, human);
+  });
+});
+
+describe("the Browser setting on a setup that can't run it (browser spec §8.7)", () => {
+  afterEach(() => {
+    support = { ok: true };
+  });
+
+  test("with the setting on, the config carries a warning on browser.enabled naming why", async () => {
+    await saveYaml(`${YAML}browser:\n  enabled: true\n`, human);
+    support = { ok: false, reason: "rootless" };
+    expect((await cfg.getConfig(ref)).issues).toEqual([
+      {
+        severity: "warning",
+        file: "agent.yaml",
+        path: "browser.enabled",
+        message: "This factory can't run browsers: Docker is rootless",
+      },
+    ]);
+    await saveYaml(YAML, human);
+  });
+
+  test("with the setting off, or on a setup that can run it, there is no issue", async () => {
+    support = { ok: false, reason: "remote" };
+    expect((await cfg.getConfig(ref)).issues).toEqual([]);
+    support = { ok: true };
+    await saveYaml(`${YAML}browser:\n  enabled: true\n`, human);
+    expect((await cfg.getConfig(ref)).issues).toEqual([]);
     await saveYaml(YAML, human);
   });
 });

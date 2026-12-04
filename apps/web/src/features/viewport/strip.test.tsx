@@ -8,10 +8,12 @@ import { applyStatusFrames } from "@/features/agents/status-frames";
 import { agentDetailQueryOptions } from "@/features/session/api";
 import { type Session, sessionQueryOptions } from "@/lib/session";
 import { endAnimation } from "@/test/end-animation";
+import { splitHost } from "./address-row";
+import { BrowserView } from "./browser-view";
 import { Viewport } from "./index";
 import { stripVariant } from "./strip";
 import { StripGrace } from "./strip-states";
-import { FakeWs, frameMessage, lastWs, stubViewportGlobals } from "./testing/fake-ws";
+import { FakeWs, lastWs, stubViewportGlobals } from "./testing/fake-ws";
 
 const agent = { ref: "agent-1", name: "Dev" };
 const me = { ref: "me", name: "Or Levi" };
@@ -63,6 +65,8 @@ function setup(parts: ReactNode, tasks?: LiveTask[]) {
   return view;
 }
 const serve = (m: unknown) => act(() => lastWs().serve(m));
+/** The server's word on the browser (browser spec §7.3). */
+const browser = (state: string, o: object = {}) => serve({ type: "browser", state, ...o });
 const control = (o: object) => serve({ type: "control", viewers: { count: 0, names: [] }, ...o });
 const sent = () => lastWs().sent.filter((m) => m.type !== "ack");
 const strip = () => screen.getByRole("region", { name: "Browser control" });
@@ -157,7 +161,7 @@ test.each([
   },
 ])("$state: the strip shows its text and only its $button", (c) => {
   setup(<Viewport.Strip />);
-  serve({ type: "source", connected: true });
+  browser("awake");
   control(c.control);
   expect(within(strip()).getByText(c.text)).toBeInTheDocument();
   expect(buttons()).toEqual(c.buttons);
@@ -215,9 +219,9 @@ test("the pausing line shows the elapsed time only after 10 s", () => {
     you: "driver",
     pausingFor: "turn",
   });
-  expect(within(strip()).getByText("Pausing Dev… stopping its turn")).toBeInTheDocument();
+  expect(within(strip()).getByText(/^Pausing Dev… stopping its turn/)).toBeInTheDocument();
   act(() => vi.advanceTimersByTime(9_000));
-  expect(within(strip()).getByText("Pausing Dev… stopping its turn")).toBeInTheDocument();
+  expect(within(strip()).getByText(/^Pausing Dev… stopping its turn/)).toBeInTheDocument();
   act(() => vi.advanceTimersByTime(3_000));
   expect(within(strip()).getByText("Pausing Dev… stopping its turn · 0:12")).toBeInTheDocument();
 });
@@ -275,7 +279,7 @@ test("when the drive ends the frame leaves the tab order and its focus moves to 
       <Viewport.Frame />
     </>,
   );
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   const frame = screen.getByRole("application", { name: "Dev's browser" });
   expect(frame).toHaveAttribute("tabindex", "0");
@@ -286,23 +290,23 @@ test("when the drive ends the frame leaves the tab order and its focus moves to 
   expect(within(strip()).getByRole("button", { name: "Take over" })).toHaveFocus();
 });
 
-test("the source dropping while the frame has focus takes it out of the tab order and moves focus to Hand back; its return leaves focus alone", () => {
+test("the browser dropping while the frame has focus takes it out of the tab order and moves focus to Hand back; its return leaves focus alone", () => {
   setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
     </>,
   );
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   const frame = screen.getByRole("application", { name: "Dev's browser" });
   act(() => frame.focus());
-  serve({ type: "source", connected: false, reason: "stopped" });
+  browser("unreachable");
   const box = screen.getByRole("application", { name: "Dev's browser" });
   expect(box).toHaveAttribute("tabindex", "-1");
   const handBack = within(strip()).getByRole("button", { name: "Hand back" });
   expect(handBack).toHaveFocus();
-  serve({ type: "source", connected: true });
+  browser("awake");
   expect(screen.getByRole("application", { name: "Dev's browser" })).toHaveAttribute(
     "tabindex",
     "0",
@@ -312,8 +316,8 @@ test("the source dropping while the frame has focus takes it out of the tab orde
 
 test("the frame's non-live title has status semantics", () => {
   setup(<Viewport.Frame />);
-  serve({ type: "source", connected: false, reason: "stopped" });
-  expect(screen.getByRole("status")).toHaveTextContent("The browser stopped");
+  browser("unreachable");
+  expect(screen.getByRole("status")).toHaveTextContent("Can't reach the browser");
 });
 
 test("the driver's grace keeps the frame focusable and focused", () => {
@@ -323,7 +327,7 @@ test("the driver's grace keeps the frame focusable and focused", () => {
       <Viewport.Frame />
     </>,
   );
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   const frame = screen.getByRole("application", { name: "Dev's browser" });
   act(() => frame.focus());
@@ -335,7 +339,7 @@ test("the driver's grace keeps the frame focusable and focused", () => {
 
 test("a watcher's frame is out of the tab order", () => {
   setup(<Viewport.Frame />);
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({ phase: "watching", driver: null, you: "viewer" });
   expect(screen.getByRole("group", { name: "Dev's browser" })).toHaveAttribute("tabindex", "-1");
 });
@@ -423,6 +427,7 @@ test("the driver's grace shows the server's clock time once it has one", () => {
         wasDriving: true,
         driver: { ...me, since: ago(60_000) },
         graceUntil: at(14, 34),
+        browser: { state: "awake" },
       },
       me.ref,
       false,
@@ -463,188 +468,363 @@ test("the driver sees how many others watch; nothing at 0", () => {
 });
 
 test.each([
-  ["an IDN host shows as punycode", "https://shop.bücher.de/a", "xn--bcher-kva.de"],
-  ["the registrable domain is the last two labels", "https://docs.github.com/x", "github.com"],
-  ["a two-part public suffix takes three labels", "https://www.bbc.co.uk/news", "bbc.co.uk"],
-])("%s", (_name, url, registrable) => {
-  setup(<Viewport.PageLine />);
-  serve({ type: "source", connected: true });
-  serve({ type: "page", url, title: "A page" });
-  expect(screen.getByText(registrable)).toBeInTheDocument();
-  expect(screen.queryByText(/bücher/)).toBeNull();
+  ["the registrable domain is the last two labels", "docs.github.com", "docs.", "github.com"],
+  ["a two-part public suffix takes three labels", "www.bbc.co.uk", "www.", "bbc.co.uk"],
+  ["an IP address is all registrable", "10.0.0.2", "", "10.0.0.2"],
+  // A fully qualified host's trailing dot names the root, not a label.
+  [
+    "a trailing dot names the root: the registrable domain is still evil.com",
+    "paypal.com.evil.com.",
+    "paypal.com.",
+    "evil.com",
+  ],
+])("%s", (_name, host, head, registrable) => {
+  expect(splitHost(host)).toEqual({ head, registrable });
 });
 
-test("a trailing dot names the root, not a label: the registrable domain is still evil.com", () => {
-  setup(<Viewport.PageLine />);
-  serve({ type: "source", connected: true });
-  serve({ type: "page", url: "https://paypal.com.evil.com./login", title: "" });
-  expect(screen.getByText("evil.com")).toBeInTheDocument();
-  expect(screen.getByText("paypal.com.")).toBeInTheDocument();
-});
-
-test.each([
-  ["a bare host with a port", "localhost:3000"],
-  ["an https URL with a port", "https://x.test:8443/a"],
-  ["an unparseable URL", "not a url:9999"],
-])("the port never shows: %s", (_name, url) => {
-  const { container } = setup(<Viewport.PageLine />);
-  serve({ type: "source", connected: true });
-  serve({ type: "page", url, title: "" });
-  expect(container).not.toHaveTextContent(/3000|8443|9999/);
-});
-
-test("the title's tooltip opens from the keyboard, and the frame's name shows its controls", async () => {
-  setup(
-    <>
-      <Viewport.PageLine />
-      <Viewport.Frame />
-    </>,
-  );
-  serve({ type: "source", connected: true });
+test("the frame's name carries the active tab's title, its controls shown as tokens and cut", () => {
+  setup(<Viewport.Frame />);
+  browser("awake");
   const title = `Sign in\u202Egnp.exe${"x".repeat(200)}`;
-  serve({ type: "page", url: "https://example.com/", title });
-  await userEvent.tab();
-  expect(document.activeElement).toHaveTextContent(/^Sign in⟨U\+202E⟩gnp\.exe/);
+  serve({
+    type: "tabs",
+    tabs: [
+      { id: "a", url: "https://other.example/", title: "Other" },
+      { id: "b", url: "https://example.com/", title },
+    ],
+    active: "b",
+  });
   const label = screen.getByRole("img").getAttribute("aria-label") ?? "";
   expect(label).toMatch(/^Live view of Dev's browser: Sign in⟨U\+202E⟩gnp\.exex+…$/);
   expect(label).not.toContain("\u202E");
   expect(label.length).toBeLessThan(200);
+  // Asleep, the image and its title go.
+  browser("sleeping");
+  expect(screen.getByRole("img", { hidden: true })).toHaveAttribute(
+    "aria-label",
+    "Live view of Dev's browser",
+  );
 });
 
-test("the page line marks http as Not secure and shows the title as text, never a link", () => {
-  setup(<Viewport.PageLine />);
-  serve({ type: "source", connected: true });
-  serve({ type: "page", url: "http://example.com/login", title: "<b>Sign in</b>" });
-  expect(screen.getByText("Not secure")).toBeInTheDocument();
-  expect(screen.getAllByText("<b>Sign in</b>").length).toBeGreaterThan(0);
-  expect(screen.queryByRole("link")).toBeNull();
-});
+// --- Browser states (browser spec §8.3) ---
+
+/** The frame's box, whatever its role. */
+const frameBox = () => screen.getByLabelText("Dev's browser", { selector: "[data-remote-frame]" });
 
 test.each([
   {
-    source: "connecting",
+    state: "awake",
+    to: () => browser("awake"),
+    word: "Live",
+    muted: false,
+    lines: null,
+    takeOver: "enabled",
+  },
+  {
+    state: "sleeping",
+    to: () => browser("sleeping"),
+    word: "Sleeping",
+    muted: true,
+    lines: ["Dev's browser is sleeping", "It wakes when Dev uses it, or when you take over."],
+    takeOver: "enabled",
+    description: "Starts the browser",
+  },
+  {
+    state: "starting (the agent's start)",
+    to: () => browser("starting"),
+    word: "Starting…",
+    muted: true,
+    lines: ["Starting the browser…"],
+    takeOver: "enabled",
+  },
+  {
+    state: "unreachable",
+    to: () => browser("unreachable"),
+    word: "Not live",
+    muted: true,
+    lines: ["Can't reach the browser", "Take over to try starting it again."],
+    takeOver: "enabled",
+  },
+  {
+    state: "unsupported (rootless Docker)",
+    to: () => browser("unsupported", { reason: "rootless" }),
+    word: "Unavailable",
+    muted: true,
+    lines: ["This factory can't run the browser", "Docker runs rootless here."],
+    takeOver: "held",
+    description: "Can't start the browser on this setup",
+  },
+  {
+    state: "unsupported (remote Docker)",
+    to: () => browser("unsupported", { reason: "remote" }),
+    word: "Unavailable",
+    muted: true,
+    lines: ["This factory can't run the browser", "Docker runs on another computer."],
+    takeOver: "held",
+    description: "Can't start the browser on this setup",
+  },
+  {
+    state: "unsupported (the factory runs as root)",
+    to: () => browser("unsupported", { reason: "root" }),
+    word: "Unavailable",
+    muted: true,
+    lines: ["This factory can't run the browser", "The factory runs as root."],
+    takeOver: "held",
+    description: "Can't start the browser on this setup",
+  },
+  {
+    state: "connecting",
     to: () => {},
-    line: "Connecting…",
-    retry: false,
+    word: "Connecting…",
+    muted: true,
+    lines: ["Connecting…"],
+    takeOver: "held",
+    description: "The browser isn't connected",
   },
   {
-    source: "reconnecting",
+    state: "reconnecting",
     to: () => act(() => lastWs().drop()),
-    line: "Reconnecting…",
-    retry: false,
-  },
-  {
-    source: "stopped",
-    to: async () => {
-      serve(frameMessage(1));
-      await act(async () => {});
-      serve({ type: "source", connected: false });
-    },
-    line: "The browser stopped",
-    retry: true,
-  },
-  {
-    source: "unreachable",
-    to: () => serve({ type: "source", connected: false }),
-    line: "Can't reach the browser",
-    retry: true,
-  },
-  {
-    source: "unreachable (the server's reason, after frames)",
-    to: async () => {
-      serve(frameMessage(1));
-      await act(async () => {});
-      serve({ type: "source", connected: false, reason: "unreachable" });
-    },
-    line: "Can't reach the browser",
-    retry: true,
-  },
-  {
-    source: "stopped (the server's reason, before any frame)",
-    to: () => serve({ type: "source", connected: false, reason: "stopped" }),
-    line: "The browser stopped",
-    retry: true,
-  },
-  {
-    // A Docker agent with no container running: a Retry couldn't wake it (watching never starts one), and its
-    // re-registration on the next wake reconnects the viewer by itself.
-    source: "hibernated",
-    to: () => serve({ type: "source", connected: false, reason: "hibernated" }),
-    line: "Dev is hibernated; its browser stopped with it.",
-    retry: false,
-    hint: "It comes back when Dev wakes up",
+    word: "Reconnecting…",
+    muted: true,
+    lines: ["Reconnecting…"],
+    takeOver: "held",
+    description: "The browser isn't connected",
   },
 ])(
-  "source $source: the frame reads $line",
-  async (c: { to(): unknown; line: string; retry: boolean; hint?: string }) => {
-    setup(<Viewport.Frame />);
+  "$state: the strip says $word, the frame its line, and Take over is $takeOver",
+  async (c: {
+    to(): unknown;
+    word: string;
+    muted: boolean;
+    lines: string[] | null;
+    takeOver: string;
+    description?: string;
+  }) => {
+    setup(
+      <>
+        <Viewport.Strip />
+        <Viewport.Frame />
+      </>,
+    );
+    control({ phase: "watching", driver: null, you: "viewer" });
     await c.to();
-    expect(screen.getByText(c.line)).toBeInTheDocument();
-    const retry = screen.queryByRole("button", { name: "Retry" });
-    if (!c.retry) {
-      expect(retry).toBeNull();
-      if (c.hint) {
-        expect(screen.getByText(c.hint)).toBeInTheDocument();
-        expect(screen.getAllByText(/It comes back when/)).toHaveLength(1);
-      } else expect(screen.queryByText(/It comes back when/)).toBeNull();
-      return;
+    // The strip's word.
+    const word = within(strip()).getByText(c.word);
+    if (c.muted) expect(word).toHaveClass("text-muted-foreground");
+    else expect(word).not.toHaveClass("text-muted-foreground");
+    if (c.word !== "Live") expect(within(strip()).queryByText("Live")).toBeNull();
+    // The frame's line replaces the image; a viewer never gets a Retry (watching never starts the browser).
+    const frame = frameBox();
+    const canvas = within(frame).getByRole("img", { hidden: true });
+    if (c.lines === null) {
+      expect(canvas).toBeVisible();
+      expect(within(frame).queryByRole("status")).toBeNull();
+    } else {
+      expect(canvas).not.toBeVisible();
+      const [title, hint] = c.lines;
+      expect(within(frame).getByRole("status")).toHaveTextContent(title as string);
+      if (hint) {
+        expect(within(frame).getByText(title as string)).toHaveClass("text-foreground");
+        expect(within(frame).getByText(hint)).toHaveClass("text-muted-foreground");
+      }
     }
-    expect(screen.getByText("It comes back when Dev opens its browser again")).toBeInTheDocument();
-    const before = FakeWs.instances.length;
-    fireEvent.click(retry as HTMLElement);
-    expect(FakeWs.instances.length).toBe(before + 1);
+    expect(within(frame).queryByRole("button", { name: "Retry" })).toBeNull();
+    // No orange anywhere but the focus ring: the strip and the frame carry no signal colour.
+    expect(frame.innerHTML).not.toMatch(/signal/);
+    if (c.word !== "Live") expect(strip().innerHTML).not.toMatch(/signal/);
+    // Take over.
+    const take = within(strip()).getByRole("button", { name: "Take over" });
+    if (c.description) expect(take).toHaveAccessibleDescription(c.description);
+    else expect(take).not.toHaveAccessibleDescription();
+    fireEvent.click(take);
+    if (c.takeOver === "held") {
+      expect(take).toHaveAttribute("aria-disabled", "true");
+      expect(sent()).toEqual([]);
+    } else {
+      expect(take).not.toHaveAttribute("aria-disabled");
+      expect(sent()).toEqual([{ type: "take_over", device: expect.any(String) }]);
+    }
   },
 );
 
-test.each([
-  {
-    source: "stopped",
-    reason: "stopped",
-    line: "The browser stopped",
-    hint: "Hand back so Dev can reopen it",
-    retry: true,
-  },
-  {
-    source: "hibernated",
-    reason: "hibernated",
-    line: "Dev is hibernated; its browser stopped with it.",
-    hint: "Hand back so Dev can reopen it when it wakes up",
-    retry: false,
-  },
-])("driving with the source $source: $hint, and Retry only when it can help", (c) => {
+test("the driver's frame offers Retry on a browser it can't reach, which asks the server to start it again", () => {
   setup(<Viewport.Frame />);
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
-  serve({ type: "source", connected: false, reason: c.reason });
-  expect(screen.getByText(c.line)).toBeInTheDocument();
-  expect(screen.getByText(c.hint)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Retry" }) !== null).toBe(c.retry);
+  browser("unreachable");
+  expect(screen.getByRole("status")).toHaveTextContent("Can't reach the browser");
+  expect(screen.queryByText("Take over to try starting it again.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(sent()).toEqual([{ type: "take_over", device: expect.any(String) }]);
 });
 
-test.each([
-  { reason: "stopped", line: "The browser stopped" },
-  { reason: "unreachable", line: "Can't reach the browser" },
-  { reason: "hibernated", line: "Dev is hibernated; its browser stopped with it." },
-])("source $reason: the frame's title is in ink and its hint muted", ({ reason, line }) => {
-  setup(<Viewport.Frame />);
-  serve({ type: "source", connected: false, reason });
-  const title = screen.getByText(line);
-  expect(title).toHaveClass("text-foreground");
-  const hint = screen.getByText(/^(It comes back when|Hand back so)/);
-  expect(hint).toHaveClass("text-muted-foreground");
-  expect(hint).not.toHaveClass("text-foreground");
+test("a socket that gave up says so with a Retry that starts the connection over, and holds Take over", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  setup(
+    <>
+      <Viewport.Strip />
+      <Viewport.Frame />
+    </>,
+  );
+  // The first socket opened; the five after it never do.
+  for (let i = 0; i < 6; i++) {
+    act(() => lastWs().drop());
+    act(() => void vi.advanceTimersByTime(20_000));
+  }
+  expect(within(frameBox()).getByRole("status")).toHaveTextContent("Can't reach the browser");
+  expect(within(strip()).getByText("Not live")).toBeInTheDocument();
+  expect(within(strip()).getByRole("button", { name: "Take over" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  const before = FakeWs.instances.length;
+  fireEvent.click(within(frameBox()).getByRole("button", { name: "Retry" }));
+  expect(FakeWs.instances.length).toBe(before + 1);
+  expect(within(frameBox()).getByRole("status")).toHaveTextContent("Connecting…");
 });
 
-test("the driven frame's focus ring goes when the source drops, and comes back with it", () => {
+/** This window's Take over on a sleeping browser: the takeover begins, then the server says it starts it. */
+const takeOverSleeping = () => {
+  browser("sleeping");
+  control({ phase: "watching", driver: null, you: "viewer" });
+  fireEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  control({
+    phase: "pausing",
+    driver: { ...me, since: ago(0) },
+    you: "driver",
+    pausingFor: "turn",
+  });
+};
+
+test("sleeping → Take over → 'Starting the browser…' with Cancel → driving", () => {
+  vi.useFakeTimers({
+    shouldAdvanceTime: false,
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+  });
+  setup(
+    <>
+      <Viewport.Strip />
+      <Viewport.Frame />
+    </>,
+  );
+  takeOverSleeping();
+  expect(sent()).toEqual([{ type: "take_over", device: expect.any(String) }]);
+  // Before the server's `starting` arrives the slot already says it: never "Pausing Dev…" on a browser that's down.
+  expect(within(strip()).getByText("Starting the browser…")).toBeInTheDocument();
+  browser("starting");
+  expect(within(strip()).getByText("Starting the browser…")).toBeInTheDocument();
+  expect(buttons()).toEqual(["Cancel"]);
+  expect(within(frameBox()).getByRole("status")).toHaveTextContent("Starting the browser…");
+  // The spinner only after 200 ms, the elapsed time only from 10 s (the Long operations rule).
+  expect(strip().querySelector("svg")).toBeNull();
+  act(() => void vi.advanceTimersByTime(200));
+  expect(strip().querySelector("svg")).not.toBeNull();
+  act(() => void vi.advanceTimersByTime(12_000));
+  expect(within(strip()).getByText("Starting the browser… · 0:12")).toBeInTheDocument();
+  // Awake: the takeover goes on pausing the agent, then drives; the first frame shows at once.
+  browser("awake");
+  expect(within(strip()).getByText(/^Pausing Dev… stopping its turn/)).toBeInTheDocument();
+  control({ phase: "driving", driver: { ...me, since: ago(0) }, you: "driver" });
+  expect(within(strip()).getByRole("button", { name: "Hand back" })).toBeInTheDocument();
+  expect(screen.getByRole("application", { name: "Dev's browser" })).toBeInTheDocument();
+  expect(screen.getByRole("img")).toBeVisible();
+});
+
+test("Cancel while the browser starts hands back", () => {
+  setup(<Viewport.Strip />);
+  takeOverSleeping();
+  browser("starting");
+  fireEvent.click(within(strip()).getByRole("button", { name: "Cancel" }));
+  expect(sent().at(-1)).toEqual({ type: "hand_back" });
+});
+
+test("pulling shows 'Downloading the browser (first use)…' in the strip and the frame, the elapsed time in the strip only", () => {
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+  });
+  setup(
+    <>
+      <Viewport.Strip />
+      <Viewport.Frame />
+    </>,
+  );
+  takeOverSleeping();
+  browser("starting", { pulling: true });
+  expect(
+    within(strip()).getByText("Downloading the browser (first use)… · 0:00"),
+  ).toBeInTheDocument();
+  act(() => void vi.advanceTimersByTime(65_000));
+  expect(
+    within(strip()).getByText("Downloading the browser (first use)… · 1:05"),
+  ).toBeInTheDocument();
+  // The frame says the words only: the clock is the strip's.
+  expect(within(frameBox()).getByRole("status").textContent).toBe(
+    "Downloading the browser (first use)…",
+  );
+  expect(frameBox()).not.toHaveTextContent("1:05");
+  expect(buttons()).toEqual(["Cancel"]);
+});
+
+test("a quiet takeover that drives while the browser starts shows the starting strip with Cancel, never the hand-back note", () => {
+  setup(
+    <>
+      <Viewport.Strip />
+      <Viewport.Frame />
+    </>,
+  );
+  browser("sleeping");
+  fireEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  // A hibernated agent has no turn to pause: the takeover drives at once while the browser starts.
+  control({ phase: "driving", driver: { ...me, since: ago(0) }, you: "driver" });
+  browser("starting");
+  expect(within(strip()).getByText("Starting the browser…")).toBeInTheDocument();
+  expect(buttons()).toEqual(["Cancel"]);
+  fireEvent.click(within(strip()).getByRole("button", { name: "Cancel" }));
+  expect(sent().at(-1)).toEqual({ type: "hand_back" });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  // Awake: the driving strip, with Hand back.
+  browser("awake");
+  expect(within(strip()).getByRole("button", { name: "Hand back" })).toBeInTheDocument();
+});
+
+test("viewers of another person's start see their avatar and '<name> is taking over · starting the browser', Take over held", () => {
+  setup(<Viewport.Strip />);
+  browser("starting");
+  control({ phase: "pausing", driver: { ...ada, since: ago(1_000) }, you: "viewer" });
+  const line = within(strip()).getByText("Ada Lovelace is taking over · starting the browser");
+  expect(line).toBeInTheDocument();
+  const take = within(strip()).getByRole("button", { name: "Take over" });
+  expect(take).toHaveAttribute("aria-disabled", "true");
+  expect(take).toHaveAccessibleDescription("Ada Lovelace is taking over · starting the browser");
+});
+
+test("a failed start says 'Couldn't start the browser. Try again.' in crimson with the alert icon, and the strip is watching", () => {
+  setup(<Viewport.Strip />);
+  takeOverSleeping();
+  browser("starting");
+  serve({ type: "error", code: "start_failed" });
+  browser("unreachable");
+  serve({ type: "handed_back", by: "or", reason: "cancelled" });
+  control({ phase: "watching", driver: null, you: "viewer" });
+  expect(notice()).toHaveTextContent("Couldn't start the browser. Try again.");
+  expect(notice()).toHaveClass("text-destructive");
+  expect(notice().querySelector("svg")).not.toBeNull();
+  // Take over stays pressable: it starts the browser again.
+  expect(within(strip()).getByRole("button", { name: "Take over" })).not.toHaveAttribute(
+    "aria-disabled",
+  );
+});
+
+test("the driven frame's focus ring goes when the browser drops, and comes back with it", () => {
   setup(<Viewport.Frame />);
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   const frame = screen.getByRole("application", { name: "Dev's browser" });
   expect(frame).toHaveClass("focus:outline-ring");
-  serve({ type: "source", connected: false, reason: "hibernated" });
+  browser("unreachable");
   expect(frame).not.toHaveClass("focus:outline-ring");
   expect(frame.className).not.toMatch(/signal|ring/);
-  serve({ type: "source", connected: true });
+  browser("awake");
   expect(frame).toHaveClass("focus:outline-ring");
 });
 
@@ -659,10 +839,64 @@ test("Connecting… gets its spinner only after 200 ms (spec §8.2)", async () =
   expect(spinner()).toBeNull();
   act(() => vi.advanceTimersByTime(1));
   expect(spinner()).not.toBeNull();
-  // The first frame replaces the line and its spinner.
-  serve(frameMessage(1));
+  // The browser's state replaces the line and its spinner.
+  browser("awake");
   await act(async () => {});
   expect(within(frame).queryByText("Connecting…")).toBeNull();
+});
+
+// --- The browser plate (browser spec §8.2) ---
+
+test.each([
+  ["connecting", () => {}],
+  ["awake", () => browser("awake")],
+  ["sleeping", () => browser("sleeping")],
+  ["starting", () => browser("starting", { pulling: true })],
+  ["unreachable", () => browser("unreachable")],
+  ["unsupported", () => browser("unsupported", { reason: "remote" })],
+  ["reconnecting", () => act(() => lastWs().drop())],
+])(
+  "the plate keeps its chrome bar height with the browser %s, above the frame",
+  async (_state, to) => {
+    setup(<BrowserView agentRef={agent.ref} />);
+    qc.setQueryData(agentDetailQueryOptions(agent.ref).queryKey, {
+      agent: {
+        ref: agent.ref,
+        displayName: "Dev",
+        browser: { state: "sleeping" },
+        background: { tasks: [], crons: 0 },
+      },
+    } as never);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    control({ phase: "watching", driver: null, you: "viewer" });
+    to();
+    const bar = document.querySelector("[data-browser-chrome]") as HTMLElement;
+    // 32px tab row, a 1px rule and a 32px address row; one 40px row on a phone. Never collapsed.
+    expect(bar).toHaveClass("h-[4.0625rem]", "max-md:h-10", "shrink-0");
+    const frame = frameBox();
+    // One plate: the chrome bar, then the frame, in that order; the strip and the help line above it.
+    const plate = bar.parentElement as HTMLElement;
+    expect(plate).toHaveClass("rounded-lg", "border");
+    expect(plate.contains(frame)).toBe(true);
+    expect(bar.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    const help = screen.getByRole("link", { name: "Learn more about the built-in browser" });
+    expect(strip().compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(help.compareDocumentPosition(plate) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  },
+);
+
+test("the help line says what the agent can read and links to the browser docs' limits (§8.8)", () => {
+  setup(<Viewport.Help />);
+  const help = screen.getByRole("link", { name: "Learn more about the built-in browser" });
+  expect(help).toHaveAttribute(
+    "href",
+    "https://orlevii.github.io/open-factory/self-hosting/browser/#limits",
+  );
+  expect(help.parentElement).toHaveTextContent(
+    "Dev can read everything in this browser, cookies included, and stays signed in to whatever you sign in to here. Only sign in for agents you trust. Learn more",
+  );
 });
 
 const holding = { phase: "driving", driver: { ...ada, since: ago(60_000) }, you: "viewer" };
@@ -721,6 +955,16 @@ test.each([
     name: "error pausing",
     msg: { type: "error", code: "pausing" },
     line: "Dev isn't paused yet, so that input wasn't sent.",
+  },
+  {
+    name: "last_tab",
+    msg: { type: "error", code: "last_tab" },
+    line: "The browser keeps its last tab open.",
+  },
+  {
+    name: "bad_url",
+    msg: { type: "error", code: "bad_url" },
+    line: "Type a web address (http or https)",
   },
   {
     name: "a hand-back",
@@ -806,7 +1050,7 @@ test("the old window of a Drive here says Moved to another window, then shows it
 
 test("a refusal for background work is no strip line: it opens the Stop confirm", () => {
   setup(<Viewport.Strip />);
-  serve({ type: "source", connected: true });
+  browser("awake");
   const background = [{ taskId: "t1", kind: "shell", description: "npm run dev" }];
   serve({ type: "refused", code: "background_work", background });
   // Behind the modal confirm the strip is hidden from the tree: its notice line stays empty.
@@ -819,9 +1063,9 @@ test("a refusal for background work is no strip line: it opens the Stop confirm"
 
 // --- Stop and take over while pausing (spec §8.2, §8.4) ---
 
-/** A takeover waiting on background work, with the browser connected (a stop needs a source). */
+/** A takeover waiting on background work, with the browser awake. */
 const pausingForTasks = (who: "driver" | "viewer") => {
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({
     phase: "pausing",
     driver: { ...(who === "driver" ? me : ada), since: ago(1_000) },
@@ -905,7 +1149,7 @@ const placeholder = () => strip().querySelector("[data-strip-primary] [data-stri
 
 test("after confirming, the driver reads the designer's line, the clock goes on, and Cancel has focus", async () => {
   setup(<Viewport.Strip />, LIVE);
-  serve({ type: "source", connected: true });
+  browser("awake");
   const since = ago(70_500);
   control({ phase: "pausing", driver: { ...me, since }, you: "driver", pausingFor: "tasks" });
   expect(within(strip()).getByText(`${stillRunning} · 1:10`)).toBeInTheDocument();
@@ -1015,7 +1259,7 @@ test("a Stop and take over from watching reads as the stop under way from the mo
     </>,
     LIVE,
   );
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({ phase: "watching", driver: null, you: "viewer" });
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
   await userEvent.click(
@@ -1042,7 +1286,7 @@ test("a Stop and take over from watching reads as the stop under way from the mo
 
 test("a refused Stop and take over from watching leaves no stop-requested line behind", async () => {
   setup(<Viewport.Strip />, LIVE);
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({ phase: "watching", driver: null, you: "viewer" });
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
   await userEvent.click(
@@ -1144,7 +1388,7 @@ test.each([
 
 test("a stop_failed while pausing says which task didn't stop, then the strip is watching", async () => {
   setup(<Viewport.Strip />, LIVE);
-  serve({ type: "source", connected: true });
+  browser("awake");
   pausingForTasks("driver");
   const dialog = await openStopConfirm();
   await userEvent.click(within(dialog).getByRole("button", { name: "Stop 2 tasks and take over" }));
@@ -1214,91 +1458,14 @@ test("a hand back the server couldn't do says so inline and keeps the drive", as
 
 // --- The designer's review of the PR 2 shots ---
 
-test("the page line stays through control and phase changes, and hides only while there is no source", () => {
-  setup(
-    <>
-      <Viewport.PageLine />
-      <Viewport.Strip />
-    </>,
-  );
-  serve({ type: "page", url: "https://accounts.example.com/login", title: "Sign in" });
-  // No source yet: no frame to vouch for.
-  expect(screen.queryByText("example.com")).toBeNull();
-  serve({ type: "source", connected: true });
-  expect(screen.getByText("example.com")).toBeInTheDocument();
-  control({ phase: "pausing", driver: { ...me, since: ago(1_000) }, you: "driver" });
-  control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
-  expect(screen.getByText("example.com")).toBeInTheDocument();
-  control({ phase: "driving", driver: { ...ada, since: ago(1_000) }, you: "viewer" });
-  control({ phase: "watching", driver: null, you: "viewer" });
-  expect(screen.getByText("example.com")).toBeInTheDocument();
-  serve({ type: "source", connected: false });
-  expect(screen.queryByText("example.com")).toBeNull();
-});
-
-test("a socket that reconnects drops the old page until the relay sends the current one", () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  setup(<Viewport.PageLine />);
-  serve({ type: "source", connected: true });
-  serve({ type: "page", url: "https://old.example/", title: "" });
-  expect(screen.getByText("old.example")).toBeInTheDocument();
-  act(() => lastWs().drop());
-  act(() => vi.advanceTimersByTime(1_000));
-  act(() => lastWs().open());
-  serve({ type: "source", connected: true });
-  expect(screen.queryByText("old.example")).toBeNull();
-  serve({ type: "page", url: "https://new.example/", title: "" });
-  expect(screen.getByText("new.example")).toBeInTheDocument();
-});
-
-test.each([
-  { source: "connecting", to: () => {}, word: "Connecting…" },
-  {
-    source: "unreachable",
-    to: () => serve({ type: "source", connected: false }),
-    word: "Not live",
-  },
-  {
-    source: "stopped",
-    to: async () => {
-      serve(frameMessage(1));
-      await act(async () => {});
-      serve({ type: "source", connected: false });
-    },
-    word: "Not live",
-  },
-  {
-    source: "hibernated",
-    to: () => serve({ type: "source", connected: false, reason: "hibernated" }),
-    word: "Hibernated",
-  },
-])("with no source ($source) the strip says $word and holds Take over", async (c) => {
-  setup(<Viewport.Strip />);
-  control({ phase: "watching", driver: null, you: "viewer" });
-  await c.to();
-  expect(within(strip()).getByText(c.word)).toBeInTheDocument();
-  expect(within(strip()).queryByText("Live")).toBeNull();
-  const take = within(strip()).getByRole("button", { name: "Take over" });
-  expect(take).toHaveAttribute("aria-disabled", "true");
-  expect(take).toHaveAccessibleDescription("The browser isn't connected");
-  fireEvent.click(take);
-  expect(sent()).toEqual([]);
-  // Once it's live, Take over is offered.
-  serve({ type: "source", connected: true });
-  expect(within(strip()).getByText("Live")).toBeInTheDocument();
-  expect(within(strip()).getByRole("button", { name: "Take over" })).not.toHaveAttribute(
-    "aria-disabled",
-  );
-});
-
-test("the typing hint follows the frame's focus, and is gone with no source", () => {
+test("the typing hint follows the frame's focus, and is gone with no browser", () => {
   setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
     </>,
   );
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   const frame = screen.getByRole("application", { name: "Dev's browser" });
   act(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -1312,7 +1479,7 @@ test("the typing hint follows the frame's focus, and is gone with no source", ()
   expect(frame).toHaveAccessibleDescription("Typing goes to the browser · F6 to leave");
   act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
   expect(within(strip()).getByText("Click the page to type")).toBeInTheDocument();
-  serve({ type: "source", connected: false });
+  browser("unreachable");
   expect(within(strip()).queryByText("Click the page to type")).toBeNull();
   expect(within(strip()).getAllByText("Typing goes to the browser · F6 to leave")).toHaveLength(1);
 });
@@ -1327,7 +1494,7 @@ test("on a phone the watchers open as a drawer with each name, and Escape closes
   })) as unknown as typeof window.matchMedia;
   try {
     setup(<Viewport.Strip />);
-    serve({ type: "source", connected: true });
+    browser("awake");
     control({
       phase: "driving",
       driver: { ...me, since: ago(1_000) },
@@ -1353,7 +1520,7 @@ test("on a phone the watchers open as a drawer with each name, and Escape closes
 
 test("the Stop confirm for one task speaks of it in the singular", async () => {
   setup(<Viewport.Strip />, [LIVE[0] as LiveTask]);
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({ phase: "watching", driver: null, you: "viewer" });
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
   const dialog = stopConfirm();
@@ -1371,7 +1538,7 @@ test("the Stop confirm for one task speaks of it in the singular", async () => {
 
 test("the Stop confirm for several tasks speaks of them in the plural", async () => {
   setup(<Viewport.Strip />, LIVE);
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({ phase: "watching", driver: null, you: "viewer" });
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
   const dialog = stopConfirm();
@@ -1422,7 +1589,7 @@ function setupRequest(handoff: object | null, who: { ref: string; name: string }
 
 test("the strip shows '<agent> asked you · <time>: “<reason>”' while a request is open", () => {
   setupRequest(request());
-  serve({ type: "source", connected: true });
+  browser("awake");
   control({ phase: "watching", driver: null, you: "viewer" });
   // The time comes before the reason, so a clamp never hides it; it keeps its dot when the line wraps (a
   // no-break space before it). The reason is quoted.

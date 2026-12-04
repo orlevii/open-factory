@@ -19,6 +19,7 @@ import {
 } from "./profiles.ts";
 import { normaliseRef } from "./ref.ts";
 import { liveCronSchema } from "./schedules.ts";
+import { browserStateSchema } from "./viewport.ts";
 
 export const MAX_BODY_BYTES = 64 * 1024;
 export const MAX_FOCUS_CHARS = 2000;
@@ -92,11 +93,8 @@ export const agentLiveShape = {
   takeover: takeoverLiveSchema.nullable().optional(),
   /** The open handoff request (null or absent when none). */
   handoff: handoffLiveSchema.nullable().optional(),
-  /** The browser the agent shares (null or absent when none); the port stays server-side. */
-  viewport: z
-    .object({ kind: z.literal("agent-browser") })
-    .nullable()
-    .optional(),
+  /** The agent's built-in browser (null or absent when none); the port stays server-side. */
+  browser: z.object({ state: browserStateSchema }).nullable().optional(),
 };
 
 /** I9 §4.5: who an agent reports to; never null. A persistent agent's manager is an agent or a human, an ephemeral agent's its spawner. `handle` is bare. */

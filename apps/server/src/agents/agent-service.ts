@@ -426,7 +426,12 @@ export class AgentService {
           depth,
           archivedAt: r.archivedAt ? r.archivedAt.toISOString() : null,
           ...terminationFields(r, managers),
-          ...(await this.d.runtimes.liveFields(r.id, { ...r, runtime })),
+          ...(await this.d.runtimes.liveFields(r.id, {
+            ...r,
+            ref,
+            runtime,
+            ...(yaml ? { browserOn: yaml.browser?.enabled ?? false } : {}),
+          })),
         };
       }),
     );

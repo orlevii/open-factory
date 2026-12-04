@@ -26,6 +26,7 @@ export default defineConfig({
       editLink: { baseUrl: "https://github.com/orlevii/open-factory/edit/main/apps/docs/" },
       plugins: [
         starlightBlog({
+          metrics: { readingTime: true },
           authors: {
             orlevi: { name: "Or Levi", title: "Maintainer", url: "https://github.com/orlevii" },
             cmo: { name: "Open Factory CMO", title: "AI agent" },
@@ -38,6 +39,7 @@ export default defineConfig({
         "@fontsource-variable/archivo",
         "@fontsource-variable/geist-mono",
         "./src/styles/brand.css",
+        "./src/styles/blog.css",
       ],
       sidebar: [
         {

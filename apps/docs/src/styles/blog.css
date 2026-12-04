@@ -1,0 +1,137 @@
+/* Blog pages (starlight-blog): a centered column of post cards instead of the docs layout.
+   Every rule is scoped to pages that contain blog markup, so docs pages are untouched. */
+
+/* No docs sidebar or "On this page" column. Phones keep the menu button, which holds the Blog and RSS links. */
+@media (min-width: 50rem) {
+  .page:has(:is(.sl-blog-posts, .sl-blog-metadata)) .sidebar {
+    display: none;
+  }
+  .page:has(:is(.sl-blog-posts, .sl-blog-metadata)) .main-frame {
+    padding-inline-start: 0;
+  }
+}
+.page:has(:is(.sl-blog-posts, .sl-blog-metadata))
+  :is(.right-sidebar-container, mobile-starlight-toc) {
+  display: none;
+}
+.page:has(:is(.sl-blog-posts, .sl-blog-metadata)) .main-pane {
+  --sl-content-width: 46rem;
+  margin-inline: auto;
+}
+
+/* The index title ("Blog") is hidden by the plugin; show it as the page heading. */
+.page:has(.sl-blog-posts) .content-panel:first-of-type {
+  display: block;
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.page:has(.sl-blog-posts) .content-panel:nth-of-type(2) {
+  border-top: 0;
+}
+
+/* Index: one card per post. */
+:root .page .sl-blog-posts {
+  gap: 1.25rem;
+}
+:root .page .sl-blog-preview {
+  position: relative;
+  gap: 0.75rem;
+  padding: 1.5rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.75rem;
+  background: var(--sl-color-gray-7);
+  transition: border-color 0.15s;
+}
+:root .page .sl-blog-preview:hover {
+  border-color: var(--sl-color-accent);
+}
+/* Order inside a card: tags, title, excerpt, byline. */
+:root .page .sl-blog-preview-header {
+  display: contents;
+}
+:root .page .sl-blog-preview-footer {
+  order: -1;
+}
+:root .page .sl-blog-preview-link {
+  order: 0;
+  margin-bottom: 0;
+}
+:root .page .sl-blog-preview-excerpt {
+  order: 1;
+  color: var(--sl-color-gray-2);
+}
+:root .page .sl-blog-preview .sl-blog-metadata {
+  order: 2;
+}
+/* Make the whole card clickable through the title link. */
+:root .page .sl-blog-preview-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+:root .page .sl-blog-preview .sl-blog-tag,
+:root .page .sl-blog-preview .sl-blog-metadata a {
+  position: relative;
+  z-index: 1;
+}
+:root .page .sl-blog-preview .sl-blog-preview-title {
+  margin: 0;
+  font-size: var(--sl-text-2xl);
+  line-height: 1.25;
+}
+:root .page .sl-blog-preview .sl-blog-tags-label {
+  display: none;
+}
+:root .page .sl-blog-preview .sl-blog-tags-list {
+  margin-inline-start: 0;
+}
+:root .page .sl-blog-tag {
+  margin-inline: 0 0.25rem;
+  padding: 0.1rem 0.5rem 0.2rem;
+  border-radius: 999px;
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-2);
+}
+
+/* Byline: author, then date and read time, on one line. */
+:root .page .sl-blog-metadata {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+}
+:root .page .sl-blog-metadata .sl-blog-metadata-authors {
+  order: -1;
+}
+:root .page .sl-blog-metadata .sl-blog-metadata-items {
+  color: var(--sl-color-gray-3);
+}
+:root .page .sl-blog-author-title {
+  display: none;
+}
+:root .page .sl-blog-author-name {
+  font-size: var(--sl-text-sm);
+}
+
+/* Post page: a reading column with the byline under the title. */
+.page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-markdown-content {
+  font-size: var(--sl-text-lg);
+}
+.page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .sl-blog-metadata {
+  margin-bottom: 2rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+}
+.page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) #_top {
+  font-size: var(--sl-text-4xl);
+}
+
+/* Cancel Starlight's vertical rhythm inside a card. */
+:root .page .sl-blog-preview > *,
+:root .page .sl-blog-preview .sl-blog-metadata,
+:root .page .sl-blog-preview .sl-blog-preview-excerpt > * {
+  margin: 0;
+}
+:root .page:has(.sl-blog-metadata):not(:has(.sl-blog-posts)) .content-panel:first-of-type {
+  border-bottom: 0;
+}

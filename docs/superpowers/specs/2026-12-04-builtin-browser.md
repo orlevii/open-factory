@@ -255,7 +255,8 @@ Labels:       browser-of, spec-hash, image-id
 - **Browser setting turned off:** applied by the config restart (§9). Graceful close, then remove the container. The profile stays (P2).
 - **Clean shutdown:** every awake browser is closed gracefully, except one with an open handoff request (it stays running across the restart, D-T5). This runs in the shutdown path after the agents hibernate.
 - **Boot reconcile:** for every container labelled `browser-of`:
-  - agent unknown, terminated, archived, or the setting off: graceful close (if running), then remove. The profile is only ever deleted through `deleteWorkspace`, never by garbage collection;
+  - agent terminated, archived, or the setting off: graceful close (if running), then remove. The profile is only ever deleted through `deleteWorkspace`, never by garbage collection;
+  - agent unknown to this factory: left alone, as agent containers are (another factory on the same Docker host may own it). A deleted agent's orphan browser container stays until someone removes it by hand; the docs say so;
   - an open handoff request: keep it running, and reattach the controller lazily on the next `ensureAwake` or watcher;
   - otherwise: graceful close, then stop. A server restart ends every agent process, so every agent is hibernated at boot.
 - **A spec-hash change** (new image, proxy added or changed type, mounts) recreates the container on its **next start**, never while running. That's the agent-container pattern.
@@ -993,6 +994,7 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
 
 ## 19. Revisions
 
+- 2026-12-04 (PR 2, Task 2.6): boot leaves browser containers of unknown agents alone, as agent containers do (two factories can share a Docker host); no factory-scoped label (a reversible deviation; follow-up: #302).
 - 2026-12-04 (plan review, proxy): relay codes 423 (cut) / 504 (starting) / 502 (couldn't start) with one instructions line each; handoff expiry derived from `updated_at`/`created_at`; the proxy secret counted by `usedBy` with one value rule at save and at start; a proxy change is a graceful sleep; no image user; two Deviations added.
 - 2026-12-04 (plan): profiles copy `browser` at create/spawn (no read-time inheritance); real-browser tests are `*.int.test.ts`; the container user's wording; `https://` proxy servers refused (CPO clarification 13).
 - 2026-12-04: design review folded in (§8 rewritten: B1–B11, N1–N13, amendments A1–A12); protocol `browser.pulling`/`reason`, `error{start_failed}`, a takeover's start waits for a pull and can be cancelled.

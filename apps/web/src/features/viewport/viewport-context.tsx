@@ -102,8 +102,10 @@ export type ViewportState = {
   gaveUp: boolean;
   /** The driver's focused field, after a tap (browser spec §7.4). */
   focus?: { editable: boolean; rect?: { x: number; y: number; width: number; height: number } };
-  /** The answer to this window's latest `hit` (cleared when it asks again). */
+  /** The answer to this window's latest `hit` (cleared when it asks again). An answer to an earlier ask
+   *  that lands after a later one is dropped: `hitsPending` counts the asks not answered yet. */
   hit?: { editable: boolean };
+  hitsPending?: number;
   /** width / height of the last frame (or the remembered one): the only frame fact in React state. */
   aspect: number;
   /** This window drove and its own socket is down (the raw `you` before the mask): the server's grace. */

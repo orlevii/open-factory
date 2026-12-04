@@ -108,8 +108,10 @@ export function usePhoneKeyboardState(
         field.focus({ preventScroll: true });
         return;
       }
-      const vk = virtualKeyboard();
       const focused = document.activeElement === field;
+      // A page's focus{} never takes the focus from a field of ours (the address, the paste row).
+      if (by === "page" && !focused && document.activeElement !== document.body) return;
+      const vk = virtualKeyboard();
       field.inputMode = "text";
       if (vk) {
         if (!focused) field.focus({ preventScroll: true });

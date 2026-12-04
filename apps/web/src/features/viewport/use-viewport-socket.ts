@@ -108,6 +108,8 @@ export function apply(prev: ViewportState, m: ViewportServerMessage): ViewportSt
         // Measured on arrival: the server's times are read on this window's clock from here on.
         skew: m.now ? Date.now() - Date.parse(m.now) : prev.skew,
         viewers: m.viewers ?? { count: 0, names: [] },
+        // A drive's unanswered hits end with it (the server drops a non-driver's).
+        ...(m.you !== "driver" && { hit: undefined, hitsPending: undefined }),
       };
       // This window drove, and the same person's drive now lives on another socket: a Drive here move.
       const moved =
@@ -126,13 +128,25 @@ export function apply(prev: ViewportState, m: ViewportServerMessage): ViewportSt
       return {
         ...prev,
         browser,
-        ...(m.state !== "awake" && { tabs: undefined, focus: undefined, hit: undefined }),
+        ...(m.state !== "awake" && {
+          tabs: undefined,
+          focus: undefined,
+          hit: undefined,
+          hitsPending: undefined,
+        }),
       };
     }
     case "focus":
       return { ...prev, focus: { editable: m.editable, ...(m.rect && { rect: m.rect }) } };
-    case "hit":
-      return { ...prev, hit: { editable: m.editable } };
+    case "hit": {
+      // Answers come in ask order: only the one to the latest ask is kept.
+      const pending = Math.max(0, (prev.hitsPending ?? 0) - 1);
+      return {
+        ...prev,
+        hitsPending: pending,
+        hit: pending === 0 ? { editable: m.editable } : undefined,
+      };
+    }
     case "refused":
       switch (m.code) {
         case "background_work":
@@ -241,6 +255,7 @@ export function useViewportSocket(o: {
               tabs: undefined,
               focus: undefined,
               hit: undefined,
+              hitsPending: undefined,
               gaveUp: false,
             },
       );
@@ -368,7 +383,14 @@ export function useViewportSocket(o: {
           setState((s) =>
             s.gaveUp
               ? s
-              : { ...s, gaveUp: true, tabs: undefined, focus: undefined, hit: undefined },
+              : {
+                  ...s,
+                  gaveUp: true,
+                  tabs: undefined,
+                  focus: undefined,
+                  hit: undefined,
+                  hitsPending: undefined,
+                },
           );
           return;
         }
@@ -438,8 +460,8 @@ export function useViewportSocket(o: {
       navigate: (url) => drive({ type: "navigate", url }),
       paste: (text) => drive({ type: "paste", text }),
       hit: (x, y) => {
-        if (youRef.current !== "driver") return;
-        setState((s) => (s.hit ? { ...s, hit: undefined } : s));
+        if (youRef.current !== "driver" || wsRef.current?.readyState !== 1) return;
+        setState((s) => ({ ...s, hit: undefined, hitsPending: (s.hitsPending ?? 0) + 1 }));
         post({ type: "hit", x, y });
       },
     };

@@ -415,3 +415,22 @@ test("the toggle closes a keyboard it opened, and a later focus{editable:false} 
     remove();
   }
 });
+
+test("Android: a page's focus{editable:true} leaves the keyboard alone while another field of ours has focus", () => {
+  userAgent(ANDROID_UA);
+  const { vk, remove } = fakeVirtualKeyboard();
+  const other = document.createElement("input");
+  document.body.append(other);
+  try {
+    setup();
+    drive();
+    act(() => other.focus());
+    serve({ type: "focus", editable: true, rect: { x: 0, y: 0, width: 10, height: 10 } });
+    expect(vk.show).not.toHaveBeenCalled();
+    expect(other).toHaveFocus();
+    expect(field()).toHaveAttribute("inputmode", "none");
+  } finally {
+    other.remove();
+    remove();
+  }
+});

@@ -489,6 +489,23 @@ test("iOS: with no answer by touchend it focuses, and a later focus{editable:fal
   expect(field()).not.toHaveFocus();
 });
 
+test("iOS: a late answer to an earlier touch's hit isn't the latest touch's", async () => {
+  userAgent(IPHONE_UA);
+  setup({ touch: true });
+  drive();
+  await live();
+  touchStart(10, 10);
+  touchEnd(10, 10);
+  later();
+  act(() => field().blur());
+  touchStart(100, 50);
+  // The first touch's answer lands after the second asked: it says nothing about this one.
+  serve({ type: "hit", editable: false });
+  touchEnd(100, 50);
+  expect(field()).toHaveFocus();
+  expect(hits()).toHaveLength(2);
+});
+
 test("iOS: a drag and a touch off the image never focus the field", async () => {
   userAgent(IPHONE_UA);
   setup({ touch: true });

@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import {
+  authorNames,
+  CARD_HEIGHT,
+  CARD_WIDTH,
+  cardSlug,
+  cardUrl,
+  DEFAULT_META,
+  DEFAULT_TITLE,
+  formatDate,
+  renderCard,
+  sectionName,
+} from "./card";
+
+/** Width and height from a PNG's IHDR chunk. */
+const size = (png: Uint8Array) => {
+  const v = new DataView(png.buffer, png.byteOffset);
+  return { width: v.getUint32(16), height: v.getUint32(20) };
+};
+
+describe("social cards", () => {
+  it("renders a 1200x630 PNG for the default card, a long title and a post", async () => {
+    const long = "A very long headline that keeps going across several lines ".repeat(4);
+    for (const [title, meta] of [
+      [DEFAULT_TITLE, DEFAULT_META],
+      [long, "Or Levi, Open Factory CMO · Dec 3, 2026"],
+      ["Agents", "Concepts"],
+    ] as const) {
+      const png = await renderCard(title, meta);
+      expect(Array.from(png.slice(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      expect(size(png)).toEqual({ width: CARD_WIDTH, height: CARD_HEIGHT });
+    }
+  });
+
+  it("builds absolute card URLs under the site's base path", () => {
+    expect(cardUrl("https://orlevii.github.io", "/open-factory", "concepts/agents")).toBe(
+      "https://orlevii.github.io/open-factory/og/concepts/agents.png",
+    );
+    expect(cardUrl(new URL("https://orlevii.github.io/"), "/open-factory/", "default")).toBe(
+      "https://orlevii.github.io/open-factory/og/default.png",
+    );
+  });
+
+  it("uses the default card for the landing page and the blog index", () => {
+    expect(cardSlug("index")).toBe("default");
+    expect(cardSlug("blog")).toBe("default");
+    expect(cardSlug("concepts/agents")).toBe("concepts/agents");
+    expect(cardSlug("blog/my-post")).toBe("blog/my-post");
+  });
+
+  it("writes the meta line for docs pages and posts", () => {
+    expect(sectionName("self-hosting/configuration")).toBe("Self-hosting");
+    expect(sectionName("index")).toBeUndefined();
+    expect(authorNames(["orlevi", "cmo"])).toBe("Or Levi, Open Factory CMO");
+    expect(formatDate(new Date("2026-12-03T23:59:00Z"))).toBe("Dec 3, 2026");
+  });
+});

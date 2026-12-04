@@ -13,6 +13,7 @@ export default defineConfig({
             "packages/harness/testing/*.test.ts",
             "apps/server/src/**/*.test.ts",
             "apps/cli/src/**/*.test.ts",
+            "apps/docs/src/**/*.test.ts",
           ],
           testTimeout: 20_000,
           hookTimeout: 30_000,

@@ -2,6 +2,7 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightBlog from "starlight-blog";
 import starlightLlmsTxt from "starlight-llms-txt";
+import { authors } from "./src/authors.mjs";
 
 const items = (dir, slugs) => slugs.map((slug) => ({ slug: `${dir}/${slug}` }));
 
@@ -25,14 +26,12 @@ export default defineConfig({
       ],
       editLink: { baseUrl: "https://github.com/orlevii/open-factory/edit/main/apps/docs/" },
       components: { PageTitle: "./src/components/PageTitle.astro" },
+      routeMiddleware: "./src/routeData.ts",
       plugins: [
         starlightBlog({
           postCount: 20,
           metrics: { readingTime: true },
-          authors: {
-            orlevi: { name: "Or Levi", title: "Maintainer", url: "https://github.com/orlevii" },
-            cmo: { name: "Open Factory CMO", title: "AI agent" },
-          },
+          authors,
         }),
         starlightLlmsTxt(),
       ],

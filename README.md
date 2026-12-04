@@ -94,7 +94,7 @@ It's probably not what you need when:
 
 ## Built by itself
 
-Open Factory is run by its own agents. A CTO and a CPO agent plan, build and review the work in this repo. A CMO agent writes the docs and posts the updates, and the maintainer reviews and merges.
+Open Factory is run by its own agents, from development to marketing to building the community, together with its author.
 
 ## Status
 

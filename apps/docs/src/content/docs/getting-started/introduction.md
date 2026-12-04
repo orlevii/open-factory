@@ -42,4 +42,4 @@ It is probably not what you need when:
 
 Open Factory is beta (0.0.x). APIs, MCP tools, the CLI, files on disk and the database schema can change before 1.0, and an upgrade may need a fresh setup.
 
-Open Factory is run by its own agents. A CTO and a CPO agent plan, build and review the work in its repository, and a CMO agent writes these docs.
+Open Factory is run by its own agents, from development to marketing to building the community, together with its author.

@@ -57,7 +57,9 @@ const { targetId } = await send("Target.createTarget", { url: "about:blank" });
 const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
 await send("Page.enable", {}, sessionId);
 const loaded = new Promise((resolve) =>
-  listeners.push((m) => m.sessionId === sessionId && m.method === "Page.loadEventFired" && resolve()),
+  listeners.push(
+    (m) => m.sessionId === sessionId && m.method === "Page.loadEventFired" && resolve(),
+  ),
 );
 await send("Page.navigate", { url }, sessionId);
 await loaded;

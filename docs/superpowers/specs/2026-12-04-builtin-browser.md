@@ -689,7 +689,7 @@ The link goes to `browser.md#limits` with `aria-label="Learn more about the buil
   - the pane adds the muted "Updated · 14:32";
   - the row moves to the top only once the pointer and focus leave the list (live lists rule).
 - **An open request's deadline** is a clock time, never relative: "Expires 5 Dec, 11:51" (today: "Expires at 11:51").
-- **Expired:** the pane reads "Expired · 11:51" (with the date when not today) and has no buttons. The row's state reads "· Expired", muted.
+- **Expired:** the pane reads "Expired · 11:51" (with the date when not today; "Expired today · 11:51" when the header shows another day) and has no buttons. The row's state reads "· Expired", muted.
 
 ### 8.10 DESIGN.md amendments (ship with PR 4; the keyboard and paste parts with PR 5)
 

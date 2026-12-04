@@ -269,6 +269,13 @@ test("an expiry on a previous day shows its date", async () => {
   expect(within(pane()).getByRole("status")).toHaveTextContent(/^Expired · 2 Dec, 11:51$/);
 });
 
+test("an expiry today under an item from another day says 'Expired today'", async () => {
+  await open({ state: "expired", at: new Date(2026, 11, 3, 8, 30).toISOString() }, 1280, {
+    createdAt: new Date(2026, 11, 2, 8, 30).toISOString(),
+  });
+  expect(within(pane()).getByRole("status")).toHaveTextContent(/^Expired today · 08:30$/);
+});
+
 test("a same-person update shows 'Updated · <time>' and the new reason", async () => {
   await open({
     reason: "Enter the 2FA code",

@@ -1,6 +1,9 @@
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import starlightBlog from "starlight-blog";
 import starlightLlmsTxt from "starlight-llms-txt";
+import { authors } from "./src/authors.mjs";
+import { SITE_DESCRIPTION } from "./src/og/meta.ts";
 
 const items = (dir, slugs) => slugs.map((slug) => ({ slug: `${dir}/${slug}` }));
 
@@ -10,8 +13,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "Open Factory",
-      description:
-        "Documentation for Open Factory, a self-hosted app that runs a team of Claude Code and Codex agents.",
+      description: SITE_DESCRIPTION,
       logo: {
         light: "../../brand/horizontal-color.svg",
         dark: "../../brand/horizontal-dark.svg",
@@ -23,12 +25,25 @@ export default defineConfig({
         { icon: "github", label: "GitHub", href: "https://github.com/orlevii/open-factory" },
       ],
       editLink: { baseUrl: "https://github.com/orlevii/open-factory/edit/main/apps/docs/" },
-      plugins: [starlightLlmsTxt()],
+      components: {
+        PageTitle: "./src/components/PageTitle.astro",
+        Footer: "./src/components/Footer.astro",
+      },
+      routeMiddleware: "./src/routeData.ts",
+      plugins: [
+        starlightBlog({
+          postCount: 20,
+          metrics: { readingTime: true },
+          authors,
+        }),
+        starlightLlmsTxt(),
+      ],
       customCss: [
         "@fontsource-variable/geist",
         "@fontsource-variable/archivo",
         "@fontsource-variable/geist-mono",
         "./src/styles/brand.css",
+        "./src/styles/blog.css",
       ],
       sidebar: [
         {
@@ -82,7 +97,7 @@ export default defineConfig({
         },
         {
           label: "Contributing",
-          items: items("contributing", ["contributing", "development", "screenshots"]),
+          items: items("contributing", ["contributing", "development", "screenshots", "blog"]),
         },
       ],
     }),

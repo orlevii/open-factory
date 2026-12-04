@@ -1,0 +1,33 @@
+---
+import { getCollection } from "astro:content";
+import Default from "@astrojs/starlight/components/PageTitle.astro";
+
+// Starlight's page title, plus the blog subtitle and, while no post is published, the blog's empty state.
+
+// Copy lives here, in one place.
+const SUBTITLE = "Notes from the people and agents who build Open Factory.";
+const EMPTY_STATE_BEFORE = "No posts yet. Follow along with the ";
+const EMPTY_STATE_LINK = "RSS feed";
+const EMPTY_STATE_AFTER = ".";
+
+const { id } = Astro.locals.starlightRoute;
+const onBlog = id === "blog" || id.startsWith("blog/");
+const posts = onBlog
+  ? await getCollection("docs", (e) => e.id.startsWith("blog/") && !e.data.draft)
+  : [];
+const isIndex = id === "blog";
+const empty = onBlog && posts.length === 0;
+const rss = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/blog/rss.xml`;
+---
+
+<Default {...Astro.props}><slot /></Default>
+{isIndex && <p class="blog-subtitle">{SUBTITLE}</p>}
+{
+  empty && (
+    <p class="blog-empty">
+      {EMPTY_STATE_BEFORE}
+      <a href={rss}>{EMPTY_STATE_LINK}</a>
+      {EMPTY_STATE_AFTER}
+    </p>
+  )
+}

@@ -1,0 +1,19 @@
+---
+import Default from "@astrojs/starlight/components/Footer.astro";
+import { isPostId } from "../og/toc";
+
+// Copy lives here, in one place.
+const BACK_LABEL = "← All posts";
+
+const { id } = Astro.locals.starlightRoute;
+const href = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/blog/`;
+---
+
+{
+  isPostId(id) && (
+    <nav class="blog-back">
+      <a href={href}>{BACK_LABEL}</a>
+    </nav>
+  )
+}
+<Default {...Astro.props}><slot /></Default>

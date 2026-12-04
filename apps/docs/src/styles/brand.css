@@ -172,6 +172,44 @@ h6,
   }
 }
 
+/* Landing page band: one full-bleed navy band behind the four cards. The content stays on the hero's edges; the band's
+   ground reaches the viewport edges with a 100vmax box-shadow that clip-path trims to the sides, so no negative margins
+   and no horizontal scroll. No entrance animation (the hero has the page's one). Landing page only. */
+:root .of-band {
+  margin-top: 3rem;
+  padding-block: 3.5rem;
+  color: var(--of-band-text);
+  background: var(--of-band);
+  box-shadow: 0 0 0 100vmax var(--of-band);
+  clip-path: inset(0 -100vmax);
+}
+:root .of-band .card {
+  background: color-mix(in oklab, var(--of-band), white 8%);
+  border: 1px solid color-mix(in oklab, var(--of-band), white 20%);
+  border-radius: 0.625rem;
+  box-shadow: none;
+  color: var(--of-band-text);
+}
+:root .of-band .card .title {
+  color: var(--of-band-text);
+  font-family: var(--of-heading-font);
+  font-weight: 700;
+}
+:root .of-band .card .icon {
+  color: var(--sl-color-accent);
+  background: transparent;
+  border: 0;
+}
+:root .of-band .card .body {
+  color: var(--of-band-text);
+  opacity: 0.82;
+}
+@media (hover: hover) and (pointer: fine) {
+  :root .sl-markdown-content .of-band .card:hover {
+    border-color: color-mix(in oklab, var(--of-band), white 36%);
+  }
+}
+
 :root[data-theme="light"] .only-dark,
 :root:not([data-theme="light"]) .only-light {
   display: none;

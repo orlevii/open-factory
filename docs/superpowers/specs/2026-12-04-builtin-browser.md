@@ -580,6 +580,10 @@ The strip word replaces "Live" when there's no live browser. The frame line repl
 - **For a driver,** tapping the host turns the row into the URL field (16px, full width) with a ghost Cancel. Enter is Go (`enterkeyhint="go"`, `inputmode="url"`, autocapitalize, autocorrect and spellcheck off).
 
 **Shortcuts check** (design N7): PR 4 verifies that CDP-dispatched ⌘T, ⌘W, ⌘N, Ctrl+Tab and F6 can't act on Chromium's own UI (off-frame and invisible). If any can, the client drops it.
+- **Result (PR 4, `browser.int.test.ts`, Linux arm64, Debian bookworm Chromium; each shortcut from a fresh browser with two tabs, sent as the view sends it, modifier key events included):**
+  - ⌘T, ⌘W, ⌘N (Meta) and F6 change neither the page targets nor the active tab: on Linux Chromium ⌘ is no accelerator, and F6's focus move is invisible off-frame.
+  - **Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Tab act on Chromium's own UI**: a new tab, the tab closed, a new window, the next tab in front. The browser takes the accelerator, and the key's `Input.dispatchKeyEvent` may never be answered (Ctrl+T, Ctrl+W, Ctrl+Tab).
+  - So the client's `DROPPED_SHORTCUTS` (Task 4.8) holds Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Tab (Ctrl+Shift+Tab was not tested; it is the same accelerator family), whatever the client's OS: a Windows or Linux driver's Ctrl chords are the ones that reach Chromium's accelerators. Tabs are opened and closed through the tab row instead.
 
 ### 8.5 Desktop paste (D-T11, design B4)
 

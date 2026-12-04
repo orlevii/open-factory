@@ -5,7 +5,7 @@ import { Capture, type ViewerTap } from "./capture.ts";
 import type { BrowserController } from "./controller.ts";
 import { InputMapper, keyEvents, rectToFrame, toCss } from "./input.ts";
 import type { BrowserChange, BrowserManager } from "./manager.ts";
-import { PageRead } from "./page-read.ts";
+import { PAGE_READ_TIMEOUT_MS, PageRead, within } from "./page-read.ts";
 import { BadUrl, LastTab, Tabs, type TabsState } from "./tabs.ts";
 
 /** What the view reads of the manager: it never starts a browser (watching starts nothing, P11). */
@@ -73,6 +73,7 @@ export class BrowserViews {
         agentId,
         this.d.manager,
         this.d.log,
+        this.clock,
         (c) => this.partsOf(c),
         () => {
           if (this.views.get(agentId) === view) this.views.delete(agentId);
@@ -112,6 +113,7 @@ class AgentView {
     private readonly agentId: string,
     private readonly manager: ViewManager,
     private readonly log: FastifyBaseLogger,
+    private readonly clock: SessionClock,
     private readonly partsOf: (c: BrowserController) => Parts,
     private readonly gone: () => void,
   ) {}
@@ -254,7 +256,8 @@ class AgentView {
         const sent = send("Input.dispatchMouseEvent", this.input.mouse(c, e.scale));
         if (c.event !== "release") return;
         // Spec §7.4: after a tap or click, the focused field, so a phone can raise its keyboard.
-        await sent;
+        // Bounded: a click the page holds (a dialog) may never be answered.
+        await within(this.clock, sent, PAGE_READ_TIMEOUT_MS, undefined);
         const f = await p.read.focused(s).catch(() => ({ editable: true }) as const);
         if (this.bound !== p) return;
         const rect = "rect" in f && f.rect ? rectToFrame(e.scale, f.rect) : undefined;

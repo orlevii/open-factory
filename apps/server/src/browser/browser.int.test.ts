@@ -1069,10 +1069,10 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
       const acts = (n: string) => results[n]?.pages || results[n]?.active;
       // Recorded in spec §8.4: the ones that act go into the client's DROPPED_SHORTCUTS (Task 4.8).
       expect(SHORTCUTS.map(([n]) => n).filter(acts)).toEqual([
-        "Ctrl+T",
+        "Ctrl+Tab",
         "Ctrl+W",
         "Ctrl+N",
-        "Ctrl+Tab",
+        "Ctrl+T",
       ]);
     },
     TEST_MS,

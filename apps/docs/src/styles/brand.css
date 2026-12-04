@@ -39,6 +39,8 @@
   /* Link text: #FF5A1F is too light on Steel, so text uses a darker orange (5.2:1). */
   --sl-color-accent-high: #b93a0a;
   --sl-color-text-invert: #14161a;
+  /* Starlight points orange text at the bright accent; on Steel that is under 3:1, so text uses accent-high. */
+  --sl-color-text-accent: var(--sl-color-accent-high);
 }
 
 h1,
@@ -121,6 +123,22 @@ h6,
   :root .hero-shot {
     animation-name: of-fade;
   }
+}
+
+/* Ink on Signal Orange (an approved pair) for the primary button; --sl-color-black is Steel in light mode. */
+.sl-link-button.primary,
+.sl-link-button.primary:hover {
+  color: var(--sl-color-text-invert);
+}
+/* The text accent is the darker orange in light mode; the primary button and the active sidebar item stay Signal Orange. */
+:root[data-theme="light"] .sidebar a[aria-current="page"],
+:root[data-theme="light"] .sidebar a[aria-current="page"]:hover {
+  background-color: var(--sl-color-accent);
+}
+:root[data-theme="light"] .sl-link-button.primary,
+:root[data-theme="light"] .sl-link-button.primary:hover {
+  background: var(--sl-color-accent);
+  border-color: var(--sl-color-accent);
 }
 
 /* Buttons press in; cards lift on hover only where hover is real. Only transform and colour animate. */

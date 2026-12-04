@@ -201,3 +201,22 @@ test("TTL candidates: a spawned agent on a paused started credential waits; one 
     ["e-never", "e-paused"],
   );
 });
+
+test("a NUL anywhere in a payload is recorded as U+FFFD, and the live frame equals the stored row (#304)", async () => {
+  const live = await store.append("a2", null, {
+    type: "tool_result",
+    callId: "c\u0000",
+    isError: false,
+    text: "bin\u0000ary",
+    native: { type: "user", payload: { nested: ["x\u0000"], "k\u0000": "v" } },
+  });
+  expect(live.event).toEqual({
+    type: "tool_result",
+    callId: "c\uFFFD",
+    isError: false,
+    text: "bin\uFFFDary",
+    native: { type: "user", payload: { nested: ["x\uFFFD"], "k\uFFFD": "v" } },
+  });
+  const [stored] = await store.after("a2", live.seq - 1, 1);
+  expect(stored).toEqual(live);
+});

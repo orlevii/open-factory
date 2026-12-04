@@ -23,6 +23,19 @@ export function capText(s: string, cap = CAP_BYTES): string {
   return `${dec.decode(bytes.subarray(0, end))}${TRUNCATED}`;
 }
 
+/**
+ * Postgres text and jsonb cannot hold U+0000, and a harness relays tool output verbatim (#304).
+ * Every string and key is walked, so a NUL anywhere in a payload becomes U+FFFD.
+ */
+export function scrubNul<T>(v: T): T {
+  if (typeof v === "string")
+    return (v.includes("\u0000") ? v.replaceAll("\u0000", "\uFFFD") : v) as T;
+  if (Array.isArray(v)) return v.map(scrubNul) as T;
+  if (v && typeof v === "object")
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [scrubNul(k), scrubNul(x)])) as T;
+  return v;
+}
+
 /** One rule for every event type (spec §6.4): any string over 64 KiB is cut and recorded by path. */
 export function capPayload(event: AnyEvent): {
   payload: Record<string, unknown>;

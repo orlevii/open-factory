@@ -64,3 +64,20 @@ test("visiblePrincipals keeps humans and hides the Chief of Staff from a strange
   expect(got).toContain(ids.o);
   expect(got).not.toContain(ids.c);
 });
+
+test("visiblePrincipals shows the owner its own Chief of Staff, and every human", async () => {
+  const rows = await t.db
+    .select({ id: schema.principals.id })
+    .from(schema.principals)
+    .leftJoin(schema.agents, eq(schema.agents.id, schema.principals.id))
+    .where(
+      and(
+        inArray(schema.principals.id, Object.values(ids)),
+        visiblePrincipals({ kind: "human", userId: ids.o as string }),
+      ),
+    );
+  const got = rows.map((r) => r.id);
+  expect(got).toContain(ids.c);
+  expect(got).toContain(ids.b);
+  expect(got).toContain(ids.bAgent);
+});

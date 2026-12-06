@@ -1,7 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { type Db, onCommit, schema } from "@open-factory/db";
 import { HANDOFF_TTL_MS, type InboxItem, plainPreview, taskKey } from "@open-factory/shared";
-import { and, asc, count, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { InvalidCursorError } from "../agents/errors.ts";
 import type { EventBus } from "../agents/event-bus.ts";
@@ -295,8 +308,14 @@ export class InboxStore {
       ).map((p) => [p.ref, p.private] as const),
     );
     const senders = await this.senderEvents(page.map((r) => r.m));
-    const holds = await this.loopHoldsOf(page.map((r) => r.m));
-    const handoffs = await this.handoffsOf(page.map((r) => r.m));
+    const holds = await this.loopHoldsOf(
+      page.map((r) => r.m),
+      userId,
+    );
+    const handoffs = await this.handoffsOf(
+      page.map((r) => r.m),
+      userId,
+    );
     const items: InboxEntry[] = [];
     for (const r of page) {
       // Never selected (SHOWN); the check narrows the kind.
@@ -394,7 +413,7 @@ export class InboxStore {
    * `handoff_requests` row only: a `viewport_handback` row (a `stop_failed` one is stored-only, a `cancelled` one
    * leaves the request open) never decides it.
    */
-  private async handoffsOf(ms: MessageRow[]): Promise<Map<string, HandoffInfo>> {
+  private async handoffsOf(ms: MessageRow[], userId: string): Promise<Map<string, HandoffInfo>> {
     const ids = [
       ...new Set(
         ms.flatMap((m) =>
@@ -405,6 +424,7 @@ export class InboxStore {
     const out = new Map<string, HandoffInfo>();
     if (!ids.length) return out;
     const rb = alias(principals, "hb");
+    const ra = alias(agents, "ha");
     const rows = await this.d.db
       .select({
         id: handoffRequests.id,
@@ -415,9 +435,12 @@ export class InboxStore {
         resolution: handoffRequests.resolution,
         byRef: rb.ref,
         byHandle: rb.handle,
+        // A Chief of Staff of someone else resolved it (a later request of its own replaced this one): unnamed.
+        byHidden: sql<boolean>`coalesce(${ra.chiefOfStaff} and ${ra.reportsTo} is distinct from ${userId}, false)`,
       })
       .from(handoffRequests)
       .leftJoin(rb, eq(rb.id, handoffRequests.resolvedBy))
+      .leftJoin(ra, eq(ra.id, handoffRequests.resolvedBy))
       .where(inArray(handoffRequests.id, ids));
     for (const r of rows)
       out.set(r.id, {
@@ -432,7 +455,7 @@ export class InboxStore {
               : r.resolution === "expired"
                 ? "expired"
                 : "ended",
-        ...(r.resolvedAt && r.byRef && r.byHandle
+        ...(r.resolvedAt && r.byRef && r.byHandle && !r.byHidden
           ? { resolvedBy: { ref: r.byRef, handle: r.byHandle } }
           : {}),
         at: (r.resolvedAt ?? r.createdAt).toISOString(),
@@ -450,7 +473,7 @@ export class InboxStore {
   }
 
   /** I8 §6.4: the hold each `loop_held` notice is about, with its agents' live status and its rows' counts. */
-  private async loopHoldsOf(ms: MessageRow[]): Promise<Map<string, LoopHoldInfo>> {
+  private async loopHoldsOf(ms: MessageRow[], userId: string): Promise<Map<string, LoopHoldInfo>> {
     const ids = [
       ...new Set(
         ms.flatMap((m) => (m.notice === "loop_held" && m.loopHoldId ? [m.loopHoldId] : [])),
@@ -488,7 +511,14 @@ export class InboxStore {
       .innerJoin(pa, eq(pa.id, aa.id))
       .innerJoin(pb, eq(pb.id, ab.id))
       .leftJoin(rb, eq(rb.id, loopHolds.resumedBy))
-      .where(inArray(loopHolds.id, ids));
+      .where(
+        and(
+          inArray(loopHolds.id, ids),
+          // Vis row 20: a hold with a Chief of Staff is its owner's; for anyone else the hold is not there.
+          or(not(aa.chiefOfStaff), eq(aa.reportsTo, userId)),
+          or(not(ab.chiefOfStaff), eq(ab.reportsTo, userId)),
+        ),
+      );
     for (const r of rows)
       out.set(r.id, {
         id: r.id,

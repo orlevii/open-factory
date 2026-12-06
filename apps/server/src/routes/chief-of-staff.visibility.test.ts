@@ -9,7 +9,9 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { sendAs } from "../agents/testing/runtime-harness.ts";
-import { makeTestApp, type signUp, TEST_ORIGIN } from "../test/helpers.ts";
+import { factFor } from "../messaging/forwarder.ts";
+import { agentActor } from "../principals/agent-actor.ts";
+import { makeTestApp, runtimeOf, type signUp, TEST_ORIGIN } from "../test/helpers.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
 
 /**
@@ -429,5 +431,191 @@ describe("rows 5-7: viewport, subscribe and frames", () => {
     expect(last).toMatchObject({ ref: chiefRef, handle: "or-chief-of-staff" });
     o.ws.close();
     b.ws.close();
+  });
+});
+
+/**
+ * Vis rows 20, 22 and 24b, and the notices about a Chief of Staff (the owner's alone). Row 21 is the supervisor's test and
+ * row 23 is A1.8's. An app of its own with a fake driver: C has real turns, a real token and real failures.
+ */
+describe("rows 20, 22, 24b: holds, org toasts, the Inbox, and notices about the Chief of Staff", () => {
+  const driver = new FakeDriver();
+  let w: Awaited<ReturnType<typeof makeTestApp>>;
+  let wsBase: string;
+  let ck: { owner: string; "other human": string };
+  let owner: Awaited<ReturnType<typeof signUp>>;
+  let chiefRef: string;
+  let chiefId: string;
+  let chiefToken: string;
+  let adaId: string;
+  const N = 2;
+
+  const get = (who: keyof typeof ck, url: string) =>
+    w.app.inject({ method: "GET", url, headers: { cookie: ck[who] } });
+  const inbox = async (who: keyof typeof ck) =>
+    (await get(who, "/api/inbox")).json().items as {
+      notice?: string;
+      about?: unknown;
+      from?: unknown;
+      loopHold?: unknown;
+      id: string;
+    }[];
+  const send = (from: string, to: string) =>
+    w.app.router.send({ agentId: from }, [`@${to}`], "ping", false);
+
+  beforeAll(async () => {
+    w = await makeTestApp({ harnesses: { claude: { driver } } });
+    owner = await w.signUpUser({ handle: "or", name: "Or Levi" });
+    const other = await w.signUpUser({ handle: "bea", name: "Bea Stone" });
+    ck = { owner: owner.cookie, "other human": other.cookie };
+    await w.app.factorySettings.update({ loopGuardMessages: N }, owner.user.id);
+    const c = await w.seedAgent({ handle: "or-chief-of-staff", reportsTo: owner.user.id });
+    await w.db.update(schema.agents).set({ chiefOfStaff: true }).where(eq(schema.agents.id, c.id));
+    chiefRef = c.ref;
+    chiefId = c.id;
+    adaId = (await w.seedAgent({ handle: "ada-lh" })).id;
+    // C's real token: a message wakes it, and its process starts with the token in its environment.
+    await w.app.inject({
+      method: "POST",
+      url: "/api/messages",
+      headers: { cookie: owner.cookie },
+      payload: { to: [chiefRef], body: "hi" },
+    });
+    driver.last.emit(...ev.fullTurn("sess-c"));
+    await (await runtimeOf(w.app, "or-chief-of-staff"))?.settled();
+    chiefToken = driver.last.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+    await w.app.listen({ port: 0, host: "127.0.0.1" });
+    wsBase = `ws://127.0.0.1:${(w.app.server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => w.close());
+
+  test("row 20: a hold between the Chief of Staff and an agent is the owner's alone", async () => {
+    // The agent can't name C (it is hidden from it): it answers with `reply`, to a message C sent it.
+    const first = (await send(chiefId, "ada-lh")).results[0] as { id: string };
+    const reply = () => w.app.router.reply({ agentId: adaId }, first.id, "pong");
+    for (let i = 0; i < N; i++) {
+      await send(chiefId, "ada-lh");
+      await reply();
+    }
+    await reply();
+    const tripped = (await send(chiefId, "ada-lh")).results[0];
+    expect(tripped).toMatchObject({ status: "held" });
+
+    const mine = (await inbox("owner")).find((i) => i.notice === "loop_held");
+    expect(mine?.loopHold).toMatchObject({ resumedAt: null });
+    const holdId = (mine?.loopHold as { id: string } | undefined)?.id ?? "";
+    // B has no item, no unread, and its inbox names neither C's handle nor its ref.
+    const theirs = await get("other human", "/api/inbox");
+    expect(
+      theirs.json().items.filter((i: { notice?: string }) => i.notice === "loop_held"),
+    ).toEqual([]);
+    expect(theirs.body).not.toContain("or-chief-of-staff");
+    expect(theirs.body).not.toContain(chiefRef);
+    const rows =
+      await w.sql`select count(*)::int as n from inbox_items i join users u on u.id = i.user_id
+      join messages m on m.id = i.message_id where m.loop_hold_id = ${holdId} and u.email <> ${owner.user.email}`;
+    expect((rows[0] as { n: number }).n).toBe(0);
+    // B can neither resume it nor tell it exists.
+    const missing = await w.app.inject({
+      method: "POST",
+      url: "/api/loop-holds/no-such-hold/resume",
+      headers: { cookie: ck["other human"], origin: TEST_ORIGIN },
+    });
+    const refused = await w.app.inject({
+      method: "POST",
+      url: `/api/loop-holds/${holdId}/resume`,
+      headers: { cookie: ck["other human"], origin: TEST_ORIGIN },
+    });
+    expect(refused.statusCode).toBe(404);
+    expect(refused.body).toBe(missing.body);
+    const resumed = await w.app.inject({
+      method: "POST",
+      url: `/api/loop-holds/${holdId}/resume`,
+      headers: { cookie: ck.owner, origin: TEST_ORIGIN },
+    });
+    expect(resumed.statusCode).toBe(200);
+  });
+
+  test("an error of the Chief of Staff reaches its owner only (Router.forward with the runtime's own body)", async () => {
+    const before = (await inbox("owner")).length;
+    // The runtime's own forwarding port (Router.forward) with the body it builds, the Chief's own error text quoted.
+    const subject = `<@${chiefRef}>`;
+    for (const fact of ["turn_failed", "errored", "crashed", "recovered"] as const)
+      await w.app.router.forward({
+        agentId: chiefId,
+        fact,
+        body: factFor(fact, subject, { text: "or-chief-of-staff could not reach its tool" }),
+      });
+    await vi.waitFor(async () =>
+      expect((await inbox("owner")).some((i) => i.notice === "agent_errored")).toBe(true),
+    );
+    const errored = (await inbox("owner")).filter((i) => i.notice === "agent_errored");
+    expect(errored.length).toBeGreaterThan(0);
+    expect((await inbox("owner")).length).toBeGreaterThan(before);
+    const theirs = await get("other human", "/api/inbox");
+    expect(
+      theirs.json().items.filter((i: { notice?: string }) => i.notice === "agent_errored"),
+    ).toEqual([]);
+    expect(theirs.body).not.toContain("or-chief-of-staff");
+    // Nothing of C's was addressed to B at all, whatever the kind.
+    const toB = await w.sql`select m.notice, m.subject_agent_id, m.from_id from inbox_items i
+      join users u on u.id = i.user_id join messages m on m.id = i.message_id
+      where u.email <> ${owner.user.email}`;
+    expect(toB.filter((r) => r.subject_agent_id === chiefId || r.from_id === chiefId)).toEqual([]);
+  });
+
+  test("a handoff request the Chief of Staff made of another human, replaced by itself, never names its handle to that human", async () => {
+    const [bea] = await w.sql`select id from users where email <> ${owner.user.email}`;
+    const requestId = randomUUID();
+    const now = new Date().toISOString();
+    await w.sql`insert into handoff_requests (id, agent_id, user_id, reason, created_at, resolved_at, resolved_by, resolution)
+      values (${requestId}, ${chiefId}, ${bea?.id}, 'stuck', ${now}, ${now}, ${chiefId}, 'replaced')`;
+    await w.app.inbox.createHumanMessage({
+      kind: "system",
+      fromAgentId: chiefId,
+      subjectAgentId: chiefId,
+      notice: "handoff_requested",
+      handoffRequestId: requestId,
+      to: { userId: bea?.id as string },
+      body: `<@${chiefRef}> asked you to take over its browser.`,
+      urgent: false,
+    });
+    const item = (await inbox("other human")).find((i) => i.notice === "handoff_requested") as
+      | { handoff?: { resolvedBy?: unknown } }
+      | undefined;
+    expect(item?.handoff).toMatchObject({ state: "replaced" });
+    expect(item?.handoff?.resolvedBy).toBeUndefined();
+    expect(JSON.stringify(item)).not.toContain("or-chief-of-staff");
+  });
+
+  test("row 22: an org_action by the Chief of Staff carries its ref, which resolves to the redacted principal", async () => {
+    const frames: Record<string, unknown>[] = [];
+    const ws = new WebSocket(`${wsBase}/api/ws`, {
+      headers: { cookie: ck["other human"], origin: TEST_ORIGIN },
+    });
+    ws.on("message", (d) => frames.push(JSON.parse(String(d))));
+    await new Promise((r) => ws.once("open", r));
+    const target = await w.seedAgent({ handle: "org-target" });
+    await w.app.agents.archive(target.ref, await agentActor(w.db, chiefId));
+    await vi.waitFor(() => expect(frames.some((f) => f.type === "org_action")).toBe(true), {
+      timeout: 5000,
+    });
+    ws.close();
+    const frame = frames.find((f) => f.type === "org_action");
+    expect(frame).toMatchObject({ action: "agent_archived", by: chiefRef, subject: target.ref });
+    const res = await get("other human", `/api/principals?refs=${frame?.by}`);
+    expect(res.json().principals).toEqual([
+      { ref: chiefRef, kind: "agent", private: { ownerLabel: "Or's Chief of Staff" } },
+    ]);
+  });
+
+  test("row 24b: the Chief of Staff's token gets no Inbox", async () => {
+    const res = await w.app.inject({
+      method: "GET",
+      url: "/api/inbox",
+      headers: { authorization: `Bearer ${chiefToken}` },
+    });
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toEqual({ error: { code: "unauthorized", message: "Not signed in" } });
   });
 });

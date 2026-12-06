@@ -24,6 +24,8 @@ test("two owners sharing a first name get the last initial", async () => {
   expect(await ownerLabel(t.db, b.id)).toBe("Pat C.'s Chief of Staff");
 });
 
+// Two people with the very same full name get the very same label: nothing in a name tells them apart, so this is
+// unavoidable (the label is a courtesy, never an identity: the ref is).
 test("still colliding on first name and initial falls back to the full name", async () => {
   const a = await seedTestUser(t.db, "sam-1", "u-sam-1", "Sam Levi");
   const b = await seedTestUser(t.db, "sam-2", "u-sam-2", "Sam Levi");
@@ -48,4 +50,24 @@ test.each([
   const label = await ownerLabel(t.db, u.id);
   expect(label).toBe(want);
   expect(label).not.toMatch(/[<>"]/);
+});
+
+test("two owners sharing the first name and the last initial both fall to their full names", async () => {
+  const a = await seedTestUser(t.db, "ola-levi", "u-ola-levi", "Ola Levi");
+  const b = await seedTestUser(t.db, "ola-lopez", "u-ola-lopez", "Ola Lopez");
+  expect(await ownerLabel(t.db, a.id)).toBe("Ola Levi's Chief of Staff");
+  expect(await ownerLabel(t.db, b.id)).toBe("Ola Lopez's Chief of Staff");
+});
+
+test("a single-word name labels with itself, alone or beside a first-name twin", async () => {
+  const solo = await seedTestUser(t.db, "ori", "u-ori", "Ori");
+  expect(await ownerLabel(t.db, solo.id)).toBe("Ori's Chief of Staff");
+  const twin = await seedTestUser(t.db, "ori-levi", "u-ori-levi", "Ori Levi");
+  expect(await ownerLabel(t.db, solo.id)).toBe("Ori's Chief of Staff");
+  expect(await ownerLabel(t.db, twin.id)).toBe("Ori L.'s Chief of Staff");
+});
+
+test("a name of only brackets and quotes is labelled by the email's local part, never an empty first name", async () => {
+  const u = await seedTestUser(t.db, "ghost-user", "u-ghost-user", '<>"');
+  expect(await ownerLabel(t.db, u.id)).toBe("ghost-user's Chief of Staff");
 });

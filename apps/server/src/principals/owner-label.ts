@@ -4,8 +4,9 @@ import type { Tx } from "./principal-store.ts";
 /** A name is free text: drop the characters that could open a mention or break out of an envelope attribute. */
 const safe = (name: string) => name.replace(/[<>"]/g, "");
 
-const parts = (rawName: string) => {
-  const name = safe(rawName);
+/** A name that is nothing once cleaned (only brackets or quotes) is labelled by the email's local part. */
+const parts = (rawName: string, email: string) => {
+  const name = safe(rawName).trim() || (email.split("@")[0] ?? "").trim();
   const [first = "", ...rest] = name.trim().split(/\s+/);
   const last = rest.at(-1);
   return { first, initial: last ? last.charAt(0).toLowerCase() : null, full: name.trim() };
@@ -18,12 +19,12 @@ const parts = (rawName: string) => {
  */
 export async function ownerLabel(tx: Tx, ownerId: string): Promise<string> {
   const users = await tx
-    .select({ id: schema.users.id, name: schema.users.name })
+    .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email })
     .from(schema.users);
   const me = users.find((u) => u.id === ownerId);
   if (!me) throw new Error(`No user ${ownerId}`);
-  const mine = parts(me.name);
-  const others = users.filter((u) => u.id !== ownerId).map((u) => parts(u.name));
+  const mine = parts(me.name, me.email);
+  const others = users.filter((u) => u.id !== ownerId).map((u) => parts(u.name, u.email));
   const lower = (s: string) => s.toLowerCase();
   const sameFirst = others.filter((o) => lower(o.first) === lower(mine.first));
   if (sameFirst.length === 0) return `${mine.first}'s Chief of Staff`;

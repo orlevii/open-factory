@@ -1,12 +1,13 @@
 import { schema } from "@open-factory/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { EventStore, PendingRow } from "../agents/event-store.ts";
 import { ApiError } from "../errors.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
+import type { Tx } from "../principals/principal-store.ts";
 import type { LoopGuard } from "./loop-guard.ts";
 import type { Router } from "./router.ts";
 
-const { loopHolds, messages, principals } = schema;
+const { agents, loopHolds, messages, principals } = schema;
 
 /** Spec §6.6: a human resumes a held pair. */
 export class LoopResume {
@@ -19,11 +20,25 @@ export class LoopResume {
     },
   ) {}
 
+  /** Vis row 20: a hold with a Chief of Staff is its owner's; for anyone else it does not exist. */
+  private async visibleTo(
+    tx: Tx,
+    hold: { agentA: string; agentB: string },
+    userId: string,
+  ): Promise<boolean> {
+    const pair = await tx
+      .select({ chief: agents.chiefOfStaff, owner: agents.reportsTo })
+      .from(agents)
+      .where(inArray(agents.id, [hold.agentA, hold.agentB]));
+    return pair.every((p) => !p.chief || p.owner === userId);
+  }
+
   /** Opens the hold's window again and sends its held rows on; resolves with how many. */
   async resume(id: string, userId: string): Promise<{ sentOn: number }> {
     const rows = await this.d.store.transaction(async (tx) => {
       const [hold] = await tx.select().from(loopHolds).where(eq(loopHolds.id, id));
-      if (!hold) throw new ApiError(404, "not_found", "Not found");
+      if (!hold || !(await this.visibleTo(tx, hold, userId)))
+        throw new ApiError(404, "not_found", "Not found");
       // The pair lock comes before the row lock, always: a send that saw the hold open has committed its held row
       // by the time this reads them.
       await this.d.guard.lockPairs(tx, [{ a: hold.agentA, b: hold.agentB }]);

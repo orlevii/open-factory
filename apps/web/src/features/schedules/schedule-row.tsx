@@ -17,11 +17,14 @@ import { formatScheduleTime } from "./format";
 import { ScheduleState, STATE_VIEW } from "./schedule-state";
 import { ScheduleTime } from "./schedule-time";
 
+/** A Chief of Staff the viewer can't see is its owner label (vis §5.1). */
 const who = (a: ScheduleAuthor) =>
-  a.kind === "human"
-    ? `@${a.handle}`
-    : `@${a.handle}${a.terminated ? " (terminated)" : a.archived ? " (archived)" : ""}`;
-const whoPlain = (a: ScheduleAuthor) => `@${a.handle}`;
+  "private" in a
+    ? a.private.ownerLabel
+    : a.kind === "human"
+      ? `@${a.handle}`
+      : `@${a.handle}${a.terminated ? " (terminated)" : a.archived ? " (archived)" : ""}`;
+const whoPlain = (a: ScheduleAuthor) => ("private" in a ? a.private.ownerLabel : `@${a.handle}`);
 
 function when(s: ScheduleItem, now: Date) {
   const t = (iso: string) => <ScheduleTime at={iso} zone={s.timezone} now={now} />;

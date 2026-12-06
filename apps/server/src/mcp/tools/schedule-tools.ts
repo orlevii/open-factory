@@ -104,14 +104,21 @@ export function scheduleTools(d: ScheduleTools): ToolRegistration[] {
             guard(async () => {
               const views = await d.schedules.listForAgent((await agentOf(tctx)).id);
               const facing = await d.facing({
-                handles: views.flatMap((v) => [v.to, v.created_by, v.by]),
+                handles: views.flatMap((v) => [
+                  v.to,
+                  ...(v.labelled?.includes("created_by") ? [] : [v.created_by]),
+                  ...(v.labelled?.includes("by") ? [] : [v.by]),
+                ]),
                 texts: views.map((v) => v.body),
               });
-              return views.map((v) => ({
+              // A hidden Chief of Staff is its plain owner label (vis §5.1), never looked up as a handle.
+              return views.map(({ labelled = [], ...v }) => ({
                 ...v,
                 to: facing.mention(v.to),
-                created_by: facing.mention(v.created_by),
-                by: facing.mention(v.by),
+                created_by: labelled.includes("created_by")
+                  ? v.created_by
+                  : facing.mention(v.created_by),
+                by: labelled.includes("by") ? v.by : facing.mention(v.by),
                 body: facing.render(v.body),
               }));
             }),

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { EventStore } from "../agents/event-store.ts";
 import { insertAgent, insertScheduledMessage } from "../agents/testing/rows.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
 import { MAX_AGENT_SCHEDULES } from "./limits.ts";
@@ -186,11 +187,11 @@ test("delete is soft: excluded from lists, counts and the agent limit; its pendi
   await insertScheduledMessage(t.sql, { id: "pm", toAgentId: "ceo", scheduleId: row.id as string });
   const gone = await svc.remove(or, s.key);
   expect(gone).toMatchObject({ deleted: true, nextRunAt: null });
-  expect((await svc.list()).items).toEqual([]);
+  expect((await svc.list(SYSTEM)).items).toEqual([]);
   expect(await svc.listForAgent("dev")).toEqual([]);
   expect(await svc.scheduleCountFor("ceo")).toBe(0);
-  expect(await svc.get(s.key)).toBeUndefined();
-  expect((await svc.get(s.key, { includeDeleted: true }))?.deleted).toBe(true);
+  expect(await svc.get(SYSTEM, s.key)).toBeUndefined();
+  expect((await svc.get(SYSTEM, s.key, { includeDeleted: true }))?.deleted).toBe(true);
   const [m] = await t.sql`select state from messages where id = 'pm'`;
   expect(m?.state).toBe("pending");
   for (let i = 0; i < MAX_AGENT_SCHEDULES; i++)
@@ -284,7 +285,7 @@ test("list states, order, target and done filters", async () => {
   });
   statuses.ceo = "errored";
 
-  const shown = (await svc.list()).items;
+  const shown = (await svc.list(SYSTEM)).items;
   expect(shown.map((i) => [i.key, i.state])).toEqual([
     [pending.key, "pending_errored"],
     [a1.key, "active"],
@@ -292,7 +293,7 @@ test("list states, order, target and done filters", async () => {
     [arch.key, "skipped_archived"],
     [p.key, "paused"],
   ]);
-  const withDone = (await svc.list({ done: true })).items;
+  const withDone = (await svc.list(SYSTEM, { done: true })).items;
   expect(withDone.map((i) => [i.key, i.state, i.ran])).toEqual([
     [pending.key, "pending_errored", undefined],
     [a1.key, "active", undefined],
@@ -302,7 +303,9 @@ test("list states, order, target and done filters", async () => {
     [d2.key, "done", false],
     [d1.key, "done", true],
   ]);
-  expect((await svc.list({ target: testRef("dev") })).items.map((i) => i.key)).toEqual([arch.key]);
+  expect((await svc.list(SYSTEM, { target: testRef("dev") })).items.map((i) => i.key)).toEqual([
+    arch.key,
+  ]);
 });
 
 test("listForAgent: created by it or targeting it, not done, newest first; bodies capped at 2,000 characters", async () => {
@@ -375,7 +378,7 @@ test("review 3: restore can't push an agent past its 20 schedules (delete then r
     code: "schedule_limit",
     message: "@dev already has 20 schedules; delete one first.",
   });
-  expect(await svc.get(first.key)).toBeUndefined();
+  expect(await svc.get(SYSTEM, first.key)).toBeUndefined();
 });
 
 test("review 7: list_schedules never cuts a body inside a surrogate pair", async () => {

@@ -31,7 +31,7 @@ export const schedulesRoutes: FastifyPluginAsyncZod = async (app) => {
     "/api/schedules",
     { schema: { querystring: listQuery, response: { 200: scheduleListSchema } } },
     async (req) => {
-      const r = await app.schedules.list({
+      const r = await app.schedules.list(req.viewer, {
         ...(req.query.target ? { target: req.query.target } : {}),
         done: req.query.done === "true",
       });
@@ -40,7 +40,7 @@ export const schedulesRoutes: FastifyPluginAsyncZod = async (app) => {
   );
 
   app.get("/api/schedules/:key", { schema: one }, async (req) => {
-    const s = await app.schedules.get(req.params.key, { includeDeleted: true });
+    const s = await app.schedules.get(req.viewer, req.params.key, { includeDeleted: true });
     if (!s) throw new ScheduleError("schedule_not_found", "There is no such schedule.", 404);
     return { schedule: s };
   });

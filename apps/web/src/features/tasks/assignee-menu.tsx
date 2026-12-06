@@ -1,4 +1,4 @@
-import type { TaskAgentRef } from "@open-factory/shared";
+import type { TaskAgent } from "@open-factory/shared";
 import type { ComboOption } from "@/components/ui/combobox";
 import { AgentCombobox } from "@/features/agents/agent-combobox";
 
@@ -18,7 +18,7 @@ export function AssigneeMenu({
   disabled,
   pending,
 }: {
-  value: TaskAgentRef | null;
+  value: TaskAgent | null;
   /** An agent's ref, or null to unassign. */
   onCommit(next: string | null): void;
   disabled?: boolean;
@@ -27,7 +27,13 @@ export function AssigneeMenu({
 }) {
   const ended = value?.ended;
   const current = value && !ended ? value.ref : null;
-  const text = ended ? "Choose an agent…" : value ? `@${value.handle}` : "Unassigned";
+  const text = ended
+    ? "Choose an agent…"
+    : value
+      ? "private" in value
+        ? value.private.ownerLabel
+        : `@${value.handle}`
+      : "Unassigned";
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
       {value && ended && (

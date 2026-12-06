@@ -27,6 +27,8 @@ import { type ScheduleRow, schema } from "@open-factory/db";
 import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Exec } from "../agents/event-store.ts";
+import { type RedactedPrincipal, redactedByRefs } from "../principals/principal-store.ts";
+import { type Viewer, visibleAgents } from "../principals/viewer.ts";
 
 const { schedules, agents, principals, messages } = schema;
 
@@ -58,7 +60,10 @@ export type ScheduleRecord = ScheduleRow & {
   pendingFiring: boolean;
 };
 
-/** A principal on a schedule: an agent carries its archived and terminated state. */
+/**
+ * A principal on a schedule: an agent carries its archived and terminated state; a Chief of Staff the viewer can't see
+ * is its ref and owner label only (vis §5).
+ */
 export type SchedulePrincipal =
   | {
       kind: "agent";
@@ -67,7 +72,8 @@ export type SchedulePrincipal =
       archivedAt: Date | null;
       terminatedAt: Date | null;
     }
-  | { kind: "human"; ref: string; handle: string };
+  | { kind: "human"; ref: string; handle: string }
+  | RedactedPrincipal;
 
 /** "Done": a one-shot whose time came (R5). */
 export const isDone = (s: Pick<ScheduleRow, "runAt" | "nextRunAt" | "deletedAt">) =>
@@ -155,9 +161,18 @@ export class ScheduleStore {
     return row as ScheduleRow;
   }
 
-  /** The joined records, ordered by id for determinism; callers order them as they need. */
-  async records(tx: Exec, where: ReturnType<typeof and>): Promise<ScheduleRecord[]> {
-    const ta = alias(agents, "ta");
+  /**
+   * The joined records `viewer` may see, ordered by number; callers order them as they need. A schedule whose target is
+   * a Chief of Staff the viewer can't see is not selected (vis §4.4: its body is a message to it); one such a Chief of
+   * Staff created or wrote names it redacted.
+   */
+  async records(
+    tx: Exec,
+    viewer: Viewer,
+    where: ReturnType<typeof and>,
+  ): Promise<ScheduleRecord[]> {
+    // The target joins `agents` unaliased, so the one predicate applies to it in SQL.
+    const ta = agents;
     const ca = alias(agents, "ca");
     const ba = alias(agents, "ba");
     const cp = alias(principals, "cp");
@@ -187,13 +202,19 @@ export class ScheduleStore {
       .leftJoin(ca, eq(ca.id, schedules.createdById))
       .innerJoin(bp, eq(bp.id, schedules.bodyAuthorId))
       .leftJoin(ba, eq(ba.id, schedules.bodyAuthorId))
-      .where(where)
+      .where(and(where, visibleAgents(viewer)))
       .orderBy(asc(schedules.number));
+    const hidden = new Map(
+      (
+        await redactedByRefs(tx, [...new Set(rows.flatMap((r) => [r.cp.ref, r.bp.ref]))], viewer)
+      ).map((p) => [p.ref, p]),
+    );
     const principal = (
       p: { kind: "agent" | "human"; ref: string; handle: string },
       a: { archivedAt: Date | null; terminatedAt: Date | null } | null,
     ): SchedulePrincipal =>
-      p.kind === "agent"
+      hidden.get(p.ref) ??
+      (p.kind === "agent"
         ? {
             kind: "agent",
             ref: p.ref,
@@ -201,7 +222,7 @@ export class ScheduleStore {
             archivedAt: a?.archivedAt ?? null,
             terminatedAt: a?.terminatedAt ?? null,
           }
-        : { kind: "human", ref: p.ref, handle: p.handle };
+        : { kind: "human", ref: p.ref, handle: p.handle });
     return rows.map((r) => ({
       ...r.s,
       target: r.ta,
@@ -211,11 +232,11 @@ export class ScheduleStore {
     })) as ScheduleRecord[];
   }
 
-  async recordById(tx: Exec, id: string): Promise<ScheduleRecord | undefined> {
-    return (await this.records(tx, eq(schedules.id, id)))[0];
+  async recordById(tx: Exec, id: string, viewer: Viewer): Promise<ScheduleRecord | undefined> {
+    return (await this.records(tx, viewer, eq(schedules.id, id)))[0];
   }
-  async recordByNumber(tx: Exec, n: number): Promise<ScheduleRecord | undefined> {
-    return (await this.records(tx, eq(schedules.number, n)))[0];
+  async recordByNumber(tx: Exec, n: number, viewer: Viewer): Promise<ScheduleRecord | undefined> {
+    return (await this.records(tx, viewer, eq(schedules.number, n)))[0];
   }
 
   /** The schedule row `FOR NO KEY UPDATE` (§12.1 step 3), whatever its state. */

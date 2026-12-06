@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { LoopGuard } from "../messaging/loop-guard.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { agentRowOf, makeTestApp, runtimeOf, signUp } from "../test/helpers.ts";
 import { ScheduleStore } from "./schedule-store.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -90,7 +91,7 @@ test("a pending row already written to a process that hasn't confirmed it is not
   const rows = await pending();
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ id: first?.id, firings: 1, body: "v1" });
-  const s = await h.app.schedules.get(item.key);
+  const s = await h.app.schedules.get(SYSTEM, item.key);
   expect(s?.nextRunAt).toBe("2026-11-25T08:00:00.000Z"); // the schedule still moved on
   expect(s?.lastFiredAt).toBe("2026-11-24T08:00:00.000Z");
 });

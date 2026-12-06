@@ -285,7 +285,8 @@ export function TaskDetailView({
     const c = task.activity.find((a) => a.type === "comment" && a.id === commentId);
     if (c?.type !== "comment") return setMissing(true);
     setHighlight(commentId);
-    if (c.author.kind === "agent") composer.current?.prefill(mentionOf(c.author.ref));
+    if (c.author.kind === "agent" && !("private" in c.author))
+      composer.current?.prefill(mentionOf(c.author.ref));
     requestAnimationFrame(() => {
       const el = document.getElementById(`comment-${commentId}`);
       el?.scrollIntoView?.({ block: "center" });
@@ -312,7 +313,7 @@ export function TaskDetailView({
         (a) =>
           a.type === "comment" &&
           !seen.current?.has(a.id) &&
-          !(a.author.kind === "human" && a.author.handle === me),
+          !(a.author.kind === "human" && "handle" in a.author && a.author.handle === me),
       );
       if (fresh && fresh.type === "comment")
         setAnnounce(`${authorMention(fresh.author)} commented`);
@@ -321,7 +322,8 @@ export function TaskDetailView({
   }, [task, placeholder, me]);
 
   if (!task) return null;
-  const liveAssignee = task.assignee && !task.assignee.ended ? task.assignee.handle : undefined;
+  const liveAssignee =
+    task.assignee?.handle && !task.assignee.ended ? task.assignee.handle : undefined;
   return (
     // A container (spec §12): two columns when the view itself is wide (the page), stacked in a peek.
     <div className="@container/task min-w-0">
@@ -960,7 +962,12 @@ function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClos
     task.links.map((l) =>
       newLinkRow({
         kind: l.kind,
-        target: l.kind === "agent" ? `@${l.agent?.handle ?? ""}` : (l.target ?? ""),
+        target:
+          l.kind === "agent"
+            ? l.agent && "private" in l.agent
+              ? `<@${l.agent.ref}>`
+              : `@${l.agent?.handle ?? ""}`
+            : (l.target ?? ""),
         title: l.title ?? "",
       }),
     ),

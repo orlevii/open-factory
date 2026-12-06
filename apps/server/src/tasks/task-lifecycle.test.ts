@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { agentRowOf, makeTestApp, runtimeOf, signUp } from "../test/helpers.ts";
 import { testRef } from "../test/principals.ts";
 import type { Actor } from "./permission.ts";
@@ -173,7 +174,7 @@ test("a spawner terminating its child: pending task rows are rejected, the task 
     handle: "lead",
   });
   expect((await rows("kid")).map((x) => x.state)).toEqual(["rejected"]);
-  const t = await h.app.tasks.detail("T-1", { comments: "all" });
+  const t = await h.app.tasks.detail(SYSTEM, "T-1", { comments: "all" });
   expect(t.assignee).toMatchObject({ handle: "kid", ended: "terminated" });
   const r = await h.app.tasks.update(agent("lead"), "T-1", { status: "in_progress" });
   expect(r.changed).toEqual(["status"]);

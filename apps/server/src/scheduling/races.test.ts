@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { agentRowOf, makeTestApp, signUp } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 
@@ -67,7 +68,9 @@ test("termination first: the firing waits on the agent row, then finds the sched
   await tick;
   await h.app.scheduler.idle();
   expect(await msgs()).toHaveLength(0);
-  expect((await h.app.schedules.get(item.key, { includeDeleted: true }))?.deleted).toBe(true);
+  expect((await h.app.schedules.get(SYSTEM, item.key, { includeDeleted: true }))?.deleted).toBe(
+    true,
+  );
 });
 
 test("firing first: the termination waits on the firing's lock, then rejects the row it wrote and the schedule is deleted", async () => {
@@ -89,7 +92,9 @@ test("firing first: the termination waits on the firing's lock, then rejects the
   await terminated;
   await h.app.scheduler.idle();
   expect(await msgs()).toMatchObject([{ state: "rejected" }]);
-  expect((await h.app.schedules.get(item.key, { includeDeleted: true }))?.deleted).toBe(true);
+  expect((await h.app.schedules.get(SYSTEM, item.key, { includeDeleted: true }))?.deleted).toBe(
+    true,
+  );
 });
 
 test("edit vs firing: a schedule being edited is skipped (SKIP LOCKED) and fires with the edited values on the next tick", async () => {

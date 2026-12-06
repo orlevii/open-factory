@@ -279,11 +279,16 @@ export function PrincipalChip({
   size,
   link,
 }: {
-  principal: { kind: "agent" | "human"; ref: string; handle: string };
+  /** A Chief of Staff the viewer can't see comes `private`: its owner label, plain, never a link (vis §5.1). */
+  principal:
+    | { kind: "agent" | "human"; ref: string; handle: string }
+    | { kind: "agent"; ref: string; private: { ownerLabel: string } };
   size?: Size;
   /** Links an agent to its page; a human has none. */
   link?: boolean;
 }) {
+  if ("private" in principal)
+    return <span className="min-w-0 truncate">{principal.private.ownerLabel}</span>;
   if (principal.kind === "agent")
     return <AgentChip agentRef={principal.ref} size={size} link={link} />;
   return <span className="min-w-0 truncate">@{principal.handle}</span>;

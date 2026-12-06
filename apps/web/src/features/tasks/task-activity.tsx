@@ -9,7 +9,9 @@ import { STATUS } from "./status-label";
 type Event = Extract<Activity, { type: "event" }>;
 
 const Who = ({ p }: { p: TaskPrincipal }) =>
-  p.kind === "agent" ? (
+  "private" in p ? (
+    <span>{p.private.ownerLabel}</span>
+  ) : p.kind === "agent" ? (
     <AgentLink agentRef={p.ref} />
   ) : (
     <span className="font-mono">@{p.handle}</span>

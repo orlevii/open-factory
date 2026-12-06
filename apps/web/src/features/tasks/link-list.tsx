@@ -20,7 +20,9 @@ export function LinkList({ links }: { links: TaskLink[] }) {
             {l.kind === "agent" && l.agent ? (
               <>
                 <AgentLink agentRef={l.agent.ref} />
-                {l.agent.ended && <span className="text-muted-foreground"> · {l.agent.ended}</span>}
+                {"ended" in l.agent && l.agent.ended && (
+                  <span className="text-muted-foreground"> · {l.agent.ended}</span>
+                )}
               </>
             ) : l.kind === "file" || !/^https?:\/\//.test(l.target ?? "") ? (
               // A file path, or (never expected) a target that isn't http(s): text, never a link.

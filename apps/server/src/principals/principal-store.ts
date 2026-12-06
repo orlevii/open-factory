@@ -113,15 +113,54 @@ export async function principalById(tx: Tx, id: string): Promise<Principal | und
   return row && toPrincipal(row);
 }
 
-/** The principals with these ids that `viewer` may see, keyed by id. A hidden Chief of Staff is absent. */
+/**
+ * The principals with these ids that `viewer` may see, keyed by id. A hidden Chief of Staff is absent, or with
+ * `{ redacted: true }` (display of ids a row the viewer may read already holds) a `RedactedPrincipal`.
+ */
 export async function principalsByIds(
   tx: Tx,
   ids: readonly string[],
   viewer: Viewer,
-): Promise<Map<string, Principal>> {
+): Promise<Map<string, Principal>>;
+export async function principalsByIds(
+  tx: Tx,
+  ids: readonly string[],
+  viewer: Viewer,
+  opts: Redacted,
+): Promise<Map<string, Principal | RedactedPrincipal>>;
+export async function principalsByIds(
+  tx: Tx,
+  ids: readonly string[],
+  viewer: Viewer,
+  opts?: Redacted,
+): Promise<Map<string, Principal | RedactedPrincipal>> {
   if (!ids.length) return new Map();
   const rows = await visiblePrincipalRows(tx, viewer, inArray(schema.principals.id, [...ids]));
-  return new Map(rows.map((r) => [r.id, toPrincipal(r)]));
+  const found = new Map<string, Principal | RedactedPrincipal>(
+    rows.map((r) => [r.id, toPrincipal(r)]),
+  );
+  const missing = ids.filter((id) => !found.has(id));
+  if (opts?.redacted && missing.length) {
+    // The rows hold these ids, so their refs are the viewer's to know; the predicate's negation picks the hidden ones.
+    const held = await tx
+      .select({ id: schema.principals.id, ref: schema.principals.ref })
+      .from(schema.principals)
+      .where(inArray(schema.principals.id, missing));
+    const hidden = new Map(
+      (
+        await redactedByRefs(
+          tx,
+          held.map((h) => h.ref),
+          viewer,
+        )
+      ).map((p) => [p.ref, p]),
+    );
+    for (const h of held) {
+      const p = hidden.get(h.ref);
+      if (p) found.set(h.id, p);
+    }
+  }
+  return found;
 }
 
 /** `principals` left-joined to `agents`, limited to what `viewer` may see and to `where`. */

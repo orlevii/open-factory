@@ -6,10 +6,11 @@ import { alias } from "drizzle-orm/pg-core";
 import { resolveArg } from "../principals/principal-args.ts";
 import {
   type PrincipalKind,
-  principalById,
   principalsByIds,
+  type RedactedPrincipal,
+  redactedByRefs,
 } from "../principals/principal-store.ts";
-import { actorViewer, SYSTEM } from "../principals/viewer.ts";
+import { actorViewer, type Viewer } from "../principals/viewer.ts";
 import { blockedBy, isBlocked } from "./blocked.ts";
 import { TaskError } from "./errors.ts";
 import { escapeLike } from "./like.ts";
@@ -18,14 +19,37 @@ import type { TaskStore } from "./task-store.ts";
 
 const { tasks, agents, principals, taskComments, taskEvents } = schema;
 
-export type AgentRef = {
+/** Vis §5: a Chief of Staff the viewer can't see, as a task names it: its ref and owner label, never a handle or name. */
+export type RedactedAgentRef = {
   ref: string;
-  handle: string;
-  displayName: string;
-  ended?: "archived" | "terminated";
+  private: { ownerLabel: string };
+  handle?: never;
+  ended?: never;
 };
-/** A principal as the task API names it: its kind, ref and current handle. */
-export type PrincipalRef = { kind: PrincipalKind; ref: string; handle: string };
+export type AgentRef =
+  | {
+      ref: string;
+      handle: string;
+      displayName: string;
+      ended?: "archived" | "terminated";
+    }
+  | RedactedAgentRef;
+/** A principal as the task API names it: its kind, ref and current handle; a hidden Chief of Staff redacted. */
+export type PrincipalRef = { kind: PrincipalKind; ref: string; handle: string } | RedactedPrincipal;
+
+/** The redacted principals among `refs`, by ref: the Chiefs of Staff `viewer` can't see (decided in SQL). */
+async function hiddenOf(
+  db: Db,
+  refs: readonly (string | null | undefined)[],
+  viewer: Viewer,
+): Promise<Map<string, RedactedPrincipal>> {
+  const want = [...new Set(refs.filter((r): r is string => !!r))];
+  return new Map((await redactedByRefs(db, want, viewer)).map((p) => [p.ref, p]));
+}
+const asAgentRef = (p: RedactedPrincipal): RedactedAgentRef => ({
+  ref: p.ref,
+  private: p.private,
+});
 export type TaskSummary = {
   key: string;
   title: string;
@@ -61,6 +85,28 @@ function parseCursor(raw: string): { at: Date; id: string } {
   if (!d || Number.isNaN(d.getTime()) || !id || id.length > 64)
     throw new TaskError("invalid_cursor", "That page link is no longer valid.", 400, "before");
   return { at: d, id };
+}
+
+/** A joined principal as the task API names it: redacted when it is a Chief of Staff the viewer can't see. */
+function principalOf(
+  p: { kind: PrincipalKind; ref: string; handle: string },
+  hidden: ReadonlyMap<string, RedactedPrincipal>,
+): PrincipalRef {
+  return hidden.get(p.ref) ?? p;
+}
+
+/** An agent a task row joins (assignee or link): visible, or a hidden Chief of Staff redacted. */
+function assigneeOf(
+  ref: string | null,
+  handle: string | null,
+  displayName: string | null,
+  e: "archived" | "terminated" | undefined,
+  hidden: ReadonlyMap<string, RedactedPrincipal>,
+): AgentRef | null {
+  if (!ref || !handle) return null;
+  const h = hidden.get(ref);
+  if (h) return asAgentRef(h);
+  return { ref, handle, displayName: displayName as string, ...(e ? { ended: e } : {}) };
 }
 
 export class TaskReads {
@@ -118,6 +164,12 @@ export class TaskReads {
       .orderBy(desc(tasks.updatedAt), asc(tasks.id))
       .limit(limit + 1);
     const page = rows.slice(0, limit);
+    // Vis §4.4: the rows stay; a Chief of Staff the actor can't see is its owner label as creator or assignee.
+    const hidden = await hiddenOf(
+      db,
+      page.flatMap((r) => [r.aRef, r.cRef]),
+      actorViewer(actor),
+    );
     const deps = await this.d.tasks.depStatuses(
       db,
       page.map((r) => r.t.id),
@@ -131,20 +183,12 @@ export class TaskReads {
         key: taskKey(r.t.number),
         title: r.t.title,
         status,
-        assignee:
-          r.aRef && r.aHandle
-            ? {
-                ref: r.aRef,
-                handle: r.aHandle,
-                displayName: r.aName as string,
-                ...(e ? { ended: e } : {}),
-              }
-            : null,
+        assignee: assigneeOf(r.aRef, r.aHandle, r.aName, e, hidden),
         blockedBy: blockedBy(
           status,
           (deps.get(r.t.id) ?? []).map((x) => ({ key: taskKey(x.number), status: x.status })),
         ),
-        createdBy: { kind: r.cKind, ref: r.cRef, handle: r.cHandle } satisfies PrincipalRef,
+        createdBy: principalOf({ kind: r.cKind, ref: r.cRef, handle: r.cHandle }, hidden),
         updatedAt: r.t.updatedAt,
       } satisfies TaskSummary;
     });
@@ -161,6 +205,7 @@ export class TaskReads {
    * a comment id (oldest first, with how many came earlier). `events`: the history, for the human detail page.
    */
   async detail(
+    viewer: Viewer,
     key: string,
     o: { comments: "all" | { before?: string; limit: number }; events?: boolean },
   ) {
@@ -172,17 +217,21 @@ export class TaskReads {
     const [a] = t.assigneeAgentId
       ? await db.select().from(aa).where(eq(aa.id, t.assigneeAgentId))
       : [];
-    const assigneeP = a ? await principalById(db, a.id) : undefined;
+    const assigneeP = a
+      ? (await principalsByIds(db, [a.id], viewer, { redacted: true })).get(a.id)
+      : undefined;
     const assignee: AgentRef | null =
       a && assigneeP
-        ? {
-            ref: assigneeP.ref,
-            handle: assigneeP.handle,
-            displayName: a.displayName,
-            ...(ended(a) ? { ended: ended(a) as "archived" | "terminated" } : {}),
-          }
+        ? "private" in assigneeP
+          ? asAgentRef(assigneeP)
+          : {
+              ref: assigneeP.ref,
+              handle: assigneeP.handle,
+              displayName: a.displayName,
+              ...(ended(a) ? { ended: ended(a) as "archived" | "terminated" } : {}),
+            }
         : null;
-    const createdBy = await this.principalRef(t.createdById);
+    const createdBy = await this.principalRef(t.createdById, viewer);
 
     const deps = await this.d.tasks.dependencies(db, t.id);
     const dependents = await this.d.tasks.dependents(db, t.id);
@@ -194,34 +243,40 @@ export class TaskReads {
         (stat.get(id) ?? []).map((x) => x.status),
       );
     const status = t.status as TaskStatus;
-    // Display of ids the rows hold: the system's read until A2.7 redacts a hidden Chief of Staff.
+    // Display of ids the rows hold: a Chief of Staff the viewer can't see is its owner label.
     const dependentAssignees = await principalsByIds(
       db,
       dependents.flatMap((x) => (x.assigneeAgentId ? [x.assigneeAgentId] : [])),
-      SYSTEM,
+      viewer,
+      { redacted: true },
     );
-    const links = (await this.d.tasks.links(db, t.id)).map((l) => ({
-      kind: l.kind,
-      ...(l.target ? { target: l.target } : {}),
-      ...(l.agentRef && l.agentHandle
-        ? {
-            agent: {
-              ref: l.agentRef,
-              handle: l.agentHandle,
-              displayName: l.agentDisplayName as string,
-              ...(ended({ archivedAt: l.agentArchivedAt, terminatedAt: l.agentTerminatedAt })
-                ? {
-                    ended: ended({
-                      archivedAt: l.agentArchivedAt,
-                      terminatedAt: l.agentTerminatedAt,
-                    }) as "archived" | "terminated",
-                  }
-                : {}),
-            },
-          }
-        : {}),
-      ...(l.title ? { title: l.title } : {}),
-    }));
+    const nameOf = (id: string) => {
+      const p = dependentAssignees.get(id);
+      return p ? ("private" in p ? p.private.ownerLabel : p.handle) : undefined;
+    };
+    const linkRows = await this.d.tasks.links(db, t.id);
+    const hiddenLinks = await hiddenOf(
+      db,
+      linkRows.map((l) => l.agentRef),
+      viewer,
+    );
+    const links = linkRows.map((l) => {
+      const agent = l.agentRef
+        ? assigneeOf(
+            l.agentRef,
+            l.agentHandle,
+            l.agentDisplayName,
+            ended({ archivedAt: l.agentArchivedAt, terminatedAt: l.agentTerminatedAt }),
+            hiddenLinks,
+          )
+        : null;
+      return {
+        kind: l.kind,
+        ...(l.target ? { target: l.target } : {}),
+        ...(agent ? { agent } : {}),
+        ...(l.title ? { title: l.title } : {}),
+      };
+    });
 
     // Comments.
     const ap = alias(principals, "ap");
@@ -279,14 +334,19 @@ export class TaskReads {
         earlier = count;
       }
     }
+    const hiddenAuthors = await hiddenOf(
+      db,
+      rows.map((c) => c.ref),
+      viewer,
+    );
     const comments = rows.map((c) => ({
       id: c.id,
-      author: { kind: c.kind, ref: c.ref, handle: c.handle } satisfies PrincipalRef,
+      author: principalOf({ kind: c.kind, ref: c.ref, handle: c.handle }, hiddenAuthors),
       body: c.body,
       createdAt: c.createdAt,
     }));
 
-    const events = o.events ? await this.events(t.id) : undefined;
+    const events = o.events ? await this.events(t.id, viewer) : undefined;
     return {
       id: t.id,
       key: taskKey(t.number),
@@ -312,7 +372,7 @@ export class TaskReads {
         title: x.title,
         status: x.status,
         blocked: blockedOf(x.id, x.status),
-        assignee: (x.assigneeAgentId && dependentAssignees.get(x.assigneeAgentId)?.handle) || null,
+        assignee: (x.assigneeAgentId && nameOf(x.assigneeAgentId)) || null,
       })),
       links,
       comments,
@@ -322,7 +382,7 @@ export class TaskReads {
   }
 
   /** The history, oldest first; assignee values are current handles, `body` has none (spec §6.5). */
-  private async events(taskId: string) {
+  private async events(taskId: string, viewer: Viewer) {
     const db = this.d.db;
     const ap = alias(principals, "ap");
     const rows = await db
@@ -352,9 +412,17 @@ export class TaskReads {
         for (const side of [r.from, r.to])
           for (const l of (side as { agentId?: string }[] | null) ?? [])
             if (l.agentId) ids.add(l.agentId);
-    // Display of ids the rows hold: the system's read until A2.7 redacts a hidden Chief of Staff.
-    const handles = await principalsByIds(db, [...ids], SYSTEM);
-    const handleOf = (id: string) => handles.get(id)?.handle ?? id;
+    // Display of ids the rows hold: a Chief of Staff the viewer can't see is its owner label.
+    const handles = await principalsByIds(db, [...ids], viewer, { redacted: true });
+    const handleOf = (id: string) => {
+      const p = handles.get(id);
+      return p ? ("private" in p ? p.private.ownerLabel : p.handle) : id;
+    };
+    const hiddenActors = await hiddenOf(
+      db,
+      rows.map((r) => r.ref),
+      viewer,
+    );
     const assignee = (v: unknown) => (typeof v === "string" ? handleOf(v) : null);
     const linkView = (side: unknown) =>
       (
@@ -368,7 +436,7 @@ export class TaskReads {
     return rows.map((r) => ({
       id: r.id,
       event: r.type,
-      actor: { kind: r.kind, ref: r.ref, handle: r.handle } satisfies PrincipalRef,
+      actor: principalOf({ kind: r.kind, ref: r.ref, handle: r.handle }, hiddenActors),
       at: r.at,
       ...(r.type === "assignee"
         ? { from: assignee(r.from), to: assignee(r.to) }
@@ -380,9 +448,10 @@ export class TaskReads {
     }));
   }
 
-  /** A principal by id, as the task API names it. */
-  private async principalRef(id: string): Promise<PrincipalRef> {
-    const p = await principalById(this.d.db, id);
+  /** A principal by id, as the task API names it to `viewer`. */
+  private async principalRef(id: string, viewer: Viewer): Promise<PrincipalRef> {
+    const p = (await principalsByIds(this.d.db, [id], viewer, { redacted: true })).get(id);
+    if (p && "private" in p) return p;
     return { kind: p?.kind ?? "human", ref: p?.ref ?? id, handle: p?.handle ?? id };
   }
 

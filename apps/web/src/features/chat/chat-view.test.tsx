@@ -648,6 +648,23 @@ test("a group past five of mixed kinds shows the rest in place from 'and N more'
   expect(actionLines().slice(5)).toEqual(["Created kit github", "Created task T-12"]);
 });
 
+test.each([
+  ["sensitive", { verb: "browser_on", effect: "Turned on Browser for @qa", detail: "browser" }],
+  ["failed", { verb: "agent_updated", failed: true, reason: "No such agent." }],
+] as const)(
+  "'and N more' over a %s hidden row shows the rest in place, never a list link",
+  async (_, hidden) => {
+    await renderActions([
+      ...Array.from({ length: 6 }, (_, i) => action(`a${i}`, { createdAt: AT(i) })),
+      action("x", { ...hidden, createdAt: AT(9) }),
+    ]);
+    expect(actionLines()).toHaveLength(5);
+    expect(screen.queryByRole("link", { name: "and 2 more" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "and 2 more" }));
+    expect(actionLines()).toHaveLength(7);
+  },
+);
+
 test("five actions in one turn show all five; two turns' groups count apart", async () => {
   await renderActions([
     ...Array.from({ length: 4 }, (_, i) => action(`a${i}`, { subject: QA_REF })),

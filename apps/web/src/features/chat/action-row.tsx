@@ -165,8 +165,9 @@ export const ActionRow = memo(function ActionRow({
   );
 });
 
-/** "and N more" after the first five rows of a turn's group: a link to the list when the rest are one kind of
- *  thing (Agents, Profiles, Kits …), else it shows them in place. */
+/** "and N more" after the first five rows of a turn's group: a link to the list when the rest are one plain kind of
+ *  thing (Agents, Profiles, Kits …), else it shows them in place. A sensitive or failed row is the trust surface and
+ *  no list shows it, so any among the rest shows them in place too. */
 export function MoreActions({
   rest,
   onExpand,
@@ -177,7 +178,8 @@ export function MoreActions({
   gap: string;
 }) {
   const kinds = new Set(rest.map((e) => e.subjectKind));
-  const [only] = kinds.size === 1 ? [...kinds] : [];
+  const plain = rest.every((e) => e.effect === null && !e.failed);
+  const [only] = plain && kinds.size === 1 ? [...kinds] : [];
   const label = `and ${rest.length} more`;
   return (
     <p className={`${LINE} ${gap}`}>

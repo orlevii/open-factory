@@ -131,7 +131,7 @@ test("empty: the More options summary reads a line of the defaults, and describe
   expect(more()).toHaveAccessibleDescription("No description · default kit · spawning off");
 });
 
-test("More options holds Description, Kits and May spawn, and no Projects or manage-org", async () => {
+test("More options holds Description, Kits and May spawn and no Projects", async () => {
   await open();
   await openMore();
   expect(screen.getByRole("textbox", { name: "Description" })).toBeInTheDocument();

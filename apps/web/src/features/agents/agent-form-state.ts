@@ -305,8 +305,8 @@ export function submitLabel(handle: string): string {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The muted line under More options: the defaults it hides, and never a grant (DR2). Derived, never stored. Runtime,
- * projects and manage-org are not in it.
+ * The muted line under More options: the defaults it hides, and never a grant (DR2). Derived, never stored. Runtime and
+ * projects are not in it.
  */
 export function moreSummary(d: CreateDraft): string {
   const shownKits = d.kits.slice(0, 3).join(", ");
@@ -326,7 +326,7 @@ const sameList = (a: readonly string[], b: readonly string[]) =>
  * The create body. Without a profile it sends what the user set. With one, the server reads an omitted field as the
  * profile's, so each of model, effort, image and description is sent only when it differs from the profile's, and an
  * emptied one is sent as `null` (`""` for description). `kits` is sent when it isn't the profile's list. Local runtime
- * has no image (a profile's is cleared with `null`). Projects and manage-org are never sent (they live in Configure).
+ * has no image (a profile's is cleared with `null`). Projects are never sent (they live in Configure).
  */
 export function toCreateBody(
   d: CreateDraft,

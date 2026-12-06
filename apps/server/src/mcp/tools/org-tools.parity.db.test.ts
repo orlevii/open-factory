@@ -587,6 +587,8 @@ describe("no tool can set a secret value", () => {
   type Tool = { name: string; inputSchema: { properties?: Record<string, Prop> } };
   const BASE = "sentinel-baseline-value";
   let tools: Tool[];
+  /** The org tools: what a Chief of Staff lists and a plain agent doesn't (the shared tools have their own schemas). */
+  let orgNames: Set<string>;
   let sourceId: string;
   /** Every decrypted secret and credential value, read before the calls: no tool result may hold any of them. */
   let values: string[];
@@ -703,6 +705,13 @@ describe("no tool can set a secret value", () => {
     sourceId = added.json.id;
     tools = (await mcpCall(url, chiefToken, "tools/list", {})).json.result.tools as Tool[];
     for (const n of NEW_TOOLS) expect(tools.map((x) => x.name)).toContain(n);
+    const plain = new Set(
+      ((await mcpCall(url, plainToken, "tools/list", {})).json.result.tools as Tool[]).map(
+        (x) => x.name,
+      ),
+    );
+    orgNames = new Set(tools.map((x) => x.name).filter((n) => !plain.has(n)));
+    expect(orgNames).toContain("create_profile");
     const secretValues = await Promise.all(
       (await t.db.select().from(schema.secrets)).map((r) => secretValue(t.db, t.app.vault, r.key)),
     );
@@ -721,9 +730,14 @@ describe("no tool can set a secret value", () => {
     for (const [i, tl] of tools.entries()) {
       const sentinel = sentinelOf("s", i);
       sentinels.push(sentinel);
-      const args = Object.fromEntries(
+      const args: Record<string, unknown> = Object.fromEntries(
         Object.entries(tl.inputSchema.properties ?? {}).map(([k, p]) => [k, argFor(p, sentinel)]),
       );
+      // create_profile takes one source, and a copy no credential: past the schema to the service.
+      if (tl.name === "create_profile") {
+        delete args.from_agent;
+        delete args.credential;
+      }
       results.push({ name: tl.name, text: await call(tl.name, args), sentinel });
     }
     expectUnchanged(before, await snapshot(), new Set(), []);
@@ -773,6 +787,12 @@ describe("no tool can set a secret value", () => {
         text: await call("rename_secret", { key, display_name: sentinel }),
       });
     }
+    // Every org tool call reached its service: none stopped at the schema as an MCP invalid-params error.
+    expect(
+      results
+        .filter((r) => orgNames.has(r.name) && /Input validation error|-32602/.test(r.text))
+        .map((r) => `${r.name}: ${r.text}`),
+    ).toEqual([]);
     expectUnchanged(before, await snapshot(), renamed, []);
     await expectClean(results, sentinels);
     expect(await secretValue(t.db, t.app.vault, "s-one")).toBe(BASE);

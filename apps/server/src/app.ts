@@ -910,6 +910,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         credentials,
         secrets: app.secrets,
         projects: app.projects,
+        settings,
         bus,
       },
       browsers,

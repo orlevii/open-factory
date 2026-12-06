@@ -393,6 +393,13 @@
       "when": 1796569084909,
       "tag": "0055_boring_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796584298812,
+      "tag": "0056_strong_wither",
+      "breakpoints": true
     }
   ]
 }

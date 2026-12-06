@@ -1,10 +1,20 @@
 import { type Db, schema } from "@open-factory/db";
-import { type FactorySettingsValues, readFactorySettingsValues } from "@open-factory/shared";
+import {
+  type FactorySettingsValues,
+  patchFactorySettingsSchema,
+  readFactorySettingsValues,
+} from "@open-factory/shared";
 import { eq, sql } from "drizzle-orm";
+import { ApiError } from "../errors.ts";
 
 export type { FactorySettingsValues };
 
-type Current = FactorySettingsValues & { updatedAt: Date | null; updatedBy: string | null };
+type Current = FactorySettingsValues & {
+  updatedAt: Date | null;
+  updatedBy: string | null;
+  /** The Chief of Staff that made the last change, whose owner is `updatedBy`. */
+  updatedByAgent: string | null;
+};
 type Listener = (prev: FactorySettingsValues, next: FactorySettingsValues) => void;
 type Log = { error: (obj: object, msg: string) => void };
 
@@ -15,8 +25,38 @@ const fromRow = (r: Row): Current => ({
   ...readFactorySettingsValues(r.settings),
   updatedAt: r.updatedAt,
   updatedBy: r.updatedBy,
+  updatedByAgent: r.updatedByAgent,
 });
-const values = ({ updatedAt: _at, updatedBy: _by, ...v }: Current): FactorySettingsValues => v;
+const values = ({
+  updatedAt: _at,
+  updatedBy: _by,
+  updatedByAgent: _agent,
+  ...v
+}: Current): FactorySettingsValues => v;
+
+/**
+ * A settings body as a patch, for the Settings page and the Chief of Staff's tool alike: every rejection is
+ * `invalid_settings` (strict: a key is never ignored), with the first issue's sentence as its message. An absent key is
+ * left alone.
+ */
+export function parseFactorySettingsPatch(body: unknown): Partial<FactorySettingsValues> {
+  const r = patchFactorySettingsSchema.safeParse(body ?? {});
+  if (!r.success) {
+    const fields: Record<string, string> = {};
+    for (const issue of r.error.issues) {
+      const field = issue.path[0] ?? (issue.code === "unrecognized_keys" ? issue.keys[0] : "");
+      if (field !== undefined && field !== "" && !(String(field) in fields)) {
+        fields[String(field)] = issue.message;
+      }
+    }
+    throw new ApiError(400, "invalid_settings", r.error.issues[0]?.message ?? "Invalid settings.", {
+      fields,
+    });
+  }
+  return Object.fromEntries(
+    Object.entries(r.data).filter(([, v]) => v !== undefined),
+  ) as Partial<FactorySettingsValues>;
+}
 
 /**
  * S10 §8.1–8.2: the single `factory_settings` row, loaded at boot with an in-memory copy (one process, ADR 0013).
@@ -40,8 +80,14 @@ export class FactorySettings {
     return new FactorySettings(db, fromRow(row), log);
   }
 
-  get(): Current {
-    return { ...this.current };
+  get(): Omit<Current, "updatedByAgent"> {
+    const { updatedByAgent: _agent, ...rest } = this.current;
+    return rest;
+  }
+
+  /** The Chief of Staff that made the last change (its owner is `get().updatedBy`), or null. */
+  updatedByAgent(): string | null {
+    return this.current.updatedByAgent;
   }
 
   readonly warmWindowMinutes = (): number => this.current.warmWindowMinutes;
@@ -62,6 +108,8 @@ export class FactorySettings {
   async update(
     patch: Partial<FactorySettingsValues>,
     userId: string,
+    /** The Chief of Staff making the change for `userId`, its owner. */
+    byAgent: string | null = null,
   ): Promise<{
     changed: (keyof FactorySettingsValues)[];
     before: FactorySettingsValues;
@@ -82,6 +130,7 @@ export class FactorySettings {
         settings: sql`${base} || ${JSON.stringify(patch)}::jsonb`,
         updatedAt: new Date(),
         updatedBy: userId,
+        updatedByAgent: byAgent,
       })
       .where(eq(schema.factorySettings.id, ROW_ID))
       .returning();

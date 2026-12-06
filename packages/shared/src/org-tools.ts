@@ -217,3 +217,34 @@ export const writeKitFileToolSchema = z.strictObject({
     .nullable()
     .describe("The hash get_kit gave you; null only for a file that doesn't exist yet"),
 });
+
+/** A project is a host folder an agent can be granted; the service judges the name and the path (the REST sentences). */
+export const createProjectToolSchema = z.strictObject({
+  name: ref.describe("The project's name"),
+  host_path: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4096)
+    .describe("The absolute path of an existing folder on the host"),
+});
+export const updateProjectToolSchema = createProjectToolSchema.describe(
+  "Point an existing project at another folder; agents that hold it restart at their next start",
+);
+export const deleteProjectToolSchema = z.strictObject({ name: ref.describe("The project's name") });
+
+/**
+ * The patch is judged by `patchFactorySettingsSchema` in the handler, so a bad value answers with the same range
+ * sentence the Settings page shows (a schema here would answer in the SDK's words).
+ */
+export const updateFactorySettingsToolSchema = z.strictObject({
+  patch: z
+    .record(z.string(), z.unknown())
+    .describe(
+      "Settings to change, any of: warmWindowMinutes, memberUpdateDebounceSeconds, loopGuardMessages, loopGuardWindowMinutes (whole numbers; the sentence of a refused one names its range). Others are left alone.",
+    ),
+});
+
+export const deleteCredentialToolSchema = z.strictObject({
+  name: ref.describe("The credential's name"),
+});

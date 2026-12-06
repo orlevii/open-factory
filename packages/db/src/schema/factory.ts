@@ -19,6 +19,7 @@ import {
   timestamp,
   unique,
 } from "drizzle-orm/pg-core";
+import { agents } from "./agents.ts";
 import { users } from "./auth.ts";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
@@ -133,6 +134,8 @@ export const factorySettings = pgTable(
     settings: jsonb("settings").$type<Partial<FactorySettingsValues>>().notNull().default({}),
     updatedAt: ts("updated_at"),
     updatedBy: text("updated_by").references(() => users.id),
+    /** Set when a Chief of Staff made the change (`updatedBy` is then its owner): the label depends on who looks. */
+    updatedByAgent: text("updated_by_agent").references(() => agents.id),
   },
   (t) => [check("factory_settings_singleton", sql`${t.id} = 1`)],
 );

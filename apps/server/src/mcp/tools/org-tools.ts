@@ -6,8 +6,11 @@ import {
   createAgentToolSchema,
   createKitToolSchema,
   createProfileToolSchema,
+  createProjectToolSchema,
+  deleteCredentialToolSchema,
   deleteKitToolSchema,
   deleteProfileToolSchema,
+  deleteProjectToolSchema,
   getAgentToolSchema,
   getKitToolSchema,
   getProfileToolSchema,
@@ -15,6 +18,8 @@ import {
   LIBRARY_LIST_MAX,
   listLibraryToolSchema,
   updateAgentToolSchema,
+  updateFactorySettingsToolSchema,
+  updateProjectToolSchema,
   writeAgentFileToolSchema,
   writeKitFileToolSchema,
   writeProfileFileToolSchema,
@@ -40,6 +45,8 @@ import type { Viewer } from "../../principals/viewer.ts";
 import type { ProfileIndex } from "../../profiles/profile-index.ts";
 import type { ProjectService } from "../../projects/project-service.ts";
 import type { SecretService } from "../../secrets/secret-service.ts";
+import type { FactorySettings } from "../../settings/factory-settings.ts";
+import { parseFactorySettingsPatch } from "../../settings/factory-settings.ts";
 import {
   callerOf,
   type McpServer,
@@ -65,6 +72,7 @@ export type OrgToolDeps = {
   credentials: CredentialService;
   secrets: SecretService;
   projects: ProjectService;
+  settings: Pick<FactorySettings, "get" | "update">;
   /** Profile creation publishes its `org_action` toast here, after the commit (spec §8.3). */
   bus: Pick<EventBus, "publishAll">;
 };
@@ -80,6 +88,17 @@ const matches = (query: string | undefined, ...texts: (string | undefined)[]) =>
   const q = query?.trim().toLowerCase();
   return !q || texts.some((t) => t?.toLowerCase().includes(q));
 };
+const settingsOf = (s: {
+  warmWindowMinutes: number;
+  memberUpdateDebounceSeconds: number;
+  loopGuardMessages: number;
+  loopGuardWindowMinutes: number;
+}) => ({
+  warmWindowMinutes: s.warmWindowMinutes,
+  memberUpdateDebounceSeconds: s.memberUpdateDebounceSeconds,
+  loopGuardMessages: s.loopGuardMessages,
+  loopGuardWindowMinutes: s.loopGuardWindowMinutes,
+});
 const shortPin = (commit: string | null | undefined) => (commit ? commit.slice(0, 7) : null);
 
 /** A capability layer as an agent reads it: `kit:<name>` (the default kit is `kit:default`) or `agent` (its own files). */
@@ -615,6 +634,61 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
               }
             : {}),
         };
+      },
+    ),
+    tool(
+      "create_project",
+      "Create a project: a name for an existing folder on the host, which agents can then be given. The folder can't be one another project already has. Returns the name; the path is never returned.",
+      createProjectToolSchema,
+      async ({ name, host_path }) => {
+        const p = await d.projects.create({ name: name.trim(), hostPath: host_path }, d.viewer);
+        return { name: p.name, created: true };
+      },
+    ),
+    tool(
+      "update_project",
+      "Point a project at another folder on the host. Agents that hold it restart at their next start.",
+      updateProjectToolSchema,
+      async ({ name, host_path }) => {
+        const p = await d.projects.update(name.trim(), host_path, d.viewer);
+        return { name: p.name, updated: true };
+      },
+    ),
+    tool(
+      "delete_project",
+      "Delete a project. Refused while an agent holds it or a kit names it; the refusal says which.",
+      deleteProjectToolSchema,
+      async ({ name }) => {
+        await d.projects.remove(name.trim(), d.viewer);
+        return { name: name.trim(), deleted: true };
+      },
+    ),
+    tool(
+      "get_factory_settings",
+      "Read the factory settings: warmWindowMinutes, memberUpdateDebounceSeconds, loopGuardMessages and loopGuardWindowMinutes.",
+      noArgs,
+      async () => settingsOf(d.settings.get()),
+    ),
+    tool(
+      "update_factory_settings",
+      "Change factory settings; keys you leave out stay as they are. A value out of range is refused with its range. Returns all the settings.",
+      updateFactorySettingsToolSchema,
+      async ({ patch }, actor) => {
+        const values = parseFactorySettingsPatch(patch);
+        if (Object.keys(values).length === 0) return settingsOf(d.settings.get());
+        // The Chief of Staff acts for its owner: the owner is the editor of record, the Chief of Staff the one who did it.
+        const { after } = await d.settings.update(values, actor.actsFor as string, actor.id);
+        d.bus.publishAll({ type: "settings_changed" });
+        return settingsOf({ ...d.settings.get(), ...after });
+      },
+    ),
+    tool(
+      "delete_credential",
+      "Delete a credential. Refused while an agent or a profile uses it; the refusal says which. Never returns its value.",
+      deleteCredentialToolSchema,
+      async ({ name }) => {
+        await d.credentials.remove(name.trim(), d.viewer);
+        return { name: name.trim(), deleted: true };
       },
     ),
     tool(

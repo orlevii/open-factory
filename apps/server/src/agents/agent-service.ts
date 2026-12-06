@@ -793,7 +793,7 @@ export class AgentService {
     // handle (a profile's display name labels the profile, not each agent made from it).
     const description = given ?? profile?.config.description ?? "";
     const displayName = b.displayName ?? b.handle;
-    // Spec §7.1: the body's, else the profile's, else docker; fixed from here on.
+    // Spec §7.1: the body's, else the profile's, else docker.
     const named = profile?.doc.yaml.runtime;
     // The rule the policy reads too. A valid profile names docker, local or nothing, so this resolves.
     const profileRuntime = resolveProfileRuntime(named);
@@ -1033,7 +1033,7 @@ export class AgentService {
 
   /**
    * Validates an identity change outside any transaction, with no writes (configuration is saved as files, through
-   * `ConfigService`, and the runtime never changes): the field rules, the new manager (active,
+   * `ConfigService`, and the identity path never changes the runtime): the field rules, the new manager (active,
    * no cycle) and the new handle being free. Returns its writes: `write(tx)` runs in the caller's transaction after it
    * locked the row (it locks nothing itself), `after()` the refresh, peer events and restarts once that commits.
    *

@@ -355,7 +355,7 @@ const identityFields = {
 };
 /**
  * The identity fields a save changes (Configure's `identity`, the `update_agent` tool), each optional. Identity only:
- * configuration is saved as files (`PUT /api/agents/:ref/configure`), and the runtime never changes.
+ * configuration is saved as files (`PUT /api/agents/:ref/configure`), and the identity path never changes the runtime.
  */
 export const identityChangesSchema = z.strictObject(identityFields).partial();
 export type IdentityChanges = z.infer<typeof identityChangesSchema>;

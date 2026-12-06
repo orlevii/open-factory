@@ -217,6 +217,8 @@ Each row is one surface. Each has **one test that tries to cross it**: actor B (
 | 23 | Users admin | `user-admin.ts:77` | No block, no handle | Disabling O succeeds and C stops |
 | 24 | Inbox read-from | `routes/inbox.ts:88` | 404 | B's `read-from/<C-ref>` gets 404 |
 | 24b | O's Inbox from C | Inbox reads | Nothing | No MCP tool or route gives C O's Inbox items (decision 9) |
+| 24c | A message's lookup | `GET /api/messages/:id` | For a message to or from C: `from`/`to` are the owner label, no handle, no `senderEvent`/`recipientEvent`; O gets them all | `chief-of-staff.leaks.test.ts`: "another human gets the owner label, no handle, no name, no sender event" (O: "the owner sees its handle and event ref as before") |
+| 24d | Inbox items C caused | `GET /api/inbox`, `GET /api/inbox/:id` | `from`/`about` are `{ ref, private: { ownerLabel } }`, no handle or display name | `chief-of-staff.leaks.test.ts`: "another human sees the owner label on from and about, no handle or name anywhere" (O: "the owner's about names the handle") |
 | 25 | Owner sees it | all of the above | — | O's list, directory, pages, frames and tools see C (the positive half of rows 1–7) |
 | 26 | The viewer is required | the types | — | No test: `tsc` refuses a lookup without a viewer, and that compile error is the check |
 

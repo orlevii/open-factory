@@ -3,7 +3,7 @@ import path from "node:path";
 import { schema } from "@open-factory/db";
 import { type Actor, kitLocalRefusal, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";
 import { agentActor } from "../principals/agent-actor.ts";
 import { agentRecords } from "../principals/principal-store.ts";
@@ -520,6 +520,43 @@ test.each(lockAs)(
     });
   },
 );
+
+let bystanders = 0;
+const handleLockAs = [
+  ["its owner", async () => human],
+  ["the Chief of Staff itself", () => actorFor("cos-bot")],
+  [
+    "another human",
+    async (): Promise<Actor> => {
+      const p = await seedTestUser(h.db, `bystander-${++bystanders}`);
+      return { kind: "human", ref: p.ref, handle: p.handle };
+    },
+  ],
+] as const;
+
+describe.each(handleLockAs)("a Chief of Staff's handle, changed by %s", (_n, who) => {
+  test("is refused, and nothing is written", async () => {
+    const actor = await who();
+    const message = "A Chief of Staff's handle is built in.";
+    await expect(
+      updateIdentity(h.svc, await refOf("cos-bot"), { handle: "renamed-chief" }, actor),
+    ).rejects.toMatchObject({ message, extra: { fields: { handle: message } } });
+    expect(await rowOf("renamed-chief")).toBeUndefined();
+    expect(await rowOf("cos-bot")).toBeDefined();
+    expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
+  });
+
+  test("a save naming the same handle is allowed, with the description and display name editable", async () => {
+    const actor = await who();
+    const saved = await updateIdentity(
+      h.svc,
+      await refOf("cos-bot"),
+      { handle: "cos-bot", displayName: "Max", description: "Keeps the org tidy." },
+      actor,
+    );
+    expect(saved).toMatchObject({ handle: "cos-bot", displayName: "Max" });
+  });
+});
 
 test.each(lockAs)("%s can't archive a Chief of Staff", async (_n, who) => {
   const actor = await who();

@@ -10,6 +10,7 @@ import {
   actsAsHuman,
   agentPolicyIssues,
   CHIEF_LOCKS,
+  chiefBuiltIn,
   type ConfigSnapshot,
   type CreateAgentBody,
   HARNESS_FIXED,
@@ -1015,6 +1016,8 @@ export class AgentService {
     const renamed =
       b.handle !== undefined && b.handle !== (await this.handleOfId(row.id)) ? b.handle : undefined;
     if (renamed !== undefined) {
+      // A Chief of Staff's handle is fixed, for everyone.
+      if (row.chiefOfStaff) throw new FieldError("handle", chiefBuiltIn("handle"));
       const holder = (await principalsByHandles(db, [renamed])).get(renamed);
       if (holder && holder.id !== row.id) throw handleTaken();
       changed.reports = true;

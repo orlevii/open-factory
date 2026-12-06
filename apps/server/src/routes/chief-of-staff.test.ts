@@ -290,6 +290,12 @@ describe("the locks over REST", () => {
     expect(move.statusCode).toBe(400);
     expect(move.json().error.message).toBe("A Chief of Staff always reports to its owner.");
 
+    const handle = await as("PUT", `/api/agents/${agent.ref}/configure`, {
+      identity: { handle: "renamed-chief", reportsTo: user.ref, version: await version() },
+    });
+    expect(handle.statusCode).toBe(400);
+    expect(handle.json().error.message).toBe("A Chief of Staff's handle is built in.");
+
     const under = await as("POST", "/api/agents", {
       handle: "under-chief",
       harness: "claude",

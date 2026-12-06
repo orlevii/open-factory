@@ -258,6 +258,18 @@ test("update_agent given a handle can't rename the agent", async () => {
   expect(await t.sql`select 1 from principals where handle = 'renamed'`).toHaveLength(0);
 });
 
+test.each(["hr-bot", "chief-ok"])(
+  "update_agent given a handle can't rename a Chief of Staff: %s",
+  async (who) => {
+    const before = (await row("chief-ok")).handle;
+    await call(who, "update_agent", { target: "chief-ok", handle: "renamed-chief" }).catch(
+      () => {},
+    );
+    expect((await row("chief-ok")).handle).toBe(before);
+    expect(await t.sql`select 1 from principals where handle = 'renamed-chief'`).toHaveLength(0);
+  },
+);
+
 test("create_agent and update_agent refuse an unknown handle, a disabled person and a spawned agent as the manager", async () => {
   await seedTestUser(t.db, "off");
   await t.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'off')`;

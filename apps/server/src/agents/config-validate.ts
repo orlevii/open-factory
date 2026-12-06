@@ -281,31 +281,42 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   if (i.afterPersona !== undefined && Buffer.byteLength(i.afterPersona) > CONFIG_LIMITS.bytes)
     issue("AGENTS.md", "AGENTS.md is over 256 KB.");
 
-  // 5. The runtime (spec §7.1a): fixed at creation for agent actors, a human may change it afterwards. Unknown (no
-  // before, or agent.yaml itself unreadable): a human's save sets it, since the owner hand-broke the file and the
-  // original can't be known (controller ruling). An agent never saves over files that don't parse (ConfigService
-  // refuses it); its create is judged below (docker only, a local runtime refused), so it stays fail-closed.
+  // 5. The runtime (spec §7.1a): fixed at creation for every agent actor, a Chief of Staff acting for its owner included
+  // (it picks local only at create, CoS spec §3.3); a human may change it afterwards. Unknown (no before, or agent.yaml
+  // itself unreadable): a human's save sets it, since the owner hand-broke the file and the original can't be known
+  // (controller ruling). A regular agent never saves over files that don't parse (ConfigService refuses it) and its
+  // create is judged below (docker only); a Chief of Staff may repair one, to docker only, so both stay fail-closed.
   const beforeRuntime =
     i.target === "agent" && i.beforeRuntime !== undefined
       ? (i.beforeRuntime ?? undefined)
       : runtimeOf(i.before);
   const afterRuntime = runtimeOf(i.after);
   const runtimeKnown = i.target === "agent" && beforeRuntime !== undefined;
-  if (runtimeKnown && !actsAsHuman(i.actor)) {
-    const r = runtimeChangeIssue(
-      { ...emptyDoc(), yaml: { runtime: beforeRuntime } },
-      { ...emptyDoc(), yaml: { runtime: afterRuntime } },
-    );
+  const existing = i.target === "agent" && (i.beforeRuntime !== undefined || i.before !== null);
+  if (
+    i.target === "agent" &&
+    i.actor.kind === "agent" &&
+    (runtimeKnown || (existing && actsAsHuman(i.actor)))
+  ) {
+    // Unknown (a Chief of Staff's repair), the one runtime it may name is the creation default (none is docker).
+    const r = runtimeKnown
+      ? runtimeChangeIssue(
+          { ...emptyDoc(), yaml: { runtime: beforeRuntime } },
+          { ...emptyDoc(), yaml: { runtime: afterRuntime } },
+        )
+      : runtimeChangeIssue(
+          { ...emptyDoc(), yaml: { runtime: "docker" } },
+          { ...emptyDoc(), yaml: { runtime: afterRuntime ?? "docker" } },
+        );
     if (r) out.push(r);
   }
   // Bypass mode is for Docker only (the sandbox is what makes it safe): no actor may write both.
   if (i.target === "agent" && afterRuntime === "local" && yaml.permission_mode === "bypass")
     issue(yamlFile, FIELD_MSG.bypassNeedsDocker, "permission_mode");
   // A human switching an existing agent to local: only while the factory allows local (a create is judged by its own
-  // path, which exempts a profile that itself names local).
-  const existing = i.target === "agent" && (i.beforeRuntime !== undefined || i.before !== null);
+  // path, which exempts a profile that itself names local). A Chief of Staff's switch is refused above.
   if (
-    actsAsHuman(i.actor) &&
+    i.actor.kind === "human" &&
     existing &&
     afterRuntime === "local" &&
     beforeRuntime !== "local" &&
@@ -313,7 +324,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   )
     issue(yamlFile, FIELD_MSG.localDisabled, "runtime");
   // A human's local Codex create or switch needs the acknowledgement (spec §13.1). Off on this factory is refused above.
-  else if (actsAsHuman(i.actor)) {
+  else if (i.actor.kind === "human") {
     const risk = localRiskIssue({
       file: yamlFile,
       harness: harnessIdOf(i.after),

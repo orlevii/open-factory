@@ -743,8 +743,9 @@ describe("local Codex (spec §13.1)", () => {
     ).toEqual([FIELD_MSG.localDisabled]);
   });
 
-  // A Chief of Staff of an enabled owner carries `actsFor` and is judged as its human; one whose owner is disabled
-  // arrives without it (`agentActor`), so it is the same actor as a regular agent.
+  // A Chief of Staff of an enabled owner carries `actsFor`; one whose owner is disabled arrives without it
+  // (`agentActor`), so it is the same actor as a regular agent. Neither switches a runtime after create (CoS spec §3.3:
+  // a Chief of Staff picks local only at create), acknowledged or not.
   const cos: Actor = { ...agent, actsFor: "u-or" };
   const bySource = [
     ["regular agent", agent, false],
@@ -760,8 +761,8 @@ describe("local Codex (spec §13.1)", () => {
         ...(acknowledgedRisk ? { acknowledgedRisk } : {}),
       });
     if (asHuman) {
-      expect(write()).toEqual([ACK]);
-      expect(write("codex-local")).toEqual([]);
+      expect(write()).toEqual(["Only a human can change the runtime."]);
+      expect(write("codex-local")).toEqual(["Only a human can change the runtime."]);
     } else {
       expect(write("codex-local")).toContain("Only a human can run Codex locally.");
       expect(write("codex-local")).not.toContain(ACK);
@@ -774,7 +775,7 @@ describe("local Codex (spec §13.1)", () => {
       beforeRuntime: "docker",
       localRuntimeAllowed: false,
     });
-    if (asHuman) expect(out).toEqual([FIELD_MSG.localDisabled]);
+    if (asHuman) expect(out).toEqual(["Only a human can change the runtime."]);
     else
       expect(out).toEqual([
         "Only a human can change the runtime.",

@@ -423,28 +423,69 @@ const targetFor = async (who: string, rule: string) => {
   return handle;
 };
 
-test.each(actors)("switch the runtime to local: %s", async (_n, who, allowed) => {
-  const target = await targetFor(who, "runtime");
+// Spec §3.3 (CTO ruling): an agent actor never changes a runtime after create, a Chief of Staff acting for its owner
+// included (it picks local only at create, with acknowledged_risk). A human's change is the human rule: allowed.
+const RUNTIME_FIXED = "Only a human can change the runtime.";
+let runtimeTargets = 0;
+const runtimeWriters = [
+  ["its manager (a human)", async () => human, true],
+  ["another human", async () => stranger(), true],
+  ["a Chief of Staff acting for that human", async () => actorOf("cos"), false],
+  ["a Chief of Staff of a disabled owner", async () => actorOf("cos-gone"), false],
+  ["a regular agent", async () => actorOf("dev"), false],
+] as const;
+test.each(
+  runtimeWriters.flatMap(([n, actor, allowed]) => [
+    ["docker to local", n, actor, allowed, "docker", "local"] as const,
+    ["local to docker", n, actor, allowed, "local", "docker"] as const,
+  ]),
+)("runtime %s on a regular agent by %s", async (_d, _n, actorFor, allowed, from, to) => {
+  const target = `t-runtime-${++runtimeTargets}`;
+  await create(target);
+  const file = path.join(h.configDir(await refOf(target)), "agent.yaml");
+  writeFileSync(file, readFileSync(file, "utf8").replace("runtime: docker", `runtime: ${from}`));
   const before = await yamlOf(target);
   const call = configure(
     target,
     {
       files: {
         "agent.yaml": {
-          content: before.replace("runtime: docker", "runtime: local"),
+          content: before.replace(`runtime: ${from}`, `runtime: ${to}`),
           baseHash: await yamlHash(target),
         },
       },
     },
-    await actorOf(who),
+    await actorFor(),
   );
   if (allowed) {
     await call;
-    expect(await yamlOf(target)).toContain("runtime: local");
+    expect(await yamlOf(target)).toContain(`runtime: ${to}`);
   } else {
-    expect(await refusal(call)).toMatchObject({ status: 400, code: "config_invalid" });
+    const err = await refusal(call);
+    expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(JSON.stringify(err.extra)).toContain(RUNTIME_FIXED);
     expect(await yamlOf(target)).toBe(before);
   }
+});
+
+test("a Chief of Staff repairing an agent.yaml that doesn't parse can't make it local; docker it may", async () => {
+  const target = `t-runtime-${++runtimeTargets}`;
+  await create(target);
+  const good = await yamlOf(target);
+  const file = path.join(h.configDir(await refOf(target)), "agent.yaml");
+  writeFileSync(file, "runtime: [docker\n");
+  const repair = async (content: string) =>
+    configure(
+      target,
+      { files: { "agent.yaml": { content, baseHash: await yamlHash(target) } } },
+      await actorOf("cos"),
+    );
+  const err = await refusal(repair(good.replace("runtime: docker", "runtime: local")));
+  expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+  expect(JSON.stringify(err.extra)).toContain(RUNTIME_FIXED);
+  expect(readFileSync(file, "utf8")).toBe("runtime: [docker\n");
+  await repair(good);
+  expect(await yamlOf(target)).toBe(good);
 });
 
 test.each(actors)("remove a deny rule: %s", async (_n, who, allowed) => {

@@ -634,23 +634,44 @@ test.each(
   }
 });
 
-test.each(writers)(
-  "write_profile_file making a profile run locally: %s",
-  async (_who, caller, allowed) => {
-    const name = `l-${caller}`;
-    writeProfile(name, "description: w\nharness: claude\nruntime: docker\n");
+// Spec §3.3 (CTO ruling): a runtime never changes after create, so no agent, a Chief of Staff acting for its owner
+// included, changes a profile's runtime either way (a regular agent keeps today's local refusal).
+test.each(
+  (
+    [
+      ["docker to local", "docker", "local"],
+      ["local to docker", "local", "docker"],
+    ] as const
+  ).flatMap(([d, from, to]) => writers.map(([, caller]) => [d, caller, from, to] as const)),
+)(
+  "write_profile_file changing a profile's runtime %s by %s is refused",
+  async (_d, caller, from, to) => {
+    const name = `l-${caller}-${from}`;
+    writeProfile(name, `description: w\nharness: claude\nruntime: ${from}\n`);
     await t.app.profiles.scan();
     const before = read(name, "profile.yaml");
     const r = await call(caller, "write_profile_file", {
       name,
       file: "profile.yaml",
-      content: before.replace("runtime: docker", "runtime: local"),
+      content: before.replace(`runtime: ${from}`, `runtime: ${to}`),
       base_hash: await hashOf(caller, name, "profile.yaml"),
     });
-    if (allowed) expect(read(name, "profile.yaml")).toContain("runtime: local");
-    else {
-      expect(r.err).toBe(true);
-      expect(read(name, "profile.yaml")).toBe(before);
-    }
+    expect(r.err).toBe(true);
+    if (caller === "cos") expect(r.text).toContain("Only a human can change the runtime.");
+    expect(read(name, "profile.yaml")).toBe(before);
   },
 );
+
+test("a Chief of Staff still edits a local profile's other fields", async () => {
+  writeProfile("l-other", "description: w\nharness: claude\nruntime: local\n");
+  await t.app.profiles.scan();
+  const before = read("l-other", "profile.yaml");
+  const r = await call("cos", "write_profile_file", {
+    name: "l-other",
+    file: "profile.yaml",
+    content: before.replace("description: w", "description: edited"),
+    base_hash: await hashOf("cos", "l-other", "profile.yaml"),
+  });
+  expect(r.err, r.text).toBe(false);
+  expect(read("l-other", "profile.yaml")).toContain("description: edited");
+});

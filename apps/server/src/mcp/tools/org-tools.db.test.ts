@@ -528,6 +528,28 @@ test("write_agent_file writes one file through the config save and returns its h
   });
 });
 
+// Spec §3.3: a runtime never changes after create, for a Chief of Staff acting for its owner too (it picks local only at
+// create_agent, with acknowledged_risk).
+test.each([
+  ["a Chief of Staff acting for its owner", "chief-ok"],
+  ["a Chief of Staff of a disabled owner", "hr-bot"],
+])(
+  "%s writing runtime: local into another agent's agent.yaml is refused, and the file is unchanged",
+  async (_n, who) => {
+    const before = (await filesOf("plain")).files["agent.yaml"];
+    expect(before.content).toContain("runtime: docker");
+    const r = await call(who, "write_agent_file", {
+      target: "plain",
+      file: "agent.yaml",
+      content: (before.content ?? "").replace("runtime: docker", "runtime: local"),
+      base_hash: before.hash,
+    });
+    expect(r.err).toBe(true);
+    expect(r.text).toContain("Only a human can change the runtime.");
+    expect((await filesOf("plain")).files["agent.yaml"]).toEqual(before);
+  },
+);
+
 test("update_agent and write_agent_file refuse an archived agent and write nothing", async () => {
   await t.app.agents.create(body("old-dev"), human);
   const yaml = (await filesOf("old-dev")).files["agent.yaml"];

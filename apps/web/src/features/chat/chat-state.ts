@@ -214,25 +214,57 @@ export function continuesGroup(prev: ChatEntry | undefined, e: ChatEntry): boole
 export const MAX_ACTIONS = 5;
 
 type ActionEntry = Extract<ChatEntry, { kind: "action" }>;
-/** An action row's group: a run of consecutive action rows of one turn, keyed by its first row; `at` is the row's
- *  index in it. */
-export type ActionPlace = { key: string; rows: readonly ActionEntry[]; at: number };
+/**
+ * An action row's group: a run of consecutive action rows of one turn, keyed by its first row; `at` is the row's
+ * index in it. Only plain rows fold: a sensitive or failed row is the trust surface, so it always shows and never
+ * counts toward the five. `folded` marks a plain row past the group's first five plain ones, `rest` lists them all,
+ * and `last` marks the group's last row (where "and N more" goes).
+ */
+export type ActionPlace = {
+  key: string;
+  rows: readonly ActionEntry[];
+  at: number;
+  folded: boolean;
+  last: boolean;
+  rest: readonly ActionEntry[];
+};
+
+/** A row that may fold into "and N more": neither a sensitive change nor a failure. */
+export const isPlainAction = (e: ActionEntry) =>
+  !e.failed && e.effect === null && e.change === null;
 
 /** Each action row's group, by its index in `entries`. */
 export function actionGroups(entries: readonly ChatEntry[]): ReadonlyMap<number, ActionPlace> {
   const out = new Map<number, ActionPlace>();
-  let rows: ActionEntry[] = [];
-  let key = "";
+  let group: { key: string; rows: ActionEntry[]; at: number[] } | undefined;
+  const close = () => {
+    if (!group) return;
+    const { key, rows, at } = group;
+    let plain = 0;
+    const folded = rows.map((e) => isPlainAction(e) && ++plain > MAX_ACTIONS);
+    const rest = rows.filter((_, j) => folded[j]);
+    for (let j = 0; j < rows.length; j++)
+      out.set(at[j] as number, {
+        key,
+        rows,
+        at: j,
+        folded: folded[j] as boolean,
+        last: j === rows.length - 1,
+        rest,
+      });
+    group = undefined;
+  };
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i] as ChatEntry;
-    if (e.kind !== "action") continue;
-    const prev = entries[i - 1];
-    if (prev?.kind !== "action" || prev.turnId !== e.turnId) {
-      rows = [];
-      key = entryKey(e);
+    if (e.kind !== "action") {
+      close();
+      continue;
     }
-    rows.push(e);
-    out.set(i, { key, rows, at: rows.length - 1 });
+    if (group && group.rows[group.rows.length - 1]?.turnId !== e.turnId) close();
+    group ??= { key: entryKey(e), rows: [], at: [] };
+    group.rows.push(e);
+    group.at.push(i);
   }
+  close();
   return out;
 }

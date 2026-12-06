@@ -1,7 +1,8 @@
-import type { ServerMessage } from "@open-factory/shared";
+import { type ServerMessage, TASK_STATUSES, type TaskStatus } from "@open-factory/shared";
 import type { notify } from "@/components/ui/toaster";
 import { visibleControls } from "@/components/untrusted-text";
 import { ACTION_COPY, lowerFirst, subjectPath } from "@/features/chat/action-copy";
+import { STATUS } from "@/features/tasks/status-label";
 
 export type OrgActionFrame = Extract<ServerMessage, { type: "org_action" }>;
 
@@ -56,6 +57,7 @@ export type OwnChief = { displayName: string; turnKey: string | null };
  * `dispose` clears every pending window.
  */
 const subjectName = (handle: string | undefined) => (handle ? `@${handle}` : "an agent");
+const isStatus = (s: string): s is TaskStatus => (TASK_STATUSES as readonly string[]).includes(s);
 
 export function createOrgToasts(d: {
   notify: typeof notify;
@@ -144,23 +146,47 @@ export function createOrgToasts(d: {
     });
   }
 
-  /** One change of your own Chief of Staff, from the frame alone: "created @dev", "moved T-12". */
+  /**
+   * One change of your own Chief of Staff, from the frame: "created @dev", "moved T-12 to Done", "scheduled a message
+   * to @dev", "assigned T-12 to @dev". A secret grant names whom it reached, never the secret.
+   */
   function oneChange(f: OrgActionFrame): string {
     const c = ACTION_COPY[f.action];
     const did = f.action === "agent_created" ? "created" : lowerFirst(c.did);
     // A name can be text an agent set (a secret's display name, a folder's name): its controls show as tokens.
     const subject =
+      c.noun ??
       c.shown ??
       (f.subjectKind === "agent" ? subjectName(handleOf(f.subject)) : visibleControls(f.subject));
-    return subject ? `${did} ${subject}` : did;
+    const said = subject ? `${did} ${subject}` : did;
+    return `${said}${toWhom(f)}`;
+  }
+
+  /** What follows the subject, from the frame's detail: the new status, or whom it was assigned or sent to. */
+  function toWhom(f: OrgActionFrame): string {
+    if (!f.detail) return "";
+    if (f.action === "task_status")
+      return isStatus(f.detail) ? ` to ${STATUS[f.detail].label}` : "";
+    if (f.action === "task_assigned" || f.action === "schedule_created")
+      return ` to ${subjectName(handleOf(f.detail))}`;
+    return "";
   }
 
   /** Shows the turn's toast; its first one waits for its subject's name (`whenNamed`), and reads the turn then. */
   function showTurn(t: Turn, chief: OwnChief) {
     t.shown = true;
     const f = t.first;
-    const refs =
-      t.count === 1 && f.subjectKind === "agent" && !ACTION_COPY[f.action].shown ? [f.subject] : [];
+    const refs = [
+      ...(t.count === 1 && f.subjectKind === "agent" && !ACTION_COPY[f.action].shown
+        ? [f.subject]
+        : []),
+      // Whom a single change was assigned or sent to.
+      ...(t.count === 1 &&
+      f.detail &&
+      (f.action === "task_assigned" || f.action === "schedule_created")
+        ? [f.detail]
+        : []),
+    ];
     whenNamed(refs, () => notifyTurn(t, chief));
   }
 

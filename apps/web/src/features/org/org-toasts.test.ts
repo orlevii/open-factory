@@ -385,11 +385,26 @@ test.each([
     "Chief of Staff added project site",
     "/settings/projects",
   ],
-  [frame("task_status", "T-12", "task"), "Chief of Staff moved T-12", "/tasks/T-12"],
   [
-    frame("schedule_created", "S-3", "schedule"),
-    "Chief of Staff scheduled a message",
+    { ...frame("task_status", "T-12", "task"), detail: "done" },
+    "Chief of Staff moved T-12 to Done",
+    "/tasks/T-12",
+  ],
+  [
+    { ...frame("task_assigned", "T-12", "task"), detail: refFor("dev") },
+    "Chief of Staff assigned T-12 to @dev",
+    "/tasks/T-12",
+  ],
+  [
+    { ...frame("schedule_created", "S-3", "schedule"), detail: refFor("dev") },
+    "Chief of Staff scheduled a message to @dev",
     "/schedules",
+  ],
+  // A secret grant names whom it reached, never the secret.
+  [
+    frame("secret_granted", refFor("dev")),
+    "Chief of Staff granted a secret to @dev",
+    `/agents/${refFor("dev")}/chat`,
   ],
   [
     frame("settings_changed", "factory", "settings"),
@@ -498,6 +513,18 @@ test.each([
   expect(lookup.mock.calls[0]?.[0]).toContain(refFor("newcomer"));
   await vi.advanceTimersByTimeAsync(100);
   expect(calls().map((n) => n.text)).toEqual([c.text]);
+});
+
+test("a cold cache: a scheduled message's toast looks up whom it is sent to", async () => {
+  const lookup = vi.fn((_refs: string[]) =>
+    after(100, { handles: new Map([[refFor("newcomer"), "newcomer"]]), ownerLabels: new Map() }),
+  );
+  const t = coldToasts(lookup);
+  t.onOrgAction({ ...frame("schedule_created", "S-3", "schedule"), detail: refFor("newcomer") });
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(lookup.mock.calls[0]?.[0]).toEqual([refFor("newcomer")]);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(calls().map((n) => n.text)).toEqual(["Chief of Staff scheduled a message to @newcomer"]);
 });
 
 test("a cold cache: a lookup slower than 300 ms gives the generic toast at 300 ms, and only that one", async () => {

@@ -1,4 +1,4 @@
-import type { ActionSubjectKind, ActionVerb } from "@open-factory/shared";
+import type { ActionSubjectKind, ActionVerb, SensitiveVerb } from "@open-factory/shared";
 import {
   Archive,
   ArchiveRestore,
@@ -17,10 +17,18 @@ import {
 /**
  * One verb's words (spec §6.2): the row reads `did` + subject + tail ("Created agent @x", "Moved T-12 to Done"); a
  * failure reads "Couldn't " + `doing` + subject + tail. `shown` replaces the subject in the sentence where the subject
- * is not a name a person reads (the factory's settings, a new schedule's key). A sensitive row reads its stored
- * effect instead; its `did` here is what a toast, which only has the frame, says of it.
+ * is not a name a person reads (the factory's settings); `noun` follows a key that alone says nothing ("S-3, a
+ * message"). A sensitive row reads from its parts instead (`EffectSentence`); its `did` here is what a toast, which
+ * only has the frame, says of it.
  */
-export type ActionCopy = { Icon: LucideIcon; did: string; doing: string; shown?: string };
+export type ActionCopy = {
+  Icon: LucideIcon;
+  did: string;
+  doing: string;
+  shown?: string;
+  /** What the subject is, said after its key ("Scheduled S-3, a message"), or alone when the row has no key. */
+  noun?: string;
+};
 
 const copy = (Icon: LucideIcon, did: string, doing: string, shown?: string): ActionCopy =>
   shown === undefined ? { Icon, did, doing } : { Icon, did, doing, shown };
@@ -50,7 +58,7 @@ export const ACTION_COPY: Readonly<Record<ActionVerb, ActionCopy>> = {
   credential_assigned: copy(KeyRound, "Gave a credential to", "give a credential to"),
   credential_removed: copy(KeyRound, "Removed credential", "remove credential"),
   settings_changed: copy(SlidersHorizontal, "Changed", "change", "factory settings"),
-  schedule_created: copy(Clock, "Scheduled", "schedule", "a message"),
+  schedule_created: { ...copy(Clock, "Scheduled", "schedule"), noun: "a message" },
   schedule_updated: copy(Clock, "Changed schedule", "change schedule"),
   schedule_cancelled: copy(Clock, "Cancelled schedule", "cancel schedule"),
   task_created: copy(Plus, "Created task", "create task"),
@@ -68,6 +76,16 @@ export const ACTION_COPY: Readonly<Record<ActionVerb, ActionCopy>> = {
 
 /** The glyph of a row that names a secret or a credential (a kit's grant keeps `kit_updated` but is a key). */
 export const KEY_ICON = KeyRound;
+
+/** The sensitive changes that loosen or grant, the only ones with a Review: Browser turned off and a secret revoked
+ *  only narrow what an agent may do. */
+export const REVIEWED: ReadonlySet<SensitiveVerb> = new Set([
+  "browser_on",
+  "unsandboxed",
+  "secret_granted",
+  "credential_assigned",
+  "permissions_loosened",
+]);
 
 /** The Config section (`?section=`) a sensitive row's Review opens, by the row's stored `detail`. */
 export const REVIEW_SECTION = {

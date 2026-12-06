@@ -1,11 +1,13 @@
-import type { ChatEntry, TaskStatus } from "@open-factory/shared";
+import type { ChatEntry, SensitiveVerb, TaskStatus } from "@open-factory/shared";
 import { TASK_STATUSES } from "@open-factory/shared";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CircleAlert, type LucideIcon } from "lucide-react";
 import { memo, type ReactNode, useState } from "react";
 import { Mention } from "@/components/mention/mention";
 import { Button } from "@/components/ui/button";
 import { UntrustedReason, visibleControls } from "@/components/untrusted-text";
+import { principalsQueryOptions } from "@/features/principals/api";
 import { usePrincipal } from "@/features/principals/use-principal";
 import { STATUS } from "@/features/tasks/status-label";
 import {
@@ -14,6 +16,7 @@ import {
   KEY_ICON,
   listPath,
   REVIEW_SECTION,
+  REVIEWED,
   subjectPath,
 } from "./action-copy";
 
@@ -26,7 +29,10 @@ const isStatus = (s: string | null): s is TaskStatus =>
  *  speaker avatar's column); 2px apart is the caller's gap. */
 const LINE =
   "group/action flex min-w-0 items-start py-[5px] pr-8 pl-8 text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
-const LINK = "rounded-[4px] font-medium text-foreground underline-offset-2 hover:underline";
+/** A link inside a row: medium ink with a resting underline (the text's colour at 40%), so it reads as one on touch
+ *  and not by colour alone; a gone subject is medium muted text with none. */
+const LINK =
+  "rounded-[4px] font-medium text-foreground underline decoration-current/40 underline-offset-2 hover:decoration-current";
 
 /** The 12px glyph, in a box one line tall beside the first line of the text. */
 function Glyph({ Icon, className = "" }: { Icon: LucideIcon; className?: string }) {
@@ -37,28 +43,26 @@ function Glyph({ Icon, className = "" }: { Icon: LucideIcon; className?: string 
   );
 }
 
-/** An agent subject that is gone, or never was (a failed create names the handle it tried): plain text. A ref the
- *  cache can't name reads as words ("an agent"), never the raw ref; "Created agent" then reads "Created an agent". */
-function PlainAgent({ entry, lead }: { entry: ActionEntry; lead: string | undefined }) {
-  // A tried handle is no ref: it is never looked up (it may have a ref's shape).
-  if (entry.verb === "agent_created" && entry.failed)
-    return <AgentWords handle={entry.subject} lead={lead} />;
-  return <LookedUpAgent principalRef={entry.subject} lead={lead} />;
+/** A hidden Chief of Staff's owner label ("Or's Chief of Staff"), from the principals cache; never its handle. */
+function useOwnerLabel(ref: string): string | undefined {
+  const { data } = useQuery({
+    ...principalsQueryOptions,
+    select: (c) => c.ownerLabels?.get(ref),
+  });
+  return data;
 }
 
-function LookedUpAgent({ principalRef, lead }: { principalRef: string; lead: string | undefined }) {
-  return <AgentWords handle={usePrincipal(principalRef).principal?.handle} lead={lead} />;
-}
-
-function AgentWords({ handle, lead }: { handle: string | undefined; lead: string | undefined }) {
-  const before =
-    lead === undefined ? "" : handle === undefined ? `${lead.replace(/ agent$/, "")} ` : `${lead} `;
-  return (
-    <>
-      {before}
-      <span className="font-medium">{handle === undefined ? "an agent" : `@${handle}`}</span>
-    </>
-  );
+/**
+ * An agent a row names, by ref: its Mention chip (an archived or terminated one in its ended state, ink-muted with
+ * the avatar at 50%), a link to its Chat only when `linked`. A ref the server confirms it can't name is plain muted
+ * text: a hidden Chief of Staff's owner label, else the stored ref, never words that read as a name.
+ */
+function AgentChip({ principalRef, linked }: { principalRef: string; linked: boolean }) {
+  const found = usePrincipal(principalRef);
+  const label = useOwnerLabel(principalRef);
+  if (found.status !== "unknown")
+    return <Mention principalRef={principalRef} interactive={linked} />;
+  return <UntrustedReason text={label ?? principalRef} />;
 }
 
 /** The trailing arrow of a linked subject, at the end of the sentence: on hover or focus only. Its box is zero wide, so
@@ -73,20 +77,51 @@ const Arrow = () => (
 const subjectLinked = (entry: ActionEntry) =>
   entry.subjectExists && Boolean(ACTION_COPY[entry.verb].shown ?? entry.subject);
 
+/** A subject name as plain text: medium muted (a gone subject), isolated with its controls shown. */
+const GoneName = ({ text }: { text: string }) => (
+  <span className="font-medium">
+    <UntrustedReason text={text} />
+  </span>
+);
+
 /** The subject, after `lead` (the row's verb words) when given: an agent as its Mention chip (to its Chat), anything
  *  else as a link to its page or list; plain text, no link, when it no longer exists or the row is a failure (the
- *  caller adds the arrow after a linked one's sentence). */
+ *  caller adds the arrow after a linked one's sentence). A key that says nothing alone takes its noun ("S-3, a
+ *  message"); with no key, the noun alone, in the line's weight ("Scheduled a message"). */
 function Subject({ entry, linked, lead }: { entry: ActionEntry; linked: boolean; lead?: string }) {
-  const shown = ACTION_COPY[entry.verb].shown;
-  const text = shown ?? entry.subject;
+  const { shown, noun } = ACTION_COPY[entry.verb];
   const before = lead === undefined ? "" : `${lead} `;
-  if (!text) return lead ?? null;
-  if (entry.subjectKind === "agent" && shown === undefined) {
-    if (!linked) return <PlainAgent entry={entry} lead={lead} />;
+  if (noun !== undefined) {
+    if (!entry.subject) return `${before}${noun}`;
     return (
       <>
         {before}
-        <Mention principalRef={entry.subject} />
+        {linked ? (
+          <Link to={subjectPath(entry.subjectKind, entry.subject)} className={LINK}>
+            <UntrustedReason text={entry.subject} />
+          </Link>
+        ) : (
+          <GoneName text={entry.subject} />
+        )}
+        , {noun}
+      </>
+    );
+  }
+  const text = shown ?? entry.subject;
+  if (!text) return lead ?? null;
+  if (entry.subjectKind === "agent" && shown === undefined) {
+    // A failed create's tried handle is no ref: it is never looked up (it may have a ref's shape).
+    if (entry.verb === "agent_created" && entry.failed)
+      return (
+        <>
+          {before}
+          <span className="font-medium">@{entry.subject}</span>
+        </>
+      );
+    return (
+      <>
+        {before}
+        <AgentChip principalRef={entry.subject} linked={linked} />
       </>
     );
   }
@@ -95,9 +130,7 @@ function Subject({ entry, linked, lead }: { entry: ActionEntry; linked: boolean;
     return (
       <>
         {before}
-        <span className="font-medium">
-          <UntrustedReason text={text} />
-        </span>
+        <GoneName text={text} />
       </>
     );
   return (
@@ -108,6 +141,69 @@ function Subject({ entry, linked, lead }: { entry: ActionEntry; linked: boolean;
       </Link>
     </>
   );
+}
+
+/** Whom a sensitive change reached: the agent's chip, or the kit (a link to its page) and how many carriers. */
+function Target({ entry }: { entry: ActionEntry }) {
+  const t = entry.target;
+  if (t === null) return null;
+  if (t.kind === "agent")
+    return (
+      <AgentChip
+        principalRef={t.ref}
+        linked={entry.subjectKind === "agent" ? entry.subjectExists : true}
+      />
+    );
+  const n = entry.count;
+  return (
+    <>
+      kit{" "}
+      {entry.subjectExists ? (
+        <Link to="/kits/$name" params={{ name: t.name }} className={LINK}>
+          <UntrustedReason text={t.name} />
+        </Link>
+      ) : (
+        <GoneName text={t.name} />
+      )}
+      {n !== null && ` (${n} ${n === 1 ? "agent" : "agents"})`}
+    </>
+  );
+}
+
+/** A sensitive row's sentence, from its parts: the change's words, the name it quotes (a secret's display name, a
+ *  credential's name, isolated) and whom it reached ("Turned on Browser for [@dev]", "Granted npm token to kit [ops]
+ *  (12 agents)"). Names only, never a value. */
+function EffectSentence({ entry, change }: { entry: ActionEntry; change: SensitiveVerb }) {
+  const object = entry.object === null ? null : <UntrustedReason text={entry.object} />;
+  const to = <Target entry={entry} />;
+  switch (change) {
+    case "browser_on":
+      return <>Turned on Browser for {to}</>;
+    case "browser_off":
+      return <>Turned off Browser for {to}</>;
+    case "unsandboxed":
+      return <>Unsandboxed {to}</>;
+    case "secret_granted":
+      return (
+        <>
+          Granted {object} to {to}
+        </>
+      );
+    case "secret_revoked":
+      return (
+        <>
+          Revoked {object} from {to}
+        </>
+      );
+    case "credential_assigned":
+      return (
+        <>
+          Gave {to} the {object} credential
+        </>
+      );
+    case "permissions_loosened":
+      return <>Loosened permissions for {to}</>;
+  }
 }
 
 /** What follows the subject: the assignee, the new status, the schedule's target. */
@@ -125,10 +221,13 @@ function tail(entry: ActionEntry): ReactNode {
 }
 
 /** Review: the Config section (`?section=`, the arrival tint) of the agent a sensitive change reached; a kit's row
- *  with several carriers opens the kit. None for a change with nothing to review (Browser turned off), or when its
+ *  with several carriers opens the kit. None for a change that only narrows (Browser turned off, a secret revoked:
+ *  `REVIEWED`), or when its
  *  subject, or the one carrier it opens, is gone (the row ends in its text). Visible "Review"; its accessible name
  *  says what it reviews. */
 function Review({ entry }: { entry: ActionEntry }) {
+  // Only a change that loosens or grants: whatever section a narrowing row's detail names, it has nothing to review.
+  if (entry.change === null || !REVIEWED.has(entry.change)) return null;
   if (!entry.subjectExists || !isReviewKey(entry.detail)) return null;
   if (entry.carrierRef) return <CarrierReview entry={entry} carrierRef={entry.carrierRef} />;
   const section = REVIEW_SECTION[entry.detail];
@@ -177,17 +276,25 @@ function CarrierReview({ entry, carrierRef }: { entry: ActionEntry; carrierRef: 
 
 const reviewLabel = (entry: ActionEntry) => `Review ${visibleControls(entry.effect ?? "")}`.trim();
 
-/** " · Review": the dot never wraps away from the link (one unit, nowrap); the line may break only before the dot. */
+/**
+ * " · Review": the dot is bound to the end of the sentence (a no-break space before it), then a normal space, then
+ * Review, so a wrap leaves the dot trailing its line and starts the next with Review; a line never starts with the
+ * dot. Review is pulled back by its own padding, so the dot has an equal space on each side and a wrapped Review's
+ * text sits at the text's edge. On touch its hit area is 40px wide, as tall as the row's pitch.
+ */
 function ReviewButton({ children }: { children: ReactNode }) {
   return (
     <>
-      {" "}
-      <span className="whitespace-nowrap">
-        <span aria-hidden="true">· </span>
-        <Button asChild variant="ghost" size="xs" className="-my-1 text-muted-foreground">
-          {children}
-        </Button>
-      </span>
+      {/* U+00A0, then the dot. */}
+      <span aria-hidden="true">{" ·"}</span>{" "}
+      <Button
+        asChild
+        variant="ghost"
+        size="xs"
+        className="-my-1 -ml-2 hit-row text-muted-foreground"
+      >
+        {children}
+      </Button>
     </>
   );
 }
@@ -216,7 +323,7 @@ export const ActionRow = memo(function ActionRow({
         <Glyph Icon={CircleAlert} className="text-destructive" />
         <span className="min-w-0">
           <span className="text-destructive">Couldn't {c.doing}</span>
-          {entry.subject || c.shown ? <> {subject}</> : null}
+          {entry.subject || c.shown || c.noun ? <> {subject}</> : null}
           {tail(entry)}
           {/* The reason can carry an agent's words: isolated, its controls shown as tokens. */}
           {entry.reason && (
@@ -230,13 +337,15 @@ export const ActionRow = memo(function ActionRow({
     );
   }
   // A kit's grant keeps its verb (`kit_updated`) but is about a secret: the key.
-  const Icon = entry.effect && entry.subjectKind === "kit" ? KEY_ICON : c.Icon;
+  const Icon = (entry.change || entry.effect) && entry.subjectKind === "kit" ? KEY_ICON : c.Icon;
   return (
     <p {...marks} className={`${LINE} ${gap}`}>
       <Glyph Icon={Icon} />
       <span className="min-w-0">
-        {/* The effect quotes names (a secret's display name): isolated, its controls shown. */}
-        {entry.effect !== null ? (
+        {entry.change !== null && entry.target !== null ? (
+          <EffectSentence entry={entry} change={entry.change} />
+        ) : entry.effect !== null ? (
+          // A sensitive row without its parts: the stored sentence, which quotes names, isolated.
           <UntrustedReason text={entry.effect} />
         ) : (
           <>
@@ -251,9 +360,9 @@ export const ActionRow = memo(function ActionRow({
   );
 });
 
-/** "and N more" after the first five rows of a turn's group: a link to the list when the rest are one plain kind of
- *  thing (Agents, Profiles, Kits …), else it shows them in place. A sensitive or failed row is the trust surface and
- *  no list shows it, so any among the rest shows them in place too. */
+/** "and N more" at the end of a turn's group, for its plain rows past the first five (a sensitive or failed row is
+ *  the trust surface: it always shows and never counts): a link to the list when they are one kind of thing (Agents,
+ *  Profiles, Kits …), else it shows them in place. On touch its hit area is 40px wide, as tall as the row's pitch. */
 export function MoreActions({
   rest,
   onExpand,
@@ -264,19 +373,19 @@ export function MoreActions({
   gap: string;
 }) {
   const kinds = new Set(rest.map((e) => e.subjectKind));
-  const plain = rest.every((e) => e.effect === null && !e.failed);
-  const [only] = plain && kinds.size === 1 ? [...kinds] : [];
+  const [only] = kinds.size === 1 ? [...kinds] : [];
   const label = `and ${rest.length} more`;
+  const cls = `relative hit-row ${LINK}`;
   return (
     <p className={`${LINE} ${gap}`}>
       {/* On the text's edge, past the rows' glyph box. */}
       <span className="ml-5">
         {only ? (
-          <Link to={listPath(only)} className={LINK}>
+          <Link to={listPath(only)} className={cls}>
             {label}
           </Link>
         ) : (
-          <button type="button" aria-expanded={false} onClick={onExpand} className={LINK}>
+          <button type="button" aria-expanded={false} onClick={onExpand} className={cls}>
             {label}
           </button>
         )}

@@ -42,7 +42,6 @@ import {
   entryKey,
   isSending,
   keysOf,
-  MAX_ACTIONS,
 } from "./chat-state";
 import { outcomeSentence, TurnLine } from "./turn-line";
 import { refreshChat, useChat, useWorkingKey } from "./use-chat";
@@ -331,7 +330,8 @@ function Thread({
     }
   };
 
-  // A turn's group of action rows past five shows five and "and N more" until it is expanded (by its first row's key).
+  // A turn's group of action rows past five plain ones folds the rest of its plain rows into "and N more" until it is
+  // expanded (by its first row's key); its sensitive and failed rows always show.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(NO_KEYS);
   const groups = useMemo(() => actionGroups(entries), [entries]);
   const rowEls = useMemo(
@@ -340,19 +340,23 @@ function Thread({
         const key = entryKey(e);
         if (e.kind === "action") {
           const g = groups.get(i) as ActionPlace;
-          const open = g.rows.length <= MAX_ACTIONS || expanded.has(g.key);
-          if (!open && g.at > MAX_ACTIONS) return [];
+          const open = g.rest.length === 0 || expanded.has(g.key);
           const gap = i === 0 ? "" : g.at === 0 ? "mt-1" : "mt-0.5";
-          if (!open && g.at === MAX_ACTIONS)
-            return [
-              <MoreActions
-                key={`more:${g.key}`}
-                rest={g.rows.slice(MAX_ACTIONS)}
-                gap={gap}
-                onExpand={() => setExpanded((s) => new Set(s).add(g.key))}
-              />,
-            ];
-          return [<ActionRow key={key} entry={e} live={live.has(key)} gap={gap} />];
+          return [
+            ...(open || !g.folded
+              ? [<ActionRow key={key} entry={e} live={live.has(key)} gap={gap} />]
+              : []),
+            ...(!open && g.last
+              ? [
+                  <MoreActions
+                    key={`more:${g.key}`}
+                    rest={g.rest}
+                    gap="mt-0.5"
+                    onExpand={() => setExpanded((s) => new Set(s).add(g.key))}
+                  />,
+                ]
+              : []),
+          ];
         }
         const divider = key === unreadKey ? <NewDivider key="new-divider" /> : null;
         // One speaker line for a run of messages: a divider, an outcome or a cancelled message breaks it.

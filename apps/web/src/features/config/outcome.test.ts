@@ -47,12 +47,6 @@ test("a file-only change restarts the agent, never its reports", () => {
   expect(line({ filesChanged: true, runningReports: 2 })).toBe("Restarts @dev when idle.");
 });
 
-test("Can manage the org restarts the agent only", () => {
-  expect(line({ changedIdentity: ["manageOrg"], runningReports: 2 })).toBe(
-    "Restarts @dev when idle.",
-  );
-});
-
 test("colour plus a file restarts", () => {
   expect(line({ changedIdentity: ["color"], filesChanged: true })).toBe("Restarts @dev when idle.");
 });

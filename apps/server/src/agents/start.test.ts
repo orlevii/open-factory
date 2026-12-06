@@ -582,14 +582,6 @@ test("a peer's description an agent wrote is quoted with that agent's current ha
   expect(text).toContain(`- <@${testRef(qa.id)}|qa> (QA): Tests.`);
 });
 
-test("a manage_org agent's CLAUDE.md gets the Managing the org section; before the grant it has none", async () => {
-  await prepareStart(agent, { agentToken: "tok" });
-  expect(md(agent)).not.toContain("## Managing the org");
-  await t.sql`update agents set manage_org = true where id = ${agent.id}`;
-  await prepareStart(agent, { agentToken: "tok" });
-  expect(md(agent)).toContain("## Managing the org\n- A human gave you manage_org.");
-});
-
 test("a persistent agent without may_spawn has no Spawning section", async () => {
   await prepareStart(agent, { agentToken: "tok" });
   expect(md(agent)).not.toContain("## Spawning");

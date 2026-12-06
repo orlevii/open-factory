@@ -168,16 +168,16 @@ const KIT_SECRET_GRANT =
   "In kit.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { FIGMA_TOKEN: figma-bot-token }`), and assigning a secret in a kit grants its value to every agent that carries the kit (and every agent spawned from a profile that carries it).";
 
 /**
- * The org tools (I7 §7.1), registered only for a `manage_org` caller (§5.2). Results are one text block of compact
+ * The org tools (I7 §7.1), registered only for a Chief of Staff caller. Results are one text block of compact
  * JSON. Every handler first re-reads the caller (the second gate), then calls the service the human route calls with
  * the agent `Actor`; a service refusal is the same sentence a human gets (`toolErrorOf`). No result holds a secret or
  * credential value or a host path: they return names, references and hashes only.
  */
 export function orgTools(d: OrgToolDeps): ToolRegistration[] {
-  /** The call-time check: the caller must still exist, be live and hold the flag. */
+  /** The call-time check: the caller must still exist, be live and still be a Chief of Staff. */
   const actorOf = async (tctx: ToolContext): Promise<AgentActor> => {
     const row = await d.loadAgent(callerOf(tctx));
-    if (!row || row.archivedAt || row.terminatedAt || !row.manageOrg)
+    if (!row || row.archivedAt || row.terminatedAt || !row.chiefOfStaff)
       throw new OrgRefusedError(
         row
           ? `@${row.handle} can't manage the org any more.`
@@ -428,7 +428,6 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           description: facing.render(a.description),
           kind: a.kind,
           reports_to: agentMentionOf(a.reportsTo),
-          manage_org: a.manageOrg,
           status: a.status,
           archived: a.archivedAt !== null,
           files: cfg.files,

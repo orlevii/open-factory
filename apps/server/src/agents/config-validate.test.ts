@@ -87,7 +87,7 @@ describe("validateConfigWrite", () => {
         [],
       );
     });
-    test("a manage_org agent changing an existing agent's credential gets no issue", () => {
+    test("an agent changing an existing agent's credential gets no issue", () => {
       expect(
         check(doc({ credential: "work" }), { actor: agent, before: doc({ credential: "other" }) }),
       ).toEqual([]);
@@ -799,13 +799,13 @@ describe("a profile's credential", () => {
     });
   test.each([
     ["human", human],
-    ["manage_org", agent],
+    ["agent", agent],
   ])("a profile naming a credential of its own harness is accepted (%s)", (_w, actor) => {
     expect(profile({ credential: "team-key" }, actor)).toEqual([]);
   });
   test.each([
     ["human", human],
-    ["manage_org", agent],
+    ["agent", agent],
   ])(
     "a profile naming a credential of another harness is refused at credential (%s)",
     (_w, actor) => {

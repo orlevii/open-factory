@@ -37,7 +37,6 @@ beforeEach(() => {
         description: "Reviews code.",
         reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },
         color: null,
-        manageOrg: false,
       },
       version: "v1",
     },
@@ -171,9 +170,7 @@ test("sectionMarks: a yaml key back at its saved value is clean; manage org mark
   const m = sectionMarks({ ...base, files: { ...f, "agent.yaml": "model: b\n" } });
   expect(m["run-settings"].dirty).toBe(true);
   expect(m.kits.dirty).toBe(false);
-  expect(
-    sectionMarks({ ...base, files: f, identityChanged: ["manageOrg"] }).permissions.dirty,
-  ).toBe(true);
+  expect(sectionMarks({ ...base, files: f, identityChanged: ["color"] }).identity.dirty).toBe(true);
 });
 
 test("the jumped-to heading is focusable", async () => {

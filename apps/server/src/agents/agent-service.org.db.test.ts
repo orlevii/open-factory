@@ -66,30 +66,6 @@ beforeEach(() => {
   h.bus.publishAll.mockClear();
 });
 
-test.each([
-  ["another agent", "target"],
-  ["the caller's own row", "hr-bot"],
-])("an agent can't grant manage_org to %s", async (_n, handle) => {
-  await expect(updateIdentity(h.svc, await refOf(handle), { manageOrg: true }, hr)).rejects.toThrow(
-    new OrgRefusedError("Only a human can grant manage_org."),
-  );
-  expect((await rowOf(handle))?.manageOrg).toBe(false);
-});
-
-test("a human grants manage_org and the agent is asked to restart; the same value asks for nothing", async () => {
-  const id = (await rowOf("target"))?.id;
-  expect(
-    await updateIdentity(h.svc, await refOf("target"), { manageOrg: true }, human),
-  ).toMatchObject({
-    manageOrg: true,
-  });
-  expect(h.runtimes.requestRestart).toHaveBeenCalledWith(id);
-  h.runtimes.requestRestart.mockClear();
-  await updateIdentity(h.svc, await refOf("target"), { manageOrg: true }, human);
-  expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
-  await updateIdentity(h.svc, await refOf("target"), { manageOrg: false }, human);
-});
-
 test("an agent can't archive itself", async () => {
   await expect(h.svc.archive(await refOf("hr-bot"), hr)).rejects.toThrow(
     new OrgRefusedError("Ask a human to archive you."),
@@ -97,37 +73,24 @@ test("an agent can't archive itself", async () => {
   expect((await rowOf("hr-bot"))?.archivedAt).toBeNull();
 });
 
-test("an agent can't unarchive an agent that can manage the org; a human can", async () => {
+test("an agent can't unarchive a Chief of Staff; a human can", async () => {
   await h.svc.create(body("boss"), human);
-  await updateIdentity(h.svc, await refOf("boss"), { manageOrg: true }, human);
+  await seedTestUser(h.db, "ana");
+  await h.sql`update agents set chief_of_staff = true, reports_to = (select id from principals where handle = 'ana') where id = (select id from principals where handle = 'boss')`;
   await h.svc.archive(await refOf("boss"), human);
   await expect(h.svc.unarchive(await refOf("boss"), hr)).rejects.toThrow(
-    new OrgRefusedError("Only a human can unarchive @boss: it can manage the org."),
+    new OrgRefusedError("Only a human can unarchive @boss: it is a Chief of Staff."),
   );
   expect((await rowOf("boss"))?.archivedAt).not.toBeNull();
-  expect(await h.svc.unarchive(await refOf("boss"), human)).toMatchObject({
-    archivedAt: null,
-    manageOrg: true,
-  });
+  expect(await h.svc.unarchive(await refOf("boss"), human)).toMatchObject({ archivedAt: null });
 });
 
-test("an agent can archive and unarchive an agent that can't manage the org", async () => {
+test("an agent can archive and unarchive an agent that isn't a Chief of Staff", async () => {
   await h.svc.create(body("plain"), human);
   expect(await h.svc.archive(await refOf("plain"), hr)).toMatchObject({
     archivedAt: expect.any(String),
   });
   expect(await h.svc.unarchive(await refOf("plain"), hr)).toMatchObject({ archivedAt: null });
-});
-
-test("only a human can grant manage_org at creation; a human's grant is stored", async () => {
-  await expect(h.svc.create({ ...body("granted"), manageOrg: true }, hr)).rejects.toThrow(
-    new OrgRefusedError("Only a human can grant manage_org."),
-  );
-  expect(await rowOf("granted")).toBeUndefined();
-  expect(await h.svc.create({ ...body("granted"), manageOrg: true }, human)).toMatchObject({
-    manageOrg: true,
-  });
-  expect((await rowOf("granted"))?.manageOrg).toBe(true);
 });
 
 const agentFolders = () =>

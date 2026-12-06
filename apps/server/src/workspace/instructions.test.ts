@@ -48,7 +48,6 @@ const input: InstructionsInput = {
   spawner: null,
   spawning: false,
   scheduling: { zone: "Europe/Berlin", maxSchedules: 20, minGapMinutes: 15 },
-  manageOrg: false,
   descriptionWrittenBy: null,
   memberUpdateSeconds: 30,
 };
@@ -264,27 +263,6 @@ test("spawner: Spawning section with no spawn limit stated and no example handle
   expect(build({ ...base, spawning: false })).not.toContain("## Spawning");
 });
 
-const manageOrgLines = [
-  "- A human gave you manage_org. With `mcp__factory__get_agent`, `create_agent`, `update_agent`, `write_agent_file`, `archive_agent`, `unarchive_agent`, `list_profiles`, `get_profile`, `list_library` and `list_org_resources` you can create persistent agents, set managers, edit their configuration, archive and unarchive.",
-  "- Every change is recorded and shown to the humans and to the affected agents' managers.",
-  "- An agent's configuration is its files: agent.yaml, settings.json, mcp.json and AGENTS.md (its role). `write_agent_file` replaces one file whole; `update_agent` changes only the display name, description and manager.",
-  "- In agent.yaml and profile.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent.",
-  "- You can add deny and ask rules but never remove them. The local runtime, image and permission mode, user accounts, secret values and manage_org itself are for humans, and an agent's runtime is fixed when it is created.",
-  "- Read before you write: `get_agent` returns each file's hash, which `write_agent_file` needs as base_hash.",
-  "- With `mcp__factory__create_profile`, `write_profile_file` and `delete_profile` you can create, edit and delete profiles; `get_profile` returns the hash `write_profile_file` needs. `create_profile` with from_agent saves an agent's config as a profile. `create_agent` needs a handle, a manager and a harness (claude; an agent's harness never changes), and `create_profile` a harness too; with profile it copies that profile into the new agent, so editing a profile changes no existing agent. A profile can't be deleted while an agent may spawn it.",
-  "- With `mcp__factory__list_kits`, `get_kit`, `create_kit`, `write_kit_file` and `delete_kit` you can list, create, edit and delete kits; `get_kit` returns the hash `write_kit_file` needs. Every agent carries the default kit first, then the kits listed under kits in its agent.yaml (or its profile's profile.yaml). In kit.yaml, `secrets` is an `ENV: key` map, and assigning a secret in a kit grants its value to every agent that carries the kit. A kit a local-runtime agent or profile carries is for humans; the default kit can't be deleted, and no kit can while an agent or profile carries it.",
-  "- Your own changes restart you when you're idle (background tasks finished; crons are stopped), and you continue on your own.",
-  "- Changes reach an agent when it restarts: when idle by default, now with `mcp__factory__restart_agent`.",
-];
-
-test("manage_org: the Managing the org section holds exactly the PR 1 to PR 4 lines", () => {
-  const md = build({ ...input, manageOrg: true });
-  const at = md.indexOf("## Managing the org\n");
-  expect(at).toBeGreaterThan(-1);
-  const section = md.slice(at, md.indexOf("\n## ", at + 1));
-  expect(section.split("\n").filter((l) => l.startsWith("- "))).toEqual(manageOrgLines);
-});
-
 const restartingReportsLines = [
   "- `mcp__factory__restart_agent` restarts a direct report: it recovers an errored one, or applies its new configuration now. It's refused when background work would be lost, unless you pass force: true. A note is delivered as a message from you.",
 ];
@@ -302,10 +280,6 @@ test("restarting reports: the section appears for a persistent agent with live r
 
 test("restarting reports: no section for an agent without reports", () => {
   expect(build(input)).not.toContain("## Restarting reports");
-});
-
-test("manage_org: no Managing the org section when the agent does not manage the org", () => {
-  expect(build(input)).not.toContain("## Managing the org");
 });
 
 test("an agent-written own description is quoted with its writer, and an unwritten one is not", () => {
@@ -555,7 +529,7 @@ test("the slash-command and background notes need their capabilities", () => {
     caps: { ...caps, slashCommands: false, backgroundTasks: false, monitors: false },
   };
   const md = build(
-    { ...input, manageOrg: true, reports: [{ ...who("r"), displayName: "R", description: "d" }] },
+    { ...input, reports: [{ ...who("r"), displayName: "R", description: "d" }] },
     off,
   );
   for (const gone of [
@@ -567,21 +541,19 @@ test("the slash-command and background notes need their capabilities", () => {
   ]) {
     expect(md).not.toContain(gone);
   }
-  const on = build({ ...input, manageOrg: true }, harness);
+  const on = build(input, harness);
   expect(on).toContain("send_command");
   expect(on).toContain("task notifications");
-  expect(on).toContain("background tasks finished");
 });
 
 test("the background notes need backgroundTasks or monitors: monitors alone keeps them", () => {
   const monitorsOnly = { ...harness, caps: { ...caps, backgroundTasks: false, monitors: true } };
   const md = build(
-    { ...input, manageOrg: true, reports: [{ ...who("r"), displayName: "R", description: "d" }] },
+    { ...input, reports: [{ ...who("r"), displayName: "R", description: "d" }] },
     monitorsOnly,
   );
   expect(md).toContain("task notifications");
   expect(md).toContain("force: true");
-  expect(md).toContain("background tasks finished");
 });
 
 test("with the browser on, the instructions carry the 423, 504 and 502 lines and the upload and downloads line", () => {

@@ -115,7 +115,6 @@ function setup(fakeEnv: Record<string, string> = {}) {
     spawner: null,
     spawning: false,
     secretNames: Object.keys(config.secrets),
-    manageOrg: false,
     descriptionWrittenBy: null,
     memberUpdateSeconds: 30,
   };

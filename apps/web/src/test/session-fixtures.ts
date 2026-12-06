@@ -46,7 +46,6 @@ export const agentSummary = (over: Partial<AgentSummary> = {}): AgentSummary => 
   harness: "claude",
   harnessCapabilities: allCapabilities,
   kind: "persistent",
-  manageOrg: false,
   reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },
   reports: 0,
   openTasks: 0,

@@ -315,7 +315,7 @@ test("fromAgent from an unknown agent is a 404", async () => {
   expect(existsSync(dirOf("saved-ghost"))).toBe(false);
 });
 
-test("rule 7: a manage_org agent can't save a local-runtime agent as a profile; a human can", async () => {
+test("rule 7: an agent can't save a local-runtime agent as a profile; a human can", async () => {
   const a = await sourceAgent("localy", "harness: claude\nruntime: local\n");
   await expect(
     idx.fromAgent({ name: "saved-local-a", description: "D.", agentRef: a.ref }, hr),
@@ -325,7 +325,7 @@ test("rule 7: a manage_org agent can't save a local-runtime agent as a profile; 
   expect(read("saved-local-h", "profile.yaml").toString("utf8")).toMatch(/^runtime: local$/m);
 });
 
-test("a manage_org agent saves a docker agent as a profile", async () => {
+test("an agent saves a docker agent as a profile", async () => {
   const a = await sourceAgent("dockery");
   const { issues } = await idx.fromAgent(
     { name: "saved-by-agent", description: "D.", agentRef: a.ref },

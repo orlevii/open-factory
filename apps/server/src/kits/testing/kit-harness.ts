@@ -18,7 +18,7 @@ import { KeyedMutex } from "../../workspace/lock.ts";
 import { KitIndex } from "../kit-index.ts";
 
 export const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
-/** A manage_org agent: the index judges an actor by its kind alone, so no agent row is needed. */
+/** A regular agent: the index judges an actor by its kind alone, so no agent row is needed. */
 export const agent: Actor = { kind: "agent", id: "id-hr", ref: "h4r7b0tq", handle: "hr-bot" };
 
 /**

@@ -93,7 +93,6 @@ const instructionsFor = (a: HarnessAdapter) =>
       spawner: null,
       spawning: false,
       scheduling: null,
-      manageOrg: false,
       descriptionWrittenBy: null,
       memberUpdateSeconds: 60,
     },

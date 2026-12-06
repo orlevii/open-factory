@@ -551,11 +551,6 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
       expect(res.statusCode, `${m} ${url}`).toBe(404);
       expect(res.json().error.code).toBe("agent_not_found");
     }
-    const granted = await call("POST", "/api/agents", { ...body, handle: "gov", manageOrg: true });
-    expect(granted.statusCode).toBe(201);
-    expect(granted.json().agent).toMatchObject({ handle: "gov", manageOrg: true });
-    const [govRow] = await agentRecords(t2.db).where(eq(schema.principals.handle, "gov"));
-    expect(govRow?.manageOrg).toBe(true);
   } finally {
     await t2.close();
   }

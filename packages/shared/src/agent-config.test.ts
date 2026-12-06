@@ -116,11 +116,11 @@ describe("agentYamlSchema", () => {
   it("requires runtime", () => {
     expect(agentYamlSchema.safeParse({}).success).toBe(false);
   });
-  it.each(["can_spawn", "manage_org", "description"])("refuses %s as an unknown field", (k) => {
+  it.each(["can_spawn", "chief_of_staff", "description"])("refuses %s as an unknown field", (k) => {
     const r = agentYamlSchema.safeParse({
       harness: "claude",
       runtime: "docker",
-      [k]: k === "manage_org" ? true : [],
+      [k]: k === "chief_of_staff" ? true : [],
     });
     // One issue per unknown key: the key is its path, never part of the message (a key can be a pasted secret).
     expect(r.error?.issues.map((i) => [i.path, i.message])).toEqual([

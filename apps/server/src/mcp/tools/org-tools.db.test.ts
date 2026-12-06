@@ -106,14 +106,18 @@ beforeAll(async () => {
   writeProfile("lead");
   await t.app.profiles.scan();
   await t.app.agents.create(body("hr-bot"), human);
-  await t.app.configs.configureIdentity(await t.refOf("hr-bot"), { manageOrg: true }, human);
+  // A Chief of Staff whose owner is disabled: it lists the org tools but is a plain agent actor (not its human), so the
+  // refusals an agent gets below apply to it.
+  await seedTestUser(t.db, "gone");
+  await t.sql`update agents set reports_to = (select id from principals where handle = 'gone'), chief_of_staff = true where id = (select id from principals where handle = 'hr-bot')`;
+  await t.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'gone')`;
   await t.app.agents.create(body("plain"), human);
   await t.app.agents.create(body("dev-1"), human);
   for (const s of ["hr-bot", "plain"]) tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
 });
 afterAll(() => t.close());
 
-test("only a manage_org caller lists the org tools", async () => {
+test("org tools are listed for a Chief of Staff and for no other agent", async () => {
   const plain = await names("plain");
   for (const n of ORG_TOOLS) expect(plain).not.toContain(n);
   const hr = await names("hr-bot");
@@ -134,11 +138,12 @@ test("the config-writing tools say secrets is an ENV: key map that grants the va
 });
 
 test("a flag turned off after tools/list makes the call an unknown-tool error", async () => {
+  await seedTestUser(t.db, "ana");
   await t.app.agents.create(body("temp"), human);
-  await t.app.configs.configureIdentity(await t.refOf("temp"), { manageOrg: true }, human);
+  await t.sql`update agents set reports_to = (select id from principals where handle = 'ana'), chief_of_staff = true where id = (select id from principals where handle = 'temp')`;
   tok.temp = t.app.agentTokens.mint((await row("temp")).id).token;
   expect(await names("temp")).toContain("get_agent");
-  await t.app.configs.configureIdentity(await t.refOf("temp"), { manageOrg: false }, human);
+  await t.sql`update agents set chief_of_staff = false where id = (select id from principals where handle = 'temp')`;
   const r = await mcpCall(url, tok.temp as string, "tools/call", {
     name: "get_agent",
     arguments: { target: "hr-bot" },
@@ -149,7 +154,7 @@ test("a flag turned off after tools/list makes the call an unknown-tool error", 
 
 test("a handler reached with a revoked caller row refuses with the sentence", async () => {
   const { orgTools } = await import("./org-tools.ts");
-  const revoked = { ...(await row("hr-bot")), manageOrg: false };
+  const revoked = { ...(await row("hr-bot")), chiefOfStaff: false };
   const regs = orgTools({
     loadAgent: async () => revoked,
     agentActor: async () => {
@@ -212,7 +217,7 @@ test.each([
   );
   const created = await row(handle);
   expect(created.reportsTo).toBe(kind === "agent" ? (await row("hr-bot")).id : "u-or");
-  expect(created.manageOrg).toBe(false);
+  expect(created.chiefOfStaff).toBe(false);
 });
 
 test("create_agent without reports_to is refused and creates nothing", async () => {
@@ -403,7 +408,7 @@ test("write_agent_file with a stale base_hash returns the stale sentence and wri
   expect((await filesOf("dev-1")).files).toEqual(before.files);
 });
 
-test("a manage_org agent's write_agent_file can't remove a deny rule, and nothing is written (done-when 5)", async () => {
+test("a Chief of Staff's write_agent_file can't remove a deny rule, and nothing is written (done-when 5)", async () => {
   const ref = await t.refOf("dev-1");
   const cur = await t.app.configs.getConfig(ref);
   await t.app.configs.save(
@@ -427,7 +432,7 @@ test("a manage_org agent's write_agent_file can't remove a deny rule, and nothin
   expect((await filesOf("dev-1")).files["settings.json"]).toEqual(settings);
 });
 
-test("write_agent_file on itself: a manage_org agent can't set manage_org in agent.yaml or drop its own deny rule", async () => {
+test("write_agent_file on itself: a Chief of Staff can't set chief_of_staff in agent.yaml or drop its own deny rule", async () => {
   const ref = await t.refOf("hr-bot");
   const cur = await t.app.configs.getConfig(ref);
   await t.app.configs.save(
@@ -440,10 +445,10 @@ test("write_agent_file on itself: a manage_org agent can't set manage_org in age
   const escalate = await call("hr-bot", "write_agent_file", {
     target: "hr-bot",
     file: "agent.yaml",
-    content: `${yaml.content}manage_org: true\n`,
+    content: `${yaml.content}chief_of_staff: true\n`,
     base_hash: yaml.hash,
   });
-  expect(escalate).toMatchObject({ err: true, text: "manage_org: Unknown field." });
+  expect(escalate).toMatchObject({ err: true, text: "chief_of_staff: Unknown field." });
   const drop = await call("hr-bot", "write_agent_file", {
     target: "hr-bot",
     file: "settings.json",
@@ -505,7 +510,6 @@ test("get_agent: identity, the files with hashes, the effective values with sour
     handle: "dev-1",
     display_name: "Developer One",
     kind: "persistent",
-    manage_org: false,
     archived: false,
     files: cfg.files,
     issues: cfg.issues,

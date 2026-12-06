@@ -94,9 +94,8 @@ beforeAll(async () => {
       },
       human,
     );
-  await t.app.configs.configureIdentity(await t.refOf("hr-bot"), { manageOrg: true }, human);
-  // A Chief of Staff of the enabled owner "or", and one whose owner "gone" is disabled. Both keep manage_org until the
-  // org tools move to Chiefs of Staff, so the tools are listed for them.
+  // Chiefs of Staff list the org tools: one of the enabled owner "or", and two whose owners are disabled ("gone",
+  // "hr-gone"), which are plain agent actors again. hr-bot is the last: the agent the refusals below are asserted on.
   for (const handle of ["cos", "cos-gone"])
     await t.app.agents.create(
       {
@@ -111,9 +110,11 @@ beforeAll(async () => {
     );
   await seedTestUser(t.db, "gone");
   await t.sql`update agents set reports_to = (select id from principals where handle = 'gone') where id = (select id from principals where handle = 'cos-gone')`;
-  for (const h of ["cos", "cos-gone"])
-    await t.sql`update agents set chief_of_staff = true, manage_org = true where id = (select id from principals where handle = ${h})`;
-  await t.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'gone')`;
+  await seedTestUser(t.db, "hr-gone");
+  await t.sql`update agents set reports_to = (select id from principals where handle = 'hr-gone') where id = (select id from principals where handle = 'hr-bot')`;
+  for (const h of ["cos", "cos-gone", "hr-bot"])
+    await t.sql`update agents set chief_of_staff = true where id = (select id from principals where handle = ${h})`;
+  await t.sql`update users set disabled_at = now() where id in (select id from principals where handle in ('gone', 'hr-gone'))`;
   for (const s of ["hr-bot", "plain", "cos", "cos-gone"])
     tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
 
@@ -127,7 +128,7 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-test("only a manage_org caller lists the kit tools; there is no rename", async () => {
+test("only a Chief of Staff lists the kit tools; there is no rename", async () => {
   const plain = (await tools("plain")).map((x) => x.name);
   for (const n of KIT_TOOLS) expect(plain).not.toContain(n);
   const hr = (await tools("hr-bot")).map((x) => x.name);
@@ -142,7 +143,7 @@ test("the kit tools say that assigning a secret in a kit grants its value to eve
   expect(of("get_agent")).toContain("collisions");
 });
 
-test("a manage_org agent creates kit design and maps FIGMA_TOKEN to a vault secret", async () => {
+test("a Chief of Staff creates kit design and maps FIGMA_TOKEN to a vault secret", async () => {
   const created = await call("hr-bot", "create_kit", {
     name: "design",
     display_name: "Design",

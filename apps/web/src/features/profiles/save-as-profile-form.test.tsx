@@ -59,7 +59,6 @@ const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
       description: "Reviews the designs.",
       reportsTo: { kind: "human", ref: "k7x2m9qd", handle: "or" },
       color: null,
-      manageOrg: false,
     },
     version: "v1",
   },

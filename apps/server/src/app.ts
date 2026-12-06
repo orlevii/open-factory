@@ -1048,7 +1048,7 @@ async function listenForAgents(
           statusOf: (a) => d.runtimes.statusOf(a),
           backgroundOf: (a) => d.runtimes.backgroundOf(a),
         }),
-        ...(caller.manageOrg
+        ...(caller.chiefOfStaff
           ? orgTools({
               ...d.org,
               loadAgent: (id) => d.store.agentById(id),

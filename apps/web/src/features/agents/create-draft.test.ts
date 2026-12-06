@@ -244,11 +244,10 @@ describe("toCreateBody", () => {
     expect(toCreateBody(d, { harness: "claude", handle: "dev" }).credential).toBe("team");
   });
 
-  test("projects and manageOrg are never in the body", () => {
+  test("projects are never in the body", () => {
     const d = pickProfile({ ...base, displayName: "Dev" }, dev, ALLOW);
     const body = toCreateBody(d, { harness: "codex", handle: "dev" });
     expect(body).not.toHaveProperty("projects");
-    expect(body).not.toHaveProperty("manageOrg");
   });
 
   test("without a profile, the harness's own model, effort and credential are sent", () => {

@@ -553,7 +553,6 @@ const identity: IdentityDraft = {
     description: "",
     reportsTo: "k7x2m9qd",
     color: null,
-    manageOrg: false,
   },
   saved: {
     displayName: "Ana",
@@ -561,7 +560,6 @@ const identity: IdentityDraft = {
     description: "",
     reportsTo: "k7x2m9qd",
     color: null,
-    manageOrg: false,
   },
   set() {},
   changed: [],

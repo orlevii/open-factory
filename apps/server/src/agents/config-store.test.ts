@@ -163,9 +163,11 @@ test("parsed returns issues for broken yaml, never throws", async () => {
 });
 
 test("an unknown key in agent.yaml: a constant message, its path and line point at the key", async () => {
-  await store.create("u", { "agent.yaml": "harness: claude\nruntime: docker\nmanage_org: true\n" });
+  await store.create("u", {
+    "agent.yaml": "harness: claude\nruntime: docker\nchief_of_staff: true\n",
+  });
   expect(await store.parsed("u")).toMatchObject({
-    issues: [{ file: "agent.yaml", message: "Unknown field.", path: "manage_org", line: 3 }],
+    issues: [{ file: "agent.yaml", message: "Unknown field.", path: "chief_of_staff", line: 3 }],
   });
 });
 

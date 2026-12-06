@@ -41,7 +41,6 @@ const identity = (handle: string, version: string): AgentConfigResponse["identit
     description: "Reviews code.",
     reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },
     color: null,
-    manageOrg: false,
   },
   version,
 });

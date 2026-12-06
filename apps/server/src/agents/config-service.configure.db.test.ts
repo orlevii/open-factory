@@ -246,15 +246,6 @@ test("a handle alone restarts the agent and its live direct report", async () =>
   await configure("chief", { identity: { handle: "boss", version: await versionOf("chief") } });
 });
 
-test("manageOrg from an agent actor is refused, and nothing is written", async () => {
-  const self = await rowOf("dev");
-  const agent: Actor = { kind: "agent", id: self.id, ref: testRef(self.id), handle: "dev" };
-  await expect(
-    configure("dev", { identity: { manageOrg: true, version: await versionOf("dev") } }, agent),
-  ).rejects.toThrow(new OrgRefusedError("Only a human can grant manage_org."));
-  expect((await rowOf("dev")).manageOrg).toBe(false);
-});
-
 test("a spawned agent can't be configured", async () => {
   await insertAgent(h.sql, {
     id: "kid-id",

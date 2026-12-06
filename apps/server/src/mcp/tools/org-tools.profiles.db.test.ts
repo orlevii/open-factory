@@ -110,25 +110,26 @@ beforeAll(async () => {
       human,
     );
   await create("hr-bot");
-  await t.app.configs.configureIdentity(await t.refOf("hr-bot"), { manageOrg: true }, human);
   await create("plain");
   // The agent Save as profile copies: a credential, a project and a spawn list, none of which a profile keeps.
   await create("seasoned", { displayName: "Seasoned", projects: ["site"], maySpawn: ["lead"] });
-  // A Chief of Staff of the enabled owner "or", and one whose owner "gone" is disabled. Both keep manage_org until the
-  // org tools move to Chiefs of Staff, so the tools are listed for them.
+  // Chiefs of Staff list the org tools: one of the enabled owner "or", and two whose owners are disabled ("gone",
+  // "hr-gone"), which are plain agent actors again. hr-bot is the last: the agent the refusals below are asserted on.
   await create("cos");
   await create("cos-gone");
   await seedTestUser(t.db, "gone");
   await t.sql`update agents set reports_to = (select id from principals where handle = 'gone') where id = (select id from principals where handle = 'cos-gone')`;
-  for (const h of ["cos", "cos-gone"])
-    await t.sql`update agents set chief_of_staff = true, manage_org = true where id = (select id from principals where handle = ${h})`;
-  await t.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'gone')`;
+  await seedTestUser(t.db, "hr-gone");
+  await t.sql`update agents set reports_to = (select id from principals where handle = 'hr-gone') where id = (select id from principals where handle = 'hr-bot')`;
+  for (const h of ["cos", "cos-gone", "hr-bot"])
+    await t.sql`update agents set chief_of_staff = true where id = (select id from principals where handle = ${h})`;
+  await t.sql`update users set disabled_at = now() where id in (select id from principals where handle in ('gone', 'hr-gone'))`;
   for (const s of ["hr-bot", "plain", "cos", "cos-gone"])
     tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
 });
 afterAll(() => t.close());
 
-test("only a manage_org caller lists the profile tools", async () => {
+test("only a Chief of Staff lists the profile tools", async () => {
   const plain = await names("plain");
   for (const n of PROFILE_TOOLS) expect(plain).not.toContain(n);
   const hr = await names("hr-bot");

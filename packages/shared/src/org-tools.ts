@@ -96,7 +96,7 @@ export const writeAgentFileToolSchema = z
 /** I7 §9.1: `restart_agent`; the note is an ordinary message, at most the message body limit. */
 export const restartAgentToolSchema = z.object({
   target: principalRef.describe(
-    "A direct report: their mention <@ref|handle>, ref, or @handle; with manage_org, any agent",
+    "A direct report: their mention <@ref|handle>, ref, or @handle; a Chief of Staff: any agent",
   ),
   note: z
     .string()

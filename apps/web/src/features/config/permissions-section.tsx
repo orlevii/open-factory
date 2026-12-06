@@ -1,7 +1,6 @@
 import type { HarnessId } from "@open-factory/shared";
 import { type ComponentType, useId } from "react";
 import { Button } from "@/components/ui/button";
-import { ManageOrgField } from "@/features/agents/identity";
 import { CodexPermissionsForm, CodexPermissionsNote } from "./codex-permissions-form";
 import { CONFIG_COPY } from "./messages";
 import { PermissionModeField } from "./permission-mode-field";
@@ -46,36 +45,23 @@ const PERMISSIONS_FORMS: Record<HarnessId, ComponentType> = {
   codex: CodexPermissionsForm,
 };
 
-/** What a harness says about its permissions, first under the heading (before "Can manage the org"). */
+/** What a harness says about its permissions, first under the heading. */
 const PERMISSIONS_NOTES: Partial<Record<HarnessId, ComponentType>> = {
   codex: CodexPermissionsNote,
 };
 
 /**
- * Spec §7.3, §13.3, §13.3a "Permissions and harness settings": the agent's own, never inherited. An agent's form opens
- * with "Can manage the org" (a DB flag in the identity draft, human-only: the web is a human's), its value as text on a
- * read-only page, absent in a profile's or kit's form. Then the harness's own form; a harness that can't be known
+ * Spec §7.3, §13.3, §13.3a "Permissions and harness settings": the agent's own, never inherited. An agent's form is the
+ * harness's own form; a harness that can't be known
  * (an unreadable agent.yaml) has none, and is never guessed.
  */
 export function PermissionsSection({ harness }: { harness: HarnessId | null }) {
-  const s = useConfigScope();
-  const { readOnly } = s.meta;
-  const { identity } = s;
   const HarnessForm = harness ? PERMISSIONS_FORMS[harness] : null;
   const HarnessNote = harness ? PERMISSIONS_NOTES[harness] : null;
 
   return (
     <Section id="permissions" title={CONFIG_COPY.permissionsTitle}>
       {HarnessNote ? <HarnessNote /> : null}
-      {identity ? (
-        <ManageOrgField
-          variant={{ kind: "configure", handle: identity.saved.handle }}
-          value={identity.values.manageOrg}
-          onChange={(v) => identity.set("manageOrg", v)}
-          readOnly={readOnly}
-          busy={identity.busy}
-        />
-      ) : null}
       {HarnessForm ? <HarnessForm /> : null}
     </Section>
   );

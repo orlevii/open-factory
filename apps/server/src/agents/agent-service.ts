@@ -428,7 +428,6 @@ export class AgentService {
           // U2 §15.3: the agent's own copy, checked live from disk (never cached across responses).
           avatarVersion: await this.d.configs.avatarVersion(ref),
           color: r.color,
-          manageOrg: r.manageOrg,
           credential: owner?.credential ?? null,
           projects: [...(owner?.projects ?? [])].sort(),
           depth,
@@ -663,8 +662,6 @@ export class AgentService {
     const handleOk = handleSchema.safeParse(b.handle);
     if (!handleOk.success)
       throw new FieldError("handle", handleOk.error.issues[0]?.message ?? FIELD_MSG.handleInvalid);
-    if (b.manageOrg !== undefined && actor.kind === "agent")
-      throw new OrgRefusedError("Only a human can grant manage_org.");
     if (!actsAsHuman(actor))
       await this.assertCreateNotLocal(
         b,
@@ -868,7 +865,6 @@ export class AgentService {
           // The profile's description is a human's; only a body description is the agent's own.
           descriptionBy: given !== undefined && actor.kind === "agent" ? actor.id : null,
           reportsTo: manager.kind === "agent" ? manager.row.id : manager.id,
-          manageOrg: b.manageOrg ?? false,
         });
         return id;
       });
@@ -901,7 +897,7 @@ export class AgentService {
 
   /**
    * Validates an identity change outside any transaction, with no writes (configuration is saved as files, through
-   * `ConfigService`, and the runtime never changes): the field rules, manage_org human-only, the new manager (active,
+   * `ConfigService`, and the runtime never changes): the field rules, the new manager (active,
    * no cycle) and the new handle being free. Returns its writes: `write(tx)` runs in the caller's transaction after it
    * locked the row (it locks nothing itself), `after()` the refresh, peer events and restarts once that commits.
    *
@@ -916,8 +912,6 @@ export class AgentService {
     warnings: string[] = [],
   ): Promise<UpdatePlan> {
     const { db, runtimes } = this.d;
-    if (b.manageOrg !== undefined && actor.kind === "agent")
-      throw new OrgRefusedError("Only a human can grant manage_org.");
     const row = await this.rowByRef(ref);
     this.assertPersistent(row);
     await this.assertAgentNotLocal(actor, ref);
@@ -940,10 +934,6 @@ export class AgentService {
       set.description = description;
       set.descriptionBy = actor.kind === "agent" ? actor.id : null;
       changed.reports = true;
-    }
-    if (b.manageOrg !== undefined && b.manageOrg !== row.manageOrg) {
-      set.manageOrg = b.manageOrg;
-      changed.self = true;
     }
     // A handle is the principal's, written to `principals`. Checked free here, before any write; `rename` still maps a
     // conflict a concurrent write commits in between.
@@ -1127,9 +1117,9 @@ export class AgentService {
   async unarchive(ref: string, actor: Actor): Promise<AgentSummary> {
     const { db, runtimes } = this.d;
     const row = await this.rowByRef(ref);
-    if (!actsAsHuman(actor) && row.manageOrg)
+    if (!actsAsHuman(actor) && row.chiefOfStaff)
       throw new OrgRefusedError(
-        `Only a human can unarchive @${await this.handleOfId(row.id)}: it can manage the org.`,
+        `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
       );
     await this.assertAgentNotLocal(actor, ref);
     this.assertPersistent(row);
@@ -1141,16 +1131,16 @@ export class AgentService {
         .select({
           archivedAt: schema.agents.archivedAt,
           reportsTo: schema.agents.reportsTo,
-          manageOrg: schema.agents.manageOrg,
+          chiefOfStaff: schema.agents.chiefOfStaff,
         })
         .from(schema.agents)
         .where(eq(schema.agents.id, row.id))
         .for("no key update");
       if (!locked?.archivedAt) return false;
-      // A human may have granted manage_org since the read above.
-      if (!actsAsHuman(actor) && locked.manageOrg)
+      // A human may have made it a Chief of Staff since the read above.
+      if (!actsAsHuman(actor) && locked.chiefOfStaff)
         throw new OrgRefusedError(
-          `Only a human can unarchive @${await this.handleOfId(row.id)}: it can manage the org.`,
+          `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
         );
       if (locked.reportsTo) {
         const [m] = await tx

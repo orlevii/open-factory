@@ -423,7 +423,6 @@ export function createPrepareStart(d: {
                 minGapMinutes: MIN_AGENT_GAP_MINUTES,
               },
           secretNames: Object.keys(secrets),
-          manageOrg: agent.manageOrg,
           descriptionWrittenBy: writtenBy(agent) ?? null,
           memberUpdateSeconds: Math.round(d.memberUpdateDebounceMs() / 1000),
           browser: browserOn,

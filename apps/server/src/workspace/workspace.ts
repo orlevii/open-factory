@@ -56,8 +56,6 @@ export interface PrepareInput {
   scheduling?: { zone: string; maxSchedules: number; minGapMinutes: number } | null;
   /** The secrets this start actually passes (a spawned agent's are intersected with its spawner's). */
   secretNames: string[];
-  /** The agent holds manage_org (I7 §10). */
-  manageOrg: boolean;
   /** The agent that last wrote this agent's own description, or null (I7 §10). */
   descriptionWrittenBy: Mentioned | null;
   /** The member-update debounce in seconds at this start (I9 §4.8). */
@@ -84,7 +82,6 @@ export type SeedCheck = Omit<
   | "spawning"
   | "scheduling"
   | "secretNames"
-  | "manageOrg"
   | "descriptionWrittenBy"
   | "memberUpdateSeconds"
   | "browser"
@@ -280,7 +277,6 @@ export class Workspace {
           spawner: i.spawner,
           spawning: i.spawning,
           scheduling: i.scheduling ?? null,
-          manageOrg: i.manageOrg,
           descriptionWrittenBy: i.descriptionWrittenBy,
           memberUpdateSeconds: i.memberUpdateSeconds,
           browser: i.browser === true,

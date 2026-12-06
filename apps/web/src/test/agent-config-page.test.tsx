@@ -48,7 +48,6 @@ const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
       description: "",
       reportsTo: { kind: "human", ref: "k7x2m9qd", handle: "or" },
       color: null,
-      manageOrg: false,
     },
     version: "v1",
   },
@@ -480,14 +479,12 @@ async function expectReadOnly() {
   expect(staticValue("Display name")).toHaveTextContent("Ana");
   expect(staticValue("Description")).toHaveTextContent("Reviews UI.");
   await waitFor(() => expect(staticValue("Manager")).toHaveTextContent("@or"));
-  expect(staticValue("Can manage the org")).toHaveTextContent("Off");
   // The colour reads like every other field: its label over its value, the swatch beside the name (D11).
   const colour = staticValue("Colour");
   expect(colour).toHaveTextContent(/^Auto \(\w+\)$/);
   expect(colour.querySelector("[data-slot=agent-avatar], svg, img")).not.toBeNull();
   expect(screen.queryByRole("textbox", { name: "Display name" })).toBeNull();
   expect(screen.queryByRole("combobox", { name: "Manager" })).toBeNull();
-  expect(screen.queryByRole("checkbox", { name: "Can manage the org" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
   expect(footer()).toBeNull();
   // DA7, across every section: each value is text. No input, select, switch or radio, enabled or disabled; the only

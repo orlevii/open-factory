@@ -57,14 +57,11 @@ export type ConfigChangesInput = Partial<
  * config lock. Never `updated_at`, which every turn end, status change and start moves.
  */
 export function identityVersion(
-  row: Pick<
-    AgentRecord,
-    "displayName" | "handle" | "description" | "reportsTo" | "color" | "manageOrg"
-  >,
+  row: Pick<AgentRecord, "displayName" | "handle" | "description" | "reportsTo" | "color">,
 ): string {
-  const { displayName, handle, description, reportsTo, color, manageOrg } = row;
+  const { displayName, handle, description, reportsTo, color } = row;
   return createHash("sha256")
-    .update(canonicalJson({ displayName, handle, description, reportsTo, color, manageOrg }))
+    .update(canonicalJson({ displayName, handle, description, reportsTo, color }))
     .digest("hex");
 }
 
@@ -332,7 +329,6 @@ export class ConfigService {
         description: row.description,
         reportsTo: { kind: manager.kind, ref: manager.ref, handle: manager.handle },
         color: row.color,
-        manageOrg: row.manageOrg,
       },
       version: identityVersion(row),
     };
@@ -397,7 +393,7 @@ export class ConfigService {
   /**
    * `PUT /api/agents/:ref/configure` (spec §13.3a): identity and files in one save. Under the agent's config lock,
    * every check runs before any write: the identity version, the identity rules (`AgentService.planUpdate`: fields,
-   * manage_org human-only, the manager, no cycle, the handle free) and the files (`checkFiles`). Then the files are
+   * the manager, no cycle, the handle free) and the files (`checkFiles`). Then the files are
    * written, then the identity row in its transaction. Files first: once they are written only the identity write can
    * fail, and that is a 200 with `failed: "identity"` (the files are the new baseline). The event, notice and restart
    * cover exactly what saved.

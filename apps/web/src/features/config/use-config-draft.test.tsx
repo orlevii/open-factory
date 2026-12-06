@@ -42,7 +42,6 @@ const loaded = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse =>
       description: "",
       reportsTo: { kind: "human", ref: "k7x2m9qd", handle: "or" },
       color: null,
-      manageOrg: false,
     },
     version: "v1",
   },
@@ -416,7 +415,6 @@ test("identity: the loaded values, the manager as its ref; a change is listed, a
     description: "",
     reportsTo: OR,
     color: null,
-    manageOrg: false,
   });
   expect(result.current.identity.changed).toEqual([]);
   act(() => result.current.identity.set("displayName", "Ana B"));
@@ -492,27 +490,6 @@ test("save: an identity-only change sends no files", async () => {
   });
   expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({
     identity: { version: "v1", color: 5 },
-  });
-});
-
-test("save: identity never sends manage_org unless it changed", async () => {
-  const api = mockApi({
-    [`PUT ${CONF}`]: () =>
-      json(
-        configured(undefined, {
-          identity: savedIdentity({ manageOrg: true }, "v2"),
-          saved: { identity: true, files: false },
-        }),
-      ),
-    [`GET ${URL}`]: () => new Promise(() => {}),
-  });
-  const { result } = setupAgent();
-  act(() => result.current.identity.set("manageOrg", true));
-  await act(async () => {
-    await result.current.actions.save();
-  });
-  expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({
-    identity: { version: "v1", manageOrg: true },
   });
 });
 

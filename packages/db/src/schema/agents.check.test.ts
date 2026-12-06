@@ -69,15 +69,12 @@ test("kind is persistent or ephemeral", async () => {
     code: "23514",
   });
 });
-test("only a persistent agent can manage the org", async () => {
+test("only a persistent agent can be a Chief of Staff", async () => {
   await sql`insert into principals (id, kind, handle, ref) values ('e3', 'agent', 'e3-abcd', substr(md5('e3'::text), 1, 8))`;
-  await expect(sql`insert into agents (id, display_name, started_credential_id, kind, reports_to, manage_org)
+  await expect(sql`insert into agents (id, display_name, started_credential_id, kind, reports_to, chief_of_staff)
                    values ('e3','E','c1','ephemeral','lead', true)`).rejects.toMatchObject({
     code: "23514",
   });
-  await sql`update agents set manage_org = true where id = 'lead'`;
-  const [l] = await sql`select manage_org from agents where id = 'lead'`;
-  expect(l?.manage_org).toBe(true);
 });
 test("a kind='message' row needs its recipients; other kinds don't", async () => {
   await expect(sql`insert into messages (id, kind, from_id, to_id, body)

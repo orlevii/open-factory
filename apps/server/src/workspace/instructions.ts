@@ -100,8 +100,6 @@ export interface InstructionsInput {
    * come from config and constants, so the file stays deterministic. A spawned agent has none.
    */
   scheduling: { zone: string; maxSchedules: number; minGapMinutes: number } | null;
-  /** A persistent agent with `manage_org` (I7 §10): it gets the "Managing the org" section. */
-  manageOrg: boolean;
   /** The agent that last wrote this agent's own description, or null when a human wrote it (I7 §10). */
   descriptionWrittenBy: Mentioned | null;
   /** The member-update debounce in seconds (the factory setting at this start, I9 §4.8). */
@@ -137,27 +135,6 @@ function orgSection(i: InstructionsInput): string[] {
   if (!peers.length && !reports.length && !humans.length) return [];
   const written = [...i.peers, ...i.reports].some((e) => e.writtenBy);
   return ["## Your org", ...(written ? [WRITTEN_INTRO] : []), ...peers, ...reports, ...humans];
-}
-
-function managingOrgSection(caps: HarnessCapabilities): string[] {
-  const idle = [
-    ...(caps.backgroundTasks || caps.monitors ? ["background tasks finished"] : []),
-    ...(caps.crons ? ["crons are stopped"] : []),
-  ];
-  return [
-    "## Managing the org",
-    "- A human gave you manage_org. With `mcp__factory__get_agent`, `create_agent`, `update_agent`, `write_agent_file`, `archive_agent`, `unarchive_agent`, `list_profiles`, `get_profile`, `list_library` and `list_org_resources` you can create persistent agents, set managers, edit their configuration, archive and unarchive.",
-    "- Every change is recorded and shown to the humans and to the affected agents' managers.",
-    "- An agent's configuration is its files: agent.yaml, settings.json, mcp.json and AGENTS.md (its role). `write_agent_file` replaces one file whole; `update_agent` changes only the display name, description and manager.",
-    "- In agent.yaml and profile.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent.",
-    "- You can add deny and ask rules but never remove them. The local runtime, image and permission mode, user accounts, secret values and manage_org itself are for humans, and an agent's runtime is fixed when it is created.",
-    "- Read before you write: `get_agent` returns each file's hash, which `write_agent_file` needs as base_hash.",
-    "- With `mcp__factory__create_profile`, `write_profile_file` and `delete_profile` you can create, edit and delete profiles; `get_profile` returns the hash `write_profile_file` needs. `create_profile` with from_agent saves an agent's config as a profile. `create_agent` needs a handle, a manager and a harness (claude; an agent's harness never changes), and `create_profile` a harness too; with profile it copies that profile into the new agent, so editing a profile changes no existing agent. A profile can't be deleted while an agent may spawn it.",
-    "- With `mcp__factory__list_kits`, `get_kit`, `create_kit`, `write_kit_file` and `delete_kit` you can list, create, edit and delete kits; `get_kit` returns the hash `write_kit_file` needs. Every agent carries the default kit first, then the kits listed under kits in its agent.yaml (or its profile's profile.yaml). In kit.yaml, `secrets` is an `ENV: key` map, and assigning a secret in a kit grants its value to every agent that carries the kit. A kit a local-runtime agent or profile carries is for humans; the default kit can't be deleted, and no kit can while an agent or profile carries it.",
-    `- Your own changes restart you when you're idle${idle.length ? ` (${idle.join("; ")})` : ""}, and you continue on your own.`,
-    "- Changes reach an agent when it restarts: when idle by default, now with `mcp__factory__restart_agent`.",
-    "",
-  ];
 }
 
 function restartingReportsSection(caps: HarnessCapabilities): string[] {
@@ -352,7 +329,6 @@ export function buildInstructions(
     ...schedulingSection(i.scheduling, h.caps),
     ...(i.spawning && !spawner ? spawningSection() : []),
     ...(i.kind === "persistent" && i.reports.length ? restartingReportsSection(h.caps) : []),
-    ...(i.manageOrg ? managingOrgSection(h.caps) : []),
     "## Your workspace",
     `- Your working directory is ${i.workdir}. It is yours; files you create there persist. ${NOTES_LINE}${h.workdirNote ? ` ${h.workdirNote}` : ""}`,
     ...(i.projects.length

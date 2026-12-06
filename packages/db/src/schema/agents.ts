@@ -79,13 +79,9 @@ export const agents = pgTable(
     /** Who ended it: the spawner or a human; null when the factory did (the idle TTL). */
     terminatedBy: text("terminated_by").references(() => principals.id),
     /**
-     * §5.1: the org manager (persistent only): sees and manages the whole org. Stays a DB column: it must never
-     * move into `agent.yaml`, since manage_org agents write config files (ADR 0025).
-     */
-    manageOrg: boolean("manage_org").notNull().default(false),
-    /**
      * The human's private Chief of Staff: one per owner (`reports_to`), always persistent. Its powers and its
-     * privacy come from `actsAsHuman` and `visibleAgents`, not from this flag alone.
+     * privacy come from `actsAsHuman` and `visibleAgents`, not from this flag alone. It must never move into
+     * `agent.yaml`, since a Chief of Staff writes config files (ADR 0025).
      */
     chiefOfStaff: boolean("chief_of_staff").notNull().default(false),
     /** §10: the agent that last wrote `description` (the manager who set it); null when nobody did. */
@@ -110,7 +106,6 @@ export const agents = pgTable(
       "agents_terminated_ephemeral",
       sql`${t.kind} = 'ephemeral' OR (${t.terminatedAt} IS NULL AND ${t.terminatedBy} IS NULL)`,
     ),
-    check("agents_manage_org_persistent", sql`NOT ${t.manageOrg} OR ${t.kind} = 'persistent'`),
     check(
       "agents_chief_of_staff_persistent",
       sql`NOT ${t.chiefOfStaff} OR ${t.kind} = 'persistent'`,

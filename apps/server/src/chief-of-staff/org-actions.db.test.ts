@@ -152,6 +152,10 @@ test("a Chief of Staff's create_agent stores one chat_action row with the turn i
     subject: await t.refOf("made-by-chief"),
     effect: null,
     detail: null,
+    change: null,
+    object: null,
+    target: null,
+    count: null,
     failed: false,
     reason: null,
     turnId,
@@ -176,6 +180,10 @@ test("a refused create stores a failed row with the refusal sentence", async () 
       subject: "plain-dev",
       effect: null,
       detail: null,
+      change: null,
+      object: null,
+      target: null,
+      count: null,
       failed: true,
       reason: "handle: Handle taken.",
       turnId,
@@ -519,29 +527,48 @@ const subjectOf = async (s: string) => (s.startsWith("<ref:") ? t.refOf(s.slice(
 
 test.each([
   // An ApiError of any kind: in use, stale, a manager archived, not found, invalid settings.
-  ["delete_project", { name: "held-site" }, "project_deleted", "held-site"],
-  ["delete_project", { name: "ghost-site" }, "project_deleted", "ghost-site"],
-  ["update_skill_source", { id: randomUUID() }, "source_updated", ""],
-  ["unarchive_agent", { target: "orphan" }, "agent_unarchived", "<ref:orphan>"],
-  ["update_agent", { target: "@ghost-agent", display_name: "G" }, "agent_updated", ""],
-  ["rename_secret", { key: "no-such-key", display_name: "X" }, "secret_renamed", ""],
-  ["update_factory_settings", { patch: { warmWindowMinutes: -5 } }, "settings_changed", "factory"],
+  ["delete_project", { name: "held-site" }, "project_deleted", "held-site", null],
+  ["delete_project", { name: "ghost-site" }, "project_deleted", "ghost-site", null],
+  ["update_skill_source", { id: randomUUID() }, "source_updated", "", null],
+  ["unarchive_agent", { target: "orphan" }, "agent_unarchived", "<ref:orphan>", null],
+  ["update_agent", { target: "@ghost-agent", display_name: "G" }, "agent_updated", "", null],
+  ["rename_secret", { key: "no-such-key", display_name: "X" }, "secret_renamed", "", null],
+  [
+    "update_factory_settings",
+    { patch: { warmWindowMinutes: -5 } },
+    "settings_changed",
+    "factory",
+    null,
+  ],
   // The task and schedule tools' own refusals, and restart_agent's.
-  ["update_task", { id: "T-999", status: "done" }, "task_status", "T-999"],
-  ["update_task", { id: "T-999", assignee: "@plain-dev" }, "task_assigned", "T-999"],
-  ["create_task", { title: "x", assignee: "@nobody-here" }, "task_created", ""],
-  ["cancel_schedule", { id: "S-999" }, "schedule_cancelled", "S-999"],
+  ["update_task", { id: "T-999", status: "done" }, "task_status", "T-999", "done"],
+  [
+    "update_task",
+    { id: "T-999", assignee: "@plain-dev" },
+    "task_assigned",
+    "T-999",
+    "<ref:plain-dev>",
+  ],
+  ["create_task", { title: "x", assignee: "@nobody-here" }, "task_created", "", null],
+  ["cancel_schedule", { id: "S-999" }, "schedule_cancelled", "S-999", null],
   [
     "schedule_message",
     { to: "@nobody-here", at: "2999-01-01T00:00:00Z", body: "b" },
     "schedule_created",
     "",
+    null,
   ],
-  ["restart_agent", { target: "or-chief-of-staff" }, "agent_restarted", "<ref:or-chief-of-staff>"],
-  ["restart_agent", { target: "@ghost-agent" }, "agent_restarted", ""],
+  [
+    "restart_agent",
+    { target: "or-chief-of-staff" },
+    "agent_restarted",
+    "<ref:or-chief-of-staff>",
+    null,
+  ],
+  ["restart_agent", { target: "@ghost-agent" }, "agent_restarted", "", null],
 ])(
-  "a refused %s with %j stores one failed %s row with the tool's sentence",
-  async (tool, args, verb, want) => {
+  "a refused %s with %j stores one failed %s row with the tool's sentence and the name it targeted",
+  async (tool, args, verb, want, detail) => {
     let text = "";
     const rows = await added(async () => {
       const r = await call("chief", tool, args);
@@ -549,7 +576,14 @@ test.each([
       text = r.text;
     });
     expect(rows.map((r) => r.action)).toMatchObject([
-      { verb, subject: await subjectOf(want), detail: null, failed: true, reason: text },
+      {
+        verb,
+        subject: await subjectOf(want),
+        // The second name it would have had, when the call named one that resolves ("Couldn't assign T-999 to @x").
+        detail: detail === null ? null : await subjectOf(detail),
+        failed: true,
+        reason: text,
+      },
     ]);
   },
 );

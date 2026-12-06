@@ -242,7 +242,7 @@ export class ConfigChanges {
         const changes = now
           ? sensitiveChanges(CREATED_FROM, now).filter((c) => c.verb !== "credential_assigned")
           : [];
-        rows = this.agentRows(plain, agent.handle, changes, await this.namesOf(changes));
+        rows = this.agentRows(plain, agent, changes, await this.namesOf(changes));
       } catch (err) {
         this.d.log.error({ ...errorClass(err), verb: plain.verb }, "describing a create failed");
       }
@@ -262,20 +262,29 @@ export class ConfigChanges {
     });
   }
 
-  /** An agent's sensitive changes as rows: each takes the change's verb, sentence and Review section, and names it. */
+  /**
+   * An agent's sensitive changes as rows: each takes the change's verb, sentence and Review section, and its parts
+   * (the name it quotes, the agent as its target).
+   */
   private agentRows(
     plain: OrgAction,
-    handle: string,
+    agent: Pick<AgentRecord, "ref" | "handle">,
     changes: SensitiveChange[],
     names: ReadonlyMap<string, string>,
   ): OrgAction[] {
     return changes.map((c) => {
-      const e = sensitiveEffect(c, `@${handle}`, names);
+      const e = sensitiveEffect(c, `@${agent.handle}`, names);
       return {
         ...plain,
         verb: e.verb,
         effect: e.effect,
         ...(e.detail ? { detail: e.detail } : {}),
+        parts: {
+          change: e.verb,
+          object: e.object,
+          target: { kind: "agent", ref: agent.ref },
+          count: null,
+        },
       };
     });
   }
@@ -300,9 +309,7 @@ export class ConfigChanges {
       rows =
         plain.verb === "kit_updated"
           ? await this.kitRows(actor, plain, per, names)
-          : per.flatMap(({ agent, changes }) =>
-              this.agentRows(plain, agent.handle, changes, names),
-            );
+          : per.flatMap(({ agent, changes }) => this.agentRows(plain, agent, changes, names));
     } catch (err) {
       this.d.log.error(
         { ...errorClass(err), verb: plain.verb },
@@ -314,8 +321,9 @@ export class ConfigChanges {
 
   /**
    * A kit write's rows: one per sensitive change, whatever number of carriers it reached (vis §8). Only the carriers
-   * the actor's owner can see are counted and named: one is named ("to @dev", its ref in `carrierRef`), several are
-   * counted ("to 12 agents"). A change that reached only carriers hidden from the owner makes no row.
+   * the actor's owner can see are counted and named: one is named ("to @dev", its ref in `carrierRef` and the
+   * target), several by the kit and their count ("to kit ops (12 agents)", the kit the target). A change that reached
+   * only carriers hidden from the owner makes no row.
    */
   private async kitRows(
     actor: Actor & { kind: "agent" },
@@ -348,7 +356,7 @@ export class ConfigChanges {
       const [one] = carriers.length === 1 ? carriers : [];
       const e = sensitiveEffect(
         change,
-        one ? `@${one.handle}` : `${carriers.length} agents`,
+        one ? `@${one.handle}` : `kit ${plain.subject} (${carriers.length} agents)`,
         names,
       );
       return {
@@ -356,6 +364,12 @@ export class ConfigChanges {
         effect: e.effect,
         ...(e.detail ? { detail: e.detail } : {}),
         ...(one ? { carrierRef: one.ref } : {}),
+        parts: {
+          change: e.verb,
+          object: e.object,
+          target: one ? { kind: "agent", ref: one.ref } : { kind: "kit", name: plain.subject },
+          count: one ? null : carriers.length,
+        },
       };
     });
   }

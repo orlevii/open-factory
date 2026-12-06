@@ -83,8 +83,12 @@ test("a secret added to the default kit stores one row for every visible carrier
       verb: "kit_updated",
       subjectKind: "kit",
       subject: "default",
-      effect: "Granted GitHub token to 12 agents",
+      effect: "Granted GitHub token to kit default (12 agents)",
       detail: "secrets",
+      change: "secret_granted",
+      object: "GitHub token",
+      target: { kind: "kit", name: "default" },
+      count: 12,
     }),
   ]);
   expect(rows[0]?.carrierRef ?? null).toBeNull();
@@ -107,6 +111,10 @@ test("a kit with one visible carrier names it and links it; another human's Chie
       effect: "Granted npm token to @solo-dev",
       detail: "secrets",
       carrierRef: await t.refOf(solo.handle),
+      change: "secret_granted",
+      object: "npm token",
+      target: { kind: "agent", ref: await t.refOf(solo.handle) },
+      count: null,
     }),
   ]);
   noHiddenHandle(rows);

@@ -1,6 +1,5 @@
 import { type Db, schema } from "@open-factory/db";
 import {
-  type ActionVerb,
   type Actor,
   type Capabilities,
   type ConfigDoc,
@@ -82,50 +81,62 @@ export const secretChanges = (before: ConfigSide, after: ConfigSide): SensitiveC
     (c) => c.verb === "secret_granted" || c.verb === "secret_revoked",
   );
 
-/** Where each change's Review opens; none for Browser turned off, which only tightens. */
+/**
+ * Where each change's Review opens: only a change that loosens or grants has one. Browser turned off and a secret
+ * revoked only narrow what an agent may do, so there is nothing to review.
+ */
 const SECTION: Record<SensitiveChange["verb"], ReviewSection | null> = {
   browser_on: "browser",
   browser_off: null,
   unsandboxed: "runtime",
   secret_granted: "secrets",
-  secret_revoked: "secrets",
+  secret_revoked: null,
   credential_assigned: "credential",
   permissions_loosened: "permissions",
 };
 
 /**
- * A sensitive change as a row's sentence and Review section (null for one with nothing to review). `agent` is `@handle`; a secret is named by its display
- * name (`names`, by key; the key itself when it has no row). Names only, never a value.
+ * A sensitive change as a row's sentence, Review section (null for one with nothing to review) and the name it quotes
+ * (`object`: a secret's display name or a credential's name, else null). `to` is whom it reached as the sentence names
+ * it (`@handle`, or "kit ops (12 agents)"); a secret is named by its display name (`names`, by key; the key itself
+ * when it has no row). Names only, never a value.
  */
 export function sensitiveEffect(
   c: SensitiveChange,
-  agent: string,
+  to: string,
   names: ReadonlyMap<string, string>,
-): { verb: ActionVerb; effect: string; detail: ReviewSection | null } {
+): {
+  verb: SensitiveChange["verb"];
+  effect: string;
+  detail: ReviewSection | null;
+  object: string | null;
+} {
   const detail = SECTION[c.verb];
+  const plain = (effect: string) => ({ verb: c.verb, effect, detail, object: null });
   switch (c.verb) {
     case "browser_on":
-      return { verb: c.verb, effect: `Turned on Browser for ${agent}`, detail };
+      return plain(`Turned on Browser for ${to}`);
     case "browser_off":
-      return { verb: c.verb, effect: `Turned off Browser for ${agent}`, detail };
+      return plain(`Turned off Browser for ${to}`);
     case "unsandboxed":
-      return { verb: c.verb, effect: `Unsandboxed ${agent}`, detail };
-    case "secret_granted":
-      return {
-        verb: c.verb,
-        effect: `Granted ${names.get(c.secret) ?? c.secret} to ${agent}`,
-        detail,
-      };
-    case "secret_revoked":
-      return {
-        verb: c.verb,
-        effect: `Revoked ${names.get(c.secret) ?? c.secret} from ${agent}`,
-        detail,
-      };
+      return plain(`Unsandboxed ${to}`);
+    case "secret_granted": {
+      const object = names.get(c.secret) ?? c.secret;
+      return { verb: c.verb, effect: `Granted ${object} to ${to}`, detail, object };
+    }
+    case "secret_revoked": {
+      const object = names.get(c.secret) ?? c.secret;
+      return { verb: c.verb, effect: `Revoked ${object} from ${to}`, detail, object };
+    }
     case "credential_assigned":
-      return { verb: c.verb, effect: `Gave ${agent} the ${c.credential} credential`, detail };
+      return {
+        verb: c.verb,
+        effect: `Gave ${to} the ${c.credential} credential`,
+        detail,
+        object: c.credential,
+      };
     case "permissions_loosened":
-      return { verb: c.verb, effect: `Loosened permissions for ${agent}`, detail };
+      return plain(`Loosened permissions for ${to}`);
   }
 }
 

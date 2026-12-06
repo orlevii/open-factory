@@ -85,6 +85,16 @@ test("org_action frames parse for every action verb with its subject kind and re
     const frame = { type: "org_action", action, subjectKind: "agent", by: "@hr", subject: "dev" };
     expect(serverMessageSchema.parse(frame)).toEqual(frame);
   }
+  // A second name a toast reads ("moved T-12 to Done") is kept.
+  const moved = {
+    type: "org_action",
+    action: "task_status",
+    subjectKind: "task",
+    by: "@hr",
+    subject: "T-12",
+    detail: "done",
+  };
+  expect(serverMessageSchema.parse(moved)).toEqual(moved);
   expect(
     serverMessageSchema.safeParse({
       type: "org_action",

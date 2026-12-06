@@ -145,6 +145,8 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
    * task's key: `subjectKind` says which). A plain agent's frame goes to everyone for `agent_created`,
    * `agent_archived`, `agent_unarchived` and `profile_created` only. A Chief of Staff's goes to its owner for every
    * verb, and to everyone else for those four only, unless its subject is a Chief of Staff (itself included).
+   * `detail` is the action's second name when it has one (`ChatAction.detail`: a task's new status, an assignee's or a
+   * schedule's target's ref), so a toast can say "moved T-12 to Done"; absent otherwise. Never a value.
    */
   z.object({
     type: z.literal("org_action"),
@@ -152,6 +154,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     subjectKind: z.enum(ACTION_SUBJECT_KINDS),
     by: z.string(),
     subject: z.string(),
+    detail: z.string().optional(),
   }),
 ]);
 export type ServerMessage = z.infer<typeof serverMessageSchema>;

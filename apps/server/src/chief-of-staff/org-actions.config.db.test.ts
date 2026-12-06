@@ -112,6 +112,7 @@ test.each([
     write: (h: string) => writeYaml(h, { browser: { enabled: true } }),
     verb: "browser_on",
     effect: "Turned on Browser for @b-on",
+    object: null,
     detail: "browser",
   },
   {
@@ -122,6 +123,7 @@ test.each([
     write: (h: string) => writeYaml(h, {}),
     verb: "browser_off",
     effect: "Turned off Browser for @b-off",
+    object: null,
     detail: null,
   },
   {
@@ -131,6 +133,7 @@ test.each([
     write: (h: string) => writeYaml(h, { runtime: "local" }),
     verb: "unsandboxed",
     effect: "Unsandboxed @unboxed",
+    object: null,
     detail: "runtime",
   },
   {
@@ -140,6 +143,7 @@ test.each([
     write: (h: string) => writeYaml(h, GRANT),
     verb: "secret_granted",
     effect: "Granted GitHub token to @granted",
+    object: "GitHub token",
     detail: "secrets",
   },
   {
@@ -147,9 +151,11 @@ test.each([
     handle: "revoked",
     seed: GRANT,
     write: (h: string) => writeYaml(h, {}),
+    // It narrows, so it has nothing to review.
     verb: "secret_revoked",
     effect: "Revoked GitHub token from @revoked",
-    detail: "secrets",
+    object: "GitHub token",
+    detail: null,
   },
   {
     change: "a credential given",
@@ -158,6 +164,7 @@ test.each([
     write: (h: string) => writeYaml(h, { credential: "work-claude" }),
     verb: "credential_assigned",
     effect: "Gave @recred the work-claude credential",
+    object: "work-claude",
     detail: "credential",
   },
   {
@@ -167,10 +174,11 @@ test.each([
     write: (h: string) => writeYaml(h, { permission_mode: "bypass" }),
     verb: "permissions_loosened",
     effect: "Loosened permissions for @bypass",
+    object: null,
     detail: "permissions",
   },
 ])(
-  "a Chief of Staff's write with $change stores $verb with its effect and Review target",
+  "a Chief of Staff's write with $change stores $verb with its effect, its parts and its Review target (none when it narrows)",
   async (c) => {
     const ref = await seed(c.handle, c.seed);
     const rows = await added(() => c.write(c.handle));
@@ -181,6 +189,10 @@ test.each([
         subject: ref,
         effect: c.effect,
         detail: c.detail,
+        change: c.verb,
+        object: c.object,
+        target: { kind: "agent", ref },
+        count: null,
         failed: false,
       }),
     ]);
@@ -364,7 +376,11 @@ test("a kit write that grants a secret to two carriers stores one kit_updated ro
     expect(r.err, r.text).toBe(false);
   });
   expect(rows.map((r) => [r.verb, r.subjectKind, r.subject, r.effect, r.detail])).toEqual([
-    ["kit_updated", "kit", "gh", "Granted GitHub token to 2 agents", "secrets"],
+    ["kit_updated", "kit", "gh", "Granted GitHub token to kit gh (2 agents)", "secrets"],
+  ]);
+  // Its parts: the change, the secret it names, the kit as whom it reached, and how many carriers.
+  expect(rows.map((r) => [r.change, r.object, r.target, r.count])).toEqual([
+    ["secret_granted", "GitHub token", { kind: "kit", name: "gh" }, 2],
   ]);
   expect(rows[0]?.carrierRef ?? null).toBeNull();
 });
@@ -510,6 +526,7 @@ test.each([
     args: { profile: "browsing" },
     verb: "browser_on",
     effect: "Turned on Browser for @made-browser",
+    object: null,
     detail: "browser",
   },
   {
@@ -519,6 +536,7 @@ test.each([
     args: { runtime: "local" },
     verb: "unsandboxed",
     effect: "Unsandboxed @made-local",
+    object: null,
     detail: "runtime",
   },
   {
@@ -539,6 +557,7 @@ test.each([
     args: { kits: ["made-gh"] },
     verb: "secret_granted",
     effect: "Granted GitHub token to @made-kitted",
+    object: "GitHub token",
     detail: "secrets",
   },
   {
@@ -548,6 +567,7 @@ test.each([
     args: { profile: "bypassing" },
     verb: "permissions_loosened",
     effect: "Loosened permissions for @made-bypass",
+    object: null,
     detail: "permissions",
   },
 ])(
@@ -564,6 +584,10 @@ test.each([
         subject: ref,
         effect: c.effect,
         detail: c.detail,
+        change: c.verb,
+        object: c.object,
+        target: { kind: "agent", ref },
+        count: null,
         failed: false,
       }),
     ]);

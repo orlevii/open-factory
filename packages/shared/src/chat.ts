@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ACTION_SUBJECT_KINDS, ACTION_VERBS } from "./chat-actions.ts";
+import { ACTION_SUBJECT_KINDS, ACTION_VERBS, actionPartsSchema } from "./chat-actions.ts";
 import { messageAttachmentSchema } from "./messaging.ts";
 
 /** I1 §6.3: the entries of one human's chat thread with one agent. */
@@ -34,9 +34,9 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
    * Spec §6.2: one org write of a Chief of Staff, in its owner's chat (a `chat_action` row). It sits after the next
    * message the Chief of Staff sent in the same turn, or at the turn's end when none followed. `subjectExists` is
    * false when the subject is gone or never existed (a failed create), so the web shows it as plain text. `detail`
-   * and `carrierRef` are `ChatAction`'s.
+   * and `carrierRef` are `ChatAction`'s, as are a sensitive row's parts (`change`, `object`, `target`, `count`).
    */
-  z.object({
+  actionPartsSchema.extend({
     kind: z.literal("action"),
     id: z.string(),
     turnId: z.string().nullable(),

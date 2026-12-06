@@ -114,7 +114,15 @@ test("the owner's socket gets every verb; another human's gets agent_created but
       subject: created,
     },
     { type: "org_action", action: "task_created", subjectKind: "task", by: chiefRef, subject: key },
-    { type: "org_action", action: "task_status", subjectKind: "task", by: chiefRef, subject: key },
+    // Its new status, so the toast can say where it moved.
+    {
+      type: "org_action",
+      action: "task_status",
+      subjectKind: "task",
+      by: chiefRef,
+      subject: key,
+      detail: "in_progress",
+    },
     {
       type: "org_action",
       action: "settings_changed",

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { type Db, schema } from "@open-factory/db";
 import {
+  type ActionParts,
   type ActionSubjectKind,
   type ActionVerb,
   type Actor,
@@ -13,12 +14,13 @@ import {
   parseKey,
   parseTaskKey,
   stripUnsafeText,
+  TASK_STATUSES,
   taskKey,
 } from "@open-factory/shared";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { EventBus } from "../agents/event-bus.ts";
-import { resolveAgentArg } from "../principals/principal-args.ts";
+import { resolveAgentArg, resolveArg } from "../principals/principal-args.ts";
 import { actorViewer, viewerOfAgent } from "../principals/viewer.ts";
 
 /** One org write, as a service reports it: what was done to what. Names and references only, never a value. */
@@ -32,6 +34,8 @@ export type OrgAction = {
   detail?: string;
   /** A kit row's one visible carrier's ref (`ChatAction.carrierRef`). */
   carrierRef?: string;
+  /** A sensitive row's parts (`ChatAction`'s `change`, `object`, `target`, `count`), so a client renders it from them. */
+  parts?: ActionParts;
   /** A refused write: `reason` is the refusal sentence. */
   failed?: boolean;
   reason?: string;
@@ -218,6 +222,14 @@ export class OrgActions {
       ...given,
       subject: stripUnsafeText(given.subject),
       ...(given.effect !== undefined ? { effect: stripUnsafeText(given.effect) } : {}),
+      ...(given.parts
+        ? {
+            parts: {
+              ...given.parts,
+              object: given.parts.object === null ? null : stripUnsafeText(given.parts.object),
+            },
+          }
+        : {}),
     };
     let chief: Chief | undefined;
     try {
@@ -249,6 +261,8 @@ export class OrgActions {
           subjectKind: action.subjectKind,
           by: ref,
           subject: action.subject,
+          // A task's status or an assignee's or target's ref, so a toast can name it; a Review key is no name.
+          ...(action.detail && !action.effect ? { detail: action.detail } : {}),
         }) as const;
       if (!chief) {
         if ("ref" in actor && BROADCAST.has(action.verb)) this.d.bus.publishAll(frame(actor.ref));
@@ -291,20 +305,46 @@ export class OrgActions {
       if (!(await this.chiefOf(actor))) return;
       const subject = await this.refusedSubject(actor, t.form, a, t.arg);
       // One row per attempted change, in the order a success emits them (`TOOL_ACTIONS.update_task`).
-      for (const v of verbs)
+      for (const v of verbs) {
+        const detail = await this.refusedDetail(actor, v, a);
         await this.emit(actor, {
           verb: v,
           subjectKind: t.subjectKind,
           subject,
+          ...(detail ? { detail } : {}),
           failed: true,
           reason: storedReason(reason),
         });
+      }
     } catch (err) {
       this.d.log.error(
         { ...errorClass(err), verb, agent: actor.id },
         "Recording a Chief of Staff's action failed",
       );
     }
+  }
+
+  /**
+   * The second name a refused change's sentence takes ("Couldn't assign T-12 to @dev"), resolved like its subject:
+   * the assignee's or the schedule's target's ref as the actor sees it, or a valid status; else undefined.
+   */
+  private async refusedDetail(
+    actor: AgentActionActor,
+    verb: ActionVerb,
+    args: Record<string, unknown>,
+  ): Promise<string | undefined> {
+    const arg =
+      verb === "task_assigned" ? args.assignee : verb === "schedule_created" ? args.to : undefined;
+    if (verb === "task_status")
+      return typeof args.status === "string" &&
+        (TASK_STATUSES as readonly string[]).includes(args.status)
+        ? args.status
+        : undefined;
+    const raw = typeof arg === "string" ? arg.trim() : "";
+    if (raw === "" || raw.length > 200) return undefined;
+    const viewer = "ref" in actor ? actorViewer(actor) : await viewerOfAgent(this.d.db, actor.id);
+    const r = await resolveArg(this.d.db, raw, viewer);
+    return r.kind === "principal" ? r.p.ref : undefined;
   }
 
   /** The subject a refused argument is stored as (`SubjectForm`): never the raw text unless it is an identifier. */
@@ -410,6 +450,10 @@ export class OrgActions {
       effect: action.effect ?? null,
       detail: action.detail ?? null,
       ...(action.carrierRef ? { carrierRef: action.carrierRef } : {}),
+      change: action.parts?.change ?? null,
+      object: action.parts?.object ?? null,
+      target: action.parts?.target ?? null,
+      count: action.parts?.count ?? null,
       failed: action.failed ?? false,
       reason: action.reason ?? null,
       turnId: turn?.id ?? null,

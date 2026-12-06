@@ -379,6 +379,17 @@ test("create_agent's description names acknowledged_risk and the ask-first rule,
   expect(d).not.toContain("write_agent_file");
 });
 
+test("write_agent_file and write_profile_file say a runtime never changes, and offer no runtime change", async () => {
+  const tools = (await mcpCall(url, tok["chief-ok"] as string, "tools/list", {})).json.result
+    .tools as { name: string; description: string }[];
+  for (const n of ["write_agent_file", "write_profile_file"]) {
+    const d = tools.find((x) => x.name === n)?.description ?? "";
+    expect(d, n).toContain("never changes after create");
+    expect(d, n).not.toContain("change the runtime (local");
+    expect(d, n).not.toContain("set the runtime (local");
+  }
+});
+
 test("update_agent given a handle can't rename the agent", async () => {
   const before = (await row("dev-1")).handle;
   await call("hr-bot", "update_agent", { target: "dev-1", handle: "renamed" }).catch(() => {});

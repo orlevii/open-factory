@@ -641,7 +641,8 @@ const CHIEF_LOCKED_FILES = ["settings.json", "codex.toml", "mcp.json", "AGENTS.m
 /**
  * A Chief of Staff's config locks, whoever the actor is. Refuses a changed locked file or `agent.yaml` key with
  * "A Chief of Staff's <file or key> is built in." Allowed: the unlocked keys, a `secrets` grant from the form path
- * (`formGrant`), and `runtime` local to docker when the actor is the owner (`ownerMoves`).
+ * (`formGrant`), `runtime` local to docker when the actor is the owner (`ownerMoves`), and a repair of a config that
+ * doesn't parse by the owner.
  */
 function assertChiefUnlocked(
   current: AgentConfigFiles,
@@ -654,6 +655,9 @@ function assertChiefUnlocked(
     const c = changes[f];
     if (c && c.content !== current[f].content) throw builtIn(f);
   }
+  // Files that don't parse leave nothing to diff against, so every key would read as changed; the owner (not the
+  // Chief itself, which never gets here, nor another human) may repair them, and the result still parsed.
+  if (!before && o.ownerMoves) return;
   const was = before?.yaml ?? {};
   const now = after.yaml;
   for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {

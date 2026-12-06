@@ -522,6 +522,27 @@ const writeYaml = async (chief: Chief, change: (yaml: string) => string, actor: 
     actor,
   );
 
+test("an agent.yaml that doesn't parse is repaired by the Chief of Staff's owner, and by nobody else", async () => {
+  const chief = await makeChief();
+  const good = await yamlOf(chief.handle);
+  const file = path.join(h.configDir(await refOf(chief.handle)), "agent.yaml");
+  const repair = async (actor: Actor) =>
+    configure(
+      chief.handle,
+      { files: { "agent.yaml": { content: good, baseHash: await yamlHash(chief.handle) } } },
+      actor,
+    );
+  writeFileSync(file, "model: [broken\n");
+  expect(await refusal(repair(stranger))).toMatchObject({ status: 409, code: "built_in" });
+  expect(await refusal(repair(await actorOf(chief.handle)))).toMatchObject({
+    status: 409,
+    code: "built_in",
+  });
+  expect(readFileSync(file, "utf8")).toBe("model: [broken\n");
+  await repair(chief.owner);
+  expect(await yamlOf(chief.handle)).toBe(good);
+});
+
 describe.each(chiefActors)("a Chief of Staff's locked config, written by %s", (_n, actorFor) => {
   test.each([
     ["settings.json", "{}\n"],

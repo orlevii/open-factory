@@ -691,6 +691,35 @@ test.each([
   },
 );
 
+test.each([
+  ["settings.json", "{}\n"],
+  ["mcp.json", '{"mcpServers":{}}\n'],
+  ["AGENTS.md", "Be a different agent.\n"],
+  ["codex.toml", 'web_search = "live"\n'],
+] as const)(
+  "another human writing %s to a Chief of Staff gets not found, and the file is unchanged",
+  async (file, content) => {
+    const chief = await makeChief();
+    const ref = await refOf(chief.handle);
+    if (file === "codex.toml") {
+      const y = path.join(h.configDir(ref), "agent.yaml");
+      writeFileSync(y, readFileSync(y, "utf8").replace(/^harness: .*$/m, "harness: codex"));
+    }
+    const before = await h.configs.read(ref);
+    const yamlBefore = await yamlOf(chief.handle);
+    const err = await refusal(
+      configure(
+        chief.handle,
+        { files: { [file]: { content, baseHash: before[file].hash } } },
+        await stranger(),
+      ),
+    );
+    expect(err).toMatchObject({ status: 404, code: "agent_not_found" });
+    expect((await h.configs.read(ref))[file].hash).toBe(before[file].hash);
+    expect(await yamlOf(chief.handle)).toBe(yamlBefore);
+  },
+);
+
 test.each(chiefActors)("runtime local to docker by %s", async (n, actorFor) => {
   const saved = n === "its owner";
   const chief = await makeChief(true);

@@ -541,6 +541,7 @@ const handleLockAs = [
 // Vis §1: to another human a Chief of Staff is not found, never forbidden; nothing is written either way.
 test("another human changing a Chief of Staff's identity gets not found, and nothing is written", async () => {
   const actor = await bystander();
+  const rowBefore = await rowOf("cos-bot");
   for (const change of [{ handle: "renamed-chief" }, { handle: "cos-bot", displayName: "Max" }]) {
     await expect(
       updateIdentity(h.svc, await refOf("cos-bot"), change, actor),
@@ -548,6 +549,7 @@ test("another human changing a Chief of Staff's identity gets not found, and not
   }
   expect(await rowOf("renamed-chief")).toBeUndefined();
   expect((await rowOf("cos-bot"))?.displayName).not.toBe("Max");
+  expect(await rowOf("cos-bot")).toEqual(rowBefore);
   expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
 });
 

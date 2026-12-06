@@ -37,3 +37,15 @@ test("a disabled user still counts for a collision", async () => {
   await t.db.update(schema.users).set({ disabledAt: new Date() }).where(eq(schema.users.id, b.id));
   expect(await ownerLabel(t.db, a.id)).toBe("Kim L.'s Chief of Staff");
 });
+
+test.each([
+  ["a mention", "<@k7x2m9qd|cto> Levi", "@k7x2m9qd|cto's Chief of Staff"],
+  ["quotes and brackets", 'Ev"il> x', "Evil's Chief of Staff"],
+  ["accents, apostrophes and hyphens", "Zoë O'Neil-Smith", "Zoë's Chief of Staff"],
+])("a name with %s never leaves mention syntax in the label", async (_n, name, want) => {
+  const slug = `lbl-${Math.random().toString(36).slice(2, 8)}`;
+  const u = await seedTestUser(t.db, slug, `u-${slug}`, name);
+  const label = await ownerLabel(t.db, u.id);
+  expect(label).toBe(want);
+  expect(label).not.toMatch(/[<>"]/);
+});

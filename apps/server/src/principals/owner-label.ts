@@ -1,7 +1,11 @@
 import { schema } from "@open-factory/db";
 import type { Tx } from "./principal-store.ts";
 
-const parts = (name: string) => {
+/** A name is free text: drop the characters that could open a mention or break out of an envelope attribute. */
+const safe = (name: string) => name.replace(/[<>"]/g, "");
+
+const parts = (rawName: string) => {
+  const name = safe(rawName);
   const [first = "", ...rest] = name.trim().split(/\s+/);
   const last = rest.at(-1);
   return { first, initial: last ? last.charAt(0).toLowerCase() : null, full: name.trim() };

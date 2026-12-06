@@ -219,7 +219,7 @@ export class AgentRuntimes {
    * A user was disabled or enabled: their Chiefs of Staff act for them, so a disabled owner's stops (nothing starts
    * while the flag is set; its queue is kept) and an enabled owner's may start again on the next wake.
    */
-  async ownerDisabledChanged(userId: string, disabled: boolean): Promise<void> {
+  async ownerDisabledChanged(userId: string, _disabled: boolean): Promise<void> {
     // The commit is done: nothing here may fail the disable/enable (the flag already holds it), so each step is
     // logged on failure and the rest carries on.
     const ids = await this.d.store.chiefIdsOf(userId).catch((err) => {
@@ -230,8 +230,11 @@ export class AgentRuntimes {
       try {
         const rt = await this.load(id);
         if (!rt) continue;
-        rt.setOwnerDisabled(disabled);
-        if (disabled) await rt.stop();
+        // The DB is the truth, not the argument: a disable and an enable can race, and the later hook to run may
+        // carry the older state.
+        const now = await this.d.store.chiefOwnerDisabled(id);
+        rt.setOwnerDisabled(now);
+        if (now) await rt.stop();
       } catch (err) {
         this.d.log.error(
           { err, agent: id },

@@ -277,3 +277,26 @@ test("refOf follows a runtime that was unknown at load once a Docker config sets
   await w.send(id, "hi");
   await vi.waitFor(() => expect(w.pulled).toEqual(["img:fixed"]));
 });
+
+test("a stale owner-disabled hook never overrides the owner's real state (enable and disable racing)", async () => {
+  const w = world();
+  const id = await agent();
+  await h.t.sql`update agents set chief_of_staff = true where id = ${id}`;
+  const [owner] = await h.t.sql<
+    { reports_to: string }[]
+  >`select reports_to from agents where id = ${id}`;
+  const ownerId = owner?.reports_to ?? "";
+  // The owner was disabled, then enabled; the disable's hook runs last and still says "disabled".
+  await h.t.sql`update users set disabled_at = now() where id = ${ownerId}`;
+  await h.t.sql`update users set disabled_at = null where id = ${ownerId}`;
+  await w.runtimes.ownerDisabledChanged(ownerId, true);
+  await w.send(id, "hi");
+  expect(w.driver.starts).toHaveLength(1);
+  await (await w.runtimes.get(id))?.stop();
+  // Then disabled for real; the enable's hook runs last and still says "enabled".
+  await h.t.sql`update users set disabled_at = now() where id = ${ownerId}`;
+  await w.runtimes.ownerDisabledChanged(ownerId, false);
+  await w.send(id, "again");
+  expect(w.driver.starts).toHaveLength(1);
+  await h.t.sql`update users set disabled_at = null where id = ${ownerId}`;
+});

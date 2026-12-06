@@ -193,7 +193,11 @@ const frame = (
   by = CHIEF,
 ) => ({ type: "org_action", action, subjectKind, by, subject }) as const;
 const chiefToasts = (
-  o: { turn?: () => string | null; chatOpen?: boolean | (() => boolean) } = {},
+  o: {
+    turn?: () => string | null;
+    chatOpen?: boolean | (() => boolean);
+    displayName?: string;
+  } = {},
 ) =>
   createOrgToasts({
     notify,
@@ -201,7 +205,10 @@ const chiefToasts = (
     handleOf: (ref) => HANDLES[ref],
     ownChief: (ref): OwnChief | undefined =>
       ref === CHIEF
-        ? { displayName: "Chief of Staff", turnKey: o.turn ? o.turn() : "turn-1" }
+        ? {
+            displayName: o.displayName ?? "Chief of Staff",
+            turnKey: o.turn ? o.turn() : "turn-1",
+          }
         : undefined,
     ownerLabelOf: (ref) => (ref === OTHERS_CHIEF ? "Or's Chief of Staff" : undefined),
     chatOpen: (ref) =>
@@ -412,6 +419,19 @@ test.each([
   expect(text).not.toContain("\u202E");
   expect(text).toContain("⟨U+202E⟩");
 });
+
+// The Chief's own display name is text its owner set: a bidi control can't reorder the toast either.
+test.each([1, 2])(
+  "a display name's bidi control shows as a token in a toast of %i change(s)",
+  (n) => {
+    const t = chiefToasts({ displayName: "Chief\u202E of Staff" });
+    for (let i = 0; i < n; i++) t.onOrgAction(frame("secret_renamed", `s${i}`, "secret"));
+    vi.advanceTimersByTime(2000);
+    const text = calls()[0].text as string;
+    expect(text).not.toContain("\u202E");
+    expect(text).toContain("Chief⟨U+202E⟩ of Staff");
+  },
+);
 
 test("another human's toast reads 'Or's Chief of Staff created @x' and opens @x", () => {
   const t = chiefToasts();

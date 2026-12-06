@@ -49,7 +49,7 @@ const secretDisplayNameText = z.string().trim().min(1).max(80);
 /** A display name a principal sets: no control or bidi character, since it is quoted in sentences others read. */
 export const secretDisplayNameSchema = secretDisplayNameText.refine(
   (s) => !hasUnsafeText(s),
-  "Use letters, digits, spaces and punctuation only.",
+  "A secret's name can't contain control or text-direction characters.",
 );
 const secretValueSchema = z
   .string()

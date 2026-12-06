@@ -56,8 +56,9 @@ function inheritedPart(s: Compared, withCredential = true): ConfigDoc {
 }
 
 /**
- * What a create is judged against (spec §6.2): no config at all, so the new agent's Browser, local runtime, granted
- * secrets and anything its harness's policy calls looser than its default are each a sensitive effect.
+ * What a create is judged against (spec §6.2): no config at all, so the new agent's Browser, local runtime and granted
+ * secrets are each a sensitive effect. "Loosened permissions" at create only means a bypass permission mode: the
+ * policy's loosens check against an empty baseline cannot fire.
  */
 const CREATED_FROM: ConfigSide = { doc: { yaml: {}, settings: {}, mcp: { mcpServers: {} } } };
 

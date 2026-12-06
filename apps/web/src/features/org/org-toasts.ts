@@ -170,7 +170,7 @@ export function createOrgToasts(d: {
       t.count === 1
         ? {
             id: t.id,
-            text: `${chief.displayName} ${oneChange(t.first)}`,
+            text: `${visibleControls(chief.displayName)} ${oneChange(t.first)}`,
             action: {
               label: "Open",
               run: () => d.navigate(subjectPath(t.first.subjectKind, t.first.subject)),
@@ -178,7 +178,7 @@ export function createOrgToasts(d: {
           }
         : {
             id: t.id,
-            text: `${chief.displayName} made ${t.count} changes`,
+            text: `${visibleControls(chief.displayName)} made ${t.count} changes`,
             action: { label: "Open chat", run: () => d.navigate(chat) },
           },
     );

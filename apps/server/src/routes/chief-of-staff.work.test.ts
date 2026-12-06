@@ -625,4 +625,27 @@ describe("row 16: org tools naming C, called by B's Chief of Staff", () => {
       expect(await t.sql`select name from profiles where name = 'stolen-profile'`).toEqual([]);
     },
   );
+  test.each(namings())(
+    "update_agent reports_to naming C by %s gets the not-found of a missing one, and the manager is unchanged",
+    async (_how, n) => {
+      const { arg, missingArg, c, missing } = n;
+      const manager = async () =>
+        (await t.sql`select reports_to from agents where id = ${ids["bea-dev"] as string}`)[0]
+          ?.reports_to;
+      const before = await manager();
+      const hidden = await call("bea-chief-of-staff", "update_agent", {
+        target: "@bea-dev",
+        reports_to: arg,
+      });
+      const none = await call("bea-chief-of-staff", "update_agent", {
+        target: "@bea-dev",
+        reports_to: missingArg,
+      });
+      expect(none.err).toBe(true);
+      expect(hidden.err).toBe(true);
+      expect(hidden.text).toBe(none.text.replaceAll(missing, c));
+      expectNoChief(hidden.text.replaceAll(c, ""));
+      expect(await manager()).toEqual(before);
+    },
+  );
 });

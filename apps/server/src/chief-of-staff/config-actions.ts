@@ -3,7 +3,8 @@ import {
   type ActionVerb,
   type Capabilities,
   type ConfigDoc,
-  canonicalJson,
+  HARNESS_POLICIES,
+  harnessIdSchema,
 } from "@open-factory/shared";
 import { inArray } from "drizzle-orm";
 
@@ -22,7 +23,6 @@ export type SensitiveChange =
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {};
-const items = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => canonicalJson(x)) : []);
 
 /** The secret keys a side grants (the winning env entries that name a secret), from its capabilities or its doc. */
 function secretKeys(s: ConfigSide): Set<string> {
@@ -33,26 +33,26 @@ function secretKeys(s: ConfigSide): Set<string> {
   return new Set(Object.values(rec(s.doc.yaml.secrets)).filter((k) => typeof k === "string"));
 }
 
-/** The deny and ask rules a side holds (`settings.permissions` and Claude Code's auto mode lists). */
-function restrictions(d: ConfigDoc): Set<string> {
-  const s = rec(d.settings);
-  const p = rec(s.permissions);
-  const m = rec(s.autoMode);
-  return new Set([
-    ...items(p.deny).map((r) => `deny ${r}`),
-    ...items(p.ask).map((r) => `ask ${r}`),
-    ...items(m.soft_deny).map((r) => `soft_deny ${r}`),
-    ...items(m.hard_deny).map((r) => `hard_deny ${r}`),
-  ]);
-}
-
 const browserOn = (d: ConfigDoc) => rec(d.yaml.browser).enabled === true;
 const permissionMode = (d: ConfigDoc) => d.yaml.permission_mode ?? "auto";
 
 /**
+ * Whether permissions loosened, by the harness's own policy (the one an agent's own write is judged by): a removed
+ * restriction (Claude's deny, ask and auto mode rules; Codex's forbidden commands) or Codex's web search turned on.
+ * The permission mode is judged by direction only: a move to bypass loosens, any other move doesn't.
+ */
+function loosened(a: ConfigDoc, b: ConfigDoc): boolean {
+  const h = harnessIdSchema.safeParse(b.yaml.harness);
+  const policy = HARNESS_POLICIES[h.success ? h.data : "claude"];
+  const issues = policy
+    .loosens(policy.read(a), policy.read(b))
+    .filter((p) => !(p.file === "profile.yaml" && p.path === "permission_mode"));
+  return issues.length > 0 || (permissionMode(a) !== "bypass" && permissionMode(b) === "bypass");
+}
+
+/**
  * The sensitive changes from `before` to `after` (spec §6.2), in a fixed order: Browser, runtime, secrets granted then
- * revoked (by key), credential, permissions. Looser permissions is one change however many rules went: a removed deny or
- * ask rule, or the permission mode moved to bypass.
+ * revoked (by key), credential, permissions. Looser permissions is one change however many rules went (`loosened`).
  */
 export function sensitiveChanges(before: ConfigSide, after: ConfigSide): SensitiveChange[] {
   const out: SensitiveChange[] = [];
@@ -68,12 +68,7 @@ export function sensitiveChanges(before: ConfigSide, after: ConfigSide): Sensiti
   const cred = b.yaml.credential;
   if (typeof cred === "string" && cred !== a.yaml.credential)
     out.push({ verb: "credential_assigned", credential: cred });
-  const kept = restrictions(b);
-  if (
-    (permissionMode(a) !== "bypass" && permissionMode(b) === "bypass") ||
-    [...restrictions(a)].some((r) => !kept.has(r))
-  )
-    out.push({ verb: "permissions_loosened" });
+  if (loosened(a, b)) out.push({ verb: "permissions_loosened" });
   return out;
 }
 

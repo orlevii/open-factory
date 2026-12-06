@@ -191,6 +191,78 @@ test("a removed deny rule stores permissions_loosened", async () => {
   ]);
 });
 
+const TIGHT_CODEX = 'web_search = "disabled"\nforbidden_commands = [["git", "push"]]\n';
+test.each([
+  {
+    change: "a removed ask rule",
+    harness: "claude" as const,
+    file: "settings.json",
+    was: JSON.stringify({ permissions: { ask: ["Bash(git push:*)"] } }),
+    now: "{}",
+  },
+  {
+    change: "a removed auto mode rule",
+    harness: "claude" as const,
+    file: "settings.json",
+    was: JSON.stringify({ autoMode: { soft_deny: ["Delete files"] } }),
+    now: "{}",
+  },
+  {
+    change: "a removed forbidden command on Codex",
+    harness: "codex" as const,
+    file: "codex.toml",
+    was: TIGHT_CODEX,
+    now: 'web_search = "disabled"\n',
+  },
+  {
+    change: "web search turned on for Codex",
+    harness: "codex" as const,
+    file: "codex.toml",
+    was: TIGHT_CODEX,
+    now: 'web_search = "live"\nforbidden_commands = [["git", "push"]]\n',
+  },
+])("$change stores permissions_loosened", async (c) => {
+  const handle = `loose-${c.harness}-${randomUUID().slice(0, 6)}`;
+  await t.seedAgent({
+    handle,
+    harness: c.harness,
+    reportsTo: ownerId,
+    yaml: { runtime: "docker" },
+  });
+  const ref = await t.refOf(handle);
+  await writeAgent(handle, c.file, c.was);
+  const rows = await added(() => writeAgent(handle, c.file, c.now));
+  expect(rows).toEqual([
+    expect.objectContaining({
+      verb: "permissions_loosened",
+      subject: ref,
+      effect: `Loosened permissions for @${handle}`,
+      detail: "permissions",
+    }),
+  ]);
+});
+
+test.each([
+  {
+    change: "the permission mode moved from bypass to auto",
+    seed: { permission_mode: "bypass" },
+    write: (h: string) => writeYaml(h, { permission_mode: "auto" }),
+  },
+  {
+    change: "an allow rule added",
+    seed: {},
+    write: (h: string) =>
+      writeAgent(h, "settings.json", JSON.stringify({ permissions: { allow: ["Bash(ls:*)"] } })),
+  },
+])("$change stores no permissions_loosened", async (c) => {
+  const handle = `tight-${randomUUID().slice(0, 6)}`;
+  const ref = await seed(handle, c.seed);
+  const rows = await added(() => c.write(handle));
+  expect(rows).toEqual([
+    expect.objectContaining({ verb: "agent_updated", subject: ref, effect: null, detail: null }),
+  ]);
+});
+
 test("a write that only changes the model stores agent_updated with no effect", async () => {
   const ref = await seed("modeled");
   const rows = await added(() => writeYaml("modeled", { model: "opus" }));

@@ -99,7 +99,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
 ### 3.4 Its config and built-in instructions
 - **Changeable** by its owner and by itself: display name, model with effort, credential and kits. A changed credential is what rescues it when its credential is removed.
 - **Locked:** role and instructions, `settings.json`, `mcp.json`, skills, env and projects, plus runtime, image, permission mode, `browser` and the warm window. Its capabilities come only from kits (decision 5, Q3).
-  - **One runtime exception:** its owner may move it from Local to Docker (owner only; the Chief of Staff itself can't). Otherwise one created on Local because Docker was missing would stay unsandboxed for good. Docker→Local is never offered: every agent's runtime is fixed at create today (`agent-service.ts`, "the runtime never changes"), and this exception doesn't widen that. This is the CTO's default, pending the CPO.
+  - **One runtime exception:** its owner may move it from Local to Docker (owner only; the Chief of Staff itself can't). Otherwise one created on Local because Docker was missing would stay unsandboxed for good. Docker→Local is never offered: every agent's runtime is fixed at create today (`agent-service.ts`, "the runtime never changes"), and this exception doesn't widen that. Confirmed by the CPO (clarification 19).
 - **What's in its config, written once at create** (my call):
   - `agent.yaml`: `credential`, `model`, `effort`, `kits: []`, the runtime chosen at create, and nothing else;
   - `settings.json` and `mcp.json`: the harness's defaults for a new blank agent;
@@ -539,4 +539,4 @@ These are design §12, applied by the PR that builds each piece, with these chan
 | Q5 | Ask-first cases: archiving and Browser-on dropped; changing another human's agents and replacing a secret's value added | 3 |
 | N1 | Others see the default face from the ref; an owner-changed avatar doesn't reach them | 3 |
 
-Pending with the CPO (default written in): the owner's Local→Docker exception to the runtime lock (§3.4). The CPO's clarifications 12–18 settled the rest.
+The CPO's clarifications 12–19 settled every UX item; nothing is pending.

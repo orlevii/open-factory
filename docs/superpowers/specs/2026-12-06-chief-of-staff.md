@@ -198,31 +198,37 @@ Every org write a Chief of Staff makes, success or failure:
 - **secrets:** grant and revoke (from config writes), rename, delete;
 - **credentials:** assign (from config writes), remove;
 - **factory settings;**
-- **schedules:** create, update, cancel;
+- **schedules:** create, update, cancel. No Chief of Staff tool updates a schedule today: `schedule_updated` is emitted only by the REST edit (`scheduling/schedule-service.ts:550`), whose human actor records nothing. The verb stays for a future tool;
 - **tasks:** create, assign, status change.
 
 Messages get no row; they are speech.
 
 ### 6.2 Storage and frames
-- **Stored as `messages` rows** (CTO): `kind='system'`, `notice='chat_action'`, from the Chief of Staff to its owner, `state='delivered'`, with a new `action jsonb` payload `{ verb, subjectKind, subject, effect, failed, reason, turnId }`. They hold no values, ever. They are inserted directly, so they make no Inbox item and are never an unread chat. There is no separate table.
-- **One recording path, at the service boundary** (CTO): every service write that takes an `Actor` emits through `OrgActions.emit`, where `org_action` is published today (`agent-service.ts:255`). When the actor is a Chief of Staff, it stores the row and publishes the frames.
-  - **Config writes** emit from `ConfigChanges.configSaved`, using the existing change lines (`restart-changes.ts`). The sensitive ones get a plain effect and a Review link (table below).
-  - **Refusals** for a Chief of Staff actor emit one `failed` row in `toolErrorOf`.
+- **Stored as `messages` rows** (CTO): `kind='system'`, `notice='chat_action'`, from the Chief of Staff to its owner, `state='delivered'`, with a new `action jsonb` payload `{ verb, subjectKind, subject, effect, detail, carrierRef?, failed, reason, turnId }`. `detail` is the second name a sentence needs: the assignee's ref (`task_assigned`), the new status key (`task_status`), the target's ref (`schedule_created`), or a sensitive row's Review section key; else null. `carrierRef` is a kit row's one visible carrier, present only then. A subject or effect never holds a control or bidi character (`OrgActions.emit` strips them), and a secret's display name refuses them. They hold no values, ever. They are inserted directly, so they make no Inbox item and are never an unread chat. There is no separate table.
+- **One recording path, at the service boundary** (CTO): every service write that takes an `Actor` emits through `OrgActions.emit`, which publishes `org_action` (AgentService calls it from `orgAction`, `agents/agent-service.ts:282`). When the actor is a Chief of Staff, it stores the row and publishes the frames.
+  - **Config writes** emit from `ConfigChanges.configSaved`, using `sensitiveChanges` (`chief-of-staff/config-actions.ts:61`), which compares the two sides' effective configs, or their parsed files when a side doesn't resolve. Each sensitive change is one row with a plain effect and a Review link (table below); a write with none is one plain `agent_updated`.
+  - **Kit writes** record from `ConfigChanges.kitSaved`: one row per sensitive change (not per carrier), counting only the carriers the owner can see ("to 12 agents"; "to @dev" with `carrierRef` when there is one). A change that reached only hidden carriers stores no row; with no row left, the write is one plain `kit_updated`.
+  - **Refusals** for a Chief of Staff actor go through `recordRefusal` (`mcp/tools/org-errors.ts:39`) for any `ApiError` a write tool answers (`toolErrorOf`), and from the task, schedule and restart tools. An `update_task` with both a status and an assignee gives two failed rows, in a success's order (assigned, then status). The reason is the tool's sentence through `storedReason`: one line, URL userinfo stripped, at most 200 characters; an unknown mention's sentence is replaced by "A mention in the text isn't anyone in this factory."
+  - **Order:** the rows of one write are stamped with strictly increasing instants (`OrgActions.stamp`), so the chat shows them in the order they were emitted.
   - There are no per-tool wrappers.
-- **`org_action`** (`packages/shared/src/ws.ts:146`) widens its `action` enum to these verbs plus `subject_kind`. It is published for Chief of Staff actors, with `by` = its ref. Who receives it:
-  - **Its owner** gets every verb. Their chat updates from `chat_changed`, and toasts follow §6.3.
+- **`org_action`** (`packages/shared/src/ws.ts:150`) widens its `action` enum to these verbs plus `subjectKind`. It is published for Chief of Staff actors, with `by` = its ref. Who receives it:
+  - **Its owner** gets every verb, each exactly once: the four broadcast kinds through `publishAll` (which reaches the owner too), the rest through `publishToUser`. Their chat updates from `chat_changed`, and toasts follow §6.3. A failed action publishes no frame (`chief-of-staff/org-actions.ts:243`).
   - **Everyone else** gets only today's four kinds (`agent_created`, `agent_archived`, `agent_unarchived`, `profile_created`), under the attributed sender (visibility §5).
-  - **A change whose subject is the Chief of Staff itself** goes to its owner only.
+  - **A change whose subject is any Chief of Staff** (itself, or another human's) goes to its owner only.
 - **`ChatStore.page`** returns `action` entries (a new `chatEntrySchema` kind) **grouped by turn**. The model acts before it reports, so sorting by time alone would put the rows above the message (design §7). The rule is the same live and on reload:
   - Each row attaches to the **next** Chief of Staff message in the same turn.
   - Rows after the turn's last message sit at the turn's end.
+  - A row with no turn sits at its own time.
+  - A message stamped at the instant one turn ends and the next starts belongs to the next turn.
   - While live, rows still waiting for their message sit at the bottom of the turn, above the working line. When the message arrives it is inserted above them and fades in. The rows themselves don't move or fade again.
+  - Each entry carries where the server placed it, so the web cache keeps that place: `placedAt` (the instant it sits after, or null at the bottom) and `rank`, plus `subjectExists` and `createdAt`.
+  - Action rows are read by their own query, not inside the thread's `threadWhere`: the message cursor and `limit` count messages only, so a page can hold more than `limit` entries.
 
 **Verbs, glyphs and copy** (12px muted glyph, 13px muted text, subject in medium as a link):
 
 | Verb | Glyph | Sentence | Link |
 |---|---|---|---|
-| created / updated / archived / unarchived (agent) | plus / pencil / archive / unarchive | "Created agent @x", "Updated @x", "Archived @x", "Unarchived @x" | the agent's Chat |
+| created / updated / archived / unarchived (agent) | plus / pencil / archive / unarchive | "Created agent @x", "Updated @x", "Archived @x", "Unarchived @x"; an agent the cache can't name reads "Created an agent", "Updated an agent" | the agent's Chat |
 | restarted | rotate | "Restarted @x" | the agent's Chat |
 | created / updated / deleted (profile, kit) | plus / pencil / trash | "Created profile dev", "Updated kit github", "Deleted kit github" | its page |
 | created / updated / deleted (project) | plus / pencil / trash | "Added project site", "Changed project site", "Removed project site" | Settings → Projects |
@@ -232,7 +238,7 @@ Messages get no row; they are speech.
 | settings | sliders | "Changed factory settings" | Settings → Factory |
 | scheduled / updated / cancelled (schedule) | clock | "Scheduled a message to @x", "Changed schedule S-3", "Cancelled schedule S-3" | Schedules |
 | created / assigned / status (task) | plus / arrow / check | "Created task T-12", "Assigned T-12 to @dev", "Moved T-12 to Done" | the task |
-| **Sensitive effects** (end with a ghost "Review") | | "Turned on Browser for @dev", "Unsandboxed @dev", "Granted GitHub token to @dev", "Revoked GitHub token from @dev", "Gave @dev the work-claude credential", "Loosened permissions for @dev" | Review → the agent's Config section with the `?<section>=` deep-link tint: Browser, runtime row, secrets, credential, permissions |
+| **Sensitive effects** (end with a ghost "Review") | | "Turned on Browser for @dev", "Unsandboxed @dev", "Granted GitHub token to @dev", "Revoked GitHub token from @dev", "Gave @dev the work-claude credential", "Loosened permissions for @dev" | Review → the agent's Config section with the `?<section>=` deep-link tint: Browser, runtime row, secrets, credential, permissions. A kit row with several carriers opens the kit's page. "Turned off Browser for @dev" has no Review. Review is hidden once its subject, or a kit row's one carrier, is gone. Its accessible name is "Review <effect>" |
 | failed | crimson alert | "Couldn't create agent @x" + muted reason | none |
 
 - **A subject that no longer exists** (deleted, or a failed create) is plain text, with no link and no arrow.
@@ -241,12 +247,12 @@ Messages get no row; they are speech.
 ### 6.3 Web
 - Rendering per design §7:
   - one 28px muted line per action;
-  - more than five rows **in one turn's group** collapse to the first five plus "and N more", linking to the list;
+  - more than five rows **in one turn's group** collapse to the first five plus "and N more". It links to the list only when the rest are all one plain kind; it expands in place when the kinds are mixed or any hidden row is sensitive or failed;
   - failures get a crimson glyph and text.
 - **Motion:** a row that arrives live fades in over 150ms (opacity only), never on load; under reduced motion it appears at once.
 - **Toasts** (`org-toasts.ts`):
   - inside its chat: none;
-  - its owner elsewhere: **one toast per turn**, with a stable id, updated in place while the turn runs. It starts as "<display name> created @x" and becomes "<display name> made 6 changes · Open chat" (CPO). A toast already on screen counts up and never stacks a second one;
+  - its owner elsewhere: **one toast per turn**, with a stable id, updated in place while the turn runs. The id is keyed on the web's `turnStartedAt` for that agent (the frame carries no turn id, so none leaks to the humans who get broadcast kinds). It starts as "<display name> created @x" and becomes "<display name> made 6 changes · Open chat" (CPO). A toast already on screen counts up and never stacks a second one;
   - others: only the four broadcast kinds, "<owner label> created @x".
 
   Open goes to the subject (or the chat, for a burst), never to it for others.

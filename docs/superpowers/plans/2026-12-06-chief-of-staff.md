@@ -562,15 +562,15 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 
 **Storage decision (CTO, R1):** action rows are `messages` rows. Each is a `kind='system'` row with `notice='chat_action'`, from the Chief of Staff to its owner, `state='delivered'`, carrying a new `action jsonb` payload. No separate table: the rows are timeline entries between that pair, which is exactly what `messages` holds, and `ChatStore` then reads one table. No Inbox item is created, because rows are inserted directly rather than through `createHumanMessage`. `unreadChats` counts `kind='message'` only, so the rows never make the chat unread.
 
-**Recording decision (CTO, R2):** one path, at the service boundary. Every service write that takes an `Actor` emits an `OrgAction` through one `OrgActions.emit(actor, action)`. That is where `agent-service.ts:255` publishes `org_action` today. Config writes emit there too, from `ConfigChanges.configSaved` with its change lines. When the actor is a Chief of Staff, the emitter stores the row and publishes the frames. There are no per-tool wrappers, and a future tool that calls a service is covered automatically.
+**Recording decision (CTO, R2):** one path, at the service boundary. Every service write that takes an `Actor` emits an `OrgAction` through one `OrgActions.emit(actor, action)`. It publishes `org_action` (AgentService's `orgAction`, `agents/agent-service.ts:282`, calls it). Config writes emit there too, from `ConfigChanges.configSaved` with `sensitiveChanges` (`chief-of-staff/config-actions.ts:61`). When the actor is a Chief of Staff, the emitter stores the row and publishes the frames. There are no per-tool wrappers, and a future tool that calls a service is covered automatically.
 
 ### Task A4.1: `OrgActions` and the tool-result verbs
 
 **Files:**
 - Modify: `packages/db/src/schema/agents.ts` (`messages`): add `action jsonb` (`$type<ChatAction>`), the CHECK `action IS NULL OR (kind = 'system' AND notice = 'chat_action')`, and `chat_action` in the notice list. Then generate the migration.
-- Create: `apps/server/src/chief-of-staff/org-actions.ts`: `OrgActions.emit(actor, action, tx?)`.
+- Create: `apps/server/src/chief-of-staff/org-actions.ts`: `OrgActions.emit(actor, action)`. It has no `tx`: every service calls it once its write has committed.
 - Modify: the services that a Chief of Staff's tools call. Each emits once, after its write commits (failures: below):
-  - `AgentService` (create, identity, archive, unarchive; replaces `orgAction()` at `agent-service.ts:255–262`);
+  - `AgentService` (create, identity, archive, unarchive; `orgAction()` now calls `emit`);
   - the restart path;
   - `ProfileIndex` and `KitIndex` (create, write, delete);
   - `ProjectService`;
@@ -580,8 +580,8 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - the settings service;
   - `ScheduleService`;
   - `TaskService` (create, assign, status).
-- Modify: `apps/server/src/mcp/tools/org-errors.ts` (`toolErrorOf`). A refusal (`OrgRefusedError`/`FieldError`) raised for a Chief of Staff actor emits one `failed` action with the refusal sentence and the attempted verb. This is the one place refusals become tool errors, so it isn't a per-tool wrapper.
-- Shared: `packages/shared/src/chat-actions.ts`: `ACTION_VERBS` (spec §6.2 table) and the `ChatAction` payload `{ verb, subjectKind, subject, effect, failed, reason, turnId }`. `turnId` is the actor runtime's current turn.
+- Modify: `apps/server/src/mcp/tools/org-errors.ts` (`recordRefusal`, called by `toolErrorOf` for any `ApiError` a write tool answers, and by the task, schedule and restart tools). A refusal for a Chief of Staff actor emits one `failed` action per attempted verb (an `update_task` with both an assignee and a status: two, assigned then status), with the reason through `storedReason` (one line, URL userinfo stripped, at most 200 characters; an unknown mention's sentence replaced). It isn't a per-tool wrapper.
+- Shared: `packages/shared/src/chat-actions.ts`: `ACTION_VERBS` (spec §6.2 table) and the `ChatAction` payload `{ verb, subjectKind, subject, effect, detail, carrierRef?, failed, reason, turnId }` (`detail`: the assignee's ref, the new status key, the target's ref, or a Review section key; `carrierRef`: a kit row's one visible carrier). `turnId` is the actor's open turn, read from `turns`.
 - Test: `apps/server/src/chief-of-staff/org-actions.db.test.ts`
 
 **Interfaces:**
@@ -603,14 +603,14 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 ### Task A4.2: Config-derived and sensitive verbs
 
 **Files:**
-- Modify: `apps/server/src/agents/config-changes.ts:128` (`configSaved`). From the change lines (`restart-changes.ts:12`), emit:
+- Modify: `apps/server/src/agents/config-changes.ts` (`configSaved`). From `sensitiveChanges` (new, `chief-of-staff/config-actions.ts`), which compares the effective configs, or the parsed files when a side doesn't resolve, emit:
   - `secret_granted` and `secret_revoked`, naming the secret's display name;
   - `credential_assigned`;
   - `browser_on` and `browser_off`;
   - `unsandboxed`;
   - `permissions_loosened` (a removed deny or ask rule, or a looser permission mode).
 
-  Each one carries the `effect` sentence and its Review target (spec §6.2): "Turned on Browser for @dev", "Unsandboxed @dev", "Granted GitHub token to @dev", "Revoked GitHub token from @dev", "Gave @dev the work-claude credential", "Loosened permissions for @dev". Any other config write emits `agent_updated` (or `profile_updated`/`kit_updated`).
+  Each one carries the `effect` sentence and its Review target (spec §6.2): "Turned on Browser for @dev", "Unsandboxed @dev", "Granted GitHub token to @dev", "Revoked GitHub token from @dev", "Gave @dev the work-claude credential", "Loosened permissions for @dev". Any other config write emits `agent_updated`. Profile writes emit `profile_updated` from `ProfileIndex`. Kit writes emit from `kitSaved`: one `kit_updated` row per sensitive change, counting only the carriers the owner can see ("to 12 agents", or "to @dev" with `carrierRef`), else one plain `kit_updated`.
 - Test: `apps/server/src/chief-of-staff/org-actions.config.db.test.ts`
 
 - [ ] **Step 1: Failing tests** (`test.each` over the six sensitive changes, each made through `write_agent_file` by a Chief of Staff):
@@ -628,13 +628,13 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 **Files:**
 - Modify: `packages/shared/src/ws.ts:140-150`: `action` takes `ACTION_VERBS`; add `subjectKind`.
 - Modify: `apps/server/src/chief-of-staff/org-actions.ts`:
-  - every verb goes to the owner with `publishToUser(owner)`;
-  - `publishAll` only for `agent_created|agent_archived|agent_unarchived|profile_created`;
-  - a frame whose subject is the Chief of Staff itself is never broadcast.
+  - the owner gets every verb exactly once: `publishAll` for `agent_created|agent_archived|agent_unarchived|profile_created` (it reaches the owner too), `publishToUser(owner)` for the rest;
+  - a frame whose subject is any Chief of Staff is never broadcast, only sent to the owner;
+  - a failed action publishes no frame.
 
   For a human or regular-agent actor, today's `org_action` behaviour stays: agent actors only, the four kinds.
-- Modify: `packages/shared/src/chat.ts`: an `action` entry `{ kind: "action", id, turnId, verb, subjectKind, subject, subjectExists: boolean, effect, failed, reason, createdAt }`.
-- Modify: `apps/server/src/agents/chat-store.ts:47` (`threadWhere`): also select `kind='system' AND notice='chat_action'` rows between the pair, mapped to `action` entries. `subjectExists` is computed by a batched lookup.
+- Modify: `packages/shared/src/chat.ts`: an `action` entry `{ kind: "action", id, turnId, verb, subjectKind, subject, subjectExists: boolean, effect, detail, carrierRef?, failed, reason, createdAt, placedAt, rank }` (`placedAt` and `rank`: where the server placed it, kept by the web cache).
+- Modify: `apps/server/src/agents/chat-store.ts` (`ChatStore.page`): read the `kind='system' AND notice='chat_action'` rows from the agent to the user with their own query (not inside `threadWhere`), mapped to `action` entries. The message cursor and `limit` count messages only, so a page can hold more than `limit` entries. `subjectExists` is computed by a batched lookup.
   - **Placement (spec §6.2, designer N14):** each row attaches to the next Chief of Staff message in the same turn: `created_at` after the row, and before that turn's `turns.ended_at` (or now, while the turn runs). Rows with no such message sit at the turn's end, just before its `turn_outcome`. The same rule applies live and on reload.
 - Test: `apps/server/src/routes/agents.chat.test.ts`, `apps/server/src/chief-of-staff/action-frames.db.test.ts` (new)
 
@@ -661,7 +661,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - a live arrival fades in over 150ms (opacity only), unless reduced motion.
 - Modify: `apps/web/src/features/org/org-toasts.ts:24`:
   - inside the Chief of Staff's chat: none;
-  - its owner elsewhere: **one toast per turn** with a stable id (the turn id), updated in place. One change: "<display name> created @x". Several: "<display name> made N changes · Open chat". A toast already on screen counts up and never stacks a second one;
+  - its owner elsewhere: **one toast per turn** with a stable id (keyed on the web's `turnStartedAt` for that agent: the frame carries no turn id), updated in place. One change: "<display name> created @x". Several: "<display name> made N changes · Open chat". A toast already on screen counts up and never stacks a second one;
   - others: "<ownerLabel> created @x".
   - Open goes to the subject, or to the chat for a burst.
 - Modify: `DESIGN.md`: amendment 12.4, the action-rows part, with the spec §11 changes.

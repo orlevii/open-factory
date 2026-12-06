@@ -39,6 +39,12 @@ const ORG_TOOLS = [
   "delete_kit",
   "list_library",
   "list_org_resources",
+  "create_project",
+  "update_project",
+  "delete_project",
+  "get_factory_settings",
+  "update_factory_settings",
+  "delete_credential",
 ];
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;

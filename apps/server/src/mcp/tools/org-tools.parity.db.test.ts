@@ -7,7 +7,7 @@ import { createFakeClaude } from "@open-factory/harness/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { makeTestApp, TEST_ORIGIN } from "../../test/helpers.ts";
-import { callTool } from "../testing/mcp-client.ts";
+import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 /**
  * The org tools for projects, factory settings and credential removal, as a Chief of Staff, against what the human
@@ -17,6 +17,15 @@ type T = Awaited<ReturnType<typeof makeTestApp>>;
 let t: T;
 let url: string;
 let chiefToken: string;
+let plainToken: string;
+const NEW_TOOLS = [
+  "create_project",
+  "update_project",
+  "delete_project",
+  "get_factory_settings",
+  "update_factory_settings",
+  "delete_credential",
+];
 let cookies: { owner: string; "other human": string };
 const C_HANDLE = "or-chief-of-staff";
 const LABEL = "Or's Chief of Staff";
@@ -50,7 +59,7 @@ beforeAll(async () => {
   const o = await t.signUpUser({ handle: "or", name: "Or Levi" });
   const b = await t.signUpUser({ handle: "bea", name: "Bea Stone" });
   cookies = { owner: o.cookie, "other human": b.cookie };
-  for (const name of ["shared", "spare"]) {
+  for (const name of ["shared", "spare", "hidden-cred"]) {
     const id = randomUUID();
     await t.db.insert(schema.credentials).values({
       id,
@@ -63,7 +72,26 @@ beforeAll(async () => {
   const c = await t.seedAgent({ handle: C_HANDLE, reportsTo: o.user.id });
   await t.db.update(schema.agents).set({ chiefOfStaff: true }).where(eq(schema.agents.id, c.id));
   await t.seedAgent({ handle: "bea-dev", reportsTo: b.user.id, yaml: { credential: "shared" } });
+  for (const name of ["held-by-dev", "held-by-chief"])
+    await t.db.insert(schema.projects).values({ id: randomUUID(), name, hostPath: folder() });
+  await t.seedAgent({
+    handle: "bea-holder",
+    reportsTo: b.user.id,
+    yaml: { projects: ["held-by-dev"] },
+  });
   chiefToken = t.app.agentTokens.mint(c.id).token;
+  const plain = await t.seedAgent({ handle: "plain-dev", reportsTo: o.user.id });
+  plainToken = t.app.agentTokens.mint(plain.id).token;
+  // A Chief of Staff of the OTHER human: the owner can't see it, so a refusal names it by its label only.
+  const hidden = await t.seedAgent({
+    handle: "bea-hidden-chief",
+    reportsTo: b.user.id,
+    yaml: { credential: "hidden-cred", projects: ["held-by-chief"] },
+  });
+  await t.db
+    .update(schema.agents)
+    .set({ chiefOfStaff: true })
+    .where(eq(schema.agents.id, hidden.id));
 });
 afterAll(async () => t.close());
 
@@ -92,6 +120,25 @@ describe("projects", () => {
     expect(r.err).toBe(true);
     expect(r.text).toBe(rest.json().error.message);
     expect(r.text).toBe("A project named dup already exists.");
+  });
+
+  test("delete_project is refused while an agent holds it, with the REST sentence", async () => {
+    const rest = await as("owner", "DELETE", "/api/projects/held-by-dev");
+    expect(rest.statusCode).toBe(409);
+    const r = await tool("delete_project", { name: "held-by-dev" });
+    expect(r.err).toBe(true);
+    expect(r.text).toBe(rest.json().error.message);
+    expect(r.text).toContain("@bea-holder");
+    expect((await projects()).map((p) => p.name)).toContain("held-by-dev");
+  });
+
+  test("delete_project names a hidden Chief of Staff holder by its label only", async () => {
+    const r = await tool("delete_project", { name: "held-by-chief" });
+    expect(r.err).toBe(true);
+    expect(r.text).toBe("Granted to: Bea's Chief of Staff.");
+    expect(r.text).not.toContain("bea-hidden-chief");
+    expect(r.text).not.toContain(await t.refOf("bea-hidden-chief"));
+    expect((await projects()).map((p) => p.name)).toContain("held-by-chief");
   });
 
   test("a missing project is refused like REST", async () => {
@@ -124,9 +171,12 @@ describe("factory settings", () => {
     expect((await as("owner", "GET", "/api/settings/factory")).json().warmWindowMinutes).toBe(91);
   });
 
-  test("an unknown key (allowLocalRuntime included) is refused", async () => {
+  test("an unknown key (allowLocalRuntime included) is refused with the REST sentence", async () => {
+    const rest = await as("owner", "PATCH", "/api/settings/factory", { allowLocalRuntime: true });
+    expect(rest.statusCode).toBe(400);
     const r = await tool("update_factory_settings", { patch: { allowLocalRuntime: true } });
     expect(r.err).toBe(true);
+    expect(r.text).toBe(rest.json().error.message);
   });
 
   test.each([
@@ -162,6 +212,17 @@ describe("credentials", () => {
     expect(r.text).not.toContain(CRED_VALUE);
   });
 
+  test("delete_credential names a hidden carrier by its owner's label only, never its handle", async () => {
+    const rest = await as("owner", "DELETE", "/api/credentials/hidden-cred");
+    expect(rest.statusCode).toBe(409);
+    const r = await tool("delete_credential", { name: "hidden-cred" });
+    expect(r.err).toBe(true);
+    expect(r.text).toBe(rest.json().error.message);
+    expect(r.text).toMatch(/Carried by: Bea's Chief of Staff\./);
+    expect(r.text).not.toContain("bea-hidden-chief");
+    expect(r.text).not.toContain(await t.refOf("bea-hidden-chief"));
+  });
+
   test("delete_credential removes an unused one; no result carries a value", async () => {
     const r = await tool("delete_credential", { name: "spare" });
     expect(r.json).toEqual({ name: "spare", deleted: true });
@@ -172,11 +233,34 @@ describe("credentials", () => {
   });
 
   test("results of every tool here are free of the credential value", async () => {
+    const SENTINEL = "SENTINEL-NOT-A-SECRET-98765";
+    const dir = folder();
     for (const [n, a] of [
+      ["create_project", { name: SENTINEL, host_path: dir }],
+      ["update_project", { name: SENTINEL, host_path: folder() }],
       ["get_factory_settings", {}],
       ["delete_credential", { name: "nope" }],
       ["list_org_resources", {}],
     ] as const)
       expect((await tool(n, a)).text).not.toContain(CRED_VALUE);
+    // Nothing a caller passes in lands in a credential's stored value.
+    const rows = await t.db.select().from(schema.credentials);
+    for (const r of rows)
+      expect((r.valueEnc ?? Buffer.alloc(0)).toString("utf8")).not.toContain(SENTINEL);
+    await tool("delete_project", { name: SENTINEL });
+  });
+});
+
+describe("a plain agent", () => {
+  test("is not offered the new tools and cannot call them", async () => {
+    const list = (await mcpCall(url, plainToken, "tools/list", {})).json.result.tools as {
+      name: string;
+    }[];
+    for (const n of NEW_TOOLS) expect(list.map((x) => x.name)).not.toContain(n);
+    for (const n of NEW_TOOLS) {
+      const r = await mcpCall(url, plainToken, "tools/call", { name: n, arguments: {} });
+      expect(r.json?.result, n).toBeUndefined();
+      expect(r.json?.error?.message ?? "", n).toContain(n);
+    }
   });
 });

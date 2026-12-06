@@ -644,7 +644,9 @@ test("a group past five of mixed kinds shows the rest in place from 'and N more'
     action("t", { verb: "task_created", subjectKind: "task", subject: "T-12" }),
   ]);
   expect(actionLines()).toHaveLength(5);
-  fireEvent.click(screen.getByRole("button", { name: "and 2 more" }));
+  const more = screen.getByRole("button", { name: "and 2 more" });
+  expect(more).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(more);
   expect(actionLines().slice(5)).toEqual(["Created kit github", "Created task T-12"]);
 });
 
@@ -735,7 +737,7 @@ test.each([
     await waitFor(() => expect(actionLines()).toEqual([line]));
     const row = document.querySelector("[data-action-row]") as HTMLElement;
     expect(within(row).getByRole("link", { name })).toHaveAttribute("href", href);
-    expect(within(row).queryByRole("link", { name: "Review" })).toBeNull();
+    expect(within(row).queryByRole("link", { name: /^Review/ })).toBeNull();
   },
 );
 
@@ -849,10 +851,10 @@ test.each([
   async (verb, effect, detail, section) => {
     await renderActions([action("a", { verb, effect, detail })]);
     expect(actionLines()).toEqual([`${effect} · Review`]);
-    expect(screen.getByRole("link", { name: "Review" })).toHaveAttribute(
-      "href",
-      `/agents/${QA_REF}/config?section=${section}`,
-    );
+    // Visible "Review"; its accessible name says what it reviews.
+    const review = screen.getByRole("link", { name: `Review ${effect}` });
+    expect(review).toHaveTextContent(/^Review$/);
+    expect(review).toHaveAttribute("href", `/agents/${QA_REF}/config?section=${section}`);
   },
 );
 
@@ -875,8 +877,13 @@ test("a kit's grant opens its one carrier's config; several carriers open the ki
     }),
   ]);
   expect(
-    screen.getAllByRole("link", { name: "Review" }).map((l) => l.getAttribute("href")),
-  ).toEqual([`/agents/${refFor("ops")}/config?section=env`, "/kits/github"]);
+    screen
+      .getAllByRole("link", { name: /^Review/ })
+      .map((l) => [l.getAttribute("aria-label"), l.getAttribute("href")]),
+  ).toEqual([
+    ["Review Granted GitHub token to @ops", `/agents/${refFor("ops")}/config?section=env`],
+    ["Review Granted GitHub token to 3 agents", "/kits/github"],
+  ]);
 });
 
 test.each([
@@ -896,16 +903,43 @@ test.each([
   async (_, row) => {
     await renderActions([{ ...row, subjectExists: false }]);
     expect(actionLines()).toEqual([row.effect]);
-    expect(screen.queryByRole("link", { name: "Review" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Review/ })).toBeNull();
   },
 );
+
+test("a kit row whose one carrier is gone has no Review", async () => {
+  await renderActions([
+    action("a", {
+      verb: "kit_updated",
+      subjectKind: "kit",
+      subject: "github",
+      effect: "Granted GitHub token to @ghost",
+      detail: "secrets",
+      carrierRef: refFor("ghost"),
+    }),
+  ]);
+  await waitFor(() => expect(actionLines()).toEqual(["Granted GitHub token to @ghost"]));
+  expect(screen.queryByRole("link", { name: /^Review/ })).toBeNull();
+});
+
+test("a failed create names the handle it tried without looking it up as a ref", async () => {
+  // "newagent" has a ref's shape (eight letters): looking it up would ask the server about it.
+  await renderActions([
+    action("a", { subject: "newagent", subjectExists: false, failed: true, reason: "Taken." }),
+  ]);
+  expect(actionLines()).toEqual(["Couldn't create agent @newagent · Taken."]);
+  // A lookup is batched to the next frame.
+  await new Promise((r) => setTimeout(r, 100));
+  const asked = vi.mocked(fetch).mock.calls.map(([u]) => String(u));
+  expect(asked.filter((u) => u.includes("newagent"))).toEqual([]);
+});
 
 test("Browser turned off has nothing to review", async () => {
   await renderActions([
     action("a", { verb: "browser_off", effect: "Turned off Browser for @qa", detail: null }),
   ]);
   expect(actionLines()).toEqual(["Turned off Browser for @qa"]);
-  expect(screen.queryByRole("link", { name: "Review" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /^Review/ })).toBeNull();
 });
 
 test("a live message arriving after two rows renders above them, and the rows keep their place", async () => {

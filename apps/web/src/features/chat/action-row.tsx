@@ -5,7 +5,7 @@ import { ArrowRight, CircleAlert, type LucideIcon } from "lucide-react";
 import { memo, type ReactNode, useState } from "react";
 import { Mention } from "@/components/mention/mention";
 import { Button } from "@/components/ui/button";
-import { UntrustedReason } from "@/components/untrusted-text";
+import { UntrustedReason, visibleControls } from "@/components/untrusted-text";
 import { usePrincipal } from "@/features/principals/use-principal";
 import { STATUS } from "@/features/tasks/status-label";
 import {
@@ -40,9 +40,17 @@ function Glyph({ Icon, className = "" }: { Icon: LucideIcon; className?: string 
 /** An agent subject that is gone, or never was (a failed create names the handle it tried): plain text. A ref the
  *  cache can't name reads as words ("an agent"), never the raw ref; "Created agent" then reads "Created an agent". */
 function PlainAgent({ entry, lead }: { entry: ActionEntry; lead: string | undefined }) {
-  const triedHandle = entry.verb === "agent_created" && entry.failed;
-  const found = usePrincipal(entry.subject);
-  const handle = triedHandle ? entry.subject : found.principal?.handle;
+  // A tried handle is no ref: it is never looked up (it may have a ref's shape).
+  if (entry.verb === "agent_created" && entry.failed)
+    return <AgentWords handle={entry.subject} lead={lead} />;
+  return <LookedUpAgent principalRef={entry.subject} lead={lead} />;
+}
+
+function LookedUpAgent({ principalRef, lead }: { principalRef: string; lead: string | undefined }) {
+  return <AgentWords handle={usePrincipal(principalRef).principal?.handle} lead={lead} />;
+}
+
+function AgentWords({ handle, lead }: { handle: string | undefined; lead: string | undefined }) {
   const before =
     lead === undefined ? "" : handle === undefined ? `${lead.replace(/ agent$/, "")} ` : `${lead} `;
   return (
@@ -116,26 +124,63 @@ function tail(entry: ActionEntry): ReactNode {
 
 /** Review: the Config section (`?section=`, the arrival tint) of the agent a sensitive change reached; a kit's row
  *  with several carriers opens the kit. None for a change with nothing to review (Browser turned off), or when its
- *  subject is gone (the row ends in its text). */
+ *  subject, or the one carrier it opens, is gone (the row ends in its text). Visible "Review"; its accessible name
+ *  says what it reviews. */
 function Review({ entry }: { entry: ActionEntry }) {
   if (!entry.subjectExists || !isReviewKey(entry.detail)) return null;
+  if (entry.carrierRef) return <CarrierReview entry={entry} carrierRef={entry.carrierRef} />;
   const section = REVIEW_SECTION[entry.detail];
-  const agent = entry.carrierRef ?? (entry.subjectKind === "agent" ? entry.subject : null);
-  const link = agent ? (
-    <Link to="/agents/$ref/config" params={{ ref: agent }} search={{ section }}>
-      Review
-    </Link>
-  ) : entry.subjectKind === "kit" ? (
-    <Link to="/kits/$name" params={{ name: entry.subject }}>
-      Review
-    </Link>
-  ) : null;
-  if (!link) return null;
+  const label = reviewLabel(entry);
+  if (entry.subjectKind === "agent")
+    return (
+      <ReviewButton>
+        <Link
+          to="/agents/$ref/config"
+          params={{ ref: entry.subject }}
+          search={{ section }}
+          aria-label={label}
+        >
+          Review
+        </Link>
+      </ReviewButton>
+    );
+  if (entry.subjectKind === "kit")
+    return (
+      <ReviewButton>
+        <Link to="/kits/$name" params={{ name: entry.subject }} aria-label={label}>
+          Review
+        </Link>
+      </ReviewButton>
+    );
+  return null;
+}
+
+/** Review of a kit row's one carrier: only once the cache knows that agent (one gone, or hidden, has none). */
+function CarrierReview({ entry, carrierRef }: { entry: ActionEntry; carrierRef: string }) {
+  const carrier = usePrincipal(carrierRef);
+  if (carrier.status !== "found" || !isReviewKey(entry.detail)) return null;
+  return (
+    <ReviewButton>
+      <Link
+        to="/agents/$ref/config"
+        params={{ ref: carrierRef }}
+        search={{ section: REVIEW_SECTION[entry.detail] }}
+        aria-label={reviewLabel(entry)}
+      >
+        Review
+      </Link>
+    </ReviewButton>
+  );
+}
+
+const reviewLabel = (entry: ActionEntry) => `Review ${visibleControls(entry.effect ?? "")}`.trim();
+
+function ReviewButton({ children }: { children: ReactNode }) {
   return (
     <>
       <span aria-hidden="true"> · </span>
       <Button asChild variant="ghost" size="xs" className="-my-1 text-muted-foreground">
-        {link}
+        {children}
       </Button>
     </>
   );
@@ -224,7 +269,7 @@ export function MoreActions({
             {label}
           </Link>
         ) : (
-          <button type="button" onClick={onExpand} className={LINK}>
+          <button type="button" aria-expanded={false} onClick={onExpand} className={LINK}>
             {label}
           </button>
         )}

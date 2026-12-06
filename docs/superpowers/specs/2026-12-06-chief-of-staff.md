@@ -77,6 +77,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
   - Sets the owner's onboarding flag to `done` in the same transaction.
   - Writes the welcome (§3.5).
 - **Rename:** through the normal identity save (`displayName`). The handle is unchanged after creation.
+- **Handle:** fixed at creation; any change is refused: "A Chief of Staff's handle is built in." Description and display name stay editable.
 - **Locked for everyone, the Chief of Staff included:**
   - `reports_to` can't be changed: "A Chief of Staff always reports to its owner."
   - It can't be archived: "A Chief of Staff can't be archived." This applies to the REST archive route and the `archive_agent` tool, and the web shows no Archive (design §8).
@@ -95,6 +96,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
   - unarchive (`agent-service.ts:1128`);
   - task permission (`tasks/permission.ts`).
 - **What stays human-only**, with no tool and no `actsAsHuman` path: inviting and disabling users, typing a secret or credential value, and the Claude and ChatGPT sign-in flows (decision 7).
+- **Containment checks stay agent-wide:** the symlink refusals (profile-index.ts, kit-index.ts) apply to every agent actor, a Chief of Staff included; they guard the host filesystem, not authority.
 - `restart_agent` reaches any agent for a Chief of Staff, which replaces the manage_org branch.
 - **Each refactored check** keeps its refusal test for a regular agent and gains the Chief of Staff case.
 
@@ -102,6 +104,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
 - **Changeable** by its owner and by itself: display name, model with effort, credential and kits. A changed credential is what rescues it when its credential is removed.
 - **Locked:** role and instructions, `settings.json`, `mcp.json`, skills, env and projects, plus runtime, image, permission mode, `browser` and the warm window. Its capabilities come only from kits (decision 5, Q3).
   - **One runtime exception:** its owner may move it from Local to Docker (owner only; the Chief of Staff itself can't). Otherwise one created on Local because Docker was missing would stay unsandboxed for good. Docker→Local is never offered: every agent's runtime is fixed at create today (`agent-service.ts`, "the runtime never changes"), and this exception doesn't widen that. Confirmed by the CPO (clarification 19).
+- **Kits are its capability path by design:** it may create and edit kits (the default kit included) and add them to itself, including kits that carry secrets. That is guarded by the ask-first rule and the action rows, not by a lock.
 - **What's in its config, written once at create** (my call):
   - `agent.yaml`: `credential`, `model`, `effort`, `kits: []`, the runtime chosen at create, and nothing else;
   - `settings.json` and `mcp.json`: the harness's defaults for a new blank agent;

@@ -638,6 +638,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       bus,
       signIn: app.signIn,
       publishPrincipal: publishPrincipalFrame,
+      ownerDisabledChanged: (id, disabled) => runtimes.ownerDisabledChanged(id, disabled),
     }),
   );
   app.decorate(

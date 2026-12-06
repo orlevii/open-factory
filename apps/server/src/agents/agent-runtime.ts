@@ -763,6 +763,8 @@ export class AgentRuntime {
   private stopsInProgress = 0; // stop() calls not yet returned: no process may be spawned meanwhile
   private afterExit: AfterExit | undefined; // the intent of the stop in progress, consumed by the `exited` job
   private noStart = false; // the closing latch (spec §5.6): never launch again
+  /** A Chief of Staff whose owner is disabled: it acts for them, so nothing starts (its queue is kept). */
+  private ownerDisabled = false;
   // The runtime of the last launched process (or of a container a start left that couldn't be stopped): its exit and
   // cleanup follow it, even if the row changed since.
   private procRuntime: "local" | "docker" | undefined;
@@ -853,6 +855,7 @@ export class AgentRuntime {
       return;
     }
     this.openHandoff = await this.d.handoffs?.open(this.agent.id);
+    this.ownerDisabled = await this.d.store.chiefOwnerDisabled(this.agent.id);
     const pending = (await this.d.store.pendingQueue(this.agent.id)).map(entryOf);
     for (const e of pending) this.seen.add(e.row.id);
     // I9 §4.8, boot: pending member updates wait out their debounce again (the timer re-arms from the oldest, firing at
@@ -2818,6 +2821,14 @@ export class AgentRuntime {
     this.armDebounceTimer();
   }
 
+  /**
+   * A Chief of Staff's owner was disabled or enabled. Synchronous, so no wake is granted after it. Disabling does not
+   * stop a process (`stop()` does); enabling wakes nothing: the queue is delivered on the next wake.
+   */
+  setOwnerDisabled(disabled: boolean): void {
+    this.ownerDisabled = disabled;
+  }
+
   /** The closing latch (spec §5.6). Synchronous: a start already inside prepareStart re-checks it before the launch. */
   setNoStart(): void {
     this.noStart = true;
@@ -2897,7 +2908,7 @@ export class AgentRuntime {
    * only for Start a new session; any other errored agent only for crash recovery, Restart, reset or a human's message.
    */
   acceptsWake(reason: WakeReason): boolean {
-    if (this.terminated || this.archived || this.noStart) return false;
+    if (this.terminated || this.archived || this.noStart || this.ownerDisabled) return false;
     if (this.attempting) return reason === this.attemptReason;
     if (!this.errored) return true;
     if (this.errorKind === "stop_failed") return reason === "restart";

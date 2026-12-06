@@ -1,5 +1,6 @@
 import type { AddressInfo } from "node:net";
 import { schema } from "@open-factory/db";
+import { createFakeClaude } from "@open-factory/harness/testing";
 import type { ServerMessage, UserAdminItem } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -414,4 +415,124 @@ test("EventBus: closeUser calls only that user's registered closers; unregister 
   expect(calls).toEqual(["a2"]);
   bus.closeUser("nobody");
   expect(calls).toEqual(["a2"]);
+});
+
+/**
+ * I A1.8: a Chief of Staff acts for its owner, so a disabled owner stops it. Real runtimes over the fake `claude`:
+ * what shows is the process (or its absence) and the queue.
+ */
+describe("a disabled owner's Chief of Staff", () => {
+  let fake: ReturnType<typeof createFakeClaude>;
+  const starts = () =>
+    fake.log().filter((e) => e.kind === "start" && !e.argv.includes("--version"));
+  let c: Awaited<ReturnType<typeof makeTestApp>>;
+  let owner: Awaited<ReturnType<typeof signUp>>;
+  let admin: Awaited<ReturnType<typeof signUp>>;
+  let chiefId: string;
+  let chiefRef: string;
+
+  beforeEach(async () => {
+    fake = createFakeClaude({ scenario: "reply" });
+    c = await makeTestApp({ env: { FACTORY_CLAUDE_BIN: fake.bin } });
+    admin = await signUp(c.app, { handle: "boss" });
+    owner = await signUp(c.app, { handle: "pat" });
+    const chief = await c.seedAgent({ handle: "pat-chief", reportsTo: owner.user.id });
+    await c.sql`update agents set chief_of_staff = true where id = ${chief.id}`;
+    chiefId = chief.id;
+    chiefRef = chief.ref;
+  });
+  afterEach(() => c.close());
+
+  const post = (s: { cookie: string }, url: string, payload?: object) =>
+    c.app.inject({
+      method: "POST",
+      url,
+      headers: { cookie: s.cookie, origin: TEST_ORIGIN },
+      ...(payload ? { payload } : {}),
+    });
+  const send = (body: string) =>
+    post(admin, "/api/messages", { to: [chiefRef], body, urgent: false });
+  const statusOf = async () =>
+    (
+      await c.app.inject({
+        method: "GET",
+        url: `/api/agents/${chiefRef}`,
+        headers: { cookie: admin.cookie },
+      })
+    ).json().agent.status;
+  const until = async (pred: () => boolean | Promise<boolean>) => {
+    for (let i = 0; i < 250; i++) {
+      if (await pred()) return;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error("timeout");
+  };
+  /** Everything the runtime had in flight has run. */
+  const settle = async () => {
+    await (await c.app.runtimes.load(chiefId))?.settled();
+    await new Promise((r) => setTimeout(r, 100));
+    await (await c.app.runtimes.load(chiefId))?.settled();
+  };
+  const pending = async () =>
+    (
+      await c.sql`select body from messages where to_id = ${chiefId} and kind = 'message' and state = 'pending' order by created_at`
+    ).map((r) => String(r.body));
+  const stdinOf = () =>
+    fake
+      .log()
+      .flatMap((e) => (e.kind === "stdin" ? [e.line] : []))
+      .join("\n");
+
+  test("disabling an owner succeeds although its Chief of Staff reports to them, and stops it", async () => {
+    await send("hello");
+    await until(async () => (await statusOf()) === "idle");
+    expect(starts()).toHaveLength(1);
+
+    const res = await post(admin, `/api/users/${owner.user.id}/disable`);
+    expect(res.statusCode).toBe(200);
+    await until(async () => (await statusOf()) === "hibernated");
+  });
+
+  test("another agent that reports to the owner still blocks the disable, and the Chief of Staff isn't named", async () => {
+    await c.seedAgent({ handle: "ada", reportsTo: owner.user.id });
+    const res = await post(admin, `/api/users/${owner.user.id}/disable`);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatchObject({ code: "manages_agents", agents: ["ada"] });
+  });
+
+  test("a message to a Chief of Staff of a disabled owner stays queued and doesn't start it", async () => {
+    await post(admin, `/api/users/${owner.user.id}/disable`);
+    const before = starts().length;
+    expect((await send("while disabled")).statusCode).toBe(202);
+    await settle();
+    expect(starts()).toHaveLength(before);
+    expect(await statusOf()).toBe("hibernated");
+    expect(await pending()).toEqual(["while disabled"]);
+  });
+
+  test("a restart of the server doesn't start it either (the boot wake is gated)", async () => {
+    await post(admin, `/api/users/${owner.user.id}/disable`);
+    await send("queued before the restart");
+    await settle();
+    await c.app.close();
+    const next = await c.reopen();
+    await (await next.app.runtimes.load(chiefId))?.settled();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(starts()).toHaveLength(0);
+    expect(await pending()).toEqual(["queued before the restart"]);
+  });
+
+  test("after re-enabling, the queued message is delivered on the next wake", async () => {
+    await post(admin, `/api/users/${owner.user.id}/disable`);
+    await send("queued while disabled");
+    await settle();
+    expect(starts()).toHaveLength(0);
+
+    expect((await post(admin, `/api/users/${owner.user.id}/enable`)).statusCode).toBe(204);
+    expect((await send("after enable")).statusCode).toBe(202);
+    await until(() => starts().length === 1);
+    await until(async () => (await pending()).length === 0);
+    expect(stdinOf()).toContain("queued while disabled");
+    expect(stdinOf()).toContain("after enable");
+  });
 });

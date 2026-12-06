@@ -13,7 +13,10 @@ const VERB = {
   profile_created: "created",
 } as const;
 
-type Pending = { frame: OrgActionFrame; count: number; timer: ReturnType<typeof setTimeout> };
+type ToastedFrame = OrgActionFrame & { action: keyof typeof VERB };
+const isToasted = (f: OrgActionFrame): f is ToastedFrame => Object.hasOwn(VERB, f.action);
+
+type Pending = { frame: ToastedFrame; count: number; timer: ReturnType<typeof setTimeout> };
 
 /**
  * Toasts for what agents did to the org (spec §8.3; the frame names the actor and an agent by ref). One toast per (actor, action) window: "@hr created @dev" for one
@@ -55,6 +58,8 @@ export function createOrgToasts(d: {
 
   return {
     onOrgAction(frame: OrgActionFrame) {
+      // Only the four kinds toast for now; a Chief of Staff's owner's toasts for its other verbs come in A4.4.
+      if (!isToasted(frame)) return;
       const key = `${frame.by}\n${frame.action}`;
       const open = pending.get(key);
       if (open) {

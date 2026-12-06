@@ -77,7 +77,7 @@ export async function makeAgentServiceHarness() {
     }),
     snapshot: vi.fn(async () => ({ managerId: null, peerIds: [] })),
   };
-  const bus = { publishAll: vi.fn() };
+  const bus = { publishAll: vi.fn(), publishToUser: vi.fn() };
   const publishPrincipal = vi.fn(async (_id: string) => {});
   const svc = new AgentService({
     db: t.db,

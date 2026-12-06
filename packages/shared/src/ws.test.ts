@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { ACTION_VERBS } from "./chat-actions.ts";
 import { clientMessageSchema, serverMessageSchema } from "./ws.ts";
 
 test("a subscribe client frame is refused", () => {
@@ -79,21 +80,43 @@ test("library_changed carries the repo of a failed background add, and nothing e
   ).toEqual({ type: "library_changed", addFailed: "acme/x" });
 });
 
-test("org_action frames parse for the four actions and reject anything else", () => {
-  for (const action of ["agent_created", "agent_archived", "agent_unarchived", "profile_created"])
-    expect(
-      serverMessageSchema.parse({ type: "org_action", action, by: "@hr", subject: "dev" }),
-    ).toEqual({ type: "org_action", action, by: "@hr", subject: "dev" });
+test("org_action frames parse for every action verb with its subject kind and reject anything else", () => {
+  for (const action of ACTION_VERBS) {
+    const frame = { type: "org_action", action, subjectKind: "agent", by: "@hr", subject: "dev" };
+    expect(serverMessageSchema.parse(frame)).toEqual(frame);
+  }
   expect(
     serverMessageSchema.safeParse({
       type: "org_action",
       action: "agent_moved",
+      subjectKind: "agent",
       by: "@hr",
       subject: "dev",
     }).success,
   ).toBe(false);
   expect(
-    serverMessageSchema.safeParse({ type: "org_action", action: "agent_created", subject: "dev" })
-      .success,
+    serverMessageSchema.safeParse({
+      type: "org_action",
+      action: "agent_created",
+      subjectKind: "planet",
+      by: "@hr",
+      subject: "dev",
+    }).success,
+  ).toBe(false);
+  expect(
+    serverMessageSchema.safeParse({
+      type: "org_action",
+      action: "agent_created",
+      by: "@hr",
+      subject: "dev",
+    }).success,
+  ).toBe(false);
+  expect(
+    serverMessageSchema.safeParse({
+      type: "org_action",
+      action: "agent_created",
+      subjectKind: "agent",
+      subject: "dev",
+    }).success,
   ).toBe(false);
 });

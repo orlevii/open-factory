@@ -306,9 +306,27 @@ test("an agent's create, archive and unarchive publish one org_action each, afte
   await h.svc.unarchive(await refOf("frame-1"), hr);
   const frame1 = await refOf("frame-1");
   expect(orgFrames()).toEqual([
-    { type: "org_action", action: "agent_created", by: hr.ref, subject: frame1 },
-    { type: "org_action", action: "agent_archived", by: hr.ref, subject: frame1 },
-    { type: "org_action", action: "agent_unarchived", by: hr.ref, subject: frame1 },
+    {
+      type: "org_action",
+      action: "agent_created",
+      subjectKind: "agent",
+      by: hr.ref,
+      subject: frame1,
+    },
+    {
+      type: "org_action",
+      action: "agent_archived",
+      subjectKind: "agent",
+      by: hr.ref,
+      subject: frame1,
+    },
+    {
+      type: "org_action",
+      action: "agent_unarchived",
+      subjectKind: "agent",
+      by: hr.ref,
+      subject: frame1,
+    },
   ]);
 });
 

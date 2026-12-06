@@ -1,0 +1,227 @@
+import { randomUUID } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import { schema } from "@open-factory/db";
+import { createFakeClaude } from "@open-factory/harness/testing";
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import WebSocket from "ws";
+import { callTool } from "../mcp/testing/mcp-client.ts";
+import { agentActor } from "../principals/agent-actor.ts";
+import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
+
+/**
+ * Spec §6.2: who hears of a Chief of Staff's action. Its owner gets every verb; everyone else only the four broadcast
+ * kinds, under its ref (the attributed sender); a change whose subject is a Chief of Staff (itself, or another
+ * human's) reaches its owner only. Its rows are its owner's chat alone. Frames are read off real sockets.
+ */
+type T = Awaited<ReturnType<typeof makeTestApp>>;
+let t: T;
+let url: string;
+let wsBase: string;
+let chiefToken: string;
+let chiefId: string;
+let chiefRef: string;
+let owner: { id: string; cookie: string };
+let other: { id: string; cookie: string };
+let otherChiefRef: string;
+
+type Frame = Record<string, unknown>;
+const sockets: WebSocket[] = [];
+async function connect(cookie: string) {
+  const ws = new WebSocket(`${wsBase}/api/ws`, { headers: { cookie, origin: TEST_ORIGIN } });
+  sockets.push(ws);
+  const frames: Frame[] = [];
+  ws.on("message", (d) => frames.push(JSON.parse(String(d))));
+  await new Promise((r) => ws.once("open", r));
+  return frames;
+}
+const orgActions = (frames: Frame[]) => frames.filter((f) => f.type === "org_action");
+/** Waits until a frame the bus published after every earlier one has reached both sockets. */
+async function settled(...all: Frame[][]) {
+  const mark = `mark-${randomUUID()}`;
+  t.app.bus.publishAll({ type: "library_changed", addFailed: mark });
+  await vi.waitFor(
+    () => {
+      for (const f of all) expect(f.some((x) => x.addFailed === mark)).toBe(true);
+    },
+    { timeout: 5000 },
+  );
+}
+
+const call = async (name: string, args: object) => {
+  const r = await callTool(url, chiefToken, name, args);
+  const text = r.content[0]?.text ?? "";
+  expect(r.isError === true, text).toBe(false);
+  return JSON.parse(text);
+};
+const credential = async (name: string) => {
+  const id = randomUUID();
+  await t.db.insert(schema.credentials).values({
+    id,
+    name,
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: t.app.vault.seal(`sk-ant-oat01-${name}`, `credentials:${id}`),
+  });
+};
+const chief = async (handle: string, ownerId: string) => {
+  const c = await t.seedAgent({ handle, reportsTo: ownerId });
+  await t.db.update(schema.agents).set({ chiefOfStaff: true }).where(eq(schema.agents.id, c.id));
+  return c;
+};
+
+beforeAll(async () => {
+  t = await makeTestApp({
+    env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
+  });
+  url = `http://127.0.0.1:${t.app.agentListener.port}`;
+  const o = await t.signUpUser({ handle: "or", name: "Or Levi" });
+  const b = await t.signUpUser({ handle: "bea", name: "Bea Stone" });
+  owner = { id: o.user.id, cookie: o.cookie };
+  other = { id: b.user.id, cookie: b.cookie };
+  await credential("work");
+  await credential("spare");
+  const c = await chief("or-chief-of-staff", owner.id);
+  chiefId = c.id;
+  chiefRef = c.ref;
+  chiefToken = t.app.agentTokens.mint(chiefId).token;
+  otherChiefRef = (await chief("bea-chief-of-staff", other.id)).ref;
+  await t.app.listen({ port: 0, host: "127.0.0.1" });
+  wsBase = `ws://127.0.0.1:${(t.app.server.address() as AddressInfo).port}`;
+});
+afterAll(async () => {
+  for (const ws of sockets) ws.close();
+  await t.close();
+});
+
+test("the owner's socket gets every verb; another human's gets agent_created but not task_status or settings_changed", async () => {
+  const mine = await connect(owner.cookie);
+  const theirs = await connect(other.cookie);
+  await call("create_agent", { harness: "claude", handle: "chief-made", credential: "work" });
+  const created = await t.refOf("chief-made");
+  const { key } = await call("create_task", { title: "Ship it" });
+  await call("update_task", { id: key, status: "in_progress" });
+  await call("update_factory_settings", { patch: { warmWindowMinutes: 7 } });
+  await settled(mine, theirs);
+
+  // Each verb once: the four broadcast kinds reach the owner through the broadcast, never a second time.
+  expect(orgActions(mine)).toEqual([
+    {
+      type: "org_action",
+      action: "agent_created",
+      subjectKind: "agent",
+      by: chiefRef,
+      subject: created,
+    },
+    { type: "org_action", action: "task_created", subjectKind: "task", by: chiefRef, subject: key },
+    { type: "org_action", action: "task_status", subjectKind: "task", by: chiefRef, subject: key },
+    {
+      type: "org_action",
+      action: "settings_changed",
+      subjectKind: "settings",
+      by: chiefRef,
+      subject: "factory",
+    },
+  ]);
+  // The attributed sender: its ref (which resolves to the redacted principal for them), never its handle.
+  expect(orgActions(theirs)).toEqual([
+    {
+      type: "org_action",
+      action: "agent_created",
+      subjectKind: "agent",
+      by: chiefRef,
+      subject: created,
+    },
+  ]);
+  expect(JSON.stringify(theirs)).not.toContain("or-chief-of-staff");
+  // The owner's chat refetches; the other human's is never told.
+  expect(mine).toContainEqual({ type: "chat_changed", agent: chiefRef });
+  expect(theirs.filter((f) => f.type === "chat_changed" && f.agent === chiefRef)).toEqual([]);
+});
+
+test("a change to the Chief of Staff's own credential reaches its owner only", async () => {
+  const mine = await connect(owner.cookie);
+  const theirs = await connect(other.cookie);
+  const got = await call("get_agent", { target: "or-chief-of-staff" });
+  await call("write_agent_file", {
+    target: "or-chief-of-staff",
+    file: "agent.yaml",
+    content: JSON.stringify({ harness: "claude", runtime: "local", credential: "spare" }),
+    base_hash: got.files["agent.yaml"]?.hash ?? null,
+  });
+  await settled(mine, theirs);
+  expect(orgActions(mine)).toContainEqual({
+    type: "org_action",
+    action: "credential_assigned",
+    subjectKind: "agent",
+    by: chiefRef,
+    subject: chiefRef,
+  });
+  expect(orgActions(theirs)).toEqual([]);
+});
+
+test.each([
+  ["itself", () => chiefRef],
+  ["another human's Chief of Staff", () => otherChiefRef],
+])("a broadcast kind whose subject is %s reaches the owner only", async (_, subject) => {
+  const mine = await connect(owner.cookie);
+  const theirs = await connect(other.cookie);
+  await t.app.orgActions.emit(await agentActor(t.db, chiefId), {
+    verb: "agent_unarchived",
+    subjectKind: "agent",
+    subject: subject(),
+  });
+  await settled(mine, theirs);
+  expect(orgActions(mine)).toEqual([
+    {
+      type: "org_action",
+      action: "agent_unarchived",
+      subjectKind: "agent",
+      by: chiefRef,
+      subject: subject(),
+    },
+  ]);
+  expect(orgActions(theirs)).toEqual([]);
+});
+
+test("a plain agent's frames are today's: the four kinds to everyone, nothing else", async () => {
+  const plain = await t.seedAgent({ handle: "plain-hr", reportsTo: owner.id });
+  const mine = await connect(owner.cookie);
+  const theirs = await connect(other.cookie);
+  const actor = await agentActor(t.db, plain.id);
+  await t.app.orgActions.emit(actor, { verb: "task_status", subjectKind: "task", subject: "T-1" });
+  await t.app.orgActions.emit(actor, {
+    verb: "profile_created",
+    subjectKind: "profile",
+    subject: "dev",
+  });
+  await settled(mine, theirs);
+  const frame = {
+    type: "org_action",
+    action: "profile_created",
+    subjectKind: "profile",
+    by: plain.ref,
+    subject: "dev",
+  };
+  expect(orgActions(mine)).toEqual([frame]);
+  expect(orgActions(theirs)).toEqual([frame]);
+});
+
+test("GET /api/messages/:id of a chat_action row is the owner's only; anyone else gets 404", async () => {
+  await t.app.orgActions.emit(await agentActor(t.db, chiefId), {
+    verb: "kit_created",
+    subjectKind: "kit",
+    subject: "github",
+  });
+  const [row] = await t.db
+    .select({ id: schema.messages.id })
+    .from(schema.messages)
+    .where(and(eq(schema.messages.notice, "chat_action"), eq(schema.messages.fromId, chiefId)))
+    .orderBy(schema.messages.createdAt);
+  const get = (cookie: string) =>
+    t.app.inject({ method: "GET", url: `/api/messages/${row?.id}`, headers: { cookie } });
+  expect((await get(owner.cookie)).statusCode).toBe(200);
+  const res = await get(other.cookie);
+  expect(res.statusCode).toBe(404);
+  expect(res.json()).toEqual({ error: { code: "message_not_found", message: "No such message" } });
+});

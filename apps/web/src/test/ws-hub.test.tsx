@@ -229,6 +229,7 @@ test("an agent's profile_created refetches the Profiles list, not the agents, an
     h.opts?.onMessage?.({
       type: "org_action",
       action: "profile_created",
+      subjectKind: "profile",
       by: refFor("hr"),
       subject: "designer",
     }),

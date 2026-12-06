@@ -199,6 +199,7 @@ test("create_profile without from writes the scaffold, lists it and publishes pr
       {
         type: "org_action",
         action: "profile_created",
+        subjectKind: "profile",
         by: await t.refOf("hr-bot"),
         subject: "scaffold",
       },
@@ -277,6 +278,7 @@ test("create_profile from_agent saves the agent as a profile without its credent
       {
         type: "org_action",
         action: "profile_created",
+        subjectKind: "profile",
         by: await t.refOf("hr-bot"),
         subject: "seasoned-dev",
       },

@@ -22,6 +22,7 @@ test("a single frame toasts at 2,000 ms, not before, and Open goes to the agent'
   t.onOrgAction({
     type: "org_action",
     action: "agent_created",
+    subjectKind: "agent",
     by: refFor("hr"),
     subject: refFor("dev"),
   });
@@ -40,6 +41,7 @@ test("an actor and a subject the principals cache doesn't know yet read as words
   t.onOrgAction({
     type: "org_action",
     action: "agent_created",
+    subjectKind: "agent",
     by: refFor("stranger"),
     subject: refFor("newcomer"),
   });
@@ -50,7 +52,13 @@ test("an actor and a subject the principals cache doesn't know yet read as words
 test("three created frames from one actor in the window give one toast to the list", () => {
   const t = toasts();
   for (const subject of ["a", "b", "c"].map(refFor)) {
-    t.onOrgAction({ type: "org_action", action: "agent_created", by: refFor("hr"), subject });
+    t.onOrgAction({
+      type: "org_action",
+      action: "agent_created",
+      subjectKind: "agent",
+      by: refFor("hr"),
+      subject,
+    });
     vi.advanceTimersByTime(500);
   }
   // The window is fixed: frames later in it don't extend it.
@@ -64,7 +72,13 @@ test("three created frames from one actor in the window give one toast to the li
 
 test("a profile toast opens the profile", () => {
   const t = toasts();
-  t.onOrgAction({ type: "org_action", action: "profile_created", by: refFor("hr"), subject: "x" });
+  t.onOrgAction({
+    type: "org_action",
+    action: "profile_created",
+    subjectKind: "profile",
+    by: refFor("hr"),
+    subject: "x",
+  });
   vi.advanceTimersByTime(2000);
   const n = notify.mock.calls[0]?.[0];
   expect(n.text).toBe("@hr created profile x");
@@ -77,12 +91,14 @@ test("archive and unarchive read as themselves", () => {
   t.onOrgAction({
     type: "org_action",
     action: "agent_archived",
+    subjectKind: "agent",
     by: refFor("hr"),
     subject: refFor("dev"),
   });
   t.onOrgAction({
     type: "org_action",
     action: "agent_unarchived",
+    subjectKind: "agent",
     by: refFor("hr"),
     subject: refFor("dev"),
   });
@@ -98,12 +114,14 @@ test("two actors give two toasts", () => {
   t.onOrgAction({
     type: "org_action",
     action: "agent_created",
+    subjectKind: "agent",
     by: refFor("hr"),
     subject: refFor("a"),
   });
   t.onOrgAction({
     type: "org_action",
     action: "agent_created",
+    subjectKind: "agent",
     by: refFor("cto"),
     subject: refFor("b"),
   });
@@ -116,6 +134,7 @@ test("a frame after the window opens a new one", () => {
   t.onOrgAction({
     type: "org_action",
     action: "agent_created",
+    subjectKind: "agent",
     by: refFor("hr"),
     subject: refFor("a"),
   });
@@ -123,6 +142,7 @@ test("a frame after the window opens a new one", () => {
   t.onOrgAction({
     type: "org_action",
     action: "agent_created",
+    subjectKind: "agent",
     by: refFor("hr"),
     subject: refFor("b"),
   });
@@ -135,6 +155,7 @@ test("dispose before the window ends cancels the pending toast", () => {
   t.onOrgAction({
     type: "org_action",
     action: "agent_created",
+    subjectKind: "agent",
     by: refFor("hr"),
     subject: refFor("dev"),
   });
@@ -147,7 +168,13 @@ test("dispose before the window ends cancels the pending toast", () => {
 test("several profiles toast with the count and Open goes to the Profiles list", () => {
   const t = toasts();
   for (const subject of ["a", "b"])
-    t.onOrgAction({ type: "org_action", action: "profile_created", by: refFor("hr"), subject });
+    t.onOrgAction({
+      type: "org_action",
+      action: "profile_created",
+      subjectKind: "profile",
+      by: refFor("hr"),
+      subject,
+    });
   vi.advanceTimersByTime(2000);
   const n = notify.mock.calls[0]?.[0];
   expect(n.text).toBe("@hr created 2 profiles");

@@ -9,10 +9,11 @@ export type ChatData = InfiniteData<ChatPage, string>;
  *  `clientMessageId` when it has one, else its id; an outcome by the batch it ended (the working
  *  line's key, so the outcome and the working line are one node). */
 export function entryKey(e: ChatEntry): string {
+  if (e.kind === "action") return `action:${e.id}`;
   return e.kind === "message" ? (e.clientMessageId ?? e.id) : `turn:${e.key}`;
 }
 
-const timeOf = (e: ChatEntry) => Date.parse(e.kind === "message" ? e.createdAt : e.endedAt);
+const timeOf = (e: ChatEntry) => Date.parse(e.kind === "turn_outcome" ? e.endedAt : e.createdAt);
 
 function jsonEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -140,6 +141,7 @@ export function liveKeys(
   for (const e of entries) {
     const k = entryKey(e);
     if (cursor.has(k)) continue;
+    if (e.kind === "action") continue; // rendered from A4.4 on
     if (e.kind === "message" ? e.from.kind === "agent" : e.key !== workingKey) live.add(k);
   }
   return live;

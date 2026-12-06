@@ -173,7 +173,7 @@ function AppLayout() {
         if (m.type === "org_action") {
           // The toast shows up 2 s from now: by then the cache knows who these are.
           requestPrincipal(qc, m.by);
-          if (m.action !== "profile_created") requestPrincipal(qc, m.subject);
+          if (m.subjectKind === "agent") requestPrincipal(qc, m.subject);
           orgToasts.onOrgAction(m);
           // An org action means an agent exists: only a cache still saying otherwise needs the refetch.
           if (qc.getQueryData(setupQueryOptions.queryKey)?.hasAgent === false)
@@ -183,7 +183,7 @@ function AppLayout() {
               { queryKey: profilesQueryOptions.queryKey, exact: true },
               { cancelRefetch: false },
             );
-          else {
+          else if (m.subjectKind === "agent") {
             void qc.invalidateQueries({ queryKey: ["agents"] });
             void qc.invalidateQueries({ queryKey: ["agent", m.subject] });
           }

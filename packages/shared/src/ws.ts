@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { agentLiveShape, agentStatusSchema, queueItemSchema } from "./agents.ts";
 import { backgroundSchema, taskEndedSchema } from "./background.ts";
+import { ACTION_SUBJECT_KINDS, ACTION_VERBS } from "./chat-actions.ts";
 import { sessionEventSchema } from "./events.ts";
 import { principalItemSchema } from "./principals.ts";
 import { liveCronSchema } from "./schedules.ts";
@@ -139,12 +140,16 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     agent: z.string().optional(),
   }),
   /**
-   * I7 §8.3: an agent created, archived or unarchived an agent, or created a profile. Published only for agent
-   * actors (a human's own action already toasts in their browser); `by` and `subject` are the actor's and the agent's refs.
+   * I7 §8.3, spec §6.2: an agent changed the org. Published only for agent actors (a human's own action already toasts
+   * in their browser); `by` is the actor's ref, `subject` the action's subject (an agent's ref, a profile's name, a
+   * task's key: `subjectKind` says which). A plain agent's frame goes to everyone for `agent_created`,
+   * `agent_archived`, `agent_unarchived` and `profile_created` only. A Chief of Staff's goes to its owner for every
+   * verb, and to everyone else for those four only, unless its subject is a Chief of Staff (itself included).
    */
   z.object({
     type: z.literal("org_action"),
-    action: z.enum(["agent_created", "agent_archived", "agent_unarchived", "profile_created"]),
+    action: z.enum(ACTION_VERBS),
+    subjectKind: z.enum(ACTION_SUBJECT_KINDS),
     by: z.string(),
     subject: z.string(),
   }),

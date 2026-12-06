@@ -59,7 +59,10 @@ const agentOf = (a: ActionActor): AgentActionActor | undefined =>
 /** What a service needs of `OrgActions`: an optional dependency, so a service built without it emits nothing. */
 export type OrgActionsPort = Pick<OrgActions, "emit" | "refused">;
 
-/** The kinds every human hears about from an agent actor (I7 §8.3): today's `org_action` frames. */
+/**
+ * The kinds every human hears about from an agent actor (I7 §8.3): today's `org_action` frames. A Chief of Staff's
+ * other verbs go to its owner only (spec §6.2).
+ */
 const BROADCAST: ReadonlySet<ActionVerb> = new Set([
   "agent_created",
   "agent_archived",
@@ -158,13 +161,20 @@ export function errorClass(err: unknown): { error: string; code?: string } {
   return { error };
 }
 
+/** A Chief of Staff as its actions need it: the owner its rows and frames go to, and its ref (`org_action.by`). */
+type Chief = { owner: string; ref: string };
+
 /**
  * The one recording path for org writes (spec §6.2, CTO R2): every service write that takes an actor calls `emit`
- * once its write has committed, and every refused write tool calls `refused` with the sentence it answers. An agent
- * actor's four broadcast kinds go to every human as today's `org_action` frame (a success only); a Chief of Staff's
- * every action is also stored as a `chat_action` row from it to its owner, delivered, with no Inbox item (it is
- * inserted here, never through `createHumanMessage`). A Chief of Staff whose owner is disabled still records: its rows
- * wait unseen until the owner is enabled again.
+ * once its write has committed, and every refused write tool calls `refused` with the sentence it answers. A failed
+ * action publishes no frame.
+ * - A plain agent's four broadcast kinds go to every human as today's `org_action` frame.
+ * - A Chief of Staff's every action is stored as a `chat_action` row from it to its owner, delivered, with no Inbox
+ *   item (it is inserted here, never through `createHumanMessage`), and its owner's chat is told (`chat_changed`). Its
+ *   frame goes to its owner for every verb. The four broadcast kinds go to everyone instead (the owner included, so
+ *   each socket gets one frame), with `by` its ref, which others resolve to the redacted principal (vis §5.1), unless
+ *   the subject is a Chief of Staff (itself, or one hidden from others): then to its owner only.
+ * A Chief of Staff whose owner is disabled still records: its rows wait unseen until the owner is enabled again.
  *
  * Neither ever throws: the write it follows stands whatever happens here, and a failure is logged with the verb, the
  * error's class and its code only.
@@ -173,7 +183,7 @@ export class OrgActions {
   constructor(
     private readonly d: {
       db: Db;
-      bus: Pick<EventBus, "publishAll">;
+      bus: Pick<EventBus, "publishAll" | "publishToUser">;
       log: Pick<FastifyBaseLogger, "error">;
       now?: () => Date;
     },
@@ -182,28 +192,59 @@ export class OrgActions {
   async emit(by: ActionActor, action: OrgAction): Promise<void> {
     const actor = agentOf(by);
     if (!actor) return;
+    let chief: Chief | undefined;
     try {
-      if ("ref" in actor && !action.failed && BROADCAST.has(action.verb))
-        this.d.bus.publishAll({
+      chief = await this.chiefOf(actor);
+    } catch (err) {
+      this.d.log.error(
+        { ...errorClass(err), verb: action.verb, agent: actor.id },
+        "Recording a Chief of Staff's action failed",
+      );
+      return;
+    }
+    if (chief) {
+      try {
+        await this.record(actor, action, chief);
+        this.d.bus.publishToUser(chief.owner, { type: "chat_changed", agent: chief.ref });
+      } catch (err) {
+        this.d.log.error(
+          { ...errorClass(err), verb: action.verb, agent: actor.id },
+          "Recording a Chief of Staff's action failed",
+        );
+      }
+    }
+    if (action.failed) return;
+    try {
+      const frame = (ref: string) =>
+        ({
           type: "org_action",
-          action: action.verb as "agent_created",
-          by: actor.ref,
+          action: action.verb,
+          subjectKind: action.subjectKind,
+          by: ref,
           subject: action.subject,
-        });
+        }) as const;
+      if (!chief) {
+        if ("ref" in actor && BROADCAST.has(action.verb)) this.d.bus.publishAll(frame(actor.ref));
+      } else if (BROADCAST.has(action.verb) && !(await this.aboutAChief(action)))
+        this.d.bus.publishAll(frame(chief.ref));
+      else this.d.bus.publishToUser(chief.owner, frame(chief.ref));
     } catch (err) {
       this.d.log.error(
         { ...errorClass(err), verb: action.verb },
         "Publishing an org action failed",
       );
     }
-    try {
-      await this.record(actor, action);
-    } catch (err) {
-      this.d.log.error(
-        { ...errorClass(err), verb: action.verb, agent: actor.id },
-        "Recording a Chief of Staff's action failed",
-      );
-    }
+  }
+
+  /** Whether the action's subject is a Chief of Staff's ref: one only its owner may see (vis §7). */
+  private async aboutAChief(action: OrgAction): Promise<boolean> {
+    if (action.subjectKind !== "agent" || action.subject === "") return false;
+    const [row] = await this.d.db
+      .select({ id: schema.agents.id })
+      .from(schema.principals)
+      .innerJoin(schema.agents, eq(schema.agents.id, schema.principals.id))
+      .where(and(eq(schema.principals.ref, action.subject), eq(schema.agents.chiefOfStaff, true)));
+    return row !== undefined;
   }
 
   /**
@@ -220,7 +261,7 @@ export class OrgActions {
     if (!verb) return;
     try {
       // Resolving the subject reads the database: only for an actor whose action would be stored.
-      if (!(await this.ownerOf(actor))) return;
+      if (!(await this.chiefOf(actor))) return;
       const subject = await this.refusedSubject(actor, t.form, a, t.arg);
       // One row per attempted change, in the order a success emits them.
       for (const v of verbs)
@@ -297,22 +338,30 @@ export class OrgActions {
   }
 
   /**
-   * The owner whose chat stores `actor`'s actions: a Chief of Staff's owner; undefined for anyone else. A built actor
-   * without the server's Chief of Staff marker is a plain agent and needs no read; a marked one, or a bare id (the
-   * schedule and task tools'), is read, so the row always goes to the owner the database names.
+   * The Chief of Staff `actor` is, with the owner whose chat stores its actions; undefined for anyone else. A built
+   * actor without the server's Chief of Staff marker is a plain agent and needs no read; a marked one, or a bare id
+   * (the schedule and task tools'), is read, so the row always goes to the owner the database names.
    */
-  private async ownerOf(actor: AgentActionActor): Promise<string | undefined> {
+  private async chiefOf(actor: AgentActionActor): Promise<Chief | undefined> {
     if ("ref" in actor && !actor.chiefOfStaff) return undefined;
     const [agent] = await this.d.db
-      .select({ chiefOfStaff: schema.agents.chiefOfStaff, owner: schema.agents.reportsTo })
+      .select({
+        chiefOfStaff: schema.agents.chiefOfStaff,
+        owner: schema.agents.reportsTo,
+        ref: schema.principals.ref,
+      })
       .from(schema.agents)
+      .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
       .where(eq(schema.agents.id, actor.id));
-    return agent?.chiefOfStaff && agent.owner ? agent.owner : undefined;
+    return agent?.chiefOfStaff && agent.owner ? { owner: agent.owner, ref: agent.ref } : undefined;
   }
 
-  /** Stores the action as a `chat_action` row when `actor` is a Chief of Staff with an owner; else nothing. */
-  async record(actor: AgentActionActor, action: OrgAction): Promise<void> {
-    const owner = await this.ownerOf(actor);
+  /**
+   * Stores the action as a `chat_action` row when `actor` is a Chief of Staff with an owner; else nothing. `chief` is
+   * the caller's read of who it is, when it has one.
+   */
+  async record(actor: AgentActionActor, action: OrgAction, chief?: Chief): Promise<void> {
+    const owner = (chief ?? (await this.chiefOf(actor)))?.owner;
     if (!owner) return;
     const { db } = this.d;
     // The turn the write happened in: the agent's open one (a tool call runs inside a turn).

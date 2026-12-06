@@ -324,6 +324,8 @@ function Thread({
   const rowEls = useMemo(
     () =>
       entries.flatMap((e, i) => {
+        // A Chief of Staff's action rows are drawn from A4.4 on.
+        if (e.kind === "action") return [];
         const key = entryKey(e);
         const divider = key === unreadKey ? <NewDivider key="new-divider" /> : null;
         // One speaker line for a run of messages: a divider, an outcome or a cancelled message breaks it.
@@ -404,7 +406,7 @@ function Thread({
   const announce = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
       const e = entries[i] as ChatEntry;
-      if (!live.has(entryKey(e))) continue;
+      if (!live.has(entryKey(e)) || e.kind === "action") continue;
       if (e.kind === "turn_outcome") return `${outcomeSentence(agentName, e.outcome)}.`;
       if (e.from.kind === "agent") return `${agentName}: ${e.body.split("\n", 1)[0]}`;
     }

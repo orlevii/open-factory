@@ -504,6 +504,18 @@ describe("I1 §6.3: the chat thread", () => {
     test("an action on a deleted subject has subjectExists false", async () => {
       const project = `site-${randomUUID().slice(0, 8)}`;
       await s.sql`insert into projects (id, name, host_path) values (${randomUUID()}, ${project}, ${`/tmp/${project}`})`;
+      // A source is its repo, or its folder's name; a removed one is gone.
+      const tag = randomUUID().slice(0, 8);
+      const [repo, folder, removed] = [`acme/kit-${tag}`, `skills-${tag}`, `old-${tag}`];
+      for (const [kind, path, r, deleted] of [
+        ["github", null, repo, null],
+        ["folder", `/srv/x/${folder}`, null, null],
+        ["folder", `/srv/x/${removed}`, null, at(0)],
+      ] as const)
+        await s.sql`insert into skill_sources (kind, path, repo, subpath, branch, commit, skills, state, started_at,
+            added_by_id, added_at, deleted_at)
+          values (${kind}, ${path}, ${r}, ${r ? "" : null}, ${r ? "main" : null}, ${r ? "a".repeat(40) : null},
+            ${JSON.stringify(["s"])}::jsonb, 'ready', now(), ${or.id}, now(), ${deleted})`;
       const hidden = await s.seedAgent({
         handle: `ann-cos-${randomUUID().slice(0, 6)}`,
         reportsTo: ann.id,
@@ -531,6 +543,17 @@ describe("I1 §6.3: the chat thread", () => {
           subject: "factory",
         }),
         failedCreate: await action(2.6, t1, { subject: "made-up-handle" }),
+        repo: await action(2.7, t1, { verb: "source_added", subjectKind: "source", subject: repo }),
+        folder: await action(2.8, t1, {
+          verb: "source_added",
+          subjectKind: "source",
+          subject: folder,
+        }),
+        removedSource: await action(2.9, t1, {
+          verb: "source_added",
+          subjectKind: "source",
+          subject: removed,
+        }),
       };
       const exists = async () => {
         const p = (await page()) as unknown as { entries: Placed[] };
@@ -550,6 +573,9 @@ describe("I1 §6.3: the chat thread", () => {
         task: false,
         settings: true,
         failedCreate: false,
+        repo: true,
+        folder: true,
+        removedSource: false,
       });
       await s.sql`delete from projects where name = ${project}`;
       expect((await exists()).project).toBe(false);

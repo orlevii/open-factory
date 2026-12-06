@@ -6,7 +6,7 @@ import {
   parseKey,
   parseTaskKey,
 } from "@open-factory/shared";
-import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { sourceName } from "../chief-of-staff/org-actions.ts";
 import { principalsByIds, principalsByRefs } from "../principals/principal-store.ts";
 import { SYSTEM, type Viewer } from "../principals/viewer.ts";
@@ -400,7 +400,19 @@ export async function existingSubjects(
       db
         .select({ repo: skillSources.repo, path: skillSources.path })
         .from(skillSources)
-        .where(isNull(skillSources.deletedAt))
+        .where(
+          and(
+            isNull(skillSources.deletedAt),
+            // `sourceName`'s two shapes, so only the page's names are read: the repo, or a folder's last segment.
+            or(
+              inArray(skillSources.repo, list("source")),
+              and(
+                isNull(skillSources.repo),
+                inArray(sql`regexp_replace(${skillSources.path}, '^.*/', '')`, list("source")),
+              ),
+            ),
+          ),
+        )
         .then((rs) => put("source", rs.map(sourceName))),
     keyed("S").length &&
       db

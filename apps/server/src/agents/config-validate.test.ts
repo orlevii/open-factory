@@ -775,7 +775,11 @@ describe("local Codex (spec §13.1)", () => {
       localRuntimeAllowed: false,
     });
     if (asHuman) expect(out).toEqual([FIELD_MSG.localDisabled]);
-    else expect(out).not.toContain(FIELD_MSG.localDisabled);
+    else
+      expect(out).toEqual([
+        "Only a human can change the runtime.",
+        "Only a human can run Codex locally.",
+      ]);
   });
 });
 

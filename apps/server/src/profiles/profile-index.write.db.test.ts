@@ -1,5 +1,6 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -488,7 +489,7 @@ test("kits: a missing kit refuses an agent's write; adding a kit a local-runtime
 });
 
 // Writing through a link: a regular agent and a Chief of Staff of a disabled owner are refused; a Chief of Staff of an
-// enabled owner, acting as its human, is not.
+// enabled owner, acting as its human, is not (its write replaces the link; the target stays untouched).
 test.each([
   ["regular agent", "regular", false],
   ["Chief of Staff of a disabled owner", "cosOfDisabledOwner", false],
@@ -505,7 +506,10 @@ test.each([
   const write = idx.writeFile(name, "AGENTS.md", "# x\n", h.hashOf(name, "AGENTS.md"), actors[who]);
   if (allowed) {
     await write;
+    // The write replaces the link with a regular file; the link's target is never written through.
+    expect(lstatSync(target).isSymbolicLink()).toBe(false);
     expect(h.read(name, "AGENTS.md")).toBe("# x\n");
+    expect(readFileSync(outside, "utf8")).toBe("# e\n");
   } else {
     await expect(write).rejects.toThrow(new OrgRefusedError("AGENTS.md is a link; ask a human."));
     expect(readFileSync(outside, "utf8")).toBe("# e\n");

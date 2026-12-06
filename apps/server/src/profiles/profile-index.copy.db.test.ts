@@ -11,6 +11,7 @@ import { schema } from "@open-factory/db";
 import { LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { localRefusalFor } from "../agents/config-validate.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
 import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { seedTestUser } from "../test/principals.ts";
@@ -484,7 +485,9 @@ test.each(kinds)("save as profile of a local Codex agent: %s", async (_n, who, a
       actors[who],
     );
   if (!allowed) {
-    await expect(save("codex-local")).rejects.toThrow(OrgRefusedError);
+    await expect(save("codex-local")).rejects.toThrow(
+      new OrgRefusedError(localRefusalFor("codex")),
+    );
     expect(existsSync(dirOf(name))).toBe(false);
     return;
   }

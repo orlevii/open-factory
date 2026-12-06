@@ -895,6 +895,8 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 
 ## B1 — `feat/chief-of-staff-7`: form requests (server)
 
+Code citations in B1 and B2 were checked against `35a2e13b` (`feat/chief-of-staff-4`); re-check them after rebasing onto A5/A6.
+
 ### Task B1.1: The shared module
 
 **Files:**
@@ -925,7 +927,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 - Modify: `packages/db/src/schema/agents.ts`:
   - `formRequests` (spec §9.2), with a state check and a partial index on open requests;
   - `messages.formRequestId`, with a check requiring `kind='system' AND notice='form_requested'` (as `:270` for handoffs).
-- Modify: `packages/db/src/schema/factory.ts:109`: `secrets.providedBy`, `providedAt`. Then generate the migration.
+- Modify: `packages/db/src/schema/factory.ts:110`: `secrets.providedBy`, `providedAt`. Then generate the migration.
 - Create: `apps/server/src/forms/form-service.ts`, `apps/server/src/mcp/tools/request-form.ts`, registered for every agent in `app.ts` beside `requestHandoffTool`.
 - Modify: `apps/server/src/agents/notices.ts:6`: add the notice types `form_requested|form_answered|form_declined|form_expired|form_withdrawn`.
 - Test: `apps/server/src/mcp/tools/request-form.db.test.ts`
@@ -953,10 +955,10 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 
 **Files:**
 - Modify: `FormService.request`: `InboxStore.createHumanMessage({ kind: "system", notice: "form_requested", formRequestId, to: { userId } })` in the same transaction; then write `message_id`.
-- Modify: `apps/server/src/inbox/inbox-store.ts:279,367,526-532`: `toEntries` attaches `form: { id, state, title, fieldCount, secretFieldCount, resolvedAt }`, and `form_requested` joins the notify filter.
-- Modify: `packages/shared/src/messaging.ts:122-137`: the `formInfoSchema` sub-object.
+- Modify: `apps/server/src/inbox/inbox-store.ts:281,404,579-588` (`toEntries`, `handoffsOf`, the notify filter): `toEntries` attaches `form: { id, state, title, fieldCount, secretFieldCount, resolvedAt }`, and `form_requested` joins the notify filter.
+- Modify: `packages/shared/src/messaging.ts:126-140` (`handoffInfoSchema`, `inboxItemSchema`): the `formInfoSchema` sub-object.
 - Modify: `packages/shared/src/chat.ts` (a `form_request` entry with the request's public fields: title, reason, fields without values, state, answers for text and choice only, and secret answers as `{ provided: true, secretName? }`) and `apps/server/src/agents/chat-store.ts`: merge requests between that user and that agent by `created_at`.
-- Modify: `packages/shared/src/notification-copy.ts:95,136,224`:
+- Modify: `packages/shared/src/notification-copy.ts:135,186,265` (`groupOf`, the handoff copy, `burstsOf`):
   - group key `form:<agentRef>`;
   - body "Needs a secret" when `secretFieldCount === fieldCount`, else "Needs your input"; several → "N requests";
   - title the requester's handle, or the display name for a Chief of Staff to its owner;
@@ -1000,7 +1002,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 - Modify: `FormService.answer(userId, id, body)`, plus the `POST /api/form-requests/:id/answer` route.
 - Modify: `apps/server/src/secrets/secret-service.ts`: `createProvided`/`replaceProvided` set `providedBy`/`providedAt`, inside a caller-supplied transaction.
 - Modify: `apps/server/src/agents/config-service.ts`: `grantSecret(tx, agentRef, env, key, { formGrant: true, actor: human })` writes the agent.yaml `secrets:` entry under the config lock. It is a no-op when already granted, and restores the previous file if the transaction fails after the write.
-- Modify: `apps/server/src/app.ts:237-255`: redact paths `req.body.answers.*.value` and `req.body.answers.*.secret.value`.
+- Modify: `apps/server/src/app.ts:246-264`: redact paths `req.body.answers.*.value` and `req.body.answers.*.secret.value`.
 - Test: `apps/server/src/forms/form-answer.db.test.ts`, `apps/server/src/logging.test.ts`
 
 - [ ] **Step 1: Failing tests:**
@@ -1019,7 +1021,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 ### Task B1.6: Decline, expiry, withdrawal, races
 
 **Files:**
-- Modify: `FormService.decline` (note ≤ 500 characters; over that, 400), `expireDue(now)` wired to the Scheduler tick (`apps/server/src/app.ts:511`, `scheduling/scheduler.ts:31,310`, as `expireHandoffs`), and `withdrawFor(agentId)`, called from archive and terminate (`agent-service.ts` archive, `spawning/terminate-service.ts`).
+- Modify: `FormService.decline` (note ≤ 500 characters; over that, 400), `expireDue(now)` wired to the Scheduler tick (`apps/server/src/app.ts:532`, `scheduling/scheduler.ts:32,313`, as `expireHandoffs`), and `withdrawFor(agentId)`, called from archive and terminate (`agent-service.ts` archive, `spawning/terminate-service.ts`).
 - Modify: the answer and decline routes: 409 `not_open` with `{ state, resolvedAt }`. Check `created_at + interval '24 hours' > now()` in the SQL, with the database's clock and never the app's, before the sweep runs (R4).
 - Test: `apps/server/src/forms/form-lifecycle.db.test.ts`
 
@@ -1088,8 +1090,8 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 
 **Files:**
 - Modify: `apps/web/src/features/chat/chat-view.tsx` (render `form_request` entries).
-- Modify: `apps/web/src/features/inbox/inbox-pane.tsx:408`: dispatch `form_requested` to a pane with the card and "Open chat with @dev". Full-width below 1024px at `/inbox?item=`.
-- Modify: `inbox-row.tsx:65,138`: "Asked for some details" or "Asked for a secret" over the title; resolved rows read "Answered · 11:53" etc.
+- Modify: `apps/web/src/features/inbox/inbox-pane.tsx:412-416` (`PaneBody`): dispatch `form_requested` to a pane with the card and "Open chat with @dev". Full-width below 1024px at `/inbox?item=`.
+- Modify: `inbox-row.tsx:65,142`: "Asked for some details" or "Asked for a secret" over the title; resolved rows read "Answered · 11:53" etc.
 - Modify: `apps/web/src/features/settings/secrets-section.tsx`: "Provided by <name> · <date>".
 - Modify: `DESIGN.md`:
   - 12.5 without the read-only state;

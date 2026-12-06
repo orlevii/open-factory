@@ -359,7 +359,7 @@ Messages get no row; they are speech.
 
 ## 9. Form requests (B1, B2)
 
-Behaviour and every screen follow design §10. This section covers the data, the server and the rules.
+Behaviour and every screen follow design §10. This section covers the data, the server and the rules. Every claim about today's code below was checked against `35a2e13b` (`feat/chief-of-staff-4`); line numbers are as of that commit.
 
 ### 9.1 `request_form` (MCP, every agent)
 `request_form({ title, reason, fields })`:
@@ -367,9 +367,9 @@ Behaviour and every screen follow design §10. This section covers the data, the
 - `reason`: 1–500 characters; whitespace is collapsed.
 - `fields`: 1–8 entries, each `{ name, label, type: "text"|"choice"|"secret", required = true, options?, default?, for? }`.
   - **choice:** 2–20 options; `default` must be one of them.
-  - **secret:** `name` is the env var. It must pass the env-name rules and not be reserved (`env-names.ts`).
+  - **secret:** `name` is the env var. It must match `ENV_NAME` and not be reserved (`packages/shared/src/env-names.ts:11,44`, `isReservedEnvName`).
   - **`for`:** an agent arg; it names who receives the secret. It is limited to the requester or its reports, direct or indirect. A Chief of Staff may name any agent its owner can see (U4). A text or choice field takes no `for`.
-  - **The receiver must be a persistent agent** (my call). A grant is an agent.yaml write, and `ConfigService` refuses spawned agents (`config-service.ts:374–380`).
+  - **The receiver must be a persistent agent** (my call). A grant is an agent.yaml write, and `ConfigService` refuses spawned agents (`apps/server/src/agents/config-service.ts:382–388`, `assertConfigurable`: "Spawned agents can't be edited; terminate it instead.").
     - A spawned requester must name a persistent `for`, such as its spawner.
     - Otherwise the call is refused: "A spawned agent can't receive a secret; name a persistent agent with for."
 - **Refused:**
@@ -387,7 +387,7 @@ Behaviour and every screen follow design §10. This section covers the data, the
   - `answers jsonb`: text and choice values, plus per secret field `{ mode: "new"|"existing", secretKey }`, never a value;
   - `decline_note`, `message_id`, `created_at`, `resolved_at`, `resolved_by`.
   - A CHECK covers the state, and a partial index on open requests.
-- **The link:** `messages.form_request_id`, with a CHECK requiring `kind='system'` and `notice='form_requested'`, as with handoffs.
+- **The link:** `messages.form_request_id`, with a CHECK requiring `kind='system'` and `notice='form_requested'`, as with handoffs (`packages/db/src/schema/agents.ts:277`).
 - **`secrets`:** add `provided_by` (a user id) and `provided_at`. They are set when a form creates a secret or replaces its value.
 - **One shared module** (`packages/shared/src/form-requests.ts`) holds what server and card must agree on:
   - the field schema;
@@ -397,15 +397,15 @@ Behaviour and every screen follow design §10. This section covers the data, the
 
 ### 9.3 Two places, one request
 - **Inbox:** `InboxStore.createHumanMessage({ kind: "system", notice: "form_requested", formRequestId, to: { userId } })`, in the tool's transaction.
-  - `form_requested` joins the notify filter (`inbox-store.ts:526`).
+  - `form_requested` joins the notify filter (`apps/server/src/inbox/inbox-store.ts:579–588`, which lists `agent_errored`, `loop_held` and `handoff_requested` today).
   - It stays unread until it is resolved or read (design §10.4).
   - `toEntries` attaches a `form` sub-object: `{ id, state, title, fieldCount, secretFieldCount, resolvedAt }`.
     - "Asked for a secret" when `fieldCount = 1` and `secretFieldCount = 1`.
     - "Needs a secret" and **Provide** when `secretFieldCount = fieldCount`.
 - **Chat:** a `form_request` kind in `chatEntrySchema`. `ChatStore.page` merges the requests between that user and that agent by `created_at`. The resolved block is the only history entry (design 13.5).
-  - The request's `system` message is not a chat message (`unreadChats` counts `kind='message'` only), so one request is one Inbox item, never also an unread chat.
+  - The request's `system` message is not a chat message (`unreadChats` counts `kind='message'` only, `inbox-store.ts:609–620`), so one request is one Inbox item, never also an unread chat.
 - **Only the addressee ever sees the card.** Design §10.2's "read-only" state is dropped (CPO, for privacy).
-- **Push** (design §10.5, `notification-copy.ts`):
+- **Push** (design §10.5; `packages/shared/src/notification-copy.ts:135` `groupOf`, `:265` `burstsOf`):
   - group key `form:<agentRef>`;
   - body "Needs a secret", "Needs your input" or "N requests";
   - title the requester's handle, or for a Chief of Staff to its owner, its display name;
@@ -420,7 +420,7 @@ Behaviour and every screen follow design §10. This section covers the data, the
   - So the card knows before submit whether it shows "Replaces the current value; agents using it restart." or "@dev already has *GitHub token* as `GH_TOKEN`." (design §10.1).
   - Never a value, a length or a hint.
 - `POST /api/form-requests/:id/answer`, body `{ answers: { [fieldName]: { value: string } | { secret: { mode: "new", value } | { mode: "existing", key } } | null } }`.
-  - Pino wildcards match one level only, so the existing `*.value` paths (`app.ts:237–255`) don't reach this body. B1 adds explicit redact paths: `req.body.answers.*.value` and `req.body.answers.*.secret.value`.
+  - Pino wildcards match one level only, so the existing `*.value` and `*.*.value` paths (`apps/server/src/app.ts:246–264`) don't reach this body. B1 adds explicit redact paths: `req.body.answers.*.value` and `req.body.answers.*.secret.value`.
   - A test logs a failing answer request and asserts the value isn't in the output.
 - `POST /api/form-requests/:id/decline`: `{ note? }`. Over 500 characters gives a 400; the card says "At most 500 characters." in the note line on submit.
 - **The answer and decline routes check expiry themselves** (`created_at + 24h`), because the sweep only runs on the Scheduler tick.
@@ -441,7 +441,7 @@ All of these succeed together, or nothing changes:
 2. **For each secret field:**
    - The key a new value uses is `secretKeyFor(name)`. The rule matches **by key only**; display names never matter for replacing.
    - `new`, with no secret of that key: create it. The display name comes from the label, and `provided_by` is the addressee.
-   - `new`, when a secret with that key exists: replace its value, and set `provided_by` to the addressee. Every agent using it restarts (design 13.7, resolved by the CPO). The card has already said so (§9.4 `replaces`), and the human reached this path by switching away from the preselected existing secret.
+   - `new`, when a secret with that key exists: replace its value, and set `provided_by` to the addressee. Every agent using it restarts at its next idle moment: `SecretService.replaceValue` → `restartAll` → `runtimes.requestRestart` (`apps/server/src/secrets/secret-service.ts:205,51`, `apps/server/src/agents/runtimes.ts:550`). This was design 13.7, resolved by the CPO. The card has already said so (§9.4 `replaces`), and the human reached this path by switching away from the preselected existing secret.
    - `existing`: no value is touched.
 3. **Grant each secret** to the receiving agent: set `secrets: { <ENV>: <key> }` in its agent.yaml through `ConfigService`, as the addressee (a human actor). That runs the normal change lines, notice and idle restart. If it's already granted under that name, nothing is written and nothing restarts. The grant is a standing one (decision 14).
 4. **Resolve** the request (`answered`, or `provided` if every field is a secret). Resolve the Inbox item and publish.
@@ -457,15 +457,15 @@ All of these succeed together, or nothing changes:
 
 ### 9.7 Decline, expiry, withdrawal
 - **Decline:** state `declined`, `decline_note` stored. The requester gets a `form_declined` notice with the note (human text, quoted as untrusted).
-- **Expiry:** 24 hours from `created_at`, swept on the Scheduler tick like `HandoffService.expireDue`, and checked by the routes too (§9.4). The state becomes `expired`, and the requester gets a `form_expired` notice ("It can ask again").
+- **Expiry:** 24 hours from `created_at`, swept on the Scheduler tick like `HandoffService.expireDue` (`apps/server/src/viewports/handoffs.ts:205`, wired at `apps/server/src/app.ts:532` and `apps/server/src/scheduling/scheduler.ts:32,313`), and checked by the routes too (§9.4). The state becomes `expired`, and the requester gets a `form_expired` notice ("It can ask again").
 - **Withdrawal:** when the requester is archived or terminated, every open request becomes `withdrawn` (U3). It never happens on a re-ask.
 
 ### 9.8 Web (B2)
-- **One `FormRequest` component** for the chat card and the Inbox pane (`inbox-pane.tsx:408` dispatch, `/inbox?item=`, full-width below 1024px). It has every state in design §10.2 except read-only (§9.3), the secret modes and picker (§10.1), the guard and mobile (§10.6).
+- **One `FormRequest` component** for the chat card and the Inbox pane (`apps/web/src/features/inbox/inbox-pane.tsx:412–416`, the `PaneBody` dispatch, `/inbox?item=`, full-width below 1024px). It has every state in design §10.2 except read-only (§9.3), the secret modes and picker (§10.1), the guard and mobile (§10.6).
 - **Field values** live only in component state:
   - no draft store, URL or query cache;
   - cleared on submit and on a failed secret submit.
-- **The masked multi-line secret field** (there is none today; `PasswordInput` in `features/settings/forms/shared.tsx:69` is single-line):
+- **The masked multi-line secret field** (there is none today: `PasswordInput`, used at `apps/web/src/features/settings/forms/shared.tsx:54,87`, is a single-line `<Input type="password"|"text">`, `apps/web/src/components/password-input.tsx:11–12`):
   - a `textarea` with `-webkit-text-security: disc`, one line tall at rest, growing to six;
   - `autocomplete="off"`, `autocorrect="off"`, `autocapitalize="off"`, `spellcheck={false}`, `data-1p-ignore`, `data-lpignore="true"`;
   - 16px text on touch;

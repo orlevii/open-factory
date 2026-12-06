@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
 import { AgentRuntime } from "./agent-runtime.ts";
@@ -156,7 +157,7 @@ test("the queue after init() carries the schedule fields, and messageLookup too"
     fromKind: "factory",
   });
   expect(q?.dueAt).toBe("2026-11-23T08:00:00.000Z");
-  const look = await store.messageLookup(row.id);
+  const look = await store.messageLookup(row.id, SYSTEM);
   expect(look).toMatchObject({
     kind: "scheduled",
     from: "@scheduler",

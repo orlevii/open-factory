@@ -1,0 +1,90 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { makeTestApp } from "../test/helpers.ts";
+
+/**
+ * Vis §1, §5: what a message id or an Inbox item shows of a Chief of Staff C, as C's owner and as another human who
+ * holds the id (an Inbox item caused by C's mention of them). One app, one set of people.
+ */
+type T = Awaited<ReturnType<typeof makeTestApp>>;
+let t: T;
+let cookies: { owner: string; "other human": string };
+let cRef: string;
+let chatId: string;
+let mentionItemId: string;
+let aboutItemId: string;
+const C_HANDLE = "or-chief-of-staff";
+const C_NAME = "Ors Private Aide";
+const OWNER_LABEL = "Or's Chief of Staff";
+
+beforeAll(async () => {
+  t = await makeTestApp();
+  const o = await t.signUpUser({ handle: "or", name: "Or Levi" });
+  const b = await t.signUpUser({ handle: "bea", name: "Bea Stone" });
+  cookies = { owner: o.cookie, "other human": b.cookie };
+  const c = await t.seedAgent({ handle: C_HANDLE, reportsTo: o.user.id });
+  await t.sql`update agents set chief_of_staff = true, display_name = ${C_NAME} where id = ${c.id}`;
+  cRef = c.ref;
+  const taskId = randomUUID();
+  await t.sql`insert into tasks (id, title, created_by_id) values (${taskId}, 'Plan', ${o.user.id})`;
+  const commentId = randomUUID();
+  await t.sql`insert into task_comments (id, task_id, author_id, body) values (${commentId}, ${taskId}, ${c.id}, 'hi')`;
+  const mention = await t.app.inbox.createHumanMessage({
+    kind: "task_comment",
+    taskId,
+    commentId,
+    fromAgentId: c.id,
+    to: { userId: b.user.id },
+    inboxKind: "mention",
+    body: "ping",
+    urgent: false,
+  });
+  chatId = mention.row.id;
+  const fact = await t.app.inbox.createHumanMessage({
+    kind: "system",
+    notice: "agent_errored",
+    subjectAgentId: c.id,
+    to: "all",
+    body: "it broke",
+    urgent: false,
+  });
+  const item = async (userId: string, messageId: string) =>
+    String(
+      (
+        await t.sql`select id from inbox_items where user_id = ${userId} and message_id = ${messageId}`
+      )[0]?.id,
+    );
+  mentionItemId = await item(b.user.id, chatId);
+  aboutItemId = await item(b.user.id, fact.row.id);
+});
+afterAll(async () => t.close());
+
+const get = (who: keyof typeof cookies, url: string) =>
+  t.app.inject({ method: "GET", url, headers: { cookie: cookies[who] } });
+
+/** Nothing of C but its owner label may be in the body. */
+const expectNoChief = (body: string) => {
+  expect(body).not.toContain(C_HANDLE);
+  expect(body).not.toContain(C_NAME);
+};
+
+describe("GET /api/messages/:id of a message from a Chief of Staff", () => {
+  test("the owner sees its handle and event ref as before", async () => {
+    const r = await get("owner", `/api/messages/${chatId}`);
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ from: `@${C_HANDLE}`, fromKind: "agent" });
+  });
+
+  test("another human gets the owner label, no handle, no name, no sender event", async () => {
+    const r = await get("other human", `/api/messages/${chatId}`);
+    expect(r.statusCode).toBe(200);
+    expectNoChief(r.body);
+    expect(r.json()).toMatchObject({ from: OWNER_LABEL, fromKind: "agent" });
+    expect(r.json().senderEvent).toBeUndefined();
+    expect(r.body).not.toContain(cRef);
+  });
+
+  test("a message nobody has is not found", async () => {
+    expect((await get("other human", "/api/messages/nope")).statusCode).toBe(404);
+  });
+});

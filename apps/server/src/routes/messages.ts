@@ -25,7 +25,7 @@ export const messagesRoutes: FastifyPluginAsyncZod = async (app) => {
     "/api/messages/:id",
     { schema: { params: idParams, response: { 200: messageLookupSchema } } },
     async (req) => {
-      const found = await app.store.messageLookup(req.params.id);
+      const found = await app.store.messageLookup(req.params.id, req.viewer);
       if (!found) throw new ApiError(404, "message_not_found", "No such message");
       return found; // the response schema validates and serializes it
     },

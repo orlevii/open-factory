@@ -40,6 +40,7 @@ import {
   mentionOfPrincipal,
   principalById,
   principalsByIds,
+  redactedByRefs,
   terminatorMention,
 } from "../principals/principal-store.ts";
 import { type AgentFacing, agentFacing, mentionLookupFor } from "../principals/principal-text.ts";
@@ -1494,13 +1495,14 @@ export class EventStore {
   }
 
   /** One message with the events that show it on each side (spec §11); from and to rendered as in the inbox. */
-  async messageLookup(id: string): Promise<MessageLookup | undefined> {
+  async messageLookup(id: string, viewer: Viewer): Promise<MessageLookup | undefined> {
     const fp = alias(principals, "fp");
     const tp = alias(principals, "tp");
     const [r] = await this.db
       .select({
         m: messages,
         fromHandle: fp.handle,
+        fromRef: fp.ref,
         fromKind: fp.kind,
         toHandle: tp.handle,
         toRef: tp.ref,
@@ -1514,12 +1516,27 @@ export class EventStore {
       .where(eq(messages.id, id));
     if (!r) return undefined;
     const { m } = r;
+    // Vis §1: a Chief of Staff the viewer can't see is its owner label, with no handle and no event of its own.
+    const hidden = new Map(
+      (
+        await redactedByRefs(
+          this.db,
+          [r.fromRef, r.toRef].filter((x): x is string => !!x),
+          viewer,
+        )
+      ).map((p) => [p.ref, p.private.ownerLabel] as const),
+    );
+    const fromLabel = r.fromRef ? hidden.get(r.fromRef) : undefined;
+    const toLabel = r.toRef ? hidden.get(r.toRef) : undefined;
     const out: MessageLookup = {
       id: m.id,
       kind: m.kind as MessageLookup["kind"],
-      from: m.kind === "scheduled" ? "@scheduler" : r.fromHandle ? `@${r.fromHandle}` : "@factory",
+      from:
+        m.kind === "scheduled"
+          ? "@scheduler"
+          : (fromLabel ?? (r.fromHandle ? `@${r.fromHandle}` : "@factory")),
       fromKind: m.kind === "scheduled" ? "factory" : (r.fromKind ?? "factory"),
-      to: m.toAllHumans ? "everyone" : `@${r.toHandle ?? ""}`,
+      to: m.toAllHumans ? "everyone" : (toLabel ?? `@${r.toHandle ?? ""}`),
       state: m.state as MessageLookup["state"],
     };
     if (r.scheduleNumber !== null) {
@@ -1528,9 +1545,15 @@ export class EventStore {
       if (m.late) out.late = true;
       if (m.dueAt) out.dueAt = m.dueAt.toISOString();
     }
-    if (m.state === "delivered" && m.deliveredEventSeq !== null && r.toKind === "agent" && r.toRef)
+    if (
+      m.state === "delivered" &&
+      m.deliveredEventSeq !== null &&
+      r.toKind === "agent" &&
+      r.toRef &&
+      !toLabel
+    )
       out.recipientEvent = { agentRef: r.toRef, seq: m.deliveredEventSeq };
-    const sender = await this.senderEvent(m);
+    const sender = fromLabel ? undefined : await this.senderEvent(m);
     if (sender) out.senderEvent = sender;
     return out;
   }

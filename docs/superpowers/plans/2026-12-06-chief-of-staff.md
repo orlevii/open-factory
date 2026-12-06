@@ -610,7 +610,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - `unsandboxed`;
   - `permissions_loosened` (a removed deny or ask rule, or a looser permission mode).
 
-  Each one carries the `effect` sentence and its Review target (spec §6.2): "Turned on Browser for @dev", "Unsandboxed @dev", "Granted GitHub token to @dev", "Revoked GitHub token from @dev", "Gave @dev the work-claude credential", "Loosened permissions for @dev". Any other config write emits `agent_updated`. Profile writes emit `profile_updated` from `ProfileIndex`. Kit writes emit from `kitSaved`: one `kit_updated` row per sensitive change, counting only the carriers the owner can see ("to 12 agents", or "to @dev" with `carrierRef`), else one plain `kit_updated`.
+  Each one carries the `effect` sentence, its parts (`change`, `object`, `target`, `count`) and its Review target, none for a narrowing change (spec §6.2): "Turned on Browser for @dev", "Unsandboxed @dev", "Granted GitHub token to @dev", "Revoked GitHub token from @dev", "Gave @dev the work-claude credential", "Loosened permissions for @dev". Any other config write emits `agent_updated`. Profile writes emit `profile_updated` from `ProfileIndex`. Kit writes emit from `kitSaved`: one `kit_updated` row per sensitive change, counting only the carriers the owner can see ("to kit ops (12 agents)", or "to @dev" with `carrierRef`), else one plain `kit_updated`.
 - Test: `apps/server/src/chief-of-staff/org-actions.config.db.test.ts`
 
 - [ ] **Step 1: Failing tests** (`test.each` over the six sensitive changes, each made through `write_agent_file` by a Chief of Staff):
@@ -656,7 +656,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 - Create: `apps/web/src/features/chat/action-row.tsx`. Copy, glyphs and links per spec §6.2; the Review deep links use the existing `?<section>=` arrival tint.
 - Modify: `apps/web/src/features/chat/chat-view.tsx:334-410` and `chat-state.ts`:
   - render `action` entries;
-  - collapse more than five per turn group into the first five plus "and N more";
+  - past five plain rows per turn group, fold the rest of its plain rows into "and N more"; sensitive and failed rows always show and never count;
   - rows still waiting for their message sit at the bottom of the turn, above the working line. When the message arrives it is inserted above them and fades in, and the rows don't move or fade again;
   - a live arrival fades in over 150ms (opacity only), unless reduced motion.
 - Modify: `apps/web/src/features/org/org-toasts.ts:24`:

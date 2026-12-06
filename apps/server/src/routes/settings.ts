@@ -47,25 +47,18 @@ export async function applyFactorySettings(
 
 async function dto(app: FastifyInstance, db: Db, viewer: Viewer): Promise<FactorySettingsDto> {
   const s = app.factorySettings.get();
-  const agentId = app.factorySettings.updatedByAgent();
   const [editor] = s.updatedBy
     ? await db
-        .select({ handle: schema.principals.handle })
+        .select({ handle: schema.principals.handle, kind: schema.principals.kind })
         .from(schema.principals)
         .where(eq(schema.principals.id, s.updatedBy))
     : [];
-  // A Chief of Staff's change is its own (its owner is only whom it acted for): its handle to those who can see it,
-  // its owner's label to everyone else (vis §8).
-  const chief = agentId
-    ? await db
-        .select({ handle: schema.principals.handle })
-        .from(schema.principals)
-        .where(eq(schema.principals.id, agentId))
-        .then((r) => r[0])
-    : undefined;
-  const hidden = agentId
-    ? (await hiddenOwnerLabels(db, viewer, [agentId])).get(agentId)
-    : undefined;
+  // A Chief of Staff's change is its own: its handle to those who can see it, its owner's label to everyone else
+  // (vis §8). A human is their handle.
+  const hidden =
+    s.updatedBy && editor?.kind === "agent"
+      ? (await hiddenOwnerLabels(db, viewer, [s.updatedBy])).get(s.updatedBy)
+      : undefined;
   return {
     warmWindowMinutes: s.warmWindowMinutes,
     memberUpdateDebounceSeconds: s.memberUpdateDebounceSeconds,
@@ -73,6 +66,6 @@ async function dto(app: FastifyInstance, db: Db, viewer: Viewer): Promise<Factor
     loopGuardWindowMinutes: s.loopGuardWindowMinutes,
     allowLocalRuntime: app.config.allowLocalRuntime,
     updatedAt: s.updatedAt?.toISOString() ?? null,
-    updatedBy: hidden ?? (chief ? `@${chief.handle}` : editor ? `@${editor.handle}` : null),
+    updatedBy: hidden ?? (editor ? `@${editor.handle}` : null),
   };
 }

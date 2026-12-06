@@ -676,10 +676,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       async ({ patch }, actor) => {
         const values = parseFactorySettingsPatch(patch);
         if (Object.keys(values).length === 0) return settingsOf(d.settings.get());
-        // The Chief of Staff acts for its owner: the owner is the editor of record, the Chief of Staff the one who did it.
-        if (!actor.actsFor)
-          throw new OrgRefusedError("You have no owner to change the factory settings for.");
-        const { after } = await d.settings.update(values, actor.actsFor, actor.id);
+        const { after } = await d.settings.update(values, actor.id);
         d.bus.publishAll({ type: "settings_changed" });
         return settingsOf({ ...d.settings.get(), ...after });
       },

@@ -1,2 +1,0 @@
-ALTER TABLE "factory_settings" ADD COLUMN "updated_by_agent" text;--> statement-breakpoint
-ALTER TABLE "factory_settings" ADD CONSTRAINT "factory_settings_updated_by_agent_agents_id_fk" FOREIGN KEY ("updated_by_agent") REFERENCES "public"."agents"("id") ON DELETE no action ON UPDATE no action;

@@ -1,5 +1,5 @@
 {
-  "id": "8260bae8-7592-4ba3-b9d3-28f29c258199",
+  "id": "044a2d1e-51e1-45fa-b593-87b2ccb635db",
   "prevId": "225933e1-5f7f-42b1-8084-656a5dce133c",
   "version": "7",
   "dialect": "postgresql",
@@ -2451,35 +2451,16 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "updated_by_agent": {
-          "name": "updated_by_agent",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
       "foreignKeys": {
-        "factory_settings_updated_by_users_id_fk": {
-          "name": "factory_settings_updated_by_users_id_fk",
+        "factory_settings_updated_by_principals_id_fk": {
+          "name": "factory_settings_updated_by_principals_id_fk",
           "tableFrom": "factory_settings",
-          "tableTo": "users",
+          "tableTo": "principals",
           "columnsFrom": [
             "updated_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "factory_settings_updated_by_agent_agents_id_fk": {
-          "name": "factory_settings_updated_by_agent_agents_id_fk",
-          "tableFrom": "factory_settings",
-          "tableTo": "agents",
-          "columnsFrom": [
-            "updated_by_agent"
           ],
           "columnsTo": [
             "id"

@@ -11,9 +11,8 @@ export type { FactorySettingsValues };
 
 type Current = FactorySettingsValues & {
   updatedAt: Date | null;
+  /** The principal (a human or an agent) that made the last change. */
   updatedBy: string | null;
-  /** The Chief of Staff that made the last change, whose owner is `updatedBy`. */
-  updatedByAgent: string | null;
 };
 type Listener = (prev: FactorySettingsValues, next: FactorySettingsValues) => void;
 type Log = { error: (obj: object, msg: string) => void };
@@ -25,14 +24,8 @@ const fromRow = (r: Row): Current => ({
   ...readFactorySettingsValues(r.settings),
   updatedAt: r.updatedAt,
   updatedBy: r.updatedBy,
-  updatedByAgent: r.updatedByAgent,
 });
-const values = ({
-  updatedAt: _at,
-  updatedBy: _by,
-  updatedByAgent: _agent,
-  ...v
-}: Current): FactorySettingsValues => v;
+const values = ({ updatedAt: _at, updatedBy: _by, ...v }: Current): FactorySettingsValues => v;
 
 /**
  * A settings body as a patch, for the Settings page and the Chief of Staff's tool alike: every rejection is
@@ -80,14 +73,8 @@ export class FactorySettings {
     return new FactorySettings(db, fromRow(row), log);
   }
 
-  get(): Omit<Current, "updatedByAgent"> {
-    const { updatedByAgent: _agent, ...rest } = this.current;
-    return rest;
-  }
-
-  /** The Chief of Staff that made the last change (its owner is `get().updatedBy`), or null. */
-  updatedByAgent(): string | null {
-    return this.current.updatedByAgent;
+  get(): Current {
+    return this.current;
   }
 
   readonly warmWindowMinutes = (): number => this.current.warmWindowMinutes;
@@ -107,9 +94,8 @@ export class FactorySettings {
    */
   async update(
     patch: Partial<FactorySettingsValues>,
-    userId: string,
-    /** The Chief of Staff making the change for `userId`, its owner. */
-    byAgent: string | null = null,
+    /** The editor's principal id: a human's user id, or the agent's id. */
+    principalId: string,
   ): Promise<{
     changed: (keyof FactorySettingsValues)[];
     before: FactorySettingsValues;
@@ -129,8 +115,7 @@ export class FactorySettings {
       .set({
         settings: sql`${base} || ${JSON.stringify(patch)}::jsonb`,
         updatedAt: new Date(),
-        updatedBy: userId,
-        updatedByAgent: byAgent,
+        updatedBy: principalId,
       })
       .where(eq(schema.factorySettings.id, ROW_ID))
       .returning();

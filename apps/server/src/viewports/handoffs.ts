@@ -7,12 +7,13 @@ import type { AgentRuntime, RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventStore, Exec } from "../agents/event-store.ts";
 import { notices } from "../agents/notices.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
+import { CHIEF_TO_HUMAN_REFUSAL } from "../messaging/router.ts";
 import { resolveArg } from "../principals/principal-args.ts";
 import { principalsByRefs } from "../principals/principal-store.ts";
 import { SYSTEM, viewerOfAgent } from "../principals/viewer.ts";
 import type { TaskStore } from "../tasks/task-store.ts";
 
-const { handoffRequests, messages, principals, pushBursts, users } = schema;
+const { agents, handoffRequests, messages, principals, pushBursts, users } = schema;
 
 /** Browser spec §11: a request is due to expire at `coalesce(updated_at, created_at) + HANDOFF_TTL` (derived, no index). */
 const dueBy = (now: Date): SQL =>
@@ -21,7 +22,13 @@ const dueBy = (now: Date): SQL =>
 /** The agent's open request as the runtime keeps it: the live `handoff` plus its id (a takeover's `requestId`). */
 export type OpenHandoff = HandoffLive & { id: string };
 export type HandoffResolution = "handed_back" | "replaced" | "agent_ended" | "expired";
-export type HandoffRefusal = "browser_off" | "not_human" | "unknown" | "disabled" | "no_human";
+export type HandoffRefusal =
+  | "browser_off"
+  | "not_human"
+  | "unknown"
+  | "disabled"
+  | "no_human"
+  | "chief_other_human";
 
 /** What the runtime asks of the handoff service (viewport spec §6, D38). */
 export type HandoffPort = Pick<HandoffService, "open" | "resolveOpen">;
@@ -88,6 +95,13 @@ export class HandoffService {
     if (!(await this.d.browserOn(agentId)))
       throw new HandoffRefusedError("browser_off", BROWSER_OFF);
     const target = await this.target(agentId, a.to);
+    // Vis §6.3: a Chief of Staff may reach only its owner; another person couldn't open its session.
+    const [me] = await this.d.db
+      .select({ chief: agents.chiefOfStaff, owner: agents.reportsTo })
+      .from(agents)
+      .where(eq(agents.id, agentId));
+    if (me?.chief && me.owner !== target.userId)
+      throw new HandoffRefusedError("chief_other_human", CHIEF_TO_HUMAN_REFUSAL);
     const rt = await this.d.runtimes().load(agentId);
     if (!rt) throw new Error(`agent ${agentId} not found`);
     const event = {

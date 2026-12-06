@@ -11,6 +11,7 @@ let t: T;
 let cookies: { owner: string; "other human": string };
 let cRef: string;
 let chatId: string;
+let toChiefId: string;
 let mentionItemId: string;
 let aboutItemId: string;
 const C_HANDLE = "or-chief-of-staff";
@@ -48,6 +49,18 @@ beforeAll(async () => {
     body: "it broke",
     urgent: false,
   });
+  // A message TO C from a replier (what the reply tool writes), delivered, so the recipient's event could be linked.
+  const replier = await t.seedAgent({ handle: "or-dev", reportsTo: o.user.id });
+  const toChief = await t.app.store.createMessage({
+    from: { agentId: replier.id },
+    toAgentId: c.id,
+    recipientIds: [c.id],
+    body: "answer",
+    urgent: false,
+    re: [{ id: chatId, from: `<@${c.ref}|${C_HANDLE}>` }],
+  });
+  toChiefId = toChief.id;
+  await t.sql`update messages set state = 'delivered', delivered_event_seq = 1 where id = ${toChiefId}`;
   const item = async (userId: string, messageId: string) =>
     String(
       (
@@ -81,6 +94,18 @@ describe("GET /api/messages/:id of a message from a Chief of Staff", () => {
     expectNoChief(r.body);
     expect(r.json()).toMatchObject({ from: OWNER_LABEL, fromKind: "agent" });
     expect(r.json().senderEvent).toBeUndefined();
+    expect(r.body).not.toContain(cRef);
+  });
+
+  test("a message to a Chief of Staff shows the owner full form, another human the label with no handle or event", async () => {
+    const mine = await get("owner", `/api/messages/${toChiefId}`);
+    expect(mine.json()).toMatchObject({ to: `@${C_HANDLE}` });
+    expect(mine.json().recipientEvent).toMatchObject({ agentRef: cRef });
+    const r = await get("other human", `/api/messages/${toChiefId}`);
+    expect(r.statusCode).toBe(200);
+    expectNoChief(r.body);
+    expect(r.json()).toMatchObject({ to: OWNER_LABEL });
+    expect(r.json().recipientEvent).toBeUndefined();
     expect(r.body).not.toContain(cRef);
   });
 

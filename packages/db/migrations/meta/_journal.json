@@ -379,6 +379,13 @@
       "when": 1796410660660,
       "tag": "0053_demonic_blade",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796567857474,
+      "tag": "0054_good_blue_blade",
+      "breakpoints": true
     }
   ]
 }

@@ -89,3 +89,22 @@ test("a kind='message' row needs its recipients; other kinds don't", async () =>
   await sql`insert into messages (id, kind, subject_agent_id, notice, to_id, body)
             values ('r3','peer_joined','lead','peer','lead','x')`;
 });
+test("a second Chief of Staff for the same human is refused", async () => {
+  await sql`insert into principals (id, kind, handle, ref) values ('cos-a', 'agent', 'cos-a', substr(md5('cos-a'::text), 1, 8))`;
+  await sql`insert into agents (id, display_name, started_credential_id, reports_to, chief_of_staff)
+            values ('cos-a','CoS A','c1','u1', true)`;
+  await sql`insert into principals (id, kind, handle, ref) values ('cos-b', 'agent', 'cos-b', substr(md5('cos-b'::text), 1, 8))`;
+  await expect(sql`insert into agents (id, display_name, started_credential_id, reports_to, chief_of_staff)
+                   values ('cos-b','CoS B','c1','u1', true)`).rejects.toMatchObject({
+    code: "23505",
+    constraint_name: "agents_chief_of_staff_owner_unique",
+  });
+});
+test("an ephemeral Chief of Staff is refused", async () => {
+  await sql`insert into principals (id, kind, handle, ref) values ('cos-e', 'agent', 'cos-e-abcd', substr(md5('cos-e'::text), 1, 8))`;
+  await expect(sql`insert into agents (id, display_name, started_credential_id, kind, reports_to, chief_of_staff)
+                   values ('cos-e','CoS E','c1','ephemeral','lead', true)`).rejects.toMatchObject({
+    code: "23514",
+    constraint_name: "agents_chief_of_staff_persistent",
+  });
+});

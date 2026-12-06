@@ -83,6 +83,11 @@ export const agents = pgTable(
      * move into `agent.yaml`, since manage_org agents write config files (ADR 0025).
      */
     manageOrg: boolean("manage_org").notNull().default(false),
+    /**
+     * The human's private Chief of Staff: one per owner (`reports_to`), always persistent. Its powers and its
+     * privacy come from `actsAsHuman` and `visibleAgents`, not from this flag alone.
+     */
+    chiefOfStaff: boolean("chief_of_staff").notNull().default(false),
     /** §10: the agent that last wrote `description` (the manager who set it); null when nobody did. */
     descriptionBy: text("description_by").references((): AnyPgColumn => agents.id, {
       onDelete: "set null",
@@ -106,6 +111,12 @@ export const agents = pgTable(
       sql`${t.kind} = 'ephemeral' OR (${t.terminatedAt} IS NULL AND ${t.terminatedBy} IS NULL)`,
     ),
     check("agents_manage_org_persistent", sql`NOT ${t.manageOrg} OR ${t.kind} = 'persistent'`),
+    check(
+      "agents_chief_of_staff_persistent",
+      sql`NOT ${t.chiefOfStaff} OR ${t.kind} = 'persistent'`,
+    ),
+    // One Chief of Staff per human: the owner is `reports_to`, and the partial index refuses a second.
+    uniqueIndex("agents_chief_of_staff_owner_unique").on(t.reportsTo).where(sql`${t.chiefOfStaff}`),
     index("agents_spawned_idx").on(t.reportsTo, t.createdAt).where(sql`${t.kind} = 'ephemeral'`),
     // The Ended list (Task 16): newest end first, limit 200.
     index("agents_ended_idx")

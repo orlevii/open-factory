@@ -547,6 +547,28 @@ describe.each(chiefActors)("a Chief of Staff's locked config, written by %s", (_
     expect(err).toMatchObject({ status: 409, message: BUILT_IN(file) });
   });
 
+  test("codex.toml is refused on a Codex Chief of Staff", async () => {
+    const chief = await makeChief();
+    const ref = await refOf(chief.handle);
+    const file = path.join(h.configDir(ref), "agent.yaml");
+    writeFileSync(file, readFileSync(file, "utf8").replace(/^harness: .*$/m, "harness: codex"));
+    const err = await refusal(
+      configure(
+        chief.handle,
+        {
+          files: {
+            "codex.toml": {
+              content: 'web_search = "live"\n',
+              baseHash: (await h.configs.read(ref))["codex.toml"].hash,
+            },
+          },
+        },
+        await actorFor(chief),
+      ),
+    );
+    expect(err).toMatchObject({ status: 409, message: BUILT_IN("codex.toml") });
+  });
+
   test.each([
     "skills: [tdd]",
     "env: { A: b }",

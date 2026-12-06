@@ -97,7 +97,10 @@ const md = (name: string, extra = "") =>
 const hookFm = (cmd: string) =>
   `hooks:\n  PreToolUse:\n    - matcher: Bash\n      hooks:\n        - type: command\n          command: ${cmd}\n`;
 
-type Users = Record<string, { kits?: string[]; profiles: string[]; agents: string[] }>;
+type Users = Record<
+  string,
+  { kits?: string[]; profiles: string[]; agents: string[]; chiefsOfStaff?: string[] }
+>;
 interface Setup {
   svc: SourcesService;
   store: SourcesStore;
@@ -136,7 +139,7 @@ function setup(o: { users?: Users; fileWalkCap?: number } = {}): Setup {
       kits: [...new Set(names.flatMap((n) => users[n]?.kits ?? []))].sort(),
       profiles: [...new Set(names.flatMap((n) => users[n]?.profiles ?? []))].sort(),
       agents: [...new Set(names.flatMap((n) => users[n]?.agents ?? []))].sort(),
-      chiefsOfStaff: [],
+      chiefsOfStaff: [...new Set(names.flatMap((n) => users[n]?.chiefsOfStaff ?? []))].sort(),
     }),
     factoryHome: fh,
     hostClaudeDir: claude,
@@ -748,6 +751,25 @@ describe("update view and update edge cases", () => {
       "update_drops_used",
     );
     expect(e.message).toBe("Update would remove skill lint, used by profile dev.");
+  });
+
+  test("an update is refused when only a Chief of Staff the caller can't see uses the removed skill, naming its owner label", async () => {
+    const r = await twoCommitRepo(base, {
+      "tdd/SKILL.md": md("tdd"),
+      "gone/SKILL.md": md("gone"),
+    });
+    const s = setup({
+      users: { lint: { profiles: [], agents: [], chiefsOfStaff: ["Or's Chief of Staff"] } },
+    });
+    const src = await addedAtOld(s, ["lint", "tdd"]);
+    await s.svc.check(src.id, SYSTEM);
+    const e = await expectApi(
+      s.svc.update(src.id, r.shas[1] as string, OR),
+      409,
+      "update_drops_used",
+    );
+    expect(e.message).toContain("Or's Chief of Staff");
+    expect(e.extra).toMatchObject({ skills: ["lint"], chiefsOfStaff: ["Or's Chief of Staff"] });
   });
 
   test("an update is refused when a skill only a kit lists is removed", async () => {

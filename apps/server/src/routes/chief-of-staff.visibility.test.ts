@@ -143,6 +143,27 @@ describe("row 3 and 25: GET /api/principals?refs=", () => {
   });
 });
 
+/** The agent routes' methods and urls, read from a throwaway app so `test.each` can name each route in a failure. */
+const agentRoutes = async () => {
+  const probe = await makeTestApp();
+  try {
+    return (
+      probe.app.routeTable
+        // The viewport is a WebSocket upgrade: it answers to the socket rows (5 and 6), not to a REST call.
+        .filter((r) => r.url.startsWith("/api/agents/:ref") && r.access !== "upgrade")
+        .flatMap((r) =>
+          [r.method]
+            .flat()
+            .filter((x) => x !== "HEAD")
+            .map((method) => [method, r.url] as [string, string]),
+        )
+    );
+  } finally {
+    await probe.close();
+  }
+};
+const routeList = await agentRoutes();
+
 describe("row 4 and 25: every agent page and API", () => {
   const methodsOf = (m: string | string[]) => [m].flat().filter((x) => x !== "HEAD");
   /** A minimal valid request for a route: the body, query and headers its schema needs, or none. */
@@ -197,23 +218,22 @@ describe("row 4 and 25: every agent page and API", () => {
       expect(urls).toContain(u);
   });
 
-  test("another human: every route answers as for a missing ref", async () => {
-    for (const { method, url } of routes()) {
-      const label = `${method} ${url}`;
-      const send = (ref: string) => {
-        const { url: u, ...rest } = requestFor(method, url, ref);
-        return as("other human", method, u, rest);
-      };
-      const hidden = await send(cRef);
-      const missing = await send(MISSING_REF);
-      expect([label, hidden.statusCode], label).toEqual([label, 404]);
-      expect(hidden.json(), label).toMatchObject({ error: { code: "agent_not_found" } });
-      expect([label, hidden.body]).toEqual([label, missing.body]);
-    }
+  test.each(routeList)("another human: %s %s answers as for a missing ref", async (method, url) => {
+    const label = `${method} ${url}`;
+    const send = (ref: string) => {
+      const { url: u, ...rest } = requestFor(method, url, ref);
+      return as("other human", method, u, rest);
+    };
+    const hidden = await send(cRef);
+    const missing = await send(MISSING_REF);
+    expect([label, hidden.statusCode], label).toEqual([label, 404]);
+    expect(hidden.json(), label).toMatchObject({ error: { code: "agent_not_found" } });
+    expect([label, hidden.body]).toEqual([label, missing.body]);
   });
 
-  test("the owner: no route answers 404 for the Chief of Staff", async () => {
-    for (const { method, url } of routes()) {
+  test.each(routeList)(
+    "the owner: %s %s does not answer 404 for the Chief of Staff",
+    async (method, url) => {
       const { url: u, ...rest } = requestFor(method, url, cRef);
       const res = await as("owner", method, u, rest);
       // An upload id that doesn't exist is its own 404 (upload_not_found): the agent itself must be found.
@@ -223,8 +243,8 @@ describe("row 4 and 25: every agent page and API", () => {
         `${method} ${url}`,
         code === "upload_not_found" ? code : "",
       ]);
-    }
-  });
+    },
+  );
 });
 
 describe("row 24: POST /api/inbox/read-from/:ref", () => {

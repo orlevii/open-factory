@@ -374,6 +374,16 @@ describe("vis rows 17 and 25: a Chief of Staff in a secret's used-by", () => {
     },
   );
 
+  test("creating and removing a key the hidden Chief of Staff uses restarts it, whoever acts", async () => {
+    const other = viewers[1][1];
+    restarts.length = 0;
+    await svc.create({ key: "cos-key", displayName: "C", value: "v" }, other);
+    expect(restarts.sort()).toEqual([chief.id, plain.id].sort());
+    restarts.length = 0;
+    await svc.remove("cos-key");
+    expect(restarts.sort()).toEqual([chief.id, plain.id].sort());
+  });
+
   test("the other human's used-by count is one less than the owner's", async () => {
     await svc.create({ key: "cos-key", displayName: "C", value: "v" }, SYSTEM);
     const count = async (v: (typeof viewers)[number][1]) =>

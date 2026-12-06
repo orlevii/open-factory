@@ -99,7 +99,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
 ### 3.4 Its config and built-in instructions
 - **Changeable** by its owner and by itself: display name, model with effort, credential and kits. A changed credential is what rescues it when its credential is removed.
 - **Locked:** role and instructions, `settings.json`, `mcp.json`, skills, env and projects, plus runtime, image, permission mode, `browser` and the warm window. Its capabilities come only from kits (decision 5, Q3).
-  - **One runtime exception:** its owner may move it from Local to Docker (owner only; the Chief of Staff itself can't). Otherwise one created on Local because Docker was missing would stay unsandboxed for good. Docker→Local stays as for any agent, with the risk checkbox. This is the CTO's default, pending the CPO.
+  - **One runtime exception:** its owner may move it from Local to Docker (owner only; the Chief of Staff itself can't). Otherwise one created on Local because Docker was missing would stay unsandboxed for good. Docker→Local is never offered: every agent's runtime is fixed at create today (`agent-service.ts`, "the runtime never changes"), and this exception doesn't widen that. This is the CTO's default, pending the CPO.
 - **What's in its config, written once at create** (my call):
   - `agent.yaml`: `credential`, `model`, `effort`, `kits: []`, the runtime chosen at create, and nothing else;
   - `settings.json` and `mcp.json`: the harness's defaults for a new blank agent;

@@ -7,12 +7,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vit
 import { ApiError } from "../errors.ts";
 import { agentActor } from "../principals/agent-actor.ts";
 import { agentRecords } from "../principals/principal-store.ts";
-import { seedTestUser, testRef } from "../test/principals.ts";
+import { seedTestUser } from "../test/principals.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
 import { ConfigResolver } from "./config-resolver.ts";
 import { ConfigService } from "./config-service.ts";
 import { CONFIG_STALE } from "./config-store.ts";
-import { OrgRefusedError } from "./errors.ts";
 import { EventStore } from "./event-store.ts";
 import {
   type AgentServiceHarness,

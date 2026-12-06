@@ -11,6 +11,9 @@ export const CHIEF_LOCKS = {
   manages: "A Chief of Staff manages no agents.",
 } as const;
 
+/** The refusal for a write to something a Chief of Staff has built in: a file or an `agent.yaml` key (spec §3.4). */
+export const chiefBuiltIn = (what: string): string => `A Chief of Staff's ${what} is built in.`;
+
 /**
  * `POST /api/me/chief-of-staff` (spec §3.2): the owner is the signed-in human, so the body names none. The runtime is
  * not the body's: Docker when available, else local; `acknowledgedRisk` is required when it resolves to local.

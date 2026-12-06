@@ -47,6 +47,7 @@ const input: InstructionsInput = {
   kind: "persistent",
   spawner: null,
   spawning: false,
+  chiefOfStaff: null,
   scheduling: { zone: "Europe/Berlin", maxSchedules: 20, minGapMinutes: 15 },
   descriptionWrittenBy: null,
   memberUpdateSeconds: 30,
@@ -575,4 +576,22 @@ test("with the browser off, none of the browser lines appear", () => {
   expect(text).not.toContain("AGENT_BROWSER_CDP");
   // `request_handoff`'s line goes with the setting (browser spec §13).
   expect(text).not.toContain("request_handoff");
+});
+
+test("only a Chief of Staff gets the Chief of Staff section; nobody gets a Managing-the-org section", () => {
+  const chief = build({ ...input, chiefOfStaff: { ownerName: "Or Levi" } });
+  expect(chief).toContain("## Chief of Staff");
+  expect(chief).not.toContain("## Managing the org");
+  const regular = build(input);
+  expect(regular).not.toContain("## Chief of Staff");
+  expect(regular).not.toContain("## Managing the org");
+});
+
+test.each([
+  ["a regular agent", null],
+  ["a Chief of Staff", { ownerName: "Or Levi" }],
+])("%s gets the reply line", (_who, chiefOfStaff) => {
+  expect(build({ ...input, chiefOfStaff })).toContain(
+    "Answer it with `mcp__factory__reply` and its id; `send_message` can't reach it.",
+  );
 });

@@ -426,6 +426,8 @@ export function createPrepareStart(d: {
           descriptionWrittenBy: writtenBy(agent) ?? null,
           memberUpdateSeconds: Math.round(d.memberUpdateDebounceMs() / 1000),
           browser: browserOn,
+          chiefOfStaff:
+            agent.chiefOfStaff && manager.kind === "human" ? { ownerName: manager.name } : null,
           mcpUrl:
             config.runtime === "docker"
               ? `${d.config.agentUrl}/mcp`

@@ -92,6 +92,7 @@ const instructionsFor = (a: HarnessAdapter) =>
       kind: "persistent",
       spawner: null,
       spawning: false,
+      chiefOfStaff: null,
       scheduling: null,
       descriptionWrittenBy: null,
       memberUpdateSeconds: 60,

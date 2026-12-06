@@ -62,6 +62,8 @@ export interface PrepareInput {
   memberUpdateSeconds: number;
   /** The Browser setting is on: the instructions carry the browser lines (browser spec §13). */
   browser?: boolean;
+  /** Set for a Chief of Staff: the human it works for (its built-in instructions, spec §3.4). */
+  chiefOfStaff: { ownerName: string } | null;
   /** What the adapter wrote for the credential (Codex: its key file): mounted into a Docker agent, linked for a local one. */
   credentialFiles?: CredentialFile[];
 }
@@ -85,6 +87,7 @@ export type SeedCheck = Omit<
   | "descriptionWrittenBy"
   | "memberUpdateSeconds"
   | "browser"
+  | "chiefOfStaff"
 > & { config: Pick<ProfileConfig, "harness" | "skills"> };
 
 /** The profile an agent is created from: its folder (`files/` goes into the workspace). */
@@ -280,6 +283,7 @@ export class Workspace {
           descriptionWrittenBy: i.descriptionWrittenBy,
           memberUpdateSeconds: i.memberUpdateSeconds,
           browser: i.browser === true,
+          chiefOfStaff: i.chiefOfStaff,
         },
         { label: adapter.label, caps: adapter.harnessCapabilities, ...adapter.instructions },
       ),

@@ -8,6 +8,7 @@ import {
   actorMention,
   actsAsHuman,
   agentPolicyIssues,
+  CHIEF_LOCKS,
   type ConfigSnapshot,
   type CreateAgentBody,
   HARNESS_FIXED,
@@ -104,6 +105,25 @@ function principalOf(r: AgentRow, m: Managers): Principal {
 type Manager =
   | { kind: "agent"; row: AgentRow; ref: string; handle: string }
   | { kind: "human"; id: string; ref: string; handle: string; name: string };
+
+/** A unique violation on the one-Chief-of-Staff-per-human index. */
+function isChiefExists(e: unknown): boolean {
+  for (let x = e as { code?: string; constraint_name?: string; cause?: unknown } | undefined; x; ) {
+    if (x.code === "23505" && x.constraint_name === "agents_chief_of_staff_owner_unique")
+      return true;
+    x = x.cause as typeof x;
+  }
+  return false;
+}
+
+export const chiefExists = () =>
+  new ApiError(409, "chief_of_staff_exists", "You already have a Chief of Staff.");
+
+/** A Chief of Staff's lock refusal: 409 for everyone, whoever asks (spec §3.2). */
+const chiefLocked = (message: string) => new ApiError(409, "chief_of_staff_locked", message);
+
+/** What makes a create a Chief of Staff's: its owner (the signed-in human) and its derived id. */
+export type ChiefCreate = { userId: string; id: string };
 
 const handleTaken = () => new FieldError("handle", FIELD_MSG.handleTaken, "handle_taken");
 
@@ -415,6 +435,7 @@ export class AgentService {
           displayName: r.displayName,
           description: r.description,
           kind: r.kind as "persistent" | "ephemeral",
+          chiefOfStaff: r.chiefOfStaff,
           runtime,
           harness,
           harnessCapabilities:
@@ -602,6 +623,7 @@ export class AgentService {
       );
     // S7 §9.3: no spawned managers, so reports never hang under an agent that gets terminated.
     if (!m) throw refuse();
+    if (m.chiefOfStaff) throw new FieldError("reportsTo", CHIEF_LOCKS.manages);
     return { kind: "agent", row: m, ref: p.ref, handle: p.handle };
   }
 
@@ -658,7 +680,26 @@ export class AgentService {
     );
   }
 
-  async create(b: CreateAgentBody, actor: Actor, warnings: string[] = []): Promise<AgentSummary> {
+  /** The handle of a Chief of Staff's owner (its manager): where its agents report when it names no one. */
+  async ownerHandleOf(actor: Actor): Promise<string> {
+    if (actor.kind !== "agent")
+      throw new OrgRefusedError("You have no owner to report to; name who the agent reports to.");
+    return this.handleOfId((await this.agentRowById(actor.id)).reportsTo);
+  }
+
+  private async agentRowById(id: string): Promise<AgentRow> {
+    const [r] = await this.d.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+    if (!r) throw this.notFound();
+    return r;
+  }
+
+  /** `chief`: the create is a Chief of Staff's (ChiefOfStaffService is its only caller). */
+  async create(
+    b: CreateAgentBody,
+    actor: Actor,
+    warnings: string[] = [],
+    chief?: ChiefCreate,
+  ): Promise<AgentSummary> {
     const handleOk = handleSchema.safeParse(b.handle);
     if (!handleOk.success)
       throw new FieldError("handle", handleOk.error.issues[0]?.message ?? FIELD_MSG.handleInvalid);
@@ -669,13 +710,16 @@ export class AgentService {
         undefined,
         b.harness ?? (b.profile ? await this.d.profiles.harnessOf(b.profile) : undefined),
       );
-    return this.d.lock.run(`create:${b.handle}`, () => this.createLocked(b, actor, warnings));
+    return this.d.lock.run(`create:${b.handle}`, () =>
+      this.createLocked(b, actor, warnings, chief),
+    );
   }
 
   private async createLocked(
     b: CreateAgentBody,
     actor: Actor,
     warnings: string[],
+    chief?: ChiefCreate,
   ): Promise<AgentSummary> {
     const { db, workspace, configs } = this.d;
     // The cheap pre-read before materialising; the principal insert in the transaction is the guarantee (spec §4.1).
@@ -844,7 +888,20 @@ export class AgentService {
     let id: string;
     try {
       id = await db.transaction(async (tx) => {
-        const principal = await createPrincipal(tx, "agent", b.handle);
+        // A Chief of Staff's id is derived, so a second create finds it here: never a random id in its place.
+        if (chief) {
+          const [held] = await tx
+            .select({ id: schema.agents.id })
+            .from(schema.agents)
+            .where(eq(schema.agents.id, chief.id));
+          if (held) throw chiefExists();
+        }
+        const principal = await createPrincipal(
+          tx,
+          "agent",
+          b.handle,
+          chief ? () => chief.id : undefined,
+        );
         const { id } = principal;
         made.ref = principal.ref;
         made.stage = "folder";
@@ -865,11 +922,19 @@ export class AgentService {
           // The profile's description is a human's; only a body description is the agent's own.
           descriptionBy: given !== undefined && actor.kind === "agent" ? actor.id : null,
           reportsTo: manager.kind === "agent" ? manager.row.id : manager.id,
+          chiefOfStaff: chief !== undefined,
         });
+        // The owner has started: onboarding is over, in the same transaction as the agent.
+        if (chief)
+          await tx
+            .update(schema.users)
+            .set({ onboarding: "done" })
+            .where(eq(schema.users.id, chief.userId));
         return id;
       });
     } catch (err) {
       if (err instanceof HandleTakenError) throw handleTaken();
+      const exists = isChiefExists(err);
       // folder_exists means that folder isn't ours: leave it alone (config/ is ours once its create returned).
       const foreign = err instanceof FieldError && err.code === "folder_exists";
       const ref = made.ref;
@@ -877,6 +942,7 @@ export class AgentService {
         if (made.config && !foreign) await workspace.discard(ref).catch(() => {});
         if (made.config || !foreign) await configs.discard(ref).catch(() => {});
       }
+      if (exists) throw chiefExists();
       throw made.stage === "folder" ? materializeFailure(err, actor) : err;
     }
     await this.peerEvents(id, { kind: "joined", ...this.byOf(actor) }, noPeers);
@@ -951,6 +1017,7 @@ export class AgentService {
       if (manager.kind === "agent") await this.assertNoCycle(row.id, manager.row);
       const managerId = manager.kind === "agent" ? manager.row.id : manager.id;
       if (managerId !== row.reportsTo) {
+        if (row.chiefOfStaff) throw new FieldError("reportsTo", CHIEF_LOCKS.reportsTo);
         set.reportsTo = managerId;
         moved = {
           to: await mentionOfPrincipal(db, manager.kind === "agent" ? manager.row.id : manager.id),
@@ -1048,6 +1115,8 @@ export class AgentService {
   async archive(ref: string, actor: Actor): Promise<AgentSummary> {
     const { db, runtimes } = this.d;
     const row = await this.rowByRef(ref);
+    // The lock first: it holds for the Chief of Staff itself and for its owner alike.
+    if (row.chiefOfStaff) throw chiefLocked(CHIEF_LOCKS.archive);
     if (actor.kind === "agent" && actor.id === row.id)
       throw new OrgRefusedError("Ask a human to archive you.");
     await this.assertAgentNotLocal(actor, ref);

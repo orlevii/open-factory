@@ -133,6 +133,8 @@ export const agentSummarySchema = z.object({
   harnessCapabilities: harnessCapabilitiesSchema.nullable(),
   lastError: z.string().optional(),
   kind: z.enum(["persistent", "ephemeral"]),
+  /** A human's private personal agent: always reports to its owner, can't be archived, manages no agents. */
+  chiefOfStaff: z.boolean(),
   reportsTo: reportsToSchema,
   /** The agent's own model (agent.yaml); null = Claude Code's default. */
   model: z.string().nullable(),

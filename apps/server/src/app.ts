@@ -32,6 +32,7 @@ import { BrowserManager } from "./browser/manager.ts";
 import { closeBrowsersForShutdown, reconcileBrowsers } from "./browser/reconcile.ts";
 import { BrowserRelay } from "./browser/relay.ts";
 import { browserSupport } from "./browser/support.ts";
+import { ChiefOfStaffService } from "./chief-of-staff/chief-of-staff-service.ts";
 import type { Config } from "./config.ts";
 import { CredentialService } from "./credentials/credential-service.ts";
 import { ExpiryCheck } from "./credentials/expiry-check.ts";
@@ -78,6 +79,7 @@ import { type PushSender, vapidSubject, webPushSender } from "./push/sender.ts";
 import { vapidKeys } from "./push/vapid.ts";
 import { agentsRoutes } from "./routes/agents.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { chiefOfStaffRoutes } from "./routes/chief-of-staff.ts";
 import { claudeSignInRoutes } from "./routes/claude-sign-in.ts";
 import { codexSignInRoutes } from "./routes/codex-sign-in.ts";
 import { credentialsRoutes } from "./routes/credentials.ts";
@@ -162,6 +164,7 @@ declare module "fastify" {
     /** The one change path for agent config changes: notice, image refresh, restart when idle. */
     configChanges: ConfigChanges;
     agents: AgentService;
+    chiefOfStaff: ChiefOfStaffService;
     configs: ConfigService;
     /** The agents' config folders on disk (`agents/<ref>/config/`). */
     configStore: AgentConfigStore;
@@ -651,6 +654,21 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("resolver", resolver);
   app.decorate("configChanges", configChanges);
   app.decorate("agents", agents);
+  app.decorate(
+    "chiefOfStaff",
+    new ChiefOfStaffService({
+      agents,
+      db: deps.db,
+      lock,
+      harnesses,
+      dockerAvailable: () =>
+        docker.info().then(
+          () => true,
+          () => false,
+        ),
+      localRuntimeAllowed: () => config.allowLocalRuntime,
+    }),
+  );
   app.decorate("workspaceLock", lock);
   app.decorate("workspace", workspace);
   app.decorate("store", store);
@@ -824,6 +842,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(statusRoutes, { sql: deps.sql });
   await app.register(authRoutes, { db: deps.db });
   await app.register(meRoutes);
+  await app.register(chiefOfStaffRoutes);
   await app.register(principalsRoutes);
   await app.register(hostRoutes);
   await app.register(harnessRoutes, { harnesses });

@@ -3,6 +3,7 @@ import { type Db, schema } from "@open-factory/db";
 import {
   type AgentConfigFile,
   agentText,
+  CHIEF_LOCKS,
   harnessIdSchema,
   refOf,
   sendMessagesBodySchema,
@@ -122,6 +123,8 @@ export class SpawnService {
     if (this.d.closing()) return fail(SHUTTING_DOWN);
     const caller = await this.d.store.agentById(callerId);
     if (!caller) return fail(CANT_SPAWN);
+    // A Chief of Staff never spawns: nothing may report to it (spec §3.2).
+    if (caller.chiefOfStaff) return fail(CHIEF_LOCKS.manages);
     // I2 §6.2: may_spawn is what the running process started with.
     const started = this.d.runtimes.startedOf(caller.id);
     if (!started) return notRunning(caller.handle);

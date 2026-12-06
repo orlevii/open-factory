@@ -76,8 +76,9 @@ test("an agent can't archive itself", async () => {
 test("an agent can't unarchive a Chief of Staff; a human can", async () => {
   await h.svc.create(body("boss"), human);
   await seedTestUser(h.db, "ana");
-  await h.sql`update agents set chief_of_staff = true, reports_to = (select id from principals where handle = 'ana') where id = (select id from principals where handle = 'boss')`;
+  // Archived while still a plain agent: a Chief of Staff can't be archived.
   await h.svc.archive(await refOf("boss"), human);
+  await h.sql`update agents set chief_of_staff = true, reports_to = (select id from principals where handle = 'ana') where id = (select id from principals where handle = 'boss')`;
   await expect(h.svc.unarchive(await refOf("boss"), hr)).rejects.toThrow(
     new OrgRefusedError("Only a human can unarchive @boss: it is a Chief of Staff."),
   );
@@ -470,3 +471,86 @@ test("an explicit empty kits list gives an agent no kits though its profile list
   await h.svc.create(body("nk-3", "kitted"), human);
   expect(await kitsOf("nk-3")).toEqual(["lockit"]);
 });
+
+// ---------- A Chief of Staff's locks hold for everyone: its owner and itself alike ----------
+
+const LOCK = {
+  reportsTo: "A Chief of Staff always reports to its owner.",
+  archive: "A Chief of Staff can't be archived.",
+  manages: "A Chief of Staff manages no agents.",
+};
+const lockAs = [
+  ["a human", async () => human],
+  ["a Chief of Staff", () => actorFor("cos-bot")],
+] as const;
+
+test.each(lockAs)(
+  "%s can't change a Chief of Staff's manager; the row and restarts stay",
+  async (_n, who) => {
+    const actor = await who();
+    await seedTestUser(h.db, "ana");
+    const before = (await rowOf("cos-bot"))?.reportsTo;
+    for (const to of ["target", "ana"]) {
+      await expect(
+        updateIdentity(h.svc, await refOf("cos-bot"), { reportsTo: to }, actor),
+      ).rejects.toMatchObject({
+        message: LOCK.reportsTo,
+        extra: { fields: { reportsTo: LOCK.reportsTo } },
+      });
+    }
+    expect((await rowOf("cos-bot"))?.reportsTo).toBe(before);
+    expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
+  },
+);
+
+test.each(lockAs)(
+  "%s can rename a Chief of Staff; naming its owner again is no change",
+  async (_n, who) => {
+    const actor = await who();
+    const saved = await updateIdentity(
+      h.svc,
+      await refOf("cos-bot"),
+      { displayName: `Max ${_n}`, reportsTo: "or" },
+      actor,
+    );
+    expect(saved).toMatchObject({
+      displayName: `Max ${_n}`,
+      chiefOfStaff: true,
+      reportsTo: { handle: "or" },
+    });
+  },
+);
+
+test.each(lockAs)("%s can't archive a Chief of Staff", async (_n, who) => {
+  const actor = await who();
+  await expect(h.svc.archive(await refOf("cos-bot"), actor)).rejects.toMatchObject({
+    status: 409,
+    message: LOCK.archive,
+  });
+  expect((await rowOf("cos-bot"))?.archivedAt).toBeNull();
+  expect(orgFrames()).toEqual([]);
+});
+
+test.each(lockAs)(
+  "%s can't make a Chief of Staff anyone's manager: create and re-manage are refused",
+  async (name, who) => {
+    const actor = await who();
+    const refusal = { extra: { fields: { reportsTo: LOCK.manages } } };
+    await expect(
+      h.svc.create(
+        { ...body(`under-${name.replace(/\W+/g, "-").toLowerCase()}`), reportsTo: "cos-bot" },
+        actor,
+      ),
+    ).rejects.toMatchObject(refusal);
+    expect(await rowOf(`under-${name.replace(/\W+/g, "-").toLowerCase()}`)).toBeUndefined();
+    const target = await rowOf("target");
+    await expect(
+      updateIdentity(h.svc, await refOf("target"), { reportsTo: "cos-bot" }, actor),
+    ).rejects.toMatchObject(refusal);
+    // Even one whose owner is disabled: no Chief of Staff has reports.
+    await expect(
+      updateIdentity(h.svc, await refOf("target"), { reportsTo: "cos-gone" }, actor),
+    ).rejects.toMatchObject(refusal);
+    expect((await rowOf("target"))?.reportsTo).toBe(target?.reportsTo);
+  },
+);

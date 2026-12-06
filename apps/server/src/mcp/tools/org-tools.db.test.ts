@@ -113,7 +113,11 @@ beforeAll(async () => {
   await t.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'gone')`;
   await t.app.agents.create(body("plain"), human);
   await t.app.agents.create(body("dev-1"), human);
-  for (const s of ["hr-bot", "plain"]) tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
+  // A Chief of Staff of the enabled owner "or".
+  await t.app.agents.create(body("chief-ok"), human);
+  await t.sql`update agents set chief_of_staff = true where id = (select id from principals where handle = 'chief-ok')`;
+  for (const s of ["hr-bot", "plain", "chief-ok"])
+    tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
 });
 afterAll(() => t.close());
 
@@ -201,8 +205,8 @@ const createArgs = (handle: string, extra: object = {}) => ({
 });
 
 test.each([
-  ["an agent with its @handle", "@hr-bot", "agent"],
-  ["an agent with its bare name", "hr-bot", "agent"],
+  ["an agent with its @handle", "@dev-1", "agent"],
+  ["an agent with its bare name", "dev-1", "agent"],
   ["a person with their @handle", "@or", "user"],
 ])("create_agent reports to %s", async (n, reports_to, kind) => {
   const handle = `c-${n.replace(/\W+/g, "-")}`;
@@ -216,11 +220,19 @@ test.each([
     `${r.json.mention} is created and starts when it gets its first message.`,
   );
   const created = await row(handle);
-  expect(created.reportsTo).toBe(kind === "agent" ? (await row("hr-bot")).id : "u-or");
+  expect(created.reportsTo).toBe(kind === "agent" ? (await row("dev-1")).id : "u-or");
   expect(created.chiefOfStaff).toBe(false);
 });
 
-test("create_agent without reports_to is refused and creates nothing", async () => {
+test("create_agent without reports_to reports to the Chief of Staff's owner", async () => {
+  const r = await call("chief-ok", "create_agent", createArgs("to-owner"));
+  expect(r.err, r.text).toBe(false);
+  const created = await row("to-owner");
+  expect(created.reportsTo).toBe("u-or");
+  expect(created.chiefOfStaff).toBe(false);
+});
+
+test("create_agent without reports_to under a disabled owner is refused and creates nothing", async () => {
   const r = await call("hr-bot", "create_agent", createArgs("no-boss"));
   expect(r.err).toBe(true);
   expect(r.text).toContain("reports_to");
@@ -634,10 +646,17 @@ test("list_profiles lists name, display name, description and validity", async (
   });
 });
 
-test("archive_agent and unarchive_agent follow the human rules; self-archive is refused", async () => {
-  expect((await call("hr-bot", "archive_agent", { target: "hr-bot" })).text).toBe(
-    "Ask a human to archive you.",
-  );
+test("archive_agent and unarchive_agent follow the human rules; a Chief of Staff can't be archived, not even by itself", async () => {
+  for (const [who, target] of [
+    ["hr-bot", "hr-bot"],
+    ["hr-bot", "chief-ok"],
+    ["chief-ok", "chief-ok"],
+  ] as const) {
+    expect((await call(who, "archive_agent", { target })).text).toBe(
+      "A Chief of Staff can't be archived.",
+    );
+    expect((await row(target)).archivedAt).toBeNull();
+  }
   expect((await call("hr-bot", "archive_agent", { target: "plain" })).json).toMatchObject({
     handle: "plain",
     archived: true,
@@ -815,13 +834,9 @@ test("create_agent refuses an unknown ref as the manager with the fix-it sentenc
 });
 
 test("create_agent and get_agent warn on a plain handle and stay quiet for a mention", async () => {
-  const [boss] = await t.sql`select ref from principals where handle = 'hr-bot'`;
-  const warning = `Plain mention detected: @hr-bot was resolved to <@${boss?.ref}|hr-bot>. Mention as <@ref|handle>.`;
-  const plain = await call(
-    "hr-bot",
-    "create_agent",
-    createArgs("warned", { reports_to: "hr-bot" }),
-  );
+  const [boss] = await t.sql`select ref from principals where handle = 'dev-1'`;
+  const warning = `Plain mention detected: @dev-1 was resolved to <@${boss?.ref}|dev-1>. Mention as <@ref|handle>.`;
+  const plain = await call("hr-bot", "create_agent", createArgs("warned", { reports_to: "dev-1" }));
   expect(plain.json.warnings).toEqual([warning]);
   const mentioned = await call(
     "hr-bot",
@@ -829,9 +844,7 @@ test("create_agent and get_agent warn on a plain handle and stay quiet for a men
     createArgs("not-warned", { reports_to: `<@${boss?.ref}>` }),
   );
   expect(mentioned.json).not.toHaveProperty("warnings");
-  expect((await call("hr-bot", "get_agent", { target: "hr-bot" })).json.warnings).toEqual([
-    warning,
-  ]);
+  expect((await call("hr-bot", "get_agent", { target: "dev-1" })).json.warnings).toEqual([warning]);
   expect(
     (await call("hr-bot", "get_agent", { target: `<@${boss?.ref}>` })).json,
   ).not.toHaveProperty("warnings");

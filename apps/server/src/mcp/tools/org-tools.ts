@@ -440,11 +440,15 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_agent",
-      "Create a persistent agent. Only handle and reports_to are required; the credential is optional when the factory has exactly one. Pass profile to copy one in. Creating an agent that runs locally is for humans only.",
+      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the factory has exactly one. Pass profile to copy one in. Creating an agent that runs locally is for humans only.",
       createAgentToolSchema,
       async (a, actor) => {
         const handle = a.handle.trim().replace(/^@/, "");
-        const manager = await d.agents.managerHandleOf(a.reports_to);
+        // Left out, the new agent reports to the Chief of Staff's owner.
+        const manager: { handle: string; warning?: string } =
+          a.reports_to !== undefined
+            ? await d.agents.managerHandleOf(a.reports_to)
+            : { handle: await d.agents.ownerHandleOf(actor) };
         const mentionWarnings: string[] = [];
         await d.agents.create(
           {

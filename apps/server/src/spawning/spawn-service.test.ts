@@ -811,3 +811,12 @@ test("a profile's kit lists projects the spawner doesn't hold: the note names th
   );
   expect(effective.config.projects).toEqual(["app", "web"]);
 });
+
+test("a Chief of Staff can't spawn: nothing reports to it, and nothing is created", async () => {
+  const { t: app, lead } = await setup();
+  // `lead` may spawn tech-lead and is running, so only the Chief of Staff lock can refuse this.
+  await app.sql`update agents set chief_of_staff = true where id = ${lead.id}`;
+  const spawned = await app.app.spawner.spawn(lead.id, args({ suffix: "a" }), null);
+  expect(spawned).toMatchObject({ ok: false, message: "A Chief of Staff manages no agents." });
+  expect(await agentCount(app)).toBe(2);
+});

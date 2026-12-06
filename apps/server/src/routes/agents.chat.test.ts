@@ -461,6 +461,30 @@ describe("I1 §6.3: the chat thread", () => {
       ]);
     });
 
+    test("a row made at the instant a page's cursor sits on is on its message's page, not lost", async () => {
+      const t1 = await turn(1, 10);
+      await msg("user", "go", 0, { turnId: t1 });
+      const a = await action(3, t1);
+      // Two messages at the row's instant: the cursor between their pages sits on that instant.
+      const ids = [await msg("agent", "x", 3), await msg("agent", "y", 3)].sort();
+      const word = (id: string) => (id === ids[0] ? "first" : "second");
+      const names = { [a]: "a" };
+      const pages: Array<Awaited<ReturnType<typeof page>>> = [await page("?limit=1")];
+      for (let p = pages[0]; p?.nextCursor; ) {
+        p = await page(`?limit=1&before=${p.nextCursor}`);
+        pages.push(p);
+      }
+      const walked = pages
+        .reverse()
+        .flatMap((p) =>
+          shape(p, names).map((w, i) =>
+            w === "x" || w === "y" ? word(p.entries[i]?.id ?? "") : w,
+          ),
+        );
+      // The row attaches to the first message at its instant (the older page's), once.
+      expect(walked).toEqual(["go", "first", "act:a", "second"]);
+    });
+
     test("an action on a deleted subject has subjectExists false", async () => {
       const project = `site-${randomUUID().slice(0, 8)}`;
       await s.sql`insert into projects (id, name, host_path) values (${randomUUID()}, ${project}, ${`/tmp/${project}`})`;

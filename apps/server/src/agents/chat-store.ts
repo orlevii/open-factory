@@ -191,7 +191,8 @@ export class ChatStore {
     t: ChatThread,
     page: { messageIds: ReadonlySet<string>; start: string | null; end: string | null },
   ): Promise<Array<{ key: ChatKey; entry: Extract<ChatEntry, { kind: "action" }> }>> {
-    // A row on the page was made before its message, inside its turn: before `end`, and at or after `start` unless
+    // A row on the page was made before its message, inside its turn: at or before `end` (a row at the cursor's instant
+    // can attach to a message of this page at that instant; `onPage` decides exactly), and at or after `start` unless
     // its turn reaches `start`.
     const rows = await this.db.execute<{
       id: string;
@@ -208,7 +209,7 @@ export class ChatStore {
       left join turns t on t.id = m.action->>'turnId' and t.agent_id = ${t.agent.id}
       where m.kind = 'system' and m.notice = 'chat_action'
         and m.from_id = ${t.agent.id} and m.to_id = ${t.user.id}
-        ${page.end ? sql`and m.created_at < ${page.end}::timestamptz` : sql``}
+        ${page.end ? sql`and m.created_at <= ${page.end}::timestamptz` : sql``}
         ${
           page.start
             ? sql`and (m.created_at >= ${page.start}::timestamptz

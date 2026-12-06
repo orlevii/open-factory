@@ -58,7 +58,7 @@ import {
   validateConfigWrite,
 } from "../agents/config-validate.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
-import type { PolicyInputs } from "../agents/policy-inputs.ts";
+import { type PolicyInputs, resolveProfileRuntime } from "../agents/policy-inputs.ts";
 import { proxyPasswordProblem } from "../browser/proxy-conf.ts";
 import type { Config } from "../config.ts";
 import { ApiError, FieldError } from "../errors.ts";
@@ -638,7 +638,9 @@ export class ProfileIndex {
 
   /**
    * Spec §13.1: a human's write that makes a profile run a harness's `localRisk` runtime locally (a create by copy, or a
-   * switch to local) must carry the acknowledgement. The runtimes are the yaml's `runtime:` values (none is docker).
+   * switch to local) must carry the acknowledgement. The runtimes are the yaml's `runtime:` values (none is docker). A
+   * stored runtime that doesn't resolve (hand-broken) reads as docker here, so writing local over it is a switch to
+   * local, never local kept (fail-closed for the acknowledgement; the spawn view `runtimeOf` reads it as local).
    */
   private refuseUnacknowledgedLocal(i: {
     harness: unknown;
@@ -652,7 +654,7 @@ export class ProfileIndex {
       file: "profile.yaml",
       harness: harness.success ? harness.data : undefined,
       beforeHarness: harnessIdSchema.safeParse(i.beforeHarness).data,
-      beforeRuntime: this.policy.runtimeOf(i.before),
+      beforeRuntime: resolveProfileRuntime(i.before) ?? "docker",
       afterRuntime: this.policy.runtimeOf(i.after),
       acknowledgedRisk: i.acknowledgedRisk,
     });

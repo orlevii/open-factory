@@ -703,6 +703,32 @@ test.each(writers)(
   },
 );
 
+// A stored runtime that doesn't resolve (hand-broken) is no local runtime to keep: writing local over it is a switch.
+test.each(["runtime: kube\n", "runtime: 7\n", "runtime: [local\n"])(
+  "a Chief of Staff writing a Codex profile's runtime: local over %j needs the risk id",
+  async (broken) => {
+    const name = `cx-broken-${randomUUID().slice(0, 6)}`;
+    writeProfile(name, `description: w\nharness: codex\n${broken}`);
+    await t.app.profiles.scan();
+    const stored = read(name, "profile.yaml");
+    const write = async (extra: object = {}) =>
+      call("cos", "write_profile_file", {
+        name,
+        file: "profile.yaml",
+        content: "description: w\nharness: codex\nruntime: local\n",
+        base_hash: await hashOf("cos", name, "profile.yaml"),
+        ...extra,
+      });
+    const r = await write();
+    expect(r.err).toBe(true);
+    expect(r.text).toContain(CODEX_RISK);
+    expect(read(name, "profile.yaml")).toBe(stored);
+    const ok = await write({ acknowledged_risk: "codex-local" });
+    expect(ok.err, ok.text).toBe(false);
+    expect(read(name, "profile.yaml")).toContain("runtime: local");
+  },
+);
+
 // A copy of a local profile, or of a local agent's config, is a new local profile: the human's acknowledgement.
 test.each(writers)(
   "create_profile copying a local Codex profile: %s",

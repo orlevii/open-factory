@@ -543,6 +543,35 @@ test("an agent.yaml that doesn't parse is repaired by the Chief of Staff's owner
   expect(await yamlOf(chief.handle)).toBe(good);
 });
 
+test("a broken mcp.json alone doesn't let the owner change a locked agent.yaml key, even while repairing it", async () => {
+  const chief = await makeChief();
+  const ref = await refOf(chief.handle);
+  const mcp = path.join(h.configDir(ref), "mcp.json");
+  writeFileSync(mcp, "{ broken");
+  const before = await yamlOf(chief.handle);
+  const err = await refusal(
+    configure(
+      chief.handle,
+      {
+        files: {
+          "agent.yaml": {
+            content: `${before}permission_mode: bypass\n`,
+            baseHash: await yamlHash(chief.handle),
+          },
+          "mcp.json": {
+            content: '{"mcpServers":{}}\n',
+            baseHash: (await h.configs.read(ref))["mcp.json"].hash,
+          },
+        },
+      },
+      chief.owner,
+    ),
+  );
+  expect(err).toMatchObject({ status: 409, code: "built_in" });
+  expect(await yamlOf(chief.handle)).toBe(before);
+  expect(readFileSync(mcp, "utf8")).toBe("{ broken");
+});
+
 describe.each(chiefActors)("a Chief of Staff's locked config, written by %s", (_n, actorFor) => {
   test.each([
     ["settings.json", "{}\n"],

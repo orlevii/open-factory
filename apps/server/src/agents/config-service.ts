@@ -566,7 +566,7 @@ export class ConfigService {
     if ("issues" in after) throw invalid(after.issues);
     const beforeDoc = "issues" in before ? null : before.doc;
     if (row.chiefOfStaff)
-      assertChiefUnlocked(current, changes, beforeDoc, after.doc, {
+      assertChiefUnlocked(current, changes, this.agentYamlDoc(current), after.doc, {
         formGrant,
         ownerMoves: await this.isOwner(row, actor),
       });
@@ -614,6 +614,15 @@ export class ConfigService {
     return { row, changes };
   }
 
+  /** The doc `agent.yaml` alone parses to, or null when it doesn't (whatever the other files are). */
+  private agentYamlDoc(current: AgentConfigFiles): ConfigDoc | null {
+    const alone = { ...current };
+    for (const f of Object.keys(alone) as AgentConfigFile[])
+      if (f !== "agent.yaml") alone[f] = { content: null, hash: null };
+    const r = this.d.store.parse(alone);
+    return "issues" in r ? null : r.doc;
+  }
+
   /**
    * Writes checked files (the caller holds the lock), all or none. A change to the effective config then goes through
    * `ConfigChanges.configSaved` (event, notice, restart when idle).
@@ -655,8 +664,9 @@ function assertChiefUnlocked(
     const c = changes[f];
     if (c && c.content !== current[f].content) throw builtIn(f);
   }
-  // Files that don't parse leave nothing to diff against, so every key would read as changed; the owner (not the
-  // Chief itself, which never gets here, nor another human) may repair them, and the result still parsed.
+  // An agent.yaml that doesn't parse leaves nothing to diff against, so every key would read as changed; the owner (not
+  // the Chief itself, which never gets here, nor another human) may repair it, and the result still parsed. Another
+  // file that doesn't parse (a broken mcp.json) is no such case: agent.yaml's locked keys still diff.
   if (!before && o.ownerMoves) return;
   const was = before?.yaml ?? {};
   const now = after.yaml;

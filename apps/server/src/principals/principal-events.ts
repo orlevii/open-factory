@@ -104,24 +104,24 @@ export async function publishPrincipal(d: PrincipalPublisherDeps, id: string): P
     .from(schema.agents)
     .where(and(eq(schema.agents.id, id), eq(schema.agents.chiefOfStaff, true)));
   if (chief) return d.bus.publishToUser(chief.owner, { type: "principal_updated", principal });
+  const chiefs =
+    principal.kind === "human"
+      ? await d.db
+          .select({ id: schema.agents.id, ref: schema.principals.ref })
+          .from(schema.agents)
+          .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
+          .where(and(eq(schema.agents.reportsTo, id), eq(schema.agents.chiefOfStaff, true)))
+      : [];
+  // Everything is loaded before anything is published: no await sits between the redacted frames and the owner's
+  // full ones, so no socket of the owner reads the redacted item in between.
+  const refs = chiefs.map((c) => c.ref);
+  const redacted = refs.length
+    ? await loadPrincipalItems(d.db, d.configs, { kind: "human", userId: "" }, { refs })
+    : [];
+  const full = refs.length ? await loadPrincipalItems(d.db, d.configs, SYSTEM, { refs }) : [];
   d.bus.publishAll({ type: "principal_updated", principal });
-  if (principal.kind !== "human") return;
-  const chiefs = await d.db
-    .select({ id: schema.agents.id, ref: schema.principals.ref })
-    .from(schema.agents)
-    .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-    .where(and(eq(schema.agents.reportsTo, id), eq(schema.agents.chiefOfStaff, true)));
-  if (!chiefs.length) return;
-  // Redacted: read as someone who owns none of them.
-  const nobody: Viewer = { kind: "human", userId: "" };
-  const redacted = await loadPrincipalItems(d.db, d.configs, nobody, {
-    refs: chiefs.map((c) => c.ref),
-  });
   for (const r of redacted) d.bus.publishAll({ type: "principal_updated", principal: r });
-  for (const c of await loadPrincipalItems(d.db, d.configs, SYSTEM, {
-    refs: chiefs.map((x) => x.ref),
-  }))
-    d.bus.publishToUser(id, { type: "principal_updated", principal: c });
+  for (const c of full) d.bus.publishToUser(id, { type: "principal_updated", principal: c });
 }
 
 /** What services take: publishes the principal `id`, and logs rather than throws, because the change is already committed. */

@@ -89,7 +89,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
 - `Actor` (`packages/shared/src/actor.ts`) gains `actsFor?: string` on the agent variant: the owner's user id when the agent is a Chief of Staff. It is read fresh from the row for each MCP call, as manage_org is today.
 - One function: `actsAsHuman(actor): boolean` (`packages/shared/src/actor.ts`). It returns true for a human, or for a Chief of Staff whose owner may do it. Today "the owner may" means the owner is enabled, since every human is an admin. The function is the one seam where roles plug in later.
 - **Every human-only check becomes `!actsAsHuman(actor)`** in place of `actor.kind === "agent"`:
-  - the agent policy (`AGENT_EDITABLE` and frozen fields, `packages/shared/src/agent-policy.ts`), so a Chief of Staff may write runtime, image, permission mode and `browser`, add or re-point tier-2 secret and env names (`agent-policy.ts:233–239`; plain `secrets`/`env` edits are already allowed), and remove deny/ask rules;
+  - the agent policy (`AGENT_EDITABLE` and frozen fields, `packages/shared/src/agent-policy.ts`), so a Chief of Staff may choose the runtime at create (local included) and write image, permission mode and `browser`; a runtime never changes after create (`runtime` stays frozen for every agent actor, a Chief of Staff included), add or re-point tier-2 secret and env names (`agent-policy.ts:233–239`; plain `secrets`/`env` edits are already allowed), and remove deny/ask rules;
   - the local runtime (`agent-service.ts:617–658`, `profile-index.ts`, `kit-index.ts`);
   - config repair (`config-service.ts:533`);
   - `config-validate.ts:293`;
@@ -177,8 +177,8 @@ Org tools are registered for a Chief of Staff only. Each new tool calls the same
 | `get_factory_settings()`, `update_factory_settings(patch)` | settings service | `patchFactorySettingsSchema` as is |
 
 ### 5.2 Changed tools
-- `create_agent`: `reports_to` optional (§3.2); runtime `local` allowed via `actsAsHuman`.
-- `write_agent_file`, `write_profile_file`, `write_kit_file`: frozen fields and `browser` allowed via `actsAsHuman`.
+- `create_agent`: `reports_to` optional (§3.2); runtime `local` allowed for a Chief of Staff at create, with `acknowledged_risk: true` (required whenever the runtime resolves to local, asked for or the profile's; refused with the REST risk sentence without it, and with today's sentence while the factory turns local off). A regular agent still can't reach local.
+- `write_agent_file`, `write_profile_file`, `write_kit_file`: frozen fields and `browser` allowed via `actsAsHuman`, except `runtime`: no agent actor changes an agent's or a profile's runtime ("Only a human can change the runtime.").
 - `unarchive_agent`: the manage_org refusal is gone.
 - `list_org_resources`: secrets' `used_by` counts only visible agents.
 

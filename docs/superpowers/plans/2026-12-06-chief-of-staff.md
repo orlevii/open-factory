@@ -153,8 +153,8 @@ Read all three before starting. Copy, states and layout come from the design unl
 - Consumes: `actsAsHuman`, `agentActor` (A1.2).
 
 - [ ] **Step 1: Failing tests.** One `test.each(["regular agent refused", "Chief of Staff allowed"])` per file, each case naming its rule:
-  - create a local-runtime agent;
-  - write `browser:` / `permission_mode` / `runtime` in a profile and a kit;
+  - create a local-runtime agent (a Chief of Staff only with the acknowledgement, `acknowledged_risk: true` on `create_agent`);
+  - write `browser:` / `permission_mode` in a profile and a kit (`runtime` is the exception: no agent actor, a Chief of Staff included, changes an agent's or a profile's runtime after create; CTO ruling in A3.2's fix wave);
   - add a tier-2 secret name;
   - remove a deny rule;
   - unarchive;
@@ -542,7 +542,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - `add_skill_source(...)`, `update_skill_source(id)`, `remove_skill_source(id)` → `SourcesService` (mirror `routes/library.ts:131-212`; preview is part of add);
   - `rename_secret(key, display_name)`, `delete_secret(key)` → `SecretService`.
 - Modify: `org-tools.ts` `list_org_resources`: `used_by` counts visible agents.
-- Modify: `create_agent`, `write_*_file`: descriptions updated (runtime local, frozen fields, `browser` allowed for a Chief of Staff).
+- Modify: `create_agent`, `write_*_file`: descriptions updated (runtime `local` allowed for a Chief of Staff at create, with `acknowledged_risk: true`; frozen fields and `browser` allowed for a Chief of Staff; a runtime never changes after create, for any agent actor).
 - Modify: `apps/server/src/workspace/chief-of-staff-section.ts`: list the new tools.
 - Test: `apps/server/src/mcp/tools/org-tools.parity.db.test.ts`
 

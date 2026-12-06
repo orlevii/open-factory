@@ -199,18 +199,18 @@ export class EventStore {
 
   /**
    * A Chief of Staff's greeting to its owner (the first row of their chat) and the owner's name, while the agent has
-   * had no turn: the first batch it is handed carries it, so the model knows what the owner already read.
+   * had no turn ("given" once it has had one): the first batch it is handed carries it, so the model knows what the owner already read.
    */
   async welcomeNotGivenYet(agent: {
     id: string;
     reportsTo: string;
-  }): Promise<{ ownerName: string; body: string } | undefined> {
+  }): Promise<{ ownerName: string; body: string } | "given" | undefined> {
     const [turn] = await this.db
       .select({ id: turns.id })
       .from(turns)
       .where(eq(turns.agentId, agent.id))
       .limit(1);
-    if (turn) return undefined;
+    if (turn) return "given";
     const [row] = await this.db
       .select({ body: messages.body, ownerName: users.name })
       .from(messages)

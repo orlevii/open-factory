@@ -4240,6 +4240,7 @@ export class AgentRuntime {
         this.rawAbandoned = false;
         this.clearOwedBound(); // the bound only runs while no turn is open
         this.openTurnId = await this.d.store.openTurn(this.agent.id, this.procCredentialId ?? null);
+        this.welcomeGiven = true;
         this.lastUsage = undefined;
         this.absorbed = [];
         this.turnRequests = [
@@ -5608,13 +5609,20 @@ export class AgentRuntime {
     }
   }
 
-  /** A Chief of Staff's greeting went into its context (this process lives only as long as the runtime). */
+  /** A turn exists for this Chief of Staff, so its context has the greeting for good (set when a turn is seen). */
   private welcomeGiven = false;
+  /** The process the greeting was written to: until a turn exists, a new process gets it again (a crash loses it). */
+  private welcomedProc: unknown;
 
   /** The greeting to prepend to the batch about to be written: a Chief of Staff's first, before any turn. */
   private async welcomeFor(): Promise<{ id: string; ownerName: string; body: string } | undefined> {
-    if (!this.agent.chiefOfStaff || this.welcomeGiven) return undefined;
+    if (!this.agent.chiefOfStaff || this.welcomeGiven || this.welcomedProc === this.proc)
+      return undefined;
     const w = await this.d.store.welcomeNotGivenYet(this.agent);
+    if (w === "given") {
+      this.welcomeGiven = true; // turns exist: stop asking
+      return undefined;
+    }
     return w && { id: `welcome-${this.agent.id}`, ...w };
   }
 
@@ -5685,7 +5693,7 @@ export class AgentRuntime {
       agent: this.agentRef,
       event: dto,
     });
-    if (welcomeId) this.welcomeGiven = true;
+    if (welcomeId) this.welcomedProc = proc;
     this.lastActivityAt = Date.now();
     // Its own statement, after the batch's transaction committed: never inside it (S7 §10.2, the lock order of §5.7).
     this.persistActivity();

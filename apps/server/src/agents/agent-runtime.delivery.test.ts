@@ -591,6 +591,20 @@ test("its second batch does not", async () => {
   expect(last.map((m) => [m.kind, m.body])).toEqual([["message", "again"]]);
 });
 
+test("a process that exits before any turn loses the welcome: the re-sent batch carries it again", async () => {
+  await makeRuntime({ chief: true });
+  await send("hello");
+  driver.last.exit(1); // e.g. a bad credential: no session, no turn
+  await rt.settled();
+  expect(driver.starts).toHaveLength(2);
+  const kinds = driver.last.sent.flat().map((m) => [m.kind, m.body]);
+  expect(kinds).toContainEqual([
+    "system",
+    `You already greeted Or with this message:\n\n${WELCOME}`,
+  ]);
+  expect(kinds).toContainEqual(["message", "hello"]);
+});
+
 test("an ordinary agent's first batch has no welcome", async () => {
   await send("hello");
   expect(driver.last.sent[0]?.map((m) => m.kind)).toEqual(["message"]);

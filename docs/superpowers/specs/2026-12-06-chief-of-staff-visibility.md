@@ -165,6 +165,8 @@ The redacted principal is returned **only for a by-ref lookup** (`?refs=` and th
 ### 6.3 A Chief of Staff messaging humans
 A Chief of Staff can message agents and its owner. A `send_message` from it to another human is refused: `You can message your owner and agents; reach other people through a task or their agents.` That person couldn't answer it, since its chat would be a page they can't open. *(My call. It follows from decision 6, and the proxy will confirm it in review.)* Other humans still get Inbox items caused by its actions (task events, mentions of them in its task comments) under the attributed sender.
 
+The same refusal applies to `request_handoff` naming a human other than its owner.
+
 ## 7. Live frames, notifications, counts
 
 | Today | Change |

@@ -186,7 +186,7 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
   );
   expect(res).toEqual({
     isError: true,
-    content: [{ type: "text", text: "@hr-bot can't manage the org any more." }],
+    content: [{ type: "text", text: "@hr-bot isn't a Chief of Staff any more." }],
   });
 });
 

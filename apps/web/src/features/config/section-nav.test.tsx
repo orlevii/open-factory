@@ -157,7 +157,7 @@ test("the nav is on the Configuration tab only, never on a raw file tab", async 
   expect(screen.queryByRole("navigation", { name: "Sections" })).toBeNull();
 });
 
-test("sectionMarks: a yaml key back at its saved value is clean; manage org marks Permissions", () => {
+test("sectionMarks: a yaml key back at its saved value is clean; an identity change marks identity", () => {
   const f = {
     "agent.yaml": "model: a\n",
     "AGENTS.md": "",

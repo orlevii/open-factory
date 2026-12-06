@@ -180,8 +180,8 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     if (!row || row.archivedAt || row.terminatedAt || !row.chiefOfStaff)
       throw new OrgRefusedError(
         row
-          ? `@${row.handle} can't manage the org any more.`
-          : "You can't manage the org any more.",
+          ? `@${row.handle} isn't a Chief of Staff any more.`
+          : "You aren't a Chief of Staff any more.",
       );
     return d.agentActor(row.id);
   };
@@ -542,7 +542,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "unarchive_agent",
-      "Unarchive an agent. Refused when its manager is archived, or when it can manage the org.",
+      "Unarchive an agent. Refused when its manager is archived, or when it is a Chief of Staff.",
       getAgentToolSchema,
       async ({ target }, actor) => {
         const { ref, mention, warning } = await d.agents.agentOf(target);

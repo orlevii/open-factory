@@ -82,7 +82,7 @@ export async function loadPrincipalItems(
 }
 
 export type PrincipalPublisherDeps = {
-  bus: Pick<EventBus, "publishAll">;
+  bus: Pick<EventBus, "publishAll" | "publishToUser">;
   db: Db;
   configs: Pick<AgentConfigStore, "avatarVersion">;
 };
@@ -90,11 +90,38 @@ export type PrincipalPublisherDeps = {
 /**
  * Tells every browser a principal was created or changed (handle, name, state): the full item as `principal_updated`.
  * Call it after the change has committed, never inside a transaction, so a rollback never leaks a frame. Read as the
- * system: the audience is decided by who the frame goes to (A2.4 sends a Chief of Staff's to its owner only).
+ * system, then addressed by who may see it (vis §5, §7):
+ * - a Chief of Staff's full item goes to its owner only;
+ * - a human's goes to all, and (their name is in their Chief of Staff's label) a fresh redacted item for each of their
+ *   Chiefs of Staff follows to all, so open pages relabel. The owner's own sockets then get the full item again, last,
+ *   so the redacted one never replaces what the owner sees.
  */
 export async function publishPrincipal(d: PrincipalPublisherDeps, id: string): Promise<void> {
   const [principal] = await loadPrincipalItems(d.db, d.configs, SYSTEM, { id });
-  if (principal) d.bus.publishAll({ type: "principal_updated", principal });
+  if (!principal) return;
+  const [chief] = await d.db
+    .select({ owner: schema.agents.reportsTo })
+    .from(schema.agents)
+    .where(and(eq(schema.agents.id, id), eq(schema.agents.chiefOfStaff, true)));
+  if (chief) return d.bus.publishToUser(chief.owner, { type: "principal_updated", principal });
+  d.bus.publishAll({ type: "principal_updated", principal });
+  if (principal.kind !== "human") return;
+  const chiefs = await d.db
+    .select({ id: schema.agents.id, ref: schema.principals.ref })
+    .from(schema.agents)
+    .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
+    .where(and(eq(schema.agents.reportsTo, id), eq(schema.agents.chiefOfStaff, true)));
+  if (!chiefs.length) return;
+  // Redacted: read as someone who owns none of them.
+  const nobody: Viewer = { kind: "human", userId: "" };
+  const redacted = await loadPrincipalItems(d.db, d.configs, nobody, {
+    refs: chiefs.map((c) => c.ref),
+  });
+  for (const r of redacted) d.bus.publishAll({ type: "principal_updated", principal: r });
+  for (const c of await loadPrincipalItems(d.db, d.configs, SYSTEM, {
+    refs: chiefs.map((x) => x.ref),
+  }))
+    d.bus.publishToUser(id, { type: "principal_updated", principal: c });
 }
 
 /** What services take: publishes the principal `id`, and logs rather than throws, because the change is already committed. */

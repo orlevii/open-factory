@@ -91,7 +91,7 @@ beforeAll(async () => {
     agents,
     store,
     runtimes,
-    bus: { publishAll: () => {} },
+    bus: { publishAll: () => {}, publishToUser: () => {} },
     log: { error: () => {} },
     resolver,
     kits: h.kits,

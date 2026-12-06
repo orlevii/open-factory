@@ -61,7 +61,7 @@ function wire(h: KitHarness) {
       imageRef: () => undefined,
       startedOf: () => undefined,
     },
-    bus: { publishAll: () => {} },
+    bus: { publishAll: () => {}, publishToUser: () => {} },
     log: {
       error: (o: unknown) => {
         throw new Error(`logged an error: ${String((o as { err?: unknown }).err)}`);

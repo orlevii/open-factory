@@ -3474,7 +3474,10 @@ export class AgentRuntime {
     const ended = this.bg.takeEnded(); // a finished task's outcome goes out once, on the first frame after it
     if (json === this.lastStatusJson && ended.length === 0) return;
     this.lastStatusJson = json;
-    this.d.bus.publishAll({ ...frame, ...(ended.length ? { ended } : {}) });
+    const out = { ...frame, ...(ended.length ? { ended } : {}) };
+    // A Chief of Staff's frames go to its owner only (vis §7).
+    if (this.agent.chiefOfStaff) this.d.bus.publishToUser(this.agent.reportsTo, out);
+    else this.d.bus.publishAll(out);
   }
 
   private publishQueue() {

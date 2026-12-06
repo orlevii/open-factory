@@ -150,7 +150,7 @@ beforeAll(async () => {
     store: eventStore,
     // biome-ignore lint/suspicious/noExplicitAny: a fake of the runtime surface ConfigChanges uses
     runtimes: runtimes as any,
-    bus: { publishAll: () => {} },
+    bus: { publishAll: () => {}, publishToUser: () => {} },
     log: { error: () => {} },
     resolver,
     kits,

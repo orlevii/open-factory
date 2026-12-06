@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import type { AgentSummary, PrincipalsResponse } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import WebSocket from "ws";
+import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
+import { sendAs } from "../agents/testing/runtime-harness.ts";
+import { makeTestApp, type signUp, TEST_ORIGIN } from "../test/helpers.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
 
 /**
@@ -236,5 +240,194 @@ describe("row 24: POST /api/inbox/read-from/:ref", () => {
       });
       expect(res.body).toBe(missing.body);
     }
+  });
+});
+
+/**
+ * Vis rows 5-7: the viewport, `/api/ws` subscribe and the frames that name a Chief of Staff, over real sockets. One app
+ * of its own with a fake driver, so C's runtime has turns that change its status.
+ */
+describe("rows 5-7: viewport, subscribe and frames", () => {
+  const driver = new FakeDriver();
+  let w: Awaited<ReturnType<typeof makeTestApp>>;
+  let wsBase: string;
+  let wCookies: { owner: string; "other human": string };
+  let owner: Awaited<ReturnType<typeof signUp>>;
+  let other: Awaited<ReturnType<typeof signUp>>;
+  let chiefRef: string;
+  let chiefId: string;
+
+  beforeAll(async () => {
+    w = await makeTestApp({ harnesses: { claude: { driver } } });
+    owner = await w.signUpUser({ handle: "or", name: "Or Levi" });
+    other = await w.signUpUser({ handle: "bea", name: "Bea Stone" });
+    wCookies = { owner: owner.cookie, "other human": other.cookie };
+    // The Browser setting is on, so the only thing between B and the viewport is the visibility.
+    const c = await w.seedAgent({
+      handle: "or-chief-of-staff",
+      reportsTo: owner.user.id,
+      yaml: { browser: { enabled: true } },
+    });
+    await w.db.update(schema.agents).set({ chiefOfStaff: true }).where(eq(schema.agents.id, c.id));
+    chiefRef = c.ref;
+    chiefId = c.id;
+    await w.app.listen({ port: 0, host: "127.0.0.1" });
+    wsBase = `ws://127.0.0.1:${(w.app.server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => w.close());
+
+  type Frame = Record<string, unknown>;
+  async function connect(who: keyof typeof wCookies) {
+    const ws = new WebSocket(`${wsBase}/api/ws`, {
+      headers: { cookie: wCookies[who], origin: TEST_ORIGIN },
+    });
+    const frames: Frame[] = [];
+    ws.on("message", (d) => frames.push(JSON.parse(String(d))));
+    await new Promise((r) => ws.once("open", r));
+    const waitFor = (pred: (f: Frame) => boolean) =>
+      vi.waitFor(() => expect(frames.some(pred)).toBe(true), { timeout: 5000 });
+    return { ws, frames, waitFor };
+  }
+  const aboutC = (f: Frame) =>
+    ["agent_status", "config_changed"].includes(String(f.type)) && f.agent === chiefRef;
+
+  /** A viewport upgrade: resolves with the status of a refusal, or "open". */
+  const openViewport = (who: keyof typeof wCookies, ref: string) =>
+    new Promise<{ status: number | "open"; body: string }>((resolve) => {
+      const ws = new WebSocket(`${wsBase}/api/agents/${ref}/viewport`, {
+        headers: { cookie: wCookies[who], origin: TEST_ORIGIN },
+      });
+      ws.once("unexpected-response", (_req, res) => {
+        let body = "";
+        res.on("data", (d) => {
+          body += String(d);
+        });
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+      });
+      ws.once("open", () => {
+        ws.close();
+        resolve({ status: "open", body: "" });
+      });
+      ws.once("error", () => {});
+    });
+
+  test("row 5: another human's viewport open is 404, with the body of a missing ref", async () => {
+    const hidden = await openViewport("other human", chiefRef);
+    const missing = await openViewport("other human", MISSING_REF);
+    expect(hidden.status).toBe(404);
+    expect(hidden).toEqual(missing);
+    // The owner is past the visibility check: whatever the browser does next, it isn't a 404.
+    expect((await openViewport("owner", chiefRef)).status).not.toBe(404);
+  });
+
+  test.each([
+    ["owner", true],
+    ["other human", false],
+  ] as const)("row 6: %s subscribes to the Chief of Staff: %s", async (who, sees) => {
+    const c = await connect(who);
+    c.ws.send(JSON.stringify({ type: "subscribe", agent: chiefRef, afterSeq: 0 }));
+    if (sees) await c.waitFor((f) => f.type === "queue" && f.agent === chiefRef);
+    else
+      await c.waitFor(
+        (f) =>
+          f.type === "error" &&
+          f.code === "agent_not_found" &&
+          f.message === "No agent at this ref",
+      );
+    c.ws.send(JSON.stringify({ type: "ping" }));
+    await c.waitFor((f) => f.type === "pong");
+    expect(c.frames.some((f) => f.type === "queue")).toBe(sees);
+    c.ws.close();
+  });
+
+  test("row 7: agent_status and config_changed for the Chief of Staff reach its owner's socket only", async () => {
+    const o = await connect("owner");
+    const b = await connect("other human");
+    // C has a turn: its status changes.
+    const rt = await w.app.runtimes.load(chiefId);
+    await sendAs(w.app.store, rt, {
+      fromUserId: owner.user.id,
+      fromHandle: owner.user.handle,
+      body: "hello",
+      urgent: false,
+    });
+    driver.last.emit(ev.session(), ev.turn(), ev.text("a"), ev.usage(), ev.end());
+    await rt?.settled();
+    // And its config changes.
+    const headers = { cookie: owner.cookie, origin: TEST_ORIGIN };
+    const config = (
+      await w.app.inject({ method: "GET", url: `/api/agents/${chiefRef}/config`, headers })
+    ).json() as { files: Record<string, { content: string; hash: string | null }> };
+    const saved = await w.app.inject({
+      method: "PUT",
+      url: `/api/agents/${chiefRef}/configure`,
+      headers,
+      payload: {
+        files: {
+          // Most of a Chief of Staff's config is built in: its model is one of the keys that change.
+          "agent.yaml": {
+            content: JSON.stringify({
+              ...JSON.parse(config.files["agent.yaml"]?.content ?? "{}"),
+              model: "sonnet",
+            }),
+            baseHash: config.files["agent.yaml"]?.hash ?? "none",
+          },
+        },
+      },
+    });
+    expect(saved.statusCode).toBe(200);
+    await o.waitFor((f) => f.type === "agent_status" && f.agent === chiefRef);
+    await o.waitFor((f) => f.type === "config_changed" && f.agent === chiefRef);
+    // A frame B does receive, published after all of C's: once it arrived, so had anything of C's.
+    w.app.bus.publishAll({ type: "settings_changed" });
+    await b.waitFor((f) => f.type === "settings_changed");
+    await o.waitFor((f) => f.type === "settings_changed");
+    expect(b.frames.filter(aboutC)).toEqual([]);
+    expect(JSON.stringify(b.frames)).not.toContain(chiefRef);
+    o.ws.close();
+    b.ws.close();
+  });
+
+  const principalFramesFor = (frames: Frame[], ref: string) =>
+    frames.filter(
+      (f) => f.type === "principal_updated" && (f.principal as { ref: string }).ref === ref,
+    );
+
+  test("principal_updated: the Chief of Staff's full item goes to its owner only", async () => {
+    const o = await connect("owner");
+    const b = await connect("other human");
+    await w.app.publishPrincipal(chiefId);
+    w.app.bus.publishAll({ type: "settings_changed" });
+    await o.waitFor((f) => f.type === "settings_changed");
+    await b.waitFor((f) => f.type === "settings_changed");
+    const [full] = principalFramesFor(o.frames, chiefRef);
+    expect(full?.principal).toMatchObject({ ref: chiefRef, handle: "or-chief-of-staff" });
+    expect(principalFramesFor(b.frames, chiefRef)).toEqual([]);
+    expect(JSON.stringify(b.frames)).not.toContain("or-chief-of-staff");
+    o.ws.close();
+    b.ws.close();
+  });
+
+  test("principal_updated: an owner's rename also gives everyone the redacted Chief of Staff, and the owner keeps the full one last", async () => {
+    const o = await connect("owner");
+    const b = await connect("other human");
+    await w.db
+      .update(schema.users)
+      .set({ name: "Orly Levi" })
+      .where(eq(schema.users.id, owner.user.id));
+    await w.app.publishPrincipal(owner.user.id);
+    w.app.bus.publishAll({ type: "settings_changed" });
+    await o.waitFor((f) => f.type === "settings_changed");
+    await b.waitFor((f) => f.type === "settings_changed");
+    expect(principalFramesFor(b.frames, owner.user.ref)).toHaveLength(1);
+    const seen = principalFramesFor(b.frames, chiefRef).map((f) => f.principal);
+    expect(seen).toEqual([
+      { ref: chiefRef, kind: "agent", private: { ownerLabel: "Orly's Chief of Staff" } },
+    ]);
+    expect(JSON.stringify(b.frames)).not.toContain("or-chief-of-staff");
+    const last = principalFramesFor(o.frames, chiefRef).at(-1)?.principal;
+    expect(last).toMatchObject({ ref: chiefRef, handle: "or-chief-of-staff" });
+    o.ws.close();
+    b.ws.close();
   });
 });

@@ -213,7 +213,10 @@ function world(
         c.runtime === "docker" ? c.image : undefined,
       startedOf: (id: string): Effective | undefined => started.get(id),
     },
-    bus: { publishAll: (m: ServerMessage) => void frames.push(m) },
+    bus: {
+      publishAll: (m: ServerMessage) => void frames.push(m),
+      publishToUser: (_u: string, m: ServerMessage) => void frames.push(m),
+    },
     log: { error: (obj: unknown) => void logged.push(obj) },
   });
   const load = (a: AgentRecord, running: boolean, stuck = false) => {

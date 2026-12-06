@@ -154,6 +154,11 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
       set.add(member);
       // S10 §9.4: disabling the user closes this socket, as on /api/ws.
       const offUser = app.bus.onUserClose(user.id, () => closeWith(1008, "user disabled"));
+      // A Chief of Staff's status frames go to its owner's sockets only, so its `browser: null` reaches this socket here.
+      const offOwn = app.bus.subscribeUser(user.id, (m) => {
+        if (m.type === "agent_status" && m.agent === agent && m.browser === null)
+          closeWith(1000, "agent ended");
+      });
       const detach = sessions.attach(agentId, handle);
       // Once subscribed, one re-check: a disable, archive, terminate or setting change that committed between the
       // upgrade's checks and the listeners above was missed by them.
@@ -178,6 +183,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         if (s?.size === 0) members.delete(agent);
         view.close();
         offUser();
+        offOwn();
         detach();
       });
       socket.on("message", (data) => {

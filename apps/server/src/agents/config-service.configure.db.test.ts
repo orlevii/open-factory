@@ -103,7 +103,7 @@ beforeAll(async () => {
     agents: dbConfigChangeAgents(h.db, resolver, h.configs),
     store: eventStore,
     runtimes: runtimes as never,
-    bus: { publishAll: () => {} },
+    bus: { publishAll: () => {}, publishToUser: () => {} },
     log: { error: () => {} },
     resolver,
     kits: h.kits,

@@ -145,7 +145,7 @@ export class ConfigChanges {
         | "startedOf"
         | "browserChanged"
       >;
-      bus: Pick<EventBus, "publishAll">;
+      bus: Pick<EventBus, "publishAll" | "publishToUser">;
       log: Pick<RuntimeLog, "error">;
       /** A kit's lock and its lock-free layer read, for `kitSaved`. */
       kits: Pick<KitIndex, "withLock" | "peekLayer">;
@@ -360,10 +360,13 @@ export class ConfigChanges {
       else await this.d.store.append(agent.id, null, { type: "config_changed", by, changes });
       // The agent frame goes with an event only. A restart-check-only change (`before: null`) shows up through the
       // agent's own status frame (`restartPending`, `restartChanges`), which the runtime publishes.
-      this.d.bus.publishAll({
+      const frame = {
         type: "config_changed",
         agent: await this.d.store.refOfAgent(agent.id),
-      });
+      } as const;
+      // A Chief of Staff's frames go to its owner only (vis §7).
+      if (agent.chiefOfStaff) this.d.bus.publishToUser(agent.reportsTo, frame);
+      else this.d.bus.publishAll(frame);
     }
     if (agent.archivedAt || agent.terminatedAt)
       return { changes, restartChecked: false, done: this.settle(agent, work) };

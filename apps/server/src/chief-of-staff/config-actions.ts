@@ -1,12 +1,15 @@
 import { type Db, schema } from "@open-factory/db";
 import {
   type ActionVerb,
+  type Actor,
   type Capabilities,
   type ConfigDoc,
   HARNESS_POLICIES,
   harnessIdSchema,
 } from "@open-factory/shared";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
+import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
+import { viewerOfActor } from "../principals/viewer.ts";
 
 /** The Config section a sensitive row's Review opens (`?<section>=`), stored as the row's `detail`. */
 export type ReviewSection = "browser" | "runtime" | "secrets" | "credential" | "permissions";
@@ -139,4 +142,27 @@ export const dbSecretNames =
       .from(schema.secrets)
       .where(inArray(schema.secrets.key, keys));
     return new Map(rows.map((r) => [r.key, r.displayName]));
+  };
+
+/**
+ * Of `ids`, the agents the actor's owner can't see (another human's Chief of Staff, vis §8): what a kit row neither
+ * counts nor names. A Chief of Staff's rows go to the owner the database names, so that owner's viewer decides, whether
+ * or not the owner is enabled; any other actor is its own viewer.
+ */
+export const dbHiddenCarriers =
+  (db: Db) =>
+  async (actor: Actor, ids: string[]): Promise<ReadonlySet<string>> => {
+    if (!ids.length) return new Set();
+    const [owner] =
+      actor.kind === "agent"
+        ? await db
+            .select({ id: schema.agents.reportsTo, chiefOfStaff: schema.agents.chiefOfStaff })
+            .from(schema.agents)
+            .where(eq(schema.agents.id, actor.id))
+        : [];
+    const viewer =
+      owner?.chiefOfStaff && owner.id
+        ? { kind: "human" as const, userId: owner.id }
+        : await viewerOfActor(db, actor);
+    return new Set((await hiddenOwnerLabels(db, viewer, ids)).keys());
   };

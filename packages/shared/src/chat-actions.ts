@@ -62,7 +62,9 @@ export type ActionSubjectKind = (typeof ACTION_SUBJECT_KINDS)[number];
  * profile's, kit's, project's or credential's name, a source's repo (or name), a secret's display name, a schedule's
  * or task's key. `effect` is a sensitive change's sentence. `detail` is the second name a sentence needs, never a
  * value: the assignee's ref for `task_assigned` (null when unassigned), the new status (`done`) for `task_status`, the
- * target's ref for `schedule_created`; null for every other verb. `failed` with `reason` (the refusal sentence) is a refused
+ * target's ref for `schedule_created`, the Config section a sensitive row's Review opens (`secrets`); null for every
+ * other verb. `carrierRef` is a kit row's one carrier (the agent whose Config Review opens), absent or null when the
+ * change reached several or the row isn't a kit's. `failed` with `reason` (the refusal sentence) is a refused
  * write. `turnId` is the Chief of Staff's turn the write happened in, null when it had none open.
  */
 export const chatActionSchema = z.object({
@@ -71,6 +73,7 @@ export const chatActionSchema = z.object({
   subject: z.string(),
   effect: z.string().nullable(),
   detail: z.string().nullable(),
+  carrierRef: z.string().nullable().optional(),
   failed: z.boolean(),
   reason: z.string().nullable(),
   turnId: z.string().nullable(),

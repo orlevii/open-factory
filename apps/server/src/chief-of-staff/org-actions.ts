@@ -29,6 +29,8 @@ export type OrgAction = {
   effect?: string;
   /** The second name a sentence needs (`ChatAction.detail`): an assignee's or target's ref, a task's new status. */
   detail?: string;
+  /** A kit row's one visible carrier's ref (`ChatAction.carrierRef`). */
+  carrierRef?: string;
   /** A refused write: `reason` is the refusal sentence. */
   failed?: boolean;
   reason?: string;
@@ -326,6 +328,7 @@ export class OrgActions {
       subject: action.subject,
       effect: action.effect ?? null,
       detail: action.detail ?? null,
+      ...(action.carrierRef ? { carrierRef: action.carrierRef } : {}),
       failed: action.failed ?? false,
       reason: action.reason ?? null,
       turnId: turn?.id ?? null,

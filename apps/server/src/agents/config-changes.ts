@@ -165,6 +165,8 @@ export class ConfigChanges {
       actions?: OrgActionsPort;
       /** Secrets' display names by key, for a grant's or a revoke's sentence (`dbSecretNames`). */
       secretNames?: (keys: string[]) => Promise<ReadonlyMap<string, string>>;
+      /** Of these agents, the ones the actor's owner can't see (`dbHiddenCarriers`): a kit row neither counts nor names them. */
+      hiddenCarriers?: (actor: Actor, ids: string[]) => Promise<ReadonlySet<string>>;
     },
   ) {}
 
@@ -197,10 +199,10 @@ export class ConfigChanges {
   }
 
   /**
-   * Records one write (spec §6.2): a row for each sensitive change, each with `plain`'s subject, its sentence and its
-   * Review section (a kit write keeps the `kit_updated` verb, a config write takes the change's verb), or `plain`
-   * alone when there is none. Only an agent actor's write can record, and a secret's display name is read only for a
-   * Chief of Staff's. Never throws: the write stands.
+   * Records one write (spec §6.2): a row for each sensitive change, with `plain`'s subject, its sentence and its Review
+   * section, or `plain` alone when there is none. A config write's row takes the change's verb and names its agent. A
+   * kit write's keeps `kit_updated` and is one row per change, not per carrier (`kitRows`). Only an agent actor's write
+   * can record, and a secret's display name is read only for a Chief of Staff's. Never throws: the write stands.
    */
   private async record(
     actor: Actor,
@@ -216,17 +218,15 @@ export class ConfigChanges {
         keys.length && actor.chiefOfStaff && this.d.secretNames
           ? await this.d.secretNames(keys)
           : new Map<string, string>();
-      rows = per.flatMap(({ agent, changes }) =>
-        changes.map((c) => {
-          const e = sensitiveEffect(c, `@${agent.handle}`, names);
-          return {
-            ...plain,
-            ...(plain.verb === "kit_updated" ? {} : { verb: e.verb }),
-            effect: e.effect,
-            detail: e.detail,
-          };
-        }),
-      );
+      rows =
+        plain.verb === "kit_updated"
+          ? await this.kitRows(actor, plain, per, names)
+          : per.flatMap(({ agent, changes }) =>
+              changes.map((c) => {
+                const e = sensitiveEffect(c, `@${agent.handle}`, names);
+                return { ...plain, verb: e.verb, effect: e.effect, detail: e.detail };
+              }),
+            );
     } catch (err) {
       this.d.log.error(
         { ...errorClass(err), verb: plain.verb },
@@ -234,6 +234,54 @@ export class ConfigChanges {
       );
     }
     for (const row of rows.length ? rows : [plain]) await actions.emit(actor, row);
+  }
+
+  /**
+   * A kit write's rows: one per sensitive change, whatever number of carriers it reached (vis §8). Only the carriers
+   * the actor's owner can see are counted and named: one is named ("to @dev", its ref in `carrierRef`), several are
+   * counted ("to 12 agents"). A change that reached only carriers hidden from the owner makes no row.
+   */
+  private async kitRows(
+    actor: Actor & { kind: "agent" },
+    plain: OrgAction,
+    per: { agent: AgentRecord; changes: SensitiveChange[] }[],
+    names: ReadonlyMap<string, string>,
+  ): Promise<OrgAction[]> {
+    const reached = per.filter((p) => p.changes.length);
+    if (!reached.length) return [];
+    // Without the port, fail closed: only what every viewer sees (a plain agent, or the actor itself) counts.
+    const hidden = this.d.hiddenCarriers
+      ? await this.d.hiddenCarriers(
+          actor,
+          reached.map((p) => p.agent.id),
+        )
+      : undefined;
+    const shown = (a: AgentRecord) =>
+      hidden ? !hidden.has(a.id) : !a.chiefOfStaff || a.id === actor.id;
+    const byChange = new Map<string, { change: SensitiveChange; carriers: AgentRecord[] }>();
+    for (const { agent, changes } of reached) {
+      if (!shown(agent)) continue;
+      for (const change of changes) {
+        const key = JSON.stringify(change);
+        const got = byChange.get(key) ?? { change, carriers: [] };
+        got.carriers.push(agent);
+        byChange.set(key, got);
+      }
+    }
+    return [...byChange.values()].map(({ change, carriers }) => {
+      const [one] = carriers.length === 1 ? carriers : [];
+      const e = sensitiveEffect(
+        change,
+        one ? `@${one.handle}` : `${carriers.length} agents`,
+        names,
+      );
+      return {
+        ...plain,
+        effect: e.effect,
+        detail: e.detail,
+        ...(one ? { carrierRef: one.ref } : {}),
+      };
+    });
   }
 
   /**
@@ -342,7 +390,7 @@ export class ConfigChanges {
     });
     const by = actorMention(actor);
     // The write is recorded here (KitIndex records only a write made without this fan-out): a secret granted to or
-    // revoked from a carrier is a row each, else one `kit_updated`.
+    // revoked from carriers is a row each (however many carriers), else one `kit_updated`.
     await this.record(
       actor,
       { verb: "kit_updated", subjectKind: "kit", subject: kit },

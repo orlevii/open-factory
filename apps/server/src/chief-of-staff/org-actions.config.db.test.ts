@@ -339,7 +339,7 @@ test.each([
   expect(rows.map((r) => [r.verb, r.effect])).toEqual([[verb, null]]);
 });
 
-test("a kit write that grants a secret to its carriers stores kit_updated with the grant effect", async () => {
+test("a kit write that grants a secret to two carriers stores one kit_updated row counting them", async () => {
   expect((await call("create_kit", { name: "gh" })).err).toBe(false);
   await seed("carrier-a", { kits: ["gh"] });
   await seed("carrier-b", { kits: ["gh"] });
@@ -353,10 +353,10 @@ test("a kit write that grants a secret to its carriers stores kit_updated with t
     });
     expect(r.err, r.text).toBe(false);
   });
-  expect(rows.map((r) => [r.verb, r.subjectKind, r.subject, r.effect, r.detail]).sort()).toEqual([
-    ["kit_updated", "kit", "gh", "Granted GitHub token to @carrier-a", "secrets"],
-    ["kit_updated", "kit", "gh", "Granted GitHub token to @carrier-b", "secrets"],
+  expect(rows.map((r) => [r.verb, r.subjectKind, r.subject, r.effect, r.detail])).toEqual([
+    ["kit_updated", "kit", "gh", "Granted GitHub token to 2 agents", "secrets"],
   ]);
+  expect(rows[0]?.carrierRef ?? null).toBeNull();
 });
 
 test("a secret's value is in no message row, frame or log line after a grant, by agent or kit", async () => {

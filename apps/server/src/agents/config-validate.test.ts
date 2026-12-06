@@ -491,6 +491,29 @@ describe("validateConfigWrite", () => {
     ]);
   });
 
+  // ConfigService reads a stored agent.yaml with no `runtime:` key as docker (storedRuntime); an after doc with no key
+  // reads as the same default, so a save that leaves the runtime alone is no runtime change (the schema's own issue
+  // about the missing key is the only one).
+  test.each([
+    ["regular agent", agent],
+    ["Chief of Staff", { ...agent, actsFor: "u-or" } as Actor],
+    ["human", human],
+  ])(
+    "agent.yaml with no runtime key: a save that leaves it alone is no runtime change, %s",
+    (_n, actor) => {
+      const noKey = (yaml: Record<string, unknown> = {}) => {
+        const d = doc(yaml);
+        delete d.yaml.runtime;
+        return d;
+      };
+      for (const after of [noKey({ model: "opus" }), noKey()]) {
+        const out = messages(after, { actor, before: noKey(), beforeRuntime: "docker" });
+        expect(out).not.toContain("Only a human can change the runtime.");
+        expect(out).toEqual(['runtime: Invalid option: expected one of "docker"|"local"']);
+      }
+    },
+  );
+
   test("agent.yaml unreadable (beforeRuntime null): a human may set the runtime, an agent is judged as a create", () => {
     const after = doc({ runtime: "local" });
     expect(check(after, { before: null, beforeRuntime: null })).toEqual([]);

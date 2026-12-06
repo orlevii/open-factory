@@ -104,7 +104,6 @@ Read all three before starting. Copy, states and layout come from the design unl
 - [ ] **Step 4: Run them; they pass.**
 - [ ] **Step 5: Commit:** `feat(db): chief_of_staff flag, one per human`.
 
-(The server stops compiling after this task. A1.2–A1.4 restore it; commit them in order, each one compiling.)
 
 ### Task A1.2: `actsAsHuman` and the agent actor
 
@@ -113,7 +112,7 @@ Read all three before starting. Copy, states and layout come from the design unl
 - Modify: `apps/server/src/tasks/permission.ts:2`: use the shared `Actor`, deleting the local duplicate type.
 - Create: `apps/server/src/principals/agent-actor.ts`.
 - Modify: `apps/server/src/mcp/tools/org-tools.ts:191`, `apps/server/src/mcp/tools/task-tools.ts:66`, the schedule tools' actor builder, and each REST/MCP site that builds an agent `Actor` (`grep -rn 'kind: "agent", id' apps/server/src`): all go through `agentActor`.
-- Test: `packages/shared/src/actor.test.ts`, `apps/server/src/principals/agent-actor.db.test.ts`
+- Test: `apps/server/src/principals/agent-actor.db.test.ts`
 
 **Interfaces:**
 - Produces:
@@ -122,12 +121,11 @@ Read all three before starting. Copy, states and layout come from the design unl
   - `agentActor(tx: Tx, agentId: string): Promise<Actor>`: reads the agent row and the owner's `users.disabled_at` fresh. `actsFor` is set to the owner's user id only when `chief_of_staff` is true and the owner is enabled. "The owner may" lives here (decision 17).
 
 - [ ] **Step 1: Failing tests.**
-  - `actor.test.ts`: `test.each` over human → true, agent → false, agent with `actsFor` → true.
   - `agent-actor.db.test.ts`:
     - "a Chief of Staff of an enabled owner acts for them" (`actsFor === ownerId`);
     - "a Chief of Staff of a disabled owner acts for nobody" (`actsFor` undefined);
     - "a regular agent acts for nobody".
-- [ ] **Step 2: Run; they fail.** `pnpm vitest run packages/shared/src/actor.test.ts apps/server/src/principals/agent-actor.db.test.ts`
+- [ ] **Step 2: Run; they fail.** `pnpm vitest run apps/server/src/principals/agent-actor.db.test.ts`
 - [ ] **Step 3: Implement both and switch every agent-actor builder to `agentActor`.**
 - [ ] **Step 4: Run; they pass. Run `tsc` for shared and server.**
 - [ ] **Step 5: Commit:** `feat: actsAsHuman and a fresh agent actor`.
@@ -198,11 +196,10 @@ Read all three before starting. Copy, states and layout come from the design unl
 ### Task A1.5: Create, rename and the locks
 
 **Files:**
-- Create: `apps/server/src/chief-of-staff/reservations.ts`: per-user, in-memory reserved ids.
 - Create: `apps/server/src/chief-of-staff/chief-of-staff-service.ts`.
 - Create: `apps/server/src/routes/chief-of-staff.ts`, registered in `app.ts`.
 - Modify:
-  - `apps/server/src/principals/principal-store.ts:52`: `createPrincipal` gets `newId` from the reservation.
+  - `apps/server/src/principals/principal-store.ts:52`: `createPrincipal` gets `newId = () => chiefOfStaffId(userId)`.
   - `apps/server/src/agents/agent-service.ts`: create, identity save, archive, `resolveManager`.
   - `apps/server/src/spawning/spawn-service.ts`: no spawning by or to a Chief of Staff.
   - `apps/server/src/app.ts` MCP tools: no spawn tools for a Chief of Staff.
@@ -212,18 +209,17 @@ Read all three before starting. Copy, states and layout come from the design unl
 
 **Interfaces:**
 - Produces:
-  - `Reservations.reserve(userId): { id: string; ref: string }`: stable per user until consumed. `consume(userId, id): boolean`.
-  - `createChiefOfStaffBodySchema = { id: uuid, displayName: 1–80, credential: name, harness?, model?, effort?, acknowledgedRisk? }`. `acknowledgedRisk` is required when the runtime resolves to local (CPO clarification 13).
+  - `chiefOfStaffId(userId): string`: a uuidv5 of the owner's user id under a fixed namespace constant (CTO, R3). Its face is therefore known before creation and stays the same across restarts. There is no reservation store. If its ref happens to collide with an existing principal's (8 characters), the create fails with 500, logged. Don't fall back to a random id: the partial unique index and this id are the guards.
+  - `createChiefOfStaffBodySchema = { displayName: 1–80, credential: name, harness?, model?, effort?, acknowledgedRisk? }`. `acknowledgedRisk` is required when the runtime resolves to local (CPO clarification 13).
   - `agentSummarySchema` gains `chiefOfStaff: boolean`.
-  - `ChiefOfStaffService.create(userId, body): Promise<AgentSummary>`. Returns 409 `chief_of_staff_exists` when the owner already has one, 400 `unknown_reservation`, and 409 with the design §4.2 sentence when Docker is missing and local isn't allowed.
+  - `ChiefOfStaffService.create(userId, body): Promise<AgentSummary>`. Returns 409 `chief_of_staff_exists` when the owner already has one, and 409 with the design §4.2 sentence when Docker is missing and local isn't allowed.
   - `chiefHandle(ownerHandle, displayName, taken: (h) => Promise<boolean>): Promise<string>`. It returns `<owner>-<slug>`, falls back to `<owner>-chief-of-staff` when the slug is empty, and adds `-2`, `-3`… when taken. A5 reuses it for the preview.
   - Route: `POST /api/me/chief-of-staff` → 201 `{ agent }`. It also sets `users.onboarding = 'done'` in the same transaction.
 
 - [ ] **Step 1: Failing tests.**
   - `chief-of-staff.test.ts`:
-    - "creates one Chief of Staff reporting to the signed-in human with the reserved id";
+    - "creates one Chief of Staff reporting to the signed-in human, with the id derived from their user id";
     - "a second create is 409 chief_of_staff_exists" (**Review Focus 1**: fire two creates with `Promise.all`, expect one 201 and one 409);
-    - "an unknown reservation is 400";
     - `chiefHandle` `test.each`: `("or","Chief of Staff")→"or-chief-of-staff"`, `("or","幕僚长")→"or-chief-of-staff"`, a taken handle → `-2`.
   - `agent-service.org.db.test.ts` `test.each`, for both a human and a Chief of Staff as actor:
     - changing a Chief of Staff's `reportsTo` → "A Chief of Staff always reports to its owner.";
@@ -247,8 +243,9 @@ Read all three before starting. Copy, states and layout come from the design unl
 
 - [ ] **Step 1: Failing tests.**
   - `instructions.test.ts`:
-    - "a Chief of Staff's instructions carry its role, the templates and the ask-first principle, and no Managing-the-org section";
-    - "every agent's instructions carry the reply line with the <name> placeholder".
+    - "a Chief of Staff gets the Chief of Staff section and no Managing-the-org section; a regular agent gets neither";
+    - "every agent gets the reply line".
+    - Which agent gets which section is what's tested; never the wording of the role, the templates or the principle (proxy).
   - `config-service.configure.db.test.ts` `test.each` over the owner, the Chief of Staff itself and another human:
     - writing `settings.json`, `mcp.json`, `AGENTS.md`, or `skills`/`env`/`projects`/`browser`/`permission_mode`/`warm_window_minutes` in `agent.yaml` → refused with the built-in sentence;
     - writing `model`/`effort`/`credential`/`kits` → saved;
@@ -508,7 +505,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - row 21: C running doesn't raise `running`;
   - row 22: an `org_action` by C, received by B, has `by` = C's ref, which resolves through `?refs=` to the redacted principal;
   - row 23: covered by A1.8; reference it, don't duplicate it;
-  - row 24b: list C's MCP tools and assert none reads the Inbox. As a route test, `GET /api/inbox` with an agent token is refused by auth.
+  - row 24b: `GET /api/inbox` with an agent's MCP token is refused by auth.
 - [ ] **Step 2: Run; they fail.**
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run; they pass.**
@@ -552,7 +549,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - adding a source makes its skills appear in `list_library`;
   - removing it refuses while a carried skill is in use (the REST sentence);
   - deleting a secret restarts its users and removes it from GET;
-  - **no tool sets or returns a secret value:** call every org tool's schema, and assert no argument is named `value`.
+  - **no tool can set a secret value:** call every org tool with a unique sentinel string in each string argument, and assert the sentinel never ends up in any secret's stored value (decrypt with `secretValue` in the test).
 - [ ] **Step 2: Run; they fail.**
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run; they pass.**
@@ -562,46 +559,88 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 
 ## A4 — `feat/chief-of-staff-4`: action rows
 
-### Task A4.1: `chat_actions` and the recorder
+**Storage decision (CTO, R1):** action rows are `messages` rows. Each is a `kind='system'` row with `notice='chat_action'`, from the Chief of Staff to its owner, `state='delivered'`, carrying a new `action jsonb` payload. No separate table: the rows are timeline entries between that pair, which is exactly what `messages` holds, and `ChatStore` then reads one table. No Inbox item is created, because rows are inserted directly rather than through `createHumanMessage`. `unreadChats` counts `kind='message'` only, so the rows never make the chat unread.
+
+**Recording decision (CTO, R2):** one path, at the service boundary. Every service write that takes an `Actor` emits an `OrgAction` through one `OrgActions.emit(actor, action)`. That is where `agent-service.ts:255` publishes `org_action` today. Config writes emit there too, from `ConfigChanges.configSaved` with its change lines. When the actor is a Chief of Staff, the emitter stores the row and publishes the frames. There are no per-tool wrappers, and a future tool that calls a service is covered automatically.
+
+### Task A4.1: `OrgActions` and the tool-result verbs
 
 **Files:**
-- Modify: `packages/db/src/schema/agents.ts`: add `chatActions` with columns `id`, `agentId`, `userId`, `turnId` (fk `turns.id`, null on delete), `verb`, `subjectKind`, `subject`, `effect`, `failed`, `reason`, `createdAt`. Index on `(agent_id, user_id, created_at)`. Then generate the migration.
-- Create: `apps/server/src/chief-of-staff/action-recorder.ts`.
-- Modify: `apps/server/src/app.ts` MCP `tools(caller)`: for a Chief of Staff, wrap every org, task and schedule tool handler with `recordActions`.
-- Modify: the task and schedule tools: they report their verbs.
-- Shared: `packages/shared/src/chat-actions.ts`.
-- Test: `apps/server/src/chief-of-staff/action-recorder.db.test.ts`
+- Modify: `packages/db/src/schema/agents.ts` (`messages`): add `action jsonb` (`$type<ChatAction>`), the CHECK `action IS NULL OR (kind = 'system' AND notice = 'chat_action')`, and `chat_action` in the notice list. Then generate the migration.
+- Create: `apps/server/src/chief-of-staff/org-actions.ts`: `OrgActions.emit(actor, action, tx?)`.
+- Modify: the services that a Chief of Staff's tools call. Each emits once, after its write commits (failures: below):
+  - `AgentService` (create, identity, archive, unarchive; replaces `orgAction()` at `agent-service.ts:255–262`);
+  - the restart path;
+  - `ProfileIndex` and `KitIndex` (create, write, delete);
+  - `ProjectService`;
+  - `SourcesService`;
+  - `SecretService` (rename, delete);
+  - `CredentialService` (remove);
+  - the settings service;
+  - `ScheduleService`;
+  - `TaskService` (create, assign, status).
+- Modify: `apps/server/src/mcp/tools/org-errors.ts` (`toolErrorOf`). A refusal (`OrgRefusedError`/`FieldError`) raised for a Chief of Staff actor emits one `failed` action with the refusal sentence and the attempted verb. This is the one place refusals become tool errors, so it isn't a per-tool wrapper.
+- Shared: `packages/shared/src/chat-actions.ts`: `ACTION_VERBS` (spec §6.2 table) and the `ChatAction` payload `{ verb, subjectKind, subject, effect, failed, reason, turnId }`. `turnId` is the actor runtime's current turn.
+- Test: `apps/server/src/chief-of-staff/org-actions.db.test.ts`
 
 **Interfaces:**
 - Produces:
-  - `ACTION_VERBS` (spec §6.2 table): `agent_created|agent_updated|agent_archived|agent_unarchived|agent_restarted|profile_created|profile_updated|profile_deleted|kit_created|kit_updated|kit_deleted|project_created|project_updated|project_deleted|source_added|source_updated|source_removed|secret_renamed|secret_deleted|secret_granted|secret_revoked|credential_assigned|credential_removed|settings_changed|schedule_created|schedule_updated|schedule_cancelled|task_created|task_assigned|task_status|browser_on|browser_off|unsandboxed|permissions_loosened`.
-  - `recordActions(toolName, handler)`: on success it maps the result to rows; on a `toolError` it stores one `failed` row with the refusal sentence. `turnId` is the caller runtime's current turn.
-  - Config writes derive `secret_granted`/`secret_revoked`/`credential_assigned`/`browser_on`/`unsandboxed`/`permissions_loosened` rows from `ConfigChanges` change lines (`apps/server/src/agents/config-changes.ts:128`, `restart-changes.ts:12`).
+  - `ACTION_VERBS`: `agent_created|agent_updated|agent_archived|agent_unarchived|agent_restarted|profile_created|profile_updated|profile_deleted|kit_created|kit_updated|kit_deleted|project_created|project_updated|project_deleted|source_added|source_updated|source_removed|secret_renamed|secret_deleted|secret_granted|secret_revoked|credential_assigned|credential_removed|settings_changed|schedule_created|schedule_updated|schedule_cancelled|task_created|task_assigned|task_status|browser_on|browser_off|unsandboxed|permissions_loosened`;
+  - `OrgActions.emit(actor, action)`.
 
 - [ ] **Step 1: Failing tests:**
-  - "a Chief of Staff's create_agent stores one agent_created row with the turn id";
+  - "a Chief of Staff's create_agent stores one chat_action row with the turn id";
   - "a refused create stores a failed row with the refusal sentence";
-  - "granting a secret stores secret_granted naming the display name, and no row text contains the value". Set the value to a unique string and grep the rows;
-  - "a regular agent's writes store nothing".
+  - "a Chief of Staff's create_task and update_task status store task_created and task_status";
+  - "a regular agent's or a human's writes store nothing";
+  - "a chat_action row makes no Inbox item and doesn't count as an unread chat".
+- [ ] **Step 2: Run; they fail.** `pnpm vitest run apps/server/src/chief-of-staff/org-actions.db.test.ts`
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run; they pass.**
+- [ ] **Step 5: Commit:** `feat: OrgActions, a Chief of Staff's actions at the service boundary`.
+
+### Task A4.2: Config-derived and sensitive verbs
+
+**Files:**
+- Modify: `apps/server/src/agents/config-changes.ts:128` (`configSaved`). From the change lines (`restart-changes.ts:12`), emit:
+  - `secret_granted` and `secret_revoked`, naming the secret's display name;
+  - `credential_assigned`;
+  - `browser_on` and `browser_off`;
+  - `unsandboxed`;
+  - `permissions_loosened` (a removed deny or ask rule, or a looser permission mode).
+
+  Each one carries the `effect` sentence and its Review target (spec §6.2): "Turned on Browser for @dev", "Unsandboxed @dev", "Granted GitHub token to @dev", "Revoked GitHub token from @dev", "Gave @dev the work-claude credential", "Loosened permissions for @dev". Any other config write emits `agent_updated` (or `profile_updated`/`kit_updated`).
+- Test: `apps/server/src/chief-of-staff/org-actions.config.db.test.ts`
+
+- [ ] **Step 1: Failing tests** (`test.each` over the six sensitive changes, each made through `write_agent_file` by a Chief of Staff):
+  - each stores its verb, effect and Review target;
+  - "a write that only changes the model stores agent_updated with no effect";
+  - **secret values never leak:** set a secret's value to a unique sentinel, grant it, and assert the sentinel appears in no `messages` row, no frame and no log line;
+  - "a kit write that grants a secret to its carriers stores kit_updated with the grant effect".
 - [ ] **Step 2: Run; they fail.**
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run; they pass.**
-- [ ] **Step 5: Commit:** `feat: store a Chief of Staff's action rows`.
+- [ ] **Step 5: Commit:** `feat: sensitive config changes as action rows with Review links`.
 
-### Task A4.2: `org_action` audience and chat entries
+### Task A4.3: `org_action` audience and chat entries
 
 **Files:**
 - Modify: `packages/shared/src/ws.ts:140-150`: `action` takes `ACTION_VERBS`; add `subjectKind`.
-- Modify: `apps/server/src/agents/agent-service.ts:255-262` and the recorder:
-  - publish every verb `publishToUser(owner)`;
-  - publish `publishAll` only for `agent_created|agent_archived|agent_unarchived|profile_created`;
-  - never broadcast a frame whose subject is the Chief of Staff itself.
+- Modify: `apps/server/src/chief-of-staff/org-actions.ts`:
+  - every verb goes to the owner with `publishToUser(owner)`;
+  - `publishAll` only for `agent_created|agent_archived|agent_unarchived|profile_created`;
+  - a frame whose subject is the Chief of Staff itself is never broadcast.
+
+  For a human or regular-agent actor, today's `org_action` behaviour stays: agent actors only, the four kinds.
 - Modify: `packages/shared/src/chat.ts`: an `action` entry `{ kind: "action", id, turnId, verb, subjectKind, subject, subjectExists: boolean, effect, failed, reason, createdAt }`.
-- Modify: `apps/server/src/agents/chat-store.ts:42-` (`page`): merge `chat_actions` for (owner, Chief of Staff), placed after the turn's last Chief of Staff message, or at the turn's end when it sent none. `subjectExists` is computed by lookup.
-- Test: `apps/server/src/routes/agents.chat.test.ts`, `apps/server/src/agents/action-frames.db.test.ts` (new)
+- Modify: `apps/server/src/agents/chat-store.ts:47` (`threadWhere`): also select `kind='system' AND notice='chat_action'` rows between the pair, mapped to `action` entries. `subjectExists` is computed by a batched lookup.
+  - **Placement (spec §6.2, designer N14):** each row attaches to the next Chief of Staff message in the same turn: `created_at` after the row, and before that turn's `turns.ended_at` (or now, while the turn runs). Rows with no such message sit at the turn's end, just before its `turn_outcome`. The same rule applies live and on reload.
+- Test: `apps/server/src/routes/agents.chat.test.ts`, `apps/server/src/chief-of-staff/action-frames.db.test.ts` (new)
 
 - [ ] **Step 1: Failing tests:**
-  - "a turn that creates two agents and then says 'Done' pages as message 'Done' followed by the two action entries";
+  - "a turn that creates two agents and then says 'Done' pages as 'Done' followed by the two action entries";
+  - "rows after the turn's last message sit before its turn outcome";
+  - "a row never attaches to a message from a later turn";
   - "the owner's socket gets every verb; another human's gets agent_created but not task_status or settings_changed";
   - "a change to the Chief of Staff's own credential reaches its owner only";
   - "an action on a deleted subject has subjectExists false".
@@ -610,14 +649,18 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 - [ ] **Step 4: Run; they pass.**
 - [ ] **Step 5: Commit:** `feat: action rows in the chat and their frames`.
 
-### Task A4.3: Web: action rows and toasts
+### Task A4.4: Web: action rows and toasts
 
 **Files:**
-- Create: `apps/web/src/features/chat/action-row.tsx` (copy, glyphs and links per spec §6.2; the Review deep links use the existing `?<section>=` arrival tint).
-- Modify: `apps/web/src/features/chat/chat-view.tsx:334-410` (render `action` entries; collapse more than five per turn group into the first five plus "and N more"; a live arrival fades in over 150ms, opacity only, unless reduced motion), and `chat-state.ts`.
+- Create: `apps/web/src/features/chat/action-row.tsx`. Copy, glyphs and links per spec §6.2; the Review deep links use the existing `?<section>=` arrival tint.
+- Modify: `apps/web/src/features/chat/chat-view.tsx:334-410` and `chat-state.ts`:
+  - render `action` entries;
+  - collapse more than five per turn group into the first five plus "and N more";
+  - rows still waiting for their message sit at the bottom of the turn, above the working line. When the message arrives it is inserted above them and fades in, and the rows don't move or fade again;
+  - a live arrival fades in over 150ms (opacity only), unless reduced motion.
 - Modify: `apps/web/src/features/org/org-toasts.ts:24`:
   - inside the Chief of Staff's chat: none;
-  - its owner elsewhere: one toast per 2s burst. One change: "<display name> created @x". Several: "<display name> made N changes · Open chat";
+  - its owner elsewhere: **one toast per turn** with a stable id (the turn id), updated in place. One change: "<display name> created @x". Several: "<display name> made N changes · Open chat". A toast already on screen counts up and never stacks a second one;
   - others: "<ownerLabel> created @x".
   - Open goes to the subject, or to the chat for a burst.
 - Modify: `DESIGN.md`: amendment 12.4, the action-rows part, with the spec §11 changes.
@@ -628,9 +671,11 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
     - "seven actions in one turn show five rows and 'and 2 more'";
     - "a failed action shows 'Couldn't create agent @x' and the reason";
     - "a sensitive row ends with a Review link to the agent's config section";
-    - "a deleted subject is text, not a link".
+    - "a deleted subject is text, not a link";
+    - "a live message arriving after two rows renders above them, and the rows keep their place".
   - org-toasts:
-    - "six owner actions within 2s make one toast 'Chief of Staff made 6 changes'";
+    - "six owner actions in one turn make one toast that reads 'Chief of Staff made 6 changes'";
+    - "a second turn makes a new toast";
     - "no toast while the Chief of Staff's chat is open";
     - "another human's toast reads 'Or's Chief of Staff created @x' and opens @x".
 - [ ] **Step 2: Run; they fail.**
@@ -651,17 +696,17 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - `apps/server/src/auth/require-user.ts:5-39` and `apps/server/src/routes/me.ts`;
   - `packages/shared/src/schemas.ts:17` (`meSchema`), which gains `onboarding` and `chiefOfStaff: { ref, displayName } | null`.
 - Create: `apps/server/src/routes/onboarding.ts`:
-  - `GET /api/onboarding?credential=&name=` → `{ reservation, defaultName, handle, options }`, using `Reservations.reserve` and `chiefHandle` from A1.5;
+  - `GET /api/onboarding?credential=&name=` → `{ chief: { ref }, defaultName, handle, options }`. The ref is `refOf(chiefOfStaffId(userId))`, and the handle comes from `chiefHandle` (A1.5);
   - `POST /api/onboarding/skip`.
 - Shared: `packages/shared/src/onboarding.ts`.
 - Test: `apps/server/src/routes/onboarding.test.ts`, `apps/server/src/routes/credentials.test.ts`
 
 **Interfaces:**
-- Produces: `onboardingSchema = { reservation: { id, ref }, defaultName: "Chief of Staff", handle: string, options: { harnesses: HarnessId[], models: …, recommendedModel, efforts, runtime: "docker" | "local" } }`.
+- Produces: `onboardingSchema = { chief: { ref }, defaultName: "Chief of Staff", handle: string, options: { harnesses: HarnessId[], models: …, recommendedModel, efforts, runtime: "docker" | "local" } }`.
 
 - [ ] **Step 1: Failing tests:**
   - "a new user's /api/me says pending and chiefOfStaff null";
-  - "the reservation is the same across GETs";
+  - "the face ref equals the created agent's ref";
   - "?name=幕僚长 resolves to <handle>-chief-of-staff, and a taken handle shows its suffix";
   - "skip sets skipped";
   - "create sets done";
@@ -728,7 +773,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 
 **Files:**
 - Create: `apps/web/src/features/onboarding/step-meet.tsx`:
-  - the plate: a 48px face from `reservation.ref` via `botParts`; the name edited in place (Enter or blur commits, Esc reverts, empty reverts to the default, `aria-label="Name"`, pencil button "Rename"); the handle line as `aria-describedby`, refetched with `?name=` on commit;
+  - the plate: a 48px face from `chief.ref` via `botParts`; the name edited in place (Enter or blur commits, Esc reverts, empty reverts to the default, `aria-label="Name"`, pencil button "Rename"); the handle line as `aria-describedby`, refetched with `?name=` on commit;
   - Options, drawn only when a control has more than one value;
   - the local runtime line plus the risk paragraph and checkbox, which Start requires;
   - Start, Skip for now, and ← Back (which keeps `credential`).
@@ -737,10 +782,9 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 - [ ] **Step 1: Failing tests:**
   - "committing a name refetches the handle and shows the server's suffix";
   - "with one model and one harness, no Options disclosure is drawn";
-  - "with runtime local, Start is disabled until the risk checkbox is ticked";
+  - "with runtime local, Start with the box unticked shows 'Tick this to continue.' in the checkbox note, focuses the checkbox and creates nothing; Start stays enabled";
   - "Start navigates to the new chat";
   - **Review Focus 1:** "a 409 chief_of_staff_exists navigates to the existing chat";
-  - "a 400 unknown reservation refetches and shows 'Couldn't start your Chief of Staff. Try again.'";
   - "a rejected credential shows 'That AI account was rejected. Go back to choose or add another.' with Back";
   - "while Start is pending, Skip, Back and the name are disabled";
   - "Skip goes to next".
@@ -773,7 +817,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 **Files:**
 - Create: `apps/web/src/features/chief-of-staff/chief-slot.tsx`, rendered in `apps/web/src/components/app-sidebar.tsx` between `:224` and `:226`, in the icon rail and in the mobile drawer.
   - It reads `me.chiefOfStaff` and the agent's live status.
-  - Accessible name: "Chief of Staff, working, 2 unread". The placeholder is "Meet your Chief of Staff" → `/onboarding?step=2`.
+  - Accessible name from the display name: "<display name>, working, 2 unread". The placeholder is "Meet your Chief of Staff" → `/onboarding?step=2`.
   - It is active through `matchSession`.
 - Modify:
   - `apps/web/src/features/agents/sidebar-tree.tsx`, `tree-model.ts` and `apps/web/src/routes/_app/agents.index.tsx`: exclude agents with `chiefOfStaff: true`. A1.5 adds that boolean to `agentSummarySchema` (`packages/shared/src/agents.ts`) and `AgentService.summarize`;
@@ -799,7 +843,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 
 **Files:**
 - Modify: `packages/shared/src/chat.ts` (`chatPageSchema` gains `starters?: "first" | "invited"`) and `apps/server/src/agents/chat-store.ts`: set when the thread is the Chief of Staff's own and holds only the welcome.
-  - The variant is `"invited"` when the welcome body contains a mention (`scanMentions(body).tokens.length > 0`), else `"first"`. `welcomeText` (A1.7) writes mentions exactly when other agents existed, so nothing extra is stored.
+  - The variant is derived at render time from state (CTO, gap 3): `"invited"` when the owner can see any agent other than their Chief of Staff (the same `visibleAgents` count `welcomeText` uses), else `"first"`. There is no text parsing and nothing stored. `welcomeText` (A1.7) writes mentions exactly when other agents existed, so nothing extra is stored.
 - Create: `apps/web/src/features/chat/starter-rows.tsx`. Copy is the refreshed design §5.2, with "Schedule a daily summary" third. A row fills through the composer's draft store, appends on a new line to an existing draft, and focuses the composer synchronously with the caret at the end. Each row is a button with `aria-describedby`.
 - Modify: `apps/web/src/features/chat/chat-view.tsx:505-507`.
 - Modify: the agent header: a lock with `role="img"` and `aria-label="Only you can message this agent"`, a 40px tap target showing the tooltip, shown for one's own Chief of Staff.
@@ -975,7 +1019,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 
 **Files:**
 - Modify: `FormService.decline` (note ≤ 500 characters; over that, 400), `expireDue(now)` wired to the Scheduler tick (`apps/server/src/app.ts:511`, `scheduling/scheduler.ts:31,310`, as `expireHandoffs`), and `withdrawFor(agentId)`, called from archive and terminate (`agent-service.ts` archive, `spawning/terminate-service.ts`).
-- Modify: the answer and decline routes: 409 `not_open` with `{ state, resolvedAt }`. Check `created_at + 24h` before the sweep runs.
+- Modify: the answer and decline routes: 409 `not_open` with `{ state, resolvedAt }`. Check `created_at + interval '24 hours' > now()` in the SQL, with the database's clock and never the app's, before the sweep runs (R4).
 - Test: `apps/server/src/forms/form-lifecycle.db.test.ts`
 
 - [ ] **Step 1: Failing tests:**
@@ -1004,7 +1048,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 - Test: `apps/web/src/components/secret-textarea.test.tsx`
 
 - [ ] **Step 1: Failing tests:**
-  - "the field is labelled, masked and has autocomplete off";
+  - "the field is labelled, has autocomplete, autocorrect and spellcheck off, and the reveal eye hides it again on blur and on submit" (masking itself is checked in the browser, in the manual step);
   - "reveal shows the value and blur hides it again";
   - "a pasted multi-line value survives in the fallback";
   - "trailing newlines are trimmed on submit".

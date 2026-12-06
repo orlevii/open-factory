@@ -68,9 +68,9 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
 - `agents.manage_org` and its CHECK are dropped.
 
 ### 3.2 Create, rename, locks
-- **Create: `POST /api/me/chief-of-staff`** `{ id, displayName, credential, harness?, model?, effort? }`.
+- **Create: `POST /api/me/chief-of-staff`** `{ displayName, credential, harness?, model?, effort?, acknowledgedRisk? }`. `acknowledgedRisk` is required whenever the runtime resolves to local.
   - Only for the signed-in human, and only if they have none: a second create is 409 `chief_of_staff_exists`.
-  - `id` is the reservation from onboarding (§7.5). An unknown or foreign reservation is 400.
+  - **Its id is derived:** a uuidv5 of the owner's user id under a fixed namespace (CTO). There's one per human and it can't be archived, so the face is known before creation and stays the same across restarts, with no reservation store.
   - The handle is derived: `<owner-handle>-<slug(displayName)>`, with a numeric suffix when taken (U1, E1).
   - Runtime: Docker when available. Otherwise local if `allowLocalRuntime`, else 409 with the design §4.2 sentence.
   - No profile is copied. Its config is built-in (§3.4).
@@ -201,9 +201,11 @@ Every org write a Chief of Staff makes, success or failure:
 Messages get no row; they are speech.
 
 ### 6.2 Storage and frames
-- **New table `chat_actions`:** `id`, `agent_id` (the Chief of Staff), `user_id` (its owner), `turn_id` (the turn that made it), `verb`, `subject_kind`, `subject` (a ref or a name), `effect` (a sentence for sensitive changes, or null), `failed boolean`, `reason`, `created_at`. It holds no values, ever.
-- **One recorder:** a wrapper around every org tool handler for a Chief of Staff caller. On success it records what the service returned. On a refusal or error it records `failed` with the refusal sentence.
-- **Config writes:** effect lines come from the existing change lines (`restart-changes.ts`, `config-changes.ts`). The sensitive ones get a plain effect and a Review link (table below).
+- **Stored as `messages` rows** (CTO): `kind='system'`, `notice='chat_action'`, from the Chief of Staff to its owner, `state='delivered'`, with a new `action jsonb` payload `{ verb, subjectKind, subject, effect, failed, reason, turnId }`. They hold no values, ever. They are inserted directly, so they make no Inbox item and are never an unread chat. There is no separate table.
+- **One recording path, at the service boundary** (CTO): every service write that takes an `Actor` emits through `OrgActions.emit`, where `org_action` is published today (`agent-service.ts:255`). When the actor is a Chief of Staff, it stores the row and publishes the frames.
+  - **Config writes** emit from `ConfigChanges.configSaved`, using the existing change lines (`restart-changes.ts`). The sensitive ones get a plain effect and a Review link (table below).
+  - **Refusals** for a Chief of Staff actor emit one `failed` row in `toolErrorOf`.
+  - There are no per-tool wrappers.
 - **`org_action`** (`packages/shared/src/ws.ts:146`) widens its `action` enum to these verbs plus `subject_kind`. It is published for Chief of Staff actors, with `by` = its ref. Who receives it:
   - **Its owner** gets every verb. Their chat updates from `chat_changed`, and toasts follow §6.3.
   - **Everyone else** gets only today's four kinds (`agent_created`, `agent_archived`, `agent_unarchived`, `profile_created`), under the attributed sender (visibility §5).
@@ -299,12 +301,12 @@ Messages get no row; they are speech.
 
 ### 7.5 Step 2: Meet your Chief of Staff (design §4)
 - **`GET /api/onboarding?credential=&name=`** returns:
-  - `reservation: { id, ref }`: a UUID held per user in memory and reused until creation, so the face shown is the face kept. A server restart issues a new one, which is accepted;
+  - `chief: { ref }`: the ref of the derived id (§3.2), so the face shown is the face kept, across restarts too;
   - `defaultName: "Chief of Staff"`;
   - `handle`: the resolved handle for `name`, with the numeric suffix applied when taken;
   - `options`: the harnesses this credential can run, the models with the recommended one, effort, and the runtime that will be used.
 
-  The web draws the face from `reservation.ref` with the existing `botParts`.
+  The web draws the face from `chief.ref` with the existing `botParts`.
 - **Name:** edited in place (design §4).
   - The display-name length rule applies, and an empty name reverts to the default.
   - While editing, the input has `aria-label="Name"`. The pencil is a 40px button labelled "Rename".
@@ -317,7 +319,6 @@ Messages get no row; they are speech.
 - **Start:** `POST /api/me/chief-of-staff` (§3.2). It navigates to `/agents/<ref>/chat` as soon as that returns, without waiting for the runtime.
   - **Pending:** the spinner and "Starting…". Skip, Back and the name edit are disabled-shaped, and elapsed time shows after 10 s.
   - **409 `chief_of_staff_exists`** (created in another tab): navigate to the existing chat. It's not an error.
-  - **400 unknown reservation** (after a server restart): refetch the reservation and show "Couldn't start your Chief of Staff. Try again."
   - **A rejected credential:** "That AI account was rejected. Go back to choose or add another." with Back to step 1 (CPO). Settings is behind the gate, so the design §4.2 sentence can't be used.
   - **Other errors:** inline per design §4.2. The name and Options survive.
 - **Skip for now:** `POST /api/onboarding/skip` sets `skipped`, then goes to `next` or `/inbox`. A skipped user may come back at `?step=2` at any time.
@@ -338,7 +339,7 @@ Messages get no row; they are speech.
 - **The Inbox empty line:** an empty Inbox for a human with no Chief of Staff shows one muted "Meet your Chief of Staff" line linking to step 2 (design §6; the CPO amends 12.1 to this condition).
 - **Starter rows** (design §5.2), in `chat-view.tsx`:
   - **When they show:** the thread is a Chief of Staff's and holds only the welcome. That's derived from the thread, so nothing is stored, and they leave instantly on the first send and never return.
-  - **Variants:** the first human and invited humans see different rows. The server sends `starters: "first" | "invited"` on the chat page for a Chief of Staff.
+  - **Variants:** the first human and invited humans see different rows. The server sends `starters: "first" | "invited"` on the chat page for a Chief of Staff. It derives this at render time from state: "invited" when the owner can see any agent other than their Chief of Staff (the welcome's own count). Nothing is stored and no text is parsed.
   - **The third row** is "Schedule a daily summary" for both variants (the CPO, replacing "Connect a repo"). Copy is per the refreshed design §5.2.
   - **Fill, never send:** a click or Enter fills through the composer's draft store and never sends. If the composer holds a draft, the prompt goes on a new line and never replaces it.
   - **Focus:** it moves to the composer with the caret at the end, synchronously in the click handler so iOS raises the keyboard. "Hand me one thing" ends with a space.
@@ -498,7 +499,7 @@ Per AGENTS.md: observable behaviour, failure cases, and a crossing test for ever
   - `?step=2` without a usable credential redirects to step 1;
   - skip sets `skipped`;
   - Start creates and lands in the chat, and a 409 lands in the existing chat;
-  - the reservation is stable across GETs;
+  - the face ref shown at step 2 equals the created agent's ref;
   - the handle preview equals the created handle, including a suffix and an empty slug;
   - a refresh during Claude sign-in resumes Waiting, and no Idle rows are shown first.
 - **Form requests:**
@@ -532,7 +533,7 @@ These are design §12, applied by the PR that builds each piece, with these chan
 ## 12. Builder's calls
 - The exact module layout for `chiefOfStaffSection` and the role templates' wording. The templates are short; the CPO may tune their copy.
 - How the org-tool wrapper maps tools to verbs (§6.2).
-- Whether `chat_actions` and `form_requests` merge into `ChatStore.page` in SQL or in memory per page.
+- Whether `form_requests` merge into `ChatStore.page` in SQL or in memory per page (action rows are `messages` rows, so they come with the thread query).
 
 ## 13. Decisions rated 3/5 or lower (for Or's end review)
 | # | Decision | Rating |

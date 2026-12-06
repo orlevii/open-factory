@@ -430,3 +430,83 @@ describe("row 19: usage", () => {
     },
   );
 });
+
+/**
+ * Both humans own a Chief of Staff, each with one turn: each sees their own as a normal row and the other's only as
+ * the anonymous "Chiefs of Staff" line. An app of its own, so the numbers above stay as they are.
+ */
+describe("row 19: usage with a Chief of Staff on each side", () => {
+  type U = Awaited<ReturnType<typeof makeTestApp>>;
+  let u: U;
+  let ck: { owner: string; "other human": string };
+  const refs: Record<string, string> = {};
+  const handles = { owner: "or-chief-of-staff", "other human": "bea-chief-of-staff" } as const;
+  const usd = (n: number): Totals => ({
+    costUsd: n,
+    costComplete: true,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheWriteTokens: 0,
+    cachedInputTokens: 0,
+    turns: 1,
+  });
+
+  beforeAll(async () => {
+    u = await makeTestApp();
+    const o = await u.signUpUser({ handle: "or", name: "Or Levi" });
+    const b = await u.signUpUser({ handle: "bea", name: "Bea Stone" });
+    ck = { owner: o.cookie, "other human": b.cookie };
+    const cred = randomUUID();
+    await u.db.insert(schema.credentials).values({
+      id: cred,
+      name: "pair",
+      harness: "claude",
+      kind: "api_key",
+      valueEnc: u.app.vault.seal("pair-value", `credentials:${cred}`),
+    });
+    const at = new Date(Date.now() - 60 * 60_000);
+    for (const [who, owner, cost] of [
+      ["owner", o.user.id, 2],
+      ["other human", b.user.id, 3],
+    ] as const) {
+      const c = await u.seedAgent({ handle: handles[who], reportsTo: owner });
+      await u.db
+        .update(schema.agents)
+        .set({ chiefOfStaff: true })
+        .where(eq(schema.agents.id, c.id));
+      refs[who] = c.ref;
+      await insertTurn(u.sql, {
+        id: `pair-${who}`,
+        agentId: c.id,
+        startedAt: at,
+        costUsd: cost,
+        credentialId: cred,
+      });
+    }
+  });
+  afterAll(async () => u.close());
+
+  const read = (who: keyof typeof ck, url: string) =>
+    u.app.inject({ method: "GET", url, headers: { cookie: ck[who] } });
+
+  test.each([
+    ["owner", "other human", 3],
+    ["other human", "owner", 2],
+  ] as const)(
+    "%s sees their own Chief of Staff as a row and %s's as the Chiefs of Staff line only",
+    async (me, other, otherCost) => {
+      const res = await read(me, "/api/usage/agents?days=7");
+      const body = res.json() as AgentsUsage;
+      expect(body.agents.map((a) => a.ref)).toEqual([refs[me]]);
+      expect(body.chiefsOfStaff).toEqual({ label: "Chiefs of Staff", total: usd(otherCost) });
+      expect(res.body).toContain(handles[me]);
+      expect(res.body).not.toContain(handles[other]);
+      expect(res.body).not.toContain(refs[other] as string);
+      const cr = await read(me, "/api/usage/credentials?days=7");
+      const row = (cr.json() as CredentialsUsage).credentials.find((c) => c.name === "pair");
+      expect(row?.agents.map((a) => a.handle)).toEqual([handles[me]]);
+      expect(row?.chiefsOfStaff).toEqual({ label: "Chiefs of Staff", costUsd: otherCost });
+      expect(cr.body).not.toContain(handles[other]);
+    },
+  );
+});

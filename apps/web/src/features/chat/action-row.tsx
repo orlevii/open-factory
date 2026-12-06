@@ -5,6 +5,7 @@ import { ArrowRight, CircleAlert, type LucideIcon } from "lucide-react";
 import { memo, type ReactNode, useState } from "react";
 import { Mention } from "@/components/mention/mention";
 import { Button } from "@/components/ui/button";
+import { UntrustedReason } from "@/components/untrusted-text";
 import { usePrincipal } from "@/features/principals/use-principal";
 import { STATUS } from "@/features/tasks/status-label";
 import {
@@ -163,7 +164,13 @@ export const ActionRow = memo(function ActionRow({
           <span className="text-destructive">Couldn't {c.doing}</span>
           {entry.subject || c.shown ? <> {subject}</> : null}
           {tail(entry)}
-          {entry.reason && <> · {entry.reason}</>}
+          {/* The reason can carry an agent's words: isolated, its controls shown as tokens. */}
+          {entry.reason && (
+            <>
+              {" · "}
+              <UntrustedReason text={entry.reason} />
+            </>
+          )}
         </span>
       </p>
     );

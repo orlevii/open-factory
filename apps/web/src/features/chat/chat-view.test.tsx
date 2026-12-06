@@ -787,6 +787,19 @@ test("a failed action shows 'Couldn't create agent @x' and the reason, with no l
   expect(within(row).queryByRole("link")).toBeNull();
 });
 
+test("a failure's reason shows its bidi and control characters as tokens, isolated from the line", async () => {
+  await renderActions([
+    action("a", {
+      verb: "agent_restarted",
+      failed: true,
+      reason: "Refused \u202Eexe.txt\u0007",
+    }),
+  ]);
+  expect(actionLines()).toEqual(["Couldn't restart @qa · Refused ⟨U+202E⟩exe.txt⟨U+0007⟩"]);
+  const row = document.querySelector("[data-action-row]") as HTMLElement;
+  expect(row.querySelector("bdi")?.textContent).toBe("Refused ⟨U+202E⟩exe.txt⟨U+0007⟩");
+});
+
 test.each([
   ["browser_on", "Turned on Browser for @qa", "browser", "browser"],
   ["unsandboxed", "Unsandboxed @qa", "runtime", "run-settings"],

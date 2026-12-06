@@ -91,9 +91,10 @@ function tail(entry: ActionEntry): ReactNode {
 }
 
 /** Review: the Config section (`?section=`, the arrival tint) of the agent a sensitive change reached; a kit's row
- *  with several carriers opens the kit. None for a change with nothing to review (Browser turned off). */
+ *  with several carriers opens the kit. None for a change with nothing to review (Browser turned off), or when its
+ *  subject is gone (the row ends in its text). */
 function Review({ entry }: { entry: ActionEntry }) {
-  if (!isReviewKey(entry.detail)) return null;
+  if (!entry.subjectExists || !isReviewKey(entry.detail)) return null;
   const section = REVIEW_SECTION[entry.detail];
   const agent = entry.carrierRef ?? (entry.subjectKind === "agent" ? entry.subject : null);
   const link = agent ? (

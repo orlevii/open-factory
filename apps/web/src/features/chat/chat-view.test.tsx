@@ -812,6 +812,27 @@ test("a kit's grant opens its one carrier's config; several carriers open the ki
   ).toEqual([`/agents/${refFor("ops")}/config?section=env`, "/kits/github"]);
 });
 
+test.each([
+  ["an agent", action("a", { verb: "unsandboxed", effect: "Unsandboxed @qa", detail: "runtime" })],
+  [
+    "a kit",
+    action("a", {
+      verb: "kit_updated",
+      subjectKind: "kit",
+      subject: "github",
+      effect: "Granted GitHub token to 3 agents",
+      detail: "secrets",
+    }),
+  ],
+] as const)(
+  "a sensitive row whose subject (%s) is gone ends in its text, with no Review",
+  async (_, row) => {
+    await renderActions([{ ...row, subjectExists: false }]);
+    expect(actionLines()).toEqual([row.effect]);
+    expect(screen.queryByRole("link", { name: "Review" })).toBeNull();
+  },
+);
+
 test("Browser turned off has nothing to review", async () => {
   await renderActions([
     action("a", { verb: "browser_off", effect: "Turned off Browser for @qa", detail: null }),

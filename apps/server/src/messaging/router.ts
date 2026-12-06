@@ -196,7 +196,21 @@ export class Router {
     if (!original) return { status: "miss" };
     const chief = original.fromId ? await this.d.store.agentByIdSystem(original.fromId) : undefined;
     if (!chief?.chiefOfStaff) return { status: "not_chief" };
-    const to = await this.d.store.agentMention(chief.id);
+    // The label the replier sees: the Chief of Staff is hidden from it, so its handle never reaches the result.
+    const [seen] = [
+      ...(
+        await principalsByIds(this.d.db, [chief.id], await viewerOfAgent(this.d.db, from.agentId), {
+          redacted: true,
+        })
+      ).values(),
+    ];
+    const to = seen
+      ? "private" in seen
+        ? seen.private.ownerLabel
+        : agentMentionOf(seen)
+      : "a Chief of Staff";
+    // What a recipient reads as the sender of the reply it answers is rendered per reader at delivery.
+    const storedFrom = await this.d.store.agentMention(chief.id);
     if (chief.archivedAt || chief.terminatedAt)
       return {
         status: "sent",
@@ -225,7 +239,7 @@ export class Router {
           body: mentioned.text,
           urgent: false,
           fromToolUseId: from.callId ?? null,
-          re: [{ id: messageId, from: to }],
+          re: [{ id: messageId, from: storedFrom }],
           ...(verdict.held ? { state: "loop_held", loopHoldId: verdict.holdId } : {}),
         },
         tx,
@@ -248,7 +262,7 @@ export class Router {
       };
     await this.booted;
     try {
-      return { status: "sent", result: await this.handOver(from, chief, row) };
+      return { status: "sent", result: await this.handOver(from, chief, row, to) };
     } catch (e) {
       this.d.log.error({ err: e, agent: chief.handle, message: row.id }, "handing over failed");
       return {
@@ -647,8 +661,9 @@ export class Router {
     from: Sender,
     agent: AgentRecord,
     row: PendingRow,
+    label?: string,
   ): Promise<RecipientResult> {
-    const to = await this.d.store.agentMention(agent.id);
+    const to = label ?? (await this.d.store.agentMention(agent.id));
     if ("userId" in from) {
       if (this.closed) throw new Error(SHUTTING_DOWN);
       const status = await this.statusOf(agent.id);

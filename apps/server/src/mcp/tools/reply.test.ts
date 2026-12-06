@@ -17,6 +17,8 @@ const refs: Record<string, string> = {};
 const tok: Record<string, string> = {};
 let fromChief: string;
 let fromAda: string;
+let ownerId: string;
+let sentBy: (from: string, to: string) => Promise<string>;
 
 beforeEach(async () => {
   t = await makeTestApp({
@@ -25,6 +27,7 @@ beforeEach(async () => {
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;
   const o = await t.signUpUser({ handle: "or", name: "Or Levi" });
+  ownerId = o.user.id;
   const b = await t.signUpUser({ handle: "bea", name: "Bea Stone" });
   const c = await t.seedAgent({ handle: "or-chief-of-staff", reportsTo: o.user.id });
   await t.sql`update agents set chief_of_staff = true, display_name = 'Ors Private Aide' where id = ${c.id}`;
@@ -42,15 +45,16 @@ beforeEach(async () => {
   for (const h of ["c", "or-dev", "bea-dev", "ada"])
     tok[h] = t.app.agentTokens.mint(ids[h] as string).token;
   // C writes to or-dev (as send_message from C does), and ada, a regular agent, writes to or-dev too.
-  const sent = async (from: string, body: string) => {
+  const sent = async (from: string, body: string, to = "or-dev") => {
     const r = await t.app.router.send(
       { agentId: ids[from] as string },
-      [`<@${refs["or-dev"]}>`],
+      [`<@${refs[to]}>`],
       body,
       false,
     );
     return (r.results[0] as { id: string }).id;
   };
+  sentBy = async (from, to) => sent(from, `${from} asks ${to}`, to);
   fromChief = await sent("c", "chief asks or-dev");
   fromAda = await sent("ada", "ada asks or-dev");
 });
@@ -104,6 +108,62 @@ describe("vis row 10: reply", () => {
     expect(r.err).toBe(true);
     expect(r.text).toBe("reply is only for a Chief of Staff's messages; use send_message.");
     expect(await allRows()).toEqual(before);
+  });
+
+  test("a reply to a human-sent message is refused with the send_message sentence and stores nothing", async () => {
+    const human = await t.app.router.send(
+      {
+        userId: ownerId,
+        handle: "or",
+      },
+      [`<@${refs["or-dev"]}>`],
+      "from a human",
+      false,
+    );
+    const humanMsg = (human.results[0] as { id: string }).id;
+    const before = await allRows();
+    const r = await reply("or-dev", humanMsg, "thanks");
+    expect(r.err).toBe(true);
+    expect(r.text).toBe("reply is only for a Chief of Staff's messages; use send_message.");
+    expect(await allRows()).toEqual(before);
+  });
+
+  // A terminated Chief of Staff can't exist (agents_terminated_ephemeral vs agents_chief_of_staff_persistent).
+  test("a reply to an archived Chief of Staff is refused without naming it", async () => {
+    await t.sql`update agents set archived_at = now() where id = ${ids.c as string}`;
+    const before = await allRows();
+    const r = await reply("or-dev", fromChief, "hello?");
+    expect(r.err).toBe(true);
+    expect(r.text).toBe("That message's sender can't receive messages.");
+    expect(await allRows()).toEqual(before);
+  });
+
+  test.each(["or-dev", "bea-dev"])(
+    "the result of %s's reply names the Chief of Staff by its owner label, never its handle or name",
+    async (who) => {
+      const r = await reply(who, await sentBy("c", who), "answer");
+      expect(r.err).toBe(false);
+      expect(JSON.parse(r.text).to).toBe("Or's Chief of Staff");
+      expect(r.text).not.toContain("or-chief-of-staff");
+      expect(r.text).not.toContain("Ors Private Aide");
+      expect(r.text).not.toContain(refs.c as string);
+    },
+  );
+
+  test("a held reply's note names the Chief of Staff by its owner label only", async () => {
+    await t.app.factorySettings.update({ loopGuardMessages: 2 }, ownerId);
+    await sentBy("c", "or-dev");
+    await sentBy("c", "or-dev");
+    let held: { to: string; note: string; status: string } | undefined;
+    for (let i = 0; i < 6 && !held; i++) {
+      const r = await reply("or-dev", fromChief, `again ${i}`);
+      const j = JSON.parse(r.text);
+      if (j.status === "held") held = j;
+    }
+    expect(held?.to).toBe("Or's Chief of Staff");
+    expect(held?.note).toContain("Or's Chief of Staff");
+    expect(JSON.stringify(held)).not.toContain("or-chief-of-staff");
+    expect(JSON.stringify(held)).not.toContain("Ors Private Aide");
   });
 
   test("a mention of a Chief of Staff the replier can't see is the unknown-ref error, nothing stored", async () => {

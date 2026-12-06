@@ -83,6 +83,26 @@ export function actionKey(action: PlaceableAction, p: Placement): ChatKey {
   }
 }
 
+/**
+ * The placement as the chat entry carries it (`placedAt`, `rank`), so the web cache reproduces this order: the instant
+ * of what the row sits after (null at the bottom, while its turn runs) and its rank there, the ranks of `actionKey`.
+ */
+export function placedOf(
+  action: PlaceableAction,
+  p: Placement,
+): { placedAt: string | null; rank: number } {
+  switch (p.kind) {
+    case "after_message":
+      return { placedAt: p.at, rank: RANK.attached };
+    case "turn_end":
+      return { placedAt: p.at, rank: RANK.turnEnd };
+    case "running":
+      return { placedAt: null, rank: RANK.turnEnd };
+    case "own":
+      return { placedAt: action.at, rank: RANK.message };
+  }
+}
+
 export function compareChatKeys(a: ChatKey, b: ChatKey): number {
   for (let i = 0; i < a.length; i++) {
     const x = a[i] as string | number;

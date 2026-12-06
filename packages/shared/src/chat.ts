@@ -50,6 +50,16 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     failed: z.boolean(),
     reason: z.string().nullable(),
     createdAt: z.string(),
+    /**
+     * Where the server placed the row, so a client cache keeps that place (a row is made before the message that
+     * tells of it, so its own time would put it above): the instant of the entry it sits after (its message, its
+     * turn's end, or its own time when it has no turn), or null while its turn runs and no message has come (the
+     * bottom of the chat). Entries sort by (instant, rank), rows of one place by (createdAt, id).
+     */
+    placedAt: z.string().nullable(),
+    /** Ties at `placedAt`: 0 among messages (a row with no turn), 1 just after its message, 2 at its turn's end
+     *  (before the turn's outcome, whose rank is 3) or at the bottom. A message ranks 0. */
+    rank: z.number().int().min(0).max(2),
   }),
 ]);
 export type ChatEntry = z.infer<typeof chatEntrySchema>;

@@ -19,6 +19,7 @@ import {
   outcomeKey,
   type PlaceableMessage,
   placeAction,
+  placedOf,
   type TurnSpan,
 } from "./chat-placement.ts";
 import { InvalidCursorError } from "./errors.ts";
@@ -234,14 +235,14 @@ export class ChatStore {
     const placed = rows.flatMap((r) => {
       const a = { id: r.id, at: r.at, turnId: r.action.turnId };
       const p = placeAction(a, a.turnId ? turns.get(a.turnId) : undefined, messages);
-      return onPage(p, page) ? [{ r, key: actionKey(a, p) }] : [];
+      return onPage(p, page) ? [{ r, key: actionKey(a, p), placed: placedOf(a, p) }] : [];
     });
     const exists = await existingSubjects(
       this.db,
       { kind: "human", userId: t.user.id },
       placed.map(({ r }) => r.action),
     );
-    return placed.map(({ r, key }) => ({
+    return placed.map(({ r, key, placed }) => ({
       key,
       entry: {
         kind: "action",
@@ -257,6 +258,7 @@ export class ChatStore {
         failed: r.action.failed,
         reason: r.action.reason,
         createdAt: r.at,
+        ...placed,
       },
     }));
   }

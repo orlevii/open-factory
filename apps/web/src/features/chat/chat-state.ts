@@ -13,7 +13,30 @@ export function entryKey(e: ChatEntry): string {
   return e.kind === "message" ? (e.clientMessageId ?? e.id) : `turn:${e.key}`;
 }
 
-const timeOf = (e: ChatEntry) => Date.parse(e.kind === "turn_outcome" ? e.endedAt : e.createdAt);
+/** An outcome's rank at its instant: after the action rows at its turn's end (`rank` 2). */
+const OUTCOME_RANK = 3;
+
+/** Where an entry sits: a message at its time, an outcome at its turn's end, an action row where the server placed it
+ *  (spec §6.2: after its message, which it predates, so never by its own time; at the bottom while its turn runs). */
+function placeOf(e: ChatEntry): { at: number; rank: number } {
+  if (e.kind === "turn_outcome") return { at: Date.parse(e.endedAt), rank: OUTCOME_RANK };
+  if (e.kind === "message") return { at: Date.parse(e.createdAt), rank: 0 };
+  return { at: e.placedAt === null ? Infinity : Date.parse(e.placedAt), rank: e.rank };
+}
+
+/** The server's order (`compareChatKeys`): by place, then rank; rows of one place by their own time and id. Other
+ *  ties are equal (the sort is stable). */
+function compareEntries(a: ChatEntry, b: ChatEntry): number {
+  const pa = placeOf(a);
+  const pb = placeOf(b);
+  if (pa.at !== pb.at) return pa.at < pb.at ? -1 : 1;
+  if (pa.rank !== pb.rank) return pa.rank - pb.rank;
+  if (a.kind !== "action" || b.kind !== "action") return 0;
+  const ta = Date.parse(a.createdAt);
+  const tb = Date.parse(b.createdAt);
+  if (ta !== tb) return ta - tb;
+  return a.id === b.id ? 0 : a.id < b.id ? -1 : 1;
+}
 
 function jsonEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -29,8 +52,9 @@ function jsonEqual(a: unknown, b: unknown): boolean {
 /**
  * Entries the cache holds plus entries just fetched, by key (I1 §6.5): a fetched entry equal to its
  * cached one keeps the cached object (so memoised rows skip), a changed one replaces it, a cached one
- * the fetch lacks stays (a refetch of the newest page never drops older rows), a new one is placed by
- * time (stable among equals). Returns `cached` itself when nothing changed.
+ * the fetch lacks stays (a refetch of the newest page never drops older rows), a new or moved one is
+ * placed in the server's order (`compareEntries`; stable among equals). Returns `cached` itself when
+ * nothing changed.
  */
 export function unionEntries(
   cached: readonly ChatEntry[],
@@ -50,8 +74,8 @@ export function unionEntries(
   const merged = [...byKey.values()];
   // Entries arrive in order; only a late one (a pending row that was delivered, a backfill) needs a place.
   for (let i = 1; i < merged.length; i++) {
-    if (timeOf(merged[i - 1] as ChatEntry) > timeOf(merged[i] as ChatEntry)) {
-      merged.sort((a, b) => timeOf(a) - timeOf(b));
+    if (compareEntries(merged[i - 1] as ChatEntry, merged[i] as ChatEntry) > 0) {
+      merged.sort(compareEntries);
       break;
     }
   }

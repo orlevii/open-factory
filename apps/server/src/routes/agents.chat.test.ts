@@ -365,7 +365,11 @@ describe("I1 §6.3: the chat thread", () => {
         failed: false,
         reason: null,
         createdAt: at(2).replace("Z", "000Z"),
+        // Placed just after "Done" (its instant), which the web cache sorts by.
+        placedAt: at(4).replace("Z", "000Z"),
+        rank: 1,
       });
+      expect(p.entries[3]).toMatchObject({ id: b, placedAt: at(4).replace("Z", "000Z"), rank: 1 });
     });
 
     test("rows after the turn's last message sit before its turn outcome", async () => {
@@ -374,13 +378,16 @@ describe("I1 §6.3: the chat thread", () => {
       const a = await action(2, t1);
       const b = await action(3, t1);
       await msg("user", "later", 11);
-      expect(shape(await page(), { [a]: "a", [b]: "b" })).toEqual([
+      const p = await page();
+      expect(shape(p, { [a]: "a", [b]: "b" })).toEqual([
         "make two agents",
         "act:a",
         "act:b",
         "error",
         "later",
       ]);
+      // At the turn's end, ranked before the outcome (whose rank is 3).
+      expect(p.entries[1]).toMatchObject({ placedAt: at(10).replace("Z", "000Z"), rank: 2 });
     });
 
     test("rows after the Chief of Staff's last message in a turn sit at that turn's end, before the next turn", async () => {
@@ -414,9 +421,14 @@ describe("I1 §6.3: the chat thread", () => {
       const t1 = await openTurn(1);
       await msg("user", "go", 0, { turnId: t1 });
       const a = await action(2, t1);
-      expect(shape(await page(), { [a]: "a" })).toEqual(["go", "act:a"]);
+      const running = await page();
+      expect(shape(running, { [a]: "a" })).toEqual(["go", "act:a"]);
+      // At the bottom: no instant yet.
+      expect(running.entries[1]).toMatchObject({ placedAt: null, rank: 2 });
       await msg("agent", "Done", 3);
-      expect(shape(await page(), { [a]: "a" })).toEqual(["go", "Done", "act:a"]);
+      const done = await page();
+      expect(shape(done, { [a]: "a" })).toEqual(["go", "Done", "act:a"]);
+      expect(done.entries[2]).toMatchObject({ placedAt: at(3).replace("Z", "000Z"), rank: 1 });
     });
 
     test("a row is on the page of the message it attaches to, else on the page holding its turn's end: none lost or doubled", async () => {

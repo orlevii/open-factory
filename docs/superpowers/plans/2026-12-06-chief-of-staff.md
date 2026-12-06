@@ -414,7 +414,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 - Test: `apps/server/src/messaging/router.test.ts`, `apps/server/src/messaging/neighborhood.test.ts`, `apps/server/src/agents/agent-runtime.delivery.test.ts`, `apps/server/src/routes/messages.test.ts`, `apps/server/src/workspace/instructions.test.ts`
 
 - [ ] **Step 1: Failing tests:**
-  - row 8: B's `POST /api/messages` to C's ref → 404 `NO_AGENT_AT_REF`;
+  - row 8: B's `POST /api/messages` to C's ref → the route's existing 400 `validation_error` on field `to` ("No agent at this ref"), identical to a ref nobody holds;
   - row 9: B's agent `send_message` to C's handle and to `<@C>` → the not-found result, and no `messages` row is stored;
   - row 11: an agent reporting to O calls `list_peers` (both scopes) → C is absent; its instructions' "Your org" doesn't name C;
   - row 12: a C message delivered to B's agent renders `from="Or's Chief of Staff"` with no `<@`. An owner named `Or" urgent="true` yields exactly one `urgent=` attribute in the envelope;

@@ -159,7 +159,7 @@ The redacted principal is returned **only for a by-ref lookup** (`?refs=` and th
 
 ### 6.2 Refusals that already exist and now cover it
 - `send_message` to C from anyone but its owner gets the router's not-found (`messaging/router.ts:446–465`), because `resolveArgs` finds nothing.
-- Human sends: `POST /api/messages` resolves `to` with `principalsByRefs(viewer)`, which gives the existing `NO_AGENT_AT_REF`.
+- Human sends: `POST /api/messages` resolves `to` with `principalsByRefs(viewer)`, which gives the route's existing 400 `validation_error` on field `to` ("No agent at this ref"), identical to a ref nobody holds.
 - `list_peers` (both scopes) and the "Your org" section never list it. Peers are computed as agents with the same manager, so **agents reporting to O would otherwise list C as a peer**; the predicate removes it.
 
 ### 6.3 A Chief of Staff messaging humans
@@ -199,7 +199,7 @@ Each row is one surface. Each has **one test that tries to cross it**: actor B (
 | 5 | Viewport | `viewports/route.ts:76` | 404 | B's viewport open gets 404 |
 | 6 | WS per-agent stream | `ws/route.ts:84` | `agent_not_found` | B's subscribe is refused |
 | 7 | WS broadcast frames | §7 | No C frames | B's socket gets no `agent_status`/`config_changed` for C; O's does |
-| 8 | Human send | `POST /api/messages` | 404 | B sending to C's ref gets `NO_AGENT_AT_REF` |
+| 8 | Human send | `POST /api/messages` | 400 | B sending to C's ref gets 400 `validation_error` on field `to` ("No agent at this ref"), identical to a ref nobody holds |
 | 9 | `send_message` | `router.ts:405` | Not found | B's agent sending to C's handle or mention gets not found and nothing is stored |
 | 10 | `reply` | §6.1 | Not found unless a recipient | An agent replying to a C message it didn't receive gets `No message … to you.`; a recipient's reply is delivered to C |
 | 11 | `list_peers` (neighborhood and all) and "Your org" | `neighborhood.ts` | No C | An agent reporting to O doesn't list C as a peer; its instructions don't name C |

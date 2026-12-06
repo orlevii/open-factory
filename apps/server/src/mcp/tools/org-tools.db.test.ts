@@ -359,9 +359,18 @@ test.each([
     "Codex, with the risk id",
     () => codexArgs(`off-${++n}`, { runtime: "local", acknowledged_risk: "codex-local" }),
   ],
+  // A human's create from a profile that itself names local is exempt from the gate (it warns); an agent actor's isn't.
+  ["Claude, from a profile that names local", () => createArgs(`off-${++n}`, { profile: "loc" })],
+  [
+    "Codex, from a profile that names local, with the risk id",
+    () => codexArgs(`off-${++n}`, { profile: "cx-loc", acknowledged_risk: "codex-local" }),
+  ],
 ])(
   "a Chief of Staff's local create_agent (%s) is refused while the factory turns local off",
   async (_n, args) => {
+    localProfile("loc", "claude");
+    localProfile("cx-loc", "codex");
+    await t.app.profiles.scan();
     const config = t.app.config as { allowLocalRuntime: boolean };
     config.allowLocalRuntime = false;
     try {
@@ -374,6 +383,20 @@ test.each([
     }
   },
 );
+
+test("a human's create from a profile that names local stays exempt while the factory turns local off", async () => {
+  localProfile("loc", "claude");
+  await t.app.profiles.scan();
+  const config = t.app.config as { allowLocalRuntime: boolean };
+  config.allowLocalRuntime = false;
+  try {
+    expect(await t.app.agents.create({ ...body("h-off"), profile: "loc" }, human)).toMatchObject({
+      runtime: "local",
+    });
+  } finally {
+    config.allowLocalRuntime = true;
+  }
+});
 
 test.each([
   ["no runtime", {}],

@@ -111,6 +111,19 @@ describe("create", () => {
     expect(principals.filter((p) => p.handle.startsWith("or-"))).toHaveLength(1);
   });
 
+  test("a principal already holding the derived id (another process won the race) is 409 chief_of_staff_exists, not a 500", async () => {
+    const app = await setup();
+    const { cookie, user } = await app.signUpUser({ handle: "or" });
+    const id = chiefOfStaffId(user.id);
+    // What a second process's uncommitted-then-committed create leaves visible to this one's insert.
+    await app.db
+      .insert(schema.principals)
+      .values({ id, kind: "agent", handle: "someone-else", ref: refOf(id) });
+    const res = await start(app, cookie);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("chief_of_staff_exists");
+  });
+
   test("a failed create leaves no Chief of Staff and onboarding pending", async () => {
     const app = await setup();
     const { cookie, user } = await app.signUpUser({ handle: "or" });

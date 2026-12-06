@@ -107,16 +107,6 @@ type Manager =
   | { kind: "agent"; row: AgentRow; ref: string; handle: string }
   | { kind: "human"; id: string; ref: string; handle: string; name: string };
 
-/** A unique violation on the one-Chief-of-Staff-per-human index. */
-function isChiefExists(e: unknown): boolean {
-  for (let x = e as { code?: string; constraint_name?: string; cause?: unknown } | undefined; x; ) {
-    if (x.code === "23505" && x.constraint_name === "agents_chief_of_staff_owner_unique")
-      return true;
-    x = x.cause as typeof x;
-  }
-  return false;
-}
-
 export const chiefExists = () =>
   new ApiError(409, "chief_of_staff_exists", "You already have a Chief of Staff.");
 
@@ -905,7 +895,12 @@ export class AgentService {
           "agent",
           b.handle,
           chief ? () => chief.id : undefined,
-        );
+        ).catch(async (err) => {
+          // Another process created this owner's Chief of Staff since the check above: its principal holds the derived
+          // id (the in-process mutex only serializes this process).
+          if (chief && (await principalById(tx, chief.id))) throw chiefExists();
+          throw err;
+        });
         const { id } = principal;
         made.ref = principal.ref;
         made.stage = "folder";
@@ -950,7 +945,6 @@ export class AgentService {
       });
     } catch (err) {
       if (err instanceof HandleTakenError) throw handleTaken();
-      const exists = isChiefExists(err);
       // folder_exists means that folder isn't ours: leave it alone (config/ is ours once its create returned).
       const foreign = err instanceof FieldError && err.code === "folder_exists";
       const ref = made.ref;
@@ -958,7 +952,6 @@ export class AgentService {
         if (made.config && !foreign) await workspace.discard(ref).catch(() => {});
         if (made.config || !foreign) await configs.discard(ref).catch(() => {});
       }
-      if (exists) throw chiefExists();
       throw made.stage === "folder" ? materializeFailure(err, actor) : err;
     }
     await this.peerEvents(id, { kind: "joined", ...this.byOf(actor) }, noPeers);

@@ -141,7 +141,7 @@ describe("the runtime", () => {
     const res = await start(app, cookie);
     expect(res.statusCode).toBe(409);
     expect(res.json().error.message).toBe(
-      "Docker isn't available here and Local is off on this factory.",
+      "Docker isn't available on this server and local runtimes are turned off.",
     );
     expect(await chiefRows(app)).toHaveLength(0);
   });

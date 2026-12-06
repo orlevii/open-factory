@@ -59,7 +59,8 @@ export async function chiefHandle(
   }
 }
 
-const DOCKER_AND_LOCAL_OFF = "Docker isn't available here and Local is off on this factory.";
+const DOCKER_AND_LOCAL_OFF =
+  "Docker isn't available on this server and local runtimes are turned off.";
 
 export type ChiefOfStaffDeps = {
   agents: Pick<AgentService, "create">;
@@ -92,10 +93,7 @@ export class ChiefOfStaffService {
       if (held) throw chiefExists();
       const runtime = await this.runtime();
       if (runtime === "local" && body.acknowledgedRisk === undefined)
-        throw new FieldError(
-          "acknowledgedRisk",
-          "Running on Local gives it full access to this computer; tick the box to continue.",
-        );
+        throw new FieldError("acknowledgedRisk", "Tick this to continue.");
       const handle = await chiefHandle(owner.handle, body.displayName, async (h) =>
         (await principalsByHandles(this.d.db, [h])).has(h),
       );

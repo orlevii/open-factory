@@ -177,6 +177,35 @@ export class EventStore {
       .innerJoin(principals, eq(principals.id, agents.id))
       .orderBy(asc(principals.handle));
   }
+  /**
+   * A Chief of Staff's greeting to its owner (the first row of their chat) and the owner's name, while the agent has
+   * had no turn: the first batch it is handed carries it, so the model knows what the owner already read.
+   */
+  async welcomeNotGivenYet(agent: {
+    id: string;
+    reportsTo: string;
+  }): Promise<{ ownerName: string; body: string } | undefined> {
+    const [turn] = await this.db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.agentId, agent.id))
+      .limit(1);
+    if (turn) return undefined;
+    const [row] = await this.db
+      .select({ body: messages.body, ownerName: users.name })
+      .from(messages)
+      .innerJoin(users, eq(users.id, messages.toId))
+      .where(
+        and(
+          eq(messages.kind, "message"),
+          eq(messages.fromId, agent.id),
+          eq(messages.toId, agent.reportsTo),
+        ),
+      )
+      .orderBy(asc(messages.createdAt), asc(messages.id))
+      .limit(1);
+    return row;
+  }
   /** The agent whose principal has this ref (already normalised), if any. */
   async agentByRef(ref: string) {
     const p = (await principalsByRefs(this.db, [ref])).get(ref);

@@ -535,8 +535,20 @@ async function toEnvelopes(
   mentionLookup: (
     texts: readonly string[],
   ) => Promise<(ref: string) => MentionPrincipal | undefined>,
+  /** A Chief of Staff's first batch: its greeting to the owner, as a leading `system` envelope from the factory. */
+  welcome?: { id: string; ownerName: string; body: string },
 ): Promise<FactoryMessage[]> {
   const rows = batch.map(toBatchRow);
+  if (welcome)
+    rows.push({
+      id: welcome.id,
+      kind: "system",
+      from: "@factory",
+      fromKind: "factory",
+      urgent: false,
+      body: `You already greeted ${welcome.ownerName} with this message:\n\n${welcome.body}`,
+      createdAt: new Date(0), // before everything: notices sort by time
+    });
   const texts = rows.flatMap((r) => [
     r.from,
     r.body,
@@ -5585,6 +5597,16 @@ export class AgentRuntime {
     }
   }
 
+  /** A Chief of Staff's greeting went into its context (this process lives only as long as the runtime). */
+  private welcomeGiven = false;
+
+  /** The greeting to prepend to the batch about to be written: a Chief of Staff's first, before any turn. */
+  private async welcomeFor(): Promise<{ id: string; ownerName: string; body: string } | undefined> {
+    if (!this.agent.chiefOfStaff || this.welcomeGiven) return undefined;
+    const w = await this.d.store.welcomeNotGivenYet(this.agent);
+    return w && { id: `welcome-${this.agent.id}`, ...w };
+  }
+
   /** False when the write was rejected (the batch is back at the head of the queue). */
   private async writeBatch(batch: MessageEntry[]): Promise<boolean> {
     const proc = this.proc;
@@ -5603,8 +5625,12 @@ export class AgentRuntime {
     if (!batch.length) return true;
     const ids = batch.map((m) => m.row.id);
     let envelopes: FactoryMessage[];
+    let welcomeId: string | undefined;
     try {
-      envelopes = await toEnvelopes(batch, (t) => this.d.store.mentionLookup(t)); // inside the try: a throw here must not lose the batch
+      const welcome = await this.welcomeFor();
+      // inside the try: a throw here must not lose the batch
+      envelopes = await toEnvelopes(batch, (t) => this.d.store.mentionLookup(t), welcome);
+      welcomeId = welcome?.id;
       await proc.send(envelopes);
     } catch (err) {
       this.queue.unshift(...batch);
@@ -5648,6 +5674,7 @@ export class AgentRuntime {
       agent: this.agentRef,
       event: dto,
     });
+    if (welcomeId) this.welcomeGiven = true;
     this.lastActivityAt = Date.now();
     // Its own statement, after the batch's transaction committed: never inside it (S7 §10.2, the lock order of §5.7).
     this.persistActivity();

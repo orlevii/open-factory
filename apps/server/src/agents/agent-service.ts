@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { type AgentRow, type Db, schema } from "@open-factory/db";
 import {
   type Actor,
@@ -122,8 +123,11 @@ export const chiefExists = () =>
 /** A Chief of Staff's lock refusal: 409 for everyone, whoever asks (spec §3.2). */
 const chiefLocked = (message: string) => new ApiError(409, "chief_of_staff_locked", message);
 
-/** What makes a create a Chief of Staff's: its owner (the signed-in human) and its derived id. */
-export type ChiefCreate = { userId: string; id: string };
+/**
+ * What makes a create a Chief of Staff's: its owner (the signed-in human), its derived id and the welcome it greets the
+ * owner with (a delivered message from it to the owner, written in the create's transaction).
+ */
+export type ChiefCreate = { userId: string; id: string; welcome: string };
 
 const handleTaken = () => new FieldError("handle", FIELD_MSG.handleTaken, "handle_taken");
 
@@ -930,6 +934,18 @@ export class AgentService {
             .update(schema.users)
             .set({ onboarding: "done" })
             .where(eq(schema.users.id, chief.userId));
+        // The greeting is a real row, delivered: the owner's chat opens with it and no model turn is spent.
+        if (chief)
+          await tx.insert(schema.messages).values({
+            id: randomUUID(),
+            kind: "message",
+            fromId: id,
+            toId: chief.userId,
+            recipientIds: [chief.userId],
+            body: chief.welcome,
+            state: "delivered",
+            deliveredAt: new Date(),
+          });
         return id;
       });
     } catch (err) {

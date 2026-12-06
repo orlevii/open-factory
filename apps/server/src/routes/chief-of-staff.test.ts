@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";
 import { chiefHandle, chiefOfStaffId } from "../chief-of-staff/chief-of-staff-service.ts";
+import { welcomeText } from "../chief-of-staff/welcome.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp } from "../test/helpers.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
@@ -184,6 +185,64 @@ describe("chiefHandle", () => {
     const got = await chiefHandle(owner, name, async (h) => taken.includes(h));
     expect(got).toBe(want);
     expect(got.length).toBeLessThanOrEqual(40);
+  });
+});
+
+describe("the welcome", () => {
+  const welcomeTo = async (app: T, userId: string) =>
+    (await app.db.select().from(schema.messages).where(eq(schema.messages.toId, userId)))[0];
+
+  test("the first human's welcome is the first-human text, from the Chief of Staff, already delivered", async () => {
+    const app = await setup();
+    const or = await app.signUpUser({ handle: "or" });
+    const { agent } = (await start(app, or.cookie)).json();
+    const row = await welcomeTo(app, or.user.id);
+    expect(row).toMatchObject({
+      kind: "message",
+      fromId: chiefOfStaffId(or.user.id),
+      toId: or.user.id,
+      recipientIds: [or.user.id],
+      state: "delivered",
+    });
+    expect(row?.body).toBe(welcomeText({ otherAgents: [] }));
+    expect(agent.chiefOfStaff).toBe(true);
+  });
+
+  test("the welcome counts agents visible to the owner, excluding other people's Chiefs of Staff", async () => {
+    const app = await setup();
+    const ana = await app.signUpUser({ handle: "ana" });
+    const or = await app.signUpUser({ handle: "or" });
+    await start(app, ana.cookie); // another person's Chief of Staff: never counted
+    const cto = await app.seedAgent({ handle: "cto" });
+    const dev = await app.seedAgent({ handle: "dev" });
+    const qa = await app.seedAgent({ handle: "qa" });
+    const gone = await app.seedAgent({ handle: "gone" });
+    await app.db
+      .update(schema.agents)
+      .set({ archivedAt: new Date() })
+      .where(eq(schema.agents.id, gone.id)); // archived: not here
+    expect((await start(app, or.cookie)).statusCode).toBe(201);
+    const row = await welcomeTo(app, or.user.id);
+    expect(row?.body).toBe(
+      welcomeText({
+        otherAgents: [
+          { handle: "cto", ref: cto.ref },
+          { handle: "dev", ref: dev.ref },
+          { handle: "qa", ref: qa.ref },
+        ],
+      }),
+    );
+    expect(row?.body).toContain("There are 3 agents here already");
+    expect(row?.body).not.toContain("ana-chief-of-staff");
+  });
+
+  test("a failed create writes no welcome", async () => {
+    const app = await setup();
+    const or = await app.signUpUser({ handle: "or" });
+    expect((await start(app, or.cookie, { credential: "no-such-credential" })).statusCode).toBe(
+      400,
+    );
+    expect(await welcomeTo(app, or.user.id)).toBeUndefined();
   });
 });
 

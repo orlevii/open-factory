@@ -6,12 +6,13 @@ import {
   HARNESSES,
   type HarnessId,
 } from "@open-factory/shared";
-import { eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { type AgentService, chiefExists } from "../agents/agent-service.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
+import { welcomeText } from "./welcome.ts";
 
 /** The fixed namespace every Chief of Staff id is derived under (uuidv5). Never change it: faces would move. */
 export const CHIEF_OF_STAFF_NAMESPACE = "6f1d1c9a-3c0e-5b8e-9a43-2f7c1d5e0b71";
@@ -114,9 +115,32 @@ export class ChiefOfStaffService {
         },
         { kind: "human", ref: owner.ref, handle: owner.handle },
         [],
-        { userId: owner.id, id },
+        {
+          userId: owner.id,
+          id,
+          welcome: welcomeText({ otherAgents: await this.otherAgents() }),
+        },
       );
     });
+  }
+
+  /**
+   * The live agents the new owner may see, in creation order, without any Chief of Staff (none is the owner's own yet,
+   * and other people's are not theirs to meet).
+   */
+  private async otherAgents(): Promise<{ handle: string; ref: string }[]> {
+    return this.d.db
+      .select({ handle: schema.principals.handle, ref: schema.principals.ref })
+      .from(schema.agents)
+      .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
+      .where(
+        and(
+          eq(schema.agents.chiefOfStaff, false),
+          isNull(schema.agents.archivedAt),
+          isNull(schema.agents.terminatedAt),
+        ),
+      )
+      .orderBy(asc(schema.agents.createdAt), asc(schema.principals.handle));
   }
 
   /** Docker when it answers, else Local when the factory allows it, else the refusal. */

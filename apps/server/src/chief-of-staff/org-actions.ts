@@ -34,6 +34,20 @@ export type OrgAction = {
   reason?: string;
 };
 
+/** The longest reason a failed row stores. */
+const REASON_MAX = 200;
+/**
+ * A refusal sentence as a row stores it: one line, no URL userinfo (`://user:pass@`), at most 200 characters. The
+ * sentence may echo what the agent typed, so what it stores is bounded and stripped; what the tool answers is not.
+ */
+export function storedReason(sentence: string): string {
+  const s = sentence
+    .replace(/\s+/g, " ")
+    .replace(/:\/\/[^\s/?#@]*@/g, "://")
+    .trim();
+  return s.length > REASON_MAX ? `${s.slice(0, REASON_MAX - 1)}…` : s;
+}
+
 /** Who acted. A service that knows only the principal's id (schedules) passes that. */
 export type ActionActor = Actor | { kind: "agent" | "human"; id: string };
 type AgentActionActor = Extract<Actor, { kind: "agent" }> | { kind: "agent"; id: string };
@@ -207,7 +221,13 @@ export class OrgActions {
       // Resolving the subject reads the database: only for an actor whose action would be stored.
       if (!(await this.ownerOf(actor))) return;
       const subject = await this.refusedSubject(actor, t.form, a, t.arg);
-      await this.emit(actor, { verb, subjectKind: t.subjectKind, subject, failed: true, reason });
+      await this.emit(actor, {
+        verb,
+        subjectKind: t.subjectKind,
+        subject,
+        failed: true,
+        reason: storedReason(reason),
+      });
     } catch (err) {
       this.d.log.error(
         { ...errorClass(err), verb, agent: actor.id },

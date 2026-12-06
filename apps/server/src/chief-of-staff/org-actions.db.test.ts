@@ -657,3 +657,45 @@ test("a failing record never fails the write it follows, and is logged with its 
     error.mockRestore();
   }
 });
+
+test("a refused task create never stores a mention's typed ref in its reason", async () => {
+  // A mention token is always an 8-character ref (anything longer is plain text), so the ref is what could leak.
+  const secret = "q7tzzz8x";
+  let text = "";
+  const rows = await added(async () => {
+    const r = await call("chief", "create_task", { title: "Leak", body: `ping <@${secret}>` });
+    expect(r.err, r.text).toBe(true);
+    text = r.text;
+  });
+  expect(text).toContain(secret);
+  expect(rows).toHaveLength(1);
+  const reason = (rows[0]?.action as ChatAction | undefined)?.reason;
+  expect(reason).toBe("A mention in the text isn't anyone in this factory.");
+  expect(JSON.stringify(rows)).not.toContain(secret);
+});
+
+test("a refusal's reason is capped at 200 characters", async () => {
+  const reason = await recordedReason(`handle: ${"very long sentence ".repeat(40)}`);
+  expect(reason).toHaveLength(200);
+  expect(reason?.endsWith("…")).toBe(true);
+});
+
+test("a refusal's reason is one line", async () => {
+  expect(await recordedReason("one\n\n  two\t three")).toBe("one two three");
+});
+
+test("a refusal's reason never stores a URL's userinfo", async () => {
+  const reason = await recordedReason("Can't reach https://u:ghp_secret@host/o/r today");
+  expect(reason).not.toContain("ghp_secret");
+  expect(reason).not.toContain("u:");
+  expect(reason).toContain("https://host/o/r");
+});
+
+/** The reason a refused create_task stores for `sentence`, recorded as the Chief of Staff's refusal. */
+async function recordedReason(sentence: string) {
+  const rows = await added(() =>
+    t.app.orgActions.refused({ kind: "agent", id: chiefId }, "create_task", {}, sentence),
+  );
+  expect(rows).toHaveLength(1);
+  return (rows[0]?.action as ChatAction | undefined)?.reason;
+}

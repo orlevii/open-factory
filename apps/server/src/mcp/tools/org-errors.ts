@@ -1,7 +1,11 @@
 import type { ProfileIssue } from "@open-factory/shared";
 import type { ActionActor, OrgActionsPort } from "../../chief-of-staff/org-actions.ts";
 import { ApiError, FieldError } from "../../errors.ts";
+import { UnknownMentionsError } from "../../principals/principal-text.ts";
 import { callerOf, type ToolContext, toolError } from "../server.ts";
+
+/** What a row says of a refused mention: never the ref the agent typed. */
+export const UNKNOWN_MENTION_REASON = "A mention in the text isn't anyone in this factory.";
 
 /** The refused call, when its caller is known: a Chief of Staff's refusal records one `failed` action (spec §6.2). */
 export type RefusedCall = {
@@ -35,9 +39,12 @@ export const refusedCall = (
 export async function recordRefusal(
   call: RefusedCall | undefined,
   result: ReturnType<typeof toolError>,
+  err?: unknown,
 ): Promise<ReturnType<typeof toolError>> {
-  if (call?.actions)
-    await call.actions.refused(call.actor, call.tool, call.args, result.content[0]?.text ?? "");
+  // An unknown mention's sentence echoes the typed ref, which may be any token: the row says only that it happened.
+  const reason =
+    err instanceof UnknownMentionsError ? UNKNOWN_MENTION_REASON : (result.content[0]?.text ?? "");
+  if (call?.actions) await call.actions.refused(call.actor, call.tool, call.args, reason);
   return result;
 }
 
@@ -66,7 +73,7 @@ export async function toolErrorOf(
   err: unknown,
   call?: RefusedCall,
 ): Promise<ReturnType<typeof toolError>> {
-  return recordRefusal(call, answerOf(err));
+  return recordRefusal(call, answerOf(err), err);
 }
 
 /** The tool error an `ApiError` answers; anything else is rethrown. */

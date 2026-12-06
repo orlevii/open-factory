@@ -87,7 +87,7 @@ export function taskTools(d: TaskTools): ToolRegistration[] {
       return textResult(await fn());
     } catch (e) {
       if (e instanceof TaskError || e instanceof UnknownMentionsError)
-        return recordRefusal(refusedCall(write, d.actions), toolError(e.message));
+        return recordRefusal(refusedCall(write, d.actions), toolError(e.message), e);
       throw e;
     }
   };

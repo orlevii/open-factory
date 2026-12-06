@@ -48,7 +48,7 @@ export function scheduleTools(d: ScheduleTools): ToolRegistration[] {
       return textResult(await fn());
     } catch (e) {
       if (e instanceof ScheduleError || e instanceof UnknownMentionsError)
-        return recordRefusal(refusedCall(write, d.actions), toolError(e.message));
+        return recordRefusal(refusedCall(write, d.actions), toolError(e.message), e);
       throw e;
     }
   };

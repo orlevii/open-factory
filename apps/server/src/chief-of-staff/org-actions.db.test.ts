@@ -5,7 +5,7 @@ import path from "node:path";
 import { schema } from "@open-factory/db";
 import { createFakeClaude } from "@open-factory/harness/testing";
 import type { ChatAction } from "@open-factory/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { callTool } from "../mcp/testing/mcp-client.ts";
 import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
@@ -257,6 +257,58 @@ test("a chat_action row makes no Inbox item and doesn't count as an unread chat"
   });
   expect(inbox.statusCode).toBe(200);
   expect(inbox.json().chats).toEqual([]);
+});
+
+test("a refused add_skill_source never stores the credentials a repo URL carried", async () => {
+  const token = "ghp_actionsLeakCanary123";
+  const rows = await added(async () => {
+    const r = await call("chief", "add_skill_source", {
+      kind: "github",
+      repo: `https://someone:${token}@github.com/o/r`,
+      skills: ["x"],
+    });
+    expect(r.err).toBe(true);
+    expect(r.text).not.toContain(token);
+  });
+  expect(rows.map((r) => r.action)).toMatchObject([
+    { verb: "source_added", subjectKind: "source", subject: "", failed: true },
+  ]);
+  expect(JSON.stringify(rows)).not.toContain(token);
+});
+
+test.each([
+  ["create_agent", { ...createArgs("Not A Handle!"), handle: "Not A Handle!" }, "agent_created"],
+  ["create_kit", { name: "Bad Name/../x" }, "kit_created"],
+])("a refused %s with a malformed name stores an empty subject", async (tool, args, verb) => {
+  const rows = await added(async () => {
+    expect((await call("chief", tool, args)).err).toBe(true);
+  });
+  expect(rows.map((r) => r.action)).toMatchObject([{ verb, subject: "", failed: true }]);
+});
+
+test("an insert that fails is logged without the row's data", async () => {
+  const error = vi.spyOn(t.app.log, "error");
+  // A real Postgres refusal: its detail would carry the failing row.
+  await t.db.execute(
+    sql`ALTER TABLE messages ADD CONSTRAINT test_no_actions CHECK (notice IS DISTINCT FROM 'chat_action') NOT VALID`,
+  );
+  try {
+    expect((await call("chief", "create_agent", createArgs("log-canary-agent"))).err).toBe(false);
+    const ref = await t.refOf("log-canary-agent");
+    const logged = error.mock.calls.filter(
+      (c) => c[1] === "Recording a Chief of Staff's action failed",
+    );
+    expect(logged).toHaveLength(1);
+    expect(logged[0]?.[0]).toMatchObject({ verb: "agent_created", agent: chiefId, code: "23514" });
+    const text = JSON.stringify(logged, (_k, v) =>
+      v instanceof Error ? { ...v, message: v.message, stack: v.stack } : v,
+    );
+    for (const data of [ref, ownerId, "Failing row", "chat_action"])
+      expect(text).not.toContain(data);
+  } finally {
+    await t.db.execute(sql`ALTER TABLE messages DROP CONSTRAINT test_no_actions`);
+    error.mockRestore();
+  }
 });
 
 test("a failing record never fails the write it follows, and is logged with its verb", async () => {

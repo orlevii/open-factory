@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { type Db, onCommit, schema } from "@open-factory/db";
-import type { ActionSubjectKind, ActionVerb, Actor, ChatAction } from "@open-factory/shared";
+import {
+  type ActionSubjectKind,
+  type ActionVerb,
+  type Actor,
+  type ChatAction,
+  HANDLE_PATTERN,
+  NAME_PATTERN,
+  normalizeRepo,
+  REF_PATTERN,
+} from "@open-factory/shared";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { EventBus } from "../agents/event-bus.ts";
@@ -32,46 +41,122 @@ const BROADCAST: ReadonlySet<ActionVerb> = new Set([
 ]);
 
 /**
+ * The shape of the argument a refused call's subject is read from. A refused argument may be anything the agent
+ * typed (a URL with a token in it, a path), so a subject is never the raw text: only an argument that matches its
+ * identifier pattern is kept, a repo is its normalised `owner/repo`, and anything else is "".
+ */
+type SubjectForm = "handle" | "target" | "name" | "repo" | "sourceId" | "factory";
+
+/**
  * The verb a refused tool call was attempting, by tool name (spec §6.2: a refusal emits one `failed` action), with the
- * argument that names its subject. Only writes are here: a read that fails records nothing.
+ * argument that names its subject and that argument's form. Only writes are here: a read that fails records nothing.
  */
 export const TOOL_ACTIONS: Readonly<
-  Record<string, { verb: ActionVerb; subjectKind: ActionSubjectKind; arg: string }>
+  Record<
+    string,
+    { verb: ActionVerb; subjectKind: ActionSubjectKind; arg: string; form: SubjectForm }
+  >
 > = {
-  create_agent: { verb: "agent_created", subjectKind: "agent", arg: "handle" },
-  update_agent: { verb: "agent_updated", subjectKind: "agent", arg: "target" },
-  write_agent_file: { verb: "agent_updated", subjectKind: "agent", arg: "target" },
-  archive_agent: { verb: "agent_archived", subjectKind: "agent", arg: "target" },
-  unarchive_agent: { verb: "agent_unarchived", subjectKind: "agent", arg: "target" },
-  restart_agent: { verb: "agent_restarted", subjectKind: "agent", arg: "target" },
-  create_profile: { verb: "profile_created", subjectKind: "profile", arg: "name" },
-  write_profile_file: { verb: "profile_updated", subjectKind: "profile", arg: "name" },
-  delete_profile: { verb: "profile_deleted", subjectKind: "profile", arg: "name" },
-  create_kit: { verb: "kit_created", subjectKind: "kit", arg: "name" },
-  write_kit_file: { verb: "kit_updated", subjectKind: "kit", arg: "name" },
-  delete_kit: { verb: "kit_deleted", subjectKind: "kit", arg: "name" },
-  create_project: { verb: "project_created", subjectKind: "project", arg: "name" },
-  update_project: { verb: "project_updated", subjectKind: "project", arg: "name" },
-  delete_project: { verb: "project_deleted", subjectKind: "project", arg: "name" },
-  add_skill_source: { verb: "source_added", subjectKind: "source", arg: "repo" },
-  update_skill_source: { verb: "source_updated", subjectKind: "source", arg: "id" },
-  remove_skill_source: { verb: "source_removed", subjectKind: "source", arg: "id" },
-  rename_secret: { verb: "secret_renamed", subjectKind: "secret", arg: "key" },
-  delete_secret: { verb: "secret_deleted", subjectKind: "secret", arg: "key" },
-  delete_credential: { verb: "credential_removed", subjectKind: "credential", arg: "name" },
-  update_factory_settings: { verb: "settings_changed", subjectKind: "settings", arg: "" },
+  create_agent: { verb: "agent_created", subjectKind: "agent", arg: "handle", form: "handle" },
+  update_agent: { verb: "agent_updated", subjectKind: "agent", arg: "target", form: "target" },
+  write_agent_file: { verb: "agent_updated", subjectKind: "agent", arg: "target", form: "target" },
+  archive_agent: { verb: "agent_archived", subjectKind: "agent", arg: "target", form: "target" },
+  unarchive_agent: {
+    verb: "agent_unarchived",
+    subjectKind: "agent",
+    arg: "target",
+    form: "target",
+  },
+  restart_agent: { verb: "agent_restarted", subjectKind: "agent", arg: "target", form: "target" },
+  create_profile: { verb: "profile_created", subjectKind: "profile", arg: "name", form: "name" },
+  write_profile_file: {
+    verb: "profile_updated",
+    subjectKind: "profile",
+    arg: "name",
+    form: "name",
+  },
+  delete_profile: { verb: "profile_deleted", subjectKind: "profile", arg: "name", form: "name" },
+  create_kit: { verb: "kit_created", subjectKind: "kit", arg: "name", form: "name" },
+  write_kit_file: { verb: "kit_updated", subjectKind: "kit", arg: "name", form: "name" },
+  delete_kit: { verb: "kit_deleted", subjectKind: "kit", arg: "name", form: "name" },
+  create_project: { verb: "project_created", subjectKind: "project", arg: "name", form: "name" },
+  update_project: { verb: "project_updated", subjectKind: "project", arg: "name", form: "name" },
+  delete_project: { verb: "project_deleted", subjectKind: "project", arg: "name", form: "name" },
+  add_skill_source: { verb: "source_added", subjectKind: "source", arg: "repo", form: "repo" },
+  update_skill_source: {
+    verb: "source_updated",
+    subjectKind: "source",
+    arg: "id",
+    form: "sourceId",
+  },
+  remove_skill_source: {
+    verb: "source_removed",
+    subjectKind: "source",
+    arg: "id",
+    form: "sourceId",
+  },
+  rename_secret: { verb: "secret_renamed", subjectKind: "secret", arg: "key", form: "name" },
+  delete_secret: { verb: "secret_deleted", subjectKind: "secret", arg: "key", form: "name" },
+  delete_credential: {
+    verb: "credential_removed",
+    subjectKind: "credential",
+    arg: "name",
+    form: "name",
+  },
+  update_factory_settings: {
+    verb: "settings_changed",
+    subjectKind: "settings",
+    arg: "",
+    form: "factory",
+  },
 };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const isHandle = (s: string) => s.length >= 2 && s.length <= 40 && HANDLE_PATTERN.test(s);
+
+/** The subject a refused argument may be shown as: an identifier that matches its pattern, else "". */
+function safeSubject(form: SubjectForm, args: Record<string, unknown>, arg: string): string {
+  if (form === "factory") return "factory";
+  const v = args[arg];
+  const raw = typeof v === "string" ? v.trim() : "";
+  switch (form) {
+    case "handle":
+      return isHandle(raw) ? raw : "";
+    case "target": {
+      const h = raw.startsWith("@") ? raw.slice(1) : raw;
+      return REF_PATTERN.test(h) || isHandle(h) ? raw : "";
+    }
+    case "name":
+      return NAME_PATTERN.test(raw) ? raw : "";
+    case "repo": {
+      // A folder's path is never shown; a repo only in its normal form (no userinfo, query or fragment).
+      if (args.kind !== "github") return "";
+      const n = normalizeRepo(raw);
+      return n ? `${n.owner}/${n.repo}` : "";
+    }
+    case "sourceId":
+      return UUID.test(raw) ? raw : "";
+  }
+}
 
 /** The `failed` action a refused call of `tool` with `args` records, or undefined for a tool that writes nothing. */
 export function refusedAction(tool: string, args: unknown, reason: string): OrgAction | undefined {
   const t = TOOL_ACTIONS[tool];
   if (!t) return undefined;
-  const raw =
-    t.arg && args && typeof args === "object"
-      ? (args as Record<string, unknown>)[t.arg]
-      : undefined;
-  const subject = typeof raw === "string" ? raw.trim() : "";
+  const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+  const subject = safeSubject(t.form, a, t.arg);
   return { verb: t.verb, subjectKind: t.subjectKind, subject, failed: true, reason };
+}
+
+/**
+ * What a failure is logged with: its class and its Postgres code, never the error itself (a driver error's `detail`
+ * and a query error's `params` carry the row it refused).
+ */
+export function errorClass(err: unknown): { error: string; code?: string } {
+  const error = err instanceof Error ? err.constructor.name : typeof err;
+  for (let x = err as { code?: unknown; cause?: unknown } | undefined; x; x = x.cause as typeof x)
+    if (typeof x.code === "string") return { error, code: x.code };
+  return { error };
 }
 
 /**
@@ -108,13 +193,16 @@ export class OrgActions {
           subject: action.subject,
         });
     } catch (err) {
-      this.d.log.error({ err, verb: action.verb }, "Publishing an org action failed");
+      this.d.log.error(
+        { ...errorClass(err), verb: action.verb },
+        "Publishing an org action failed",
+      );
     }
     try {
       await this.record(actor.id, action);
     } catch (err) {
       this.d.log.error(
-        { err, verb: action.verb, agent: actor.id },
+        { ...errorClass(err), verb: action.verb, agent: actor.id },
         "Recording a Chief of Staff's action failed",
       );
     }

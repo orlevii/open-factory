@@ -137,6 +137,7 @@ test("a Chief of Staff's create_agent stores one chat_action row with the turn i
     subjectKind: "agent",
     subject: await t.refOf("made-by-chief"),
     effect: null,
+    detail: null,
     failed: false,
     reason: null,
     turnId,
@@ -160,6 +161,7 @@ test("a refused create stores a failed row with the refusal sentence", async () 
       subjectKind: "agent",
       subject: "plain-dev",
       effect: null,
+      detail: null,
       failed: true,
       reason: "Handle taken.",
       turnId,
@@ -180,10 +182,68 @@ test("a Chief of Staff's create_task and update_task status store task_created a
     );
   });
   expect(created.map((r) => r.action)).toMatchObject([
-    { verb: "task_created", subjectKind: "task", subject: key, failed: false },
+    { verb: "task_created", subjectKind: "task", subject: key, detail: null, failed: false },
   ]);
   expect(moved.map((r) => r.action)).toMatchObject([
-    { verb: "task_status", subjectKind: "task", subject: key, failed: false },
+    {
+      verb: "task_status",
+      subjectKind: "task",
+      subject: key,
+      detail: "in_progress",
+      failed: false,
+    },
+  ]);
+});
+
+test("an update that assigns and closes a task stores task_assigned with the assignee and task_status with the status", async () => {
+  const key = (await call("chief", "create_task", { title: "Hand it over" })).json.key;
+  const rows = await added(async () => {
+    const r = await call("chief", "update_task", {
+      id: key,
+      assignee: "@plain-dev",
+      status: "done",
+    });
+    expect(r.err, r.text).toBe(false);
+  });
+  expect(rows.map((r) => r.action)).toMatchObject([
+    { verb: "task_assigned", subject: key, detail: await t.refOf("plain-dev"), failed: false },
+    { verb: "task_status", subject: key, detail: "done", failed: false },
+  ]);
+  const unassigned = await added(async () => {
+    expect((await call("chief", "update_task", { id: key, assignee: null })).err).toBe(false);
+  });
+  expect(unassigned.map((r) => r.action)).toMatchObject([
+    { verb: "task_assigned", subject: key, detail: null },
+  ]);
+});
+
+test("a Chief of Staff's schedule_message stores schedule_created with its target, and cancel_schedule schedule_cancelled", async () => {
+  let id = "";
+  const created = await added(async () => {
+    const r = await call("chief", "schedule_message", {
+      to: "@plain-dev",
+      at: new Date(Date.now() + 86_400_000).toISOString(),
+      body: "Check the build",
+    });
+    expect(r.err, r.text).toBe(false);
+    id = r.json.id;
+  });
+  expect(created.map((r) => r.action)).toMatchObject([
+    {
+      verb: "schedule_created",
+      subjectKind: "schedule",
+      subject: id,
+      detail: await t.refOf("plain-dev"),
+      failed: false,
+    },
+  ]);
+  // Names only: never the message it will send.
+  expect(JSON.stringify(created)).not.toContain("Check the build");
+  const cancelled = await added(async () => {
+    expect((await call("chief", "cancel_schedule", { id })).err).toBe(false);
+  });
+  expect(cancelled.map((r) => r.action)).toMatchObject([
+    { verb: "schedule_cancelled", subject: id, detail: null, failed: false },
   ]);
 });
 

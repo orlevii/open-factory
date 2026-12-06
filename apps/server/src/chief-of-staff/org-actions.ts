@@ -21,6 +21,8 @@ export type OrgAction = {
   subject: string;
   /** A sensitive change's sentence (spec §6.2). */
   effect?: string;
+  /** The second name a sentence needs (`ChatAction.detail`): an assignee's or target's ref, a task's new status. */
+  detail?: string;
   /** A refused write: `reason` is the refusal sentence. */
   failed?: boolean;
   reason?: string;
@@ -228,6 +230,7 @@ export class OrgActions {
       subjectKind: action.subjectKind,
       subject: action.subject,
       effect: action.effect ?? null,
+      detail: action.detail ?? null,
       failed: action.failed ?? false,
       reason: action.reason ?? null,
       turnId: turn?.id ?? null,

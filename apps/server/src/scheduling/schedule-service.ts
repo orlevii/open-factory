@@ -115,8 +115,15 @@ export class ScheduleService {
       "schedule_created" | "schedule_updated" | "schedule_cancelled"
     >,
     key: string,
+    /** `schedule_created`'s target ref (spec §6.2: "Scheduled a message to @x"). */
+    detail?: string,
   ): Promise<void> {
-    await this.d.actions?.emit(actor, { verb, subjectKind: "schedule", subject: key });
+    await this.d.actions?.emit(actor, {
+      verb,
+      subjectKind: "schedule",
+      subject: key,
+      ...(detail ? { detail } : {}),
+    });
   }
 
   /**
@@ -191,7 +198,7 @@ export class ScheduleService {
     );
     this.d.onChanged();
     const item = this.toItem(out.rec);
-    await this.emit(actor, "schedule_created", item.key);
+    await this.emit(actor, "schedule_created", item.key, out.rec.target.ref);
     return {
       item,
       ...this.noteFor(actor, out.target, out.rec),

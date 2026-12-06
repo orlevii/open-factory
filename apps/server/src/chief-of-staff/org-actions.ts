@@ -273,8 +273,13 @@ export class OrgActions {
     }
   }
 
-  /** The owner whose chat stores `actor`'s actions: a Chief of Staff's owner; undefined for anyone else. */
+  /**
+   * The owner whose chat stores `actor`'s actions: a Chief of Staff's owner; undefined for anyone else. A built actor
+   * without the server's Chief of Staff marker is a plain agent and needs no read; a marked one, or a bare id (the
+   * schedule and task tools'), is read, so the row always goes to the owner the database names.
+   */
   private async ownerOf(actor: AgentActionActor): Promise<string | undefined> {
+    if ("ref" in actor && !actor.chiefOfStaff) return undefined;
     const [agent] = await this.d.db
       .select({ chiefOfStaff: schema.agents.chiefOfStaff, owner: schema.agents.reportsTo })
       .from(schema.agents)

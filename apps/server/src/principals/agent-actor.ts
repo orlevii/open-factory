@@ -31,5 +31,6 @@ export async function agentActor(
     ref: row.ref,
     handle: row.handle,
     ...(actsFor ? { actsFor } : {}),
+    ...(row.chiefOfStaff ? { chiefOfStaff: true as const } : {}),
   };
 }

@@ -4,7 +4,18 @@
  */
 export type Actor =
   | { kind: "human"; ref: string; handle: string }
-  | { kind: "agent"; id: string; ref: string; handle: string; actsFor?: string };
+  | {
+      kind: "agent";
+      id: string;
+      ref: string;
+      handle: string;
+      actsFor?: string;
+      /**
+       * Set by the server for a Chief of Staff, whether or not its owner is enabled: an actor without it is a plain
+       * agent, whose writes record no action (spec §6.2), so recording one needs no read.
+       */
+      chiefOfStaff?: true;
+    };
 
 /**
  * Whether the actor has a human's powers: a human, or an agent acting for one (`actsFor` is the owner's user id, set

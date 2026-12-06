@@ -122,6 +122,11 @@ beforeAll(async () => {
     .update(schema.agents)
     .set({ archivedAt: new Date() })
     .where(inArray(schema.agents.id, [boss.id, orphan.id]));
+  const comeback = await t.seedAgent({ handle: "comeback", reportsTo: ownerId });
+  await t.db
+    .update(schema.agents)
+    .set({ archivedAt: new Date() })
+    .where(eq(schema.agents.id, comeback.id));
 });
 afterAll(async () => t.close());
 
@@ -369,6 +374,95 @@ test("a Chief of Staff's skill source add, update and remove each store one row,
   expect(removed.map((r) => r.action)).toMatchObject([
     { verb: "source_removed", subject: path.basename(root), failed: false },
   ]);
+});
+
+/** The one action each call of `steps` stores, in order. */
+const actionsOf = async (steps: (() => Promise<{ err: boolean; text: string }>)[]) => {
+  const out: unknown[] = [];
+  for (const step of steps) {
+    const rows = await added(async () => {
+      const r = await step();
+      expect(r.err, r.text).toBe(false);
+    });
+    expect(rows).toHaveLength(1);
+    out.push(rows[0]?.action);
+  }
+  return out;
+};
+
+test("a Chief of Staff's profile create, write and delete store one row each", async () => {
+  const name = "life-profile";
+  const actions = await actionsOf([
+    () => call("chief", "create_profile", { name, description: "d", harness: "claude" }),
+    async () =>
+      call("chief", "write_profile_file", {
+        name,
+        file: "AGENTS.md",
+        content: "# Life\n",
+        base_hash: (await call("chief", "get_profile", { name })).json.files["AGENTS.md"].hash,
+      }),
+    () => call("chief", "delete_profile", { name }),
+  ]);
+  expect(actions).toMatchObject(
+    ["profile_created", "profile_updated", "profile_deleted"].map((verb) => ({
+      verb,
+      subjectKind: "profile",
+      subject: name,
+      failed: false,
+    })),
+  );
+});
+
+test("a Chief of Staff's kit create, write and delete store one row each", async () => {
+  const name = "life-kit";
+  const actions = await actionsOf([
+    () => call("chief", "create_kit", { name }),
+    async () =>
+      call("chief", "write_kit_file", {
+        name,
+        file: "mcp.json",
+        content: '{ "mcpServers": {} }\n',
+        base_hash: (await call("chief", "get_kit", { name })).json.files["mcp.json"]?.hash ?? null,
+      }),
+    () => call("chief", "delete_kit", { name }),
+  ]);
+  expect(actions).toMatchObject(
+    ["kit_created", "kit_updated", "kit_deleted"].map((verb) => ({
+      verb,
+      subjectKind: "kit",
+      subject: name,
+      failed: false,
+    })),
+  );
+});
+
+test.each([
+  ["unarchive_agent", { target: "comeback" }, "agent_unarchived", "comeback"],
+  ["restart_agent", { target: "plain-dev" }, "agent_restarted", "plain-dev"],
+])(
+  "a Chief of Staff's %s stores one %s row naming the agent by ref",
+  async (tool, args, verb, handle) => {
+    const [action] = await actionsOf([() => call("chief", tool, args)]);
+    expect(action).toMatchObject({
+      verb,
+      subjectKind: "agent",
+      subject: await t.refOf(handle),
+      failed: false,
+    });
+  },
+);
+
+test("a Chief of Staff whose owner is disabled still records its actions", async () => {
+  await t.db
+    .update(schema.users)
+    .set({ disabledAt: new Date() })
+    .where(eq(schema.users.id, ownerId));
+  try {
+    const [action] = await actionsOf([() => call("chief", "create_task", { title: "While away" })]);
+    expect(action).toMatchObject({ verb: "task_created", failed: false });
+  } finally {
+    await t.db.update(schema.users).set({ disabledAt: null }).where(eq(schema.users.id, ownerId));
+  }
 });
 
 test("a regular agent's or a human's writes store nothing", async () => {

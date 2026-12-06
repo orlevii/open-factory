@@ -206,7 +206,10 @@ Messages get no row; they are speech.
   - **Its owner** gets every verb. Their chat updates from `chat_changed`, and toasts follow §6.3.
   - **Everyone else** gets only today's four kinds (`agent_created`, `agent_archived`, `agent_unarchived`, `profile_created`), under the attributed sender (visibility §5).
   - **A change whose subject is the Chief of Staff itself** goes to its owner only.
-- **`ChatStore.page`** returns `action` entries (a new `chatEntrySchema` kind) **grouped by turn**: a turn's rows follow that turn's last Chief of Staff message, or sit at the turn's end if it sent none. The model acts before it reports, so sorting by time alone would put the rows above the message (design §7).
+- **`ChatStore.page`** returns `action` entries (a new `chatEntrySchema` kind) **grouped by turn**. The model acts before it reports, so sorting by time alone would put the rows above the message (design §7). The rule is the same live and on reload:
+  - Each row attaches to the **next** Chief of Staff message in the same turn.
+  - Rows after the turn's last message sit at the turn's end.
+  - While live, rows still waiting for their message sit at the bottom of the turn, above the working line. When the message arrives it is inserted above them and fades in. The rows themselves don't move or fade again.
 
 **Verbs, glyphs and copy** (12px muted glyph, 13px muted text, subject in medium as a link):
 
@@ -236,7 +239,7 @@ Messages get no row; they are speech.
 - **Motion:** a row that arrives live fades in over 150ms (opacity only), never on load; under reduced motion it appears at once.
 - **Toasts** (`org-toasts.ts`):
   - inside its chat: none;
-  - its owner elsewhere: one toast per burst (the existing 2s merge window), "<display name> created @x" for a single change, "<display name> made 6 changes · Open chat" for several (CPO);
+  - its owner elsewhere: **one toast per turn**, with a stable id, updated in place while the turn runs. It starts as "<display name> created @x" and becomes "<display name> made 6 changes · Open chat" (CPO). A toast already on screen counts up and never stacks a second one;
   - others: only the four broadcast kinds, "<owner label> created @x".
 
   Open goes to the subject (or the chat, for a burst), never to it for others.
@@ -307,8 +310,8 @@ Messages get no row; they are speech.
   - A name that slugs to nothing (e.g. "幕僚长", "🤖") gives `<owner-handle>-chief-of-staff`, never `<owner-handle>-`.
 - **Options:** drawn only when a control has more than one value.
 - **Runtime:** whenever it will be local, step 2 shows the read-only line "Runtime · Local · full access" with the warning badge, whether Local was picked or used because Docker is missing.
-  - If Local is offered in Options, picking it is a Risk acknowledgement (DESIGN.md: a risk paragraph behind a left rule, one checkbox, checked on submit).
-  - Automatic Local (Docker missing) also needs the risk paragraph and checkbox, and Start stays disabled until it's ticked (CPO). No unsandboxed agent without consent.
+  - Local, whether picked in Options or used automatically because Docker is missing, needs the Risk acknowledgement: a risk paragraph behind a left rule, plus one checkbox (CPO: no unsandboxed agent without consent).
+  - Start is refused until the box is ticked, but stays enabled (DESIGN.md: validated on submit only, and no disabled primary). Pressing Start with the box unticked puts "Tick this to continue." in the checkbox's note line, moves focus to the checkbox, and creates nothing.
 - **Start:** `POST /api/me/chief-of-staff` (§3.2). It navigates to `/agents/<ref>/chat` as soon as that returns, without waiting for the runtime.
   - **Pending:** the spinner and "Starting…". Skip, Back and the name edit are disabled-shaped, and elapsed time shows after 10 s.
   - **409 `chief_of_staff_exists`** (created in another tab): navigate to the existing chat. It's not an error.
@@ -326,7 +329,7 @@ Messages get no row; they are speech.
 ## 8. The Chief of Staff in the shell (A6)
 
 - **The pinned slot** (design §6) sits in `app-sidebar.tsx` between the Search group (:224) and the nav (:226), reading `me.chiefOfStaff` and the agent's live status.
-  - Accessible name: "Chief of Staff, working, 2 unread". The placeholder row's name is "Meet your Chief of Staff", and it opens `/onboarding?step=2`.
+  - Accessible name built from its display name: "<display name>, working, 2 unread". The placeholder row's name is "Meet your Chief of Staff", and it opens `/onboarding?step=2`.
   - It appears in the icon rail and as the first row of the mobile drawer.
   - It is excluded from `SidebarAgentTree` and the Agents index.
 - **`g c`** (`global-shortcuts.tsx`, `shortcuts-sheet.tsx`, and DESIGN.md's Keyboard shortcuts bullet). The palette gets a Go-to entry, "Chief of Staff". With no Chief of Staff, both open step 2, and the entry reads "Meet your Chief of Staff".

@@ -7,6 +7,7 @@ import {
   updateTaskToolSchema,
 } from "@open-factory/shared";
 import { agentMentionOf } from "@open-factory/shared/mentions";
+import type { OrgActionsPort } from "../../chief-of-staff/org-actions.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import { type AgentFacing, UnknownMentionsError } from "../../principals/principal-text.ts";
 import { actorViewer } from "../../principals/viewer.ts";
@@ -21,6 +22,7 @@ import {
   textResult,
   toolError,
 } from "../server.ts";
+import { recordRefusal, refusedCall, type Write } from "./org-errors.ts";
 
 /** Spec §9: results are one text block of compact JSON; agent-written text is JSON-escaped data. */
 const listNote = (limit: number) =>
@@ -42,6 +44,8 @@ type TaskTools = {
   agentActor(id: string): Promise<AgentActor>;
   /** Mentions for the handles a result names and a renderer for the stored text it returns (spec §4.4). */
   facing(want: { handles?: readonly string[]; texts?: readonly string[] }): Promise<AgentFacing>;
+  /** A Chief of Staff's refused create or update is recorded here (spec §6.1). */
+  actions?: OrgActionsPort;
 };
 
 /**
@@ -77,11 +81,13 @@ export function taskTools(d: TaskTools): ToolRegistration[] {
     if (!a) throw new TaskError("ended", "You can't work on tasks: you were terminated.", 409);
     return d.agentActor(a.id);
   };
-  const guard = async <T>(fn: () => Promise<T>) => {
+  /** A write's refusal is recorded (`recordRefusal`): `write` names the tool and its arguments. */
+  const guard = async <T>(fn: () => Promise<T>, write?: Write) => {
     try {
       return textResult(await fn());
     } catch (e) {
-      if (e instanceof TaskError || e instanceof UnknownMentionsError) return toolError(e.message);
+      if (e instanceof TaskError || e instanceof UnknownMentionsError)
+        return recordRefusal(refusedCall(write, d.actions), toolError(e.message));
       throw e;
     }
   };
@@ -124,20 +130,23 @@ export function taskTools(d: TaskTools): ToolRegistration[] {
             },
             tctx: ToolContext,
           ) =>
-            guard(async () => {
-              const r = await d.tasks.create(await actorOf(tctx), {
-                title: args.title,
-                ...(args.body !== undefined ? { body: args.body } : {}),
-                ...(args.assignee !== undefined ? { assignee: args.assignee } : {}),
-                ...(args.depends_on ? { dependsOn: args.depends_on } : {}),
-                ...(args.links ? { links: args.links } : {}),
-              });
-              return {
-                ...(await view(r)),
-                ...(r.note ? { note: r.note } : {}),
-                ...warned(r.warnings),
-              };
-            }),
+            guard(
+              async () => {
+                const r = await d.tasks.create(await actorOf(tctx), {
+                  title: args.title,
+                  ...(args.body !== undefined ? { body: args.body } : {}),
+                  ...(args.assignee !== undefined ? { assignee: args.assignee } : {}),
+                  ...(args.depends_on ? { dependsOn: args.depends_on } : {}),
+                  ...(args.links ? { links: args.links } : {}),
+                });
+                return {
+                  ...(await view(r)),
+                  ...(r.note ? { note: r.note } : {}),
+                  ...warned(r.warnings),
+                };
+              },
+              { tool: "create_task", args, tctx },
+            ),
         );
         server.registerTool(
           "update_task",
@@ -158,22 +167,25 @@ export function taskTools(d: TaskTools): ToolRegistration[] {
             },
             tctx: ToolContext,
           ) =>
-            guard(async () => {
-              const r = await d.tasks.update(await actorOf(tctx), args.id, {
-                ...(args.title !== undefined ? { title: args.title } : {}),
-                ...(args.body !== undefined ? { body: args.body } : {}),
-                ...(args.status ? { status: args.status } : {}),
-                ...(args.assignee !== undefined ? { assignee: args.assignee } : {}),
-                ...(args.depends_on ? { dependsOn: args.depends_on } : {}),
-                ...(args.links ? { links: args.links } : {}),
-              });
-              return {
-                ...(await view(r)),
-                changed: r.changed,
-                ...(r.note ? { note: r.note } : {}),
-                ...warned(r.warnings),
-              };
-            }),
+            guard(
+              async () => {
+                const r = await d.tasks.update(await actorOf(tctx), args.id, {
+                  ...(args.title !== undefined ? { title: args.title } : {}),
+                  ...(args.body !== undefined ? { body: args.body } : {}),
+                  ...(args.status ? { status: args.status } : {}),
+                  ...(args.assignee !== undefined ? { assignee: args.assignee } : {}),
+                  ...(args.depends_on ? { dependsOn: args.depends_on } : {}),
+                  ...(args.links ? { links: args.links } : {}),
+                });
+                return {
+                  ...(await view(r)),
+                  changed: r.changed,
+                  ...(r.note ? { note: r.note } : {}),
+                  ...warned(r.warnings),
+                };
+              },
+              { tool: "update_task", args, tctx },
+            ),
         );
         server.registerTool(
           "list_tasks",

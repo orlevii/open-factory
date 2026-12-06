@@ -24,6 +24,7 @@ import {
   textResult,
   toolError,
 } from "../server.ts";
+import { recordRefusal } from "./org-errors.ts";
 
 type RestartAgentDeps = {
   /** The persistent agent holding the token, as the registration built it. */
@@ -64,103 +65,120 @@ export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
         async (args: { target: string; note?: string; force?: boolean }, tctx: ToolContext) => {
           if (callerOf(tctx) !== d.caller.id)
             throw new Error("restart_agent was built for another caller");
-          const actor = await d.agentActor(d.caller.id);
-          const anyAgent = actsAsHuman(actor);
-          const found = await d.store.agentByArg(args.target, d.viewer);
-          if (found.kind === "unknown_ref") return toolError(unknownRefError(found.ref));
-          const row = found.kind === "agent" ? found.row : undefined;
-          const label = `@${found.kind === "agent" ? found.handle : found.name}`;
-          if (!row) {
-            return toolError(
-              anyAgent ? `No agent named ${label}.` : `${label} isn't one of your direct reports.`,
-            );
-          }
-          if (row.id === d.caller.id)
-            return toolError(
-              "Your config changes apply when you're idle; you can't restart yourself.",
-            );
-          if (row.reportsTo !== d.caller.id && !anyAgent)
-            return toolError(`${label} isn't one of your direct reports.`);
-          if (row.archivedAt) return toolError(`${label} is archived and can't receive messages.`);
-          if (row.terminatedAt)
-            return toolError(`${label} was terminated and can't receive messages.`);
-
-          // An unknown mention in the note refuses the call before the restart: nothing happens, nothing is sent.
-          if (args.note !== undefined) {
-            try {
-              await resolveText(d.db, args.note, "agent", d.viewer);
-            } catch (e) {
-              if (e instanceof UnknownMentionsError) return toolError(e.message);
-              throw e;
-            }
-          }
-          const rt = await d.runtimes.load(row.id);
-          if (!rt) throw new Error(`No runtime for ${label}`);
-          const runtimeAllowed = restartRuntimeAllowed(
-            await d.runtimes.recordedRuntime(row.ref),
-            d.localRuntimeAllowed(),
-          );
-          // An errored report is restarted by starting a process at once, which would take the first batch before a
-          // note sent afterwards. So its note goes first, as a pending message: the restart notice sorts ahead of it
-          // and both reach the new process in one batch (AC 11). Only when the restart can be accepted, so a
-          // refusal never leaves a note behind (a takeover refuses it: viewport spec §5.6).
-          const noteFirst =
-            args.note !== undefined &&
-            runtimeAllowed &&
-            !rt.takenOver() &&
-            rt.live().status === "errored" &&
-            rt.live().errorKind !== "resume_unrecoverable";
-          try {
-            const early = noteFirst
-              ? await sendNote(d, await d.store.agentMention(row.id), args.note as string)
-              : undefined;
-            const outcome = await rt.restartNow({
-              by: await d.store.principalMention(d.caller.id),
-              force: args.force ?? false,
-              // Computed here, outside the runtime's job: the resolver reads the disk (I7 §9.2).
-              changes: await restartChanges(d, row),
-              // A local runtime disabled in this factory is refused, as the human Restart is (I7 §9.2).
-              runtimeAllowed,
-            });
-            // Spec §6.2: the restart was accepted (a refusal throws above and records nothing here).
-            await d.actions?.emit(actor, {
-              verb: "agent_restarted",
-              subjectKind: "agent",
-              subject: row.ref,
-            });
-            // `send` reports a refusal or a failed wake in `results`; it doesn't throw. A lost instruction is
-            // surfaced, so the caller doesn't believe it was delivered (the restart itself has happened).
-            const sent = noteFirst
-              ? early
-              : args.note
-                ? await sendNote(d, await d.store.agentMention(row.id), args.note)
-                : undefined;
-            const lost = sent?.lost;
-            const warnings = [
-              ...new Set([
-                ...(found.kind === "agent" && found.warning ? [found.warning] : []),
-                ...(sent?.warnings ?? []),
-              ]),
-            ];
-            return textResult({
-              target: await d.store.agentMention(row.id),
-              status: outcome.status,
-              ...(outcome.note ? { note: outcome.note } : {}),
-              ...(lost ? { note_delivered: false, note_error: lost } : {}),
-              ...(warnings.length ? { warnings } : {}),
-            });
-          } catch (e) {
-            if (e instanceof RecoveryRefusedError) return toolError(e.message);
-            if (e instanceof AgentArchivedError)
-              return toolError(`${label} is archived and can't receive messages.`);
-            if (e instanceof AgentTerminatedError)
-              return toolError(`${label} was terminated and can't receive messages.`);
-            throw e;
-          }
+          const result = await restart(d, args);
+          // Every tool error here is a refusal: recorded as one (spec §6.1), with the sentence the caller gets.
+          return "isError" in result
+            ? recordRefusal(
+                {
+                  actor: { kind: "agent", id: d.caller.id },
+                  tool: "restart_agent",
+                  args,
+                  actions: d.actions,
+                },
+                result,
+              )
+            : result;
         },
       );
     },
   };
+}
+
+/** The restart itself: a result, or a tool error for each refusal. */
+async function restart(
+  d: RestartAgentDeps,
+  args: { target: string; note?: string; force?: boolean },
+): Promise<ReturnType<typeof textResult> | ReturnType<typeof toolError>> {
+  const actor = await d.agentActor(d.caller.id);
+  const anyAgent = actsAsHuman(actor);
+  const found = await d.store.agentByArg(args.target, d.viewer);
+  if (found.kind === "unknown_ref") return toolError(unknownRefError(found.ref));
+  const row = found.kind === "agent" ? found.row : undefined;
+  const label = `@${found.kind === "agent" ? found.handle : found.name}`;
+  if (!row) {
+    return toolError(
+      anyAgent ? `No agent named ${label}.` : `${label} isn't one of your direct reports.`,
+    );
+  }
+  if (row.id === d.caller.id)
+    return toolError("Your config changes apply when you're idle; you can't restart yourself.");
+  if (row.reportsTo !== d.caller.id && !anyAgent)
+    return toolError(`${label} isn't one of your direct reports.`);
+  if (row.archivedAt) return toolError(`${label} is archived and can't receive messages.`);
+  if (row.terminatedAt) return toolError(`${label} was terminated and can't receive messages.`);
+
+  // An unknown mention in the note refuses the call before the restart: nothing happens, nothing is sent.
+  if (args.note !== undefined) {
+    try {
+      await resolveText(d.db, args.note, "agent", d.viewer);
+    } catch (e) {
+      if (e instanceof UnknownMentionsError) return toolError(e.message);
+      throw e;
+    }
+  }
+  const rt = await d.runtimes.load(row.id);
+  if (!rt) throw new Error(`No runtime for ${label}`);
+  const runtimeAllowed = restartRuntimeAllowed(
+    await d.runtimes.recordedRuntime(row.ref),
+    d.localRuntimeAllowed(),
+  );
+  // An errored report is restarted by starting a process at once, which would take the first batch before a
+  // note sent afterwards. So its note goes first, as a pending message: the restart notice sorts ahead of it
+  // and both reach the new process in one batch (AC 11). Only when the restart can be accepted, so a
+  // refusal never leaves a note behind (a takeover refuses it: viewport spec §5.6).
+  const noteFirst =
+    args.note !== undefined &&
+    runtimeAllowed &&
+    !rt.takenOver() &&
+    rt.live().status === "errored" &&
+    rt.live().errorKind !== "resume_unrecoverable";
+  try {
+    const early = noteFirst
+      ? await sendNote(d, await d.store.agentMention(row.id), args.note as string)
+      : undefined;
+    const outcome = await rt.restartNow({
+      by: await d.store.principalMention(d.caller.id),
+      force: args.force ?? false,
+      // Computed here, outside the runtime's job: the resolver reads the disk (I7 §9.2).
+      changes: await restartChanges(d, row),
+      // A local runtime disabled in this factory is refused, as the human Restart is (I7 §9.2).
+      runtimeAllowed,
+    });
+    // Spec §6.2: the restart was accepted (a refusal throws above and records nothing here).
+    await d.actions?.emit(actor, {
+      verb: "agent_restarted",
+      subjectKind: "agent",
+      subject: row.ref,
+    });
+    // `send` reports a refusal or a failed wake in `results`; it doesn't throw. A lost instruction is
+    // surfaced, so the caller doesn't believe it was delivered (the restart itself has happened).
+    const sent = noteFirst
+      ? early
+      : args.note
+        ? await sendNote(d, await d.store.agentMention(row.id), args.note)
+        : undefined;
+    const lost = sent?.lost;
+    const warnings = [
+      ...new Set([
+        ...(found.kind === "agent" && found.warning ? [found.warning] : []),
+        ...(sent?.warnings ?? []),
+      ]),
+    ];
+    return textResult({
+      target: await d.store.agentMention(row.id),
+      status: outcome.status,
+      ...(outcome.note ? { note: outcome.note } : {}),
+      ...(lost ? { note_delivered: false, note_error: lost } : {}),
+      ...(warnings.length ? { warnings } : {}),
+    });
+  } catch (e) {
+    if (e instanceof RecoveryRefusedError) return toolError(e.message);
+    if (e instanceof AgentArchivedError)
+      return toolError(`${label} is archived and can't receive messages.`);
+    if (e instanceof AgentTerminatedError)
+      return toolError(`${label} was terminated and can't receive messages.`);
+    throw e;
+  }
 }
 
 /** Sends the caller's note: a path-free sentence when it wasn't accepted, and the mention warnings. */

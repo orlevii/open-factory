@@ -5,7 +5,7 @@ import path from "node:path";
 import { schema } from "@open-factory/db";
 import { createFakeClaude } from "@open-factory/harness/testing";
 import type { ChatAction } from "@open-factory/shared";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { makeFixtureRepo } from "../library/testing/fixture-repo.ts";
 import { callTool } from "../mcp/testing/mcp-client.ts";
@@ -112,8 +112,16 @@ beforeAll(async () => {
     displayName: "Doomed label",
     valueEnc: t.app.vault.seal("ghp-doomed-value", `secrets:${doomedId}`),
   });
-  for (const name of ["old-site", "doomed-site"])
+  for (const name of ["old-site", "doomed-site", "held-site"])
     await t.db.insert(schema.projects).values({ id: randomUUID(), name, hostPath: folder() });
+  await t.seedAgent({ handle: "holder", reportsTo: ownerId, yaml: { projects: ["held-site"] } });
+  // An archived agent whose manager is archived too: unarchiving it is refused (manager_archived).
+  const boss = await t.seedAgent({ handle: "gone-boss", reportsTo: ownerId });
+  const orphan = await t.seedAgent({ handle: "orphan", reportsTo: boss.id });
+  await t.db
+    .update(schema.agents)
+    .set({ archivedAt: new Date() })
+    .where(inArray(schema.agents.id, [boss.id, orphan.id]));
 });
 afterAll(async () => t.close());
 
@@ -163,7 +171,7 @@ test("a refused create stores a failed row with the refusal sentence", async () 
       effect: null,
       detail: null,
       failed: true,
-      reason: "Handle taken.",
+      reason: "handle: Handle taken.",
       turnId,
     },
   ]);
@@ -409,6 +417,75 @@ test("a chat_action row makes no Inbox item and doesn't count as an unread chat"
   });
   expect(inbox.statusCode).toBe(200);
   expect(inbox.json().chats).toEqual([]);
+});
+
+/** `<ref:handle>` in an expected subject is that agent's ref. */
+const subjectOf = async (s: string) => (s.startsWith("<ref:") ? t.refOf(s.slice(5, -1)) : s);
+
+test.each([
+  // An ApiError of any kind: in use, stale, a manager archived, not found, invalid settings.
+  ["delete_project", { name: "held-site" }, "project_deleted", "held-site"],
+  ["delete_project", { name: "ghost-site" }, "project_deleted", "ghost-site"],
+  ["update_skill_source", { id: randomUUID() }, "source_updated", ""],
+  ["unarchive_agent", { target: "orphan" }, "agent_unarchived", "<ref:orphan>"],
+  ["update_agent", { target: "@ghost-agent", display_name: "G" }, "agent_updated", ""],
+  ["rename_secret", { key: "no-such-key", display_name: "X" }, "secret_renamed", ""],
+  ["update_factory_settings", { patch: { warmWindowMinutes: -5 } }, "settings_changed", "factory"],
+  // The task and schedule tools' own refusals, and restart_agent's.
+  ["update_task", { id: "T-999", status: "done" }, "task_status", "T-999"],
+  ["update_task", { id: "T-999", assignee: "@plain-dev" }, "task_assigned", "T-999"],
+  ["create_task", { title: "x", assignee: "@nobody-here" }, "task_created", ""],
+  ["cancel_schedule", { id: "S-999" }, "schedule_cancelled", "S-999"],
+  [
+    "schedule_message",
+    { to: "@nobody-here", at: "2999-01-01T00:00:00Z", body: "b" },
+    "schedule_created",
+    "",
+  ],
+  ["restart_agent", { target: "or-chief-of-staff" }, "agent_restarted", "<ref:or-chief-of-staff>"],
+  ["restart_agent", { target: "@ghost-agent" }, "agent_restarted", ""],
+])(
+  "a refused %s with %j stores one failed %s row with the tool's sentence",
+  async (tool, args, verb, want) => {
+    let text = "";
+    const rows = await added(async () => {
+      const r = await call("chief", tool, args);
+      expect(r.err, r.text).toBe(true);
+      text = r.text;
+    });
+    expect(rows.map((r) => r.action)).toMatchObject([
+      { verb, subject: await subjectOf(want), detail: null, failed: true, reason: text },
+    ]);
+  },
+);
+
+test("a refused update of a source that exists names it as its success row would: the folder, never the path", async () => {
+  const root = skillsFolder("stale-s");
+  const add = await call("chief", "add_skill_source", {
+    kind: "folder",
+    path: root,
+    skills: ["stale-s"],
+  });
+  let text = "";
+  const rows = await added(async () => {
+    const r = await call("chief", "update_skill_source", { id: add.json.id });
+    expect(r.err).toBe(true);
+    text = r.text;
+  });
+  expect(rows.map((r) => r.action)).toMatchObject([
+    { verb: "source_updated", subject: path.basename(root), failed: true, reason: text },
+  ]);
+  expect(JSON.stringify(rows)).not.toContain(root);
+});
+
+test("a refused create publishes no org_action frame", async () => {
+  const publish = vi.spyOn(t.app.bus, "publishAll");
+  try {
+    expect((await call("chief", "create_agent", createArgs("plain-dev"))).err).toBe(true);
+    expect(publish.mock.calls.filter(([f]) => f.type === "org_action")).toEqual([]);
+  } finally {
+    publish.mockRestore();
+  }
 });
 
 test("a refused add_skill_source never stores the credentials a repo URL carried", async () => {

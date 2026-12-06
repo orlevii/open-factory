@@ -1083,6 +1083,7 @@ async function listenForAgents(
           loadAgent: (id) => d.store.agentByIdSystem(id),
           agentActor: (id) => agentActor(d.db, id),
           facing: (want) => d.store.facing(want, viewer),
+          actions: d.org.actions,
         }),
         // Q12 and I7 §9.1: persistent agents only; a spawned agent never sees the schedule or restart tools.
         ...(caller.kind === "persistent"
@@ -1104,6 +1105,7 @@ async function listenForAgents(
                 factoryZone: config.factoryTimezone,
                 loadAgent: (id) => d.store.agentByIdSystem(id),
                 facing: (want) => d.store.facing(want, viewer),
+                actions: d.org.actions,
               }),
             ]
           : []),

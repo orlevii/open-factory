@@ -1,18 +1,24 @@
 import { randomUUID } from "node:crypto";
-import { type Db, onCommit, schema } from "@open-factory/db";
+import path from "node:path";
+import { type Db, schema } from "@open-factory/db";
 import {
   type ActionSubjectKind,
   type ActionVerb,
   type Actor,
   type ChatAction,
+  formatKey,
   HANDLE_PATTERN,
   NAME_PATTERN,
   normalizeRepo,
-  REF_PATTERN,
+  parseKey,
+  parseTaskKey,
+  taskKey,
 } from "@open-factory/shared";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { EventBus } from "../agents/event-bus.ts";
+import { resolveAgentArg } from "../principals/principal-args.ts";
+import { actorViewer, viewerOfAgent } from "../principals/viewer.ts";
 
 /** One org write, as a service reports it: what was done to what. Names and references only, never a value. */
 export type OrgAction = {
@@ -30,9 +36,12 @@ export type OrgAction = {
 
 /** Who acted. A service that knows only the principal's id (schedules) passes that. */
 export type ActionActor = Actor | { kind: "agent" | "human"; id: string };
+type AgentActionActor = Extract<Actor, { kind: "agent" }> | { kind: "agent"; id: string };
+const agentOf = (a: ActionActor): AgentActionActor | undefined =>
+  a.kind === "agent" ? (a as AgentActionActor) : undefined;
 
 /** What a service needs of `OrgActions`: an optional dependency, so a service built without it emits nothing. */
-export type OrgActionsPort = Pick<OrgActions, "emit">;
+export type OrgActionsPort = Pick<OrgActions, "emit" | "refused">;
 
 /** The kinds every human hears about from an agent actor (I7 §8.3): today's `org_action` frames. */
 const BROADCAST: ReadonlySet<ActionVerb> = new Set([
@@ -44,111 +53,85 @@ const BROADCAST: ReadonlySet<ActionVerb> = new Set([
 
 /**
  * The shape of the argument a refused call's subject is read from. A refused argument may be anything the agent
- * typed (a URL with a token in it, a path), so a subject is never the raw text: only an argument that matches its
- * identifier pattern is kept, a repo is its normalised `owner/repo`, and anything else is "".
+ * typed (a URL with a token in it, a path), so a subject is never the raw text: it is what the argument resolves to
+ * (an agent's ref, a secret's display name, a source's repo or folder name), an identifier that matches its pattern
+ * (a new handle, a name, a task or schedule key), a repo's normalised `owner/repo`, or "".
  */
-type SubjectForm = "handle" | "target" | "name" | "repo" | "sourceId" | "factory";
+type SubjectForm =
+  | "handle"
+  | "target"
+  | "name"
+  | "secretKey"
+  | "repo"
+  | "sourceId"
+  | "taskKey"
+  | "scheduleKey"
+  | "factory"
+  | "none";
+
+type ToolAction = {
+  /** The verb, or a function of the arguments for a tool that does several things (`update_task`). */
+  verb: ActionVerb | ((args: Record<string, unknown>) => ActionVerb | undefined);
+  subjectKind: ActionSubjectKind;
+  arg: string;
+  form: SubjectForm;
+};
+const act = (
+  verb: ToolAction["verb"],
+  subjectKind: ActionSubjectKind,
+  form: SubjectForm,
+  arg = "",
+): ToolAction => ({ verb, subjectKind, arg, form });
 
 /**
  * The verb a refused tool call was attempting, by tool name (spec §6.2: a refusal emits one `failed` action), with the
  * argument that names its subject and that argument's form. Only writes are here: a read that fails records nothing.
  */
-export const TOOL_ACTIONS: Readonly<
-  Record<
-    string,
-    { verb: ActionVerb; subjectKind: ActionSubjectKind; arg: string; form: SubjectForm }
-  >
-> = {
-  create_agent: { verb: "agent_created", subjectKind: "agent", arg: "handle", form: "handle" },
-  update_agent: { verb: "agent_updated", subjectKind: "agent", arg: "target", form: "target" },
-  write_agent_file: { verb: "agent_updated", subjectKind: "agent", arg: "target", form: "target" },
-  archive_agent: { verb: "agent_archived", subjectKind: "agent", arg: "target", form: "target" },
-  unarchive_agent: {
-    verb: "agent_unarchived",
-    subjectKind: "agent",
-    arg: "target",
-    form: "target",
-  },
-  restart_agent: { verb: "agent_restarted", subjectKind: "agent", arg: "target", form: "target" },
-  create_profile: { verb: "profile_created", subjectKind: "profile", arg: "name", form: "name" },
-  write_profile_file: {
-    verb: "profile_updated",
-    subjectKind: "profile",
-    arg: "name",
-    form: "name",
-  },
-  delete_profile: { verb: "profile_deleted", subjectKind: "profile", arg: "name", form: "name" },
-  create_kit: { verb: "kit_created", subjectKind: "kit", arg: "name", form: "name" },
-  write_kit_file: { verb: "kit_updated", subjectKind: "kit", arg: "name", form: "name" },
-  delete_kit: { verb: "kit_deleted", subjectKind: "kit", arg: "name", form: "name" },
-  create_project: { verb: "project_created", subjectKind: "project", arg: "name", form: "name" },
-  update_project: { verb: "project_updated", subjectKind: "project", arg: "name", form: "name" },
-  delete_project: { verb: "project_deleted", subjectKind: "project", arg: "name", form: "name" },
-  add_skill_source: { verb: "source_added", subjectKind: "source", arg: "repo", form: "repo" },
-  update_skill_source: {
-    verb: "source_updated",
-    subjectKind: "source",
-    arg: "id",
-    form: "sourceId",
-  },
-  remove_skill_source: {
-    verb: "source_removed",
-    subjectKind: "source",
-    arg: "id",
-    form: "sourceId",
-  },
-  rename_secret: { verb: "secret_renamed", subjectKind: "secret", arg: "key", form: "name" },
-  delete_secret: { verb: "secret_deleted", subjectKind: "secret", arg: "key", form: "name" },
-  delete_credential: {
-    verb: "credential_removed",
-    subjectKind: "credential",
-    arg: "name",
-    form: "name",
-  },
-  update_factory_settings: {
-    verb: "settings_changed",
-    subjectKind: "settings",
-    arg: "",
-    form: "factory",
-  },
+export const TOOL_ACTIONS: Readonly<Record<string, ToolAction>> = {
+  create_agent: act("agent_created", "agent", "handle", "handle"),
+  update_agent: act("agent_updated", "agent", "target", "target"),
+  write_agent_file: act("agent_updated", "agent", "target", "target"),
+  archive_agent: act("agent_archived", "agent", "target", "target"),
+  unarchive_agent: act("agent_unarchived", "agent", "target", "target"),
+  restart_agent: act("agent_restarted", "agent", "target", "target"),
+  create_profile: act("profile_created", "profile", "name", "name"),
+  write_profile_file: act("profile_updated", "profile", "name", "name"),
+  delete_profile: act("profile_deleted", "profile", "name", "name"),
+  create_kit: act("kit_created", "kit", "name", "name"),
+  write_kit_file: act("kit_updated", "kit", "name", "name"),
+  delete_kit: act("kit_deleted", "kit", "name", "name"),
+  create_project: act("project_created", "project", "name", "name"),
+  update_project: act("project_updated", "project", "name", "name"),
+  delete_project: act("project_deleted", "project", "name", "name"),
+  add_skill_source: act("source_added", "source", "repo", "repo"),
+  update_skill_source: act("source_updated", "source", "sourceId", "id"),
+  remove_skill_source: act("source_removed", "source", "sourceId", "id"),
+  rename_secret: act("secret_renamed", "secret", "secretKey", "key"),
+  delete_secret: act("secret_deleted", "secret", "secretKey", "key"),
+  delete_credential: act("credential_removed", "credential", "name", "name"),
+  update_factory_settings: act("settings_changed", "settings", "factory"),
+  create_task: act("task_created", "task", "none"),
+  // Only an assignment or a status change is an action (spec §6.1); a refused title edit records nothing.
+  update_task: act(
+    (a) =>
+      a.status !== undefined
+        ? "task_status"
+        : a.assignee !== undefined
+          ? "task_assigned"
+          : undefined,
+    "task",
+    "taskKey",
+    "id",
+  ),
+  schedule_message: act("schedule_created", "schedule", "none"),
+  cancel_schedule: act("schedule_cancelled", "schedule", "scheduleKey", "id"),
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isHandle = (s: string) => s.length >= 2 && s.length <= 40 && HANDLE_PATTERN.test(s);
-
-/** The subject a refused argument may be shown as: an identifier that matches its pattern, else "". */
-function safeSubject(form: SubjectForm, args: Record<string, unknown>, arg: string): string {
-  if (form === "factory") return "factory";
-  const v = args[arg];
-  const raw = typeof v === "string" ? v.trim() : "";
-  switch (form) {
-    case "handle":
-      return isHandle(raw) ? raw : "";
-    case "target": {
-      const h = raw.startsWith("@") ? raw.slice(1) : raw;
-      return REF_PATTERN.test(h) || isHandle(h) ? raw : "";
-    }
-    case "name":
-      return NAME_PATTERN.test(raw) ? raw : "";
-    case "repo": {
-      // A folder's path is never shown; a repo only in its normal form (no userinfo, query or fragment).
-      if (args.kind !== "github") return "";
-      const n = normalizeRepo(raw);
-      return n ? `${n.owner}/${n.repo}` : "";
-    }
-    case "sourceId":
-      return UUID.test(raw) ? raw : "";
-  }
-}
-
-/** The `failed` action a refused call of `tool` with `args` records, or undefined for a tool that writes nothing. */
-export function refusedAction(tool: string, args: unknown, reason: string): OrgAction | undefined {
-  const t = TOOL_ACTIONS[tool];
-  if (!t) return undefined;
-  const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
-  const subject = safeSubject(t.form, a, t.arg);
-  return { verb: t.verb, subjectKind: t.subjectKind, subject, failed: true, reason };
-}
+/** A source as a row names it: its repo, or a folder by its last segment only (never the host path). */
+export const sourceName = (s: { repo: string | null; path: string | null }) =>
+  s.repo ?? (s.path ? path.basename(s.path) : "");
 
 /**
  * What a failure is logged with: its class and its Postgres code, never the error itself (a driver error's `detail`
@@ -163,11 +146,14 @@ export function errorClass(err: unknown): { error: string; code?: string } {
 
 /**
  * The one recording path for org writes (spec §6.2, CTO R2): every service write that takes an actor calls `emit`
- * once its write has committed. An agent actor's four broadcast kinds go to every human as today's `org_action`
- * frame; a Chief of Staff's every action is also stored as a `chat_action` row from it to its owner, delivered, with
- * no Inbox item (it is inserted here, never through `createHumanMessage`).
+ * once its write has committed, and every refused write tool calls `refused` with the sentence it answers. An agent
+ * actor's four broadcast kinds go to every human as today's `org_action` frame (a success only); a Chief of Staff's
+ * every action is also stored as a `chat_action` row from it to its owner, delivered, with no Inbox item (it is
+ * inserted here, never through `createHumanMessage`). A Chief of Staff whose owner is disabled still records: its rows
+ * wait unseen until the owner is enabled again.
  *
- * `emit` never throws: the write it follows stands whatever happens here, and a failure is logged with the verb only.
+ * Neither ever throws: the write it follows stands whatever happens here, and a failure is logged with the verb, the
+ * error's class and its code only.
  */
 export class OrgActions {
   constructor(
@@ -179,15 +165,11 @@ export class OrgActions {
     },
   ) {}
 
-  /** With `tx`, after that transaction commits (never when it rolls back); otherwise now. */
-  async emit(actor: ActionActor, action: OrgAction, tx?: object): Promise<void> {
-    if (tx) {
-      onCommit(tx, `org_action:${randomUUID()}`, () => void this.emit(actor, action));
-      return;
-    }
-    if (actor.kind !== "agent") return;
+  async emit(by: ActionActor, action: OrgAction): Promise<void> {
+    const actor = agentOf(by);
+    if (!actor) return;
     try {
-      if ("ref" in actor && BROADCAST.has(action.verb))
+      if ("ref" in actor && !action.failed && BROADCAST.has(action.verb))
         this.d.bus.publishAll({
           type: "org_action",
           action: action.verb as "agent_created",
@@ -201,7 +183,7 @@ export class OrgActions {
       );
     }
     try {
-      await this.record(actor.id, action);
+      await this.record(actor, action);
     } catch (err) {
       this.d.log.error(
         { ...errorClass(err), verb: action.verb, agent: actor.id },
@@ -210,19 +192,106 @@ export class OrgActions {
     }
   }
 
-  /** Stores the action as a `chat_action` row when `agentId` is a Chief of Staff with an owner; else nothing. */
-  async record(agentId: string, action: OrgAction): Promise<void> {
+  /**
+   * A refused call of a write tool (spec §6.1 "success or failure"): one `failed` action whose reason is `reason`, the
+   * sentence the tool answered. Its subject is resolved without echoing what the agent typed (`SubjectForm`).
+   */
+  async refused(by: ActionActor, tool: string, args: unknown, reason: string): Promise<void> {
+    const t = TOOL_ACTIONS[tool];
+    const actor = agentOf(by);
+    if (!t || !actor) return;
+    const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+    const verb = typeof t.verb === "function" ? t.verb(a) : t.verb;
+    if (!verb) return;
+    try {
+      // Resolving the subject reads the database: only for an actor whose action would be stored.
+      if (!(await this.ownerOf(actor))) return;
+      const subject = await this.refusedSubject(actor, t.form, a, t.arg);
+      await this.emit(actor, { verb, subjectKind: t.subjectKind, subject, failed: true, reason });
+    } catch (err) {
+      this.d.log.error(
+        { ...errorClass(err), verb, agent: actor.id },
+        "Recording a Chief of Staff's action failed",
+      );
+    }
+  }
+
+  /** The subject a refused argument is stored as (`SubjectForm`): never the raw text unless it is an identifier. */
+  private async refusedSubject(
+    actor: AgentActionActor,
+    form: SubjectForm,
+    args: Record<string, unknown>,
+    arg: string,
+  ): Promise<string> {
+    if (form === "factory") return "factory";
+    if (form === "none") return "";
+    const v = args[arg];
+    const raw = typeof v === "string" ? v.trim() : "";
     const { db } = this.d;
-    const [agent] = await db
+    switch (form) {
+      case "handle":
+        return isHandle(raw) ? raw : "";
+      case "name":
+        return NAME_PATTERN.test(raw) ? raw : "";
+      case "taskKey": {
+        const n = parseTaskKey(raw);
+        return n === null ? "" : taskKey(n);
+      }
+      case "scheduleKey": {
+        const n = parseKey("S", raw);
+        return n === null ? "" : formatKey("S", n);
+      }
+      case "repo": {
+        // A folder's path is never shown; a repo only in its normal form (no userinfo, query or fragment).
+        if (args.kind !== "github") return "";
+        const n = normalizeRepo(raw);
+        return n ? `${n.owner}/${n.repo}` : "";
+      }
+      case "target": {
+        // Resolved as the actor sees it, so a Chief of Staff it can't see stays unnamed.
+        if (raw === "" || raw.length > 200) return "";
+        const viewer = "ref" in actor ? actorViewer(actor) : await viewerOfAgent(db, actor.id);
+        const r = await resolveAgentArg(db, raw, viewer);
+        return r.kind === "agent" ? r.ref : "";
+      }
+      case "secretKey": {
+        if (!NAME_PATTERN.test(raw)) return "";
+        const [row] = await db
+          .select({ displayName: schema.secrets.displayName })
+          .from(schema.secrets)
+          .where(eq(schema.secrets.key, raw));
+        return row?.displayName ?? "";
+      }
+      case "sourceId": {
+        if (!UUID.test(raw)) return "";
+        const [row] = await db
+          .select({ repo: schema.skillSources.repo, path: schema.skillSources.path })
+          .from(schema.skillSources)
+          .where(eq(schema.skillSources.id, raw));
+        return row ? sourceName(row) : "";
+      }
+    }
+  }
+
+  /** The owner whose chat stores `actor`'s actions: a Chief of Staff's owner; undefined for anyone else. */
+  private async ownerOf(actor: AgentActionActor): Promise<string | undefined> {
+    const [agent] = await this.d.db
       .select({ chiefOfStaff: schema.agents.chiefOfStaff, owner: schema.agents.reportsTo })
       .from(schema.agents)
-      .where(eq(schema.agents.id, agentId));
-    if (!agent?.chiefOfStaff || !agent.owner) return;
+      .where(eq(schema.agents.id, actor.id));
+    return agent?.chiefOfStaff && agent.owner ? agent.owner : undefined;
+  }
+
+  /** Stores the action as a `chat_action` row when `actor` is a Chief of Staff with an owner; else nothing. */
+  async record(actor: AgentActionActor, action: OrgAction): Promise<void> {
+    const owner = await this.ownerOf(actor);
+    if (!owner) return;
+    const { db } = this.d;
     // The turn the write happened in: the agent's open one (a tool call runs inside a turn).
     const [turn] = await db
       .select({ id: schema.turns.id })
       .from(schema.turns)
-      .where(and(eq(schema.turns.agentId, agentId), isNull(schema.turns.endedAt)))
+      .where(and(eq(schema.turns.agentId, actor.id), isNull(schema.turns.endedAt)))
       .orderBy(desc(schema.turns.startedAt))
       .limit(1);
     const payload: ChatAction = {
@@ -240,8 +309,8 @@ export class OrgActions {
       id: randomUUID(),
       kind: "system",
       notice: "chat_action",
-      fromId: agentId,
-      toId: agent.owner,
+      fromId: actor.id,
+      toId: owner,
       body: "",
       state: "delivered",
       createdAt: now,

@@ -57,7 +57,9 @@ export const createAgentToolSchema = z.strictObject({
   runtime: z
     .literal("docker")
     .optional()
-    .describe("Optional; agents can only create docker agents."),
+    .describe(
+      "Optional; this tool creates docker agents only (set runtime: local afterwards in agent.yaml).",
+    ),
 });
 
 /** Identity only: configuration is the agent's files, changed with write_agent_file (spec §11). */
@@ -247,4 +249,45 @@ export const updateFactorySettingsToolSchema = z.strictObject({
 
 export const deleteCredentialToolSchema = z.strictObject({
   name: ref.describe("The credential's name"),
+});
+
+/**
+ * A Library skill source, added in one step: a folder on the host, or a GitHub repo (its preview is made for you). The
+ * service judges the fields and answers with the sentences the Library page shows.
+ */
+export const addSkillSourceToolSchema = z.strictObject({
+  kind: z.enum(["folder", "github"]).describe("folder: a folder on the host; github: a repo"),
+  path: z
+    .string()
+    .max(4096)
+    .optional()
+    .describe("folder: the absolute path (or ~/path) of the folder that holds the skill folders"),
+  repo: z
+    .string()
+    .max(200)
+    .optional()
+    .describe("github: owner/repo or a github.com URL (no credentials in it)"),
+  subpath: z
+    .string()
+    .max(400)
+    .optional()
+    .describe("github: the folder in the repo (default: root)"),
+  branch: z.string().max(200).optional().describe("github: the branch (default: the repo's own)"),
+  skills: z
+    .array(z.string().trim().min(1).max(80))
+    .min(1)
+    .describe("The skill folder names to take from the source"),
+});
+
+const sourceId = z.string().trim().min(1).max(80).describe("The source's id, from list_library");
+export const updateSkillSourceToolSchema = z.strictObject({ id: sourceId });
+export const removeSkillSourceToolSchema = z.strictObject({ id: sourceId });
+
+/** A secret's key is permanent; only its label changes. There is no tool that takes a secret's value. */
+export const renameSecretToolSchema = z.strictObject({
+  key: z.string().trim().min(1).max(80).describe("The secret's key, from list_org_resources"),
+  display_name: z.string().trim().min(1).max(80).describe("The new display name"),
+});
+export const deleteSecretToolSchema = z.strictObject({
+  key: z.string().trim().min(1).max(80).describe("The secret's key, from list_org_resources"),
 });

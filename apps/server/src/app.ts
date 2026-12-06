@@ -907,6 +907,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         profiles,
         kits,
         library,
+        sources: skillSources,
         credentials,
         secrets: app.secrets,
         projects: app.projects,

@@ -45,6 +45,11 @@ const ORG_TOOLS = [
   "get_factory_settings",
   "update_factory_settings",
   "delete_credential",
+  "add_skill_source",
+  "update_skill_source",
+  "remove_skill_source",
+  "rename_secret",
+  "delete_secret",
 ];
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
@@ -178,6 +183,7 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
     profiles: t.app.profiles,
     kits: t.app.kits,
     library: t.app.library,
+    sources: t.app.skillSources,
     credentials: t.app.credentials,
     secrets: t.app.secrets,
     projects: t.app.projects,

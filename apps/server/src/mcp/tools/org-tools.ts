@@ -2,6 +2,7 @@ import {
   type Actor,
   type AgentConfigResponse,
   actorBy,
+  addSkillSourceToolSchema,
   type CapabilityView,
   createAgentToolSchema,
   createKitToolSchema,
@@ -11,15 +12,21 @@ import {
   deleteKitToolSchema,
   deleteProfileToolSchema,
   deleteProjectToolSchema,
+  deleteSecretToolSchema,
   getAgentToolSchema,
   getKitToolSchema,
   getProfileToolSchema,
   type IdentityChanges,
   LIBRARY_LIST_MAX,
   listLibraryToolSchema,
+  removeSkillSourceToolSchema,
+  renameSecretToolSchema,
+  skillSourceAddBodySchema,
+  skillSourcePreviewBodySchema,
   updateAgentToolSchema,
   updateFactorySettingsToolSchema,
   updateProjectToolSchema,
+  updateSkillSourceToolSchema,
   writeAgentFileToolSchema,
   writeKitFileToolSchema,
   writeProfileFileToolSchema,
@@ -39,6 +46,7 @@ import {
   kitInUseMessage,
 } from "../../kits/kit-index.ts";
 import type { LibraryIndex } from "../../library/library-index.ts";
+import type { SourcesService } from "../../library/sources-service.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import type { AgentFacing } from "../../principals/principal-text.ts";
 import type { Viewer } from "../../principals/viewer.ts";
@@ -69,6 +77,7 @@ export type OrgToolDeps = {
   profiles: ProfileIndex;
   kits: KitIndex;
   library: LibraryIndex;
+  sources: Pick<SourcesService, "preview" | "add" | "check" | "detailOf" | "update" | "remove">;
   credentials: CredentialService;
   secrets: SecretService;
   projects: ProjectService;
@@ -238,6 +247,30 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
   });
   const noArgs = z.object({});
 
+  /** The caller as the Library's actor: its own viewer, so refusals hide what its owner can't see. */
+  const whoOf = (actor: AgentActor) => ({
+    id: actor.id,
+    ref: actor.ref,
+    handle: actor.handle,
+    viewer: d.viewer,
+  });
+  /** A source as the caller reads it: no host path. */
+  const sourceResult = (s: {
+    id: string;
+    kind: string;
+    repo: string | null;
+    state: string;
+    skills: string[];
+    pin: string | null;
+  }) => ({
+    id: s.id,
+    kind: s.kind,
+    ...(s.repo ? { repo: s.repo } : {}),
+    state: s.state,
+    skills: s.skills,
+    ...(shortPin(s.pin) ? { pin: shortPin(s.pin) } : {}),
+  });
+
   return [
     tool(
       "list_profiles",
@@ -295,7 +328,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "write_profile_file",
-      "Replace one of a profile's four files (profile.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content. base_hash is the hash get_profile gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole, and runtime, image, permission mode and the Browser setting are for humans. Editing a profile changes no agent created from it. In profile.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash and the profile's issues.",
+      "Replace one of a profile's four files (profile.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content. base_hash is the hash get_profile gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole, and, while your owner is enabled, you may also set the runtime (local included), image, permission mode and the Browser setting; with your owner disabled, runtime, image, permission mode and the Browser setting are for humans. Editing a profile changes no agent created from it. In profile.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash and the profile's issues.",
       writeProfileFileToolSchema,
       async (a, actor) => {
         try {
@@ -397,7 +430,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "write_kit_file",
-      `Replace one of a kit's two files (kit.yaml, mcp.json) with the whole new content. base_hash is the hash get_kit gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole. A kit carried by a local-runtime agent or profile (every agent carries default) is for humans. The change reaches every agent carrying the kit: they restart when idle. ${KIT_SECRET_GRANT} Returns the new hash and the kit's issues.`,
+      `Replace one of a kit's two files (kit.yaml, mcp.json) with the whole new content. base_hash is the hash get_kit gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole. A kit carried by a local-runtime agent or profile (every agent carries default) is for humans, unless your owner is enabled and you act with their powers. The change reaches every agent carrying the kit: they restart when idle. ${KIT_SECRET_GRANT} Returns the new hash and the kit's issues.`,
       writeKitFileToolSchema,
       async (a, actor) => {
         try {
@@ -475,7 +508,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_agent",
-      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the factory has exactly one. Pass profile to copy one in. Creating an agent that runs locally is for humans only.",
+      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the factory has exactly one. Pass profile to copy one in. This tool creates docker agents only; to run one locally, create it and then set `runtime: local` in its agent.yaml with write_agent_file, which you may do while your owner is enabled (and the factory allows local); ask your owner first.",
       createAgentToolSchema,
       async (a, actor) => {
         const handle = a.handle.trim().replace(/^@/, "");
@@ -549,7 +582,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "write_agent_file",
-      "Replace one of an agent's config files (agent.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content: the only way to change its configuration, may_spawn included. base_hash is the hash get_agent gave you for that file; null only for a file that doesn't exist yet. The file is validated first and a write with an error is refused whole; you can add deny and ask rules but not remove them, and the runtime is fixed. In agent.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash, the change lines and whether a restart (when idle) was requested.",
+      "Replace one of an agent's config files (agent.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content: the only way to change its configuration, may_spawn included. base_hash is the hash get_agent gave you for that file; null only for a file that doesn't exist yet. The file is validated first and a write with an error is refused whole; while your owner is enabled you have a human's powers over the frozen fields: you may change the runtime (local only while the factory allows it, and a local agent is for you to ask first about), image and permission mode, the Browser setting (`browser`), tier-2 env and secret names, and remove deny and ask rules; with your owner disabled you can add deny and ask rules but not remove them, and the runtime and the other frozen fields are for humans. In agent.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash, the change lines and whether a restart (when idle) was requested.",
       writeAgentFileToolSchema,
       async (a, actor) => {
         const { ref, warning } = await d.agents.agentOf(a.target, d.viewer);
@@ -598,7 +631,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "list_library",
-      "List the Library's skills. Narrow with query.",
+      "List the Library's skills: name, description, source (host, folder, github, profile:<name> or kit:<name>), pin and state; a skill from a skill source carries its source_id, which update_skill_source and remove_skill_source take. Narrow with query.",
       listLibraryToolSchema,
       async ({ query }) => {
         const groups = await d.library.skills(d.viewer);
@@ -614,6 +647,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
                     ? `kit:${g.kit}`
                     : "unknown";
           const pin = g.kind === "source" ? shortPin(g.source.pin) : null;
+          const sourceId = g.kind === "source" ? g.source.id : null;
           return g.skills
             .filter((s) => matches(query, s.name, s.description))
             .map((s) => ({
@@ -621,6 +655,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
               description: s.description,
               source,
               ...(pin ? { pin } : {}),
+              ...(sourceId ? { source_id: sourceId } : {}),
               state: s.state,
             }));
         });
@@ -688,6 +723,86 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       async ({ name }) => {
         await d.credentials.remove(name.trim(), d.viewer);
         return { name: name.trim(), deleted: true };
+      },
+    ),
+    tool(
+      "add_skill_source",
+      "Add a Library skill source and take the skills you name from it: a folder on the host (kind folder, path) or a GitHub repo (kind github, repo, optionally subpath and branch; its preview is made for you). Its skills then appear in list_library. A name another source or the host already has is refused. Returns the source's id, its state (a GitHub source may still be adding) and its skills; the path is never returned.",
+      addSkillSourceToolSchema,
+      async (a, actor) => {
+        const who = whoOf(actor);
+        const judged = (r: { success: boolean; error?: z.ZodError }) => {
+          if (!r.success) throw new OrgRefusedError(r.error?.issues[0]?.message ?? "Not valid.");
+        };
+        let body: ReturnType<typeof skillSourceAddBodySchema.parse>;
+        if (a.kind === "folder") {
+          const r = skillSourceAddBodySchema.safeParse({
+            kind: "folder",
+            path: a.path ?? "",
+            skills: a.skills,
+          });
+          judged(r);
+          body = r.data as typeof body;
+        } else {
+          const p = skillSourcePreviewBodySchema.safeParse({
+            kind: "github",
+            repo: a.repo ?? "",
+            ...(a.subpath !== undefined ? { subpath: a.subpath } : {}),
+            ...(a.branch !== undefined ? { branch: a.branch } : {}),
+          });
+          judged(p);
+          const preview = await d.sources.preview(p.data as never, who);
+          const r = skillSourceAddBodySchema.safeParse({
+            kind: "github",
+            previewId: preview.previewId ?? "",
+            skills: a.skills,
+          });
+          judged(r);
+          body = r.data as typeof body;
+        }
+        const { source } = await d.sources.add(body, who);
+        return sourceResult(source);
+      },
+    ),
+    tool(
+      "update_skill_source",
+      "Move a GitHub skill source to the newer commit its check found (it checks first when none is pending). Refused with the Library page's sentence when there is no newer commit, or when the update would drop a skill something uses. Returns the source.",
+      updateSkillSourceToolSchema,
+      async ({ id }, actor) => {
+        const who = whoOf(actor);
+        let detail = await d.sources.detailOf(id.trim(), d.viewer);
+        if (detail.kind === "github" && !detail.updateCommit)
+          detail = await d.sources.check(id.trim(), d.viewer);
+        // With nothing pending the service refuses with its own "no update" sentence.
+        const done = await d.sources.update(id.trim(), detail.updateCommit ?? "", who);
+        return sourceResult(done);
+      },
+    ),
+    tool(
+      "remove_skill_source",
+      "Remove a skill source and the skills it carries from the Library. Refused while a carried skill is in use; the refusal names the users (a Chief of Staff you can't see, only by its owner's label). The source can be restored for a while by a human.",
+      removeSkillSourceToolSchema,
+      async ({ id }) => {
+        const r = await d.sources.remove(id.trim(), d.viewer);
+        return { id: id.trim(), removed: true, undo_until: r.undoUntil };
+      },
+    ),
+    tool(
+      "rename_secret",
+      "Change a secret's display name. Its key is permanent and its value is untouched, so nobody restarts. No tool sets or replaces a secret's value: a human does that, or you ask with a form.",
+      renameSecretToolSchema,
+      async ({ key, display_name }) => {
+        const s = await d.secrets.setDisplayName(key.trim(), display_name, d.viewer);
+        return { key: s.key, display_name: s.displayName };
+      },
+    ),
+    tool(
+      "delete_secret",
+      "Delete a secret by key. Every agent that uses it (a Chief of Staff included) loses the value and restarts. Returns the key only.",
+      deleteSecretToolSchema,
+      async ({ key }) => {
+        await d.secrets.remove(key.trim());
+        return { key: key.trim(), deleted: true };
       },
     ),
     tool(

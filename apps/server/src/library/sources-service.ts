@@ -205,11 +205,14 @@ const DEFAULT_GITHUB = "https://github.com";
 const sourceLabel = (s: SkillSourceRow) => (s.kind === "github" ? (s.repo ?? "") : (s.path ?? ""));
 const hookKey = (h: HookDecl) => JSON.stringify([h.event, h.matcher, h.command]);
 
-/** Who made a Library change: a human principal. */
-export type Who = { id: string; ref: string; handle: string };
+/**
+ * Who made a Library change: a human principal, or a Chief of Staff (with its own `viewer`, so what it is told and
+ * refused is what its owner would be told: a Chief of Staff it can't see is named by its owner's label).
+ */
+export type Who = { id: string; ref: string; handle: string; viewer?: Viewer };
 
-/** The Library is for humans only: the signed-in human who acts is the viewer of what comes back. */
-const viewerOf = (who: Who): Viewer => ({ kind: "human", userId: who.id });
+/** The signed-in human who acts is the viewer of what comes back; a Chief of Staff brings its own. */
+const viewerOf = (who: Who): Viewer => who.viewer ?? { kind: "human", userId: who.id };
 
 /** Hooks and executable files (by content hash) of a skill folder: what makes an update run different code. */
 async function codeSurface(

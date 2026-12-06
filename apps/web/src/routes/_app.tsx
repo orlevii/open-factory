@@ -19,6 +19,7 @@ import { createOrgToasts } from "@/features/org/org-toasts";
 import { CommandPalette } from "@/features/palette/command-palette";
 import {
   applyPrincipalUpdated,
+  lookupPrincipals,
   type PrincipalsCache,
   principalsQueryOptions,
   requestPrincipal,
@@ -121,6 +122,8 @@ function AppLayout() {
       ownerLabelOf: (ref) =>
         qc.getQueryData<PrincipalsCache>(principalsQueryOptions.queryKey)?.ownerLabels?.get(ref),
       chatOpen: (ref) => router.state.location.pathname === `/agents/${ref}/chat`,
+      // A cold cache (the owner on /agents): a due toast asks for the names it lacks, at most 300 ms.
+      lookup: (refs) => lookupPrincipals(qc, refs),
     });
     const connection = connectWs({
       // A failed check (5xx, network) rejects; connectWs then keeps retrying instead of signing out.

@@ -61,17 +61,21 @@ function AgentWords({ handle, lead }: { handle: string | undefined; lead: string
   );
 }
 
-/** The trailing arrow of a linked subject: on hover or focus only. */
+/** The trailing arrow of a linked subject, at the end of the sentence: on hover or focus only. Its box is zero wide, so
+ *  hidden it adds no space, and showing it never moves the text (it overhangs into the row's right padding). */
 const Arrow = () => (
-  <ArrowRight
-    aria-hidden="true"
-    className="ml-0.5 inline size-3 align-[-0.125em] opacity-0 transition-opacity duration-150 group-focus-within/action:opacity-100 pointer-fine:group-hover/action:opacity-100"
-  />
+  <span aria-hidden="true" className="inline-flex h-[1.125rem] w-0 items-center align-top">
+    <ArrowRight className="ml-0.5 size-3 shrink-0 opacity-0 transition-opacity duration-150 group-focus-within/action:opacity-100 pointer-fine:group-hover/action:opacity-100" />
+  </span>
 );
 
+/** Whether the row's subject is a link (`Subject`), so its sentence ends with the arrow. */
+const subjectLinked = (entry: ActionEntry) =>
+  entry.subjectExists && Boolean(ACTION_COPY[entry.verb].shown ?? entry.subject);
+
 /** The subject, after `lead` (the row's verb words) when given: an agent as its Mention chip (to its Chat), anything
- *  else as a link to its page or list; plain text, no link and no arrow, when it no longer exists or the row is a
- *  failure. */
+ *  else as a link to its page or list; plain text, no link, when it no longer exists or the row is a failure (the
+ *  caller adds the arrow after a linked one's sentence). */
 function Subject({ entry, linked, lead }: { entry: ActionEntry; linked: boolean; lead?: string }) {
   const shown = ACTION_COPY[entry.verb].shown;
   const text = shown ?? entry.subject;
@@ -83,7 +87,6 @@ function Subject({ entry, linked, lead }: { entry: ActionEntry; linked: boolean;
       <>
         {before}
         <Mention principalRef={entry.subject} />
-        <Arrow />
       </>
     );
   }
@@ -103,7 +106,6 @@ function Subject({ entry, linked, lead }: { entry: ActionEntry; linked: boolean;
       <Link to={subjectPath(entry.subjectKind, entry.subject)} className={LINK}>
         <UntrustedReason text={text} />
       </Link>
-      <Arrow />
     </>
   );
 }
@@ -175,13 +177,17 @@ function CarrierReview({ entry, carrierRef }: { entry: ActionEntry; carrierRef: 
 
 const reviewLabel = (entry: ActionEntry) => `Review ${visibleControls(entry.effect ?? "")}`.trim();
 
+/** " · Review": the dot never wraps away from the link (one unit, nowrap); the line may break only before the dot. */
 function ReviewButton({ children }: { children: ReactNode }) {
   return (
     <>
-      <span aria-hidden="true"> · </span>
-      <Button asChild variant="ghost" size="xs" className="-my-1 text-muted-foreground">
-        {children}
-      </Button>
+      {" "}
+      <span className="whitespace-nowrap">
+        <span aria-hidden="true">· </span>
+        <Button asChild variant="ghost" size="xs" className="-my-1 text-muted-foreground">
+          {children}
+        </Button>
+      </span>
     </>
   );
 }
@@ -236,6 +242,7 @@ export const ActionRow = memo(function ActionRow({
           <>
             <Subject entry={entry} linked={entry.subjectExists} lead={c.did} />
             {tail(entry)}
+            {subjectLinked(entry) && <Arrow />}
           </>
         )}
         <Review entry={entry} />

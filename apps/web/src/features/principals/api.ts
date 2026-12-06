@@ -165,3 +165,32 @@ export function requestPrincipal(qc: QueryClient, rawRef: string): void {
     }
   });
 }
+
+/**
+ * Asks the server about these refs now, whether or not the cache has loaded (a toast due on a cold cache), and merges
+ * the answer like a batch. Returns the handles of the principals the viewer can see and the owner labels of the hidden
+ * ones (vis §5): a hidden Chief of Staff's handle never comes back.
+ */
+export async function lookupPrincipals(
+  qc: QueryClient,
+  rawRefs: readonly string[],
+): Promise<{ handles: Map<string, string>; ownerLabels: Map<string, string> }> {
+  const refs = [...new Set(rawRefs.flatMap((r) => normaliseRef(r) ?? []))].slice(
+    0,
+    MAX_PRINCIPAL_REFS,
+  );
+  if (!refs.length) return { handles: new Map(), ownerLabels: new Map() };
+  const { principals } = await apiFetch(`/api/principals?refs=${refs.join(",")}`, {
+    schema: principalsResponseSchema,
+  });
+  const items = visible(principals);
+  const labels = ownerLabelsOf(principals);
+  const found = new Set(items.map((p) => p.ref));
+  mergePrincipals(
+    qc,
+    items,
+    refs.filter((r) => !found.has(r)),
+    labels,
+  );
+  return { handles: new Map(items.map((p) => [p.ref, p.handle])), ownerLabels: new Map(labels) };
+}

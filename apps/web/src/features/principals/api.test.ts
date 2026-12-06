@@ -4,6 +4,7 @@ import { principal } from "@/test/chat-fixtures";
 import { refFor } from "@/test/refs";
 import {
   applyPrincipalUpdated,
+  lookupPrincipals,
   mergePrincipals,
   type PrincipalsCache,
   principalsQueryOptions,
@@ -87,4 +88,26 @@ test("another human's Chief of Staff, asked for by ref, is known by its owner la
   expect(qc.getQueryData<PrincipalsCache>(principalsQueryOptions.queryKey)?.byRef.has(chief)).toBe(
     false,
   );
+});
+
+test("a lookup with no principals cache loaded answers the handles it found and a hidden Chief's owner label only", async () => {
+  const chief = refFor("or-chief");
+  const dev = refFor("dev");
+  const fetchMock = vi.fn(
+    async (_url: RequestInfo | URL) =>
+      new Response(
+        JSON.stringify({
+          principals: [
+            principal(dev, "dev"),
+            { ref: chief, kind: "agent", private: { ownerLabel: "Or's Chief of Staff" } },
+          ],
+        }),
+        { headers: { "content-type": "application/json" } },
+      ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const found = await lookupPrincipals(new QueryClient(), [dev, chief]);
+  expect(String(fetchMock.mock.calls[0]?.[0])).toContain(`refs=${dev},${chief}`);
+  expect([...found.handles]).toEqual([[dev, "dev"]]);
+  expect([...found.ownerLabels]).toEqual([[chief, "Or's Chief of Staff"]]);
 });

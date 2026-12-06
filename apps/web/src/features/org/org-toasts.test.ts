@@ -437,3 +437,65 @@ test.each([
   vi.advanceTimersByTime(5000);
   expect(calls().filter((n) => n.text.includes("GitHub token"))).toEqual([]);
 });
+
+// A cold principals cache (the owner on /agents): the toast looks its names up when it is due, waiting 300 ms at most.
+type Found = { handles: ReadonlyMap<string, string>; ownerLabels: ReadonlyMap<string, string> };
+const coldToasts = (lookup: (refs: string[]) => Promise<Found>) =>
+  createOrgToasts({
+    notify,
+    navigate,
+    handleOf: () => undefined,
+    ownChief: (ref): OwnChief | undefined =>
+      ref === CHIEF ? { displayName: "Chief of Staff", turnKey: "turn-1" } : undefined,
+    ownerLabelOf: () => undefined,
+    lookup,
+  });
+const after = (ms: number, found: Found) =>
+  new Promise<Found>((resolve) => setTimeout(() => resolve(found), ms));
+
+test.each([
+  {
+    who: "the owner's own Chief of Staff",
+    by: CHIEF,
+    found: { handles: new Map([[refFor("newcomer"), "newcomer"]]), ownerLabels: new Map() },
+    text: "Chief of Staff created @newcomer",
+  },
+  {
+    who: "another human's Chief of Staff",
+    by: OTHERS_CHIEF,
+    found: {
+      handles: new Map([[refFor("newcomer"), "newcomer"]]),
+      ownerLabels: new Map([[OTHERS_CHIEF, "Or's Chief of Staff"]]),
+    },
+    text: "Or's Chief of Staff created @newcomer",
+  },
+])("a cold cache: $who's toast names the subject once the lookup answers", async (c) => {
+  const lookup = vi.fn((_refs: string[]) => after(100, c.found));
+  const t = coldToasts(lookup);
+  t.onOrgAction(frame("agent_created", refFor("newcomer"), "agent", c.by));
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(notify).not.toHaveBeenCalled();
+  expect(lookup.mock.calls[0]?.[0]).toContain(refFor("newcomer"));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(calls().map((n) => n.text)).toEqual([c.text]);
+});
+
+test("a cold cache: a lookup slower than 300 ms gives the generic toast at 300 ms, and only that one", async () => {
+  const t = coldToasts(() =>
+    after(1000, { handles: new Map([[refFor("newcomer"), "newcomer"]]), ownerLabels: new Map() }),
+  );
+  t.onOrgAction(frame("agent_created", refFor("newcomer")));
+  await vi.advanceTimersByTimeAsync(2299);
+  expect(notify).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(calls().map((n) => n.text)).toEqual(["Chief of Staff created an agent"]);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notify).toHaveBeenCalledTimes(1);
+});
+
+test("a cold cache: a failed lookup gives the generic toast without waiting", async () => {
+  const t = coldToasts(() => Promise.reject(new Error("offline")));
+  t.onOrgAction(frame("agent_created", refFor("newcomer"), "agent", OTHERS_CHIEF));
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(calls().map((n) => n.text)).toEqual(["An agent created an agent"]);
+});

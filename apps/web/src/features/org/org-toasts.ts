@@ -10,6 +10,14 @@ export type OrgActionFrame = Extract<ServerMessage, { type: "org_action" }>;
  * own Chief of Staff's turn waits as long before its first toast, so the principals cache knows whom it names.
  */
 const WINDOW_MS = 2000;
+/** The longest a due toast waits for a name the principals cache doesn't know before it shows the generic words. */
+const LOOKUP_MS = 300;
+
+/** What a lookup of refs found: the handles of the principals the viewer can see, the owner labels of hidden ones. */
+export type FoundPrincipals = {
+  handles: ReadonlyMap<string, string>;
+  ownerLabels: ReadonlyMap<string, string>;
+};
 
 const VERB = {
   agent_created: "created",
@@ -60,24 +68,68 @@ export function createOrgToasts(d: {
   ownerLabelOf?: (ref: string) => string | undefined;
   /** Whether that agent's chat is on screen. */
   chatOpen?: (ref: string) => boolean;
+  /**
+   * Asks the server about refs the cache can't name (a cold cache: the owner on /agents). A hidden Chief of Staff
+   * comes back as its owner label only, never its handle.
+   */
+  lookup?: (refs: string[]) => Promise<FoundPrincipals>;
 }) {
   const pending = new Map<string, Pending>();
   const turns = new Map<string, Turn>();
   /** Every turn's pending window, also of turns already replaced or ended: `dispose` clears them all. */
   const turnTimers = new Set<ReturnType<typeof setTimeout>>();
   let seq = 0;
+  let disposed = false;
+  /** What lookups found: read after the cache. */
+  const learned: { handles: Map<string, string>; labels: Map<string, string> } = {
+    handles: new Map(),
+    labels: new Map(),
+  };
+  const handleOf = (ref: string) => d.handleOf(ref) ?? learned.handles.get(ref);
+  const ownerLabelOf = (ref: string) => d.ownerLabelOf?.(ref) ?? learned.labels.get(ref);
+  const named = (ref: string) => handleOf(ref) !== undefined || ownerLabelOf(ref) !== undefined;
 
-  function show({ frame, count }: Pending) {
+  /**
+   * Runs `then` (which shows a toast) once `refs` can be named: at once when the cache names them all or there is no
+   * lookup, else after a lookup, or after `LOOKUP_MS` with the generic words when the lookup is slower or fails.
+   */
+  function whenNamed(refs: string[], then: () => void) {
+    const missing = [...new Set(refs)].filter((r) => !named(r));
+    if (!missing.length || !d.lookup) return then();
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      turnTimers.delete(timer);
+      if (!disposed) then();
+    };
+    const timer = setTimeout(finish, LOOKUP_MS);
+    turnTimers.add(timer);
+    d.lookup(missing).then((found) => {
+      for (const [r, h] of found.handles) learned.handles.set(r, h);
+      for (const [r, l] of found.ownerLabels) learned.labels.set(r, l);
+      finish();
+    }, finish);
+  }
+
+  function show(p: Pending) {
+    const { frame, count } = p;
+    const one = count === 1 && frame.action !== "profile_created";
+    whenNamed(one ? [frame.by, frame.subject] : [frame.by], () => showNamed(p));
+  }
+
+  function showNamed({ frame, count }: Pending) {
     const profile = frame.action === "profile_created";
     const verb = VERB[frame.action];
-    const label = d.ownerLabelOf?.(frame.by);
-    const byHandle = d.handleOf(frame.by);
+    const label = ownerLabelOf(frame.by);
+    const byHandle = handleOf(frame.by);
     const by = label ?? (byHandle ? `@${byHandle}` : "An agent");
     if (count === 1) {
       d.notify({
         text: profile
           ? `${by} ${verb} profile ${frame.subject}`
-          : `${by} ${verb} ${subjectName(d.handleOf(frame.subject))}`,
+          : `${by} ${verb} ${subjectName(handleOf(frame.subject))}`,
         action: {
           label: "Open",
           run: () =>
@@ -99,12 +151,20 @@ export function createOrgToasts(d: {
     // A name can be text an agent set (a secret's display name, a folder's name): its controls show as tokens.
     const subject =
       c.shown ??
-      (f.subjectKind === "agent" ? subjectName(d.handleOf(f.subject)) : visibleControls(f.subject));
+      (f.subjectKind === "agent" ? subjectName(handleOf(f.subject)) : visibleControls(f.subject));
     return subject ? `${did} ${subject}` : did;
   }
 
+  /** Shows the turn's toast; its first one waits for its subject's name (`whenNamed`), and reads the turn then. */
   function showTurn(t: Turn, chief: OwnChief) {
     t.shown = true;
+    const f = t.first;
+    const refs =
+      t.count === 1 && f.subjectKind === "agent" && !ACTION_COPY[f.action].shown ? [f.subject] : [];
+    whenNamed(refs, () => notifyTurn(t, chief));
+  }
+
+  function notifyTurn(t: Turn, chief: OwnChief) {
     const chat = `/agents/${t.first.by}/chat`;
     d.notify(
       t.count === 1
@@ -190,6 +250,7 @@ export function createOrgToasts(d: {
       turns.delete(ref);
     },
     dispose() {
+      disposed = true;
       for (const p of pending.values()) clearTimeout(p.timer);
       pending.clear();
       for (const timer of turnTimers) clearTimeout(timer);

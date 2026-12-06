@@ -21,16 +21,19 @@ import {
   human,
   makeProfileHarness,
   type ProfileHarness,
+  seedAgentActors,
 } from "./testing/profile-harness.ts";
 
 let h: ProfileHarness;
 let idx: ProfileIndex;
+let actors: Awaited<ReturnType<typeof seedAgentActors>>;
 const yamlOf = (n: string, extra = "") =>
   `harness: claude\ndescription: The ${n} profile.\n${extra}`;
 
 beforeAll(async () => {
   h = await makeProfileHarness();
   idx = h.idx;
+  actors = await seedAgentActors(h.db, h.home);
 });
 afterAll(() => h.close());
 afterEach(() => vi.restoreAllMocks());
@@ -482,4 +485,29 @@ test("kits: a missing kit refuses an agent's write; adding a kit a local-runtime
   kit("plain");
   await write("kits: [plain]\n");
   expect(h.read("kitted", "profile.yaml")).toContain("kits: [plain]");
+});
+
+// Writing through a link: a regular agent and a Chief of Staff of a disabled owner are refused; a Chief of Staff of an
+// enabled owner, acting as its human, is not.
+test.each([
+  ["regular agent", "regular", false],
+  ["Chief of Staff of a disabled owner", "cosOfDisabledOwner", false],
+  ["Chief of Staff", "cos", true],
+] as const)("a write to a linked target file: %s", async (_n, who, allowed) => {
+  const name = `linkfile-${who.toLowerCase()}`;
+  h.write(name);
+  const outside = path.join(h.home, `elsewhere-${who}.md`);
+  writeFileSync(outside, "# e\n");
+  const target = h.fileOf(name, "AGENTS.md");
+  renameSync(target, `${target}.orig`);
+  symlinkSync(outside, target);
+  await idx.scan();
+  const write = idx.writeFile(name, "AGENTS.md", "# x\n", h.hashOf(name, "AGENTS.md"), actors[who]);
+  if (allowed) {
+    await write;
+    expect(h.read(name, "AGENTS.md")).toBe("# x\n");
+  } else {
+    await expect(write).rejects.toThrow(new OrgRefusedError("AGENTS.md is a link; ask a human."));
+    expect(readFileSync(outside, "utf8")).toBe("# e\n");
+  }
 });

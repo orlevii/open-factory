@@ -41,8 +41,9 @@ type RestartAgentDeps = {
 
 /**
  * `restart_agent(target, note?, force?)` (I7 §9.1, §9.3), registered for PERSISTENT agents only. A direct report is
- * always reachable; for an agent acting for its owner (a Chief of Staff), any live agent. The call returns once `restartNow` has decided; the note goes
- * after it, as an ordinary message from the caller, so the target reads the restart notice first.
+ * always reachable; for an agent acting for its owner (a Chief of Staff), any live agent. The call returns once
+ * `restartNow` has decided; the note goes after it, as an ordinary message from the caller, so the target reads the
+ * restart notice first.
  */
 export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
   return {

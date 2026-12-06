@@ -16,6 +16,7 @@ import {
   getAgentToolSchema,
   getKitToolSchema,
   getProfileToolSchema,
+  HARNESSES,
   type IdentityChanges,
   LIBRARY_LIST_MAX,
   listLibraryToolSchema,
@@ -508,7 +509,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_agent",
-      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the factory has exactly one. Pass profile to copy one in. This tool creates docker agents only; to run one locally, create it and then set `runtime: local` in its agent.yaml with write_agent_file, which you may do while your owner is enabled (and the factory allows local); ask your owner first.",
+      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the factory has exactly one. Pass profile to copy one in. The runtime is chosen here and never changes afterwards: docker by default (or the profile's), or local (full access to the host) while the factory allows it. Local is a step you ask your owner first about; when they agree, pass acknowledged_risk: true, which every create whose runtime resolves to local needs.",
       createAgentToolSchema,
       async (a, actor) => {
         const handle = a.handle.trim().replace(/^@/, "");
@@ -531,6 +532,10 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
             ...(a.kits ? { kits: a.kits } : {}),
             ...(a.may_spawn ? { maySpawn: a.may_spawn } : {}),
             ...(a.runtime !== undefined ? { runtime: a.runtime } : {}),
+            // The one acknowledgement a human's create carries: the harness's own risk id where it has one.
+            ...(a.acknowledged_risk === true
+              ? { acknowledgedRisk: HARNESSES[a.harness].localRisk ?? "local" }
+              : {}),
           },
           actor,
           mentionWarnings,

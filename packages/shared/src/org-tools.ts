@@ -55,10 +55,16 @@ export const createAgentToolSchema = z.strictObject({
     .optional()
     .describe("Profile names it may spawn (default: none, so it gets no spawn tools)"),
   runtime: z
-    .literal("docker")
+    .enum(["docker", "local"])
     .optional()
     .describe(
-      "Optional; this tool creates docker agents only (set runtime: local afterwards in agent.yaml).",
+      "docker (sandboxed) or local (full access to the host). Default: the profile's, else docker. Fixed for good: no one changes an agent's runtime after create.",
+    ),
+  acknowledged_risk: z
+    .boolean()
+    .optional()
+    .describe(
+      "Required, and true, whenever the runtime resolves to local (asked for or the profile's): you asked your owner first and they accepted that a local agent can reach everything on the host.",
     ),
 });
 

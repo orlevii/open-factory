@@ -20,6 +20,7 @@ import {
   type IdentityChanges,
   kitLocalRefusal,
   LOCAL_RUNTIME_REFUSAL,
+  localRiskUnacknowledged,
   type ProfileIssue,
   type ReportsTo,
   touchesLocalRuntime,
@@ -824,6 +825,11 @@ export class AgentService {
         HARNESS_NOT_INSTALLED(this.d.harnesses.get(harness).label),
         "harness_not_installed",
       );
+    // Spec §3.3: a Chief of Staff (the only agent that gets here with local) picks local at create only with its owner's
+    // yes (`acknowledged_risk`), whatever the harness; the runtime never changes afterwards. A human's create is judged by
+    // the validator below (the harness's `localRisk`).
+    if (runtime === "local" && actor.kind === "agent" && b.acknowledgedRisk === undefined)
+      throw new FieldError("runtime", localRiskUnacknowledged(this.d.harnesses.get(harness).label));
     const credential = await this.createCredential(b.credential, harness);
     const manager = await this.resolveManager(b.reportsTo, viewer);
 

@@ -49,22 +49,20 @@ test("create_agent without harness is refused", () => {
   expect(createAgentToolSchema.safeParse({ ...create, harness: "gemini" }).success).toBe(false);
 });
 
-test("create_agent: runtime accepts only docker", () => {
+// The schema takes either runtime: who may pick local, and with what acknowledgement, is the service's rule (a regular
+// agent's local create is refused with today's sentence and a Chief of Staff's needs acknowledged_risk:
+// org-tools.db.test.ts covers both sides).
+test("create_agent: runtime is docker or local, and acknowledged_risk is a boolean", () => {
+  const base = { handle: "dev-1", harness: "claude", reports_to: "@or" };
+  for (const runtime of ["docker", "local"])
+    expect(createAgentToolSchema.safeParse({ ...base, runtime }).success, runtime).toBe(true);
+  expect(createAgentToolSchema.safeParse({ ...base, runtime: "kube" }).success).toBe(false);
   expect(
-    createAgentToolSchema.safeParse({
-      handle: "dev-1",
-      harness: "claude",
-      reports_to: "@or",
-      runtime: "docker",
-    }).success,
+    createAgentToolSchema.safeParse({ ...base, runtime: "local", acknowledged_risk: true }).success,
   ).toBe(true);
   expect(
-    createAgentToolSchema.safeParse({
-      handle: "dev-1",
-      harness: "claude",
-      reports_to: "@or",
-      runtime: "local",
-    }).success,
+    createAgentToolSchema.safeParse({ ...base, runtime: "local", acknowledged_risk: "codex-local" })
+      .success,
   ).toBe(false);
 });
 
@@ -86,8 +84,8 @@ test("create_agent: only handle and reports_to are required; kits and profile ar
   expect(createAgentToolSchema.safeParse({ handle: "dev-1" }).success).toBe(false);
 });
 
-test("create_agent: has no way to set chief_of_staff or a config, and accepts only the docker runtime", () => {
-  for (const extra of [{ chief_of_staff: true }, { config: {} }, { runtime: "local" }])
+test("create_agent: has no way to set chief_of_staff or a config", () => {
+  for (const extra of [{ chief_of_staff: true }, { config: {} }])
     expect(createAgentToolSchema.safeParse({ ...create, ...extra }).success).toBe(false);
   expect(createAgentToolSchema.safeParse({ ...create, runtime: "docker" }).success).toBe(true);
 });

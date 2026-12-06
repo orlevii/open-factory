@@ -266,6 +266,119 @@ test("create_agent without harness is refused and creates nothing", async () => 
   ).toHaveLength(0);
 });
 
+// Spec §3.3: a Chief of Staff may pick local at create, with acknowledged_risk: true (its owner said yes first); a
+// regular agent never reaches local. The runtime it resolves to is what's judged: asked for, or the profile's.
+const RISK = "runtime: Running Claude Code locally needs your explicit acknowledgement.";
+const exists = async (handle: string) =>
+  (
+    await t.sql`select 1 from agents where id = (select id from principals where handle = ${handle})`
+  ).length > 0;
+const runtimeOf = async (handle: string) =>
+  (
+    parse(
+      (await t.app.configs.getConfig(await t.refOf(handle), SYSTEM)).files["agent.yaml"].content ??
+        "",
+    ) as { runtime?: string }
+  ).runtime;
+
+test.each([
+  ["runtime local", { runtime: "local" }],
+  ["runtime local with acknowledged_risk false", { runtime: "local", acknowledged_risk: false }],
+  ["a profile that names local", { profile: "loc" }],
+])(
+  "a Chief of Staff's create_agent with %s and no acknowledgement is refused and creates nothing",
+  async (n, extra) => {
+    writeProfile("loc", "");
+    writeFileSync(
+      path.join(t.factoryHome, "profiles", "loc", "profile.yaml"),
+      "description: The loc profile\nharness: claude\nruntime: local\n",
+    );
+    await t.app.profiles.scan();
+    const handle = `noack-${n.length}`;
+    const r = await call("chief-ok", "create_agent", createArgs(handle, extra));
+    expect(r).toMatchObject({ err: true, text: RISK });
+    expect(await exists(handle)).toBe(false);
+  },
+);
+
+test.each([
+  ["runtime local", { runtime: "local", acknowledged_risk: true }],
+  ["a profile that names local", { profile: "loc", acknowledged_risk: true }],
+])(
+  "a Chief of Staff's create_agent with %s and acknowledged_risk is created local",
+  async (n, extra) => {
+    writeProfile("loc", "");
+    writeFileSync(
+      path.join(t.factoryHome, "profiles", "loc", "profile.yaml"),
+      "description: The loc profile\nharness: claude\nruntime: local\n",
+    );
+    await t.app.profiles.scan();
+    const handle = `ack-${n.length}`;
+    const r = await call("chief-ok", "create_agent", createArgs(handle, extra));
+    expect(r.err, r.text).toBe(false);
+    expect(await runtimeOf(handle)).toBe("local");
+  },
+);
+
+test("a Chief of Staff's acknowledged local create_agent is refused while the factory turns local off", async () => {
+  const config = t.app.config as { allowLocalRuntime: boolean };
+  config.allowLocalRuntime = false;
+  try {
+    const r = await call(
+      "chief-ok",
+      "create_agent",
+      createArgs("ack-off", { runtime: "local", acknowledged_risk: true }),
+    );
+    expect(r).toMatchObject({ err: true, text: "runtime: Local is off on this factory." });
+    expect(await exists("ack-off")).toBe(false);
+  } finally {
+    config.allowLocalRuntime = true;
+  }
+});
+
+test.each([
+  ["no runtime", {}],
+  ["runtime docker", { runtime: "docker" }],
+  ["runtime docker with acknowledged_risk", { runtime: "docker", acknowledged_risk: true }],
+])(
+  "a Chief of Staff's create_agent with %s needs no acknowledgement and is docker",
+  async (n, extra) => {
+    const handle = `dock-${n.length}`;
+    const r = await call("chief-ok", "create_agent", createArgs(handle, extra));
+    expect(r.err, r.text).toBe(false);
+    expect(await runtimeOf(handle)).toBe("docker");
+  },
+);
+
+test("an agent that doesn't act for a human can't create a local agent, acknowledged or not; a regular agent has no create_agent", async () => {
+  // hr-bot's owner is disabled: it lists the tool but is judged as a plain agent.
+  const r = await call(
+    "hr-bot",
+    "create_agent",
+    createArgs("plain-local", { reports_to: "@or", runtime: "local", acknowledged_risk: true }),
+  );
+  expect(r).toMatchObject({
+    err: true,
+    text: "Local-runtime agents and profiles can only be changed by a human.",
+  });
+  expect(await exists("plain-local")).toBe(false);
+  const call2 = await mcpCall(url, tok.plain as string, "tools/call", {
+    name: "create_agent",
+    arguments: createArgs("plain-made", { runtime: "local", acknowledged_risk: true }),
+  });
+  expect(call2.json.error).toMatchObject({ message: "Tool create_agent not found" });
+  expect(await exists("plain-made")).toBe(false);
+});
+
+test("create_agent's description names acknowledged_risk and the ask-first rule, and no runtime workaround", async () => {
+  const tools = (await mcpCall(url, tok["chief-ok"] as string, "tools/list", {})).json.result
+    .tools as { name: string; description: string }[];
+  const d = tools.find((x) => x.name === "create_agent")?.description ?? "";
+  expect(d).toContain("acknowledged_risk: true");
+  expect(d).toContain("ask your owner first");
+  expect(d).not.toContain("write_agent_file");
+});
+
 test("update_agent given a handle can't rename the agent", async () => {
   const before = (await row("dev-1")).handle;
   await call("hr-bot", "update_agent", { target: "dev-1", handle: "renamed" }).catch(() => {});

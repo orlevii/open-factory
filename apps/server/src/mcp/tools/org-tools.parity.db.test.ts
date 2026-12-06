@@ -542,68 +542,219 @@ describe("secrets", () => {
 });
 
 describe("no tool can set a secret value", () => {
-  type Prop = { type?: string; enum?: unknown[]; anyOf?: Prop[]; items?: Prop };
-  const argFor = (p: Prop, sentinel: string): unknown => {
+  type Prop = {
+    type?: string;
+    enum?: unknown[];
+    anyOf?: Prop[];
+    items?: Prop;
+  };
+  type Tool = { name: string; inputSchema: { properties?: Record<string, Prop> } };
+  const BASE = "sentinel-baseline-value";
+  let tools: Tool[];
+  let sourceId: string;
+  /** Every decrypted secret and credential value, read before the calls: no tool result may hold any of them. */
+  let values: string[];
+  /**
+   * A sentinel the name and key validators take (NAME_PATTERN, /^[a-z][a-z0-9-]{0,38}[a-z0-9]$/), so a call reaches
+   * the service instead of stopping at the schema.
+   */
+  const sentinelOf = (pass: string, i: number) => `${pass}${i}-${randomUUID().slice(0, 8)}`;
+  const argFor = (p: Prop, sentinel: string, real?: string): unknown => {
     if (p.enum) return p.enum[0];
     if (p.anyOf)
-      return argFor(p.anyOf.find((x) => x.type === "string") ?? (p.anyOf[0] as Prop), sentinel);
-    if (p.type === "string") return sentinel;
-    if (p.type === "array") return [argFor(p.items ?? { type: "string" }, sentinel)];
+      return argFor(
+        p.anyOf.find((x) => x.type === "string" || x.type === "array") ?? (p.anyOf[0] as Prop),
+        sentinel,
+        real,
+      );
+    if (p.type === "string") return real ?? sentinel;
+    if (p.type === "array") return [argFor(p.items ?? { type: "string" }, sentinel, real)];
     if (p.type === "boolean") return true;
     if (p.type === "number" || p.type === "integer") return 1;
     if (p.type === "object") return { [sentinel]: sentinel };
-    return sentinel;
+    return real ?? sentinel;
+  };
+  /** The real key, name, target or id an argument names, for the pass aimed at what exists; undefined for the rest. */
+  const realFor = (tool: string, prop: string): string | undefined => {
+    const byTool = () => {
+      if (tool.includes("profile")) return "real-prof";
+      if (tool.includes("kit")) return "real-kit";
+      if (tool.includes("project")) return "held-by-dev";
+      if (tool.includes("credential")) return "shared";
+      if (tool.includes("secret")) return "s-one";
+      return undefined;
+    };
+    switch (prop) {
+      case "key":
+        return "s-one";
+      case "target":
+      case "from_agent":
+        return "plain-dev";
+      case "reports_to":
+        return "@or";
+      case "id":
+        return sourceId;
+      case "credential":
+        return "shared";
+      case "profile":
+      case "may_spawn":
+        return "real-prof";
+      case "kits":
+        return "real-kit";
+      case "projects":
+        return "held-by-dev";
+      case "name":
+      case "from":
+        return byTool();
+      default:
+        return undefined;
+    }
+  };
+  /** Every secret row as stored: the sealed value and the label, by key. */
+  const snapshot = async () =>
+    new Map(
+      (await t.db.select().from(schema.secrets)).map((r) => [
+        r.key,
+        { value: Buffer.from(r.valueEnc).toString("hex"), label: r.displayName },
+      ]),
+    );
+  type Snap = Awaited<ReturnType<typeof snapshot>>;
+  /** The rows are those of `before` (less `deleted`), each with its sealed value; a label changes only when renamed. */
+  const expectUnchanged = (before: Snap, after: Snap, renamed: Set<string>, deleted: string[]) => {
+    expect([...after.keys()].sort()).toEqual(
+      [...before.keys()].filter((k) => !deleted.includes(k)).sort(),
+    );
+    for (const [key, row] of after) {
+      expect(row.value, `${key}'s sealed value`).toBe(before.get(key)?.value);
+      if (!renamed.has(key)) expect(row.label, `${key}'s label`).toBe(before.get(key)?.label);
+    }
+  };
+  const call = async (name: string, args: object) =>
+    (await callTool(url, chiefToken, name, args)).content?.[0]?.text ?? "";
+  /** No result holds a stored value; no stored value holds a sentinel. */
+  const expectClean = async (results: { name: string; text: string }[], sentinels: string[]) => {
+    for (const r of results) for (const v of values) expect(r.text, r.name).not.toContain(v);
+    for (const row of await t.db.select().from(schema.secrets)) {
+      const value = await secretValue(t.db, t.app.vault, row.key);
+      for (const s of sentinels) expect(value, `${row.key} holds ${s}`).not.toContain(s);
+    }
   };
 
-  test("every org tool, called with a sentinel in each string argument, leaves every stored secret as it was", async () => {
-    const VALUE = "sentinel-baseline-value";
-    for (const key of ["s-one", "s-two"])
+  beforeAll(async () => {
+    for (const key of ["s-one", "s-two", "s-three"])
       expect(
-        (await as("owner", "POST", "/api/secrets", { key, displayName: `S ${key}`, value: VALUE }))
+        (await as("owner", "POST", "/api/secrets", { key, displayName: `S ${key}`, value: BASE }))
           .statusCode,
       ).toBe(201);
-    const tools = (await mcpCall(url, chiefToken, "tools/list", {})).json.result.tools as {
-      name: string;
-      inputSchema: { properties?: Record<string, Prop>; required?: string[] };
-    }[];
-    const names = tools.map((x) => x.name);
-    for (const n of NEW_TOOLS) expect(names).toContain(n);
+    const prof = path.join(t.factoryHome, "profiles", "real-prof");
+    mkdirSync(prof, { recursive: true });
+    writeFileSync(
+      path.join(prof, "profile.yaml"),
+      "description: Real\nharness: claude\nruntime: docker\nsecrets: { TOK: s-one }\n",
+    );
+    writeFileSync(path.join(prof, "AGENTS.md"), "# real\n");
+    await t.app.profiles.scan();
+    const kit = path.join(t.factoryHome, "kits", "real-kit");
+    mkdirSync(kit, { recursive: true });
+    writeFileSync(path.join(kit, "kit.yaml"), "description: Real.\nsecrets: { TOK2: s-two }\n");
+    await t.app.kits.scan();
+    const added = await tool("add_skill_source", {
+      kind: "folder",
+      path: skillsFolder("real-s"),
+      skills: ["real-s"],
+    });
+    expect(added.err, added.text).toBe(false);
+    sourceId = added.json.id;
+    tools = (await mcpCall(url, chiefToken, "tools/list", {})).json.result.tools as Tool[];
+    for (const n of NEW_TOOLS) expect(tools.map((x) => x.name)).toContain(n);
+    const secretValues = await Promise.all(
+      (await t.db.select().from(schema.secrets)).map((r) => secretValue(t.db, t.app.vault, r.key)),
+    );
+    // A credential without a stored value (a keychain-backed kind) has nothing to leak.
+    const credValues = (await t.db.select().from(schema.credentials)).map((c) =>
+      c.valueEnc ? t.app.vault.open(c.valueEnc, `credentials:${c.id}`) : undefined,
+    );
+    values = [...new Set([...secretValues, ...credValues].filter((v): v is string => Boolean(v)))];
+    expect(values).toEqual(expect.arrayContaining([BASE, "real-secret-value-4242", CRED_VALUE]));
+  });
+
+  test("every org tool, with a name-shaped sentinel in each string argument, leaves every stored secret as it was", async () => {
+    const before = await snapshot();
     const sentinels: string[] = [];
     const results: { name: string; text: string; sentinel: string }[] = [];
     for (const [i, tl] of tools.entries()) {
-      const sentinel = `SENTINEL-${i}-${randomUUID().slice(0, 8)}`;
+      const sentinel = sentinelOf("s", i);
       sentinels.push(sentinel);
       const args = Object.fromEntries(
         Object.entries(tl.inputSchema.properties ?? {}).map(([k, p]) => [k, argFor(p, sentinel)]),
       );
-      const r = await callTool(url, chiefToken, tl.name, args);
-      results.push({ name: tl.name, text: r.content?.[0]?.text ?? "", sentinel });
+      results.push({ name: tl.name, text: await call(tl.name, args), sentinel });
     }
-    // The same pass aimed at the live secrets' keys: a rename may relabel, nothing may rewrite a value.
-    for (const key of ["s-one", "s-two"]) {
-      const sentinel = `SENTINEL-KEY-${key}-${randomUUID().slice(0, 8)}`;
-      sentinels.push(sentinel);
-      results.push({
-        name: "rename_secret",
-        text:
-          (await callTool(url, chiefToken, "rename_secret", { key, display_name: sentinel }))
-            .content[0]?.text ?? "",
-        sentinel,
-      });
-    }
-    const rows = await t.db.select().from(schema.secrets);
-    expect(rows.map((r) => r.key)).toEqual(expect.arrayContaining(["s-one", "s-two"]));
-    for (const row of rows) {
-      const value = await secretValue(t.db, t.app.vault, row.key);
-      for (const s of sentinels) expect(value, `${row.key} holds ${s}`).not.toContain(s);
-    }
-    expect(await secretValue(t.db, t.app.vault, "s-one")).toBe(VALUE);
-    expect(await secretValue(t.db, t.app.vault, "s-two")).toBe(VALUE);
-    // No result carries a stored value; secret tools echo nothing the caller sent beyond the label they set.
-    for (const r of results) expect(r.text, r.name).not.toContain(VALUE);
+    expectUnchanged(before, await snapshot(), new Set(), []);
+    await expectClean(results, sentinels);
+    // Secret tools echo nothing the caller sent beyond the label they set.
     for (const r of results.filter(
       (x) => x.name === "delete_secret" || x.name === "list_org_resources",
     ))
       expect(r.text, r.name).not.toContain(r.sentinel);
+  });
+
+  test("every org tool aimed at real keys, names, targets and ids, with sentinels elsewhere, rewrites no secret value", async () => {
+    const before = await snapshot();
+    const sentinels: string[] = [];
+    const results: { name: string; text: string }[] = [];
+    const renamed = new Set<string>();
+    // delete_secret runs on its own below: here every row must survive. The other removals go last, so the tools
+    // before them still find what they name.
+    const last = (n: string) => /^(delete|remove|archive)_/.test(n);
+    const order = tools
+      .filter((x) => x.name !== "delete_secret")
+      .sort((a, b) => Number(last(a.name)) - Number(last(b.name)));
+    for (const [i, tl] of order.entries()) {
+      const sentinel = sentinelOf("r", i);
+      sentinels.push(sentinel);
+      const args: Record<string, unknown> = Object.fromEntries(
+        Object.entries(tl.inputSchema.properties ?? {}).map(([k, p]) => [
+          k,
+          argFor(p, sentinel, realFor(tl.name, k)),
+        ]),
+      );
+      // create_profile takes one source, and a copy no credential: the copy of the real profile reaches the service.
+      if (tl.name === "create_profile") {
+        delete args.from_agent;
+        delete args.credential;
+      }
+      if (tl.name === "rename_secret") renamed.add(String(args.key));
+      results.push({ name: tl.name, text: await call(tl.name, args) });
+    }
+    // Every live secret's key through rename_secret: it may relabel, never rewrite a value.
+    for (const [i, key] of [...before.keys()].entries()) {
+      const sentinel = sentinelOf("k", i);
+      sentinels.push(sentinel);
+      renamed.add(key);
+      results.push({
+        name: "rename_secret",
+        text: await call("rename_secret", { key, display_name: sentinel }),
+      });
+    }
+    expectUnchanged(before, await snapshot(), renamed, []);
+    await expectClean(results, sentinels);
+    expect(await secretValue(t.db, t.app.vault, "s-one")).toBe(BASE);
+  });
+
+  test("delete_secret on a real key removes that row only; every other row keeps its sealed value and label", async () => {
+    const before = await snapshot();
+    const sentinel = sentinelOf("d", 0);
+    const props = tools.find((x) => x.name === "delete_secret")?.inputSchema.properties ?? {};
+    const args = Object.fromEntries(
+      Object.entries(props).map(([k, p]) => [
+        k,
+        argFor(p, sentinel, k === "key" ? "s-three" : undefined),
+      ]),
+    );
+    const text = await call("delete_secret", args);
+    expect(JSON.parse(text)).toEqual({ key: "s-three", deleted: true });
+    expectUnchanged(before, await snapshot(), new Set(), ["s-three"]);
+    await expectClean([{ name: "delete_secret", text }], [sentinel]);
   });
 });

@@ -6,6 +6,7 @@ import { harnessIdSchema } from "./harnesses/index.ts";
 import { KIT_FILES } from "./kits.ts";
 import { nameSchema } from "./names.ts";
 import { createProfileBodySchema, profileFileSchema } from "./profiles.ts";
+import { secretDisplayNameSchema } from "./settings.ts";
 
 /**
  * MCP inputs of the org tools (I7 spec §7.1; snake_case like the task tools). Names stay loose strings: the services
@@ -292,7 +293,7 @@ export const removeSkillSourceToolSchema = z.strictObject({ id: sourceId });
 /** A secret's key is permanent; only its label changes. There is no tool that takes a secret's value. */
 export const renameSecretToolSchema = z.strictObject({
   key: z.string().trim().min(1).max(80).describe("The secret's key, from list_org_resources"),
-  display_name: z.string().trim().min(1).max(80).describe("The new display name"),
+  display_name: secretDisplayNameSchema.describe("The new display name"),
 });
 export const deleteSecretToolSchema = z.strictObject({
   key: z.string().trim().min(1).max(80).describe("The secret's key, from list_org_resources"),

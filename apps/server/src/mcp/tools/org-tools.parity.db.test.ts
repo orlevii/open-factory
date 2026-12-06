@@ -101,7 +101,7 @@ beforeAll(async () => {
     yaml: {
       credential: "hidden-cred",
       projects: ["held-by-chief"],
-      skills: ["hidden-used-s"],
+      skills: ["hidden-used-s", "gh-drop-s"],
       secrets: { TOK_A: "delete-me", TOK_B: "counted" },
     },
   });
@@ -432,14 +432,50 @@ describe("skill sources", () => {
       path: root,
       skills: ["hidden-used-s"],
     });
-    const b = (
-      await t.db.select().from(schema.principals).where(eq(schema.principals.handle, "bea"))
-    )[0];
     const r = await tool("remove_skill_source", { id: added.json.id });
     expect(r.err).toBe(true);
     expect(r.text).toBe("Used by Bea's Chief of Staff.");
     expect(r.text).not.toContain("bea-hidden-chief");
     expect(r.text).not.toContain(await t.refOf("bea-hidden-chief"));
+  });
+
+  test("update_skill_source refuses an update that drops a skill a hidden Chief of Staff uses, naming it by label only", async () => {
+    const repo = path.join(ghTmp, "gh", "acme", "drop-repo.git");
+    const both = { "gh-drop-s/SKILL.md": md("gh-drop-s"), "gh-keep-s/SKILL.md": md("gh-keep-s") };
+    const { shas } = await makeFixtureRepo(repo, {
+      commits: [both, { "gh-keep-s/SKILL.md": md("gh-keep-s", "x: 1\n") }],
+      branches: { old: 0 },
+    });
+    const added = await tool("add_skill_source", {
+      kind: "github",
+      repo: "acme/drop-repo",
+      branch: "old",
+      skills: ["gh-drop-s", "gh-keep-s"],
+    });
+    expect(added.err, added.text).toBe(false);
+    await t.db
+      .update(schema.skillSources)
+      .set({ branch: "main" })
+      .where(eq(schema.skillSources.id, added.json.id));
+    const r = await tool("update_skill_source", { id: added.json.id });
+    expect(r.err).toBe(true);
+    expect(r.text).toBe("Update would remove skill gh-drop-s, used by Bea's Chief of Staff.");
+    expect(r.text).not.toContain("bea-hidden-chief");
+    expect(r.text).not.toContain(await t.refOf("bea-hidden-chief"));
+    const rest = await as("owner", "POST", `/api/library/sources/${added.json.id}/update`, {
+      commit: shas[1],
+    });
+    expect(rest.statusCode).toBe(409);
+    expect(r.text).toBe(rest.json().error.message);
+    // Nothing moved: the source is still on the first commit and still carries both skills.
+    expect((await listed()).map((x) => x.name)).toEqual(
+      expect.arrayContaining(["gh-drop-s", "gh-keep-s"]),
+    );
+    const [row] = await t.db
+      .select()
+      .from(schema.skillSources)
+      .where(eq(schema.skillSources.id, added.json.id));
+    expect(row?.commit).toBe(shas[0]);
   });
 });
 

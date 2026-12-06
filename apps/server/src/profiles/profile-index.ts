@@ -587,7 +587,7 @@ export class ProfileIndex {
       const ctx = await this.context("write");
       if (!(await isDir(dir))) throw notFound(name);
       const target = path.join(dir, file);
-      if (!actsAsHuman(actor)) await this.refuseLinks(dir, name, target, file);
+      if (actor.kind === "agent") await this.refuseLinks(dir, name, target, file);
       const current = await readOrNull(target);
       const currentHash = current ? fileHash(current) : null;
       if (currentHash !== baseHash)

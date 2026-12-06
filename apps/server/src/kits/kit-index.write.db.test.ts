@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
@@ -296,4 +296,26 @@ test("a write that leaves an existing issue in place is not refused for it", asy
   await h.idx.scan();
   await h.idx.writeFile("pre", "mcp.json", '{"mcpServers":{"x":{"command":"y"}}}\n', null, agent);
   expect(h.read("pre", "mcp.json")).toContain('"x"');
+});
+
+// Links are containment, so every agent is refused, a Chief of Staff acting as its human included.
+test.each([
+  ["regular agent", agent],
+  ["Chief of Staff", { ...agent, actsFor: "owner-id" }],
+] as const)("a write through a linked kit folder or file is refused: %s", async (_n, who) => {
+  const outside = path.join(h.home, "outside-kit");
+  mkdirSync(outside);
+  writeFileSync(path.join(outside, "kit.yaml"), "description: out\n");
+  symlinkSync(outside, h.dirOf("linkdir"));
+  await expect(
+    h.idx.writeFile("linkdir", "kit.yaml", "description: x\n", null, who),
+  ).rejects.toThrow(new OrgRefusedError("linkdir is a link; ask a human."));
+  h.write("linkfile");
+  const target = h.fileOf("linkfile", "kit.yaml");
+  rmSync(target);
+  symlinkSync(path.join(outside, "kit.yaml"), target);
+  await expect(
+    h.idx.writeFile("linkfile", "kit.yaml", "description: x\n", null, who),
+  ).rejects.toThrow(new OrgRefusedError("kit.yaml is a link; ask a human."));
+  expect(readFileSync(path.join(outside, "kit.yaml"), "utf8")).toBe("description: out\n");
 });

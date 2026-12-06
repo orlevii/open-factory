@@ -488,13 +488,13 @@ test("kits: a missing kit refuses an agent's write; adding a kit a local-runtime
   expect(h.read("kitted", "profile.yaml")).toContain("kits: [plain]");
 });
 
-// Writing through a link: a regular agent and a Chief of Staff of a disabled owner are refused; a Chief of Staff of an
-// enabled owner, acting as its human, is not (its write replaces the link; the target stays untouched).
+// Writing through a link is containment (it guards the host filesystem), so every agent is refused, a Chief of Staff
+// acting as its human included.
 test.each([
-  ["regular agent", "regular", false],
-  ["Chief of Staff of a disabled owner", "cosOfDisabledOwner", false],
-  ["Chief of Staff", "cos", true],
-] as const)("a write to a linked target file: %s", async (_n, who, allowed) => {
+  ["regular agent", "regular"],
+  ["Chief of Staff of a disabled owner", "cosOfDisabledOwner"],
+  ["Chief of Staff", "cos"],
+] as const)("a write to a linked target file is refused: %s", async (_n, who) => {
   const name = `linkfile-${who.toLowerCase()}`;
   h.write(name);
   const outside = path.join(h.home, `elsewhere-${who}.md`);
@@ -503,15 +503,9 @@ test.each([
   renameSync(target, `${target}.orig`);
   symlinkSync(outside, target);
   await idx.scan();
-  const write = idx.writeFile(name, "AGENTS.md", "# x\n", h.hashOf(name, "AGENTS.md"), actors[who]);
-  if (allowed) {
-    await write;
-    // The write replaces the link with a regular file; the link's target is never written through.
-    expect(lstatSync(target).isSymbolicLink()).toBe(false);
-    expect(h.read(name, "AGENTS.md")).toBe("# x\n");
-    expect(readFileSync(outside, "utf8")).toBe("# e\n");
-  } else {
-    await expect(write).rejects.toThrow(new OrgRefusedError("AGENTS.md is a link; ask a human."));
-    expect(readFileSync(outside, "utf8")).toBe("# e\n");
-  }
+  await expect(
+    idx.writeFile(name, "AGENTS.md", "# x\n", h.hashOf(name, "AGENTS.md"), actors[who]),
+  ).rejects.toThrow(new OrgRefusedError("AGENTS.md is a link; ask a human."));
+  expect(lstatSync(target).isSymbolicLink()).toBe(true);
+  expect(readFileSync(outside, "utf8")).toBe("# e\n");
 });

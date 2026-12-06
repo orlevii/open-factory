@@ -567,12 +567,12 @@ export class KitIndex {
   ): Promise<{ hashes: Partial<Record<KitFile, string>>; issues: ProfileIssue[] }> {
     const own = await lstat(dir).catch(() => undefined);
     if (!own) throw notFound(name);
-    if (!actsAsHuman(actor) && own.isSymbolicLink())
+    if (actor.kind === "agent" && own.isSymbolicLink())
       throw new OrgRefusedError(`${name} is a link; ask a human.`);
     for (const [file, { baseHash }] of entries) {
       const target = path.join(dir, file);
       const cur = await lstat(target).catch(() => undefined);
-      if (!actsAsHuman(actor) && cur && !cur.isFile())
+      if (actor.kind === "agent" && cur && !cur.isFile())
         throw new OrgRefusedError(`${file} is a link; ask a human.`);
       const current = cur?.isFile() ? await readNoFollow(target) : null;
       const currentHash = current ? fileHash(current) : null;

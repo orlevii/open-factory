@@ -1,12 +1,13 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import type { Actor, ConfigureAgentBody } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
+import { agentActor } from "../principals/agent-actor.ts";
 import { agentRecords } from "../principals/principal-store.ts";
-import { testRef } from "../test/principals.ts";
+import { seedTestUser, testRef } from "../test/principals.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
 import { ConfigResolver } from "./config-resolver.ts";
 import { ConfigService } from "./config-service.ts";
@@ -125,6 +126,13 @@ beforeAll(async () => {
   await create("boss");
   await create("rep", "boss");
   await create("taken");
+  // A Chief of Staff of the enabled owner "or", and one whose owner "gone" is disabled.
+  await create("cos");
+  await create("cos-gone");
+  await seedTestUser(h.db, "gone");
+  await h.sql`update agents set chief_of_staff = true where id = (select id from principals where handle = 'cos')`;
+  await h.sql`update agents set chief_of_staff = true, reports_to = (select id from principals where handle = 'gone') where id = (select id from principals where handle = 'cos-gone')`;
+  await h.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'gone')`;
 });
 afterAll(async () => {
   await drainAppends();
@@ -408,4 +416,80 @@ test("a files-only configure carries no identity", async () => {
   });
   expect(r.saved).toEqual({ identity: false, files: true });
   expect(r.identity).toBeUndefined();
+});
+
+// The rules only a human may pass, read per call: a regular agent is refused, a Chief of Staff of an enabled owner
+// passes like its human, and one whose owner is disabled is refused like a regular agent.
+const actors = [
+  ["regular agent refused", "dev", false],
+  ["Chief of Staff allowed", "cos", true],
+  ["Chief of Staff of a disabled owner refused", "cos-gone", false],
+] as const;
+const actorOf = async (handle: string) => agentActor(h.db, (await rowOf(handle)).id);
+const targetFor = async (who: string, rule: string) => {
+  const handle = `t-${rule}-${who}`;
+  await create(handle);
+  return handle;
+};
+
+test.each(actors)("switch the runtime to local: %s", async (_n, who, allowed) => {
+  const target = await targetFor(who, "runtime");
+  const before = await yamlOf(target);
+  const call = configure(
+    target,
+    {
+      files: {
+        "agent.yaml": {
+          content: before.replace("runtime: docker", "runtime: local"),
+          baseHash: await yamlHash(target),
+        },
+      },
+    },
+    await actorOf(who),
+  );
+  if (allowed) {
+    await call;
+    expect(await yamlOf(target)).toContain("runtime: local");
+  } else {
+    expect(await refusal(call)).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(await yamlOf(target)).toBe(before);
+  }
+});
+
+test.each(actors)("remove a deny rule: %s", async (_n, who, allowed) => {
+  const target = await targetFor(who, "deny");
+  const file = path.join(h.configDir(await refOf(target)), "settings.json");
+  writeFileSync(file, JSON.stringify({ permissions: { deny: ["Bash(rm:*)"] } }));
+  const hash = (await h.configs.read(await refOf(target)))["settings.json"].hash;
+  const call = configure(
+    target,
+    { files: { "settings.json": { content: "{}", baseHash: hash } } },
+    await actorOf(who),
+  );
+  if (allowed) {
+    await call;
+    expect(readFileSync(file, "utf8")).toBe("{}");
+  } else {
+    expect(await refusal(call)).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(readFileSync(file, "utf8")).toContain("Bash(rm:*)");
+  }
+});
+
+test.each(actors)("repair a file that doesn't parse: %s", async (_n, who, allowed) => {
+  const target = await targetFor(who, "broken");
+  const file = path.join(h.configDir(await refOf(target)), "mcp.json");
+  writeFileSync(file, "{ broken");
+  const hash = (await h.configs.read(await refOf(target)))["mcp.json"].hash;
+  const call = configure(
+    target,
+    { files: { "mcp.json": { content: '{ "mcpServers": {} }\n', baseHash: hash } } },
+    await actorOf(who),
+  );
+  if (allowed) {
+    await call;
+    expect(readFileSync(file, "utf8")).toContain("mcpServers");
+  } else {
+    expect(await refusal(call)).toMatchObject({ status: 409, code: "config_needs_human" });
+    expect(readFileSync(file, "utf8")).toBe("{ broken");
+  }
 });

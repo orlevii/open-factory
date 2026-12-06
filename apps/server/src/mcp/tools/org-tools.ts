@@ -45,7 +45,6 @@ import { toolErrorOf } from "./org-errors.ts";
 
 export type OrgToolDeps = {
   loadAgent(id: string): Promise<AgentRecord | undefined>;
-  /** The caller's principal ref: the agent actor is named by its mention in stored text. */
   /** The caller as an actor, read fresh (`agentActor`). */
   agentActor(id: string): Promise<AgentActor>;
   /** Mentions for the handles a result names and a renderer for the stored text it returns (spec §4.4). */

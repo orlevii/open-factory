@@ -26,6 +26,7 @@ type Over = Partial<AgentPolicyInput>;
 
 const issues = (after: ConfigDoc, over: Over = {}, before: ConfigDoc = base) =>
   agentPolicyIssues({
+    actsAsHuman: false,
     target: "profile",
     harness: "claude",
     before,
@@ -337,6 +338,7 @@ describe("agent target (agent.yaml)", () => {
     const after = structuredClone(agentBase);
     edit(after);
     return agentPolicyIssues({
+      actsAsHuman: false,
       target: "agent",
       harness: "claude",
       before: agentBase,
@@ -469,5 +471,53 @@ describe("a Codex profile's policy issues name its real file", () => {
     const got = issues(codexDoc([]), { harness: "codex" }, codexDoc([["rm", "-rf"]]));
     expect(got.length).toBeGreaterThan(0);
     expect(got.every((i) => i.file === "codex.toml")).toBe(true);
+  });
+});
+
+describe("an agent acting for a human", () => {
+  const withEnv = (name: string): ConfigDoc => {
+    const d = clone(base);
+    d.yaml.env = { [name]: "x" };
+    d.yaml.secrets = { [name]: "KEY" };
+    return d;
+  };
+  const rules: [string, ConfigDoc, string][] = [
+    [
+      "browser",
+      edited((d) => (d.yaml.browser = { enabled: true })),
+      "The Browser setting is for humans.",
+    ],
+    [
+      "a frozen permission mode",
+      edited((d) => (d.yaml.permission_mode = "bypass")),
+      "permission_mode",
+    ],
+    [
+      "a frozen runtime",
+      edited((d) => (d.yaml.runtime = "local")),
+      "runtime can only be changed by a human.",
+    ],
+    ["a tier-2 secret name", withEnv("HTTPS_PROXY"), "can only be set by a human."],
+  ];
+  test.each(rules)("%s: a regular agent is refused, a Chief of Staff is not", (_n, after, text) => {
+    const refused = agentPolicyIssues({
+      actsAsHuman: false,
+      target: "profile",
+      harness: "claude",
+      before: base,
+      after,
+      frozen,
+    });
+    expect(refused.map((i) => i.message).join("\n")).toContain(text);
+    expect(
+      agentPolicyIssues({
+        actsAsHuman: true,
+        target: "profile",
+        harness: "claude",
+        before: base,
+        after,
+        frozen,
+      }),
+    ).toEqual([]);
   });
 });

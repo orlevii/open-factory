@@ -5,6 +5,7 @@ import { type Actor, kitLocalRefusal, LOCAL_RUNTIME_REFUSAL } from "@open-factor
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { parse } from "yaml";
+import { agentActor } from "../principals/agent-actor.ts";
 import { agentRecords } from "../principals/principal-store.ts";
 import { seedTestUser, testRef } from "../test/principals.ts";
 import { OrgRefusedError } from "./errors.ts";
@@ -51,6 +52,13 @@ beforeAll(async () => {
   await h.svc.create(body("target"), human);
   await h.svc.create(body("loc", "localtpl"), human);
   hr = await asAgent("hr-bot");
+  // A Chief of Staff of the enabled owner "or", and one whose owner "gone" is disabled.
+  await h.svc.create(body("cos-bot"), human);
+  await h.svc.create(body("cos-gone"), human);
+  await seedTestUser(h.db, "gone");
+  await h.sql`update agents set chief_of_staff = true where id = (select id from principals where handle = 'cos-bot')`;
+  await h.sql`update agents set chief_of_staff = true, reports_to = (select id from principals where handle = 'gone') where id = (select id from principals where handle = 'cos-gone')`;
+  await h.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'gone')`;
 });
 afterAll(() => h.close());
 beforeEach(() => {
@@ -176,6 +184,49 @@ test("an agent creates from a profile the policy wouldn't let it write: the prof
   await h.profiles.scan();
   await h.svc.create(body("rich-1", "rich"), hr);
   expect(await rowOf("rich-1")).toBeDefined();
+});
+
+// The rules only a human may pass: a regular agent is refused with today's sentence, a Chief of Staff acting for an
+// enabled owner passes, and one whose owner is disabled falls back to a regular agent (read fresh, per call).
+const actors = [
+  ["regular agent refused", "hr-bot", false],
+  ["Chief of Staff allowed", "cos-bot", true],
+  ["Chief of Staff of a disabled owner refused", "cos-gone", false],
+] as const;
+const actorFor = async (handle: string) => agentActor(h.db, (await rowOf(handle))?.id as string);
+
+test.each(actors)("create a local-runtime agent: %s", async (_n, who, allowed) => {
+  const actor = await actorFor(who);
+  const handle = `mk-${who}`;
+  if (allowed) {
+    expect(await h.svc.create(body(handle, "localtpl"), actor)).toMatchObject({ runtime: "local" });
+    expect(await h.svc.create({ ...body(`${handle}-2`), runtime: "local" }, actor)).toMatchObject({
+      runtime: "local",
+    });
+  } else {
+    await expect(h.svc.create(body(handle, "localtpl"), actor)).rejects.toThrow(
+      new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
+    );
+    await expect(h.svc.create({ ...body(`${handle}-2`), runtime: "local" }, actor)).rejects.toThrow(
+      new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
+    );
+    expect(await rowOf(handle)).toBeUndefined();
+    expect(await rowOf(`${handle}-2`)).toBeUndefined();
+  }
+});
+
+test.each(actors)("unarchive a local-runtime agent: %s", async (_n, who, allowed) => {
+  const actor = await actorFor(who);
+  const ref = await refOf("loc");
+  await h.svc.archive(ref, human);
+  if (allowed) expect(await h.svc.unarchive(ref, actor)).toMatchObject({ archivedAt: null });
+  else {
+    await expect(h.svc.unarchive(ref, actor)).rejects.toThrow(
+      new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
+    );
+    expect((await rowOf("loc"))?.archivedAt).not.toBeNull();
+    await h.svc.unarchive(ref, human);
+  }
 });
 
 test("an agent can't edit, archive or unarchive a local agent", async () => {

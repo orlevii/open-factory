@@ -3,6 +3,7 @@ import { lstat, open, readdir } from "node:fs/promises";
 import path from "node:path";
 import {
   type Actor,
+  actsAsHuman,
   agentPolicyIssues,
   type ConfigDoc,
   HOST_SKILL_PATTERN,
@@ -254,13 +255,14 @@ export async function validateKit(i: KitValidation): Promise<{
   }
 
   // 6. An agent actor: the I7 policy (rule 1 over the kit keys, env tier 2, the factory server) and the local rule.
-  if (i.actor?.kind === "agent") {
+  if (i.actor && !actsAsHuman(i.actor)) {
     const doc = (d: KitDoc | null): ConfigDoc => ({
       yaml: d?.yaml ?? {},
       settings: {},
       mcp: d?.mcp ?? { mcpServers: {} },
     });
     for (const p of agentPolicyIssues({
+      actsAsHuman: actsAsHuman(i.actor),
       target: "kit",
       harness: null,
       before: doc(i.before),

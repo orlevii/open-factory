@@ -1,5 +1,6 @@
 import {
   type Actor,
+  actsAsHuman,
   agentPolicyIssues,
   agentYamlSchema,
   CONFIG_LIMITS,
@@ -290,7 +291,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
       : runtimeOf(i.before);
   const afterRuntime = runtimeOf(i.after);
   const runtimeKnown = i.target === "agent" && beforeRuntime !== undefined;
-  if (runtimeKnown && i.actor.kind === "agent") {
+  if (runtimeKnown && !actsAsHuman(i.actor)) {
     const r = runtimeChangeIssue(
       { ...emptyDoc(), yaml: { runtime: beforeRuntime } },
       { ...emptyDoc(), yaml: { runtime: afterRuntime } },
@@ -304,7 +305,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   // path, which exempts a profile that itself names local).
   const existing = i.target === "agent" && (i.beforeRuntime !== undefined || i.before !== null);
   if (
-    i.actor.kind === "human" &&
+    actsAsHuman(i.actor) &&
     existing &&
     afterRuntime === "local" &&
     beforeRuntime !== "local" &&
@@ -312,7 +313,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   )
     issue(yamlFile, FIELD_MSG.localDisabled, "runtime");
   // A human's local Codex create or switch needs the acknowledgement (spec §13.1). Off on this factory is refused above.
-  else if (i.actor.kind === "human") {
+  else if (actsAsHuman(i.actor)) {
     const risk = localRiskIssue({
       file: yamlFile,
       harness: harnessIdOf(i.after),
@@ -325,10 +326,11 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   }
 
   // 6. An agent actor: the I7 policy over before and after, kept whole, and the local-runtime rule.
-  if (i.actor.kind === "agent") {
+  if (!actsAsHuman(i.actor)) {
     const was = i.before?.yaml ?? {};
     out.push(
       ...agentPolicyIssues({
+        actsAsHuman: actsAsHuman(i.actor),
         target: i.target,
         // From the schema's own output (step 1 passed), so the harness is always a known one: ADD_ONLY and the mode
         // check can never be skipped for want of a readable `harness`.

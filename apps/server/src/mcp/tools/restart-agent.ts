@@ -1,5 +1,6 @@
 import type { Db } from "@open-factory/db";
-import { restartAgentToolSchema } from "@open-factory/shared";
+import type { Actor } from "@open-factory/shared";
+import { actsAsHuman, restartAgentToolSchema } from "@open-factory/shared";
 import { unknownRefError } from "@open-factory/shared/mentions";
 import type { ConfigResolver } from "../../agents/config-resolver.ts";
 import {
@@ -25,8 +26,8 @@ import {
 type RestartAgentDeps = {
   /** The persistent agent holding the token, as the registration built it. */
   caller: AgentRecord;
-  /** The caller read at call time: `manage_org` is decided from the fresh row (I7 §5.2). */
-  loadAgent(id: string): Promise<AgentRecord | undefined>;
+  /** The caller as an actor, read at call time: whether it acts for its owner is decided from the fresh rows. */
+  agentActor(id: string): Promise<Actor>;
   /** The target's row by name, read fresh (a runtime's row can be stale). */
   store: Pick<EventStore, "agentByArg" | "principalMention" | "agentMention">;
   runtimes: AgentRuntimes;
@@ -40,7 +41,7 @@ type RestartAgentDeps = {
 
 /**
  * `restart_agent(target, note?, force?)` (I7 §9.1, §9.3), registered for PERSISTENT agents only. A direct report is
- * always reachable; with `manage_org`, any live agent. The call returns once `restartNow` has decided; the note goes
+ * always reachable; for an agent acting for its owner (a Chief of Staff), any live agent. The call returns once `restartNow` has decided; the note goes
  * after it, as an ordinary message from the caller, so the target reads the restart notice first.
  */
 export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
@@ -56,21 +57,21 @@ export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
         async (args: { target: string; note?: string; force?: boolean }, tctx: ToolContext) => {
           if (callerOf(tctx) !== d.caller.id)
             throw new Error("restart_agent was built for another caller");
-          const manageOrg = (await d.loadAgent(d.caller.id))?.manageOrg === true;
+          const anyAgent = actsAsHuman(await d.agentActor(d.caller.id));
           const found = await d.store.agentByArg(args.target);
           if (found.kind === "unknown_ref") return toolError(unknownRefError(found.ref));
           const row = found.kind === "agent" ? found.row : undefined;
           const label = `@${found.kind === "agent" ? found.handle : found.name}`;
           if (!row) {
             return toolError(
-              manageOrg ? `No agent named ${label}.` : `${label} isn't one of your direct reports.`,
+              anyAgent ? `No agent named ${label}.` : `${label} isn't one of your direct reports.`,
             );
           }
           if (row.id === d.caller.id)
             return toolError(
               "Your config changes apply when you're idle; you can't restart yourself.",
             );
-          if (row.reportsTo !== d.caller.id && !manageOrg)
+          if (row.reportsTo !== d.caller.id && !anyAgent)
             return toolError(`${label} isn't one of your direct reports.`);
           if (row.archivedAt) return toolError(`${label} is archived and can't receive messages.`);
           if (row.terminatedAt)

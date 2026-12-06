@@ -88,7 +88,7 @@ test("a direct report, spawned ones included, is restarted; a hibernated one rep
   });
 });
 
-test("a non-report is refused without manage_org, and is not restarted", async () => {
+test("a non-report is refused, and is not restarted", async () => {
   expect(await call("lead", { target: "qa" })).toMatchObject({
     err: true,
     text: "@qa isn't one of your direct reports.",
@@ -99,16 +99,30 @@ test("a non-report is refused without manage_org, and is not restarted", async (
   });
 });
 
-test("with manage_org, any live agent is accepted", async () => {
-  await h.sql`update agents set manage_org = true where id = (select id from principals where handle = 'lead')`;
-  expect(await call("lead", { target: "qa" })).toMatchObject({
-    err: false,
-    json: { target: expect.stringMatching(/^<@[0-9a-z]{8}\|qa>$/), status: "not_running" },
-  });
+/** Makes `lead` the Chief of Staff of the signed-in human, who may be disabled. */
+async function leadIsChiefOfStaff(ownerDisabled = false) {
+  await h.sql`update agents set chief_of_staff = true, reports_to = (select id from principals where handle = 'or') where id = (select id from principals where handle = 'lead')`;
+  if (ownerDisabled)
+    await h.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'or')`;
+}
+
+test.each([
+  ["a regular agent is refused a non-report", "regular", false],
+  ["a Chief of Staff of an enabled owner reaches any live agent", "cos", true],
+  ["a Chief of Staff of a disabled owner is refused like a regular agent", "disabled", false],
+] as const)("restart a non-report: %s", async (_name, kind, allowed) => {
+  if (kind !== "regular") await leadIsChiefOfStaff(kind === "disabled");
+  const r = await call("lead", { target: "qa" });
+  if (allowed)
+    expect(r).toMatchObject({
+      err: false,
+      json: { target: expect.stringMatching(/^<@[0-9a-z]{8}\|qa>$/), status: "not_running" },
+    });
+  else expect(r).toMatchObject({ err: true, text: "@qa isn't one of your direct reports." });
 });
 
-test("the caller can't restart itself, even with manage_org", async () => {
-  await h.sql`update agents set manage_org = true where id = (select id from principals where handle = 'lead')`;
+test("the caller can't restart itself, even as a Chief of Staff", async () => {
+  await leadIsChiefOfStaff();
   expect(await call("lead", { target: "@lead" })).toMatchObject({
     err: true,
     text: "Your config changes apply when you're idle; you can't restart yourself.",

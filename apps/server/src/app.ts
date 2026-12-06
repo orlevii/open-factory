@@ -1026,7 +1026,7 @@ async function listenForAgents(
           ? [
               restartAgentTool({
                 caller,
-                loadAgent: (id) => d.store.agentById(id),
+                agentActor: (id) => agentActor(d.db, id),
                 store: d.store,
                 runtimes: d.runtimes,
                 resolver: d.resolver,

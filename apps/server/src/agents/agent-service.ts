@@ -6,6 +6,7 @@ import {
   type AgentYaml,
   actorBy,
   actorMention,
+  actsAsHuman,
   agentPolicyIssues,
   type ConfigSnapshot,
   type CreateAgentBody,
@@ -620,7 +621,7 @@ export class AgentService {
     touched: Parameters<typeof touchesLocalRuntime>[0],
     harness?: HarnessId,
   ) {
-    if (actor.kind === "agent" && touchesLocalRuntime(touched))
+    if (!actsAsHuman(actor) && touchesLocalRuntime(touched))
       throw new OrgRefusedError(
         // A harness with a `localRisk` has its own sentence (spec §13.1); other writes keep today's.
         touched.maySpawnRuntimes?.includes("local") &&
@@ -633,7 +634,7 @@ export class AgentService {
 
   /** Rule 8 for an existing agent: its runtime from agent.yaml; one that can't be read counts as local (fail closed). */
   private async assertAgentNotLocal(actor: Actor, ref: string) {
-    if (actor.kind !== "agent") return;
+    if (actsAsHuman(actor)) return;
     this.assertNotLocal(
       actor,
       { agentRuntime: (await this.storedRuntimeOf(ref)) ?? "local" },
@@ -664,7 +665,7 @@ export class AgentService {
       throw new FieldError("handle", handleOk.error.issues[0]?.message ?? FIELD_MSG.handleInvalid);
     if (b.manageOrg !== undefined && actor.kind === "agent")
       throw new OrgRefusedError("Only a human can grant manage_org.");
-    if (actor.kind === "agent")
+    if (!actsAsHuman(actor))
       await this.assertCreateNotLocal(
         b,
         actor,
@@ -706,7 +707,7 @@ export class AgentService {
     const runtime = b.runtime ?? profileRuntime;
     if (runtime === "local" && b.image) throw new FieldError("image", "Only Docker uses an image.");
     // Re-check under the lock against the profile as just parsed: the index may have moved since the pre-check.
-    if (actor.kind === "agent")
+    if (!actsAsHuman(actor))
       await this.assertCreateNotLocal(b, actor, runtime, profile?.config.harness ?? b.harness);
     // Judged on the runtime written, however it resolved. A profile that itself names local is exempt from the gate
     // (it warns instead) unless the body picked local; bypass needs Docker always.
@@ -776,7 +777,7 @@ export class AgentService {
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
       acknowledgedRisk: b.acknowledgedRisk,
     });
-    if (actor.kind === "agent") {
+    if (!actsAsHuman(actor)) {
       // The agent is judged on what it changed from the profile's copy (the human-written baseline): its own
       // projects, credential and may_spawn are on its allowlist. The runtime is its pick at creation (spec §10.1;
       // local was already refused by assertCreateNotLocal), so the baseline carries the resolved runtime.
@@ -790,6 +791,7 @@ export class AgentService {
       const was = baseline.doc.yaml;
       issues.push(
         ...agentPolicyIssues({
+          actsAsHuman: actsAsHuman(actor),
           target: "agent",
           harness,
           before: baseline.doc,
@@ -1125,7 +1127,7 @@ export class AgentService {
   async unarchive(ref: string, actor: Actor): Promise<AgentSummary> {
     const { db, runtimes } = this.d;
     const row = await this.rowByRef(ref);
-    if (actor.kind === "agent" && row.manageOrg)
+    if (!actsAsHuman(actor) && row.manageOrg)
       throw new OrgRefusedError(
         `Only a human can unarchive @${await this.handleOfId(row.id)}: it can manage the org.`,
       );
@@ -1146,7 +1148,7 @@ export class AgentService {
         .for("no key update");
       if (!locked?.archivedAt) return false;
       // A human may have granted manage_org since the read above.
-      if (actor.kind === "agent" && locked.manageOrg)
+      if (!actsAsHuman(actor) && locked.manageOrg)
         throw new OrgRefusedError(
           `Only a human can unarchive @${await this.handleOfId(row.id)}: it can manage the org.`,
         );

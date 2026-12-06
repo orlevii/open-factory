@@ -5,6 +5,7 @@ import path from "node:path";
 import { type Db, type KitRow, schema } from "@open-factory/db";
 import {
   type Actor,
+  actsAsHuman,
   DEFAULT_KIT_DESCRIPTION,
   isReservedKitName,
   KIT_FILES,
@@ -366,7 +367,7 @@ export class KitIndex {
   }
 
   private async refuseLocal(name: string, actor: Actor) {
-    if (actor.kind === "agent" && (await this.carriedLocally(name)))
+    if (!actsAsHuman(actor) && (await this.carriedLocally(name)))
       throw new OrgRefusedError(kitLocalRefusal(name));
   }
 
@@ -566,12 +567,12 @@ export class KitIndex {
   ): Promise<{ hashes: Partial<Record<KitFile, string>>; issues: ProfileIssue[] }> {
     const own = await lstat(dir).catch(() => undefined);
     if (!own) throw notFound(name);
-    if (actor.kind === "agent" && own.isSymbolicLink())
+    if (!actsAsHuman(actor) && own.isSymbolicLink())
       throw new OrgRefusedError(`${name} is a link; ask a human.`);
     for (const [file, { baseHash }] of entries) {
       const target = path.join(dir, file);
       const cur = await lstat(target).catch(() => undefined);
-      if (actor.kind === "agent" && cur && !cur.isFile())
+      if (!actsAsHuman(actor) && cur && !cur.isFile())
         throw new OrgRefusedError(`${file} is a link; ask a human.`);
       const current = cur?.isFile() ? await readNoFollow(target) : null;
       const currentHash = current ? fileHash(current) : null;

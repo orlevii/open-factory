@@ -4,6 +4,7 @@ import {
   type Actor,
   type AgentConfigFile,
   type AgentConfigResponse,
+  actsAsHuman,
   BROWSER_PROXY_MSG,
   browserUnsupportedMessage,
   type CapabilityView,
@@ -530,7 +531,7 @@ export class ConfigService {
     const before = this.d.store.parse(current);
     // The agent policy diffs against what is there now: with files that don't parse, a removed deny rule or hook
     // would be invisible, so only a human repairs them.
-    if (actor.kind === "agent" && "issues" in before)
+    if (!actsAsHuman(actor) && "issues" in before)
       throw new ApiError(
         409,
         "config_needs_human",
@@ -554,14 +555,13 @@ export class ConfigService {
     const had = new Set(strs(beforeDoc?.yaml.may_spawn));
     const added = strs(after.doc.yaml.may_spawn).filter((n) => !had.has(n));
     const local =
-      actor.kind === "agent" &&
+      !actsAsHuman(actor) &&
       touchesLocalRuntime({ maySpawnRuntimes: await this.d.policy.profileRuntimes(added) });
     // Nor a kit a local-runtime agent or profile carries (Or §18a item 3); kits already listed don't count.
     const hadKits = new Set(strs(beforeDoc?.yaml.kits));
-    const localKits =
-      actor.kind === "agent"
-        ? await this.d.kits.locallyCarried(strs(after.doc.yaml.kits).filter((k) => !hadKits.has(k)))
-        : new Set<string>();
+    const localKits = !actsAsHuman(actor)
+      ? await this.d.kits.locallyCarried(strs(after.doc.yaml.kits).filter((k) => !hadKits.has(k)))
+      : new Set<string>();
     const persona = changes["AGENTS.md"]?.content;
     const efforts = await effortLookupFor(this.d.harnesses, after.doc);
     const issues = validateConfigWrite({

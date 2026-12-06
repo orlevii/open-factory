@@ -15,6 +15,7 @@ import {
 import { unknownRefError } from "@open-factory/shared/mentions";
 import { and, eq, or } from "drizzle-orm";
 import type { EventStore, Exec } from "../agents/event-store.ts";
+import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { withDeadlockRetry } from "../db-errors.ts";
 import { resolveArg } from "../principals/principal-args.ts";
 import { resolveField } from "../principals/principal-text.ts";
@@ -101,8 +102,22 @@ export class ScheduleService {
       onChanged: () => void;
       /** The target's runtime status, read outside any transaction (for the `pending_errored` state). */
       statusOf?: (agent: { id: string; status: string }) => string | undefined;
+      /** Records a schedule write once it has committed (spec §6.2). */
+      actions?: OrgActionsPort;
     },
   ) {}
+
+  /** Spec §6.2: an actor's schedule write, after the commit (`OrgActions.emit` never throws). */
+  private async emit(
+    actor: Actor,
+    verb: Extract<
+      OrgAction["verb"],
+      "schedule_created" | "schedule_updated" | "schedule_cancelled"
+    >,
+    key: string,
+  ): Promise<void> {
+    await this.d.actions?.emit(actor, { verb, subjectKind: "schedule", subject: key });
+  }
 
   /**
    * Creates a schedule. Agents are bound by the limits of spec §6.2; humans are not. Input checks come first (no
@@ -175,8 +190,10 @@ export class ScheduleService {
       scheduleConflict,
     );
     this.d.onChanged();
+    const item = this.toItem(out.rec);
+    await this.emit(actor, "schedule_created", item.key);
     return {
-      item: this.toItem(out.rec),
+      item,
       ...this.noteFor(actor, out.target, out.rec),
       ...(warnings.length ? { warnings } : {}),
     };
@@ -522,7 +539,9 @@ export class ScheduleService {
       scheduleConflict,
     );
     this.d.onChanged();
-    return this.toItem(rec);
+    const item = this.toItem(rec);
+    await this.emit(actor, "schedule_updated", item.key);
+    return item;
   }
 
   async pause(actor: Actor, key: string): Promise<ScheduleItem> {
@@ -564,11 +583,13 @@ export class ScheduleService {
 
   /** Soft delete (Q17): `deleted_at` set, `next_run_at` null. Agents reach it through `cancelForAgent`. */
   async remove(actor: Actor, key: string): Promise<ScheduleItem> {
-    return this.mutate(actor, key, (_row, now) => ({
+    const item = await this.mutate(actor, key, (_row, now) => ({
       deletedAt: now,
       nextRunAt: null,
       updatedAt: now,
     }));
+    await this.emit(actor, "schedule_cancelled", item.key);
+    return item;
   }
 
   /** Undo of a delete: humans only; refused when the target ended (R2); recomputes from now. */
@@ -643,6 +664,7 @@ export class ScheduleService {
         );
       return { deletedAt: now, nextRunAt: null, updatedAt: now };
     });
+    await this.emit({ kind: "agent", id: agentId }, "schedule_cancelled", id);
     return { id, status: "cancelled" };
   }
 

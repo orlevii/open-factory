@@ -1,0 +1,284 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { schema } from "@open-factory/db";
+import { createFakeClaude } from "@open-factory/harness/testing";
+import type { ChatAction } from "@open-factory/shared";
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { callTool } from "../mcp/testing/mcp-client.ts";
+import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
+
+/**
+ * Spec §6: a Chief of Staff's org writes are stored as `chat_action` rows from it to its owner, recorded once at the
+ * service boundary (success) or where a refusal becomes a tool error (failure). Nobody else's writes store rows.
+ */
+type T = Awaited<ReturnType<typeof makeTestApp>>;
+let t: T;
+let url: string;
+let ownerId: string;
+let ownerCookie: string;
+let chiefId: string;
+const tok: Record<string, string> = {};
+
+const call = async (who: string, name: string, args: object) => {
+  const r = await callTool(url, tok[who] as string, name, args);
+  const text = r.content[0]?.text ?? "";
+  return { err: r.isError === true, text, json: r.isError ? undefined : JSON.parse(text) };
+};
+/** Every chat_action row, oldest first. */
+const actionRows = () =>
+  t.db
+    .select()
+    .from(schema.messages)
+    .where(and(eq(schema.messages.kind, "system"), eq(schema.messages.notice, "chat_action")))
+    .orderBy(schema.messages.createdAt, schema.messages.id);
+/** The rows added while `fn` runs. */
+const added = async (fn: () => Promise<unknown>) => {
+  const before = new Set((await actionRows()).map((r) => r.id));
+  await fn();
+  return (await actionRows()).filter((r) => !before.has(r.id));
+};
+const openTurn = async (agentId: string) => {
+  const id = randomUUID();
+  await t.db.insert(schema.turns).values({ id, agentId, startedAt: new Date() });
+  return id;
+};
+const endTurn = (id: string) =>
+  t.db.update(schema.turns).set({ endedAt: new Date() }).where(eq(schema.turns.id, id));
+const createArgs = (handle: string) => ({ harness: "claude", handle, credential: "work" });
+
+beforeAll(async () => {
+  t = await makeTestApp({
+    env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
+  });
+  url = `http://127.0.0.1:${t.app.agentListener.port}`;
+  const o = await t.signUpUser({ handle: "or", name: "Or Levi" });
+  ownerId = o.user.id;
+  ownerCookie = o.cookie;
+  const credId = randomUUID();
+  await t.db.insert(schema.credentials).values({
+    id: credId,
+    name: "work",
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: t.app.vault.seal("sk-ant-oat01-actions", `credentials:${credId}`),
+  });
+  const chief = await t.seedAgent({ handle: "or-chief-of-staff", reportsTo: ownerId });
+  chiefId = chief.id;
+  await t.db.update(schema.agents).set({ chiefOfStaff: true }).where(eq(schema.agents.id, chiefId));
+  tok.chief = t.app.agentTokens.mint(chiefId).token;
+  const plain = await t.seedAgent({ handle: "plain-dev", reportsTo: ownerId });
+  tok.plain = t.app.agentTokens.mint(plain.id).token;
+  await t.seedAgent({ handle: "to-archive", reportsTo: ownerId });
+  const spareId = randomUUID();
+  await t.db.insert(schema.credentials).values({
+    id: spareId,
+    name: "spare",
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: t.app.vault.seal("sk-ant-oat01-spare", `credentials:${spareId}`),
+  });
+  const secretId = randomUUID();
+  await t.db.insert(schema.secrets).values({
+    id: secretId,
+    key: "gh-token",
+    displayName: "Old label",
+    valueEnc: t.app.vault.seal("ghp-secret-value", `secrets:${secretId}`),
+  });
+});
+afterAll(async () => t.close());
+
+test("a Chief of Staff's create_agent stores one chat_action row with the turn id", async () => {
+  const turnId = await openTurn(chiefId);
+  const rows = await added(async () => {
+    expect((await call("chief", "create_agent", createArgs("made-by-chief"))).err).toBe(false);
+  });
+  await endTurn(turnId);
+  expect(rows).toHaveLength(1);
+  const [row] = rows;
+  expect(row).toMatchObject({
+    kind: "system",
+    notice: "chat_action",
+    fromId: chiefId,
+    toId: ownerId,
+    state: "delivered",
+  });
+  expect(row?.action).toEqual({
+    verb: "agent_created",
+    subjectKind: "agent",
+    subject: await t.refOf("made-by-chief"),
+    effect: null,
+    failed: false,
+    reason: null,
+    turnId,
+  } satisfies ChatAction);
+});
+
+test("a refused create stores a failed row with the refusal sentence", async () => {
+  const turnId = await openTurn(chiefId);
+  let text = "";
+  const rows = await added(async () => {
+    // The handle is the Chief of Staff's own: a field refusal.
+    const r = await call("chief", "create_agent", createArgs("plain-dev"));
+    expect(r.err).toBe(true);
+    text = r.text;
+  });
+  await endTurn(turnId);
+  expect(text).toBe("handle: Handle taken.");
+  expect(rows.map((r) => r.action)).toEqual([
+    {
+      verb: "agent_created",
+      subjectKind: "agent",
+      subject: "plain-dev",
+      effect: null,
+      failed: true,
+      reason: "Handle taken.",
+      turnId,
+    },
+  ]);
+});
+
+test("a Chief of Staff's create_task and update_task status store task_created and task_status", async () => {
+  let key = "";
+  const created = await added(async () => {
+    const r = await call("chief", "create_task", { title: "Ship it" });
+    expect(r.err).toBe(false);
+    key = r.json.key;
+  });
+  const moved = await added(async () => {
+    expect((await call("chief", "update_task", { id: key, status: "in_progress" })).err).toBe(
+      false,
+    );
+  });
+  expect(created.map((r) => r.action)).toMatchObject([
+    { verb: "task_created", subjectKind: "task", subject: key, failed: false },
+  ]);
+  expect(moved.map((r) => r.action)).toMatchObject([
+    { verb: "task_status", subjectKind: "task", subject: key, failed: false },
+  ]);
+});
+
+test.each([
+  [
+    "update_agent",
+    { target: "plain-dev", display_name: "Plain" },
+    "agent_updated",
+    "agent",
+    "@plain-dev",
+  ],
+  ["archive_agent", { target: "to-archive" }, "agent_archived", "agent", "@to-archive"],
+  [
+    "create_profile",
+    { name: "scaffold", description: "d", harness: "claude" },
+    "profile_created",
+    "profile",
+    "scaffold",
+  ],
+  ["create_kit", { name: "tools" }, "kit_created", "kit", "tools"],
+  ["create_project", { name: "site", host_path: "<folder>" }, "project_created", "project", "site"],
+  [
+    "rename_secret",
+    { key: "gh-token", display_name: "GitHub token" },
+    "secret_renamed",
+    "secret",
+    "GitHub token",
+  ],
+  ["delete_credential", { name: "spare" }, "credential_removed", "credential", "spare"],
+  [
+    "update_factory_settings",
+    { patch: { warmWindowMinutes: 7 } },
+    "settings_changed",
+    "settings",
+    "factory",
+  ],
+])("a Chief of Staff's %s stores one %s row", async (tool, args, verb, subjectKind, named) => {
+  const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "of-actions-")));
+  const a = Object.fromEntries(
+    Object.entries(args).map(([k, v]) => [k, v === "<folder>" ? folder : v]),
+  );
+  const rows = await added(async () => {
+    const r = await call("chief", tool, a);
+    expect(r.err, r.text).toBe(false);
+  });
+  // An agent is its ref (the web shows its current handle); everything else its name.
+  const subject = named.startsWith("@") ? await t.refOf(named.slice(1)) : named;
+  expect(rows.map((r) => r.action)).toMatchObject([{ verb, subjectKind, subject, failed: false }]);
+  // Names only: a secret is its display name, never its value; a project never its path.
+  const stored = JSON.stringify(rows);
+  for (const value of ["ghp-secret-value", "sk-ant-oat01-spare", folder])
+    expect(stored).not.toContain(value);
+});
+
+test("a regular agent's or a human's writes store nothing", async () => {
+  const rows = await added(async () => {
+    const task = await call("plain", "create_task", { title: "Plain work" });
+    expect(task.err).toBe(false);
+    expect((await call("plain", "update_task", { id: task.json.key, status: "done" })).err).toBe(
+      false,
+    );
+    const res = await t.app.inject({
+      method: "POST",
+      url: "/api/agents",
+      payload: {
+        harness: "claude",
+        handle: "made-by-human",
+        credential: "work",
+        reportsTo: await t.refOf("or"),
+      },
+      headers: { cookie: ownerCookie, origin: TEST_ORIGIN },
+    });
+    expect(res.statusCode).toBe(201);
+    const archived = await t.app.inject({
+      method: "POST",
+      url: `/api/agents/${await t.refOf("made-by-human")}/archive`,
+      headers: { cookie: ownerCookie, origin: TEST_ORIGIN },
+    });
+    expect(archived.statusCode).toBe(200);
+  });
+  expect(rows).toEqual([]);
+});
+
+test("a chat_action row makes no Inbox item and doesn't count as an unread chat", async () => {
+  const rows = await added(async () => {
+    expect((await call("chief", "create_agent", createArgs("quiet-one"))).err).toBe(false);
+  });
+  expect(rows).toHaveLength(1);
+  const items = await t.db
+    .select()
+    .from(schema.inboxItems)
+    .where(eq(schema.inboxItems.messageId, rows[0]?.id as string));
+  expect(items).toEqual([]);
+  const inbox = await t.app.inject({
+    method: "GET",
+    url: "/api/inbox",
+    headers: { cookie: ownerCookie },
+  });
+  expect(inbox.statusCode).toBe(200);
+  expect(inbox.json().chats).toEqual([]);
+});
+
+test("a failing record never fails the write it follows, and is logged with its verb", async () => {
+  const error = vi.spyOn(t.app.log, "error");
+  const record = vi
+    .spyOn(t.app.orgActions, "record")
+    .mockRejectedValueOnce(new Error("the row could not be written"));
+  try {
+    const rows = await added(async () => {
+      const r = await call("chief", "create_agent", createArgs("survives-a-failure"));
+      expect(r.err).toBe(false);
+    });
+    expect(rows).toEqual([]);
+    expect(record).toHaveBeenCalledOnce();
+    // The agent stands: its principal exists and it lists.
+    expect(await t.refOf("survives-a-failure")).toMatch(/^[a-z0-9]{8}$/);
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({ verb: "agent_created", agent: chiefId }),
+      "Recording a Chief of Staff's action failed",
+    );
+  } finally {
+    record.mockRestore();
+    error.mockRestore();
+  }
+});

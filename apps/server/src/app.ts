@@ -33,6 +33,7 @@ import { closeBrowsersForShutdown, reconcileBrowsers } from "./browser/reconcile
 import { BrowserRelay } from "./browser/relay.ts";
 import { browserSupport } from "./browser/support.ts";
 import { ChiefOfStaffService } from "./chief-of-staff/chief-of-staff-service.ts";
+import { OrgActions } from "./chief-of-staff/org-actions.ts";
 import type { Config } from "./config.ts";
 import { CredentialService } from "./credentials/credential-service.ts";
 import { ExpiryCheck } from "./credentials/expiry-check.ts";
@@ -147,6 +148,8 @@ declare module "fastify" {
     /** Every agent's built-in browser (browser spec §4.1). */
     browsers: BrowserManager;
     bus: EventBus;
+    /** Spec §6.2: the one recording path for org writes (frames, and a Chief of Staff's action rows). */
+    orgActions: OrgActions;
     presence: Presence;
     push: PushService;
     /** Delivers Web Push messages (the push routes' Send a test uses it directly). */
@@ -286,11 +289,18 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // Who uses a credential, secret, project or skill: read from the agents' config files.
   const readModel = new ConfigReadModel({ db: deps.db, configs: configStore });
   // S10 §8.2: the settings row loads before anything that reads it (the runtimes, boot reconciliation).
-  const settings = await FactorySettings.load(deps.db, app.log);
+  const settings = await FactorySettings.load(deps.db, app.log, () => orgActions);
   app.decorate("factorySettings", settings);
 
   const store = new EventStore(deps.db);
   const bus = new EventBus();
+  const orgActions = new OrgActions({
+    db: deps.db,
+    bus,
+    log: app.log,
+    ...(deps.clock ? { now: deps.clock } : {}),
+  });
+  app.decorate("orgActions", orgActions);
   // C1: every Inbox write tells its people once it has committed.
   const inbox = new InboxStore({ db: deps.db, store, bus, log: app.log });
   const vault = new Vault(config.secretKey);
@@ -330,6 +340,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     policy,
     log: app.log,
     changes: () => configChanges,
+    actions: orgActions,
   });
   await kits.ensureDefault();
   const harnesses = buildHarnessRegistry({
@@ -357,6 +368,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
     harnesses,
     secretValue: (key) => secretValue(deps.db, vault, key),
+    actions: orgActions,
   });
   const resolver = new ConfigResolver({
     configs: configStore,
@@ -526,6 +538,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       bus.publishAll({ type: "schedules_changed" });
     },
     statusOf: (a) => runtimes.statusOf(a as Parameters<typeof runtimes.statusOf>[0]),
+    actions: orgActions,
   });
   app.decorate("schedules", schedules);
   app.decorate("scheduler", scheduler);
@@ -550,6 +563,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
     router,
     bus,
+    actions: orgActions,
     localRuntimeAllowed: () => config.allowLocalRuntime,
     harnesses,
     policy,
@@ -584,6 +598,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     inbox,
     now: clock,
     log: app.log,
+    actions: orgActions,
   });
   app.decorate("credentials", credentials);
   // I3 §5.4: before UserAdminService, which ends a disabled user's attempt.
@@ -645,11 +660,27 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   );
   app.decorate(
     "secrets",
-    new SecretService({ db: deps.db, vault, readModel, profiles, kits, runtimes, log: app.log }),
+    new SecretService({
+      db: deps.db,
+      vault,
+      readModel,
+      profiles,
+      kits,
+      runtimes,
+      log: app.log,
+      actions: orgActions,
+    }),
   );
   app.decorate(
     "projects",
-    new ProjectService({ db: deps.db, runtimes, readModel, kits, log: app.log }),
+    new ProjectService({
+      db: deps.db,
+      runtimes,
+      readModel,
+      kits,
+      log: app.log,
+      actions: orgActions,
+    }),
   );
   app.decorate("vault", vault);
   app.decorate("profiles", profiles);
@@ -736,6 +767,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     bus,
     log: app.log,
     loopGuard,
+    actions: orgActions,
   });
   app.decorate("tasks", tasks);
   // S7 §10.3: the spawned-agent sweep, started after boot reconciliation, stopped first on close.
@@ -795,6 +827,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     captureLibrary: (skills) => configChanges.captureLibrary(skills),
     onLibraryChanged: (e) => configChanges.libraryChanged(e),
     log: (message, err) => app.log.error({ err }, message),
+    actions: orgActions,
   });
   // The directories a loaded runtime's `started.library` still references: GitHub skill caches (spec §9.4). Purge
   // keeps them and retries on the next timer.
@@ -913,6 +946,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         projects: app.projects,
         settings,
         bus,
+        actions: orgActions,
       },
       browsers,
       browserOn,
@@ -1063,6 +1097,7 @@ async function listenForAgents(
                 router: d.router,
                 db: d.db,
                 localRuntimeAllowed: () => config.allowLocalRuntime,
+                actions: d.org.actions,
               }),
               ...scheduleTools({
                 schedules: d.schedules,

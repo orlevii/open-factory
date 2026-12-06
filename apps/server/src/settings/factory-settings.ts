@@ -1,10 +1,12 @@
 import { type Db, schema } from "@open-factory/db";
 import {
+  type Actor,
   type FactorySettingsValues,
   patchFactorySettingsSchema,
   readFactorySettingsValues,
 } from "@open-factory/shared";
 import { eq, sql } from "drizzle-orm";
+import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { ApiError } from "../errors.ts";
 
 export type { FactorySettingsValues };
@@ -62,15 +64,21 @@ export class FactorySettings {
     private readonly db: Db,
     private current: Current,
     private readonly log: Log,
+    private readonly actions?: () => OrgActionsPort,
   ) {}
 
-  static async load(db: Db, log: Log = console): Promise<FactorySettings> {
+  /** `actions`: records an actor's change (spec §6.2); lazy, as it is built after the settings load. */
+  static async load(
+    db: Db,
+    log: Log = console,
+    actions?: () => OrgActionsPort,
+  ): Promise<FactorySettings> {
     const [row] = await db
       .select()
       .from(schema.factorySettings)
       .where(eq(schema.factorySettings.id, ROW_ID));
     if (!row) throw new Error("factory_settings has no row; run the migrations");
-    return new FactorySettings(db, fromRow(row), log);
+    return new FactorySettings(db, fromRow(row), log, actions);
   }
 
   get(): Current {
@@ -96,6 +104,8 @@ export class FactorySettings {
     patch: Partial<FactorySettingsValues>,
     /** The editor's principal id: a human's user id, or the agent's id. */
     principalId: string,
+    /** The editor as an actor, for the action record (spec §6.2); a route that passes none records nothing. */
+    actor?: Actor,
   ): Promise<{
     changed: (keyof FactorySettingsValues)[];
     before: FactorySettingsValues;
@@ -133,7 +143,14 @@ export class FactorySettings {
     const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<
       keyof FactorySettingsValues
     >;
-    return { changed: [...keys].filter((k) => prev[k] !== next[k]), before: prev, after: next };
+    const changed = [...keys].filter((k) => prev[k] !== next[k]);
+    if (actor && changed.length)
+      await this.actions?.().emit(actor, {
+        verb: "settings_changed",
+        subjectKind: "settings",
+        subject: "factory",
+      });
+    return { changed, before: prev, after: next };
   }
 
   onChange(fn: Listener): void {

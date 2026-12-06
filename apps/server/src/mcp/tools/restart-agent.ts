@@ -11,6 +11,7 @@ import {
 import type { EventStore } from "../../agents/event-store.ts";
 import { restartChanges, restartRuntimeAllowed } from "../../agents/restart-changes.ts";
 import type { AgentRuntimes } from "../../agents/runtimes.ts";
+import type { OrgActionsPort } from "../../chief-of-staff/org-actions.ts";
 import type { Router } from "../../messaging/router.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import { resolveText, UnknownMentionsError } from "../../principals/principal-text.ts";
@@ -40,6 +41,8 @@ type RestartAgentDeps = {
   db: Db;
   /** The local gate, read live (`() => config.allowLocalRuntime`). */
   localRuntimeAllowed(): boolean;
+  /** Records an accepted restart (spec §6.2). */
+  actions?: OrgActionsPort;
 };
 
 /**
@@ -61,7 +64,8 @@ export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
         async (args: { target: string; note?: string; force?: boolean }, tctx: ToolContext) => {
           if (callerOf(tctx) !== d.caller.id)
             throw new Error("restart_agent was built for another caller");
-          const anyAgent = actsAsHuman(await d.agentActor(d.caller.id));
+          const actor = await d.agentActor(d.caller.id);
+          const anyAgent = actsAsHuman(actor);
           const found = await d.store.agentByArg(args.target, d.viewer);
           if (found.kind === "unknown_ref") return toolError(unknownRefError(found.ref));
           const row = found.kind === "agent" ? found.row : undefined;
@@ -117,6 +121,12 @@ export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
               changes: await restartChanges(d, row),
               // A local runtime disabled in this factory is refused, as the human Restart is (I7 §9.2).
               runtimeAllowed,
+            });
+            // Spec §6.2: the restart was accepted (a refusal throws above and records nothing here).
+            await d.actions?.emit(actor, {
+              verb: "agent_restarted",
+              subjectKind: "agent",
+              subject: row.ref,
             });
             // `send` reports a refusal or a failed wake in `results`; it doesn't throw. A lost instruction is
             // surfaced, so the caller doesn't believe it was delivered (the restart itself has happened).

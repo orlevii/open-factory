@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
-import type { AgentYaml, SecretSummary } from "@open-factory/shared";
+import type { Actor, AgentYaml, SecretSummary } from "@open-factory/shared";
 import { eq, sql } from "drizzle-orm";
 import type { ConfigAgent, ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
+import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import type { Vault } from "../crypto/vault.ts";
 import { pgCode } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
@@ -41,6 +42,8 @@ export class SecretService {
       kits: Pick<KitIndex, "indexed">;
       runtimes: AgentRuntimes;
       log?: { warn: (obj: object, msg: string) => void };
+      /** Records a rename or delete once it has committed (spec §6.2): by display name, never the value. */
+      actions?: OrgActionsPort;
     },
   ) {}
 
@@ -179,13 +182,24 @@ export class SecretService {
   }
 
   /** The label changes; the value does not, so nobody restarts and `updatedAt` (the value's age) stays. */
-  async setDisplayName(key: string, displayName: string, viewer: Viewer): Promise<SecretSummary> {
+  async setDisplayName(
+    key: string,
+    displayName: string,
+    viewer: Viewer,
+    actor?: Actor,
+  ): Promise<SecretSummary> {
     const [row] = await this.d.db
       .update(schema.secrets)
       .set({ displayName, updatedAt: sql`${schema.secrets.updatedAt}` })
       .where(eq(schema.secrets.key, key))
       .returning();
     if (!row) throw notFound();
+    if (actor)
+      await this.d.actions?.emit(actor, {
+        verb: "secret_renamed",
+        subjectKind: "secret",
+        subject: row.displayName,
+      });
     return this.summary(row, viewer);
   }
 
@@ -201,13 +215,20 @@ export class SecretService {
     return this.summary(row, viewer);
   }
 
-  async remove(key: string): Promise<void> {
+  async remove(key: string, actor?: Actor): Promise<void> {
     const users = await this.usersOf(key);
     const deleted = await this.d.db
       .delete(schema.secrets)
       .where(eq(schema.secrets.key, key))
-      .returning({ id: schema.secrets.id });
-    if (!deleted.length) throw notFound();
+      .returning({ id: schema.secrets.id, displayName: schema.secrets.displayName });
+    const [gone] = deleted;
+    if (!gone) throw notFound();
+    if (actor)
+      await this.d.actions?.emit(actor, {
+        verb: "secret_deleted",
+        subjectKind: "secret",
+        subject: gone.displayName,
+      });
     // A revoked (maybe leaked) value must leave live processes.
     await this.restartAll(this.live(users));
   }

@@ -1,4 +1,4 @@
-import type { Command, MessageAttachment, RequestRef } from "@open-factory/shared";
+import type { ChatAction, Command, MessageAttachment, RequestRef } from "@open-factory/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -246,6 +246,8 @@ export const messages = pgTable(
     attachments: jsonb("attachments").$type<MessageAttachment[]>(),
     // A `member_update` of a report's text: the requests of the report's turn when it wrote it (the envelope's `re`).
     re: jsonb("re").$type<RequestRef[]>(),
+    // Chief of Staff spec §6.2: a `chat_action` row's payload (a Chief of Staff's org write, shown in its owner's chat).
+    action: jsonb("action").$type<ChatAction>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
   },
@@ -273,6 +275,10 @@ export const messages = pgTable(
     check(
       "messages_handoff_request",
       sql`${t.handoffRequestId} IS NULL OR (${t.kind} = 'system' AND ${t.notice} = 'handoff_requested')`,
+    ),
+    check(
+      "messages_action",
+      sql`${t.action} IS NULL OR (${t.kind} = 'system' AND ${t.notice} = 'chat_action')`,
     ),
   ],
 );

@@ -60,6 +60,7 @@ import {
 import { OrgRefusedError } from "../agents/errors.ts";
 import { type PolicyInputs, resolveProfileRuntime } from "../agents/policy-inputs.ts";
 import { proxyPasswordProblem } from "../browser/proxy-conf.ts";
+import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import type { Config } from "../config.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
@@ -167,6 +168,7 @@ export class ProfileIndex {
   private readonly locks = new KeyLock();
   private readonly harnesses: Pick<HarnessRegistry, "get"> | undefined;
   private readonly secretValue: ((key: string) => Promise<string | undefined>) | undefined;
+  private readonly actions: OrgActionsPort | undefined;
 
   constructor(d: {
     db: Db;
@@ -187,7 +189,10 @@ export class ProfileIndex {
     harnesses?: Pick<HarnessRegistry, "get">;
     /** A secret's value by key, for the proxy password's value rule (browser spec §8.7); without it none is checked. */
     secretValue?: (key: string) => Promise<string | undefined>;
+    /** Records a profile write once it is on disk (spec §6.2). */
+    actions?: OrgActionsPort;
   }) {
+    this.actions = d.actions;
     this.harnesses = d.harnesses;
     this.secretValue = d.secretValue;
     this.db = d.db;
@@ -213,6 +218,15 @@ export class ProfileIndex {
       path: "profile.browser.proxy.password",
       message: BROWSER_PROXY_MSG.passwordValue,
     };
+  }
+
+  /** Spec §6.2: a profile write, once it is on disk (`OrgActions.emit` never throws). */
+  private async emit(
+    actor: Actor,
+    verb: "profile_created" | "profile_updated" | "profile_deleted",
+    name: string,
+  ): Promise<void> {
+    await this.actions?.emit(actor, { verb, subjectKind: "profile", subject: name });
   }
 
   private folder(name: string) {
@@ -596,7 +610,7 @@ export class ProfileIndex {
     acknowledgedRisk?: string,
   ): Promise<{ hash: string; issues: ProfileIssue[] }> {
     const dir = this.folder(name);
-    return this.locks.run(name, async () => {
+    const done = await this.locks.run(name, async () => {
       const ctx = await this.context("write");
       if (!(await isDir(dir))) throw notFound(name);
       const target = path.join(dir, file);
@@ -634,6 +648,8 @@ export class ProfileIndex {
       const full = await this.indexLocked(name, ctx);
       return { hash: fileHash(Buffer.from(content)), issues: full.row.issues };
     });
+    await this.emit(actor, "profile_updated", name);
+    return done;
   }
 
   /**
@@ -987,7 +1003,7 @@ export class ProfileIndex {
       touchesLocalRuntime({ profileRuntime: this.policy.runtimeOf(undefined) })
     )
       throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
-    return this.locks.run(b.name, async () => {
+    const done = await this.locks.run(b.name, async () => {
       const ctx = await this.context("write");
       await this.mkdirNew(dir);
       try {
@@ -1016,6 +1032,8 @@ export class ProfileIndex {
       const full = await this.indexLocked(b.name, ctx);
       return { issues: full.row.issues };
     });
+    await this.emit(actor, "profile_created", b.name);
+    return done;
   }
 
   /** The new profile's folder: EEXIST is the 409 on the name field. */
@@ -1076,7 +1094,7 @@ export class ProfileIndex {
         acknowledgedRisk: b.acknowledgedRisk,
       });
     }
-    return this.locks.run(b.name, async () => {
+    const done = await this.locks.run(b.name, async () => {
       await this.mkdirNew(dir);
       try {
         await this.copyFiles(srcDir, dir, files, { displayName: b.displayName, description });
@@ -1088,6 +1106,8 @@ export class ProfileIndex {
       const full = await this.indexLocked(b.name, ctx);
       return { issues: full.row.issues };
     });
+    await this.emit(actor, "profile_created", b.name);
+    return done;
   }
 
   /**
@@ -1167,7 +1187,7 @@ export class ProfileIndex {
    */
   async remove(name: string, actor: Actor): Promise<void> {
     const dir = this.folder(name);
-    return this.locks.run(name, async () => {
+    const done = await this.locks.run(name, async () => {
       const all = await this.spawnersOf(name, SYSTEM);
       if (all.length) {
         const hidden = await hiddenOwnerLabels(
@@ -1198,6 +1218,8 @@ export class ProfileIndex {
       else await rm(dir, { recursive: true });
       await this.deleteRowLocked(name);
     });
+    await this.emit(actor, "profile_deleted", name);
+    return done;
   }
 
   /**
@@ -1269,7 +1291,7 @@ export class ProfileIndex {
       throw new ApiError(400, "invalid_profile", "avatar.svg must be a file, not a link.");
     if (avatar) files.push("avatar.svg");
 
-    return this.locks.run(b.name, async () => {
+    const done = await this.locks.run(b.name, async () => {
       if (await lstat(dir).catch(() => null)) throw exists();
       const ctx = await this.context("write");
       await mkdir(this.dir, { recursive: true });
@@ -1304,6 +1326,8 @@ export class ProfileIndex {
       const full = await this.indexLocked(b.name, ctx);
       return { issues: full.row.issues };
     });
+    await this.emit(actor, "profile_created", b.name);
+    return done;
   }
 
   /** The row delete itself: the caller holds the profile's lock, so an index in flight can't upsert it back. */

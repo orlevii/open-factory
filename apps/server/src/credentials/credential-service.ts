@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import {
+  type Actor,
   CREDENTIAL_CHANGED,
   type CredentialKind,
   type CredentialSummary,
@@ -10,6 +11,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import type { ConfigAgent, ConfigReadModel } from "../agents/config-read-model.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
+import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { type Vault, VaultError } from "../crypto/vault.ts";
 import { mentions, pgCode } from "../db-errors.ts";
 import { ApiError } from "../errors.ts";
@@ -51,6 +53,8 @@ export class CredentialService {
       inbox: Pick<InboxStore, "changed">;
       now: () => Date;
       log?: { warn: (obj: object, msg: string) => void };
+      /** Records a removal once it has committed (spec §6.2): by name, never the value. */
+      actions?: OrgActionsPort;
     },
   ) {}
 
@@ -459,7 +463,7 @@ export class CredentialService {
     return this.summarize(updated ?? row, viewer);
   }
 
-  async remove(name: string, viewer: Viewer): Promise<void> {
+  async remove(name: string, viewer: Viewer, actor?: Actor): Promise<void> {
     const row = await this.rowByName(name);
     const busy = await this.inUse(row.name, viewer);
     if (busy) throw busy;
@@ -468,6 +472,12 @@ export class CredentialService {
       // Its expiry notice and their inbox items cascade away with it.
       if (row.expiryNotifiedAt) this.d.inbox.changed(tx, "all");
     });
+    if (actor)
+      await this.d.actions?.emit(actor, {
+        verb: "credential_removed",
+        subjectKind: "credential",
+        subject: row.name,
+      });
     if (row.harness === "codex" && row.accountKey) {
       // The row is gone either way: a folder that can't be removed is logged (no ids) and left for the next sweep.
       try {

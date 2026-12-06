@@ -29,6 +29,7 @@ import type { ConfigReadModel } from "../agents/config-read-model.ts";
 import { CONFIG_STALE } from "../agents/config-store.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
 import type { PolicyInputs } from "../agents/policy-inputs.ts";
+import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import { hiddenOwnerLabels, labelsOf } from "../principals/hidden-agents.ts";
@@ -72,6 +73,7 @@ export class KitIndex {
   private readonly policy: Pick<PolicyInputs, "runtimeOf">;
   private readonly log: Pick<FastifyBaseLogger, "error" | "warn"> | undefined;
   private readonly changes: (() => Pick<ConfigChanges, "kitSaved">) | undefined;
+  private readonly actions: OrgActionsPort | undefined;
   /**
    * One parse-upsert (and one row delete) at a time per kit; every kit write holds it. NOT re-entrant: inside it call
    * `indexLocked` and delete the row with the db, never `scanOne` or `scan`, and never take a second kit's lock (read a
@@ -95,7 +97,10 @@ export class KitIndex {
      * Lazy: `ConfigChanges` is built after the index. Absent in tests of the index alone.
      */
     changes?: () => Pick<ConfigChanges, "kitSaved">;
+    /** Records a kit write once it is on disk (spec §6.2). */
+    actions?: OrgActionsPort;
   }) {
+    this.actions = d.actions;
     this.db = d.db;
     this.changes = d.changes;
     this.library = d.library;
@@ -104,6 +109,15 @@ export class KitIndex {
     this.log = d.log;
     this.factoryHome = d.factoryHome;
     this.dir = kitsDir(d.factoryHome);
+  }
+
+  /** Spec §6.2: a kit write, once it is on disk (`OrgActions.emit` never throws). */
+  private async emit(
+    actor: Actor,
+    verb: "kit_created" | "kit_updated" | "kit_deleted",
+    name: string,
+  ): Promise<void> {
+    await this.actions?.emit(actor, { verb, subjectKind: "kit", subject: name });
   }
 
   private folder(name: string) {
@@ -558,7 +572,9 @@ export class KitIndex {
     ).filter(([f]) => (KIT_FILES as readonly string[]).includes(f));
     const run = () => this.writeLocked(name, dir, entries, actor, stale);
     const changes = this.changes?.();
-    return changes ? changes.kitSaved(name, actor, run) : this.locks.run(name, run);
+    const done = await (changes ? changes.kitSaved(name, actor, run) : this.locks.run(name, run));
+    await this.emit(actor, "kit_updated", name);
+    return done;
   }
 
   /** `write`'s body; the caller holds the kit's lock. */
@@ -672,7 +688,7 @@ export class KitIndex {
           );
     const srcDir = b.from !== undefined ? this.folder(b.from) : "";
 
-    return this.locks.run(b.name, async () => {
+    const done = await this.locks.run(b.name, async () => {
       if (await lstat(dir).catch(() => undefined)) throw exists();
       await mkdir(this.dir, { recursive: true });
       const staging = path.join(this.dir, `.${b.name}.${randomBytes(4).toString("hex")}.new`);
@@ -707,6 +723,8 @@ export class KitIndex {
       const full = await this.indexLocked(b.name, await this.refs());
       return { issues: full.row.issues };
     });
+    await this.emit(actor, "kit_created", b.name);
+    return done;
   }
 
   /**
@@ -717,7 +735,7 @@ export class KitIndex {
   async remove(name: string, actor: Actor): Promise<void> {
     const dir = this.folder(name);
     if (name === DEFAULT_KIT) throw new ApiError(400, "kit_default", KIT_MSG.defaultUndeletable);
-    return this.locks.run(name, async () => {
+    const done = await this.locks.run(name, async () => {
       await this.refuseLocal(name, actor);
       // Every carrier refuses, so the delete can't break an agent the caller can't see; such a carrier is named by
       // its owner's label, never its handle (vis §8).
@@ -751,6 +769,8 @@ export class KitIndex {
       else await rm(dir, { recursive: true });
       await this.deleteRowLocked(name);
     });
+    await this.emit(actor, "kit_deleted", name);
+    return done;
   }
 
   /** The row delete itself: the caller holds the kit's lock, so an index in flight can't upsert it back. */

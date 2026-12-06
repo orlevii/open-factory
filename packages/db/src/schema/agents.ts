@@ -269,6 +269,10 @@ export const messages = pgTable(
     index("messages_chat_in_idx")
       .on(t.toId, t.fromId, t.createdAt)
       .where(sql`${t.kind} = 'message'`),
+    // Chief of Staff spec §6.2: a chat page's action rows, one range per (agent, owner) by time.
+    index("messages_chat_action_idx")
+      .on(t.fromId, t.toId, t.createdAt)
+      .where(sql`${t.notice} = 'chat_action'`),
     // I8: Resume's flip and the inbox's hold counts look rows up by hold.
     index("messages_loop_hold_idx").on(t.loopHoldId).where(sql`${t.loopHoldId} is not null`),
     check("messages_recipients", sql`${t.kind} <> 'message' OR ${t.recipientIds} IS NOT NULL`),

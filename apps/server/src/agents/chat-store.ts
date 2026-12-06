@@ -193,7 +193,17 @@ export class ChatStore {
   ): Promise<Array<{ key: ChatKey; entry: Extract<ChatEntry, { kind: "action" }> }>> {
     // A row on the page was made before its message, inside its turn: at or before `end` (a row at the cursor's instant
     // can attach to a message of this page at that instant; `onPage` decides exactly), and at or after `start` unless
-    // its turn reaches `start`.
+    // its turn reaches `start`. A row is made inside the turn it names, so a row older than `start` can only be in a
+    // turn that spans `start` (began before it, still open or ended at or after it): those few turns are read first,
+    // and the rows are one range of the partial index, from the earliest of them (or `start`) to `end`.
+    const spanning = page.start
+      ? await this.db.execute<{ id: string; started: string }>(sql`
+          select id, ${ISO("started_at")} as started from turns
+          where agent_id = ${t.agent.id} and started_at < ${page.start}::timestamptz
+            and (ended_at is null or ended_at >= ${page.start}::timestamptz)`)
+      : [];
+    // The ISO stamps are fixed-width UTC, so they compare as strings.
+    const [from] = [page.start ?? "", ...spanning.map((s) => s.started)].sort();
     const rows = await this.db.execute<{
       id: string;
       action: ChatAction;
@@ -210,13 +220,17 @@ export class ChatStore {
                      where n.agent_id = t.agent_id and n.id <> t.id and n.started_at = t.ended_at) as next_at_end
       from messages m
       left join turns t on t.id = m.action->>'turnId' and t.agent_id = ${t.agent.id}
-      where m.kind = 'system' and m.notice = 'chat_action'
+      where m.notice = 'chat_action' and m.kind = 'system'
         and m.from_id = ${t.agent.id} and m.to_id = ${t.user.id}
         ${page.end ? sql`and m.created_at <= ${page.end}::timestamptz` : sql``}
         ${
           page.start
-            ? sql`and (m.created_at >= ${page.start}::timestamptz
-                or (t.id is not null and (t.ended_at is null or t.ended_at >= ${page.start}::timestamptz)))`
+            ? sql`and m.created_at >= ${from}::timestamptz
+                and (m.created_at >= ${page.start}::timestamptz${
+                  spanning.length
+                    ? sql` or m.action->>'turnId' in ${spanning.map((s) => s.id)}`
+                    : sql``
+                })`
             : sql``
         }
       order by m.created_at, m.id`);

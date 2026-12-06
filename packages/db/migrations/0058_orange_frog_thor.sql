@@ -1,0 +1,1 @@
+CREATE INDEX "messages_chat_action_idx" ON "messages" USING btree ("from_id","to_id","created_at") WHERE "messages"."notice" = 'chat_action';

@@ -88,3 +88,43 @@ describe("GET /api/messages/:id of a message from a Chief of Staff", () => {
     expect((await get("other human", "/api/messages/nope")).statusCode).toBe(404);
   });
 });
+
+describe("GET /api/inbox of items a Chief of Staff caused", () => {
+  const itemsOf = async (who: keyof typeof cookies) => {
+    const r = await get(who, "/api/inbox");
+    expect(r.statusCode).toBe(200);
+    return r;
+  };
+
+  test("the owner's about names the handle", async () => {
+    const item = (await itemsOf("owner")).json().items.find((i: { notice?: string }) => i.notice);
+    expect(item).toMatchObject({ about: C_HANDLE });
+  });
+
+  test("another human sees the owner label on from and about, no handle or name anywhere", async () => {
+    const r = await itemsOf("other human");
+    expectNoChief(r.body);
+    const { items } = r.json();
+    expect(items.find((i: { id: string }) => i.id === mentionItemId).from).toEqual({
+      kind: "agent",
+      ref: cRef,
+      private: { ownerLabel: OWNER_LABEL },
+    });
+    expect(items.find((i: { id: string }) => i.id === aboutItemId).about).toEqual({
+      ref: cRef,
+      private: { ownerLabel: OWNER_LABEL },
+    });
+  });
+
+  test.each([
+    ["mention", () => mentionItemId],
+    ["notice", () => aboutItemId],
+  ])(
+    "GET /api/inbox/:id of the %s item carries no handle or name for another human",
+    async (_n, id) => {
+      const r = await get("other human", `/api/inbox/${id()}`);
+      expect(r.statusCode).toBe(200);
+      expectNoChief(r.body);
+    },
+  );
+});

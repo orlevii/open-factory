@@ -143,11 +143,23 @@ export const inboxItemSchema = z.object({
   kind: z.enum(INBOX_KINDS),
   read: z.boolean(),
   /** An agent or a human by principal; `factory` for the factory's own items. */
-  from: z.discriminatedUnion("kind", [
+  from: z.union([
     z.object({ kind: z.enum(["agent", "human"]), ref: z.string(), handle: z.string() }),
     z.object({ kind: z.literal("factory") }),
+    /** Vis §5: a Chief of Staff the viewer can't see: the ref and the owner label, never a handle or name. */
+    z.strictObject({
+      kind: z.literal("agent"),
+      ref: z.string(),
+      private: z.strictObject({ ownerLabel: z.string() }),
+    }),
   ]),
-  about: z.string().optional(),
+  /** The agent a notice is about: its handle, or for a Chief of Staff the viewer can't see its ref and owner label. */
+  about: z
+    .union([
+      z.string(),
+      z.strictObject({ ref: z.string(), private: z.strictObject({ ownerLabel: z.string() }) }),
+    ])
+    .optional(),
   to: z.string(),
   preview: z.string(),
   urgent: z.boolean(),

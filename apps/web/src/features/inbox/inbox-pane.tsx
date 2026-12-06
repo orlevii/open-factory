@@ -338,7 +338,11 @@ function TaskFact({ item, task }: { item: InboxItem; task: TaskDetail }) {
     (a) => a.type === "event" && a.event === "status" && a.to === fact,
   );
   const by =
-    change?.type === "event" ? change.actor : item.from.kind === "factory" ? undefined : item.from;
+    change?.type === "event"
+      ? change.actor
+      : item.from.kind === "factory" || "private" in item.from
+        ? undefined
+        : item.from;
   const when = change?.at ?? item.createdAt;
   return (
     <p data-testid="task-fact" className="min-w-0 text-sm">

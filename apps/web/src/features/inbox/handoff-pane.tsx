@@ -5,6 +5,7 @@ import { UntrustedReason } from "@/components/untrusted-text";
 import { formatClockTime } from "@/features/session/format";
 import { useSelfRef } from "@/lib/session";
 import type { InboxItem } from "./api";
+import { aboutOf } from "./credential-notice";
 
 type Handoff = NonNullable<InboxItem["handoff"]>;
 
@@ -64,7 +65,7 @@ function StateLine({
       // `agent_ended` covers an archive and a termination alike: the item can't tell which.
       line = (
         <>
-          Ended: {about ? <span className="font-mono">@{about}</span> : "the agent"} was archived or
+          Ended: {about ? <span className="font-mono">{about}</span> : "the agent"} was archived or
           terminated
         </>
       );
@@ -121,19 +122,20 @@ function OpenLines({ handoff }: { handoff: Handoff }) {
 export function HandoffPane({ item, handoff }: { item: InboxItem; handoff: Handoff }) {
   const agentRef = item.link.kind === "session" ? item.link.agentRef : undefined;
   const open = handoff.state === "open";
+  const about = aboutOf(item);
   return (
     <div data-pane-body className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6">
       <div className="grid max-w-[52rem] justify-items-start gap-3">
         <p className="text-sm [overflow-wrap:anywhere]">
-          {item.about ? <span className="font-mono">@{item.about}</span> : "The agent"} asked you to
-          take over its browser.
+          {about ? <span className="font-mono">{about}</span> : "The agent"} asked you to take over
+          its browser.
         </p>
         <p className="text-sm">
           <UntrustedReason text={handoff.reason} />
         </p>
         {/* The state and, while open, its update and deadline: one muted block, 4px between lines. */}
         <div className="grid gap-1">
-          <StateLine handoff={handoff} about={item.about} itemAt={item.createdAt} />
+          <StateLine handoff={handoff} about={about} itemAt={item.createdAt} />
           {open && <OpenLines handoff={handoff} />}
         </div>
         {agentRef && handoff.state !== "ended" && handoff.state !== "expired" && (

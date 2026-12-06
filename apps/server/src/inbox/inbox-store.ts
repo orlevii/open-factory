@@ -6,6 +6,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { InvalidCursorError } from "../agents/errors.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import { type EventStore, type Exec, isCursorInstant } from "../agents/event-store.ts";
+import { redactedByRefs } from "../principals/principal-store.ts";
 
 const {
   agents,
@@ -43,7 +44,7 @@ export interface InboxEntry {
   kind: InboxItem["kind"];
   read: boolean;
   from: InboxItem["from"];
-  about?: string;
+  about?: InboxItem["about"];
   to: string;
   preview: string;
   urgent: boolean;
@@ -277,8 +278,22 @@ export class InboxStore {
 
   /** Maps joined inbox rows to entries (sender, task, link), in order. */
   private async toEntries(
+    userId: string,
     page: Awaited<ReturnType<InboxStore["inboxRows"]>>,
   ): Promise<InboxEntry[]> {
+    // Vis §1: the inbox is the user's, so a Chief of Staff of someone else shows as its owner label, never its handle.
+    const hidden = new Map(
+      (
+        await redactedByRefs(
+          this.d.db,
+          page.flatMap((r) => [
+            ...(r.fromKind === "agent" && r.fromRef ? [r.fromRef] : []),
+            ...(r.subjectRef ? [r.subjectRef] : []),
+          ]),
+          { kind: "human", userId },
+        )
+      ).map((p) => [p.ref, p.private] as const),
+    );
     const senders = await this.senderEvents(page.map((r) => r.m));
     const holds = await this.loopHoldsOf(page.map((r) => r.m));
     const handoffs = await this.handoffsOf(page.map((r) => r.m));
@@ -310,6 +325,8 @@ export class InboxStore {
       // By kind and sender columns: a human-authored mention is that human, not the factory.
       const factory = !r.fromHandle || r.m.kind === "system" || r.m.kind === "task_update";
       const sender = senders.get(r.m.id);
+      const fromHidden = r.fromKind === "agent" && r.fromRef ? hidden.get(r.fromRef) : undefined;
+      const aboutHidden = r.subjectRef ? hidden.get(r.subjectRef) : undefined;
       const fromAgent = r.fromKind === "agent" ? r.fromRef : null;
       const agentRef =
         sender?.agentRef ?? (factory ? r.subjectRef : fromAgent) ?? r.subjectRef ?? "";
@@ -329,8 +346,17 @@ export class InboxStore {
         from:
           factory || !r.fromHandle || !r.fromRef || !r.fromKind
             ? { kind: "factory" }
-            : { kind: r.fromKind, ref: r.fromRef, handle: r.fromHandle },
-        ...(r.subjectHandle ? { about: r.subjectHandle } : {}),
+            : fromHidden
+              ? { kind: "agent", ref: r.fromRef, private: fromHidden }
+              : { kind: r.fromKind, ref: r.fromRef, handle: r.fromHandle },
+        ...(r.subjectHandle
+          ? {
+              about:
+                aboutHidden && r.subjectRef
+                  ? { ref: r.subjectRef, private: aboutHidden }
+                  : r.subjectHandle,
+            }
+          : {}),
         to: r.m.toAllHumans ? "everyone" : `@${r.toHandle ?? ""}`,
         preview: r.preview,
         urgent: r.m.urgent,
@@ -353,7 +379,11 @@ export class InboxStore {
                 key: task.key,
                 ...(r.item.kind === "mention" && r.m.commentId ? { commentId: r.m.commentId } : {}),
               }
-            : { kind: "session", agentRef, ...(sender ? { seq: sender.seq } : {}) },
+            : {
+                kind: "session",
+                agentRef,
+                ...(sender && !hidden.has(sender.agentRef) ? { seq: sender.seq } : {}),
+              },
       });
     }
     return items;
@@ -490,7 +520,7 @@ export class InboxStore {
     const rows = await this.inboxRows(
       and(eq(inboxItems.userId, userId), eq(inboxItems.id, id), SHOWN),
     );
-    return (await this.toEntries(rows))[0] ?? null;
+    return (await this.toEntries(userId, rows))[0] ?? null;
   }
 
   /**
@@ -537,7 +567,7 @@ export class InboxStore {
       .orderBy(desc(inboxItems.createdAt), desc(inboxItems.id))
       .limit(limit + 1);
     const page = rows.slice(0, limit);
-    const items = await this.toEntries(page);
+    const items = await this.toEntries(userId, page);
     const last = page.at(-1);
     const nextCursor =
       rows.length > limit && last

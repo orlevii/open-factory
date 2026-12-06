@@ -19,9 +19,12 @@ export type Burst = {
 const PLURAL = new Intl.PluralRules("en");
 const NUM = new Intl.NumberFormat();
 
-/** The sender's handle as the row copy writes it; `factory` for the factory's own items. */
+/**
+ * The sender as the row copy names it: its handle, `factory` for the factory's own items, or a hidden Chief of Staff's
+ * owner label (never a handle: it has none here).
+ */
 export const senderHandle = (from: InboxItem["from"]): string =>
-  from.kind === "factory" ? "factory" : from.handle;
+  from.kind === "factory" ? "factory" : "private" in from ? from.private.ownerLabel : from.handle;
 
 /** `now` and `timeZone` default to the clock and the runtime's zone; the server passes the recipient's zone. */
 type CopyOptions = { now?: number; timeZone?: string };
@@ -99,7 +102,12 @@ type CopyText = {
 
 /** A sender as a title names it, capped: `@handle`, or a hidden Chief of Staff's label (vis §7). */
 const senderTitle = (from: InboxItem["from"], labels?: ReadonlyMap<string, string>): string => {
-  const label = from.kind === "factory" ? undefined : labels?.get(from.ref.toLowerCase());
+  const label =
+    from.kind === "factory"
+      ? undefined
+      : "private" in from
+        ? from.private.ownerLabel
+        : labels?.get(from.ref.toLowerCase());
   return label !== undefined
     ? capTitle(label, "name")
     : capTitle(`@${senderHandle(from)}`, "handle");

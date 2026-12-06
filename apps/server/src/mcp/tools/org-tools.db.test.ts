@@ -152,7 +152,9 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
   const revoked = { ...(await row("hr-bot")), manageOrg: false };
   const regs = orgTools({
     loadAgent: async () => revoked,
-    principalRef: async () => undefined,
+    agentActor: async () => {
+      throw new Error("not reached");
+    },
     facing: async () => ({ mention: (h) => `@${h}`, render: (x) => x }),
     agents: t.app.agents,
     config: t.app.configs,

@@ -68,8 +68,8 @@ import { LoopGuard } from "./messaging/loop-guard.ts";
 import { LoopResume } from "./messaging/loop-resume.ts";
 import { Neighborhood } from "./messaging/neighborhood.ts";
 import { Router } from "./messaging/router.ts";
+import { agentActor } from "./principals/agent-actor.ts";
 import { type PublishPrincipal, publishPrincipal } from "./principals/principal-events.ts";
-import { principalById } from "./principals/principal-store.ts";
 import { ProfileIndex } from "./profiles/profile-index.ts";
 import { ProjectService } from "./projects/project-service.ts";
 import { Presence } from "./push/presence.ts";
@@ -977,7 +977,7 @@ async function listenForAgents(
     tasks: TaskService;
     schedules: ScheduleService;
     /** The services the org tools call; the caller's own row is `store.agentById`. */
-    org: Omit<OrgToolDeps, "loadAgent" | "principalRef" | "facing">;
+    org: Omit<OrgToolDeps, "loadAgent" | "agentActor" | "facing">;
     /** The `/browser` relay's manager and the agent's Browser setting (browser spec §6.4). */
     browsers: BrowserManager;
     browserOn(agentId: string): Promise<boolean>;
@@ -1018,7 +1018,7 @@ async function listenForAgents(
         ...taskTools({
           tasks: d.tasks,
           loadAgent: (id) => d.store.agentById(id),
-          loadPrincipal: (id) => principalById(d.db, id),
+          agentActor: (id) => agentActor(d.db, id),
           facing: (want) => d.store.facing(want),
         }),
         // Q12 and I7 §9.1: persistent agents only; a spawned agent never sees the schedule or restart tools.
@@ -1052,7 +1052,7 @@ async function listenForAgents(
           ? orgTools({
               ...d.org,
               loadAgent: (id) => d.store.agentById(id),
-              principalRef: (id) => d.store.principalRef(id),
+              agentActor: (id) => agentActor(d.db, id),
               facing: (want) => d.store.facing(want),
             })
           : []),

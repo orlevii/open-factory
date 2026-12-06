@@ -46,7 +46,8 @@ import { toolErrorOf } from "./org-errors.ts";
 export type OrgToolDeps = {
   loadAgent(id: string): Promise<AgentRecord | undefined>;
   /** The caller's principal ref: the agent actor is named by its mention in stored text. */
-  principalRef(id: string): Promise<string | undefined>;
+  /** The caller as an actor, read fresh (`agentActor`). */
+  agentActor(id: string): Promise<AgentActor>;
   /** Mentions for the handles a result names and a renderer for the stored text it returns (spec §4.4). */
   facing(want: { handles?: readonly string[]; texts?: readonly string[] }): Promise<AgentFacing>;
   agents: AgentService;
@@ -183,12 +184,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           ? `@${row.handle} can't manage the org any more.`
           : "You can't manage the org any more.",
       );
-    const ref = await d.principalRef(row.id);
-    if (!ref)
-      throw new OrgRefusedError(
-        `@${row.handle} has no principal; ask a human to check the factory.`,
-      );
-    return { kind: "agent", id: row.id, ref, handle: row.handle };
+    return d.agentActor(row.id);
   };
   const handler =
     <A>(fn: (args: A, actor: AgentActor) => Promise<unknown>) =>

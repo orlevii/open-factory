@@ -1,5 +1,9 @@
-/** Who acts: a principal (spec §4.1). `id` is the principal's id, which for an agent is its `agents.id`. */
-export type Actor = { kind: "agent" | "human"; id: string; ref: string; handle: string };
+import type { Actor as SharedActor } from "@open-factory/shared";
+
+/** Who acts on a task (spec §4.1): the shared actor, with the human's user id too, which task rows and events key on. */
+export type Actor =
+  | Extract<SharedActor, { kind: "agent" }>
+  | (Extract<SharedActor, { kind: "human" }> & { id: string });
 
 /**
  * Spec §6.3: who may change a task. Humans always; an agent when it is the creator, the current assignee, or a manager

@@ -275,7 +275,10 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
   return out;
 }
 
-/** The refusal of an agent actor's runtime change, a Chief of Staff acting for its owner included (CoS spec §3.3). */
+/**
+ * The refusal of a plain agent's runtime change. A Chief of Staff acting for its owner changes another agent's runtime as
+ * a human can (CoS spec §3.3); its own is built in.
+ */
 export const RUNTIME_FIXED = "Only a human can change the runtime.";
 
 /**

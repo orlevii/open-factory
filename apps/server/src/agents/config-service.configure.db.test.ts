@@ -22,6 +22,7 @@ import { insertAgent } from "./testing/rows.ts";
 
 let h: AgentServiceHarness;
 let cfg: ConfigService;
+let localAllowed = true;
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 /** Whether the configured agent has a running process (what the file restart check needs). */
 let running = false;
@@ -116,7 +117,7 @@ beforeAll(async () => {
     lock: h.lock,
     policy: h.policy,
     kits: h.kits,
-    localRuntimeAllowed: () => true,
+    localRuntimeAllowed: () => localAllowed,
     runtimes: runtimes as never,
     configChanges,
     agents: h.svc,
@@ -423,14 +424,14 @@ const targetFor = async (who: string, rule: string) => {
   return handle;
 };
 
-// Spec §3.3 (CTO ruling): an agent actor never changes a runtime after create, a Chief of Staff acting for its owner
-// included (it picks local only at create, with acknowledged_risk). A human's change is the human rule: allowed.
+// Spec §3.3 (CTO ruling): a Chief of Staff acting for its owner changes another agent's runtime as a human can, through
+// the human's checks; a plain agent never changes a runtime ("Only a human can change the runtime.").
 const RUNTIME_FIXED = "Only a human can change the runtime.";
 let runtimeTargets = 0;
 const runtimeWriters = [
   ["its manager (a human)", async () => human, true],
   ["another human", async () => stranger(), true],
-  ["a Chief of Staff acting for that human", async () => actorOf("cos"), false],
+  ["a Chief of Staff acting for that human", async () => actorOf("cos"), true],
   ["a Chief of Staff of a disabled owner", async () => actorOf("cos-gone"), false],
   ["a regular agent", async () => actorOf("dev"), false],
 ] as const;
@@ -468,7 +469,40 @@ test.each(
   }
 });
 
-test("a Chief of Staff repairing an agent.yaml that doesn't parse can't make it local; docker it may", async () => {
+test("a Chief of Staff's switch to local is refused while the factory turns local off, as a human's is", async () => {
+  for (const [who, actorFor] of [
+    ["human", async () => human],
+    ["cos", async () => actorOf("cos")],
+  ] as const) {
+    const target = `t-runtime-${++runtimeTargets}`;
+    await create(target);
+    const before = await yamlOf(target);
+    localAllowed = false;
+    try {
+      const err = await refusal(
+        configure(
+          target,
+          {
+            files: {
+              "agent.yaml": {
+                content: before.replace("runtime: docker", "runtime: local"),
+                baseHash: await yamlHash(target),
+              },
+            },
+          },
+          await actorFor(),
+        ),
+      );
+      expect(err, who).toMatchObject({ status: 400, code: "config_invalid" });
+      expect(JSON.stringify(err.extra), who).toContain("Local is off on this factory.");
+      expect(await yamlOf(target), who).toBe(before);
+    } finally {
+      localAllowed = true;
+    }
+  }
+});
+
+test("a Chief of Staff repairing an agent.yaml that doesn't parse sets its runtime as a human would", async () => {
   const target = `t-runtime-${++runtimeTargets}`;
   await create(target);
   const good = await yamlOf(target);
@@ -480,12 +514,18 @@ test("a Chief of Staff repairing an agent.yaml that doesn't parse can't make it 
       { files: { "agent.yaml": { content, baseHash: await yamlHash(target) } } },
       await actorOf("cos"),
     );
-  const err = await refusal(repair(good.replace("runtime: docker", "runtime: local")));
-  expect(err).toMatchObject({ status: 400, code: "config_invalid" });
-  expect(JSON.stringify(err.extra)).toContain(RUNTIME_FIXED);
-  expect(readFileSync(file, "utf8")).toBe("runtime: [docker\n");
-  await repair(good);
-  expect(await yamlOf(target)).toBe(good);
+  // Local off: the human's gate, nothing written.
+  localAllowed = false;
+  try {
+    const err = await refusal(repair(good.replace("runtime: docker", "runtime: local")));
+    expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(JSON.stringify(err.extra)).toContain("Local is off on this factory.");
+    expect(readFileSync(file, "utf8")).toBe("runtime: [docker\n");
+  } finally {
+    localAllowed = true;
+  }
+  await repair(good.replace("runtime: docker", "runtime: local"));
+  expect(await yamlOf(target)).toContain("runtime: local");
 });
 
 test.each(actors)("remove a deny rule: %s", async (_n, who, allowed) => {

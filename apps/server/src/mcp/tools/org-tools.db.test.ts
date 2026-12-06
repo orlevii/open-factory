@@ -429,15 +429,17 @@ test("create_agent's description names acknowledged_risk with the harness's risk
   expect(c?.inputSchema.properties.acknowledged_risk?.description).toContain("Codex: codex-local");
 });
 
-test("write_agent_file and write_profile_file say a runtime never changes, and offer no runtime change", async () => {
+test("write_agent_file and write_profile_file offer a runtime change with the human's acknowledgement", async () => {
   const tools = (await mcpCall(url, tok["chief-ok"] as string, "tools/list", {})).json.result
     .tools as { name: string; description: string }[];
   for (const n of ["write_agent_file", "write_profile_file"]) {
     const d = tools.find((x) => x.name === n)?.description ?? "";
-    expect(d, n).toContain("never changes after create");
-    expect(d, n).not.toContain("change the runtime (local");
-    expect(d, n).not.toContain("set the runtime (local");
+    expect(d, n).toContain("acknowledged_risk");
+    expect(d, n).not.toContain("never changes after create");
   }
+  expect(tools.find((x) => x.name === "write_agent_file")?.description).toContain(
+    "your own runtime is built in",
+  );
 });
 
 test("update_agent given a handle can't rename the agent", async () => {
@@ -589,27 +591,106 @@ test("write_agent_file writes one file through the config save and returns its h
   });
 });
 
-// Spec §3.3: a runtime never changes after create, for a Chief of Staff acting for its owner too (it picks local only at
-// create_agent, with acknowledged_risk).
-test.each([
-  ["a Chief of Staff acting for its owner", "chief-ok"],
-  ["a Chief of Staff of a disabled owner", "hr-bot"],
-])(
-  "%s writing runtime: local into another agent's agent.yaml is refused, and the file is unchanged",
-  async (_n, who) => {
-    const before = (await filesOf("plain")).files["agent.yaml"];
-    expect(before.content).toContain("runtime: docker");
-    const r = await call(who, "write_agent_file", {
-      target: "plain",
-      file: "agent.yaml",
-      content: (before.content ?? "").replace("runtime: docker", "runtime: local"),
-      base_hash: before.hash,
-    });
+// Spec §3.3: a Chief of Staff changes another agent's runtime as a human can, through the human's checks (Codex's local
+// needs its risk id; Claude Code's none; local off is refused); a plain agent never changes one; a Chief of Staff's own
+// runtime is built in.
+const RUNTIME_FIXED = "Only a human can change the runtime.";
+const toLocal = async (who: string, handle: string, extra: object = {}) => {
+  const before = (await filesOf(handle)).files["agent.yaml"];
+  const r = await call(who, "write_agent_file", {
+    target: handle,
+    file: "agent.yaml",
+    content: (before.content ?? "").replace("runtime: docker", "runtime: local"),
+    base_hash: before.hash,
+    ...extra,
+  });
+  return { r, before, after: async () => (await filesOf(handle)).files["agent.yaml"] };
+};
+const codexAgent = async (handle: string) =>
+  t.app.agents.create(
+    {
+      handle,
+      harness: "codex",
+      displayName: handle,
+      description: "",
+      reportsTo: "or",
+      credential: "openai",
+    },
+    human,
+  );
+
+test("a Chief of Staff switching a Codex agent to local needs the risk id; nothing is written without it", async () => {
+  await codexAgent("cx-switch");
+  for (const extra of [{}, { acknowledged_risk: "local" }]) {
+    const { r, before, after } = await toLocal("chief-ok", "cx-switch", extra);
     expect(r.err).toBe(true);
-    expect(r.text).toContain("Only a human can change the runtime.");
-    expect((await filesOf("plain")).files["agent.yaml"]).toEqual(before);
+    expect(r.text).toContain(CODEX_RISK);
+    expect(await after()).toEqual(before);
+  }
+  const ok = await toLocal("chief-ok", "cx-switch", { acknowledged_risk: "codex-local" });
+  expect(ok.r.err, ok.r.text).toBe(false);
+  expect(await runtimeOf("cx-switch")).toBe("local");
+});
+
+test("a Chief of Staff switches a Claude agent to local with no argument", async () => {
+  await t.app.agents.create(body("cl-switch"), human);
+  const { r } = await toLocal("chief-ok", "cl-switch");
+  expect(r.err, r.text).toBe(false);
+  expect(await runtimeOf("cl-switch")).toBe("local");
+});
+
+test.each([
+  ["Claude", "pl-cl", false],
+  ["Codex, with the risk id", "pl-cx", true],
+])(
+  "a Chief of Staff of a disabled owner (a plain agent) can't switch a %s agent to local",
+  async (_n, handle, isCodex) => {
+    if (isCodex) await codexAgent(handle);
+    else await t.app.agents.create(body(handle), human);
+    const { r, before, after } = await toLocal(
+      "hr-bot",
+      handle,
+      isCodex ? { acknowledged_risk: "codex-local" } : {},
+    );
+    expect(r.err).toBe(true);
+    expect(r.text).toContain(RUNTIME_FIXED);
+    expect(await after()).toEqual(before);
   },
 );
+
+test("a Chief of Staff's own runtime is built in, acknowledged or not", async () => {
+  const { r, before, after } = await toLocal("chief-ok", "chief-ok", {
+    acknowledged_risk: "codex-local",
+  });
+  expect(r.err).toBe(true);
+  expect(r.text).toContain("A Chief of Staff's runtime is built in.");
+  expect(await after()).toEqual(before);
+});
+
+// may_spawn naming a local profile makes no agent local itself: a human may name one, so a Chief of Staff may too.
+test.each([
+  ["a Chief of Staff acting for its owner", "chief-ok", true],
+  ["a Chief of Staff of a disabled owner", "hr-bot", false],
+])("%s naming a local profile in may_spawn", async (_n, who, allowed) => {
+  localProfile("loc-spawn", "claude");
+  await t.app.profiles.scan();
+  const handle = `spawner-${who}`;
+  await t.app.agents.create(body(handle), human);
+  const before = (await filesOf(handle)).files["agent.yaml"];
+  const r = await call(who, "write_agent_file", {
+    target: handle,
+    file: "agent.yaml",
+    content: `${before.content ?? ""}may_spawn:\n  - loc-spawn\n`,
+    base_hash: before.hash,
+  });
+  if (allowed) {
+    expect(r.err, r.text).toBe(false);
+    expect((await filesOf(handle)).files["agent.yaml"].content).toContain("loc-spawn");
+  } else {
+    expect(r.err).toBe(true);
+    expect(await filesOf(handle).then((f) => f.files["agent.yaml"])).toEqual(before);
+  }
+});
 
 test("update_agent and write_agent_file refuse an archived agent and write nothing", async () => {
   await t.app.agents.create(body("old-dev"), human);

@@ -743,9 +743,9 @@ describe("local Codex (spec §13.1)", () => {
     ).toEqual([FIELD_MSG.localDisabled]);
   });
 
-  // A Chief of Staff of an enabled owner carries `actsFor`; one whose owner is disabled arrives without it
-  // (`agentActor`), so it is the same actor as a regular agent. Neither switches a runtime after create (CoS spec §3.3:
-  // a Chief of Staff picks local only at create), acknowledged or not.
+  // A Chief of Staff of an enabled owner carries `actsFor` and changes another agent's runtime as its human, through the
+  // human's checks (CoS spec §3.3); one whose owner is disabled arrives without it (`agentActor`), so it is the same
+  // actor as a regular agent: a plain agent never changes a runtime.
   const cos: Actor = { ...agent, actsFor: "u-or" };
   const bySource = [
     ["regular agent", agent, false],
@@ -761,12 +761,21 @@ describe("local Codex (spec §13.1)", () => {
         ...(acknowledgedRisk ? { acknowledgedRisk } : {}),
       });
     if (asHuman) {
-      expect(write()).toEqual(["Only a human can change the runtime."]);
-      expect(write("codex-local")).toEqual(["Only a human can change the runtime."]);
+      expect(write()).toEqual([ACK]);
+      expect(write("codex-local")).toEqual([]);
     } else {
       expect(write("codex-local")).toContain("Only a human can run Codex locally.");
       expect(write("codex-local")).not.toContain(ACK);
     }
+  });
+  test.each(bySource)("a Claude Code switch to local, %s", (_n, actor, asHuman) => {
+    const out = messages(doc({ runtime: "local" }), {
+      actor,
+      before: doc({ runtime: "docker" }),
+      beforeRuntime: "docker",
+    });
+    if (asHuman) expect(out).toEqual([]);
+    else expect(out).toContain("Only a human can change the runtime.");
   });
   test.each(bySource)("localDisabled: a local switch with local off, %s", (_n, actor, asHuman) => {
     const out = messages(codex({ runtime: "local" }), {
@@ -775,7 +784,7 @@ describe("local Codex (spec §13.1)", () => {
       beforeRuntime: "docker",
       localRuntimeAllowed: false,
     });
-    if (asHuman) expect(out).toEqual(["Only a human can change the runtime."]);
+    if (asHuman) expect(out).toEqual([FIELD_MSG.localDisabled]);
     else
       expect(out).toEqual([
         "Only a human can change the runtime.",

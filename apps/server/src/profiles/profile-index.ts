@@ -43,7 +43,6 @@ import {
   type ProfileIssue,
   profileDescriptionSchema,
   profileYamlShape,
-  RUNTIME_FIXED,
   resolveCapabilities,
   touchesLocalRuntime,
 } from "@open-factory/shared";
@@ -619,17 +618,7 @@ export class ProfileIndex {
       else if (file === "profile.yaml") {
         const was = parseYaml((current ?? "").toString("utf8")).value;
         const now = parseYaml(content).value;
-        // CoS spec §3.3: a Chief of Staff acting for its owner is still an agent, and an agent never changes a runtime
-        // (a stored file that doesn't parse counts as docker, so its repair can't reach local).
-        if (
-          actor.kind === "agent" &&
-          isRecord(now) &&
-          this.policy.runtimeOf(isRecord(was) ? was.runtime : undefined) !==
-            this.policy.runtimeOf(now.runtime)
-        )
-          throw invalidConfig([
-            { severity: "error", file: "profile.yaml", path: "runtime", message: RUNTIME_FIXED },
-          ]);
+        // A Chief of Staff acting for its owner changes a profile's runtime as a human can (CoS spec §3.3).
         if (isRecord(now))
           this.refuseUnacknowledgedLocal({
             harness: now.harness,

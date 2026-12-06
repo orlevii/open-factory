@@ -8,7 +8,7 @@ import {
 } from "@open-factory/shared";
 import type { AgentService } from "../agents/agent-service.ts";
 import type { InboxStore, UnreadChat } from "../inbox/inbox-store.ts";
-import { principalsByRefs } from "../principals/principal-store.ts";
+import { principalsByRefs, redactedByRefs } from "../principals/principal-store.ts";
 import type { Viewer } from "../principals/viewer.ts";
 
 /** The chat rows carry their agent's summary fields (I1 §6.7), built in one batch. The push copy's `body` stays on the server. */
@@ -59,8 +59,14 @@ export async function notifyPage(
     ...bodies.values(),
     ...page.items.flatMap((i) => [i.preview, ...(i.handoff ? [i.handoff.reason] : [])]),
   ];
-  // A Chief of Staff the user can't see has no handle here (vis §5.1); the copy reads it as unknown.
-  const principals = await principalsByRefs(d.db, mentionRefs(texts), viewer);
+  // A Chief of Staff the user can't see has no handle here; it reads as its owner label, mentioned or as the sender
+  // (vis §5.1, §7).
+  const refs = mentionRefs(texts);
+  const senders = page.items.flatMap((i) => (i.from.kind === "agent" ? [i.from.ref] : []));
+  const [principals, hidden] = await Promise.all([
+    principalsByRefs(d.db, refs, viewer),
+    redactedByRefs(d.db, [...new Set([...refs, ...senders])], viewer),
+  ]);
   return {
     chats: (page.chats ?? []).map((c) => {
       const body = bodies.get(c.agent.ref);
@@ -68,6 +74,7 @@ export async function notifyPage(
     }),
     items: page.items,
     handles: new Map([...principals].map(([ref, p]) => [ref, p.handle])),
+    labels: new Map(hidden.map((p) => [p.ref, p.private.ownerLabel])),
     // A user is a principal with the same id, and every principal's ref is `refOf(id)`: no query.
     recipient: refOf(userId),
   };

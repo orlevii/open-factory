@@ -866,3 +866,39 @@ describe("mark all read, then Undo", () => {
     expect(sender.dismissed).toEqual([]);
   });
 });
+
+describe("vis §7: a push about a Chief of Staff", () => {
+  test.each([
+    ["its owner", true],
+    ["another human", false],
+  ] as const)("%s sees its handle in the title and body: %s", async (_who, owner) => {
+    const zed = await signUp(h.app, { handle: "zed", name: "Zed Owner" });
+    const chief = await h.seedAgent({ handle: "zed-chief-of-staff", reportsTo: zed.user.id });
+    await h.sql`update agents set chief_of_staff = true, display_name = 'Private Aide' where id = ${chief.id}`;
+    const reader = owner ? { id: zed.user.id, handle: "zed" } : { id: or.id, handle: "or" };
+    await h.app.tasks.create(orActor(), { title: "Plan", assignee: "ada" });
+    const actor: Actor = {
+      kind: "agent",
+      id: chief.id,
+      ref: chief.ref,
+      handle: "zed-chief-of-staff",
+      actsFor: zed.user.id,
+    };
+    await subscribe(reader.id, EP);
+    await h.app.tasks.comment(actor, "T-1", `@${reader.handle} and <@${chief.ref}> once more`);
+    await h.app.push.idle();
+    const payload = sender.sent.at(-1)?.payload;
+    const json = JSON.stringify(sender.sent.map((s) => s.payload));
+    if (owner) {
+      expect(payload?.title).toBe("@zed-chief-of-staff on T-1");
+      expect(payload?.body).toContain("@zed-chief-of-staff");
+    } else {
+      expect(payload?.title).toBe("Zed's Chief of Staff on T-1");
+      expect(payload?.body).toContain("and Zed's Chief of Staff once more");
+      expect(json).not.toContain("zed-chief-of-staff");
+      expect(json).not.toContain("Private Aide");
+      expect(json).not.toContain(chief.ref);
+      expect(json).not.toContain("unknown");
+    }
+  });
+});

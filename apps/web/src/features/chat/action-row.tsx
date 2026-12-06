@@ -1,0 +1,198 @@
+import type { ChatEntry, TaskStatus } from "@open-factory/shared";
+import { TASK_STATUSES } from "@open-factory/shared";
+import { Link } from "@tanstack/react-router";
+import { ArrowRight, CircleAlert, type LucideIcon } from "lucide-react";
+import { memo, type ReactNode, useState } from "react";
+import { Mention } from "@/components/mention/mention";
+import { Button } from "@/components/ui/button";
+import { usePrincipal } from "@/features/principals/use-principal";
+import { STATUS } from "@/features/tasks/status-label";
+import {
+  ACTION_COPY,
+  isReviewKey,
+  KEY_ICON,
+  listPath,
+  REVIEW_SECTION,
+  subjectPath,
+} from "./action-copy";
+
+export type ActionEntry = Extract<ChatEntry, { kind: "action" }>;
+
+const isStatus = (s: string | null): s is TaskStatus =>
+  s !== null && (TASK_STATUSES as readonly string[]).includes(s);
+
+/** A row's line box: 28px (an 18px line and 5px above and below), muted 13px, aligned to the message body (the
+ *  speaker avatar's column); 2px apart is the caller's gap. */
+const LINE =
+  "group/action flex min-w-0 items-start py-[5px] pr-8 pl-8 text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
+const LINK = "rounded-[4px] font-medium text-foreground underline-offset-2 hover:underline";
+
+/** The 12px glyph, in a box one line tall beside the first line of the text. */
+function Glyph({ Icon, className = "" }: { Icon: LucideIcon; className?: string }) {
+  return (
+    <span aria-hidden="true" className="mr-2 inline-flex h-[1.125rem] shrink-0 items-center">
+      <Icon className={`size-3 ${className}`} />
+    </span>
+  );
+}
+
+/** An agent subject that is gone, or never was (a failed create names the handle it tried): plain text. */
+function PlainAgent({ subject }: { subject: string }) {
+  const found = usePrincipal(subject);
+  return <span className="font-medium">@{found.principal?.handle ?? subject}</span>;
+}
+
+/** The trailing arrow of a linked subject: on hover or focus only. */
+const Arrow = () => (
+  <ArrowRight
+    aria-hidden="true"
+    className="ml-0.5 inline size-3 align-[-0.125em] opacity-0 transition-opacity duration-150 group-focus-within/action:opacity-100 pointer-fine:group-hover/action:opacity-100"
+  />
+);
+
+/** The subject: an agent as its Mention chip (to its Chat), anything else as a link to its page or list; plain text,
+ *  no link and no arrow, when it no longer exists or the row is a failure. */
+function Subject({ entry, linked }: { entry: ActionEntry; linked: boolean }) {
+  const shown = ACTION_COPY[entry.verb].shown;
+  const text = shown ?? entry.subject;
+  if (!text) return null;
+  if (entry.subjectKind === "agent" && shown === undefined) {
+    if (!linked) return <PlainAgent subject={entry.subject} />;
+    return (
+      <>
+        <Mention principalRef={entry.subject} />
+        <Arrow />
+      </>
+    );
+  }
+  if (!linked) return <span className="font-medium">{text}</span>;
+  return (
+    <>
+      <Link to={subjectPath(entry.subjectKind, entry.subject)} className={LINK}>
+        {text}
+      </Link>
+      <Arrow />
+    </>
+  );
+}
+
+/** What follows the subject: the assignee, the new status, the schedule's target. */
+function tail(entry: ActionEntry): ReactNode {
+  const { verb, detail } = entry;
+  if (verb === "task_status" && isStatus(detail)) return <> to {STATUS[detail].label}</>;
+  if ((verb === "task_assigned" || verb === "schedule_created") && detail)
+    return (
+      <>
+        {" "}
+        to <Mention principalRef={detail} interactive={!entry.failed} />
+      </>
+    );
+  return null;
+}
+
+/** Review: the Config section (`?section=`, the arrival tint) of the agent a sensitive change reached; a kit's row
+ *  with several carriers opens the kit. None for a change with nothing to review (Browser turned off). */
+function Review({ entry }: { entry: ActionEntry }) {
+  if (!isReviewKey(entry.detail)) return null;
+  const section = REVIEW_SECTION[entry.detail];
+  const agent = entry.carrierRef ?? (entry.subjectKind === "agent" ? entry.subject : null);
+  const link = agent ? (
+    <Link to="/agents/$ref/config" params={{ ref: agent }} search={{ section }}>
+      Review
+    </Link>
+  ) : entry.subjectKind === "kit" ? (
+    <Link to="/kits/$name" params={{ name: entry.subject }}>
+      Review
+    </Link>
+  ) : null;
+  if (!link) return null;
+  return (
+    <>
+      <span aria-hidden="true"> · </span>
+      <Button asChild variant="ghost" size="xs" className="-my-1 text-muted-foreground">
+        {link}
+      </Button>
+    </>
+  );
+}
+
+/**
+ * One org write of a Chief of Staff (spec §6.2): a 12px glyph and one muted line. A sensitive change reads its stored
+ * effect and ends with a ghost Review; a failure is a crimson glyph and "Couldn't …", with the reason muted after it.
+ * Names only: a secret is its display name, never a value. `live` (decided at mount) fades it in once.
+ */
+export const ActionRow = memo(function ActionRow({
+  entry,
+  live,
+  gap,
+}: {
+  entry: ActionEntry;
+  live: boolean;
+  gap: string;
+}) {
+  const [fades] = useState(live);
+  const c = ACTION_COPY[entry.verb];
+  const marks = { "data-action-row": entry.id, ...(fades ? { "data-live": "" } : {}) };
+  if (entry.failed) {
+    const subject = <Subject entry={entry} linked={false} />;
+    return (
+      <p {...marks} className={`${LINE} ${gap}`}>
+        <Glyph Icon={CircleAlert} className="text-destructive" />
+        <span className="min-w-0">
+          <span className="text-destructive">Couldn't {c.doing}</span>
+          {entry.subject || c.shown ? <> {subject}</> : null}
+          {tail(entry)}
+          {entry.reason && <> · {entry.reason}</>}
+        </span>
+      </p>
+    );
+  }
+  // A kit's grant keeps its verb (`kit_updated`) but is about a secret: the key.
+  const Icon = entry.effect && entry.subjectKind === "kit" ? KEY_ICON : c.Icon;
+  return (
+    <p {...marks} className={`${LINE} ${gap}`}>
+      <Glyph Icon={Icon} />
+      <span className="min-w-0">
+        {entry.effect ?? (
+          <>
+            {c.did} <Subject entry={entry} linked={entry.subjectExists} />
+            {tail(entry)}
+          </>
+        )}
+        <Review entry={entry} />
+      </span>
+    </p>
+  );
+});
+
+/** "and N more" after the first five rows of a turn's group: a link to the list when the rest are one kind of
+ *  thing (Agents, Profiles, Kits …), else it shows them in place. */
+export function MoreActions({
+  rest,
+  onExpand,
+  gap,
+}: {
+  rest: readonly ActionEntry[];
+  onExpand(): void;
+  gap: string;
+}) {
+  const kinds = new Set(rest.map((e) => e.subjectKind));
+  const [only] = kinds.size === 1 ? [...kinds] : [];
+  const label = `and ${rest.length} more`;
+  return (
+    <p className={`${LINE} ${gap}`}>
+      {/* On the text's edge, past the rows' glyph box. */}
+      <span className="ml-5">
+        {only ? (
+          <Link to={listPath(only)} className={LINK}>
+            {label}
+          </Link>
+        ) : (
+          <button type="button" onClick={onExpand} className={LINK}>
+            {label}
+          </button>
+        )}
+      </span>
+    </p>
+  );
+}

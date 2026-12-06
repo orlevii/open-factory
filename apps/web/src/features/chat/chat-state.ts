@@ -152,7 +152,7 @@ export const keysOf = (entries: readonly ChatEntry[]): ReadonlySet<string> =>
   new Set(entries.map(entryKey));
 
 /**
- * The keys that arrived live (I1 §6.4): an agent's message the cursor didn't hold. Never your own
+ * The keys that arrived live (I1 §6.4): an agent's message or an action row the cursor didn't hold. Never your own
  * (its optimistic block is the same node), a pending row turning delivered (same key, already held),
  * or an outcome that replaces the working line the view showed (`workingKey`).
  */
@@ -165,8 +165,11 @@ export function liveKeys(
   for (const e of entries) {
     const k = entryKey(e);
     if (cursor.has(k)) continue;
-    if (e.kind === "action") continue; // rendered from A4.4 on
-    if (e.kind === "message" ? e.from.kind === "agent" : e.key !== workingKey) live.add(k);
+    if (
+      e.kind === "action" ||
+      (e.kind === "message" ? e.from.kind === "agent" : e.key !== workingKey)
+    )
+      live.add(k);
   }
   return live;
 }
@@ -205,4 +208,31 @@ export function continuesGroup(prev: ChatEntry | undefined, e: ChatEntry): boole
   if (refsOf(prev) !== refsOf(e)) return false;
   const gap = Date.parse(e.createdAt) - Date.parse(prev.createdAt);
   return gap >= 0 && gap <= GROUP_WINDOW_MS;
+}
+
+/** Spec §6.3: more action rows than this in one turn's group show this many and "and N more". */
+export const MAX_ACTIONS = 5;
+
+type ActionEntry = Extract<ChatEntry, { kind: "action" }>;
+/** An action row's group: a run of consecutive action rows of one turn, keyed by its first row; `at` is the row's
+ *  index in it. */
+export type ActionPlace = { key: string; rows: readonly ActionEntry[]; at: number };
+
+/** Each action row's group, by its index in `entries`. */
+export function actionGroups(entries: readonly ChatEntry[]): ReadonlyMap<number, ActionPlace> {
+  const out = new Map<number, ActionPlace>();
+  let rows: ActionEntry[] = [];
+  let key = "";
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i] as ChatEntry;
+    if (e.kind !== "action") continue;
+    const prev = entries[i - 1];
+    if (prev?.kind !== "action" || prev.turnId !== e.turnId) {
+      rows = [];
+      key = entryKey(e);
+    }
+    rows.push(e);
+    out.set(i, { key, rows, at: rows.length - 1 });
+  }
+  return out;
 }

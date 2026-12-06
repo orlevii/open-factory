@@ -2,7 +2,13 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { principal } from "@/test/chat-fixtures";
 import { refFor } from "@/test/refs";
-import { applyPrincipalUpdated, mergePrincipals, principalsQueryOptions } from "./api";
+import {
+  applyPrincipalUpdated,
+  mergePrincipals,
+  type PrincipalsCache,
+  principalsQueryOptions,
+  requestPrincipal,
+} from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -47,4 +53,38 @@ test("a principal_updated that arrives while the principals are still loading is
   } finally {
     watch();
   }
+});
+
+test("another human's Chief of Staff, asked for by ref, is known by its owner label only", async () => {
+  const chief = refFor("or-chief");
+  vi.stubGlobal("requestAnimationFrame", (f: () => void) => setTimeout(f, 0));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            principals: [
+              { ref: chief, kind: "agent", private: { ownerLabel: "Or's Chief of Staff" } },
+            ],
+          }),
+          { headers: { "content-type": "application/json" } },
+        ),
+    ),
+  );
+  const qc = new QueryClient();
+  qc.setQueryData<PrincipalsCache>(principalsQueryOptions.queryKey, {
+    byRef: new Map(),
+    unknown: new Set(),
+  });
+  requestPrincipal(qc, chief);
+  await vi.waitFor(() =>
+    expect(
+      qc.getQueryData<PrincipalsCache>(principalsQueryOptions.queryKey)?.ownerLabels?.get(chief),
+    ).toBe("Or's Chief of Staff"),
+  );
+  // Never a principal with a handle: mentions of it still read as nobody.
+  expect(qc.getQueryData<PrincipalsCache>(principalsQueryOptions.queryKey)?.byRef.has(chief)).toBe(
+    false,
+  );
 });

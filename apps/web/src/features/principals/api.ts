@@ -12,7 +12,13 @@ export interface PrincipalsCache {
   byRef: Map<string, VisiblePrincipalItem>;
   /** Refs the server was asked about and doesn't know. */
   unknown: Set<string>;
+  /** Another human's Chief of Staff, which the viewer can't see: its owner label by ref ("Or's Chief of Staff"). */
+  ownerLabels?: ReadonlyMap<string, string>;
 }
+
+/** The owner labels of the redacted items (vis §5.1): what the attributed sender shows. */
+const ownerLabelsOf = (items: readonly PrincipalItem[]): [string, string][] =>
+  items.flatMap((p) => (p.private === undefined ? [] : [[p.ref, p.private.ownerLabel]]));
 
 /**
  * A Chief of Staff the viewer can't see comes as a redacted item (vis §5). Until the attributed sender renders it, the
@@ -34,7 +40,8 @@ export const principalsQueryOptions = queryOptions({
     // A refetch keeps what was learned to be nobody (the batch won't ask again), unless the list has them now.
     const previous = client.getQueryData<PrincipalsCache>(["principals"]);
     const unknown = new Set([...(previous?.unknown ?? [])].filter((r) => !byRef.has(r)));
-    return { byRef, unknown };
+    const ownerLabels = new Map([...(previous?.ownerLabels ?? []), ...ownerLabelsOf(principals)]);
+    return { byRef, unknown, ...(ownerLabels.size ? { ownerLabels } : {}) };
   },
   staleTime: Number.POSITIVE_INFINITY,
 });
@@ -56,6 +63,7 @@ export function mergePrincipals(
   qc: QueryClient,
   items: VisiblePrincipalItem[],
   unknownRefs: string[] = [],
+  labels: [string, string][] = [],
 ): void {
   if (!qc.getQueryData(principalsQueryOptions.queryKey)) {
     refetchOnceLoaded(qc);
@@ -70,7 +78,8 @@ export function mergePrincipals(
       unknown.delete(p.ref);
     }
     for (const r of unknownRefs) if (!byRef.has(r)) unknown.add(r);
-    return { byRef, unknown };
+    if (!labels.length) return { ...old, byRef, unknown };
+    return { byRef, unknown, ownerLabels: new Map([...(old.ownerLabels ?? []), ...labels]) };
   });
 }
 
@@ -146,6 +155,7 @@ export function requestPrincipal(qc: QueryClient, rawRef: string): void {
             qc,
             items,
             refs.filter((r) => !found.has(r)),
+            ownerLabelsOf(principals),
           );
         })
         .catch(() => {

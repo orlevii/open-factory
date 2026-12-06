@@ -32,9 +32,18 @@ import { useReadFrom } from "@/features/session/use-read-from";
 import { sessionQueryOptions } from "@/lib/session";
 import { INBOX_DWELL_MS } from "@/lib/timing";
 import { arrive, useArrivalTint } from "@/lib/use-arrival";
+import { ActionRow, MoreActions } from "./action-row";
 import { ChatComposer } from "./chat-composer";
 import { type CancelNote, ChatRow, rowGap } from "./chat-row";
-import { continuesGroup, entryKey, isSending, keysOf } from "./chat-state";
+import {
+  type ActionPlace,
+  actionGroups,
+  continuesGroup,
+  entryKey,
+  isSending,
+  keysOf,
+  MAX_ACTIONS,
+} from "./chat-state";
 import { outcomeSentence, TurnLine } from "./turn-line";
 import { refreshChat, useChat, useWorkingKey } from "./use-chat";
 
@@ -43,6 +52,7 @@ const toUserRef = (s: { user: { ref: string } } | null) => s?.user.ref;
 const toUserId = (s: { user: { id: string } } | null) => s?.user.id;
 const failureText = (e: unknown) => (e instanceof ApiError ? e.message : NETWORK_ERROR);
 const NO_NOTES: ReadonlyMap<string, CancelNote> = new Map();
+const NO_KEYS: ReadonlySet<string> = new Set();
 
 /** The chat page: the Chat inside the agent layout, which refetches the agent after a restore. */
 export function ChatView({
@@ -321,12 +331,29 @@ function Thread({
     }
   };
 
+  // A turn's group of action rows past five shows five and "and N more" until it is expanded (by its first row's key).
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(NO_KEYS);
+  const groups = useMemo(() => actionGroups(entries), [entries]);
   const rowEls = useMemo(
     () =>
       entries.flatMap((e, i) => {
-        // A Chief of Staff's action rows are drawn from A4.4 on.
-        if (e.kind === "action") return [];
         const key = entryKey(e);
+        if (e.kind === "action") {
+          const g = groups.get(i) as ActionPlace;
+          const open = g.rows.length <= MAX_ACTIONS || expanded.has(g.key);
+          if (!open && g.at > MAX_ACTIONS) return [];
+          const gap = i === 0 ? "" : g.at === 0 ? "mt-1" : "mt-0.5";
+          if (!open && g.at === MAX_ACTIONS)
+            return [
+              <MoreActions
+                key={`more:${g.key}`}
+                rest={g.rows.slice(MAX_ACTIONS)}
+                gap={gap}
+                onExpand={() => setExpanded((s) => new Set(s).add(g.key))}
+              />,
+            ];
+          return [<ActionRow key={key} entry={e} live={live.has(key)} gap={gap} />];
+        }
         const divider = key === unreadKey ? <NewDivider key="new-divider" /> : null;
         // One speaker line for a run of messages: a divider, an outcome or a cancelled message breaks it.
         const before = entries[i - 1];
@@ -369,6 +396,8 @@ function Thread({
       }),
     [
       entries,
+      groups,
+      expanded,
       unreadKey,
       live,
       agentRef,

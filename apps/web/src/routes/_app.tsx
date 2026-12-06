@@ -104,6 +104,19 @@ function AppLayout() {
       // The frame names the actor and the agent by ref; their handles come from the principals cache.
       handleOf: (ref) =>
         qc.getQueryData<PrincipalsCache>(principalsQueryOptions.queryKey)?.byRef.get(ref)?.handle,
+      // Spec §6.3: only its owner sees a Chief of Staff in the agents lists; the turn it runs keys its one toast.
+      ownChief: (ref) => {
+        const a =
+          summaryFromAgentsList(qc, ref) ?? qc.getQueryData<AgentDetail>(["agent", ref])?.agent;
+        if (!a?.chiefOfStaff) return undefined;
+        return {
+          displayName: a.displayName,
+          turnKey: a.turnOpen ? (a.turnStartedAt ?? null) : null,
+        };
+      },
+      ownerLabelOf: (ref) =>
+        qc.getQueryData<PrincipalsCache>(principalsQueryOptions.queryKey)?.ownerLabels?.get(ref),
+      chatOpen: (ref) => router.state.location.pathname === `/agents/${ref}/chat`,
     });
     const connection = connectWs({
       // A failed check (5xx, network) rejects; connectWs then keeps retrying instead of signing out.

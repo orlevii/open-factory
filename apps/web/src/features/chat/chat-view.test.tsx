@@ -590,3 +590,271 @@ test("stick to the bottom; a reader who looked up gets Jump to latest with the c
     restore();
   }
 });
+
+// Spec §6.2–§6.3: a Chief of Staff's action rows, one muted line per org write, placed by the server.
+type ActionEntry = Extract<import("@open-factory/shared").ChatEntry, { kind: "action" }>;
+const AT = (s: number) => new Date(Date.UTC(2026, 10, 23, 9, 0, s)).toISOString();
+const action = (id: string, over: Partial<ActionEntry> = {}): ActionEntry => ({
+  kind: "action",
+  id,
+  turnId: "t1",
+  verb: "agent_created",
+  subjectKind: "agent",
+  subject: QA_REF,
+  subjectExists: true,
+  effect: null,
+  detail: null,
+  failed: false,
+  reason: null,
+  createdAt: AT(1),
+  placedAt: AT(2),
+  rank: 1,
+  ...over,
+});
+/** The line an action row reads, without the mention chips' screen-reader names. */
+const lineOf = (el: Element) => {
+  const copy = el.cloneNode(true) as Element;
+  for (const sr of copy.querySelectorAll(".sr-only")) sr.remove();
+  return copy.textContent?.replace(/\s+/g, " ").trim();
+};
+const actionLines = () => [...document.querySelectorAll("[data-action-row]")].map(lineOf);
+const renderActions = async (entries: import("@open-factory/shared").ChatEntry[]) => {
+  stubChatApi({
+    principals: [principal(QA_REF, "qa"), principal(refFor("ops"), "ops")],
+    chat: () => page([mine(1, { body: "Set it up" }), chatMsg(2, { body: "Done" }), ...entries]),
+  });
+  const r = renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await screen.findByText("Done");
+  await waitFor(() => expect(document.querySelector("[data-action-row]")).not.toBeNull());
+  return r;
+};
+
+test("seven actions in one turn show five rows and 'and 2 more', a link to the list", async () => {
+  await renderActions(Array.from({ length: 7 }, (_, i) => action(`a${i}`, { createdAt: AT(i) })));
+  await waitFor(() => expect(actionLines()).toEqual(Array(5).fill("Created agent @qa")));
+  expect(screen.getByRole("link", { name: "and 2 more" })).toHaveAttribute("href", "/agents");
+});
+
+test("a group past five of mixed kinds shows the rest in place from 'and N more'", async () => {
+  await renderActions([
+    ...Array.from({ length: 5 }, (_, i) =>
+      action(`a${i}`, { verb: "profile_created", subjectKind: "profile", subject: `p${i}` }),
+    ),
+    action("k", { verb: "kit_created", subjectKind: "kit", subject: "github" }),
+    action("t", { verb: "task_created", subjectKind: "task", subject: "T-12" }),
+  ]);
+  expect(actionLines()).toHaveLength(5);
+  fireEvent.click(screen.getByRole("button", { name: "and 2 more" }));
+  expect(actionLines().slice(5)).toEqual(["Created kit github", "Created task T-12"]);
+});
+
+test("five actions in one turn show all five; two turns' groups count apart", async () => {
+  await renderActions([
+    ...Array.from({ length: 4 }, (_, i) => action(`a${i}`, { subject: QA_REF })),
+    ...Array.from({ length: 4 }, (_, i) => action(`b${i}`, { subject: QA_REF, turnId: "t2" })),
+  ]);
+  expect(actionLines()).toHaveLength(8);
+  expect(screen.queryByText(/more$/)).toBeNull();
+});
+
+test.each([
+  ["agent_created", "agent", QA_REF, null, "Created agent @qa", /@qa/, `/agents/${QA_REF}/chat`],
+  ["agent_updated", "agent", QA_REF, null, "Updated @qa", /@qa/, `/agents/${QA_REF}/chat`],
+  ["agent_archived", "agent", QA_REF, null, "Archived @qa", /@qa/, `/agents/${QA_REF}/chat`],
+  ["agent_unarchived", "agent", QA_REF, null, "Unarchived @qa", /@qa/, `/agents/${QA_REF}/chat`],
+  ["agent_restarted", "agent", QA_REF, null, "Restarted @qa", /@qa/, `/agents/${QA_REF}/chat`],
+  ["profile_created", "profile", "dev", null, "Created profile dev", "dev", "/profiles/dev"],
+  ["profile_updated", "profile", "dev", null, "Updated profile dev", "dev", "/profiles/dev"],
+  ["kit_created", "kit", "github", null, "Created kit github", "github", "/kits/github"],
+  ["kit_updated", "kit", "github", null, "Updated kit github", "github", "/kits/github"],
+  ["project_created", "project", "site", null, "Added project site", "site", "/settings/projects"],
+  [
+    "project_updated",
+    "project",
+    "site",
+    null,
+    "Changed project site",
+    "site",
+    "/settings/projects",
+  ],
+  ["source_added", "source", "o/r", null, "Added skills from o/r", "o/r", "/skills"],
+  ["source_updated", "source", "o/r", null, "Updated skills from o/r", "o/r", "/skills"],
+  [
+    "secret_renamed",
+    "secret",
+    "GitHub token",
+    null,
+    "Renamed secret GitHub token",
+    "GitHub token",
+    "/settings/secrets",
+  ],
+  [
+    "settings_changed",
+    "settings",
+    "factory",
+    null,
+    "Changed factory settings",
+    "factory settings",
+    "/settings/factory",
+  ],
+  [
+    "schedule_created",
+    "schedule",
+    "S-3",
+    QA_REF,
+    "Scheduled a message to @qa",
+    "a message",
+    "/schedules",
+  ],
+  ["schedule_updated", "schedule", "S-3", null, "Changed schedule S-3", "S-3", "/schedules"],
+  ["schedule_cancelled", "schedule", "S-3", null, "Cancelled schedule S-3", "S-3", "/schedules"],
+  ["task_created", "task", "T-12", null, "Created task T-12", "T-12", "/tasks/T-12"],
+  ["task_assigned", "task", "T-12", QA_REF, "Assigned T-12 to @qa", "T-12", "/tasks/T-12"],
+  ["task_status", "task", "T-12", "done", "Moved T-12 to Done", "T-12", "/tasks/T-12"],
+] as const)(
+  "%s reads its sentence and links its subject",
+  async (verb, subjectKind, subject, detail, line, name, href) => {
+    await renderActions([action("a", { verb, subjectKind, subject, detail })]);
+    await waitFor(() => expect(actionLines()).toEqual([line]));
+    const row = document.querySelector("[data-action-row]") as HTMLElement;
+    expect(within(row).getByRole("link", { name })).toHaveAttribute("href", href);
+    expect(within(row).queryByRole("link", { name: "Review" })).toBeNull();
+  },
+);
+
+test.each([
+  ["deleted", "profile_deleted", "profile", "dev", "Deleted profile dev"],
+  ["deleted", "kit_deleted", "kit", "github", "Deleted kit github"],
+  ["removed", "project_deleted", "project", "site", "Removed project site"],
+  ["removed", "source_removed", "source", "o/r", "Removed skills from o/r"],
+  ["deleted", "secret_deleted", "secret", "GitHub token", "Deleted secret GitHub token"],
+  ["removed", "credential_removed", "credential", "work-claude", "Removed credential work-claude"],
+  ["gone", "agent_updated", "agent", QA_REF, "Updated @qa"],
+] as const)("a %s subject is text, not a link: %s", async (_, verb, subjectKind, subject, line) => {
+  await renderActions([action("a", { verb, subjectKind, subject, subjectExists: false })]);
+  await waitFor(() => expect(actionLines()).toEqual([line]));
+  const row = document.querySelector("[data-action-row]") as HTMLElement;
+  expect(within(row).queryByRole("link")).toBeNull();
+});
+
+test("a failed action shows 'Couldn't create agent @x' and the reason, with no link", async () => {
+  await renderActions([
+    action("a", {
+      subject: "reviewer",
+      subjectExists: false,
+      failed: true,
+      reason: "An agent named @reviewer already exists.",
+    }),
+  ]);
+  expect(actionLines()).toEqual([
+    "Couldn't create agent @reviewer · An agent named @reviewer already exists.",
+  ]);
+  const row = document.querySelector("[data-action-row]") as HTMLElement;
+  expect(within(row).queryByRole("link")).toBeNull();
+});
+
+test.each([
+  ["browser_on", "Turned on Browser for @qa", "browser", "browser"],
+  ["unsandboxed", "Unsandboxed @qa", "runtime", "run-settings"],
+  ["secret_granted", "Granted GitHub token to @qa", "secrets", "env"],
+  ["secret_revoked", "Revoked GitHub token from @qa", "secrets", "env"],
+  ["credential_assigned", "Gave @qa the work-claude credential", "credential", "run-settings"],
+  ["permissions_loosened", "Loosened permissions for @qa", "permissions", "permissions"],
+] as const)(
+  "a sensitive row (%s) ends with a Review link to the agent's config section",
+  async (verb, effect, detail, section) => {
+    await renderActions([action("a", { verb, effect, detail })]);
+    expect(actionLines()).toEqual([`${effect} · Review`]);
+    expect(screen.getByRole("link", { name: "Review" })).toHaveAttribute(
+      "href",
+      `/agents/${QA_REF}/config?section=${section}`,
+    );
+  },
+);
+
+test("a kit's grant opens its one carrier's config; several carriers open the kit", async () => {
+  await renderActions([
+    action("a", {
+      verb: "kit_updated",
+      subjectKind: "kit",
+      subject: "github",
+      effect: "Granted GitHub token to @ops",
+      detail: "secrets",
+      carrierRef: refFor("ops"),
+    }),
+    action("b", {
+      verb: "kit_updated",
+      subjectKind: "kit",
+      subject: "github",
+      effect: "Granted GitHub token to 3 agents",
+      detail: "secrets",
+    }),
+  ]);
+  expect(
+    screen.getAllByRole("link", { name: "Review" }).map((l) => l.getAttribute("href")),
+  ).toEqual([`/agents/${refFor("ops")}/config?section=env`, "/kits/github"]);
+});
+
+test("Browser turned off has nothing to review", async () => {
+  await renderActions([
+    action("a", { verb: "browser_off", effect: "Turned off Browser for @qa", detail: null }),
+  ]);
+  expect(actionLines()).toEqual(["Turned off Browser for @qa"]);
+  expect(screen.queryByRole("link", { name: "Review" })).toBeNull();
+});
+
+test("a live message arriving after two rows renders above them, and the rows keep their place", async () => {
+  // While the turn runs the rows wait at the bottom, above the working line; the message then lands above them.
+  const since = new Date().toISOString();
+  const waiting = [
+    action("a", { placedAt: null, rank: 2, createdAt: AT(2) }),
+    action("b", { placedAt: null, rank: 2, createdAt: AT(3), verb: "agent_restarted" }),
+  ];
+  let thread: import("@open-factory/shared").ChatEntry[] = [
+    mine(1, { body: "Set it up" }),
+    ...waiting,
+  ];
+  stubChatApi({
+    principals: [principal(QA_REF, "qa")],
+    chat: () => page(thread, { working: { key: "m1", since } }),
+  });
+  const { queryClient } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await waitFor(() => expect(actionLines()).toEqual(["Created agent @qa", "Restarted @qa"]));
+  const [rowA, rowB] = [...document.querySelectorAll("[data-action-row]")];
+  const working = document.querySelector('[data-status-line="working"]') as HTMLElement;
+  expect(rowB?.compareDocumentPosition(working)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // Loaded, not live: no fade.
+  expect(rowA).not.toHaveAttribute("data-live");
+
+  thread = [
+    mine(1, { body: "Set it up" }),
+    chatMsg(4, { body: "Done" }),
+    ...waiting.map((e) => ({ ...e, placedAt: AT(4), rank: 1 as const })),
+  ];
+  act(() => onChatChanged(queryClient, { type: "chat_changed", agent: refFor("dev") }));
+  await screen.findByText("Done");
+  const reply = row("m4") as HTMLElement;
+  const after = [...document.querySelectorAll("[data-action-row]")];
+  // The same two rows, in their order, now under the message that arrived live; only the message fades in.
+  expect(after).toEqual([rowA, rowB]);
+  expect(reply.compareDocumentPosition(rowA as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(reply.closest("[data-row-wrap]")).toHaveAttribute("data-live");
+  expect(rowA).not.toHaveAttribute("data-live");
+  expect(rowB).not.toHaveAttribute("data-live");
+});
+
+test("an action row that arrives live fades in; one loaded with the chat does not", async () => {
+  let thread: import("@open-factory/shared").ChatEntry[] = [
+    chatMsg(2, { body: "Done" }),
+    action("a"),
+  ];
+  stubChatApi({ principals: [principal(QA_REF, "qa")], chat: () => page(thread) });
+  const { queryClient } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await waitFor(() => expect(actionLines()).toHaveLength(1));
+  thread = [...thread, action("b", { createdAt: AT(3), verb: "agent_restarted" })];
+  act(() => onChatChanged(queryClient, { type: "chat_changed", agent: refFor("dev") }));
+  await waitFor(() => expect(actionLines()).toHaveLength(2));
+  const [loaded, arrived] = [...document.querySelectorAll("[data-action-row]")];
+  expect(loaded).not.toHaveAttribute("data-live");
+  expect(arrived).toHaveAttribute("data-live");
+});

@@ -377,6 +377,17 @@
   }
 }
 
+/* A Chief of Staff's action row that arrived live (spec §6.3) fades in once over 150ms, opacity only; never on load,
+   and under reduced motion it appears at once. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-action-row][data-live] {
+    transition: opacity 150ms var(--ease-out);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
 /* Timeline rows take the focus ring inset (DESIGN.md → Rows), so it never spills over a neighbour.
    A deep-linked row focused after a mouse navigation may not match :focus-visible; it carries
    `data-focus-ring` until blur, drawn the same ("ring = focus", U3 §7.4). A schedule's key button draws its ring

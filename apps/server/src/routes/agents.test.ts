@@ -827,7 +827,7 @@ describe("S7: the ended list is bounded", () => {
   });
 
   test("the ended query is served by agents_ended_idx", async () => {
-    const q = endedAgentsQuery(s.db).toSQL();
+    const q = endedAgentsQuery(s.db, SYSTEM).toSQL();
     const plan = await s.sql.begin(async (tx) => {
       // A near-empty table would otherwise pick a seq scan (or a bitmap scan plus a sort); with both off, a plan
       // without a Sort shows the index serves the ORDER BY too, not just the WHERE.
@@ -861,7 +861,7 @@ describe("S7: the ended list is bounded", () => {
     });
     for (const ended of ["exclude", "only"] as const) {
       queries.length = 0;
-      await svc.list(ended);
+      await svc.list(ended, SYSTEM);
       const unscoped = queries.filter((q) => /from "agents"/.test(q) && !/ where /.test(q));
       expect(unscoped, ended).toEqual([]);
     }

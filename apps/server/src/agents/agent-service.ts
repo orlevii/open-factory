@@ -34,6 +34,7 @@ import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import { liveAgent } from "../messaging/neighborhood.ts";
 import type { PeerChange, Router } from "../messaging/router.ts";
+import { ownerLabel } from "../principals/owner-label.ts";
 import { resolveAgentArg, resolveArg } from "../principals/principal-args.ts";
 import type { PublishPrincipal } from "../principals/principal-events.ts";
 import {
@@ -48,7 +49,7 @@ import {
   principalsByIds,
 } from "../principals/principal-store.ts";
 import { resolveField } from "../principals/principal-text.ts";
-import { SYSTEM, type Viewer, viewerOfActor } from "../principals/viewer.ts";
+import { SYSTEM, type Viewer, viewerOfActor, visibleAgents } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { WorkspaceError } from "../workspace/links.ts";
@@ -87,7 +88,7 @@ export type UpdatePlan = {
 const noPeers = { managerId: null, peerIds: [] };
 
 /** The principals a set of rows name as their manager or terminator, by id. */
-type Managers = Map<string, Principal>;
+type Managers = Map<string, Principal & { hidden?: true }>;
 
 /** The row's manager as the DTO says it (a spawned agent's is its spawner). */
 function reportsToOf(r: AgentRow, m: Managers): ReportsTo {
@@ -179,12 +180,17 @@ export const ENDED_LIST_LIMIT = 200;
  * The ended agents (archived or terminated), newest end first. Its WHERE and ORDER BY are `agents_ended_idx`'s
  * predicate and expression, so it is served by that index whatever the spawn history.
  */
-export function endedAgentsQuery(db: Exec) {
+export function endedAgentsQuery(db: Exec, viewer: Viewer) {
   const endedAt = sql`coalesce(${schema.agents.terminatedAt}, ${schema.agents.archivedAt})`;
   return db
     .select()
     .from(schema.agents)
-    .where(or(isNotNull(schema.agents.terminatedAt), isNotNull(schema.agents.archivedAt)))
+    .where(
+      and(
+        or(isNotNull(schema.agents.terminatedAt), isNotNull(schema.agents.archivedAt)),
+        visibleAgents(viewer),
+      ),
+    )
     .orderBy(desc(endedAt))
     .limit(ENDED_LIST_LIMIT + 1);
 }
@@ -192,7 +198,9 @@ export function endedAgentsQuery(db: Exec) {
 /** S7 §14: a terminated agent's fields; the grace end only while its workspace still exists. */
 function terminationFields(r: AgentRow, m: Managers) {
   if (!r.terminatedAt) return {};
-  const by = r.terminatedBy ? m.get(r.terminatedBy) : undefined;
+  const found = r.terminatedBy ? m.get(r.terminatedBy) : undefined;
+  // A terminator the viewer can't see (a Chief of Staff) reads as no actor, as a missing one does.
+  const by = found?.hidden ? undefined : found;
   return {
     terminatedAt: r.terminatedAt.toISOString(),
     terminatedBy: by ? { ref: by.ref, handle: by.handle } : null,
@@ -287,29 +295,44 @@ export class AgentService {
    * terminated), flat, newest end first, at most `ENDED_LIST_LIMIT` (`more` says whether older ones exist), so the cost
    * stays flat as spawn history grows (S7 §14).
    */
-  async list(ended: "exclude" | "only"): Promise<{ agents: AgentSummary[]; more: boolean }> {
-    if (ended === "exclude") return { agents: await this.listLive(), more: false };
-    const rows = await endedAgentsQuery(this.d.db);
+  async list(
+    ended: "exclude" | "only",
+    viewer: Viewer,
+  ): Promise<{ agents: AgentSummary[]; more: boolean }> {
+    if (ended === "exclude") return { agents: await this.listLive(viewer), more: false };
+    const rows = await endedAgentsQuery(this.d.db, viewer);
     const more = rows.length > ENDED_LIST_LIMIT;
     const shown = rows.slice(0, ENDED_LIST_LIMIT);
-    return { agents: await this.summarize(shown.map((row) => ({ row, depth: 0 }))), more };
+    return {
+      agents: await this.summarize(
+        shown.map((row) => ({ row, depth: 0 })),
+        viewer,
+      ),
+      more,
+    };
   }
 
-  private async listLive(): Promise<AgentSummary[]> {
-    const { shown, managers } = await this.liveTree();
-    return this.summarize(shown, managers);
+  private async listLive(viewer: Viewer): Promise<AgentSummary[]> {
+    const { shown, managers } = await this.liveTree(viewer);
+    return this.summarize(shown, viewer, managers);
   }
 
   /** The live agents in tree order with their depth, and the principals read for them: rows only, no summary built. */
-  private async liveTree(): Promise<{
+  private async liveTree(viewer: Viewer): Promise<{
     shown: { row: AgentRow; depth: number }[];
     managers: Managers;
   }> {
     const rows = await this.d.db
       .select()
       .from(schema.agents)
-      .where(and(isNull(schema.agents.archivedAt), isNull(schema.agents.terminatedAt)));
-    const managers = await this.managersOf(rows);
+      .where(
+        and(
+          isNull(schema.agents.archivedAt),
+          isNull(schema.agents.terminatedAt),
+          visibleAgents(viewer),
+        ),
+      );
+    const managers = await this.managersOf(rows, viewer);
     const order = treeOrder(
       rows.map((r) => ({
         ref: principalOf(r, managers).ref,
@@ -327,16 +350,34 @@ export class AgentService {
     return { shown, managers };
   }
 
-  /** The principals of `rows`, their managers and their terminators, read for those principals only. */
-  private async managersOf(rows: AgentRow[]): Promise<Managers> {
+  /**
+   * The principals of `rows`, their managers and their terminators, read for those principals only. The rows are the
+   * viewer's already; a manager or terminator it can't see (a Chief of Staff) comes back `hidden`, with the owner
+   * label for its handle and no id, so a display never carries the real handle (vis §5).
+   */
+  private async managersOf(rows: AgentRow[], viewer: Viewer): Promise<Managers> {
     const ids = new Set<string>();
     for (const r of rows) {
       ids.add(r.id);
       ids.add(r.reportsTo);
       if (r.terminatedBy) ids.add(r.terminatedBy);
     }
-    // Display of ids the rows hold (managers, terminators): the system's read until A2.3 redacts it.
-    return principalsByIds(this.d.db, [...ids], SYSTEM);
+    const all = [...ids];
+    const seen: Managers = await principalsByIds(this.d.db, all, viewer);
+    const hidden = all.filter((id) => !seen.has(id));
+    if (hidden.length === 0) return seen;
+    // The rows hold these ids, so their refs are already the viewer's to know; only the handle is withheld.
+    const refs = await principalsByIds(this.d.db, hidden, SYSTEM);
+    const owners = await this.d.db
+      .select({ id: schema.agents.id, owner: schema.agents.reportsTo })
+      .from(schema.agents)
+      .where(inArray(schema.agents.id, hidden));
+    for (const [id, p] of refs) {
+      const owner = owners.find((o) => o.id === id)?.owner;
+      const label = owner ? await ownerLabel(this.d.db, owner) : p.ref;
+      seen.set(id, { id, ref: p.ref, kind: p.kind, handle: label, hidden: true });
+    }
+    return seen;
   }
 
   /** The parsed agent.yaml of each ref (null when it doesn't parse or can't be read), read once per ref. */
@@ -367,12 +408,13 @@ export class AgentService {
    */
   private async summarize(
     shown: { row: AgentRow; depth: number }[],
+    viewer: Viewer,
     knownManagers?: Managers,
   ): Promise<AgentSummary[]> {
     const { db } = this.d;
     if (shown.length === 0) return [];
     const rows = shown.map((s) => s.row);
-    const managers = knownManagers ?? (await this.managersOf(rows));
+    const managers = knownManagers ?? (await this.managersOf(rows, viewer));
     const yamlOf = this.yamlReader();
     const liveIds = rows.filter((r) => !r.archivedAt && !r.terminatedAt).map((r) => r.id);
     const reportCount = new Map<string, number>();
@@ -420,8 +462,14 @@ export class AgentService {
         const ref = principalOf(r, managers).ref;
         const yaml = await yamlOf(ref);
         // A spawned agent runs on its spawner's credential and projects (spec §9).
+        // A hidden spawner's file is not read for a viewer who can't see it.
+        const spawner = managers.get(r.reportsTo);
         const owner =
-          r.kind === "ephemeral" ? await yamlOf(managers.get(r.reportsTo)?.ref ?? "") : yaml;
+          r.kind === "ephemeral"
+            ? spawner?.hidden
+              ? null
+              : await yamlOf(spawner?.ref ?? "")
+            : yaml;
         // A file that doesn't parse: the runtime read leniently, else the creation default (display only).
         const runtime = yaml?.runtime ?? (await this.storedRuntimeOf(ref)) ?? "docker";
         // The harness is the file's alone: an unreadable file, or one naming none, leaves it unknown (never guessed).
@@ -475,7 +523,7 @@ export class AgentService {
    */
   async summaries(refs: string[], viewer: Viewer): Promise<AgentSummary[]> {
     if (refs.length === 0) return [];
-    const { shown: live, managers } = await this.liveTree();
+    const { shown: live, managers } = await this.liveTree(viewer);
     const liveByRef = new Map(live.map((s) => [principalOf(s.row, managers).ref, s]));
     const picked: { row: AgentRow; depth: number }[] = [];
     for (const ref of new Set(refs)) {
@@ -488,7 +536,7 @@ export class AgentService {
       if (!row || (!row.archivedAt && !row.terminatedAt)) throw this.notFound();
       picked.push({ row, depth: 0 });
     }
-    const built = await this.summarize(picked);
+    const built = await this.summarize(picked, viewer);
     const byRef = new Map(built.map((a) => [a.ref, a]));
     return refs.map((ref) => {
       const a = byRef.get(ref);

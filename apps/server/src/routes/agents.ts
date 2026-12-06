@@ -72,7 +72,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     "/api/agents",
     { schema: { querystring: agentListQuerySchema, response: { 200: agentListSchema } } },
     async (req) => ({
-      ...(await app.agents.list(req.query.ended)),
+      ...(await app.agents.list(req.query.ended, req.viewer)),
       running: app.runtimes.supervisor.running(),
     }),
   );
@@ -81,6 +81,8 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     "/api/agents/:ref/usage",
     { schema: { params: refParams, response: { 200: agentUsageSchema } } },
     async (req, reply) => {
+      // The usage figures are the usage service's (vis row 19); whether this viewer may see the agent is decided here.
+      if (!(await app.store.agentByRef(req.params.ref, req.viewer))) return notFound(reply);
       const u = await app.usage.agent(req.params.ref, parseDays(req.query));
       if (!u) return notFound(reply);
       return u;

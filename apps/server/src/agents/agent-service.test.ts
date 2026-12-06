@@ -272,7 +272,7 @@ test("create: layout on disk, rows, projects from the body; then summary in tree
   expect(existsSync(path.join(h.home, "agents", "lead"))).toBe(false);
   const b = await h.svc.create(body("dev-1", { reportsTo: "lead", projects: [] }), human);
   expect(b).toMatchObject({ projects: [], depth: 1 });
-  const live = (await h.svc.list("exclude")).agents.map((x) => x.handle);
+  const live = (await h.svc.list("exclude", SYSTEM)).agents.map((x) => x.handle);
   expect(live.indexOf("dev-1")).toBe(live.indexOf("lead") + 1);
 });
 
@@ -398,8 +398,8 @@ test("archive is blocked while active reports exist", async () => {
 
 test("archive hides and allows PATCH; unarchive restores", async () => {
   await h.svc.archive(await refFor("dev-1"), human);
-  expect((await h.svc.list("only")).agents.map((a) => a.handle)).toEqual(["dev-1"]);
-  expect((await h.svc.list("exclude")).agents.map((a) => a.handle)).not.toContain("dev-1");
+  expect((await h.svc.list("only", SYSTEM)).agents.map((a) => a.handle)).toEqual(["dev-1"]);
+  expect((await h.svc.list("exclude", SYSTEM)).agents.map((a) => a.handle)).not.toContain("dev-1");
   expect(
     (await updateIdentity(h.svc, await refFor("dev-1"), { description: "parked" }, human))
       .description,
@@ -812,7 +812,7 @@ test("a live agent's summary is its entry in the live list, depth included", asy
   await h.svc.create(body("chain-a"), human);
   await h.svc.create(body("chain-b", { reportsTo: "chain-a" }), human);
   await h.svc.create(body("chain-c", { reportsTo: "chain-b" }), human);
-  const live = (await h.svc.list("exclude")).agents;
+  const live = (await h.svc.list("exclude", SYSTEM)).agents;
   expect(live.find((a) => a.handle === "chain-c")?.depth).toBe(2);
   for (const a of live) expect(await h.svc.summary(a.ref, SYSTEM)).toEqual(a);
   const c = live.find((a) => a.handle === "chain-c");

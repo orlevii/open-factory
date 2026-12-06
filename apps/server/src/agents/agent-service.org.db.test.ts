@@ -170,21 +170,11 @@ test.each(actors)("create a local-runtime agent: %s", async (_n, who, allowed) =
   const actor = await actorFor(who);
   const handle = `mk-${who}`;
   if (allowed) {
-    // CoS spec §3.3: only with the acknowledgement (create_agent's acknowledged_risk), however local was reached.
-    const risk = "Running Claude Code locally needs your explicit acknowledgement.";
-    await expect(h.svc.create(body(`${handle}-n`, "localtpl"), actor)).rejects.toThrow(risk);
-    await expect(
-      h.svc.create({ ...body(`${handle}-n2`), runtime: "local" }, actor),
-    ).rejects.toThrow(risk);
-    expect(await rowOf(`${handle}-n`)).toBeUndefined();
-    expect(await rowOf(`${handle}-n2`)).toBeUndefined();
-    const ack = { acknowledgedRisk: "local" };
-    expect(await h.svc.create({ ...body(handle, "localtpl"), ...ack }, actor)).toMatchObject({
+    // CoS spec §3.3: as its human, so a Claude local create needs no acknowledgement (Claude Code declares no localRisk).
+    expect(await h.svc.create(body(handle, "localtpl"), actor)).toMatchObject({ runtime: "local" });
+    expect(await h.svc.create({ ...body(`${handle}-2`), runtime: "local" }, actor)).toMatchObject({
       runtime: "local",
     });
-    expect(
-      await h.svc.create({ ...body(`${handle}-2`), runtime: "local", ...ack }, actor),
-    ).toMatchObject({ runtime: "local" });
   } else {
     await expect(h.svc.create(body(handle, "localtpl"), actor)).rejects.toThrow(
       new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),

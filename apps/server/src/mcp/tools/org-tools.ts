@@ -16,7 +16,6 @@ import {
   getAgentToolSchema,
   getKitToolSchema,
   getProfileToolSchema,
-  HARNESSES,
   type IdentityChanges,
   LIBRARY_LIST_MAX,
   listLibraryToolSchema,
@@ -296,7 +295,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_profile",
-      "Create a profile: a new scaffold, a copy of a profile (from) with its files and skills, or an agent's config saved as a profile (from_agent), without its credential, projects and may_spawn. The name can't be changed later; the description is one line. Returns its name and issues. Every human sees a toast.",
+      "Create a profile: a new scaffold, a copy of a profile (from) with its files and skills, or an agent's config saved as a profile (from_agent), without its credential, projects and may_spawn. A copy of a local profile or agent on a harness that asks for an acknowledgement needs its risk id as acknowledged_risk, as a human would. The name can't be changed later; the description is one line. Returns its name and issues. Every human sees a toast.",
       createProfileToolSchema,
       async (a, actor) => {
         const b = {
@@ -305,14 +304,17 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           harness: a.harness,
           ...(a.display_name !== undefined ? { displayName: a.display_name } : {}),
         };
+        // A copy of a local profile or agent is a new local profile: the human path's acknowledgement (spec §13.1).
+        const risk =
+          a.acknowledged_risk !== undefined ? { acknowledgedRisk: a.acknowledged_risk } : {};
         let issues: Awaited<ReturnType<ProfileIndex["create"]>>["issues"];
         let warning: string | undefined;
         if (a.from !== undefined)
-          ({ issues } = await d.profiles.copyFrom({ ...b, from: a.from.trim() }, actor));
+          ({ issues } = await d.profiles.copyFrom({ ...b, ...risk, from: a.from.trim() }, actor));
         else if (a.from_agent !== undefined) {
           const agent = await d.agents.agentOf(a.from_agent, d.viewer);
           warning = agent.warning;
-          ({ issues } = await d.profiles.fromAgent({ ...b, agentRef: agent.ref }, actor));
+          ({ issues } = await d.profiles.fromAgent({ ...b, ...risk, agentRef: agent.ref }, actor));
         } else
           ({ issues } = await d.profiles.create(
             { ...b, ...(a.credential !== undefined ? { credential: a.credential } : {}) },
@@ -333,7 +335,14 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       writeProfileFileToolSchema,
       async (a, actor) => {
         try {
-          return await d.profiles.writeFile(a.name, a.file, a.content, a.base_hash, actor);
+          return await d.profiles.writeFile(
+            a.name,
+            a.file,
+            a.content,
+            a.base_hash,
+            actor,
+            a.acknowledged_risk,
+          );
         } catch (err) {
           // A stale hash is a 409 for humans; the agent is told which file to re-read.
           if (err instanceof ApiError && err.code === "changed_on_disk")
@@ -509,7 +518,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_agent",
-      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the factory has exactly one. Pass profile to copy one in. The runtime is chosen here and never changes afterwards: docker by default (or the profile's), or local (full access to the host) while the factory allows it. Local is a step you ask your owner first about; when they agree, pass acknowledged_risk: true, which every create whose runtime resolves to local needs.",
+      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the factory has exactly one. Pass profile to copy one in. The runtime is docker by default (or the profile's), or local (full access to the host) while the factory allows it; ask your owner first before local. When the runtime resolves to local on a harness that asks for an acknowledgement, pass its risk id as acknowledged_risk, as a human would.",
       createAgentToolSchema,
       async (a, actor) => {
         const handle = a.handle.trim().replace(/^@/, "");
@@ -532,10 +541,8 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
             ...(a.kits ? { kits: a.kits } : {}),
             ...(a.may_spawn ? { maySpawn: a.may_spawn } : {}),
             ...(a.runtime !== undefined ? { runtime: a.runtime } : {}),
-            // The one acknowledgement a human's create carries: the harness's own risk id where it has one.
-            ...(a.acknowledged_risk === true
-              ? { acknowledgedRisk: HARNESSES[a.harness].localRisk ?? "local" }
-              : {}),
+            // The human path's acknowledgement, as given: judged by the harness's own localRisk (spec §13.1).
+            ...(a.acknowledged_risk !== undefined ? { acknowledgedRisk: a.acknowledged_risk } : {}),
           },
           actor,
           mentionWarnings,
@@ -595,6 +602,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           ref,
           { [a.file]: { content: a.content, baseHash: a.base_hash } },
           actor,
+          a.acknowledged_risk !== undefined ? { acknowledgedRisk: a.acknowledged_risk } : {},
         );
         return {
           hash: r.files[a.file].hash,

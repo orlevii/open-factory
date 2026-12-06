@@ -2,10 +2,10 @@ import { z } from "zod";
 import { AGENT_CONFIG_FILES } from "./agent-config.ts";
 import { MAX_BODY_BYTES } from "./agents.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
-import { harnessIdSchema } from "./harnesses/index.ts";
+import { HARNESSES, harnessIdSchema } from "./harnesses/index.ts";
 import { KIT_FILES } from "./kits.ts";
 import { nameSchema } from "./names.ts";
-import { createProfileBodySchema, profileFileSchema } from "./profiles.ts";
+import { acknowledgedRiskSchema, createProfileBodySchema, profileFileSchema } from "./profiles.ts";
 import { secretDisplayNameSchema } from "./settings.ts";
 
 /**
@@ -19,6 +19,18 @@ const principalRef = z
   .min(1)
   .max(80)
   .describe("An agent or person: their mention <@ref|handle>, ref, or @handle");
+
+/**
+ * The human path's `acknowledgedRisk` (spec §13.1): the harness's own local-risk id, asked for only by a harness that
+ * declares one, when a write makes an agent or profile run locally. Listed from the registry, never a harness name.
+ */
+const acknowledgedRisk = acknowledgedRiskSchema.optional().describe(
+  `Only when this makes an agent or profile run locally on a harness that asks for an acknowledgement, and your owner agreed: that harness's risk id (${Object.values(
+    HARNESSES,
+  )
+    .flatMap((h) => (h.localRisk ? [`${h.label}: ${h.localRisk}`] : []))
+    .join("; ")}). Others need none.`,
+);
 
 export const getProfileToolSchema = z.object({ name: ref.describe("The profile's name") });
 
@@ -59,14 +71,9 @@ export const createAgentToolSchema = z.strictObject({
     .enum(["docker", "local"])
     .optional()
     .describe(
-      "docker (sandboxed) or local (full access to the host). Default: the profile's, else docker. Fixed for good: no one changes an agent's runtime after create.",
+      "docker (sandboxed) or local (full access to the host). Default: the profile's, else docker.",
     ),
-  acknowledged_risk: z
-    .boolean()
-    .optional()
-    .describe(
-      "Required, and true, whenever the runtime resolves to local (asked for or the profile's): you asked your owner first and they accepted that a local agent can reach everything on the host.",
-    ),
+  acknowledged_risk: acknowledgedRisk,
 });
 
 /** Identity only: configuration is the agent's files, changed with write_agent_file (spec §11). */
@@ -101,6 +108,7 @@ export const writeAgentFileToolSchema = z
       .string()
       .nullable()
       .describe("The file's hash get_agent gave you; null only for a file that doesn't exist yet"),
+    acknowledged_risk: acknowledgedRisk,
   })
   .superRefine(agentsMdFits);
 
@@ -167,6 +175,7 @@ export const createProfileToolSchema = z
       .describe(
         "An agent to copy its config from, without its credential, projects and may_spawn: their mention <@ref|handle>, ref, or @handle (not with from)",
       ),
+    acknowledged_risk: acknowledgedRisk,
   })
   .refine((b) => b.from === undefined || b.from_agent === undefined, {
     message: "Pick a profile or an agent to copy, not both.",
@@ -192,6 +201,7 @@ export const writeProfileFileToolSchema = z
       .string()
       .nullable()
       .describe("The hash get_profile gave you; null only for a file that doesn't exist yet"),
+    acknowledged_risk: acknowledgedRisk,
   })
   .superRefine(agentsMdFits);
 

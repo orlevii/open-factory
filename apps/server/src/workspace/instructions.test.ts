@@ -618,3 +618,11 @@ test("the Chief of Staff's instructions say a secret in use can be deleted (it i
     "Deleting one takes the value from every agent that uses it, which restarts them.",
   );
 });
+
+test("the Chief of Staff asks first before local, and is told the risk id is the acknowledgement, not a yes/no", () => {
+  const chief = build({ ...input, chiefOfStaff: { ownerName: "Or Levi" } });
+  expect(chief).toContain(
+    "- Ask first for: using the local runtime or unsandboxing an agent (once Or Levi agrees, a harness that asks for an acknowledgement to run locally takes its risk id as `acknowledged_risk`);",
+  );
+  expect(chief).not.toContain("acknowledged_risk: true");
+});

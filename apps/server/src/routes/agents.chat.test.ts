@@ -461,6 +461,22 @@ describe("I1 §6.3: the chat thread", () => {
       ]);
     });
 
+    test("a message stamped at the instant one turn ends and the next starts is the next turn's: no row attaches to it", async () => {
+      const t1 = await turn(1, 5);
+      await msg("user", "go", 0, { turnId: t1 });
+      const a = await action(2, t1);
+      const t2 = await turn(5, 9);
+      await msg("user", "next", 4.5, { turnId: t2 });
+      await msg("agent", "Hi", 5);
+      const row = (await page()).entries.find((e) => e.id === a);
+      // At t1's end (rank 2), not after "Hi" (rank 1).
+      expect(row).toMatchObject({ placedAt: at(5).replace("Z", "000Z"), rank: 2 });
+      // With no turn starting there, a message at the end instant is still the turn's own.
+      await s.sql`update turns set started_at = ${at(5.5)} where id = ${t2}`;
+      const own = (await page()).entries.find((e) => e.id === a);
+      expect(own).toMatchObject({ placedAt: at(5).replace("Z", "000Z"), rank: 1 });
+    });
+
     test("a row made at the instant a page's cursor sits on is on its message's page, not lost", async () => {
       const t1 = await turn(1, 10);
       await msg("user", "go", 0, { turnId: t1 });

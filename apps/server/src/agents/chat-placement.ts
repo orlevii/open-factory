@@ -3,7 +3,8 @@
  * reports, so time order would put the rows above the message that tells of them. The rule, the same live (a
  * `chat_changed` refetch) and on reload, because both read the page through this one function:
  * - a row attaches to the **next** message the Chief of Staff sent the owner in the **same turn**: created at or after
- *   the row, and no later than the turn's end (or now, while the turn runs), and it sits just after that message;
+ *   the row, and no later than the turn's end (or now, while the turn runs), and it sits just after that message; a
+ *   message stamped at the instant the turn ended and the next one started is the next turn's;
  * - a row with no such message sits at its turn's end, just before the turn's outcome (if it has one);
  * - while the turn runs, such a row sits at the bottom of the chat;
  * - a row with no turn sits at its own time.
@@ -15,7 +16,14 @@
 export type PlaceableAction = { id: string; at: string; turnId: string | null };
 /** A message the Chief of Staff sent the owner. */
 export type PlaceableMessage = { id: string; at: string };
-export type TurnSpan = { id: string; startedAt: string; endedAt: string | null };
+/** `nextAtEnd`: another turn of the agent started at the instant this one ended, so a message stamped at that instant
+ *  is the next turn's. */
+export type TurnSpan = {
+  id: string;
+  startedAt: string;
+  endedAt: string | null;
+  nextAtEnd?: boolean;
+};
 
 export type Placement =
   /** Just after this message. */
@@ -41,7 +49,7 @@ export function placeAction(
     (m) =>
       m.at >= action.at &&
       m.at >= turn.startedAt &&
-      (turn.endedAt === null || m.at <= turn.endedAt),
+      (turn.endedAt === null || m.at < turn.endedAt || (m.at === turn.endedAt && !turn.nextAtEnd)),
   );
   if (next) return { kind: "after_message", messageId: next.id, at: next.at };
   return turn.endedAt === null ? { kind: "running" } : { kind: "turn_end", at: turn.endedAt };

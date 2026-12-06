@@ -201,10 +201,13 @@ export class ChatStore {
       turn_id: string | null;
       started: string | null;
       ended: string | null;
+      next_at_end: boolean | null;
     }>(sql`
       select m.id, m.action, ${ISO("m.created_at")} as at,
              t.id as turn_id, ${ISO("t.started_at")} as started,
-             case when t.ended_at is null then null else ${ISO("t.ended_at")} end as ended
+             case when t.ended_at is null then null else ${ISO("t.ended_at")} end as ended,
+             exists (select 1 from turns n
+                     where n.agent_id = t.agent_id and n.id <> t.id and n.started_at = t.ended_at) as next_at_end
       from messages m
       left join turns t on t.id = m.action->>'turnId' and t.agent_id = ${t.agent.id}
       where m.kind = 'system' and m.notice = 'chat_action'
@@ -221,7 +224,12 @@ export class ChatStore {
     const turns = new Map<string, TurnSpan>();
     for (const r of rows)
       if (r.turn_id && r.started)
-        turns.set(r.turn_id, { id: r.turn_id, startedAt: r.started, endedAt: r.ended });
+        turns.set(r.turn_id, {
+          id: r.turn_id,
+          startedAt: r.started,
+          endedAt: r.ended,
+          nextAtEnd: r.next_at_end === true,
+        });
     const spoken = turns.size
       ? await this.db.execute<{ id: string; at: string }>(sql`
           select distinct r.id, ${ISO("r.created_at")} as at, r.created_at

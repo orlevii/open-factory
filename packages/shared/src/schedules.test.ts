@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { anyEventSchema } from "./events.ts";
 import {
   createScheduleBodySchema,
+  scheduleAuthorSchema,
   scheduleItemSchema,
   scheduleMessageToolSchema,
 } from "./schedules.ts";
@@ -107,3 +108,15 @@ test("the crons_stopped reasons, the scheduled wake reason and the frame", () =>
     }).success,
   ).toBe(false);
 });
+
+test.each([
+  ["agent", { kind: "agent", ref: "abcd2345", handle: "c", archived: false, terminated: false }],
+  ["human", { kind: "human", ref: "abcd2345", handle: "or" }],
+])(
+  "a %s schedule author carrying both a handle and private fails rather than losing private",
+  (_k, full) => {
+    const both = { ...full, private: { ownerLabel: "Or's Chief of Staff" } };
+    expect(scheduleAuthorSchema.safeParse(both).success).toBe(false);
+    expect(scheduleAuthorSchema.safeParse(full).success).toBe(true);
+  },
+);

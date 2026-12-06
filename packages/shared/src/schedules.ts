@@ -59,14 +59,15 @@ export type PatchScheduleBody = z.infer<typeof patchScheduleBodySchema>;
  * the viewer can't see is its ref and owner label only (vis §5).
  */
 export const scheduleAuthorSchema = z.union([
-  z.object({
+  // Strict: a shape with a handle and `private` fails rather than losing `private` and leaking the handle (vis §5).
+  z.strictObject({
     kind: z.literal("agent"),
     ref: z.string(),
     handle: z.string(),
     archived: z.boolean(),
     terminated: z.boolean(),
   }),
-  z.object({ kind: z.literal("human"), ref: z.string(), handle: z.string() }),
+  z.strictObject({ kind: z.literal("human"), ref: z.string(), handle: z.string() }),
   z.strictObject({
     kind: z.literal("agent"),
     ref: z.string(),

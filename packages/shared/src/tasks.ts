@@ -158,11 +158,15 @@ export const taskPrivateAgentSchema = z.strictObject({
 });
 export type TaskPrivateAgent = z.infer<typeof taskPrivateAgentSchema>;
 /** An agent a task names: visible, or a hidden Chief of Staff redacted. */
-export const taskAgentSchema = z.union([taskAgentRefSchema, taskPrivateAgentSchema]);
+export const taskAgentSchema = z.union([
+  // Strict: a shape with a handle and `private` fails rather than losing `private` and leaking the handle (vis §5).
+  z.strictObject(taskAgentRefSchema.shape),
+  taskPrivateAgentSchema,
+]);
 export type TaskAgent = z.infer<typeof taskAgentSchema>;
 /** A principal: its kind, its 8-char ref and its current handle (spec §4.1); a hidden Chief of Staff redacted (vis §5). */
 export const taskPrincipalSchema = z.union([
-  z.object({
+  z.strictObject({
     kind: z.enum(["agent", "human"]),
     ref: z.string(),
     handle: z.string(),
@@ -238,7 +242,7 @@ export const taskChangeResponseSchema = z.object({
 export const taskCommentResponseSchema = z.object({
   comment: taskActivitySchema.options[0],
   deliveredTo: z.array(
-    z.union([z.object({ ref: z.string(), handle: z.string() }), taskPrivateAgentSchema]),
+    z.union([z.strictObject({ ref: z.string(), handle: z.string() }), taskPrivateAgentSchema]),
   ),
   mentionedHumans: z.array(z.object({ ref: z.string(), handle: z.string() })),
   notReached: z.array(z.object({ name: z.string(), reason: z.string() })),

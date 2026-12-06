@@ -1182,3 +1182,32 @@ test("create_agent and get_agent warn on a plain handle and stay quiet for a men
     (await call("hr-bot", "get_agent", { target: `<@${boss?.ref}>` })).json,
   ).not.toHaveProperty("warnings");
 });
+
+// A Chief of Staff whose owner is disabled is a plain agent actor: it lists the org tools, but none of the new ones
+// (projects, settings, credentials, skill sources, secrets) works for it, and nothing changes.
+test.each([
+  ["create_project", { name: "fresh", host_path: "/tmp" }],
+  ["update_project", { name: "site", host_path: "/tmp" }],
+  ["delete_project", { name: "site" }],
+  ["get_factory_settings", {}],
+  ["update_factory_settings", { patch: { warmWindowMinutes: 7 } }],
+  ["delete_credential", { name: "openai" }],
+  ["add_skill_source", { kind: "folder", path: "/tmp", skills: ["x"] }],
+  ["update_skill_source", { id: "nope" }],
+  ["remove_skill_source", { id: "nope" }],
+  ["rename_secret", { key: "gh-key", display_name: "Renamed" }],
+  ["delete_secret", { key: "gh-key" }],
+])("a Chief of Staff of a disabled owner can't use %s", async (name, args) => {
+  const snapshot = async () => ({
+    projects: await t.sql`select name, host_path from projects order by name`,
+    credentials: await t.sql`select name from credentials order by name`,
+    secrets: await t.sql`select key, display_name from secrets order by key`,
+    sources: await t.sql`select id from skill_sources order by id`,
+    settings: { ...t.app.factorySettings.get() },
+  });
+  const before = await snapshot();
+  const r = await call("hr-bot", name, args);
+  expect(r.err).toBe(true);
+  expect(r.text).toBe(`${name} isn't available to this agent.`);
+  expect(await snapshot()).toEqual(before);
+});

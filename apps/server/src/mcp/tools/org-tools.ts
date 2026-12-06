@@ -2,6 +2,7 @@ import {
   type Actor,
   type AgentConfigResponse,
   actorBy,
+  actsAsHuman,
   addSkillSourceToolSchema,
   type CapabilityView,
   createAgentToolSchema,
@@ -199,6 +200,21 @@ function effectiveOf(cfg: Pick<AgentConfigResponse, "effective" | "capabilities"
   };
 }
 
+/** The tools that work only for a Chief of Staff whose owner may act as a human (an enabled owner). */
+const OWNER_GATED_TOOLS: ReadonlySet<string> = new Set([
+  "create_project",
+  "update_project",
+  "delete_project",
+  "get_factory_settings",
+  "update_factory_settings",
+  "delete_credential",
+  "add_skill_source",
+  "update_skill_source",
+  "remove_skill_source",
+  "rename_secret",
+  "delete_secret",
+]);
+
 /** Said by every kit tool that can assign a secret. */
 const KIT_SECRET_GRANT =
   "In kit.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { FIGMA_TOKEN: figma-bot-token }`), and assigning a secret in a kit grants its value to every agent that carries the kit (and every agent spawned from a profile that carries it).";
@@ -241,7 +257,16 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       server.registerTool(
         name,
         { description, inputSchema: inputSchema as z.ZodType<z.infer<S>> },
-        handler(run),
+        handler(
+          OWNER_GATED_TOOLS.has(name)
+            ? async (args, actor) => {
+                // A Chief of Staff whose owner is disabled is a plain agent actor: these tools are not for it.
+                if (!actsAsHuman(actor))
+                  throw new OrgRefusedError(`${name} isn't available to this agent.`);
+                return run(args, actor);
+              }
+            : run,
+        ),
       );
     },
   });

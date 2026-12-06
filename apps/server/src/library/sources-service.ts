@@ -21,7 +21,7 @@ import {
 import { mentionOf } from "@open-factory/shared/mentions";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
-import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
+import { type OrgAction, type OrgActionsPort, sourceName } from "../chief-of-staff/org-actions.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { resolveHostFolder } from "../host-path.ts";
 import type { Viewer } from "../principals/viewer.ts";
@@ -552,16 +552,15 @@ export class SourcesService {
   }
 
   /**
-   * Spec §6.2: an actor's source write, once done (`OrgActions.emit` never throws). Named by its repo, or a folder by
-   * its last segment only: never the host path.
+   * Spec §6.2: an actor's source write, once done (`OrgActions.emit` never throws). Named as every row names a source
+   * (`sourceName`): its repo, or a folder by its last segment only; never the host path, never its id.
    */
   private async emit(
     actor: Actor,
     verb: Extract<OrgAction["verb"], "source_added" | "source_updated" | "source_removed">,
-    s: { id: string; repo: string | null; path: string | null },
+    s: { repo: string | null; path: string | null },
   ): Promise<void> {
-    const subject = s.repo ?? (s.path ? path.basename(s.path) : s.id);
-    await this.d.actions?.emit(actor, { verb, subjectKind: "source", subject });
+    await this.d.actions?.emit(actor, { verb, subjectKind: "source", subject: sourceName(s) });
   }
 
   /** Every pick is pickable and free; the sources' rows are the ones the lock just read. */

@@ -441,3 +441,43 @@ test("a secret display name stored with a bidi override is named without it in a
     }),
   ]);
 });
+
+const EFFECTS = [
+  "Turned on Browser for @six",
+  "Granted AWS token to @six",
+  "Granted npm token to @six",
+  "Revoked GitHub token from @six",
+  "Gave @six the work-claude credential",
+  "Loosened permissions for @six",
+];
+// The rows of one write share its instant; the chat shows them in the order they were emitted, every time.
+test("one write's six sensitive rows are stored in emission order, even within one millisecond", async () => {
+  await seal("npm-token", "npm token", "npm-value");
+  await seal("aws-token", "AWS token", "aws-value");
+  const ref = await seed("six", GRANT);
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date() });
+  let rows: ChatAction[];
+  try {
+    rows = await added(() =>
+      writeYaml("six", {
+        browser: { enabled: true },
+        secrets: { NPM: "npm-token", AWS: "aws-token" },
+        credential: "work-claude",
+        permission_mode: "bypass",
+      }),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(rows.map((r) => [r.verb, r.effect])).toEqual(
+    [
+      "browser_on",
+      "secret_granted",
+      "secret_granted",
+      "secret_revoked",
+      "credential_assigned",
+      "permissions_loosened",
+    ].map((v, i) => [v, EFFECTS[i]]),
+  );
+  expect(new Set(rows.map((r) => r.subject))).toEqual(new Set([ref]));
+});

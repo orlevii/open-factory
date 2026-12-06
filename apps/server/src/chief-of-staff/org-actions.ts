@@ -131,11 +131,12 @@ export const TOOL_ACTIONS: Readonly<Record<string, ToolAction>> = {
   delete_credential: act("credential_removed", "credential", "name", "name"),
   update_factory_settings: act("settings_changed", "settings", "factory"),
   create_task: act("task_created", "task", "none"),
-  // Only an assignment or a status change is an action (spec §6.1); a refused title edit records nothing.
+  // Only an assignment or a status change is an action (spec §6.1); a refused title edit records nothing. The order is
+  // a success's (TaskService.run emits the assignment, then the status).
   update_task: act(
     (a) => [
-      ...(a.status !== undefined ? (["task_status"] as const) : []),
       ...(a.assignee !== undefined ? (["task_assigned"] as const) : []),
+      ...(a.status !== undefined ? (["task_status"] as const) : []),
     ],
     "task",
     "taskKey",
@@ -193,9 +194,24 @@ export class OrgActions {
     },
   ) {}
 
+  /** The last instant a row was stamped with (ms since the epoch). */
+  private last = 0;
+  /**
+   * The instant a row is stored with: now, or a millisecond past the last row's when that is later. The rows of one
+   * write are emitted within one millisecond, and the chat orders rows at one place by (instant, id); strictly
+   * increasing instants keep that order the order they were emitted in (the six sensitive changes, assigned then
+   * status). Taken when `emit` is called, before any read, so concurrent calls keep their call order too.
+   */
+  private stamp(): Date {
+    const t = Math.max((this.d.now?.() ?? new Date()).getTime(), this.last + 1);
+    this.last = t;
+    return new Date(t);
+  }
+
   async emit(by: ActionActor, given: OrgAction): Promise<void> {
     const actor = agentOf(by);
     if (!actor) return;
+    const at = this.stamp();
     // A subject or effect can quote a name an agent set (a secret's display name, a folder's name), stored before the
     // rule that refuses them or from outside it: no control or bidi character reaches a row or a frame.
     const action: OrgAction = {
@@ -215,7 +231,7 @@ export class OrgActions {
     }
     if (chief) {
       try {
-        await this.record(actor, action, chief);
+        await this.record(actor, action, chief, at);
         this.d.bus.publishToUser(chief.owner, { type: "chat_changed", agent: chief.ref });
       } catch (err) {
         this.d.log.error(
@@ -274,7 +290,7 @@ export class OrgActions {
       // Resolving the subject reads the database: only for an actor whose action would be stored.
       if (!(await this.chiefOf(actor))) return;
       const subject = await this.refusedSubject(actor, t.form, a, t.arg);
-      // One row per attempted change, in the order a success emits them.
+      // One row per attempted change, in the order a success emits them (`TOOL_ACTIONS.update_task`).
       for (const v of verbs)
         await this.emit(actor, {
           verb: v,
@@ -369,9 +385,14 @@ export class OrgActions {
 
   /**
    * Stores the action as a `chat_action` row when `actor` is a Chief of Staff with an owner; else nothing. `chief` is
-   * the caller's read of who it is, when it has one.
+   * the caller's read of who it is, when it has one; `at` the row's instant (`stamp`).
    */
-  async record(actor: AgentActionActor, action: OrgAction, chief?: Chief): Promise<void> {
+  async record(
+    actor: AgentActionActor,
+    action: OrgAction,
+    chief?: Chief,
+    at: Date = this.stamp(),
+  ): Promise<void> {
     const owner = (chief ?? (await this.chiefOf(actor)))?.owner;
     if (!owner) return;
     const { db } = this.d;
@@ -393,7 +414,6 @@ export class OrgActions {
       reason: action.reason ?? null,
       turnId: turn?.id ?? null,
     };
-    const now = this.d.now?.() ?? new Date();
     await db.insert(schema.messages).values({
       id: randomUUID(),
       kind: "system",
@@ -402,8 +422,8 @@ export class OrgActions {
       toId: owner,
       body: "",
       state: "delivered",
-      createdAt: now,
-      deliveredAt: now,
+      createdAt: at,
+      deliveredAt: at,
       action: payload,
     });
   }

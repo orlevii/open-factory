@@ -1,7 +1,6 @@
 import type { Db } from "@open-factory/db";
 import type { Actor } from "@open-factory/shared";
 import { actsAsHuman, restartAgentToolSchema } from "@open-factory/shared";
-import { unknownRefError } from "@open-factory/shared/mentions";
 import type { ConfigResolver } from "../../agents/config-resolver.ts";
 import {
   AgentArchivedError,
@@ -65,8 +64,9 @@ export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
         async (args: { target: string; note?: string; force?: boolean }, tctx: ToolContext) => {
           if (callerOf(tctx) !== d.caller.id)
             throw new Error("restart_agent was built for another caller");
-          const result = await restart(d, args);
-          // Every tool error here is a refusal: recorded as one (spec §6.1), with the sentence the caller gets.
+          const { result, err } = await restart(d, args);
+          // Every tool error here is a refusal: recorded as one (spec §6.1), with the sentence the caller gets (an
+          // unknown mention's says only that one was refused: `recordRefusal`).
           return "isError" in result
             ? recordRefusal(
                 {
@@ -76,6 +76,7 @@ export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
                   actions: d.actions,
                 },
                 result,
+                err,
               )
             : result;
         },
@@ -84,15 +85,31 @@ export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
   };
 }
 
-/** The restart itself: a result, or a tool error for each refusal. */
+/** The restart itself: a result, or a tool error for each refusal, with the error it came from when there is one. */
 async function restart(
+  d: RestartAgentDeps,
+  args: { target: string; note?: string; force?: boolean },
+): Promise<{
+  result: ReturnType<typeof textResult> | ReturnType<typeof toolError>;
+  err?: unknown;
+}> {
+  try {
+    return { result: await restartOrRefuse(d, args) };
+  } catch (err) {
+    // An unknown ref, in the target or in the note: nothing happened, nothing was sent.
+    if (err instanceof UnknownMentionsError) return { result: toolError(err.message), err };
+    throw err;
+  }
+}
+
+async function restartOrRefuse(
   d: RestartAgentDeps,
   args: { target: string; note?: string; force?: boolean },
 ): Promise<ReturnType<typeof textResult> | ReturnType<typeof toolError>> {
   const actor = await d.agentActor(d.caller.id);
   const anyAgent = actsAsHuman(actor);
   const found = await d.store.agentByArg(args.target, d.viewer);
-  if (found.kind === "unknown_ref") return toolError(unknownRefError(found.ref));
+  if (found.kind === "unknown_ref") throw new UnknownMentionsError([found.ref]);
   const row = found.kind === "agent" ? found.row : undefined;
   const label = `@${found.kind === "agent" ? found.handle : found.name}`;
   if (!row) {
@@ -107,15 +124,8 @@ async function restart(
   if (row.archivedAt) return toolError(`${label} is archived and can't receive messages.`);
   if (row.terminatedAt) return toolError(`${label} was terminated and can't receive messages.`);
 
-  // An unknown mention in the note refuses the call before the restart: nothing happens, nothing is sent.
-  if (args.note !== undefined) {
-    try {
-      await resolveText(d.db, args.note, "agent", d.viewer);
-    } catch (e) {
-      if (e instanceof UnknownMentionsError) return toolError(e.message);
-      throw e;
-    }
-  }
+  // An unknown mention in the note refuses the call before the restart (it throws `UnknownMentionsError`).
+  if (args.note !== undefined) await resolveText(d.db, args.note, "agent", d.viewer);
   const rt = await d.runtimes.load(row.id);
   if (!rt) throw new Error(`No runtime for ${label}`);
   const runtimeAllowed = restartRuntimeAllowed(

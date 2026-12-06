@@ -701,7 +701,7 @@ async function recordedReason(sentence: string) {
   return (rows[0]?.action as ChatAction | undefined)?.reason;
 }
 
-test("a refused update_task with a status and an assignee records both verbs", async () => {
+test("a refused update_task with a status and an assignee records both verbs, in a success's order", async () => {
   const rows = await added(async () => {
     const r = await call("chief", "update_task", {
       id: "T-999",
@@ -710,7 +710,8 @@ test("a refused update_task with a status and an assignee records both verbs", a
     });
     expect(r.err, r.text).toBe(true);
   });
-  expect(rows.map((r) => (r.action as ChatAction).verb)).toEqual(["task_status", "task_assigned"]);
+  // The order a success emits them in (TaskService.run: the assignment, then the status).
+  expect(rows.map((r) => (r.action as ChatAction).verb)).toEqual(["task_assigned", "task_status"]);
   expect(rows.map((r) => (r.action as ChatAction).failed)).toEqual([true, true]);
 });
 
@@ -773,4 +774,41 @@ test("a folder source whose name holds a bidi override is stored without it, on 
   expect(removed.map((r) => r.action)).toMatchObject([
     { verb: "source_removed", subject: "evilfdp.sh" },
   ]);
+});
+
+// The rows of one write share its instant; the chat orders rows at one place by (instant, id), so the stored instants
+// must keep the order they were emitted in.
+test("an update that assigns and moves a task stores its rows in emission order, even within one millisecond", async () => {
+  const key = (await call("chief", "create_task", { title: "Same instant" })).json.key;
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date() });
+  try {
+    for (let i = 0; i < 5; i++) {
+      const ok = await added(async () => {
+        const r = await call("chief", "update_task", {
+          id: key,
+          assignee: i % 2 ? null : "@plain-dev",
+          status: i % 2 ? "open" : "in_progress",
+        });
+        expect(r.err, r.text).toBe(false);
+      });
+      expect(ok.map((r) => (r.action as ChatAction).verb)).toEqual([
+        "task_assigned",
+        "task_status",
+      ]);
+      const refused = await added(async () => {
+        const r = await call("chief", "update_task", {
+          id: "T-999",
+          status: "done",
+          assignee: "@plain-dev",
+        });
+        expect(r.err, r.text).toBe(true);
+      });
+      expect(refused.map((r) => (r.action as ChatAction).verb)).toEqual([
+        "task_assigned",
+        "task_status",
+      ]);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
 });

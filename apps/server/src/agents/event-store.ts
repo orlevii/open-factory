@@ -35,13 +35,15 @@ import { resolveAgentArg } from "../principals/principal-args.ts";
 import {
   type AgentRecord,
   agentRecordColumns,
+  agentRecords,
+  agentRowByRef,
   mentionOfPrincipal,
   principalById,
   principalsByIds,
-  principalsByRefs,
   terminatorMention,
 } from "../principals/principal-store.ts";
 import { type AgentFacing, agentFacing, mentionLookupFor } from "../principals/principal-text.ts";
+import { SYSTEM, type Viewer, viewerOfAgent } from "../principals/viewer.ts";
 import { capPayload, scrubNul } from "./cap.ts";
 import type { RuntimeOfRecord } from "./config-store.ts";
 import { type NoticeType, parseConfigNotice, renderConfigNotice } from "./notices.ts";
@@ -139,9 +141,12 @@ export interface TurnClose {
 export class EventStore {
   constructor(private readonly db: Db) {}
 
-  /** For a tool result: mentions for these handles and a renderer for stored text (spec §4.4). */
-  facing(want: { handles?: readonly string[]; texts?: readonly string[] }): Promise<AgentFacing> {
-    return agentFacing(this.db, want);
+  /** For a tool result shown to `viewer`: mentions for these handles and a renderer for stored text (spec §4.4). */
+  facing(
+    want: { handles?: readonly string[]; texts?: readonly string[] },
+    viewer: Viewer,
+  ): Promise<AgentFacing> {
+    return agentFacing(this.db, want, viewer);
   }
 
   /** `<@ref|handle>` of the principal `id`, as an agent reads it. */
@@ -151,9 +156,14 @@ export class EventStore {
     return agentMentionOf(p);
   }
 
-  /** For rendering a delivery: one query for every ref in `texts` (spec §4.4). */
-  mentionLookup(texts: readonly string[]) {
-    return mentionLookupFor(this.db, texts);
+  /** The agent as a viewer (vis §4.2), read fresh: what a delivery to it is rendered for. */
+  viewerOfAgent(agentId: string): Promise<Viewer> {
+    return viewerOfAgent(this.db, agentId);
+  }
+
+  /** For rendering a delivery to `viewer`: one query for every ref in `texts` (spec §4.4). */
+  mentionLookup(texts: readonly string[], viewer: Viewer) {
+    return mentionLookupFor(this.db, texts, viewer);
   }
 
   private lastStamp = 0;
@@ -170,12 +180,9 @@ export class EventStore {
   }
 
   // agents
-  async listAgents() {
-    return this.db
-      .select(agentRecordColumns)
-      .from(agents)
-      .innerJoin(principals, eq(principals.id, agents.id))
-      .orderBy(asc(principals.handle));
+  /** The agents `viewer` may see, by handle. */
+  async listAgents(viewer: Viewer) {
+    return agentRecords(this.db, viewer).orderBy(asc(principals.handle));
   }
   /** Whether the agent is a Chief of Staff whose owner (the user it reports to) is disabled. */
   async chiefOwnerDisabled(agentId: string): Promise<boolean> {
@@ -226,14 +233,13 @@ export class EventStore {
       .limit(1);
     return row;
   }
-  /** The agent whose principal has this ref (already normalised), if any. */
-  async agentByRef(ref: string) {
-    const p = (await principalsByRefs(this.db, [ref])).get(ref);
-    return p?.kind === "agent" ? this.agentById(p.id) : undefined;
+  /** The agent whose principal has this ref (already normalised), if `viewer` may see it. */
+  async agentByRef(ref: string, viewer: Viewer) {
+    return agentRowByRef(this.db, ref, viewer);
   }
-  /** The agent a tool argument names (a mention, a ref or a handle), or why it names none. */
-  async agentByArg(raw: string) {
-    return resolveAgentArg(this.db, raw);
+  /** The agent a tool argument names (a mention, a ref or a handle) and `viewer` may see, or why it names none. */
+  async agentByArg(raw: string, viewer: Viewer) {
+    return resolveAgentArg(this.db, raw, viewer);
   }
   /** The ref an agent's workdir, state dir, container and locks are named by (spec §4.4), read from `principals`. */
   async refOfAgent(agentId: string, tx: Exec = this.db): Promise<string> {
@@ -247,8 +253,12 @@ export class EventStore {
     if (!p) throw new Error(`No principal ${agentId}`);
     return p.handle;
   }
-  /** Inside `tx` when given (S7 §5.7: a call in a locked transaction must not use its own connection). */
-  async agentById(id: string, tx: Exec = this.db): Promise<AgentRecord | undefined> {
+  /**
+   * Unfiltered: the system's read (vis §4.4). Ids come from rows the caller already holds, never from user input; a
+   * route that takes an agent from input resolves it by ref with its viewer instead. Inside `tx` when given (S7 §5.7:
+   * a call in a locked transaction must not use its own connection).
+   */
+  async agentByIdSystem(id: string, tx: Exec = this.db): Promise<AgentRecord | undefined> {
     return (
       await tx
         .select(agentRecordColumns)
@@ -1280,10 +1290,12 @@ export class EventStore {
     return {
       where: async (w: SQL | undefined, order: SQL[] = []): Promise<PendingRow[]> => {
         const rows = await q.where(w).orderBy(...order);
-        // One lookup gives every recipient of every row its ref (the envelope's `to`).
+        // One lookup gives every recipient of every row its ref (the envelope's `to`), as `<@ref>`: the system's read
+        // of ids the rows hold, rendered per reader at delivery.
         const recipients = await principalsByIds(
           tx,
           rows.flatMap((r) => r.m.recipientIds ?? []),
+          SYSTEM,
         );
         return rows.map(({ m, scheduleNumber, authorRef, ...rest }) => ({
           ...m,

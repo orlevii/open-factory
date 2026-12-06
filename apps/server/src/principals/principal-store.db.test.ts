@@ -10,6 +10,7 @@ import {
   principalsByHandles,
   principalsByRefs,
 } from "./principal-store.ts";
+import { SYSTEM } from "./viewer.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 beforeAll(async () => {
@@ -21,14 +22,14 @@ test("a new principal gets a UUID id and the ref derived from it, readable by id
   const p = await createPrincipal(t.db, "agent", "reader");
   expect(p.ref).toBe(refOf(p.id));
   expect(await principalById(t.db, p.id)).toEqual(p);
-  expect((await principalsByRefs(t.db, [p.ref])).get(p.ref)).toEqual(p);
-  expect((await principalsByHandles(t.db, ["reader"])).get("reader")).toEqual(p);
+  expect((await principalsByRefs(t.db, [p.ref], SYSTEM)).get(p.ref)).toEqual(p);
+  expect((await principalsByHandles(t.db, ["reader"], SYSTEM)).get("reader")).toEqual(p);
 });
 
 test("two principals can't share a handle", async () => {
   await createPrincipal(t.db, "agent", "dev");
   await expect(createPrincipal(t.db, "human", "dev")).rejects.toBeInstanceOf(HandleTakenError);
-  expect((await principalsByHandles(t.db, ["dev"])).get("dev")?.kind).toBe("agent");
+  expect((await principalsByHandles(t.db, ["dev"], SYSTEM)).get("dev")?.kind).toBe("agent");
 });
 
 test("a taken handle inside a transaction leaves the transaction usable", async () => {

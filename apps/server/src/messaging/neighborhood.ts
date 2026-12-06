@@ -8,59 +8,63 @@ import {
   principalsByIds,
 } from "../principals/principal-store.ts";
 import { mentionLookupFor } from "../principals/principal-text.ts";
+import type { Viewer } from "../principals/viewer.ts";
 
 /** An agent that is neither archived nor terminated. */
 export const liveAgent = and(isNull(schema.agents.archivedAt), isNull(schema.agents.terminatedAt));
 
 /**
  * Who an agent can see: manager (an agent; a human manager is none of the agents), peers (same manager, agent or human) and reports. Live agents only. Reads
- * run in `tx` when given (S7 §5.7: inside a spawn or terminate transaction).
+ * run in `tx` when given (S7 §5.7: inside a spawn or terminate transaction). Every read is limited to the agents
+ * `viewer` may see (vis §6.2: a Chief of Staff is never another agent's peer).
  */
 export class Neighborhood {
   constructor(private readonly db: Db) {}
 
   async of(
     agentId: string,
+    viewer: Viewer,
     tx: Exec = this.db,
   ): Promise<{
     manager: AgentRecord | null;
     peers: AgentRecord[];
     reports: AgentRecord[];
   }> {
-    const [self] = await agentRecords(tx).where(eq(schema.agents.id, agentId));
+    const [self] = await agentRecords(tx, viewer, eq(schema.agents.id, agentId));
     if (!self) return { manager: null, peers: [], reports: [] };
     const live = liveAgent;
     const order = [asc(schema.agents.displayName), asc(schema.principals.handle)] as const;
     // A human manager has no agent row: `manager` is null.
     const manager =
-      (await agentRecords(tx).where(and(eq(schema.agents.id, self.reportsTo), live)))[0] ?? null;
+      (await agentRecords(tx, viewer, and(eq(schema.agents.id, self.reportsTo), live)))[0] ?? null;
     // Peers share the manager, an agent or a human.
     const sameManager = eq(schema.agents.reportsTo, self.reportsTo);
-    const peers = (
-      await agentRecords(tx)
-        .where(and(sameManager, live))
-        .orderBy(...order)
-    ).filter((a) => a.id !== agentId);
-    const reports = await agentRecords(tx)
-      .where(and(eq(schema.agents.reportsTo, agentId), live))
-      .orderBy(...order);
+    const peers = (await agentRecords(tx, viewer, and(sameManager, live)).orderBy(...order)).filter(
+      (a) => a.id !== agentId,
+    );
+    const reports = await agentRecords(
+      tx,
+      viewer,
+      and(eq(schema.agents.reportsTo, agentId), live),
+    ).orderBy(...order);
     return { manager, peers, reports };
   }
 
-  async all(tx: Exec = this.db): Promise<AgentRecord[]> {
-    return agentRecords(tx)
-      .where(liveAgent)
-      .orderBy(asc(schema.agents.displayName), asc(schema.principals.handle));
+  async all(viewer: Viewer, tx: Exec = this.db): Promise<AgentRecord[]> {
+    return agentRecords(tx, viewer, liveAgent).orderBy(
+      asc(schema.agents.displayName),
+      asc(schema.principals.handle),
+    );
   }
 
-  /** The principals of these agents (their ref and current handle), by id. */
-  principalsOf(ids: readonly string[]): Promise<Map<string, Principal>> {
-    return principalsByIds(this.db, ids);
+  /** The principals of these agents (their ref and current handle) that `viewer` may see, by id. */
+  principalsOf(ids: readonly string[], viewer: Viewer): Promise<Map<string, Principal>> {
+    return principalsByIds(this.db, ids, viewer);
   }
 
-  /** For rendering stored text as an agent reads it: one query for every ref in `texts`. */
-  mentionLookup(texts: readonly string[]) {
-    return mentionLookupFor(this.db, texts);
+  /** For rendering stored text as `viewer` (an agent) reads it: one query for every ref in `texts`. */
+  mentionLookup(texts: readonly string[], viewer: Viewer) {
+    return mentionLookupFor(this.db, texts, viewer);
   }
 
   async humans(): Promise<{ ref: string; handle: string; name: string }[]> {

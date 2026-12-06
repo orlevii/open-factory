@@ -34,6 +34,7 @@ import {
   agentRowByRef,
   principalById,
 } from "../principals/principal-store.ts";
+import { SYSTEM, type Viewer, viewerOfActor } from "../principals/viewer.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
 import type { AgentService, UpdatePlan } from "./agent-service.ts";
@@ -189,8 +190,8 @@ export class ConfigService {
     return { severity: "error", file: "agent.yaml", path: "browser.proxy.password", message };
   }
 
-  private async rowByRef(ref: string): Promise<AgentRecord> {
-    const row = await agentRowByRef(this.d.db, ref);
+  private async rowByRef(ref: string, viewer: Viewer): Promise<AgentRecord> {
+    const row = await agentRowByRef(this.d.db, ref, viewer);
     if (!row) throw new ApiError(404, "agent_not_found", "No agent at this ref");
     return row;
   }
@@ -205,7 +206,8 @@ export class ConfigService {
   /** A spawned agent's spawner (its credential and projects come from there, spec §9); undefined for a persistent one. */
   private async spawnerOf(row: AgentRecord): Promise<AgentRecord | undefined> {
     if (row.kind !== "ephemeral") return undefined;
-    const [s] = await agentRecords(this.d.db).where(eq(schema.agents.id, row.reportsTo));
+    // The spawner of a row the caller already found: the system's read of an id the row holds.
+    const [s] = await agentRecords(this.d.db, SYSTEM, eq(schema.agents.id, row.reportsTo));
     return s;
   }
 
@@ -227,15 +229,16 @@ export class ConfigService {
    * `GET /api/agents/:ref/config`: the files, their issues, the resolved run settings, the restart status and the
    * change lines behind it (secret-safe `describeChanges` lines).
    */
-  async getConfig(ref: string): Promise<AgentConfigResponse> {
-    return (await this.getConfigAndSecrets(ref)).config;
+  async getConfig(ref: string, viewer: Viewer): Promise<AgentConfigResponse> {
+    return (await this.getConfigAndSecrets(ref, viewer)).config;
   }
 
   /** `getConfig` plus the effective `secrets` map (ENV name -> key) from the same resolution: one read, one effective config. */
   async getConfigAndSecrets(
     ref: string,
+    viewer: Viewer,
   ): Promise<{ config: AgentConfigResponse; secrets: Record<string, string> }> {
-    const row = await this.rowByRef(ref);
+    const row = await this.rowByRef(ref, viewer);
     const files = await this.d.store.read(ref);
     const bundledSkills = await this.d.store.bundledSkills(ref);
     const identity = await this.identityOf(row);
@@ -397,7 +400,7 @@ export class ConfigService {
     /** The form path's grant of a secret to a Chief of Staff (`secrets:` is otherwise built in for it). */
     opts: { formGrant?: boolean } = {},
   ): Promise<FilesSaved> {
-    const row = await this.rowByRef(ref);
+    const row = await this.rowByRef(ref, await viewerOfActor(this.d.db, actor));
     this.assertConfigurable(row);
     return this.d.lock.run(ref, async () =>
       this.writeFiles(
@@ -449,10 +452,11 @@ export class ConfigService {
     warnings: string[],
     acknowledgedRisk?: string,
   ): Promise<ConfigureAgentResponse> {
-    this.assertConfigurable(await this.rowByRef(ref));
+    const viewer = await viewerOfActor(this.d.db, actor);
+    this.assertConfigurable(await this.rowByRef(ref, viewer));
     const done = await this.d.lock.run(ref, async () => {
       // Read under the lock: the version is checked against the row as it is now.
-      const row = await this.rowByRef(ref);
+      const row = await this.rowByRef(ref, viewer);
       this.assertConfigurable(row);
       if (identity && identity.version !== null && identity.version !== identityVersion(row))
         throw new ApiError(409, "config_stale", CONFIG_STALE);
@@ -485,7 +489,7 @@ export class ConfigService {
         identitySaved: true,
         plan,
         row,
-        identity: await this.identityOf(await this.rowByRef(ref)),
+        identity: await this.identityOf(await this.rowByRef(ref, viewer)),
       };
     });
     // After the lock: the refresh, peer events and restart requests go through the runtimes. Both writes are
@@ -507,7 +511,7 @@ export class ConfigService {
       await this.d.configChanges.checkRestart(done.row, actor);
     const filesRestart = Boolean(done.saved?.changes.length || done.saved?.restartChecked);
     return {
-      agent: after?.agent ?? (await this.d.agents.summary(ref)),
+      agent: after?.agent ?? (await this.d.agents.summary(ref, viewer)),
       ...(done.saved ? { files: done.saved.files } : {}),
       ...(done.identity ? { identity: done.identity } : {}),
       saved: { identity: done.identitySaved, files: done.saved !== undefined },

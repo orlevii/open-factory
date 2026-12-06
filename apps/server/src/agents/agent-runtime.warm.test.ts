@@ -167,7 +167,7 @@ test("background() reports tasks with startedAt and the cron count; the journal 
     crons: 1,
   });
   expect(h.rt.live().background).toEqual(h.rt.background());
-  const row = await h.store.agentById(h.agentId);
+  const row = await h.store.agentByIdSystem(h.agentId);
   expect(row?.runtimeJournal).toMatchObject({
     tasks: [
       { taskId: "t", description: "build" },
@@ -218,7 +218,7 @@ test("a clean exit clears the live sets and the journal", async () => {
   await h.rt.hibernate("shutdown");
   await h.rt.settled();
   expect(h.rt.background()).toEqual({ tasks: [], crons: 0 });
-  expect((await h.store.agentById(h.agentId))?.runtimeJournal).toBeNull();
+  expect((await h.store.agentByIdSystem(h.agentId))?.runtimeJournal).toBeNull();
 });
 
 test("lastActivityAt moves on start, delivery and turn end", async () => {

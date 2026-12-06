@@ -119,7 +119,7 @@ async function setup() {
     expect(procsOf(c.id).filter((p) => !p.exited)).toEqual([]);
     return c;
   }
-  const row = async (id: string) => (await app.app.store.agentById(id)) as AgentRecord;
+  const row = async (id: string) => (await app.app.store.agentByIdSystem(id)) as AgentRecord;
   /** null while it lives, `@factory` once the TTL sweep ended it (a null `terminated_by` is the factory). */
   const terminatedBy = async (id: string) => {
     const r = await row(id);
@@ -218,7 +218,7 @@ const neverReaped: [string, (s: S) => Promise<Child>][] = [
     async (s) => {
       const c = await s.spawnHibernated("pc");
       // Paused past the reaper's (moved) clock: a pause can outlast the TTL. The credential it started on (its spawner's).
-      const credential = (await s.t.app.store.agentById(c.id))?.startedCredentialId;
+      const credential = (await s.t.app.store.agentByIdSystem(c.id))?.startedCredentialId;
       if (!credential) throw new Error("the child never started");
       await s.t.app.store.pauseCredential(credential, new Date(now + 4 * day), true);
       return c;

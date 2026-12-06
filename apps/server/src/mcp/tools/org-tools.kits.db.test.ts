@@ -7,6 +7,7 @@ import type { Actor } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { agentRecords } from "../../principals/principal-store.ts";
+import { SYSTEM } from "../../principals/viewer.ts";
 import { makeTestApp } from "../../test/helpers.ts";
 import { seedTestUser } from "../../test/principals.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
@@ -31,7 +32,7 @@ const tok: Record<string, string> = {};
 const results: { name: string; text: string }[] = [];
 
 const row = async (handle: string) => {
-  const [r] = await agentRecords(t.db).where(eq(schema.principals.handle, handle));
+  const [r] = await agentRecords(t.db, SYSTEM, eq(schema.principals.handle, handle));
   if (!r) throw new Error(`no agent ${handle}`);
   return r;
 };

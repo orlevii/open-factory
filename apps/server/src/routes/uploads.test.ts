@@ -20,6 +20,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { agentRecords, principalsByHandles } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { makeTestApp } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
 import { bodyStream, UploadIdleError } from "../uploads/body-stream.ts";
@@ -37,7 +38,7 @@ beforeAll(async () => {
   await t.seedAgent({ handle: "ops" });
   await t.seedAgent({ handle: "gone" });
   await t.seedAgent({ handle: "shelved" });
-  const dev = await agentRecords(t.db).where(eq(schema.principals.handle, "dev"));
+  const dev = await agentRecords(t.db, SYSTEM, eq(schema.principals.handle, "dev"));
   await t.db
     .update(schema.agents)
     .set({
@@ -513,8 +514,8 @@ describe("security review fixes", () => {
   });
 
   test("I2: a failure after the file is written (the insert) removes the file", async () => {
-    const [agent] = await agentRecords(t.db).where(eq(schema.principals.handle, "ctl"));
-    const me = (await principalsByHandles(t.db, ["or"])).get("or");
+    const [agent] = await agentRecords(t.db, SYSTEM, eq(schema.principals.handle, "ctl"));
+    const me = (await principalsByHandles(t.db, ["or"], SYSTEM)).get("or");
     if (!agent || !me) throw new Error("seed");
     async function* one() {
       yield Buffer.from("x\n");
@@ -562,8 +563,8 @@ describe("security review fixes", () => {
       configs: t.app.configStore,
       resolver: t.app.resolver,
     });
-    const [agent] = await agentRecords(t.db).where(eq(schema.principals.handle, "aliased"));
-    const me = (await principalsByHandles(t.db, ["or"])).get("or");
+    const [agent] = await agentRecords(t.db, SYSTEM, eq(schema.principals.handle, "aliased"));
+    const me = (await principalsByHandles(t.db, ["or"], SYSTEM)).get("or");
     if (!agent || !me) throw new Error("seed");
     async function* one() {
       yield Buffer.from("hello\n");
@@ -578,8 +579,8 @@ describe("security review fixes", () => {
 
   test("M1: at most 20 unsent uploads per agent and uploader; at most 3 streaming per agent", async () => {
     await t.seedAgent({ handle: "quota" });
-    const [agent] = await agentRecords(t.db).where(eq(schema.principals.handle, "quota"));
-    const me = (await principalsByHandles(t.db, ["or"])).get("or");
+    const [agent] = await agentRecords(t.db, SYSTEM, eq(schema.principals.handle, "quota"));
+    const me = (await principalsByHandles(t.db, ["or"], SYSTEM)).get("or");
     if (!agent || !me) throw new Error("seed");
     await t.db.insert(schema.uploads).values(
       Array.from({ length: 20 }, (_, i) => ({
@@ -668,8 +669,8 @@ describe("security review fixes", () => {
 
 test("review m3: a stalled body is abandoned and its temp file deleted", async () => {
   await t.seedAgent({ handle: "stall" });
-  const [agent] = await agentRecords(t.db).where(eq(schema.principals.handle, "stall"));
-  const me = (await principalsByHandles(t.db, ["or"])).get("or");
+  const [agent] = await agentRecords(t.db, SYSTEM, eq(schema.principals.handle, "stall"));
+  const me = (await principalsByHandles(t.db, ["or"], SYSTEM)).get("or");
   if (!agent || !me) throw new Error("seed");
   async function* stalled() {
     yield Buffer.from("partial");

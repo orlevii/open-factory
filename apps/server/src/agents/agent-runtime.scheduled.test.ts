@@ -37,7 +37,7 @@ async function makeRuntime(opts: { status?: string; sessionId?: string } = {}) {
     ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
   });
   driver = new FakeDriver();
-  const agent = await store.agentById(agentId);
+  const agent = await store.agentByIdSystem(agentId);
   if (!agent) throw new Error("no agent");
   rt = new AgentRuntime({
     tokens: noopTokens,

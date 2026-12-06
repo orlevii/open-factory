@@ -30,7 +30,7 @@ async function make(runtime: "local" | "docker" = "local") {
   await insertAgent(t.sql, { id: `c${n}`, handle: `cron${n}` });
   driver = new FakeDriver();
   errors = [];
-  const agent = await store.agentById(`c${n}`);
+  const agent = await store.agentByIdSystem(`c${n}`);
   if (!agent) throw new Error("no agent");
   rt = new AgentRuntime({
     runtime,

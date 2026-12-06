@@ -1,4 +1,4 @@
-import type { InboxItem, PrincipalItem } from "@open-factory/shared";
+import type { InboxItem, VisiblePrincipalItem } from "@open-factory/shared";
 import {
   hashKey,
   type InfiniteData,
@@ -26,7 +26,7 @@ import { sessionQueryOptions } from "@/lib/session";
 // keeps the pure matching and ranking) because it reads the inbox, principals and session data.
 
 const NO_AGENTS: MentionAgent[] = [];
-const NO_PRINCIPALS: PrincipalItem[] = [];
+const NO_PRINCIPALS: VisiblePrincipalItem[] = [];
 type InboxPage = {
   items: Pick<InboxItem, "from" | "createdAt">[];
   chats?: { agent: { ref: string }; latest: { createdAt: string } }[] | undefined;
@@ -45,7 +45,7 @@ function recentSenders(qc: QueryClient): string[] {
   return found.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).map((f) => f.ref);
 }
 
-const toItem = (p: PrincipalItem): CompletionItem => ({
+const toItem = (p: VisiblePrincipalItem): CompletionItem => ({
   id: p.ref,
   label: p.name,
   detail: `@${p.handle}`,

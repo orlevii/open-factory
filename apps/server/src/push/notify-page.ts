@@ -9,10 +9,18 @@ import {
 import type { AgentService } from "../agents/agent-service.ts";
 import type { InboxStore, UnreadChat } from "../inbox/inbox-store.ts";
 import { principalsByRefs } from "../principals/principal-store.ts";
+import type { Viewer } from "../principals/viewer.ts";
 
 /** The chat rows carry their agent's summary fields (I1 §6.7), built in one batch. The push copy's `body` stays on the server. */
-export async function enrichChats(agents: AgentService, chats: UnreadChat[]): Promise<ChatRow[]> {
-  const summaries = await agents.summaries(chats.map((c) => c.ref));
+export async function enrichChats(
+  agents: AgentService,
+  chats: UnreadChat[],
+  viewer: Viewer,
+): Promise<ChatRow[]> {
+  const summaries = await agents.summaries(
+    chats.map((c) => c.ref),
+    viewer,
+  );
   return chats.map(({ ref: _ref, body: _body, ...row }, i) => {
     const a = summaries[i] as (typeof summaries)[number];
     return {
@@ -39,18 +47,20 @@ export async function notifyPage(
   d: { db: Db; inbox: InboxStore; agents: AgentService },
   userId: string,
 ): Promise<NotifyPage> {
+  const viewer: Viewer = { kind: "human", userId };
   const raw = await d.inbox.inboxPage(userId, undefined, 200, { unread: true, notify: true });
   const { chats, ...rest } = raw;
   const page = inboxPageSchema.parse({
     ...rest,
-    ...(chats ? { chats: await enrichChats(d.agents, chats) } : {}),
+    ...(chats ? { chats: await enrichChats(d.agents, chats, viewer) } : {}),
   });
   const bodies = new Map((chats ?? []).map((c) => [c.ref, c.body]));
   const texts = [
     ...bodies.values(),
     ...page.items.flatMap((i) => [i.preview, ...(i.handoff ? [i.handoff.reason] : [])]),
   ];
-  const principals = await principalsByRefs(d.db, mentionRefs(texts));
+  // A Chief of Staff the user can't see has no handle here (vis §5.1); the copy reads it as unknown.
+  const principals = await principalsByRefs(d.db, mentionRefs(texts), viewer);
   return {
     chats: (page.chats ?? []).map((c) => {
       const body = bodies.get(c.agent.ref);

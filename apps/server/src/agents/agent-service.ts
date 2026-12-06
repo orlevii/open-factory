@@ -48,6 +48,7 @@ import {
   principalsByIds,
 } from "../principals/principal-store.ts";
 import { resolveField } from "../principals/principal-text.ts";
+import { SYSTEM, type Viewer, viewerOfActor } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { WorkspaceError } from "../workspace/links.ts";
@@ -334,7 +335,8 @@ export class AgentService {
       ids.add(r.reportsTo);
       if (r.terminatedBy) ids.add(r.terminatedBy);
     }
-    return principalsByIds(this.d.db, [...ids]);
+    // Display of ids the rows hold (managers, terminators): the system's read until A2.3 redacts it.
+    return principalsByIds(this.d.db, [...ids], SYSTEM);
   }
 
   /** The parsed agent.yaml of each ref (null when it doesn't parse or can't be read), read once per ref. */
@@ -461,8 +463,8 @@ export class AgentService {
   }
 
   /** A live agent's summary takes its depth from the live tree; an ended one's is read alone. */
-  async summary(ref: string): Promise<AgentSummary> {
-    const [found] = await this.summaries([ref]);
+  async summary(ref: string, viewer: Viewer): Promise<AgentSummary> {
+    const [found] = await this.summaries([ref], viewer);
     if (!found) throw this.notFound();
     return found;
   }
@@ -471,7 +473,7 @@ export class AgentService {
    * The summaries of `refs`, in their order, built in one pass: the live tree is read once (rows, for the depths) and
    * only the agents asked for are summarized. 404 when any ref names no agent (or a live one outside the tree).
    */
-  async summaries(refs: string[]): Promise<AgentSummary[]> {
+  async summaries(refs: string[], viewer: Viewer): Promise<AgentSummary[]> {
     if (refs.length === 0) return [];
     const { shown: live, managers } = await this.liveTree();
     const liveByRef = new Map(live.map((s) => [principalOf(s.row, managers).ref, s]));
@@ -482,7 +484,7 @@ export class AgentService {
         picked.push(inTree);
         continue;
       }
-      const row = await agentRowByRef(this.d.db, ref);
+      const row = await agentRowByRef(this.d.db, ref, viewer);
       if (!row || (!row.archivedAt && !row.terminatedAt)) throw this.notFound();
       picked.push({ row, depth: 0 });
     }
@@ -496,8 +498,8 @@ export class AgentService {
   }
 
   /** The agent's own `config/avatar.svg` (U2 §15.3 link checks), or null; 404 for an unknown ref. */
-  async avatar(ref: string): Promise<{ version: string; body: Buffer } | null> {
-    await this.rowByRef(ref);
+  async avatar(ref: string, viewer: Viewer): Promise<{ version: string; body: Buffer } | null> {
+    await this.rowByRef(ref, viewer);
     return this.d.configs.avatar(ref);
   }
 
@@ -525,8 +527,8 @@ export class AgentService {
     return new ApiError(404, "agent_not_found", "No agent at this ref");
   }
 
-  private async rowByRef(ref: string): Promise<AgentRow> {
-    const row = await agentRowByRef(this.d.db, ref);
+  private async rowByRef(ref: string, viewer: Viewer): Promise<AgentRow> {
+    const row = await agentRowByRef(this.d.db, ref, viewer);
     if (!row) throw this.notFound();
     return row;
   }
@@ -570,8 +572,9 @@ export class AgentService {
    */
   async agentOf(
     raw: string,
+    viewer: Viewer,
   ): Promise<{ ref: string; handle: string; mention: string; warning?: string }> {
-    const r = await resolveAgentArg(this.d.db, raw);
+    const r = await resolveAgentArg(this.d.db, raw, viewer);
     if (r.kind === "unknown_ref") throw new OrgRefusedError(unknownRefError(r.ref));
     if (r.kind === "not_agent")
       throw new ApiError(404, "agent_not_found", `No agent named ${r.name}`);
@@ -584,17 +587,20 @@ export class AgentService {
   }
 
   /** `agentOf` for a manager, who may be an agent or a person: an agent writer's unknown ref gets the fix-it sentence. */
-  async managerHandleOf(raw: string): Promise<{ handle: string; warning?: string }> {
-    const r = await resolveArg(this.d.db, raw);
+  async managerHandleOf(
+    raw: string,
+    viewer: Viewer,
+  ): Promise<{ handle: string; warning?: string }> {
+    const r = await resolveArg(this.d.db, raw, viewer);
     if (r.kind === "unknown_ref") throw new OrgRefusedError(unknownRefError(r.ref));
     if (r.kind === "principal")
       return { handle: r.p.handle, ...(r.warning ? { warning: r.warning } : {}) };
     return { handle: raw.trim().replace(/^@/, "") };
   }
 
-  private async resolveManager(raw: string): Promise<Manager> {
+  private async resolveManager(raw: string, viewer: Viewer): Promise<Manager> {
     const refuse = () => new FieldError("reportsTo", FIELD_MSG.chooseManager);
-    const r = await resolveArg(this.d.db, raw);
+    const r = await resolveArg(this.d.db, raw, viewer);
     if (r.kind !== "principal") throw refuse();
     const { p } = r;
     if (p.kind === "human") {
@@ -705,20 +711,23 @@ export class AgentService {
         undefined,
         b.harness ?? (b.profile ? await this.d.profiles.harnessOf(b.profile) : undefined),
       );
+    const viewer = await viewerOfActor(this.d.db, actor);
     return this.d.lock.run(`create:${b.handle}`, () =>
-      this.createLocked(b, actor, warnings, chief),
+      this.createLocked(b, actor, viewer, warnings, chief),
     );
   }
 
   private async createLocked(
     b: CreateAgentBody,
     actor: Actor,
+    viewer: Viewer,
     warnings: string[],
     chief?: ChiefCreate,
   ): Promise<AgentSummary> {
     const { db, workspace, configs } = this.d;
     // The cheap pre-read before materialising; the principal insert in the transaction is the guarantee (spec §4.1).
-    if ((await principalsByHandles(db, [b.handle])).size) throw handleTaken();
+    // As the system: a handle is taken whoever holds it, a hidden Chief of Staff included (vis §8, accepted leak).
+    if ((await principalsByHandles(db, [b.handle], SYSTEM)).size) throw handleTaken();
     // Spec §4.3: the body's description's mentions are stored as `<@ref>`; an unknown ref refuses the create.
     // An empty description is an explicit one, kept over the profile's (spec §8.1).
     const given =
@@ -726,7 +735,8 @@ export class AgentService {
         ? undefined
         : b.description === ""
           ? ""
-          : (await resolveField(db, b.description, actor.kind, "description", warnings)).text;
+          : (await resolveField(db, b.description, actor.kind, "description", viewer, warnings))
+              .text;
     // Spec §8.1: no profile is a blank agent; nothing below reads one then.
     const profile = b.profile
       ? { name: b.profile, ...(await this.d.profiles.loadValid(b.profile)) }
@@ -767,7 +777,7 @@ export class AgentService {
         "harness_not_installed",
       );
     const credential = await this.createCredential(b.credential, harness);
-    const manager = await this.resolveManager(b.reportsTo);
+    const manager = await this.resolveManager(b.reportsTo, viewer);
 
     // Spec §8.1: the profile is copied into the new agent's `config/`, plus the body's projects, credential, may_spawn.
     const copy = profile
@@ -960,7 +970,7 @@ export class AgentService {
     if (!ref) throw new Error("create finished without a principal");
     await this.d.publishPrincipal(id);
     this.orgAction(actor, "agent_created", ref);
-    return this.summary(ref);
+    return this.summary(ref, viewer);
   }
 
   /** Runs a plan's writes in one transaction that first locks the agent's row (`ConfigService.configure` calls it too). */
@@ -988,7 +998,8 @@ export class AgentService {
     warnings: string[] = [],
   ): Promise<UpdatePlan> {
     const { db, runtimes } = this.d;
-    const row = await this.rowByRef(ref);
+    const viewer = await viewerOfActor(db, actor);
+    const row = await this.rowByRef(ref, viewer);
     this.assertPersistent(row);
     await this.assertAgentNotLocal(actor, ref);
     /** `self`: restarts the agent; `reports`: restarts its live direct reports too. */
@@ -1005,7 +1016,7 @@ export class AgentService {
     const description =
       b.description === undefined
         ? undefined
-        : (await resolveField(db, b.description, actor.kind, "description", warnings)).text;
+        : (await resolveField(db, b.description, actor.kind, "description", viewer, warnings)).text;
     if (description !== undefined && description !== row.description) {
       set.description = description;
       set.descriptionBy = actor.kind === "agent" ? actor.id : null;
@@ -1018,14 +1029,15 @@ export class AgentService {
     if (renamed !== undefined) {
       // A Chief of Staff's handle is fixed, for everyone.
       if (row.chiefOfStaff) throw new FieldError("handle", chiefBuiltIn("handle"));
-      const holder = (await principalsByHandles(db, [renamed])).get(renamed);
+      // As the system: a handle is taken whoever holds it (vis §8, accepted leak).
+      const holder = (await principalsByHandles(db, [renamed], SYSTEM)).get(renamed);
       if (holder && holder.id !== row.id) throw handleTaken();
       changed.reports = true;
     }
     // Shown, never fed to the process: the colour alone restarts nothing.
     if (b.color !== undefined && b.color !== row.color) set.color = b.color;
     if (b.reportsTo !== undefined) {
-      const manager = await this.resolveManager(b.reportsTo);
+      const manager = await this.resolveManager(b.reportsTo, viewer);
       if (manager.kind === "agent") await this.assertNoCycle(row.id, manager.row);
       const managerId = manager.kind === "agent" ? manager.row.id : manager.id;
       if (managerId !== row.reportsTo) {
@@ -1085,7 +1097,7 @@ export class AgentService {
           reports = live.length;
         }
         return {
-          agent: await this.summary(ref),
+          agent: await this.summary(ref, viewer),
           restart: { self: restartSelf, reports, ...(filesChecked ? { filesChecked } : {}) },
         };
       },
@@ -1126,14 +1138,15 @@ export class AgentService {
 
   async archive(ref: string, actor: Actor): Promise<AgentSummary> {
     const { db, runtimes } = this.d;
-    const row = await this.rowByRef(ref);
+    const viewer = await viewerOfActor(db, actor);
+    const row = await this.rowByRef(ref, viewer);
     // The lock first: it holds for the Chief of Staff itself and for its owner alike.
     if (row.chiefOfStaff) throw chiefLocked(CHIEF_LOCKS.archive);
     if (actor.kind === "agent" && actor.id === row.id)
       throw new OrgRefusedError("Ask a human to archive you.");
     await this.assertAgentNotLocal(actor, ref);
     this.assertPersistent(row);
-    if (row.archivedAt) return this.summary(ref);
+    if (row.archivedAt) return this.summary(ref, viewer);
     // S7 §5.7: the row lock first (`FOR NO KEY UPDATE`, never `FOR UPDATE`), then the live reports in the same
     // transaction, so a spawn committing in between can't leave an archived spawner a live child.
     const before = await db.transaction(async (tx) => {
@@ -1148,9 +1161,11 @@ export class AgentService {
         .select({ id: schema.agents.id, kind: schema.agents.kind })
         .from(schema.agents)
         .where(and(eq(schema.agents.reportsTo, row.id), liveAgent));
+      // Live reports of an agent: never a Chief of Staff (it reports to a human), so the system's read shows no more.
       const handles = await principalsByIds(
         tx,
         liveRows.map((r) => r.id),
+        SYSTEM,
       );
       const live = liveRows.map((r) => ({ kind: r.kind, handle: handles.get(r.id)?.handle ?? "" }));
       const spawned = live
@@ -1176,7 +1191,7 @@ export class AgentService {
         .where(eq(schema.agents.id, row.id));
       return snap;
     });
-    if (!before) return this.summary(ref);
+    if (!before) return this.summary(ref, viewer);
     const rt = await runtimes.get(row.id);
     rt?.markArchived(actorMention(actor));
     try {
@@ -1192,19 +1207,20 @@ export class AgentService {
     );
     await this.d.publishPrincipal(row.id);
     this.orgAction(actor, "agent_archived", ref);
-    return this.summary(ref);
+    return this.summary(ref, viewer);
   }
 
   async unarchive(ref: string, actor: Actor): Promise<AgentSummary> {
     const { db, runtimes } = this.d;
-    const row = await this.rowByRef(ref);
+    const viewer = await viewerOfActor(db, actor);
+    const row = await this.rowByRef(ref, viewer);
     if (!actsAsHuman(actor) && row.chiefOfStaff)
       throw new OrgRefusedError(
         `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
       );
     await this.assertAgentNotLocal(actor, ref);
     this.assertPersistent(row);
-    if (!row.archivedAt) return this.summary(ref);
+    if (!row.archivedAt) return this.summary(ref, viewer);
     // S9 §10.1: the agent row `FOR NO KEY UPDATE` first, then its schedules (agents before schedules). The manager
     // check is inside the lock too, and a concurrent unarchive that lost the race changes nothing and emits nothing.
     const changed = await db.transaction(async (tx) => {
@@ -1239,7 +1255,7 @@ export class AgentService {
       await this.d.scheduling?.recomputeForTarget(tx, row.id);
       return true;
     });
-    if (!changed) return this.summary(ref);
+    if (!changed) return this.summary(ref, viewer);
     await runtimes.refresh(row.id);
     // After the refresh: a firing in the millisecond before it reaches a runtime that still thinks the agent is
     // archived and is rejected (accepted, spec §10.1).
@@ -1247,6 +1263,6 @@ export class AgentService {
     await this.peerEvents(row.id, { kind: "joined", ...this.byOf(actor) }, noPeers);
     await this.d.publishPrincipal(row.id);
     this.orgAction(actor, "agent_unarchived", ref);
-    return this.summary(ref);
+    return this.summary(ref, viewer);
   }
 }

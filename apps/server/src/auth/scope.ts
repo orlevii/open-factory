@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest, onRequestHookHandler } from "fastify";
 import { isApiPath } from "../static.ts";
-import { type RequestUser, requireUser } from "./require-user.ts";
+import { decorateViewer, type RequestUser, requireUser } from "./require-user.ts";
 
 /**
  * C2: the API routes anyone may call, signed in or not. This is what was public before auth moved into one place:
@@ -41,11 +41,12 @@ const isPublic = (method: string, url: string): boolean =>
 /**
  * The one auth scope (C2): every route registered after this, in any plugin, needs a signed-in human (`requireUser`,
  * an `onRequest` hook ahead of the route's own, so 401 comes before validation's 400), unless it is on the allow-list
- * or is a WebSocket route. A route reads its human with `signedInUser`.
+ * or is a WebSocket route. A route reads its human with `signedInUser`, and its viewer with `req.viewer`.
  */
 export function authScope(app: FastifyInstance): void {
   const table: RouteEntry[] = [];
   app.decorate("routeTable", table);
+  decorateViewer(app);
   app.addHook("onRoute", (route) => {
     const methods = [route.method].flat();
     // `@fastify/static` stamps each file route with the folder it serves from (`wildcard: false`, static.ts).

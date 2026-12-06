@@ -61,7 +61,7 @@ async function makeRuntime(
   bus = new EventBus();
   frames = [];
   bus.subscribeAll((m) => frames.push(m));
-  const agent = await store.agentById(agentId);
+  const agent = await store.agentByIdSystem(agentId);
   if (!agent) throw new Error("no agent");
   bus.subscribe(agent.id, (m) => frames.push(m));
   rt = new AgentRuntime({

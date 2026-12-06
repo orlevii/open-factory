@@ -9,6 +9,7 @@ import { pgCode } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { carriesAny } from "../kits/carries.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
 
 const aad = (id: string) => `secrets:${id}`;
@@ -114,7 +115,7 @@ export class SecretService {
     const kits = await this.kitsByKey();
     const [rows, agents, profiles] = await Promise.all([
       this.d.db.select().from(schema.secrets),
-      this.d.readModel.agents(),
+      this.d.readModel.agents(SYSTEM), // A2.8: usedBy display takes the viewer
       this.d.profiles.secretUsers(kits),
     ]);
     rows.sort((a, b) => a.displayName.localeCompare(b.displayName) || a.key.localeCompare(b.key));

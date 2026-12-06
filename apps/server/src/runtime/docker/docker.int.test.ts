@@ -22,6 +22,7 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { EventStore } from "../../agents/event-store.ts";
+import { SYSTEM } from "../../principals/viewer.ts";
 import { makeTestApp, runtimeOf } from "../../test/helpers.ts";
 import { asRunning } from "../../test/running.ts";
 import { agentWorkdir } from "../../workspace/paths.ts";
@@ -300,7 +301,7 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   const leadId = await idOf(t.db, "lead");
   agentIds.add(leadId);
   // I2 §6.2: spawning follows the spawner's running process.
-  const leadRow = await t.app.store.agentById(leadId);
+  const leadRow = await t.app.store.agentByIdSystem(leadId);
   if (!leadRow) throw new Error("no lead");
   await asRunning(t.app, leadRow);
 
@@ -565,7 +566,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     // A new grant changes the mounts, so the spec hash: the next start re-creates the container.
     const repo = gitRepo();
     await w.app.projects.create({ name: "app", hostPath: repo });
-    const { files } = await w.app.configs.getConfig(w.ref);
+    const { files } = await w.app.configs.getConfig(w.ref, SYSTEM);
     const yaml = parseYaml(files["agent.yaml"].content ?? "") as Record<string, unknown>;
     await w.app.configs.save(
       w.ref,

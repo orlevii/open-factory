@@ -67,7 +67,7 @@ class World {
         body,
         urgent: false,
       });
-    const agent = await store.agentById(id);
+    const agent = await store.agentByIdSystem(id);
     if (!agent) throw new Error("no agent");
     const rt = new AgentRuntime({
       tokens: noopTokens,

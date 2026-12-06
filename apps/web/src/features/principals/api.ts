@@ -4,14 +4,22 @@ import {
   normaliseRef,
   type PrincipalItem,
   principalsResponseSchema,
+  type VisiblePrincipalItem,
 } from "@open-factory/shared";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 
 export interface PrincipalsCache {
-  byRef: Map<string, PrincipalItem>;
+  byRef: Map<string, VisiblePrincipalItem>;
   /** Refs the server was asked about and doesn't know. */
   unknown: Set<string>;
 }
+
+/**
+ * A Chief of Staff the viewer can't see comes as a redacted item (vis §5). Until the attributed sender renders it, the
+ * cache keeps only full items, so a redacted one reads as nobody.
+ */
+const visible = (items: readonly PrincipalItem[]): VisiblePrincipalItem[] =>
+  items.flatMap((p) => (p.private === undefined ? [p] : []));
 
 /** The handle to print for a ref: "…" while it is only pending, "unknown" once the server said it is nobody. */
 export const handleText = (cache: PrincipalsCache, ref: string): string =>
@@ -22,7 +30,7 @@ export const principalsQueryOptions = queryOptions({
   queryKey: ["principals"],
   queryFn: async ({ client }): Promise<PrincipalsCache> => {
     const { principals } = await apiFetch("/api/principals", { schema: principalsResponseSchema });
-    const byRef = new Map(principals.map((p) => [p.ref, p]));
+    const byRef = new Map(visible(principals).map((p) => [p.ref, p]));
     // A refetch keeps what was learned to be nobody (the batch won't ask again), unless the list has them now.
     const previous = client.getQueryData<PrincipalsCache>(["principals"]);
     const unknown = new Set([...(previous?.unknown ?? [])].filter((r) => !byRef.has(r)));
@@ -46,7 +54,7 @@ function refetchOnceLoaded(qc: QueryClient): void {
 /** Adds principals (and refs known to be nobody) to a loaded cache; one that hasn't loaded is fetched again instead. */
 export function mergePrincipals(
   qc: QueryClient,
-  items: PrincipalItem[],
+  items: VisiblePrincipalItem[],
   unknownRefs: string[] = [],
 ): void {
   if (!qc.getQueryData(principalsQueryOptions.queryKey)) {
@@ -89,7 +97,7 @@ export const HANDLE_QUERY_KEYS = [
 
 /** `principal_updated`: patches the principals cache with the item and refreshes every query that shows handles. */
 export function applyPrincipalUpdated(qc: QueryClient, item: PrincipalItem): void {
-  mergePrincipals(qc, [item]);
+  mergePrincipals(qc, visible([item]));
   for (const queryKey of HANDLE_QUERY_KEYS) void qc.invalidateQueries({ queryKey });
 }
 
@@ -132,10 +140,11 @@ export function requestPrincipal(qc: QueryClient, rawRef: string): void {
       const refs = all.slice(i, i + MAX_PRINCIPAL_REFS);
       void apiFetch(`/api/principals?refs=${refs.join(",")}`, { schema: principalsResponseSchema })
         .then(({ principals }) => {
-          const found = new Set(principals.map((p) => p.ref));
+          const items = visible(principals);
+          const found = new Set(items.map((p) => p.ref));
           mergePrincipals(
             qc,
-            principals,
+            items,
             refs.filter((r) => !found.has(r)),
           );
         })

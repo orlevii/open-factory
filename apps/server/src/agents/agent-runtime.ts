@@ -846,7 +846,7 @@ export class AgentRuntime {
   async init() {
     this.agentRefValue = await this.ref();
     // The row may have been terminated since it was read for the constructor.
-    const r = await this.d.store.agentById(this.agent.id);
+    const r = await this.d.store.agentByIdSystem(this.agent.id);
     if (r?.terminatedAt && !this.terminationCommitted) this.markTerminated({ committed: true });
     if (this.terminationCommitted) {
       // S7 §8: a terminated agent receives nothing. A row still pending to it (one that raced in during a crash window)
@@ -1185,7 +1185,7 @@ export class AgentRuntime {
   recordReportNotice(reportId: string, by: string, lines: string[]): Promise<void> {
     return this.run(async () => {
       if (this.terminationCommitted || !lines.length) return;
-      const report = await this.d.store.agentById(reportId);
+      const report = await this.d.store.agentByIdSystem(reportId);
       if (!report) return;
       await this.addNotice(
         "report_config_changed",
@@ -2037,7 +2037,7 @@ export class AgentRuntime {
    */
   async reload(): Promise<void> {
     await this.run(async () => {
-      const r = await this.d.store.agentById(this.agent.id);
+      const r = await this.d.store.agentByIdSystem(this.agent.id);
       if (r) {
         const moved = r.startedCredentialId !== this.agent.startedCredentialId;
         this.agent = r;
@@ -2670,7 +2670,7 @@ export class AgentRuntime {
   reaperCheck(cutoff: number): Promise<boolean> {
     return this.run(async () => {
       if (!this.reapable()) return false;
-      const row = await this.d.store.agentById(this.agent.id);
+      const row = await this.d.store.agentByIdSystem(this.agent.id);
       if (
         row?.kind !== "ephemeral" ||
         row.terminatedAt ||
@@ -2717,7 +2717,7 @@ export class AgentRuntime {
    */
   sweepStuck(o: { containerListed?: boolean } = {}): Promise<"none" | "cleared" | "still"> {
     return this.run(async () => {
-      const row = await this.d.store.agentById(this.agent.id);
+      const row = await this.d.store.agentByIdSystem(this.agent.id);
       if (!row?.terminatedAt) return "none";
       if (!this.terminationCommitted) this.markTerminated({ committed: true });
       const by = await this.d.store.terminatorMentionOf(row.terminatedBy);
@@ -3784,7 +3784,7 @@ export class AgentRuntime {
     }
     let resumeSessionId: string | undefined;
     try {
-      const row = await this.d.store.agentById(this.agent.id);
+      const row = await this.d.store.agentByIdSystem(this.agent.id);
       resumeSessionId = row?.sessionId ?? undefined;
       if (spec.runtime === "local") await this.reapBeforeLocalStart(row?.runtimeJournal ?? null);
       // Right before the launch: a stop(), archive or the closing latch that arrived during prepare must not be outrun.
@@ -4201,7 +4201,7 @@ export class AgentRuntime {
     switch (e.type) {
       case "session_started": {
         this.sessionStarted = true;
-        const row = await this.d.store.agentById(this.agent.id);
+        const row = await this.d.store.agentByIdSystem(this.agent.id);
         if (!row?.sessionId) await this.d.store.setSessionId(this.agent.id, e.sessionId);
         else if (row.sessionId !== e.sessionId)
           this.d.log.error(
@@ -5648,7 +5648,9 @@ export class AgentRuntime {
     try {
       const welcome = await this.welcomeFor();
       // inside the try: a throw here must not lose the batch
-      envelopes = await toEnvelopes(batch, (t) => this.d.store.mentionLookup(t), welcome);
+      // Rendered for this agent (vis §5.1): a Chief of Staff it can't see reads as its owner label.
+      const viewer = await this.d.store.viewerOfAgent(this.agent.id);
+      envelopes = await toEnvelopes(batch, (t) => this.d.store.mentionLookup(t, viewer), welcome);
       welcomeId = welcome?.id;
       await proc.send(envelopes);
     } catch (err) {

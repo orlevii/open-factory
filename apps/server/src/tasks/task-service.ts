@@ -22,6 +22,7 @@ import type { Router } from "../messaging/router.ts";
 import { resolveArg } from "../principals/principal-args.ts";
 import { principalsByIds, principalsByRefs } from "../principals/principal-store.ts";
 import { resolveField } from "../principals/principal-text.ts";
+import { actorViewer, SYSTEM, type Viewer } from "../principals/viewer.ts";
 import { blockedBy, isBlocked } from "./blocked.ts";
 import { TaskError } from "./errors.ts";
 import type { Who } from "./notifier.ts";
@@ -236,14 +237,15 @@ export class TaskService {
     if (!task) throw new TaskError("task_not_found", `No task ${key}.`, 404);
 
     // The mentions: the stored text and the refs they name (an unknown ref refuses the comment).
-    const { text, refs } = await resolveField(tx, raw, actor.kind, "body", warnings);
+    const viewer = actorViewer(actor);
+    const { text, refs } = await resolveField(tx, raw, actor.kind, "body", viewer, warnings);
     const notReached: CommentResult["notReached"] = [];
     const candidates: { id: string; handle: string }[] = [];
     const userIds: string[] = [];
     const handles = new Map<string, { ref: string; handle: string }>();
     const isAuthorAgent = (id: string) => actor.kind === "agent" && actor.id === id;
     const isAuthorUser = (id: string) => actor.kind === "human" && actor.id === id;
-    const mentioned = await principalsByRefs(tx, refs);
+    const mentioned = await principalsByRefs(tx, refs, viewer);
     const reached = refs.slice(0, MAX_MENTIONS).flatMap((r) => mentioned.get(r) ?? []);
     const agentRows = reached.length
       ? await tx
@@ -379,7 +381,8 @@ export class TaskService {
     agentId: string,
     tx: Exec = this.d.db,
   ): Promise<{ ref: string; handle: string }> {
-    const p = (await principalsByIds(tx, [agentId])).get(agentId);
+    // Labels for stored bodies and results, from ids the rows hold: the system's read (A2.7 redacts display).
+    const p = (await principalsByIds(tx, [agentId], SYSTEM)).get(agentId);
     if (!p) throw new Error(`No principal ${agentId}`);
     return p;
   }
@@ -398,11 +401,16 @@ export class TaskService {
   ): Promise<Outcome> {
     const T = this.d.tasks;
     // Spec §4.3: the mentions in the title and the body are stored as `<@ref>`; an unknown ref refuses the write.
+    const viewer = actorViewer(actor);
     const mentioned: Input = { ...input };
     if (input.title !== undefined)
-      mentioned.title = (await resolveField(tx, input.title, actor.kind, "title", warnings)).text;
+      mentioned.title = (
+        await resolveField(tx, input.title, actor.kind, "title", viewer, warnings)
+      ).text;
     if (input.body !== undefined)
-      mentioned.body = (await resolveField(tx, input.body, actor.kind, "body", warnings)).text;
+      mentioned.body = (
+        await resolveField(tx, input.body, actor.kind, "body", viewer, warnings)
+      ).text;
     input = mentioned;
     // 1. Unlocked read of the acted-on task; which rows to lock comes from the input.
     let pre: TaskRow | undefined;
@@ -414,7 +422,9 @@ export class TaskService {
     const newDeps = input.dependsOn
       ? await this.resolveDeps(tx, input.dependsOn, pre?.number)
       : undefined;
-    const links = input.links ? await this.resolveLinks(tx, input.links, warnings) : undefined;
+    const links = input.links
+      ? await this.resolveLinks(tx, input.links, viewer, warnings)
+      : undefined;
     const assigneeId = await this.resolveAssignee(tx, actor, input.assignee, warnings);
 
     // 2. The advisory lock, only when depends_on changes.
@@ -782,7 +792,8 @@ export class TaskService {
         ...i.links.map((l) => l.agentId),
       ].filter((x): x is string => !!x),
     );
-    const people = await principalsByIds(tx, [...ids]);
+    // The stored bodies name principals by `<@ref>` (rendered per reader later): the system's read of ids from rows.
+    const people = await principalsByIds(tx, [...ids], SYSTEM);
     // A principal named in a stored body is its mention, so the text shows the current handle wherever it is read.
     const label = (id: string) => {
       const p = people.get(id);
@@ -893,14 +904,14 @@ export class TaskService {
 
   /** `<@ref|handle>` of a principal, read from `principals`, as an agent reads it. */
   private async mentionOf(tx: Exec, id: string): Promise<string> {
-    const p = (await principalsByIds(tx, [id])).get(id);
+    const p = (await principalsByIds(tx, [id], SYSTEM)).get(id);
     if (!p) throw new Error(`No principal ${id}`);
     return agentMentionOf(p);
   }
 
   /** `@handle` of a principal, read from `principals` . */
   private async labelOf(tx: Exec, id: string): Promise<string> {
-    const p = (await principalsByIds(tx, [id])).get(id);
+    const p = (await principalsByIds(tx, [id], SYSTEM)).get(id);
     return `@${p?.handle ?? id}`;
   }
 
@@ -931,6 +942,7 @@ export class TaskService {
   private async resolveLinks(
     tx: Exec,
     links: LinkInput[],
+    viewer: Viewer,
     warnings: string[],
   ): Promise<ResolvedLink[]> {
     const out: ResolvedLink[] = [];
@@ -939,7 +951,7 @@ export class TaskService {
         out.push({ kind: l.kind, target: l.target, ...(l.title ? { title: l.title } : {}) });
         continue;
       }
-      const r = await resolveArg(tx, l.target);
+      const r = await resolveArg(tx, l.target, viewer);
       if (r.kind === "unknown_ref")
         throw new TaskError("no_agent", unknownRefError(r.ref), 400, "links");
       const agent = r.kind === "principal" ? await this.agentRowOf(tx, r.p.id) : undefined;
@@ -972,7 +984,7 @@ export class TaskService {
     if (raw === undefined || raw === null) return raw;
     const name = raw.trim().replace(/^@/, "");
     if (name === "me" && actor.kind === "agent") return actor.id;
-    const r = await resolveArg(tx, raw);
+    const r = await resolveArg(tx, raw, actorViewer(actor));
     switch (r.kind) {
       case "principal": {
         const agent = await this.agentRowOf(tx, r.p.id);

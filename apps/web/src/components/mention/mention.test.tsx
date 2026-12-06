@@ -1,4 +1,4 @@
-import type { PrincipalItem } from "@open-factory/shared";
+import type { VisiblePrincipalItem } from "@open-factory/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -16,7 +16,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { createQueryClient } from "@/lib/query-client";
 import { json, mockApi } from "@/test/mock-api";
 
-const principal = (p: Partial<PrincipalItem> & Pick<PrincipalItem, "ref" | "handle">) =>
+const principal = (
+  p: Partial<VisiblePrincipalItem> & Pick<VisiblePrincipalItem, "ref" | "handle">,
+) =>
   ({
     id: `id-${p.ref}`,
     kind: "agent",
@@ -24,7 +26,7 @@ const principal = (p: Partial<PrincipalItem> & Pick<PrincipalItem, "ref" | "hand
     state: "live",
     avatar: { avatarVersion: null, color: null },
     ...p,
-  }) satisfies PrincipalItem;
+  }) satisfies VisiblePrincipalItem;
 
 const DEV = principal({ ref: "k7x2m9qd", handle: "dev", name: "Dev Agent" });
 const OLD = principal({
@@ -40,7 +42,7 @@ const SAM = principal({
   kind: "human",
   avatar: null,
 });
-const ONLY = (ps: PrincipalItem[]) => json({ principals: ps });
+const ONLY = (ps: VisiblePrincipalItem[]) => json({ principals: ps });
 
 let frames: FrameRequestCallback[];
 const runFrame = () =>
@@ -53,7 +55,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function setup(everyone: PrincipalItem[], late: PrincipalItem[] = []) {
+function setup(everyone: VisiblePrincipalItem[], late: VisiblePrincipalItem[] = []) {
   mockApi({
     "GET /api/principals": () => ONLY(everyone),
     "GET /api/principals?": (_b, url) => {

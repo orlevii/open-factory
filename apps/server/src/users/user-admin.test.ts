@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";
 import { principalsByHandles } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { makeTestApp, signUp, TEST_ORIGIN } from "../test/helpers.ts";
 
 /** S10 §9.4, §13, AC6: disable and enable users. */
@@ -293,7 +294,7 @@ describe("disabledAt can't be set by the user (V2)", () => {
     } catch {
       // Rejected outright (FIELD_NOT_ALLOWED) is fine too.
     }
-    const eve = (await principalsByHandles(h.db, ["eve"])).get("eve");
+    const eve = (await principalsByHandles(h.db, ["eve"], SYSTEM)).get("eve");
     const rows = eve
       ? await h.db.select().from(schema.users).where(eq(schema.users.id, eve.id))
       : [];
@@ -450,16 +451,15 @@ describe("a disabled owner's Chief of Staff", () => {
       headers: { cookie: s.cookie, origin: TEST_ORIGIN },
       ...(payload ? { payload } : {}),
     });
-  const send = (body: string) =>
-    post(admin, "/api/messages", { to: [chiefRef], body, urgent: false });
+  // Only its owner can see a Chief of Staff (vis §1), and a disabled owner can't sign in: the owner's message goes
+  // through the router as the messages route sends it (as a queued reply to it would, A2.6), and its status is read as
+  // the owner sees it.
+  const send = async (body: string) =>
+    (await c.app.router.send({ userId: owner.user.id, handle: "pat" }, [chiefRef], body, false))
+      .results[0];
+  const accepted = { kind: "agent", id: expect.any(String) };
   const statusOf = async () =>
-    (
-      await c.app.inject({
-        method: "GET",
-        url: `/api/agents/${chiefRef}`,
-        headers: { cookie: admin.cookie },
-      })
-    ).json().agent.status;
+    (await c.app.agents.summary(chiefRef, { kind: "human", userId: owner.user.id })).status;
   const until = async (pred: () => boolean | Promise<boolean>) => {
     for (let i = 0; i < 250; i++) {
       if (await pred()) return;
@@ -493,7 +493,7 @@ describe("a disabled owner's Chief of Staff", () => {
     await until(async () => (await statusOf()) === "hibernated");
     // The queue is untouched by the disable: a later message is still accepted and stays pending.
     expect(await pending()).toEqual([]);
-    expect((await send("after the disable")).statusCode).toBe(202);
+    expect(await send("after the disable")).toMatchObject(accepted);
     expect(await pending()).toEqual(["after the disable"]);
   });
 
@@ -529,7 +529,7 @@ describe("a disabled owner's Chief of Staff", () => {
   test("a message to a Chief of Staff of a disabled owner stays queued and doesn't start it", async () => {
     await post(admin, `/api/users/${owner.user.id}/disable`);
     const before = starts().length;
-    expect((await send("while disabled")).statusCode).toBe(202);
+    expect(await send("while disabled")).toMatchObject(accepted);
     await settle();
     expect(starts()).toHaveLength(before);
     expect(await statusOf()).toBe("hibernated");
@@ -555,7 +555,7 @@ describe("a disabled owner's Chief of Staff", () => {
     expect(starts()).toHaveLength(0);
 
     expect((await post(admin, `/api/users/${owner.user.id}/enable`)).statusCode).toBe(204);
-    expect((await send("after enable")).statusCode).toBe(202);
+    expect(await send("after enable")).toMatchObject(accepted);
     await until(() => starts().length === 1);
     await until(async () => (await pending()).length === 0);
     expect(stdinOf()).toContain("queued while disabled");

@@ -1,4 +1,4 @@
-import type { AgentSummary, ChatEntry, ChatPage, PrincipalItem } from "@open-factory/shared";
+import type { AgentSummary, ChatEntry, ChatPage, VisiblePrincipalItem } from "@open-factory/shared";
 import { vi } from "vitest";
 import { refFor } from "@/test/refs";
 import { agentSummary, conversation, detail } from "./session-fixtures";
@@ -13,7 +13,7 @@ export const principal = (
   ref: string,
   handle: string,
   kind: "agent" | "human" = "agent",
-): PrincipalItem => ({
+): VisiblePrincipalItem => ({
   id: `id-${ref}`,
   ref,
   kind,
@@ -59,7 +59,7 @@ type Stub = {
   chat(url: string): ChatPage | Response | Promise<ChatPage | Response>;
   agent?: Partial<AgentSummary>;
   /** Everyone besides the dev agent and alice, whom the principals list always has. */
-  principals?: PrincipalItem[];
+  principals?: VisiblePrincipalItem[];
   /** Any other /api/agents/dev/... request. */
   other?(url: string, init: RequestInit | undefined): Response | undefined;
 };

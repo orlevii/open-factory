@@ -52,6 +52,7 @@ export const messagesRoutes: FastifyPluginAsyncZod = async (app) => {
       const known = await principalsByRefs(
         app.db,
         refs.filter((r) => r !== undefined),
+        req.viewer,
       );
       if (refs.some((r) => r === undefined || !known.has(r)))
         throw new FieldError("to", NO_AGENT_AT_REF);

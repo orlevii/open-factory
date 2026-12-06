@@ -9,6 +9,7 @@ import type { TerminatePort } from "../mcp/tools/terminate-agent.ts";
 import type { Router } from "../messaging/router.ts";
 import type { PublishPrincipal } from "../principals/principal-events.ts";
 import { type Principal, principalById } from "../principals/principal-store.ts";
+import { viewerOfAgent } from "../principals/viewer.ts";
 
 const { agents } = schema;
 
@@ -40,7 +41,11 @@ export class TerminateService implements TerminatePort {
   ): Promise<
     { ok: true; handle: string; mention: string; warning?: string } | { ok: false; message: string }
   > {
-    const found = await this.d.store.agentByArg(targetArg);
+    // As the caller sees it (vis §4.2): a Chief of Staff it can't see is not found.
+    const found = await this.d.store.agentByArg(
+      targetArg,
+      await viewerOfAgent(this.d.db, callerId),
+    );
     if (found.kind === "unknown_ref") return { ok: false, message: unknownRefError(found.ref) };
     const a = found.kind === "agent" ? found.row : undefined;
     if (a?.kind !== "ephemeral" || a.reportsTo !== callerId)

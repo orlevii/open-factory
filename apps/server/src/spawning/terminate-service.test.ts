@@ -121,7 +121,7 @@ test("terminate: one transaction (row, peer rows), the stop job, and nothing for
 
   const or = await seedTestUser(t.db, "or");
   expect(await t.app.terminator.terminate(child.id, or)).toEqual({ status: "terminated" });
-  const row = await t.app.store.agentById(child.id);
+  const row = await t.app.store.agentByIdSystem(child.id);
   expect(row).toMatchObject({ terminatedBy: or.id, attempting: false });
   expect(row?.terminatedAt).toBeInstanceOf(Date);
   expect(child.rt.isTerminated()).toBe(true);
@@ -164,7 +164,7 @@ test("terminate_agent: only your own spawned agents; idempotent; persistent agen
   );
   expect(await t.app.terminator.terminateChild(lead.id, "pm")).toEqual(notYours("pm"));
   expect(await t.app.terminator.terminateChild(lead.id, "@nobody")).toEqual(notYours("nobody"));
-  expect((await t.app.store.agentById(child.id))?.terminatedAt).toBeNull();
+  expect((await t.app.store.agentByIdSystem(child.id))?.terminatedAt).toBeNull();
 
   expect(await t.app.terminator.terminateChild(lead.id, ` @${child.handle} `)).toMatchObject({
     ok: true,
@@ -174,7 +174,7 @@ test("terminate_agent: only your own spawned agents; idempotent; persistent agen
     ok: true,
     handle: child.handle,
   });
-  expect((await t.app.store.agentById(child.id))?.terminatedBy).toBe(lead.id);
+  expect((await t.app.store.agentByIdSystem(child.id))?.terminatedBy).toBe(lead.id);
   await child.rt.settled();
   const evs = (await t.app.store.after(child.id, 0, 1000)).map((e) => e.event);
   expect(evs.filter((e) => e.type === "terminated")).toHaveLength(1);
@@ -330,7 +330,7 @@ test("a failed transaction undoes the provisional latch: what arrived meanwhile 
     t.app.terminator.terminate(child.id, await seedTestUser(t.db, "or")),
   ).rejects.toThrow("the database went away");
   expect(child.rt.isTerminated()).toBe(false);
-  expect((await t.app.store.agentById(child.id))?.terminatedAt).toBeNull();
+  expect((await t.app.store.agentByIdSystem(child.id))?.terminatedAt).toBeNull();
   await child.rt.settled();
   expect(child.proc.sent.flat().map((m) => m.body)).toContain("meanwhile");
   expect(child.proc.stopped).toBe(false);

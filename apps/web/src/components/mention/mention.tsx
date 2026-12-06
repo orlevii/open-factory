@@ -1,4 +1,4 @@
-import type { PrincipalItem } from "@open-factory/shared";
+import type { VisiblePrincipalItem } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { createContext, type ReactNode, use } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
@@ -20,7 +20,7 @@ const HOVER =
 const Sr = ({ children }: { children: ReactNode }) => <span className="sr-only">{children}</span>;
 
 /** `@` and the handle's first segment stay together with the avatar; the rest may break at its hyphens. */
-function Handle({ p, ended }: { p: PrincipalItem; ended: boolean }) {
+function Handle({ p, ended }: { p: VisiblePrincipalItem; ended: boolean }) {
   const dash = p.handle.indexOf("-");
   const first = dash < 0 ? p.handle : p.handle.slice(0, dash);
   const rest = dash < 0 ? "" : p.handle.slice(dash);
@@ -46,7 +46,7 @@ function Handle({ p, ended }: { p: PrincipalItem; ended: boolean }) {
   );
 }
 
-function FoundMention({ p, interactive }: { p: PrincipalItem; interactive: boolean }) {
+function FoundMention({ p, interactive }: { p: VisiblePrincipalItem; interactive: boolean }) {
   const ended = p.state !== "live";
   const cls = cn(CHIP, ended && "text-muted-foreground");
   const body = (

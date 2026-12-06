@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vit
 import { ApiError } from "../errors.ts";
 import { agentActor } from "../principals/agent-actor.ts";
 import { agentRecords } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
 import { ConfigResolver } from "./config-resolver.ts";
@@ -26,7 +27,7 @@ const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 let running = false;
 
 const rowOf = async (handle: string) => {
-  const [r] = await agentRecords(h.db).where(eq(schema.principals.handle, handle));
+  const [r] = await agentRecords(h.db, SYSTEM, eq(schema.principals.handle, handle));
   if (!r) throw new Error(`no agent ${handle}`);
   return r;
 };
@@ -34,7 +35,7 @@ const refOf = async (handle: string) => (await rowOf(handle)).ref;
 const yamlOf = async (handle: string) =>
   readFileSync(path.join(h.configDir(await refOf(handle)), "agent.yaml"), "utf8");
 const versionOf = async (handle: string) =>
-  (await cfg.getConfig(await refOf(handle))).identity.version;
+  (await cfg.getConfig(await refOf(handle), SYSTEM)).identity.version;
 const yamlHash = async (handle: string) =>
   (await h.configs.read(await refOf(handle)))["agent.yaml"].hash;
 /**
@@ -484,13 +485,17 @@ test.each(actors)("repair a file that doesn't parse: %s", async (_n, who, allowe
   }
 });
 
-// A Chief of Staff's config is built in (spec §3.4): the lock holds for its owner, itself and anyone else alike.
+// A Chief of Staff's config is built in (spec §3.4): the lock holds for its owner and itself alike. To anyone else it
+// is not found (vis §1), so nothing they write reaches the lock.
 const BUILT_IN = (what: string) => `A Chief of Staff's ${what} is built in.`;
-const stranger: Actor = { kind: "human", ref: "s7y2n4gr", handle: "stranger" };
+let strangers = 0;
+const stranger = async (): Promise<Actor> => {
+  const p = await seedTestUser(h.db, `stranger-${++strangers}`);
+  return { kind: "human", ref: p.ref, handle: p.handle };
+};
 const chiefActors = [
   ["its owner", async (c: Chief) => c.owner],
   ["the Chief of Staff itself", async (c: Chief) => actorOf(c.handle)],
-  ["another human", async (_c: Chief) => stranger],
 ] as const;
 let chiefN = 0;
 type Chief = { handle: string; owner: Actor };
@@ -533,7 +538,10 @@ test("an agent.yaml that doesn't parse is repaired by the Chief of Staff's owner
       actor,
     );
   writeFileSync(file, "model: [broken\n");
-  expect(await refusal(repair(stranger))).toMatchObject({ status: 409, code: "built_in" });
+  expect(await refusal(repair(await stranger()))).toMatchObject({
+    status: 404,
+    code: "agent_not_found",
+  });
   expect(await refusal(repair(await actorOf(chief.handle)))).toMatchObject({
     status: 409,
     code: "built_in",
@@ -665,6 +673,23 @@ describe.each(chiefActors)("a Chief of Staff's locked config, written by %s", (_
     expect(err).toMatchObject({ status: 409, message: BUILT_IN("runtime") });
   });
 });
+
+test.each([
+  ["a locked file", (y: string) => `${y}permission_mode: bypass\n`, false],
+  ["a free key", (y: string) => `${y.trimEnd()}\nmodel: opus\n`, false],
+  ["local to docker", (y: string) => y.replace("runtime: local", "runtime: docker"), true],
+] as const)(
+  "another human writing %s to a Chief of Staff gets not found, and nothing is written",
+  async (_n, change, local) => {
+    const chief = await makeChief(local);
+    const before = await yamlOf(chief.handle);
+    expect(await refusal(writeYaml(chief, change, await stranger()))).toMatchObject({
+      status: 404,
+      code: "agent_not_found",
+    });
+    expect(await yamlOf(chief.handle)).toBe(before);
+  },
+);
 
 test.each(chiefActors)("runtime local to docker by %s", async (n, actorFor) => {
   const saved = n === "its owner";

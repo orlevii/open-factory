@@ -16,6 +16,7 @@ import { ApiError } from "../errors.ts";
 import type { ChatgptAccounts } from "../harnesses/codex/sign-in/accounts.ts";
 import type { HarnessRegistry, VerifyResult } from "../harnesses/types.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { toRateLimitState } from "./rate-limit-state.ts";
 
 const aad = (id: string) => `credentials:${id}`;
@@ -134,7 +135,7 @@ export class CredentialService {
   async list(): Promise<CredentialSummary[]> {
     const rows = await this.d.db.select().from(schema.credentials);
     // One read of the agents' configs for every credential listed.
-    const snapshot = await this.d.readModel.agents();
+    const snapshot = await this.d.readModel.agents(SYSTEM); // A2.8: usedBy display takes the viewer
     return Promise.all(
       rows.sort((a, b) => a.name.localeCompare(b.name)).map((r) => this.summarize(r, snapshot)),
     );

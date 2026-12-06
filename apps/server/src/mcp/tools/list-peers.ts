@@ -3,6 +3,7 @@ import { agentMentionOf, renderMentions } from "@open-factory/shared/mentions";
 import { inline } from "../../messaging/inline.ts";
 import type { Neighborhood } from "../../messaging/neighborhood.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
+import type { Viewer } from "../../principals/viewer.ts";
 import {
   callerOf,
   type McpServer,
@@ -16,6 +17,8 @@ type Relation = "manager" | "peer" | "report" | "other";
 
 export function listPeersTool(d: {
   neighborhood: Neighborhood;
+  /** The caller as the viewer of every lookup (vis §4.2), built once for this request. */
+  viewer: Viewer;
   /** The live status (a loaded runtime) or what the row says. */
   statusOf(agent: AgentRecord): AgentStatus;
   /** The background counts, present only while it waits on background work (never a command). */
@@ -32,7 +35,7 @@ export function listPeersTool(d: {
         },
         async (args: { scope?: "neighborhood" | "all" }, tctx: ToolContext) => {
           const me = callerOf(tctx);
-          const n = await d.neighborhood.of(me);
+          const n = await d.neighborhood.of(me, d.viewer);
           const rows: [Relation, AgentRecord][] = [
             ...(n.manager ? [["manager", n.manager] as [Relation, AgentRecord]] : []),
             ...n.peers.map((a): [Relation, AgentRecord] => ["peer", a]),
@@ -40,18 +43,24 @@ export function listPeersTool(d: {
           ];
           if (args.scope === "all") {
             const seen = new Set([me, ...rows.map(([, a]) => a.id)]);
-            for (const a of await d.neighborhood.all()) {
+            for (const a of await d.neighborhood.all(d.viewer)) {
               if (!seen.has(a.id)) rows.push(["other", a]);
             }
           }
           const humans = await d.neighborhood.humans();
-          const principals = await d.neighborhood.principalsOf(rows.map(([, a]) => a.id));
+          const principals = await d.neighborhood.principalsOf(
+            rows.map(([, a]) => a.id),
+            d.viewer,
+          );
           const listed = rows.map(([relation, a]) => {
             const p = principals.get(a.id);
             if (!p) throw new Error(`No principal ${a.id}`);
             return { relation, a, p };
           });
-          const lookup = await d.neighborhood.mentionLookup(listed.map(({ a }) => a.description));
+          const lookup = await d.neighborhood.mentionLookup(
+            listed.map(({ a }) => a.description),
+            d.viewer,
+          );
           return textResult({
             peers: [
               ...listed.map(({ relation, a, p }) => {

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { insertAgent } from "../agents/testing/rows.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql } from "../test/principals.ts";
 import { Neighborhood } from "./neighborhood.ts";
@@ -30,17 +31,17 @@ afterAll(async () => t.close());
 
 test("manager, peers and reports; archived and terminated excluded; top-level agents are peers", async () => {
   const n = new Neighborhood(t.db);
-  const dev = await n.of("dev");
+  const dev = await n.of("dev", SYSTEM);
   expect(dev.manager?.handle).toBe("lead");
   expect(dev.peers.map((a) => a.handle)).toEqual(["pm"]);
   expect(dev.reports).toEqual([]);
-  const lead = await n.of("lead");
+  const lead = await n.of("lead", SYSTEM);
   expect(lead.reports.map((a) => a.handle)).toEqual(["dev", "pm"]);
-  const ceo = await n.of("ceo");
+  const ceo = await n.of("ceo", SYSTEM);
   expect(ceo.manager).toBeNull();
   expect(ceo.peers.map((a) => a.handle)).toEqual(["ops"]);
   expect(await n.humans()).toEqual([
     { ref: expect.stringMatching(/^[0-9a-z]{8}$/), handle: "or", name: "Or" },
   ]);
-  expect((await n.all()).map((a) => a.handle)).toEqual(["ceo", "dev", "lead", "ops", "pm"]);
+  expect((await n.all(SYSTEM)).map((a) => a.handle)).toEqual(["ceo", "dev", "lead", "ops", "pm"]);
 });

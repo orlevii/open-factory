@@ -31,6 +31,7 @@ import { DEFAULT_KIT, type KitCarriers, type KitIndex } from "../../kits/kit-ind
 import type { LibraryIndex } from "../../library/library-index.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import type { AgentFacing } from "../../principals/principal-text.ts";
+import type { Viewer } from "../../principals/viewer.ts";
 import type { ProfileIndex } from "../../profiles/profile-index.ts";
 import type { ProjectService } from "../../projects/project-service.ts";
 import type { SecretService } from "../../secrets/secret-service.ts";
@@ -44,6 +45,8 @@ import {
 import { toolErrorOf } from "./org-errors.ts";
 
 export type OrgToolDeps = {
+  /** The caller as the viewer of every lookup (vis §4.2), built once for this request. */
+  viewer: Viewer;
   loadAgent(id: string): Promise<AgentRecord | undefined>;
   /** The caller as an actor, read fresh (`agentActor`). */
   agentActor(id: string): Promise<AgentActor>;
@@ -249,7 +252,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         if (a.from !== undefined)
           ({ issues } = await d.profiles.copyFrom({ ...b, from: a.from.trim() }, actor));
         else if (a.from_agent !== undefined) {
-          const agent = await d.agents.agentOf(a.from_agent);
+          const agent = await d.agents.agentOf(a.from_agent, d.viewer);
           warning = agent.warning;
           ({ issues } = await d.profiles.fromAgent({ ...b, agentRef: agent.ref }, actor));
         } else
@@ -408,10 +411,10 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "Read an agent: its identity and manager, its four config files (agent.yaml, settings.json, mcp.json, AGENTS.md) each with its hash (pass it back as base_hash to write_agent_file), its effective run settings with where each comes from (agent or factory), where each effective capability comes from (sources: the kits in order, then each env name, secret, MCP server, skill and project with its layer, kit:<name> or agent) and its collisions (a capability an earlier layer also set, with the layers it overrides; names only), its own secrets (the `secrets:` of its own agent.yaml: each env name with its secret key and that secret's display name, null when no such secret exists yet; a kit's secrets are under effective.sources.secrets), and the issues in its files. References, never secret or credential values.",
       getAgentToolSchema,
       async ({ target }) => {
-        const { ref, mention, warning } = await d.agents.agentOf(target);
+        const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);
         const [a, { config: cfg, secrets: secretMap }, known] = await Promise.all([
-          d.agents.summary(ref),
-          d.config.getConfigAndSecrets(ref),
+          d.agents.summary(ref, d.viewer),
+          d.config.getConfigAndSecrets(ref, d.viewer),
           d.secrets.list(),
         ]);
         // The agent's own agent.yaml `secrets:` only; the effective ones, kits' included, are `effective.sources.secrets`.
@@ -447,7 +450,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         // Left out, the new agent reports to the Chief of Staff's owner.
         const manager: { handle: string; warning?: string } =
           a.reports_to !== undefined
-            ? await d.agents.managerHandleOf(a.reports_to)
+            ? await d.agents.managerHandleOf(a.reports_to, d.viewer)
             : { handle: await d.agents.ownerHandleOf(actor) };
         const mentionWarnings: string[] = [];
         await d.agents.create(
@@ -482,10 +485,12 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "Change an agent's display name, description or manager. A field you leave out is unchanged. Its configuration is changed with write_agent_file. The result's restart is a hint that a restart was requested, not a guarantee (an errored or hibernated agent does not restart).",
       updateAgentToolSchema,
       async (a, actor) => {
-        const { ref, handle, mention, warning } = await d.agents.agentOf(a.target);
+        const { ref, handle, mention, warning } = await d.agents.agentOf(a.target, d.viewer);
         const manager =
-          a.reports_to !== undefined ? await d.agents.managerHandleOf(a.reports_to) : undefined;
-        const before = await d.agents.summary(ref);
+          a.reports_to !== undefined
+            ? await d.agents.managerHandleOf(a.reports_to, d.viewer)
+            : undefined;
+        const before = await d.agents.summary(ref, d.viewer);
         const patch: IdentityChanges = {
           ...(a.display_name !== undefined ? { displayName: a.display_name } : {}),
           ...(a.description !== undefined ? { description: a.description } : {}),
@@ -515,7 +520,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "Replace one of an agent's config files (agent.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content: the only way to change its configuration, may_spawn included. base_hash is the hash get_agent gave you for that file; null only for a file that doesn't exist yet. The file is validated first and a write with an error is refused whole; you can add deny and ask rules but not remove them, and the runtime is fixed. In agent.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash, the change lines and whether a restart (when idle) was requested.",
       writeAgentFileToolSchema,
       async (a, actor) => {
-        const { ref, warning } = await d.agents.agentOf(a.target);
+        const { ref, warning } = await d.agents.agentOf(a.target, d.viewer);
         const r = await d.config.save(
           ref,
           { [a.file]: { content: a.content, baseHash: a.base_hash } },
@@ -534,7 +539,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "Archive an agent (not yourself). Refused while it has reports; the refusal names them.",
       getAgentToolSchema,
       async ({ target }, actor) => {
-        const { ref, mention, warning } = await d.agents.agentOf(target);
+        const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);
         const a = await d.agents.archive(ref, actor);
         return {
           handle: a.handle,
@@ -549,7 +554,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "Unarchive an agent. Refused when its manager is archived, or when it is a Chief of Staff.",
       getAgentToolSchema,
       async ({ target }, actor) => {
-        const { ref, mention, warning } = await d.agents.agentOf(target);
+        const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);
         const a = await d.agents.unarchive(ref, actor);
         return {
           handle: a.handle,

@@ -31,6 +31,7 @@ export async function wsRoutes(app: FastifyInstance) {
   app.get("/api/ws", { websocket: true, preValidation: checkUpgrade(app) }, (socket, request) => {
     const userId = request.user?.id;
     if (!userId) return socket.close(1008, "unauthorized");
+    const viewer = request.viewer;
     const sessionId = request.sessionId;
     // Bus listeners can fire after the socket closed.
     const send = (m: ServerMessage) => {
@@ -90,7 +91,7 @@ export async function wsRoutes(app: FastifyInstance) {
         throw err;
       };
       const rt = await app.runtimes
-        .byRef(agent)
+        .byRef(agent, viewer)
         .catch((err) => (current() ? failed(err) : undefined));
       if (!current()) return;
       if (!rt)

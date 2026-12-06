@@ -208,7 +208,7 @@ test("an agent the factory doesn't know is told to turn the setting on, and noth
     store: h.app.store,
     inbox: h.app.inbox,
     browserOn: async (id) => {
-      const a = await h.app.store.agentById(id);
+      const a = await h.app.store.agentByIdSystem(id);
       return a ? (await h.app.configStore.browserOf(a.ref)).enabled : false;
     },
     tasks: new TaskStore({ db: h.db, clock: () => new Date() }),

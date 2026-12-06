@@ -661,7 +661,8 @@ export class InboxStore {
     upTo: string,
   ): Promise<{ marked: number; readAt: string } | null> {
     if (!isCursorInstant(upTo)) throw new InvalidCursorError();
-    const agent = await this.d.store.agentByRef(ref);
+    // As the user sees it (vis row 24): a Chief of Staff they can't see is an unknown ref.
+    const agent = await this.d.store.agentByRef(ref, { kind: "human", userId });
     if (!agent) return null;
     const readAt = this.d.store.clock();
     const rows = await this.d.db

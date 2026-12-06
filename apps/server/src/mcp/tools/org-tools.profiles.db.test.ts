@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { parse } from "yaml";
 import { agentRecords } from "../../principals/principal-store.ts";
+import { SYSTEM } from "../../principals/viewer.ts";
 import { makeTestApp } from "../../test/helpers.ts";
 import { seedTestUser } from "../../test/principals.ts";
 import { agentConfigDir } from "../../workspace/paths.ts";
@@ -29,7 +30,7 @@ let repo: string;
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 const tok: Record<string, string> = {};
 const row = async (handle: string) => {
-  const [r] = await agentRecords(t.db).where(eq(schema.principals.handle, handle));
+  const [r] = await agentRecords(t.db, SYSTEM, eq(schema.principals.handle, handle));
   if (!r) throw new Error(`no agent ${handle}`);
   return r;
 };

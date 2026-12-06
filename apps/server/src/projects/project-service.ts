@@ -10,6 +10,7 @@ import { FIELD_MSG } from "../field-messages.ts";
 import { resolveHostFolder } from "../host-path.ts";
 import { carriesAny } from "../kits/carries.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 
 type ProjectRow = typeof schema.projects.$inferSelect;
 interface Grants {
@@ -62,7 +63,10 @@ export class ProjectService {
 
   /** The kits and the agents' configs, read once for every project a list summarizes. */
   private async snapshot(): Promise<Snapshot> {
-    const [indexed, agents] = await Promise.all([this.d.kits.indexed(), this.d.readModel.agents()]);
+    const [indexed, agents] = await Promise.all([
+      this.d.kits.indexed(),
+      this.d.readModel.agents(SYSTEM),
+    ]); // A2.8: grantedTo display takes the viewer
     return { indexed, agents };
   }
 

@@ -10,6 +10,7 @@ import { ApiError } from "../errors.ts";
 import { parseWalkedPath } from "../files/walked-path.ts";
 import { WorkspaceFiles } from "../files/workspace-files.ts";
 import { asciiFileName, servedFileHeaders } from "../http/served-file.ts";
+import type { Viewer } from "../principals/viewer.ts";
 import { FILE_MIME } from "../uploads/sniff.ts";
 import { NO_AGENT_AT_REF, refParams } from "./ref-params.ts";
 
@@ -21,8 +22,8 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
   const files = new WorkspaceFiles(app.config.factoryHome);
 
   /** Any agent at the ref, terminated or not; its workspace stays readable. */
-  const agentRef = async (ref: string): Promise<string> => {
-    const agent = await app.store.agentByRef(ref);
+  const agentRef = async (ref: string, viewer: Viewer): Promise<string> => {
+    const agent = await app.store.agentByRef(ref, viewer);
     if (!agent) throw new ApiError(404, "agent_not_found", NO_AGENT_AT_REF);
     return ref;
   };
@@ -37,7 +38,7 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => {
-      const ref = await agentRef(req.params.ref);
+      const ref = await agentRef(req.params.ref, req.viewer);
       return files.list(ref, parseWalkedPath(req.query.path));
     },
   );
@@ -52,7 +53,7 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => {
-      const ref = await agentRef(req.params.ref);
+      const ref = await agentRef(req.params.ref, req.viewer);
       return files.open(ref, parseWalkedPath(req.query.path));
     },
   );
@@ -77,7 +78,7 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => {
-      const ref = await agentRef(req.params.ref);
+      const ref = await agentRef(req.params.ref, req.viewer);
       const { baseHash } = req.query;
       // An empty file arrives as a zero-length text/plain Buffer; anything else must not become one.
       if (!Buffer.isBuffer(req.body))
@@ -106,7 +107,7 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req, reply) => {
-      const ref = await agentRef(req.params.ref);
+      const ref = await agentRef(req.params.ref, req.viewer);
       const file = await files.raw(ref, parseWalkedPath(req.query.path));
       const image = req.query.download === "1" ? undefined : file.image;
       return servedFileHeaders(reply, {

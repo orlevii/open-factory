@@ -31,6 +31,7 @@ import { OrgRefusedError } from "../agents/errors.ts";
 import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { KeyLock } from "../profiles/key-lock.ts";
 import { fileHash, readNoFollow } from "../profiles/profile-index.ts";
 import { copyIdentityToYaml } from "../profiles/yaml-write.ts";
@@ -244,7 +245,7 @@ export class KitIndex {
   /** `carriedBy` for each of `names`, from one read of the agents' configs and the profile rows (a kits list). */
   async carriedByEach(names: string[]): Promise<Map<string, KitCarriers>> {
     const [agents, rows] = await Promise.all([
-      this.readModel.agents(),
+      this.readModel.agents(SYSTEM), // A2.8: carriers for display take the viewer; delete refusals stay SYSTEM
       this.db
         .select({ name: schema.profiles.name, config: schema.profiles.config })
         .from(schema.profiles),
@@ -311,7 +312,7 @@ export class KitIndex {
    */
   async carriedLocally(name: string): Promise<boolean> {
     const all = name === DEFAULT_KIT;
-    const agents = await this.readModel.agents();
+    const agents = await this.readModel.agents(SYSTEM); // whether any agent carries it: every agent
     if (
       agents.some((a) =>
         a.yaml

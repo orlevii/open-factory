@@ -15,6 +15,7 @@ import { createHarnessRegistry } from "../harnesses/registry.ts";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { ContainerManager, containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import {
   dockerTransport,
@@ -227,7 +228,7 @@ async function setup(
       resolver,
     },
   });
-  const rt = await runtimes.byRef(await refOfHandle(t.db, handle));
+  const rt = await runtimes.byRef(await refOfHandle(t.db, handle), SYSTEM);
   if (!rt) throw new Error("no runtime");
   world = {
     docker,

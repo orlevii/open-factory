@@ -21,6 +21,7 @@ import {
   principalsByIds,
 } from "../principals/principal-store.ts";
 import { resolveField } from "../principals/principal-text.ts";
+import { SYSTEM, type Viewer, viewerOfAgent } from "../principals/viewer.ts";
 import {
   attachmentOf,
   bodyWithAttachments,
@@ -37,6 +38,12 @@ import { type PeerLeft, peerBody } from "./peer-body.ts";
 export type Sender =
   | { agentId: string; callId?: string | null }
   | { userId: string; handle: string };
+
+/** The sender as the viewer its targets and mentions resolve with (vis §4.2): the human, or the agent read fresh. */
+const viewerOfSender = (db: Db, from: Sender): Promise<Viewer> =>
+  "userId" in from
+    ? Promise.resolve({ kind: "human", userId: from.userId })
+    : viewerOfAgent(db, from.agentId);
 
 /** One recipient's outcome (spec §4.4): each succeeds or fails alone. */
 export type RecipientResult =
@@ -171,7 +178,7 @@ export class Router {
         return { results: await Promise.all(earlier.map((r) => this.repeated(r))) };
     }
     if ("agentId" in from) {
-      const me = await this.d.store.agentById(from.agentId);
+      const me = await this.d.store.agentByIdSystem(from.agentId);
       if (!me || me.archivedAt || me.terminatedAt)
         return {
           results: [...new Set(to.map(recipientLabel))].map((t) =>
@@ -179,16 +186,19 @@ export class Router {
           ),
         };
     }
+    // Vis §6.2: targets and mentions resolve as the sender sees them, so a Chief of Staff it can't see is unknown.
+    const viewer = await viewerOfSender(this.d.db, from);
     // Spec §4.3: every mention in the body is stored as `<@ref>`. An unknown ref throws before anything is written.
     const mentioned = await resolveField(
       this.d.db,
       body,
       "userId" in from ? "human" : "agent",
       "body",
+      viewer,
       warnings,
     );
     body = mentioned.text;
-    const targets = await this.resolveTargets(from, to);
+    const targets = await this.resolveTargets(from, to, viewer);
     for (const t of targets) if (t.warning) warnings.push(t.warning);
     const accepted = targets.filter((t) => !t.refused);
     const ids = opts.attachments ?? [];
@@ -402,12 +412,12 @@ export class Router {
   }
 
   /** Resolves every target in input order; a repeat of one principal (`bob`, `@bob`, its mention) is dropped. */
-  private async resolveTargets(from: Sender, to: string[]): Promise<Target[]> {
-    const resolved = await resolveArgs(this.d.db, to);
+  private async resolveTargets(from: Sender, to: string[], viewer: Viewer): Promise<Target[]> {
+    const resolved = await resolveArgs(this.d.db, to, viewer);
     const ids = resolved.flatMap((r) => (r.kind === "principal" ? [r.p.id] : []));
     const [agentRows, userRows] = ids.length
       ? await Promise.all([
-          agentRecords(this.d.db).where(inArray(schema.agents.id, ids)),
+          agentRecords(this.d.db, viewer, inArray(schema.agents.id, ids)),
           this.d.db
             .select({ id: schema.users.id, disabledAt: schema.users.disabledAt })
             .from(schema.users)
@@ -588,7 +598,7 @@ export class Router {
   /** U3 §13.2: one earlier row's original result; nothing is queued or delivered again. */
   private async repeated(row: PendingRow): Promise<RecipientResult> {
     await this.booted;
-    const agent = row.toId ? await this.d.store.agentById(row.toId) : undefined;
+    const agent = row.toId ? await this.d.store.agentByIdSystem(row.toId) : undefined;
     if (!agent) throw new Error(`message ${row.id} has no agent recipient`);
     const rt = await this.d.runtimes.load(agent.id);
     return {
@@ -610,7 +620,7 @@ export class Router {
    * fact, as an `agent_errored` notice to that user alone; the report's text and other facts stay in its session.
    */
   async forward(f: Forward): Promise<void> {
-    const agent = await this.d.store.agentById(f.agentId);
+    const agent = await this.d.store.agentByIdSystem(f.agentId);
     if (!agent) return;
     // One transaction with the durable episode state (R4): a crash between the two would report the same errored
     // episode again on the next boot. The hand-off follows the commit (the inbox tells its person itself).
@@ -632,7 +642,7 @@ export class Router {
   }
 
   private async persistForward(
-    agent: NonNullable<Awaited<ReturnType<EventStore["agentById"]>>>,
+    agent: NonNullable<Awaited<ReturnType<EventStore["agentByIdSystem"]>>>,
     f: Forward,
     tx: Tx,
   ): Promise<PendingRow | undefined> {
@@ -673,7 +683,8 @@ export class Router {
    * transaction (S7 §5.7).
    */
   async snapshot(tx: Exec, agentId: string): Promise<NeighborhoodSnapshot> {
-    const n = await this.d.neighborhood.of(agentId, tx);
+    // The factory's own bookkeeping of who to notify: the system's view.
+    const n = await this.d.neighborhood.of(agentId, SYSTEM, tx);
     return { managerId: n.manager?.id ?? null, peerIds: n.peers.map((p) => p.id) };
   }
 
@@ -707,7 +718,7 @@ export class Router {
     before: NeighborhoodSnapshot,
     o: { excludeManager?: boolean } = {},
   ): Promise<PendingRow[]> {
-    const subject = await this.d.store.agentById(subjectId, tx);
+    const subject = await this.d.store.agentByIdSystem(subjectId, tx);
     if (!subject) return [];
     const subjectRef = (await principalById(tx, subjectId))?.ref;
     if (!subjectRef) throw new Error(`No principal for agent ${subjectId}`);
@@ -732,7 +743,7 @@ export class Router {
       );
     }
     if (change.kind !== "left") {
-      const now = await this.d.neighborhood.of(subjectId, tx);
+      const now = await this.d.neighborhood.of(subjectId, SYSTEM, tx);
       rows.push(
         ...(await this.notify(
           tx,
@@ -820,10 +831,11 @@ export class Router {
     const refs = await principalsByIds(
       tx,
       targets.map((t) => t.id),
+      SYSTEM,
     );
     const rows: PendingRow[] = [];
     for (const t of targets) {
-      const to = await this.d.store.agentById(t.id, tx);
+      const to = await this.d.store.agentByIdSystem(t.id, tx);
       if (!to || to.archivedAt || to.terminatedAt || to.id === subject.id) continue;
       const recipientRef = refs.get(to.id)?.ref;
       if (!recipientRef) throw new Error(`No principal for agent ${to.id}`);
@@ -889,7 +901,7 @@ export class Router {
   async statusOfAgent(agentId: string): Promise<AgentStatus> {
     return this.statusOf(agentId).catch(async (err: unknown) => {
       this.d.log.error({ err, agentId }, "loading the recipient failed; its row says its status");
-      const agent = await this.d.store.agentById(agentId);
+      const agent = await this.d.store.agentByIdSystem(agentId);
       return agent ? this.d.runtimes.statusOf(agent) : "hibernated";
     });
   }

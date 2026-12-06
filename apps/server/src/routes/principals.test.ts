@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import type { PrincipalsResponse } from "@open-factory/shared";
+import type { PrincipalsResponse, VisiblePrincipalItem } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { makeTestApp, signUp } from "../test/helpers.ts";
@@ -17,7 +17,9 @@ beforeEach(async () => {
 afterEach(() => h.close());
 
 const get = (url: string) => h.app.inject({ method: "GET", url, headers: { cookie: or.cookie } });
-const list = async (url: string) => ((await get(url)).json() as PrincipalsResponse).principals;
+/** Every principal here is visible to the signed-in human (no Chief of Staff is seeded): full items only. */
+const list = async (url: string) =>
+  ((await get(url)).json() as PrincipalsResponse).principals as VisiblePrincipalItem[];
 
 test("GET /api/principals without a session is 401", async () => {
   expect((await h.app.inject({ method: "GET", url: "/api/principals" })).statusCode).toBe(401);

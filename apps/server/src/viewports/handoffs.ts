@@ -9,6 +9,7 @@ import { notices } from "../agents/notices.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
 import { resolveArg } from "../principals/principal-args.ts";
 import { principalsByRefs } from "../principals/principal-store.ts";
+import { SYSTEM, viewerOfAgent } from "../principals/viewer.ts";
 import type { TaskStore } from "../tasks/task-store.ts";
 
 const { handoffRequests, messages, principals, pushBursts, users } = schema;
@@ -331,7 +332,8 @@ export class HandoffService {
       if (!u) throw new HandoffRefusedError("no_human", NO_HUMAN);
       return u;
     }
-    const r = await resolveArg(this.d.db, to);
+    // As the requesting agent sees it (humans are always visible; vis §4.3).
+    const r = await resolveArg(this.d.db, to, await viewerOfAgent(this.d.db, agentId));
     if (r.kind !== "principal") {
       const label =
         r.kind === "unknown_ref"
@@ -373,6 +375,7 @@ export class HandoffService {
   private async principalIdOf(by: string): Promise<string | null> {
     const ref = scanMentions(by).tokens[0]?.ref;
     if (!ref) return null;
-    return (await principalsByRefs(this.d.db, [ref])).get(ref)?.id ?? null;
+    // A mention a stored row holds: the system's read.
+    return (await principalsByRefs(this.d.db, [ref], SYSTEM)).get(ref)?.id ?? null;
   }
 }

@@ -2,6 +2,7 @@ import { type Db, schema } from "@open-factory/db";
 import type { ChatEntry } from "@open-factory/shared";
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import { principalsByIds } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { InvalidCursorError } from "./errors.ts";
 import { isCursorInstant } from "./event-store.ts";
 
@@ -111,11 +112,13 @@ export class ChatStore {
       : t.agent.archivedAt
         ? "the agent is archived"
         : "the agent isn't available";
-    const refs = await principalsByIds(this.db, [
-      t.agent.id,
-      t.user.id,
-      ...picked.flatMap(({ m }) => m.recipientIds ?? []),
-    ]);
+    // Refs only (the page names principals by ref; the web resolves each through `?refs=`, redacted when hidden):
+    // the system's read of ids the rows hold.
+    const refs = await principalsByIds(
+      this.db,
+      [t.agent.id, t.user.id, ...picked.flatMap(({ m }) => m.recipientIds ?? [])],
+      SYSTEM,
+    );
     // The foreign keys make a missing principal impossible: fail loudly rather than write a blank ref.
     const refOf = (id: string) => {
       const ref = refs.get(id)?.ref;

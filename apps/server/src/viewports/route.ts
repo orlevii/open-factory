@@ -75,7 +75,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
   /** Unknown, not an agent, terminated, archived or the Browser setting off: the same 404, so nothing leaks (D9). */
   async function findAgent(request: FastifyRequest, reply: FastifyReply) {
     const ref = normaliseRef((request.params as z.infer<typeof paramsSchema>).ref);
-    const row = ref ? await app.store.agentByRef(ref) : undefined;
+    const row = ref ? await app.store.agentByRef(ref, request.viewer) : undefined;
     if (!row || row.terminatedAt || row.archivedAt) return notFound(reply);
     if (!(await app.configStore.browserOf(row.ref)).enabled) return notFound(reply);
     // The setting is on: an `off` its last remove left reads sleeping before the view reads it (the config change's
@@ -159,7 +159,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
       // upgrade's checks and the listeners above was missed by them.
       void Promise.all([
         app.userAdmin.isDisabled(user.id),
-        app.store.agentById(agentId),
+        app.store.agentByIdSystem(agentId),
         app.configStore.browserOf(agent),
       ])
         .then(([disabled, row, browser]) => {

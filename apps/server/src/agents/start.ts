@@ -21,6 +21,7 @@ import {
   principalsByIds,
 } from "../principals/principal-store.ts";
 import { mentionLookupFor } from "../principals/principal-text.ts";
+import { SYSTEM, viewerOfAgent } from "../principals/viewer.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts";
 import { MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "../scheduling/limits.ts";
@@ -132,7 +133,7 @@ async function credentialNamed(db: Db, name: string) {
 export async function activeSpawnerOf(db: Db, agent: AgentRecord): Promise<AgentRecord> {
   const child = `@${agent.handle}`;
   const [spawner] = agent.reportsTo
-    ? await agentRecords(db).where(eq(schema.agents.id, agent.reportsTo))
+    ? await agentRecords(db, SYSTEM, eq(schema.agents.id, agent.reportsTo))
     : [];
   if (!spawner)
     throw new AgentStartError(
@@ -219,7 +220,7 @@ export function createPrepareStart(d: {
     if (!lockPrincipal) throw new AgentStartError(`Agent @${stale.handle} no longer exists.`);
     const lockRef = lockPrincipal.ref;
     return d.lock.run(lockRef, async () => {
-      const [agent] = await agentRecords(d.db).where(eq(schema.agents.id, stale.id));
+      const [agent] = await agentRecords(d.db, SYSTEM, eq(schema.agents.id, stale.id));
       if (!agent) throw new AgentStartError(`Agent @${stale.handle} no longer exists.`);
       if (agent.archivedAt) throw new AgentArchivedError(agent.handle);
       // A spawned agent's credential and projects come from its spawner (spec §9): it must be there and active.
@@ -307,22 +308,30 @@ export function createPrepareStart(d: {
         }
       }
 
-      const hood = await d.neighborhood.of(agent.id);
+      // "Your org" is what the agent itself sees (vis §6.2): its own viewer, so no hidden Chief of Staff is a peer.
+      const viewer = await viewerOfAgent(d.db, agent.id);
+      const hood = await d.neighborhood.of(agent.id, viewer);
       const humans = await d.neighborhood.humans();
       // Every principal this file names, in one query: mentions show the current handle.
       const spawnerId = spawned?.spawner.id;
-      const named = await principalsByIds(d.db, [
-        ...new Set([
-          agent.id,
-          agent.reportsTo,
-          ...(spawnerId ? [spawnerId] : []),
-          ...[agent, ...hood.peers, ...hood.reports].flatMap((a) =>
-            a.descriptionBy ? [a.descriptionBy] : [],
-          ),
-          ...hood.peers.map((a) => a.id),
-          ...hood.reports.map((a) => a.id),
-        ]),
-      ]);
+      // As the system: ids from rows the file already names. A description's writer may be a hidden Chief of Staff,
+      // whose handle A2.5 replaces with its label.
+      const named = await principalsByIds(
+        d.db,
+        [
+          ...new Set([
+            agent.id,
+            agent.reportsTo,
+            ...(spawnerId ? [spawnerId] : []),
+            ...[agent, ...hood.peers, ...hood.reports].flatMap((a) =>
+              a.descriptionBy ? [a.descriptionBy] : [],
+            ),
+            ...hood.peers.map((a) => a.id),
+            ...hood.reports.map((a) => a.id),
+          ]),
+        ],
+        SYSTEM,
+      );
       const mentioned = (id: string): Mentioned => {
         const p = named.get(id);
         if (!p) throw new Error(`No principal ${id}`);
@@ -348,11 +357,15 @@ export function createPrepareStart(d: {
           `@${agent.handle}'s manager no longer exists, so it can't start.`,
         );
       // Descriptions are stored with `<@ref>` mentions: rendered once for the whole file.
-      const descriptions = await mentionLookupFor(d.db, [
-        agent.description,
-        ...hood.peers.map((a) => a.description),
-        ...hood.reports.map((a) => a.description),
-      ]);
+      const descriptions = await mentionLookupFor(
+        d.db,
+        [
+          agent.description,
+          ...hood.peers.map((a) => a.description),
+          ...hood.reports.map((a) => a.description),
+        ],
+        viewer,
+      );
       const show = (text: string) => renderMentions(text, descriptions, "agent");
       // The writer of a description is `description_by`, so a rename keeps the quoting (I7 §10).
       const writtenBy = (a: AgentRecord) =>

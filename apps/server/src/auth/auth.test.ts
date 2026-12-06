@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { insertAgent } from "../agents/testing/rows.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { makeTestApp, signUp, TEST_ORIGIN, testInvite } from "../test/helpers.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
@@ -236,7 +237,7 @@ const signUpBody = async (handle: string, email = `${handle}-${Date.now()}@examp
   password: "password123",
 });
 const principalOf = async (handle: string) =>
-  (await principalsByHandles(t.db, [handle])).get(handle);
+  (await principalsByHandles(t.db, [handle], SYSTEM)).get(handle);
 
 describe("principals at sign-up (spec §4.1)", () => {
   test("sign-up creates a user and its principal with one UUID id", async () => {

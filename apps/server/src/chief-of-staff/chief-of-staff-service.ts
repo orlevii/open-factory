@@ -11,6 +11,7 @@ import { type AgentService, chiefExists } from "../agents/agent-service.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { welcomeText } from "./welcome.ts";
 
@@ -96,7 +97,8 @@ export class ChiefOfStaffService {
       if (runtime === "local" && body.acknowledgedRisk === undefined)
         throw new FieldError("acknowledgedRisk", "Tick this to continue.");
       const handle = await chiefHandle(owner.handle, body.displayName, async (h) =>
-        (await principalsByHandles(this.d.db, [h])).has(h),
+        // As the system: a handle is taken whoever holds it (vis §8).
+        (await principalsByHandles(this.d.db, [h], SYSTEM)).has(h),
       );
       return this.d.agents.create(
         {

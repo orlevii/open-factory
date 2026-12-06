@@ -5,6 +5,7 @@ import { notices } from "../agents/notices.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { type Forward, factFor } from "../messaging/forwarder.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import type { ProcessJournal } from "../runtime/local/journal.ts";
 import type { HandoffService } from "../viewports/handoffs.ts";
@@ -66,7 +67,7 @@ const hasProcess = (j: AgentRecord["runtimeJournal"]) =>
  * and its missing `terminated` event; it is never noticed, forwarded, errored or woken.
  */
 export async function reconcile(d: ReconcileDeps): Promise<void> {
-  const rows = await d.store.listAgents();
+  const rows = await d.store.listAgents(SYSTEM);
 
   // 1. Local leftovers: the journaled Claude and its descendants, each signalled only while its start time matches.
   const killed = new Map<string, number>();

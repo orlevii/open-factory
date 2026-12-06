@@ -13,6 +13,7 @@ import type { PasswordHasher } from "../auth/options.ts";
 import { type Config, hostSkillsDirOf, loadConfig } from "../config.ts";
 import type { Vault } from "../crypto/vault.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { FakePushSender } from "../push/sender.ts";
 import type { FactorySettingsValues } from "../settings/factory-settings.ts";
 import { hashToken } from "../users/invites.ts";
@@ -308,7 +309,7 @@ export async function createTestDb() {
 
 /** The agent row with this handle (what a test names an agent by), or undefined. */
 export async function agentRowOf(app: Pick<FastifyInstance, "store">, handle: string) {
-  const r = await app.store.agentByArg(handle);
+  const r = await app.store.agentByArg(handle, SYSTEM);
   return r.kind === "agent" ? r.row : undefined;
 }
 

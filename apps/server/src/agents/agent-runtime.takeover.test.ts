@@ -2088,7 +2088,7 @@ test.each(["cancelled", "handed_back"] as const)(
     expect(h.rt.live().status).toBe("paused");
     expect(statuses().at(-1)).toBe("paused");
     // The row keeps what an unloaded agent reads as (hibernated or errored only); the live status is the runtime's.
-    expect((await h.store.agentById(h.agentId))?.status).toBe("hibernated");
+    expect((await h.store.agentByIdSystem(h.agentId))?.status).toBe("hibernated");
     const before = b.calls.length;
     await handBack({ reason });
     await h.rt.settled();

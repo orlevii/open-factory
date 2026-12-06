@@ -1,10 +1,8 @@
-import { schema } from "@open-factory/db";
 import {
   normaliseRef,
   principalsQuerySchema,
   principalsResponseSchema,
 } from "@open-factory/shared";
-import { inArray } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { loadPrincipalItems } from "../principals/principal-events.ts";
 
@@ -17,11 +15,7 @@ export const principalsRoutes: FastifyPluginAsyncZod = async (app) => {
       const principals =
         refs && !refs.length
           ? []
-          : await loadPrincipalItems(
-              app.db,
-              app.configStore,
-              refs ? inArray(schema.principals.ref, refs) : undefined,
-            );
+          : await loadPrincipalItems(app.db, app.configStore, req.viewer, refs && { refs });
       return { principals };
     },
   );

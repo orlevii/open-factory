@@ -9,6 +9,7 @@ import {
   principalById,
   principalsByIds,
 } from "../principals/principal-store.ts";
+import { actorViewer, SYSTEM } from "../principals/viewer.ts";
 import { blockedBy, isBlocked } from "./blocked.ts";
 import { TaskError } from "./errors.ts";
 import { escapeLike } from "./like.ts";
@@ -193,9 +194,11 @@ export class TaskReads {
         (stat.get(id) ?? []).map((x) => x.status),
       );
     const status = t.status as TaskStatus;
+    // Display of ids the rows hold: the system's read until A2.7 redacts a hidden Chief of Staff.
     const dependentAssignees = await principalsByIds(
       db,
       dependents.flatMap((x) => (x.assigneeAgentId ? [x.assigneeAgentId] : [])),
+      SYSTEM,
     );
     const links = (await this.d.tasks.links(db, t.id)).map((l) => ({
       kind: l.kind,
@@ -349,7 +352,8 @@ export class TaskReads {
         for (const side of [r.from, r.to])
           for (const l of (side as { agentId?: string }[] | null) ?? [])
             if (l.agentId) ids.add(l.agentId);
-    const handles = await principalsByIds(db, [...ids]);
+    // Display of ids the rows hold: the system's read until A2.7 redacts a hidden Chief of Staff.
+    const handles = await principalsByIds(db, [...ids], SYSTEM);
     const handleOf = (id: string) => handles.get(id)?.handle ?? id;
     const assignee = (v: unknown) => (typeof v === "string" ? handleOf(v) : null);
     const linkView = (side: unknown) =>
@@ -387,7 +391,7 @@ export class TaskReads {
       if (actor.kind === "agent") return actor.id;
       throw new TaskError("reserved", "'me' is reserved; name an agent.", 400, "assignee");
     }
-    const r = await resolveArg(this.d.db, raw);
+    const r = await resolveArg(this.d.db, raw, actorViewer(actor));
     if (r.kind === "unknown_ref")
       throw new TaskError("not_found", unknownRefError(r.ref), 400, "assignee");
     const [a] =
@@ -408,7 +412,7 @@ export class TaskReads {
   private async creator(actor: Actor, raw: string, warnings: string[]): Promise<string> {
     const name = raw.trim().replace(/^@/, "");
     if (name === "me") return actor.id;
-    const r = await resolveArg(this.d.db, raw);
+    const r = await resolveArg(this.d.db, raw, actorViewer(actor));
     if (r.kind === "unknown_ref")
       throw new TaskError("not_found", unknownRefError(r.ref), 400, "creator");
     if (r.kind !== "principal")

@@ -63,7 +63,7 @@ export const uploadsRoutes: FastifyPluginAsyncZod = async (app) => {
     if (name.length > MAX_NAME_CHARS)
       return err(reply, 400, "validation_error", "The file name is too long.");
 
-    const agent = await app.store.agentByRef(req.params.ref);
+    const agent = await app.store.agentByRef(req.params.ref, req.viewer);
     if (!agent) return err(reply, 404, "agent_not_found", NO_AGENT_AT_REF);
     if (agent.terminatedAt)
       return err(
@@ -107,7 +107,7 @@ export const uploadsRoutes: FastifyPluginAsyncZod = async (app) => {
     "/api/agents/:ref/uploads/:id",
     { schema: { params: uploadParams } },
     async (req, reply) => {
-      const agent = await app.store.agentByRef(req.params.ref);
+      const agent = await app.store.agentByRef(req.params.ref, req.viewer);
       if (!agent) return err(reply, 404, "agent_not_found", NO_AGENT_AT_REF);
       const row = await app.uploads.get(agent.id, req.params.id);
       if (!row || (row.messageId === null && row.uploaderId !== user(req).id))
@@ -132,7 +132,7 @@ export const uploadsRoutes: FastifyPluginAsyncZod = async (app) => {
     "/api/agents/:ref/uploads/:id",
     { schema: { params: uploadParams } },
     async (req, reply) => {
-      const agent = await app.store.agentByRef(req.params.ref);
+      const agent = await app.store.agentByRef(req.params.ref, req.viewer);
       if (!agent) return err(reply, 404, "agent_not_found", NO_AGENT_AT_REF);
       const me = user(req).id;
       const row = await app.uploads.get(agent.id, req.params.id);

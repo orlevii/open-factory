@@ -172,7 +172,7 @@ test("a running local agent whose agent.yaml was hand-flipped to docker is clean
     docker: { containers: c.port },
   });
   await idle();
-  const j = (await h.store.agentById(h.agentId))?.runtimeJournal;
+  const j = (await h.store.agentByIdSystem(h.agentId))?.runtimeJournal;
   expect(j?.runtime).toBe("local"); // recorded at the start
   h.rt.markTerminated({ committed: true });
   await h.rt.terminateStop("@or");
@@ -830,9 +830,9 @@ test("a granted wake whose grant job is queued behind the termination starts not
   expect(w.runtimes.supervisor.isQueued(w.id)).toBe(true);
   // Hold the child's job queue (a reload waiting on its row), so the grant job lands behind it.
   const gate = deferred();
-  const original = h.store.agentById.bind(h.store);
+  const original = h.store.agentByIdSystem.bind(h.store);
   let held = false;
-  vi.spyOn(h.store, "agentById").mockImplementation(async (agentId) => {
+  vi.spyOn(h.store, "agentByIdSystem").mockImplementation(async (agentId) => {
     if (agentId === w.id && !held) {
       held = true;
       await gate.promise;
@@ -1065,6 +1065,6 @@ test("last_activity_at is written after the batch commits, as its own statement 
   await Promise.all(writes.mock.results.map((r) => r.value));
   expect(atCall.length).toBeGreaterThanOrEqual(1);
   expect(atCall.every(Boolean)).toBe(true);
-  const r = await h.store.agentById(w.id);
+  const r = await h.store.agentByIdSystem(w.id);
   expect(r?.lastActivityAt.getTime()).toBeGreaterThan(old.getTime());
 });

@@ -43,6 +43,7 @@ import {
   principalsByHandles,
 } from "../principals/principal-store.ts";
 import { resolveText, UnknownMentionsError } from "../principals/principal-text.ts";
+import { SYSTEM, viewerOfAgent } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { Workspace } from "../workspace/workspace.ts";
@@ -121,7 +122,7 @@ export class SpawnService {
 
   async spawn(callerId: string, args: SpawnArgs, callId: string | null): Promise<SpawnResult> {
     if (this.d.closing()) return fail(SHUTTING_DOWN);
-    const caller = await this.d.store.agentById(callerId);
+    const caller = await this.d.store.agentByIdSystem(callerId);
     if (!caller) return fail(CANT_SPAWN);
     // A Chief of Staff never spawns: nothing may report to it (spec §3.2).
     if (caller.chiefOfStaff) return fail(CHIEF_LOCKS.manages);
@@ -146,9 +147,11 @@ export class SpawnService {
     let prompt: string;
     const warnings: string[] = [];
     try {
+      // As the spawner sees them (vis §4.2): a Chief of Staff it can't see is an unknown ref.
+      const viewer = await viewerOfAgent(this.d.db, caller.id);
       const [d, p] = await Promise.all([
-        resolveText(this.d.db, rawDesc, "agent"),
-        resolveText(this.d.db, body.data, "agent"),
+        resolveText(this.d.db, rawDesc, "agent", viewer),
+        resolveText(this.d.db, body.data, "agent", viewer),
       ]);
       desc = d.text;
       prompt = p.text;
@@ -165,7 +168,8 @@ export class SpawnService {
     for (let attempt = 0; attempt < 5; attempt++) {
       const named = spawnHandle(args.profile, args.suffix, this.d.random);
       if (!named.ok) return fail(named.message);
-      if ((await principalsByHandles(this.d.db, [named.handle])).size) continue;
+      // As the system: a handle is taken whoever holds it (vis §8).
+      if ((await principalsByHandles(this.d.db, [named.handle], SYSTEM)).size) continue;
       // The folder is named by the ref, which the id fixes before any row exists (spec §4.4); the principal is
       // created from this id only once nothing can refuse any more.
       const id = randomUUID();
@@ -353,10 +357,12 @@ export class SpawnService {
     let out: Done | Refused | "taken";
     try {
       out = await db.transaction(async (tx): Promise<Done | Refused | "taken"> => {
-        // Lock order (§5.7): the spawner's row first, FOR NO KEY UPDATE (never FOR UPDATE), then message rows.
-        const [spawner] = await agentRecords(tx)
-          .where(eq(schema.agents.id, caller.id))
-          .for("no key update", { of: schema.agents });
+        // Lock order (§5.7): the spawner's row first, FOR NO KEY UPDATE (never FOR UPDATE), then message rows. The
+        // caller's own row, by the id its token proved: the system's read.
+        const [spawner] = await agentRecords(tx, SYSTEM, eq(schema.agents.id, caller.id)).for(
+          "no key update",
+          { of: schema.agents },
+        );
         if (this.d.closing()) return fail(SHUTTING_DOWN);
         if (!spawner) return fail(CANT_SPAWN);
         // Re-read `started` too: the process may have exited or restarted on another config during materialize.

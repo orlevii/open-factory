@@ -15,6 +15,7 @@ import type { z } from "zod";
 import type { ConfigReadModel } from "../agents/config-read-model.ts";
 import { hostSkillsDirOf } from "../config.ts";
 import { ApiError } from "../errors.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { readSkillMdText, type SkillWalk, walkSkill } from "./skill-files.ts";
 import { frontmatterRows, readSkillMd } from "./skill-md.ts";
 
@@ -94,7 +95,8 @@ export function dbStore(
         .where(isNull(schema.skillSources.deletedAt))
         .orderBy(asc(schema.skillSources.addedAt)),
     agents: async () =>
-      (await readModel.agents()).flatMap((a) =>
+      // A2.8: the library's used-by takes the viewer.
+      (await readModel.agents(SYSTEM)).flatMap((a) =>
         !a.archived && a.yaml ? [{ ref: a.ref, handle: a.handle, skills: a.yaml.skills }] : [],
       ),
   };

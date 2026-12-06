@@ -18,6 +18,7 @@ import type { EventStore, Exec } from "../agents/event-store.ts";
 import { withDeadlockRetry } from "../db-errors.ts";
 import { resolveArg } from "../principals/principal-args.ts";
 import { resolveField } from "../principals/principal-text.ts";
+import { type Viewer, viewerOfAgent } from "../principals/viewer.ts";
 import { ScheduleError } from "./errors.ts";
 import { AGENT_AT_HORIZON_MS, MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "./limits.ts";
 import {
@@ -107,14 +108,22 @@ export class ScheduleService {
     const when = this.checkTiming(actor, input, now);
     if (bytes(input.body) < 1)
       throw new ScheduleError("invalid_schedule", MSG.messageEmpty, 400, "body");
-    const target = await this.resolveTarget(actor, input.target);
+    const viewer = await this.viewerOf(actor);
+    const target = await this.resolveTarget(actor, viewer, input.target);
     const warnings: string[] = target.warning ? [target.warning] : [];
 
     const out = await withDeadlockRetry(
       () =>
         this.d.db.transaction(async (tx) => {
           // Spec §4.3: the body's mentions are stored as `<@ref>`; the limit counts the stored text.
-          const { text: body } = await resolveField(tx, input.body, actor.kind, "body", warnings);
+          const { text: body } = await resolveField(
+            tx,
+            input.body,
+            actor.kind,
+            "body",
+            viewer,
+            warnings,
+          );
           if (bytes(body) > SCHEDULE_BODY_MAX)
             throw new ScheduleError("invalid_schedule", MSG.bodyTooLong, 400, "body");
           const wants: LockWant[] = [{ id: target.id, mode: "share" }];
@@ -212,24 +221,32 @@ export class ScheduleService {
     return { cron: null, runAt: at, nextRunAt: at };
   }
 
+  /** The actor as the viewer its names resolve with (vis §4.2): the human, or the agent read fresh. */
+  private viewerOf(actor: Actor): Promise<Viewer> {
+    return actor.kind === "human"
+      ? Promise.resolve({ kind: "human", userId: actor.id })
+      : viewerOfAgent(this.d.db, actor.id);
+  }
+
   /** Resolves the target name without locks (§12.1 step 1). An agent's default is itself. */
   private async resolveTarget(
     actor: Actor,
+    viewer: Viewer,
     raw: string | undefined,
   ): Promise<{ id: string; handle: string; warning?: string }> {
     const name = raw?.trim() ?? "";
     if (isAgent(actor) && (name === "" || name === "me")) {
-      const me = await this.d.store.agentById(actor.id);
+      const me = await this.d.store.agentByIdSystem(actor.id);
       if (!me)
         throw new ScheduleError("ended", "You can't schedule messages: you were terminated.", 409);
       return { id: me.id, handle: me.handle };
     }
     if (name === "") throw new ScheduleError("invalid_schedule", "Choose an agent.", 400, "target");
-    const r = await resolveArg(this.d.db, name);
+    const r = await resolveArg(this.d.db, name, viewer);
     if (r.kind === "unknown_ref")
       throw new ScheduleError("target_not_found", unknownRefError(r.ref), 404, "target");
     if (r.kind === "principal") {
-      const agent = r.p.kind === "agent" ? await this.d.store.agentById(r.p.id) : undefined;
+      const agent = r.p.kind === "agent" ? await this.d.store.agentByIdSystem(r.p.id) : undefined;
       if (agent)
         return {
           id: agent.id,
@@ -390,8 +407,11 @@ export class ScheduleService {
         400,
         "timezone",
       );
+    const viewer = await this.viewerOf(actor);
     const target =
-      patch.target !== undefined ? await this.resolveTarget(actor, patch.target) : undefined;
+      patch.target !== undefined
+        ? await this.resolveTarget(actor, viewer, patch.target)
+        : undefined;
     const rec = await withDeadlockRetry(
       () =>
         this.d.db.transaction(async (tx) => {
@@ -408,7 +428,7 @@ export class ScheduleService {
           const set: Partial<ScheduleRow> = { updatedAt: now };
           if (target) set.targetAgentId = target.id;
           if (patch.body !== undefined) {
-            const { text: body } = await resolveField(tx, patch.body, actor.kind, "body");
+            const { text: body } = await resolveField(tx, patch.body, actor.kind, "body", viewer);
             // Checked again as stored: a mention grows to its `<@ref>`, as create checks it.
             if (bytes(body) > SCHEDULE_BODY_MAX)
               throw new ScheduleError("invalid_schedule", MSG.bodyTooLong, 400, "body");

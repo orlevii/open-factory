@@ -13,7 +13,7 @@ export interface ReaperDeps {
     | "stuckCandidates"
     | "terminatedAmong"
     | "workspaceCandidates"
-    | "agentById"
+    | "agentByIdSystem"
     | "refOfAgent"
     | "setWorkspaceDeleted"
   >;
@@ -155,7 +155,7 @@ export class Reaper {
         await this.d.workspace.deleteWorkspace(
           await this.d.store.refOfAgent(a.id),
           async () => {
-            const r = await this.d.store.agentById(a.id);
+            const r = await this.d.store.agentByIdSystem(a.id);
             return Boolean(r && !r.workspacePinned && !r.workspaceDeletedAt);
           },
           () => this.d.store.setWorkspaceDeleted(a.id, new Date(this.d.now())),

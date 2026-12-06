@@ -39,7 +39,7 @@ async function make(o: { spawned?: boolean; browserNotice?: PreparedSpec["browse
   } else await insertAgent(t.sql, { id, handle: `pas${n}` });
   driver = new FakeDriver();
   forwarded.length = 0;
-  const agent = await store.agentById(id);
+  const agent = await store.agentByIdSystem(id);
   if (!agent) throw new Error("no agent");
   rt = new AgentRuntime({
     tokens: noopTokens,

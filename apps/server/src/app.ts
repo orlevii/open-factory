@@ -71,6 +71,7 @@ import { Neighborhood } from "./messaging/neighborhood.ts";
 import { Router } from "./messaging/router.ts";
 import { agentActor } from "./principals/agent-actor.ts";
 import { type PublishPrincipal, publishPrincipal } from "./principals/principal-events.ts";
+import { viewerOfAgent } from "./principals/viewer.ts";
 import { ProfileIndex } from "./profiles/profile-index.ts";
 import { ProjectService } from "./projects/project-service.ts";
 import { Presence } from "./push/presence.ts";
@@ -387,7 +388,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   // Browser spec §9: an agent's Browser setting as written in its agent.yaml (false for an agent the factory doesn't know).
   const browserOn = async (id: string) => {
-    const a = await store.agentById(id);
+    const a = await store.agentByIdSystem(id);
     return a ? (await configStore.browserOf(a.ref)).enabled : false;
   };
   const taskStore = new TaskStore({ db: deps.db, clock: () => store.clock() });
@@ -414,7 +415,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       requestOpen: (id) => runtimes.byId(id)?.requestOpen() ?? false,
     },
     agentOf: async (id) => {
-      const a = await store.agentById(id);
+      const a = await store.agentByIdSystem(id);
       if (!a) return undefined;
       return {
         ref: a.ref,
@@ -936,7 +937,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
           manager: browsers,
           agents: {
             stateOf: async (id) => {
-              const a = await store.agentById(id);
+              const a = await store.agentByIdSystem(id);
               if (!a) return "unknown";
               return a.archivedAt || a.terminatedAt ? "ended" : "live";
             },
@@ -996,8 +997,8 @@ async function listenForAgents(
     profiles: Pick<ProfileIndex, "spawnable">;
     tasks: TaskService;
     schedules: ScheduleService;
-    /** The services the org tools call; the caller's own row is `store.agentById`. */
-    org: Omit<OrgToolDeps, "loadAgent" | "agentActor" | "facing">;
+    /** The services the org tools call; the caller's own row is `store.agentByIdSystem`. */
+    org: Omit<OrgToolDeps, "viewer" | "loadAgent" | "agentActor" | "facing">;
     /** The `/browser` relay's manager and the agent's Browser setting (browser spec §6.4). */
     browsers: BrowserManager;
     browserOn(agentId: string): Promise<boolean>;
@@ -1017,8 +1018,10 @@ async function listenForAgents(
   const mcp = createFactoryMcp({
     version: FACTORY_VERSION,
     onerror: (err) => d.log.error({ err }, "factory MCP request failed"),
-    loadCaller: (id) => d.store.agentById(id),
+    loadCaller: (id) => d.store.agentByIdSystem(id),
     tools: async (caller) => {
+      // Vis §4.2: the caller as the viewer of every lookup its tools make, read fresh once per request.
+      const viewer = await viewerOfAgent(d.db, caller.id);
       // I2 §6.2: the spawn tools describe the running process, so they follow the config it started with.
       const started = d.runtimes.startedOf(caller.id)?.config;
       const spawns = !!started && maySpawn(caller, started);
@@ -1029,6 +1032,7 @@ async function listenForAgents(
         sendMessageTool(d.router, started?.harness),
         sendCommandTool({
           caller,
+          viewer,
           runtimes: d.runtimes,
           store: d.store,
           resolver: d.resolver,
@@ -1037,15 +1041,16 @@ async function listenForAgents(
         }),
         ...taskTools({
           tasks: d.tasks,
-          loadAgent: (id) => d.store.agentById(id),
+          loadAgent: (id) => d.store.agentByIdSystem(id),
           agentActor: (id) => agentActor(d.db, id),
-          facing: (want) => d.store.facing(want),
+          facing: (want) => d.store.facing(want, viewer),
         }),
         // Q12 and I7 §9.1: persistent agents only; a spawned agent never sees the schedule or restart tools.
         ...(caller.kind === "persistent"
           ? [
               restartAgentTool({
                 caller,
+                viewer,
                 agentActor: (id) => agentActor(d.db, id),
                 store: d.store,
                 runtimes: d.runtimes,
@@ -1057,23 +1062,25 @@ async function listenForAgents(
               ...scheduleTools({
                 schedules: d.schedules,
                 factoryZone: config.factoryTimezone,
-                loadAgent: (id) => d.store.agentById(id),
-                facing: (want) => d.store.facing(want),
+                loadAgent: (id) => d.store.agentByIdSystem(id),
+                facing: (want) => d.store.facing(want, viewer),
               }),
             ]
           : []),
         requestHandoffTool({ caller, handoffs: d.handoffs }),
         listPeersTool({
           neighborhood: d.neighborhood,
+          viewer,
           statusOf: (a) => d.runtimes.statusOf(a),
           backgroundOf: (a) => d.runtimes.backgroundOf(a),
         }),
         ...(caller.chiefOfStaff
           ? orgTools({
               ...d.org,
-              loadAgent: (id) => d.store.agentById(id),
+              viewer,
+              loadAgent: (id) => d.store.agentByIdSystem(id),
               agentActor: (id) => agentActor(d.db, id),
-              facing: (want) => d.store.facing(want),
+              facing: (want) => d.store.facing(want, viewer),
             })
           : []),
         ...(spawns
@@ -1095,7 +1102,7 @@ async function listenForAgents(
   });
   // An unknown agent is treated like an ended (archived or terminated) one: its token can't act.
   const isEnded = async (agentId: string) => {
-    const a = await d.store.agentById(agentId);
+    const a = await d.store.agentByIdSystem(agentId);
     return !a || a.archivedAt !== null || a.terminatedAt !== null;
   };
   const listener = await startAgentListener({

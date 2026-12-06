@@ -1,4 +1,4 @@
-import { normaliseRef, type PrincipalItem } from "@open-factory/shared";
+import { normaliseRef, type VisiblePrincipalItem } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import { handleText, principalsQueryOptions, requestPrincipal } from "./api";
@@ -6,7 +6,7 @@ import { handleText, principalsQueryOptions, requestPrincipal } from "./api";
 export type PrincipalLookup =
   | { status: "pending"; principal?: undefined }
   | { status: "unknown"; principal?: undefined }
-  | { status: "found"; principal: PrincipalItem };
+  | { status: "found"; principal: VisiblePrincipalItem };
 
 /** One principal by ref; re-renders only when that entry changes. A ref the cache lacks is fetched in a batch. */
 export function usePrincipal(rawRef: string): PrincipalLookup {

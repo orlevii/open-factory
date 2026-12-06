@@ -142,7 +142,7 @@ test("mark all read and its undo tell the person once each, and only when someth
 
 test("marking an agent's chat read tells the person once, and only when something changed", async () => {
   await itemForU1();
-  const ref = (await store.agentById("a1"))?.ref as string;
+  const ref = (await store.agentByIdSystem("a1"))?.ref as string;
   expect((await inbox.markReadFrom("u1", ref, now()))?.marked).toBe(1);
   expect(told).toEqual(["u1"]);
   told = [];

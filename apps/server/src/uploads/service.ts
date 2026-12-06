@@ -7,6 +7,7 @@ import { type ConfigResolver, effectiveProjects } from "../agents/config-resolve
 import type { AgentConfigStore } from "../agents/config-store.ts";
 import { activeSpawnerOf, projectsNamed } from "../agents/start.ts";
 import { type AgentRecord, agentRecords, principalById } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
 import { excludeFactoryDir } from "./git-exclude.ts";
@@ -158,7 +159,8 @@ export class UploadService {
     let row: UploadRow;
     try {
       row = await this.d.lock.run(await this.ref(agent.id), async () => {
-        const [now] = await agentRecords(this.d.db).where(eq(schema.agents.id, agent.id));
+        // Re-read under the lock, by the id of the row the route already resolved with its viewer.
+        const [now] = await agentRecords(this.d.db, SYSTEM, eq(schema.agents.id, agent.id));
         if (!now || now.archivedAt || now.terminatedAt || now.workspaceDeletedAt)
           throw now?.archivedAt && !now.terminatedAt
             ? new UploadAgentEndedError("agent_archived", `@${agent.handle} is archived.`)

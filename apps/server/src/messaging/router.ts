@@ -77,6 +77,10 @@ export type PeerChange =
 /** The subject's manager and peers before a change; recipients of `left`/`moved` come from it. */
 export type NeighborhoodSnapshot = { managerId: string | null; peerIds: string[] };
 
+/** Vis §6.3: a Chief of Staff's message to a human other than its owner, who couldn't answer it. */
+export const CHIEF_TO_HUMAN_REFUSAL =
+  "You can message your owner and agents; reach other people through a task or their agents.";
+
 const SHUTTING_DOWN =
   "The factory is shutting down; the message will be delivered after it restarts.";
 
@@ -177,6 +181,8 @@ export class Router {
       if (earlier.length)
         return { results: await Promise.all(earlier.map((r) => this.repeated(r))) };
     }
+    // Vis §6.3: a Chief of Staff's owner is the one human it may message.
+    let chiefOwner: string | null = null;
     if ("agentId" in from) {
       const me = await this.d.store.agentByIdSystem(from.agentId);
       if (!me || me.archivedAt || me.terminatedAt)
@@ -185,6 +191,7 @@ export class Router {
             refusal(t, "terminated", "You can't send messages: you were terminated."),
           ),
         };
+      if (me.chiefOfStaff) chiefOwner = me.reportsTo;
     }
     // Vis §6.2: targets and mentions resolve as the sender sees them, so a Chief of Staff it can't see is unknown.
     const viewer = await viewerOfSender(this.d.db, from);
@@ -198,7 +205,7 @@ export class Router {
       warnings,
     );
     body = mentioned.text;
-    const targets = await this.resolveTargets(from, to, viewer);
+    const targets = await this.resolveTargets(from, to, viewer, chiefOwner);
     for (const t of targets) if (t.warning) warnings.push(t.warning);
     const accepted = targets.filter((t) => !t.refused);
     const ids = opts.attachments ?? [];
@@ -412,7 +419,13 @@ export class Router {
   }
 
   /** Resolves every target in input order; a repeat of one principal (`bob`, `@bob`, its mention) is dropped. */
-  private async resolveTargets(from: Sender, to: string[], viewer: Viewer): Promise<Target[]> {
+  private async resolveTargets(
+    from: Sender,
+    to: string[],
+    viewer: Viewer,
+    /** The sender's owner when the sender is a Chief of Staff: the one human it may message (vis §6.3). */
+    chiefOwner: string | null,
+  ): Promise<Target[]> {
     const resolved = await resolveArgs(this.d.db, to, viewer);
     const ids = resolved.flatMap((r) => (r.kind === "principal" ? [r.p.id] : []));
     const [agentRows, userRows] = ids.length
@@ -504,6 +517,8 @@ export class Router {
                 "human",
                 `${at} is a person; you can message agents only.`,
               );
+            else if (chiefOwner && u.id !== chiefOwner)
+              t.refused = refusal(label, "human", CHIEF_TO_HUMAN_REFUSAL);
             else if (u.disabledAt)
               t.refused = refusal(label, "disabled", `${at}'s account is disabled.`);
           } else {
@@ -719,7 +734,9 @@ export class Router {
     o: { excludeManager?: boolean } = {},
   ): Promise<PendingRow[]> {
     const subject = await this.d.store.agentByIdSystem(subjectId, tx);
-    if (!subject) return [];
+    // Vis §1, §2: a Chief of Staff is not found to every agent, its owner's other agents too, so no agent is told it
+    // joined or left (its owner, a human, gets no peer events).
+    if (!subject || subject.chiefOfStaff) return [];
     const subjectRef = (await principalById(tx, subjectId))?.ref;
     if (!subjectRef) throw new Error(`No principal for agent ${subjectId}`);
     const rows: PendingRow[] = [];

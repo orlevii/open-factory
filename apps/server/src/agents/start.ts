@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { type Db, schema } from "@open-factory/db";
 import type { AgentRuntimeSpec } from "@open-factory/harness";
-import { renderMentions } from "@open-factory/shared/mentions";
+import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
 import { asc, eq, inArray } from "drizzle-orm";
 import {
   AGENT_BROWSER_VERSION,
@@ -314,8 +314,8 @@ export function createPrepareStart(d: {
       const humans = await d.neighborhood.humans();
       // Every principal this file names, in one query: mentions show the current handle.
       const spawnerId = spawned?.spawner.id;
-      // As the system: ids from rows the file already names. A description's writer may be a hidden Chief of Staff,
-      // whose handle A2.5 replaces with its label.
+      // As the system: ids from rows the file already names. A description's writer may be a hidden Chief of Staff:
+      // only its ref is read here, and it is shown through the agent's own lookup below (`writerOf`).
       const named = await principalsByIds(
         d.db,
         [
@@ -356,24 +356,34 @@ export function createPrepareStart(d: {
         throw new AgentStartError(
           `@${agent.handle}'s manager no longer exists, so it can't start.`,
         );
-      // Descriptions are stored with `<@ref>` mentions: rendered once for the whole file.
+      // Descriptions are stored with `<@ref>` mentions, and their writers are principals: rendered once for the whole
+      // file as this agent sees them, so a hidden Chief of Staff reads as its owner label (vis §5.1).
+      const writerIds = [agent, ...hood.peers, ...hood.reports].flatMap((a) =>
+        a.kind === "ephemeral" ? [a.reportsTo] : a.descriptionBy ? [a.descriptionBy] : [],
+      );
       const descriptions = await mentionLookupFor(
         d.db,
         [
           agent.description,
           ...hood.peers.map((a) => a.description),
           ...hood.reports.map((a) => a.description),
+          ...writerIds.map((id) => mentionOf(mentioned(id).ref)),
         ],
         viewer,
       );
       const show = (text: string) => renderMentions(text, descriptions, "agent");
+      const writerOf = (id: string): MentionPrincipal => {
+        const p = descriptions(mentioned(id).ref);
+        if (!p) throw new Error(`No principal ${id}`);
+        return p;
+      };
       // The writer of a description is `description_by`, so a rename keeps the quoting (I7 §10).
       const writtenBy = (a: AgentRecord) =>
-        a.descriptionBy ? mentioned(a.descriptionBy) : undefined;
+        a.descriptionBy ? writerOf(a.descriptionBy) : undefined;
       const entry = (a: AgentRecord) => {
         // A spawned agent's description was written by its spawner: every peer shares this agent's manager, so the
         // principal is always among the ones read above.
-        const writer = a.kind === "ephemeral" ? mentioned(a.reportsTo) : writtenBy(a);
+        const writer = a.kind === "ephemeral" ? writerOf(a.reportsTo) : writtenBy(a);
         return {
           ...mentioned(a.id),
           displayName: a.displayName,

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 
@@ -258,4 +258,37 @@ test("a body with an unknown ref is 400 and writes nothing", async () => {
     fields: { body: "This mention doesn't match anyone" },
   });
   expect(await s.sql`select id from messages where body like '%zzzzzzzz%'`).toEqual([]);
+});
+
+describe("vis row 8: a human's send to a Chief of Staff", () => {
+  let cookies: { owner: string; "other human": string };
+  let cRef: string;
+  beforeAll(async () => {
+    const o = await s.signUpUser({ handle: "olive", name: "Olive Levi" });
+    const b = await s.signUpUser({ handle: "bea", name: "Bea Stone" });
+    cookies = { owner: o.cookie, "other human": b.cookie };
+    const c = await s.seedAgent({ handle: "olive-chief-of-staff", reportsTo: o.user.id });
+    await s.sql`update agents set chief_of_staff = true where id = ${c.id}`;
+    cRef = c.ref;
+  });
+
+  test.each([
+    ["owner", true],
+    ["other human", false],
+  ] as const)("%s reaches it: %s", async (who, reaches) => {
+    const body = `to the chief, from the ${who}`;
+    const res = await post({ to: [cRef], body }, cookies[who]);
+    if (reaches) {
+      expect(res.statusCode).toBe(202);
+      expect(await rowsOf(body)).toHaveLength(1);
+    } else {
+      // The same answer as for a ref nobody holds: not found, never forbidden (vis §1).
+      const missing = await post({ to: ["zzzzzzzz"], body }, cookies[who]);
+      expect(res.statusCode).toBe(missing.statusCode);
+      expect(res.json()).toEqual(missing.json());
+      expect(res.json().error.fields).toEqual({ to: "No agent at this ref" });
+      expect(res.body).not.toContain("olive-chief-of-staff");
+      expect(await rowsOf(body)).toEqual([]);
+    }
+  });
 });

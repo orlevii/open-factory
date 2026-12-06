@@ -84,8 +84,8 @@ type SubjectForm =
   | "none";
 
 type ToolAction = {
-  /** The verb, or a function of the arguments for a tool that does several things (`update_task`). */
-  verb: ActionVerb | ((args: Record<string, unknown>) => ActionVerb | undefined);
+  /** The verb, or a function of the arguments for a tool that does several things (`update_task`: one per change). */
+  verb: ActionVerb | ((args: Record<string, unknown>) => ActionVerb[]);
   subjectKind: ActionSubjectKind;
   arg: string;
   form: SubjectForm;
@@ -127,12 +127,10 @@ export const TOOL_ACTIONS: Readonly<Record<string, ToolAction>> = {
   create_task: act("task_created", "task", "none"),
   // Only an assignment or a status change is an action (spec §6.1); a refused title edit records nothing.
   update_task: act(
-    (a) =>
-      a.status !== undefined
-        ? "task_status"
-        : a.assignee !== undefined
-          ? "task_assigned"
-          : undefined,
+    (a) => [
+      ...(a.status !== undefined ? (["task_status"] as const) : []),
+      ...(a.assignee !== undefined ? (["task_assigned"] as const) : []),
+    ],
     "task",
     "taskKey",
     "id",
@@ -215,19 +213,22 @@ export class OrgActions {
     const actor = agentOf(by);
     if (!t || !actor) return;
     const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
-    const verb = typeof t.verb === "function" ? t.verb(a) : t.verb;
+    const verbs = typeof t.verb === "function" ? t.verb(a) : [t.verb];
+    const [verb] = verbs;
     if (!verb) return;
     try {
       // Resolving the subject reads the database: only for an actor whose action would be stored.
       if (!(await this.ownerOf(actor))) return;
       const subject = await this.refusedSubject(actor, t.form, a, t.arg);
-      await this.emit(actor, {
-        verb,
-        subjectKind: t.subjectKind,
-        subject,
-        failed: true,
-        reason: storedReason(reason),
-      });
+      // One row per attempted change, in the order a success emits them.
+      for (const v of verbs)
+        await this.emit(actor, {
+          verb: v,
+          subjectKind: t.subjectKind,
+          subject,
+          failed: true,
+          reason: storedReason(reason),
+        });
     } catch (err) {
       this.d.log.error(
         { ...errorClass(err), verb, agent: actor.id },

@@ -699,3 +699,16 @@ async function recordedReason(sentence: string) {
   expect(rows).toHaveLength(1);
   return (rows[0]?.action as ChatAction | undefined)?.reason;
 }
+
+test("a refused update_task with a status and an assignee records both verbs", async () => {
+  const rows = await added(async () => {
+    const r = await call("chief", "update_task", {
+      id: "T-999",
+      status: "done",
+      assignee: "@plain-dev",
+    });
+    expect(r.err, r.text).toBe(true);
+  });
+  expect(rows.map((r) => (r.action as ChatAction).verb)).toEqual(["task_status", "task_assigned"]);
+  expect(rows.map((r) => (r.action as ChatAction).failed)).toEqual([true, true]);
+});

@@ -6,7 +6,7 @@ import {
   type RefusalCode,
 } from "@open-factory/shared";
 import { agentMentionOf, unknownRefError } from "@open-factory/shared/mentions";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { AgentStartError } from "../agents/errors.ts";
 import type { EventBus } from "../agents/event-bus.ts";
@@ -163,6 +163,105 @@ export class Router {
     const warnings: string[] = [];
     const { results } = await this.sendTo(from, to, body, urgent, opts, warnings);
     return { results, warnings: [...new Set(warnings)] };
+  }
+
+  /**
+   * `reply` (vis §6.1): a `kind='message'` row from the calling agent to the sender of a message it received, with `re`
+   * set to that message. Only a Chief of Staff's messages are answered this way: it is hidden from the caller, so
+   * `send` can't reach it. A message the caller didn't receive, and one that doesn't exist, are the same `miss`.
+   */
+  async reply(
+    from: { agentId: string; callId?: string | null },
+    messageId: string,
+    body: string,
+  ): Promise<
+    { status: "miss" } | { status: "not_chief" } | { status: "sent"; result: RecipientResult }
+  > {
+    const me = await this.d.store.agentByIdSystem(from.agentId);
+    if (!me || me.archivedAt || me.terminatedAt)
+      return {
+        status: "sent",
+        result: refusal("reply", "terminated", "You can't send messages: you were terminated."),
+      };
+    const [original] = await this.d.db
+      .select({ fromId: schema.messages.fromId })
+      .from(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.id, messageId),
+          eq(schema.messages.kind, "message"),
+          eq(schema.messages.toId, from.agentId),
+        ),
+      );
+    if (!original) return { status: "miss" };
+    const chief = original.fromId ? await this.d.store.agentByIdSystem(original.fromId) : undefined;
+    if (!chief?.chiefOfStaff) return { status: "not_chief" };
+    const to = await this.d.store.agentMention(chief.id);
+    if (chief.archivedAt || chief.terminatedAt)
+      return {
+        status: "sent",
+        result: refusal(
+          to,
+          chief.archivedAt ? "archived" : "terminated",
+          `That message's sender can't receive messages.`,
+        ),
+      };
+    // The body renders as the replier sees it, like `send_message`'s: it can't name a Chief of Staff it can't see.
+    const viewer = await viewerOfAgent(this.d.db, from.agentId);
+    const mentioned = await resolveField(this.d.db, body, "agent", "body", viewer, []);
+    if (Buffer.byteLength(mentioned.text, "utf8") > MAX_BODY_BYTES)
+      return {
+        status: "sent",
+        result: refusal(to, "too_large", "Message is larger than 64 KB"),
+      };
+    const { row, guard } = await this.d.store.transaction(async (tx) => {
+      await this.d.loopGuard.lockPairs(tx, [pairOf(from.agentId, chief.id)]);
+      const verdict = await this.d.loopGuard.check(tx, from.agentId, chief.id);
+      const row = await this.d.store.createMessage(
+        {
+          from: { agentId: from.agentId },
+          toAgentId: chief.id,
+          recipientIds: [chief.id],
+          body: mentioned.text,
+          urgent: false,
+          fromToolUseId: from.callId ?? null,
+          re: [{ id: messageId, from: to }],
+          ...(verdict.held ? { state: "loop_held", loopHoldId: verdict.holdId } : {}),
+        },
+        tx,
+      );
+      return { row, guard: verdict.held ? verdict : undefined };
+    });
+    this.d.loopGuard.afterCommit(guard ? [guard] : []);
+    if (guard)
+      return {
+        status: "sent",
+        result: {
+          to,
+          kind: "agent",
+          status: "held",
+          id: row.id,
+          note: guard.opened
+            ? loopNotes.tripping(to, guard.counts.ab + guard.counts.ba, guard.counts.minutes)
+            : loopNotes.later(to),
+        },
+      };
+    await this.booted;
+    try {
+      return { status: "sent", result: await this.handOver(from, chief, row) };
+    } catch (e) {
+      this.d.log.error({ err: e, agent: chief.handle, message: row.id }, "handing over failed");
+      return {
+        status: "sent",
+        result: {
+          to,
+          kind: "agent",
+          status: "start_failed",
+          id: row.id,
+          note: e instanceof Error ? e.message : String(e),
+        },
+      };
+    }
   }
 
   private async sendTo(

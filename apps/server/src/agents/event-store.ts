@@ -1082,6 +1082,8 @@ export class EventStore {
       fromToolUseId?: string | null;
       clientMessageId?: string | null;
       attachments?: MessageAttachment[] | null;
+      /** A reply's `re`: the message it answers. */
+      re?: RequestRef[];
       /** `loop_held` parks the row under an open loop hold (I8 §6.3); it is never handed over. */
       state?: "pending" | "loop_held";
       loopHoldId?: string | null;
@@ -1096,6 +1098,7 @@ export class EventStore {
       loopHoldId: m.loopHoldId ?? null,
       clientMessageId: m.clientMessageId ?? null,
       attachments: m.attachments?.length ? m.attachments : null,
+      re: m.re?.length ? m.re : null,
       fromId: "userId" in m.from ? m.from.userId : m.from.agentId,
       toId: m.toAgentId,
       recipientIds: m.recipientIds,

@@ -57,6 +57,7 @@ import { createFactoryMcp } from "./mcp/server.ts";
 import { AgentTokens } from "./mcp/tokens.ts";
 import { listPeersTool } from "./mcp/tools/list-peers.ts";
 import { type OrgToolDeps, orgTools } from "./mcp/tools/org-tools.ts";
+import { replyTool } from "./mcp/tools/reply.ts";
 import { requestHandoffTool } from "./mcp/tools/request-handoff.ts";
 import { restartAgentTool } from "./mcp/tools/restart-agent.ts";
 import { scheduleTools } from "./mcp/tools/schedule-tools.ts";
@@ -1030,6 +1031,7 @@ async function listenForAgents(
       const spawnable = spawns ? await d.profiles.spawnable(started.maySpawn) : [];
       return [
         sendMessageTool(d.router, started?.harness),
+        replyTool(d.router, started?.harness),
         sendCommandTool({
           caller,
           viewer,

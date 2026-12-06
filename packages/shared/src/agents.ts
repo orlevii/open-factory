@@ -273,6 +273,11 @@ export const sendMessageToolSchema = z.object({
   body: sendMessagesBodySchema.shape.body,
   urgent: z.boolean().default(false),
 });
+/** `reply(message_id, body)` (vis §6.1): the only way to answer a Chief of Staff. */
+export const replyToolSchema = z.object({
+  message_id: z.string().max(80),
+  body: sendMessagesBodySchema.shape.body,
+});
 export const sendCommandToolSchema = z.object({
   target: z.string().max(80), // a mention <@ref|handle>, a ref or an @handle
   command: z.string(),

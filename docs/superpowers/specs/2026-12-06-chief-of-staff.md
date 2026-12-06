@@ -86,7 +86,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
 - `Actor` (`packages/shared/src/actor.ts`) gains `actsFor?: string` on the agent variant: the owner's user id when the agent is a Chief of Staff. It is read fresh from the row for each MCP call, as manage_org is today.
 - One function: `actsAsHuman(actor): boolean` (`packages/shared/src/actor.ts`). It returns true for a human, or for a Chief of Staff whose owner may do it. Today "the owner may" means the owner is enabled, since every human is an admin. The function is the one seam where roles plug in later.
 - **Every human-only check becomes `!actsAsHuman(actor)`** in place of `actor.kind === "agent"`:
-  - the agent policy (`AGENT_EDITABLE` and frozen fields, `packages/shared/src/agent-policy.ts`), so a Chief of Staff may write runtime, image, permission mode, `browser`, `secrets`/`env` by key, and remove deny/ask rules;
+  - the agent policy (`AGENT_EDITABLE` and frozen fields, `packages/shared/src/agent-policy.ts`), so a Chief of Staff may write runtime, image, permission mode and `browser`, add or re-point tier-2 secret and env names (`agent-policy.ts:233–239`; plain `secrets`/`env` edits are already allowed), and remove deny/ask rules;
   - the local runtime (`agent-service.ts:617–658`, `profile-index.ts`, `kit-index.ts`);
   - config repair (`config-service.ts:533`);
   - `config-validate.ts:293`;
@@ -98,7 +98,13 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
 
 ### 3.4 Its config and built-in instructions
 - **Changeable** by its owner and by itself: display name, model with effort, credential and kits. A changed credential is what rescues it when its credential is removed.
-- **Locked:** role and instructions, `settings.json`, `mcp.json`, skills, env and projects. Its capabilities come only from kits (decision 5, Q3).
+- **Locked:** role and instructions, `settings.json`, `mcp.json`, skills, env and projects, plus runtime, image, permission mode, `browser` and the warm window. Its capabilities come only from kits (decision 5, Q3).
+- **What's in its config, written once at create** (my call):
+  - `agent.yaml`: `credential`, `model`, `effort`, `kits: []`, the runtime chosen at create, and nothing else;
+  - `settings.json` and `mcp.json`: the harness's defaults for a new blank agent;
+  - `config/AGENTS.md`: empty and unused.
+
+  The role is not a file. `chiefOfStaffSection` renders it into the instructions at every start, so a factory upgrade updates every Chief of Staff with no migration.
   - **One exception:** a secret granted to it through its own form request uses the normal grant (§9.6). It shows under "Used by" like any grant.
   - Locked writes are refused: "A Chief of Staff's <file or key> is built in."
   - Config (web) shows the locked sections read-only, without the AGENTS.md editor.
@@ -160,7 +166,7 @@ Org tools are registered for a Chief of Staff only. Each new tool calls the same
 |---|---|---|
 | `create_project(name, host_path)`, `update_project(name, host_path)`, `delete_project(name)` | `ProjectService` | The same as Settings → Projects (Q1: a path, as a human does today) |
 | `add_skill_source(...)`, `update_skill_source(id)`, `remove_skill_source(id)` | `SourcesService` | Mirrors `/api/library/sources*` (preview, add, update, delete). `list_library` exists |
-| `rename_secret(key, display_name)`, `delete_secret(key)` | `SecretService` | No value tool, ever. Grant and revoke are `secrets:` edits in agent.yaml or kit.yaml, now allowed (§3.3) |
+| `rename_secret(key, display_name)`, `delete_secret(key)` | `SecretService` | No value tool, ever. Grant and revoke are `secrets:` edits in agent.yaml or kit.yaml; adding or re-pointing a tier-2 name is now allowed through `actsAsHuman` (§3.3) |
 | `delete_credential(name)` | `CredentialService` | Assigning is the `credential` key, already editable. Adding needs a human, or a form for an API key (§9) |
 | `get_factory_settings()`, `update_factory_settings(patch)` | settings service | `patchFactorySettingsSchema` as is |
 
@@ -195,7 +201,10 @@ Messages get no row; they are speech.
 - **New table `chat_actions`:** `id`, `agent_id` (the Chief of Staff), `user_id` (its owner), `verb`, `subject_kind`, `subject` (a ref or a name), `effect` (a sentence for sensitive changes, or null), `failed boolean`, `reason`, `created_at`. It holds no values, ever.
 - **One recorder:** a wrapper around every org tool handler for a Chief of Staff caller. On success it records what the service returned. On a refusal or error it records `failed` with the refusal sentence.
 - **Config writes:** effect lines come from the existing change lines (`restart-changes.ts`, `config-changes.ts`). The sensitive ones get a plain effect and a Review link (design §7): "Turned on Browser for @dev", "Unsandboxed @dev", "Granted GitHub token to @dev", "Loosened permissions for @dev".
-- **`org_action`** (`packages/shared/src/ws.ts:146`) widens its `action` enum to these verbs plus `subject_kind`. It is published for Chief of Staff actors, with `by` = its ref (the attributed sender for others, visibility §5).
+- **`org_action`** (`packages/shared/src/ws.ts:146`) widens its `action` enum to these verbs plus `subject_kind`. It is published for Chief of Staff actors, with `by` = its ref. Who receives it (my call):
+  - **Its owner** gets every verb. Their chat updates from `chat_changed`, and toasts follow §6.3.
+  - **Everyone else** gets only today's four broadcast kinds (`agent_created`, `agent_archived`, `agent_unarchived`, `profile_created`), under the attributed sender (visibility §5). Nobody else gets a toast for an update, a setting or a task.
+  - **A change whose subject is the Chief of Staff itself** (its own credential, model or kits) goes to its owner only.
 - **`ChatStore.page`** merges `chat_actions` for (owner, Chief of Staff) by time, as a new `chatEntrySchema` kind `action`, the same way `turn_outcome` is merged.
 
 ### 6.3 Web
@@ -219,7 +228,7 @@ Messages get no row; they are speech.
 
 ### 7.2 The gate
 - **Redirect:** `_app.tsx` `beforeLoad` redirects to `/onboarding?next=<path+search>` while `onboarding === 'pending'`.
-- **Sign-in and sign-up** (`sign-in.tsx:70`, `sign-up.tsx:141`) navigate to `/`, so the gate decides.
+- **Sign-in and sign-up** (`sign-in.tsx:70`, `sign-up.tsx:141`) change from `/inbox` to `/`, so the gate decides.
 - **`/onboarding`** is a top-level route beside `sign-in.tsx`, outside the shell, with its own session guard. If the flag is `done`, it redirects to `next` or `/inbox`. A `skipped` user may open it, at step 2 by default.
 - **`next` is validated** as a same-origin path, or `/inbox` is used.
 
@@ -281,6 +290,9 @@ Behaviour and every screen follow design §10. This section covers the data, the
   - **choice:** 2–20 options; `default` must be one of them.
   - **secret:** `name` is the env var. It must pass the env-name rules and not be reserved (`env-names.ts`).
   - **`for`:** an agent arg; it names who receives the secret. It is limited to the requester or its reports, direct or indirect. A Chief of Staff may name any agent its owner can see (U4). A text or choice field takes no `for`.
+  - **The receiver must be a persistent agent** (my call). A grant is an agent.yaml write, and `ConfigService` refuses spawned agents (`config-service.ts:374–380`).
+    - A spawned requester must name a persistent `for`, such as its spawner.
+    - Otherwise the call is refused: "A spawned agent can't receive a secret; name a persistent agent with for."
 - **Refused:**
   - two secret fields with the same `(for, name)` (design 13.2);
   - duplicate field names;
@@ -314,8 +326,8 @@ Behaviour and every screen follow design §10. This section covers the data, the
 
 ### 9.4 Routes (addressee only; anyone else gets 404)
 - `GET /api/form-requests/:id`: the request with its fields and state.
-- `GET /api/form-requests/:id/secrets`: the picker feed. Per secret: `{ key, displayName, usedBy: <count of agents visible to the addressee>, grantedAs: <env name already mapped to this key on the receiving agent, or null> }`. Never a value, a length or a hint.
-- `POST /api/form-requests/:id/answer`, body `{ answers: { [fieldName]: { value: string } | { secret: { mode: "new", value } | { mode: "existing", key } } | null } }`. The body holds values only under a `value` key, so the Pino redaction (`app.ts:237–255`) covers it. A test asserts that the logs never contain the value.
+- `GET /api/form-requests/:id/secrets`: the picker feed. Per secret: `{ key, displayName, usedBy: <count of agents visible to the addressee>, grantedAs: <env name already mapped to this key on the receiving agent, or null> }`. It also returns, per secret field, `newValueKey` (the key a new value would use, §9.6) and `replaces: boolean`, so the card shows "Replaces the current value; agents using it restart." before submit (design §10.1). Never a value, a length or a hint.
+- `POST /api/form-requests/:id/answer`, body `{ answers: { [fieldName]: { value: string } | { secret: { mode: "new", value } | { mode: "existing", key } } | null } }`. Pino wildcards match one level only, so the existing `*.value` paths (`app.ts:237–255`) don't reach this body. B1 adds explicit redact paths: `req.body.answers.*.value` and `req.body.answers.*.secret.value`. A test logs a failing answer request and asserts the value isn't in the output.
 - `POST /api/form-requests/:id/decline`: `{ note? }`, up to 500 characters.
 - **A resolved request** answers 409 `already_resolved`, with `resolvedAt` ("Already answered at 11:53.").
 
@@ -328,8 +340,9 @@ Behaviour and every screen follow design §10. This section covers the data, the
 All of these succeed together, or nothing changes:
 1. **Validate:** required fields, choice membership, and the secret mode against what exists.
 2. **For each secret field:**
-   - `new`, with no secret of that key: create it. The key is derived from the env name (`GH_TOKEN` → `gh-token`), the display name from the label, and `provided_by` is the addressee.
-   - `new`, when a secret with that key exists: replace its value. Every agent using it restarts (design 13.7).
+   - The key a new value uses is derived from the env name alone (`GH_TOKEN` → `gh-token`). The rule matches **by key only**; display names never matter.
+   - `new`, with no secret of that key: create it. The display name comes from the label, and `provided_by` is the addressee.
+   - `new`, when a secret with that key exists: replace its value, and set `provided_by` to the addressee. Every agent using it restarts (design 13.7, resolved by the CPO). The card has already said so (§9.4 `replaces`), and the human reached this path by switching away from the preselected existing secret.
    - `existing`: no value is touched.
 3. **Grant each secret** to the receiving agent: set `secrets: { <ENV>: <key> }` in its agent.yaml through `ConfigService`, as the addressee (a human actor). That runs the normal change lines, notice and idle restart. If it's already granted under that name, nothing is written and nothing restarts. The grant is a standing one (decision 14).
 4. **Resolve** the request (`answered`, or `provided` if every field is a secret). Resolve the Inbox item and publish.
@@ -401,7 +414,6 @@ These are design §12, applied by the PR that builds each piece:
 - The exact module layout for `chiefOfStaffSection` and the role templates' wording. The templates are short; the CPO may tune their copy.
 - How the org-tool wrapper maps tools to verbs (§6.2).
 - Whether `chat_actions` and `form_requests` merge into `ChatStore.page` in SQL or in memory per page.
-- The secret-key derivation's collision handling: when a different display name already holds that key, add a suffix.
 
 ## 13. Decisions rated 3/5 or lower (for Or's end review)
 | # | Decision | Rating |

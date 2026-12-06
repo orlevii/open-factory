@@ -93,6 +93,7 @@ Principal lookups need the rule for principals too. A human principal is always 
 | Function | File | Covers |
 |---|---|---|
 | `principalsByRefs`, `principalsByHandles` | `principals/principal-store.ts:113,136` | `resolveArgs`/`resolveArg`/`resolveAgentArg`, `EventStore.agentByRef`/`agentByArg`, `runtimes.byRef`, `mentionLookupFor`, `agentFacing`, `EventStore.facing` |
+| `principalsByIds`, `agentRowByRef` | `principals/principal-store.ts:100,125` | 26 call sites, including the task assignee rendering (`task-reads.ts:196,352`). For display paths, a hidden Chief of Staff comes back as the redacted principal (§5), never with its handle |
 | `agentRecords` | `principals/principal-store.ts:17` | It becomes `agentRecords(tx, viewer)`, applying the predicate. 17 call sites |
 | `EventStore.agentByRef` / `agentByArg` | `agents/event-store.ts:181,186` | Every `/api/agents/:ref*` route, files, uploads, viewports, WS subscribe (through `runtimes.byRef`) |
 | `ConfigReadModel.agents()` | `agents/config-read-model.ts:52` | The used-by lists for credentials, kits, secrets, library and projects |
@@ -106,8 +107,8 @@ Principal lookups need the rule for principals too. A human principal is always 
 **The remaining direct queries** take the viewer and add the predicate in SQL, each on its own:
 - the `agent-service.ts` list and summaries (:273–364, :448–512);
 - usage SQL (`usage/usage-service.ts:188–315`);
-- schedules (`scheduling/schedule-store.ts:94–200`);
-- task reads (`tasks/task-reads.ts:174,196,352,390,411`);
+- schedules (`scheduling/schedule-store.ts:94–200`): **a schedule that targets a Chief of Staff is hidden from everyone but its owner**, since its body is a message to C. A schedule C created that targets another agent stays visible, with C redacted as creator;
+- task reads (`tasks/task-reads.ts:174,196,352,390,411`): **task rows stay visible to everyone.** Only the joined principal is redacted (creator, assignee or commenter shown as the attributed sender). A filter *by* C (`assignee=`, `created_by=`) is not found for non-owners;
 - profile spawners (`profiles/profile-index.ts:476`);
 - kit carriers (`kits/kit-index.ts:235–260`);
 - secrets used-by (`secrets/secret-service.ts:71–117`);

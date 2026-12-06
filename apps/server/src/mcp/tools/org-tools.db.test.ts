@@ -456,14 +456,10 @@ test("a Chief of Staff's write_agent_file can't remove a deny rule, and nothing 
   expect((await filesOf("dev-1")).files["settings.json"]).toEqual(settings);
 });
 
-test("write_agent_file on itself: a Chief of Staff can't set chief_of_staff in agent.yaml or drop its own deny rule", async () => {
+test("write_agent_file on itself: a Chief of Staff can't set chief_of_staff in agent.yaml or touch its built-in settings.json", async () => {
   const ref = await t.refOf("hr-bot");
-  const cur = await t.app.configs.getConfig(ref);
-  await t.app.configs.save(
-    ref,
-    { "settings.json": { content: DENY, baseHash: cur.files["settings.json"].hash } },
-    human,
-  );
+  // A Chief's settings.json is built in (locked for the save path), so seed it on disk.
+  writeFileSync(path.join(t.factoryHome, "agents", ref, "config", "settings.json"), DENY);
   const before = (await filesOf("hr-bot")).files;
   const yaml = before["agent.yaml"];
   const escalate = await call("hr-bot", "write_agent_file", {
@@ -481,7 +477,7 @@ test("write_agent_file on itself: a Chief of Staff can't set chief_of_staff in a
   });
   expect(drop).toMatchObject({
     err: true,
-    text: "settings.permissions.deny.0: Deny rules can only be removed by a human.",
+    text: "A Chief of Staff's settings.json is built in.",
   });
   expect((await filesOf("hr-bot")).files).toEqual(before);
 });

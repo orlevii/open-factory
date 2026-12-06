@@ -36,10 +36,20 @@ function Glyph({ Icon, className = "" }: { Icon: LucideIcon; className?: string 
   );
 }
 
-/** An agent subject that is gone, or never was (a failed create names the handle it tried): plain text. */
-function PlainAgent({ subject }: { subject: string }) {
-  const found = usePrincipal(subject);
-  return <span className="font-medium">@{found.principal?.handle ?? subject}</span>;
+/** An agent subject that is gone, or never was (a failed create names the handle it tried): plain text. A ref the
+ *  cache can't name reads as words ("an agent"), never the raw ref; "Created agent" then reads "Created an agent". */
+function PlainAgent({ entry, lead }: { entry: ActionEntry; lead: string | undefined }) {
+  const triedHandle = entry.verb === "agent_created" && entry.failed;
+  const found = usePrincipal(entry.subject);
+  const handle = triedHandle ? entry.subject : found.principal?.handle;
+  const before =
+    lead === undefined ? "" : handle === undefined ? `${lead.replace(/ agent$/, "")} ` : `${lead} `;
+  return (
+    <>
+      {before}
+      <span className="font-medium">{handle === undefined ? "an agent" : `@${handle}`}</span>
+    </>
+  );
 }
 
 /** The trailing arrow of a linked subject: on hover or focus only. */
@@ -50,24 +60,34 @@ const Arrow = () => (
   />
 );
 
-/** The subject: an agent as its Mention chip (to its Chat), anything else as a link to its page or list; plain text,
- *  no link and no arrow, when it no longer exists or the row is a failure. */
-function Subject({ entry, linked }: { entry: ActionEntry; linked: boolean }) {
+/** The subject, after `lead` (the row's verb words) when given: an agent as its Mention chip (to its Chat), anything
+ *  else as a link to its page or list; plain text, no link and no arrow, when it no longer exists or the row is a
+ *  failure. */
+function Subject({ entry, linked, lead }: { entry: ActionEntry; linked: boolean; lead?: string }) {
   const shown = ACTION_COPY[entry.verb].shown;
   const text = shown ?? entry.subject;
-  if (!text) return null;
+  const before = lead === undefined ? "" : `${lead} `;
+  if (!text) return lead ?? null;
   if (entry.subjectKind === "agent" && shown === undefined) {
-    if (!linked) return <PlainAgent subject={entry.subject} />;
+    if (!linked) return <PlainAgent entry={entry} lead={lead} />;
     return (
       <>
+        {before}
         <Mention principalRef={entry.subject} />
         <Arrow />
       </>
     );
   }
-  if (!linked) return <span className="font-medium">{text}</span>;
+  if (!linked)
+    return (
+      <>
+        {before}
+        <span className="font-medium">{text}</span>
+      </>
+    );
   return (
     <>
+      {before}
       <Link to={subjectPath(entry.subjectKind, entry.subject)} className={LINK}>
         {text}
       </Link>
@@ -156,7 +176,7 @@ export const ActionRow = memo(function ActionRow({
       <span className="min-w-0">
         {entry.effect ?? (
           <>
-            {c.did} <Subject entry={entry} linked={entry.subjectExists} />
+            <Subject entry={entry} linked={entry.subjectExists} lead={c.did} />
             {tail(entry)}
           </>
         )}

@@ -754,6 +754,23 @@ test.each([
   expect(within(row).queryByRole("link")).toBeNull();
 });
 
+test.each([
+  [action("a", { verb: "agent_updated", subjectExists: false }), "Updated an agent"],
+  [action("a", { verb: "agent_created", subjectExists: false }), "Created an agent"],
+  [
+    action("a", { verb: "agent_restarted", failed: true, reason: "Gone." }),
+    "Couldn't restart an agent · Gone.",
+  ],
+] as const)(
+  "an agent the cache doesn't know reads as words, never its raw ref: %#",
+  async (row, line) => {
+    const ghost = refFor("ghost");
+    await renderActions([{ ...row, subject: ghost }]);
+    await waitFor(() => expect(actionLines()).toEqual([line]));
+    expect(document.body.textContent).not.toContain(ghost);
+  },
+);
+
 test("a failed action shows 'Couldn't create agent @x' and the reason, with no link", async () => {
   await renderActions([
     action("a", {

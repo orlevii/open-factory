@@ -605,7 +605,7 @@ export class ScheduleService {
             )
               throw new ScheduleError(
                 "schedule_limit",
-                `@${creator.handle} already has ${MAX_AGENT_SCHEDULES} schedules; delete one first.`,
+                `${label(probe.createdBy, true)} already has ${MAX_AGENT_SCHEDULES} schedules; delete one first.`,
                 409,
               );
             await this.d.schedules.update(tx, row.id, { deletedAt: null, updatedAt: this.d.now() });

@@ -205,6 +205,16 @@ describe("row 14: task rows show C only to its owner", () => {
     },
   );
 
+  test.each(others)(
+    "%s (%s): get_task on the task C's task depends on names C as a plain label in blocks",
+    async (_who, h) => {
+      const one = await call(h, "get_task", { id: oTask });
+      expect(one.err).toBe(false);
+      expectAgentSeesLabelOnly(one.text);
+      expect(JSON.parse(one.text).blocks[0].assignee).toBe(OWNER_LABEL);
+    },
+  );
+
   test("rows stay visible: both humans list the same tasks", async () => {
     const keys = async (who: keyof typeof cookies) =>
       (await as(who, "GET", "/api/tasks?status=all"))
@@ -510,6 +520,109 @@ describe("row 16: by-arg agent tools naming C", () => {
       expect(none.ok).toBe(false);
       expect(hidden.ok).toBe(false);
       expect(JSON.stringify(hidden)).toBe(JSON.stringify(none).replaceAll(missing, c));
+    },
+  );
+});
+
+describe("row 15: the schedule limit on a restore names the creator as the viewer may see it", () => {
+  test("another human restoring C's schedule gets the owner label in the 409; the owner gets the handle", async () => {
+    const mk = (body: string) =>
+      call("c", "schedule_message", { to: "@bea-dev", cron: "0 9 * * 1-5", timezone: "UTC", body });
+    const made = await mk("limit probe");
+    expect(made.err).toBe(false);
+    const key = JSON.parse(made.text).id;
+    expect((await as("other human", "DELETE", `/api/schedules/${key}`)).statusCode).toBe(200);
+    // Fill C to its 20 (earlier tests gave it some), so the restore would be the 21st.
+    for (let i = 0; i < 20 && !(await mk(`filler ${i}`)).err; i++);
+    expect((await mk("one too many")).err).toBe(true);
+
+    const hidden = await as("other human", "POST", `/api/schedules/${key}/restore`);
+    expect(hidden.statusCode).toBe(409);
+    expect(hidden.body).toContain(`${OWNER_LABEL} already has 20 schedules; delete one first.`);
+    expectNoChief(hidden.body);
+    expect(hidden.body).not.toContain(`@${OWNER_LABEL}`);
+
+    const own = await as("owner", "POST", `/api/schedules/${key}/restore`);
+    expect(own.statusCode).toBe(409);
+    expect(own.body).toContain(`@${C_HANDLE} already has 20 schedules; delete one first.`);
+  });
+});
+
+describe("row 15: B's REST schedule writes naming C are the unknown target of a missing one", () => {
+  const create = (target: string) => ({
+    target,
+    cron: "0 9 * * 1-5",
+    timezone: "UTC",
+    body: "rest probe",
+  });
+
+  test("creating a schedule for C", async () => {
+    const hidden = await as("other human", "POST", "/api/schedules", create(refs.c as string));
+    const none = await as("other human", "POST", "/api/schedules", create(MISSING_REF));
+    expect(none.statusCode).toBeGreaterThanOrEqual(400);
+    expect(hidden.statusCode).toBe(none.statusCode);
+    expect(hidden.body).toBe(none.body.replaceAll(MISSING_REF, refs.c as string));
+    expect(await t.sql`select id from schedules where body = 'rest probe'`).toEqual([]);
+  });
+
+  test("patching a schedule's target to C leaves the target unchanged", async () => {
+    const own = await as("other human", "POST", "/api/schedules", {
+      ...create(refs["bea-dev"] as string),
+      body: "rest patch probe",
+    });
+    expect(own.statusCode).toBe(201);
+    const key = own.json().schedule.key;
+    const hidden = await as("other human", "PATCH", `/api/schedules/${key}`, {
+      target: refs.c,
+    });
+    const none = await as("other human", "PATCH", `/api/schedules/${key}`, {
+      target: MISSING_REF,
+    });
+    expect(none.statusCode).toBeGreaterThanOrEqual(400);
+    expect(hidden.statusCode).toBe(none.statusCode);
+    expect(hidden.body).toBe(none.body.replaceAll(MISSING_REF, refs.c as string));
+    const after = await as("other human", "GET", `/api/schedules/${key}`);
+    expect(after.json().schedule.target).toMatchObject({ handle: "bea-dev" });
+  });
+});
+
+describe("row 16: org tools naming C, called by B's Chief of Staff", () => {
+  const tools: [string, (target: string) => object][] = [
+    ["update_agent", (target) => ({ target, description: "renamed by B" })],
+    ["archive_agent", (target) => ({ target })],
+    ["unarchive_agent", (target) => ({ target })],
+    [
+      "write_agent_file",
+      (target) => ({ target, file: "AGENTS.md", content: "hello", base_hash: null }),
+    ],
+    [
+      "create_profile",
+      (from_agent) => ({
+        name: "stolen-profile",
+        description: "from C",
+        harness: "claude",
+        from_agent,
+      }),
+    ],
+  ];
+
+  test.each(
+    tools.flatMap(([tool, args]) => namings().map(([how, n]) => [tool, how, args, n] as const)),
+  )(
+    "%s on C by %s gets the not-found of a missing one, nothing stored",
+    async (tool, _how, args, n) => {
+      const { arg, missingArg, c, missing } = n;
+      const hidden = await call("bea-chief-of-staff", tool, args(arg));
+      const none = await call("bea-chief-of-staff", tool, args(missingArg));
+      expect(none.err).toBe(true);
+      expect(hidden.err).toBe(true);
+      expect(hidden.text).toBe(none.text.replaceAll(missing, c));
+      expectNoChief(hidden.text.replaceAll(c, ""));
+      const [row] =
+        await t.sql`select description, archived_at from agents where id = ${ids.c as string}`;
+      expect(row?.description).not.toBe("renamed by B");
+      expect(row?.archived_at).toBeNull();
+      expect(await t.sql`select name from profiles where name = 'stolen-profile'`).toEqual([]);
     },
   );
 });

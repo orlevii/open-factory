@@ -57,6 +57,15 @@ const NOT_REACHED_TEXT = {
 const notReachedText = (n: { name: string; reason: keyof typeof NOT_REACHED_TEXT }) =>
   NOT_REACHED_TEXT[n.reason](n.name);
 
+/**
+ * A dependent's assignee: a mention for a handle a principal holds; anything else is a hidden Chief of Staff's owner
+ * label (the read already redacted it), shown plain with no `@` or mention syntax (vis §5.1).
+ */
+const assigneeText = (facing: AgentFacing, name: string) => {
+  const m = facing.mention(name);
+  return m.startsWith("<@") ? m : name;
+};
+
 /** `warnings` only when there is one. */
 const warned = (w: readonly string[] | undefined) =>
   w?.length ? { warnings: [...new Set(w)] } : {};
@@ -261,7 +270,7 @@ export function taskTools(d: TaskTools): ToolRegistration[] {
                   key: x.key,
                   title: facing.render(x.title),
                   status: x.status,
-                  ...(x.assignee ? { assignee: facing.mention(x.assignee) } : {}),
+                  ...(x.assignee ? { assignee: assigneeText(facing, x.assignee) } : {}),
                 })),
                 links: t.links.map((l) => ({
                   kind: l.kind,

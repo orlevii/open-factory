@@ -473,6 +473,16 @@ export class KitIndex {
     });
   }
 
+  /**
+   * The kit's parsed files as they are on disk, valid or not, without its lock (undefined when its folder can't be
+   * read): what `ConfigChanges.kitSaved` compares when a carrier doesn't resolve on one side of a write.
+   */
+  async peekDoc(name: string): Promise<KitDoc | undefined> {
+    if (!NAME_PATTERN.test(name)) return undefined;
+    const read = await readKit(path.join(this.dir, name)).catch(() => undefined);
+    return read?.doc;
+  }
+
   /** Runs `fn` under the kit's lock (not re-entrant: `fn` must take no kit's lock; read kits with `peekLayer`). */
   withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
     return this.locks.run(name, fn);

@@ -640,12 +640,21 @@ export class ConfigService {
     actor: Actor,
     deferRestart = false,
   ): Promise<FilesSaved> {
+    const docOf = async () => {
+      const r = this.d.store.parse(await this.d.store.read(row.ref));
+      return "issues" in r ? null : r.doc;
+    };
     const was = await this.effectiveOrNull(row);
+    const wasDoc = await docOf();
     const files = await this.d.store.write(row.ref, changes);
     const now = await this.effectiveOrNull(row);
     // A config that doesn't resolve (no credential anywhere) has nothing to restart into: the next start fails closed.
-    // It is still a write, so it goes through `configSaved`, which records every save.
-    const applied = await this.d.configChanges.configSaved(row, actor, was, now, { deferRestart });
+    // It is still a write, so it goes through `configSaved`, which records every save (from the parsed files when a
+    // side doesn't resolve).
+    const applied = await this.d.configChanges.configSaved(row, actor, was, now, {
+      deferRestart,
+      docs: { before: wasDoc, after: was && now ? null : await docOf() },
+    });
     return { files, ...applied };
   }
 }

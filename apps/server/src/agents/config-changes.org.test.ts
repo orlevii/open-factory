@@ -1,5 +1,6 @@
 import type { Actor, AnyEvent, ConfigDoc } from "@open-factory/shared";
 import { expect, test } from "vitest";
+import type { OrgAction } from "../chief-of-staff/org-actions.ts";
 import { noKitSaves } from "../kits/testing/fake-kits.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { testRef } from "../test/principals.ts";
@@ -45,7 +46,11 @@ const agentActor = (r: AgentRecord): Actor => ({
   handle: r.handle,
 });
 
-function world() {
+function world(
+  extra: Partial<
+    Pick<ConstructorParameters<typeof ConfigChanges>[0], "actions" | "secretNames">
+  > = {},
+) {
   const restarts: { id: string; wake: boolean }[] = [];
   const reportNotices: { managerId: string; reportId: string; by: string; lines: string[] }[] = [];
   const own: { id: string; lines: string[] }[] = [];
@@ -91,6 +96,7 @@ function world() {
     },
     bus: { publishAll: () => {}, publishToUser: () => {} },
     log: { error: () => {} },
+    ...extra,
   });
   return { changes, reportNotices, own, events, restarts };
 }
@@ -142,4 +148,34 @@ test("a change with no effective difference sends nothing", async () => {
   const w = world();
   await w.changes.configSaved(dev, agentActor(hrRow), before, before);
   expect(w.reportNotices).toEqual([]);
+});
+
+test("a failed secret-name lookup still stores the grant, named by its key", async () => {
+  const rows: OrgAction[] = [];
+  const w = world({
+    actions: { emit: async (_by, row) => void rows.push(row), refused: async () => {} },
+    secretNames: async () => {
+      throw new Error("the vault's rows can't be read");
+    },
+  });
+  const grant = (secrets: Record<string, string>) =>
+    ({
+      ...eff(doc({ secrets })),
+      capabilities: ownCapabilities({ secrets }),
+    }) as Effective;
+  const chief: Actor = {
+    kind: "agent",
+    id: hrRow.id,
+    ref: testRef(hrRow.id),
+    handle: hrRow.handle,
+    chiefOfStaff: true,
+  };
+  await w.changes.configSaved(dev, chief, grant({}), grant({ GH_TOKEN: "gh-token" }));
+  expect(rows).toEqual([
+    expect.objectContaining({
+      verb: "secret_granted",
+      effect: "Granted gh-token to @dev",
+      detail: "secrets",
+    }),
+  ]);
 });

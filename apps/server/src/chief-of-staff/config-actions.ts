@@ -81,9 +81,10 @@ export const secretChanges = (before: ConfigSide, after: ConfigSide): SensitiveC
     (c) => c.verb === "secret_granted" || c.verb === "secret_revoked",
   );
 
-const SECTION: Record<SensitiveChange["verb"], ReviewSection> = {
+/** Where each change's Review opens; none for Browser turned off, which only tightens. */
+const SECTION: Record<SensitiveChange["verb"], ReviewSection | null> = {
   browser_on: "browser",
-  browser_off: "browser",
+  browser_off: null,
   unsandboxed: "runtime",
   secret_granted: "secrets",
   secret_revoked: "secrets",
@@ -92,14 +93,14 @@ const SECTION: Record<SensitiveChange["verb"], ReviewSection> = {
 };
 
 /**
- * A sensitive change as a row's sentence and Review section. `agent` is `@handle`; a secret is named by its display
+ * A sensitive change as a row's sentence and Review section (null for one with nothing to review). `agent` is `@handle`; a secret is named by its display
  * name (`names`, by key; the key itself when it has no row). Names only, never a value.
  */
 export function sensitiveEffect(
   c: SensitiveChange,
   agent: string,
   names: ReadonlyMap<string, string>,
-): { verb: ActionVerb; effect: string; detail: ReviewSection } {
+): { verb: ActionVerb; effect: string; detail: ReviewSection | null } {
   const detail = SECTION[c.verb];
   switch (c.verb) {
     case "browser_on":

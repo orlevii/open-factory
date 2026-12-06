@@ -14,6 +14,7 @@ import {
 } from "@open-factory/shared";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import {
+  type ConfigSide,
   type SensitiveChange,
   secretChanges,
   secretsNamed,
@@ -22,6 +23,7 @@ import {
 } from "../chief-of-staff/config-actions.ts";
 import { errorClass, type OrgAction, type OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { DEFAULT_KIT, type KitIndex } from "../kits/kit-index.ts";
+import type { KitDoc } from "../kits/validate.ts";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
@@ -52,6 +54,11 @@ function inheritedPart(s: Compared, withCredential = true): ConfigDoc {
     mcp: { mcpServers: {} },
   };
 }
+
+/** What a kit's files grant a carrier, as a doc-only side: its `secrets:` (none when it can't be read). */
+const kitSide = (doc: KitDoc | undefined): ConfigSide => ({
+  doc: { yaml: { secrets: doc?.yaml.secrets ?? {} }, settings: {}, mcp: { mcpServers: {} } },
+});
 
 type Applied = { changes: string[]; restartChecked: boolean; done: Promise<void> };
 
@@ -156,7 +163,7 @@ export class ConfigChanges {
       bus: Pick<EventBus, "publishAll" | "publishToUser">;
       log: Pick<RuntimeLog, "error">;
       /** A kit's lock and its lock-free layer read, for `kitSaved`. */
-      kits: Pick<KitIndex, "withLock" | "peekLayer">;
+      kits: Pick<KitIndex, "withLock" | "peekLayer"> & Partial<Pick<KitIndex, "peekDoc">>;
       /** What the Library resolves a merged doc to (spec §8.1), for both sides of a comparison. */
       resolver: Pick<ConfigResolver, "libraryOf">;
       /** A library change rescans the profiles, so their stored issues don't go stale (spec §8.2). */
@@ -173,7 +180,7 @@ export class ConfigChanges {
   /**
    * An agent's config was saved through the factory (the caller wrote the files): `before` and `after` are its effective
    * configs (`before` null when the old files didn't resolve: there is no event or notice, only the restart check;
-   * `after` null when the new ones don't: nothing to restart into, the write is only recorded).
+   * `after` null when the new ones don't: nothing to restart into, the write is only recorded, from `docs`).
    * Returns once the event is written or queued; the notice and the restart are scheduled, never awaited.
    * Every save is recorded here and only here (spec §6.2): one row per sensitive change, else one `agent_updated`.
    * `restartChecked` says a process was running, so a restart check was scheduled: it restarts only when its `started`
@@ -185,13 +192,23 @@ export class ConfigChanges {
     actor: Actor,
     before: Effective | null,
     after: Effective | null,
-    /** The caller asks for the agent's restart itself (`checkRestart`, or its own request): none is scheduled here. */
-    opts: { deferRestart?: boolean } = {},
+    opts: {
+      /** The caller asks for the agent's restart itself (`checkRestart`, or its own request): none is scheduled here. */
+      deferRestart?: boolean;
+      /** The files as parsed, before and after (null: they don't parse): compared when a side doesn't resolve. */
+      docs?: { before: ConfigDoc | null; after: ConfigDoc | null };
+    } = {},
   ): Promise<{ changes: string[]; restartChecked: boolean }> {
     const { changes, restartChecked } = after
       ? await this.apply(agent, actorMention(actor), before, after, actor, opts.deferRestart)
       : { changes: [], restartChecked: false };
-    const sensitive = before && after ? sensitiveChanges(before, after) : [];
+    const sides: [ConfigSide, ConfigSide] | null =
+      before && after
+        ? [before, after]
+        : opts.docs?.before && opts.docs.after
+          ? [{ doc: opts.docs.before }, { doc: opts.docs.after }]
+          : null;
+    const sensitive = sides ? sensitiveChanges(...sides) : [];
     await this.record(actor, { verb: "agent_updated", subjectKind: "agent", subject: agent.ref }, [
       { agent, changes: sensitive },
     ]);
@@ -214,17 +231,25 @@ export class ConfigChanges {
     let rows: OrgAction[] = [];
     try {
       const keys = secretsNamed(per.flatMap((p) => p.changes));
-      const names =
-        keys.length && actor.chiefOfStaff && this.d.secretNames
-          ? await this.d.secretNames(keys)
-          : new Map<string, string>();
+      let names: ReadonlyMap<string, string> = new Map();
+      // A name that can't be read is named by its key: the sensitive row is still stored, never the plain one.
+      if (keys.length && actor.chiefOfStaff && this.d.secretNames)
+        names = await this.d.secretNames(keys).catch((err: unknown) => {
+          this.d.log.error({ ...errorClass(err) }, "reading secrets' names failed");
+          return new Map<string, string>();
+        });
       rows =
         plain.verb === "kit_updated"
           ? await this.kitRows(actor, plain, per, names)
           : per.flatMap(({ agent, changes }) =>
               changes.map((c) => {
                 const e = sensitiveEffect(c, `@${agent.handle}`, names);
-                return { ...plain, verb: e.verb, effect: e.effect, detail: e.detail };
+                return {
+                  ...plain,
+                  verb: e.verb,
+                  effect: e.effect,
+                  ...(e.detail ? { detail: e.detail } : {}),
+                };
               }),
             );
     } catch (err) {
@@ -278,7 +303,7 @@ export class ConfigChanges {
       return {
         ...plain,
         effect: e.effect,
-        detail: e.detail,
+        ...(e.detail ? { detail: e.detail } : {}),
         ...(one ? { carrierRef: one.ref } : {}),
       };
     });
@@ -370,7 +395,7 @@ export class ConfigChanges {
         return undefined;
       }
     };
-    const { result, sides } = await kits.withLock(kit, async () => {
+    const { result, sides, kitDocs } = await kits.withLock(kit, async () => {
       const carriers: AgentRecord[] = [];
       for (const agent of await this.d.agents.allLive()) {
         if (agent.archivedAt || agent.terminatedAt) continue;
@@ -379,24 +404,31 @@ export class ConfigChanges {
       }
       const before = new Map<string, Effective | undefined>();
       for (const agent of carriers) before.set(agent.id, await read(agent));
+      const kitWas = await kits.peekDoc?.(kit);
       const result = await write();
+      const kitNow = await kits.peekDoc?.(kit);
       const sides: { agent: AgentRecord; before?: Effective; after?: Effective }[] = [];
       for (const agent of carriers) {
         const was = before.get(agent.id);
         const now = await read(agent);
         sides.push({ agent, ...(was ? { before: was } : {}), ...(now ? { after: now } : {}) });
       }
-      return { result, sides };
+      return { result, sides, kitDocs: [kitWas, kitNow] as const };
     });
     const by = actorMention(actor);
     // The write is recorded here (KitIndex records only a write made without this fan-out): a secret granted to or
-    // revoked from carriers is a row each (however many carriers), else one `kit_updated`.
+    // revoked from carriers is a row each (however many carriers), else one `kit_updated`. A carrier that doesn't
+    // resolve on a side is given the kit's own secrets, as its files list them.
     await this.record(
       actor,
       { verb: "kit_updated", subjectKind: "kit", subject: kit },
-      sides.flatMap(({ agent, before, after }) =>
-        before && after ? [{ agent, changes: secretChanges(before, after) }] : [],
-      ),
+      sides.map(({ agent, before, after }) => ({
+        agent,
+        changes:
+          before && after
+            ? secretChanges(before, after)
+            : secretChanges(kitSide(kitDocs[0]), kitSide(kitDocs[1])),
+      })),
     );
     for (const { agent, before, after } of sides) {
       try {

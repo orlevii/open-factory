@@ -115,6 +115,16 @@ test.each([
     detail: "browser",
   },
   {
+    // It tightens, so it has nothing to review.
+    change: "Browser turned off",
+    handle: "b-off",
+    seed: { browser: { enabled: true } },
+    write: (h: string) => writeYaml(h, {}),
+    verb: "browser_off",
+    effect: "Turned off Browser for @b-off",
+    detail: null,
+  },
+  {
     change: "the runtime moved to local",
     handle: "unboxed",
     seed: {},
@@ -357,6 +367,37 @@ test("a kit write that grants a secret to two carriers stores one kit_updated ro
     ["kit_updated", "kit", "gh", "Granted GitHub token to 2 agents", "secrets"],
   ]);
   expect(rows[0]?.carrierRef ?? null).toBeNull();
+});
+
+test("adding a kit that holds a secret to an agent's kits stores secret_granted", async () => {
+  expect((await call("create_kit", { name: "kitgrant" })).err).toBe(false);
+  const base = (await call("get_kit", { name: "kitgrant" })).json.files["kit.yaml"]?.hash ?? null;
+  const w = await call("write_kit_file", {
+    name: "kitgrant",
+    file: "kit.yaml",
+    content: "display_name: kitgrant\ndescription: k\nsecrets:\n  KIT_TOKEN: gh-token\n",
+    base_hash: base,
+  });
+  expect(w.err, w.text).toBe(false);
+  const ref = await seed("kitted");
+  const rows = await added(() => writeYaml("kitted", { kits: ["kitgrant"] }));
+  expect(rows).toEqual([
+    expect.objectContaining({
+      verb: "secret_granted",
+      subject: ref,
+      effect: "Granted GitHub token to @kitted",
+      detail: "secrets",
+    }),
+  ]);
+});
+
+test("a write to a config that didn't resolve before is described from the files", async () => {
+  // A kit that doesn't exist: the old config doesn't resolve, so only the parsed files can be compared.
+  await seed("unresolved", { kits: ["no-such-kit"] });
+  const rows = await added(() => writeYaml("unresolved", GRANT));
+  expect(rows.map((r) => [r.verb, r.effect])).toEqual([
+    ["secret_granted", "Granted GitHub token to @unresolved"],
+  ]);
 });
 
 test("a secret's value is in no message row, frame or log line after a grant, by agent or kit", async () => {

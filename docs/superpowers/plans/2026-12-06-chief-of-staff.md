@@ -522,6 +522,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - `create_project(name, host_path)`, `update_project(name, host_path)`, `delete_project(name)` → `ProjectService` (as `routes/projects.ts`);
   - `get_factory_settings()`, `update_factory_settings(patch)` → the settings service with `patchFactorySettingsSchema`;
   - `delete_credential(name)` → `CredentialService`.
+  - Label `updatedBy` in `routes/settings.ts` (renders @handle) when the actor is a Chief of Staff the viewer can't see.
 - Modify: `packages/shared/src/org-tools.ts`: the args schemas.
 - Test: create `apps/server/src/mcp/tools/org-tools.parity.db.test.ts`.
 

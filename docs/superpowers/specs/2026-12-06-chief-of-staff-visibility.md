@@ -185,6 +185,7 @@ A Chief of Staff can message agents and its owner. A `send_message` from it to a
 - **A refusal that must name a dependant.** For example, deleting a kit or credential that C carries. The refusal names it with the label ("Carried by: Or's Chief of Staff"). It doesn't hide it, since hiding it would let the delete break C.
 - **Its face can drift.** Others see the default generated face drawn from the ref (the redacted principal has no `avatarVersion`, and `/api/agents/<ref>/avatar` is 404 under row 4). If the owner changes its avatar, others keep seeing the default. This is accepted rather than making an exception to row 4 (N1).
 - **The disable rule.** `manages_agents` (`user-admin.ts:77`) ignores Chiefs of Staff (A1 stops C on disable), so disabling its owner is never blocked by it and its handle is never shown.
+- **Git identity.** A Chief of Staff's commits in a shared project carry its handle as the git author (`runtime-spec.ts` `GIT_AUTHOR_NAME`); accepted like handle collisions.
 
 ## 9. Surfaces and their crossing tests
 
@@ -227,3 +228,4 @@ Each row is one surface. Each has **one test that tries to cross it**: actor B (
 - Whether `agentRecords(tx, viewer)` or a `.where(visibleAgents(viewer))` at each call site reads better. The predicate stays one function either way.
 - How `principal_updated` for an owner's rename is debounced (§5.1).
 - The order of the work inside A2. Shared lookups first is suggested: the type errors then list the rest.
+- Other humans' open pages keep a stale owner label ("Or's Chief of Staff") until reload when another human signs up or renames and the first-name collision rule changes it (known gap; the label is recomputed on every read).

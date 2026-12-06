@@ -45,6 +45,8 @@ export type NotifyPage = {
    * reads as the bare label, never its handle.
    */
   labels?: ReadonlyMap<string, string>;
+  /** By ref, the display name of each Chief of Staff the person notified owns: its title reads the name, not the handle. */
+  chiefNames?: ReadonlyMap<string, string>;
   recipient?: string;
 };
 
@@ -97,17 +99,18 @@ const chatBurst = (c: NotifyChat, handles: CopyText): Burst => {
 type CopyText = {
   handles?: ReadonlyMap<string, string>;
   labels?: ReadonlyMap<string, string>;
+  chiefNames?: ReadonlyMap<string, string>;
   drop?: string;
 };
 
-/** A sender as a title names it, capped: `@handle`, or a hidden Chief of Staff's label (vis §7). */
-const senderTitle = (from: InboxItem["from"], labels?: ReadonlyMap<string, string>): string => {
+/** A sender as a title names it, capped: `@handle`, its display name for a Chief of Staff the viewer owns, or a hidden Chief of Staff's label (vis §7). */
+const senderTitle = (from: InboxItem["from"], o: CopyText): string => {
   const label =
     from.kind === "factory"
       ? undefined
       : "private" in from
         ? from.private.ownerLabel
-        : labels?.get(from.ref.toLowerCase());
+        : (o.chiefNames?.get(from.ref.toLowerCase()) ?? o.labels?.get(from.ref.toLowerCase()));
   return label !== undefined
     ? capTitle(label, "name")
     : capTitle(`@${senderHandle(from)}`, "handle");
@@ -215,7 +218,7 @@ function itemBurst(
       const handles = new Set(sorted.map((i) => senderHandle(i.from)));
       const title =
         handles.size === 1
-          ? `${senderTitle(oldest.from, o.labels)} on ${taskKey}`
+          ? `${senderTitle(oldest.from, o)} on ${taskKey}`
           : capTitle(taskKey, "handle");
       const comment = oldest.link.kind === "task" ? oldest.link.commentId : undefined;
       return {
@@ -227,7 +230,7 @@ function itemBurst(
           sorted.length - 1,
           counted(sorted.length, "Mentioned you", (n) => `${n} mentions`),
           // Several senders: the title is the task key, so the body says who wrote the newest.
-          handles.size === 1 ? "" : `${senderTitle(newest.from, o.labels)}: `,
+          handles.size === 1 ? "" : `${senderTitle(newest.from, o)}: `,
         ),
         newestId: newest.id,
         itemIds,
@@ -251,6 +254,7 @@ export function burstsOf(page: NotifyPage, o: CopyOptions = {}): Burst[] {
   const text: CopyText = {
     ...(page.handles ? { handles: page.handles } : {}),
     ...(page.labels ? { labels: page.labels } : {}),
+    ...(page.chiefNames ? { chiefNames: page.chiefNames } : {}),
     ...(page.recipient ? { drop: page.recipient } : {}),
   };
   for (const c of page.chats) if (c.unread > 0) out.push(chatBurst(c, text));

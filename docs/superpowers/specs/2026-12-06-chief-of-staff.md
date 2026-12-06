@@ -45,14 +45,16 @@ Or merges whole stacks. **A1–A6 must not be merged partially**: A1 removes man
 
 | PR | Branch | Scope |
 |---|---|---|
-| A1 | `feat/cos` | The Chief of Staff agent (server): schema, create and rename, locks, built-in instructions, welcome, owner disable, manage_org removed, `actsAsHuman` permission predicate (§3) |
-| A2 | `feat/cos-2` | Visibility (server), per the visibility spec, plus `reply` |
-| A3 | `feat/cos-3` | Parity tools (server) (§5) |
-| A4 | `feat/cos-4` | Action rows: frames, storage, chat rendering, toasts (server+web) (§6) |
-| A5 | `feat/cos-5` | Onboarding: flag, gate, `/onboarding`, setup steps removed (server+web) (§7) |
-| A6 | `feat/cos-6` | The Chief of Staff in the shell: pinned slot, `g c`, palette, Inbox line, starter rows, header lock, attributed-sender rendering (web) (§8) |
-| B1 | `feat/cos-7` | Form requests (server) (§9) |
-| B2 | `feat/cos-8` | `FormRequest` (web), Settings → Secrets "Provided by" (§9) |
+| A1 | `feat/chief-of-staff` | The Chief of Staff agent (server): schema, create and rename, locks, built-in instructions, welcome, owner disable, manage_org removed, `actsAsHuman` permission predicate (§3) |
+| A2 | `feat/chief-of-staff-2` | Visibility (server), per the visibility spec, plus `reply` |
+| A3 | `feat/chief-of-staff-3` | Parity tools (server) (§5) |
+| A4 | `feat/chief-of-staff-4` | Action rows: frames, storage, chat rendering, toasts (server+web) (§6) |
+| A5 | `feat/chief-of-staff-5` | Onboarding: flag, gate, `/onboarding`, setup steps removed (server+web) (§7) |
+| A6 | `feat/chief-of-staff-6` | The Chief of Staff in the shell: pinned slot, `g c`, palette, Inbox line, starter rows, header lock, attributed-sender rendering (web) (§8) |
+| B1 | `feat/chief-of-staff-7` | Form requests (server) (§9) |
+| B2 | `feat/chief-of-staff-8` | `FormRequest` (web), Settings → Secrets "Provided by" (§9) |
+
+**Every commit** is authored and committed by Or Levi, with no Co-Authored-By trailer: `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL git commit …`. Check with `git log --format='%an <%ae> | %cn'` before every push.
 
 Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each PR carries its DESIGN.md amendments (§11).
 

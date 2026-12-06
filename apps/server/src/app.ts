@@ -33,6 +33,7 @@ import { closeBrowsersForShutdown, reconcileBrowsers } from "./browser/reconcile
 import { BrowserRelay } from "./browser/relay.ts";
 import { browserSupport } from "./browser/support.ts";
 import { ChiefOfStaffService } from "./chief-of-staff/chief-of-staff-service.ts";
+import { dbSecretNames } from "./chief-of-staff/config-actions.ts";
 import { OrgActions } from "./chief-of-staff/org-actions.ts";
 import type { Config } from "./config.ts";
 import { CredentialService } from "./credentials/credential-service.ts";
@@ -510,6 +511,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     kits,
     resolver,
     profiles,
+    actions: orgActions,
+    secretNames: dbSecretNames(deps.db),
   });
   // S9: schedules (a `next_run_at` column and one in-process timer), started after boot reconciliation, stopped first.
   const clock = deps.clock ?? (() => new Date());

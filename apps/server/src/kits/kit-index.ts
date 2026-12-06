@@ -572,7 +572,9 @@ export class KitIndex {
     ).filter(([f]) => (KIT_FILES as readonly string[]).includes(f));
     const run = () => this.writeLocked(name, dir, entries, actor, stale);
     const changes = this.changes?.();
-    const done = await (changes ? changes.kitSaved(name, actor, run) : this.locks.run(name, run));
+    // `kitSaved` records the write itself (its rows name what the write granted to or revoked from the carriers).
+    if (changes) return changes.kitSaved(name, actor, run);
+    const done = await this.locks.run(name, run);
     await this.emit(actor, "kit_updated", name);
     return done;
   }

@@ -1,0 +1,147 @@
+import { type Db, schema } from "@open-factory/db";
+import {
+  type ActionVerb,
+  type Capabilities,
+  type ConfigDoc,
+  canonicalJson,
+} from "@open-factory/shared";
+import { inArray } from "drizzle-orm";
+
+/** The Config section a sensitive row's Review opens (`?<section>=`), stored as the row's `detail`. */
+export type ReviewSection = "browser" | "runtime" | "secrets" | "credential" | "permissions";
+
+/** One side of a config write: its effective doc and what its layers resolved to. */
+export type ConfigSide = { doc: ConfigDoc; capabilities?: Capabilities };
+
+/** One sensitive change of a config write (spec §6.2), by name only: a secret's key, a credential's name. */
+export type SensitiveChange =
+  | { verb: "browser_on" | "browser_off" | "unsandboxed" | "permissions_loosened" }
+  | { verb: "secret_granted" | "secret_revoked"; secret: string }
+  | { verb: "credential_assigned"; credential: string };
+
+type Rec = Record<string, unknown>;
+const rec = (v: unknown): Rec =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {};
+const items = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => canonicalJson(x)) : []);
+
+/** The secret keys a side grants (the winning env entries that name a secret), from its capabilities or its doc. */
+function secretKeys(s: ConfigSide): Set<string> {
+  if (s.capabilities)
+    return new Set(
+      s.capabilities.env.flatMap((e) => (e.value.kind === "secret" ? [e.value.key] : [])),
+    );
+  return new Set(Object.values(rec(s.doc.yaml.secrets)).filter((k) => typeof k === "string"));
+}
+
+/** The deny and ask rules a side holds (`settings.permissions` and Claude Code's auto mode lists). */
+function restrictions(d: ConfigDoc): Set<string> {
+  const s = rec(d.settings);
+  const p = rec(s.permissions);
+  const m = rec(s.autoMode);
+  return new Set([
+    ...items(p.deny).map((r) => `deny ${r}`),
+    ...items(p.ask).map((r) => `ask ${r}`),
+    ...items(m.soft_deny).map((r) => `soft_deny ${r}`),
+    ...items(m.hard_deny).map((r) => `hard_deny ${r}`),
+  ]);
+}
+
+const browserOn = (d: ConfigDoc) => rec(d.yaml.browser).enabled === true;
+const permissionMode = (d: ConfigDoc) => d.yaml.permission_mode ?? "auto";
+
+/**
+ * The sensitive changes from `before` to `after` (spec §6.2), in a fixed order: Browser, runtime, secrets granted then
+ * revoked (by key), credential, permissions. Looser permissions is one change however many rules went: a removed deny or
+ * ask rule, or the permission mode moved to bypass.
+ */
+export function sensitiveChanges(before: ConfigSide, after: ConfigSide): SensitiveChange[] {
+  const out: SensitiveChange[] = [];
+  const a = before.doc;
+  const b = after.doc;
+  if (!browserOn(a) && browserOn(b)) out.push({ verb: "browser_on" });
+  if (browserOn(a) && !browserOn(b)) out.push({ verb: "browser_off" });
+  if (a.yaml.runtime !== "local" && b.yaml.runtime === "local") out.push({ verb: "unsandboxed" });
+  const had = secretKeys(before);
+  const has = secretKeys(after);
+  for (const k of [...has].sort()) if (!had.has(k)) out.push({ verb: "secret_granted", secret: k });
+  for (const k of [...had].sort()) if (!has.has(k)) out.push({ verb: "secret_revoked", secret: k });
+  const cred = b.yaml.credential;
+  if (typeof cred === "string" && cred !== a.yaml.credential)
+    out.push({ verb: "credential_assigned", credential: cred });
+  const kept = restrictions(b);
+  if (
+    (permissionMode(a) !== "bypass" && permissionMode(b) === "bypass") ||
+    [...restrictions(a)].some((r) => !kept.has(r))
+  )
+    out.push({ verb: "permissions_loosened" });
+  return out;
+}
+
+/** The only secret changes: what a kit write can do to its carriers that is sensitive. */
+export const secretChanges = (before: ConfigSide, after: ConfigSide): SensitiveChange[] =>
+  sensitiveChanges(before, after).filter(
+    (c) => c.verb === "secret_granted" || c.verb === "secret_revoked",
+  );
+
+const SECTION: Record<SensitiveChange["verb"], ReviewSection> = {
+  browser_on: "browser",
+  browser_off: "browser",
+  unsandboxed: "runtime",
+  secret_granted: "secrets",
+  secret_revoked: "secrets",
+  credential_assigned: "credential",
+  permissions_loosened: "permissions",
+};
+
+/**
+ * A sensitive change as a row's sentence and Review section. `agent` is `@handle`; a secret is named by its display
+ * name (`names`, by key; the key itself when it has no row). Names only, never a value.
+ */
+export function sensitiveEffect(
+  c: SensitiveChange,
+  agent: string,
+  names: ReadonlyMap<string, string>,
+): { verb: ActionVerb; effect: string; detail: ReviewSection } {
+  const detail = SECTION[c.verb];
+  switch (c.verb) {
+    case "browser_on":
+      return { verb: c.verb, effect: `Turned on Browser for ${agent}`, detail };
+    case "browser_off":
+      return { verb: c.verb, effect: `Turned off Browser for ${agent}`, detail };
+    case "unsandboxed":
+      return { verb: c.verb, effect: `Unsandboxed ${agent}`, detail };
+    case "secret_granted":
+      return {
+        verb: c.verb,
+        effect: `Granted ${names.get(c.secret) ?? c.secret} to ${agent}`,
+        detail,
+      };
+    case "secret_revoked":
+      return {
+        verb: c.verb,
+        effect: `Revoked ${names.get(c.secret) ?? c.secret} from ${agent}`,
+        detail,
+      };
+    case "credential_assigned":
+      return { verb: c.verb, effect: `Gave ${agent} the ${c.credential} credential`, detail };
+    case "permissions_loosened":
+      return { verb: c.verb, effect: `Loosened permissions for ${agent}`, detail };
+  }
+}
+
+/** The secret keys these changes name. */
+export const secretsNamed = (changes: SensitiveChange[]): string[] => [
+  ...new Set(changes.flatMap((c) => ("secret" in c ? [c.secret] : []))),
+];
+
+/** Secrets' display names by key, read from the vault's rows (never a value column). */
+export const dbSecretNames =
+  (db: Db) =>
+  async (keys: string[]): Promise<Map<string, string>> => {
+    if (!keys.length) return new Map();
+    const rows = await db
+      .select({ key: schema.secrets.key, displayName: schema.secrets.displayName })
+      .from(schema.secrets)
+      .where(inArray(schema.secrets.key, keys));
+    return new Map(rows.map((r) => [r.key, r.displayName]));
+  };

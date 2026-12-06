@@ -644,9 +644,8 @@ export class ConfigService {
     const files = await this.d.store.write(row.ref, changes);
     const now = await this.effectiveOrNull(row);
     // A config that doesn't resolve (no credential anywhere) has nothing to restart into: the next start fails closed.
-    const applied = now
-      ? await this.d.configChanges.configSaved(row, actor, was, now, { deferRestart })
-      : { changes: [], restartChecked: false };
+    // It is still a write, so it goes through `configSaved`, which records every save.
+    const applied = await this.d.configChanges.configSaved(row, actor, was, now, { deferRestart });
     return { files, ...applied };
   }
 }

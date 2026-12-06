@@ -1,0 +1,317 @@
+import { randomUUID } from "node:crypto";
+import { schema } from "@open-factory/db";
+import { createFakeClaude } from "@open-factory/harness/testing";
+import type { ChatAction } from "@open-factory/shared";
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { callTool } from "../mcp/testing/mcp-client.ts";
+import { makeTestApp } from "../test/helpers.ts";
+
+/**
+ * Spec §6.2: a Chief of Staff's config write is stored from the change it makes. A sensitive change (Browser on, a
+ * local runtime, a secret granted or revoked, a credential given, looser permissions) is one row each, with its plain
+ * sentence and the Config section its Review opens; any other write is one plain `*_updated` row. No row, frame or log
+ * line ever holds a secret's value.
+ */
+type T = Awaited<ReturnType<typeof makeTestApp>>;
+let t: T;
+let url: string;
+let chiefToken: string;
+let ownerId: string;
+/** A secret value no write may ever echo. */
+const SENTINEL = `ghp_SENTINEL-${randomUUID()}`;
+const logs: string[] = [];
+const spies: { mock: { calls: unknown[][] } }[] = [];
+/** Every frame published so far, as JSON. */
+const frames = () => spies.flatMap((s) => s.mock.calls.map((c) => JSON.stringify(c)));
+
+const call = async (name: string, args: object) => {
+  const r = await callTool(url, chiefToken, name, args);
+  const text = r.content[0]?.text ?? "";
+  return { err: r.isError === true, text, json: r.isError ? undefined : JSON.parse(text) };
+};
+const actionRows = () =>
+  t.db
+    .select()
+    .from(schema.messages)
+    .where(and(eq(schema.messages.kind, "system"), eq(schema.messages.notice, "chat_action")))
+    .orderBy(schema.messages.createdAt, schema.messages.id);
+/** The actions stored while `fn` runs. */
+const added = async (fn: () => Promise<unknown>): Promise<ChatAction[]> => {
+  const before = new Set((await actionRows()).map((r) => r.id));
+  await fn();
+  return (await actionRows()).filter((r) => !before.has(r.id)).map((r) => r.action as ChatAction);
+};
+
+const BASE = { harness: "claude", runtime: "docker", credential: "work" };
+/** Writes one of the agent's files through the Chief of Staff's `write_agent_file`; the write must succeed. */
+const writeAgent = async (handle: string, file: string, content: string) => {
+  const got = await call("get_agent", { target: handle });
+  expect(got.err, got.text).toBe(false);
+  const r = await call("write_agent_file", {
+    target: handle,
+    file,
+    content,
+    base_hash: got.json.files[file]?.hash ?? null,
+  });
+  expect(r.err, r.text).toBe(false);
+};
+const writeYaml = (handle: string, yaml: object) =>
+  writeAgent(handle, "agent.yaml", JSON.stringify({ ...BASE, ...yaml }));
+const seed = async (handle: string, yaml: object = {}) => {
+  await t.seedAgent({ handle, reportsTo: ownerId, yaml: { ...BASE, ...yaml } });
+  return t.refOf(handle);
+};
+const seal = async (key: string, displayName: string, value: string) => {
+  const id = randomUUID();
+  await t.db
+    .insert(schema.secrets)
+    .values({ id, key, displayName, valueEnc: t.app.vault.seal(value, `secrets:${id}`) });
+};
+const credential = async (name: string) => {
+  const id = randomUUID();
+  await t.db.insert(schema.credentials).values({
+    id,
+    name,
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: t.app.vault.seal(`sk-ant-oat01-${name}`, `credentials:${id}`),
+  });
+};
+
+beforeAll(async () => {
+  t = await makeTestApp({
+    env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
+    logStream: { write: (s: string) => void logs.push(s) },
+    logLevel: "debug",
+  });
+  url = `http://127.0.0.1:${t.app.agentListener.port}`;
+  for (const m of ["publish", "publishAll", "publishToUser"] as const)
+    spies.push(vi.spyOn(t.app.bus, m));
+  ownerId = (await t.signUpUser({ handle: "or", name: "Or Levi" })).user.id;
+  await credential("work");
+  await credential("work-claude");
+  await seal("gh-token", "GitHub token", SENTINEL);
+  const chief = await t.seedAgent({ handle: "or-chief-of-staff", reportsTo: ownerId });
+  await t.db
+    .update(schema.agents)
+    .set({ chiefOfStaff: true })
+    .where(eq(schema.agents.id, chief.id));
+  chiefToken = t.app.agentTokens.mint(chief.id).token;
+});
+afterAll(async () => t.close());
+
+const GRANT = { secrets: { GH_TOKEN: "gh-token" } };
+const DENY = JSON.stringify({ permissions: { deny: ["Bash(rm:*)"] } });
+
+test.each([
+  {
+    change: "Browser turned on",
+    handle: "b-on",
+    seed: {},
+    write: (h: string) => writeYaml(h, { browser: { enabled: true } }),
+    verb: "browser_on",
+    effect: "Turned on Browser for @b-on",
+    detail: "browser",
+  },
+  {
+    change: "the runtime moved to local",
+    handle: "unboxed",
+    seed: {},
+    write: (h: string) => writeYaml(h, { runtime: "local" }),
+    verb: "unsandboxed",
+    effect: "Unsandboxed @unboxed",
+    detail: "runtime",
+  },
+  {
+    change: "a secret granted",
+    handle: "granted",
+    seed: {},
+    write: (h: string) => writeYaml(h, GRANT),
+    verb: "secret_granted",
+    effect: "Granted GitHub token to @granted",
+    detail: "secrets",
+  },
+  {
+    change: "a secret revoked",
+    handle: "revoked",
+    seed: GRANT,
+    write: (h: string) => writeYaml(h, {}),
+    verb: "secret_revoked",
+    effect: "Revoked GitHub token from @revoked",
+    detail: "secrets",
+  },
+  {
+    change: "a credential given",
+    handle: "recred",
+    seed: {},
+    write: (h: string) => writeYaml(h, { credential: "work-claude" }),
+    verb: "credential_assigned",
+    effect: "Gave @recred the work-claude credential",
+    detail: "credential",
+  },
+  {
+    change: "a looser permission mode",
+    handle: "bypass",
+    seed: {},
+    write: (h: string) => writeYaml(h, { permission_mode: "bypass" }),
+    verb: "permissions_loosened",
+    effect: "Loosened permissions for @bypass",
+    detail: "permissions",
+  },
+])(
+  "a Chief of Staff's write with $change stores $verb with its effect and Review target",
+  async (c) => {
+    const ref = await seed(c.handle, c.seed);
+    const rows = await added(() => c.write(c.handle));
+    expect(rows).toEqual([
+      expect.objectContaining({
+        verb: c.verb,
+        subjectKind: "agent",
+        subject: ref,
+        effect: c.effect,
+        detail: c.detail,
+        failed: false,
+      }),
+    ]);
+  },
+);
+
+test("a removed deny rule stores permissions_loosened", async () => {
+  const ref = await seed("undeny");
+  await writeAgent("undeny", "settings.json", DENY);
+  const rows = await added(() => writeAgent("undeny", "settings.json", "{}"));
+  expect(rows).toEqual([
+    expect.objectContaining({
+      verb: "permissions_loosened",
+      subject: ref,
+      effect: "Loosened permissions for @undeny",
+      detail: "permissions",
+    }),
+  ]);
+});
+
+test("a write that only changes the model stores agent_updated with no effect", async () => {
+  const ref = await seed("modeled");
+  const rows = await added(() => writeYaml("modeled", { model: "opus" }));
+  expect(rows).toEqual([
+    expect.objectContaining({
+      verb: "agent_updated",
+      subjectKind: "agent",
+      subject: ref,
+      effect: null,
+      detail: null,
+    }),
+  ]);
+});
+
+test("a write with two sensitive changes stores one row for each and no agent_updated", async () => {
+  await seed("double");
+  const rows = await added(() => writeYaml("double", { ...GRANT, browser: { enabled: true } }));
+  expect(rows.map((r) => [r.verb, r.effect]).sort()).toEqual([
+    ["browser_on", "Turned on Browser for @double"],
+    ["secret_granted", "Granted GitHub token to @double"],
+  ]);
+});
+
+test.each([
+  {
+    kind: "agent",
+    verb: "agent_updated",
+    write: async () => {
+      await seed("once-agent");
+      return () => writeYaml("once-agent", { model: "haiku" });
+    },
+  },
+  {
+    kind: "profile",
+    verb: "profile_updated",
+    write: async () => {
+      const c = await call("create_profile", { name: "once", description: "d", harness: "claude" });
+      expect(c.err, c.text).toBe(false);
+      return async () => {
+        const base = (await call("get_profile", { name: "once" })).json.files["AGENTS.md"].hash;
+        const r = await call("write_profile_file", {
+          name: "once",
+          file: "AGENTS.md",
+          content: "# Once\n",
+          base_hash: base,
+        });
+        expect(r.err, r.text).toBe(false);
+      };
+    },
+  },
+  {
+    kind: "kit",
+    verb: "kit_updated",
+    write: async () => {
+      const c = await call("create_kit", { name: "once" });
+      expect(c.err, c.text).toBe(false);
+      // A carrier, so the write goes through the carriers' fan-out too.
+      await seed("once-carrier", { kits: ["once"] });
+      return async () => {
+        const base = (await call("get_kit", { name: "once" })).json.files["mcp.json"]?.hash ?? null;
+        const r = await call("write_kit_file", {
+          name: "once",
+          file: "mcp.json",
+          content: '{ "mcpServers": {} }\n',
+          base_hash: base,
+        });
+        expect(r.err, r.text).toBe(false);
+      };
+    },
+  },
+])("a plain $kind write stores exactly one $verb row", async ({ verb, write }) => {
+  const run = await write();
+  const rows = await added(run);
+  expect(rows.map((r) => [r.verb, r.effect])).toEqual([[verb, null]]);
+});
+
+test("a kit write that grants a secret to its carriers stores kit_updated with the grant effect", async () => {
+  expect((await call("create_kit", { name: "gh" })).err).toBe(false);
+  await seed("carrier-a", { kits: ["gh"] });
+  await seed("carrier-b", { kits: ["gh"] });
+  const base = (await call("get_kit", { name: "gh" })).json.files["kit.yaml"]?.hash ?? null;
+  const rows = await added(async () => {
+    const r = await call("write_kit_file", {
+      name: "gh",
+      file: "kit.yaml",
+      content: "display_name: gh\ndescription: GitHub\nsecrets:\n  GH_TOKEN: gh-token\n",
+      base_hash: base,
+    });
+    expect(r.err, r.text).toBe(false);
+  });
+  expect(rows.map((r) => [r.verb, r.subjectKind, r.subject, r.effect, r.detail]).sort()).toEqual([
+    ["kit_updated", "kit", "gh", "Granted GitHub token to @carrier-a", "secrets"],
+    ["kit_updated", "kit", "gh", "Granted GitHub token to @carrier-b", "secrets"],
+  ]);
+});
+
+test("a secret's value is in no message row, frame or log line after a grant, by agent or kit", async () => {
+  await seed("leak-agent");
+  expect((await call("create_kit", { name: "leak" })).err).toBe(false);
+  await seed("leak-carrier", { kits: ["leak"] });
+  const rows = await added(async () => {
+    await writeYaml("leak-agent", GRANT);
+    const base = (await call("get_kit", { name: "leak" })).json.files["kit.yaml"]?.hash ?? null;
+    const r = await call("write_kit_file", {
+      name: "leak",
+      file: "kit.yaml",
+      content: "display_name: leak\ndescription: l\nsecrets:\n  LEAK_TOKEN: gh-token\n",
+      base_hash: base,
+    });
+    expect(r.err, r.text).toBe(false);
+  });
+  // Not vacuous: both grants were recorded.
+  expect(rows.map((r) => r.effect).sort()).toEqual([
+    "Granted GitHub token to @leak-agent",
+    "Granted GitHub token to @leak-carrier",
+  ]);
+  const all = await t.db.select().from(schema.messages);
+  expect(all.length).toBeGreaterThan(0);
+  for (const m of all) expect(JSON.stringify(m)).not.toContain(SENTINEL);
+  expect(frames().length).toBeGreaterThan(0);
+  for (const f of frames()) expect(f).not.toContain(SENTINEL);
+  expect(logs.length).toBeGreaterThan(0);
+  for (const l of logs) expect(l).not.toContain(SENTINEL);
+});

@@ -13,6 +13,14 @@ import {
   type Library,
 } from "@open-factory/shared";
 import { and, asc, eq, isNull } from "drizzle-orm";
+import {
+  type SensitiveChange,
+  secretChanges,
+  secretsNamed,
+  sensitiveChanges,
+  sensitiveEffect,
+} from "../chief-of-staff/config-actions.ts";
+import { errorClass, type OrgAction, type OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { DEFAULT_KIT, type KitIndex } from "../kits/kit-index.ts";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
@@ -153,13 +161,19 @@ export class ConfigChanges {
       resolver: Pick<ConfigResolver, "libraryOf">;
       /** A library change rescans the profiles, so their stored issues don't go stale (spec §8.2). */
       profiles: { scan(): Promise<unknown> };
+      /** Records each config and kit write (spec §6.2): the one owner of agent_updated and kit_updated for them. */
+      actions?: OrgActionsPort;
+      /** Secrets' display names by key, for a grant's or a revoke's sentence (`dbSecretNames`). */
+      secretNames?: (keys: string[]) => Promise<ReadonlyMap<string, string>>;
     },
   ) {}
 
   /**
    * An agent's config was saved through the factory (the caller wrote the files): `before` and `after` are its effective
-   * configs (`before` null when the old files didn't resolve: there is no event or notice, only the restart check).
+   * configs (`before` null when the old files didn't resolve: there is no event or notice, only the restart check;
+   * `after` null when the new ones don't: nothing to restart into, the write is only recorded).
    * Returns once the event is written or queued; the notice and the restart are scheduled, never awaited.
+   * Every save is recorded here and only here (spec §6.2): one row per sensitive change, else one `agent_updated`.
    * `restartChecked` says a process was running, so a restart check was scheduled: it restarts only when its `started`
    * differs, decided later in the runtime's job. An archived agent gets the event alone: its next start reads
    * everything fresh.
@@ -168,19 +182,58 @@ export class ConfigChanges {
     agent: AgentRecord,
     actor: Actor,
     before: Effective | null,
-    after: Effective,
+    after: Effective | null,
     /** The caller asks for the agent's restart itself (`checkRestart`, or its own request): none is scheduled here. */
     opts: { deferRestart?: boolean } = {},
   ): Promise<{ changes: string[]; restartChecked: boolean }> {
-    const { changes, restartChecked } = await this.apply(
-      agent,
-      actorMention(actor),
-      before,
-      after,
-      actor,
-      opts.deferRestart,
-    );
+    const { changes, restartChecked } = after
+      ? await this.apply(agent, actorMention(actor), before, after, actor, opts.deferRestart)
+      : { changes: [], restartChecked: false };
+    const sensitive = before && after ? sensitiveChanges(before, after) : [];
+    await this.record(actor, { verb: "agent_updated", subjectKind: "agent", subject: agent.ref }, [
+      { agent, changes: sensitive },
+    ]);
     return { changes, restartChecked };
+  }
+
+  /**
+   * Records one write (spec §6.2): a row for each sensitive change, each with `plain`'s subject, its sentence and its
+   * Review section (a kit write keeps the `kit_updated` verb, a config write takes the change's verb), or `plain`
+   * alone when there is none. Only an agent actor's write can record, and a secret's display name is read only for a
+   * Chief of Staff's. Never throws: the write stands.
+   */
+  private async record(
+    actor: Actor,
+    plain: OrgAction,
+    per: { agent: AgentRecord; changes: SensitiveChange[] }[],
+  ): Promise<void> {
+    const { actions } = this.d;
+    if (!actions || actor.kind !== "agent") return;
+    let rows: OrgAction[] = [];
+    try {
+      const keys = secretsNamed(per.flatMap((p) => p.changes));
+      const names =
+        keys.length && actor.chiefOfStaff && this.d.secretNames
+          ? await this.d.secretNames(keys)
+          : new Map<string, string>();
+      rows = per.flatMap(({ agent, changes }) =>
+        changes.map((c) => {
+          const e = sensitiveEffect(c, `@${agent.handle}`, names);
+          return {
+            ...plain,
+            ...(plain.verb === "kit_updated" ? {} : { verb: e.verb }),
+            effect: e.effect,
+            detail: e.detail,
+          };
+        }),
+      );
+    } catch (err) {
+      this.d.log.error(
+        { ...errorClass(err), verb: plain.verb },
+        "describing a config write failed",
+      );
+    }
+    for (const row of rows.length ? rows : [plain]) await actions.emit(actor, row);
   }
 
   /**
@@ -288,6 +341,15 @@ export class ConfigChanges {
       return { result, sides };
     });
     const by = actorMention(actor);
+    // The write is recorded here (KitIndex records only a write made without this fan-out): a secret granted to or
+    // revoked from a carrier is a row each, else one `kit_updated`.
+    await this.record(
+      actor,
+      { verb: "kit_updated", subjectKind: "kit", subject: kit },
+      sides.flatMap(({ agent, before, after }) =>
+        before && after ? [{ agent, changes: secretChanges(before, after) }] : [],
+      ),
+    );
     for (const { agent, before, after } of sides) {
       try {
         if (!after) await this.checkRestart(agent, actor);

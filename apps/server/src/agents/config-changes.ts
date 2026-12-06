@@ -55,6 +55,12 @@ function inheritedPart(s: Compared, withCredential = true): ConfigDoc {
   };
 }
 
+/**
+ * What a create is judged against (spec §6.2): no config at all, so the new agent's Browser, local runtime, granted
+ * secrets and anything its harness's policy calls looser than its default are each a sensitive effect.
+ */
+const CREATED_FROM: ConfigSide = { doc: { yaml: {}, settings: {}, mcp: { mcpServers: {} } } };
+
 /** What a kit's files grant a carrier, as a doc-only side: its `secrets:` (none when it can't be read). */
 const kitSide = (doc: KitDoc | undefined): ConfigSide => ({
   doc: { yaml: { secrets: doc?.yaml.secrets ?? {} }, settings: {}, mcp: { mcpServers: {} } },
@@ -216,6 +222,64 @@ export class ConfigChanges {
   }
 
   /**
+   * A create, recorded (spec §6.2): "Created agent", then one row per sensitive effect of the new agent's resolved
+   * config (its profile's copy, its own fields and its kits), judged against nothing (`CREATED_FROM`). The credential is
+   * left out: every persistent agent needs one. Only a Chief of Staff's create is resolved, as only its rows store
+   * sensitive effects. Never throws: the create stands, and a config that can't be resolved records "Created agent" alone.
+   */
+  async agentCreated(
+    actor: Actor,
+    agent: Pick<AgentRecord, "id" | "ref" | "handle">,
+  ): Promise<void> {
+    const { actions } = this.d;
+    if (!actions || actor.kind !== "agent") return;
+    const plain: OrgAction = { verb: "agent_created", subjectKind: "agent", subject: agent.ref };
+    let rows: OrgAction[] = [];
+    if (actor.chiefOfStaff)
+      try {
+        const now = await this.d.agents.currentEffective(agent.id);
+        const changes = now
+          ? sensitiveChanges(CREATED_FROM, now).filter((c) => c.verb !== "credential_assigned")
+          : [];
+        rows = this.agentRows(plain, agent.handle, changes, await this.namesOf(changes));
+      } catch (err) {
+        this.d.log.error({ ...errorClass(err), verb: plain.verb }, "describing a create failed");
+      }
+    for (const row of [plain, ...rows]) await actions.emit(actor, row);
+  }
+
+  /**
+   * Secrets' display names for these changes' sentences (a Chief of Staff's write only reads them): a name that can't
+   * be read is named by its key, so the sensitive row is still stored.
+   */
+  private async namesOf(changes: SensitiveChange[]): Promise<ReadonlyMap<string, string>> {
+    const keys = secretsNamed(changes);
+    if (!keys.length || !this.d.secretNames) return new Map();
+    return this.d.secretNames(keys).catch((err: unknown) => {
+      this.d.log.error({ ...errorClass(err) }, "reading secrets' names failed");
+      return new Map<string, string>();
+    });
+  }
+
+  /** An agent's sensitive changes as rows: each takes the change's verb, sentence and Review section, and names it. */
+  private agentRows(
+    plain: OrgAction,
+    handle: string,
+    changes: SensitiveChange[],
+    names: ReadonlyMap<string, string>,
+  ): OrgAction[] {
+    return changes.map((c) => {
+      const e = sensitiveEffect(c, `@${handle}`, names);
+      return {
+        ...plain,
+        verb: e.verb,
+        effect: e.effect,
+        ...(e.detail ? { detail: e.detail } : {}),
+      };
+    });
+  }
+
+  /**
    * Records one write (spec §6.2): a row for each sensitive change, with `plain`'s subject, its sentence and its Review
    * section, or `plain` alone when there is none. A config write's row takes the change's verb and names its agent. A
    * kit write's keeps `kit_updated` and is one row per change, not per carrier (`kitRows`). Only an agent actor's write
@@ -230,27 +294,13 @@ export class ConfigChanges {
     if (!actions || actor.kind !== "agent") return;
     let rows: OrgAction[] = [];
     try {
-      const keys = secretsNamed(per.flatMap((p) => p.changes));
-      let names: ReadonlyMap<string, string> = new Map();
-      // A name that can't be read is named by its key: the sensitive row is still stored, never the plain one.
-      if (keys.length && actor.chiefOfStaff && this.d.secretNames)
-        names = await this.d.secretNames(keys).catch((err: unknown) => {
-          this.d.log.error({ ...errorClass(err) }, "reading secrets' names failed");
-          return new Map<string, string>();
-        });
+      const all = per.flatMap((p) => p.changes);
+      const names = actor.chiefOfStaff ? await this.namesOf(all) : new Map<string, string>();
       rows =
         plain.verb === "kit_updated"
           ? await this.kitRows(actor, plain, per, names)
           : per.flatMap(({ agent, changes }) =>
-              changes.map((c) => {
-                const e = sensitiveEffect(c, `@${agent.handle}`, names);
-                return {
-                  ...plain,
-                  verb: e.verb,
-                  effect: e.effect,
-                  ...(e.detail ? { detail: e.detail } : {}),
-                };
-              }),
+              this.agentRows(plain, agent.handle, changes, names),
             );
     } catch (err) {
       this.d.log.error(

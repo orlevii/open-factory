@@ -56,6 +56,7 @@ import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { SeedCheck, Workspace } from "../workspace/workspace.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
+import type { ConfigChanges } from "./config-changes.ts";
 import { configRefs } from "./config-service.ts";
 import type { AgentConfigStore } from "./config-store.ts";
 import { localRefusalFor, validateConfigWrite } from "./config-validate.ts";
@@ -246,6 +247,11 @@ export class AgentService {
       bus: Pick<EventBus, "publishAll">;
       /** Records an org write once it has committed (spec §6.2): the `org_action` frame and a Chief of Staff's row. */
       actions?: OrgActionsPort;
+      /**
+       * Records a create in place of `actions` (spec §6.2): "Created agent", then the new agent's sensitive effects from
+       * its resolved config (`ConfigChanges.agentCreated`).
+       */
+      created?: Pick<ConfigChanges, "agentCreated">;
       /** Tells the browsers a principal was created or changed; called after the change committed. */
       publishPrincipal: PublishPrincipal;
       /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live. */
@@ -1023,7 +1029,8 @@ export class AgentService {
     const ref = made.ref;
     if (!ref) throw new Error("create finished without a principal");
     await this.d.publishPrincipal(id);
-    await this.orgAction(actor, "agent_created", ref);
+    if (this.d.created) await this.d.created.agentCreated(actor, { id, ref, handle: b.handle });
+    else await this.orgAction(actor, "agent_created", ref);
     return this.summary(ref, viewer);
   }
 

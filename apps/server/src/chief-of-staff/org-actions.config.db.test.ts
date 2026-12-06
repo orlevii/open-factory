@@ -481,3 +481,140 @@ test("one write's six sensitive rows are stored in emission order, even within o
   );
   expect(new Set(rows.map((r) => r.subject))).toEqual(new Set([ref]));
 });
+
+/** A profile whose profile.yaml is the scaffold's plus `extra` (YAML lines), made and written by the Chief of Staff. */
+const profileWith = async (name: string, extra: string) => {
+  const c = await call("create_profile", { name, description: "d", harness: "claude" });
+  expect(c.err, c.text).toBe(false);
+  const file = (await call("get_profile", { name })).json.files["profile.yaml"];
+  const r = await call("write_profile_file", {
+    name,
+    file: "profile.yaml",
+    content: `${file.content.trimEnd()}\n${extra}\n`,
+    base_hash: file.hash,
+  });
+  expect(r.err, r.text).toBe(false);
+};
+const createAgent = async (args: object) => {
+  const r = await call("create_agent", { harness: "claude", credential: "work", ...args });
+  expect(r.err, r.text).toBe(false);
+};
+
+// Spec §6.2: a create's sensitive effects come from the new agent's resolved config (profile and kits included), after
+// "Created agent", each with its Review section; the credential every persistent agent needs is left out.
+test.each([
+  {
+    property: "Browser on, from its profile",
+    handle: "made-browser",
+    setup: () => profileWith("browsing", "browser:\n  enabled: true"),
+    args: { profile: "browsing" },
+    verb: "browser_on",
+    effect: "Turned on Browser for @made-browser",
+    detail: "browser",
+  },
+  {
+    property: "the local runtime",
+    handle: "made-local",
+    setup: async () => {},
+    args: { runtime: "local" },
+    verb: "unsandboxed",
+    effect: "Unsandboxed @made-local",
+    detail: "runtime",
+  },
+  {
+    property: "a kit that carries a secret",
+    handle: "made-kitted",
+    setup: async () => {
+      expect((await call("create_kit", { name: "made-gh" })).err).toBe(false);
+      const base =
+        (await call("get_kit", { name: "made-gh" })).json.files["kit.yaml"]?.hash ?? null;
+      const w = await call("write_kit_file", {
+        name: "made-gh",
+        file: "kit.yaml",
+        content: "display_name: made-gh\ndescription: k\nsecrets:\n  MADE_TOKEN: gh-token\n",
+        base_hash: base,
+      });
+      expect(w.err, w.text).toBe(false);
+    },
+    args: { kits: ["made-gh"] },
+    verb: "secret_granted",
+    effect: "Granted GitHub token to @made-kitted",
+    detail: "secrets",
+  },
+  {
+    property: "a bypass permission mode, from its profile",
+    handle: "made-bypass",
+    setup: () => profileWith("bypassing", "permission_mode: bypass"),
+    args: { profile: "bypassing" },
+    verb: "permissions_loosened",
+    effect: "Loosened permissions for @made-bypass",
+    detail: "permissions",
+  },
+])(
+  "a Chief of Staff's create with $property stores Created agent, then $verb with its Review target",
+  async (c) => {
+    await c.setup();
+    const rows = await added(() => createAgent({ handle: c.handle, ...c.args }));
+    const ref = await t.refOf(c.handle);
+    expect(rows).toEqual([
+      expect.objectContaining({ verb: "agent_created", subject: ref, effect: null, failed: false }),
+      expect.objectContaining({
+        verb: c.verb,
+        subjectKind: "agent",
+        subject: ref,
+        effect: c.effect,
+        detail: c.detail,
+        failed: false,
+      }),
+    ]);
+  },
+);
+
+test("a create with no sensitive property stores only Created agent, never its credential", async () => {
+  const rows = await added(() => createAgent({ handle: "made-plain" }));
+  expect(rows).toEqual([
+    expect.objectContaining({
+      verb: "agent_created",
+      subject: await t.refOf("made-plain"),
+      effect: null,
+      detail: null,
+      failed: false,
+    }),
+  ]);
+});
+
+test("a refused create stores only its failed row, whatever its profile would have turned on", async () => {
+  await profileWith("refused-browsing", "browser:\n  enabled: true");
+  const rows = await added(async () => {
+    // The handle is the Chief of Staff's own.
+    const r = await call("create_agent", {
+      harness: "claude",
+      credential: "work",
+      handle: "or-chief-of-staff",
+      profile: "refused-browsing",
+    });
+    expect(r.err).toBe(true);
+  });
+  expect(rows).toEqual([
+    expect.objectContaining({ verb: "agent_created", subject: "or-chief-of-staff", failed: true }),
+  ]);
+});
+
+test("a create's grant never stores the secret's value", async () => {
+  expect((await call("create_kit", { name: "made-leak" })).err).toBe(false);
+  const base = (await call("get_kit", { name: "made-leak" })).json.files["kit.yaml"]?.hash ?? null;
+  const w = await call("write_kit_file", {
+    name: "made-leak",
+    file: "kit.yaml",
+    content: "display_name: made-leak\ndescription: l\nsecrets:\n  LEAK_TOKEN: gh-token\n",
+    base_hash: base,
+  });
+  expect(w.err, w.text).toBe(false);
+  const rows = await added(() => createAgent({ handle: "made-leaky", kits: ["made-leak"] }));
+  // Not vacuous: the grant was recorded.
+  expect(rows.map((r) => r.effect)).toContain("Granted GitHub token to @made-leaky");
+  const all = await t.db.select().from(schema.messages);
+  for (const m of all) expect(JSON.stringify(m)).not.toContain(SENTINEL);
+  for (const f of frames()) expect(f).not.toContain(SENTINEL);
+  for (const l of logs) expect(l).not.toContain(SENTINEL);
+});

@@ -568,6 +568,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     router,
     bus,
     actions: orgActions,
+    created: configChanges,
     localRuntimeAllowed: () => config.allowLocalRuntime,
     harnesses,
     policy,

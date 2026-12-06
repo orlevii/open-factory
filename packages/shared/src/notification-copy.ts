@@ -116,6 +116,18 @@ const senderTitle = (from: InboxItem["from"], o: CopyText): string => {
     : capTitle(`@${senderHandle(from)}`, "handle");
 };
 
+/** An item's `about` as a title names it: `@handle`, or a hidden Chief of Staff's owner label (never its handle). */
+const aboutTitle = (about: InboxItem["about"]): string =>
+  about === undefined
+    ? "An agent"
+    : typeof about === "string"
+      ? capTitle(`@${about}`, "handle")
+      : capTitle(about.private.ownerLabel, "name");
+
+/** What identifies the agent an item is about, for burst keys: its handle, or the redacted ref. */
+const aboutKey = (about: NonNullable<InboxItem["about"]>): string =>
+  typeof about === "string" ? about : about.ref;
+
 type Kind = "loop" | "handoff" | "error" | "credential" | "task";
 type Group = { kind: Kind; items: InboxItem[] };
 
@@ -124,7 +136,8 @@ function groupOf(i: InboxItem): { id: string; kind: Kind } | undefined {
   if (i.notice === "loop_held" && i.loopHold) return { id: `loop:${i.loopHold.id}`, kind: "loop" };
   if (i.notice === "handoff_requested" && i.handoff && i.about)
     return { id: `handoff:${i.handoff.id}`, kind: "handoff" };
-  if (i.notice === "agent_errored" && i.about) return { id: `error:${i.about}`, kind: "error" };
+  if (i.notice === "agent_errored" && i.about)
+    return { id: `error:${aboutKey(i.about)}`, kind: "error" };
   if (i.kind === "credential" && i.credential)
     return { id: `credential:${i.credential.name}`, kind: "credential" };
   if (i.kind === "mention" && i.task) return { id: `task:${i.task.key}`, kind: "task" };
@@ -170,7 +183,7 @@ function itemBurst(
       return {
         key,
         tag: key,
-        title: `${capTitle(`@${oldest.about}`, "handle")} needs you at its browser`,
+        title: `${aboutTitle(oldest.about)} needs you at its browser`,
         body: reason ? `“${isolate(reason)}”` : "Open its Browser view to take over",
         newestId: newest.id,
         itemIds,
@@ -184,7 +197,7 @@ function itemBurst(
       return {
         key,
         tag,
-        title: capTitle(`@${oldest.about}`, "handle"),
+        title: aboutTitle(oldest.about),
         body: "Hit an error",
         newestId: newest.id,
         itemIds,

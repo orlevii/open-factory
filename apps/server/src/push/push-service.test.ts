@@ -920,4 +920,27 @@ describe("vis §7: a push about a Chief of Staff", () => {
       expect(json).not.toContain("unknown");
     }
   });
+
+  test("another human's push for its agent_errored reads the owner label, never an object", async () => {
+    const zed = await signUp(h.app, { handle: "zed", name: "Zed Owner" });
+    const chief = await h.seedAgent({ handle: "zed-chief-of-staff", reportsTo: zed.user.id });
+    await h.sql`update agents set chief_of_staff = true, display_name = 'Private Aide' where id = ${chief.id}`;
+    await subscribe(or.id, EP);
+    await h.app.inbox.createHumanMessage({
+      kind: "system",
+      notice: "agent_errored",
+      subjectAgentId: chief.id,
+      fromAgentId: null,
+      to: "all",
+      body: "it broke",
+      urgent: false,
+    });
+    h.app.bus.publishToUser(or.id, { type: "inbox_changed" });
+    await h.app.push.idle();
+    const json = JSON.stringify(sender.sent.map((s) => s.payload));
+    expect(sender.sent.at(-1)?.payload?.title).toBe("Zed's Chief of Staff");
+    expect(json).not.toContain("[object Object]");
+    expect(json).not.toContain("zed-chief-of-staff");
+    expect(json).not.toContain("Private Aide");
+  });
 });

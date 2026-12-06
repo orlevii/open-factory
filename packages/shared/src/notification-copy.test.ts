@@ -595,3 +595,31 @@ describe("viewShows", () => {
     expect(viewShows(window, burst)).toBe(expected);
   });
 });
+
+describe("a hidden Chief of Staff's about", () => {
+  const hidden = (ref: string, ownerLabel: string, over: Partial<ItemFixture> = {}) =>
+    item({
+      kind: "notice",
+      notice: "agent_errored",
+      about: { ref, private: { ownerLabel } },
+      from: { kind: "factory" },
+      ...over,
+    });
+
+  test("the error title reads the owner label, with no handle or ref", () => {
+    const [b] = burstsOf({ chats: [], items: [hidden("refzed00", "Zed's Chief of Staff")] });
+    expect(b?.title).toBe("Zed's Chief of Staff");
+    expect(`${b?.title} ${b?.body}`).not.toMatch(/refzed00|\[object Object\]/);
+  });
+
+  test("two different hidden Chiefs are two bursts, keyed by ref", () => {
+    const bursts = burstsOf({
+      chats: [],
+      items: [
+        hidden("refzed00", "Zed's Chief of Staff"),
+        hidden("refamy00", "Amy's Chief of Staff"),
+      ],
+    });
+    expect(bursts.map((b) => b.key).sort()).toEqual(["error:refamy00", "error:refzed00"]);
+  });
+});

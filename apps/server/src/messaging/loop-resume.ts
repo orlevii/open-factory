@@ -1,13 +1,14 @@
 import { schema } from "@open-factory/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { EventStore, PendingRow } from "../agents/event-store.ts";
 import { ApiError } from "../errors.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
+import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
 import type { Tx } from "../principals/principal-store.ts";
 import type { LoopGuard } from "./loop-guard.ts";
 import type { Router } from "./router.ts";
 
-const { agents, loopHolds, messages, principals } = schema;
+const { loopHolds, messages, principals } = schema;
 
 /** Spec §6.6: a human resumes a held pair. */
 export class LoopResume {
@@ -26,11 +27,11 @@ export class LoopResume {
     hold: { agentA: string; agentB: string },
     userId: string,
   ): Promise<boolean> {
-    const pair = await tx
-      .select({ chief: agents.chiefOfStaff, owner: agents.reportsTo })
-      .from(agents)
-      .where(inArray(agents.id, [hold.agentA, hold.agentB]));
-    return pair.every((p) => !p.chief || p.owner === userId);
+    const hidden = await hiddenOwnerLabels(tx, { kind: "human", userId }, [
+      hold.agentA,
+      hold.agentB,
+    ]);
+    return hidden.size === 0;
   }
 
   /** Opens the hold's window again and sends its held rows on; resolves with how many. */

@@ -1,24 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { type Db, onCommit, schema } from "@open-factory/db";
 import { HANDOFF_TTL_MS, type InboxItem, plainPreview, taskKey } from "@open-factory/shared";
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  inArray,
-  isNull,
-  ne,
-  not,
-  or,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { InvalidCursorError } from "../agents/errors.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import { type EventStore, type Exec, isCursorInstant } from "../agents/event-store.ts";
+import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
 import { redactedByRefs } from "../principals/principal-store.ts";
 
 const {
@@ -424,7 +412,6 @@ export class InboxStore {
     const out = new Map<string, HandoffInfo>();
     if (!ids.length) return out;
     const rb = alias(principals, "hb");
-    const ra = alias(agents, "ha");
     const rows = await this.d.db
       .select({
         id: handoffRequests.id,
@@ -435,13 +422,17 @@ export class InboxStore {
         resolution: handoffRequests.resolution,
         byRef: rb.ref,
         byHandle: rb.handle,
-        // A Chief of Staff of someone else resolved it (a later request of its own replaced this one): unnamed.
-        byHidden: sql<boolean>`coalesce(${ra.chiefOfStaff} and ${ra.reportsTo} is distinct from ${userId}, false)`,
+        byId: handoffRequests.resolvedBy,
       })
       .from(handoffRequests)
       .leftJoin(rb, eq(rb.id, handoffRequests.resolvedBy))
-      .leftJoin(ra, eq(ra.id, handoffRequests.resolvedBy))
       .where(inArray(handoffRequests.id, ids));
+    // A Chief of Staff of someone else resolved it (a later request of its own replaced this one): unnamed.
+    const hiddenBy = await hiddenOwnerLabels(
+      this.d.db,
+      { kind: "human", userId },
+      rows.flatMap((r) => (r.byId ? [r.byId] : [])),
+    );
     for (const r of rows)
       out.set(r.id, {
         id: r.id,
@@ -455,7 +446,7 @@ export class InboxStore {
               : r.resolution === "expired"
                 ? "expired"
                 : "ended",
-        ...(r.resolvedAt && r.byRef && r.byHandle && !r.byHidden
+        ...(r.resolvedAt && r.byRef && r.byHandle && !(r.byId && hiddenBy.has(r.byId))
           ? { resolvedBy: { ref: r.byRef, handle: r.byHandle } }
           : {}),
         at: (r.resolvedAt ?? r.createdAt).toISOString(),
@@ -489,6 +480,8 @@ export class InboxStore {
     const rows = await this.d.db
       .select({
         id: loopHolds.id,
+        aId: aa.id,
+        bId: ab.id,
         aRef: pa.ref,
         aHandle: pa.handle,
         aEnded: sql<
@@ -511,15 +504,15 @@ export class InboxStore {
       .innerJoin(pa, eq(pa.id, aa.id))
       .innerJoin(pb, eq(pb.id, ab.id))
       .leftJoin(rb, eq(rb.id, loopHolds.resumedBy))
-      .where(
-        and(
-          inArray(loopHolds.id, ids),
-          // Vis row 20: a hold with a Chief of Staff is its owner's; for anyone else the hold is not there.
-          or(not(aa.chiefOfStaff), eq(aa.reportsTo, userId)),
-          or(not(ab.chiefOfStaff), eq(ab.reportsTo, userId)),
-        ),
-      );
-    for (const r of rows)
+      .where(and(inArray(loopHolds.id, ids)));
+    // Vis row 20: a hold with a Chief of Staff is its owner's; for anyone else the hold is not there.
+    const hiddenAgents = await hiddenOwnerLabels(
+      this.d.db,
+      { kind: "human", userId },
+      rows.flatMap((r) => [r.aId, r.bId]),
+    );
+    for (const r of rows) {
+      if (hiddenAgents.has(r.aId) || hiddenAgents.has(r.bId)) continue;
       out.set(r.id, {
         id: r.id,
         agents: [
@@ -542,6 +535,7 @@ export class InboxStore {
             ? { ref: r.resumedByRef, handle: r.resumedByHandle }
             : null,
       });
+    }
     return out;
   }
 

@@ -186,7 +186,7 @@ export class SecretService {
     key: string,
     displayName: string,
     viewer: Viewer,
-    actor?: Actor,
+    actor: Actor,
   ): Promise<SecretSummary> {
     const [row] = await this.d.db
       .update(schema.secrets)
@@ -194,12 +194,11 @@ export class SecretService {
       .where(eq(schema.secrets.key, key))
       .returning();
     if (!row) throw notFound();
-    if (actor)
-      await this.d.actions?.emit(actor, {
-        verb: "secret_renamed",
-        subjectKind: "secret",
-        subject: row.displayName,
-      });
+    await this.d.actions?.emit(actor, {
+      verb: "secret_renamed",
+      subjectKind: "secret",
+      subject: row.displayName,
+    });
     return this.summary(row, viewer);
   }
 
@@ -215,7 +214,7 @@ export class SecretService {
     return this.summary(row, viewer);
   }
 
-  async remove(key: string, actor?: Actor): Promise<void> {
+  async remove(key: string, actor: Actor): Promise<void> {
     const users = await this.usersOf(key);
     const deleted = await this.d.db
       .delete(schema.secrets)
@@ -223,12 +222,11 @@ export class SecretService {
       .returning({ id: schema.secrets.id, displayName: schema.secrets.displayName });
     const [gone] = deleted;
     if (!gone) throw notFound();
-    if (actor)
-      await this.d.actions?.emit(actor, {
-        verb: "secret_deleted",
-        subjectKind: "secret",
-        subject: gone.displayName,
-      });
+    await this.d.actions?.emit(actor, {
+      verb: "secret_deleted",
+      subjectKind: "secret",
+      subject: gone.displayName,
+    });
     // A revoked (maybe leaked) value must leave live processes.
     await this.restartAll(this.live(users));
   }

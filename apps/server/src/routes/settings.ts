@@ -40,7 +40,11 @@ export async function applyFactorySettings(
   patch: Partial<FactorySettingsValues>,
   user: { id: string; ref: string; handle: string },
 ): Promise<(keyof FactorySettingsValues)[]> {
-  const { changed } = await app.factorySettings.update(patch, user.id);
+  const { changed } = await app.factorySettings.update(patch, user.id, {
+    kind: "human",
+    ref: user.ref,
+    handle: user.handle,
+  });
   app.bus.publishAll({ type: "settings_changed" });
   return changed;
 }

@@ -543,7 +543,7 @@ export class SourcesService {
   async add(
     b: SkillSourceAddBody,
     by: Who,
-    actor?: Actor,
+    actor: Actor,
   ): Promise<{ status: 201 | 202; source: SourceDetail }> {
     const out = await (b.kind === "folder" ? this.addFolder(b, by) : this.addGithub(b, by));
     await this.after(undefined, undefined);
@@ -556,11 +556,10 @@ export class SourcesService {
    * its last segment only: never the host path.
    */
   private async emit(
-    actor: Actor | undefined,
+    actor: Actor,
     verb: Extract<OrgAction["verb"], "source_added" | "source_updated" | "source_removed">,
     s: { id: string; repo: string | null; path: string | null },
   ): Promise<void> {
-    if (!actor) return;
     const subject = s.repo ?? (s.path ? path.basename(s.path) : s.id);
     await this.d.actions?.emit(actor, { verb, subjectKind: "source", subject });
   }
@@ -1023,7 +1022,7 @@ export class SourcesService {
     return view;
   }
 
-  async update(id: string, commit: string, by: Who, actor?: Actor): Promise<SourceDetail> {
+  async update(id: string, commit: string, by: Who, actor: Actor): Promise<SourceDetail> {
     const first = await this.get(id);
     if (first.kind !== "github" || first.updateCommit !== commit) {
       throw new ApiError(409, "stale_update", SOURCE_MSG.noUpdate);
@@ -1121,7 +1120,7 @@ export class SourcesService {
 
   // Remove and Undo -----------------------------------------------------------------------
 
-  async remove(id: string, viewer: Viewer, actor?: Actor): Promise<{ undoUntil: string }> {
+  async remove(id: string, viewer: Viewer, actor: Actor): Promise<{ undoUntil: string }> {
     let removed: SkillSourceRow | undefined;
     const undoUntil = await libraryLock.run(LIBRARY_KEY, async () => {
       const row = await this.get(id);

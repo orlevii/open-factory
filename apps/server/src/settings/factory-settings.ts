@@ -104,8 +104,8 @@ export class FactorySettings {
     patch: Partial<FactorySettingsValues>,
     /** The editor's principal id: a human's user id, or the agent's id. */
     principalId: string,
-    /** The editor as an actor, for the action record (spec §6.2); a route that passes none records nothing. */
-    actor?: Actor,
+    /** The editor as an actor, for the action record (spec §6.2; a human's records nothing). */
+    actor: Actor,
   ): Promise<{
     changed: (keyof FactorySettingsValues)[];
     before: FactorySettingsValues;
@@ -144,7 +144,7 @@ export class FactorySettings {
       keyof FactorySettingsValues
     >;
     const changed = [...keys].filter((k) => prev[k] !== next[k]);
-    if (actor && changed.length)
+    if (changed.length)
       await this.actions?.().emit(actor, {
         verb: "settings_changed",
         subjectKind: "settings",

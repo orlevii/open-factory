@@ -10,7 +10,7 @@ import { parse } from "yaml";
 import { agentRecords } from "../../principals/principal-store.ts";
 import { SYSTEM } from "../../principals/viewer.ts";
 import { makeTestApp } from "../../test/helpers.ts";
-import { seedTestUser } from "../../test/principals.ts";
+import { A_HUMAN, seedTestUser } from "../../test/principals.ts";
 import { agentConfigDir } from "../../workspace/paths.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
@@ -80,7 +80,7 @@ beforeAll(async () => {
   });
   await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET }, SYSTEM);
   repo = mkdtempSync(path.join(tmpdir(), "repo-"));
-  await t.app.projects.create({ name: "site", hostPath: repo }, SYSTEM);
+  await t.app.projects.create({ name: "site", hostPath: repo }, SYSTEM, A_HUMAN);
   // A valid source profile with a skill and a files/ folder (which a copy leaves behind).
   writeProfile(
     "dev",

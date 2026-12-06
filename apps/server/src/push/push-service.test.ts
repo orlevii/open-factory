@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { callTool } from "../mcp/testing/mcp-client.ts";
 import type { Actor } from "../tasks/permission.ts";
 import { agentRowOf, makeTestApp, signUp } from "../test/helpers.ts";
-import { testRef } from "../test/principals.ts";
+import { A_HUMAN, testRef } from "../test/principals.ts";
 import { VISIBLE_TTL_MS } from "./presence.ts";
 import { DISMISS_DELAY_MS } from "./push-service.ts";
 import { FakePushSender } from "./sender.ts";
@@ -211,7 +211,7 @@ describe("an item burst", () => {
 
   test("a held loop notifies every subscribed user (broadcast inbox_changed)", async () => {
     const sam = await signUp(h.app, { handle: "sam" });
-    await h.app.factorySettings.update({ loopGuardMessages: 2 }, or.id);
+    await h.app.factorySettings.update({ loopGuardMessages: 2 }, or.id, A_HUMAN);
     await subscribe(or.id, "https://push.example.com/or");
     await subscribe(sam.user.id, "https://push.example.com/sam");
     const send = (from: string, to: string) => say("ping", to, from);

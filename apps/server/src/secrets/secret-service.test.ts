@@ -6,7 +6,7 @@ import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { Vault } from "../crypto/vault.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { makeProfileHarness } from "../profiles/testing/profile-harness.ts";
-import { seedTestUser } from "../test/principals.ts";
+import { A_HUMAN, seedTestUser } from "../test/principals.ts";
 import { SecretService, secretValue } from "./secret-service.ts";
 
 let h: Awaited<ReturnType<typeof makeProfileHarness>>;
@@ -143,7 +143,7 @@ test("Review Focus 3: remove restarts only live users; usedBy shows the archived
     ],
   });
   restarts.length = 0;
-  await svc.remove("kk");
+  await svc.remove("kk", A_HUMAN);
   expect(restarts).toEqual([a.id]);
 });
 
@@ -173,14 +173,14 @@ test("setDisplayName restarts nobody and leaves updatedAt alone", async () => {
   const before = await rowOf("dn");
   await new Promise((r) => setTimeout(r, 15));
   restarts.length = 0;
-  const out = await svc.setDisplayName("dn", "New", SYSTEM);
+  const out = await svc.setDisplayName("dn", "New", SYSTEM, A_HUMAN);
   expect(out.displayName).toBe("New");
   expect(restarts).toEqual([]);
   const after = await rowOf("dn");
   expect(after.displayName).toBe("New");
   expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
   expect(out.updatedAt).toBe(before.updatedAt.toISOString());
-  await expect(svc.setDisplayName("nope", "X", SYSTEM)).rejects.toMatchObject({
+  await expect(svc.setDisplayName("nope", "X", SYSTEM, A_HUMAN)).rejects.toMatchObject({
     code: "secret_not_found",
   });
 });
@@ -191,7 +191,10 @@ test("replaceValue bumps updatedAt; a missing key is a 404 for replace and remov
   await new Promise((r) => setTimeout(r, 15));
   const out = await svc.replaceValue("rv", "v2", SYSTEM);
   expect(out.updatedAt).not.toBe(before.updatedAt.toISOString());
-  for (const run of [() => svc.remove("NOPE"), () => svc.replaceValue("NOPE", "x", SYSTEM)])
+  for (const run of [
+    () => svc.remove("NOPE", A_HUMAN),
+    () => svc.replaceValue("NOPE", "x", SYSTEM),
+  ])
     await expect(run()).rejects.toMatchObject({
       status: 404,
       code: "secret_not_found",
@@ -277,7 +280,7 @@ test("a key mapped only in kit github: the kit, its carriers (once) and carrying
   expect(shown).not.toContain(VALUE);
   expect(shown).not.toContain("ghp_REPLACED-VALUE-456");
   restarts.length = 0;
-  await svc.remove("ghk");
+  await svc.remove("ghk", A_HUMAN);
   expect(restarts.sort()).toEqual([dev.id, kid.id].sort());
 });
 
@@ -330,7 +333,7 @@ test("usedBy and profiles.usingSecret list an agent and a profile whose browser.
   expect(await svc.usedBy("proxy-pw", SYSTEM)).toEqual(want);
   expect((await svc.list(SYSTEM)).find((s) => s.key === "proxy-pw")?.usedBy).toEqual(want);
   restarts.length = 0;
-  await svc.remove("proxy-pw");
+  await svc.remove("proxy-pw", A_HUMAN);
   expect(restarts).toEqual([a.id]);
 });
 
@@ -380,7 +383,7 @@ describe("vis rows 17 and 25: a Chief of Staff in a secret's used-by", () => {
     await svc.create({ key: "cos-key", displayName: "C", value: "v" }, other);
     expect(restarts.sort()).toEqual([chief.id, plain.id].sort());
     restarts.length = 0;
-    await svc.remove("cos-key");
+    await svc.remove("cos-key", A_HUMAN);
     expect(restarts.sort()).toEqual([chief.id, plain.id].sort());
   });
 

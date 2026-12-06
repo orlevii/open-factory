@@ -8,7 +8,7 @@ import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { callTool } from "../mcp/testing/mcp-client.ts";
 import { createPrincipal } from "../principals/principal-store.ts";
 import { agentRowOf, makeTestApp, runtimeOf, signUp } from "../test/helpers.ts";
-import { testRef } from "../test/principals.ts";
+import { A_HUMAN, testRef } from "../test/principals.ts";
 import { LoopGuard } from "./loop-guard.ts";
 import { Router } from "./router.ts";
 
@@ -1058,7 +1058,7 @@ describe("loop guard on list sends", () => {
   beforeEach(async () => {
     const me = await signUp(h.app, { handle: "or" });
     orCookie = me.cookie;
-    await h.app.factorySettings.update({ loopGuardMessages: N }, me.user.id);
+    await h.app.factorySettings.update({ loopGuardMessages: N }, me.user.id, A_HUMAN);
     await h.seedAgent({ handle: "cy" });
   });
   const idOf = async (handle: string) => (await agentRowOf(h.app, handle))?.id ?? "";

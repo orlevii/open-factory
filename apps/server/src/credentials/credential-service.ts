@@ -463,7 +463,7 @@ export class CredentialService {
     return this.summarize(updated ?? row, viewer);
   }
 
-  async remove(name: string, viewer: Viewer, actor?: Actor): Promise<void> {
+  async remove(name: string, viewer: Viewer, actor: Actor): Promise<void> {
     const row = await this.rowByName(name);
     const busy = await this.inUse(row.name, viewer);
     if (busy) throw busy;
@@ -472,12 +472,11 @@ export class CredentialService {
       // Its expiry notice and their inbox items cascade away with it.
       if (row.expiryNotifiedAt) this.d.inbox.changed(tx, "all");
     });
-    if (actor)
-      await this.d.actions?.emit(actor, {
-        verb: "credential_removed",
-        subjectKind: "credential",
-        subject: row.name,
-      });
+    await this.d.actions?.emit(actor, {
+      verb: "credential_removed",
+      subjectKind: "credential",
+      subject: row.name,
+    });
     if (row.harness === "codex" && row.accountKey) {
       // The row is gone either way: a folder that can't be removed is logged (no ids) and left for the next sweep.
       try {

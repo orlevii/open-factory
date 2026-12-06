@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
@@ -7,6 +7,7 @@ import { createFakeClaude } from "@open-factory/harness/testing";
 import type { ChatAction } from "@open-factory/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { makeFixtureRepo } from "../library/testing/fixture-repo.ts";
 import { callTool } from "../mcp/testing/mcp-client.ts";
 import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
 
@@ -48,10 +49,27 @@ const openTurn = async (agentId: string) => {
 const endTurn = (id: string) =>
   t.db.update(schema.turns).set({ endedAt: new Date() }).where(eq(schema.turns.id, id));
 const createArgs = (handle: string) => ({ harness: "claude", handle, credential: "work" });
+const folder = () => realpathSync(mkdtempSync(path.join(tmpdir(), "of-actions-")));
+const md = (name: string, extra = "") =>
+  `---\nname: ${name}\ndescription: about ${name}\n${extra}---\n# ${name}\n`;
+/** A folder of skill folders outside the factory's own. */
+const skillsFolder = (...names: string[]) => {
+  const root = folder();
+  for (const n of names) {
+    mkdirSync(path.join(root, n));
+    writeFileSync(path.join(root, n, "SKILL.md"), md(n));
+  }
+  return root;
+};
+let ghTmp: string;
 
 beforeAll(async () => {
+  ghTmp = realpathSync(mkdtempSync(path.join(tmpdir(), "of-actions-gh-")));
   t = await makeTestApp({
-    env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
+    env: {
+      FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin,
+      FACTORY_GITHUB_URL: `file://${ghTmp}/gh`,
+    },
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;
   const o = await t.signUpUser({ handle: "or", name: "Or Levi" });
@@ -87,6 +105,15 @@ beforeAll(async () => {
     displayName: "Old label",
     valueEnc: t.app.vault.seal("ghp-secret-value", `secrets:${secretId}`),
   });
+  const doomedId = randomUUID();
+  await t.db.insert(schema.secrets).values({
+    id: doomedId,
+    key: "doomed-secret",
+    displayName: "Doomed label",
+    valueEnc: t.app.vault.seal("ghp-doomed-value", `secrets:${doomedId}`),
+  });
+  for (const name of ["old-site", "doomed-site"])
+    await t.db.insert(schema.projects).values({ id: randomUUID(), name, hostPath: folder() });
 });
 afterAll(async () => t.close());
 
@@ -179,6 +206,15 @@ test.each([
   ["create_kit", { name: "tools" }, "kit_created", "kit", "tools"],
   ["create_project", { name: "site", host_path: "<folder>" }, "project_created", "project", "site"],
   [
+    "update_project",
+    { name: "old-site", host_path: "<folder>" },
+    "project_updated",
+    "project",
+    "old-site",
+  ],
+  ["delete_project", { name: "doomed-site" }, "project_deleted", "project", "doomed-site"],
+  ["delete_secret", { key: "doomed-secret" }, "secret_deleted", "secret", "Doomed label"],
+  [
     "rename_secret",
     { key: "gh-token", display_name: "GitHub token" },
     "secret_renamed",
@@ -194,9 +230,9 @@ test.each([
     "factory",
   ],
 ])("a Chief of Staff's %s stores one %s row", async (tool, args, verb, subjectKind, named) => {
-  const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "of-actions-")));
+  const dir = folder();
   const a = Object.fromEntries(
-    Object.entries(args).map(([k, v]) => [k, v === "<folder>" ? folder : v]),
+    Object.entries(args).map(([k, v]) => [k, v === "<folder>" ? dir : v]),
   );
   const rows = await added(async () => {
     const r = await call("chief", tool, a);
@@ -207,8 +243,64 @@ test.each([
   expect(rows.map((r) => r.action)).toMatchObject([{ verb, subjectKind, subject, failed: false }]);
   // Names only: a secret is its display name, never its value; a project never its path.
   const stored = JSON.stringify(rows);
-  for (const value of ["ghp-secret-value", "sk-ant-oat01-spare", folder])
+  for (const value of ["ghp-secret-value", "ghp-doomed-value", "sk-ant-oat01-spare", dir])
     expect(stored).not.toContain(value);
+});
+
+test("a Chief of Staff's skill source add, update and remove each store one row, never the path", async () => {
+  const root = skillsFolder("folder-s");
+  let folderId = "";
+  const addedFolder = await added(async () => {
+    const r = await call("chief", "add_skill_source", {
+      kind: "folder",
+      path: root,
+      skills: ["folder-s"],
+    });
+    expect(r.err, r.text).toBe(false);
+    folderId = r.json.id;
+  });
+  expect(addedFolder.map((r) => r.action)).toMatchObject([
+    { verb: "source_added", subjectKind: "source", subject: path.basename(root), failed: false },
+  ]);
+  expect(JSON.stringify(addedFolder)).not.toContain(root);
+
+  const repo = path.join(ghTmp, "gh", "acme", "skills-repo.git");
+  await makeFixtureRepo(repo, {
+    commits: [{ "gh-s/SKILL.md": md("gh-s") }, { "gh-s/SKILL.md": md("gh-s", "x: 1\n") }],
+    branches: { old: 0 },
+  });
+  let ghId = "";
+  const addedGh = await added(async () => {
+    const r = await call("chief", "add_skill_source", {
+      kind: "github",
+      repo: "acme/skills-repo",
+      branch: "old",
+      skills: ["gh-s"],
+    });
+    expect(r.err, r.text).toBe(false);
+    ghId = r.json.id;
+  });
+  expect(addedGh.map((r) => r.action)).toMatchObject([
+    { verb: "source_added", subject: "acme/skills-repo", failed: false },
+  ]);
+  await t.db
+    .update(schema.skillSources)
+    .set({ branch: "main" })
+    .where(eq(schema.skillSources.id, ghId));
+  const updated = await added(async () => {
+    const r = await call("chief", "update_skill_source", { id: ghId });
+    expect(r.err, r.text).toBe(false);
+  });
+  expect(updated.map((r) => r.action)).toMatchObject([
+    { verb: "source_updated", subject: "acme/skills-repo", failed: false },
+  ]);
+
+  const removed = await added(async () => {
+    expect((await call("chief", "remove_skill_source", { id: folderId })).err).toBe(false);
+  });
+  expect(removed.map((r) => r.action)).toMatchObject([
+    { verb: "source_removed", subject: path.basename(root), failed: false },
+  ]);
 });
 
 test("a regular agent's or a human's writes store nothing", async () => {

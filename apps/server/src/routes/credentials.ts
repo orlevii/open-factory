@@ -7,7 +7,7 @@ import {
 } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { signedInUser } from "../auth/scope.ts";
+import { signedInActor, signedInUser } from "../auth/scope.ts";
 
 const params = z.object({ name: nameSchema });
 
@@ -50,7 +50,7 @@ export const credentialsRoutes: FastifyPluginAsyncZod = async (app) => {
   );
 
   app.delete("/api/credentials/:name", { schema: { params } }, async (req, reply) => {
-    await app.credentials.remove(req.params.name, req.viewer);
+    await app.credentials.remove(req.params.name, req.viewer, signedInActor(req));
     return reply.code(204).send();
   });
 };

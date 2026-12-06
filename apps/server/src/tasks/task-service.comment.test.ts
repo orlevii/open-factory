@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { agentRowOf, makeTestApp, runtimeOf, signUp } from "../test/helpers.ts";
-import { testRef } from "../test/principals.ts";
+import { A_HUMAN, testRef } from "../test/principals.ts";
 import { TaskError } from "./errors.ts";
 import type { Actor } from "./permission.ts";
 
@@ -170,7 +170,7 @@ test("a comment bumps the task's updated time", async () => {
 describe("loop guard on task comments", () => {
   const N = 2;
   beforeEach(async () => {
-    await h.app.factorySettings.update({ loopGuardMessages: N }, ids.or as string);
+    await h.app.factorySettings.update({ loopGuardMessages: N }, ids.or as string, A_HUMAN);
   });
   const send = (from: string, to: string) =>
     h.app.router.send({ agentId: ids[from] as string }, [`@${to}`], "ping", false);

@@ -31,7 +31,7 @@ import { loadConfig } from "../src/config.ts";
 import { SYSTEM } from "../src/principals/viewer.ts";
 import { dockerodeClient } from "../src/runtime/docker/client.ts";
 import { containerName, LABEL_AGENT_ID } from "../src/runtime/docker/containers.ts";
-import { principalSql, testRef } from "../src/test/principals.ts";
+import { A_HUMAN, principalSql, testRef } from "../src/test/principals.ts";
 import { agentConfigDir, agentWorkdir } from "../src/workspace/paths.ts";
 import { byHandle } from "./by-handle.ts";
 
@@ -365,7 +365,7 @@ try {
     ),
   );
   await step("0. temp git repo registered as project smoke-repo", () =>
-    app.projects.create({ name: "smoke-repo", hostPath: repoDir }, SYSTEM),
+    app.projects.create({ name: "smoke-repo", hostPath: repoDir }, SYSTEM, A_HUMAN),
   );
   await step("0. docker profile (haiku, warm window 1 min, one skill) is valid", async () => {
     writeProfile("dock", {

@@ -107,13 +107,13 @@ export class ProjectService {
     if (other && other.id !== exceptId) throw new FieldError("hostPath", FIELD_MSG.folderInUse);
   }
 
-  /** Spec §6.2: an actor's project write, after it committed; a route that passes no actor records nothing. */
+  /** Spec §6.2: an actor's project write, after it committed (a human's records nothing). */
   private async emit(
-    actor: Actor | undefined,
+    actor: Actor,
     verb: "project_created" | "project_updated" | "project_deleted",
     name: string,
   ): Promise<void> {
-    if (actor) await this.d.actions?.emit(actor, { verb, subjectKind: "project", subject: name });
+    await this.d.actions?.emit(actor, { verb, subjectKind: "project", subject: name });
   }
 
   async list(viewer: Viewer): Promise<ProjectSummary[]> {
@@ -129,7 +129,7 @@ export class ProjectService {
   async create(
     b: { name: string; hostPath: string },
     viewer: Viewer,
-    actor?: Actor,
+    actor: Actor,
   ): Promise<ProjectSummary> {
     const exists = () =>
       new ApiError(409, "project_exists", `A project named ${b.name} already exists.`);
@@ -165,7 +165,7 @@ export class ProjectService {
     name: string,
     hostPath: string,
     viewer: Viewer,
-    actor?: Actor,
+    actor: Actor,
   ): Promise<ProjectSummary> {
     const row = await this.rowByName(name);
     const real = await resolveHostFolder("hostPath", hostPath);
@@ -229,7 +229,7 @@ export class ProjectService {
     });
   }
 
-  async remove(name: string, viewer: Viewer, actor?: Actor): Promise<void> {
+  async remove(name: string, viewer: Viewer, actor: Actor): Promise<void> {
     const row = await this.rowByName(name);
     const busy = await this.inUse(row.name, viewer);
     if (busy) throw busy;

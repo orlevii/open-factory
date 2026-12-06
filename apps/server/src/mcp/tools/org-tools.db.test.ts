@@ -13,7 +13,7 @@ import { insertAgent } from "../../agents/testing/rows.ts";
 import { agentRecords } from "../../principals/principal-store.ts";
 import { SYSTEM, viewerOfAgent } from "../../principals/viewer.ts";
 import { makeTestApp } from "../../test/helpers.ts";
-import { seedTestUser } from "../../test/principals.ts";
+import { A_HUMAN, seedTestUser } from "../../test/principals.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 // A secret reference as a config holds it, never expanded.
@@ -118,7 +118,7 @@ beforeAll(async () => {
   });
   await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET }, SYSTEM);
   const repo = mkdtempSync(path.join(tmpdir(), "repo-"));
-  await t.app.projects.create({ name: "site", hostPath: repo }, SYSTEM);
+  await t.app.projects.create({ name: "site", hostPath: repo }, SYSTEM, A_HUMAN);
   writeProfile("dev", `secrets:\n  GH_TOKEN: gh-key\n`);
   writeProfile("lead");
   await t.app.profiles.scan();

@@ -779,7 +779,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   };
   const skillSources: SourcesService = new SourcesService({
     store: sourcesStore,
-    usedByAny: (names) => library.usedByAny(names),
+    usedByAny: (names, viewer) => library.usedByAny(names, viewer),
+    usersForRefusal: (names, viewer) => library.usersForRefusal(names, viewer),
     factoryHome: config.factoryHome,
     hostClaudeDir: config.hostClaudeDir,
     forbidden: {

@@ -10,7 +10,8 @@ import { FIELD_MSG } from "../field-messages.ts";
 import { resolveHostFolder } from "../host-path.ts";
 import { carriesAny } from "../kits/carries.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
-import { SYSTEM } from "../principals/viewer.ts";
+import { hiddenOwnerLabels, labelsOf } from "../principals/hidden-agents.ts";
+import { SYSTEM, type Viewer } from "../principals/viewer.ts";
 
 type ProjectRow = typeof schema.projects.$inferSelect;
 interface Grants {
@@ -44,10 +45,11 @@ export class ProjectService {
   /**
    * The agents whose agent.yaml lists the project or carries a kit (every agent for `default`) whose kit.yaml lists
    * it, plus their live spawned children, whose projects follow their spawner (spec §9). Archived ones are listed
-   * apart (spec §14). The kits come from the index (invalid-but-parsed ones too).
+   * apart (spec §14). The kits come from the index (invalid-but-parsed ones too). Every agent (restarts, the refusal)
+   * unless `snapshot` narrows it to a viewer's.
    */
   private async grants(name: string, snapshot?: Snapshot): Promise<Grants> {
-    const { indexed, agents } = snapshot ?? (await this.snapshot());
+    const { indexed, agents } = snapshot ?? (await this.snapshot(SYSTEM));
     const kits = indexed.filter((k) => (k.config.projects ?? []).includes(name)).map((k) => k.name);
     const carries = carriesAny(kits);
     const users = await this.d.readModel.agentsUsing(
@@ -61,17 +63,22 @@ export class ProjectService {
     };
   }
 
-  /** The kits and the agents' configs, read once for every project a list summarizes. */
-  private async snapshot(): Promise<Snapshot> {
+  /** The kits and the agents' configs `viewer` may see, read once for every project a list summarizes. */
+  private async snapshot(viewer: Viewer): Promise<Snapshot> {
     const [indexed, agents] = await Promise.all([
       this.d.kits.indexed(),
-      this.d.readModel.agents(SYSTEM),
-    ]); // A2.8: grantedTo display takes the viewer
+      this.d.readModel.agents(viewer),
+    ]);
     return { indexed, agents };
   }
 
-  private async summarize(row: ProjectRow, snapshot?: Snapshot): Promise<ProjectSummary> {
-    const g = await this.grants(row.name, snapshot);
+  /** `snapshot`: `viewer`'s, read once by a list. */
+  private async summarize(
+    row: ProjectRow,
+    viewer: Viewer,
+    snapshot?: Snapshot,
+  ): Promise<ProjectSummary> {
+    const g = await this.grants(row.name, snapshot ?? (await this.snapshot(viewer)));
     return {
       name: row.name,
       hostPath: row.hostPath,
@@ -97,15 +104,17 @@ export class ProjectService {
     if (other && other.id !== exceptId) throw new FieldError("hostPath", FIELD_MSG.folderInUse);
   }
 
-  async list(): Promise<ProjectSummary[]> {
+  async list(viewer: Viewer): Promise<ProjectSummary[]> {
     const rows = await this.d.db.select().from(schema.projects);
-    const snapshot = await this.snapshot();
+    const snapshot = await this.snapshot(viewer);
     return Promise.all(
-      rows.sort((a, b) => a.name.localeCompare(b.name)).map((r) => this.summarize(r, snapshot)),
+      rows
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((r) => this.summarize(r, viewer, snapshot)),
     );
   }
 
-  async create(b: { name: string; hostPath: string }): Promise<ProjectSummary> {
+  async create(b: { name: string; hostPath: string }, viewer: Viewer): Promise<ProjectSummary> {
     const exists = () =>
       new ApiError(409, "project_exists", `A project named ${b.name} already exists.`);
     const [taken] = await this.d.db
@@ -121,7 +130,7 @@ export class ProjectService {
         .values({ id: randomUUID(), name: b.name, hostPath: real })
         .returning();
       if (!row) throw new Error("project insert returned no row");
-      return this.summarize(row);
+      return this.summarize(row, viewer);
     } catch (err) {
       if (!pgCode(err, "23505")) throw err;
       // Lost a race: report whichever unique value collided.
@@ -135,10 +144,10 @@ export class ProjectService {
     }
   }
 
-  async update(name: string, hostPath: string): Promise<ProjectSummary> {
+  async update(name: string, hostPath: string, viewer: Viewer): Promise<ProjectSummary> {
     const row = await this.rowByName(name);
     const real = await resolveHostFolder("hostPath", hostPath);
-    if (real === row.hostPath) return this.summarize(row);
+    if (real === row.hostPath) return this.summarize(row, viewer);
     await this.assertPathFree(real, row.id);
     let updated: ProjectRow | undefined;
     try {
@@ -161,14 +170,22 @@ export class ProjectService {
       if (r.status === "rejected")
         this.d.log?.warn({ handle: holders[i]?.handle }, "restart after project change failed");
     });
-    return this.summarize(updated);
+    return this.summarize(updated, viewer);
   }
 
-  private async inUse(name: string) {
+  /** Every holder refuses; one `viewer` can't see is named by its owner's label, never its handle (vis §8). */
+  private async inUse(name: string, viewer: Viewer) {
     const g = await this.grants(name);
     if (!g.active.length && !g.archived.length && !g.kits.length) return undefined;
-    const grantedTo = direct(g.active);
-    const archivedGrantedTo = direct(g.archived);
+    const hidden = await hiddenOwnerLabels(
+      this.d.db,
+      viewer,
+      [...g.active, ...g.archived].filter((u) => !u.spawnedBy).map((u) => u.id),
+    );
+    const seen = (u: ConfigUser) => !hidden.has(u.id);
+    const grantedTo = direct(g.active.filter(seen));
+    const archivedGrantedTo = direct(g.archived.filter(seen));
+    const chiefsOfStaff = labelsOf(hidden);
     const message = [
       grantedTo.length ? `Granted to ${mentions(grantedTo)}. Remove the grant first.` : "",
       archivedGrantedTo.length
@@ -177,6 +194,7 @@ export class ProjectService {
       g.kits.length
         ? `Named in ${g.kits.length === 1 ? "kit" : "kits"} ${g.kits.join(", ")}. Remove it from the ${g.kits.length === 1 ? "kit" : "kits"} first.`
         : "",
+      chiefsOfStaff.length ? `Granted to: ${chiefsOfStaff.join(", ")}.` : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -184,12 +202,13 @@ export class ProjectService {
       grantedTo,
       archivedGrantedTo,
       kits: g.kits,
+      ...(chiefsOfStaff.length ? { chiefsOfStaff } : {}),
     });
   }
 
-  async remove(name: string): Promise<void> {
+  async remove(name: string, viewer: Viewer): Promise<void> {
     const row = await this.rowByName(name);
-    const busy = await this.inUse(row.name);
+    const busy = await this.inUse(row.name, viewer);
     if (busy) throw busy;
     await this.d.db.delete(schema.projects).where(eq(schema.projects.id, row.id));
   }

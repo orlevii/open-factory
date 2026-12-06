@@ -25,13 +25,16 @@ export const kitsRoutes: FastifyPluginAsyncZod = async (app) => {
   };
 
   /** Rescans; `default` first, then by name. */
-  app.get("/api/kits", { schema: { response: { 200: kitsListResponseSchema } } }, async () => {
+  app.get("/api/kits", { schema: { response: { 200: kitsListResponseSchema } } }, async (req) => {
     const rows = await app.kits.scan();
     rows.sort((a, b) =>
       a.name === DEFAULT_KIT ? -1 : b.name === DEFAULT_KIT ? 1 : a.name.localeCompare(b.name),
     );
     const kits = [];
-    const carriers = await app.kits.carriedByEach(rows.map((r) => r.name));
+    const carriers = await app.kits.carriedByEach(
+      rows.map((r) => r.name),
+      req.viewer,
+    );
     for (const r of rows) {
       const c = carriers.get(r.name) as KitCarriers;
       kits.push({
@@ -52,14 +55,14 @@ export const kitsRoutes: FastifyPluginAsyncZod = async (app) => {
     { schema: { body: createKitBodySchema, response: { 201: kitDetailResponseSchema } } },
     async (req, reply) => {
       await app.kits.create(req.body, humanOf(req));
-      return reply.code(201).send({ kit: await app.kits.detail(req.body.name) });
+      return reply.code(201).send({ kit: await app.kits.detail(req.body.name, req.viewer) });
     },
   );
 
   app.get(
     "/api/kits/:name",
     { schema: { params, response: { 200: kitDetailResponseSchema } } },
-    async (req) => ({ kit: await app.kits.detail(req.params.name) }),
+    async (req) => ({ kit: await app.kits.detail(req.params.name, req.viewer) }),
   );
 
   // One PUT for several files, so an editor save touching kit.yaml and mcp.json is all or none.
@@ -70,7 +73,7 @@ export const kitsRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       await app.kits.writeFiles(req.params.name, req.body.files, humanOf(req));
-      return { kit: await app.kits.detail(req.params.name) };
+      return { kit: await app.kits.detail(req.params.name, req.viewer) };
     },
   );
 

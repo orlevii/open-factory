@@ -14,6 +14,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { localRefusalFor } from "../agents/config-validate.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
 import { seedConfigAgent } from "../agents/testing/config-agents.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
 import type { ProfileIndex } from "./profile-index.ts";
@@ -413,7 +414,7 @@ test("Save as profile carries a Codex agent's codex.toml, and a copy of that pro
   expect(issues.filter((i) => i.severity === "error")).toEqual([]);
   expect(read("codex-saved", "codex.toml").toString("utf8")).toBe(CODEX_TOML);
   expect(existsSync(fileOf("codex-saved", "settings.json"))).toBe(false);
-  const detail = await idx.detail("codex-saved");
+  const detail = await idx.detail("codex-saved", SYSTEM);
   expect(detail.files.find((f) => f.file === "codex.toml")?.content).toBe(CODEX_TOML);
   const view = await idx.orgView("codex-saved");
   expect(view.files["codex.toml"]).toMatchObject({ content: CODEX_TOML });

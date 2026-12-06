@@ -88,7 +88,7 @@ export class ConfigReadModel {
     pred: (yaml: AgentYaml) => boolean,
     opts?: { ownCredential?: boolean; agents?: ConfigAgent[] },
   ): Promise<ConfigUser[]> {
-    // A2.8: display callers pass a viewer-filtered snapshot; restarts and refusals need every agent.
+    // Display callers pass a viewer-filtered snapshot; restarts and refusals need every agent (vis §8).
     const all = opts?.agents ?? (await this.agents(SYSTEM));
     const own = opts?.ownCredential === true;
     const users = all.filter((a) => a.kind !== "ephemeral" && a.yaml && pred(a.yaml));
@@ -143,9 +143,15 @@ export class ConfigReadModel {
     return { agents, profiles };
   }
 
-  /** Every agent whose own agent.yaml satisfies `pred`, spawned ones included (a spawned agent's secrets are its file's). */
-  async agentsListing(pred: (yaml: AgentYaml) => boolean): Promise<ConfigUser[]> {
-    return (await this.agents(SYSTEM))
+  /**
+   * Every agent whose own agent.yaml satisfies `pred`, spawned ones included (a spawned agent's secrets are its file's).
+   * Every agent by default (restarts); a display passes its viewer's snapshot.
+   */
+  async agentsListing(
+    pred: (yaml: AgentYaml) => boolean,
+    snapshot?: ConfigAgent[],
+  ): Promise<ConfigUser[]> {
+    return (snapshot ?? (await this.agents(SYSTEM)))
       .filter((a) => a.yaml && pred(a.yaml))
       .map((a) => ({ id: a.id, handle: a.handle, archived: a.archived }))
       .sort(byHandle);

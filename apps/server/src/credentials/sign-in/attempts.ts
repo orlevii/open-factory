@@ -10,6 +10,7 @@ import {
 import { ApiError, FieldError } from "../../errors.ts";
 import { FIELD_MSG } from "../../field-messages.ts";
 import type { VerifyResult } from "../../harnesses/types.ts";
+import type { Viewer } from "../../principals/viewer.ts";
 import { type CredentialService, credentialExists } from "../credential-service.ts";
 import { type PtyRun, PtyUnavailable } from "./host-pty.ts";
 import { RunFailed, type SetupTokenRun } from "./setup-token.ts";
@@ -409,22 +410,27 @@ export class SignInAttempts {
             : err.unreachable(),
       };
     const expiresAt = new Date(mintedAt + TOKEN_LIFE_MS);
+    // The summary is for the human who signed in (vis §4.4).
+    const viewer: Viewer = { kind: "human", userId: a.userId };
     if (a.purpose.kind === "create") {
       const credential = await this.d.credentials
-        .insertVerified({
-          name: name as string,
-          harness: "claude",
-          kind: "oauth_token",
-          value: token,
-          expiresAt,
-        })
+        .insertVerified(
+          {
+            name: name as string,
+            harness: "claude",
+            kind: "oauth_token",
+            value: token,
+            expiresAt,
+          },
+          viewer,
+        )
         .catch((e) => {
           throw e instanceof ApiError && e.code === "credential_exists" ? err.nameTaken() : e;
         });
       return { ok: true, outcome: { status: 201, credential } };
     }
     const credential = await this.d.credentials
-      .replaceVerified(a.purpose.credentialId, token, { expiresAt })
+      .replaceVerified(a.purpose.credentialId, token, { expiresAt }, viewer)
       .catch((e) => {
         throw e instanceof ApiError && e.code === "credential_not_found"
           ? err.credentialDeleted()

@@ -78,9 +78,9 @@ beforeAll(async () => {
     kind: "api_key",
     valueEnc: Buffer.from("x"),
   });
-  await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET });
+  await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET }, SYSTEM);
   repo = mkdtempSync(path.join(tmpdir(), "repo-"));
-  await t.app.projects.create({ name: "site", hostPath: repo });
+  await t.app.projects.create({ name: "site", hostPath: repo }, SYSTEM);
   // A valid source profile with a skill and a files/ folder (which a copy leaves behind).
   writeProfile(
     "dev",

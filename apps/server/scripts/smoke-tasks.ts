@@ -29,6 +29,7 @@ import type { AnyEvent, Envelope, SessionEvent } from "@open-factory/shared";
 import Docker from "dockerode";
 import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
+import { SYSTEM } from "../src/principals/viewer.ts";
 import { LABEL_AGENT_ID } from "../src/runtime/docker/containers.ts";
 import { byHandle } from "./by-handle.ts";
 
@@ -472,13 +473,16 @@ try {
   );
   samUser = { userId: users.sam.userId, handle: "sam" };
   await step("1. credential created (live verification turn passed)", () =>
-    app.credentials.create({
-      name: "smoke",
-      harness: "claude",
-      kind: "oauth_token",
-      value: token,
-      expiresAt: null,
-    }),
+    app.credentials.create(
+      {
+        name: "smoke",
+        harness: "claude",
+        kind: "oauth_token",
+        value: token,
+        expiresAt: null,
+      },
+      SYSTEM,
+    ),
   );
   await step(`1. profile tasks (${LOCAL ? "local" : "docker"}, haiku) is valid`, async () => {
     writeProfile("tasks", {

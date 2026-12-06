@@ -16,7 +16,8 @@ import { ApiError } from "../errors.ts";
 import type { ChatgptAccounts } from "../harnesses/codex/sign-in/accounts.ts";
 import type { HarnessRegistry, VerifyResult } from "../harnesses/types.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
-import { SYSTEM } from "../principals/viewer.ts";
+import { hiddenOwnerLabels, labelsOf } from "../principals/hidden-agents.ts";
+import { SYSTEM, type Viewer } from "../principals/viewer.ts";
 import { toRateLimitState } from "./rate-limit-state.ts";
 
 const aad = (id: string) => `credentials:${id}`;
@@ -56,12 +57,16 @@ export class CredentialService {
   /**
    * Who uses the credential: agent.yaml names it, plus those agents' live spawned
    * children (spec §14). A spawned agent shows as its spawner: the human fixes the
-   * persistent agent.
+   * persistent agent. Every agent unless `snapshot` narrows it (a display passes its viewer's).
+   * `shownAs` is the id of the agent it shows as (its spawner for a spawned one).
    */
   private async users(name: string, snapshot?: ConfigAgent[]) {
-    const { agents, profiles } = await this.d.readModel.credentialUsers(name, snapshot);
+    const all = snapshot ?? (await this.d.readModel.agents(SYSTEM));
+    const { agents, profiles } = await this.d.readModel.credentialUsers(name, all);
+    const reportsTo = new Map(all.map((a) => [a.id, a.reportsTo]));
     const named = agents.map((u) => ({
       id: u.id,
+      shownAs: (u.spawnedBy && reportsTo.get(u.id)) || u.id,
       handle: u.spawnedBy ?? u.handle,
       archived: u.archived,
     }));
@@ -74,11 +79,13 @@ export class CredentialService {
     };
   }
 
+  /** `snapshot`: the agents `viewer` may see, read once by a list. */
   private async summarize(
     row: typeof schema.credentials.$inferSelect,
+    viewer: Viewer,
     snapshot?: ConfigAgent[],
   ): Promise<CredentialSummary> {
-    const u = await this.users(row.name, snapshot);
+    const u = await this.users(row.name, snapshot ?? (await this.d.readModel.agents(viewer)));
     return {
       name: row.name,
       harness: row.harness,
@@ -103,16 +110,28 @@ export class CredentialService {
     return row;
   }
 
-  private async inUse(name: string) {
+  /**
+   * The refusal reads every agent, so a delete can't break one `viewer` can't see; such a user (or a spawned agent's
+   * spawner) is named by its owner's label, never its handle (vis §8).
+   */
+  private async inUse(name: string, viewer: Viewer) {
     const u = await this.users(name);
     if (!u.active.length && !u.archived.length && !u.profiles.length) return undefined;
-    const usedBy = handles(u.active);
-    const archivedUsedBy = handles(u.archived);
+    const hidden = await hiddenOwnerLabels(
+      this.d.db,
+      viewer,
+      [...u.active, ...u.archived].map((r) => r.shownAs),
+    );
+    const seen = (r: { shownAs: string }) => !hidden.has(r.shownAs);
+    const usedBy = handles(u.active.filter(seen));
+    const archivedUsedBy = handles(u.archived.filter(seen));
+    const chiefsOfStaff = labelsOf(hidden);
     const message = [
       usedByMessage(usedBy, u.profiles.length),
       archivedUsedBy.length
         ? `Archived agents ${mentions(archivedUsedBy)} still reference it. Edit them first.`
         : "",
+      chiefsOfStaff.length ? `Carried by: ${chiefsOfStaff.join(", ")}.` : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -120,6 +139,7 @@ export class CredentialService {
       usedBy,
       archivedUsedBy,
       profiles: u.profiles,
+      ...(chiefsOfStaff.length ? { chiefsOfStaff } : {}),
     });
   }
 
@@ -132,12 +152,14 @@ export class CredentialService {
     );
   }
 
-  async list(): Promise<CredentialSummary[]> {
+  async list(viewer: Viewer): Promise<CredentialSummary[]> {
     const rows = await this.d.db.select().from(schema.credentials);
     // One read of the agents' configs for every credential listed.
-    const snapshot = await this.d.readModel.agents(SYSTEM); // A2.8: usedBy display takes the viewer
+    const snapshot = await this.d.readModel.agents(viewer);
     return Promise.all(
-      rows.sort((a, b) => a.name.localeCompare(b.name)).map((r) => this.summarize(r, snapshot)),
+      rows
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((r) => this.summarize(r, viewer, snapshot)),
     );
   }
 
@@ -161,28 +183,34 @@ export class CredentialService {
     return row;
   }
 
-  async create(b: {
-    name: string;
-    harness: HarnessId;
-    kind: CredentialKind;
-    value: string;
-    expiresAt: Date | null;
-  }): Promise<CredentialSummary> {
+  async create(
+    b: {
+      name: string;
+      harness: HarnessId;
+      kind: CredentialKind;
+      value: string;
+      expiresAt: Date | null;
+    },
+    viewer: Viewer,
+  ): Promise<CredentialSummary> {
     // Cheap pre-check so a duplicate name doesn't cost a paid verification turn; the unique
     // violation in insertVerified still covers a race.
     if (await this.nameTaken(b.name)) throw credentialExists(b.name);
     this.assertVerified(await this.d.harnesses.get(b.harness).verifyCredential(b.kind, b.value));
-    return this.insertVerified(b);
+    return this.insertVerified(b, viewer);
   }
 
   /** Insert only: the caller has already verified the value. */
-  async insertVerified(b: {
-    name: string;
-    harness: HarnessId;
-    kind: CredentialKind;
-    value: string;
-    expiresAt: Date | null;
-  }): Promise<CredentialSummary> {
+  async insertVerified(
+    b: {
+      name: string;
+      harness: HarnessId;
+      kind: CredentialKind;
+      value: string;
+      expiresAt: Date | null;
+    },
+    viewer: Viewer,
+  ): Promise<CredentialSummary> {
     const id = randomUUID();
     try {
       const [row] = await this.d.db
@@ -198,22 +226,23 @@ export class CredentialService {
         })
         .returning();
       if (!row) throw new Error("credential insert returned no row");
-      return this.summarize(row);
+      return this.summarize(row, viewer);
     } catch (err) {
       if (pgCode(err, "23505")) throw credentialExists(b.name);
       throw err;
     }
   }
 
-  async replace(name: string, value: string): Promise<CredentialSummary> {
+  async replace(name: string, value: string, viewer: Viewer): Promise<CredentialSummary> {
     const row = await this.rowByName(name);
-    return this.replaceById(row.id, value, { expiresAt: null });
+    return this.replaceById(row.id, value, { expiresAt: null }, viewer);
   }
 
   async replaceById(
     id: string,
     value: string,
     opts: { expiresAt: Date | null },
+    viewer: Viewer,
   ): Promise<CredentialSummary> {
     const [row] = await this.d.db
       .select({ kind: schema.credentials.kind, harness: schema.credentials.harness })
@@ -221,7 +250,7 @@ export class CredentialService {
       .where(eq(schema.credentials.id, id));
     if (!row) throw this.notFoundById();
     this.assertVerified(await this.d.harnesses.get(row.harness).verifyCredential(row.kind, value));
-    return this.replaceVerified(id, value, opts);
+    return this.replaceVerified(id, value, opts, viewer);
   }
 
   /** Write the new value: the caller has already verified it. */
@@ -229,6 +258,7 @@ export class CredentialService {
     id: string,
     value: string,
     opts: { expiresAt: Date | null },
+    viewer: Viewer,
   ): Promise<CredentialSummary> {
     return this.writeFresh(
       id,
@@ -246,6 +276,7 @@ export class CredentialService {
         rlResetsAt: null,
         rlObservedAt: null,
       },
+      viewer,
       { newValue: true },
     );
   }
@@ -261,6 +292,7 @@ export class CredentialService {
         | (typeof schema.credentials.$inferInsert)[K]
         | ReturnType<typeof sql>;
     },
+    viewer: Viewer,
     opts: { newValue?: boolean } = {},
   ): Promise<CredentialSummary> {
     // Lock the row so the prior expiry_notified_at the Inbox is told about is the one this write cleared.
@@ -297,7 +329,7 @@ export class CredentialService {
     });
     // After the restarts are queued: a resumed agent must not flush held messages into the old process first.
     if (opts.newValue) this.d.runtimes.credentialReplaced(id);
-    return this.summarize(updated);
+    return this.summarize(updated, viewer);
   }
 
   /**
@@ -313,6 +345,8 @@ export class CredentialService {
     accountId: string;
     bytes: Buffer;
   }): Promise<{ outcome: "added" | "updated"; credential: CredentialSummary }> {
+    // The human who signed in reads the summary.
+    const viewer: Viewer = { kind: "human", userId: b.userId };
     const byAccount = async () => {
       const [r] = await this.d.db
         .select()
@@ -327,7 +361,7 @@ export class CredentialService {
     };
     const update = async (id: string) => {
       await this.d.accounts.save(b.accountId, b.bytes);
-      const credential = await this.writeFresh(id, { expiresAt: null });
+      const credential = await this.writeFresh(id, { expiresAt: null }, viewer);
       return { outcome: "updated" as const, credential };
     };
     const own = await byAccount();
@@ -367,7 +401,7 @@ export class CredentialService {
           })
           .returning();
         if (!row) throw new Error("credential insert returned no row");
-        return { outcome: "added", credential: await this.summarize(row) };
+        return { outcome: "added", credential: await this.summarize(row, viewer) };
       } catch (err) {
         if (!pgCode(err, "23505")) {
           if (!(await byAccount())) await this.d.accounts.remove(b.accountId);
@@ -394,10 +428,10 @@ export class CredentialService {
     return new ApiError(404, "credential_not_found", MSG.credentialDeleted);
   }
 
-  async reverify(name: string): Promise<CredentialSummary> {
+  async reverify(name: string, viewer: Viewer): Promise<CredentialSummary> {
     const row = await this.rowByName(name);
     // A ChatGPT sign-in has no stored value to check; Codex refreshes its own file.
-    if (row.valueEnc === null) return this.summarize(row);
+    if (row.valueEnc === null) return this.summarize(row, viewer);
     let value: string;
     try {
       value = this.d.vault.open(row.valueEnc, aad(row.id));
@@ -422,12 +456,12 @@ export class CredentialService {
       )
       .where(eq(schema.credentials.id, row.id))
       .returning();
-    return this.summarize(updated ?? row);
+    return this.summarize(updated ?? row, viewer);
   }
 
-  async remove(name: string): Promise<void> {
+  async remove(name: string, viewer: Viewer): Promise<void> {
     const row = await this.rowByName(name);
-    const busy = await this.inUse(row.name);
+    const busy = await this.inUse(row.name, viewer);
     if (busy) throw busy;
     await this.d.db.transaction(async (tx) => {
       await tx.delete(schema.credentials).where(eq(schema.credentials.id, row.id));

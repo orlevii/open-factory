@@ -1,6 +1,7 @@
 import type { Totals, UsageDays } from "@open-factory/shared";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { insertAgent, insertTurn } from "../agents/testing/rows.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, refOfHandle, testRef, UNKNOWN_REF } from "../test/principals.ts";
 import { UsageService } from "./usage-service.ts";
@@ -345,13 +346,13 @@ function expectedAgents(pred: (s: Seed) => boolean) {
 }
 
 test.each([7, 30, 90] as const)("agents(calendar %i) equals the reference", async (days) => {
-  expect((await usage.agents({ kind: "calendar", days })).agents).toEqual(
+  expect((await usage.agents({ kind: "calendar", days }, SYSTEM)).agents).toEqual(
     expectedAgents(inCal(days)),
   );
 });
 
 test("agents(rolling 7) is the tree's window: now minus 7 days", async () => {
-  const r = await usage.agents({ kind: "rolling", days: 7 });
+  const r = await usage.agents({ kind: "rolling", days: 7 }, SYSTEM);
   expect(r.agents).toEqual(expectedAgents(inRolling));
   const lead = r.agents.find((a) => a.handle === "lead");
   // the turn exactly at now - 7d counts, 1 ms earlier does not
@@ -359,7 +360,7 @@ test("agents(rolling 7) is the tree's window: now minus 7 days", async () => {
 });
 
 test("a spawner's total is own plus spawned and excludes its persistent reports", async () => {
-  const r = await usage.agents({ kind: "calendar", days: 30 });
+  const r = await usage.agents({ kind: "calendar", days: 30 }, SYSTEM);
   const lead = r.agents.find((a) => a.handle === "lead");
   const dev = r.agents.find((a) => a.handle === "dev");
   expect(lead?.total).toEqual(add(lead?.own ?? zero(), lead?.spawned ?? zero()));
@@ -377,7 +378,7 @@ test("a spawner's total is own plus spawned and excludes its persistent reports"
 });
 
 test("credentials(30): totals, top 5 agents by cost, rate-limit state and unattributed", async () => {
-  const r = await usage.credentials(30);
+  const r = await usage.credentials(30, SYSTEM);
   const pred = inCal(30);
   expect(r.unattributed).toEqual(reference((s) => pred(s) && s.credentialId === null));
   expect(r.unattributed.turns).toBe(2);
@@ -433,14 +434,14 @@ test("credentials(30): totals, top 5 agents by cost, rate-limit state and unattr
 });
 
 test("a calendar window ends at local midnight tonight, so its totals equal the sum of its bars (F4)", async () => {
-  const late = (await usage.agents({ kind: "calendar", days: 7 })).agents.find(
+  const late = (await usage.agents({ kind: "calendar", days: 7 }, SYSTEM)).agents.find(
     (a) => a.handle === "late",
   );
   expect(late?.own).toMatchObject({ turns: 1, costUsd: 0.02 });
   const page = await usage.agent(await refOfHandle(t.db, "late"), 7);
   expect(page?.total).toMatchObject({ turns: 1, costUsd: 0.02 });
   expect(sumOf(page?.daily.map(strip) ?? [])).toEqual(page?.total);
-  const alpha = (await usage.credentials(7)).credentials.find((c) => c.name === "alpha");
+  const alpha = (await usage.credentials(7, SYSTEM)).credentials.find((c) => c.name === "alpha");
   const daily = await usage.daily(7, { agentIds: AGENTS.map((a) => a.id) });
   expect(alpha?.totals).toEqual(reference((s) => inCal(7)(s) && s.credentialId === "c-a"));
   expect(sumOf(daily.days.map(strip))).toEqual(reference(inCal(7)));
@@ -561,7 +562,7 @@ test("the open turn is excluded everywhere and the NULL-cost turn counts with un
   expect(d18).toMatchObject({ turns: 2, costUsd: null, costComplete: false });
   const page = await usage.agent(await refOfHandle(t.db, "lead"), 7);
   expect(page?.byTask.map((k) => k.key)).not.toContain(taskKey.get("task3"));
-  const tree = await usage.agents({ kind: "rolling", days: 7 });
+  const tree = await usage.agents({ kind: "rolling", days: 7 }, SYSTEM);
   expect(tree.agents.find((a) => a.handle === "lead")?.own.turns).toBe(6);
 });
 

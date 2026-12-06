@@ -31,7 +31,8 @@ import { OrgRefusedError } from "../agents/errors.ts";
 import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
-import { SYSTEM } from "../principals/viewer.ts";
+import { hiddenOwnerLabels, labelsOf } from "../principals/hidden-agents.ts";
+import { SYSTEM, type Viewer, viewerOfActor } from "../principals/viewer.ts";
 import { KeyLock } from "../profiles/key-lock.ts";
 import { fileHash, readNoFollow } from "../profiles/profile-index.ts";
 import { copyIdentityToYaml } from "../profiles/yaml-write.ts";
@@ -53,7 +54,7 @@ const issueKey = (i: ProfileIssue) => `${i.file}\0${i.message}\0${i.path ?? ""}`
 
 /** A carrier of a kit: what the delete refusal lists and what the local-runtime rule reads. */
 export type KitCarriers = {
-  agents: { handle: string; archived: boolean; runtime: string }[];
+  agents: { id: string; handle: string; archived: boolean; runtime: string }[];
   profiles: { name: string; runtime: string }[];
 };
 
@@ -236,16 +237,17 @@ export class KitIndex {
   /**
    * Every non-terminated agent (archived included and marked) whose own agent.yaml lists the kit, spawned agents too
    * (their `kits:` is copied from the profile), and every profile whose indexed config lists it, sorted. For `default`:
-   * every agent and every profile; one whose config can't be read counts as local (the policy fails closed).
+   * every agent and every profile; one whose config can't be read counts as local (the policy fails closed). The agents
+   * are those `viewer` may see: a display passes its own; the delete refusal reads every agent (`SYSTEM`).
    */
-  async carriedBy(name: string): Promise<KitCarriers> {
-    return (await this.carriedByEach([name])).get(name) as KitCarriers;
+  async carriedBy(name: string, viewer: Viewer): Promise<KitCarriers> {
+    return (await this.carriedByEach([name], viewer)).get(name) as KitCarriers;
   }
 
   /** `carriedBy` for each of `names`, from one read of the agents' configs and the profile rows (a kits list). */
-  async carriedByEach(names: string[]): Promise<Map<string, KitCarriers>> {
+  async carriedByEach(names: string[], viewer: Viewer): Promise<Map<string, KitCarriers>> {
     const [agents, rows] = await Promise.all([
-      this.readModel.agents(SYSTEM), // A2.8: carriers for display take the viewer; delete refusals stay SYSTEM
+      this.readModel.agents(viewer),
       this.db
         .select({ name: schema.profiles.name, config: schema.profiles.config })
         .from(schema.profiles),
@@ -257,6 +259,7 @@ export class KitIndex {
         agents: agents
           .filter((a) => all || (a.yaml?.kits ?? []).includes(name))
           .map((a) => ({
+            id: a.id,
             handle: a.handle,
             archived: a.archived,
             runtime: a.yaml?.runtime ?? "local",
@@ -373,7 +376,7 @@ export class KitIndex {
   }
 
   /** The editor's view: files with hashes, issues, the parsed kit.yaml, bundled skills and carriers. */
-  async detail(name: string): Promise<KitDetail> {
+  async detail(name: string, viewer: Viewer): Promise<KitDetail> {
     const full = await this.scanOneFull(name);
     if (!full) throw notFound(name);
     const { row } = full;
@@ -390,7 +393,7 @@ export class KitIndex {
         };
       }),
     );
-    const c = await this.carriedBy(name);
+    const c = await this.carriedBy(name, viewer);
     return {
       name,
       displayName: row.config?.display_name ?? name,
@@ -716,17 +719,29 @@ export class KitIndex {
     if (name === DEFAULT_KIT) throw new ApiError(400, "kit_default", KIT_MSG.defaultUndeletable);
     return this.locks.run(name, async () => {
       await this.refuseLocal(name, actor);
-      const c = await this.carriedBy(name);
-      if (c.agents.length || c.profiles.length)
+      // Every carrier refuses, so the delete can't break an agent the caller can't see; such a carrier is named by
+      // its owner's label, never its handle (vis §8).
+      const c = await this.carriedBy(name, SYSTEM);
+      if (c.agents.length || c.profiles.length) {
+        const hidden = await hiddenOwnerLabels(
+          this.db,
+          await viewerOfActor(this.db, actor),
+          c.agents.map((a) => a.id),
+        );
+        const chiefsOfStaff = labelsOf(hidden);
         throw new ApiError(
           409,
           "kit_in_use",
-          `Kit ${name} is in use. Remove it from the agents and profiles that carry it first.`,
+          `${kitInUseMessage(name)}${chiefsOfStaff.length ? ` Carried by: ${chiefsOfStaff.join(", ")}.` : ""}`,
           {
-            agents: c.agents.map(({ handle, archived }) => ({ handle, archived })),
+            agents: c.agents
+              .filter((a) => !hidden.has(a.id))
+              .map(({ handle, archived }) => ({ handle, archived })),
             profiles: c.profiles.map((p) => p.name),
+            ...(chiefsOfStaff.length ? { chiefsOfStaff } : {}),
           },
         );
+      }
       const st = await lstat(dir).catch(() => undefined);
       if (!st) {
         await this.deleteRowLocked(name);
@@ -743,6 +758,10 @@ export class KitIndex {
     await this.db.delete(schema.kits).where(eq(schema.kits.name, name));
   }
 }
+
+/** The kit_in_use refusal's first sentence (the agent tool adds its own "Carried by:" list). */
+export const kitInUseMessage = (name: string) =>
+  `Kit ${name} is in use. Remove it from the agents and profiles that carry it first.`;
 
 /**
  * The files a copy takes, relative to the kit: kit.yaml, mcp.json when present and every file under `skills/`. `lstat`

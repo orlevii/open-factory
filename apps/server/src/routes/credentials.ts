@@ -15,14 +15,14 @@ export const credentialsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     "/api/credentials",
     { schema: { response: { 200: credentialsListSchema } } },
-    async () => ({ credentials: await app.credentials.list() }),
+    async (req) => ({ credentials: await app.credentials.list(req.viewer) }),
   );
 
   app.post(
     "/api/credentials",
     { schema: { body: createCredentialBodySchema, response: { 201: credentialResponseSchema } } },
     async (req, reply) => {
-      const credential = await app.credentials.create({ ...req.body, expiresAt: null });
+      const credential = await app.credentials.create({ ...req.body, expiresAt: null }, req.viewer);
       // I3 §5.4: a successful paste or API-key add ends the caller's sign-in attempt.
       app.signIn.endFor(signedInUser(req).id);
       return reply.code(201).send({ credential });
@@ -39,18 +39,18 @@ export const credentialsRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => ({
-      credential: await app.credentials.replace(req.params.name, req.body.value),
+      credential: await app.credentials.replace(req.params.name, req.body.value, req.viewer),
     }),
   );
 
   app.post(
     "/api/credentials/:name/verify",
     { schema: { params, response: { 200: credentialResponseSchema } } },
-    async (req) => ({ credential: await app.credentials.reverify(req.params.name) }),
+    async (req) => ({ credential: await app.credentials.reverify(req.params.name, req.viewer) }),
   );
 
   app.delete("/api/credentials/:name", { schema: { params } }, async (req, reply) => {
-    await app.credentials.remove(req.params.name);
+    await app.credentials.remove(req.params.name, req.viewer);
     return reply.code(204).send();
   });
 };

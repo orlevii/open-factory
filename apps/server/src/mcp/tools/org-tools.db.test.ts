@@ -11,7 +11,7 @@ import { parse, stringify } from "yaml";
 import { CONFIG_STALE } from "../../agents/config-store.ts";
 import { insertAgent } from "../../agents/testing/rows.ts";
 import { agentRecords } from "../../principals/principal-store.ts";
-import { SYSTEM } from "../../principals/viewer.ts";
+import { SYSTEM, viewerOfAgent } from "../../principals/viewer.ts";
 import { makeTestApp } from "../../test/helpers.ts";
 import { seedTestUser } from "../../test/principals.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
@@ -100,9 +100,9 @@ beforeAll(async () => {
     kind: "api_key",
     valueEnc: Buffer.from("x"),
   });
-  await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET });
+  await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET }, SYSTEM);
   const repo = mkdtempSync(path.join(tmpdir(), "repo-"));
-  await t.app.projects.create({ name: "site", hostPath: repo });
+  await t.app.projects.create({ name: "site", hostPath: repo }, SYSTEM);
   writeProfile("dev", `secrets:\n  GH_TOKEN: gh-key\n`);
   writeProfile("lead");
   await t.app.profiles.scan();
@@ -701,17 +701,19 @@ test("list_library: sources are kinds, host paths are not, 201 skills set more",
 
 test("list_org_resources lists credentials by name and kind only, with secrets, projects and no host paths", async () => {
   const r = await call("hr-bot", "list_org_resources", {});
-  // Expected from the fixture: the profiles naming the key plus every agent whose effective config uses it.
+  // Expected from the fixture: the profiles naming the key plus every agent whose effective config uses it, of those
+  // the caller may see (vis row 17: hr-bot, a Chief of Staff, doesn't see chief-ok).
+  const caller = await viewerOfAgent(t.db, (await row("hr-bot")).id);
   let agentUsers = 0;
-  for (const a of await agentRecords(t.db, SYSTEM))
+  for (const a of await agentRecords(t.db, caller))
     if (
-      Object.values((await t.app.configs.getConfigAndSecrets(a.ref, SYSTEM)).secrets).includes(
+      Object.values((await t.app.configs.getConfigAndSecrets(a.ref, caller)).secrets).includes(
         "gh-key",
       )
     )
       agentUsers++;
   const usedBy =
-    (await t.app.secrets.usedBy("gh-key")).kits.length +
+    (await t.app.secrets.usedBy("gh-key", caller)).kits.length +
     (await t.app.profiles.usingSecret("gh-key")).length +
     agentUsers;
   expect(usedBy).toBeGreaterThan(1);

@@ -13,14 +13,15 @@ const one = z.object({ secret: secretSummarySchema });
 
 /** Secrets by permanent key (spec §11). Values are write-only: no response carries one. */
 export const secretsRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.get("/api/secrets", { schema: { response: { 200: secretsListSchema } } }, async () => ({
-    secrets: await app.secrets.list(),
+  app.get("/api/secrets", { schema: { response: { 200: secretsListSchema } } }, async (req) => ({
+    secrets: await app.secrets.list(req.viewer),
   }));
 
   app.post(
     "/api/secrets",
     { schema: { body: createSecretBodySchema, response: { 201: one } } },
-    async (req, reply) => reply.code(201).send({ secret: await app.secrets.create(req.body) }),
+    async (req, reply) =>
+      reply.code(201).send({ secret: await app.secrets.create(req.body, req.viewer) }),
   );
 
   app.patch(
@@ -33,7 +34,7 @@ export const secretsRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => ({
-      secret: await app.secrets.setDisplayName(req.params.key, req.body.displayName),
+      secret: await app.secrets.setDisplayName(req.params.key, req.body.displayName, req.viewer),
     }),
   );
 
@@ -47,7 +48,7 @@ export const secretsRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => ({
-      secret: await app.secrets.replaceValue(req.params.key, req.body.value),
+      secret: await app.secrets.replaceValue(req.params.key, req.body.value, req.viewer),
     }),
   );
 

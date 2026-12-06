@@ -38,6 +38,7 @@ beforeEach(() => {
   svc = new SourcesService({
     store,
     usedByAny: async () => ({ kits: [], profiles: [], agents: [] }),
+    usersForRefusal: async () => ({ kits: [], profiles: [], agents: [], chiefsOfStaff: [] }),
     factoryHome: fh,
     hostClaudeDir: path.join(tmp, "claude"),
     forbidden: { home: tmp, factoryHome: fh, dockerSockets: [] },

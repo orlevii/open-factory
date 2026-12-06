@@ -43,13 +43,16 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     "/api/library/skills",
     { schema: { response: { 200: skillGroupsResponseSchema } } },
-    async () => ({ hostDir: app.config.hostClaudeDir, groups: await app.library.skills() }),
+    async (req) => ({
+      hostDir: app.config.hostClaudeDir,
+      groups: await app.library.skills(req.viewer),
+    }),
   );
 
   app.get(
     "/api/library/skills/:group/:name",
     { schema: { params: skillParams, response: { 200: skillDetailSchema } } },
-    async (req) => app.library.detail(req.params.group, req.params.name),
+    async (req) => app.library.detail(req.params.group, req.params.name, req.viewer),
   );
 
   // A skill's folder is untrusted content: every read goes through the no-follow walk in skill-files.ts.
@@ -64,7 +67,11 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => {
-      const { dir, walk } = await app.library.skillFiles(req.params.group, req.params.name);
+      const { dir, walk } = await app.library.skillFiles(
+        req.params.group,
+        req.params.name,
+        req.viewer,
+      );
       return listSkillFolder(dir, req.query.path, walk);
     },
   );
@@ -79,7 +86,7 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => {
-      const dir = await app.library.skillDir(req.params.group, req.params.name);
+      const dir = await app.library.skillDir(req.params.group, req.params.name, req.viewer);
       return openSkillFile(dir, req.query.path);
     },
   );
@@ -93,7 +100,7 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: { params: skillParams, querystring: skillPathQuerySchema },
     },
     async (req, reply) => {
-      const dir = await app.library.skillDir(req.params.group, req.params.name);
+      const dir = await app.library.skillDir(req.params.group, req.params.name, req.viewer);
       const file = await rawSkillFile(dir, req.query.path);
       const inlineOk = req.query.download !== "1";
       const mime = inlineOk ? (file.image ?? (file.svg ? SVG_MIME : undefined)) : undefined;
@@ -113,7 +120,7 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
     "/api/library/sources/:id",
     { schema: { params: idParams, response: { 200: sourceViewSchema } } },
     async (req) => {
-      const detail = await app.skillSources.detailOf(req.params.id);
+      const detail = await app.skillSources.detailOf(req.params.id, req.viewer);
       if (!detail.updateCommit) return { ...detail, update: null };
       // A view that can't be built (the new commit can't be fetched or checked out) leaves the peek without its
       // changes, not without the source. Anything else is a bug and surfaces as a 500.
@@ -169,7 +176,7 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     "/api/library/sources/:id/check",
     { schema: { params: idParams, response: { 200: sourceDetailSchema } } },
-    async (req) => app.skillSources.check(req.params.id),
+    async (req) => app.skillSources.check(req.params.id, req.viewer),
   );
 
   app.post(
@@ -187,7 +194,7 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     "/api/library/sources/:id/fetch",
     { schema: { params: idParams, response: { 200: sourceDetailSchema } } },
-    async (req) => app.skillSources.refetch(req.params.id),
+    async (req) => app.skillSources.refetch(req.params.id, req.viewer),
   );
 
   app.post(
@@ -205,7 +212,7 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.delete(
     "/api/library/sources/:id",
     { schema: { params: idParams, response: { 200: sourceRemovedSchema } } },
-    async (req) => app.skillSources.remove(req.params.id),
+    async (req) => app.skillSources.remove(req.params.id, req.viewer),
   );
 
   app.post(

@@ -18,6 +18,7 @@ import type { SkillSourceRow } from "@open-factory/db";
 import { MSG } from "@open-factory/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { testRef } from "../test/principals.ts";
 import { runGit } from "./git.ts";
 import { removeTree } from "./git-fetch.ts";
@@ -130,6 +131,12 @@ function setup(o: { users?: Users; fileWalkCap?: number } = {}): Setup {
       kits: [...new Set(names.flatMap((n) => users[n]?.kits ?? []))].sort(),
       profiles: [...new Set(names.flatMap((n) => users[n]?.profiles ?? []))].sort(),
       agents: [...new Set(names.flatMap((n) => users[n]?.agents ?? []))].sort(),
+    }),
+    usersForRefusal: async (names) => ({
+      kits: [...new Set(names.flatMap((n) => users[n]?.kits ?? []))].sort(),
+      profiles: [...new Set(names.flatMap((n) => users[n]?.profiles ?? []))].sort(),
+      agents: [...new Set(names.flatMap((n) => users[n]?.agents ?? []))].sort(),
+      chiefsOfStaff: [],
     }),
     factoryHome: fh,
     hostClaudeDir: claude,
@@ -373,7 +380,7 @@ describe("check and update", () => {
     const r = await twoCommitRepo(A, { ...A, "tdd/SKILL.md": md("tdd", "x: 1\n") });
     const s = setup();
     const src = await addedAtOld(s, ["tdd"]);
-    const checked = await s.svc.check(src.id);
+    const checked = await s.svc.check(src.id, SYSTEM);
     expect(checked).toMatchObject({
       updateCommit: r.shas[1],
       updateSubject: "commit 2",
@@ -381,7 +388,7 @@ describe("check and update", () => {
     });
     expect(checked.checkedAt).toBe(new Date(nowMs).toISOString());
     await s.store.update(src.id, { repo: "nobody/none" });
-    const failed = await s.svc.check(src.id);
+    const failed = await s.svc.check(src.id, SYSTEM);
     expect(failed.checkError).toMatch(/^git failed/);
     expect(failed.updateCommit).toBe(r.shas[1]);
   });
@@ -395,7 +402,7 @@ describe("check and update", () => {
     });
     const s = setup();
     const src = await addedAtOld(s, ["gone", "lint", "tdd"]);
-    await s.svc.check(src.id);
+    await s.svc.check(src.id, SYSTEM);
     const v = await s.svc.updateView(src.id);
     expect(v.changed.map((c) => c.name)).toEqual(["tdd"]);
     expect(v.removed).toEqual([]);
@@ -416,7 +423,7 @@ describe("check and update", () => {
     );
     const s = setup();
     const src = await addedAtOld(s, ["gone", "lint", "tdd"]);
-    await s.svc.check(src.id);
+    await s.svc.check(src.id, SYSTEM);
     const v = await s.svc.updateView(src.id);
     expect(v.changed.map((c) => [c.name, c.runsCodeChanged, c.execFiles])).toEqual([
       ["lint", true, ["run.sh"]],
@@ -439,7 +446,7 @@ describe("check and update", () => {
     });
     const s = setup();
     const src = await addedAtOld(s, ["gone", "lint", "tdd"]);
-    await s.svc.check(src.id);
+    await s.svc.check(src.id, SYSTEM);
     const upd = await s.svc.update(src.id, r.shas[1] as string, ANA);
     expect(upd).toMatchObject({ pin: r.shas[1], skills: ["lint", "tdd"], updateCommit: null });
     const row = (await s.store.all())[0] as SkillSourceRow;
@@ -469,7 +476,7 @@ describe("check and update", () => {
       users: { gone: { profiles: ["dev"], agents: ["ana", "bob", "cy", "di"] } },
     });
     const src = await addedAtOld(s, ["gone", "tdd"]);
-    await s.svc.check(src.id);
+    await s.svc.check(src.id, SYSTEM);
     const e = await expectApi(
       s.svc.update(src.id, r.shas[1] as string, OR),
       409,
@@ -492,7 +499,7 @@ describe("check and update", () => {
     const r = await twoCommitRepo(A, { "lint/SKILL.md": md("lint") });
     const s = setup();
     const src = await addedAtOld(s, ["tdd"]);
-    await s.svc.check(src.id);
+    await s.svc.check(src.id, SYSTEM);
     const e = await expectApi(s.svc.update(src.id, r.shas[1] as string, OR), 409, "empties_source");
     expect(e.message).toBe(
       "This update removes every skill you picked. Remove the source instead.",
@@ -514,7 +521,7 @@ describe("check and update", () => {
     const dest = path.join(fh, "state/library/github", source.id, p.commit as string);
     await removeTree(dest);
     expect(existsSync(dest)).toBe(false);
-    await s.svc.refetch(source.id);
+    await s.svc.refetch(source.id, SYSTEM);
     expect(existsSync(path.join(dest, "tdd/SKILL.md"))).toBe(true);
   });
 
@@ -588,7 +595,7 @@ describe("remove and restore", () => {
   test("remove is refused while the source is used, naming at most three users", async () => {
     const s = setup({ users: { a: { profiles: ["dev", "ops"], agents: ["ana", "bob"] } } });
     const src = await folderSource(s);
-    const e = await expectApi(s.svc.remove(src.id), 409, "in_use");
+    const e = await expectApi(s.svc.remove(src.id, SYSTEM), 409, "in_use");
     expect(e.message).toBe("Used by profile dev, profile ops, @ana and 1 more.");
     expect(e.extra).toEqual({ kits: [], profiles: ["dev", "ops"], agents: ["ana", "bob"] });
     expect((await s.store.all())[0]?.deletedAt).toBeNull();
@@ -597,30 +604,30 @@ describe("remove and restore", () => {
   test("remove is refused while only a kit lists the skill; the kit is named first", async () => {
     const s = setup({ users: { a: { kits: ["github"], profiles: [], agents: [] } } });
     const src = await folderSource(s);
-    const e = await expectApi(s.svc.remove(src.id), 409, "in_use");
+    const e = await expectApi(s.svc.remove(src.id, SYSTEM), 409, "in_use");
     expect(e.message).toBe("Used by kit github.");
     expect(e.extra).toEqual({ kits: ["github"], profiles: [], agents: [] });
     expect((await s.store.all())[0]?.deletedAt).toBeNull();
     const t = setup({
       users: { a: { kits: ["github"], profiles: ["dev", "ops"], agents: ["ana"] } },
     });
-    const e2 = await expectApi(t.svc.remove((await folderSource(t)).id), 409, "in_use");
+    const e2 = await expectApi(t.svc.remove((await folderSource(t)).id, SYSTEM), 409, "in_use");
     expect(e2.message).toBe("Used by kit github, profile dev, profile ops and 1 more.");
   });
 
   test("an unused source is soft deleted with a 30 s Undo window", async () => {
     const s = setup();
     const src = await folderSource(s);
-    const { undoUntil } = await s.svc.remove(src.id);
+    const { undoUntil } = await s.svc.remove(src.id, SYSTEM);
     expect(undoUntil).toBe(new Date(nowMs + 30_000).toISOString());
     expect((await s.store.all())[0]?.deletedAt).toEqual(new Date(nowMs));
-    await expectApi(s.svc.check(src.id), 404, "not_found");
+    await expectApi(s.svc.check(src.id, SYSTEM), 404, "not_found");
   });
 
   test("restore works within 30 s and calls libraryChanged", async () => {
     const s = setup();
     const src = await folderSource(s);
-    await s.svc.remove(src.id);
+    await s.svc.remove(src.id, SYSTEM);
     nowMs += 29_999;
     expect(await s.svc.restore(src.id, ANA)).toMatchObject({ id: src.id, skills: ["a"] });
     expect((await s.store.all())[0]?.deletedAt).toBeNull();
@@ -634,7 +641,7 @@ describe("remove and restore", () => {
   test("restore is refused after 30 s", async () => {
     const s = setup();
     const src = await folderSource(s);
-    await s.svc.remove(src.id);
+    await s.svc.remove(src.id, SYSTEM);
     nowMs += 30_000;
     await expectApi(s.svc.restore(src.id, ANA), 409, "undo_over");
     expect((await s.store.all())[0]?.deletedAt).not.toBeNull();
@@ -643,7 +650,7 @@ describe("remove and restore", () => {
   test("restore is refused once another source took a name", async () => {
     const s = setup();
     const first = await folderSource(s);
-    await s.svc.remove(first.id);
+    await s.svc.remove(first.id, SYSTEM);
     const dir = path.join(tmp, "other");
     mkdirSync(path.join(dir, "a"), { recursive: true });
     writeFileSync(path.join(dir, "a", "SKILL.md"), md("a"));
@@ -661,7 +668,7 @@ describe("races", () => {
     const s = setup();
     const src = await addedAtOld(s, ["tdd"]);
     gate.delayMs = 40;
-    const running = s.svc.check(src.id);
+    const running = s.svc.check(src.id, SYSTEM);
     await sleep(15);
     await s.store.update(src.id, { commit: "f".repeat(40) });
     await running;
@@ -721,7 +728,7 @@ describe("update view and update edge cases", () => {
     });
     const s = setup();
     const src = await addedAtOld(s, ["gone", "lint", "tdd"]);
-    await s.svc.check(src.id);
+    await s.svc.check(src.id, SYSTEM);
     const v = await s.svc.updateView(src.id);
     expect(v.removed).toEqual(["gone"]);
     expect(v.changed.map((c) => c.name)).toEqual(["tdd"]);
@@ -734,7 +741,7 @@ describe("update view and update edge cases", () => {
     });
     const s = setup({ users: { lint: { profiles: ["dev"], agents: [] } } });
     const src = await addedAtOld(s, ["lint", "tdd"]);
-    await s.svc.check(src.id);
+    await s.svc.check(src.id, SYSTEM);
     const e = await expectApi(
       s.svc.update(src.id, r.shas[1] as string, OR),
       409,
@@ -750,7 +757,7 @@ describe("update view and update edge cases", () => {
     });
     const s = setup({ users: { lint: { kits: ["github"], profiles: [], agents: [] } } });
     const src = await addedAtOld(s, ["lint", "tdd"]);
-    await s.svc.check(src.id);
+    await s.svc.check(src.id, SYSTEM);
     const e = await expectApi(
       s.svc.update(src.id, r.shas[1] as string, OR),
       409,
@@ -767,7 +774,7 @@ describe("update view and update edge cases", () => {
     );
     const s = setup();
     const src = await addedAtOld(s, ["lint"]);
-    await s.svc.check(src.id);
+    await s.svc.check(src.id, SYSTEM);
     const c = (await s.svc.updateView(src.id)).changed;
     expect(c.map((x) => [x.name, x.runsCodeChanged, x.execFiles])).toEqual([
       ["lint", true, ["run.sh"]],
@@ -783,7 +790,7 @@ describe("update view and update edge cases", () => {
     await twoCommitRepo(files(0), files(1));
     const s = setup();
     const src = await addedAtOld(s, ["lint"]);
-    await s.svc.check(src.id);
+    await s.svc.check(src.id, SYSTEM);
     expect((await s.svc.updateView(src.id)).changed[0]).toMatchObject({ runsCodeChanged: false });
     const row = (await s.store.all())[0] as SkillSourceRow;
     await removeTree(path.join(fh, "state/library/github", row.id, row.commit as string));
@@ -806,7 +813,7 @@ describe("update view and update edge cases", () => {
     const walked = async (cap: number | undefined) => {
       const s = setup({ fileWalkCap: cap });
       const src = await addedAtOld(s, ["lint"]);
-      await s.svc.check(src.id);
+      await s.svc.check(src.id, SYSTEM);
       return (await s.svc.updateView(src.id)).changed[0]?.runsCodeChanged;
     };
     expect(await walked(undefined)).toBe(false);
@@ -912,7 +919,7 @@ describe("boot repair", () => {
         return push(e);
       };
       expect(s.svc.checkingSince(id)).toBeUndefined();
-      const p = s.svc.check(id);
+      const p = s.svc.check(id, SYSTEM);
       expect(s.svc.checkingSince(id)).toBe(new Date(nowMs).toISOString());
       // A frame went out at the start, so the list shows the row as checking.
       expect(seen).toEqual([new Date(nowMs).toISOString()]);
@@ -924,9 +931,9 @@ describe("boot repair", () => {
 
     test("a check that throws still clears the mark and publishes", async () => {
       const s = setup();
-      await expect(s.svc.check("00000000-0000-4000-8000-0000000000ff")).rejects.toBeInstanceOf(
-        ApiError,
-      );
+      await expect(
+        s.svc.check("00000000-0000-4000-8000-0000000000ff", SYSTEM),
+      ).rejects.toBeInstanceOf(ApiError);
       expect(s.svc.checkingSince("00000000-0000-4000-8000-0000000000ff")).toBeUndefined();
       expect(s.frames).toHaveLength(2);
     });

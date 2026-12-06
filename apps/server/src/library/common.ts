@@ -28,11 +28,18 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
 export const sha256 = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 
 /** The users line of a refusal: at most three named, then "and N more". */
-export function usersLine(kits: string[], profiles: string[], agents: string[]): string {
+export function usersLine(
+  kits: string[],
+  profiles: string[],
+  agents: string[],
+  /** Agents the reader can't see, by their owners' labels (vis §8): plain text, never a mention. */
+  labels: string[] = [],
+): string {
   const all = [
     ...kits.map((k) => `kit ${k}`),
     ...profiles.map((p) => `profile ${p}`),
     ...agents.map((a) => `@${a}`),
+    ...labels,
   ];
   const named = all.slice(0, 3);
   return all.length > 3 ? `${named.join(", ")} and ${all.length - 3} more` : named.join(", ");

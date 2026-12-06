@@ -6,6 +6,7 @@ import { schema } from "@open-factory/db";
 import type { Actor } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { parse } from "yaml";
 import { agentRecords } from "../../principals/principal-store.ts";
 import { SYSTEM } from "../../principals/viewer.ts";
 import { makeTestApp } from "../../test/helpers.ts";
@@ -53,7 +54,9 @@ const hashOf = async (name: string, file = "kit.yaml") =>
 /** A kit written by a human (a local agent may carry it, so an agent couldn't write it). */
 const humanKit = async (name: string, yaml: string) => {
   await t.app.kits.create({ name }, human);
-  const base = (await t.app.kits.detail(name)).files.find((f) => f.file === "kit.yaml")?.hash;
+  const base = (await t.app.kits.detail(name, SYSTEM)).files.find(
+    (f) => f.file === "kit.yaml",
+  )?.hash;
   await t.app.kits.writeFile(name, "kit.yaml", yaml, base ?? null, human);
 };
 
@@ -74,7 +77,7 @@ beforeAll(async () => {
     ["acme-bot-token", "Acme bot", ACME_VALUE],
     ["personal-token", "Personal", PERSONAL_VALUE],
   ] as const)
-    await t.app.secrets.create({ key, displayName, value });
+    await t.app.secrets.create({ key, displayName, value }, SYSTEM);
   const dev = path.join(t.factoryHome, "profiles", "dev");
   mkdirSync(dev, { recursive: true });
   writeFileSync(
@@ -399,7 +402,9 @@ test.each(kitWriters)(
   async (_who, caller, allowed) => {
     const name = `keys-${caller}`;
     await t.app.kits.create({ name }, human);
-    const base = (await t.app.kits.detail(name)).files.find((f) => f.file === "kit.yaml")?.hash;
+    const base = (await t.app.kits.detail(name, SYSTEM)).files.find(
+      (f) => f.file === "kit.yaml",
+    )?.hash;
     const before = readFileSync(kitFile(name), "utf8");
     const r = await call(caller, "write_kit_file", {
       name,
@@ -415,3 +420,20 @@ test.each(kitWriters)(
     }
   },
 );
+
+test("vis row 18: delete_kit by an agent that can't see the Chief of Staff carrying it is refused, naming it by its owner's label", async () => {
+  await humanKit("private-kit", "description: Carried by one Chief of Staff.\n");
+  const cos = await row("cos");
+  const file = path.join(t.factoryHome, "agents", cos.ref, "config", "agent.yaml");
+  // JSON is YAML: the kit is added to its kits list and written back as JSON.
+  const doc = parse(readFileSync(file, "utf8")) as { kits?: string[] };
+  writeFileSync(file, JSON.stringify({ ...doc, kits: [...(doc.kits ?? []), "private-kit"] }));
+  // hr-bot is a Chief of Staff of a disabled owner: it sees no other Chief of Staff, so not cos.
+  const r = await call("hr-bot", "delete_kit", { name: "private-kit" });
+  expect(r).toMatchObject({
+    err: true,
+    text: "Kit private-kit is in use. Remove it from the agents and profiles that carry it first. Carried by: Or's Chief of Staff.",
+  });
+  expect(r.text).not.toContain(cos.ref);
+  expect(existsSync(kitFile("private-kit"))).toBe(true);
+});

@@ -11,20 +11,24 @@
  * - Rolling window (the tree): `started_at >= $now - interval '7 days'`.
  * - Spawner scope of a persistent agent X: X plus every agent with `kind = 'ephemeral' AND reports_to = X` (one level,
  *   S7), terminated ones included; never the reporting line.
+ * - Viewer (vis §4.4, §8): the per-agent rows are the agents the viewer may see. A Chief of Staff it can't see has no
+ *   row and no name anywhere; its spend is in one anonymous "Chiefs of Staff" line, so the totals stay complete.
  */
-import type { Db } from "@open-factory/db";
-import type {
-  AgentsUsage,
-  AgentUsage,
-  AgentUsageRow,
-  CredentialsUsage,
-  DailyUsage,
-  DayUsage,
-  Totals,
-  UsageDays,
+import { type Db, schema } from "@open-factory/db";
+import {
+  type AgentsUsage,
+  type AgentUsage,
+  type AgentUsageRow,
+  CHIEFS_OF_STAFF_LABEL,
+  type CredentialsUsage,
+  type DailyUsage,
+  type DayUsage,
+  type Totals,
+  type UsageDays,
 } from "@open-factory/shared";
 import { type SQL, sql } from "drizzle-orm";
 import { toRateLimitState } from "../credentials/rate-limit-state.ts";
+import { type Viewer, visibleAgents } from "../principals/viewer.ts";
 
 export type UsageWindow = { kind: "rolling"; days: 7 } | { kind: "calendar"; days: UsageDays };
 type Params = { now: string; tz: string };
@@ -120,6 +124,17 @@ function add(a: Totals, b: Totals): Totals {
 
 const arr = (v: unknown) => (v as Raw[] | null) ?? [];
 
+/**
+ * "Agent `col` is visible to `viewer`", over any alias: the one predicate (`visibleAgents`) as a subquery on `agents`,
+ * never re-typed. Always true for the system.
+ */
+function seen(col: SQL, viewer: Viewer): SQL {
+  const shown = visibleAgents(viewer);
+  return shown
+    ? sql`${col} in (select ${schema.agents.id} from ${schema.agents} where ${shown})`
+    : sql`true`;
+}
+
 export class UsageService {
   constructor(private readonly d: { db: Db; now: () => Date; timezone: () => string }) {}
 
@@ -185,16 +200,18 @@ export class UsageService {
   }
 
   /** Every agent with turns in the window (own or spawned) plus every live persistent agent, by total cost. */
-  async agents(window: UsageWindow): Promise<AgentsUsage> {
+  async agents(window: UsageWindow, viewer: Viewer): Promise<AgentsUsage> {
     const p = this.params();
-    const r = await this.rows(
-      sql`with w as (select agent_id, ${SUMS} from turns where ${this.counted(p, window)} group by agent_id)
+    const where = this.counted(p, window);
+    const [r, hidden] = await Promise.all([
+      this.rows(
+        sql`with w as (select agent_id, ${SUMS} from turns where ${where} group by agent_id)
         select ap.ref, ap.handle, a.display_name, a.kind, spp.ref as spawner_ref, spp.handle as spawner_handle,
                a.archived_at is not null as archived, a.terminated_at is not null as terminated,
                ${prefixed("own")}, s.*
         from agents a
         join principals ap on ap.id = a.id
-        left join agents sp on a.kind = 'ephemeral' and sp.id = a.reports_to
+        left join agents sp on a.kind = 'ephemeral' and sp.id = a.reports_to and ${seen(sql`sp.id`, viewer)}
         left join principals spp on spp.id = sp.id
         left join w on w.agent_id = a.id
         left join lateral (
@@ -202,10 +219,20 @@ export class UsageService {
             select ${RESUM} from w join agents c on c.id = w.agent_id
             where a.kind = 'persistent' and c.kind = 'ephemeral' and c.reports_to = a.id) q
         ) s on true
-        where w.agent_id is not null or s."spawnedTurns" > 0 or (a.kind = 'persistent' and a.archived_at is null)
+        where (w.agent_id is not null or s."spawnedTurns" > 0 or (a.kind = 'persistent' and a.archived_at is null))
+          and ${seen(sql`a.id`, viewer)}
         order by coalesce(w."costUsd", 0) + coalesce(s."spawnedCostUsd", 0) desc, ap.handle`,
-    );
+      ),
+      // Each hidden agent's own turns: its spawned agents are visible and have their own rows.
+      this.rows(
+        sql`select ${SUMS} from turns where ${where} and not ${seen(sql`agent_id`, viewer)}`,
+      ),
+    ]);
+    const chiefs = totals(hidden[0]);
     return {
+      ...(chiefs.turns > 0
+        ? { chiefsOfStaff: { label: CHIEFS_OF_STAFF_LABEL, total: chiefs } }
+        : {}),
       agents: r.map((a): AgentUsageRow => {
         const own = totals(a, "own");
         const spawned = a.kind === "persistent" ? totals(a, "spawned") : undefined;
@@ -228,7 +255,7 @@ export class UsageService {
   }
 
   /** Every credential by name (top 5 agents by cost, rate-limit state, a live pause) and the NULL-credential turns. */
-  async credentials(days: UsageDays): Promise<CredentialsUsage> {
+  async credentials(days: UsageDays, viewer: Viewer): Promise<CredentialsUsage> {
     const p = this.params();
     // One row per credential plus a final row with a NULL id: the unattributed turns.
     const r = await this.rows(
@@ -242,14 +269,18 @@ export class UsageService {
           union all
           select null, null, null, null, null, null, null, null, null, null, true
         )
-        select cr.*, tot.*, top.agents
+        select cr.*, tot.*, top.agents, hid."hiddenCostUsd", hid."hiddenTurns"
         from cr
         left join lateral (select ${RESUM} from w where w.credential_id is not distinct from cr.id) tot on true
+        left join lateral (
+          select ${prefixed("hidden")} from (
+            select ${RESUM} from w where w.credential_id = cr.id and not ${seen(sql`w.agent_id`, viewer)}) q
+        ) hid on true
         left join lateral (
           select coalesce(json_agg(json_build_object('ref', q.ref, 'handle', q.handle, 'costUsd', q.cost)
                                    order by q.cost desc nulls last, q.handle), '[]'::json) as agents
           from (select p.ref, p.handle, w."costUsd" as cost from w join principals p on p.id = w.agent_id
-                where w.credential_id = cr.id
+                where w.credential_id = cr.id and ${seen(sql`w.agent_id`, viewer)}
                 order by w."costUsd" desc nulls last, p.handle limit 5) q
         ) top on true
         order by cr.unattributed, cr.name`,
@@ -267,6 +298,14 @@ export class UsageService {
             handle: String(a.handle),
             costUsd: a.costUsd == null ? null : Number(a.costUsd),
           })),
+          ...(Number(c.hiddenTurns ?? 0) > 0
+            ? {
+                chiefsOfStaff: {
+                  label: CHIEFS_OF_STAFF_LABEL,
+                  costUsd: totals(c, "hidden").costUsd,
+                },
+              }
+            : {}),
           ...toRateLimitState(
             {
               rlStatus: (c.rl_status ?? null) as "allowed" | "allowed_warning" | "rejected" | null,

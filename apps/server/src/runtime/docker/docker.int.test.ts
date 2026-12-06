@@ -197,19 +197,25 @@ async function setup(o: {
     kind: "oauth_token",
     valueEnc: t.app.vault.seal("tok-docker", `credentials:${credId}`),
   });
-  if (o.grant) await t.app.projects.create({ name: "app", hostPath: gitRepo() });
+  if (o.grant) await t.app.projects.create({ name: "app", hostPath: gitRepo() }, SYSTEM);
   // Creating checks that every secret the profile lists is set; the real values name the workdir, known only once the
   // agent exists, so placeholders hold the names until then.
-  await t.app.secrets.create({
-    key: "fake-claude-scenario",
-    displayName: "FAKE_CLAUDE_SCENARIO",
-    value: "placeholder",
-  });
-  await t.app.secrets.create({
-    key: "fake-claude-dir",
-    displayName: "FAKE_CLAUDE_DIR",
-    value: "placeholder",
-  });
+  await t.app.secrets.create(
+    {
+      key: "fake-claude-scenario",
+      displayName: "FAKE_CLAUDE_SCENARIO",
+      value: "placeholder",
+    },
+    SYSTEM,
+  );
+  await t.app.secrets.create(
+    {
+      key: "fake-claude-dir",
+      displayName: "FAKE_CLAUDE_DIR",
+      value: "placeholder",
+    },
+    SYSTEM,
+  );
   await t.app.agents.create(
     {
       profile: "dock",
@@ -228,8 +234,8 @@ async function setup(o: {
   const workdir = agentWorkdir(home, ref);
   const settings = fakeClaudeIn(workdir);
   // The fake's settings are ordinary factory secrets: they reach the exec env through buildAgentEnv.
-  await t.app.secrets.replaceValue("fake-claude-scenario", settings.scenario);
-  await t.app.secrets.replaceValue("fake-claude-dir", settings.dir);
+  await t.app.secrets.replaceValue("fake-claude-scenario", settings.scenario, SYSTEM);
+  await t.app.secrets.replaceValue("fake-claude-dir", settings.dir, SYSTEM);
   const fake = installFakeClaude({ workdir, scenario: o.scenario });
   env.FACTORY_DOCKER_CLAUDE_BIN = fake.bin;
   const app = (await t.reopen({ env })).app;
@@ -274,17 +280,23 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
     kind: "oauth_token",
     valueEnc: t.app.vault.seal("tok-docker", `credentials:${credId}`),
   });
-  await t.app.secrets.create({
-    key: "fake-claude-scenario",
-    displayName: "FAKE_CLAUDE_SCENARIO",
-    value: fake.secrets.FAKE_CLAUDE_SCENARIO,
-  });
-  await t.app.secrets.create({
-    key: "fake-claude-dir",
-    displayName: "FAKE_CLAUDE_DIR",
-    value: fake.secrets.FAKE_CLAUDE_DIR,
-  });
-  await t.app.projects.create({ name: "app", hostPath: repo });
+  await t.app.secrets.create(
+    {
+      key: "fake-claude-scenario",
+      displayName: "FAKE_CLAUDE_SCENARIO",
+      value: fake.secrets.FAKE_CLAUDE_SCENARIO,
+    },
+    SYSTEM,
+  );
+  await t.app.secrets.create(
+    {
+      key: "fake-claude-dir",
+      displayName: "FAKE_CLAUDE_DIR",
+      value: fake.secrets.FAKE_CLAUDE_DIR,
+    },
+    SYSTEM,
+  );
+  await t.app.projects.create({ name: "app", hostPath: repo }, SYSTEM);
   await t.app.agents.create(
     {
       profile: "lead",
@@ -565,7 +577,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
 
     // A new grant changes the mounts, so the spec hash: the next start re-creates the container.
     const repo = gitRepo();
-    await w.app.projects.create({ name: "app", hostPath: repo });
+    await w.app.projects.create({ name: "app", hostPath: repo }, SYSTEM);
     const { files } = await w.app.configs.getConfig(w.ref, SYSTEM);
     const yaml = parseYaml(files["agent.yaml"].content ?? "") as Record<string, unknown>;
     await w.app.configs.save(
@@ -635,7 +647,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
   test("a file written through a project mount is owned by the host user; git worktree list matches", async () => {
     const w = await setup({ scenario: "reply", grant: true });
     await idle(w);
-    const [project] = await w.app.projects.list();
+    const [project] = await w.app.projects.list(SYSTEM);
     const repo = project?.hostPath ?? "";
     expect(repo).not.toBe("");
 

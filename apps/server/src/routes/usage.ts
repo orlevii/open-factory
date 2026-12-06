@@ -42,12 +42,12 @@ export const usageRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // `window=rolling` is the tree's rolling 7 days; the default is the calendar window.
   app.get("/api/usage/agents", { schema: { response: { 200: agentsUsageSchema } } }, async (req) =>
-    app.usage.agents(parseWindow(req.query)),
+    app.usage.agents(parseWindow(req.query), req.viewer),
   );
 
   app.get(
     "/api/usage/credentials",
     { schema: { response: { 200: credentialsUsageSchema } } },
-    async (req) => app.usage.credentials(parseDays(req.query)),
+    async (req) => app.usage.credentials(parseDays(req.query), req.viewer),
   );
 };

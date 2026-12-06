@@ -28,6 +28,7 @@ import { type AnyEvent, refOf, type SessionEvent } from "@open-factory/shared";
 import Docker from "dockerode";
 import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
+import { SYSTEM } from "../src/principals/viewer.ts";
 import { dockerodeClient } from "../src/runtime/docker/client.ts";
 import { containerName, LABEL_AGENT_ID } from "../src/runtime/docker/containers.ts";
 import { principalSql, testRef } from "../src/test/principals.ts";
@@ -352,16 +353,19 @@ try {
   await conn.sql`insert into users (id, name, email) values ('smoke', 'Smoke', 'smoke@example.invalid')`;
 
   await step("0. credential created (live verification turn passed)", () =>
-    app.credentials.create({
-      name: "smoke",
-      harness: "claude",
-      kind: "oauth_token",
-      value: token,
-      expiresAt: null,
-    }),
+    app.credentials.create(
+      {
+        name: "smoke",
+        harness: "claude",
+        kind: "oauth_token",
+        value: token,
+        expiresAt: null,
+      },
+      SYSTEM,
+    ),
   );
   await step("0. temp git repo registered as project smoke-repo", () =>
-    app.projects.create({ name: "smoke-repo", hostPath: repoDir }),
+    app.projects.create({ name: "smoke-repo", hostPath: repoDir }, SYSTEM),
   );
   await step("0. docker profile (haiku, warm window 1 min, one skill) is valid", async () => {
     writeProfile("dock", {

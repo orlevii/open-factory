@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { agent, human, type KitHarness, makeKitHarness } from "./testing/kit-harness.ts";
 
 const LOCAL = (name: string) =>
@@ -94,7 +95,7 @@ test("an agent whose agent.yaml doesn't parse counts as a local carrier of every
       agent,
     ),
   ).rejects.toMatchObject({ status: 403, message: LOCAL("github") });
-  expect((await h.idx.carriedBy("github")).agents).toEqual([]);
+  expect((await h.idx.carriedBy("github", SYSTEM)).agents).toEqual([]);
   await h.idx.writeFile(
     "github",
     "kit.yaml",
@@ -118,7 +119,7 @@ test("a profile whose config doesn't parse counts as a local carrier of every ki
       agent,
     ),
   ).rejects.toMatchObject({ status: 403, message: LOCAL("github") });
-  expect((await h.idx.carriedBy("github")).profiles).toEqual([]);
+  expect((await h.idx.carriedBy("github", SYSTEM)).profiles).toEqual([]);
 });
 
 test("a rename that fails leaves no temp file behind", async () => {

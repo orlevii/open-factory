@@ -192,17 +192,20 @@ const frame = (
   subjectKind: ActionSubjectKind = "agent",
   by = CHIEF,
 ) => ({ type: "org_action", action, subjectKind, by, subject }) as const;
-const chiefToasts = (o: { turn?: () => string | null; chatOpen?: boolean } = {}) =>
+const chiefToasts = (
+  o: { turn?: () => string | null; chatOpen?: boolean | (() => boolean) } = {},
+) =>
   createOrgToasts({
     notify,
     navigate,
     handleOf: (ref) => HANDLES[ref],
     ownChief: (ref): OwnChief | undefined =>
       ref === CHIEF
-        ? { displayName: "Chief of Staff", turnKey: o.turn?.() ?? "turn-1" }
+        ? { displayName: "Chief of Staff", turnKey: o.turn ? o.turn() : "turn-1" }
         : undefined,
     ownerLabelOf: (ref) => (ref === OTHERS_CHIEF ? "Or's Chief of Staff" : undefined),
-    chatOpen: (ref) => ref === CHIEF && o.chatOpen === true,
+    chatOpen: (ref) =>
+      ref === CHIEF && (typeof o.chatOpen === "function" ? o.chatOpen() : o.chatOpen === true),
   });
 const calls = () => notify.mock.calls.map((c) => c[0]);
 
@@ -251,6 +254,98 @@ test("a second turn makes a new toast", () => {
     "Chief of Staff created @b",
   ]);
   expect(first.id).not.toBe(second.id);
+});
+
+test("a turn whose key arrives after its first frame stays one toast", () => {
+  let turn: string | null = null;
+  const t = chiefToasts({ turn: () => turn });
+  t.onOrgAction(frame("agent_created", refFor("a")));
+  turn = "turn-1";
+  t.onOrgAction(frame("agent_created", refFor("b")));
+  vi.advanceTimersByTime(2000);
+  t.onOrgAction(frame("agent_created", refFor("c")));
+  expect(calls().map((n) => n.text)).toEqual([
+    "Chief of Staff made 2 changes",
+    "Chief of Staff made 3 changes",
+  ]);
+  expect(new Set(calls().map((n) => n.id)).size).toBe(1);
+});
+
+test("a frame after the turn's key went away starts a new toast, not the old turn's count", () => {
+  let turn: string | null = "turn-1";
+  const t = chiefToasts({ turn: () => turn });
+  t.onOrgAction(frame("agent_created", refFor("a")));
+  vi.advanceTimersByTime(2000);
+  turn = null;
+  t.onOrgAction(frame("agent_created", refFor("b")));
+  vi.advanceTimersByTime(2000);
+  const [first, second] = calls();
+  expect([first.text, second.text]).toEqual([
+    "Chief of Staff created @a",
+    "Chief of Staff created @b",
+  ]);
+  expect(first.id).not.toBe(second.id);
+});
+
+test("an ended turn's toast never comes back: the next turn's frames make a new one", () => {
+  // Both turns' first frames land before their key is known.
+  const t = chiefToasts({ turn: () => null });
+  t.onOrgAction(frame("agent_created", refFor("a")));
+  vi.advanceTimersByTime(2000);
+  t.onTurnEnd(CHIEF);
+  t.onOrgAction(frame("agent_created", refFor("b")));
+  vi.advanceTimersByTime(2000);
+  const [first, second] = calls();
+  expect(calls()).toHaveLength(2);
+  expect(second.text).toBe("Chief of Staff created @b");
+  expect(first.id).not.toBe(second.id);
+});
+
+test("a turn that ends inside its window still shows its toast", () => {
+  const t = chiefToasts();
+  t.onOrgAction(frame("agent_created", refFor("a")));
+  vi.advanceTimersByTime(500);
+  t.onTurnEnd(CHIEF);
+  vi.advanceTimersByTime(1500);
+  expect(calls().map((n) => n.text)).toEqual(["Chief of Staff created @a"]);
+});
+
+test("a new turn starting inside the last one's window shows both toasts", () => {
+  let turn = "turn-1";
+  const t = chiefToasts({ turn: () => turn });
+  t.onOrgAction(frame("agent_created", refFor("a")));
+  vi.advanceTimersByTime(500);
+  turn = "turn-2";
+  t.onOrgAction(frame("agent_created", refFor("b")));
+  vi.advanceTimersByTime(2000);
+  const texts = calls().map((n) => n.text);
+  expect(texts).toEqual(["Chief of Staff created @a", "Chief of Staff created @b"]);
+  expect(new Set(calls().map((n) => n.id)).size).toBe(2);
+});
+
+test("leaving the chat mid-turn counts the changes made while it was open", () => {
+  let open = true;
+  const t = chiefToasts({ chatOpen: () => open });
+  for (const s of ["a", "b", "c"]) t.onOrgAction(frame("agent_created", refFor(s)));
+  open = false;
+  t.onOrgAction(frame("agent_created", refFor("dev")));
+  vi.advanceTimersByTime(2000);
+  expect(calls().map((n) => n.text)).toEqual(["Chief of Staff made 4 changes"]);
+});
+
+test("a turn's count never goes down across a visit to the chat", () => {
+  let open = false;
+  const t = chiefToasts({ chatOpen: () => open });
+  t.onOrgAction(frame("agent_created", refFor("a")));
+  t.onOrgAction(frame("agent_created", refFor("b")));
+  vi.advanceTimersByTime(2000);
+  open = true;
+  t.onOrgAction(frame("agent_created", refFor("c")));
+  open = false;
+  t.onOrgAction(frame("agent_created", refFor("dev")));
+  const texts = calls().map((n) => n.text);
+  expect(texts.at(-1)).toBe("Chief of Staff made 4 changes");
+  expect(new Set(calls().map((n) => n.id)).size).toBe(1);
 });
 
 test("no toast while the Chief of Staff's chat is open", () => {
@@ -314,4 +409,18 @@ test("another human's toast reads 'Or's Chief of Staff created @x' and opens @x"
   n.action.run();
   expect(navigate).toHaveBeenCalledWith(`/agents/${refFor("dev")}/chat`);
   expect(navigate).not.toHaveBeenCalledWith(`/agents/${OTHERS_CHIEF}/chat`);
+});
+
+// Ruling (spec §6.2, DESIGN 12.7): only the owner's own toasts may name a secret; another human's never do.
+test.each([
+  frame("secret_granted", "GitHub token", "secret", OTHERS_CHIEF),
+  frame("secret_revoked", "GitHub token", "secret", OTHERS_CHIEF),
+  frame("secret_renamed", "GitHub token", "secret", OTHERS_CHIEF),
+  frame("secret_deleted", "GitHub token", "secret", OTHERS_CHIEF),
+  frame("secret_granted", "GitHub token", "secret", refFor("hr")),
+] as const)("another's change to a secret never toasts its name: %#", (f) => {
+  const t = chiefToasts();
+  t.onOrgAction(f);
+  vi.advanceTimersByTime(5000);
+  expect(calls().filter((n) => n.text.includes("GitHub token"))).toEqual([]);
 });

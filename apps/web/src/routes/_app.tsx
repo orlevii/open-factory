@@ -91,6 +91,9 @@ function AppLayout() {
   useEffect(() => startPushWatch(), []);
   // Last `turnOpen` per agent: a true to false edge is a finished turn, whose cost the usage views refetch.
   const turnOpen = useRef(new Map<string, boolean>());
+  // The open turn's start per agent from the last agent_status frame (null when none is open), read as the frame
+  // arrives: the cache only folds it on a later animation frame, and an org_action can come before that.
+  const turnKeys = useRef(new Map<string, string | null>());
   const usageTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const opened = useRef(false);
   const stopVisibility = useRef<(() => void) | undefined>(undefined);
@@ -109,9 +112,10 @@ function AppLayout() {
         const a =
           summaryFromAgentsList(qc, ref) ?? qc.getQueryData<AgentDetail>(["agent", ref])?.agent;
         if (!a?.chiefOfStaff) return undefined;
+        const live = turnKeys.current.get(ref);
         return {
           displayName: a.displayName,
-          turnKey: a.turnOpen ? (a.turnStartedAt ?? null) : null,
+          turnKey: live !== undefined ? live : a.turnOpen ? (a.turnStartedAt ?? null) : null,
         };
       },
       ownerLabelOf: (ref) =>
@@ -207,6 +211,9 @@ function AppLayout() {
           // later animation frame, so the cache still holds the state from before it.
           const was = turnOpen.current.get(m.agent) ?? cachedTurnOpen(qc, m.agent);
           turnOpen.current.set(m.agent, m.turnOpen);
+          turnKeys.current.set(m.agent, m.turnOpen ? (m.turnStartedAt ?? null) : null);
+          // A Chief of Staff's turn ended: its next frames make a new toast.
+          if (!m.turnOpen) orgToasts.onTurnEnd(m.agent);
           // A 5 s window that further edges don't extend: a busy factory still refreshes.
           if (was === true && !m.turnOpen && usageTimer.current === undefined) {
             usageTimer.current = setTimeout(() => {

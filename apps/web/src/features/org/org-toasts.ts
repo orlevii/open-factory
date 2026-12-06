@@ -62,6 +62,8 @@ export function createOrgToasts(d: {
 }) {
   const pending = new Map<string, Pending>();
   const turns = new Map<string, Turn>();
+  /** Every turn's pending window, also of turns already replaced or ended: `dispose` clears them all. */
+  const turnTimers = new Set<ReturnType<typeof setTimeout>>();
   let seq = 0;
 
   function show({ frame, count }: Pending) {
@@ -119,30 +121,44 @@ export function createOrgToasts(d: {
     );
   }
 
+  /** Starts a turn's window: its toast shows 2 s from now, unless its chat is on screen then. */
+  function arm(t: Turn, ref: string, chief: OwnChief) {
+    const timer = setTimeout(() => {
+      turnTimers.delete(timer);
+      t.timer = undefined;
+      if (!d.chatOpen?.(ref)) showTurn(t, d.ownChief?.(ref) ?? chief);
+    }, WINDOW_MS);
+    t.timer = timer;
+    turnTimers.add(timer);
+  }
+
   function onOwnChief(frame: OrgActionFrame, chief: OwnChief) {
-    if (d.chatOpen?.(frame.by)) return;
-    const open = turns.get(frame.by);
-    // A frame whose turn isn't known yet belongs to the turn already counting.
-    if (open && (chief.turnKey === null || open.turnKey === chief.turnKey)) {
-      open.count += 1;
-      if (open.shown) showTurn(open, chief);
+    const ref = frame.by;
+    const inChat = d.chatOpen?.(ref) === true;
+    let t = turns.get(ref);
+    // The open turn takes this frame when it has the same key, or had none yet (it adopts this one; its toast id stays).
+    // A turn that had a key and now reads none has ended (`onTurnEnd` drops it, but a frame can beat that).
+    if (t && (t.turnKey === null || t.turnKey === chief.turnKey)) {
+      t.turnKey ??= chief.turnKey;
+      // Frames while the chat is on screen still count, so leaving it mid-turn never lowers the count.
+      t.count += 1;
+      if (inChat) return;
+      if (t.shown) showTurn(t, chief);
+      else if (!t.timer) arm(t, ref, chief);
       return;
     }
-    if (open?.timer) clearTimeout(open.timer);
+    // A new turn: the last one's pending toast still shows on its own timer.
     seq += 1;
-    const t: Turn = {
+    t = {
       turnKey: chief.turnKey,
-      id: `org-turn:${frame.by}:${chief.turnKey ?? `#${seq}`}`,
+      id: `org-turn:${ref}:${chief.turnKey ?? `#${seq}`}`,
       first: frame,
       count: 1,
       shown: false,
       timer: undefined,
     };
-    t.timer = setTimeout(() => {
-      t.timer = undefined;
-      showTurn(t, d.ownChief?.(frame.by) ?? chief);
-    }, WINDOW_MS);
-    turns.set(frame.by, t);
+    turns.set(ref, t);
+    if (!inChat) arm(t, ref, chief);
   }
 
   return {
@@ -166,10 +182,15 @@ export function createOrgToasts(d: {
       };
       pending.set(key, entry);
     },
+    /** Its turn ended: a later frame starts a new toast, never this one again (a pending one still shows). */
+    onTurnEnd(ref: string) {
+      turns.delete(ref);
+    },
     dispose() {
       for (const p of pending.values()) clearTimeout(p.timer);
       pending.clear();
-      for (const t of turns.values()) if (t.timer) clearTimeout(t.timer);
+      for (const timer of turnTimers) clearTimeout(timer);
+      turnTimers.clear();
       turns.clear();
     },
   };

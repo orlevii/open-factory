@@ -71,3 +71,23 @@ test("a name of only brackets and quotes is labelled by the email's local part, 
   const u = await seedTestUser(t.db, "ghost-user", "u-ghost-user", '<>"');
   expect(await ownerLabel(t.db, u.id)).toBe("ghost-user's Chief of Staff");
 });
+
+test.each([
+  [
+    "a name of only brackets, with a usable email",
+    "<>",
+    "mailbox@x.io",
+    "mailbox's Chief of Staff",
+  ],
+  [
+    "a name and an email local part both of only brackets",
+    "<>",
+    '"<>"@x.io',
+    "Someone's Chief of Staff",
+  ],
+])("%s still gives a readable label", async (_n, name, email, want) => {
+  const slug = `fb-${Math.random().toString(36).slice(2, 8)}`;
+  const u = await seedTestUser(t.db, slug, `u-${slug}`, name);
+  await t.db.update(schema.users).set({ email }).where(eq(schema.users.id, u.id));
+  expect(await ownerLabel(t.db, u.id)).toBe(want);
+});

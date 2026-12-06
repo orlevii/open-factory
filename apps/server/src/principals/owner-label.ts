@@ -4,9 +4,9 @@ import type { Tx } from "./principal-store.ts";
 /** A name is free text: drop the characters that could open a mention or break out of an envelope attribute. */
 const safe = (name: string) => name.replace(/[<>"]/g, "");
 
-/** A name that is nothing once cleaned (only brackets or quotes) is labelled by the email's local part. */
+/** A name that is nothing once cleaned (only brackets or quotes) is labelled by the email's local part (cleaned the same way), else "Someone". */
 const parts = (rawName: string, email: string) => {
-  const name = safe(rawName).trim() || (email.split("@")[0] ?? "").trim();
+  const name = safe(rawName).trim() || safe(email.split("@")[0] ?? "").trim() || "Someone";
   const [first = "", ...rest] = name.trim().split(/\s+/);
   const last = rest.at(-1);
   return { first, initial: last ? last.charAt(0).toLowerCase() : null, full: name.trim() };

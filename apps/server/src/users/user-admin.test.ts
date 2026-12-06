@@ -491,7 +491,33 @@ describe("a disabled owner's Chief of Staff", () => {
     const res = await post(admin, `/api/users/${owner.user.id}/disable`);
     expect(res.statusCode).toBe(200);
     await until(async () => (await statusOf()) === "hibernated");
+    // The queue is untouched by the disable: a later message is still accepted and stays pending.
+    expect(await pending()).toEqual([]);
+    expect((await send("after the disable")).statusCode).toBe(202);
+    expect(await pending()).toEqual(["after the disable"]);
   });
+
+  test.each(["stop", "load"] as const)(
+    "the disable still completes (sockets closed, user disabled) when the Chief of Staff %s fails",
+    async (failing) => {
+      await send("hello");
+      await until(async () => (await statusOf()) === "idle");
+      const rt = await c.app.runtimes.load(chiefId);
+      if (failing === "stop")
+        vi.spyOn(rt as NonNullable<typeof rt>, "stop").mockRejectedValue(new Error("stop failed"));
+      else vi.spyOn(c.app.runtimes, "load").mockRejectedValue(new Error("load failed"));
+      const closeUser = vi.spyOn(c.app.bus, "closeUser");
+      const published = vi.spyOn(c.app.bus, "publishAll");
+
+      const res = await post(admin, `/api/users/${owner.user.id}/disable`);
+
+      expect(res.statusCode).toBe(200);
+      const [row] = await c.sql`select disabled_at from users where id = ${owner.user.id}`;
+      expect(row?.disabled_at).not.toBeNull();
+      expect(closeUser).toHaveBeenCalledWith(owner.user.id);
+      expect(published).toHaveBeenCalledWith({ type: "users_changed" });
+    },
+  );
 
   test("another agent that reports to the owner still blocks the disable, and the Chief of Staff isn't named", async () => {
     await c.seedAgent({ handle: "ada", reportsTo: owner.user.id });

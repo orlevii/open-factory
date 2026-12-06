@@ -220,15 +220,24 @@ export class AgentRuntimes {
    * while the flag is set; its queue is kept) and an enabled owner's may start again on the next wake.
    */
   async ownerDisabledChanged(userId: string, disabled: boolean): Promise<void> {
-    for (const id of await this.d.store.chiefIdsOf(userId)) {
-      const rt = await this.load(id);
-      if (!rt) continue;
-      rt.setOwnerDisabled(disabled);
-      // The commit is done: a failed stop is logged, never turned into a failed disable (the flag already holds it).
-      if (disabled)
-        await rt
-          .stop()
-          .catch((err) => this.d.log.error({ err, agent: id }, "stopping a Chief of Staff failed"));
+    // The commit is done: nothing here may fail the disable/enable (the flag already holds it), so each step is
+    // logged on failure and the rest carries on.
+    const ids = await this.d.store.chiefIdsOf(userId).catch((err) => {
+      this.d.log.error({ err, user: userId }, "listing a user's Chiefs of Staff failed");
+      return [] as string[];
+    });
+    for (const id of ids) {
+      try {
+        const rt = await this.load(id);
+        if (!rt) continue;
+        rt.setOwnerDisabled(disabled);
+        if (disabled) await rt.stop();
+      } catch (err) {
+        this.d.log.error(
+          { err, agent: id },
+          "updating a Chief of Staff for its owner's state failed",
+        );
+      }
     }
   }
 

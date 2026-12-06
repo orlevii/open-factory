@@ -117,10 +117,10 @@ export class UserAdminService {
         .returning({ id: schema.invites.id });
       return revoked.length;
     });
-    // Before the sockets close: the Chief of Staff's wakes are refused from here on.
-    await this.d.ownerDisabledChanged(targetId, true);
     this.d.bus.closeUser(targetId);
     this.d.signIn.endFor(targetId);
+    // After the sockets are closed (a slow stop must not keep them open); never throws.
+    await this.d.ownerDisabledChanged(targetId, true);
     this.d.bus.publishAll({ type: "users_changed" });
     await this.d.publishPrincipal(targetId);
     return { revokedInvites };

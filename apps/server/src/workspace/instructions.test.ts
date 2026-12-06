@@ -626,3 +626,10 @@ test("the Chief of Staff asks first before local, and is told the risk id is the
   );
   expect(chief).not.toContain("acknowledged_risk: true");
 });
+
+test("the Chief of Staff asks first before creating or repointing a project or adding a folder skill source", () => {
+  const chief = build({ ...input, chiefOfStaff: { ownerName: "Or Levi" } });
+  expect(chief).toContain(
+    "creating a project or pointing one at another folder, and adding a folder skill source (they bring a host folder into agents);",
+  );
+});

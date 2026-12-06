@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import type { Actor, ConfigureAgentBody } from "@open-factory/shared";
+import { type Actor, type ConfigureAgentBody, RUNTIME_FIXED } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
@@ -426,7 +426,6 @@ const targetFor = async (who: string, rule: string) => {
 
 // Spec §3.3 (CTO ruling): a Chief of Staff acting for its owner changes another agent's runtime as a human can, through
 // the human's checks; a plain agent never changes a runtime ("Only a human can change the runtime.").
-const RUNTIME_FIXED = "Only a human can change the runtime.";
 let runtimeTargets = 0;
 const runtimeWriters = [
   ["its manager (a human)", async () => human, true],

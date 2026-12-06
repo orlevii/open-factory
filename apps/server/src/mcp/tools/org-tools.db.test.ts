@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import { createFakeClaude, createFakeCodex } from "@open-factory/harness/testing";
-import type { Actor } from "@open-factory/shared";
+import { type Actor, RUNTIME_FIXED } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { parse, stringify } from "yaml";
@@ -617,7 +617,6 @@ test("write_agent_file writes one file through the config save and returns its h
 // Spec §3.3: a Chief of Staff changes another agent's runtime as a human can, through the human's checks (Codex's local
 // needs its risk id; Claude Code's none; local off is refused); a plain agent never changes one; a Chief of Staff's own
 // runtime is built in.
-const RUNTIME_FIXED = "Only a human can change the runtime.";
 const toLocal = async (who: string, handle: string, extra: object = {}) => {
   const before = (await filesOf(handle)).files["agent.yaml"];
   const r = await call(who, "write_agent_file", {

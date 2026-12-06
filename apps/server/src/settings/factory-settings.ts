@@ -74,7 +74,7 @@ export class FactorySettings {
   }
 
   get(): Current {
-    return this.current;
+    return { ...this.current };
   }
 
   readonly warmWindowMinutes = (): number => this.current.warmWindowMinutes;

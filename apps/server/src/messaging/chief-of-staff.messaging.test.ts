@@ -170,3 +170,21 @@ describe("peer events (vis §1, §2): no agent is told about a Chief of Staff", 
     expect((await notices(ids["or-qa"] as string)).map((m) => m.to_id)).toContain(ids["or-dev"]);
   });
 });
+
+describe("row 11 with a Chief of Staff among the caller's own peers", () => {
+  test("B's agent doesn't list B's own Chief of Staff, a same-manager peer, in either scope", async () => {
+    const bea = await t.sql`select reports_to from agents where id = ${ids["bea-dev"] as string}`;
+    const mine = await t.seedAgent({
+      handle: "bea-chief",
+      reportsTo: bea[0]?.reports_to as string,
+    });
+    await t.sql`update agents set chief_of_staff = true, display_name = 'Beas Private Aide' where id = ${mine.id}`;
+    for (const scope of ["neighborhood", "all"]) {
+      const r = await call("bea-dev", "list_peers", { scope });
+      expect(r.err).toBe(false);
+      expect(r.text).not.toContain("bea-chief");
+      expect(r.text).not.toContain(mine.ref);
+      expect(r.text).not.toContain("Beas Private Aide");
+    }
+  });
+});

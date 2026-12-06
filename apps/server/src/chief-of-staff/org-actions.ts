@@ -12,6 +12,7 @@ import {
   normalizeRepo,
   parseKey,
   parseTaskKey,
+  stripUnsafeText,
   taskKey,
 } from "@open-factory/shared";
 import { and, desc, eq, isNull } from "drizzle-orm";
@@ -146,9 +147,12 @@ export const TOOL_ACTIONS: Readonly<Record<string, ToolAction>> = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isHandle = (s: string) => s.length >= 2 && s.length <= 40 && HANDLE_PATTERN.test(s);
-/** A source as a row names it: its repo, or a folder by its last segment only (never the host path). */
+/**
+ * A source as a row names it: its repo, or a folder by its last segment only (never the host path), without a control
+ * or bidi character (a folder's name is anything the file system allows).
+ */
 export const sourceName = (s: { repo: string | null; path: string | null }) =>
-  s.repo ?? (s.path ? path.basename(s.path) : "");
+  s.repo ?? (s.path ? stripUnsafeText(path.basename(s.path)) : "");
 
 /**
  * What a failure is logged with: its class and its Postgres code, never the error itself (a driver error's `detail`
@@ -189,9 +193,16 @@ export class OrgActions {
     },
   ) {}
 
-  async emit(by: ActionActor, action: OrgAction): Promise<void> {
+  async emit(by: ActionActor, given: OrgAction): Promise<void> {
     const actor = agentOf(by);
     if (!actor) return;
+    // A subject or effect can quote a name an agent set (a secret's display name, a folder's name), stored before the
+    // rule that refuses them or from outside it: no control or bidi character reaches a row or a frame.
+    const action: OrgAction = {
+      ...given,
+      subject: stripUnsafeText(given.subject),
+      ...(given.effect !== undefined ? { effect: stripUnsafeText(given.effect) } : {}),
+    };
     let chief: Chief | undefined;
     try {
       chief = await this.chiefOf(actor);

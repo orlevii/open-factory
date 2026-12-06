@@ -19,3 +19,16 @@ export const secretKeySchema = z.string().regex(NAME_PATTERN, MSG.secretKeySynta
 export const hostSkillSchema = z
   .string()
   .regex(HOST_SKILL_PATTERN, "Not a valid skill folder name.");
+
+/**
+ * Characters that reorder or hide the text around them: C0/C1 controls (line breaks included), the bidi embeddings,
+ * overrides and isolates, the direction marks and the line and paragraph separators. Text a principal names a thing
+ * with ends up inside sentences other people read ("Granted <name> to @dev"), so it may hold none of them.
+ */
+const UNSAFE_TEXT = "\\p{Cc}\\u202A-\\u202E\\u2066-\\u2069\\u200E\\u200F\\u061C\\u2028\\u2029";
+const UNSAFE_ONE = new RegExp(`[${UNSAFE_TEXT}]`, "u");
+const UNSAFE_ALL = new RegExp(`[${UNSAFE_TEXT}]`, "gu");
+/** Whether `s` holds a character that could reorder or hide the text around it (`UNSAFE_TEXT`). */
+export const hasUnsafeText = (s: string): boolean => UNSAFE_ONE.test(s);
+/** `s` without the characters that could reorder or hide the text around it: for a name read from elsewhere. */
+export const stripUnsafeText = (s: string): string => s.replace(UNSAFE_ALL, "");

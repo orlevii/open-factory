@@ -428,3 +428,16 @@ test("a secret's value is in no message row, frame or log line after a grant, by
   expect(logs.length).toBeGreaterThan(0);
   for (const l of logs) expect(l).not.toContain(SENTINEL);
 });
+
+test("a secret display name stored with a bidi override is named without it in a grant's effect", async () => {
+  await seal("bidi-token", "Evil‮ token", "ghp-bidi-value");
+  const ref = await seed("bidi-grant");
+  const rows = await added(() => writeYaml("bidi-grant", { secrets: { BIDI: "bidi-token" } }));
+  expect(rows).toEqual([
+    expect.objectContaining({
+      verb: "secret_granted",
+      subject: ref,
+      effect: "Granted Evil token to @bidi-grant",
+    }),
+  ]);
+});

@@ -7,6 +7,7 @@ import { createFakeClaude } from "@open-factory/harness/testing";
 import type { ChatAction } from "@open-factory/shared";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { existingSubjects } from "../agents/chat-store.ts";
 import { makeFixtureRepo } from "../library/testing/fixture-repo.ts";
 import { callTool } from "../mcp/testing/mcp-client.ts";
 import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
@@ -711,4 +712,65 @@ test("a refused update_task with a status and an assignee records both verbs", a
   });
   expect(rows.map((r) => (r.action as ChatAction).verb)).toEqual(["task_status", "task_assigned"]);
   expect(rows.map((r) => (r.action as ChatAction).failed)).toEqual([true, true]);
+});
+
+// A name an agent can set reaches the owner's row: a bidi control in it could reorder "… to @dev".
+test("rename_secret refuses a display name holding a bidi override or a control character", async () => {
+  for (const display_name of ["Evil ‮token", "Bell\u0007 name"]) {
+    const r = await call("chief", "rename_secret", { key: "gh-token", display_name });
+    expect(r.err, r.text).toBe(true);
+  }
+  const [row] = await t.db
+    .select({ displayName: schema.secrets.displayName })
+    .from(schema.secrets)
+    .where(eq(schema.secrets.key, "gh-token"));
+  for (const c of ["\u202E", "\u0007"]) expect(row?.displayName).not.toContain(c);
+});
+
+test("a secret display name stored before the rule is stored in a row without its bidi controls", async () => {
+  const id = randomUUID();
+  await t.db.insert(schema.secrets).values({
+    id,
+    key: "legacy-bidi",
+    displayName: "Legacy‮ ⁦label⁩",
+    valueEnc: t.app.vault.seal("ghp-legacy-value", `secrets:${id}`),
+  });
+  const rows = await added(async () => {
+    const r = await call("chief", "delete_secret", { key: "legacy-bidi" });
+    expect(r.err, r.text).toBe(false);
+  });
+  expect(rows.map((r) => r.action)).toMatchObject([
+    { verb: "secret_deleted", subject: "Legacy label" },
+  ]);
+});
+
+test("a folder source whose name holds a bidi override is stored without it, on add and on remove", async () => {
+  const root = path.join(folder(), "evil‮fdp.sh");
+  mkdirSync(root);
+  mkdirSync(path.join(root, "bidi-s"));
+  writeFileSync(path.join(root, "bidi-s", "SKILL.md"), md("bidi-s"));
+  let id = "";
+  const add = await added(async () => {
+    const r = await call("chief", "add_skill_source", {
+      kind: "folder",
+      path: root,
+      skills: ["bidi-s"],
+    });
+    expect(r.err, r.text).toBe(false);
+    id = r.json.id;
+  });
+  expect(add.map((r) => r.action)).toMatchObject([{ verb: "source_added", subject: "evilfdp.sh" }]);
+  // The chat still finds the source by the name its row stores.
+  const exists = await existingSubjects(t.db, { kind: "human", userId: ownerId }, []);
+  const found = await existingSubjects(t.db, { kind: "human", userId: ownerId }, [
+    { subjectKind: "source", subject: "evilfdp.sh" },
+  ]);
+  expect(exists({ subjectKind: "source", subject: "evilfdp.sh" })).toBe(false);
+  expect(found({ subjectKind: "source", subject: "evilfdp.sh" })).toBe(true);
+  const removed = await added(async () => {
+    expect((await call("chief", "remove_skill_source", { id })).err).toBe(false);
+  });
+  expect(removed.map((r) => r.action)).toMatchObject([
+    { verb: "source_removed", subject: "evilfdp.sh" },
+  ]);
 });

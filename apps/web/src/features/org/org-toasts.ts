@@ -1,5 +1,6 @@
 import type { ServerMessage } from "@open-factory/shared";
 import type { notify } from "@/components/ui/toaster";
+import { visibleControls } from "@/components/untrusted-text";
 import { ACTION_COPY, lowerFirst, subjectPath } from "@/features/chat/action-copy";
 
 export type OrgActionFrame = Extract<ServerMessage, { type: "org_action" }>;
@@ -95,8 +96,10 @@ export function createOrgToasts(d: {
   function oneChange(f: OrgActionFrame): string {
     const c = ACTION_COPY[f.action];
     const did = f.action === "agent_created" ? "created" : lowerFirst(c.did);
+    // A name can be text an agent set (a secret's display name, a folder's name): its controls show as tokens.
     const subject =
-      c.shown ?? (f.subjectKind === "agent" ? subjectName(d.handleOf(f.subject)) : f.subject);
+      c.shown ??
+      (f.subjectKind === "agent" ? subjectName(d.handleOf(f.subject)) : visibleControls(f.subject));
     return subject ? `${did} ${subject}` : did;
   }
 

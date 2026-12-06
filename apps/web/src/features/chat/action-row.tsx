@@ -79,18 +79,21 @@ function Subject({ entry, linked, lead }: { entry: ActionEntry; linked: boolean;
       </>
     );
   }
+  // A name can be text an agent set (a secret's display name, a folder's name): isolated, its controls shown.
   if (!linked)
     return (
       <>
         {before}
-        <span className="font-medium">{text}</span>
+        <span className="font-medium">
+          <UntrustedReason text={text} />
+        </span>
       </>
     );
   return (
     <>
       {before}
       <Link to={subjectPath(entry.subjectKind, entry.subject)} className={LINK}>
-        {text}
+        <UntrustedReason text={text} />
       </Link>
       <Arrow />
     </>
@@ -181,7 +184,10 @@ export const ActionRow = memo(function ActionRow({
     <p {...marks} className={`${LINE} ${gap}`}>
       <Glyph Icon={Icon} />
       <span className="min-w-0">
-        {entry.effect ?? (
+        {/* The effect quotes names (a secret's display name): isolated, its controls shown. */}
+        {entry.effect !== null ? (
+          <UntrustedReason text={entry.effect} />
+        ) : (
           <>
             <Subject entry={entry} linked={entry.subjectExists} lead={c.did} />
             {tail(entry)}

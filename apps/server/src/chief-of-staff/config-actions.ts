@@ -6,6 +6,7 @@ import {
   type ConfigDoc,
   HARNESS_POLICIES,
   harnessIdSchema,
+  stripUnsafeText,
 } from "@open-factory/shared";
 import { eq, inArray } from "drizzle-orm";
 import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
@@ -133,7 +134,8 @@ export const secretsNamed = (changes: SensitiveChange[]): string[] => [
   ...new Set(changes.flatMap((c) => ("secret" in c ? [c.secret] : []))),
 ];
 
-/** Secrets' display names by key, read from the vault's rows (never a value column). */
+/** Secrets' display names by key, read from the vault's rows (never a value column), without a control or bidi
+ *  character (a name stored before the rule that refuses them). */
 export const dbSecretNames =
   (db: Db) =>
   async (keys: string[]): Promise<Map<string, string>> => {
@@ -142,7 +144,7 @@ export const dbSecretNames =
       .select({ key: schema.secrets.key, displayName: schema.secrets.displayName })
       .from(schema.secrets)
       .where(inArray(schema.secrets.key, keys));
-    return new Map(rows.map((r) => [r.key, r.displayName]));
+    return new Map(rows.map((r) => [r.key, stripUnsafeText(r.displayName)]));
   };
 
 /**

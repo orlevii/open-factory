@@ -800,6 +800,43 @@ test("a failure's reason shows its bidi and control characters as tokens, isolat
   expect(row.querySelector("bdi")?.textContent).toBe("Refused ⟨U+202E⟩exe.txt⟨U+0007⟩");
 });
 
+// A subject or an effect can quote a name an agent set (a secret's display name, a folder's name).
+test.each([
+  [
+    "a linked subject",
+    action("a", { verb: "secret_renamed", subjectKind: "secret", subject: "Evil\u202E token" }),
+    "Renamed secret Evil⟨U+202E⟩ token",
+  ],
+  [
+    "a gone subject",
+    action("a", {
+      verb: "source_removed",
+      subjectKind: "source",
+      subject: "evil\u202Efdp.sh\u0007",
+      subjectExists: false,
+    }),
+    "Removed skills from evil⟨U+202E⟩fdp.sh⟨U+0007⟩",
+  ],
+  [
+    "an effect",
+    action("a", {
+      verb: "secret_granted",
+      effect: "Granted Evil\u202E token to @qa",
+      detail: "secrets",
+    }),
+    "Granted Evil⟨U+202E⟩ token to @qa · Review",
+  ],
+] as const)(
+  "%s shows its bidi and control characters as tokens, isolated from the line",
+  async (_, row, line) => {
+    await renderActions([row]);
+    await waitFor(() => expect(actionLines()).toEqual([line]));
+    const r = document.querySelector("[data-action-row]") as HTMLElement;
+    for (const c of ["\u202E", "\u0007"]) expect(r.textContent).not.toContain(c);
+    expect(r.querySelector("bdi")?.textContent).toMatch(/⟨U\+202E⟩/);
+  },
+);
+
 test.each([
   ["browser_on", "Turned on Browser for @qa", "browser", "browser"],
   ["unsandboxed", "Unsandboxed @qa", "runtime", "run-settings"],

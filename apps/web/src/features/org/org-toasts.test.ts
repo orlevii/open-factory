@@ -400,6 +400,19 @@ test.each([
   expect(navigate).toHaveBeenCalledWith(to);
 });
 
+// A secret's display name or a folder's name is text an agent can set: a bidi control can't reorder the toast.
+test.each([
+  frame("secret_renamed", "Evil\u202E token", "secret"),
+  frame("source_added", "evil\u202Efdp.sh", "source"),
+])("a name's bidi and control characters show as tokens in the toast: %#", (f) => {
+  const t = chiefToasts();
+  t.onOrgAction(f);
+  vi.advanceTimersByTime(2000);
+  const text = calls()[0].text as string;
+  expect(text).not.toContain("\u202E");
+  expect(text).toContain("⟨U+202E⟩");
+});
+
 test("another human's toast reads 'Or's Chief of Staff created @x' and opens @x", () => {
   const t = chiefToasts();
   t.onOrgAction(frame("agent_created", refFor("dev"), "agent", OTHERS_CHIEF));

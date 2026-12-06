@@ -327,6 +327,10 @@ export class ChatStore {
   }
 }
 
+/** `stripUnsafeText`'s characters as a Postgres bracket expression (text never holds a NUL). */
+const UNSAFE_CLASS =
+  "[\u0001-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c\u2028\u2029]";
+
 /**
  * Spec §6.2 "a subject that no longer exists": which of `actions`' subjects exist now, as `viewer` sees them, in one
  * read per kind. An agent is its ref, and an agent the viewer can't see counts as gone (so its ref links nowhere).
@@ -403,12 +407,16 @@ export async function existingSubjects(
         .where(
           and(
             isNull(skillSources.deletedAt),
-            // `sourceName`'s two shapes, so only the page's names are read: the repo, or a folder's last segment.
+            // `sourceName`'s two shapes, so only the page's names are read: the repo, or a folder's last segment
+            // without the characters `stripUnsafeText` drops.
             or(
               inArray(skillSources.repo, list("source")),
               and(
                 isNull(skillSources.repo),
-                inArray(sql`regexp_replace(${skillSources.path}, '^.*/', '')`, list("source")),
+                inArray(
+                  sql`regexp_replace(regexp_replace(${skillSources.path}, '^.*/', ''), ${UNSAFE_CLASS}, '', 'g')`,
+                  list("source"),
+                ),
               ),
             ),
           ),

@@ -801,6 +801,25 @@ test("committing a name refetches the handle and shows the server's suffix", asy
 });
 
 test.each([
+  ["while the new handle loads", never],
+  ["when it can't be loaded", () => json({ error: { code: "internal", message: "boom" } }, 500)],
+] as const)("the old handle doesn't describe a new name %s", async (_, answer) => {
+  api.on("GET /api/onboarding?", (req, url) =>
+    new URL(url, "http://x").searchParams.get("name") === "Ops" ? answer(req, url) : json(preview),
+  );
+  renderApp(STEP_TWO, pending);
+  await ready();
+  const name = screen.getByRole("textbox", { name: "Name" });
+  const user = userEvent.setup();
+  await user.clear(name);
+  await user.type(name, "Ops{Enter}");
+  await waitFor(() =>
+    expect(api.calls.map((c) => c.url)).toContain("/api/onboarding?credential=work&name=Ops"),
+  );
+  await waitFor(() => expect(name).not.toHaveAccessibleDescription(/alice-chief-of-staff/));
+});
+
+test.each([
   ["Esc", "Ops{Escape}"],
   ["an empty name", "{Enter}"],
 ])("%s puts the default name back", async (_, keys) => {
@@ -960,17 +979,24 @@ test("a 409 chief_of_staff_exists navigates to the existing chat", async () => {
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
-test("a rejected credential shows 'That AI account was rejected. Go back to choose or add another.' with Back", async () => {
+test("a rejected credential shows 'That AI account was rejected. Go back to choose or add another.' with a link to choose another, and reloads the accounts", async () => {
   api.on(`POST ${CREATE}`, () =>
     json({ error: { code: "credential_rejected", message: "invalid x-api-key" } }, 422),
   );
   const { router } = renderApp(`${STEP_TWO}&next=%2Ftasks`, pending);
-  await userEvent.setup().click(await ready());
+  const start = await ready();
+  const credentialLoads = () => api.calls.filter((c) => c.url === "/api/credentials").length;
+  const loadsBefore = credentialLoads();
+  await userEvent.setup().click(start);
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent(
     "That AI account was rejected. Go back to choose or add another.",
   );
-  const back = within(alert).getByRole("link", { name: "Back" });
+  // The list step 1 shows again must be fresh, so it can't offer the rejected account as it was.
+  await waitFor(() => expect(credentialLoads()).toBeGreaterThan(loadsBefore));
+  // One "Back" on the page: the frame's.
+  expect(screen.getAllByRole("link", { name: /Back/ })).toHaveLength(1);
+  const back = within(alert).getByRole("link", { name: "Choose another account" });
   await waitFor(() => expect(back).toHaveFocus());
   await userEvent.setup().click(back);
   expect(await heading(WHICH)).toBeInTheDocument();
@@ -1037,4 +1063,42 @@ test.each([
   await waitFor(() => expect(router.state.location.pathname).toBe(path));
   expect(api.calls.filter((c) => c.url === "/api/onboarding/skip")).toHaveLength(1);
   expect(creates()).toHaveLength(0);
+});
+
+test("a failed Skip says so and focuses Skip, the retry", async () => {
+  api.on("POST /api/onboarding/skip", () =>
+    json({ error: { code: "internal", message: "boom" } }, 500),
+  );
+  const { router } = renderApp(STEP_TWO, pending);
+  await ready();
+  const skip = screen.getByRole("button", { name: "Skip for now" });
+  await userEvent.setup().click(skip);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't skip for now. Try again.");
+  await waitFor(() => expect(skip).toHaveFocus());
+  expect(router.state.location.pathname).toBe("/onboarding");
+});
+
+test("a 400 on acknowledgedRisk asks for the tick again: the checkbox focused and 'Tick this to continue.'", async () => {
+  api.on("GET /api/onboarding?", () => json(withOptions({ runtime: "local" })));
+  api.on(`POST ${CREATE}`, () =>
+    json(
+      {
+        error: {
+          code: "validation_failed",
+          message: "Acknowledge the risk.",
+          fields: { acknowledgedRisk: "Acknowledge the risk." },
+        },
+      },
+      400,
+    ),
+  );
+  renderApp(STEP_TWO, pending);
+  const start = await ready();
+  const user = userEvent.setup();
+  const box = screen.getByRole("checkbox");
+  await user.click(box);
+  await user.click(start);
+  await waitFor(() => expect(box).toHaveFocus());
+  expect(box).toHaveAccessibleDescription("Tick this to continue.");
+  expect(creates()).toHaveLength(1);
 });

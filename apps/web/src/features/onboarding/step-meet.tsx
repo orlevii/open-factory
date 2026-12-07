@@ -32,7 +32,7 @@ import {
 } from "@/features/onboarding/api";
 import { ONBOARDING_FALLBACK, safeNext } from "@/features/onboarding/next";
 import type { OnboardingSearch } from "@/features/onboarding/onboarding-page";
-import { harnessModelsQueryOptions } from "@/features/settings/api";
+import { credentialsQueryOptions, harnessModelsQueryOptions } from "@/features/settings/api";
 import { MoreOptions } from "@/features/sheets/more-options";
 import { FORM_MSG } from "@/lib/form-messages";
 import { refreshSession } from "@/lib/session";
@@ -64,7 +64,8 @@ const LOCAL_ACK = "local";
 /** The Effort select's value for "the harness's own default": nothing is sent. */
 const HARNESS_DEFAULT = "__default";
 
-type Failure = { kind: "rejected" } | { kind: "message"; text: string };
+/** `retry` names the button that tries again, which a failure focuses. */
+type Failure = { kind: "rejected" } | { kind: "message"; text: string; retry?: "skip" };
 
 /** What a failed create says (spec §7.5, design §4.2): the server's plain refusal, else the generic sentence. */
 function failureOf(e: unknown): Failure {
@@ -106,18 +107,26 @@ export function StepMeetBody({
   const boxRef = useRef<HTMLButtonElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
   const backRef = useRef<HTMLAnchorElement>(null);
+  const skipRef = useRef<HTMLButtonElement>(null);
   const startingRef = useRef(false);
 
   const defaultName = initial.defaultName;
   const [draft, setDraft] = useState<string>(defaultName);
   const [committed, setCommitted] = useState<string>(defaultName);
   const [nameError, setNameError] = useState<string>();
-  // The handle follows the committed name only (never per keystroke), the previous one kept while it loads.
-  const preview =
-    useQuery({
-      ...onboardingQueryOptions(credential, committed === defaultName ? undefined : committed),
-      placeholderData: keepPreviousData,
-    }).data ?? initial;
+  // The handle follows the committed name only (never per keystroke). The previous one stays while it loads, muted and
+  // describing nothing; a failed load shows none rather than a handle that isn't the name's.
+  const handleQuery = useQuery({
+    ...onboardingQueryOptions(credential, committed === defaultName ? undefined : committed),
+    placeholderData: keepPreviousData,
+  });
+  const handle =
+    committed === defaultName
+      ? (handleQuery.data ?? initial).handle
+      : handleQuery.isError
+        ? undefined
+        : handleQuery.data?.handle;
+  const handlePending = handleQuery.isPlaceholderData;
   const { options } = initial;
 
   const [harness, setHarness] = useState<HarnessId | undefined>(options.harnesses[0]);
@@ -126,6 +135,8 @@ export function StepMeetBody({
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [ticked, setTicked] = useState(false);
   const [tickRefused, setTickRefused] = useState(false);
+  // Bumped to ask for the checkbox's focus once it can take it (it is disabled while a create runs).
+  const [tickAsked, setTickAsked] = useState(0);
   const [failure, setFailure] = useState<Failure>();
   const [since, setSince] = useState("");
 
@@ -139,7 +150,7 @@ export function StepMeetBody({
   const recommended =
     harness === options.harnesses[0]
       ? (options.recommendedModel ?? undefined)
-      : models.find((m) => m.default)?.id;
+      : (models.find((m) => m.default) ?? models[0])?.id;
   const chosenModel =
     model !== undefined && models.some((m) => m.id === model) ? model : recommended;
   const chosen = models.find((m) => m.id === chosenModel);
@@ -160,12 +171,6 @@ export function StepMeetBody({
   // Design §4: drawn only when a control has a real choice; the runtime is the server's, never a choice here.
   const hasOptions = options.harnesses.length > 1 || models.length > 1 || efforts.length > 1;
   const local = options.runtime === "local";
-
-  // A failure moves focus on purpose: to Back when only another account helps, else to Start, the retry.
-  useEffect(() => {
-    if (failure?.kind === "rejected") backRef.current?.focus();
-    else if (failure) startRef.current?.focus();
-  }, [failure]);
 
   const start = useMutation({
     mutationKey: STEP_MEET_FINISHING,
@@ -195,11 +200,17 @@ export function StepMeetBody({
         e.body.fields &&
         "acknowledgedRisk" in (e.body.fields as object)
       ) {
+        // The server's backstop: the tick is asked for again.
+        setTicked(false);
         setTickRefused(true);
-        boxRef.current?.focus();
+        setTickAsked((n) => n + 1);
         return;
       }
-      setFailure(failureOf(e));
+      const f = failureOf(e);
+      // Step 1 must list the accounts afresh, so going back can't land on the rejected one as it was.
+      if (f.kind === "rejected")
+        void qc.invalidateQueries({ queryKey: credentialsQueryOptions.queryKey });
+      setFailure(f);
     },
   });
   const skip = useMutation({
@@ -209,9 +220,21 @@ export function StepMeetBody({
       await refreshSession(qc).catch(() => undefined);
     },
     onSuccess: () => void navigate({ href: safeNext(search.next) ?? ONBOARDING_FALLBACK }),
-    onError: () => setFailure({ kind: "message", text: SKIP_FAILED }),
+    onError: () => setFailure({ kind: "message", text: SKIP_FAILED, retry: "skip" }),
   });
   const busy = start.isPending || skip.isPending;
+
+  // A failure moves focus on purpose, once the controls are enabled again: to the link when only another account
+  // helps, else to the button that retries.
+  useEffect(() => {
+    if (busy || !failure) return;
+    if (failure.kind === "rejected") backRef.current?.focus();
+    else if (failure.retry === "skip") skipRef.current?.focus();
+    else startRef.current?.focus();
+  }, [failure, busy]);
+  useEffect(() => {
+    if (!busy && tickAsked > 0) boxRef.current?.focus();
+  }, [tickAsked, busy]);
 
   /** Commits the draft: the name it settled on, or undefined (the length note shown) when it can't be committed. */
   const commit = (): string | undefined => {
@@ -241,7 +264,7 @@ export function StepMeetBody({
     }
     if (local && !ticked) {
       setTickRefused(true);
-      boxRef.current?.focus();
+      setTickAsked((n) => n + 1);
       return;
     }
     // The harness's own risk id (the shared registry's, as the server checks it) goes back as the acknowledgement.
@@ -274,7 +297,14 @@ export function StepMeetBody({
                 <input
                   ref={nameRef}
                   aria-label="Name"
-                  aria-describedby={nameError ? `${handleId} ${nameNoteId}` : handleId}
+                  aria-describedby={
+                    [
+                      handle !== undefined && !handlePending ? handleId : "",
+                      nameError ? nameNoteId : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || undefined
+                  }
                   aria-invalid={nameError ? true : undefined}
                   value={draft}
                   disabled={busy}
@@ -306,12 +336,15 @@ export function StepMeetBody({
                   <Pencil aria-hidden="true" />
                 </Button>
               </div>
-              <p
-                id={handleId}
-                className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground [overflow-wrap:anywhere]"
-              >
-                @{preview.handle}
-              </p>
+              {handle !== undefined ? (
+                <p
+                  id={handleId}
+                  aria-hidden={handlePending || undefined}
+                  className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground [overflow-wrap:anywhere] aria-hidden:opacity-50"
+                >
+                  @{handle}
+                </p>
+              ) : null}
               {nameError ? (
                 <p
                   id={nameNoteId}
@@ -436,7 +469,7 @@ export function StepMeetBody({
                   search={search.next ? { next: search.next } : {}}
                   className="underline underline-offset-2"
                 >
-                  Back
+                  Choose another account
                 </Link>
               </>
             ) : (
@@ -445,6 +478,7 @@ export function StepMeetBody({
           </StartFailure>
         ) : null}
         <Button
+          ref={skipRef}
           variant="ghost"
           disabled={busy}
           className="w-full sm:w-auto sm:justify-self-start"

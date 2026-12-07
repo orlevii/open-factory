@@ -123,7 +123,9 @@ export function LinkEditor({
             key={r.id}
             // The row is the field: focusField scrolls all of it, note included, into view (AC3).
             data-field=""
-            className="grid grid-cols-[6rem_minmax(0,1fr)_auto] gap-x-2 [grid-template-areas:'kind_target_remove''note_note_note''title_title_title'] @min-[24rem]:grid-cols-[6rem_minmax(0,1fr)_12rem_auto] @min-[24rem]:[grid-template-areas:'kind_target_title_remove''note_note_note_note']"
+            // Narrow (the task's side panel, a phone): the target takes its own full-width row under the kind, so a URL
+            // isn't cut to a few characters.
+            className="grid grid-cols-[6rem_minmax(0,1fr)_auto] gap-x-2 [grid-template-areas:'kind_._remove''target_target_target''note_note_note''title_title_title'] @min-[24rem]:grid-cols-[6rem_minmax(0,1fr)_12rem_auto] @min-[24rem]:[grid-template-areas:'kind_target_title_remove''note_note_note_note']"
           >
             <Select
               value={r.kind}
@@ -155,7 +157,7 @@ export function LinkEditor({
               autoComplete="off"
               onChange={(e) => patch(r.id, { target: e.target.value })}
               onBlur={(e) => onBlurRow(r.id, e)}
-              className="h-9 min-w-0 [grid-area:target]"
+              className="mt-1.5 h-9 min-w-0 [grid-area:target] @min-[24rem]:mt-0"
             />
             <div className="[grid-area:note]">
               <FieldNote id={r.id} error={err} />

@@ -7,6 +7,7 @@ import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
 import { hostGroup, library, skill, source, sourceGroup } from "@/features/skills/fixtures";
 import { useShortcut } from "@/lib/shortcuts";
 import type { WsOptions } from "@/lib/ws";
+import { credential } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, type MockApi, mockApi, validQuery } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
@@ -368,6 +369,38 @@ test("Go to includes Skills, Usage and each Settings page", async () => {
     ]),
   );
   expect(new Set(names).size).toBe(names.length);
+});
+
+const cos = refFor("alice-cos");
+test.each([
+  [
+    "Chief of Staff",
+    { ...alice.user, chiefOfStaff: { ref: cos, displayName: "Chief of Staff" } },
+    `/agents/${cos}/chat`,
+    {},
+  ],
+  [
+    "Meet your Chief of Staff",
+    { ...alice.user, onboarding: "skipped" as const },
+    "/onboarding",
+    { step: 2 },
+  ],
+])("the palette offers it under Go to: %s", async (label, user, path, search) => {
+  api.on("GET /api/credentials", () => json({ credentials: [credential("work")] }));
+  const { router } = renderApp("/inbox", { user });
+  await screen.findByRole("heading", { level: 1, name: "Inbox" });
+  fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+  const dialog = await screen.findByRole("dialog", { name: "Search" });
+  await userEvent.type(within(dialog).getByRole("combobox"), "chief");
+  const goTo = within(dialog).getByRole("group", { name: "Go to" });
+  expect(
+    within(goTo)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual([label]);
+  await userEvent.click(within(goTo).getByRole("option", { name: label }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(path));
+  expect(router.state.location.search).toMatchObject(search);
 });
 
 test("the Search row opens it and shows the platform key hint", async () => {

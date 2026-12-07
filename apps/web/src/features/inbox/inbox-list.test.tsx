@@ -8,7 +8,7 @@ import { createQueryClient } from "@/lib/query-client";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
-import { alice, renderApp } from "@/test/render-app";
+import { alice, aliceWithChief, renderApp } from "@/test/render-app";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
 const ws = vi.hoisted(() => ({
@@ -82,7 +82,7 @@ test("a factory item names what it is about; a row without seq links to the chat
 
 test("empty state", async () => {
   mockApi({ "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }) });
-  renderApp("/inbox", alice);
+  renderApp("/inbox", aliceWithChief);
   expect(await screen.findByText("Nothing in your inbox.")).toBeInTheDocument();
 });
 
@@ -369,7 +369,7 @@ test("the Inbox is empty only with no chats and no items", async () => {
   mockApi({
     "GET /api/inbox?": () => json({ chats: [chat("ada", "Ada")], items: [], nextCursor: null }),
   });
-  renderApp("/inbox", alice);
+  renderApp("/inbox", aliceWithChief);
   await screen.findByRole("link", { name: /^Unread, Ada/ });
   expect(screen.queryByText("Nothing in your inbox.")).toBeNull();
 });
@@ -621,7 +621,7 @@ test("on a phone, an empty Inbox shows the install suggestion above the empty li
   mockApi({
     "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }),
   });
-  renderApp("/inbox", alice);
+  renderApp("/inbox", aliceWithChief);
   try {
     const region = await screen.findByRole("region", { name: "Suggestion" });
     const empty = await screen.findByText("Nothing in your inbox.");
@@ -681,7 +681,7 @@ test("in the installed app, an empty Inbox shows the notify suggestion above the
     ...pushRoutes,
     "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }),
   });
-  renderApp("/inbox", alice);
+  renderApp("/inbox", aliceWithChief);
   try {
     const region = await screen.findByRole("region", { name: "Suggestion" });
     const empty = await screen.findByText("Nothing in your inbox.");

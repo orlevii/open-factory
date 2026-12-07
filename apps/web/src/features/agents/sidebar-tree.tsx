@@ -24,6 +24,7 @@ import { AgentName } from "@/features/agents/agent-tree";
 import {
   ancestorsOf,
   buildTree,
+  inAgentTree,
   indentOf,
   isExpanded,
   MAX_INDENT_LEVEL,
@@ -62,7 +63,9 @@ function parseStored(raw: string): Record<string, boolean> | undefined {
 /** The list reduced to what the tree's shape depends on, as one string: a status frame leaves it
  *  equal, so the tree re-renders only when an agent is added, removed, renamed or moved. */
 const shapeKeyOf = (list: AgentSummary[]) =>
-  JSON.stringify(list.map((a) => [a.ref, a.handle, a.displayName, a.reportsTo]));
+  JSON.stringify(
+    list.filter(inAgentTree).map((a) => [a.ref, a.handle, a.displayName, a.reportsTo]),
+  );
 
 const parseShape = (key: string): TreeRow[] =>
   (JSON.parse(key) as [string, string, string, TreeRow["reportsTo"]][]).map(

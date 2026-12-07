@@ -36,6 +36,14 @@ export const alice: Session = {
   },
 };
 
+/** Alice once her Chief of Staff exists. */
+export const aliceWithChief: Session = {
+  user: {
+    ...alice.user,
+    chiefOfStaff: { ref: refFor("alice-cos"), displayName: "Chief of Staff" },
+  },
+};
+
 /** Renders the real route tree at `path` with the session query pre-seeded. `undefined` leaves the
  *  query empty, so the guard really asks `/api/me` (mock the API). */
 export function renderApp(path: string, session: Session | null | undefined) {

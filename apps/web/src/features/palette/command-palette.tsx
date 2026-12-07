@@ -14,6 +14,12 @@ import { AgentChip } from "@/components/agent-chip";
 import { isMac } from "@/components/ui/kbd";
 import { visibleControls } from "@/components/untrusted-text";
 import {
+  CHIEF_LABEL,
+  goToChief,
+  MEET_CHIEF,
+  useChiefOfStaff,
+} from "@/features/chief-of-staff/chief-slot";
+import {
   agentDetailQueryOptions,
   agentsListQueryOptions,
   endedMoreQueryKey,
@@ -304,6 +310,10 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
 
   const endedMore = agents.some((a) => a.ended) && qc.getQueryData<boolean>(endedMoreQueryKey);
   const goTo = GO_TO.filter((g) => matches(g.label, lower));
+  // The human's own Chief of Staff heads Go to, as its slot heads the sidebar; with none it offers step 2.
+  const chief = useChiefOfStaff();
+  const chiefLabel = chief ? CHIEF_LABEL : MEET_CHIEF;
+  const offerChief = chief !== undefined && matches(chiefLabel, lower);
   const actions = ACTIONS.filter(
     (a) =>
       offeredOn(a, view) &&
@@ -437,8 +447,17 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
             </Command.Item>
           </Command.Group>
         )}
-        {goTo.length > 0 && (
+        {(offerChief || goTo.length > 0) && (
           <Command.Group heading="Go to" className={groupClass}>
+            {offerChief && (
+              <Command.Item
+                value="go:chief-of-staff"
+                onSelect={() => leave(() => void goToChief(navigate, chief))}
+                className={itemClass}
+              >
+                {chiefLabel}
+              </Command.Item>
+            )}
             {goTo.map((g) => (
               <Command.Item
                 key={g.id}

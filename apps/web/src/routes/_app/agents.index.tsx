@@ -1,3 +1,4 @@
+import type { AgentSummary } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
@@ -8,12 +9,14 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { AgentTree } from "@/features/agents/agent-tree";
 import { agentsListQueryOptions } from "@/features/agents/api";
+import { inAgentTree } from "@/features/agents/tree-model";
 import { endedMoreQueryOptions, runningQueryOptions } from "@/features/session/api";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 import { agentsUsageQuery } from "@/features/usage/api";
 
 const newAgentIntent = sheetIntent("new-agent");
+const selectTreeAgents = (list: AgentSummary[]) => list.filter(inAgentTree);
 
 export const Route = createFileRoute("/_app/agents/")({
   // Unknown values fall back to the default view rather than an error page, and unknown keys are
@@ -29,7 +32,10 @@ export const Route = createFileRoute("/_app/agents/")({
 function AgentsPage() {
   const { ended, focus } = Route.useSearch();
   const filter = ended ?? "exclude";
-  const { data: agents, isError } = useQuery(agentsListQueryOptions(filter));
+  const { data: agents, isError } = useQuery({
+    ...agentsListQueryOptions(filter),
+    select: selectTreeAgents,
+  });
   // The tree's 7-day cost column; a failure just leaves the cells empty.
   const usageData = useQuery(agentsUsageQuery("rolling7")).data;
   const usage = useMemo(

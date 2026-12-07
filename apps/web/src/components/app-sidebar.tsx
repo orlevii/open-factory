@@ -52,6 +52,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Mark, Wordmark } from "@/components/wordmark";
 import { SidebarAgentTree } from "@/features/agents/sidebar-tree";
 import { useIsLiveAgent } from "@/features/agents/use-agent-index";
+import { ChiefSlot, useChiefOfStaff } from "@/features/chief-of-staff/chief-slot";
 import { useUnreadCount } from "@/features/inbox/api";
 import { openAddToHome, promptInstall, useInstall } from "@/features/install/install-state";
 import { type PushState, usePushState, useSyncSettled } from "@/features/notifications/push-state";
@@ -136,8 +137,11 @@ export function AppSidebar() {
   const [treeCollapsed, setTreeCollapsed] = usePref("of-tree-collapsed", false, parseCollapsed);
   // An ended agent's session belongs to the Agents section; a live one's row is the highlight,
   // unless the tree is hidden (collapsed by the chevron, not the rail). Not active until we know.
+  // The Chief of Staff's pages belong to its pinned slot, never to the Agents row.
+  const chiefRef = useChiefOfStaff()?.ref;
   const agentsActive =
     isActive(pathname, "/agents") &&
+    !(activeRef && activeRef === chiefRef) &&
     (!activeRef || live === false || (live === true && treeCollapsed && !collapsedRail));
   // The _app guard has already loaded this query; it is null only for a moment during sign-out.
   const { data: session } = useQuery(sessionQueryOptions);
@@ -201,6 +205,7 @@ export function AppSidebar() {
           </SidebarMenu>
         </SidebarGroup>
         <SidebarSeparator className="group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:w-6" />
+        <ChiefSlot activeRef={activeRef} onNavigate={closeMobile} />
         <SidebarGroup className="shrink-0">
           <SidebarGroupContent>
             <nav aria-label="Main">

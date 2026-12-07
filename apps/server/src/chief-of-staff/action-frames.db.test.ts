@@ -8,6 +8,7 @@ import WebSocket from "ws";
 import { callTool } from "../mcp/testing/mcp-client.ts";
 import { agentActor } from "../principals/agent-actor.ts";
 import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
+import { FRAME_DETAIL_VERBS } from "./org-actions.ts";
 
 /**
  * Spec §6.2: who hears of a Chief of Staff's action. Its owner gets every verb; everyone else only the four broadcast
@@ -213,6 +214,14 @@ test("a plain agent's frames are today's: the four kinds to everyone, nothing el
   };
   expect(orgActions(mine)).toEqual([frame]);
   expect(orgActions(theirs)).toEqual([frame]);
+});
+
+test("only task and schedule verbs may carry detail on a frame", () => {
+  expect([...FRAME_DETAIL_VERBS].sort()).toEqual([
+    "schedule_created",
+    "task_assigned",
+    "task_status",
+  ]);
 });
 
 test.each([

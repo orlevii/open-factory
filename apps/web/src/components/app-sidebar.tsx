@@ -120,6 +120,15 @@ export function matchSession(pathname: string): string | undefined {
   return normaliseRef(decoded) ?? decoded;
 }
 
+/** The ref of a Chief of Staff page: `matchSession`'s pages plus its Usage page (the slot is active on each, design §6). */
+function matchChiefPage(pathname: string): string | undefined {
+  const m = /^\/agents\/([^/]+)\/usage\/?$/.exec(pathname);
+  const agentRef = m?.[1];
+  if (!agentRef || agentRef === "new") return matchSession(pathname);
+  const decoded = safeDecode(agentRef);
+  return normaliseRef(decoded) ?? decoded;
+}
+
 const parseCollapsed = (raw: string) =>
   raw === "true" ? true : raw === "false" ? false : undefined;
 
@@ -131,6 +140,7 @@ export function AppSidebar() {
   const { isMobile, setOpenMobile, state } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const activeRef = useRouterState({ select: (s) => matchSession(s.location.pathname) });
+  const pageRef = useRouterState({ select: (s) => matchChiefPage(s.location.pathname) });
   const live = useIsLiveAgent(activeRef ?? "");
   // The drawer always shows the full tree; only the desktop rail is compressed.
   const collapsedRail = state === "collapsed" && !isMobile;
@@ -141,7 +151,7 @@ export function AppSidebar() {
   const chiefRef = useChiefOfStaff()?.ref;
   const agentsActive =
     isActive(pathname, "/agents") &&
-    !(activeRef && activeRef === chiefRef) &&
+    !(pageRef && pageRef === chiefRef) &&
     (!activeRef || live === false || (live === true && treeCollapsed && !collapsedRail));
   // The _app guard has already loaded this query; it is null only for a moment during sign-out.
   const { data: session } = useQuery(sessionQueryOptions);
@@ -205,7 +215,7 @@ export function AppSidebar() {
           </SidebarMenu>
         </SidebarGroup>
         <SidebarSeparator className="group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:w-6" />
-        <ChiefSlot activeRef={activeRef} onNavigate={closeMobile} />
+        <ChiefSlot activeRef={pageRef} onNavigate={closeMobile} />
         <SidebarGroup className="shrink-0">
           <SidebarGroupContent>
             <nav aria-label="Main">

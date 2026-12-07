@@ -55,7 +55,7 @@ test.each([
   },
 );
 
-test.each(["chat", "session", "config"])(
+test.each(["chat", "session", "config", "usage"])(
   "the slot is the current page on its agent's %s, and the Agents row isn't",
   async (view) => {
     api([chief(), dev]);

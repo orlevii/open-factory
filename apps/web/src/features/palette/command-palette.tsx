@@ -228,6 +228,8 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
         ?.find((a) => a.ref === pageRef))
     : undefined;
   const configurable = pageAgent !== undefined && !isTerminated(pageAgent);
+  // A Chief of Staff's role is built in: it can't be saved as a profile (the server refuses it with 409).
+  const savable = configurable && !pageAgent.chiefOfStaff;
   const labelOf = (a: ActionItem) =>
     pageAgent && a.kind === "configure"
       ? `Configure @${pageAgent.handle}`
@@ -317,7 +319,8 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
   const actions = ACTIONS.filter(
     (a) =>
       offeredOn(a, view) &&
-      ((a.kind !== "configure" && a.kind !== "save-as-profile") || configurable) &&
+      (a.kind !== "configure" || configurable) &&
+      (a.kind !== "save-as-profile" || savable) &&
       matches(labelOf(a), lower),
   );
 

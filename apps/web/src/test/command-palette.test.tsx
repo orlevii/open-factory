@@ -268,6 +268,21 @@ test.each(["chat", "session"] as const)(
   },
 );
 
+// A Chief of Staff's role is built in, so it can't be saved as a profile (the server refuses it with 409).
+test.each(["chat", "session"] as const)(
+  "on a Chief of Staff's %s the palette doesn't offer Save as profile",
+  async (view) => {
+    const chief = { handle: "dev", displayName: "Dev agent", chiefOfStaff: true };
+    api.on("GET /api/agents?ended=exclude", () =>
+      json({ agents: [agentSummary(chief)], running: { count: 0 } }),
+    );
+    api.on(`GET /api/agents/${refFor("dev")}`, () => json(detail(chief)));
+    const { actions } = await openOn(`/agents/${refFor("dev")}/${view}`, "Message to Dev agent");
+    expect(within(actions).getByRole("option", { name: "Configure @dev" })).toBeInTheDocument();
+    expect(within(actions).queryByRole("option", { name: /Save .* as profile/ })).toBeNull();
+  },
+);
+
 async function openOnPage(path: string) {
   renderApp(path, alice);
   await waitFor(() => expect(document.body.textContent).not.toBe(""));

@@ -124,6 +124,9 @@ test.each([
   "/x\\..\\..\\/evil.example",
   "/a/%2e%2e//evil",
   "/.%2f/evil",
+  "/%2f%2fevil%",
+  "/%5c%5cevil%",
+  "/%6fnboarding%",
 ])("next=%s falls back to /inbox", async (next) => {
   const { router } = renderApp(`/onboarding?next=${encodeURIComponent(next)}`, alice);
   await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));

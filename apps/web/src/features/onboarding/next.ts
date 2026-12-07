@@ -19,7 +19,8 @@ const reachesAnotherHost = (s: string) =>
 /**
  * `next` when it is a same-origin path (spec §7.2), else undefined. Every decoded form must also be one, so an encoded
  * "//" or "\" (which a later decode could turn into another host) is refused, and so is a path back into onboarding,
- * which would only bounce. The normalised path is returned, never the raw value.
+ * which would only bounce. A value with a malformed %-escape is refused. The normalised path is returned, never the raw
+ * value.
  */
 export function safeNext(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
@@ -30,8 +31,8 @@ export function safeNext(raw: unknown): string | undefined {
     try {
       decoded = decodeURIComponent(s);
     } catch {
-      // A stray "%": it can't decode into anything else either.
-      break;
+      // A malformed %-escape: the rounds can't check what a more lenient decoder would make of the rest, so refuse it.
+      return undefined;
     }
     if (decoded === s) break;
     if (round === MAX_DECODES) return undefined;

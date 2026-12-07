@@ -17,8 +17,8 @@ afterEach(async () => {
 const SECRET = "sk-ant-oat01-ONBOARDING-SECRET";
 
 /** An app with a Docker that answers (or not) and one credential named "work". */
-async function setup(o: { docker?: boolean; allowLocal?: boolean } = {}) {
-  const docker = new FakeDockerClient();
+async function setup(o: { docker?: boolean; allowLocal?: boolean; fake?: FakeDockerClient } = {}) {
+  const docker = o.fake ?? new FakeDockerClient();
   if (o.docker === false) docker.down = new Error("Cannot connect to the Docker daemon");
   t = await makeTestApp({
     docker,
@@ -100,6 +100,37 @@ describe("skip", () => {
     const { cookie } = await app.signUpUser({ handle: "or" });
     await skip(app, cookie);
     expect((await start(app, cookie)).statusCode).toBe(201);
+    expect((await me(app, cookie)).onboarding).toBe("done");
+    expect((await skip(app, cookie)).statusCode).toBe(204);
+    expect((await me(app, cookie)).onboarding).toBe("done");
+  });
+
+  test("a skip landing while a create holds the lock leaves the create's done", async () => {
+    const docker = new FakeDockerClient();
+    const app = await setup({ fake: docker });
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    // The create's runtime check runs inside its lock, before any write: hold it there.
+    const info = docker.info.bind(docker);
+    let entered!: () => void;
+    const inLock = new Promise<void>((r) => {
+      entered = r;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    docker.info = async () => {
+      docker.info = info;
+      entered();
+      await gate;
+      return info();
+    };
+    const creating = start(app, cookie);
+    await inLock;
+    expect((await skip(app, cookie)).statusCode).toBe(204);
+    expect((await me(app, cookie)).onboarding).toBe("skipped");
+    release();
+    expect((await creating).statusCode).toBe(201);
     expect((await me(app, cookie)).onboarding).toBe("done");
     expect((await skip(app, cookie)).statusCode).toBe(204);
     expect((await me(app, cookie)).onboarding).toBe("done");
@@ -252,6 +283,20 @@ test("signed out, every onboarding route is 401 and changes nothing", async () =
   ] as const)
     expect((await app.app.inject({ method, url })).statusCode).toBe(401);
   expect((await me(app, cookie)).onboarding).toBe("pending");
+});
+
+test("an agent's token can't read the onboarding preview", async () => {
+  const app = await setup();
+  await app.signUpUser({ handle: "or" });
+  const agent = await app.seedAgent({ handle: "dev" });
+  const { token } = app.app.agentTokens.mint(agent.id);
+  const res = await app.app.inject({
+    method: "GET",
+    url: "/api/onboarding?credential=work",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(res.statusCode).toBe(401);
+  expect(res.body).not.toContain("chief");
 });
 
 test("an agent's token can't skip anyone's onboarding", async () => {

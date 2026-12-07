@@ -3,6 +3,7 @@ import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
 import { arrivalProps } from "@/features/skills/list-parts";
 import type { Arrival } from "@/lib/use-arrival";
+import { BuiltInNote, useBuiltIn } from "./chief-lock";
 import type { ConfigField } from "./fields";
 import { fieldPath } from "./fields";
 import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
@@ -17,7 +18,8 @@ export const SectionArrivalContext = createContext<{
 
 /**
  * One form section (spec §12.2): an h2, then its fields in an I4 `field-stack`. `totals` follow the title on the label
- * line (a capability section's "· 6 · 1 overridden"); `action` sits at the end of it.
+ * line (a capability section's "· 6 · 1 overridden"); `action` sits at the end of it. A section a Chief of Staff has
+ * built in carries its one note under the heading.
  */
 export function Section({
   id: sectionId,
@@ -36,6 +38,7 @@ export function Section({
   children: ReactNode;
 }) {
   const id = useId();
+  const builtIn = useBuiltIn();
   const arrived = use(SectionArrivalContext);
   const mine = arrived && sectionId !== undefined && arrived.id === sectionId;
   return (
@@ -60,6 +63,7 @@ export function Section({
         </div>
         {action}
       </div>
+      {builtIn ? <BuiltInNote /> : null}
       <div className="field-stack">{children}</div>
     </section>
   );

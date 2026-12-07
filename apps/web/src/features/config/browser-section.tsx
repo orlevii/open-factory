@@ -4,6 +4,7 @@ import { useId, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { FieldNote, noteDescribedBy } from "@/components/field-note";
 import { FieldShell } from "@/components/field-shell";
+import { ReadOnlyLine } from "@/components/read-only-line";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Combobox, type ComboOption } from "@/components/ui/combobox";
@@ -14,6 +15,7 @@ import { AddSecretForm } from "@/features/settings/forms/add-secret-form";
 import { withSecret } from "@/features/sheets/add-to-list";
 import { InlineAddTrigger, useInlineAdd } from "@/features/sheets/inline-add";
 import { useViewerIsHuman } from "@/lib/session";
+import { useBuiltIn } from "./chief-lock";
 import { type ConfigField, FIELD_PATHS } from "./fields";
 import { CONFIG_COPY, BROWSER_SETTING_COPY as COPY } from "./messages";
 import { pickEmpty } from "./pick-add";
@@ -45,17 +47,24 @@ function useBrowserDoc() {
 /**
  * The Browser setting (browser spec §8.7, design B10): a graphite checkbox "Browser" with its note, then, while it is
  * on, the proxy behind the 1px left rule (a choice's own settings). Humans only (P7): an agent viewer never sees the
- * section, as it never gets controls for it. A read-only page shows it as text.
+ * section, as it never gets controls for it. A read-only page shows it as text, a Chief of Staff's as one line.
  */
 export function BrowserSection() {
   const human = useViewerIsHuman();
   const { asText } = useConfigScope().meta;
+  const builtIn = useBuiltIn();
   if (!human) return null;
   return (
     <Section id="browser" title={COPY.title}>
-      {asText ? <BrowserAsText /> : <BrowserForm />}
+      {builtIn ? <BrowserLine /> : asText ? <BrowserAsText /> : <BrowserForm />}
     </Section>
   );
+}
+
+/** A Chief of Staff's: "Browser · Off", a read-only line under the section's note, with no Change (CoS spec §8). */
+function BrowserLine() {
+  const { enabled } = useBrowserDoc();
+  return <ReadOnlyLine label={COPY.label}>{enabled ? COPY.on : COPY.off}</ReadOnlyLine>;
 }
 
 function BrowserAsText() {

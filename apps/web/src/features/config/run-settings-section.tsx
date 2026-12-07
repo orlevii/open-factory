@@ -25,9 +25,10 @@ import {
   harnessesQueryOptions,
   harnessModelsQueryOptions,
 } from "@/features/settings/api";
+import { useChiefLock } from "./chief-lock";
 import { EffortField } from "./effort-field";
 import { FIELD_PATHS } from "./fields";
-import { RUN_SETTINGS_COPY, RUNTIME_COPY } from "./messages";
+import { CONFIG_COPY, RUN_SETTINGS_COPY, RUNTIME_COPY } from "./messages";
 import { ModelField } from "./model-field";
 import { NumberField } from "./number-field";
 import {
@@ -36,7 +37,7 @@ import {
   useRuntimeRiskContext,
   useRuntimeRiskState,
 } from "./runtime-risk";
-import { useConfigScope, useFieldNote } from "./scope";
+import { ReadOnlyScope, useConfigScope, useFieldNote } from "./scope";
 import { Section, WrongType } from "./section";
 import { isRec, readString } from "./tolerant";
 import { useScalar } from "./use-scalar";
@@ -191,6 +192,12 @@ function RunSettings({
     "docker";
 
   const savedRuntime = s.state.savedYaml?.runtime;
+  // A Chief of Staff's runtime, image and warm window are built in (CoS spec §3.4); its owner may still move a Local one
+  // to Docker, the one runtime change the server takes for it.
+  const chief = useChiefLock();
+  const runtimeEditable =
+    readable && !readOnly && (!chief || (chief.owner && savedRuntime === "local"));
+  const builtInRow = (k: Row) => chief !== null && (k === "image" || k === "warmWindowMinutes");
   const needsAck = runtimeNeedsAck(harnessMeta?.localRisk, savedRuntime, runtimeValue);
 
   /**
@@ -209,6 +216,11 @@ function RunSettings({
   }
 
   function renderRow(k: Row) {
+    const row = renderEditableRow(k, readOnly || builtInRow(k));
+    return builtInRow(k) ? <ReadOnlyScope>{row}</ReadOnlyScope> : row;
+  }
+
+  function renderEditableRow(k: Row, readOnly: boolean) {
     // The harness can't be read, so what its model and effort default to isn't known either: never guessed.
     if (harness === null && (k === "model" || k === "effort"))
       return <UnknownRow name={k} label={k === "model" ? "Model" : "Effort"} />;
@@ -272,7 +284,8 @@ function RunSettings({
         {/* The row's own FieldNote is the one reserved note line (18px; an error shows there): no second blank slot. */}
         <RuntimeRow
           value={runtimeValue}
-          editable={readable && !readOnly}
+          editable={runtimeEditable}
+          builtIn={chief !== null}
           localRefused={factory?.allowLocalRuntime === false}
           onChange={chooseRuntime}
           riskLabel={harnessMeta?.localRisk ? harnessMeta.label : undefined}
@@ -531,9 +544,12 @@ function RuntimeRow({
   risk,
   forProfile,
   announce,
+  builtIn = false,
 }: {
   value: string;
   editable: boolean;
+  /** A Chief of Staff's: its note is the section's one "Built into the Chief of Staff.". */
+  builtIn?: boolean;
   localRefused: boolean;
   onChange: (v: "docker" | "local") => void;
   /** The harness's label when running it locally widens what an agent can touch; undefined otherwise. */
@@ -583,7 +599,13 @@ function RuntimeRow({
         <FieldNote
           id="field-runtime"
           error={error}
-          help={standing ? RUN_SETTINGS_COPY.runsLocally : undefined}
+          help={
+            builtIn
+              ? CONFIG_COPY.chiefBuiltIn
+              : standing
+                ? RUN_SETTINGS_COPY.runsLocally
+                : undefined
+          }
         />
       </div>
     );

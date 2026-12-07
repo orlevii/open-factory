@@ -952,3 +952,46 @@ test("the Browser section: a human turns it on; a refused save's secret-value er
     files: { "agent.yaml": { content: expect.stringContaining("password: proxy-pw") } },
   });
 });
+
+/** Alice, owner of the Chief of Staff this page shows (only its owner can open it: vis §1). */
+const owner = { user: { ...alice.user, chiefOfStaff: { ref: refFor("ana"), displayName: "Ana" } } };
+async function openChief(yaml = "runtime: docker\nmodel: sonnet\n") {
+  agent = { ...agent, chiefOfStaff: true };
+  config = cfg({ files: { ...cfg().files, "agent.yaml": file(yaml, "h-yaml") } });
+  renderApp(`/agents/${refFor("ana")}/config`, owner);
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+}
+
+test("a Chief of Staff's Config shows 'Built into the Chief of Staff.' and no Change on Browser", async () => {
+  await openChief();
+  const section = screen.getByRole("region", { name: "Browser" });
+  // A read-only line with the section's one note, never a disabled control.
+  expect(within(section).getByText("Browser · Off")).toBeInTheDocument();
+  expect(within(section).getAllByText("Built into the Chief of Staff.")).toHaveLength(1);
+  expect(within(section).queryByRole("checkbox")).toBeNull();
+  expect(within(section).queryByRole("button")).toBeNull();
+  // Its persona is built in too: no AGENTS.md editor.
+  const persona = screen.getByRole("region", { name: "Persona" });
+  expect(within(persona).queryByRole("textbox")).toBeNull();
+  expect(within(persona).getByText("Built into the Chief of Staff.")).toBeInTheDocument();
+});
+
+test.each([
+  { runtime: "local", change: true },
+  { runtime: "docker", change: false },
+])(
+  "the owner sees Change on a Local runtime and not on Docker ($runtime)",
+  async ({ runtime, change }) => {
+    await openChief(`runtime: ${runtime}\nmodel: sonnet\n`);
+    const section = screen.getByRole("region", { name: "Run settings" });
+    expect(
+      within(section).getByText(`Runtime · ${runtime === "local" ? "Local" : "Docker"}`),
+    ).toBeInTheDocument();
+    expect(within(section).getAllByText("Built into the Chief of Staff.")).toHaveLength(1);
+    const button = within(section).queryByRole("button", { name: "Change runtime" });
+    if (change) expect(button).toBeInTheDocument();
+    else expect(button).toBeNull();
+    // Model stays its own to change.
+    expect(within(section).getByRole("combobox", { name: "Model" })).toBeInTheDocument();
+  },
+);

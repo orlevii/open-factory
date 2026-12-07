@@ -869,6 +869,16 @@ test("Runtime: for an agent viewer, the Browser setting off reads Off as plain t
   expect(rt.queryByRole("link", { name: "Off" })).toBeNull();
 });
 
+test("Runtime: a Chief of Staff's Browser row reads Off with no link, even for its owner", async () => {
+  setup({
+    agent: agentSummary({ handle: "ana", browser: null, chiefOfStaff: true }),
+    seed: (qc) => qc.setQueryData(sessionQueryOptions.queryKey, { user: { ref: "h_or" } } as never),
+  });
+  const rt = within(await section("Runtime"));
+  expect(rt.getByText("Off").tagName).toBe("DD");
+  expect(rt.queryByRole("link", { name: "Off" })).toBeNull();
+});
+
 test("Runtime: a terminated agent has no Browser row", async () => {
   setup({
     agent: agentSummary({

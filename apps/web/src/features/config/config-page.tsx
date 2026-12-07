@@ -40,7 +40,9 @@ import { isTerminated } from "@/features/agents/is-terminated";
 import { isRunning, useHandle, useRunningReports } from "@/features/agents/use-agent-index";
 import { agentDetailQueryOptions } from "@/features/session/api";
 import { harnessesQueryOptions } from "@/features/settings/api";
+import { type Session, sessionQueryOptions } from "@/lib/session";
 import { agentConfigQueryOptions, cacheConfigured, configureAgent } from "./api";
+import type { ChiefLock } from "./chief-lock";
 import { AgentConfigForm } from "./config-form";
 import { HeaderMenu, SaveAsProfileButton, ViewLinks } from "./config-header-actions";
 import { ConfigStatusLine, type RenameStatus, SpawnedNote, TerminatedNote } from "./config-states";
@@ -66,6 +68,14 @@ import { type AgentConfigDraft, identityFields, useAgentConfigDraft } from "./us
 import { readYamlRecord } from "./yaml-record";
 
 type Tab = "config" | AgentConfigFile;
+/** The files a Chief of Staff has built in (CoS spec §3.4): their raw tabs are read-only. agent.yaml keeps its unlocked keys. */
+const CHIEF_BUILT_IN_FILES: ReadonlySet<AgentConfigFile> = new Set([
+  "settings.json",
+  "codex.toml",
+  "mcp.json",
+  "AGENTS.md",
+]);
+const toChiefRef = (s: Session | null) => s?.user.chiefOfStaff?.ref;
 const isFile = (v: unknown): v is AgentConfigFile =>
   (AGENT_CONFIG_FILES as readonly unknown[]).includes(v);
 /** The file a field's doc path (`yaml.model`, `settings.permissions…`, `mcp.mcpServers…`) is written in. */
@@ -213,6 +223,13 @@ function AgentConfigEditor({
   const spawned = agent.kind === "ephemeral";
   const archived = Boolean(agent.archivedAt);
   const readOnly = spawned || archived;
+  // A Chief of Staff's page: only its owner opens it (vis §1), and the owner may move a Local runtime to Docker.
+  const ownChief = useQuery({ ...sessionQueryOptions, select: toChiefRef }).data;
+  const owner = ownChief === agentRef;
+  const chief = useMemo(
+    (): ChiefLock | null => (agent.chiefOfStaff ? { owner } : null),
+    [agent.chiefOfStaff, owner],
+  );
   const [tab, setTab] = useState<Tab>("config");
   // Set by a successful Undo: its button goes away with the rename line, so focus moves to the handle line's Change.
   const focusChange = useRef(false);
@@ -542,6 +559,7 @@ function AgentConfigEditor({
                     identity={identity}
                     avatarVersion={agent.avatarVersion}
                     harness={agent.harness}
+                    chief={chief}
                     meta={meta}
                     readOnly={readOnly}
                     onShowRaw={onShowRaw}
@@ -565,7 +583,7 @@ function AgentConfigEditor({
               states={states}
               editorRef={attachEditor}
               textareaRef={attachTextarea}
-              readOnly={readOnly}
+              readOnly={readOnly || (chief !== null && CHIEF_BUILT_IN_FILES.has(f))}
               onSave={() => void onSave()}
               scrollMarginBottom={footerHeight}
             />

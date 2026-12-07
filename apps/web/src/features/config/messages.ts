@@ -26,6 +26,8 @@ export const CONFIG_FIELD_MSG = {
 
 /** Labels and lines the spec fixes verbatim. Not field messages, so not bound by the 40-character rule. */
 export const CONFIG_COPY = {
+  /** The one note of each section a Chief of Staff has built in (CoS spec §8): read-only lines, no Change. */
+  chiefBuiltIn: "Built into the Chief of Staff.",
   custom: "Custom…",
   thisAgent: "This agent",
   /** An empty value on a read-only page. */

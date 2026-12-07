@@ -4,6 +4,7 @@ import {
   listSchedulesToolSchema,
   scheduleMessageToolSchema,
 } from "@open-factory/shared";
+import type { OrgActionsPort } from "../../chief-of-staff/org-actions.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import { type AgentFacing, UnknownMentionsError } from "../../principals/principal-text.ts";
 import { ScheduleError } from "../../scheduling/errors.ts";
@@ -16,6 +17,7 @@ import {
   textResult,
   toolError,
 } from "../server.ts";
+import { recordRefusal, refusedCall, type Write } from "./org-errors.ts";
 
 type ScheduleTools = {
   schedules: ScheduleService;
@@ -25,6 +27,8 @@ type ScheduleTools = {
   loadAgent(id: string): Promise<AgentRecord | undefined>;
   /** Mentions for the handles a result names and a renderer for the stored text it returns (spec §4.4). */
   facing(want: { handles?: readonly string[]; texts?: readonly string[] }): Promise<AgentFacing>;
+  /** A Chief of Staff's refused schedule or cancel is recorded here (spec §6.1). */
+  actions?: OrgActionsPort;
 };
 
 /**
@@ -38,12 +42,13 @@ export function scheduleTools(d: ScheduleTools): ToolRegistration[] {
       throw new ScheduleError("ended", "You can't schedule messages: you were terminated.", 409);
     return a;
   };
-  const guard = async <T>(fn: () => Promise<T>) => {
+  /** A write's refusal is recorded (`recordRefusal`): `write` names the tool and its arguments. */
+  const guard = async <T>(fn: () => Promise<T>, write?: Write) => {
     try {
       return textResult(await fn());
     } catch (e) {
       if (e instanceof ScheduleError || e instanceof UnknownMentionsError)
-        return toolError(e.message);
+        return recordRefusal(refusedCall(write, d.actions), toolError(e.message), e);
       throw e;
     }
   };
@@ -67,32 +72,35 @@ export function scheduleTools(d: ScheduleTools): ToolRegistration[] {
             },
             tctx: ToolContext,
           ) =>
-            guard(async () => {
-              const me = await agentOf(tctx);
-              const timezone = args.timezone ?? d.factoryZone;
-              const r = await d.schedules.create(
-                { kind: "agent", id: me.id },
-                {
-                  ...(args.to !== undefined ? { target: args.to } : {}),
-                  ...(args.cron !== undefined ? { cron: args.cron } : {}),
-                  ...(args.at !== undefined ? { at: args.at } : {}),
-                  timezone,
-                  body: args.body,
-                },
-              );
-              const i = r.item;
-              const facing = await d.facing({ handles: [i.target.handle] });
-              return {
-                id: i.key,
-                to: facing.mention(i.target.handle),
-                ...(i.cron ? { cron: i.cron } : {}),
-                ...(i.at ? { at: formatOffsetIso(new Date(i.at), i.timezone) } : {}),
-                timezone: i.timezone,
-                next_run: i.nextRunAt ? formatOffsetIso(new Date(i.nextRunAt), i.timezone) : null,
-                ...(r.note ? { note: r.note } : {}),
-                ...(r.warnings?.length ? { warnings: r.warnings } : {}),
-              };
-            }),
+            guard(
+              async () => {
+                const me = await agentOf(tctx);
+                const timezone = args.timezone ?? d.factoryZone;
+                const r = await d.schedules.create(
+                  { kind: "agent", id: me.id },
+                  {
+                    ...(args.to !== undefined ? { target: args.to } : {}),
+                    ...(args.cron !== undefined ? { cron: args.cron } : {}),
+                    ...(args.at !== undefined ? { at: args.at } : {}),
+                    timezone,
+                    body: args.body,
+                  },
+                );
+                const i = r.item;
+                const facing = await d.facing({ handles: [i.target.handle] });
+                return {
+                  id: i.key,
+                  to: facing.mention(i.target.handle),
+                  ...(i.cron ? { cron: i.cron } : {}),
+                  ...(i.at ? { at: formatOffsetIso(new Date(i.at), i.timezone) } : {}),
+                  timezone: i.timezone,
+                  next_run: i.nextRunAt ? formatOffsetIso(new Date(i.nextRunAt), i.timezone) : null,
+                  ...(r.note ? { note: r.note } : {}),
+                  ...(r.warnings?.length ? { warnings: r.warnings } : {}),
+                };
+              },
+              { tool: "schedule_message", args, tctx },
+            ),
         );
         server.registerTool(
           "list_schedules",
@@ -130,7 +138,11 @@ export function scheduleTools(d: ScheduleTools): ToolRegistration[] {
             inputSchema: cancelScheduleToolSchema,
           },
           (args: { id: string }, tctx: ToolContext) =>
-            guard(async () => d.schedules.cancelForAgent((await agentOf(tctx)).id, args.id)),
+            guard(async () => d.schedules.cancelForAgent((await agentOf(tctx)).id, args.id), {
+              tool: "cancel_schedule",
+              args,
+              tctx,
+            }),
         );
       },
     },

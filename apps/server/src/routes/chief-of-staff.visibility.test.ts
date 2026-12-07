@@ -12,6 +12,7 @@ import { sendAs } from "../agents/testing/runtime-harness.ts";
 import { factFor } from "../messaging/forwarder.ts";
 import { agentActor } from "../principals/agent-actor.ts";
 import { makeTestApp, runtimeOf, type signUp, TEST_ORIGIN } from "../test/helpers.ts";
+import { A_HUMAN } from "../test/principals.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
 
 /**
@@ -488,7 +489,7 @@ describe("rows 20, 22, 24b: holds, org toasts, the Inbox, and notices about the 
     owner = await w.signUpUser({ handle: "or", name: "Or Levi" });
     const other = await w.signUpUser({ handle: "bea", name: "Bea Stone" });
     ck = { owner: owner.cookie, "other human": other.cookie };
-    await w.app.factorySettings.update({ loopGuardMessages: N }, owner.user.id);
+    await w.app.factorySettings.update({ loopGuardMessages: N }, owner.user.id, A_HUMAN);
     const c = await w.seedAgent({ handle: "or-chief-of-staff", reportsTo: owner.user.id });
     await w.db.update(schema.agents).set({ chiefOfStaff: true }).where(eq(schema.agents.id, c.id));
     chiefRef = c.ref;

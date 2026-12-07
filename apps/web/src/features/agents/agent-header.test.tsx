@@ -78,7 +78,7 @@ test("the slot keeps the width of the wider label in both views, and only the ic
   expect(link).toHaveAccessibleName("Chat");
 });
 
-test("crowded by Restart, the switch leaves the header below 22rem too; Restart stays", async () => {
+test("crowded by Restart, the switch leaves the header below 30rem too; Restart stays", async () => {
   agent = { status: "errored", lastError: "boom" };
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   await waitFor(async () => {
@@ -92,7 +92,7 @@ test("crowded by Restart, the switch leaves the header below 22rem too; Restart 
   expect(items[0]).toHaveAttribute("href", `/agents/${refFor("dev")}/session`);
 });
 
-test("uncrowded, the switch also leaves the header below 22rem (which is a phone, or 200% text) and tops the ⋯ menu", async () => {
+test("uncrowded, the switch also leaves the header below 30rem (a phone, or 200% text) and tops the ⋯ menu", async () => {
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   await switchLink();
   await userEvent.click(

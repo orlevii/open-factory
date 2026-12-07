@@ -303,4 +303,322 @@ describe("I1 §6.3: the chat thread", () => {
     expect(none.statusCode).toBe(404);
     expect(none.json().error.code).toBe("agent_not_found");
   });
+  // Spec §6.2: a Chief of Staff's action rows, placed by turn (the rule is `placeAction`'s).
+  describe("action rows", () => {
+    /** A `chat_action` row from the agent to `to` (the owner) at `min`, in turn `turnId`. */
+    async function action(
+      min: number,
+      turnId: string | null,
+      o: { subject?: string; subjectKind?: string; verb?: string; to?: { id: string } } = {},
+    ) {
+      const id = randomUUID();
+      const payload = {
+        verb: o.verb ?? "agent_created",
+        subjectKind: o.subjectKind ?? "agent",
+        subject: o.subject ?? refOf(opsId),
+        effect: null,
+        detail: null,
+        failed: false,
+        reason: null,
+        turnId,
+      };
+      await s.sql`insert into messages (id, kind, notice, from_id, to_id, body, state, created_at, delivered_at, action)
+        values (${id}, 'system', 'chat_action', ${agentId}, ${(o.to ?? or).id}, '', 'delivered', ${at(min)},
+          ${at(min)}, ${JSON.stringify(payload)}::jsonb)`;
+      return id;
+    }
+    async function openTurn(startMin: number) {
+      const id = randomUUID();
+      await s.sql`insert into turns (id, agent_id, started_at) values (${id}, ${agentId}, ${at(startMin)})`;
+      return id;
+    }
+    type Placed = Entry & { subject?: string; subjectExists?: boolean };
+    /** Each entry as one word: a message's body, an outcome, or `act:<id>` for an action row. */
+    const shape = (p: { entries: Placed[] }, names: Record<string, string> = {}) =>
+      p.entries.map((e) =>
+        e.kind === "action" ? `act:${names[e.id ?? ""] ?? e.id}` : (e.body ?? e.outcome),
+      );
+
+    test("a turn that creates two agents and then says 'Done' pages as 'Done' followed by the two action entries", async () => {
+      const t1 = await turn(1, 10);
+      await msg("user", "make two agents", 0, { turnId: t1 });
+      const a = await action(2, t1);
+      const b = await action(3, t1, { verb: "agent_created", subject: refOf(agentId) });
+      await msg("agent", "Done", 4);
+      const p = await page();
+      expect(shape(p, { [a]: "a", [b]: "b" })).toEqual([
+        "make two agents",
+        "Done",
+        "act:a",
+        "act:b",
+      ]);
+      expect(p.entries[2]).toEqual({
+        kind: "action",
+        id: a,
+        turnId: t1,
+        verb: "agent_created",
+        subjectKind: "agent",
+        subject: refOf(opsId),
+        subjectExists: true,
+        effect: null,
+        detail: null,
+        // A row stored before the handle snapshots reads as having none.
+        handle: null,
+        change: null,
+        object: null,
+        target: null,
+        count: null,
+        failed: false,
+        reason: null,
+        createdAt: at(2).replace("Z", "000Z"),
+        // Placed just after "Done" (its instant), which the web cache sorts by.
+        placedAt: at(4).replace("Z", "000Z"),
+        rank: 1,
+      });
+      expect(p.entries[3]).toMatchObject({ id: b, placedAt: at(4).replace("Z", "000Z"), rank: 1 });
+    });
+
+    test("rows after the turn's last message sit before its turn outcome", async () => {
+      const t1 = await turn(1, 10, { reason: "process_exited", isError: true });
+      await msg("user", "make two agents", 0, { turnId: t1 });
+      const a = await action(2, t1);
+      const b = await action(3, t1);
+      await msg("user", "later", 11);
+      const p = await page();
+      expect(shape(p, { [a]: "a", [b]: "b" })).toEqual([
+        "make two agents",
+        "act:a",
+        "act:b",
+        "error",
+        "later",
+      ]);
+      // At the turn's end, ranked before the outcome (whose rank is 3).
+      expect(p.entries[1]).toMatchObject({ placedAt: at(10).replace("Z", "000Z"), rank: 2 });
+    });
+
+    test("rows after the Chief of Staff's last message in a turn sit at that turn's end, before the next turn", async () => {
+      const t1 = await turn(1, 10);
+      await msg("user", "go", 0, { turnId: t1 });
+      await msg("agent", "On it", 2);
+      const a = await action(3, t1);
+      const t2 = await turn(12, 14);
+      await msg("user", "next", 11, { turnId: t2 });
+      await msg("agent", "Sure", 13);
+      expect(shape(await page(), { [a]: "a" })).toEqual(["go", "On it", "act:a", "next", "Sure"]);
+    });
+
+    test("a row never attaches to a message from a later turn", async () => {
+      const t1 = await turn(1, 4);
+      await msg("user", "first", 0, { turnId: t1 });
+      const a = await action(2, t1);
+      const t2 = await turn(6, 9);
+      await msg("user", "second", 5, { turnId: t2 });
+      await msg("agent", "Hello", 7);
+      expect(shape(await page(), { [a]: "a" })).toEqual([
+        "first",
+        "act:a",
+        "no_reply",
+        "second",
+        "Hello",
+      ]);
+    });
+
+    test("while the turn runs a row waits at the bottom, and its message, once sent, is put above it", async () => {
+      const t1 = await openTurn(1);
+      await msg("user", "go", 0, { turnId: t1 });
+      const a = await action(2, t1);
+      const running = await page();
+      expect(shape(running, { [a]: "a" })).toEqual(["go", "act:a"]);
+      // At the bottom: no instant yet.
+      expect(running.entries[1]).toMatchObject({ placedAt: null, rank: 2 });
+      await msg("agent", "Done", 3);
+      const done = await page();
+      expect(shape(done, { [a]: "a" })).toEqual(["go", "Done", "act:a"]);
+      expect(done.entries[2]).toMatchObject({ placedAt: at(3).replace("Z", "000Z"), rank: 1 });
+    });
+
+    test("a row is on the page of the message it attaches to, else on the page holding its turn's end: none lost or doubled", async () => {
+      const t1 = await turn(1, 20);
+      await msg("user", "go", 0, { turnId: t1 });
+      await msg("agent", "Starting", 2);
+      const r1 = await action(3, t1);
+      const r2 = await action(4, t1);
+      await msg("agent", "Done", 5);
+      const r3 = await action(6, t1);
+      await msg("user", "next", 21);
+      const names = { [r1]: "r1", [r2]: "r2", [r3]: "r3" };
+      const pages: Array<Awaited<ReturnType<typeof page>>> = [await page("?limit=1")];
+      for (let p = pages[0]; p?.nextCursor; ) {
+        p = await page(`?limit=1&before=${p.nextCursor}`);
+        pages.push(p);
+      }
+      expect(pages.map((p) => shape(p, names))).toEqual([
+        ["next"],
+        // r1 and r2 were made in the window of "Starting"'s page, but they travel with "Done".
+        ["Done", "act:r1", "act:r2", "act:r3"],
+        ["Starting"],
+        ["go"],
+      ]);
+      const two = await page("?limit=2");
+      expect(shape(two, names)).toEqual(["Done", "act:r1", "act:r2", "act:r3", "next"]);
+      expect(shape(await page(`?limit=2&before=${two.nextCursor}`), names)).toEqual([
+        "go",
+        "Starting",
+      ]);
+    });
+
+    test("a message stamped at the instant one turn ends and the next starts is the next turn's: no row attaches to it", async () => {
+      const t1 = await turn(1, 5);
+      await msg("user", "go", 0, { turnId: t1 });
+      const a = await action(2, t1);
+      const t2 = await turn(5, 9);
+      await msg("user", "next", 4.5, { turnId: t2 });
+      await msg("agent", "Hi", 5);
+      const row = (await page()).entries.find((e) => e.id === a);
+      // At t1's end (rank 2), not after "Hi" (rank 1).
+      expect(row).toMatchObject({ placedAt: at(5).replace("Z", "000Z"), rank: 2 });
+      // With no turn starting there, a message at the end instant is still the turn's own.
+      await s.sql`update turns set started_at = ${at(5.5)} where id = ${t2}`;
+      const own = (await page()).entries.find((e) => e.id === a);
+      expect(own).toMatchObject({ placedAt: at(5).replace("Z", "000Z"), rank: 1 });
+    });
+
+    test("a row made at the instant a page's cursor sits on is on its message's page, not lost", async () => {
+      const t1 = await turn(1, 10);
+      await msg("user", "go", 0, { turnId: t1 });
+      const a = await action(3, t1);
+      // Two messages at the row's instant: the cursor between their pages sits on that instant.
+      const ids = [await msg("agent", "x", 3), await msg("agent", "y", 3)].sort();
+      const word = (id: string) => (id === ids[0] ? "first" : "second");
+      const names = { [a]: "a" };
+      const pages: Array<Awaited<ReturnType<typeof page>>> = [await page("?limit=1")];
+      for (let p = pages[0]; p?.nextCursor; ) {
+        p = await page(`?limit=1&before=${p.nextCursor}`);
+        pages.push(p);
+      }
+      const walked = pages
+        .reverse()
+        .flatMap((p) =>
+          shape(p, names).map((w, i) =>
+            w === "x" || w === "y" ? word(p.entries[i]?.id ?? "") : w,
+          ),
+        );
+      // The row attaches to the first message at its instant (the older page's), once.
+      expect(walked).toEqual(["go", "first", "act:a", "second"]);
+    });
+
+    test("an action on a deleted subject has subjectExists false", async () => {
+      const project = `site-${randomUUID().slice(0, 8)}`;
+      await s.sql`insert into projects (id, name, host_path) values (${randomUUID()}, ${project}, ${`/tmp/${project}`})`;
+      // A source is its repo, or its folder's name; a removed one is gone.
+      const tag = randomUUID().slice(0, 8);
+      const [repo, folder, removed] = [`acme/kit-${tag}`, `skills-${tag}`, `old-${tag}`];
+      for (const [kind, path, r, deleted] of [
+        ["github", null, repo, null],
+        ["folder", `/srv/x/${folder}`, null, null],
+        ["folder", `/srv/x/${removed}`, null, at(0)],
+      ] as const)
+        await s.sql`insert into skill_sources (kind, path, repo, subpath, branch, commit, skills, state, started_at,
+            added_by_id, added_at, deleted_at)
+          values (${kind}, ${path}, ${r}, ${r ? "" : null}, ${r ? "main" : null}, ${r ? "a".repeat(40) : null},
+            ${JSON.stringify(["s"])}::jsonb, 'ready', now(), ${or.id}, now(), ${deleted})`;
+      const credential = `cred-${tag}`;
+      await s.sql`insert into credentials (id, name, harness, kind, value_enc)
+        values (${randomUUID()}, ${credential}, 'claude', 'api_key', ${Buffer.from("x")})`;
+      const hidden = await s.seedAgent({
+        handle: `ann-cos-${randomUUID().slice(0, 6)}`,
+        reportsTo: ann.id,
+      });
+      await s.sql`update agents set chief_of_staff = true where id = ${hidden.id}`;
+      const t1 = await turn(1, 10);
+      await msg("user", "go", 0, { turnId: t1 });
+      const rows = {
+        live: await action(2, t1),
+        gone: await action(2.1, t1, { subject: UNKNOWN_REF }),
+        hidden: await action(2.2, t1, { subject: hidden.ref }),
+        project: await action(2.3, t1, {
+          verb: "project_created",
+          subjectKind: "project",
+          subject: project,
+        }),
+        task: await action(2.4, t1, {
+          verb: "task_created",
+          subjectKind: "task",
+          subject: "T-999999",
+        }),
+        settings: await action(2.5, t1, {
+          verb: "settings_changed",
+          subjectKind: "settings",
+          subject: "factory",
+        }),
+        // The settings always exist, whatever the row names them.
+        settingsUnnamed: await action(2.55, t1, {
+          verb: "settings_changed",
+          subjectKind: "settings",
+          subject: "",
+        }),
+        credential: await action(2.56, t1, {
+          verb: "credential_assigned",
+          subjectKind: "credential",
+          subject: credential,
+        }),
+        removedCredential: await action(2.57, t1, {
+          verb: "credential_removed",
+          subjectKind: "credential",
+          subject: `gone-${tag}`,
+        }),
+        failedCreate: await action(2.6, t1, { subject: "made-up-handle" }),
+        repo: await action(2.7, t1, { verb: "source_added", subjectKind: "source", subject: repo }),
+        folder: await action(2.8, t1, {
+          verb: "source_added",
+          subjectKind: "source",
+          subject: folder,
+        }),
+        removedSource: await action(2.9, t1, {
+          verb: "source_added",
+          subjectKind: "source",
+          subject: removed,
+        }),
+      };
+      const exists = async () => {
+        const p = (await page()) as unknown as { entries: Placed[] };
+        return Object.fromEntries(
+          Object.entries(rows).map(([k, id]) => [
+            k,
+            p.entries.find((e) => e.id === id)?.subjectExists,
+          ]),
+        );
+      };
+      expect(await exists()).toEqual({
+        live: true,
+        gone: false,
+        // Another human's Chief of Staff is gone as far as this owner can see.
+        hidden: false,
+        project: true,
+        task: false,
+        settings: true,
+        settingsUnnamed: true,
+        credential: true,
+        removedCredential: false,
+        failedCreate: false,
+        repo: true,
+        folder: true,
+        removedSource: false,
+      });
+      await s.sql`delete from projects where name = ${project}`;
+      expect((await exists()).project).toBe(false);
+      await s.sql`delete from credentials where name = ${credential}`;
+      expect((await exists()).credential).toBe(false);
+    });
+
+    test("another human's chat never holds the owner's action rows", async () => {
+      const t1 = await turn(1, 10);
+      await msg("user", "mine", 0, { turnId: t1 });
+      await msg("user", "hers", 0.5, { who: ann });
+      await action(2, t1);
+      expect((await page()).entries.filter((e) => e.kind === "action")).toHaveLength(1);
+      const hers = (await get("", ann)).json() as { entries: Entry[] };
+      expect(hers.entries.map((e) => e.kind)).toEqual(["message"]);
+    });
+  });
 });

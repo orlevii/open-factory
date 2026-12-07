@@ -19,7 +19,7 @@ import { MSG } from "@open-factory/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
 import { SYSTEM } from "../principals/viewer.ts";
-import { testRef } from "../test/principals.ts";
+import { A_HUMAN, testRef } from "../test/principals.ts";
 import { runGit } from "./git.ts";
 import { removeTree } from "./git-fetch.ts";
 import { libraryLock } from "./locks.ts";
@@ -184,7 +184,7 @@ async function twoCommitRepo(
 /** A source pinned at commit 0 whose branch then follows main, which is at commit 1. */
 async function addedAtOld(s: Setup, skills: string[]) {
   const p = await preview(s, { branch: "old" });
-  const { source } = await s.svc.add(ghBody(p.previewId as string, skills), OR);
+  const { source } = await s.svc.add(ghBody(p.previewId as string, skills), OR, A_HUMAN);
   await s.store.update(source.id, { branch: "main" });
   return source;
 }
@@ -226,7 +226,7 @@ describe("preview", () => {
   test("a name another source holds is taken by that source", async () => {
     await makeFixtureRepo(repoDir(), { commits: [{ "tdd/SKILL.md": md("tdd") }] });
     const s = setup();
-    await s.svc.add(ghBody((await preview(s)).previewId as string, ["tdd"]), OR);
+    await s.svc.add(ghBody((await preview(s)).previewId as string, ["tdd"]), OR, A_HUMAN);
     const again = await preview(s);
     expect(again.found).toMatchObject([
       { name: "tdd", pickable: false, reason: "taken", takenBy: "acme/x" },
@@ -301,7 +301,7 @@ describe("add", () => {
     // Taken after the preview: a host skill appears before the add.
     mkdirSync(path.join(claude, "skills", "tdd"), { recursive: true });
     writeFileSync(path.join(claude, "skills", "tdd", "SKILL.md"), md("tdd"));
-    await expectApi(s.svc.add(ghBody(p, ["tdd"]), OR), 409, "name_taken");
+    await expectApi(s.svc.add(ghBody(p, ["tdd"]), OR, A_HUMAN), 409, "name_taken");
   });
 
   test("a folder add refuses a name a source holds", async () => {
@@ -309,12 +309,16 @@ describe("add", () => {
     mkdirSync(path.join(dir, "a"), { recursive: true });
     writeFileSync(path.join(dir, "a", "SKILL.md"), md("a"));
     const s = setup();
-    const added = await s.svc.add({ kind: "folder", path: dir, skills: ["a"] }, OR);
+    const added = await s.svc.add({ kind: "folder", path: dir, skills: ["a"] }, OR, A_HUMAN);
     expect(added).toMatchObject({
       status: 201,
       source: { kind: "folder", skills: ["a"], state: "ready" },
     });
-    await expectApi(s.svc.add({ kind: "folder", path: dir, skills: ["a"] }, OR), 409, "name_taken");
+    await expectApi(
+      s.svc.add({ kind: "folder", path: dir, skills: ["a"] }, OR, A_HUMAN),
+      409,
+      "name_taken",
+    );
   });
 
   test("a live preview installs the pin read-only and records the trees", async () => {
@@ -323,7 +327,11 @@ describe("add", () => {
     });
     const s = setup();
     const p = await preview(s);
-    const { status, source } = await s.svc.add(ghBody(p.previewId as string, ["tdd"]), ANA);
+    const { status, source } = await s.svc.add(
+      ghBody(p.previewId as string, ["tdd"]),
+      ANA,
+      A_HUMAN,
+    );
     expect(status).toBe(201);
     expect(source).toMatchObject({ state: "ready", skills: ["tdd"], pin: p.commit });
     const row = (await s.store.all())[0] as SkillSourceRow;
@@ -333,7 +341,9 @@ describe("add", () => {
     expect(existsSync(path.join(dest, "tdd/SKILL.md"))).toBe(true);
     expect(statSync(path.join(dest, "tdd/SKILL.md")).mode & 0o222).toBe(0);
     // The preview was consumed.
-    await expect(s.svc.add(ghBody(p.previewId as string, ["tdd"]), ANA)).rejects.toMatchObject({
+    await expect(
+      s.svc.add(ghBody(p.previewId as string, ["tdd"]), ANA, A_HUMAN),
+    ).rejects.toMatchObject({
       extra: { fields: { previewId: expect.any(String) } },
     });
   });
@@ -346,7 +356,7 @@ describe("add", () => {
       recursive: true,
       force: true,
     });
-    const { status, source } = await s.svc.add(ghBody(p.previewId as string, ["tdd"]), OR);
+    const { status, source } = await s.svc.add(ghBody(p.previewId as string, ["tdd"]), OR, A_HUMAN);
     expect([status, source.state]).toEqual([202, "adding"]);
     await s.svc.idle();
     const row = (await s.store.all())[0] as SkillSourceRow;
@@ -368,7 +378,7 @@ describe("add", () => {
       force: true,
     });
     rmSync(repoDir(), { recursive: true, force: true });
-    await s.svc.add(ghBody(p.previewId as string, ["tdd"]), OR);
+    await s.svc.add(ghBody(p.previewId as string, ["tdd"]), OR, A_HUMAN);
     await s.svc.idle();
     expect(await s.store.all()).toEqual([]);
     // The web learns of the failure from the frame (a toast), since the row is gone.
@@ -450,7 +460,7 @@ describe("check and update", () => {
     const s = setup();
     const src = await addedAtOld(s, ["gone", "lint", "tdd"]);
     await s.svc.check(src.id, SYSTEM);
-    const upd = await s.svc.update(src.id, r.shas[1] as string, ANA);
+    const upd = await s.svc.update(src.id, r.shas[1] as string, ANA, A_HUMAN);
     expect(upd).toMatchObject({ pin: r.shas[1], skills: ["lint", "tdd"], updateCommit: null });
     const row = (await s.store.all())[0] as SkillSourceRow;
     expect(Object.keys(row.trees ?? {})).toEqual(["lint", "tdd"]);
@@ -481,7 +491,7 @@ describe("check and update", () => {
     const src = await addedAtOld(s, ["gone", "tdd"]);
     await s.svc.check(src.id, SYSTEM);
     const e = await expectApi(
-      s.svc.update(src.id, r.shas[1] as string, OR),
+      s.svc.update(src.id, r.shas[1] as string, OR, A_HUMAN),
       409,
       "update_drops_used",
     );
@@ -503,7 +513,11 @@ describe("check and update", () => {
     const s = setup();
     const src = await addedAtOld(s, ["tdd"]);
     await s.svc.check(src.id, SYSTEM);
-    const e = await expectApi(s.svc.update(src.id, r.shas[1] as string, OR), 409, "empties_source");
+    const e = await expectApi(
+      s.svc.update(src.id, r.shas[1] as string, OR, A_HUMAN),
+      409,
+      "empties_source",
+    );
     expect(e.message).toBe(
       "This update removes every skill you picked. Remove the source instead.",
     );
@@ -513,14 +527,14 @@ describe("check and update", () => {
     const r = await twoCommitRepo(A, A);
     const s = setup();
     const src = await addedAtOld(s, ["tdd"]);
-    await expectApi(s.svc.update(src.id, r.shas[1] as string, OR), 409, "stale_update");
+    await expectApi(s.svc.update(src.id, r.shas[1] as string, OR, A_HUMAN), 409, "stale_update");
   });
 
   test("refetch restores a cache that went missing", async () => {
     await makeFixtureRepo(repoDir(), { commits: [A] });
     const s = setup();
     const p = await preview(s);
-    const { source } = await s.svc.add(ghBody(p.previewId as string, ["tdd"]), OR);
+    const { source } = await s.svc.add(ghBody(p.previewId as string, ["tdd"]), OR, A_HUMAN);
     const dest = path.join(fh, "state/library/github", source.id, p.commit as string);
     await removeTree(dest);
     expect(existsSync(dest)).toBe(false);
@@ -575,7 +589,11 @@ describe("find more skills", () => {
       commits: [{ "tdd/SKILL.md": md("tdd"), "lint/SKILL.md": md("lint") }],
     });
     const s = setup();
-    const { source } = await s.svc.add(ghBody((await preview(s)).previewId as string, ["tdd"]), OR);
+    const { source } = await s.svc.add(
+      ghBody((await preview(s)).previewId as string, ["tdd"]),
+      OR,
+      A_HUMAN,
+    );
     const found = await s.svc.find(source.id);
     expect(found.found.map((f) => [f.name, f.pickable])).toEqual([
       ["lint", true],
@@ -592,13 +610,13 @@ describe("remove and restore", () => {
     const dir = path.join(tmp, `skills-${name}`);
     mkdirSync(path.join(dir, name), { recursive: true });
     writeFileSync(path.join(dir, name, "SKILL.md"), md(name));
-    return (await s.svc.add({ kind: "folder", path: dir, skills: [name] }, OR)).source;
+    return (await s.svc.add({ kind: "folder", path: dir, skills: [name] }, OR, A_HUMAN)).source;
   }
 
   test("remove is refused while the source is used, naming at most three users", async () => {
     const s = setup({ users: { a: { profiles: ["dev", "ops"], agents: ["ana", "bob"] } } });
     const src = await folderSource(s);
-    const e = await expectApi(s.svc.remove(src.id, SYSTEM), 409, "in_use");
+    const e = await expectApi(s.svc.remove(src.id, SYSTEM, A_HUMAN), 409, "in_use");
     expect(e.message).toBe("Used by profile dev, profile ops, @ana and 1 more.");
     expect(e.extra).toEqual({ kits: [], profiles: ["dev", "ops"], agents: ["ana", "bob"] });
     expect((await s.store.all())[0]?.deletedAt).toBeNull();
@@ -607,21 +625,25 @@ describe("remove and restore", () => {
   test("remove is refused while only a kit lists the skill; the kit is named first", async () => {
     const s = setup({ users: { a: { kits: ["github"], profiles: [], agents: [] } } });
     const src = await folderSource(s);
-    const e = await expectApi(s.svc.remove(src.id, SYSTEM), 409, "in_use");
+    const e = await expectApi(s.svc.remove(src.id, SYSTEM, A_HUMAN), 409, "in_use");
     expect(e.message).toBe("Used by kit github.");
     expect(e.extra).toEqual({ kits: ["github"], profiles: [], agents: [] });
     expect((await s.store.all())[0]?.deletedAt).toBeNull();
     const t = setup({
       users: { a: { kits: ["github"], profiles: ["dev", "ops"], agents: ["ana"] } },
     });
-    const e2 = await expectApi(t.svc.remove((await folderSource(t)).id, SYSTEM), 409, "in_use");
+    const e2 = await expectApi(
+      t.svc.remove((await folderSource(t)).id, SYSTEM, A_HUMAN),
+      409,
+      "in_use",
+    );
     expect(e2.message).toBe("Used by kit github, profile dev, profile ops and 1 more.");
   });
 
   test("an unused source is soft deleted with a 30 s Undo window", async () => {
     const s = setup();
     const src = await folderSource(s);
-    const { undoUntil } = await s.svc.remove(src.id, SYSTEM);
+    const { undoUntil } = await s.svc.remove(src.id, SYSTEM, A_HUMAN);
     expect(undoUntil).toBe(new Date(nowMs + 30_000).toISOString());
     expect((await s.store.all())[0]?.deletedAt).toEqual(new Date(nowMs));
     await expectApi(s.svc.check(src.id, SYSTEM), 404, "not_found");
@@ -630,7 +652,7 @@ describe("remove and restore", () => {
   test("restore works within 30 s and calls libraryChanged", async () => {
     const s = setup();
     const src = await folderSource(s);
-    await s.svc.remove(src.id, SYSTEM);
+    await s.svc.remove(src.id, SYSTEM, A_HUMAN);
     nowMs += 29_999;
     expect(await s.svc.restore(src.id, ANA)).toMatchObject({ id: src.id, skills: ["a"] });
     expect((await s.store.all())[0]?.deletedAt).toBeNull();
@@ -644,7 +666,7 @@ describe("remove and restore", () => {
   test("restore is refused after 30 s", async () => {
     const s = setup();
     const src = await folderSource(s);
-    await s.svc.remove(src.id, SYSTEM);
+    await s.svc.remove(src.id, SYSTEM, A_HUMAN);
     nowMs += 30_000;
     await expectApi(s.svc.restore(src.id, ANA), 409, "undo_over");
     expect((await s.store.all())[0]?.deletedAt).not.toBeNull();
@@ -653,11 +675,11 @@ describe("remove and restore", () => {
   test("restore is refused once another source took a name", async () => {
     const s = setup();
     const first = await folderSource(s);
-    await s.svc.remove(first.id, SYSTEM);
+    await s.svc.remove(first.id, SYSTEM, A_HUMAN);
     const dir = path.join(tmp, "other");
     mkdirSync(path.join(dir, "a"), { recursive: true });
     writeFileSync(path.join(dir, "a", "SKILL.md"), md("a"));
-    await s.svc.add({ kind: "folder", path: dir, skills: ["a"] }, OR);
+    await s.svc.add({ kind: "folder", path: dir, skills: ["a"] }, OR, A_HUMAN);
     await expectApi(s.svc.restore(first.id, ANA), 409, "name_taken");
   });
 });
@@ -682,7 +704,11 @@ describe("races", () => {
   test("adding skills after the pin moved is refused as stale", async () => {
     await makeFixtureRepo(repoDir(), { commits: [A] });
     const s = setup();
-    const { source } = await s.svc.add(ghBody((await preview(s)).previewId as string, ["tdd"]), OR);
+    const { source } = await s.svc.add(
+      ghBody((await preview(s)).previewId as string, ["tdd"]),
+      OR,
+      A_HUMAN,
+    );
     gate.delayMs = 40;
     const running = expectApi(s.svc.addSkills(source.id, ["lint"], OR), 409, "pin_moved");
     await sleep(15);
@@ -694,7 +720,11 @@ describe("races", () => {
   test("adding a skill the pin doesn't have is a 400, not a git failure", async () => {
     await makeFixtureRepo(repoDir(), { commits: [A] });
     const s = setup();
-    const { source } = await s.svc.add(ghBody((await preview(s)).previewId as string, ["tdd"]), OR);
+    const { source } = await s.svc.add(
+      ghBody((await preview(s)).previewId as string, ["tdd"]),
+      OR,
+      A_HUMAN,
+    );
     await expectApi(s.svc.addSkills(source.id, ["nope"], OR), 400, "validation_error");
   });
 
@@ -707,7 +737,7 @@ describe("races", () => {
       force: true,
     });
     gate.delayMs = 40;
-    await s.svc.add(ghBody(p.previewId as string, ["tdd"]), OR);
+    await s.svc.add(ghBody(p.previewId as string, ["tdd"]), OR, A_HUMAN);
     await sleep(15);
     const id = (await s.store.all())[0]?.id as string;
     rmSync(repoDir(), { recursive: true, force: true });
@@ -746,7 +776,7 @@ describe("update view and update edge cases", () => {
     const src = await addedAtOld(s, ["lint", "tdd"]);
     await s.svc.check(src.id, SYSTEM);
     const e = await expectApi(
-      s.svc.update(src.id, r.shas[1] as string, OR),
+      s.svc.update(src.id, r.shas[1] as string, OR, A_HUMAN),
       409,
       "update_drops_used",
     );
@@ -764,7 +794,7 @@ describe("update view and update edge cases", () => {
     const src = await addedAtOld(s, ["lint", "tdd"]);
     await s.svc.check(src.id, SYSTEM);
     const e = await expectApi(
-      s.svc.update(src.id, r.shas[1] as string, OR),
+      s.svc.update(src.id, r.shas[1] as string, OR, A_HUMAN),
       409,
       "update_drops_used",
     );
@@ -781,7 +811,7 @@ describe("update view and update edge cases", () => {
     const src = await addedAtOld(s, ["lint", "tdd"]);
     await s.svc.check(src.id, SYSTEM);
     const e = await expectApi(
-      s.svc.update(src.id, r.shas[1] as string, OR),
+      s.svc.update(src.id, r.shas[1] as string, OR, A_HUMAN),
       409,
       "update_drops_used",
     );

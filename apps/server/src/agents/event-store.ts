@@ -1519,6 +1519,9 @@ export class EventStore {
       .where(eq(messages.id, id));
     if (!r) return undefined;
     const { m } = r;
+    // Spec §6.2: a Chief of Staff's action row is its owner's chat only; to anyone else it is no message.
+    if (m.notice === "chat_action" && !(viewer.kind === "human" && viewer.userId === m.toId))
+      return undefined;
     // Vis §1: a Chief of Staff the viewer can't see is its owner label, with no handle and no event of its own.
     const hidden = new Map(
       (

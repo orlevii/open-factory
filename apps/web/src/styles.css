@@ -377,6 +377,28 @@
   }
 }
 
+/* A Chief of Staff's action row that arrived live (spec §6.3) fades in once over 150ms, opacity only; never on load,
+   and under reduced motion it appears at once. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-action-row][data-live] {
+    transition: opacity 150ms var(--ease-out);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
+/* An action row is one 18px line (28px with its padding), chip or not: a Mention chip's avatar sits top-aligned 1px
+   into the line, 16px tall, instead of on the baseline 0.2em down, where it pushed the line box a pixel taller. */
+[data-action-row] [data-of-mention] > span > [aria-hidden="true"] {
+  vertical-align: top;
+  line-height: 0;
+  margin-top: 1px;
+}
+[data-action-row] [data-of-mention] :is([data-agent-avatar], [data-human-avatar]) {
+  vertical-align: top;
+}
+
 /* Timeline rows take the focus ring inset (DESIGN.md → Rows), so it never spills over a neighbour.
    A deep-linked row focused after a mouse navigation may not match :focus-visible; it carries
    `data-focus-ring` until blur, drawn the same ("ring = focus", U3 §7.4). A schedule's key button draws its ring
@@ -922,6 +944,14 @@
       content: "";
       position: absolute;
       inset-block: min(0px, calc((100% - 2.5rem) / 2));
+      inset-inline: min(0px, calc((100% - 2.5rem) / 2));
+    }
+    /* A control inside a dense row of text (an action row's Review, its "and N more"): 40px wide, but only as tall as
+       the row's 30px pitch, so it never overlaps the next row's (the gutter ⋯'s rule). */
+    .hit-row.hit-row::after {
+      content: "";
+      position: absolute;
+      inset-block: min(0px, calc((100% - 1.875rem) / 2));
       inset-inline: min(0px, calc((100% - 2.5rem) / 2));
     }
   }

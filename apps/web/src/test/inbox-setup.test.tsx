@@ -76,7 +76,13 @@ const agentAppears = async (via: "frame" | "focus") => {
   setup = { hasCredential: true, hasProfile: true, hasAgent: true };
   if (via === "frame")
     act(() =>
-      ws.onMessage?.({ type: "org_action", action: "agent_created", by: "@hr", subject: "dev" }),
+      ws.onMessage?.({
+        type: "org_action",
+        action: "agent_created",
+        subjectKind: "agent",
+        by: "@hr",
+        subject: "dev",
+      }),
     );
   else {
     vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });

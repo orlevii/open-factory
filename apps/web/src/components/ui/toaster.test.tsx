@@ -128,3 +128,13 @@ test("duration is 60ms per character, at least 5s", () => {
   expect(toastDuration("x".repeat(120))).toBe(7200);
   expect(toastDuration("short")).toBe(5000);
 });
+
+test("a toast with the id of one on screen updates it in place, never a second toast", async () => {
+  render(<Toaster />);
+  act(() => notify({ id: "turn-1", text: "Chief of Staff created @qa" }));
+  await screen.findByText("Chief of Staff created @qa");
+  act(() => notify({ id: "turn-1", text: "Chief of Staff made 2 changes" }));
+  await screen.findByText("Chief of Staff made 2 changes");
+  expect(screen.queryByText("Chief of Staff created @qa")).toBeNull();
+  expect(screen.getAllByText(/^Chief of Staff/)).toHaveLength(1);
+});

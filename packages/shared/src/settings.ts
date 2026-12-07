@@ -2,7 +2,7 @@ import { z } from "zod";
 import { strict } from "./config-base.ts";
 import { credentialKindSchema } from "./harnesses/credential-kind.ts";
 import { HARNESSES, harnessIdSchema } from "./harnesses/index.ts";
-import { nameSchema, secretKeySchema } from "./names.ts";
+import { hasUnsafeText, nameSchema, secretKeySchema } from "./names.ts";
 import { rateLimitStateSchema } from "./usage.ts";
 
 export { type CredentialKind, credentialKindSchema } from "./harnesses/credential-kind.ts";
@@ -45,7 +45,12 @@ export const createCredentialBodySchema = z
 export const replaceCredentialValueBodySchema = z.object({ value: secretValue(4096) });
 export const credentialResponseSchema = z.object({ credential: credentialSummarySchema });
 
-export const secretDisplayNameSchema = z.string().trim().min(1).max(80);
+const secretDisplayNameText = z.string().trim().min(1).max(80);
+/** A display name a principal sets: no control or bidi character, since it is quoted in sentences others read. */
+export const secretDisplayNameSchema = secretDisplayNameText.refine(
+  (s) => !hasUnsafeText(s),
+  "A secret's name can't contain control or text-direction characters.",
+);
 const secretValueSchema = z
   .string()
   .min(1, "Enter a value.")
@@ -53,7 +58,8 @@ const secretValueSchema = z
 
 export const secretSummarySchema = z.object({
   key: secretKeySchema,
-  displayName: secretDisplayNameSchema,
+  // A row stored before the rule above still lists.
+  displayName: secretDisplayNameText,
   updatedAt: z.string(),
   usedBy: z.object({
     /** The kits whose `secrets:` map names the key. */

@@ -8,6 +8,7 @@ import { lstat, mkdir, readdir, readFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { type Db, type SkillSourceRow, schema } from "@open-factory/db";
 import {
+  type Actor,
   cutGraphemes,
   HOST_SKILL_PATTERN,
   MSG,
@@ -20,6 +21,7 @@ import {
 import { mentionOf } from "@open-factory/shared/mentions";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
+import { type OrgAction, type OrgActionsPort, sourceName } from "../chief-of-staff/org-actions.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { resolveHostFolder } from "../host-path.ts";
 import type { Viewer } from "../principals/viewer.ts";
@@ -185,6 +187,8 @@ export interface SourcesDeps {
   /** Starts a one-shot purge after `ms` (the sweep's, §9.4). */
   purgeAfter?: (ms: number) => void;
   log: (message: string, err: unknown) => void;
+  /** Records an actor's add, update or removal once it is done (spec §6.2). */
+  actions?: OrgActionsPort;
   /** Files `updateView` reads per skill before it fails closed; defaults to 2000. */
   fileWalkCap?: number;
 }
@@ -536,10 +540,27 @@ export class SourcesService {
 
   // Add -----------------------------------------------------------------------------------
 
-  async add(b: SkillSourceAddBody, by: Who): Promise<{ status: 201 | 202; source: SourceDetail }> {
+  async add(
+    b: SkillSourceAddBody,
+    by: Who,
+    actor: Actor,
+  ): Promise<{ status: 201 | 202; source: SourceDetail }> {
     const out = await (b.kind === "folder" ? this.addFolder(b, by) : this.addGithub(b, by));
     await this.after(undefined, undefined);
+    await this.emit(actor, "source_added", out.source);
     return out;
+  }
+
+  /**
+   * Spec §6.2: an actor's source write, once done (`OrgActions.emit` never throws). Named as every row names a source
+   * (`sourceName`): its repo, or a folder by its last segment only; never the host path, never its id.
+   */
+  private async emit(
+    actor: Actor,
+    verb: Extract<OrgAction["verb"], "source_added" | "source_updated" | "source_removed">,
+    s: { repo: string | null; path: string | null },
+  ): Promise<void> {
+    await this.d.actions?.emit(actor, { verb, subjectKind: "source", subject: sourceName(s) });
   }
 
   /** Every pick is pickable and free; the sources' rows are the ones the lock just read. */
@@ -1000,7 +1021,7 @@ export class SourcesService {
     return view;
   }
 
-  async update(id: string, commit: string, by: Who): Promise<SourceDetail> {
+  async update(id: string, commit: string, by: Who, actor: Actor): Promise<SourceDetail> {
     const first = await this.get(id);
     if (first.kind !== "github" || first.updateCommit !== commit) {
       throw new ApiError(409, "stale_update", SOURCE_MSG.noUpdate);
@@ -1063,6 +1084,7 @@ export class SourcesService {
     });
     await removeTree(co).catch(() => {});
     await this.after(result.skills, by, undefined, result.before);
+    await this.emit(actor, "source_updated", result.row);
     return this.detail(result.row, viewerOf(by));
   }
 
@@ -1097,7 +1119,8 @@ export class SourcesService {
 
   // Remove and Undo -----------------------------------------------------------------------
 
-  async remove(id: string, viewer: Viewer): Promise<{ undoUntil: string }> {
+  async remove(id: string, viewer: Viewer, actor: Actor): Promise<{ undoUntil: string }> {
+    let removed: SkillSourceRow | undefined;
     const undoUntil = await libraryLock.run(LIBRARY_KEY, async () => {
       const row = await this.get(id);
       // Every user refuses, so a removal can't break an agent the caller can't see (vis §8).
@@ -1114,10 +1137,12 @@ export class SourcesService {
       }
       const now = this.now();
       await this.d.store.update(id, { deletedAt: now });
+      removed = row;
       return new Date(now.getTime() + this.undoMs).toISOString();
     });
     this.d.publish?.();
     this.d.purgeAfter?.(this.undoMs);
+    if (removed) await this.emit(actor, "source_removed", removed);
     return { undoUntil };
   }
 

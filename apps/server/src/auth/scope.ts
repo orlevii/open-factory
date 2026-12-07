@@ -1,3 +1,4 @@
+import type { Actor } from "@open-factory/shared";
 import type { FastifyInstance, FastifyRequest, onRequestHookHandler } from "fastify";
 import { isApiPath } from "../static.ts";
 import { decorateViewer, type RequestUser, requireUser } from "./require-user.ts";
@@ -77,4 +78,12 @@ export function authScope(app: FastifyInstance): void {
 export function signedInUser(req: Pick<FastifyRequest, "user">): RequestUser {
   if (!req.user) throw new Error("no signed-in user: this route is outside the auth scope");
   return req.user;
+}
+
+/** The signed-in human as the actor of a service write (a human's write records no action, spec §6.2). */
+export function signedInActor(
+  req: Pick<FastifyRequest, "user">,
+): Extract<Actor, { kind: "human" }> {
+  const { ref, handle } = signedInUser(req);
+  return { kind: "human", ref, handle };
 }

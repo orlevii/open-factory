@@ -92,3 +92,6 @@ export async function testManagerUserIdSql(sql: postgres.Sql): Promise<string> {
   await sql`insert into users (id, name, email) values ('test-mgr', 'Test manager', 'test-mgr@example.invalid') on conflict do nothing`;
   return "test-mgr";
 }
+
+/** A human as the actor of a service write in a test: a human's writes record no action (spec §6.2). */
+export const A_HUMAN = { kind: "human", ref: "hum4n0ne", handle: "a-human" } as const;

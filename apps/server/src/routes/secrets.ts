@@ -8,6 +8,7 @@ import {
 } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
+import { signedInActor } from "../auth/scope.ts";
 
 const one = z.object({ secret: secretSummarySchema });
 
@@ -34,7 +35,12 @@ export const secretsRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => ({
-      secret: await app.secrets.setDisplayName(req.params.key, req.body.displayName, req.viewer),
+      secret: await app.secrets.setDisplayName(
+        req.params.key,
+        req.body.displayName,
+        req.viewer,
+        signedInActor(req),
+      ),
     }),
   );
 
@@ -56,7 +62,7 @@ export const secretsRoutes: FastifyPluginAsyncZod = async (app) => {
     "/api/secrets/:key",
     { schema: { params: secretKeyParamsSchema } },
     async (req, reply) => {
-      await app.secrets.remove(req.params.key);
+      await app.secrets.remove(req.params.key, signedInActor(req));
       return reply.code(204).send();
     },
   );

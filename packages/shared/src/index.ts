@@ -9,6 +9,7 @@ export * from "./browser-config.ts";
 export * from "./browser-shortcuts.ts";
 export * from "./capabilities.ts";
 export * from "./chat.ts";
+export * from "./chat-actions.ts";
 export * from "./chief-of-staff.ts";
 export * from "./claude-builtins.ts";
 export * from "./claude-sign-in.ts";

@@ -23,7 +23,7 @@ import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { ApiError } from "../src/errors.ts";
 import { SYSTEM } from "../src/principals/viewer.ts";
-import { principalSql, testRef } from "../src/test/principals.ts";
+import { A_HUMAN, principalSql, testRef } from "../src/test/principals.ts";
 import { agentConfigDir, agentWorkdir, claudeConfigDir } from "../src/workspace/paths.ts";
 import { byHandle } from "./by-handle.ts";
 
@@ -311,7 +311,7 @@ try {
     git("init", "-q");
     git("add", ".");
     git("-c", "user.name=smoke", "-c", "user.email=smoke@example.invalid", "commit", "-qm", "init");
-    return app.projects.create({ name: "smoke-repo", hostPath: repoDir }, SYSTEM);
+    return app.projects.create({ name: "smoke-repo", hostPath: repoDir }, SYSTEM, A_HUMAN);
   });
 
   // 3. Profiles.

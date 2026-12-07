@@ -15,6 +15,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec, PendingRow, Tx } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
+import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { withDeadlockRetry } from "../db-errors.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
 import { type GuardResult, type LoopGuard, loopNotes, pairOf } from "../messaging/loop-guard.ts";
@@ -117,6 +118,8 @@ export class TaskService {
       bus: EventBus;
       log: FastifyBaseLogger;
       loopGuard: LoopGuard;
+      /** Records a create, an assignment or a status change once it has committed (spec §6.2). */
+      actions?: OrgActionsPort;
     },
   ) {
     this.reads = new TaskReads({ db: d.db, tasks: d.tasks });
@@ -172,6 +175,35 @@ export class TaskService {
     );
     if (out.assigneeEnded && out.assigneeName)
       notes.push(`The assignee ${out.assigneeName} was ${out.assigneeEnded}.`);
+    // Spec §6.2: a create, and an update's assignment (to whom) and status change (to what), each one action.
+    const subject = out.view.key;
+    const assignee = out.view.assignee?.ref;
+    const actions: OrgAction[] =
+      key === null
+        ? [{ verb: "task_created", subjectKind: "task", subject }]
+        : [
+            ...(out.changed.includes("assignee")
+              ? [
+                  {
+                    verb: "task_assigned",
+                    subjectKind: "task",
+                    subject,
+                    ...(assignee ? { detail: assignee } : {}),
+                  } as const,
+                ]
+              : []),
+            ...(out.changed.includes("status")
+              ? [
+                  {
+                    verb: "task_status",
+                    subjectKind: "task",
+                    subject,
+                    detail: out.view.status,
+                  } as const,
+                ]
+              : []),
+          ];
+    for (const action of actions) await this.d.actions?.emit(actor, action);
     return {
       task: out.view,
       changed: out.changed,

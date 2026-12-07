@@ -435,3 +435,26 @@ test("restart_agent of an errored report under a takeover is refused before its 
   expect(startsOf("dev")).toHaveLength(before);
   expect(await h.sql`select 1 from messages where body = 'Rerun the tests.'`).toHaveLength(0);
 });
+
+// Spec §6.2: a refused restart is one failed row in the owner's chat; an unknown ref the agent typed (in the target or
+// in a note's mention) is never stored, as for every other tool.
+test.each([
+  ["the target", (ref: string) => ({ target: `<@${ref}>` })],
+  ["a note's mention", (ref: string) => ({ target: "@dev", note: `ping <@${ref}>` })],
+])("a Chief of Staff's refused restart never stores an unknown ref from %s", async (_, args) => {
+  await leadIsChiefOfStaff();
+  const unknown = "zq9xk2mw";
+  const r = await call("lead", args(unknown));
+  expect(r.err).toBe(true);
+  expect(r.text).toContain(unknown);
+  const rows = await h.sql<{ action: { verb: string; failed: boolean; reason: string } }[]>`
+    select action from messages where notice = 'chat_action'`;
+  expect(rows.map((x) => x.action)).toMatchObject([
+    {
+      verb: "agent_restarted",
+      failed: true,
+      reason: "A mention in the text isn't anyone in this factory.",
+    },
+  ]);
+  expect(JSON.stringify(rows)).not.toContain(unknown);
+});

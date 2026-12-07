@@ -7,7 +7,7 @@ import {
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { signedInUser } from "../auth/scope.ts";
+import { signedInActor, signedInUser } from "../auth/scope.ts";
 import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
 import type { Viewer } from "../principals/viewer.ts";
 import { parseFactorySettingsPatch } from "../settings/factory-settings.ts";
@@ -28,7 +28,7 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { d
       const patch = parseFactorySettingsPatch(req.body);
       // An empty patch changes nothing: no write, no editor stamp, no frame.
       if (Object.keys(patch).length === 0) return dto(app, db, req.viewer);
-      await applyFactorySettings(app, patch, signedInUser(req));
+      await applyFactorySettings(app, patch, signedInUser(req).id, signedInActor(req));
       return dto(app, db, req.viewer);
     },
   );
@@ -38,9 +38,10 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { d
 export async function applyFactorySettings(
   app: FastifyInstance,
   patch: Partial<FactorySettingsValues>,
-  user: { id: string; ref: string; handle: string },
+  userId: string,
+  actor: ReturnType<typeof signedInActor>,
 ): Promise<(keyof FactorySettingsValues)[]> {
-  const { changed } = await app.factorySettings.update(patch, user.id);
+  const { changed } = await app.factorySettings.update(patch, userId, actor);
   app.bus.publishAll({ type: "settings_changed" });
   return changed;
 }

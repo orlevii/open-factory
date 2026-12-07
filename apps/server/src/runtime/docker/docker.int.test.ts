@@ -24,6 +24,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { EventStore } from "../../agents/event-store.ts";
 import { SYSTEM } from "../../principals/viewer.ts";
 import { makeTestApp, runtimeOf } from "../../test/helpers.ts";
+import { A_HUMAN } from "../../test/principals.ts";
 import { asRunning } from "../../test/running.ts";
 import { agentWorkdir } from "../../workspace/paths.ts";
 import { dockerodeClient } from "./client.ts";
@@ -197,7 +198,7 @@ async function setup(o: {
     kind: "oauth_token",
     valueEnc: t.app.vault.seal("tok-docker", `credentials:${credId}`),
   });
-  if (o.grant) await t.app.projects.create({ name: "app", hostPath: gitRepo() }, SYSTEM);
+  if (o.grant) await t.app.projects.create({ name: "app", hostPath: gitRepo() }, SYSTEM, A_HUMAN);
   // Creating checks that every secret the profile lists is set; the real values name the workdir, known only once the
   // agent exists, so placeholders hold the names until then.
   await t.app.secrets.create(
@@ -296,7 +297,7 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
     },
     SYSTEM,
   );
-  await t.app.projects.create({ name: "app", hostPath: repo }, SYSTEM);
+  await t.app.projects.create({ name: "app", hostPath: repo }, SYSTEM, A_HUMAN);
   await t.app.agents.create(
     {
       profile: "lead",
@@ -577,7 +578,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
 
     // A new grant changes the mounts, so the spec hash: the next start re-creates the container.
     const repo = gitRepo();
-    await w.app.projects.create({ name: "app", hostPath: repo }, SYSTEM);
+    await w.app.projects.create({ name: "app", hostPath: repo }, SYSTEM, A_HUMAN);
     const { files } = await w.app.configs.getConfig(w.ref, SYSTEM);
     const yaml = parseYaml(files["agent.yaml"].content ?? "") as Record<string, unknown>;
     await w.app.configs.save(

@@ -198,31 +198,37 @@ Every org write a Chief of Staff makes, success or failure:
 - **secrets:** grant and revoke (from config writes), rename, delete;
 - **credentials:** assign (from config writes), remove;
 - **factory settings;**
-- **schedules:** create, update, cancel;
+- **schedules:** create, update, cancel. No Chief of Staff tool updates a schedule today: `schedule_updated` is emitted only by the REST edit (`scheduling/schedule-service.ts:550`), whose human actor records nothing. The verb stays for a future tool;
 - **tasks:** create, assign, status change.
 
 Messages get no row; they are speech.
 
 ### 6.2 Storage and frames
-- **Stored as `messages` rows** (CTO): `kind='system'`, `notice='chat_action'`, from the Chief of Staff to its owner, `state='delivered'`, with a new `action jsonb` payload `{ verb, subjectKind, subject, effect, failed, reason, turnId }`. They hold no values, ever. They are inserted directly, so they make no Inbox item and are never an unread chat. There is no separate table.
-- **One recording path, at the service boundary** (CTO): every service write that takes an `Actor` emits through `OrgActions.emit`, where `org_action` is published today (`agent-service.ts:255`). When the actor is a Chief of Staff, it stores the row and publishes the frames.
-  - **Config writes** emit from `ConfigChanges.configSaved`, using the existing change lines (`restart-changes.ts`). The sensitive ones get a plain effect and a Review link (table below).
-  - **Refusals** for a Chief of Staff actor emit one `failed` row in `toolErrorOf`.
+- **Stored as `messages` rows** (CTO): `kind='system'`, `notice='chat_action'`, from the Chief of Staff to its owner, `state='delivered'`, with a new `action jsonb` payload `{ verb, subjectKind, subject, effect, detail, carrierRef?, handle, change, object, target, count, failed, reason, turnId }`. `detail` is the second name a sentence needs: the assignee's ref (`task_assigned`), the new status key (`task_status`), the target's ref (`schedule_created`; on a failed row too, when the call named one that resolves), or a loosening or granting row's Review section key (none for Browser turned off or a secret revoked); else null. `carrierRef` is a kit row's one visible carrier, present only then. A sensitive row also stores its parts, so the web renders it from words and names, not from the sentence: `change` (the sensitive change; a kit's row keeps `kit_updated` as its verb), `object` (the secret's display name or the credential's name it quotes, else null), `target` (`{ kind: "agent", ref, handle }`, or `{ kind: "kit", name }` when a kit's change reached several carriers) and `count` (those carriers, with a kit target only); all four are null on every other row. `handle` (the subject agent's) and the agent target's `handle` are snapshots of the agent's handle when the row is written, set only when the owner can see that agent then (never a hidden Chief of Staff's; null for a failed create's tried handle, any other subject kind, and rows stored before them), so the chat names an agent that is gone since without its ref. `effect` stays the plain sentence for logs and Review's accessible name. A subject or effect never holds a control or bidi character (`OrgActions.emit` strips them), and a secret's display name refuses them. They hold no values, ever. They are inserted directly, so they make no Inbox item and are never an unread chat. There is no separate table.
+- **One recording path, at the service boundary** (CTO): every service write that takes an `Actor` emits through `OrgActions.emit`, which publishes `org_action` (AgentService calls it from `orgAction`, `agents/agent-service.ts:288`, and a create through `ConfigChanges.agentCreated`). When the actor is a Chief of Staff, it stores the row and publishes the frames.
+  - **Config writes** emit from `ConfigChanges.configSaved`, using `sensitiveChanges` (`chief-of-staff/config-actions.ts:61`), which compares the two sides' effective configs, or their parsed files when a side doesn't resolve. Each sensitive change is one row with a plain effect and a Review link (table below); a write with none is one plain `agent_updated`.
+  - **Kit writes** record from `ConfigChanges.kitSaved`: one row per sensitive change (not per carrier), counting only the carriers the owner can see ("to kit ops (12 agents)", the kit its target; "to @dev" with `carrierRef` and the agent its target when there is one). A change that reached only hidden carriers stores no row; with no row left, the write is one plain `kit_updated`.
+  - **Refusals** for a Chief of Staff actor go through `recordRefusal` (`mcp/tools/org-errors.ts:39`) for any `ApiError` a write tool answers (`toolErrorOf`), and from the task, schedule and restart tools. An `update_task` with both a status and an assignee gives two failed rows, in a success's order (assigned, then status). The reason is the tool's sentence through `storedReason`: one line, URL userinfo stripped, at most 200 characters; an unknown mention's sentence is replaced by "A mention in the text isn't anyone in this factory."
+  - **Order:** the rows of one write are stamped with strictly increasing instants (`OrgActions.stamp`), so the chat shows them in the order they were emitted.
   - There are no per-tool wrappers.
-- **`org_action`** (`packages/shared/src/ws.ts:146`) widens its `action` enum to these verbs plus `subject_kind`. It is published for Chief of Staff actors, with `by` = its ref. Who receives it:
-  - **Its owner** gets every verb. Their chat updates from `chat_changed`, and toasts follow §6.3.
+- **`org_action`** (`packages/shared/src/ws.ts:152`) widens its `action` enum to these verbs plus `subjectKind`, and carries `detail` when the action has a second name that is a status or a ref (not a Review key), so a toast reads "moved T-12 to Done" or "scheduled a message to @x". It is published for Chief of Staff actors, with `by` = its ref. Who receives it:
+  - **Its owner** gets every verb, each exactly once: the four broadcast kinds through `publishAll` (which reaches the owner too), the rest through `publishToUser`. Their chat updates from `chat_changed`, and toasts follow §6.3. A failed action publishes no frame (`chief-of-staff/org-actions.ts:255`).
   - **Everyone else** gets only today's four kinds (`agent_created`, `agent_archived`, `agent_unarchived`, `profile_created`), under the attributed sender (visibility §5).
-  - **A change whose subject is the Chief of Staff itself** goes to its owner only.
+  - **A change whose subject is any Chief of Staff** (itself, or another human's) goes to its owner only.
 - **`ChatStore.page`** returns `action` entries (a new `chatEntrySchema` kind) **grouped by turn**. The model acts before it reports, so sorting by time alone would put the rows above the message (design §7). The rule is the same live and on reload:
   - Each row attaches to the **next** Chief of Staff message in the same turn.
   - Rows after the turn's last message sit at the turn's end.
+  - A row with no turn sits at its own time.
+  - A message stamped at the instant one turn ends and the next starts belongs to the next turn.
   - While live, rows still waiting for their message sit at the bottom of the turn, above the working line. When the message arrives it is inserted above them and fades in. The rows themselves don't move or fade again.
+  - Each entry carries where the server placed it, so the web cache keeps that place: `placedAt` (the instant it sits after, or null at the bottom) and `rank`, plus `subjectExists` and `createdAt`.
+  - Action rows are read by their own query, not inside the thread's `threadWhere`: the message cursor and `limit` count messages only, so a page can hold more than `limit` entries.
 
-**Verbs, glyphs and copy** (12px muted glyph, 13px muted text, subject in medium as a link):
+**Verbs, glyphs and copy** (12px muted glyph, 13px muted text, subject in medium as a link with a resting underline; a gone subject medium muted, no underline):
 
 | Verb | Glyph | Sentence | Link |
 |---|---|---|---|
-| created / updated / archived / unarchived (agent) | plus / pencil / archive / unarchive | "Created agent @x", "Updated @x", "Archived @x", "Unarchived @x" | the agent's Chat |
+| created / updated / archived / unarchived (agent) | plus / pencil / archive / unarchive | "Created agent @x", "Updated @x", "Archived @x", "Unarchived @x"; an archived or terminated agent keeps its chip in its ended state; an agent the server can't name is plain medium muted text with no link and no chip: a hidden Chief of Staff its owner label, else "@handle" from the row's snapshot, else "an agent" ("Created an agent"); a ref is never shown | the agent's Chat |
 | restarted | rotate | "Restarted @x" | the agent's Chat |
 | created / updated / deleted (profile, kit) | plus / pencil / trash | "Created profile dev", "Updated kit github", "Deleted kit github" | its page |
 | created / updated / deleted (project) | plus / pencil / trash | "Added project site", "Changed project site", "Removed project site" | Settings → Projects |
@@ -230,23 +236,24 @@ Messages get no row; they are speech.
 | renamed / deleted (secret) | key | "Renamed secret GitHub token", "Deleted secret GitHub token" | Settings → Secrets |
 | removed (credential) | key | "Removed credential work-claude" | Settings → Credentials |
 | settings | sliders | "Changed factory settings" | Settings → Factory |
-| scheduled / updated / cancelled (schedule) | clock | "Scheduled a message to @x", "Changed schedule S-3", "Cancelled schedule S-3" | Schedules |
+| scheduled / updated / cancelled (schedule) | clock | "Scheduled S-3, a message to @x" ("Scheduled a message to @x" with no key), "Changed schedule S-3", "Cancelled schedule S-3" | Schedules |
 | created / assigned / status (task) | plus / arrow / check | "Created task T-12", "Assigned T-12 to @dev", "Moved T-12 to Done" | the task |
-| **Sensitive effects** (end with a ghost "Review") | | "Turned on Browser for @dev", "Unsandboxed @dev", "Granted GitHub token to @dev", "Revoked GitHub token from @dev", "Gave @dev the work-claude credential", "Loosened permissions for @dev" | Review → the agent's Config section with the `?<section>=` deep-link tint: Browser, runtime row, secrets, credential, permissions |
+| **Sensitive effects** (end with a ghost "Review") | | "Turned on Browser for @dev", "Unsandboxed @dev", "Granted GitHub token to @dev", "Revoked GitHub token from @dev", "Gave @dev the work-claude credential", "Loosened permissions for @dev", "Granted npm token to kit ops (12 agents)"; rendered from the row's parts, each agent as its Mention chip and a kit as a link to its page | Review → the agent's Config section with the `?<section>=` deep-link tint: Browser, runtime row, secrets, credential, permissions. A kit row with several carriers opens the kit's page. Only a change that loosens or grants has Review: "Turned off Browser for @dev" and "Revoked GitHub token from @dev" narrow, so they have none. Review is hidden once its subject, or a kit row's one carrier, is gone. Its accessible name is "Review <effect>" |
 | failed | crimson alert | "Couldn't create agent @x" + muted reason | none |
 
+- On create, the sensitive effects are computed from the new agent's resolved config (profile and kits included) and follow "Created agent"; a credential is left out at create.
 - **A subject that no longer exists** (deleted, or a failed create) is plain text, with no link and no arrow.
 - **Secret rows** name the secret's display name, never a value. They go to the owner only, so no other human's toast ever names a secret (DESIGN 12.7 as amended, §11).
 
 ### 6.3 Web
 - Rendering per design §7:
   - one 28px muted line per action;
-  - more than five rows **in one turn's group** collapse to the first five plus "and N more", linking to the list;
+  - sensitive and failed rows always show and never count toward the five; past five plain rows **in one turn's group**, the rest of its plain rows fold into "and N more" at the group's end, N counting only those. It links to the list when they are all one kind, and expands in place when the kinds are mixed. Rows have no row menu;
   - failures get a crimson glyph and text.
 - **Motion:** a row that arrives live fades in over 150ms (opacity only), never on load; under reduced motion it appears at once.
 - **Toasts** (`org-toasts.ts`):
   - inside its chat: none;
-  - its owner elsewhere: **one toast per turn**, with a stable id, updated in place while the turn runs. It starts as "<display name> created @x" and becomes "<display name> made 6 changes · Open chat" (CPO). A toast already on screen counts up and never stacks a second one;
+  - its owner elsewhere: **one toast per turn**, with a stable id, updated in place while the turn runs. The id is keyed on the web's `turnStartedAt` for that agent (the frame carries no turn id, so none leaks to the humans who get broadcast kinds). It starts as "<display name> created @x" and becomes "<display name> made 6 changes · Open chat" (CPO). A toast already on screen counts up and never stacks a second one;
   - others: only the four broadcast kinds, "<owner label> created @x".
 
   Open goes to the subject (or the chat, for a burst), never to it for others.
@@ -359,7 +366,7 @@ Messages get no row; they are speech.
 
 ## 9. Form requests (B1, B2)
 
-Behaviour and every screen follow design §10. This section covers the data, the server and the rules.
+Behaviour and every screen follow design §10. This section covers the data, the server and the rules. Every claim about today's code below was checked against `35a2e13b` (`feat/chief-of-staff-4`); line numbers are as of that commit.
 
 ### 9.1 `request_form` (MCP, every agent)
 `request_form({ title, reason, fields })`:
@@ -367,9 +374,9 @@ Behaviour and every screen follow design §10. This section covers the data, the
 - `reason`: 1–500 characters; whitespace is collapsed.
 - `fields`: 1–8 entries, each `{ name, label, type: "text"|"choice"|"secret", required = true, options?, default?, for? }`.
   - **choice:** 2–20 options; `default` must be one of them.
-  - **secret:** `name` is the env var. It must pass the env-name rules and not be reserved (`env-names.ts`).
+  - **secret:** `name` is the env var. It must match `ENV_NAME` and not be reserved (`packages/shared/src/env-names.ts:11,44`, `isReservedEnvName`).
   - **`for`:** an agent arg; it names who receives the secret. It is limited to the requester or its reports, direct or indirect. A Chief of Staff may name any agent its owner can see (U4). A text or choice field takes no `for`.
-  - **The receiver must be a persistent agent** (my call). A grant is an agent.yaml write, and `ConfigService` refuses spawned agents (`config-service.ts:374–380`).
+  - **The receiver must be a persistent agent** (my call). A grant is an agent.yaml write, and `ConfigService` refuses spawned agents (`apps/server/src/agents/config-service.ts:382–388`, `assertConfigurable`: "Spawned agents can't be edited; terminate it instead.").
     - A spawned requester must name a persistent `for`, such as its spawner.
     - Otherwise the call is refused: "A spawned agent can't receive a secret; name a persistent agent with for."
 - **Refused:**
@@ -387,7 +394,7 @@ Behaviour and every screen follow design §10. This section covers the data, the
   - `answers jsonb`: text and choice values, plus per secret field `{ mode: "new"|"existing", secretKey }`, never a value;
   - `decline_note`, `message_id`, `created_at`, `resolved_at`, `resolved_by`.
   - A CHECK covers the state, and a partial index on open requests.
-- **The link:** `messages.form_request_id`, with a CHECK requiring `kind='system'` and `notice='form_requested'`, as with handoffs.
+- **The link:** `messages.form_request_id`, with a CHECK requiring `kind='system'` and `notice='form_requested'`, as with handoffs (`packages/db/src/schema/agents.ts:277`).
 - **`secrets`:** add `provided_by` (a user id) and `provided_at`. They are set when a form creates a secret or replaces its value.
 - **One shared module** (`packages/shared/src/form-requests.ts`) holds what server and card must agree on:
   - the field schema;
@@ -397,15 +404,15 @@ Behaviour and every screen follow design §10. This section covers the data, the
 
 ### 9.3 Two places, one request
 - **Inbox:** `InboxStore.createHumanMessage({ kind: "system", notice: "form_requested", formRequestId, to: { userId } })`, in the tool's transaction.
-  - `form_requested` joins the notify filter (`inbox-store.ts:526`).
+  - `form_requested` joins the notify filter (`apps/server/src/inbox/inbox-store.ts:579–588`, which lists `agent_errored`, `loop_held` and `handoff_requested` today).
   - It stays unread until it is resolved or read (design §10.4).
   - `toEntries` attaches a `form` sub-object: `{ id, state, title, fieldCount, secretFieldCount, resolvedAt }`.
     - "Asked for a secret" when `fieldCount = 1` and `secretFieldCount = 1`.
     - "Needs a secret" and **Provide** when `secretFieldCount = fieldCount`.
 - **Chat:** a `form_request` kind in `chatEntrySchema`. `ChatStore.page` merges the requests between that user and that agent by `created_at`. The resolved block is the only history entry (design 13.5).
-  - The request's `system` message is not a chat message (`unreadChats` counts `kind='message'` only), so one request is one Inbox item, never also an unread chat.
+  - The request's `system` message is not a chat message (`unreadChats` counts `kind='message'` only, `inbox-store.ts:609–620`), so one request is one Inbox item, never also an unread chat.
 - **Only the addressee ever sees the card.** Design §10.2's "read-only" state is dropped (CPO, for privacy).
-- **Push** (design §10.5, `notification-copy.ts`):
+- **Push** (design §10.5; `packages/shared/src/notification-copy.ts:135` `groupOf`, `:265` `burstsOf`):
   - group key `form:<agentRef>`;
   - body "Needs a secret", "Needs your input" or "N requests";
   - title the requester's handle, or for a Chief of Staff to its owner, its display name;
@@ -420,7 +427,7 @@ Behaviour and every screen follow design §10. This section covers the data, the
   - So the card knows before submit whether it shows "Replaces the current value; agents using it restart." or "@dev already has *GitHub token* as `GH_TOKEN`." (design §10.1).
   - Never a value, a length or a hint.
 - `POST /api/form-requests/:id/answer`, body `{ answers: { [fieldName]: { value: string } | { secret: { mode: "new", value } | { mode: "existing", key } } | null } }`.
-  - Pino wildcards match one level only, so the existing `*.value` paths (`app.ts:237–255`) don't reach this body. B1 adds explicit redact paths: `req.body.answers.*.value` and `req.body.answers.*.secret.value`.
+  - Pino wildcards match one level only, so the existing `*.value` and `*.*.value` paths (`apps/server/src/app.ts:246–264`) don't reach this body. B1 adds explicit redact paths: `req.body.answers.*.value` and `req.body.answers.*.secret.value`.
   - A test logs a failing answer request and asserts the value isn't in the output.
 - `POST /api/form-requests/:id/decline`: `{ note? }`. Over 500 characters gives a 400; the card says "At most 500 characters." in the note line on submit.
 - **The answer and decline routes check expiry themselves** (`created_at + 24h`), because the sweep only runs on the Scheduler tick.
@@ -441,7 +448,7 @@ All of these succeed together, or nothing changes:
 2. **For each secret field:**
    - The key a new value uses is `secretKeyFor(name)`. The rule matches **by key only**; display names never matter for replacing.
    - `new`, with no secret of that key: create it. The display name comes from the label, and `provided_by` is the addressee.
-   - `new`, when a secret with that key exists: replace its value, and set `provided_by` to the addressee. Every agent using it restarts (design 13.7, resolved by the CPO). The card has already said so (§9.4 `replaces`), and the human reached this path by switching away from the preselected existing secret.
+   - `new`, when a secret with that key exists: replace its value, and set `provided_by` to the addressee. Every agent using it restarts at its next idle moment: `SecretService.replaceValue` → `restartAll` → `runtimes.requestRestart` (`apps/server/src/secrets/secret-service.ts:205,51`, `apps/server/src/agents/runtimes.ts:550`). This was design 13.7, resolved by the CPO. The card has already said so (§9.4 `replaces`), and the human reached this path by switching away from the preselected existing secret.
    - `existing`: no value is touched.
 3. **Grant each secret** to the receiving agent: set `secrets: { <ENV>: <key> }` in its agent.yaml through `ConfigService`, as the addressee (a human actor). That runs the normal change lines, notice and idle restart. If it's already granted under that name, nothing is written and nothing restarts. The grant is a standing one (decision 14).
 4. **Resolve** the request (`answered`, or `provided` if every field is a secret). Resolve the Inbox item and publish.
@@ -457,15 +464,15 @@ All of these succeed together, or nothing changes:
 
 ### 9.7 Decline, expiry, withdrawal
 - **Decline:** state `declined`, `decline_note` stored. The requester gets a `form_declined` notice with the note (human text, quoted as untrusted).
-- **Expiry:** 24 hours from `created_at`, swept on the Scheduler tick like `HandoffService.expireDue`, and checked by the routes too (§9.4). The state becomes `expired`, and the requester gets a `form_expired` notice ("It can ask again").
+- **Expiry:** 24 hours from `created_at`, swept on the Scheduler tick like `HandoffService.expireDue` (`apps/server/src/viewports/handoffs.ts:205`, wired at `apps/server/src/app.ts:532` and `apps/server/src/scheduling/scheduler.ts:32,313`), and checked by the routes too (§9.4). The state becomes `expired`, and the requester gets a `form_expired` notice ("It can ask again").
 - **Withdrawal:** when the requester is archived or terminated, every open request becomes `withdrawn` (U3). It never happens on a re-ask.
 
 ### 9.8 Web (B2)
-- **One `FormRequest` component** for the chat card and the Inbox pane (`inbox-pane.tsx:408` dispatch, `/inbox?item=`, full-width below 1024px). It has every state in design §10.2 except read-only (§9.3), the secret modes and picker (§10.1), the guard and mobile (§10.6).
+- **One `FormRequest` component** for the chat card and the Inbox pane (`apps/web/src/features/inbox/inbox-pane.tsx:412–416`, the `PaneBody` dispatch, `/inbox?item=`, full-width below 1024px). It has every state in design §10.2 except read-only (§9.3), the secret modes and picker (§10.1), the guard and mobile (§10.6).
 - **Field values** live only in component state:
   - no draft store, URL or query cache;
   - cleared on submit and on a failed secret submit.
-- **The masked multi-line secret field** (there is none today; `PasswordInput` in `features/settings/forms/shared.tsx:69` is single-line):
+- **The masked multi-line secret field** (there is none today: `PasswordInput`, used at `apps/web/src/features/settings/forms/shared.tsx:54,87`, is a single-line `<Input type="password"|"text">`, `apps/web/src/components/password-input.tsx:11–12`):
   - a `textarea` with `-webkit-text-security: disc`, one line tall at rest, growing to six;
   - `autocomplete="off"`, `autocorrect="off"`, `autocapitalize="off"`, `spellcheck={false}`, `data-1p-ignore`, `data-lpignore="true"`;
   - 16px text on touch;

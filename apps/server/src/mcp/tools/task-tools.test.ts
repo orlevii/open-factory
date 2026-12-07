@@ -5,6 +5,7 @@ import { parse } from "yaml";
 import { FakeDriver } from "../../agents/testing/fake-driver.ts";
 import type { Actor } from "../../tasks/permission.ts";
 import { agentRowOf, makeTestApp, signUp, TEST_PROFILE_YAML } from "../../test/helpers.ts";
+import { A_HUMAN } from "../../test/principals.ts";
 import { asRunning } from "../../test/running.ts";
 import { agentConfigDir } from "../../workspace/paths.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
@@ -273,7 +274,7 @@ test("dependencies and links come back through get_task", async () => {
 });
 
 test("comment_task: a looping peer is listed under held, the comment is still posted", async () => {
-  await h.app.factorySettings.update({ loopGuardMessages: 2 }, or.id);
+  await h.app.factorySettings.update({ loopGuardMessages: 2 }, or.id, A_HUMAN);
   await call("lead", "create_task", { title: "Plan", assignee: "lead" });
   const send = (from: string, to: string) =>
     h.app.router.send({ agentId: ids[from] as string }, [`@${to}`], "ping", false);

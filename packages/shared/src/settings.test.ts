@@ -98,6 +98,25 @@ test("a secret patch takes only a display name; a key in the body is an unknown 
   expect(patchSecretBodySchema.safeParse({ displayName: "a".repeat(81) }).success).toBe(false);
 });
 
+// A display name reaches an org action's subject and effect sentence: a bidi control could reorder "… to @dev".
+test.each([
+  ["a right-to-left override", "GitHub ‮token"],
+  ["a bidi isolate", "GitHub ⁦token⁩"],
+  ["a direction mark", "GitHub‏ token"],
+  ["a bell", "GitHub\u0007 token"],
+  ["a line break", "GitHub\ntoken"],
+  ["a C1 control", "GitHub\u009B token"],
+])("a secret's display name with %s is refused, on create and on rename", (_, displayName) => {
+  expect(patchSecretBodySchema.safeParse({ displayName }).success).toBe(false);
+  const ok = { key: "gh-token", displayName, value: "v" };
+  expect(createSecretBodySchema.safeParse(ok).success).toBe(false);
+});
+
+test("a secret's display name may be any other text, in any script", () => {
+  for (const displayName of ["GitHub token", "מפתח GitHub", "Ключ API", "Token 🔑"])
+    expect(patchSecretBodySchema.safeParse({ displayName }).success).toBe(true);
+});
+
 test("a secret is created with a lowercase slug key, a display name and a value", () => {
   const ok = { key: "gh-token", displayName: "GitHub token", value: "v" };
   expect(createSecretBodySchema.safeParse(ok).success).toBe(true);

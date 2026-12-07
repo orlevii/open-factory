@@ -37,6 +37,7 @@ import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { SYSTEM } from "../src/principals/viewer.ts";
 import { LABEL_AGENT_ID } from "../src/runtime/docker/containers.ts";
+import { A_HUMAN } from "../src/test/principals.ts";
 import { byHandle } from "./by-handle.ts";
 
 const LOCAL = process.argv.includes("--local");
@@ -491,7 +492,7 @@ try {
     ),
   );
   await step("0. temp git repo registered as project app", () =>
-    app.projects.create({ name: "app", hostPath: repo }, SYSTEM),
+    app.projects.create({ name: "app", hostPath: repo }, SYSTEM, A_HUMAN),
   );
   const PROFILES = ["lead", "helper", "tech-lead", "proxy-reviewer", "developer"];
   await step(`0. profiles ${PROFILES.join(", ")} (${runtime}, haiku) are valid`, async () => {

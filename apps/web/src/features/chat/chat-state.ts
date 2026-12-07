@@ -9,10 +9,34 @@ export type ChatData = InfiniteData<ChatPage, string>;
  *  `clientMessageId` when it has one, else its id; an outcome by the batch it ended (the working
  *  line's key, so the outcome and the working line are one node). */
 export function entryKey(e: ChatEntry): string {
+  if (e.kind === "action") return `action:${e.id}`;
   return e.kind === "message" ? (e.clientMessageId ?? e.id) : `turn:${e.key}`;
 }
 
-const timeOf = (e: ChatEntry) => Date.parse(e.kind === "message" ? e.createdAt : e.endedAt);
+/** An outcome's rank at its instant: after the action rows at its turn's end (`rank` 2). */
+const OUTCOME_RANK = 3;
+
+/** Where an entry sits: a message at its time, an outcome at its turn's end, an action row where the server placed it
+ *  (spec §6.2: after its message, which it predates, so never by its own time; at the bottom while its turn runs). */
+function placeOf(e: ChatEntry): { at: number; rank: number } {
+  if (e.kind === "turn_outcome") return { at: Date.parse(e.endedAt), rank: OUTCOME_RANK };
+  if (e.kind === "message") return { at: Date.parse(e.createdAt), rank: 0 };
+  return { at: e.placedAt === null ? Infinity : Date.parse(e.placedAt), rank: e.rank };
+}
+
+/** The server's order (`compareChatKeys`): by place, then rank; rows of one place by their own time and id. Other
+ *  ties are equal (the sort is stable). */
+function compareEntries(a: ChatEntry, b: ChatEntry): number {
+  const pa = placeOf(a);
+  const pb = placeOf(b);
+  if (pa.at !== pb.at) return pa.at < pb.at ? -1 : 1;
+  if (pa.rank !== pb.rank) return pa.rank - pb.rank;
+  if (a.kind !== "action" || b.kind !== "action") return 0;
+  const ta = Date.parse(a.createdAt);
+  const tb = Date.parse(b.createdAt);
+  if (ta !== tb) return ta - tb;
+  return a.id === b.id ? 0 : a.id < b.id ? -1 : 1;
+}
 
 function jsonEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -28,8 +52,9 @@ function jsonEqual(a: unknown, b: unknown): boolean {
 /**
  * Entries the cache holds plus entries just fetched, by key (I1 §6.5): a fetched entry equal to its
  * cached one keeps the cached object (so memoised rows skip), a changed one replaces it, a cached one
- * the fetch lacks stays (a refetch of the newest page never drops older rows), a new one is placed by
- * time (stable among equals). Returns `cached` itself when nothing changed.
+ * the fetch lacks stays (a refetch of the newest page never drops older rows), a new or moved one is
+ * placed in the server's order (`compareEntries`; stable among equals). Returns `cached` itself when
+ * nothing changed.
  */
 export function unionEntries(
   cached: readonly ChatEntry[],
@@ -49,8 +74,8 @@ export function unionEntries(
   const merged = [...byKey.values()];
   // Entries arrive in order; only a late one (a pending row that was delivered, a backfill) needs a place.
   for (let i = 1; i < merged.length; i++) {
-    if (timeOf(merged[i - 1] as ChatEntry) > timeOf(merged[i] as ChatEntry)) {
-      merged.sort((a, b) => timeOf(a) - timeOf(b));
+    if (compareEntries(merged[i - 1] as ChatEntry, merged[i] as ChatEntry) > 0) {
+      merged.sort(compareEntries);
       break;
     }
   }
@@ -127,7 +152,7 @@ export const keysOf = (entries: readonly ChatEntry[]): ReadonlySet<string> =>
   new Set(entries.map(entryKey));
 
 /**
- * The keys that arrived live (I1 §6.4): an agent's message the cursor didn't hold. Never your own
+ * The keys that arrived live (I1 §6.4): an agent's message or an action row the cursor didn't hold. Never your own
  * (its optimistic block is the same node), a pending row turning delivered (same key, already held),
  * or an outcome that replaces the working line the view showed (`workingKey`).
  */
@@ -140,7 +165,11 @@ export function liveKeys(
   for (const e of entries) {
     const k = entryKey(e);
     if (cursor.has(k)) continue;
-    if (e.kind === "message" ? e.from.kind === "agent" : e.key !== workingKey) live.add(k);
+    if (
+      e.kind === "action" ||
+      (e.kind === "message" ? e.from.kind === "agent" : e.key !== workingKey)
+    )
+      live.add(k);
   }
   return live;
 }
@@ -179,4 +208,63 @@ export function continuesGroup(prev: ChatEntry | undefined, e: ChatEntry): boole
   if (refsOf(prev) !== refsOf(e)) return false;
   const gap = Date.parse(e.createdAt) - Date.parse(prev.createdAt);
   return gap >= 0 && gap <= GROUP_WINDOW_MS;
+}
+
+/** Spec §6.3: more action rows than this in one turn's group show this many and "and N more". */
+export const MAX_ACTIONS = 5;
+
+type ActionEntry = Extract<ChatEntry, { kind: "action" }>;
+/**
+ * An action row's group: a run of consecutive action rows of one turn, keyed by its first row; `at` is the row's
+ * index in it. Only plain rows fold: a sensitive or failed row is the trust surface, so it always shows and never
+ * counts toward the five. `folded` marks a plain row past the group's first five plain ones, `rest` lists them all,
+ * and `last` marks the group's last row (where "and N more" goes).
+ */
+export type ActionPlace = {
+  key: string;
+  rows: readonly ActionEntry[];
+  at: number;
+  folded: boolean;
+  last: boolean;
+  rest: readonly ActionEntry[];
+};
+
+/** A row that may fold into "and N more": neither a sensitive change nor a failure. */
+export const isPlainAction = (e: ActionEntry) =>
+  !e.failed && e.effect === null && e.change === null;
+
+/** Each action row's group, by its index in `entries`. */
+export function actionGroups(entries: readonly ChatEntry[]): ReadonlyMap<number, ActionPlace> {
+  const out = new Map<number, ActionPlace>();
+  let group: { key: string; rows: ActionEntry[]; at: number[] } | undefined;
+  const close = () => {
+    if (!group) return;
+    const { key, rows, at } = group;
+    let plain = 0;
+    const folded = rows.map((e) => isPlainAction(e) && ++plain > MAX_ACTIONS);
+    const rest = rows.filter((_, j) => folded[j]);
+    for (let j = 0; j < rows.length; j++)
+      out.set(at[j] as number, {
+        key,
+        rows,
+        at: j,
+        folded: folded[j] as boolean,
+        last: j === rows.length - 1,
+        rest,
+      });
+    group = undefined;
+  };
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i] as ChatEntry;
+    if (e.kind !== "action") {
+      close();
+      continue;
+    }
+    if (group && group.rows[group.rows.length - 1]?.turnId !== e.turnId) close();
+    group ??= { key: entryKey(e), rows: [], at: [] };
+    group.rows.push(e);
+    group.at.push(i);
+  }
+  close();
+  return out;
 }

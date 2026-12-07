@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
-import type { ProjectSummary } from "@open-factory/shared";
+import type { Actor, ProjectSummary } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import type { ConfigAgent, ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
+import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { mentions, pgCode } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
@@ -39,6 +40,8 @@ export class ProjectService {
       /** The indexed kits (a lock-free table read: no kit lock is taken here). */
       kits: Pick<KitIndex, "indexed">;
       log?: { warn: (obj: object, msg: string) => void };
+      /** Records a project write once it has committed (spec §6.2). */
+      actions?: OrgActionsPort;
     },
   ) {}
 
@@ -104,6 +107,15 @@ export class ProjectService {
     if (other && other.id !== exceptId) throw new FieldError("hostPath", FIELD_MSG.folderInUse);
   }
 
+  /** Spec §6.2: an actor's project write, after it committed (a human's records nothing). */
+  private async emit(
+    actor: Actor,
+    verb: "project_created" | "project_updated" | "project_deleted",
+    name: string,
+  ): Promise<void> {
+    await this.d.actions?.emit(actor, { verb, subjectKind: "project", subject: name });
+  }
+
   async list(viewer: Viewer): Promise<ProjectSummary[]> {
     const rows = await this.d.db.select().from(schema.projects);
     const snapshot = await this.snapshot(viewer);
@@ -114,7 +126,11 @@ export class ProjectService {
     );
   }
 
-  async create(b: { name: string; hostPath: string }, viewer: Viewer): Promise<ProjectSummary> {
+  async create(
+    b: { name: string; hostPath: string },
+    viewer: Viewer,
+    actor: Actor,
+  ): Promise<ProjectSummary> {
     const exists = () =>
       new ApiError(409, "project_exists", `A project named ${b.name} already exists.`);
     const [taken] = await this.d.db
@@ -130,6 +146,7 @@ export class ProjectService {
         .values({ id: randomUUID(), name: b.name, hostPath: real })
         .returning();
       if (!row) throw new Error("project insert returned no row");
+      await this.emit(actor, "project_created", row.name);
       return this.summarize(row, viewer);
     } catch (err) {
       if (!pgCode(err, "23505")) throw err;
@@ -144,7 +161,12 @@ export class ProjectService {
     }
   }
 
-  async update(name: string, hostPath: string, viewer: Viewer): Promise<ProjectSummary> {
+  async update(
+    name: string,
+    hostPath: string,
+    viewer: Viewer,
+    actor: Actor,
+  ): Promise<ProjectSummary> {
     const row = await this.rowByName(name);
     const real = await resolveHostFolder("hostPath", hostPath);
     if (real === row.hostPath) return this.summarize(row, viewer);
@@ -161,6 +183,7 @@ export class ProjectService {
       throw err;
     }
     if (!updated) throw new ApiError(404, "project_not_found", `No project named ${name}.`);
+    await this.emit(actor, "project_updated", updated.name);
     // The symlink and additionalDirectories change at the next start.
     const holders = (await this.grants(row.name)).active;
     const results = await Promise.allSettled(
@@ -206,10 +229,11 @@ export class ProjectService {
     });
   }
 
-  async remove(name: string, viewer: Viewer): Promise<void> {
+  async remove(name: string, viewer: Viewer, actor: Actor): Promise<void> {
     const row = await this.rowByName(name);
     const busy = await this.inUse(row.name, viewer);
     if (busy) throw busy;
     await this.d.db.delete(schema.projects).where(eq(schema.projects.id, row.id));
+    await this.emit(actor, "project_deleted", row.name);
   }
 }

@@ -1,8 +1,27 @@
 import { type Db, schema } from "@open-factory/db";
-import type { ChatEntry } from "@open-factory/shared";
-import { and, desc, eq, type SQL, sql } from "drizzle-orm";
-import { principalsByIds } from "../principals/principal-store.ts";
-import { SYSTEM } from "../principals/viewer.ts";
+import {
+  type ActionSubjectKind,
+  type ChatAction,
+  type ChatEntry,
+  parseKey,
+  parseTaskKey,
+} from "@open-factory/shared";
+import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { sourceName } from "../chief-of-staff/org-actions.ts";
+import { principalsByIds, principalsByRefs } from "../principals/principal-store.ts";
+import { SYSTEM, type Viewer } from "../principals/viewer.ts";
+import {
+  actionKey,
+  type ChatKey,
+  compareChatKeys,
+  messageKey,
+  onPage,
+  outcomeKey,
+  type PlaceableMessage,
+  placeAction,
+  placedOf,
+  type TurnSpan,
+} from "./chat-placement.ts";
 import { InvalidCursorError } from "./errors.ts";
 import { isCursorInstant } from "./event-store.ts";
 
@@ -125,8 +144,8 @@ export class ChatStore {
       if (ref === undefined) throw new Error(`No principal for ${id}`);
       return ref;
     };
-    const entries: Array<{ at: string; entry: ChatEntry }> = picked.map(({ m, iso }) => ({
-      at: iso,
+    const entries: Array<{ key: ChatKey; entry: ChatEntry }> = picked.map(({ m, iso }) => ({
+      key: messageKey({ id: m.id, at: iso }),
       entry: {
         kind: "message",
         id: m.id,
@@ -144,21 +163,133 @@ export class ChatStore {
         ...(m.clientMessageId ? { clientMessageId: m.clientMessageId } : {}),
       },
     }));
-    for (const o of await this.outcomes(t, hasOlder && oldest ? oldest.iso : null, end))
-      entries.push({ at: o.endedAt, entry: o });
-    // Equal instants keep a message ahead of the outcome that follows it.
-    entries.sort((a, b) =>
-      a.at === b.at
-        ? Number(a.entry.kind === "turn_outcome") - Number(b.entry.kind === "turn_outcome")
-        : a.at < b.at
-          ? -1
-          : 1,
-    );
+    const start = hasOlder && oldest ? oldest.iso : null;
+    for (const o of await this.outcomes(t, start, end))
+      entries.push({ key: outcomeKey(o.endedAt, o.turnId), entry: o });
+    for (const a of await this.actions(t, {
+      messageIds: new Set(picked.map((r) => r.m.id)),
+      start,
+      end,
+    }))
+      entries.push(a);
+    // Equal instants keep a message ahead of the rows attached to it and of the outcome that follows it.
+    entries.sort((a, b) => compareChatKeys(a.key, b.key));
     return {
       entries: entries.map((e) => e.entry),
       nextCursor: hasOlder && oldest ? encode(oldest.iso, oldest.m.id) : null,
       newerCursor: newer.length > CHAT_AROUND && newest ? encode(newest.iso, newest.m.id) : null,
     };
+  }
+
+  /**
+   * Spec §6.2: the agent's `chat_action` rows to this user (a Chief of Staff's to its owner; nobody else's thread has
+   * any) that sit on this page, placed by `placeAction`. Read in three steps: the rows that could be on the page (by
+   * time, and those whose turn reaches into it), the agent's messages to the user inside those rows' turns, then
+   * whether each subject still exists, as this user sees it.
+   */
+  private async actions(
+    t: ChatThread,
+    page: { messageIds: ReadonlySet<string>; start: string | null; end: string | null },
+  ): Promise<Array<{ key: ChatKey; entry: Extract<ChatEntry, { kind: "action" }> }>> {
+    // A row on the page was made before its message, inside its turn: at or before `end` (a row at the cursor's instant
+    // can attach to a message of this page at that instant; `onPage` decides exactly), and at or after `start` unless
+    // its turn reaches `start`. A row is made inside the turn it names, so a row older than `start` can only be in a
+    // turn that spans `start` (began before it, still open or ended at or after it): those few turns are read first,
+    // and the rows are one range of the partial index, from the earliest of them (or `start`) to `end`.
+    const spanning = page.start
+      ? await this.db.execute<{ id: string; started: string }>(sql`
+          select id, ${ISO("started_at")} as started from turns
+          where agent_id = ${t.agent.id} and started_at < ${page.start}::timestamptz
+            and (ended_at is null or ended_at >= ${page.start}::timestamptz)`)
+      : [];
+    // The ISO stamps are fixed-width UTC, so they compare as strings.
+    const [from] = [page.start ?? "", ...spanning.map((s) => s.started)].sort();
+    const rows = await this.db.execute<{
+      id: string;
+      action: ChatAction;
+      at: string;
+      turn_id: string | null;
+      started: string | null;
+      ended: string | null;
+      next_at_end: boolean | null;
+    }>(sql`
+      select m.id, m.action, ${ISO("m.created_at")} as at,
+             t.id as turn_id, ${ISO("t.started_at")} as started,
+             case when t.ended_at is null then null else ${ISO("t.ended_at")} end as ended,
+             exists (select 1 from turns n
+                     where n.agent_id = t.agent_id and n.id <> t.id and n.started_at = t.ended_at) as next_at_end
+      from messages m
+      left join turns t on t.id = m.action->>'turnId' and t.agent_id = ${t.agent.id}
+      where m.notice = 'chat_action' and m.kind = 'system'
+        and m.from_id = ${t.agent.id} and m.to_id = ${t.user.id}
+        ${page.end ? sql`and m.created_at <= ${page.end}::timestamptz` : sql``}
+        ${
+          page.start
+            ? sql`and m.created_at >= ${from}::timestamptz
+                and (m.created_at >= ${page.start}::timestamptz${
+                  spanning.length
+                    ? sql` or m.action->>'turnId' in ${spanning.map((s) => s.id)}`
+                    : sql``
+                })`
+            : sql``
+        }
+      order by m.created_at, m.id`);
+    if (!rows.length) return [];
+    const turns = new Map<string, TurnSpan>();
+    for (const r of rows)
+      if (r.turn_id && r.started)
+        turns.set(r.turn_id, {
+          id: r.turn_id,
+          startedAt: r.started,
+          endedAt: r.ended,
+          nextAtEnd: r.next_at_end === true,
+        });
+    const spoken = turns.size
+      ? await this.db.execute<{ id: string; at: string }>(sql`
+          select distinct r.id, ${ISO("r.created_at")} as at, r.created_at
+          from messages r
+          join turns t on t.id in ${[...turns.keys()]}
+          where r.kind = 'message' and r.state <> 'cancelled'
+            and r.from_id = ${t.agent.id} and r.to_id = ${t.user.id}
+            and r.created_at >= t.started_at and (t.ended_at is null or r.created_at <= t.ended_at)
+          order by r.created_at, r.id`)
+      : [];
+    const messages: PlaceableMessage[] = spoken.map((m) => ({ id: m.id, at: m.at }));
+    const placed = rows.flatMap((r) => {
+      const a = { id: r.id, at: r.at, turnId: r.action.turnId };
+      const p = placeAction(a, a.turnId ? turns.get(a.turnId) : undefined, messages);
+      return onPage(p, page) ? [{ r, key: actionKey(a, p), placed: placedOf(a, p) }] : [];
+    });
+    const exists = await existingSubjects(
+      this.db,
+      { kind: "human", userId: t.user.id },
+      placed.map(({ r }) => r.action),
+    );
+    return placed.map(({ r, key, placed }) => ({
+      key,
+      entry: {
+        kind: "action",
+        id: r.id,
+        turnId: r.action.turnId,
+        verb: r.action.verb,
+        subjectKind: r.action.subjectKind,
+        subject: r.action.subject,
+        subjectExists: exists(r.action),
+        effect: r.action.effect,
+        detail: r.action.detail ?? null,
+        ...(r.action.carrierRef ? { carrierRef: r.action.carrierRef } : {}),
+        // A row stored before the handle snapshots has none.
+        handle: r.action.handle ?? null,
+        change: r.action.change ?? null,
+        object: r.action.object ?? null,
+        target: targetOf(r.action.target),
+        count: r.action.count ?? null,
+        failed: r.action.failed,
+        reason: r.action.reason,
+        createdAt: r.at,
+        ...placed,
+      },
+    }));
   }
 
   /**
@@ -214,4 +345,132 @@ export class ChatStore {
             : ("no_reply" as const),
     }));
   }
+}
+
+/** A stored row's target, an agent's with its handle snapshot (null on a row stored before it). */
+const targetOf = (t: ChatAction["target"] | undefined): ChatAction["target"] =>
+  !t ? null : t.kind === "agent" ? { kind: "agent", ref: t.ref, handle: t.handle ?? null } : t;
+
+/** `stripUnsafeText`'s characters as a Postgres bracket expression (text never holds a NUL). */
+const UNSAFE_CLASS =
+  "[\u0001-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c\u2028\u2029]";
+
+/**
+ * Spec §6.2 "a subject that no longer exists": which of `actions`' subjects exist now, as `viewer` sees them, in one
+ * read per kind. An agent is its ref, and an agent the viewer can't see counts as gone (so its ref links nowhere).
+ * Profiles, kits, projects and credentials are names; a secret is its display name; a source its repo or folder name
+ * (not removed); a schedule (not deleted) and a task are keys. The settings always exist (whatever the row names
+ * them); any other empty subject never does.
+ */
+export async function existingSubjects(
+  db: Db,
+  viewer: Viewer,
+  actions: ReadonlyArray<Pick<ChatAction, "subjectKind" | "subject">>,
+): Promise<(a: Pick<ChatAction, "subjectKind" | "subject">) => boolean> {
+  const wanted = new Map<ActionSubjectKind, Set<string>>();
+  for (const a of actions)
+    if (a.subject !== "")
+      wanted.set(a.subjectKind, (wanted.get(a.subjectKind) ?? new Set()).add(a.subject));
+  const list = (k: ActionSubjectKind) => [...(wanted.get(k) ?? [])];
+  const names = async <C extends { name: string }>(rows: Promise<C[]>) =>
+    (await rows).map((r) => r.name);
+  const keyed = (prefix: "S" | "T") =>
+    list(prefix === "S" ? "schedule" : "task").flatMap((k) => {
+      const n = prefix === "S" ? parseKey("S", k) : parseTaskKey(k);
+      return n === null ? [] : [n];
+    });
+  const found = new Map<ActionSubjectKind, Set<string>>();
+  const put = (k: ActionSubjectKind, xs: Iterable<string>) => found.set(k, new Set(xs));
+  const { profiles, kits, projects, credentials, secrets, skillSources, schedules, tasks } = schema;
+  await Promise.all([
+    list("agent").length &&
+      principalsByRefs(db, list("agent"), viewer).then((m) =>
+        put(
+          "agent",
+          [...m.values()].filter((p) => p.kind === "agent").map((p) => p.ref),
+        ),
+      ),
+    list("profile").length &&
+      names(
+        db
+          .select({ name: profiles.name })
+          .from(profiles)
+          .where(inArray(profiles.name, list("profile"))),
+      ).then((xs) => put("profile", xs)),
+    list("kit").length &&
+      names(
+        db
+          .select({ name: kits.name })
+          .from(kits)
+          .where(inArray(kits.name, list("kit"))),
+      ).then((xs) => put("kit", xs)),
+    list("project").length &&
+      names(
+        db
+          .select({ name: projects.name })
+          .from(projects)
+          .where(inArray(projects.name, list("project"))),
+      ).then((xs) => put("project", xs)),
+    list("credential").length &&
+      names(
+        db
+          .select({ name: credentials.name })
+          .from(credentials)
+          .where(inArray(credentials.name, list("credential"))),
+      ).then((xs) => put("credential", xs)),
+    list("secret").length &&
+      names(
+        db
+          .select({ name: secrets.displayName })
+          .from(secrets)
+          .where(inArray(secrets.displayName, list("secret"))),
+      ).then((xs) => put("secret", xs)),
+    list("source").length &&
+      db
+        .select({ repo: skillSources.repo, path: skillSources.path })
+        .from(skillSources)
+        .where(
+          and(
+            isNull(skillSources.deletedAt),
+            // `sourceName`'s two shapes, so only the page's names are read: the repo, or a folder's last segment
+            // without the characters `stripUnsafeText` drops.
+            or(
+              inArray(skillSources.repo, list("source")),
+              and(
+                isNull(skillSources.repo),
+                inArray(
+                  sql`regexp_replace(regexp_replace(${skillSources.path}, '^.*/', ''), ${UNSAFE_CLASS}, '', 'g')`,
+                  list("source"),
+                ),
+              ),
+            ),
+          ),
+        )
+        .then((rs) => put("source", rs.map(sourceName))),
+    keyed("S").length &&
+      db
+        .select({ n: schedules.number })
+        .from(schedules)
+        .where(and(inArray(schedules.number, keyed("S")), isNull(schedules.deletedAt)))
+        .then((rs) =>
+          put(
+            "schedule",
+            rs.map((r) => `S-${r.n}`),
+          ),
+        ),
+    keyed("T").length &&
+      db
+        .select({ n: tasks.number })
+        .from(tasks)
+        .where(inArray(tasks.number, keyed("T")))
+        .then((rs) =>
+          put(
+            "task",
+            rs.map((r) => `T-${r.n}`),
+          ),
+        ),
+  ]);
+  return (a) =>
+    a.subjectKind === "settings" ||
+    (a.subject !== "" && (found.get(a.subjectKind)?.has(a.subject) ?? false));
 }

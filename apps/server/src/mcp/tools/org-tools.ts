@@ -1,7 +1,6 @@
 import {
   type Actor,
   type AgentConfigResponse,
-  actorBy,
   actsAsHuman,
   addSkillSourceToolSchema,
   type CapabilityView,
@@ -38,6 +37,7 @@ import type { AgentService } from "../../agents/agent-service.ts";
 import type { ConfigService } from "../../agents/config-service.ts";
 import { OrgRefusedError } from "../../agents/errors.ts";
 import type { EventBus } from "../../agents/event-bus.ts";
+import type { OrgActionsPort } from "../../chief-of-staff/org-actions.ts";
 import type { CredentialService } from "../../credentials/credential-service.ts";
 import { ApiError } from "../../errors.ts";
 import {
@@ -83,8 +83,10 @@ export type OrgToolDeps = {
   secrets: SecretService;
   projects: ProjectService;
   settings: Pick<FactorySettings, "get" | "update">;
-  /** Profile creation publishes its `org_action` toast here, after the commit (spec §8.3). */
+  /** `update_factory_settings` tells the browsers here. */
   bus: Pick<EventBus, "publishAll">;
+  /** A refused write is recorded here (spec §6.2); the services record their own successes. */
+  actions?: OrgActionsPort;
 };
 
 type AgentActor = Extract<Actor, { kind: "agent" }>;
@@ -238,12 +240,18 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     return d.agentActor(row.id);
   };
   const handler =
-    <A>(fn: (args: A, actor: AgentActor) => Promise<unknown>) =>
+    <A>(name: string, fn: (args: A, actor: AgentActor) => Promise<unknown>) =>
     async (args: A, tctx: ToolContext) => {
+      // Known once the call-time check passed: a refusal before it (no longer a Chief of Staff) records nothing.
+      let actor: AgentActor | undefined;
       try {
-        return textResult(await fn(args, await actorOf(tctx)));
+        actor = await actorOf(tctx);
+        return textResult(await fn(args, actor));
       } catch (err) {
-        return toolErrorOf(err);
+        return toolErrorOf(
+          err,
+          actor ? { actor, tool: name, args, actions: d.actions } : undefined,
+        );
       }
     };
   const tool = <S extends z.ZodType>(
@@ -258,6 +266,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         name,
         { description, inputSchema: inputSchema as z.ZodType<z.infer<S>> },
         handler(
+          name,
           OWNER_GATED_TOOLS.has(name)
             ? async (args, actor) => {
                 // A Chief of Staff whose owner is disabled is a plain agent actor: these tools are not for it.
@@ -345,12 +354,6 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
             { ...b, ...(a.credential !== undefined ? { credential: a.credential } : {}) },
             actor,
           ));
-        d.bus.publishAll({
-          type: "org_action",
-          action: "profile_created",
-          by: actorBy(actor),
-          subject: a.name,
-        });
         return { name: a.name, issues, ...warned(warning) };
       },
     ),
@@ -713,8 +716,12 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "create_project",
       "Create a project: a name for an existing folder on the host, which agents can then be given. The folder can't be one another project already has. Returns the name; the path is never returned.",
       createProjectToolSchema,
-      async ({ name, host_path }) => {
-        const p = await d.projects.create({ name: name.trim(), hostPath: host_path }, d.viewer);
+      async ({ name, host_path }, actor) => {
+        const p = await d.projects.create(
+          { name: name.trim(), hostPath: host_path },
+          d.viewer,
+          actor,
+        );
         return { name: p.name, created: true };
       },
     ),
@@ -722,8 +729,8 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "update_project",
       "Point a project at another folder on the host. Agents that hold it restart at their next start.",
       updateProjectToolSchema,
-      async ({ name, host_path }) => {
-        const p = await d.projects.update(name.trim(), host_path, d.viewer);
+      async ({ name, host_path }, actor) => {
+        const p = await d.projects.update(name.trim(), host_path, d.viewer, actor);
         return { name: p.name, updated: true };
       },
     ),
@@ -731,8 +738,8 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "delete_project",
       "Delete a project. Refused while an agent holds it or a kit names it; the refusal says which.",
       deleteProjectToolSchema,
-      async ({ name }) => {
-        await d.projects.remove(name.trim(), d.viewer);
+      async ({ name }, actor) => {
+        await d.projects.remove(name.trim(), d.viewer, actor);
         return { name: name.trim(), deleted: true };
       },
     ),
@@ -749,7 +756,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       async ({ patch }, actor) => {
         const values = parseFactorySettingsPatch(patch);
         if (Object.keys(values).length === 0) return settingsOf(d.settings.get());
-        const { after } = await d.settings.update(values, actor.id);
+        const { after } = await d.settings.update(values, actor.id, actor);
         d.bus.publishAll({ type: "settings_changed" });
         return settingsOf({ ...d.settings.get(), ...after });
       },
@@ -758,8 +765,8 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "delete_credential",
       "Delete a credential. Refused while an agent or a profile uses it; the refusal says which. Never returns its value.",
       deleteCredentialToolSchema,
-      async ({ name }) => {
-        await d.credentials.remove(name.trim(), d.viewer);
+      async ({ name }, actor) => {
+        await d.credentials.remove(name.trim(), d.viewer, actor);
         return { name: name.trim(), deleted: true };
       },
     ),
@@ -798,7 +805,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           judged(r);
           body = r.data as typeof body;
         }
-        const { source } = await d.sources.add(body, who);
+        const { source } = await d.sources.add(body, who, actor);
         return sourceResult(source);
       },
     ),
@@ -812,7 +819,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         if (detail.kind === "github" && !detail.updateCommit)
           detail = await d.sources.check(id.trim(), d.viewer);
         // With nothing pending the service refuses with its own "no update" sentence.
-        const done = await d.sources.update(id.trim(), detail.updateCommit ?? "", who);
+        const done = await d.sources.update(id.trim(), detail.updateCommit ?? "", who, actor);
         return sourceResult(done);
       },
     ),
@@ -820,8 +827,8 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "remove_skill_source",
       "Remove a skill source and the skills it carries from the Library. Refused while a carried skill is in use; the refusal names the users (a Chief of Staff you can't see, only by its owner's label). The source can be restored for a while by a human.",
       removeSkillSourceToolSchema,
-      async ({ id }) => {
-        const r = await d.sources.remove(id.trim(), d.viewer);
+      async ({ id }, actor) => {
+        const r = await d.sources.remove(id.trim(), d.viewer, actor);
         return { id: id.trim(), removed: true, undo_until: r.undoUntil };
       },
     ),
@@ -829,8 +836,8 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "rename_secret",
       "Change a secret's display name. Its key is permanent and its value is untouched, so nobody restarts. No tool sets or replaces a secret's value: a human does that, or you ask with a form.",
       renameSecretToolSchema,
-      async ({ key, display_name }) => {
-        const s = await d.secrets.setDisplayName(key.trim(), display_name, d.viewer);
+      async ({ key, display_name }, actor) => {
+        const s = await d.secrets.setDisplayName(key.trim(), display_name, d.viewer, actor);
         return { key: s.key, display_name: s.displayName };
       },
     ),
@@ -838,8 +845,8 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "delete_secret",
       "Delete a secret by key. Every agent that uses it (a Chief of Staff included) loses the value and restarts. Returns the key only.",
       deleteSecretToolSchema,
-      async ({ key }) => {
-        await d.secrets.remove(key.trim());
+      async ({ key }, actor) => {
+        await d.secrets.remove(key.trim(), actor);
         return { key: key.trim(), deleted: true };
       },
     ),

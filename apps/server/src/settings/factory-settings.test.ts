@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createTestDb } from "../test/helpers.ts";
-import { seedTestUser } from "../test/principals.ts";
+import { A_HUMAN, seedTestUser } from "../test/principals.ts";
 import { FactorySettings } from "./factory-settings.ts";
 
 /** S10 §8.1, §8.2: the single settings row, loaded at boot and swapped on update. */
@@ -32,7 +32,7 @@ test("update persists, swaps the copy and tells the listeners", async () => {
   const s = await FactorySettings.load(db.db);
   const seen: unknown[] = [];
   s.onChange((prev, next) => seen.push({ prev, next }));
-  await s.update({ memberUpdateDebounceSeconds: 0 }, userId);
+  await s.update({ memberUpdateDebounceSeconds: 0 }, userId, A_HUMAN);
   expect(s.memberUpdateDebounceMs()).toBe(0);
   expect(s.warmWindowMinutes()).toBe(70);
   expect(s.get()).toMatchObject({ updatedBy: userId });
@@ -51,7 +51,7 @@ test("a listener that throws is logged; the update still completes and later lis
     throw boom;
   });
   s.onChange((_prev, next) => seen.push(next.warmWindowMinutes));
-  await s.update({ warmWindowMinutes: 3 }, userId);
+  await s.update({ warmWindowMinutes: 3 }, userId, A_HUMAN);
   expect(s.warmWindowMinutes()).toBe(3);
   expect(seen).toEqual([3]);
   expect(errors).toEqual([{ err: boom }]);
@@ -59,7 +59,7 @@ test("a listener that throws is logged; the update still completes and later lis
 
 test("update returns the keys whose value changed, with the values before and after", async () => {
   const s = await FactorySettings.load(db.db);
-  expect(await s.update({ warmWindowMinutes: 70, loopGuardMessages: 4 }, userId)).toEqual({
+  expect(await s.update({ warmWindowMinutes: 70, loopGuardMessages: 4 }, userId, A_HUMAN)).toEqual({
     changed: ["loopGuardMessages"],
     before: BASE,
     after: { ...BASE, loopGuardMessages: 4 },

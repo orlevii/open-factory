@@ -5,6 +5,7 @@ import path from "node:path";
 import { schema } from "@open-factory/db";
 import type { Actor, AgentSummary, IdentityChanges } from "@open-factory/shared";
 import { vi } from "vitest";
+import { OrgActions } from "../../chief-of-staff/org-actions.ts";
 import { loadConfig } from "../../config.ts";
 import { testKitIndex } from "../../kits/testing/fake-kits.ts";
 import type { PeerChange } from "../../messaging/router.ts";
@@ -76,7 +77,7 @@ export async function makeAgentServiceHarness() {
     }),
     snapshot: vi.fn(async () => ({ managerId: null, peerIds: [] })),
   };
-  const bus = { publishAll: vi.fn() };
+  const bus = { publishAll: vi.fn(), publishToUser: vi.fn() };
   const publishPrincipal = vi.fn(async (_id: string) => {});
   const svc = new AgentService({
     db: t.db,
@@ -90,6 +91,7 @@ export async function makeAgentServiceHarness() {
     router: router as never,
     policy,
     bus,
+    actions: new OrgActions({ db: t.db, bus, log: silent }),
     publishPrincipal,
     localRuntimeAllowed: () => defaults.allowLocal,
     harnesses: {

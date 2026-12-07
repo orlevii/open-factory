@@ -5,6 +5,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { MODAL_SELECTOR } from "@/lib/shortcuts";
 
 export type Notification = {
+  /** A stable id: a later notification with the same id updates that toast in place, never stacks a second one. */
+  id?: string;
   text: string;
   action?: { label: string; run(): void };
   undo?: () => Promise<void>;
@@ -84,6 +86,9 @@ function release() {
 }
 
 function hold(n: Notification) {
+  // A held toast with the same id is replaced: only its latest text shows on release.
+  const same = n.id === undefined ? -1 : held.findIndex((h) => h.id === n.id);
+  if (same >= 0) held.splice(same, 1);
   held.push(n);
   if (observer) return;
   observer = new MutationObserver(release);
@@ -95,10 +100,11 @@ function hold(n: Notification) {
   });
 }
 
-function show({ text, action, undo, durationMs }: Notification) {
+function show({ id, text, action, undo, durationMs }: Notification) {
   let undone = false;
   const label = undo ? "Undo" : action?.label;
   toast(text, {
+    ...(id !== undefined ? { id } : {}),
     duration: durationMs ?? toastDuration(text),
     action:
       label === undefined

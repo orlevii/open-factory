@@ -121,6 +121,78 @@ test("flattenPages lists older pages first and each entry once", () => {
   ]);
 });
 
+// Spec §6.2: the server places a Chief of Staff's action rows (after their message, at their turn's end, or at the
+// bottom while the turn runs); the cache keeps that place rather than re-sorting the rows by their own time.
+const act = (
+  name: string,
+  createdAt: number,
+  placedAt: number | null,
+  rank: 0 | 1 | 2,
+): ChatEntry => ({
+  kind: "action",
+  id: name,
+  turnId: "t1",
+  verb: "agent_created",
+  subjectKind: "agent",
+  subject: "ops00000",
+  subjectExists: true,
+  effect: null,
+  detail: null,
+  handle: "ops",
+  change: null,
+  object: null,
+  target: null,
+  count: null,
+  failed: false,
+  reason: null,
+  createdAt: at(createdAt),
+  placedAt: placedAt === null ? null : at(placedAt),
+  rank,
+});
+const names = (es: readonly ChatEntry[]) =>
+  es.map((e) => (e.kind === "action" ? `act:${e.id}` : e.kind === "message" ? e.body : e.outcome));
+
+test("flattenPages over two pages keeps a message's rows below it, though they were made before it", () => {
+  const data = {
+    pages: [
+      page([msg(4, { body: "Done" }), act("a", 2, 4, 1), act("b", 3, 4, 1)], {
+        nextCursor: "c",
+      }),
+      page([msg(1, { body: "go" })]),
+    ],
+    pageParams: ["", "c"],
+  };
+  expect(names(flattenPages(data).entries)).toEqual(["go", "Done", "act:a", "act:b"]);
+});
+
+test("mergeNewest puts the arriving message above the row that waited at the bottom", () => {
+  const go = msg(1, { body: "go", from: { kind: "human", ref: "0r000000" } });
+  const prev = { pages: [page([go, act("a", 2, null, 2)])], pageParams: [""] };
+  const merged = mergeNewest(prev, [
+    page(refetched([go, msg(3, { body: "Done" }), act("a", 2, 3, 1)])),
+  ]);
+  expect(names(flattenPages(merged).entries)).toEqual(["go", "Done", "act:a"]);
+  // A later message of the same turn arrives below the attached row, which keeps its place.
+  const later = mergeNewest(merged, [
+    page(refetched([go, msg(3, { body: "Done" }), act("a", 2, 3, 1), msg(5, { body: "More" })])),
+  ]);
+  expect(names(flattenPages(later).entries)).toEqual(["go", "Done", "act:a", "More"]);
+});
+
+test("a turn's rows after its last message sit before its outcome, ahead of the next message", () => {
+  const outcome: ChatEntry = {
+    kind: "turn_outcome",
+    key: "m1",
+    turnId: "t1",
+    endedAt: at(10),
+    eventSeq: null,
+    outcome: "error",
+  };
+  const cached = [msg(1, { body: "go" }), outcome, msg(11, { body: "later" })];
+  const next = unionEntries(cached, [act("b", 3, 10, 2), act("a", 2, 10, 2)]);
+  expect(names(next)).toEqual(["go", "act:a", "act:b", "error", "later"]);
+});
+
 test("live keys: an agent's new message, never yours or a held one or the working line's outcome", () => {
   const cursor = new Set(["m1"]);
   const mine = msg(3, { from: { kind: "human", ref: "0r000000" } });

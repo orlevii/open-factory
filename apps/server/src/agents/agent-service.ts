@@ -5,7 +5,6 @@ import {
   type AgentConfigFile,
   type AgentSummary,
   type AgentYaml,
-  actorBy,
   actorMention,
   actsAsHuman,
   agentPolicyIssues,
@@ -27,6 +26,7 @@ import {
 } from "@open-factory/shared";
 import { agentMentionOf, unknownRefError } from "@open-factory/shared/mentions";
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { effortLookupFor } from "../harnesses/efforts.ts";
@@ -56,6 +56,7 @@ import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { SeedCheck, Workspace } from "../workspace/workspace.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
+import type { ConfigChanges } from "./config-changes.ts";
 import { configRefs } from "./config-service.ts";
 import type { AgentConfigStore } from "./config-store.ts";
 import { localRefusalFor, validateConfigWrite } from "./config-validate.ts";
@@ -244,6 +245,13 @@ export class AgentService {
       /** The profile-runtime reads the local-runtime rule needs. */
       policy: Pick<PolicyInputs, "profileRuntimes">;
       bus: Pick<EventBus, "publishAll">;
+      /** Records an org write once it has committed (spec §6.2): the `org_action` frame and a Chief of Staff's row. */
+      actions?: OrgActionsPort;
+      /**
+       * Records a create in place of `actions` (spec §6.2): "Created agent", then the new agent's sensitive effects from
+       * its resolved config (`ConfigChanges.agentCreated`).
+       */
+      created?: Pick<ConfigChanges, "agentCreated">;
       /** Tells the browsers a principal was created or changed; called after the change committed. */
       publishPrincipal: PublishPrincipal;
       /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live. */
@@ -276,14 +284,16 @@ export class AgentService {
     return actor.kind === "agent" ? { by: actorMention(actor) } : {};
   }
 
-  /** I7 §8.3: the human bus hears of an agent actor's create, archive or unarchive, after the commit. */
-  private orgAction(
+  /** I7 §8.3, spec §6.2: an agent actor's org write, after the commit (`OrgActions.emit`; it never throws). */
+  private async orgAction(
     actor: Actor,
-    action: "agent_created" | "agent_archived" | "agent_unarchived",
+    verb: Extract<
+      OrgAction["verb"],
+      "agent_created" | "agent_updated" | "agent_archived" | "agent_unarchived"
+    >,
     subject: string,
-  ) {
-    if (actor.kind === "agent")
-      this.d.bus.publishAll({ type: "org_action", action, by: actorBy(actor), subject });
+  ): Promise<void> {
+    await this.d.actions?.emit(actor, { verb, subjectKind: "agent", subject });
   }
 
   private snapshot(id: string, tx: Exec = this.d.db) {
@@ -1019,7 +1029,8 @@ export class AgentService {
     const ref = made.ref;
     if (!ref) throw new Error("create finished without a principal");
     await this.d.publishPrincipal(id);
-    this.orgAction(actor, "agent_created", ref);
+    if (this.d.created) await this.d.created.agentCreated(actor, { id, ref, handle: b.handle });
+    else await this.orgAction(actor, "agent_created", ref);
     return this.summary(ref, viewer);
   }
 
@@ -1111,6 +1122,8 @@ export class AgentService {
           await tx.update(schema.agents).set(set).where(eq(schema.agents.id, row.id));
       },
       after: async (opts = {}) => {
+        if (renamed !== undefined || Object.keys(set).length)
+          await this.orgAction(actor, "agent_updated", ref);
         // After a rename the loaded runtime's cached handle is stale (it names the agent in refusals and logs).
         await runtimes.refresh(row.id);
         if (renamed !== undefined || set.displayName !== undefined || set.color !== undefined)
@@ -1256,7 +1269,7 @@ export class AgentService {
       before,
     );
     await this.d.publishPrincipal(row.id);
-    this.orgAction(actor, "agent_archived", ref);
+    await this.orgAction(actor, "agent_archived", ref);
     return this.summary(ref, viewer);
   }
 
@@ -1312,7 +1325,7 @@ export class AgentService {
     this.d.scheduling?.changed();
     await this.peerEvents(row.id, { kind: "joined", ...this.byOf(actor) }, noPeers);
     await this.d.publishPrincipal(row.id);
-    this.orgAction(actor, "agent_unarchived", ref);
+    await this.orgAction(actor, "agent_unarchived", ref);
     return this.summary(ref, viewer);
   }
 }

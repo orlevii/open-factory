@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { agentRowOf, makeTestApp, signUp } from "../test/helpers.ts";
+import { A_HUMAN } from "../test/principals.ts";
 
 const N = 2;
 let h: Awaited<ReturnType<typeof makeTestApp>>;
@@ -10,7 +11,7 @@ beforeEach(async () => {
   h = await makeTestApp();
   const me = await signUp(h.app, { handle: "or" });
   cookie = me.cookie;
-  await h.app.factorySettings.update({ loopGuardMessages: N }, me.user.id);
+  await h.app.factorySettings.update({ loopGuardMessages: N }, me.user.id, A_HUMAN);
   await h.seedAgent({ handle: "ada" });
   await h.seedAgent({ handle: "bob" });
 });

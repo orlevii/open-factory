@@ -19,6 +19,7 @@ import { createOrgToasts } from "@/features/org/org-toasts";
 import { CommandPalette } from "@/features/palette/command-palette";
 import {
   applyPrincipalUpdated,
+  lookupPrincipals,
   type PrincipalsCache,
   principalsQueryOptions,
   requestPrincipal,
@@ -91,6 +92,9 @@ function AppLayout() {
   useEffect(() => startPushWatch(), []);
   // Last `turnOpen` per agent: a true to false edge is a finished turn, whose cost the usage views refetch.
   const turnOpen = useRef(new Map<string, boolean>());
+  // The open turn's start per agent from the last agent_status frame (null when none is open), read as the frame
+  // arrives: the cache only folds it on a later animation frame, and an org_action can come before that.
+  const turnKeys = useRef(new Map<string, string | null>());
   const usageTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const opened = useRef(false);
   const stopVisibility = useRef<(() => void) | undefined>(undefined);
@@ -104,6 +108,22 @@ function AppLayout() {
       // The frame names the actor and the agent by ref; their handles come from the principals cache.
       handleOf: (ref) =>
         qc.getQueryData<PrincipalsCache>(principalsQueryOptions.queryKey)?.byRef.get(ref)?.handle,
+      // Spec §6.3: only its owner sees a Chief of Staff in the agents lists; the turn it runs keys its one toast.
+      ownChief: (ref) => {
+        const a =
+          summaryFromAgentsList(qc, ref) ?? qc.getQueryData<AgentDetail>(["agent", ref])?.agent;
+        if (!a?.chiefOfStaff) return undefined;
+        const live = turnKeys.current.get(ref);
+        return {
+          displayName: a.displayName,
+          turnKey: live !== undefined ? live : a.turnOpen ? (a.turnStartedAt ?? null) : null,
+        };
+      },
+      ownerLabelOf: (ref) =>
+        qc.getQueryData<PrincipalsCache>(principalsQueryOptions.queryKey)?.ownerLabels?.get(ref),
+      chatOpen: (ref) => router.state.location.pathname === `/agents/${ref}/chat`,
+      // A cold cache (the owner on /agents): a due toast asks for the names it lacks, at most 300 ms.
+      lookup: (refs) => lookupPrincipals(qc, refs),
     });
     const connection = connectWs({
       // A failed check (5xx, network) rejects; connectWs then keeps retrying instead of signing out.
@@ -173,7 +193,7 @@ function AppLayout() {
         if (m.type === "org_action") {
           // The toast shows up 2 s from now: by then the cache knows who these are.
           requestPrincipal(qc, m.by);
-          if (m.action !== "profile_created") requestPrincipal(qc, m.subject);
+          if (m.subjectKind === "agent") requestPrincipal(qc, m.subject);
           orgToasts.onOrgAction(m);
           // An org action means an agent exists: only a cache still saying otherwise needs the refetch.
           if (qc.getQueryData(setupQueryOptions.queryKey)?.hasAgent === false)
@@ -183,7 +203,7 @@ function AppLayout() {
               { queryKey: profilesQueryOptions.queryKey, exact: true },
               { cancelRefetch: false },
             );
-          else {
+          else if (m.subjectKind === "agent") {
             void qc.invalidateQueries({ queryKey: ["agents"] });
             void qc.invalidateQueries({ queryKey: ["agent", m.subject] });
           }
@@ -194,6 +214,9 @@ function AppLayout() {
           // later animation frame, so the cache still holds the state from before it.
           const was = turnOpen.current.get(m.agent) ?? cachedTurnOpen(qc, m.agent);
           turnOpen.current.set(m.agent, m.turnOpen);
+          turnKeys.current.set(m.agent, m.turnOpen ? (m.turnStartedAt ?? null) : null);
+          // A Chief of Staff's turn ended: its next frames make a new toast.
+          if (!m.turnOpen) orgToasts.onTurnEnd(m.agent);
           // A 5 s window that further edges don't extend: a busy factory still refreshes.
           if (was === true && !m.turnOpen && usageTimer.current === undefined) {
             usageTimer.current = setTimeout(() => {

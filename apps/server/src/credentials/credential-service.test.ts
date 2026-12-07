@@ -20,7 +20,7 @@ import type { VerifyResult } from "../harnesses/types.ts";
 import { testInbox } from "../inbox/testing.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
-import { seedTestUser } from "../test/principals.ts";
+import { A_HUMAN, seedTestUser } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
 import { CredentialService } from "./credential-service.ts";
 
@@ -301,7 +301,7 @@ test("reverify of an undecryptable value → readable 409, not a 500", async () 
 });
 
 test("remove while used → 409 with usedBy, archivedUsedBy and both sentences", async () => {
-  await expect(svc.remove("work", SYSTEM)).rejects.toMatchObject({
+  await expect(svc.remove("work", SYSTEM, A_HUMAN)).rejects.toMatchObject({
     status: 409,
     code: "credential_in_use",
     message:
@@ -323,7 +323,7 @@ test("remove: only-active and only-archived wording", async () => {
     SYSTEM,
   );
   await agentUsing("d", "solo");
-  await expect(svc.remove("solo", SYSTEM)).rejects.toMatchObject({
+  await expect(svc.remove("solo", SYSTEM, A_HUMAN)).rejects.toMatchObject({
     message: "Used by @d. Change their credential first.",
     extra: { usedBy: ["d"], archivedUsedBy: [] },
   });
@@ -338,7 +338,7 @@ test("remove: only-active and only-archived wording", async () => {
     SYSTEM,
   );
   await agentUsing("e", "old", true);
-  await expect(svc.remove("old", SYSTEM)).rejects.toMatchObject({
+  await expect(svc.remove("old", SYSTEM, A_HUMAN)).rejects.toMatchObject({
     message: "Archived agents @e still reference it. Edit them first.",
   });
 });
@@ -366,7 +366,7 @@ test("a terminated agent naming the credential never blocks its delete", async (
     terminated: true,
     reportsTo: await agentUsing("gone-lead", "elsewhere"),
   });
-  await svc.remove("gone", SYSTEM);
+  await svc.remove("gone", SYSTEM, A_HUMAN);
   expect((await svc.list(SYSTEM)).map((c) => c.name)).not.toContain("gone");
 });
 
@@ -386,7 +386,7 @@ test("#30: a live spawned user is named as its spawner, once, and restarts with 
   const kidA = await spawnedBy("kid-a", lead);
   const kidB = await spawnedBy("kid-b", lead);
   await spawnedBy("kid-dead", lead, true);
-  await expect(svc.remove("lent", SYSTEM)).rejects.toMatchObject({
+  await expect(svc.remove("lent", SYSTEM, A_HUMAN)).rejects.toMatchObject({
     status: 409,
     code: "credential_in_use",
     message: "Used by @lead. Change their credential first.",
@@ -411,7 +411,7 @@ test("a credential used only through a spawner can't be deleted", async () => {
   );
   const boss = await agentUsing("boss", "pooled");
   await spawnedBy("boss-kid", boss);
-  await expect(svc.remove("pooled", SYSTEM)).rejects.toMatchObject({
+  await expect(svc.remove("pooled", SYSTEM, A_HUMAN)).rejects.toMatchObject({
     status: 409,
     code: "credential_in_use",
     extra: { usedBy: ["boss"], archivedUsedBy: [] },
@@ -440,7 +440,7 @@ test("a credential only a live spawned agent's own copy names can't be deleted",
   await makeCredential("own-copy");
   const lead = await agentUsing("own-lead", "own-lead-cred");
   await spawnedOwning("own-kid", lead, "own-copy");
-  await expect(svc.remove("own-copy", SYSTEM)).rejects.toMatchObject({
+  await expect(svc.remove("own-copy", SYSTEM, A_HUMAN)).rejects.toMatchObject({
     status: 409,
     code: "credential_in_use",
     extra: { usedBy: ["own-kid"], archivedUsedBy: [] },
@@ -484,7 +484,7 @@ test("a credential nobody names is deleted", async () => {
     SYSTEM,
   );
   await agentUsing("picky-2", "work");
-  await svc.remove("nobody", SYSTEM);
+  await svc.remove("nobody", SYSTEM, A_HUMAN);
   expect((await svc.list(SYSTEM)).map((c) => c.name)).not.toContain("nobody");
 });
 
@@ -499,9 +499,9 @@ test("remove when unused succeeds", async () => {
     },
     SYSTEM,
   );
-  await svc.remove("spare", SYSTEM);
+  await svc.remove("spare", SYSTEM, A_HUMAN);
   expect((await svc.list(SYSTEM)).map((c) => c.name)).not.toContain("spare");
-  await expect(svc.remove("spare", SYSTEM)).rejects.toMatchObject({ status: 404 });
+  await expect(svc.remove("spare", SYSTEM, A_HUMAN)).rejects.toMatchObject({ status: 404 });
 });
 
 test("a failing verification run never logs or returns the value or raw output", async () => {
@@ -648,9 +648,9 @@ test("remove publishes inbox_changed when its expiry notice was sent (the notice
     .set({ expiryNotifiedAt: new Date() })
     .where(eq(schema.credentials.id, (await rowOf("rm-notified")).id));
   published.length = 0;
-  await svc.remove("rm-quiet", SYSTEM);
+  await svc.remove("rm-quiet", SYSTEM, A_HUMAN);
   expect(published).toEqual([]);
-  await svc.remove("rm-notified", SYSTEM);
+  await svc.remove("rm-notified", SYSTEM, A_HUMAN);
   expect(published).toEqual([{ type: "inbox_changed" }]);
 });
 
@@ -811,7 +811,7 @@ async function profileNaming(name: string, credential: string, opts: { unparsed?
 test("deleting a credential only a profile names is refused with 409 and lists the profile", async () => {
   await mkCred("prof-only");
   await profileNaming("designer", "prof-only");
-  await expect(svc.remove("prof-only", SYSTEM)).rejects.toMatchObject({
+  await expect(svc.remove("prof-only", SYSTEM, A_HUMAN)).rejects.toMatchObject({
     status: 409,
     code: "credential_in_use",
     message: "Used by 1 profile. Switch them first.",
@@ -823,7 +823,7 @@ test("deleting a credential only a profile names is refused with 409 and lists t
 test("a profile whose yaml is invalid still blocks the delete through its raw yaml", async () => {
   await mkCred("raw-named");
   await profileNaming("broken-prof", "raw-named", { unparsed: true });
-  await expect(svc.remove("raw-named", SYSTEM)).rejects.toMatchObject({
+  await expect(svc.remove("raw-named", SYSTEM, A_HUMAN)).rejects.toMatchObject({
     code: "credential_in_use",
     extra: { profiles: ["broken-prof"] },
   });
@@ -835,7 +835,7 @@ test("the in-use message names agents and counts profiles", async () => {
   await agentUsing("lead2", "shared");
   await profileNaming("p-one", "shared");
   await profileNaming("p-two", "shared");
-  await expect(svc.remove("shared", SYSTEM)).rejects.toMatchObject({
+  await expect(svc.remove("shared", SYSTEM, A_HUMAN)).rejects.toMatchObject({
     message: "Used by @dev, @lead2 and 2 profiles. Switch them first.",
     extra: { usedBy: ["dev", "lead2"], profiles: ["p-one", "p-two"] },
   });
@@ -922,9 +922,11 @@ test("a ChatGPT sign-in with no name gets a free default", async () => {
 });
 
 test("deleting an unused ChatGPT credential removes its account folder; one in use is refused", async () => {
-  await expect(svc.remove("chat-a", SYSTEM)).rejects.toMatchObject({ code: "credential_in_use" });
+  await expect(svc.remove("chat-a", SYSTEM, A_HUMAN)).rejects.toMatchObject({
+    code: "credential_in_use",
+  });
   expect(existsSync(acctDir("acct-a"))).toBe(true);
-  await svc.remove("ChatGPT", SYSTEM);
+  await svc.remove("ChatGPT", SYSTEM, A_HUMAN);
   expect(existsSync(acctDir("acct-c"))).toBe(false);
   expect(await svc.nameTaken("ChatGPT")).toBe(false);
 });
@@ -946,7 +948,7 @@ test("deleting a ChatGPT credential whose account folder can't be removed still 
     } as unknown as ChatgptAccounts,
     log: { warn },
   });
-  await failing.remove("chat-stuck", SYSTEM);
+  await failing.remove("chat-stuck", SYSTEM, A_HUMAN);
   expect(await svc.nameTaken("chat-stuck")).toBe(false);
   expect(warn).toHaveBeenCalled();
   expect(JSON.stringify(warn.mock.calls)).not.toContain("acct-stuck");
@@ -1094,7 +1096,7 @@ describe("vis rows 17-18: a Chief of Staff using a credential", () => {
       const listed = (await svc.list(viewer)).find((c) => c.name === "cos-cred");
       expect(listed?.usedBy).toEqual(sees ? [handle] : []);
 
-      const err = await svc.remove("cos-cred", viewer).catch((e: unknown) => e);
+      const err = await svc.remove("cos-cred", viewer, A_HUMAN).catch((e: unknown) => e);
       expect(err).toMatchObject({ status: 409, code: "credential_in_use" });
       const refusal = JSON.stringify({
         message: (err as Error).message,

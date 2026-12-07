@@ -32,9 +32,17 @@ import { useReadFrom } from "@/features/session/use-read-from";
 import { sessionQueryOptions } from "@/lib/session";
 import { INBOX_DWELL_MS } from "@/lib/timing";
 import { arrive, useArrivalTint } from "@/lib/use-arrival";
+import { ActionRow, MoreActions } from "./action-row";
 import { ChatComposer } from "./chat-composer";
 import { type CancelNote, ChatRow, rowGap } from "./chat-row";
-import { continuesGroup, entryKey, isSending, keysOf } from "./chat-state";
+import {
+  type ActionPlace,
+  actionGroups,
+  continuesGroup,
+  entryKey,
+  isSending,
+  keysOf,
+} from "./chat-state";
 import { outcomeSentence, TurnLine } from "./turn-line";
 import { refreshChat, useChat, useWorkingKey } from "./use-chat";
 
@@ -43,6 +51,7 @@ const toUserRef = (s: { user: { ref: string } } | null) => s?.user.ref;
 const toUserId = (s: { user: { id: string } } | null) => s?.user.id;
 const failureText = (e: unknown) => (e instanceof ApiError ? e.message : NETWORK_ERROR);
 const NO_NOTES: ReadonlyMap<string, CancelNote> = new Map();
+const NO_KEYS: ReadonlySet<string> = new Set();
 
 /** The chat page: the Chat inside the agent layout, which refetches the agent after a restore. */
 export function ChatView({
@@ -321,10 +330,34 @@ function Thread({
     }
   };
 
+  // A turn's group of action rows past five plain ones folds the rest of its plain rows into "and N more" until it is
+  // expanded (by its first row's key); its sensitive and failed rows always show.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(NO_KEYS);
+  const groups = useMemo(() => actionGroups(entries), [entries]);
   const rowEls = useMemo(
     () =>
       entries.flatMap((e, i) => {
         const key = entryKey(e);
+        if (e.kind === "action") {
+          const g = groups.get(i) as ActionPlace;
+          const open = g.rest.length === 0 || expanded.has(g.key);
+          const gap = i === 0 ? "" : g.at === 0 ? "mt-1" : "mt-0.5";
+          return [
+            ...(open || !g.folded
+              ? [<ActionRow key={key} entry={e} live={live.has(key)} gap={gap} />]
+              : []),
+            ...(!open && g.last
+              ? [
+                  <MoreActions
+                    key={`more:${g.key}`}
+                    rest={g.rest}
+                    gap="mt-0.5"
+                    onExpand={() => setExpanded((s) => new Set(s).add(g.key))}
+                  />,
+                ]
+              : []),
+          ];
+        }
         const divider = key === unreadKey ? <NewDivider key="new-divider" /> : null;
         // One speaker line for a run of messages: a divider, an outcome or a cancelled message breaks it.
         const before = entries[i - 1];
@@ -367,6 +400,8 @@ function Thread({
       }),
     [
       entries,
+      groups,
+      expanded,
       unreadKey,
       live,
       agentRef,
@@ -404,7 +439,7 @@ function Thread({
   const announce = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
       const e = entries[i] as ChatEntry;
-      if (!live.has(entryKey(e))) continue;
+      if (!live.has(entryKey(e)) || e.kind === "action") continue;
       if (e.kind === "turn_outcome") return `${outcomeSentence(agentName, e.outcome)}.`;
       if (e.from.kind === "agent") return `${agentName}: ${e.body.split("\n", 1)[0]}`;
     }

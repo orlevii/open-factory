@@ -16,7 +16,7 @@ import {
 import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { signedInUser } from "../auth/scope.ts";
+import { signedInActor, signedInUser } from "../auth/scope.ts";
 import { ApiError } from "../errors.ts";
 import { asciiFileName, servedFileHeaders } from "../http/served-file.ts";
 import { GitError } from "../library/git.ts";
@@ -150,7 +150,7 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req, reply) => {
-      const { status, source } = await app.skillSources.add(req.body, by(req));
+      const { status, source } = await app.skillSources.add(req.body, by(req), signedInActor(req));
       return reply.code(status).send(source);
     },
   );
@@ -188,7 +188,8 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
         response: { 200: sourceDetailSchema },
       },
     },
-    async (req) => app.skillSources.update(req.params.id, req.body.commit, by(req)),
+    async (req) =>
+      app.skillSources.update(req.params.id, req.body.commit, by(req), signedInActor(req)),
   );
 
   app.post(
@@ -212,7 +213,7 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.delete(
     "/api/library/sources/:id",
     { schema: { params: idParams, response: { 200: sourceRemovedSchema } } },
-    async (req) => app.skillSources.remove(req.params.id, req.viewer),
+    async (req) => app.skillSources.remove(req.params.id, req.viewer, signedInActor(req)),
   );
 
   app.post(

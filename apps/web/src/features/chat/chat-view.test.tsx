@@ -1455,6 +1455,22 @@ describe("a form request in the chat", () => {
       ] as FormEntry["fields"],
       "asked for a secret",
     ],
+    [
+      "two secrets",
+      [
+        { name: "GH_TOKEN", label: "GitHub token", type: "secret", required: true },
+        { name: "NPM_TOKEN", label: "npm token", type: "secret", required: true },
+      ] as FormEntry["fields"],
+      "asked for 2 secrets",
+    ],
+    [
+      "a secret and a text field",
+      [
+        { name: "GH_TOKEN", label: "GitHub token", type: "secret", required: true },
+        { name: "region", label: "Region", type: "text", required: true },
+      ] as FormEntry["fields"],
+      "asked for some details",
+    ],
   ])(
     "an open request for %s is the card under its speaker line, and takes no focus",
     async (_n, fields, line) => {

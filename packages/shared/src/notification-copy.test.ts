@@ -464,7 +464,9 @@ const formItem = (
 
 describe("form request bursts", () => {
   test.each([
-    ["one form with only secrets", [{ fieldCount: 2, secretFieldCount: 2 }], "Needs a secret"],
+    ["one form with one secret", [{ fieldCount: 1, secretFieldCount: 1 }], "Needs a secret"],
+    ["one form with two secrets", [{ fieldCount: 2, secretFieldCount: 2 }], "Needs 2 secrets"],
+    ["one form with three secrets", [{ fieldCount: 3, secretFieldCount: 3 }], "Needs 3 secrets"],
     ["one form with any other field", [{ fieldCount: 3, secretFieldCount: 1 }], "Needs your input"],
     ["one form with no secret", [{ fieldCount: 1, secretFieldCount: 0 }], "Needs your input"],
     [

@@ -15,6 +15,16 @@ export const ANSWER_VALUE_MAX = 10_000;
 /** An open request expires this long after it was asked (the server's `dueAt`: `created_at + interval '24 hours'`). */
 export const FORM_TTL_HOURS = 24;
 
+/**
+ * Design §10.4–10.5 (call 5), the one rule for how a request is asked for: a form whose every field is a secret is
+ * counted ("a secret", "2 secrets"); any other is undefined, and the copy says "some details" / "your input". Never a
+ * name: the row, the speaker line and the push all read it.
+ */
+export function secretsAsked(fieldCount: number, secretFieldCount: number): string | undefined {
+  if (fieldCount === 0 || secretFieldCount !== fieldCount) return undefined;
+  return secretFieldCount === 1 ? "a secret" : `${secretFieldCount} secrets`;
+}
+
 /** Answers are keyed by field name, so the names an object key could shadow are refused, on every field type. */
 const notShadowing = (n: string) =>
   !(n in Object.prototype) && n !== "__proto__" && n !== "prototype";

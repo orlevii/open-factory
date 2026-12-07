@@ -1,3 +1,4 @@
+import { secretsAsked } from "./form-requests.ts";
 import type { ChatRow } from "./inbox.ts";
 import type { InboxItem } from "./messaging.ts";
 import { notificationText } from "./notification-text.ts";
@@ -214,9 +215,7 @@ function itemBurst(
         body:
           sorted.length > 1
             ? `${NUM.format(sorted.length)} requests`
-            : form.secretFieldCount === form.fieldCount
-              ? "Needs a secret"
-              : "Needs your input",
+            : `Needs ${secretsAsked(form.fieldCount, form.secretFieldCount) ?? "your input"}`,
         newestId: newest.id,
         itemIds,
         open: { to: "/inbox", search: { item: oldest.id } },

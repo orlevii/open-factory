@@ -415,14 +415,15 @@ Behaviour and every screen follow design §10. This section covers the data, the
   - `form_requested` joins the notify filter (`apps/server/src/inbox/inbox-store.ts:579–588`, which lists `agent_errored`, `loop_held` and `handoff_requested` today).
   - It stays unread until it is resolved or read (design §10.4).
   - `toEntries` attaches a `form` sub-object: `{ id, state, title, fieldCount, secretFieldCount, resolvedAt }`.
-    - "Asked for a secret" when `fieldCount = 1` and `secretFieldCount = 1`.
-    - "Needs a secret" and **Provide** when `secretFieldCount = fieldCount`.
+    - One rule (`secretsAsked` in `packages/shared/src/form-requests.ts`) for the row, the chat's speaker line and the push: when `secretFieldCount = fieldCount`, the count: "Asked for a secret" / "Needs a secret" for one, "Asked for 2 secrets" / "Needs 2 secrets" for more; otherwise "Asked for some details" / "Needs your input". Never a name.
+    - **Provide** when `secretFieldCount = fieldCount`.
 - **Chat:** a `form_request` kind in `chatEntrySchema`. `ChatStore.page` merges the requests between that user and that agent by `created_at`. The resolved block is the only history entry (design 13.5).
   - The request's `system` message is not a chat message (`unreadChats` counts `kind='message'` only, `inbox-store.ts:609–620`), so one request is one Inbox item, never also an unread chat.
 - **Only the addressee ever sees the card.** Design §10.2's "read-only" state is dropped (CPO, for privacy).
 - **Push** (design §10.5; `packages/shared/src/notification-copy.ts:135` `groupOf`, `:265` `burstsOf`):
   - group key `form:<agentRef>`;
-  - body "Needs a secret", "Needs your input" or "N requests";
+  - body "Needs a secret" ("Needs 2 secrets"), "Needs your input" or "N requests";
+  - shown, like a chat burst, while the requester's chat or the newest request's Inbox pane (`/inbox?item=<id>`) is visible: then not pushed;
   - title the requester's handle, or for a Chief of Staff to its owner, its display name;
   - opens `/inbox?item=<oldest open id>`.
 - **Live:** every state change publishes `inbox_changed` to the addressee and `chat_changed` for that thread.

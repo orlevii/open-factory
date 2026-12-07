@@ -120,10 +120,11 @@ async function formRow(form: Partial<FormInfo>) {
   });
 }
 
-// Design §10.4: "Asked for a secret" only when the form holds exactly one field and it is a secret.
+// Design §10.4 (call 5): a form whose every field is a secret is asked for by count; any other for "some details".
 test.each([
   ["one secret field", { fieldCount: 1, secretFieldCount: 1 }, "Asked for a secret"],
-  ["two secret fields", { fieldCount: 2, secretFieldCount: 2 }, "Asked for some details"],
+  ["two secret fields", { fieldCount: 2, secretFieldCount: 2 }, "Asked for 2 secrets"],
+  ["three secret fields", { fieldCount: 3, secretFieldCount: 3 }, "Asked for 3 secrets"],
   ["a text and a secret", { fieldCount: 2, secretFieldCount: 1 }, "Asked for some details"],
   ["no secret", { fieldCount: 1, secretFieldCount: 0 }, "Asked for some details"],
 ])("an open request row with %s reads its line over its title", async (_n, counts, line) => {

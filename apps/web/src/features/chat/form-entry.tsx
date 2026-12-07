@@ -1,4 +1,4 @@
-import type { ChatEntry } from "@open-factory/shared";
+import { type ChatEntry, secretsAsked } from "@open-factory/shared";
 import { memo } from "react";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { FormRequest } from "@/features/forms/form-request";
@@ -27,9 +27,9 @@ export const FormEntry = memo(function FormEntry({
   gap: string;
 }) {
   const handle = useHandle(agentRef);
-  // The Inbox row's rule (design §10.4): "a secret" only for a form of exactly one field that is a secret.
-  const only = entry.fields.length === 1 ? entry.fields[0] : undefined;
-  const asked = only?.type === "secret" ? "asked for a secret" : "asked for some details";
+  // The Inbox row's and the push's rule (design §10.4, call 5): every field a secret is counted, else "some details".
+  const secrets = entry.fields.filter((f) => f.type === "secret").length;
+  const asked = `asked for ${secretsAsked(entry.fields.length, secrets) ?? "some details"}`;
   return (
     <div data-form-entry className={`min-w-0 ${ROW_GUTTER} ${gap}`}>
       <SpeakerLine

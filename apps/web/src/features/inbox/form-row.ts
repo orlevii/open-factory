@@ -1,3 +1,4 @@
+import { secretsAsked } from "@open-factory/shared";
 import { formatClockTime } from "@/features/session/format";
 import type { InboxItem } from "./api";
 
@@ -13,14 +14,12 @@ const RESOLVED_WORD: Record<Exclude<FormInfo["state"], "open">, string> = {
 
 /**
  * A form request's row line (Chief of Staff design §10.4), from the state the server sends (an overdue open request
- * already reads expired): "Asked for a secret" for a form of exactly one field that is a secret, else "Asked for some
- * details"; once resolved, "Answered · 11:53", "Provided · 11:53", "Declined · 11:54", "Withdrawn · 12:10", or "Expired" (no time).
+ * already reads expired): "Asked for a secret" / "Asked for 2 secrets" for a form whose every field is a secret
+ * (`secretsAsked`), else "Asked for some details"; once resolved, "Answered · 11:53", "Provided · 11:53", "Declined · 11:54", "Withdrawn · 12:10", or "Expired" (no time).
  */
 export function formLine(form: FormInfo, now: Date): string {
   if (form.state === "open")
-    return form.fieldCount === 1 && form.secretFieldCount === 1
-      ? "Asked for a secret"
-      : "Asked for some details";
+    return `Asked for ${secretsAsked(form.fieldCount, form.secretFieldCount) ?? "some details"}`;
   const word = RESOLVED_WORD[form.state];
   if (form.state === "expired" || !form.resolvedAt) return word;
   return `${word} · ${formatClockTime(form.resolvedAt, now)}`;

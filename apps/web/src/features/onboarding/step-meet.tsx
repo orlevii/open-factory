@@ -294,6 +294,7 @@ export function StepMeetBody({
   const handleId = `${ids}-handle`;
   const nameNoteId = `${ids}-name-note`;
   const tickNoteId = `${ids}-tick-note`;
+  const riskId = `${ids}-risk`;
   return (
     <div className="grid gap-6">
       <div className="grid gap-4">
@@ -334,6 +335,8 @@ export function StepMeetBody({
                   type="button"
                   variant="ghost"
                   size="icon-sm"
+                  // 40px to touch (spec §7.5), the 28px button drawn.
+                  className="relative hit-40"
                   aria-label="Rename"
                   disabled={busy}
                   onClick={() => {
@@ -416,7 +419,10 @@ export function StepMeetBody({
               <LocalFullAccessBadge />
             </ReadOnlyLine>
             <div className="grid min-w-0 gap-2 border-l border-border pl-3">
-              <p className="text-[0.8125rem] leading-[1.125rem] [overflow-wrap:anywhere]">
+              <p
+                id={riskId}
+                className="text-[0.8125rem] leading-[1.125rem] [overflow-wrap:anywhere]"
+              >
                 {LOCAL_RISK}
               </p>
               <div className="flex min-h-7 items-start gap-2 pointer-coarse:min-h-10 pointer-coarse:items-center">
@@ -426,7 +432,8 @@ export function StepMeetBody({
                   checked={ticked}
                   disabled={busy}
                   aria-invalid={tickRefused && !ticked ? true : undefined}
-                  aria-describedby={tickRefused && !ticked ? tickNoteId : undefined}
+                  // What the box consents to is heard with it, and the refusal once shown.
+                  aria-describedby={tickRefused && !ticked ? `${riskId} ${tickNoteId}` : riskId}
                   onCheckedChange={(c) => {
                     setTicked(c === true);
                     setTickRefused(false);

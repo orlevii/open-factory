@@ -760,6 +760,10 @@ test.each([
   } else {
     await new Promise((r) => setTimeout(r, 100));
     expect(screen.queryByText(/Added by/)).not.toBeInTheDocument();
+    // No line, so nothing to point at: no dangling reference.
+    expect(screen.getByRole("radio", { name: /Use the factory's/ })).not.toHaveAttribute(
+      "aria-describedby",
+    );
   }
   // Never an email.
   expect(document.body.textContent).not.toContain("@example.com");
@@ -947,6 +951,8 @@ test.each([
   expect(await screen.findByRole("combobox", { name: "Effort" })).toHaveTextContent(effort);
 });
 
+const LOCAL_RISK_TEXT =
+  "Docker isn't available on this server, so your Chief of Staff will run directly on this machine with full access. It has no sandbox, and it can do anything you can in this factory. You can move it to Docker later, once Docker is installed.";
 test("with runtime local, Start with the box unticked shows 'Tick this to continue.' in the checkbox note, focuses the checkbox and creates nothing; Start stays enabled", async () => {
   api.on("GET /api/onboarding?", () => json(withOptions({ runtime: "local" })));
   renderApp(STEP_TWO, pending);
@@ -958,9 +964,11 @@ test("with runtime local, Start with the box unticked shows 'Tick this to contin
   ).toBeInTheDocument();
   expect(screen.getByRole("img", { name: "Warning" })).toBeInTheDocument();
   const box = screen.getByRole("checkbox");
+  // The risk paragraph is what the box consents to: heard with it from the start.
+  expect(box).toHaveAccessibleDescription(LOCAL_RISK_TEXT);
   await userEvent.setup().click(start);
   await waitFor(() => expect(box).toHaveFocus());
-  expect(box).toHaveAccessibleDescription("Tick this to continue.");
+  expect(box).toHaveAccessibleDescription(`${LOCAL_RISK_TEXT} Tick this to continue.`);
   expect(start).toBeEnabled();
   expect(creates()).toHaveLength(0);
 });
@@ -1194,7 +1202,7 @@ test("a 400 on acknowledgedRisk asks for the tick again: the checkbox focused an
   await user.click(box);
   await user.click(start);
   await waitFor(() => expect(box).toHaveFocus());
-  expect(box).toHaveAccessibleDescription("Tick this to continue.");
+  expect(box).toHaveAccessibleDescription(`${LOCAL_RISK_TEXT} Tick this to continue.`);
   expect(creates()).toHaveLength(1);
 });
 

@@ -48,21 +48,15 @@ export function preselect(
   return mine?.name ?? credentials[0]?.name;
 }
 
-/** "Added by <name>" (design §3.2): only when the adder is recorded; the person's name, never an email. */
-function AddedBy({ id, createdBy, me }: { id: string; createdBy: string | null; me: string }) {
-  const someoneElse = createdBy !== null && createdBy !== me;
+/** Who added the credential, for "Added by <name>" (design §3.2): the person's name, never an email; "you" for the
+ *  signed-in human; undefined when nobody is recorded or the adder isn't known (yet, or visible). */
+function useAddedBy(createdBy: string | null | undefined, me: string): string | undefined {
+  const someoneElse = createdBy != null && createdBy !== me;
   const { data } = useQuery({ ...principalsQueryOptions, enabled: someoneElse });
-  if (createdBy === null) return null;
-  const name = someoneElse
-    ? [...(data?.byRef.values() ?? [])].find((p) => p.kind === "human" && p.id === createdBy)?.name
-    : "you";
-  // Not known yet (or not visible): the line is left out rather than naming nobody.
-  if (!name) return null;
-  return (
-    <p id={id} className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
-      Added by {name}
-    </p>
-  );
+  if (createdBy == null) return undefined;
+  if (!someoneElse) return "you";
+  return [...(data?.byRef.values() ?? [])].find((p) => p.kind === "human" && p.id === createdBy)
+    ?.name;
 }
 
 /** Design §3.3 Connected: a check and the account, and Continue as the primary, focused. It never advances itself. */
@@ -119,6 +113,9 @@ export function StepConnectBody({
     picked !== undefined && usableOnes.some((c) => c.name === picked)
       ? picked
       : preselect(usableOnes, search.credential, me.id);
+  const current = usableOnes.find((c) => c.name === selected);
+  // "Added by" belongs to the factory radio: it describes the radio only when the line is drawn.
+  const addedBy = useAddedBy(current?.createdBy, me.id);
   const go = (credential: string) =>
     void navigate({
       to: "/onboarding",
@@ -145,7 +142,6 @@ export function StepConnectBody({
   );
   if (!choosing || !usableOnes.length || selected === undefined) return connect;
 
-  const current = usableOnes.find((c) => c.name === selected);
   const harnesses = new Set(usableOnes.map((c) => c.harness));
   const mixed = harnesses.size > 1;
   const factoryLabel = mixed
@@ -166,7 +162,7 @@ export function StepConnectBody({
               <RadioGroupItem
                 id={`${ids}-factory`}
                 value="factory"
-                aria-describedby={`${ids}-added-by`}
+                aria-describedby={addedBy ? `${ids}-added-by` : undefined}
               />
               {factoryLabel}
             </label>
@@ -196,8 +192,13 @@ export function StepConnectBody({
                   </SelectContent>
                 </Select>
               ) : null}
-              {current ? (
-                <AddedBy id={`${ids}-added-by`} createdBy={current.createdBy} me={me.id} />
+              {addedBy ? (
+                <p
+                  id={`${ids}-added-by`}
+                  className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
+                >
+                  Added by {addedBy}
+                </p>
               ) : null}
             </div>
           </div>

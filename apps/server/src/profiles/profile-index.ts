@@ -51,7 +51,6 @@ import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { stringify } from "yaml";
-import { chiefLocked } from "../agents/agent-service.ts";
 import type { AgentConfigStore } from "../agents/config-store.ts";
 import {
   harnessChangeIssue,
@@ -59,7 +58,7 @@ import {
   localRiskIssue,
   validateConfigWrite,
 } from "../agents/config-validate.ts";
-import { OrgRefusedError } from "../agents/errors.ts";
+import { chiefLocked, OrgRefusedError } from "../agents/errors.ts";
 import { type PolicyInputs, resolveProfileRuntime } from "../agents/policy-inputs.ts";
 import { proxyPasswordProblem } from "../browser/proxy-conf.ts";
 import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";

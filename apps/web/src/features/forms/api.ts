@@ -17,13 +17,12 @@ import type { NotOpen } from "./form-request-state";
 const path = (id: string) => `/api/form-requests/${encodeURIComponent(id)}`;
 export const formRequestKey = (id: string) => ["form-request", id] as const;
 
-export type FormRequestWithAgent = Awaited<ReturnType<typeof fetchFormRequest>>;
 const fetchFormRequest = (id: string, signal?: AbortSignal) =>
   apiFetch(path(id), { schema: formRequestResponseSchema, ...(signal ? { signal } : {}) }).then(
     (r) => r.request,
   );
 
-export const formRequestOptions = (id: string) =>
+const formRequestOptions = (id: string) =>
   queryOptions({
     queryKey: formRequestKey(id),
     queryFn: ({ signal }) => fetchFormRequest(id, signal),
@@ -34,7 +33,7 @@ export const useFormRequest = (id: string, enabled = true) =>
   useQuery({ ...formRequestOptions(id), enabled });
 
 /** The picker feed: names, keys, counts and env names only, never a value. Always fetched fresh for an open card. */
-export const pickerFeedOptions = (id: string) =>
+const pickerFeedOptions = (id: string) =>
   queryOptions({
     queryKey: [...formRequestKey(id), "secrets"] as const,
     queryFn: ({ signal }) =>

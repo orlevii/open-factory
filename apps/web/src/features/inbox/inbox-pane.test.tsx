@@ -371,21 +371,6 @@ describe("a form request", () => {
     api.on("GET /api/inbox?", () => json({ chats, items, nextCursor: null }));
     api.on("GET /api/form-requests/fr1", () => json({ request: current }));
     api.on("GET /api/form-requests/fr1/secrets", () => json({ secrets: [], fields: {} }));
-    api.on("GET /api/principals?", () =>
-      json({
-        principals: [
-          {
-            id: "id-dev",
-            ref: refFor("dev"),
-            kind: "agent",
-            handle: "dev",
-            name: "dev",
-            state: "live",
-            avatar: { avatarVersion: null, color: null },
-          },
-        ],
-      }),
-    );
   });
   const cardOpen = async () =>
     within(await screen.findByRole("region", { name: "Reading pane" })).findByRole("textbox", {

@@ -76,6 +76,17 @@ const BROADCAST: ReadonlySet<ActionVerb> = new Set([
 ]);
 
 /**
+ * The only verbs whose `org_action` frame may carry `detail` (a task's status, an assignee's or a schedule target's
+ * ref). Fail closed: every other verb, including one added later, and every frame of a broadcast kind, sends none;
+ * the stored row keeps its detail for every verb.
+ */
+export const FRAME_DETAIL_VERBS: ReadonlySet<ActionVerb> = new Set([
+  "task_assigned",
+  "task_status",
+  "schedule_created",
+]);
+
+/**
  * The shape of the argument a refused call's subject is read from. A refused argument may be anything the agent
  * typed (a URL with a token in it, a path), so a subject is never the raw text: it is what the argument resolves to
  * (an agent's ref, a secret's display name, a source's repo or folder name), an identifier that matches its pattern
@@ -262,7 +273,9 @@ export class OrgActions {
           by: ref,
           subject: action.subject,
           // A task's status or an assignee's or target's ref, so a toast can name it; a Review key is no name.
-          ...(action.detail && !action.effect ? { detail: action.detail } : {}),
+          ...(action.detail && FRAME_DETAIL_VERBS.has(action.verb)
+            ? { detail: action.detail }
+            : {}),
         }) as const;
       if (!chief) {
         if ("ref" in actor && BROADCAST.has(action.verb)) this.d.bus.publishAll(frame(actor.ref));

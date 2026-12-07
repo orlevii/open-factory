@@ -215,6 +215,55 @@ test("a plain agent's frames are today's: the four kinds to everyone, nothing el
   expect(orgActions(theirs)).toEqual([frame]);
 });
 
+test.each([
+  ["task_assigned", "task", "T-1", "dev"],
+  ["task_status", "task", "T-1", "in_progress"],
+  ["schedule_created", "schedule", "daily", "dev"],
+] as const)(
+  "%s carries its detail on the owner's frame",
+  async (verb, subjectKind, subject, detail) => {
+    const mine = await connect(owner.cookie);
+    await t.app.orgActions.emit(await agentActor(t.db, chiefId), {
+      verb,
+      subjectKind,
+      subject,
+      detail,
+    });
+    await settled(mine);
+    expect(orgActions(mine)).toEqual([
+      { type: "org_action", action: verb, subjectKind, by: chiefRef, subject, detail },
+    ]);
+  },
+);
+
+test.each([
+  ["browser_on", "browser", "browser", "browser"],
+  ["agent_created", "agent", "dev-x", "secret-detail"],
+  ["profile_created", "profile", "dev", "secret-detail"],
+  ["settings_changed", "settings", "factory", "secret-detail"],
+  ["unlisted_future_verb", "settings", "factory", "secret-detail"],
+] as const)(
+  "%s sends no detail on any frame, owner's or another human's",
+  async (verb, subjectKind, subject, detail) => {
+    const mine = await connect(owner.cookie);
+    const theirs = await connect(other.cookie);
+    // An unknown verb is cast: the types only allow today's verbs, a later one must not slip detail through.
+    await t.app.orgActions.emit(await agentActor(t.db, chiefId), {
+      verb: verb as never,
+      subjectKind: subjectKind as never,
+      subject,
+      detail,
+    });
+    await settled(mine, theirs);
+    for (const frames of [mine, theirs]) {
+      for (const f of orgActions(frames).filter((x) => x.action === verb))
+        expect(f).not.toHaveProperty("detail");
+    }
+    expect(JSON.stringify([mine, theirs])).not.toContain("secret-detail");
+    expect(orgActions(mine).some((f) => f.action === verb)).toBe(true);
+  },
+);
+
 test("GET /api/messages/:id of a chat_action row is the owner's only; anyone else gets 404", async () => {
   await t.app.orgActions.emit(await agentActor(t.db, chiefId), {
     verb: "kit_created",

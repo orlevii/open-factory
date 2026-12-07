@@ -91,7 +91,7 @@ test.each([
   press("g");
   press("c");
   await waitFor(() => expect(router.state.location.pathname).toBe(path));
-  expect(router.state.location.search).toMatchObject(search);
+  expect(router.state.location.search).toEqual(search);
   // `c` alone (New task) didn't fire on the way.
   expect(screen.queryByRole("dialog", { name: "New task" })).toBeNull();
 });

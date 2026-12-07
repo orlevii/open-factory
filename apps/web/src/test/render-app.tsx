@@ -32,6 +32,7 @@ export const alice: Session = {
     email: "alice@example.com",
     ref: refFor("alice"),
     onboarding: "done",
+    // No Chief of Staff yet: a human who skipped (or hasn't met) it.
     chiefOfStaff: null,
   },
 };

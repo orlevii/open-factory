@@ -237,7 +237,7 @@ export function InboxList({
               <Link
                 to="/onboarding"
                 search={{ step: 2 }}
-                className="underline underline-offset-4 hover:text-foreground"
+                className="underline decoration-current/40 underline-offset-4 transition-colors duration-150 hover:decoration-signal"
               >
                 {MEET_CHIEF}
               </Link>

@@ -146,6 +146,7 @@ test.each([
   ["provided", { state: "provided" as const, resolvedAt: today(11, 53) }, "Provided · 11:53"],
   ["declined", { state: "declined" as const, resolvedAt: today(11, 54) }, "Declined · 11:54"],
   ["expired", { state: "expired" as const, resolvedAt: today(11, 51) }, "Expired"],
+  ["withdrawn", { state: "withdrawn" as const, resolvedAt: today(12, 10) }, "Withdrawn · 12:10"],
 ])("the %s request row reads its state and time in place of the ask", async (_n, form, line) => {
   const r = await formRow(form);
   expect(within(r).getByText(line)).toBeInTheDocument();

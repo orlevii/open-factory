@@ -273,6 +273,31 @@ test("a create_task with an assignee stores task_created then task_assigned, and
   ]);
 });
 
+test("a Chief of Staff's create_task assigned to itself stores one task_created and one task_assigned", async () => {
+  let key = "";
+  const rows = await added(async () => {
+    const r = await call("chief", "create_task", {
+      title: "Mine",
+      assignee: "@or-chief-of-staff",
+    });
+    expect(r.err, r.text).toBe(false);
+    key = r.json.key;
+  });
+  expect(rows.map((r) => r.action)).toMatchObject([
+    { verb: "task_created", subject: key, failed: false },
+    { verb: "task_assigned", subject: key, detail: await t.refOf("or-chief-of-staff") },
+  ]);
+  expect(rows).toHaveLength(2);
+});
+
+test("a regular agent's create_task with an assignee stores nothing", async () => {
+  const rows = await added(async () => {
+    const r = await call("plain", "create_task", { title: "Theirs", assignee: "@plain-dev" });
+    expect(r.err, r.text).toBe(false);
+  });
+  expect(rows).toEqual([]);
+});
+
 test("a refused create_task with an assignee stores failed task_created then task_assigned", async () => {
   let text = "";
   const rows = await added(async () => {

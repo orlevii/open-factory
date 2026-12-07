@@ -488,18 +488,16 @@ describe("a form request", () => {
     );
   });
 
-  test("an answered request opens as its answered entry, with no field", async () => {
+  test.each([
+    ["answered", { answers: { branch: { value: "main" } } }, /Answered Release setup · 11:53/],
+    ["expired", {}, /Expired · Release setup wasn't answered in time/],
+    ["withdrawn", {}, /Withdrawn · .* no longer needs Release setup/],
+  ])("a deep link to an %s request opens as its entry, with no field", async (state, o, name) => {
     fakeMatchMedia.installWidth(1280);
-    current = request({
-      state: "answered",
-      answers: { branch: { value: "main" } },
-      resolvedAt: today(11, 53),
-    });
-    items = [formItem({ state: "answered", resolvedAt: today(11, 53) })];
+    current = request({ state, resolvedAt: today(11, 53), ...o });
+    items = [formItem({ state, resolvedAt: today(11, 53) })];
     renderApp("/inbox?item=f1", alice);
-    expect(
-      await screen.findByRole("group", { name: /Answered Release setup/ }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("group", { name })).toBeInTheDocument();
     expect(within(pane()).queryByRole("textbox")).toBeNull();
   });
 
@@ -542,10 +540,25 @@ describe("a form request", () => {
 
   test("a hidden Chief of Staff's request names its owner and offers no chat link", async () => {
     fakeMatchMedia.installWidth(1280);
+    // Unreachable today (a request goes to its requester's first human up, and a Chief's is its owner, who sees it),
+    // but if it happens the card names the requester the way the row does, never by handle.
     items = [formItem({}, { ref: refFor("dev"), private: { ownerLabel: "Or's Chief of Staff" } })];
+    api.on("GET /api/principals", () =>
+      json({
+        principals: [
+          { ref: refFor("dev"), kind: "agent", private: { ownerLabel: "Or's Chief of Staff" } },
+        ],
+      }),
+    );
     renderApp("/inbox?item=f1", alice);
     await cardOpen();
     expect(within(pane()).queryByRole("link", { name: /Open chat with/ })).toBeNull();
     expect(screen.getAllByText("Or's Chief of Staff").length).toBeGreaterThan(0);
+    await waitFor(() =>
+      expect(within(pane()).getByText(/Your answers go to/)).toHaveTextContent(
+        "Your answers go to Or's Chief of Staff",
+      ),
+    );
+    expect(pane()).not.toHaveTextContent("@dev");
   });
 });

@@ -384,31 +384,49 @@ describe("row 14: re-saving the links of a task that links C", () => {
     // A concurrent removal holds the task row and has deleted C's link, uncommitted: B's save still reads the link
     // before its row lock, then waits on that lock while the removal commits.
     let release!: () => void;
+    let abort!: (e: Error) => void;
     let ready!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const gate = new Promise<void>((res, rej) => {
+      release = res;
+      abort = rej;
+    });
     const isReady = new Promise<void>((r) => (ready = r));
     const removal = t.sql.begin(async (tx) => {
       const [row] = await tx`select id from tasks where number = ${number} for no key update`;
       await tx`delete from task_links where task_id = ${row?.id as string} and agent_id = ${ids.c as string}`;
       ready();
-      await gate;
+      await gate; // rejecting rolls the transaction back and frees the task row
     });
-    await isReady;
-    const save = as("other human", "PATCH", `/api/tasks/${key}`, {
-      links: [
-        { kind: "agent", target: `<@${refs.c}>` },
-        { kind: "url", target: "https://example.com/spec" },
-      ],
-    });
-    for (;;) {
-      const w =
-        await t.sql`select 1 from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()`;
-      if (w.length) break;
-      await new Promise((r) => setImmediate(r));
+    let kept: Awaited<ReturnType<typeof as>>;
+    try {
+      await isReady;
+      const save = as("other human", "PATCH", `/api/tasks/${key}`, {
+        links: [
+          { kind: "agent", target: `<@${refs.c}>` },
+          { kind: "url", target: "https://example.com/spec" },
+        ],
+      });
+      // Wait until the save is blocked on the task row lock (a Lock wait whose query reads tasks).
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        const w = await t.sql`
+          select 1 from pg_stat_activity
+          where wait_event_type = 'Lock' and datname = current_database()
+            and pid <> pg_backend_pid() and query ilike '%tasks%'`;
+        if (w.length) break;
+        if (Date.now() > deadline) {
+          throw new Error("the save never blocked on the task row lock within 5 s");
+        }
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      release();
+      await removal;
+      kept = await save;
+    } catch (e) {
+      abort(e instanceof Error ? e : new Error(String(e)));
+      await removal.catch(() => {});
+      throw e;
     }
-    release();
-    await removal;
-    const kept = await save;
     const none = await as("other human", "PATCH", `/api/tasks/${key}`, {
       links: [
         { kind: "agent", target: `<@${MISSING_REF}>` },

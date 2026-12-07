@@ -70,8 +70,13 @@ function InboxPage() {
   const item = useLoadedItem(chatRef === undefined ? itemId : undefined);
   const selectedChat = useSelectedChat(chatRef);
 
+  // A j/k sweep replace-selects; only a deliberate open (a click, Enter, Space, a deep link) lets the pane take focus.
+  const [swept, setSwept] = useState(false);
   const onSelect = useCallback(
-    (id: string, replace: boolean) => void navigate({ search: { item: id }, replace }),
+    (id: string, replace: boolean) => {
+      setSwept(replace);
+      void navigate({ search: { item: id }, replace });
+    },
     [navigate],
   );
 
@@ -103,7 +108,7 @@ function InboxPage() {
               <InboxList selectedId={itemId} selectedChat={selectedChat} onSelect={onSelect} />
             </div>
           </div>
-          <InboxPane selectedId={itemId} item={item} />
+          <InboxPane selectedId={itemId} item={item} autoFocus={!swept} />
         </div>
       </div>
     );

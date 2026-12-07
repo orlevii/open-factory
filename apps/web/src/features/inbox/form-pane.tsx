@@ -15,7 +15,16 @@ type Form = NonNullable<InboxItem["form"]>;
  * fine pointers. Under it, a ghost link to the requester's chat, except for a Chief of Staff the viewer can't see,
  * whose chat they can't open.
  */
-export function FormPane({ item, form }: { item: InboxItem; form: Form }) {
+export function FormPane({
+  item,
+  form,
+  autoFocus,
+}: {
+  item: InboxItem;
+  form: Form;
+  /** False while the pane was reached by a j/k sweep: the list row keeps focus. */
+  autoFocus: boolean;
+}) {
   const query = useFormRequest(form.id);
   // Settled elsewhere (the chat, another tab, the expiry sweep): the item's effective state moves first, so refetch
   // this one request, not every ["form-request"] key (the picker feed is staleTime 0 and would reset a choice).
@@ -30,7 +39,12 @@ export function FormPane({ item, form }: { item: InboxItem; form: Form }) {
     <div data-pane-body className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6">
       <div className="grid max-w-[52rem] gap-3">
         {query.data ? (
-          <FormRequest request={query.data} agentRef={query.data.agentRef} place="inbox" />
+          <FormRequest
+            request={query.data}
+            agentRef={query.data.agentRef}
+            place="inbox"
+            autoFocus={autoFocus}
+          />
         ) : query.isError ? (
           <ErrorLine text="Couldn't load this request." onRetry={() => void query.refetch()} />
         ) : (

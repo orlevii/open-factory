@@ -77,6 +77,7 @@ export function FormRequest({
   request,
   agentRef,
   place,
+  autoFocus = true,
   live,
 }: {
   /** The request as the chat entry or `GET /api/form-requests/:id` carries it. */
@@ -85,6 +86,8 @@ export function FormRequest({
   agentRef: string;
   /** In the chat nothing takes focus; the Inbox pane opened for it focuses the first field on fine pointers. */
   place: "chat" | "inbox";
+  /** In the Inbox: false while the pane was reached by a j/k sweep, so the list keeps focus; it focuses once true. */
+  autoFocus?: boolean;
   /** Arrived by a live frame: fades in once (never on load). */
   live?: boolean;
 }) {
@@ -116,6 +119,7 @@ export function FormRequest({
           request={view}
           agentRef={agentRef}
           place={place}
+          autoFocus={autoFocus}
           onResolved={onResolved}
           onNotOpen={onNotOpen}
         />
@@ -178,12 +182,14 @@ function OpenCard({
   request,
   agentRef,
   place,
+  autoFocus,
   onResolved,
   onNotOpen,
 }: {
   request: FormRequestView;
   agentRef: string;
   place: "chat" | "inbox";
+  autoFocus: boolean;
   onResolved(v: FormRequestView): void;
   onNotOpen(n: NotOpen): void;
 }) {
@@ -212,15 +218,16 @@ function OpenCard({
     if (s.attempt > 0) focusField(formRef.current);
   }, [s.attempt]);
   // Design §10.1: never in the chat (it must not steal the caret or raise a keyboard); the Inbox pane on fine pointers
-  // focuses the first field's own control (a secret's masked field or picker, never its mode switch).
+  // focuses the first field's own control (a secret's masked field or picker, never its mode switch), on mount or
+  // once a pane reached by j/k is opened deliberately (a click or Enter on its row).
   const autoFocused = useRef<HTMLElement | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: on mount only
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on mount, and when autoFocus turns on
   useEffect(() => {
-    if (place !== "inbox" || isCoarsePointer()) return;
+    if (place !== "inbox" || !autoFocus || isCoarsePointer()) return;
     const el = firstControl(formRef.current, uid);
     el?.focus({ preventScroll: true });
     autoFocused.current = el;
-  }, []);
+  }, [autoFocus]);
   // A late preselect swaps the focused masked field for the picker: focus moves to the picker, not out of the card.
   useLayoutEffect(() => {
     const was = autoFocused.current;

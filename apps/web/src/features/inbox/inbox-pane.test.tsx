@@ -409,6 +409,42 @@ describe("a form request", () => {
     );
   });
 
+  // Review I2: a j/k sweep never moves focus into a form; a deliberate open (click, Enter, deep link) does.
+  test("j onto a form row keeps focus on the list row; clicking the row then focuses the first field", async () => {
+    fakeMatchMedia.installWidth(1280);
+    api.on("GET /api/form-requests/fr0", () =>
+      json({ request: request({ id: "fr0", state: "declined", resolvedAt: today(11, 53) }) }),
+    );
+    items = [
+      {
+        ...formItem({ id: "fr0", state: "declined", resolvedAt: today(11, 53) }),
+        id: "f0",
+        messageId: "m-f0",
+        createdAt: today(11, 52),
+      },
+      formItem(),
+    ];
+    renderApp("/inbox?item=f0", alice);
+    const rowOf = async (id: string) =>
+      waitFor(() => {
+        const el = document.querySelector<HTMLElement>(`a[data-inbox-id="${id}"]`);
+        expect(el).not.toBeNull();
+        return el as HTMLElement;
+      });
+    (await rowOf("f0")).focus();
+    const user = userEvent.setup();
+    await user.keyboard("j");
+    const field = await cardOpen();
+    const target = await rowOf("f1");
+    expect(target).toHaveFocus();
+    // Past the rest that a sweep waits for, the field still hasn't taken focus.
+    await new Promise((r) => setTimeout(r, 400));
+    expect(field).not.toHaveFocus();
+    expect(target).toHaveFocus();
+    await user.click(target);
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
   test("below 1024px the row opens the card full-width at /inbox?item=, with Back", async () => {
     fakeMatchMedia.installWidth(375);
     renderApp("/inbox?item=f1", alice);

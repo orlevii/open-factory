@@ -438,13 +438,13 @@ function TaskContent({
 }
 
 /** The body by link kind; a new kind fails to compile here. */
-function PaneBody({ item }: { item: InboxItem }) {
+function PaneBody({ item, autoFocus }: { item: InboxItem; autoFocus: boolean }) {
   if (item.notice === "loop_held" && item.loopHold)
     return <LoopHoldPane item={item} hold={item.loopHold} />;
   if (item.notice === "handoff_requested" && item.handoff)
     return <HandoffPane item={item} handoff={item.handoff} />;
   if (item.notice === "form_requested" && item.form)
-    return <FormPane item={item} form={item.form} />;
+    return <FormPane item={item} form={item.form} autoFocus={autoFocus} />;
   const link = item.link;
   switch (link.kind) {
     case "session":
@@ -464,11 +464,13 @@ function PaneItem({
   id,
   loaded,
   rested,
+  autoFocus,
 }: {
   id: string;
   loaded: InboxItem | undefined;
   /** The body (and its fetches) waits until the selection has rested; the header doesn't. */
   rested: boolean;
+  autoFocus: boolean;
 }) {
   const { item, gone, failed } = usePaneItem(id, loaded);
   useDwellRead(item);
@@ -501,7 +503,7 @@ function PaneItem({
           <ExcerptSkeleton />
         </Body>
       ) : (
-        <PaneBody key={item.id} item={item} />
+        <PaneBody key={item.id} item={item} autoFocus={autoFocus} />
       )}
     </>
   );
@@ -611,10 +613,13 @@ function ChatPane({ agentRef, rested }: { agentRef: string; rested: boolean }) {
 export function InboxPane({
   selectedId,
   item,
+  autoFocus = true,
 }: {
   selectedId: string | undefined;
   /** The selected row from the loaded pages, when it is there. */
   item: InboxItem | undefined;
+  /** False when a j/k sweep selected it: its body never takes focus from the list (a form's first field). */
+  autoFocus?: boolean;
 }) {
   const rested = useRested(selectedId);
   const chat = chatRefOf(selectedId);
@@ -625,7 +630,13 @@ export function InboxPane({
       ) : chat ? (
         <ChatPane key={selectedId} agentRef={chat} rested={rested} />
       ) : (
-        <PaneItem key={selectedId} id={selectedId} loaded={item} rested={rested} />
+        <PaneItem
+          key={selectedId}
+          id={selectedId}
+          loaded={item}
+          rested={rested}
+          autoFocus={autoFocus}
+        />
       )}
     </section>
   );

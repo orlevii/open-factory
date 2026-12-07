@@ -401,6 +401,49 @@ test("Connected shows 'Connected as …' and Continue takes focus, with no auto-
   );
 });
 
+test("Continue after connecting an API key opens step 2 on that credential, not step 1 again", async () => {
+  // The list the step opened with is stale once the key is saved, and the server's new list never arrives: step 2
+  // has only what connecting told the page.
+  let saved = false;
+  api.on("GET /api/credentials", () =>
+    saved ? new Promise<Response>(() => {}) : json({ credentials: [] }),
+  );
+  api.on("GET /api/claude-sign-in", () => json({ available: false, attempt: null }));
+  api.on("POST /api/credentials", () => {
+    saved = true;
+    return json({ credential: { ...credential("alice-key"), createdBy: "u1" } }, 201);
+  });
+  const { router } = renderApp("/onboarding", pending);
+  const user = userEvent.setup();
+  await heading(CONNECT);
+  await user.type(await screen.findByLabelText("Token"), "sk-ant-oat01-SYNTHETIC");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  expect(await heading("Meet your Chief of Staff")).toBeInTheDocument();
+  await ready();
+  expect(api.calls.map((c) => c.url)).toContain("/api/onboarding?credential=alice-key");
+  await new Promise((r) => setTimeout(r, 150));
+  expect(router.state.location.search).toEqual({ step: 2, credential: "alice-key" });
+  expect(screen.queryByRole("heading", { level: 1, name: CONNECT })).not.toBeInTheDocument();
+});
+
+test("step 2 doesn't send the person back to step 1 while a stale credentials list refetches", async () => {
+  const { router } = renderApp("/onboarding", pending);
+  await heading(WHICH);
+  // The cache holds only "work"; the refetch step 2 starts has the new credential and is still in flight.
+  let answer: (r: Response) => void = () => {};
+  api.on("GET /api/credentials", () => new Promise<Response>((r) => (answer = r)));
+  await router.navigate({ to: "/onboarding", search: { step: 2, credential: "fresh" } });
+  await new Promise((r) => setTimeout(r, 100));
+  expect(router.state.location.search).toEqual({ step: 2, credential: "fresh" });
+  expect(screen.queryByRole("heading", { level: 1, name: WHICH })).not.toBeInTheDocument();
+  answer(json({ credentials: [credential("work"), credential("fresh")] }));
+  expect(await heading("Meet your Chief of Staff")).toBeInTheDocument();
+  await ready();
+  expect(api.calls.map((c) => c.url)).toContain("/api/onboarding?credential=fresh");
+  expect(router.state.location.search).toEqual({ step: 2, credential: "fresh" });
+});
+
 test("Cancel returns to the rows", async () => {
   api.on("GET /api/credentials", () => json({ credentials: [] }));
   api.on("GET /api/claude-sign-in", () => json({ available: true, attempt: liveClaude() }));

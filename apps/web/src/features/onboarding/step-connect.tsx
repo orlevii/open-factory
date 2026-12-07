@@ -15,6 +15,7 @@ import {
 import { OnboardingConnect } from "@/features/onboarding/onboarding-connect";
 import type { OnboardingSearch } from "@/features/onboarding/onboarding-page";
 import { principalsQueryOptions } from "@/features/principals/api";
+import { credentialsQueryOptions } from "@/features/settings/api";
 import { codexSignInQueryOptions } from "@/features/settings/codex-sign-in/api";
 import { LIVE_STATES } from "@/features/settings/codex-sign-in/use-codex-sign-in";
 import { isLiveCreate, signInQueryOptions } from "@/features/settings/sign-in/api";
@@ -130,7 +131,16 @@ export function StepConnectBody({
     <OnboardingConnect
       existing={credentials.map((c) => c.name)}
       handle={me.handle}
-      onConnected={(c) => setConnected(c.name)}
+      onConnected={(c) => {
+        // Every method lands here (key, Claude, ChatGPT). Step 2 reads the cached list: it must hold the new
+        // credential before Continue, or step 2 finds no such name and sends the person back here.
+        qc.setQueryData(credentialsQueryOptions.queryKey, (old) => [
+          ...(old ?? []).filter((x) => x.name !== c.name),
+          c,
+        ]);
+        void qc.invalidateQueries({ queryKey: credentialsQueryOptions.queryKey });
+        setConnected(c.name);
+      }}
     />
   );
   if (!choosing || !usableOnes.length || selected === undefined) return connect;

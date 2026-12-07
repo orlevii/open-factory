@@ -91,7 +91,8 @@ function StepMeet({ search }: { search: OnboardingSearch }) {
   });
   // While Start (or Skip) is under way, Back is disabled-shaped and goes nowhere (spec §7.5 Pending).
   const finishing = useIsMutating({ mutationKey: STEP_MEET_FINISHING }) > 0;
-  if (credentials.isSuccess && credential === undefined)
+  // Only a settled, fresh list sends the person back: a cached one may predate the credential step 1 just added.
+  if (credentials.isSuccess && !credentials.isFetching && credential === undefined)
     return <Navigate to="/onboarding" search={search.next ? { next: search.next } : {}} replace />;
   const back = (
     <Link

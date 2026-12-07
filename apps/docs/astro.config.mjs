@@ -55,9 +55,11 @@ export default defineConfig({
         {
           label: "Concepts",
           items: items("concepts", [
+            "chief-of-staff",
             "agents",
             "reporting-line",
             "sessions-and-messages",
+            "form-requests",
             "spawning",
             "profiles",
             "kits",

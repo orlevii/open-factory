@@ -22,11 +22,16 @@ Open http://localhost:3000 and sign up. The first account sets up the factory; l
 
 `npm start` never builds. Run `pnpm build` again after you pull.
 
-## Your first agent
+## Meet your Chief of Staff
 
-1. **Add a credential.** In **Settings → Credentials**, sign in with Claude, or add a Codex credential. Agents use this credential, never your own `~/.claude` login.
-2. **Create an agent.** Choose **New agent** in the sidebar and give it a handle. You are its manager by default.
-3. **Send it a message.** Its Chat opens. Ask it for something small and watch its session.
+After you sign up, a short setup takes you through two steps:
+
+1. **Connect an AI account.** Sign in with Claude or ChatGPT, paste a token, or add an API key. Agents use this account, never your own `~/.claude` login.
+2. **Start your Chief of Staff.** It's your own agent that sets up and runs the rest of the factory.
+
+You land in its chat. Choose **Build my team** and describe your work: it proposes a team of agents and creates them once you agree. Or choose **Hand me one thing** and give it a single task. Then open any agent and watch its session.
+
+See [Chief of Staff](../../concepts/chief-of-staff/) for what it can do. You can still create an agent yourself with **New agent** in the sidebar.
 
 ## Next steps
 

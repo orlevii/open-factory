@@ -52,6 +52,8 @@ const credential = (name: string, harness = "claude") => ({
   usedBy: [],
   archivedUsedBy: [],
   profilesUsing: 0,
+  createdBy: null,
+  createdAt: "2026-11-01T00:00:00.000Z",
   rateLimit: null,
 });
 

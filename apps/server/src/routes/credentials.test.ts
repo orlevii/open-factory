@@ -1,9 +1,12 @@
+import { schema } from "@open-factory/db";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { makeTestApp } from "../test/helpers.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
+let userId: string;
 const driver = new FakeDriver();
 const TOKEN = "sk-ant-oat01-ROUTE-SECRET";
 const REPLACED = "sk-ant-oat01-REPLACED-SECRET";
@@ -24,7 +27,9 @@ const watcher = setInterval(() => {
 
 beforeAll(async () => {
   t = await makeTestApp({ harnesses: { claude: { driver } } });
-  cookie = (await t.signUpUser({ handle: "or" })).cookie;
+  const or = await t.signUpUser({ handle: "or" });
+  cookie = or.cookie;
+  userId = or.user.id;
 });
 afterAll(async () => {
   clearInterval(watcher);
@@ -76,6 +81,63 @@ test("create, list, replace, verify, delete; the value never comes back", async 
 
   expect((await call("DELETE", "/api/credentials/work")).statusCode).toBe(204);
   expect((await call("GET", "/api/credentials")).json().credentials).toEqual([]);
+});
+
+test("a credential created by a user records created_by", async () => {
+  const created = await call("POST", "/api/credentials", {
+    name: "mine",
+    harness: "claude",
+    kind: "oauth_token",
+    value: TOKEN,
+  });
+  expect(created.statusCode).toBe(201);
+  const [row] = await t.db
+    .select({ createdBy: schema.credentials.createdBy })
+    .from(schema.credentials)
+    .where(eq(schema.credentials.name, "mine"));
+  expect(row?.createdBy).toBe(userId);
+  expect((await call("DELETE", "/api/credentials/mine")).statusCode).toBe(204);
+});
+
+test("the list names who added each credential, null for a row with no recorded adder, and never a value", async () => {
+  expect(
+    (
+      await call("POST", "/api/credentials", {
+        name: "added",
+        harness: "claude",
+        kind: "oauth_token",
+        value: TOKEN,
+      })
+    ).statusCode,
+  ).toBe(201);
+  expect(
+    (
+      await call("POST", "/api/credentials", {
+        name: "legacy",
+        harness: "claude",
+        kind: "oauth_token",
+        value: REPLACED,
+      })
+    ).statusCode,
+  ).toBe(201);
+  // A row from before created_by was recorded (or whose adder was deleted).
+  await t.db
+    .update(schema.credentials)
+    .set({ createdBy: null })
+    .where(eq(schema.credentials.name, "legacy"));
+  const list = await call("GET", "/api/credentials");
+  const byName = new Map(
+    (
+      list.json().credentials as { name: string; createdBy: string | null; createdAt: string }[]
+    ).map((c) => [c.name, c]),
+  );
+  expect(byName.get("added")?.createdBy).toBe(userId);
+  expect(byName.get("legacy")?.createdBy).toBeNull();
+  expect(Number.isNaN(Date.parse(byName.get("added")?.createdAt ?? ""))).toBe(false);
+  expect(list.body).not.toContain(TOKEN);
+  expect(list.body).not.toContain(REPLACED);
+  for (const name of ["added", "legacy"])
+    expect((await call("DELETE", `/api/credentials/${name}`)).statusCode).toBe(204);
 });
 
 test("validation, duplicate and rejected errors", async () => {

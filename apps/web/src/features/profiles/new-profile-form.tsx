@@ -26,7 +26,6 @@ import { deriveHandle } from "@/features/agents/derive-handle";
 import { HarnessPicker } from "@/features/harnesses/harness-picker";
 import { useHarnessOptions } from "@/features/harnesses/use-harness-options";
 import { FormFrame, type FormFrameKind } from "@/features/settings/forms/form-frame";
-import { setupQueryOptions } from "@/features/setup/api";
 import { refreshList, withItem, writeToList } from "@/features/sheets/add-to-list";
 import {
   clearDraft,
@@ -218,7 +217,6 @@ export function NewProfileForm({
         // The harness it was created with is the next create form's preselection.
         const created = sourceHarness ?? harnessId;
         if (created) remember(created);
-        void qc.invalidateQueries({ queryKey: setupQueryOptions.queryKey });
         // In the list before the parent's Profile takes it (§7), then refetched in the background.
         const listKey = profilesQueryOptions.queryKey;
         await writeToList<ProfileList>(qc, listKey, (old) => ({

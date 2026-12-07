@@ -23,7 +23,15 @@ afterEach(() => {
 });
 
 const me: Session = {
-  user: { id: "u-or", name: "Or Levi", handle: "or", email: "or@example.com", ref: "k3m5q7t9" },
+  user: {
+    id: "u-or",
+    name: "Or Levi",
+    handle: "or",
+    email: "or@example.com",
+    ref: "k3m5q7t9",
+    onboarding: "done",
+    chiefOfStaff: null,
+  },
 };
 
 const joined = new Date(2026, 10, 19, 9, 0).toISOString();

@@ -25,7 +25,6 @@ import { ChatgptSignIn } from "@/features/settings/codex-sign-in/chatgpt-sign-in
 import { isLiveCreate, signInQueryOptions } from "@/features/settings/sign-in/api";
 import { SignInPanel } from "@/features/settings/sign-in/sign-in-panel";
 import { useSignIn } from "@/features/settings/sign-in/use-sign-in";
-import { setupQueryOptions } from "@/features/setup/api";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import {
   type EmbedProps,
@@ -81,6 +80,10 @@ export function AddCredentialForm({
   embed,
   harness: fixed = CLAUDE,
   pick,
+  pasteOnly,
+  initialName,
+  submitLabel: pasteLabel,
+  autoFocus = true,
   onDone,
   onCancel,
 }: {
@@ -90,14 +93,22 @@ export function AddCredentialForm({
   embed?: EmbedProps;
   /** The harness the credential is for (default Claude Code): its kinds decide the Methods offered. */
   harness?: { id: HarnessId; credentialKinds: readonly CredentialKind[] };
-  /** Settings and the setup sheet: the Harness is chosen from the installed ones; without it `harness` is fixed. */
+  /** Settings and the Add credential sheet: the Harness is chosen from the installed ones; without it `harness` is fixed. */
   pick?: true;
+  /** Onboarding's "Use an API key or token": its own rows run the sign-ins, so only the paste Methods are offered. */
+  pasteOnly?: true;
+  /** A Name to start from (onboarding suggests one). */
+  initialName?: string;
+  /** The primary's label for a paste Method (onboarding: "Connect"). */
+  submitLabel?: string;
+  /** False when the form opens with its host's page rather than on a press: the page's own focus stays. */
+  autoFocus?: boolean;
   onDone(c: CredentialSummary): void;
   onCancel(): void;
 }) {
   const qc = useQueryClient();
   const lockId = useId();
-  const [name, setName] = useState(embed?.start.name ?? "");
+  const [name, setName] = useState(embed?.start.name ?? initialName ?? "");
   const [chatgptLive, setChatgptLive] = useState(false);
   const [chosen, setChosen] = useState<Method | undefined>(
     METHODS.find((m) => m.value === embed?.start.method)?.value,
@@ -139,9 +150,11 @@ export function AddCredentialForm({
   });
   const chatgptOffered = harness.id === "codex" && codexStatus?.available === true;
   const methods = METHODS.filter((m) =>
-    m.value === "chatgpt"
-      ? chatgptOffered
-      : harness.credentialKinds.includes(KIND_OF_METHOD[m.value]),
+    pasteOnly && !isPaste(m.value)
+      ? false
+      : m.value === "chatgpt"
+        ? chatgptOffered
+        : harness.credentialKinds.includes(KIND_OF_METHOD[m.value]),
   );
   // One kind reads "API key" where the harness has no other; the harness's note sits under its kind.
   const labelOf = (m: { value: Method; label: string }) =>
@@ -169,9 +182,7 @@ export function AddCredentialForm({
           : undefined,
     },
   });
-  // Both paths (paste and sign-in) add a credential: the first-run state changes for Settings, the sheet and New agent.
   const done = (c: CredentialSummary) => {
-    void qc.invalidateQueries({ queryKey: setupQueryOptions.queryKey });
     if (pick) remember(c.harness);
     onDone(c);
   };
@@ -232,7 +243,7 @@ export function AddCredentialForm({
 
   const chatgpt = method === "chatgpt";
   const submitLabel = !signingIn
-    ? "Verify and add"
+    ? (pasteLabel ?? "Verify and add")
     : s.phase === "ready"
       ? "Sign in and add"
       : s.line?.tone === "error"
@@ -260,10 +271,12 @@ export function AddCredentialForm({
       pending={pending || signInPending}
       outcome={o.outcome}
       // A restored attempt moves focus itself (to Open sign-in page), so the frame's mount focus stays off.
-      autoFocus={!restoring}
+      autoFocus={autoFocus && !restoring}
       hideSubmit={chatgpt}
       // The live panel has its own Cancel (it ends the attempt); a second one here would close the form under it.
       hideCancel={chatgpt && chatgptLive}
+      // Onboarding's column (the only paste-only host): its buttons stack on a phone, as Start and Skip do.
+      stacked={pasteOnly === true}
       embed={embed}
       ref={formRef}
     >

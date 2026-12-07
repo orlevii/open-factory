@@ -31,6 +31,8 @@ export const alice: Session = {
     handle: "alice",
     email: "alice@example.com",
     ref: refFor("alice"),
+    onboarding: "done",
+    chiefOfStaff: null,
   },
 };
 

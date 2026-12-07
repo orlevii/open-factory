@@ -854,7 +854,7 @@ const acctDir = (id: string) => path.join(home, "state", "credentials", "codex",
 
 test("a first ChatGPT sign-in writes the account file 0600 in a 0700 dir and adds a credential row", async () => {
   const r = await svc.fromChatgptSignIn({
-    userId: "or",
+    userId: "u-or",
     name: "chat-a",
     accountId: "acct-a",
     bytes: authBytes("one"),
@@ -877,7 +877,7 @@ test("signing in again with the same account rewrites the file in place and upda
     .where(eq(schema.credentials.name, "chat-a"));
   restarts.length = 0;
   const r = await svc.fromChatgptSignIn({
-    userId: "or",
+    userId: "u-or",
     accountId: "acct-a",
     bytes: authBytes("two-longer-value"),
   });
@@ -896,14 +896,14 @@ test("signing in again with the same account rewrites the file in place and upda
 
 test("a shorter rewrite leaves no tail of the old bytes", async () => {
   const file = path.join(acctDir("acct-a"), "auth.json");
-  await svc.fromChatgptSignIn({ userId: "or", accountId: "acct-a", bytes: authBytes("s") });
+  await svc.fromChatgptSignIn({ userId: "u-or", accountId: "acct-a", bytes: authBytes("s") });
   expect(readFileSync(file)).toEqual(authBytes("s"));
 });
 
 test("a new ChatGPT name colliding with an existing credential is refused and leaves no folder", async () => {
   await expect(
     svc.fromChatgptSignIn({
-      userId: "or",
+      userId: "u-or",
       name: "work",
       accountId: "acct-b",
       bytes: authBytes("b"),
@@ -914,7 +914,7 @@ test("a new ChatGPT name colliding with an existing credential is refused and le
 
 test("a ChatGPT sign-in with no name gets a free default", async () => {
   const r = await svc.fromChatgptSignIn({
-    userId: "or",
+    userId: "u-or",
     accountId: "acct-c",
     bytes: authBytes("c"),
   });
@@ -933,7 +933,7 @@ test("deleting an unused ChatGPT credential removes its account folder; one in u
 
 test("deleting a ChatGPT credential whose account folder can't be removed still succeeds and logs a fixed line", async () => {
   await svc.fromChatgptSignIn({
-    userId: "or",
+    userId: "u-or",
     name: "chat-stuck",
     accountId: "acct-stuck",
     bytes: authBytes("s"),
@@ -956,14 +956,14 @@ test("deleting a ChatGPT credential whose account folder can't be removed still 
 
 test("replacing with a different account is refused and re-keys nothing", async () => {
   await svc.fromChatgptSignIn({
-    userId: "or",
+    userId: "u-or",
     name: "chat-r",
     accountId: "acct-r",
     bytes: authBytes("r"),
   });
   await expect(
     svc.fromChatgptSignIn({
-      userId: "or",
+      userId: "u-or",
       replace: "chat-r",
       accountId: "acct-other",
       bytes: authBytes("o"),
@@ -980,7 +980,7 @@ test("replacing with a different account is refused and re-keys nothing", async 
 
 test("replacing with the same account updates that credential", async () => {
   const r = await svc.fromChatgptSignIn({
-    userId: "or",
+    userId: "u-or",
     replace: "chat-r",
     accountId: "acct-r",
     bytes: authBytes("r2"),
@@ -992,7 +992,7 @@ test("replacing a credential that is not a ChatGPT sign-in is refused", async ()
   await mkCred("plain-key");
   await expect(
     svc.fromChatgptSignIn({
-      userId: "or",
+      userId: "u-or",
       replace: "plain-key",
       accountId: "acct-p",
       bytes: authBytes("p"),
@@ -1003,8 +1003,8 @@ test("replacing a credential that is not a ChatGPT sign-in is refused", async ()
 
 test("two concurrent sign-ins of the same account make one row", async () => {
   const [x, y] = await Promise.all([
-    svc.fromChatgptSignIn({ userId: "or", accountId: "acct-race", bytes: authBytes("x") }),
-    svc.fromChatgptSignIn({ userId: "or", accountId: "acct-race", bytes: authBytes("y") }),
+    svc.fromChatgptSignIn({ userId: "u-or", accountId: "acct-race", bytes: authBytes("x") }),
+    svc.fromChatgptSignIn({ userId: "u-or", accountId: "acct-race", bytes: authBytes("y") }),
   ]);
   expect([x.outcome, y.outcome].sort()).toEqual(["added", "updated"]);
   const rows = await t.db

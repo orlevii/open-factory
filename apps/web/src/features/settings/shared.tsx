@@ -288,6 +288,7 @@ export function InlineForm({
   reveal = false,
   hideSubmit = false,
   hideCancel = false,
+  stacked = false,
   ref,
 }: {
   label: string;
@@ -309,6 +310,8 @@ export function InlineForm({
   hideSubmit?: boolean;
   /** No Cancel: the body has its own while it is live. */
   hideCancel?: boolean;
+  /** Onboarding's column: below `sm` the primary is full width with Cancel, a full-width ghost, under it. */
+  stacked?: boolean;
 }) {
   const form = useRef<HTMLFormElement | null>(null);
   const setForm = useCallback(
@@ -362,9 +365,19 @@ export function InlineForm({
         pending={pending ? pendingLabel : undefined}
         className="-mt-2"
       />
-      <div className="mt-1 flex items-center gap-2">
+      <div
+        className={cn(
+          "mt-1 flex items-center gap-2",
+          stacked && "flex-col items-stretch sm:flex-row sm:items-center",
+        )}
+      >
         {hideSubmit ? null : (
-          <Button type="submit" size="lg" aria-disabled={pending || undefined}>
+          <Button
+            type="submit"
+            size="lg"
+            aria-disabled={pending || undefined}
+            className={cn(stacked && "w-full sm:w-auto")}
+          >
             {pending && <Spinner />}
             {pending ? pendingLabel : submitLabel}
           </Button>
@@ -374,6 +387,7 @@ export function InlineForm({
             type="button"
             variant="ghost"
             size="lg"
+            className={cn(stacked && "w-full sm:w-auto")}
             data-skip-validate
             aria-disabled={pending || undefined}
             onClick={() => !pending && onCancel()}

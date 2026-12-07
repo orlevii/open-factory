@@ -71,17 +71,36 @@ export function ChatgptSignIn({
       onDone?.({ name: a.name ?? name ?? "", outcome: a.outcome ?? "added" });
     },
   });
-  const part = partOf(s.attempt);
-  const live = part === "waiting";
+  const live = partOf(s.attempt) === "waiting";
   useEffect(() => {
     onLive?.(live);
     return () => onLive?.(false);
   }, [live, onLive]);
+  return <ChatgptSignInBody s={s} name={name} betaNote={betaNote} />;
+}
+
+/**
+ * The panel's parts for a host that runs `useCodexSignIn` itself (onboarding starts the sign-in from its own row and
+ * owns the states around it): the same `.Before`, `.Waiting` and `.Done` as `ChatgptSignIn`.
+ */
+export function ChatgptSignInBody({
+  s,
+  name,
+  betaNote = true,
+  pendingLine = true,
+}: {
+  s: CodexSignIn;
+  name?: string | undefined;
+  betaNote?: boolean;
+  /** False where the host shows its own waiting status (onboarding): one announcement, not two. */
+  pendingLine?: boolean;
+}) {
+  const part = partOf(s.attempt);
   return (
     <Ctx value={s}>
       <div data-chatgpt-sign-in="" className="field-stack min-w-0">
         {part === "before" ? <ChatgptSignIn.Before betaNote={betaNote} /> : null}
-        {part === "waiting" ? <ChatgptSignIn.Waiting /> : null}
+        {part === "waiting" ? <ChatgptSignIn.Waiting pendingLine={pendingLine} /> : null}
         {part === "done" ? <ChatgptSignIn.Done name={name} /> : null}
       </div>
     </Ctx>
@@ -175,6 +194,8 @@ function CopyCode({ code }: { code: string }) {
         size="sm"
         inForm
         data-skip-validate
+        // Pulled back by its padding and border, so its icon lines up with the code above, as Cancel's label does.
+        className="-ml-[11px]"
         onClick={(e) => void copy.copy(code, e.detail === 0)}
       >
         <CopyIcon
@@ -189,7 +210,7 @@ function CopyCode({ code }: { code: string }) {
   );
 }
 
-function Waiting() {
+function Waiting({ pendingLine = true }: { pendingLine?: boolean }) {
   const s = useSignInCtx();
   return (
     <>
@@ -205,10 +226,12 @@ function Waiting() {
           </>
         ) : null}
       </div>
-      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner />
-        {CHATGPT_MSG.pending}
-      </p>
+      {pendingLine ? (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner />
+          {CHATGPT_MSG.pending}
+        </p>
+      ) : null}
       <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
         {CHATGPT_MSG.expiry}
       </p>

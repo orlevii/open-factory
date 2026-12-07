@@ -16,7 +16,6 @@ import { Button } from "@/components/ui/button";
 import { InstallStrip } from "@/features/install/install-strip";
 import { NotifyStrip } from "@/features/notifications/notify-strip";
 import { requestComposerFocus } from "@/features/session/session-commands";
-import { SetupBlock } from "@/features/setup/setup-steps";
 import { onRowKeyDown } from "@/lib/row-nav";
 import { runInstantOn } from "@/lib/run-instant";
 import { sessionQueryOptions } from "@/lib/session";
@@ -76,10 +75,7 @@ export function InboxList({
   selectedId,
   selectedChat,
   onSelect,
-  showSetup,
 }: {
-  /** Whether the first-run steps show: while no agent exists. */
-  showSetup: boolean;
   selectedId?: string;
   /** The selected chat when it has nothing unread (a reload, Back): a read row that keeps its place. */
   selectedChat?: ChatRow | undefined;
@@ -225,19 +221,13 @@ export function InboxList({
         }
       />
     ) : null;
-  // Below 1024 (no `onSelect`) the steps sit at the top of the list and replace the empty line.
-  const steps = showSetup && !onSelect ? <SetupBlock /> : null;
   if (rows.length === 0)
     return (
-      <>
-        {steps ?? (
-          <div className="grid gap-4">
-            <InstallStrip ruled />
-            <NotifyStrip ruled />
-            <EmptyState inRows text="Nothing in your inbox." />
-          </div>
-        )}
-      </>
+      <div className="grid gap-4">
+        <InstallStrip ruled />
+        <NotifyStrip ruled />
+        <EmptyState inRows text="Nothing in your inbox." />
+      </div>
     );
 
   const loadEarlier = () => {
@@ -249,7 +239,6 @@ export function InboxList({
   return (
     <div className="grid gap-4">
       <div className="grid gap-4">
-        {steps}
         <InstallStrip />
         <NotifyStrip />
         <ul

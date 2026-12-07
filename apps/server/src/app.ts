@@ -96,6 +96,7 @@ import { libraryRoutes } from "./routes/library.ts";
 import { loopHoldsRoutes } from "./routes/loop-holds.ts";
 import { meRoutes } from "./routes/me.ts";
 import { messagesRoutes } from "./routes/messages.ts";
+import { onboardingRoutes } from "./routes/onboarding.ts";
 import { principalsRoutes } from "./routes/principals.ts";
 import { profilesRoutes } from "./routes/profiles.ts";
 import { projectsRoutes } from "./routes/projects.ts";
@@ -103,7 +104,6 @@ import { pushRoutes } from "./routes/push.ts";
 import { schedulesRoutes } from "./routes/schedules.ts";
 import { secretsRoutes } from "./routes/secrets.ts";
 import { settingsRoutes } from "./routes/settings.ts";
-import { setupRoutes } from "./routes/setup.ts";
 import { statusRoutes } from "./routes/status.ts";
 import { tasksRoutes } from "./routes/tasks.ts";
 import { uploadsRoutes } from "./routes/uploads.ts";
@@ -885,6 +885,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(authRoutes, { db: deps.db });
   await app.register(meRoutes);
   await app.register(chiefOfStaffRoutes);
+  await app.register(onboardingRoutes);
   await app.register(principalsRoutes);
   await app.register(hostRoutes);
   await app.register(harnessRoutes, { harnesses });
@@ -910,7 +911,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(kitsRoutes);
   await app.register(inboxRoutes);
   await app.register(pushRoutes);
-  await app.register(setupRoutes, { db: deps.db });
   await app.register(loopHoldsRoutes, {
     resume: new LoopResume({ store, guard: loopGuard, router, inbox }),
   });

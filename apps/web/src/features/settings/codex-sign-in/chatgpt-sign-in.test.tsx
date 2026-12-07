@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
-import { ChatgptSignIn } from "./chatgpt-sign-in";
+import { ChatgptSignIn, ChatgptSignInBody } from "./chatgpt-sign-in";
+import { useCodexSignIn } from "./use-codex-sign-in";
 
 vi.mock("@/components/ui/toaster", () => ({ notify: vi.fn() }));
 
@@ -262,5 +263,57 @@ describe("ChatgptSignIn", () => {
     renderPanel({ beforeStart: () => false });
     start();
     expect(count(START)).toBe(0);
+  });
+});
+
+/** A host that runs the hook itself, as onboarding does. */
+function Host({ resume, pendingLine }: { resume: CodexAttemptView | null; pendingLine?: boolean }) {
+  const s = useCodexSignIn({ purpose: "create", name: "team-chatgpt", resume, onSettled() {} });
+  return (
+    <ChatgptSignInBody
+      s={s}
+      name="team-chatgpt"
+      {...(pendingLine !== undefined ? { pendingLine } : {})}
+    />
+  );
+}
+
+describe("useCodexSignIn resume, through ChatgptSignInBody", () => {
+  function renderHost(props: Parameters<typeof Host>[0]) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Host {...props} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("a live attempt of the same purpose opens on Waiting with its code and waits on it, starting nothing", async () => {
+    routes[WAIT] = hang;
+    renderHost({ resume: view() });
+    expect(screen.getByRole("link", { name: URL_ })).toBeInTheDocument();
+    expect(screen.getByText(SPACED)).toBeInTheDocument();
+    await waitFor(() => expect(count(WAIT)).toBe(1));
+    expect(calls.find((c) => `${c.method} ${c.url}` === WAIT)?.body).toEqual({ attemptId: "c1" });
+    expect(count(START)).toBe(0);
+  });
+
+  it.each([
+    ["another purpose", view({ purpose: "replace" })],
+    ["an attempt that already ended", later({ state: "expired" })],
+    ["no attempt", null],
+  ])("%s is not resumed: the panel opens before its start", async (_, resume) => {
+    renderHost({ resume });
+    expect(screen.getByRole("button", { name: "Start sign-in" })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(count(WAIT)).toBe(0);
+  });
+
+  it("pendingLine false leaves Waiting with no status of its own", () => {
+    routes[WAIT] = hang;
+    renderHost({ resume: view(), pendingLine: false });
+    expect(screen.getByRole("link", { name: URL_ })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByText("Waiting for you to approve in ChatGPT…")).toBeNull();
   });
 });

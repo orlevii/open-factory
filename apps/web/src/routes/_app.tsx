@@ -28,7 +28,6 @@ import { profilesQueryOptions } from "@/features/profiles/api";
 import { summaryFromAgentsList } from "@/features/session/api";
 import { invalidateCommands } from "@/features/session/commands";
 import { dropUploadsExcept } from "@/features/session/uploads";
-import { setupQueryOptions } from "@/features/setup/api";
 import { preloadAllSheets } from "@/features/sheets/sheet-bodies";
 import { SheetHost } from "@/features/sheets/sheet-host";
 import { GlobalShortcuts } from "@/features/shortcuts/global-shortcuts";
@@ -43,13 +42,17 @@ import { connectWs, type WsConnection, type WsStatus } from "@/lib/ws";
 import { WsContext, type WsHub } from "@/lib/ws-context";
 
 export const Route = createFileRoute("/_app")({
-  beforeLoad: async ({ context }) => {
+  beforeLoad: async ({ context, location }) => {
     // A cached session is returned as is (a later failed check keeps it); only an empty cache fetches.
     const session = await context.queryClient.ensureQueryData({
       ...sessionQueryOptions,
       retry: SESSION_GUARD_RETRIES,
     });
     if (!session) throw redirect({ to: "/sign-in" });
+    // The onboarding gate (spec §7.2) reads the same session, so it costs no request per navigation. /onboarding sits
+    // outside this layout, so the redirect can't loop.
+    if (session.user.onboarding === "pending")
+      throw redirect({ to: "/onboarding", search: { next: location.href }, replace: true });
     return { session };
   },
   component: AppLayout,
@@ -195,9 +198,6 @@ function AppLayout() {
           requestPrincipal(qc, m.by);
           if (m.subjectKind === "agent") requestPrincipal(qc, m.subject);
           orgToasts.onOrgAction(m);
-          // An org action means an agent exists: only a cache still saying otherwise needs the refetch.
-          if (qc.getQueryData(setupQueryOptions.queryKey)?.hasAgent === false)
-            void qc.invalidateQueries({ queryKey: setupQueryOptions.queryKey });
           if (m.action === "profile_created")
             void qc.invalidateQueries(
               { queryKey: profilesQueryOptions.queryKey, exact: true },

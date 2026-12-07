@@ -208,7 +208,7 @@ const MARKED: ReadonlySet<AgentStatus> = new Set([
 ]);
 
 /** Badge geometry per avatar size (spec §5.1): the badge's box (its longest side) and the shape's sizes. */
-function badgeFor(status: AgentStatus, avatar: 16 | 20 | 24) {
+function badgeFor(status: AgentStatus, avatar: 16 | 20 | 24 | 48) {
   // Waiting, queued and paused are always 6px: their shape is too fine to read at 4px (paused is 2x6 bars).
   const dot =
     status === "waiting" || status === "queued" || status === "paused" || avatar !== 16 ? 6 : 4;
@@ -232,7 +232,7 @@ export const AgentAvatar = memo(function AgentAvatar({
   avatarVersion?: string | null;
   /** The chosen identity colour 1..12, null for Auto (seeded from the agentRef). Required so no call site forgets it. */
   color: number | null;
-  size: 16 | 20 | 24;
+  size: 16 | 20 | 24 | 48;
   status?: AgentStatus;
 }) {
   const src = avatarVersion

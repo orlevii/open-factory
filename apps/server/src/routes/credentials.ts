@@ -22,9 +22,13 @@ export const credentialsRoutes: FastifyPluginAsyncZod = async (app) => {
     "/api/credentials",
     { schema: { body: createCredentialBodySchema, response: { 201: credentialResponseSchema } } },
     async (req, reply) => {
-      const credential = await app.credentials.create({ ...req.body, expiresAt: null }, req.viewer);
+      const { id } = signedInUser(req);
+      const credential = await app.credentials.create(
+        { ...req.body, expiresAt: null, createdBy: id },
+        req.viewer,
+      );
       // I3 §5.4: a successful paste or API-key add ends the caller's sign-in attempt.
-      app.signIn.endFor(signedInUser(req).id);
+      app.signIn.endFor(id);
       return reply.code(201).send({ credential });
     },
   );

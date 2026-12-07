@@ -11,7 +11,6 @@ import { useHarnessOptions } from "@/features/harnesses/use-harness-options";
 import { profilesQueryOptions } from "@/features/profiles/api";
 import { requestComposerFocus } from "@/features/session/session-commands";
 import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
-import { setupQueryOptions } from "@/features/setup/api";
 import {
   clearDraft,
   clearDraftIf,
@@ -130,10 +129,6 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
       throw err;
     }
     if (draftGeneration() !== generation) return;
-    // An agent exists now: the first-run answer can't change back, so a cached one is flipped without a request.
-    // An in-flight refetch must not land after this and put the stale `false` back.
-    void qc.cancelQueries({ queryKey: setupQueryOptions.queryKey });
-    qc.setQueryData(setupQueryOptions.queryKey, (d) => d && { ...d, hasAgent: true });
     const open = () => {
       void router.navigate({ to: "/agents/$ref/chat", params: { ref: agent.ref } });
       requestComposerFocus(agent.ref);

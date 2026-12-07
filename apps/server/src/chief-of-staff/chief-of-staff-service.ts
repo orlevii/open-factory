@@ -2,11 +2,14 @@ import { createHash } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import {
   type AgentSummary,
+  CHIEF_OF_STAFF_DEFAULT_NAME,
   type CreateChiefOfStaffBody,
   HARNESSES,
   type HarnessId,
+  type Onboarding,
+  refOf,
 } from "@open-factory/shared";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import { type AgentService, chiefExists } from "../agents/agent-service.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
@@ -64,11 +67,13 @@ export async function chiefHandle(
 const DOCKER_AND_LOCAL_OFF =
   "Docker isn't available on this server and local runtimes are turned off.";
 
+const CREDENTIAL_REJECTED = "That AI account was rejected. Choose another account.";
+
 export type ChiefOfStaffDeps = {
   agents: Pick<AgentService, "create">;
   db: Db;
   lock: KeyedMutex;
-  harnesses: Pick<HarnessRegistry, "installed">;
+  harnesses: Pick<HarnessRegistry, "installed" | "get">;
   /** Whether the Docker daemon answers right now. */
   dockerAvailable(): Promise<boolean>;
   /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live. */
@@ -93,20 +98,25 @@ export class ChiefOfStaffService {
         .from(schema.agents)
         .where(eq(schema.agents.id, id));
       if (held) throw chiefExists();
+      // A rejected credential can't run anyone: refuse it before anything is written (spec §7.5).
+      const [cred] = await this.d.db
+        .select({ rejectedAt: schema.credentials.rejectedAt })
+        .from(schema.credentials)
+        .where(eq(schema.credentials.name, body.credential));
+      if (cred?.rejectedAt) throw new ApiError(422, "credential_rejected", CREDENTIAL_REJECTED);
       const runtime = await this.runtime();
+      if (runtime === undefined)
+        throw new ApiError(409, "docker_unavailable", DOCKER_AND_LOCAL_OFF);
       if (runtime === "local" && body.acknowledgedRisk === undefined)
         throw new FieldError("acknowledgedRisk", "Tick this to continue.");
-      const handle = await chiefHandle(owner.handle, body.displayName, async (h) =>
-        // As the system: a handle is taken whoever holds it (vis §8).
-        (await principalsByHandles(this.d.db, [h], SYSTEM)).has(h),
-      );
+      const handle = await this.handleFor(owner.handle, body.displayName);
       return this.d.agents.create(
         {
           handle,
           displayName: body.displayName,
           reportsTo: owner.handle,
           credential: body.credential,
-          harness: body.harness ?? this.defaultHarness(),
+          harness: body.harness ?? (await this.credentialHarness(body.credential)),
           runtime,
           kits: [],
           ...(body.model !== undefined ? { model: body.model } : {}),
@@ -124,6 +134,57 @@ export class ChiefOfStaffService {
         },
       );
     });
+  }
+
+  /**
+   * `GET /api/onboarding` (spec §7.5) for the signed-in `owner`: the face kept (the ref of the derived id, before the
+   * agent exists), the handle `name` resolves to as create would resolve it, and what `credential` can run with. Only
+   * the credential's harness is read, never its value.
+   */
+  async preview(
+    owner: { id: string; handle: string },
+    q: { credential: string; name?: string | undefined },
+  ): Promise<Onboarding> {
+    const [cred] = await this.d.db
+      .select({ harness: schema.credentials.harness })
+      .from(schema.credentials)
+      .where(eq(schema.credentials.name, q.credential));
+    if (!cred) throw new ApiError(404, "credential_not_found", "No such credential.");
+    const name = q.name?.trim() || CHIEF_OF_STAFF_DEFAULT_NAME;
+    const installed = this.d.harnesses.installed(cred.harness);
+    const harnesses = installed ? [cred.harness] : [];
+    const adapter = this.d.harnesses.get(cred.harness);
+    // A harness that isn't installed offers nothing to pick.
+    const models = installed ? await adapter.models() : [];
+    const recommendedModel = (models.find((m) => m.default) ?? models[0])?.id ?? null;
+    return {
+      chief: { ref: refOf(chiefOfStaffId(owner.id)) },
+      defaultName: CHIEF_OF_STAFF_DEFAULT_NAME,
+      handle: await this.handleFor(owner.handle, name),
+      options: {
+        harnesses,
+        models,
+        recommendedModel,
+        efforts: installed ? [...adapter.efforts(recommendedModel ?? undefined)] : [],
+        // Never a refusal: only create refuses when no runtime is available.
+        runtime: (await this.runtime()) ?? "unavailable",
+      },
+    };
+  }
+
+  /** `POST /api/onboarding/skip`: `pending` becomes `skipped` for `userId` alone; a `done` human stays done. */
+  async skip(userId: string): Promise<void> {
+    await this.d.db
+      .update(schema.users)
+      .set({ onboarding: "skipped" })
+      .where(and(eq(schema.users.id, userId), ne(schema.users.onboarding, "done")));
+  }
+
+  private handleFor(ownerHandle: string, displayName: string): Promise<string> {
+    return chiefHandle(ownerHandle, displayName, async (h) =>
+      // As the system: a handle is taken whoever holds it (vis §8).
+      (await principalsByHandles(this.d.db, [h], SYSTEM)).has(h),
+    );
   }
 
   /**
@@ -145,15 +206,22 @@ export class ChiefOfStaffService {
       .orderBy(asc(schema.agents.createdAt), asc(schema.principals.handle));
   }
 
-  /** Docker when it answers, else Local when the factory allows it, else the refusal. */
-  private async runtime(): Promise<"docker" | "local"> {
+  /** Docker when it answers, else Local when the factory allows it, else none. */
+  private async runtime(): Promise<"docker" | "local" | undefined> {
     if (await this.d.dockerAvailable()) return "docker";
-    if (this.d.localRuntimeAllowed()) return "local";
-    throw new ApiError(409, "docker_unavailable", DOCKER_AND_LOCAL_OFF);
+    return this.d.localRuntimeAllowed() ? "local" : undefined;
   }
 
-  /** The harness when the body names none: the first installed one, in the registry's order. */
-  private defaultHarness(): HarnessId {
+  /**
+   * The harness when the body names none: the named credential's own. An unknown credential falls to the first installed
+   * harness, and create refuses the credential itself.
+   */
+  private async credentialHarness(credential: string): Promise<HarnessId> {
+    const [cred] = await this.d.db
+      .select({ harness: schema.credentials.harness })
+      .from(schema.credentials)
+      .where(eq(schema.credentials.name, credential));
+    if (cred) return cred.harness;
     const ids = Object.keys(HARNESSES) as HarnessId[];
     return ids.find((h) => this.d.harnesses.installed(h)) ?? "claude";
   }

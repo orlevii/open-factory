@@ -10,7 +10,6 @@ import { createQueryClient } from "@/lib/query-client";
 import { harnessesBody, harnessesBothBody } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi as mockRoutes } from "@/test/mock-api";
-import { SetupProbe } from "@/test/setup-probe";
 import { profilesQueryOptions } from "./api";
 import { NewProfileForm } from "./new-profile-form";
 
@@ -540,37 +539,6 @@ test.each(["Discard", "Change"])(
     expect(within(d).queryByText(FORM_MSG.enterDisplayName)).toBeNull();
   },
 );
-
-test("a profile created leaves the setup answer stale: a mounted reader refetches it", async () => {
-  let setupAnswer = { hasCredential: true, hasProfile: false, hasAgent: false };
-  mockApi({
-    "GET /api/profiles": list(),
-    "POST /api/profiles": created("priya-nair"),
-    "GET /api/setup": () => json(setupAnswer),
-  });
-  const onDone = vi.fn();
-  render(
-    <QueryClientProvider client={createQueryClient()}>
-      <SetupProbe />
-      <Sheet open onOpenChange={() => {}}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle>New profile</SheetTitle>
-          </SheetHeader>
-          <NewProfileForm frame="sheet" onDone={onDone} onCancel={vi.fn()} />
-        </SheetContent>
-      </Sheet>
-    </QueryClientProvider>,
-  );
-  const setup = await screen.findByLabelText("Setup");
-  await waitFor(() => expect(setup).toHaveTextContent('"hasProfile":false'));
-  setupAnswer = { ...setupAnswer, hasProfile: true };
-  const d = await dialog();
-  await userEvent.type(within(d).getByLabelText("Description"), "Designs things.");
-  await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair{Enter}");
-  await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(setup).toHaveTextContent('"hasProfile":true'));
-});
 
 test("with two harnesses installed New profile offers both as cards and sends the picked one", async () => {
   const api = mockApi({

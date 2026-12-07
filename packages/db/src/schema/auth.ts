@@ -23,7 +23,10 @@ export const users = pgTable(
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
     disabledBy: text("disabled_by").references((): AnyPgColumn => users.id),
     /** The first-run onboarding state: 'pending' until the human starts or skips it. */
-    onboarding: text("onboarding").notNull().default("pending"),
+    onboarding: text("onboarding")
+      .notNull()
+      .default("pending")
+      .$type<"pending" | "skipped" | "done">(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at")
       .notNull()

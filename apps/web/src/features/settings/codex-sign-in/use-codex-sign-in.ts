@@ -52,16 +52,31 @@ export function useCodexSignIn({
   name,
   beforeStart,
   onSettled,
+  resume,
 }: {
   purpose: "create" | "replace";
   name?: string;
   /** False refuses the start (the caller shows why, e.g. a Name check). */
   beforeStart?: () => boolean;
   onSettled(a: CodexAttemptView): void;
+  /** A live attempt the server already holds (from `GET /api/codex-sign-in`): the hook opens on it and waits on it,
+   *  so a refresh resumes rather than restarts. Read once, on mount. */
+  resume?: CodexAttemptView | null | undefined;
 }): CodexSignIn {
   const qc = useQueryClient();
-  const [attempt, setAttempt] = useState<CodexAttemptView | null>(null);
-  const [shown, setShown] = useState<Shown>({});
+  const [attempt, setAttempt] = useState<CodexAttemptView | null>(() =>
+    resume && resume.purpose === purpose && LIVE_STATES.has(resume.state) ? resume : null,
+  );
+  const [shown, setShown] = useState<Shown>(() =>
+    resume && resume.purpose === purpose && LIVE_STATES.has(resume.state)
+      ? {
+          ...(resume.verificationUrl !== undefined
+            ? { verificationUrl: resume.verificationUrl }
+            : {}),
+          ...(resume.userCode !== undefined ? { userCode: resume.userCode } : {}),
+        }
+      : {},
+  );
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string>();
   const settled = useRef(onSettled);

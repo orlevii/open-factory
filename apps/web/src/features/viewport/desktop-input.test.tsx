@@ -25,7 +25,15 @@ const task = (taskId: string, kind: string, description: string) => ({
 function setup(o: { tasks?: ReturnType<typeof task>[]; parts?: ReactNode } = {}) {
   const qc = new QueryClient();
   const session: Session = {
-    user: { id: "u1", name: me.name, handle: "or", email: "or@example.com", ref: me.ref },
+    user: {
+      id: "u1",
+      name: me.name,
+      handle: "or",
+      email: "or@example.com",
+      ref: me.ref,
+      onboarding: "done",
+      chiefOfStaff: null,
+    },
   };
   qc.setQueryData(sessionQueryOptions.queryKey, session);
   if (o.tasks)

@@ -20,6 +20,10 @@ export const meSchema = z.object({
   name: z.string(),
   handle: z.string(),
   ref: z.string(),
+  /** The first-run onboarding flag (spec §7.1): `pending` until the human starts or skips it. */
+  onboarding: z.enum(["pending", "skipped", "done"]),
+  /** The human's own Chief of Staff, or null before it is created. */
+  chiefOfStaff: z.object({ ref: z.string(), displayName: z.string() }).nullable(),
 });
 export type Me = z.infer<typeof meSchema>;
 

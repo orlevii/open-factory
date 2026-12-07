@@ -73,6 +73,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
   - **Its id is derived:** a uuidv5 of the owner's user id under a fixed namespace (CTO). There's one per human and it can't be archived, so the face is known before creation and stays the same across restarts, with no reservation store.
   - The handle is derived: `<owner-handle>-<slug(displayName)>`, with a numeric suffix when taken (U1, E1).
   - Runtime: Docker when available. Otherwise local if `allowLocalRuntime`, else 409 with the design §4.2 sentence.
+    - The onboarding preview (`GET /api/onboarding`, §7.5) reports runtime `"unavailable"` in that case instead of failing; only create keeps the 409 `docker_unavailable`, so §7.3's load-failure state stays for real failures only.
   - No profile is copied. Its config is built-in (§3.4).
   - Sets the owner's onboarding flag to `done` in the same transaction.
   - Writes the welcome (§3.5).
@@ -270,7 +271,7 @@ Messages get no row; they are speech.
 - **Sign-in and sign-up** (`sign-in.tsx:70`, `sign-up.tsx:141`) change from `/inbox` to `/`, so the gate decides.
 - **`/onboarding`** is a top-level route beside `sign-in.tsx`, outside the shell, with its own session guard. If the flag is `done`, it redirects to `next` or `/inbox`.
 - **Addresses:** `/onboarding` is step 1. `/onboarding?step=2[&credential=<name>]` is step 2.
-  - Step 2 without `credential` uses step 1's preselection (below). If no usable credential exists, it redirects to step 1.
+  - Step 2 without `credential` uses the first usable (not rejected) credential; a named one that is missing or rejected, or no usable credential at all, redirects to step 1.
   - The pinned slot, the Inbox line, the palette and `g c` (with no Chief of Staff) open `?step=2`.
   - Closing the tab after step 1 lands on step 1 again at the next visit (the gate). Its radio group then preselects the credential the user just added: the newest with `created_by` = them, else the first. So it's still one press to step 2.
 - **`next` is validated** as a same-origin path, or `/inbox` is used.
@@ -280,6 +281,7 @@ Messages get no row; they are speech.
   - It reuses `AuthCard`'s `min-h-svh` and `env(safe-area-inset-top/bottom)` padding, so the top line clears the status bar in the installed app.
   - Browser title "Set up · Open Factory".
 - **Header:** "Step N of 2" always shows (P1), then an Archivo 22/700 heading and one muted help line.
+  - Exception (CPO accepted): step 1's credentials-exist screen (§7.4) has no help line under its heading.
   - Step 2 always has "← Back"; step 1 has none.
 - **Focus and keys:** focus moves to the heading on arrival at each step, and Tab then follows reading order. Enter submits where there is one field.
 - **Buttons:** 32px on fine pointers, 40px on touch. The primary is graphite (steel in dark), never orange, and full-width on mobile.
@@ -302,7 +304,8 @@ Messages get no row; they are speech.
 
 **No credential exists:** the three methods (design §3.1).
 
-**Credentials exist:** the radio group (design §3.2).
+**Credentials exist:** the radio group (design §3.2), under the heading "Which AI account should it use?" with no help line (§7.3).
+- The radios are "Use the factory's <Claude|Codex> account" (the account named from the credential's harness) and "Add my own". The muted line "Shared with everyone in this factory" sits under the radios.
 - "Use the factory's <harness> account" is preselected. With several credentials, the first row is the existing credential Select. If they span harnesses it reads "Use a factory account" and each option names its harness.
 - "Added by <name>" shows when `created_by` is set. Every credential that exists today has it null, so the line is omitted for those. It needs a new `credentials.created_by` column (a user id, nullable), set by `POST /api/credentials` and by the sign-in flows.
 - "Add my own" reveals the three methods inside `OnboardingConnect`. A credential added there becomes the selected one.
@@ -314,29 +317,31 @@ Messages get no row; they are speech.
   - `chief: { ref }`: the ref of the derived id (§3.2), so the face shown is the face kept, across restarts too;
   - `defaultName: "Chief of Staff"`;
   - `handle`: the resolved handle for `name`, with the numeric suffix applied when taken;
-  - `options`: the harnesses this credential can run, the models with the recommended one, effort, and the runtime that will be used.
+  - `options`: the harnesses this credential can run (`[]` when its harness isn't installed, and then `models`, `recommendedModel` and `efforts` are empty/null too), the models with the recommended one, effort, and `runtime`: `"docker"` when Docker answers, else `"local"` when local runtimes are allowed, else `"unavailable"` (`chief-of-staff-service.ts` `preview`, `onboarding.ts` `onboardingSchema`). The preview never refuses for want of a runtime: `"unavailable"` is an HTTP 200, and only the create answers 409 `docker_unavailable`. `name` follows the create's display-name rule (trimmed, at most 80; over that is 400); blank means the default name.
 
   The web draws the face from `chief.ref` with the existing `botParts`.
+- **The create** is `POST /api/me/chief-of-staff` (not under `/api/onboarding`). Its `harness` defaults to the credential's harness; an explicit harness that doesn't match the credential's is a 400 `config_invalid` that says so ("work is a Claude Code credential; @or-chief-of-staff runs on Codex."). The runtime is never the body's: Docker when it answers, else Local.
 - **Name:** edited in place (design §4).
   - The display-name length rule applies, and an empty name reverts to the default.
   - While editing, the input has `aria-label="Name"`. The pencil is a 40px button labelled "Rename".
   - The handle line is the input's `aria-describedby`, not a live region. It is refetched when the name is committed (Enter or blur), never per keystroke, so the preview always equals the handle created (suffix included).
   - A name that slugs to nothing (e.g. "幕僚长", "🤖") gives `<owner-handle>-chief-of-staff`, never `<owner-handle>-`.
 - **Options:** drawn only when a control has more than one value.
-- **Runtime:** whenever it will be local, step 2 shows the read-only line "Runtime · Local · full access" with the warning badge, whether Local was picked or used because Docker is missing.
-  - Local, whether picked in Options or used automatically because Docker is missing, needs the Risk acknowledgement: a risk paragraph behind a left rule, plus one checkbox (CPO: no unsandboxed agent without consent).
+- **Runtime:** whenever it will be local, step 2 shows the read-only line "Runtime · Local · full access" with the warning badge (it is local only because Docker is missing).
+  - Options never offers the runtime: Local is used only because Docker is missing, and then needs the Risk acknowledgement: a risk paragraph behind a left rule, plus one checkbox (CPO: no unsandboxed agent without consent).
   - Start is refused until the box is ticked, but stays enabled (DESIGN.md: validated on submit only, and no disabled primary). Pressing Start with the box unticked puts "Tick this to continue." in the checkbox's note line, moves focus to the checkbox, and creates nothing.
+  - With runtime `"unavailable"` (neither Docker nor Local), step 2 doesn't offer Local or show the risk checkbox, and Start shows the design §4.2 sentence inline (the 409 `docker_unavailable` from create).
 - **Start:** `POST /api/me/chief-of-staff` (§3.2). It navigates to `/agents/<ref>/chat` as soon as that returns, without waiting for the runtime.
   - **Pending:** the spinner and "Starting…". Skip, Back and the name edit are disabled-shaped, and elapsed time shows after 10 s.
   - **409 `chief_of_staff_exists`** (created in another tab): navigate to the existing chat. It's not an error.
-  - **A rejected credential:** "That AI account was rejected. Go back to choose or add another." with Back to step 1 (CPO). Settings is behind the gate, so the design §4.2 sentence can't be used.
+  - **A rejected credential:** "That AI account was rejected." followed by the link "Choose another account", which goes back to step 1 and takes focus (CPO; wording per the A5 design review). Settings is behind the gate, so the design §4.2 sentence can't be used.
   - **Other errors:** inline per design §4.2. The name and Options survive.
 - **Skip for now:** `POST /api/onboarding/skip` sets `skipped`, then goes to `next` or `/inbox`. A skipped user may come back at `?step=2` at any time.
 
 ### 7.6 Removed
 - `GET /api/setup` (`routes/setup.ts`, `app.ts:852`).
 - `features/setup/*`.
-- Its consumers: `inbox.tsx:28,77`, `inbox-list.tsx:229`, `inbox-pane.tsx:576`, `narrow-item.tsx:60`, `_app.tsx:179`.
+- Its consumers: `inbox.tsx:28,77`, `inbox-list.tsx:229`, `inbox-pane.tsx:576`, `narrow-item.tsx:60`, `_app.tsx:179`, and the `["setup"]` cache writes in `add-credential-form.tsx`, `new-profile-form.tsx` and `new-agent-sheet.tsx`.
 - Its tests.
 
 ## 8. The Chief of Staff in the shell (A6)

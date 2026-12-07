@@ -67,7 +67,8 @@ function SignIn() {
         return;
       }
       await refreshSession(qc);
-      await navigate({ to: "/inbox" });
+      // The shell's gate decides: the Inbox, or onboarding first (spec §7.2).
+      await navigate({ to: "/" });
     } catch {
       o.fail(mapAuthError(undefined, "").message);
     } finally {

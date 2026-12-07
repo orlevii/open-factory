@@ -2,7 +2,15 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { sessionQueryOptions } from "./session";
 
-const me = { id: "u1", email: "or@x.io", name: "Or", handle: "or", ref: "abcd2345" };
+const me = {
+  id: "u1",
+  email: "or@x.io",
+  name: "Or",
+  handle: "or",
+  ref: "abcd2345",
+  onboarding: "done",
+  chiefOfStaff: null,
+};
 
 const fetchSession = () =>
   new QueryClient({ defaultOptions: { queries: { retry: false } } }).fetchQuery(

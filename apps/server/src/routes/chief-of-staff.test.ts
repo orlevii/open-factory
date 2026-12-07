@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
+import { createFakeCodex } from "@open-factory/harness/testing";
 import { refOf } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
@@ -136,6 +137,26 @@ describe("create", () => {
     expect((await start(app, cookie)).statusCode).toBe(201);
   });
 
+  test("a rejected credential is 422 credential_rejected: nothing created, onboarding stays pending", async () => {
+    const app = await setup();
+    const { cookie, user } = await app.signUpUser({ handle: "or" });
+    await app.db
+      .update(schema.credentials)
+      .set({ rejectedAt: new Date(), lastError: "invalid x-api-key" })
+      .where(eq(schema.credentials.name, "work"));
+    const res = await start(app, cookie);
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error).toMatchObject({
+      code: "credential_rejected",
+      message: "That AI account was rejected. Choose another account.",
+    });
+    expect(await chiefRows(app)).toHaveLength(0);
+    const principals = await app.db.select().from(schema.principals);
+    expect(principals.filter((p) => p.handle.startsWith("or-"))).toHaveLength(0);
+    const [u] = await app.db.select().from(schema.users).where(eq(schema.users.id, user.id));
+    expect(u?.onboarding).toBe("pending");
+  });
+
   test("a signed-out create is 401", async () => {
     const app = await setup();
     const res = await app.app.inject({
@@ -145,6 +166,57 @@ describe("create", () => {
     });
     expect(res.statusCode).toBe(401);
     expect(await chiefRows(app)).toHaveLength(0);
+  });
+});
+
+describe("a credential and harness that disagree", () => {
+  const nothingCreated = async (app: T, user: { id: string }) => {
+    expect(await chiefRows(app)).toHaveLength(0);
+    const [u] = await app.db.select().from(schema.users).where(eq(schema.users.id, user.id));
+    expect(u?.onboarding).toBe("pending");
+  };
+  const addCredential = async (app: T, name: string, harness: "claude" | "codex") => {
+    const id = randomUUID();
+    await app.db.insert(schema.credentials).values({
+      id,
+      name,
+      harness,
+      kind: harness === "codex" ? "api_key" : "oauth_token",
+      valueEnc: app.app.vault.seal("tok", `credentials:${id}`),
+    });
+  };
+
+  test("a Claude credential with harness codex (both installed) is 400 config_invalid with the plain sentence, nothing created", async () => {
+    const codex = createFakeCodex({ scenario: { onTurn: [] } });
+    try {
+      await mismatch(codex.bin);
+    } finally {
+      codex.cleanup();
+    }
+  });
+
+  const mismatch = async (codexBin: string) => {
+    t = await makeTestApp({ env: { FACTORY_CODEX_BIN: codexBin } });
+    await addCredential(t, "work", "claude");
+    const { cookie, user } = await t.signUpUser({ handle: "or" });
+    const res = await start(t, cookie, { harness: "codex" });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe("config_invalid");
+    expect(JSON.stringify(res.json().error)).toContain(
+      "work is a Claude Code credential; @or-chief-of-staff runs on Codex.",
+    );
+    await nothingCreated(t, user);
+  };
+
+  test("a Codex credential with no harness, Codex not installed, is the plain harness_not_installed refusal, nothing created", async () => {
+    const app = await setup();
+    await addCredential(app, "codex-work", "codex");
+    const { cookie, user } = await app.signUpUser({ handle: "or" });
+    const res = await start(app, cookie, { credential: "codex-work" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("harness_not_installed");
+    expect(res.json().error.message).toBe("Codex isn't installed on this server.");
+    await nothingCreated(app, user);
   });
 });
 
@@ -170,6 +242,47 @@ describe("the runtime", () => {
     const ok = await start(app, cookie, { acknowledgedRisk: "accepted" });
     expect(ok.statusCode).toBe(201);
     expect(ok.json().agent.runtime).toBe("local");
+  });
+
+  test("a Codex credential on Local needs Codex's own risk id: 'accepted' is refused with nothing created, 'codex-local' creates", async () => {
+    const codex = createFakeCodex({ scenario: { onTurn: [] } });
+    try {
+      const docker = new FakeDockerClient();
+      docker.down = new Error("Cannot connect to the Docker daemon");
+      t = await makeTestApp({
+        docker,
+        env: { FACTORY_ALLOW_LOCAL_RUNTIME: "true", FACTORY_CODEX_BIN: codex.bin },
+      });
+      const credId = randomUUID();
+      await t.db.insert(schema.credentials).values({
+        id: credId,
+        name: "work",
+        harness: "codex",
+        kind: "api_key",
+        valueEnc: t.app.vault.seal("tok", `credentials:${credId}`),
+      });
+      const { cookie } = await t.signUpUser({ handle: "or" });
+      const refused = await start(t, cookie, { acknowledgedRisk: "accepted" });
+      // The agents' own rule (localRiskIssue) refuses it: the Chief of Staff's non-empty check isn't enough here.
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json().error).toMatchObject({
+        code: "config_invalid",
+        issues: [
+          {
+            file: "agent.yaml",
+            path: "runtime",
+            message: "Running Codex locally needs your explicit acknowledgement.",
+          },
+        ],
+      });
+      expect(await chiefRows(t)).toHaveLength(0);
+      const ok = await start(t, cookie, { acknowledgedRisk: "codex-local" });
+      expect(ok.statusCode).toBe(201);
+      expect(ok.json().agent.runtime).toBe("local");
+      expect(ok.json().agent.harness).toBe("codex");
+    } finally {
+      codex.cleanup();
+    }
   });
 
   test("Docker up creates on Docker without any acknowledgement, even with Local allowed", async () => {

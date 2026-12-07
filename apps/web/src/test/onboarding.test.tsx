@@ -1102,3 +1102,65 @@ test("a 400 on acknowledgedRisk asks for the tick again: the checkbox focused an
   expect(box).toHaveAccessibleDescription("Tick this to continue.");
   expect(creates()).toHaveLength(1);
 });
+
+test("the checkbox's focus is asked for once: a later generic failure leaves focus on Start", async () => {
+  api.on("GET /api/onboarding?", () => json(withOptions({ runtime: "local" })));
+  api.on(`POST ${CREATE}`, () => json({ error: { code: "internal", message: "boom" } }, 500));
+  renderApp(STEP_TWO, pending);
+  const start = await ready();
+  const user = userEvent.setup();
+  const box = screen.getByRole("checkbox");
+  await user.click(start);
+  await waitFor(() => expect(box).toHaveFocus());
+  await user.click(box);
+  await user.click(start);
+  await screen.findByRole("alert");
+  await waitFor(() => expect(start).toHaveFocus());
+  expect(creates()).toHaveLength(1);
+});
+
+test("a failed Skip after the checkbox was asked for leaves focus on Skip", async () => {
+  api.on("GET /api/onboarding?", () => json(withOptions({ runtime: "local" })));
+  api.on("POST /api/onboarding/skip", () =>
+    json({ error: { code: "internal", message: "boom" } }, 500),
+  );
+  renderApp(STEP_TWO, pending);
+  const start = await ready();
+  const user = userEvent.setup();
+  const box = screen.getByRole("checkbox");
+  await user.click(start);
+  await waitFor(() => expect(box).toHaveFocus());
+  const skip = screen.getByRole("button", { name: "Skip for now" });
+  await user.click(skip);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't skip for now. Try again.");
+  await waitFor(() => expect(skip).toHaveFocus());
+});
+
+test("choosing 'Default' effort sends no effort field", async () => {
+  api.on("GET /api/onboarding?", () =>
+    json(
+      withOptions({
+        models: [{ id: "opus" }],
+        recommendedModel: "opus",
+        efforts: [...HARNESSES.claude.efforts],
+      }),
+    ),
+  );
+  api.on(`POST ${CREATE}`, never);
+  Element.prototype.scrollIntoView = vi.fn();
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.releasePointerCapture = vi.fn();
+  renderApp(STEP_TWO, pending);
+  const start = await ready();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Options" }));
+  await user.click(await screen.findByRole("combobox", { name: "Effort" }));
+  await user.click(
+    (await screen.findAllByRole("option")).find((o) => o.textContent !== "Default") as HTMLElement,
+  );
+  await user.click(await screen.findByRole("combobox", { name: "Effort" }));
+  await user.click(await screen.findByRole("option", { name: "Default" }));
+  await user.click(start);
+  await waitFor(() => expect(creates()).toHaveLength(1));
+  expect(creates()[0]?.body).not.toHaveProperty("effort");
+});

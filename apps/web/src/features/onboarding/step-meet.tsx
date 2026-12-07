@@ -136,7 +136,7 @@ export function StepMeetBody({
   const [ticked, setTicked] = useState(false);
   const [tickRefused, setTickRefused] = useState(false);
   // Bumped to ask for the checkbox's focus once it can take it (it is disabled while a create runs).
-  const [tickAsked, setTickAsked] = useState(0);
+  const [tickAsked, setTickAsked] = useState(false);
   const [failure, setFailure] = useState<Failure>();
   const [since, setSince] = useState("");
 
@@ -203,7 +203,7 @@ export function StepMeetBody({
         // The server's backstop: the tick is asked for again.
         setTicked(false);
         setTickRefused(true);
-        setTickAsked((n) => n + 1);
+        setTickAsked(true);
         return;
       }
       const f = failureOf(e);
@@ -233,7 +233,10 @@ export function StepMeetBody({
     else startRef.current?.focus();
   }, [failure, busy]);
   useEffect(() => {
-    if (!busy && tickAsked > 0) boxRef.current?.focus();
+    if (busy || !tickAsked) return;
+    // Consumed: later busy flips (a failed Start or Skip) must not pull focus back to the checkbox.
+    boxRef.current?.focus();
+    setTickAsked(false);
   }, [tickAsked, busy]);
 
   /** Commits the draft: the name it settled on, or undefined (the length note shown) when it can't be committed. */
@@ -264,7 +267,7 @@ export function StepMeetBody({
     }
     if (local && !ticked) {
       setTickRefused(true);
-      setTickAsked((n) => n + 1);
+      setTickAsked(true);
       return;
     }
     // The harness's own risk id (the shared registry's, as the server checks it) goes back as the acknowledgement.

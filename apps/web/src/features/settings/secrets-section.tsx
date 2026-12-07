@@ -165,20 +165,6 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
                       >
                         {s.key}
                       </span>
-                      {s.provided && (
-                        // Chief of Staff design §10.7: who provided it through a form, and the day.
-                        <span
-                          className={`${smallClass} min-w-0 text-muted-foreground [overflow-wrap:anywhere]`}
-                        >
-                          Provided by {s.provided.by} ·{" "}
-                          <time
-                            dateTime={s.provided.at}
-                            title={new Date(s.provided.at).toLocaleString()}
-                          >
-                            {formatDay(new Date(s.provided.at), new Date())}
-                          </time>
-                        </span>
-                      )}
                     </span>
                     <span className={`${smallClass} text-muted-foreground`}>
                       Updated <TimeAgo iso={s.updatedAt} />
@@ -186,6 +172,21 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
                     <span className={smallClass}>
                       <SecretUsersPeek secret={s} />
                     </span>
+                    {s.provided && (
+                      // Chief of Staff design §10.7: who provided it through a form, and the day. A line of its own
+                      // under the row's metadata, so the rest of the row lays out as it does without it.
+                      <span
+                        className={`${smallClass} -mt-0.5 min-w-0 basis-full text-muted-foreground [overflow-wrap:anywhere] md:order-last`}
+                      >
+                        Provided by {s.provided.by} ·{" "}
+                        <time
+                          dateTime={s.provided.at}
+                          title={new Date(s.provided.at).toLocaleString()}
+                        >
+                          {formatDay(new Date(s.provided.at), new Date())}
+                        </time>
+                      </span>
+                    )}
                   </RowLine>
                 </li>
               ))}

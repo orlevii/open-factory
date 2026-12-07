@@ -995,3 +995,21 @@ test.each([
     expect(within(section).getByRole("combobox", { name: "Model" })).toBeInTheDocument();
   },
 );
+
+test("a Chief of Staff's Identity: handle and manager are read-only lines under one note; the rest stays editable", async () => {
+  await openChief();
+  const section = screen.getByRole("region", { name: "Identity" });
+  expect(within(section).getAllByText("Built into the Chief of Staff.")).toHaveLength(1);
+  // Its handle is built in and it always reports to its owner (CoS spec §3.2): no Change, no picker.
+  expect(within(section).queryByRole("button", { name: "Change" })).toBeNull();
+  expect(within(section).queryByRole("combobox", { name: "Manager" })).toBeNull();
+  expect(within(section).getByText("@ana")).toBeInTheDocument();
+  expect(within(section).getByText("Manager")).toBeInTheDocument();
+  // Its name and description are its owner's to change.
+  expect(within(section).getByRole("textbox", { name: "Display name" })).not.toHaveAttribute(
+    "readonly",
+  );
+  expect(within(section).getByRole("textbox", { name: "Description" })).not.toHaveAttribute(
+    "readonly",
+  );
+});

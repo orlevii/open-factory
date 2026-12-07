@@ -19,7 +19,7 @@ export const SectionArrivalContext = createContext<{
 /**
  * One form section (spec §12.2): an h2, then its fields in an I4 `field-stack`. `totals` follow the title on the label
  * line (a capability section's "· 6 · 1 overridden"); `action` sits at the end of it. A section a Chief of Staff has
- * built in carries its one note under the heading.
+ * built in carries its one note under the heading; `builtIn` draws it for a section only partly built in (Identity).
  */
 export function Section({
   id: sectionId,
@@ -27,6 +27,7 @@ export function Section({
   title,
   totals,
   action,
+  builtIn: partlyBuiltIn,
   children,
 }: {
   /** The section's stable id: the in-page jump's target (`identity`, `run-settings`, …). */
@@ -35,10 +36,12 @@ export function Section({
   title: string;
   totals?: ReactNode;
   action?: ReactNode;
+  /** Some of the section's fields are built into a Chief of Staff: it carries the one note. */
+  builtIn?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
-  const builtIn = useBuiltIn();
+  const builtIn = useBuiltIn() || Boolean(partlyBuiltIn);
   const arrived = use(SectionArrivalContext);
   const mine = arrived && sectionId !== undefined && arrived.id === sectionId;
   return (

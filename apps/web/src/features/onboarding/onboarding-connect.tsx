@@ -288,7 +288,11 @@ export function OnboardingConnect({
   return (
     <div ref={rowsRef} className="grid gap-3">
       {failed ? <FailedLine>{failed}</FailedLine> : null}
-      <FormOutcome outcome={o.outcome} />
+      {/* No reserved line in Idle: the rows sit under the help line, as Waiting's and Connected's blocks do. A
+          refusal that leaves the attempt as it was (a sign-in that couldn't start) still shows here. */}
+      {o.outcome.error != null || o.outcome.success != null ? (
+        <FormOutcome outcome={o.outcome} />
+      ) : null}
       <div className="grid gap-2">
         {claudeOffered ? (
           <MethodRow

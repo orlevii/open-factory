@@ -379,6 +379,19 @@ test("pressing Sign in with Claude disables the other rows", async () => {
   ).toHaveLength(1);
 });
 
+test("a Claude sign-in that can't reach the server says so above the rows, which stay", async () => {
+  api.on("GET /api/credentials", () => json({ credentials: [] }));
+  api.on("POST /api/claude-sign-in", () => {
+    throw new TypeError("Failed to fetch");
+  });
+  renderApp("/onboarding", pending);
+  await userEvent.setup().click(await methodRow(CLAUDE));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn't reach the server. Try again.",
+  );
+  expect(screen.getByRole("button", { name: CLAUDE })).toBeEnabled();
+});
+
 test("Connected shows 'Connected as …' and Continue takes focus, with no auto-advance", async () => {
   let credentials: CredentialSummary[] = [];
   api.on("GET /api/credentials", () => json({ credentials }));

@@ -238,6 +238,9 @@ export function useSignIn(o: {
   outcome: ReturnType<typeof useOutcome>;
   /** Read through a latest-ref; called once, by a mounted panel of the tab that submitted. */
   onDone(c: CredentialSummary): void;
+  /** False for a host that unmounts the panel when the attempt ends (onboarding swaps it for its rows) and places
+   *  focus itself: the hook then never asks for the primary, so no request waits to fire at a later element. */
+  focusPrimaryOnEnd?: boolean;
 }) {
   const qc = useQueryClient();
   const { data, refetch, isPending: loadingFirst } = useQuery(signInQueryOptions);
@@ -382,7 +385,7 @@ export function useSignIn(o: {
           : e.message;
     setShown({ line: { tone: "error", text } });
     if (mountedRef.current && attemptId !== undefined) patchAttempt(qc, attemptId, () => null);
-    focusReq.current = "primary";
+    if (o.focusPrimaryOnEnd !== false) focusReq.current = "primary";
   }
 
   async function start() {

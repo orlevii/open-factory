@@ -404,6 +404,117 @@ test("Cancel returns to the rows", async () => {
   );
 });
 
+// Focus never drops to <body> when the block holding it is replaced (DESIGN.md: focus follows the change).
+const liveChatgpt = (o: Partial<CodexAttemptView> = {}): CodexAttemptView => ({
+  attemptId: "c1",
+  state: "awaiting_approval",
+  verificationUrl: "https://auth.openai.com/codex/device",
+  userCode: "ABCD-EFGH",
+  purpose: "create",
+  ...o,
+});
+/** No credential yet, both sign-ins offered: the rows are the step's body. */
+function bothRows() {
+  api.on("GET /api/credentials", () => json({ credentials: [] }));
+  api.on("GET /api/codex-sign-in", () => json({ available: true, attempt: null }));
+}
+const failClaudeCode: Handler = () =>
+  json({ error: { code: "sign_in_failed", message: "That sign-in didn't work." } }, 422);
+
+test.each([
+  [
+    "Claude Cancel",
+    async (user: ReturnType<typeof userEvent.setup>) => {
+      api.on("GET /api/claude-sign-in", () => json({ available: true, attempt: liveClaude() }));
+      api.on("DELETE /api/claude-sign-in/a1", () => new Response(null, { status: 204 }));
+      await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    },
+  ],
+  [
+    "a failed Claude code",
+    async (user: ReturnType<typeof userEvent.setup>) => {
+      api.on("GET /api/claude-sign-in", () => json({ available: true, attempt: liveClaude() }));
+      api.on("POST /api/claude-sign-in/code", failClaudeCode);
+      await user.type(await screen.findByRole("textbox", { name: "Code" }), "SYNTHETIC-code");
+      await user.click(screen.getByRole("button", { name: "Connect" }));
+      expect(await screen.findByText("That sign-in didn't work.")).toBeInTheDocument();
+    },
+  ],
+  [
+    "ChatGPT Cancel",
+    async (user: ReturnType<typeof userEvent.setup>) => {
+      api.on("POST /api/codex-sign-in", () => json({ attempt: liveChatgpt() }));
+      api.on("POST /api/codex-sign-in/wait", never);
+      api.on("DELETE /api/codex-sign-in/c1", () => new Response(null, { status: 204 }));
+      await user.click(await methodRow(CHATGPT));
+      await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    },
+  ],
+  [
+    "a failed ChatGPT sign-in",
+    async (user: ReturnType<typeof userEvent.setup>) => {
+      api.on("POST /api/codex-sign-in", () => json({ attempt: liveChatgpt() }));
+      let answered = false;
+      api.on("POST /api/codex-sign-in/wait", () => {
+        if (answered) return new Promise<Response>(() => {});
+        answered = true;
+        return json({ attempt: { attemptId: "c1", state: "failed", purpose: "create" } });
+      });
+      await user.click(await methodRow(CHATGPT));
+      expect(await screen.findByText(/didn't produce a usable login/)).toBeInTheDocument();
+    },
+  ],
+])("after %s the rows return and the first one has focus", async (_, act) => {
+  bothRows();
+  renderApp("/onboarding", pending);
+  const user = userEvent.setup();
+  await act(user);
+  const first = await methodRow(CLAUDE);
+  await waitFor(() => expect(document.activeElement).toBe(first));
+});
+
+test("after a failed Claude code, no stale focus request fires when the next sign-in opens", async () => {
+  bothRows();
+  api.on("GET /api/claude-sign-in", () => json({ available: true, attempt: liveClaude() }));
+  api.on("POST /api/claude-sign-in/code", failClaudeCode);
+  renderApp("/onboarding", pending);
+  const user = userEvent.setup();
+  await user.type(await screen.findByRole("textbox", { name: "Code" }), "SYNTHETIC-code");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  const row = await methodRow(CLAUDE);
+  await waitFor(() => expect(document.activeElement).toBe(row));
+  let answer!: (r: Response) => void;
+  api.on("POST /api/claude-sign-in", () => new Promise<Response>((r) => (answer = r)));
+  await user.click(row);
+  // The person moves on while the start is in flight: the new Waiting must leave their focus alone.
+  const signOut = screen.getByRole("button", { name: "Sign out" });
+  signOut.focus();
+  answer(json({ attempt: liveClaude({ attemptId: "a2" }) }));
+  await screen.findByRole("link", { name: "Open sign-in page" });
+  await new Promise((r) => setTimeout(r, 100));
+  expect(document.activeElement).toBe(signOut);
+});
+
+test("ChatGPT Starting → Waiting moves focus from the pressed row to the ChatGPT link", async () => {
+  bothRows();
+  api.on("POST /api/codex-sign-in", () => json({ attempt: liveChatgpt() }));
+  api.on("POST /api/codex-sign-in/wait", never);
+  renderApp("/onboarding", pending);
+  await userEvent.setup().click(await methodRow(CHATGPT));
+  const link = await screen.findByRole("link", { name: "https://auth.openai.com/codex/device" });
+  await waitFor(() => expect(document.activeElement).toBe(link));
+});
+
+test("with a live ChatGPT attempt on arrival, the heading keeps focus", async () => {
+  api.on("GET /api/credentials", () => json({ credentials: [] }));
+  api.on("GET /api/codex-sign-in", () => json({ available: true, attempt: liveChatgpt() }));
+  api.on("POST /api/codex-sign-in/wait", never);
+  renderApp("/onboarding", pending);
+  const h = await heading("Connect your AI account");
+  await screen.findByText("Waiting for you to finish signing in");
+  await waitFor(() => expect(h).toHaveFocus());
+});
+
 test("with the API-key form open, Connect is the only primary", async () => {
   api.on("GET /api/credentials", () => json({ credentials: [] }));
   renderApp("/onboarding", pending);

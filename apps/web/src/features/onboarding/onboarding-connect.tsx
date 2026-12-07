@@ -2,7 +2,7 @@ import { type CredentialSummary, type HarnessId, nameSchema } from "@open-factor
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { CircleAlert } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Elapsed } from "@/components/elapsed";
 import { FormOutcome, useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
@@ -152,7 +152,14 @@ export function OnboardingConnect({
     fields: ["name", "code"],
     checks: {},
   });
-  const claude = useSignIn({ purpose: "create", fields, outcome: o, onDone: onConnected });
+  const claude = useSignIn({
+    purpose: "create",
+    fields,
+    outcome: o,
+    onDone: onConnected,
+    // The panel unmounts when the attempt ends: the rows come back and this host places focus (below).
+    focusPrimaryOnEnd: false,
+  });
   const claudeName = suggestName(handle, "claude", existing);
 
   const { data: codexStatus } = useQuery(codexSignInQueryOptions);
@@ -175,6 +182,27 @@ export function OnboardingConnect({
   const codexAttempt = codex.attempt;
   const codexWaiting = codexAttempt !== null && LIVE_STATES.has(codexAttempt.state);
   const since = useSince(claudeWaiting ? claude.attempt?.attemptId : codexAttempt?.attemptId);
+
+  // Each view replaces the block that held focus (the pressed row, Cancel, Connect): when focus has dropped to the
+  // page, the new view takes it. Claude's Waiting is left to useSignIn, which focuses Open sign-in page. A view that
+  // opens on arrival (a resumed attempt) never moves focus: the heading has it.
+  const view = claudeWaiting ? "claude" : codexWaiting ? "codex" : "idle";
+  const shownView = useRef(view);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const codexRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (shownView.current === view) return;
+    shownView.current = view;
+    const now = document.activeElement;
+    if (now !== null && now !== document.body && now.isConnected) return;
+    const target =
+      view === "idle"
+        ? rowsRef.current?.querySelector<HTMLElement>("button:not(:disabled)")
+        : view === "codex"
+          ? (codexRef.current?.querySelector<HTMLElement>("a[href]") ?? codexRef.current)
+          : null;
+    target?.focus();
+  }, [view]);
 
   if (claudeWaiting) {
     const busy = claude.phase !== "ready";
@@ -214,7 +242,11 @@ export function OnboardingConnect({
 
   if (codexWaiting)
     return (
-      <div className="grid gap-4">
+      <div
+        ref={codexRef}
+        tabIndex={-1}
+        className="grid gap-4 outline-none" // ui-contract:allow focus lands here only when the link is missing
+      >
         <WaitingLine since={since} spinner={false} />
         <ChatgptSignInBody s={codex} name={chatgptName} />
       </div>
@@ -240,7 +272,7 @@ export function OnboardingConnect({
             : undefined;
 
   return (
-    <div className="grid gap-3">
+    <div ref={rowsRef} className="grid gap-3">
       {failed ? <FailedLine>{failed}</FailedLine> : null}
       <FormOutcome outcome={o.outcome} />
       <div className="grid gap-2">

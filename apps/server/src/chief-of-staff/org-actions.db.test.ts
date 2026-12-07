@@ -10,6 +10,7 @@ import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { existingSubjects } from "../agents/chat-store.ts";
 import { makeFixtureRepo } from "../library/testing/fixture-repo.ts";
 import { callTool, mcpCall } from "../mcp/testing/mcp-client.ts";
+import { agentActor } from "../principals/agent-actor.ts";
 import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
 import { TOOL_ACTIONS } from "./org-actions.ts";
 
@@ -310,6 +311,19 @@ test("a refused create_task with an assignee stores failed task_created then tas
     { verb: "task_assigned", subject: "", detail: null, failed: true, reason: text },
   ]);
   expect(rows[0]?.createdAt.getTime()).toBeLessThan(rows[1]?.createdAt.getTime() as number);
+});
+
+// The tool's schema refuses an empty assignee before the call, so this drives the refusal path directly.
+test("a refused create_task with an empty assignee stores one failed task_created", async () => {
+  const rows = await added(async () => {
+    await t.app.orgActions.refused(
+      await agentActor(t.db, chiefId),
+      "create_task",
+      { title: "x", assignee: "" },
+      "Refused.",
+    );
+  });
+  expect(rows.map((r) => r.action)).toMatchObject([{ verb: "task_created", failed: true }]);
 });
 
 test("a Chief of Staff's schedule_message stores schedule_created with its target, and cancel_schedule schedule_cancelled", async () => {

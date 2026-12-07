@@ -153,12 +153,10 @@ export const TOOL_ACTIONS: Readonly<Record<string, ToolAction>> = {
   delete_secret: act("secret_deleted", "secret", "secretKey", "key"),
   delete_credential: act("credential_removed", "credential", "name", "name"),
   update_factory_settings: act("settings_changed", "settings", "factory"),
-  // A create with an assignee is two actions, created then assigned (TaskService.run's order).
+  // A create with an assignee is two actions, created then assigned (TaskService.run's order). An empty one names
+  // nobody, so it isn't an assignment.
   create_task: act(
-    (a) => [
-      "task_created",
-      ...(a.assignee !== undefined && a.assignee !== null ? (["task_assigned"] as const) : []),
-    ],
+    (a) => ["task_created", ...(a.assignee ? (["task_assigned"] as const) : [])],
     "task",
     "none",
   ),

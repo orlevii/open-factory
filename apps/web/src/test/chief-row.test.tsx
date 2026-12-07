@@ -84,6 +84,16 @@ test("its row's tooltip names the role, so the star means something to a sighted
   );
 });
 
+test("with the default name, the row's tooltip doesn't say 'Chief of Staff' twice", async () => {
+  api([ada, chief({ displayName: "Chief of Staff" })]);
+  renderApp("/inbox", withChief);
+  const first = within(await tree()).getAllByRole("treeitem")[0] as HTMLElement;
+  await userEvent.hover(
+    within(first).getByText("Chief of Staff", { selector: "span:not(.sr-only)" }),
+  );
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Chief of Staff · @alice-cos/);
+});
+
 test("no pinned slot: the tree row is the sidebar's only link to its chat", async () => {
   api([ada, chief()]);
   renderApp("/inbox", withChief);

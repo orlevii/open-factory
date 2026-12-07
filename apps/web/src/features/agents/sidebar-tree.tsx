@@ -242,7 +242,8 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
           <TruncTooltip
             text={[
               name,
-              agent.chiefOfStaff ? CHIEF_LABEL : null,
+              // The role, unless the name already says it (the default name is "Chief of Staff").
+              agent.chiefOfStaff && name !== CHIEF_LABEL ? CHIEF_LABEL : null,
               rowFacts(agent),
               managerName ? `reports to ${managerName}` : null,
             ]

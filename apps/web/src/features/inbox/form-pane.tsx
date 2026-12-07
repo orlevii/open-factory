@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { ErrorLine } from "@/components/error-line";
 import { Button } from "@/components/ui/button";
 import { useFormRequest } from "@/features/forms/api";
@@ -16,6 +17,13 @@ type Form = NonNullable<InboxItem["form"]>;
  */
 export function FormPane({ item, form }: { item: InboxItem; form: Form }) {
   const query = useFormRequest(form.id);
+  // Settled elsewhere (the chat, another tab, the expiry sweep): the item's effective state moves first, so refetch
+  // this one request, not every ["form-request"] key (the picker feed is staleTime 0 and would reset a choice).
+  const settledElsewhere = form.state !== "open" && query.data?.state === "open";
+  const { refetch } = query;
+  useEffect(() => {
+    if (settledElsewhere) void refetch();
+  }, [settledElsewhere, refetch]);
   const requester = requesterOf(item);
   const handle = typeof item.about === "string" ? item.about : undefined;
   return (

@@ -15,8 +15,12 @@ vi.mock("@/lib/timing", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/timing")>()),
   INBOX_DWELL_MS: 300,
 }));
+const ws = vi.hoisted(() => ({
+  onMessage: undefined as undefined | ((m: ServerMessage) => void),
+}));
 vi.mock("@/lib/ws", () => ({
-  connectWs: (o: { onOpen?: () => void }) => {
+  connectWs: (o: { onMessage?: (m: ServerMessage) => void; onOpen?: () => void }) => {
+    ws.onMessage = o.onMessage;
     setTimeout(() => o.onOpen?.(), 0);
     return { close() {}, status: () => "open", send: (_: ServerMessage) => true };
   },
@@ -461,6 +465,43 @@ describe("a form request", () => {
       await screen.findByRole("group", { name: /Answered Release setup/ }),
     ).toBeInTheDocument();
     expect(within(pane()).queryByRole("textbox")).toBeNull();
+  });
+
+  // Answered elsewhere (another tab, the chat): the item's effective state moves first; the pane follows it.
+  test("an open pane shows the answered entry once inbox_changed brings the item's new state", async () => {
+    fakeMatchMedia.installWidth(1280);
+    renderApp("/inbox?item=f1", alice);
+    await cardOpen();
+    current = request({
+      state: "answered",
+      answers: { branch: { value: "main" } },
+      resolvedAt: today(11, 53),
+    });
+    items = [formItem({ state: "answered", resolvedAt: today(11, 53) })];
+    act(() => ws.onMessage?.({ type: "inbox_changed" }));
+    expect(
+      await within(pane()).findByRole("group", { name: /Answered Release setup/ }),
+    ).toBeInTheDocument();
+    expect(within(pane()).queryByRole("textbox")).toBeNull();
+  });
+
+  test("an open pane stays open when inbox_changed leaves the item open", async () => {
+    fakeMatchMedia.installWidth(1280);
+    renderApp("/inbox?item=f1", alice);
+    const field = await cardOpen();
+    const user = userEvent.setup();
+    await user.type(field, "rel");
+    const fetches = () => api.calls.filter((c) => c.url === "/api/form-requests/fr1").length;
+    const before = fetches();
+    const lists = api.calls.filter((c) => c.url.startsWith("/api/inbox?")).length;
+    act(() => ws.onMessage?.({ type: "inbox_changed" }));
+    await waitFor(() =>
+      expect(api.calls.filter((c) => c.url.startsWith("/api/inbox?")).length).toBeGreaterThan(
+        lists,
+      ),
+    );
+    expect(fetches()).toBe(before);
+    expect(within(pane()).getByRole("textbox", { name: "Release branch" })).toHaveValue("rel");
   });
 
   test("a hidden Chief of Staff's request names its owner and offers no chat link", async () => {

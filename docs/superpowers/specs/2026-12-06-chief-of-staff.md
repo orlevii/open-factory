@@ -366,7 +366,7 @@ Messages get no row; they are speech.
   - **Where:** mentions, session timeline senders, task creator and assignee, Inbox rows, org toasts and push titles (visibility §7).
 - **Locked Config sections** (§3.4) follow DESIGN.md Forms: a row never says "can't change".
   - Locked rows render as read-only lines with no Change, e.g. "Runtime · Docker", "Browser · Off". The runtime line keeps the "Local · full access" warning badge when it applies, and shows Change only for the owner's Local→Docker move.
-  - One page-level note under the Config tabs, not one per section: "Most of a Chief of Staff's setup is built in. You can change its name, model, effort, credential and kits." While its runtime is Local, ", and move it to Docker" goes before the period (`apps/web/src/features/config/messages.ts:33`, rendered at `config-page.tsx:558`). Locked sections, Identity included, carry no note of their own. They are not disabled controls.
+  - One page-level note under the Config tabs, not one per section: "Most of a Chief of Staff's setup is built in. You can change its name, model, effort, credential and kits." While its runtime is Local, ", and move it to Docker" goes before the period (`apps/web/src/features/config/messages.ts:33`, rendered at `config-page.tsx:564`). Locked sections, Identity included, carry no note of their own. They are not disabled controls.
   - Agent details' Browser row reads "Off" and doesn't link to a Browser section.
 
 ## 9. Form requests (B1, B2)

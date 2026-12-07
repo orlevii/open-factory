@@ -319,6 +319,7 @@ export function StepMeetBody({
                   disabled={busy}
                   onChange={(e) => setDraft(e.target.value)}
                   onBlur={() => void commit()}
+                  // Archivo 20 on touch too: the unlayered coarse-pointer rule (16px inputs) beats a plain utility.
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
@@ -329,7 +330,7 @@ export function StepMeetBody({
                       setNameError(undefined);
                     }
                   }}
-                  className="min-w-0 flex-1 rounded-sm bg-transparent font-heading text-xl leading-7 font-[650] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-invalid:outline-destructive pointer-coarse:text-xl disabled:text-muted-foreground"
+                  className="min-w-0 flex-1 rounded-sm bg-transparent font-heading text-xl leading-7 font-[650] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-invalid:outline-destructive pointer-coarse:text-xl! disabled:text-muted-foreground"
                 />
                 <Button
                   type="button"

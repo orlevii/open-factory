@@ -1,5 +1,5 @@
 import type { AgentSummary } from "@open-factory/shared";
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Session } from "@/lib/session";
 import type { WsOptions } from "@/lib/ws";
@@ -55,15 +55,18 @@ test.each([
   },
 );
 
-test.each(["chat", "session", "config", "usage"])(
+test.each(["chat", "session", "browser", "config", "files", "usage"])(
   "the slot is the current page on its agent's %s, and the Agents row isn't",
   async (view) => {
     api([chief(), dev]);
-    renderApp(`/agents/${cos}/${view}`, withChief);
+    const { router } = renderApp(`/agents/${cos}/${view}`, withChief);
     expect(await screen.findByRole("link", { name: "Chief of Staff, idle" })).toHaveAttribute(
       "aria-current",
       "page",
     );
+    // On that page itself, not on one it redirected to.
+    await waitFor(() => expect(router.state.status).toBe("idle"));
+    expect(router.state.location.pathname).toBe(`/agents/${cos}/${view}`);
     expect(screen.getByRole("link", { name: "Agents" })).not.toHaveAttribute("aria-current");
   },
 );

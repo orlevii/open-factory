@@ -1013,3 +1013,31 @@ test("a Chief of Staff's Identity: handle and manager are read-only lines under 
     "readonly",
   );
 });
+
+test("a Chief of Staff's image and warm window are read-only rows; its model and effort stay controls", async () => {
+  await openChief(
+    "runtime: docker\nmodel: sonnet\nimage: ghcr.io/acme/own:1\nwarm_window_minutes: 30\n",
+  );
+  const section = screen.getByRole("region", { name: "Run settings" });
+  expect(staticValue("Image")).toHaveTextContent("ghcr.io/acme/own:1");
+  expect(staticValue("Warm window")).toHaveTextContent("30 minutes");
+  expect(within(section).queryByRole("textbox", { name: "Image" })).toBeNull();
+  expect(within(section).queryByRole("spinbutton", { name: /Warm window/ })).toBeNull();
+  expect(within(section).queryByRole("combobox", { name: /Warm window/ })).toBeNull();
+  expect(within(section).getByRole("combobox", { name: "Model" })).toBeInTheDocument();
+});
+
+test.each(["settings.json", "mcp.json", "AGENTS.md"])(
+  "a Chief of Staff's built-in %s raw tab is read-only",
+  async (name) => {
+    await openChief();
+    await userEvent.click(tab(name));
+    expect(await fileText(name)).toHaveAttribute("readonly");
+  },
+);
+
+test("a Chief of Staff's agent.yaml raw tab stays editable: it holds the keys its owner may change", async () => {
+  await openChief();
+  await userEvent.click(tab("agent.yaml"));
+  expect(await fileText("agent.yaml")).not.toHaveAttribute("readonly");
+});

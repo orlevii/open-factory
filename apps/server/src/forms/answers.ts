@@ -53,7 +53,7 @@ export function checkAnswers(
       else if (!("secret" in a)) refused.set(field.name, TAKES_SECRET);
       else if (a.secret.mode === "existing") answer = { mode: "existing", key: a.secret.key };
       else {
-        const value = a.secret.value.replace(/\s+$/u, "");
+        const value = a.secret.value.trimEnd();
         answer = value ? { mode: "new", value } : skip();
       }
       out.push({ field, receiver, answer });

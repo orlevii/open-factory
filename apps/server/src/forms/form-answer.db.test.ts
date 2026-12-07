@@ -3,7 +3,14 @@ import { parse } from "yaml";
 import { callTool } from "../mcp/testing/mcp-client.ts";
 import { secretValue } from "../secrets/secret-service.ts";
 import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
-import { NEEDS_ANSWER, NOT_AN_OPTION, TAKES_SECRET, UNKNOWN_FIELD } from "./answers.ts";
+import { ANSWER_VALUE_MAX } from "@open-factory/shared";
+import {
+  checkAnswers,
+  NEEDS_ANSWER,
+  NOT_AN_OPTION,
+  TAKES_SECRET,
+  UNKNOWN_FIELD,
+} from "./answers.ts";
 
 /**
  * Chief of Staff spec §9.6: answering a form, all or nothing. Or is lead's human; dev reports to lead; Bea is another
@@ -241,6 +248,18 @@ describe("delivery", () => {
     });
     expect(r.statusCode).toBe(200);
     expect(await secretValue(t.db, t.app.vault, "ssh-pem")).toBe(PEM_BODY);
+  });
+
+  test("a value of 10,000 characters, spaces then x, is checked in linear time and kept as typed", () => {
+    const value = `${" ".repeat(ANSWER_VALUE_MAX - 1)}x`;
+    const field = { name: "BIG_KEY", label: "Big", type: "secret" as const, required: true };
+    const started = performance.now();
+    for (let i = 0; i < 10; i++) {
+      const [c] = checkAnswers([field], { BIG_KEY: { secret: { mode: "new", value } } }, "x");
+      expect(c?.answer).toEqual({ mode: "new", value });
+    }
+    // A backtracking trailing-whitespace regex takes seconds here; the linear trim, a millisecond or two.
+    expect(performance.now() - started).toBeLessThan(250);
   });
 });
 

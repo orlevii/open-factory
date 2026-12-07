@@ -480,6 +480,8 @@ describe("SignInAttempts", () => {
         kind: "oauth_token",
         value: TOKEN,
         expiresAt: new Date(tokenAt + 365 * DAY),
+        // The human who signed in added it.
+        createdBy: "u1",
       },
     ]);
 

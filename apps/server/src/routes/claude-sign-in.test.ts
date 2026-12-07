@@ -89,6 +89,12 @@ describe.skipIf(!hasPython)("claude sign-in routes (fake CLI)", () => {
     expect(w.json().credential.name).toBe("work");
     const list = await call(h, cookie, "GET", "/api/credentials");
     expect(list.json().credentials.map((x: { name: string }) => x.name)).toEqual(["work"]);
+    // The human who signed in is recorded as the one who added it.
+    const [row] = await h.t.db
+      .select({ createdBy: schema.credentials.createdBy })
+      .from(schema.credentials)
+      .where(eq(schema.credentials.name, "work"));
+    expect(row?.createdBy).toBe(h.user.id);
   });
 
   it("never logs, returns or spawns a secret (AC5)", async () => {

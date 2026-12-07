@@ -421,6 +421,7 @@ export class SignInAttempts {
             kind: "oauth_token",
             value: token,
             expiresAt,
+            createdBy: a.userId,
           },
           viewer,
         )

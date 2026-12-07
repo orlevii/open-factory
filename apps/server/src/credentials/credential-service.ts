@@ -194,6 +194,8 @@ export class CredentialService {
       kind: CredentialKind;
       value: string;
       expiresAt: Date | null;
+      /** The human adding it (the REST route or a sign-in); onboarding preselects their newest. */
+      createdBy?: string;
     },
     viewer: Viewer,
   ): Promise<CredentialSummary> {
@@ -212,6 +214,8 @@ export class CredentialService {
       kind: CredentialKind;
       value: string;
       expiresAt: Date | null;
+      /** The human adding it (the REST route or a sign-in); onboarding preselects their newest. */
+      createdBy?: string;
     },
     viewer: Viewer,
   ): Promise<CredentialSummary> {
@@ -227,6 +231,7 @@ export class CredentialService {
           valueEnc: this.d.vault.seal(b.value, aad(id)),
           lastVerifiedAt: this.d.now(),
           expiresAt: b.expiresAt,
+          createdBy: b.createdBy ?? null,
         })
         .returning();
       if (!row) throw new Error("credential insert returned no row");
@@ -402,6 +407,7 @@ export class CredentialService {
             valueEnc: null,
             accountKey: b.accountId,
             lastVerifiedAt: this.d.now(),
+            createdBy: b.userId,
           })
           .returning();
         if (!row) throw new Error("credential insert returned no row");

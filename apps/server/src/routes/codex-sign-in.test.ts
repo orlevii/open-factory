@@ -3,6 +3,7 @@ import { rmSync } from "node:fs";
 import { schema } from "@open-factory/db";
 import { createFakeCodex } from "@open-factory/harness/testing";
 import { MSG } from "@open-factory/shared";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { makeTestApp, signUp } from "../test/helpers.ts";
@@ -18,6 +19,7 @@ let fakeDir: string;
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let account = "acct-1";
 let cookie: string;
+let userId: string;
 
 async function boot(scenario = "codex-login-ok") {
   const fake = createFakeCodex({ scenario });
@@ -27,7 +29,9 @@ async function boot(scenario = "codex-login-ok") {
     harnesses: { claude: { driver: new FakeDriver() } },
     codexReadAuth: async () => ({ ok: true, accountId: account, bytes: bytes(account) }),
   });
-  cookie = (await signUp(t.app)).cookie;
+  const me = await signUp(t.app);
+  cookie = me.cookie;
+  userId = me.user.id;
 }
 afterEach(async () => {
   await t?.app.codexSignIn.close();
@@ -125,6 +129,12 @@ describe("codex sign-in routes (fake Codex)", () => {
       harness: "codex",
       kind: "chatgpt",
     });
+    // The human who signed in is recorded as the one who added it.
+    const [row] = await t.db
+      .select({ createdBy: schema.credentials.createdBy })
+      .from(schema.credentials)
+      .where(eq(schema.credentials.name, "work"));
+    expect(row?.createdBy).toBe(userId);
   });
 
   it("another human can't see or cancel my attempt (404)", async () => {

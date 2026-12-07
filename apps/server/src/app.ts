@@ -96,6 +96,7 @@ import { libraryRoutes } from "./routes/library.ts";
 import { loopHoldsRoutes } from "./routes/loop-holds.ts";
 import { meRoutes } from "./routes/me.ts";
 import { messagesRoutes } from "./routes/messages.ts";
+import { onboardingRoutes } from "./routes/onboarding.ts";
 import { principalsRoutes } from "./routes/principals.ts";
 import { profilesRoutes } from "./routes/profiles.ts";
 import { projectsRoutes } from "./routes/projects.ts";
@@ -885,6 +886,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(authRoutes, { db: deps.db });
   await app.register(meRoutes);
   await app.register(chiefOfStaffRoutes);
+  await app.register(onboardingRoutes);
   await app.register(principalsRoutes);
   await app.register(hostRoutes);
   await app.register(harnessRoutes, { harnesses });

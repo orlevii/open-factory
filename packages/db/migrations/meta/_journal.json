@@ -414,6 +414,13 @@
       "when": 1796597676239,
       "tag": "0058_orange_frog_thor",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796604636817,
+      "tag": "0059_shiny_wonder_man",
+      "breakpoints": true
     }
   ]
 }

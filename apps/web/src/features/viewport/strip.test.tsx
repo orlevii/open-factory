@@ -48,7 +48,15 @@ const liveTasks = (tasks: LiveTask[]) =>
 function setup(parts: ReactNode, tasks?: LiveTask[]) {
   qc = new QueryClient();
   const session: Session = {
-    user: { id: "u1", name: me.name, handle: "or", email: "or@example.com", ref: me.ref },
+    user: {
+      id: "u1",
+      name: me.name,
+      handle: "or",
+      email: "or@example.com",
+      ref: me.ref,
+      onboarding: "done",
+      chiefOfStaff: null,
+    },
   };
   qc.setQueryData(sessionQueryOptions.queryKey, session);
   if (tasks) setLiveTasks(tasks);
@@ -1571,7 +1579,15 @@ const request = (o: object = {}) => ({
 function setupRequest(handoff: object | null, who: { ref: string; name: string } = agent) {
   qc = new QueryClient();
   const session: Session = {
-    user: { id: "u1", name: me.name, handle: "or", email: "or@example.com", ref: me.ref },
+    user: {
+      id: "u1",
+      name: me.name,
+      handle: "or",
+      email: "or@example.com",
+      ref: me.ref,
+      onboarding: "done",
+      chiefOfStaff: null,
+    },
   };
   qc.setQueryData(sessionQueryOptions.queryKey, session);
   setHandoff(handoff);

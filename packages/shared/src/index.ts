@@ -37,6 +37,7 @@ export * from "./models.ts";
 export * from "./names.ts";
 export * from "./notification-copy.ts";
 export * from "./notification-text.ts";
+export * from "./onboarding.ts";
 export * from "./org-tools.ts";
 export * from "./preview.ts";
 export * from "./principals.ts";

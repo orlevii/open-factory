@@ -2,11 +2,14 @@ import { createHash } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import {
   type AgentSummary,
+  CHIEF_OF_STAFF_DEFAULT_NAME,
   type CreateChiefOfStaffBody,
   HARNESSES,
   type HarnessId,
+  type Onboarding,
+  refOf,
 } from "@open-factory/shared";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import { type AgentService, chiefExists } from "../agents/agent-service.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
@@ -68,7 +71,7 @@ export type ChiefOfStaffDeps = {
   agents: Pick<AgentService, "create">;
   db: Db;
   lock: KeyedMutex;
-  harnesses: Pick<HarnessRegistry, "installed">;
+  harnesses: Pick<HarnessRegistry, "installed" | "get">;
   /** Whether the Docker daemon answers right now. */
   dockerAvailable(): Promise<boolean>;
   /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live. */
@@ -96,10 +99,7 @@ export class ChiefOfStaffService {
       const runtime = await this.runtime();
       if (runtime === "local" && body.acknowledgedRisk === undefined)
         throw new FieldError("acknowledgedRisk", "Tick this to continue.");
-      const handle = await chiefHandle(owner.handle, body.displayName, async (h) =>
-        // As the system: a handle is taken whoever holds it (vis §8).
-        (await principalsByHandles(this.d.db, [h], SYSTEM)).has(h),
-      );
+      const handle = await this.handleFor(owner.handle, body.displayName);
       return this.d.agents.create(
         {
           handle,
@@ -124,6 +124,54 @@ export class ChiefOfStaffService {
         },
       );
     });
+  }
+
+  /**
+   * `GET /api/onboarding` (spec §7.5) for the signed-in `owner`: the face kept (the ref of the derived id, before the
+   * agent exists), the handle `name` resolves to as create would resolve it, and what `credential` can run with. Only
+   * the credential's harness is read, never its value.
+   */
+  async preview(
+    owner: { id: string; handle: string },
+    q: { credential: string; name?: string | undefined },
+  ): Promise<Onboarding> {
+    const [cred] = await this.d.db
+      .select({ harness: schema.credentials.harness })
+      .from(schema.credentials)
+      .where(eq(schema.credentials.name, q.credential));
+    if (!cred) throw new ApiError(404, "credential_not_found", "No such credential.");
+    const name = q.name?.trim() || CHIEF_OF_STAFF_DEFAULT_NAME;
+    const harnesses = this.d.harnesses.installed(cred.harness) ? [cred.harness] : [];
+    const adapter = this.d.harnesses.get(cred.harness);
+    const models = await adapter.models();
+    const recommendedModel = (models.find((m) => m.default) ?? models[0])?.id ?? null;
+    return {
+      chief: { ref: refOf(chiefOfStaffId(owner.id)) },
+      defaultName: CHIEF_OF_STAFF_DEFAULT_NAME,
+      handle: await this.handleFor(owner.handle, name),
+      options: {
+        harnesses,
+        models,
+        recommendedModel,
+        efforts: [...adapter.efforts(recommendedModel ?? undefined)],
+        runtime: await this.runtime(),
+      },
+    };
+  }
+
+  /** `POST /api/onboarding/skip`: `pending` becomes `skipped` for `userId` alone; a `done` human stays done. */
+  async skip(userId: string): Promise<void> {
+    await this.d.db
+      .update(schema.users)
+      .set({ onboarding: "skipped" })
+      .where(and(eq(schema.users.id, userId), ne(schema.users.onboarding, "done")));
+  }
+
+  private handleFor(ownerHandle: string, displayName: string): Promise<string> {
+    return chiefHandle(ownerHandle, displayName, async (h) =>
+      // As the system: a handle is taken whoever holds it (vis §8).
+      (await principalsByHandles(this.d.db, [h], SYSTEM)).has(h),
+    );
   }
 
   /**

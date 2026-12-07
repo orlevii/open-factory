@@ -18,7 +18,15 @@ function setup() {
   fakeMatchMedia.install(false, { coarse: true });
   const qc = new QueryClient();
   const session: Session = {
-    user: { id: "u1", name: me.name, handle: "or", email: "or@example.com", ref: me.ref },
+    user: {
+      id: "u1",
+      name: me.name,
+      handle: "or",
+      email: "or@example.com",
+      ref: me.ref,
+      onboarding: "done",
+      chiefOfStaff: null,
+    },
   };
   qc.setQueryData(sessionQueryOptions.queryKey, session);
   const tree = (frame: boolean) => (

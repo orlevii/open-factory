@@ -1,0 +1,219 @@
+import { randomUUID } from "node:crypto";
+import { schema } from "@open-factory/db";
+import { HARNESSES, refOf } from "@open-factory/shared";
+import { afterEach, describe, expect, test } from "vitest";
+import { chiefOfStaffId } from "../chief-of-staff/chief-of-staff-service.ts";
+import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
+import { makeTestApp } from "../test/helpers.ts";
+
+type T = Awaited<ReturnType<typeof makeTestApp>>;
+let t: T | undefined;
+afterEach(async () => {
+  await t?.close();
+  t = undefined;
+});
+
+const SECRET = "sk-ant-oat01-ONBOARDING-SECRET";
+
+/** An app with a Docker that answers (or not) and one credential named "work". */
+async function setup(o: { docker?: boolean } = {}) {
+  const docker = new FakeDockerClient();
+  if (o.docker === false) docker.down = new Error("Cannot connect to the Docker daemon");
+  t = await makeTestApp({ docker, env: { FACTORY_ALLOW_LOCAL_RUNTIME: "true" } });
+  const credId = randomUUID();
+  await t.db.insert(schema.credentials).values({
+    id: credId,
+    name: "work",
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: t.app.vault.seal(SECRET, `credentials:${credId}`),
+  });
+  return t;
+}
+
+const get = (app: T, cookie: string, url: string) =>
+  app.app.inject({ method: "GET", url, headers: { cookie } });
+const me = async (app: T, cookie: string) => (await get(app, cookie, "/api/me")).json();
+const onboarding = (app: T, cookie: string, query = "credential=work") =>
+  get(app, cookie, `/api/onboarding?${query}`);
+const skip = (app: T, cookie: string) =>
+  app.app.inject({ method: "POST", url: "/api/onboarding/skip", headers: { cookie } });
+const start = (app: T, cookie: string, displayName = "Chief of Staff") =>
+  app.app.inject({
+    method: "POST",
+    url: "/api/me/chief-of-staff",
+    headers: { cookie },
+    payload: { displayName, credential: "work" },
+  });
+
+describe("the flag on /api/me", () => {
+  test("a new user's /api/me says pending and chiefOfStaff null", async () => {
+    const app = await setup();
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    expect(await me(app, cookie)).toMatchObject({ onboarding: "pending", chiefOfStaff: null });
+  });
+
+  test("create sets done, and /api/me names the new Chief of Staff for its owner only", async () => {
+    const app = await setup();
+    const or = await app.signUpUser({ handle: "or" });
+    const ana = await app.signUpUser({ handle: "ana" });
+    const { agent } = (await start(app, or.cookie, "Jarvis")).json();
+    expect(await me(app, or.cookie)).toMatchObject({
+      onboarding: "done",
+      chiefOfStaff: { ref: agent.ref, displayName: "Jarvis" },
+    });
+    expect(await me(app, ana.cookie)).toMatchObject({ onboarding: "pending", chiefOfStaff: null });
+  });
+
+  test("PATCH /api/me answers with the flag and the Chief of Staff too", async () => {
+    const app = await setup();
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    const res = await app.app.inject({
+      method: "PATCH",
+      url: "/api/me",
+      headers: { cookie },
+      payload: { name: "Or L" },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ name: "Or L", onboarding: "pending", chiefOfStaff: null });
+  });
+});
+
+describe("skip", () => {
+  test("skip sets skipped for the caller only, and again is the same", async () => {
+    const app = await setup();
+    const or = await app.signUpUser({ handle: "or" });
+    const ana = await app.signUpUser({ handle: "ana" });
+    expect((await skip(app, or.cookie)).statusCode).toBe(204);
+    expect((await me(app, or.cookie)).onboarding).toBe("skipped");
+    expect((await skip(app, or.cookie)).statusCode).toBe(204);
+    expect((await me(app, or.cookie)).onboarding).toBe("skipped");
+    expect((await me(app, ana.cookie)).onboarding).toBe("pending");
+  });
+
+  test("a skipped user can still start, and skipping after that keeps done", async () => {
+    const app = await setup();
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    await skip(app, cookie);
+    expect((await start(app, cookie)).statusCode).toBe(201);
+    expect((await me(app, cookie)).onboarding).toBe("done");
+    expect((await skip(app, cookie)).statusCode).toBe(204);
+    expect((await me(app, cookie)).onboarding).toBe("done");
+  });
+});
+
+describe("GET /api/onboarding", () => {
+  test("the face ref equals the created agent's ref", async () => {
+    const app = await setup();
+    const { cookie, user } = await app.signUpUser({ handle: "or" });
+    const res = await onboarding(app, cookie);
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body).toMatchObject({
+      chief: { ref: refOf(chiefOfStaffId(user.id)) },
+      defaultName: "Chief of Staff",
+      handle: "or-chief-of-staff",
+    });
+    const { agent } = (await start(app, cookie)).json();
+    expect(agent.ref).toBe(body.chief.ref);
+    expect(agent.handle).toBe(body.handle);
+  });
+
+  test("each human sees their own face, never another's", async () => {
+    const app = await setup();
+    const or = await app.signUpUser({ handle: "or" });
+    const ana = await app.signUpUser({ handle: "ana" });
+    const a = (await onboarding(app, or.cookie)).json();
+    const b = (await onboarding(app, ana.cookie)).json();
+    expect(a.chief.ref).toBe(refOf(chiefOfStaffId(or.user.id)));
+    expect(b.chief.ref).toBe(refOf(chiefOfStaffId(ana.user.id)));
+    expect(b.handle).toBe("ana-chief-of-staff");
+  });
+
+  test("?name=幕僚长 resolves to <handle>-chief-of-staff, and a taken handle shows its suffix", async () => {
+    const app = await setup();
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    const named = (q: string) => onboarding(app, cookie, `credential=work&name=${q}`);
+    expect((await named(encodeURIComponent("幕僚长"))).json().handle).toBe("or-chief-of-staff");
+    expect((await named("Jarvis")).json().handle).toBe("or-jarvis");
+    await app.seedAgent({ handle: "or-jarvis" });
+    const taken = (await named("Jarvis")).json().handle;
+    expect(taken).toBe("or-jarvis-2");
+    // The preview is the handle created.
+    const { agent } = (await start(app, cookie, "Jarvis")).json();
+    expect(agent.handle).toBe(taken);
+  });
+
+  test("options: the credential's harness, its models with the recommended one and its efforts, the runtime", async () => {
+    const app = await setup();
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    const { options } = (await onboarding(app, cookie)).json();
+    // The same list Configure suggests, so step 2 and Configure never disagree.
+    const { models } = (await get(app, cookie, "/api/harnesses/claude/models")).json() as {
+      models: { id: string; default?: boolean }[];
+    };
+    expect(models.length).toBeGreaterThan(0);
+    expect(options).toEqual({
+      harnesses: ["claude"],
+      models,
+      recommendedModel: (models.find((m) => m.default) ?? models[0])?.id,
+      efforts: [...HARNESSES.claude.efforts],
+      runtime: "docker",
+    });
+  });
+
+  test("the runtime is local when Docker doesn't answer", async () => {
+    const app = await setup({ docker: false });
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    expect((await onboarding(app, cookie)).json().options.runtime).toBe("local");
+  });
+
+  test("never returns anything of the credential's value", async () => {
+    const app = await setup();
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    const res = await onboarding(app, cookie);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toContain(SECRET);
+    expect(res.body).not.toMatch(/value|token|secret/i);
+  });
+
+  test("an unknown credential is 404 and names no other credential", async () => {
+    const app = await setup();
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    const res = await onboarding(app, cookie, "credential=nope");
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error.code).toBe("credential_not_found");
+    expect(res.body).not.toContain("work");
+  });
+
+  test("a query without a credential is 400", async () => {
+    const app = await setup();
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    expect((await get(app, cookie, "/api/onboarding")).statusCode).toBe(400);
+  });
+});
+
+test("signed out, every onboarding route is 401 and changes nothing", async () => {
+  const app = await setup();
+  const { cookie } = await app.signUpUser({ handle: "or" });
+  for (const [method, url] of [
+    ["GET", "/api/onboarding?credential=work"],
+    ["POST", "/api/onboarding/skip"],
+  ] as const)
+    expect((await app.app.inject({ method, url })).statusCode).toBe(401);
+  expect((await me(app, cookie)).onboarding).toBe("pending");
+});
+
+test("an agent's token can't skip anyone's onboarding", async () => {
+  const app = await setup();
+  const { cookie } = await app.signUpUser({ handle: "or" });
+  const agent = await app.seedAgent({ handle: "dev" });
+  const { token } = app.app.agentTokens.mint(agent.id);
+  const res = await app.app.inject({
+    method: "POST",
+    url: "/api/onboarding/skip",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(res.statusCode).toBe(401);
+  expect((await me(app, cookie)).onboarding).toBe("pending");
+});

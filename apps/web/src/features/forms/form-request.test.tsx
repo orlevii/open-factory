@@ -19,6 +19,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { chatQueryOptions } from "@/features/chat/api";
+import { principalsQueryOptions } from "@/features/principals/api";
 import { createQueryClient } from "@/lib/query-client";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { type Handler, json, type MockApi, mockApi, validBody } from "@/test/mock-api";
@@ -894,6 +895,11 @@ test.each([
 ])("no restart line for %s", async (_, r, agents) => {
   setup(r, { agents });
   await screen.findByRole("group", { name: /Answered|Provided/ });
+  // The line needs the principals cache (names) and the agents cache (seeded): prove both are loaded, or the absence is vacuous.
+  await waitFor(() =>
+    expect(qc.getQueryState(principalsQueryOptions.queryKey)?.status).toBe("success"),
+  );
+  expect(qc.getQueryData(["agents", "exclude"])).toEqual(agents);
   await act(async () => {});
   expect(restartLine()).toBeNull();
   expect(document.body.textContent).not.toContain("@hidden");

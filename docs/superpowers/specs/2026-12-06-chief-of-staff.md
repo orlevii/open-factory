@@ -133,7 +133,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
 ### 3.5 The welcome (design §5.1)
 - At creation, the factory writes a `kind='message'` row from the Chief of Staff to its owner with the welcome text, marked delivered. No model turn runs. The text depends on the facts at creation:
   - the first human's version;
-  - the invited version, with N other agents visible to the owner (other people's Chiefs of Staff excluded) and up to two handles as mentions.
+  - the invited version, with N other persistent agents visible to the owner (temporary agents and other people's Chiefs of Staff excluded) and up to two handles as mentions.
 - **Its context (T4):** the welcome reaches the Chief of Staff on its first delivered batch, as a leading `system` envelope: "You already greeted <owner> with this message: …". It is part of its session from the first turn.
 
 ### 3.6 A disabled owner (decision 5, Q2)
@@ -355,7 +355,7 @@ Messages get no row; they are speech.
 - **The Inbox empty line:** an empty Inbox for a human with no Chief of Staff shows one muted "Meet your Chief of Staff" line linking to step 2 (design §6; the CPO amends 12.1 to this condition).
 - **Starter rows** (design §5.2), in `chat-view.tsx`:
   - **When they show:** the thread is a Chief of Staff's and holds only the welcome. That's derived from the thread, so nothing is stored, and they leave instantly on the first send and never return.
-  - **Variants:** the first human and invited humans see different rows. The server sends `starters: "first" | "invited"` on the chat page for a Chief of Staff. It derives this at render time from state: "invited" when the owner can see any agent other than their Chief of Staff (the welcome's own count), counted as of the welcome's `created_at`, so an agent made after the welcome doesn't change its rows. The welcome and the rows read one helper, `otherAgents` (`apps/server/src/chief-of-staff/other-agents.ts:9`; used at `chief-of-staff-service.ts:134` and in `starters`, `agents/chat-store.ts:208–211`). Nothing is stored and no text is parsed.
+  - **Variants:** the first human and invited humans see different rows. The server sends `starters: "first" | "invited"` on the chat page for a Chief of Staff. It derives this at render time from state: "invited" when the owner can see any persistent agent other than their Chief of Staff (the welcome's own count), counted as of the welcome's `created_at`, so an agent made after the welcome doesn't change its rows. The welcome and the rows read one helper, `otherAgents` (`apps/server/src/chief-of-staff/other-agents.ts:9`; used at `chief-of-staff-service.ts:134` and in `starters`, `agents/chat-store.ts:208–211`). Nothing is stored and no text is parsed.
   - **The third row** is "Schedule a daily summary" for both variants (the CPO, replacing "Connect a repo"). Copy is per the refreshed design §5.2.
   - **Fill, never send:** a click or Enter fills through the composer's draft store and never sends. If the composer holds a draft, the prompt goes on a new line and never replaces it.
   - **Focus:** it moves to the composer with the caret at the end, synchronously in the click handler so iOS raises the keyboard. "Hand me one thing" ends with a space.
@@ -476,7 +476,7 @@ All of these succeed together, or nothing changes:
 - **Withdrawal:** when the requester is archived or terminated, every open request becomes `withdrawn` (U3). It never happens on a re-ask.
 
 ### 9.8 Web (B2)
-- **One `FormRequest` component** for the chat card and the Inbox pane (`apps/web/src/features/inbox/inbox-pane.tsx:412–416`, the `PaneBody` dispatch, `/inbox?item=`, full-width below 1024px). It has every state in design §10.2 except read-only (§9.3), the secret modes and picker (§10.1), the guard and mobile (§10.6).
+- **One `FormRequest` component** for the chat card and the Inbox pane (`apps/web/src/features/inbox/inbox-pane.tsx:412–416`, the `PaneBody` dispatch, `/inbox?item=`, full-width below 1024px). It has every state in design §10.2 except read-only (§9.3) and the "@dev is restarting to use it" line: the view carries no runtime status, so the card can't know when the restart is done and doesn't claim one. It has the secret modes and picker (§10.1), the guard and mobile (§10.6).
 - **Field values** live only in component state:
   - no draft store, URL or query cache;
   - cleared on submit and on a failed secret submit.

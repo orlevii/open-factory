@@ -239,6 +239,27 @@ test("a mention by a human leaves the composer empty", async () => {
   expect(within(p).getByRole("combobox", { name: "Comment" })).toHaveValue("");
 });
 
+test("a mention by a Chief of Staff the viewer can't see: the owner label in the header, no prefill and no Reply", async () => {
+  const chief = {
+    kind: "agent",
+    ref: refFor("or-cos"),
+    private: { ownerLabel: "Or's Chief of Staff" },
+  };
+  setup([mention(1, "cs", chief)]);
+  api.on("GET /api/tasks/T-7", () => json(task({ activity: [comment("cs", chief, 2)] })));
+  await visit("/inbox?item=i1");
+  const p = pane();
+  await waitFor(() => expect(within(p).getByText("comment cs")).toBeInTheDocument());
+  const header = within(p).getAllByText("Or's Chief of Staff");
+  // The header and the comment's author both show the owner label; neither is a handle or a link.
+  expect(header.length).toBeGreaterThanOrEqual(2);
+  expect(p).not.toHaveTextContent("@…");
+  expect(p.querySelector(`a[href*="${refFor("or-cos")}"]`)).toBeNull();
+  // Replying would post its ref, which the server refuses: no prefill, no Reply.
+  expect(within(p).getByRole("combobox", { name: "Comment" })).toHaveValue("");
+  expect(within(p).queryByRole("button", { name: /^Reply/ })).toBeNull();
+});
+
 test("the reply composer says the comment goes to the assignee by handle, never by ref", async () => {
   setup([mention(1, "h1", { kind: "human", ref: refFor("bob"), handle: "bob" })]);
   await visit("/inbox?item=i1");

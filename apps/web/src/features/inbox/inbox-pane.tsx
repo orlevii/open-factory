@@ -61,6 +61,15 @@ function ExcerptSkeleton() {
 /** The sender as the pane's header shows it: a 20px chip for an agent, otherwise the name. */
 function Sender({ item }: { item: InboxItem }) {
   const about = aboutOf(item);
+  // A Chief of Staff the viewer can't see: its owner label, never a handle or a link (vis §5.1).
+  if ("private" in item.from)
+    return (
+      <AttributedSender
+        principalRef={item.from.ref}
+        ownerLabel={item.from.private.ownerLabel}
+        size="sender"
+      />
+    );
   if (item.from.kind === "agent") return <AgentChip agentRef={item.from.ref} size={20} />;
   if (item.from.kind === "factory")
     return (
@@ -301,7 +310,8 @@ function MentionThread({
 }
 
 /** The comment composer under a mention, keyed by task (its draft is the task's), prefilled with
- *  `@author ` when an agent wrote the comment, as the task page does. */
+ *  `@author ` when an agent wrote the comment, as the task page does. A hidden Chief of Staff is never prefilled:
+ *  its ref is no mention this viewer may send (vis §5.1). */
 function MentionReply({
   item,
   task,
@@ -312,7 +322,8 @@ function MentionReply({
   replyRef: RefObject<CommentComposerHandle | null>;
 }) {
   const replied = useMarkReplied(item);
-  const mention = item.from.kind === "agent" ? mentionOf(item.from.ref) : undefined;
+  const mention =
+    item.from.kind === "agent" && !("private" in item.from) ? mentionOf(item.from.ref) : undefined;
   // Once per item (the pane remounts this per item): only into an empty draft, as the task page does.
   useEffect(() => {
     if (mention) replyRef.current?.prefill(mention);

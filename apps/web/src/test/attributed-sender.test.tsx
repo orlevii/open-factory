@@ -6,8 +6,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Mention } from "@/components/mention/mention";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { InboxRow } from "@/features/inbox/inbox-row";
+import { AgentLink } from "@/features/session/message-block";
 import { SpeakerLine } from "@/features/session/speaker-line";
 import { AssigneeMenu } from "@/features/tasks/assignee-menu";
+import { CommentBlock } from "@/features/tasks/comment-block";
+import { LinkList } from "@/features/tasks/link-list";
 import { json, mockApi } from "@/test/mock-api";
 import { renderInRouter } from "@/test/render-in-router";
 
@@ -41,6 +44,8 @@ const inboxItem: InboxItem = {
   link: { kind: "task", key: "T-4" },
 };
 
+const privateChief = { kind: "agent" as const, ref: CHIEF, private: { ownerLabel: LABEL } };
+
 const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]";
 
 test.each<{ where: string; ui: ReactNode; container?: (label: HTMLElement) => Element | null }>([
@@ -51,6 +56,23 @@ test.each<{ where: string; ui: ReactNode; container?: (label: HTMLElement) => El
     ui: <InboxRow item={inboxItem} now={Date.now()} onOpen={() => {}} />,
     // The row itself is one link (to the task); the sender inside it is not a control of its own.
     container: (label) => label.closest("[data-inbox-id]"),
+  },
+  { where: "a task's links", ui: <LinkList links={[{ kind: "agent", agent: privateChief }]} /> },
+  // Task history, a scheduled-by line, a spawn or update row: every agent link resolves through AgentLink.
+  { where: "an agent link", ui: <AgentLink agentRef={CHIEF} name /> },
+  {
+    where: "a task comment",
+    ui: (
+      <CommentBlock
+        taskKey="T-4"
+        comment={{ type: "comment", id: "c1", author: privateChief, body: "Done.", at: "" }}
+        now={new Date()}
+        highlighted={false}
+        onReply={() => {}}
+      />
+    ),
+    // The comment is a programmatic focus target (tabindex -1, a deep link lands on it), never a tab stop.
+    container: (label) => label.closest("article"),
   },
   {
     where: "the assignee picker",
@@ -82,3 +104,21 @@ test.each<{ where: string; ui: ReactNode; container?: (label: HTMLElement) => El
     expect(root).not.toHaveTextContent("@…");
   },
 );
+
+test("a comment by a private principal offers no Reply: its ref is no mention the viewer may send", async () => {
+  const onReply = vi.fn();
+  renderInRouter(
+    <TooltipProvider>
+      <CommentBlock
+        taskKey="T-4"
+        comment={{ type: "comment", id: "c1", author: privateChief, body: "Done.", at: "" }}
+        now={new Date()}
+        highlighted={false}
+        onReply={onReply}
+      />
+    </TooltipProvider>,
+  );
+  await screen.findByText(LABEL);
+  expect(screen.queryByRole("button", { name: /Reply/ })).toBeNull();
+  expect(onReply).not.toHaveBeenCalled();
+});

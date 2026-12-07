@@ -1,5 +1,6 @@
 import type { TaskLink } from "@open-factory/shared";
 import { ArrowUpRight } from "lucide-react";
+import { AttributedSender } from "@/components/attributed-sender";
 import { AgentLink, LINK_CLASS } from "@/features/session/message-block";
 
 const KIND = { url: "URL", pr: "PR", file: "File", agent: "Agent" } as const;
@@ -17,7 +18,14 @@ export function LinkList({ links }: { links: TaskLink[] }) {
         <li key={i} className="flex min-w-0 gap-3">
           <span className="w-10 shrink-0 text-muted-foreground">{KIND[l.kind]}</span>
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            {l.kind === "agent" && l.agent ? (
+            {l.kind === "agent" && l.agent && "private" in l.agent && l.agent.private ? (
+              // A Chief of Staff the viewer can't see: its owner label, never a link (vis §5.1).
+              <AttributedSender
+                principalRef={l.agent.ref}
+                ownerLabel={l.agent.private.ownerLabel}
+                size="inline"
+              />
+            ) : l.kind === "agent" && l.agent ? (
               <>
                 <AgentLink agentRef={l.agent.ref} />
                 {"ended" in l.agent && l.agent.ended && (

@@ -3,10 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CalendarClock, Clock, Factory } from "lucide-react";
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AttributedSender } from "@/components/attributed-sender";
 import { Markdown } from "@/components/markdown/markdown";
 import { clampSource, longestFence } from "@/components/markdown/split-blocks";
 import { Spinner } from "@/components/ui/spinner";
 import { useHandle } from "@/features/agents/use-agent-index";
+import { useOwnerLabel } from "@/features/principals/use-principal";
 import { ScheduleBadge } from "@/features/schedules/schedule-badge";
 import { agentsListQueryOptions, agentsQueryOptions, endedMoreQueryOptions } from "./api";
 import { AttachmentList } from "./attachment-list";
@@ -68,10 +70,14 @@ function useAgentLinkTarget(agentRef: string): { link: boolean; display?: string
 }
 
 /** An agent's `@handle` in mono, as a link to its chat (resolved by `useAgentLinkTarget`). `name` adds
- *  " · Display name" when it is known. */
+ *  " · Display name" when it is known. A hidden Chief of Staff is the attributed sender instead. */
 export function AgentLink({ agentRef, name = false }: { agentRef: string; name?: boolean }) {
   const { link, display } = useAgentLinkTarget(agentRef);
   const handle = useHandle(agentRef);
+  const ownerLabel = useOwnerLabel(agentRef);
+  // A Chief of Staff the viewer can't see: its owner label, never a handle or a link to its pages (vis §5.1).
+  if (ownerLabel !== undefined)
+    return <AttributedSender principalRef={agentRef} ownerLabel={ownerLabel} size="inline" />;
   if (!link) return <span className="font-mono text-foreground">@{handle}</span>;
   return (
     <>

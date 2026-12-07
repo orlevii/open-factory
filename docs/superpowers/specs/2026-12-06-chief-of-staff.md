@@ -114,7 +114,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
   The role is not a file. `chiefOfStaffSection` renders it into the instructions at every start, so a factory upgrade updates every Chief of Staff with no migration.
   - **One exception:** a secret granted to it through its own form request uses the normal grant (§9.6). It shows under "Used by" like any grant.
   - Locked writes are refused: "A Chief of Staff's <file or key> is built in."
-  - Config (web) shows the locked sections read-only, without the AGENTS.md editor.
+  - Config (web) shows the locked sections read-only, without the AGENTS.md editor and with no note of their own: one page-level note under the Config tabs says what is built in (§8).
 - **The instructions** are built into the factory: a `chiefOfStaffSection` in `workspace/instructions.ts` replaces `managingOrgSection` and holds its role. It covers:
   - What it is: it builds and runs the factory for its owner, and others can't message it first.
   - The org tools (today's text, updated for §5), plus "agents you create report to <owner> unless asked otherwise".
@@ -366,7 +366,7 @@ Messages get no row; they are speech.
   - **Where:** mentions, session timeline senders, task creator and assignee, Inbox rows, org toasts and push titles (visibility §7).
 - **Locked Config sections** (§3.4) follow DESIGN.md Forms: a row never says "can't change".
   - Locked rows render as read-only lines with no Change, e.g. "Runtime · Docker", "Browser · Off". The runtime line keeps the "Local · full access" warning badge when it applies, and shows Change only for the owner's Local→Docker move.
-  - Each locked section carries one note in its note slot, "Built into the Chief of Staff.", like the profile lock. They are not disabled controls.
+  - One page-level note under the Config tabs, not one per section: "Most of a Chief of Staff's setup is built in. You can change its name, model, effort, credential and kits." While its runtime is Local, ", and move it to Docker" goes before the period (`apps/web/src/features/config/messages.ts:33`, rendered at `config-page.tsx:558`). Locked sections, Identity included, carry no note of their own. They are not disabled controls.
   - Agent details' Browser row reads "Off" and doesn't link to a Browser section.
 
 ## 9. Form requests (B1, B2)

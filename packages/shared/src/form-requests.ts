@@ -5,13 +5,23 @@
  */
 import { z } from "zod";
 import { ENV_NAME, isReservedEnvName } from "./env-names.ts";
+import { secretKeySchema } from "./names.ts";
 
 export const FORM_MAX_FIELDS = 8;
 export const FORM_CHOICE_MIN_OPTIONS = 2;
 export const FORM_CHOICE_MAX_OPTIONS = 20;
 export const FORM_NOTE_MAX = 500;
+export const ANSWER_VALUE_MAX = 10_000;
 
-const fieldName = z.string().min(1).max(64);
+/** Answers are keyed by field name, so the names an object key could shadow are refused. */
+const fieldName = z
+  .string()
+  .min(1)
+  .max(64)
+  .refine(
+    (n) => !["__proto__", "constructor", "prototype"].includes(n),
+    "That field name is reserved.",
+  );
 const fieldLabel = z.string().trim().min(1).max(120);
 const option = z.string().min(1).max(120);
 
@@ -52,7 +62,11 @@ const secretFieldSchema = z
     name: z
       .string()
       .regex(ENV_NAME, "Not a valid env name.")
-      .refine((n) => !isReservedEnvName(n), "That env name is reserved."),
+      .refine((n) => !isReservedEnvName(n), "That env name is reserved.")
+      .refine(
+        (n) => secretKeySchema.safeParse(secretKeyFor(n)).success,
+        "That env name can't be stored as a secret key (2-40 characters once lowercased, starting with a letter, not ending in _).",
+      ),
     label: fieldLabel,
     type: z.literal("secret"),
     required: z.boolean().default(true),
@@ -74,12 +88,32 @@ const collapsed = z
   .transform((s) => s.replace(/\s+/g, " ").trim())
   .pipe(z.string().min(1).max(500));
 
-/** `request_form` args (spec §9.1). Cross-field rules (duplicates, `for` reachability) are the server's. */
-export const requestFormArgsSchema = z.object({
-  title: z.string().trim().min(1).max(80),
-  reason: collapsed,
-  fields: z.array(formFieldSchema).min(1).max(FORM_MAX_FIELDS),
-});
+/**
+ * `request_form` args (spec §9.1). Duplicate field names are refused here; that also covers a duplicate secret
+ * `(for, name)`, which has the same name. `for` reachability is the server's.
+ */
+export const requestFormArgsSchema = z
+  .object({
+    title: z.string().trim().min(1).max(80),
+    reason: collapsed,
+    fields: z
+      .array(formFieldSchema)
+      .min(1)
+      .max(FORM_MAX_FIELDS)
+      .superRefine((fields, ctx) => {
+        const seen = new Set<string>();
+        fields.forEach((f, i) => {
+          if (seen.has(f.name))
+            ctx.addIssue({
+              code: "custom",
+              path: [i, "name"],
+              message: "Field names must be distinct.",
+            });
+          seen.add(f.name);
+        });
+      }),
+  })
+  .strict();
 export type RequestFormArgs = z.infer<typeof requestFormArgsSchema>;
 
 const SECRET_WORDS = /password|passphrase|token|api ?key|secret|private ?key|credential/;
@@ -105,18 +139,26 @@ export function matchExistingSecret(
   return secrets.find((s) => s.displayName.trim().toLowerCase() === label)?.key ?? null;
 }
 
-const secretAnswerSchema = z.object({
-  secret: z.discriminatedUnion("mode", [
-    z.object({ mode: z.literal("new"), value: z.string().min(1) }),
-    z.object({ mode: z.literal("existing"), key: z.string().min(1) }),
-  ]),
-});
+const secretAnswerSchema = z
+  .object({
+    secret: z.discriminatedUnion("mode", [
+      z.object({ mode: z.literal("new"), value: z.string().min(1).max(ANSWER_VALUE_MAX) }).strict(),
+      z.object({ mode: z.literal("existing"), key: z.string().min(1) }).strict(),
+    ]),
+  })
+  .strict();
 
 /** `POST /api/form-requests/:id/answer` (spec §9.4): a value, a secret choice, or `null` to skip an optional field. */
-export const answerBodySchema = z.object({
-  answers: z.record(
-    z.string(),
-    z.union([z.object({ value: z.string() }), secretAnswerSchema, z.null()]),
-  ),
-});
+export const answerBodySchema = z
+  .object({
+    answers: z.record(
+      z.string(),
+      z.union([
+        z.object({ value: z.string().max(ANSWER_VALUE_MAX) }).strict(),
+        secretAnswerSchema,
+        z.null(),
+      ]),
+    ),
+  })
+  .strict();
 export type AnswerBody = z.infer<typeof answerBodySchema>;

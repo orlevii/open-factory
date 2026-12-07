@@ -21,6 +21,11 @@ describe("looksSecret", () => {
     ["Release branch", false],
     ["Project name", false],
     ["Monkey", false],
+    ["API-KEY", true],
+    ["api key", true],
+    ["apiKey", true],
+    // Substring match by design: it only warns, never blocks.
+    ["tokenizer", true],
   ])("%s -> %s", (s, want) => {
     expect(looksSecret(s)).toBe(want);
   });
@@ -50,6 +55,11 @@ describe("matchExistingSecret", () => {
   it("prefers the key match", () => {
     expect(matchExistingSecret({ name: "GH_TOKEN", label: "NPM publish" }, secrets)).toBe(
       "gh-token",
+    );
+  });
+  it("trims the label before comparing", () => {
+    expect(matchExistingSecret({ name: "NPM_TOKEN", label: "  npm publish  " }, secrets)).toBe(
+      "npm",
     );
   });
   it("returns null when nothing matches", () => {
@@ -86,6 +96,20 @@ describe("requestFormArgsSchema", () => {
   ])("refuses %s", (_n, v) => {
     expect(requestFormArgsSchema.safeParse(v).success).toBe(false);
   });
+  it("refuses duplicate field names, pointing at the second", () => {
+    const r = requestFormArgsSchema.safeParse(
+      args({ fields: [text, { ...text, label: "Other" }] }),
+    );
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.path).toEqual(["fields", 1, "name"]);
+  });
+  it("refuses two secret fields with the same (for, name)", () => {
+    const s = { name: "GH_TOKEN", label: "Token", type: "secret", for: "dev-x1" };
+    expect(requestFormArgsSchema.safeParse(args({ fields: [s, s] })).success).toBe(false);
+  });
+  it("refuses unknown keys", () => {
+    expect(requestFormArgsSchema.safeParse(args({ extra: 1 })).success).toBe(false);
+  });
   it("accepts 8 fields", () => {
     const fields = Array.from({ length: 8 }, (_, i) => ({ ...text, name: `f${i}` }));
     expect(requestFormArgsSchema.safeParse(args({ fields })).success).toBe(true);
@@ -105,6 +129,24 @@ describe("formFieldSchema", () => {
     ],
   ])("accepts %s", (_n, v) => {
     expect(formFieldSchema.safeParse(v).success).toBe(true);
+  });
+  it("defaults required to true on choice and secret fields", () => {
+    expect(formFieldSchema.parse(choice).required).toBe(true);
+    expect(formFieldSchema.parse(secret).required).toBe(true);
+  });
+  it.each(["__proto__", "constructor", "prototype"])("refuses the field name %s", (name) => {
+    expect(formFieldSchema.safeParse({ ...text, name }).success).toBe(false);
+  });
+  it.each([
+    ["a 1-char name", "X"],
+    ["a leading underscore", "_X"],
+    ["a trailing underscore", "TOKEN_"],
+    ["a 41-char name", `A${"B".repeat(40)}`],
+  ])("refuses a secret name whose key couldn't be stored: %s", (_n, name) => {
+    expect(formFieldSchema.safeParse({ ...secret, name }).success).toBe(false);
+  });
+  it("accepts a secret name whose key is storable", () => {
+    expect(formFieldSchema.safeParse({ ...secret, name: "AB" }).success).toBe(true);
   });
   it.each([
     ["a 1-option choice", { ...choice, options: ["a"] }],
@@ -140,6 +182,21 @@ describe("answerBodySchema", () => {
     ["a new secret with no value", { answers: { a: { secret: { mode: "new" } } } }],
     ["an existing secret with no key", { answers: { a: { secret: { mode: "existing" } } } }],
     ["no answers key", {}],
+    [
+      "a value mixed with a secret",
+      { answers: { a: { value: "x", secret: { mode: "existing", key: "k" } } } },
+    ],
+    ["an extra key on a text answer", { answers: { a: { value: "x", extra: 1 } } }],
+    [
+      "an extra key on a secret choice",
+      { answers: { a: { secret: { mode: "existing", key: "k", value: "v" } } } },
+    ],
+    ["an extra top-level key", { answers: {}, extra: 1 }],
+    ["an oversized text value", { answers: { a: { value: "x".repeat(10_001) } } }],
+    [
+      "an oversized secret value",
+      { answers: { a: { secret: { mode: "new", value: "x".repeat(10_001) } } } },
+    ],
   ])("refuses %s", (_n, v) => {
     expect(answerBodySchema.safeParse(v).success).toBe(false);
   });

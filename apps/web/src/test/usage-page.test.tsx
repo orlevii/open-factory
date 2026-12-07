@@ -290,6 +290,9 @@ test("Usage: the spend of Chiefs of Staff the viewer can't see is one plain 'Chi
   const line = (await within(agents).findByText("Chiefs of Staff")).closest("tr") as HTMLElement;
   const cells = within(line).getAllByRole("cell");
   expect(cells[1]).toHaveTextContent("7");
+  // Own and Spawned aren't known for an anonymous line: they read as empty, like any other empty cell.
+  expect(cells[2]).toHaveTextContent(/^—$/);
+  expect(cells[3]).toHaveTextContent(/^—$/);
   expect(cells[4]).toHaveTextContent("$2.00");
   // Anonymous: nothing in it links to an agent.
   expect(within(line).queryByRole("link")).toBeNull();
@@ -301,4 +304,43 @@ test("Usage: the spend of Chiefs of Staff the viewer can't see is one plain 'Chi
       .getAllByRole("link")
       .map((l) => l.textContent),
   ).toEqual(["@lead"]);
+});
+
+test("Usage: with the viewer's own Chief of Staff listed, the anonymous line reads 'Other people's Chiefs of Staff'", async () => {
+  const pip = refFor("ana-pip");
+  world({
+    daily: daily(30),
+    credentials: [
+      credUsage({
+        totals: totals({ costUsd: 5, turns: 40 }),
+        agents: [{ ref: pip, handle: "ana-pip", costUsd: 3 }],
+        chiefsOfStaff: { label: "Chiefs of Staff", costUsd: 2 },
+      }),
+    ],
+    extra: {
+      "GET /api/usage/agents?": () =>
+        json({
+          agents: [
+            usageRow({
+              handle: "ana-pip",
+              own: totals({ costUsd: 3, turns: 9 }),
+              total: totals({ costUsd: 3, turns: 9 }),
+            }),
+          ],
+          chiefsOfStaff: { label: "Chiefs of Staff", total: totals({ costUsd: 2, turns: 7 }) },
+        }),
+    },
+  });
+  renderApp("/usage", {
+    user: { ...alice.user, chiefOfStaff: { ref: pip, displayName: "Pip" } },
+  });
+  await page();
+  const agents = await screen.findByRole("table", { name: "Agents" });
+  expect(await within(agents).findByText("Other people's Chiefs of Staff")).toBeInTheDocument();
+  expect(within(agents).queryByText("Chiefs of Staff")).toBeNull();
+  const byCredential = screen.getByRole("table", { name: "By credential" });
+  const row = within(byCredential).getAllByRole("row")[1] as HTMLElement;
+  expect(within(row).getAllByRole("cell")[3]).toHaveTextContent(
+    "@ana-pip, Other people's Chiefs of Staff",
+  );
 });

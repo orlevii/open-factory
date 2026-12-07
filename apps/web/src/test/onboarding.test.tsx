@@ -2,6 +2,7 @@ import {
   type AttemptView,
   type CodexAttemptView,
   type CredentialSummary,
+  HARNESSES,
   nameSchema,
   type Onboarding,
 } from "@open-factory/shared";
@@ -826,19 +827,35 @@ test("a name over 80 characters shows the length rule and isn't committed", asyn
 });
 
 test.each([
-  ["one model and one harness", false, {}],
-  ["two models", true, { models: [{ id: "opus" }, { id: "sonnet" }] }],
-  ["two harnesses", true, { harnesses: ["claude", "codex"] as const }],
+  ["one model and one harness", false, {}, undefined],
+  ["two models", true, { models: [{ id: "opus" }, { id: "sonnet" }] }, undefined],
+  ["two harnesses", true, { harnesses: ["claude", "codex"] as const }, undefined],
   [
-    "one model with two efforts",
+    "one model with two efforts and its default",
     true,
-    { models: [{ id: "opus", efforts: ["low", "high"] }], efforts: ["low", "high"] },
+    {
+      models: [{ id: "gpt", efforts: ["low", "high"], defaultEffort: "high" }],
+      recommendedModel: "gpt",
+      efforts: ["low", "high"],
+    },
+    "high",
   ],
-])("with %s, the Options disclosure is drawn: %s", async (_, drawn, o) => {
+  // Claude's models carry no efforts: they are the harness's (the preview's `efforts`).
+  [
+    "Claude: Effort drawn",
+    true,
+    { models: [{ id: "opus" }], efforts: [...HARNESSES.claude.efforts] },
+    "Default",
+  ],
+])("with %s, the Options disclosure is drawn: %s", async (_, drawn, o, effort) => {
   api.on("GET /api/onboarding?", () => json(withOptions(o as Partial<Onboarding["options"]>)));
   renderApp(STEP_TWO, pending);
   await ready();
   expect(screen.queryByRole("button", { name: "Options" }) !== null).toBe(drawn);
+  if (effort === undefined) return;
+  await userEvent.setup().click(screen.getByRole("button", { name: "Options" }));
+  // Never a blank trigger: the model's default effort, else the harness's own default.
+  expect(await screen.findByRole("combobox", { name: "Effort" })).toHaveTextContent(effort);
 });
 
 test("with runtime local, Start with the box unticked shows 'Tick this to continue.' in the checkbox note, focuses the checkbox and creates nothing; Start stays enabled", async () => {

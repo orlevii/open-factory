@@ -61,6 +61,8 @@ const ELAPSED_AFTER_MS = 10_000;
  * run (spec §7.5), and the server only needs a non-empty acknowledgement then.
  */
 const LOCAL_ACK = "local";
+/** The Effort select's value for "the harness's own default": nothing is sent. */
+const HARNESS_DEFAULT = "__default";
 
 type Failure = { kind: "rejected" } | { kind: "message"; text: string };
 
@@ -139,8 +141,21 @@ export function StepMeetBody({
       : models.find((m) => m.default)?.id;
   const chosenModel =
     model !== undefined && models.some((m) => m.id === model) ? model : recommended;
-  const efforts = models.find((m) => m.id === chosenModel)?.efforts ?? [];
+  const chosen = models.find((m) => m.id === chosenModel);
+  // A model's own efforts (Codex) where it lists them, else the harness's (Claude's are harness-level): the preview's
+  // for its recommended model, the registry's otherwise.
+  const efforts: readonly string[] =
+    chosen?.efforts ??
+    (harness === options.harnesses[0] && chosenModel === options.recommendedModel
+      ? options.efforts
+      : undefined) ??
+    (harness ? HARNESSES[harness].efforts : []);
   const chosenEffort = effort !== undefined && efforts.includes(effort) ? effort : undefined;
+  // What the Effort select reads when nothing is picked: the model's default, else the harness's own (sent as nothing).
+  const modelDefaultEffort =
+    chosen?.defaultEffort !== undefined && efforts.includes(chosen.defaultEffort)
+      ? chosen.defaultEffort
+      : undefined;
   // Design §4: drawn only when a control has a real choice; the runtime is the server's, never a choice here.
   const hasOptions = options.harnesses.length > 1 || models.length > 1 || efforts.length > 1;
   const local = options.runtime === "local";
@@ -338,12 +353,16 @@ export function StepMeetBody({
             {efforts.length > 1 ? (
               <Choice
                 label="Effort"
-                value={
-                  chosenEffort ?? models.find((m) => m.id === chosenModel)?.defaultEffort ?? ""
-                }
+                value={chosenEffort ?? modelDefaultEffort ?? HARNESS_DEFAULT}
                 disabled={busy}
-                onChange={setEffort}
-                items={efforts.map((x) => ({ value: x, label: x }))}
+                onChange={(v) => setEffort(v === HARNESS_DEFAULT ? undefined : v)}
+                items={[
+                  // With no default the model names, the harness decides: never a blank trigger.
+                  ...(modelDefaultEffort === undefined
+                    ? [{ value: HARNESS_DEFAULT, label: "Default" }]
+                    : []),
+                  ...efforts.map((x) => ({ value: x, label: x })),
+                ]}
               />
             ) : null}
           </MoreOptions>

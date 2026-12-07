@@ -1,11 +1,11 @@
 import { type AgentSummary, type AgentUsageRow, backgroundNoun } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
-import { MoreHorizontal, RotateCw, Star } from "lucide-react";
+import { MoreHorizontal, RotateCw } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentChip } from "@/components/agent-chip";
 import { Button } from "@/components/ui/button";
 import { AgentMenu } from "@/features/agents/agent-menu";
-import { CHIEF_LABEL } from "@/features/chief-of-staff/chief";
+import { ChiefStar } from "@/features/chief-of-staff/chief-star";
 import { whoText } from "@/features/principals/who-text";
 import { formatDay } from "@/features/session/format";
 import { resetPhrase, StatusBadge } from "@/features/session/status-badge";
@@ -233,17 +233,8 @@ const AgentTreeRow = memo(function AgentTreeRow({
                 agent={a}
                 showHandle
                 afterName={
-                  a.chiefOfStaff ? (
-                    <>
-                      {/* Read as "Penny, Chief of Staff", not run together. */}
-                      <span className="sr-only">, </span>
-                      <Star
-                        role="img"
-                        aria-label={CHIEF_LABEL}
-                        className="size-3 shrink-0 text-muted-foreground"
-                      />
-                    </>
-                  ) : undefined
+                  // Hugs the name (the chip's gap is 6px; the sidebar's star sits 4px after it).
+                  a.chiefOfStaff ? <ChiefStar tip className="-ml-0.5" /> : undefined
                 }
               />
             </span>

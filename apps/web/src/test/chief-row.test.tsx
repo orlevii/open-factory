@@ -1,5 +1,6 @@
 import type { AgentSummary } from "@open-factory/shared";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Session } from "@/lib/session";
 import type { WsOptions } from "@/lib/ws";
@@ -71,6 +72,16 @@ test("the Chief of Staff is the tree's first row, top level, with its star", asy
   ]);
   // No other row carries the star.
   expect(within(rows[1] as HTMLElement).queryByRole("img", { name: "Chief of Staff" })).toBeNull();
+});
+
+test("its row's tooltip names the role, so the star means something to a sighted user too", async () => {
+  api([ada, chief()]);
+  renderApp("/inbox", withChief);
+  const first = within(await tree()).getAllByRole("treeitem")[0] as HTMLElement;
+  await userEvent.hover(within(first).getByText("Penny", { selector: "span:not(.sr-only)" }));
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(
+    /^Penny · Chief of Staff · @alice-cos/,
+  );
 });
 
 test("no pinned slot: the tree row is the sidebar's only link to its chat", async () => {
@@ -158,6 +169,16 @@ test("the Agents index lists it first, with its star", async () => {
   expect(within(first).getByRole("img", { name: "Chief of Staff" })).toBeInTheDocument();
   expect(items).toHaveLength(3);
   expect(within(items[1] as HTMLElement).queryByRole("img", { name: "Chief of Staff" })).toBeNull();
+});
+
+test("on the Agents index a tap on the star shows 'Chief of Staff' and stays on the page", async () => {
+  api([ada, chief()]);
+  const { router } = renderApp("/agents", withChief);
+  const main = await screen.findByRole("main");
+  const list = await within(main).findByRole("list", { name: "Agents" });
+  await userEvent.click(within(list).getByRole("img", { name: "Chief of Staff" }));
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Chief of Staff");
+  expect(router.state.location.pathname).toBe("/agents");
 });
 
 test("the Agents index never shows a Meet row", async () => {

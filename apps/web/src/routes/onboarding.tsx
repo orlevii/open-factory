@@ -23,7 +23,7 @@ function validateSearch(raw: Record<string, unknown>): OnboardingSearch {
 export const Route = createFileRoute("/onboarding")({
   validateSearch,
   beforeLoad: async ({ context, location, search }) => {
-    // Reached from inside the app too (the Chief slot, `g c`, the palette, the Inbox line): a session read more than a
+    // Reached from inside the app too (the Agents tree's Meet row, `g c`, the palette, the Inbox line): a session read more than a
     // few seconds ago is read again, so one met or skipped in another tab doesn't show this tab a stale step.
     const session = await context.queryClient.fetchQuery({
       ...sessionQueryOptions,

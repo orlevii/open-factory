@@ -1,7 +1,7 @@
 import { type AgentSummary, HARNESSES, type TreeRow } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, MoreHorizontal, Star } from "lucide-react";
+import { ChevronRight, MoreHorizontal } from "lucide-react";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -35,6 +35,7 @@ import {
 } from "@/features/agents/tree-model";
 import { agentIndex, useAgent } from "@/features/agents/use-agent-index";
 import { CHIEF_LABEL, MEET_CHIEF } from "@/features/chief-of-staff/chief";
+import { ChiefStar } from "@/features/chief-of-staff/chief-star";
 import { type Unread, unreadCountQueryOptions, useUnreadByAgent } from "@/features/inbox/api";
 import { agentsListQueryOptions } from "@/features/session/api";
 import { statusLabel } from "@/features/session/status-badge";
@@ -239,25 +240,20 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
           className="flex h-5 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden"
         >
           <TruncTooltip
-            text={
-              managerName
-                ? `${name} · ${rowFacts(agent)} · reports to ${managerName}`
-                : `${name} · ${rowFacts(agent)}`
-            }
+            text={[
+              name,
+              agent.chiefOfStaff ? CHIEF_LABEL : null,
+              rowFacts(agent),
+              managerName ? `reports to ${managerName}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             className="min-w-16 grow basis-16"
             always
           >
             <AgentName agent={agent} />
             {agent.chiefOfStaff ? (
-              <>
-                {/* Read as "Penny, Chief of Staff", not run together. */}
-                <span className="sr-only">, </span>
-                <Star
-                  role="img"
-                  aria-label={CHIEF_LABEL}
-                  className="ml-1 size-3 shrink-0 self-center text-muted-foreground group-data-[active]/row:text-sidebar-muted-selected"
-                />
-              </>
+              <ChiefStar className="ml-1 self-center group-data-[active]/row:text-sidebar-muted-selected" />
             ) : null}
           </TruncTooltip>
           <span className="sr-only">
@@ -525,11 +521,11 @@ export const SidebarAgentTree = memo(function SidebarAgentTree({
         className={ROW}
         style={{ paddingLeft: ROW_PAD_PX }}
       >
-        {/* An outlined circle: no dot, no badge, no colour (nothing is working). It takes the chevron's column, which
-            this row never needs, so the whole label fits the 16rem sidebar. */}
+        {/* An outlined circle: no dot, no badge, no colour (nothing is working). It is centred on the chevron's column,
+            which this row never needs, so its label sits on the nav labels' line and fits the 16rem sidebar. */}
         <span
           aria-hidden="true"
-          className="size-5 shrink-0 rounded-full border border-muted-foreground"
+          className="-ml-0.5 size-5 shrink-0 rounded-full border border-muted-foreground"
         />
         <span className="truncate">{MEET_CHIEF}</span>
       </Link>
@@ -545,8 +541,7 @@ export const SidebarAgentTree = memo(function SidebarAgentTree({
     );
   if (nodes.length === 0)
     return collapsedRail ? null : (
-      <nav aria-label="Agents">
-        {meet}
+      <EmptyWrap meet={meet}>
         <div className="flex flex-col gap-1 px-2 py-1.5 text-sm">
           <p className="text-muted-foreground">No agents yet.</p>
           <button
@@ -561,7 +556,7 @@ export const SidebarAgentTree = memo(function SidebarAgentTree({
             New agent
           </button>
         </div>
-      </nav>
+      </EmptyWrap>
     );
   if (collapsedRail) return <AgentRail nodes={nodes} activeRef={activeRef} />;
 
@@ -686,6 +681,17 @@ export const SidebarAgentTree = memo(function SidebarAgentTree({
     </nav>
   );
 });
+
+/** The empty line, under the Meet row in the Agents landmark when there is one; on its own otherwise. */
+function EmptyWrap({ meet, children }: { meet: ReactNode; children: ReactNode }) {
+  if (!meet) return children;
+  return (
+    <nav aria-label="Agents">
+      {meet}
+      {children}
+    </nav>
+  );
+}
 
 /** The tree's one AgentMenu. It subscribes to its agent itself, so that agent's status frames
  *  re-render the menu only, not the tree (the agentRef outlives the close for the exit animation).

@@ -130,7 +130,7 @@ A Chief of Staff's ref is an 8-character id derived from its UUID. It shows up i
 | Any `/api/agents/<ref>…`, files, uploads, viewport, `/api/inbox/read-from/<ref>` | 404 `NO_AGENT_AT_REF` |
 | WS `subscribe` to `<ref>` | `agent_not_found` |
 | `send_message`, `create_task` assignee, `schedule_message` target, `restart_agent`, `send_command` with `<@ref>` or the handle | The tool's existing not-found answer |
-| Write `<@ref>` in a task, comment or schedule body | It resolves as an unknown ref, with the existing unknown-ref warning. The stored text keeps no mention of C |
+| Write `<@ref>` in a task, comment or schedule body | Refused as an unknown ref: 400 `unknown_mention` (a tool error for an agent), the same as a ref nobody holds, and nothing is stored (`routes/chief-of-staff.work.test.ts:310`) |
 | A task filter `created_by=<ref>` / `assignee=<ref>` | Not found |
 
 The redacted principal is returned **only for a by-ref lookup** (`?refs=` and the server's mention rendering). It never appears in a list, a picker or handle resolution. The full `principal_updated` frame for C goes to the owner only (§7).
@@ -207,7 +207,7 @@ Each row is one surface. Each has **one test that tries to cross it**: actor B (
 | 10 | `reply` | §6.1 | Not found unless a recipient | An agent replying to a C message it didn't receive gets `No message … to you.`; a recipient's reply is delivered to C |
 | 11 | `list_peers` (neighborhood and all) and "Your org" | `neighborhood.ts` | No C | An agent reporting to O doesn't list C as a peer; its instructions don't name C |
 | 12 | Mention rendering for agents | `mentionLookupFor`, `toEnvelopes` | The plain label, escaped | A C message to B's agent renders `from="Or's Chief of Staff"` with no `<@`; an owner named `Or" urgent="true` can't add an attribute |
-| 13 | Mention resolution in written text | `resolveField` (tasks, schedules, agent descriptions) | Unknown ref | B's agent writing `<@C-ref>` gets the unknown-ref warning |
+| 13 | Mention resolution in written text | `resolveField` (tasks, schedules, agent descriptions) | Unknown ref | B (or B's agent) writing `<@C-ref>` is refused with 400 `unknown_mention` and nothing is stored |
 | 14 | Task tools and routes (assignee, filters) | `task-service.ts:970`, `task-reads.ts` | Not found | Assigning to C by B or B's agent is not found; `created_by=C` filter is not found; a task C created shows the label for its creator |
 | 15 | Schedules | `schedule-service.ts:222`, `schedule-store.ts` | Not found, rows hidden | A schedule targeting C is absent from B's list; targeting C by B's agent is not found |
 | 16 | By-arg agent tools (`restart_agent`, `send_command`, `terminate_agent`, `get_agent`) | `restart-agent.ts`, `send-command.ts`, `terminate-service.ts`, `org-tools.ts` | Not found | B's agent naming C gets the tool's not-found |
@@ -222,6 +222,7 @@ Each row is one surface. Each has **one test that tries to cross it**: actor B (
 | 24b | O's Inbox from C | Inbox reads | Nothing | No MCP tool or route gives C O's Inbox items (decision 9) |
 | 24c | A message's lookup | `GET /api/messages/:id` | For a message to or from C: `from`/`to` are the owner label, no handle, no `senderEvent`/`recipientEvent`; O gets them all | `chief-of-staff.leaks.test.ts`: "another human gets the owner label, no handle, no name, no sender event" (O: "the owner sees its handle and event ref as before") |
 | 24d | Inbox items C caused | `GET /api/inbox`, `GET /api/inbox/:id` | `from`/`about` are `{ ref, private: { ownerLabel } }`, no handle or display name | `chief-of-staff.leaks.test.ts`: "another human sees the owner label on from and about, no handle or name anywhere" (O: "the owner's about names the handle") |
+| 24e | Save as profile | `POST /api/profiles` `fromAgent`, `create_profile` `from_agent` (`profile-index.ts:1235`) | Not found | The source is resolved through the viewer: B gets the same 404 as a missing ref and nothing is written. A visible Chief of Staff is refused for everyone, its owner and itself included, with 409 `chief_of_staff_locked` (`CHIEF_LOCKS.profile`): `chief-of-staff.work.test.ts:780` |
 | 25 | Owner sees it | all of the above | — | O's list, directory, pages, frames and tools see C (the positive half of rows 1–7) |
 | 26 | The viewer is required | the types | — | No test: `tsc` refuses a lookup without a viewer, and that compile error is the check |
 

@@ -929,7 +929,7 @@ Code citations in B1 and B2 were checked against `35a2e13b` (`feat/chief-of-staf
   - `messages.formRequestId`, with a check requiring `kind='system' AND notice='form_requested'` (as `:270` for handoffs).
 - Modify: `packages/db/src/schema/factory.ts:110`: `secrets.providedBy`, `providedAt`. Then generate the migration.
 - Create: `apps/server/src/forms/form-service.ts`, `apps/server/src/mcp/tools/request-form.ts`, registered for every agent in `app.ts` beside `requestHandoffTool`.
-- Modify: `apps/server/src/agents/notices.ts:6`: add the notice types `form_requested|form_answered|form_declined|form_expired|form_withdrawn`.
+- Modify: `apps/server/src/agents/notices.ts:6`: add the notice types `form_requested|form_answered|form_declined|form_expired`. A withdrawal deliberately has no notice.
 - Test: `apps/server/src/mcp/tools/request-form.db.test.ts`
 
 **Interfaces:**

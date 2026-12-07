@@ -143,7 +143,7 @@ export function AgentConfigPage({
 
 /**
  * The page's header: the agent's avatar, "Configuration", the agent's name and "@ana", Save as profile (an outline
- * button) and the way back (DA6): ghost links to its Chat and its Session. Below a 40rem header all three are items
+ * button; never a Chief of Staff's) and the way back (DA6): ghost links to its Chat and its Session. Below a 40rem header all three are items
  * of one ⋯, the row's last item (D1).
  */
 const ConfigHeader = memo(function ConfigHeader({
@@ -154,8 +154,9 @@ const ConfigHeader = memo(function ConfigHeader({
   agent: AgentSummary | undefined;
 }) {
   const handle = useHandle(agentRef);
-  // A terminated agent's configuration is gone: nothing to save.
-  const canSave = agent !== undefined && !isTerminated(agent);
+  // A terminated agent's configuration is gone: nothing to save. A profile from a Chief of Staff would carry none of
+  // what makes it one (its role and locks are the factory's, not its files).
+  const canSave = agent !== undefined && !isTerminated(agent) && !agent.chiefOfStaff;
   return (
     <PageHeader
       wrap
@@ -263,8 +264,13 @@ function AgentConfigEditor({
   const tabsId = useId();
   const saveId = useId();
   const labelId = (f: AgentConfigFile) => `${tabsId}-${f}`;
-  // The raw tabs: the neutral files and the agent's own harness-owned file (Codex: codex.toml, not settings.json).
-  const shownFiles = agentConfigFilesFor(agent.harness);
+  // The raw tabs: the neutral files and the agent's own harness-owned file (Codex: codex.toml, not settings.json). A
+  // Chief of Staff's role is not a file (CoS spec §3.4): its empty, unused AGENTS.md gets no tab.
+  const shownFiles = useMemo(
+    () =>
+      agentConfigFilesFor(agent.harness).filter((f) => !(agent.chiefOfStaff && f === "AGENTS.md")),
+    [agent.harness, agent.chiefOfStaff],
+  );
 
   // One draft: the files and the identity (spec §13.3a).
   const dirty = state.dirty.size > 0 || draft.identity.changed.length > 0;

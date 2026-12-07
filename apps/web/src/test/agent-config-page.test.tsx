@@ -1045,7 +1045,22 @@ test("a Chief of Staff's image and warm window are read-only rows; its model and
   expect(within(section).getByRole("combobox", { name: "Model" })).toBeInTheDocument();
 });
 
-test.each(["settings.json", "mcp.json", "AGENTS.md"])(
+test("a Chief of Staff's Config has no AGENTS.md tab and no Save as profile", async () => {
+  await openChief();
+  // Its role is not a file, and a profile from it would carry none of what makes it one.
+  expect(screen.queryByRole("tab", { name: /AGENTS\.md/ })).toBeNull();
+  expect(screen.getByRole("tab", { name: /agent\.yaml/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Save as profile" })).toBeNull();
+  await userEvent.click(headerMenu());
+  const menu = await screen.findByRole("menu");
+  expect(
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((i) => i.textContent),
+  ).toEqual(["Chat", "Session"]);
+});
+
+test.each(["settings.json", "mcp.json"])(
   "a Chief of Staff's built-in %s raw tab is read-only",
   async (name) => {
     await openChief();

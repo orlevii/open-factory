@@ -384,23 +384,45 @@ test("a text field is one line and Enter in it submits; in a secret, Shift+Enter
   });
 });
 
-// Call 8: on touch, Enter walks the text fields (the keyboard's Next) and sends from the last; with a mouse it sends.
-test("on a coarse pointer, Enter in a text field moves to the next field and the last text field sends", async () => {
+// Call 8: on touch, Enter in a text field moves to the next field of any type (the keyboard's Next) and sends only from
+// the form's last field; with a mouse it sends.
+test("on a coarse pointer, Enter in a text field moves to the next field and the form's last field sends", async () => {
   fakeMatchMedia.install(false, { coarse: true });
-  const r = request([text("branch", "Branch"), text("region", "Region"), GH]);
-  const user = setup(r);
+  const r = request([text("branch", "Branch"), text("region", "Region")]);
+  const user = setup(r, {
+    routes: {
+      "POST /api/form-requests/fr1/answer": () =>
+        resolved(r, {
+          state: "answered",
+          answers: { branch: { value: "main" }, region: { value: "eu" } },
+          resolvedAt: today(11, 53),
+        }),
+    },
+  });
   const branch = await screen.findByRole("textbox", { name: "Branch" });
   const region = screen.getByRole("textbox", { name: "Region" });
   expect(branch).toHaveAttribute("enterkeyhint", "next");
   expect(region).toHaveAttribute("enterkeyhint", "send");
   await user.type(branch, "main{Enter}");
   expect(region).toHaveFocus();
-  expect(screen.getByLabelText("GitHub token")).not.toHaveAttribute("aria-invalid");
+  expect(posts("/answer")).toHaveLength(0);
   await user.type(region, "eu{Enter}");
-  // A send: it finds the secret missing.
-  expect(noteOf(screen.getByLabelText("GitHub token"))).toContain("Enter a value.");
+  await waitFor(() => expect(posts("/answer")).toHaveLength(1));
+});
+
+test("on a coarse pointer, Enter in a text field before an optional secret moves to the secret and doesn't send", async () => {
+  fakeMatchMedia.install(false, { coarse: true });
+  const r = request([
+    text("region", "Region"),
+    secret("GH_TOKEN", "GitHub token", { required: false }),
+  ]);
+  const user = setup(r);
+  const region = await screen.findByRole("textbox", { name: "Region" });
+  expect(region).toHaveAttribute("enterkeyhint", "next");
+  await user.type(region, "eu{Enter}");
+  const field = screen.getByRole("textbox", { name: /GitHub token/ });
+  expect(field).toHaveFocus();
   // In a secret, Enter on touch still adds a line.
-  const field = screen.getByLabelText("GitHub token");
   await user.type(field, "a{Enter}b");
   expect(field).toHaveValue("a\nb");
   expect(posts("/answer")).toHaveLength(0);

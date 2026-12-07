@@ -342,18 +342,16 @@ function OpenCard({
     return () => vv.removeEventListener("resize", lift);
   }, []);
 
-  // Call 8: on touch, Enter in a text field moves to the next field (the keyboard's Next) and the last text field
-  // sends; on fine pointers Enter sends from any text field. An Enter confirming an IME composition does nothing.
+  // Call 8: on touch, Enter in a text field moves to the next field of any type (the keyboard's Next) and sends only
+  // from the form's last field; on fine pointers Enter sends from any text field. An Enter confirming an IME
+  // composition does nothing.
   const coarse = isCoarsePointer();
-  let lastText = -1;
-  fields.forEach((f, i) => {
-    if (f.type === "text") lastText = i;
-  });
+  const last = fields.length - 1;
   const textEnter = (e: KeyboardEvent<HTMLInputElement>, i: number) => {
     if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.metaKey || e.ctrlKey) return; // the card's ⌘/Ctrl+Enter
     e.preventDefault();
-    if (coarse && i < lastText) fieldControl(formRef.current, uid, i + 1)?.focus();
+    if (coarse && i < last) fieldControl(formRef.current, uid, i + 1)?.focus();
     else formRef.current?.requestSubmit();
   };
 
@@ -434,7 +432,7 @@ function OpenCard({
                   aria-invalid={a.invalid || undefined}
                   value={v.value}
                   maxLength={ANSWER_VALUE_MAX}
-                  enterKeyHint={coarse && i < lastText ? "next" : "send"}
+                  enterKeyHint={coarse && i < last ? "next" : "send"}
                   onKeyDown={(e) => textEnter(e, i)}
                   onChange={(e) => dispatch({ type: "text", name: f.name, value: e.target.value })}
                   onBlur={() => dispatch({ type: "blur", field: f })}

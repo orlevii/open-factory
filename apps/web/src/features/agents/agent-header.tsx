@@ -2,7 +2,7 @@ import { type AgentSummary, backgroundCounts } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { PanelRight, SlidersHorizontal } from "lucide-react";
+import { Lock, PanelRight, SlidersHorizontal } from "lucide-react";
 import { memo, type ReactNode, useCallback, useRef, useState } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { PageHeader } from "@/components/page-header";
@@ -56,6 +56,8 @@ const VIEW_TITLE: Record<AgentView, string> = {
 /** The header both views share (U3 §11.4, M1): memoized on the agent and stable handlers, so a live
  *  frame, a chat refetch or a `?event=` change (none of which touch these props) never re-renders it. */
 const toUserRef = (s: { user: { ref: string } } | null) => s?.user.ref;
+const toChiefRef = (s: { user: { chiefOfStaff: { ref: string } | null } } | null) =>
+  s?.user.chiefOfStaff?.ref;
 
 export const AgentHeader = memo(function AgentHeader({
   agent,
@@ -80,6 +82,7 @@ export const AgentHeader = memo(function AgentHeader({
   onLifecycle(): void;
 }) {
   const selfRef = useQuery({ ...sessionQueryOptions, select: toUserRef }).data;
+  const ownChief = useQuery({ ...sessionQueryOptions, select: toChiefRef }).data === agent.ref;
   const holder = holderOf(agent.takeover, selfRef ? mentionOf(selfRef) : undefined);
   const archived = agent.archivedAt !== null;
   const fact = liveFact(agent, { now: new Date() });
@@ -157,6 +160,7 @@ export const AgentHeader = memo(function AgentHeader({
       documentTitle={`${statusLabel(agent.status, "short")} · ${agent.displayName} · ${VIEW_TITLE[view]}`}
       meta={
         <>
+          {ownChief && <ChiefLock />}
           {triggered ? (
             <StatusBadgeTrigger
               ref={triggerRef}
@@ -227,6 +231,37 @@ export const AgentHeader = memo(function AgentHeader({
     />
   );
 });
+
+const LOCK_LABEL = "Only you can message this agent";
+
+/**
+ * Design §5.3: your Chief of Staff's 12px muted lock, saying why nobody else is in its chat. The tooltip shows on
+ * hover on fine pointers; on touch a tap shows it (a 40px hit area), as touch has no hover.
+ */
+function ChiefLock() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild>
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: a touch tap target; the label is already its accessible name */}
+        <span
+          role="img"
+          aria-label={LOCK_LABEL}
+          data-chief-lock
+          className="hit-40 relative inline-flex shrink-0 items-center text-muted-foreground"
+          // The trigger's own click closes the tooltip: a tap opens it instead.
+          onClick={(e) => {
+            e.preventDefault();
+            setOpen(true);
+          }}
+        >
+          <Lock aria-hidden="true" className="size-3" />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{LOCK_LABEL}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 /** "Codex · Local ⚠ full access" for a local run that widens access (spec §17.1a): plain Geist, a standing fact. */
 function LocalRiskSubtitle({ agent }: { agent: AgentSummary }) {

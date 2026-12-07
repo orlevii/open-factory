@@ -108,13 +108,21 @@ export function mergeNewest(prev: ChatData | undefined, fetched: readonly ChatPa
   for (let i = fetched.length - 1; i >= 0; i--)
     entries = unionEntries(entries, (fetched[i] as ChatPage).entries);
   const working = sameWorking(head.working, newest.working) ? head.working : newest.working;
-  if (entries === head.entries && working === head.working && head.newerCursor === null)
+  // The newest page's own fact, as `working`: the server says when the starter rows still apply.
+  const { starters } = newest;
+  if (
+    entries === head.entries &&
+    working === head.working &&
+    head.newerCursor === null &&
+    starters === head.starters
+  )
     return prev;
   const page: ChatPage = {
     entries: entries as ChatEntry[],
     nextCursor: head.nextCursor,
     newerCursor: null,
     working,
+    ...(starters ? { starters } : {}),
   };
   return { pages: [page, ...prev.pages.slice(1)], pageParams: prev.pageParams };
 }
@@ -128,6 +136,8 @@ export type ChatThread = {
   hasEarlier: boolean;
   /** The pages end before the thread's newest entry (an `around` window). */
   windowed: boolean;
+  /** The newest page's starter rows (a Chief of Staff's thread holding only its welcome). */
+  starters: ChatPage["starters"];
 };
 
 export function flattenPages(data: ChatData): ChatThread {
@@ -145,6 +155,7 @@ export function flattenPages(data: ChatData): ChatThread {
     working: first?.working ?? null,
     hasEarlier: last?.nextCursor != null,
     windowed: first?.newerCursor != null,
+    starters: first?.starters,
   };
 }
 

@@ -43,6 +43,7 @@ import {
   isSending,
   keysOf,
 } from "./chat-state";
+import { StarterRows } from "./starter-rows";
 import { outcomeSentence, TurnLine } from "./turn-line";
 import { refreshChat, useChat, useWorkingKey } from "./use-chat";
 
@@ -486,6 +487,13 @@ function Thread({
     rows?.[rows.length - 1]?.focus({ preventScroll: true });
   }, [windowed, leaveWindow, stick]);
 
+  // Spec §8: the server offers starter rows while the thread holds only the welcome; they leave with your first send,
+  // at once (your message in the thread, before the server has it).
+  const starters =
+    loaded && !entries.some((e) => e.kind === "message" && e.from.kind === "human")
+      ? chat.starters
+      : undefined;
+
   const loadEarlier = async () => {
     // The top visible row keeps its place when the earlier entries land above it.
     stick.expandAnchor();
@@ -542,6 +550,7 @@ function Thread({
           )}
           {/* One flat keyed list: the working line and the outcome that replaces it share a key. */}
           {workingEl ? [...rowEls, workingEl] : rowEls}
+          {starters && <StarterRows agentRef={agentRef} variant={starters} />}
         </div>
       </div>
       <div role="status" aria-live="polite" className="sr-only">

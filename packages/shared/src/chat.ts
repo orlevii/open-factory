@@ -72,6 +72,11 @@ export const chatPageSchema = z.object({
   /** Set when the page ends before the thread's newest entry (an `around` page). */
   newerCursor: z.string().nullable(),
   working: z.object({ key: z.string(), since: z.string() }).nullable(),
+  /**
+   * Spec §8: on the newest page of a Chief of Staff's thread with its owner while it holds only the welcome, which
+   * starter rows show: "invited" when the owner can see another agent, else "first". Absent everywhere else.
+   */
+  starters: z.enum(["first", "invited"]).optional(),
 });
 export type ChatPage = z.infer<typeof chatPageSchema>;
 

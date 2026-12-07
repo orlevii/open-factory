@@ -218,6 +218,7 @@ export const Composer = memo(function SessionComposer({
     () => ({
       focus: () => inner.current?.focus(),
       insertAtStart: (t) => inner.current?.insertAtStart(t),
+      appendLine: (t) => inner.current?.appendLine(t),
       prefillIfEmpty: (t) => inner.current?.prefillIfEmpty(t) ?? false,
       putBackIfEmpty: (t) => inner.current?.putBackIfEmpty(t) ?? false,
       clearIfUnchanged: (t) => inner.current?.clearIfUnchanged(t),

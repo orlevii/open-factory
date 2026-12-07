@@ -28,13 +28,18 @@ import { FormRequest } from "./form-request";
 
 const DEV_REF = "k7x2m9qd";
 const CTO_REF = "c7c7c7c7";
-const principal = (ref: string, handle: string): VisiblePrincipalItem => ({
+const TEMP_REF = "t5t5t5t5";
+const principal = (
+  ref: string,
+  handle: string,
+  state: VisiblePrincipalItem["state"] = "live",
+): VisiblePrincipalItem => ({
   id: `id-${ref}`,
   ref,
   handle,
   kind: "agent",
   name: handle,
-  state: "live",
+  state,
   avatar: { avatarVersion: null, color: null },
 });
 const PRINCIPALS = [
@@ -42,6 +47,7 @@ const PRINCIPALS = [
   principal(CTO_REF, "cto"),
   principal("b8b8b8b8", "builder"),
   principal("e9e9e9e9", "ops"),
+  principal(TEMP_REF, "temp", "archived"),
 ];
 
 const today = (h: number, m: number) => {
@@ -467,25 +473,48 @@ test.each([
   });
 });
 
-test("an answer refused because the receiver was archived says the server's line, keeps text and clears the secret", async () => {
-  const r = request([text("region", "Region"), secret("F_TOKEN", "Token", { for: CTO_REF })]);
-  const user = setup(r, {
-    feed: feedWith([], {}),
-    routes: {
-      "POST /api/form-requests/fr1/answer": () =>
-        json({ error: { code: "agent_archived", message: "Unarchive @cto to change it." } }, 409),
-    },
-  });
-  await user.type(await screen.findByRole("textbox", { name: "Region" }), "eu");
-  await user.type(screen.getByLabelText("Token"), CANARY);
-  await user.click(screen.getByRole("button", { name: "Submit" }));
-  expect(await screen.findByText("Unarchive @cto to change it.")).toBeInTheDocument();
-  expect(screen.getByRole("textbox", { name: "Region" })).toHaveValue("eu");
-  const field = screen.getByLabelText("Token");
-  expect(field).toHaveValue("");
-  expect(noteOf(field)).toContain("Enter it again.");
-  expect(document.body.innerHTML).not.toContain(CANARY);
-});
+test.each([
+  [
+    "its only secret's receiver",
+    [text("region", "Region"), secret("F_TOKEN", "Token", { for: CTO_REF })],
+    "@cto",
+  ],
+  [
+    "the receiver the principals list knows is archived, of two",
+    [
+      text("region", "Region"),
+      secret("F_TOKEN", "Token", { for: CTO_REF }),
+      secret("T_TOKEN", "Temp token", { for: TEMP_REF }),
+    ],
+    "@temp",
+  ],
+])(
+  "an answer refused because the receiver was archived names %s plainly, keeps text and clears the secret",
+  async (_, fields, who) => {
+    const r = request(fields);
+    const user = setup(r, {
+      feed: { secrets: [], fields: {} },
+      routes: {
+        "POST /api/form-requests/fr1/answer": () =>
+          json({ error: { code: "agent_archived", message: "Unarchive @cto to change it." } }, 409),
+      },
+    });
+    await user.type(await screen.findByRole("textbox", { name: "Region" }), "eu");
+    await user.type(screen.getByLabelText("Token"), CANARY);
+    if (fields.length > 2) await user.type(screen.getByLabelText("Temp token"), CANARY);
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent?.replace(/,.*?(?= is archived)/, "")).toBe(
+      `Couldn't send it: ${who} is archived. Restore it to answer, or decline.`,
+    );
+    expect(screen.queryByText("Unarchive @cto to change it.")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Region" })).toHaveValue("eu");
+    const field = screen.getByLabelText("Token");
+    expect(field).toHaveValue("");
+    expect(noteOf(field)).toContain("Enter it again.");
+    expect(document.body.innerHTML).not.toContain(CANARY);
+  },
+);
 
 test("a decline note is capped at 500 characters counted as the server counts them, and a note within it is sent as typed", async () => {
   const r = request([text("region", "Region")]);

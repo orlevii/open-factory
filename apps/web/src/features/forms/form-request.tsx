@@ -1,6 +1,7 @@
 import {
   type AgentSummary,
   ANSWER_VALUE_MAX,
+  type AnswerBody,
   ApiError,
   FORM_TTL_HOURS,
   type FormPickerFeed,
@@ -43,6 +44,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { UntrustedReason, visibleControls } from "@/components/untrusted-text";
 import { agentIndex } from "@/features/agents/use-agent-index";
+import { principalsQueryOptions } from "@/features/principals/api";
 import { useHandleText, usePrincipalLookup } from "@/features/principals/use-principal";
 import { agentsListQueryOptions } from "@/features/session/api";
 import { formatClockTime } from "@/features/session/format";
@@ -216,6 +218,8 @@ function OpenCard({
   const answer = useAnswerForm(request.id, agentRef);
   const decline = useDeclineForm(request.id, agentRef);
   const handle = useHandleText()(agentRef);
+  const principals = useQuery(principalsQueryOptions).data;
+  const isArchived = (ref: string) => principals?.byRef.get(ref)?.state === "archived";
 
   useEffect(() => {
     if (feed) dispatch({ type: "feed", fields, feed });
@@ -280,7 +284,9 @@ function OpenCard({
     } catch (err) {
       const n = notOpenOf(err);
       if (n) return onNotOpen(n, true);
-      const failed = failure(err, fields);
+      const failed = failure(err, fields, () =>
+        archivedReceiver(fields, body, agentRef, isArchived),
+      );
       // A named field takes focus through `attempt`; otherwise Submit does.
       if (failed.type === "failed" && Object.keys(failed.fieldErrors ?? {}).length === 0)
         refocusSubmit.current = true;
@@ -424,7 +430,16 @@ function OpenCard({
       {s.failure ? (
         <p role="alert" className="flex items-start gap-1.5 text-[0.8125rem] text-destructive">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{s.failure}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {typeof s.failure === "string" ? (
+              s.failure
+            ) : (
+              <>
+                Couldn't send it: <Mention principalRef={s.failure.archived} /> is archived. Restore
+                it to answer, or decline.
+              </>
+            )}
+          </span>
         </p>
       ) : null}
       {declining ? (
@@ -492,7 +507,28 @@ function firstControl(form: HTMLFormElement | null, uid: string): HTMLElement | 
   );
 }
 
-function failure(err: unknown, fields: readonly Field[]): Parameters<typeof reducer>[1] {
+/**
+ * The receiver a 409 `agent_archived` is about (the server's line names no ref, and isn't shown): of the secret
+ * fields this answer filled, the first receiver the principals list knows is archived, else the first of them, else
+ * the requester. Shown as a Mention, so a receiver the viewer can't see is never named.
+ */
+function archivedReceiver(
+  fields: readonly Field[],
+  body: AnswerBody,
+  requesterRef: string,
+  isArchived: (ref: string) => boolean,
+): string {
+  const receivers = fields.flatMap((f) =>
+    f.type === "secret" && body.answers[f.name] ? [receiverOf(f, requesterRef)] : [],
+  );
+  return receivers.find(isArchived) ?? receivers[0] ?? requesterRef;
+}
+
+function failure(
+  err: unknown,
+  fields: readonly Field[],
+  archived: () => string,
+): Parameters<typeof reducer>[1] {
   if (err instanceof ApiError && err.status === 400) {
     // Only lines for fields the card shows go under a field; a request-shape refusal (`answers`, or none) shows above
     // the buttons, so a 400 never shows nothing.
@@ -512,7 +548,10 @@ function failure(err: unknown, fields: readonly Field[]): Parameters<typeof redu
       fieldErrors,
     };
   }
-  // A 409 `agent_archived` (the receiver was archived after the request) and other refusals carry the server's line.
+  // A receiver archived after the request: the card's own line names it (design §10.2), never the server's words.
+  if (err instanceof ApiError && err.status === 409 && err.code === "agent_archived")
+    return { type: "failed", message: "", archived: archived() };
+  // Other refusals carry the server's line.
   if (err instanceof ApiError && err.status < 500) return { type: "failed", message: err.message };
   return { type: "failed", message: MSG.sendFailed };
 }
@@ -579,7 +618,7 @@ function DeclineRow({
           name={id}
           label={`Tell @${handle} why (optional)`}
           help={`@${handle} will see this.`}
-          error={state.noteError ?? state.failure}
+          error={state.noteError ?? (typeof state.failure === "string" ? state.failure : undefined)}
         >
           {(a) => (
             <Input

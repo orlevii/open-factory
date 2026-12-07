@@ -43,7 +43,7 @@ export type CardState = {
   note: string;
   noteError: string | undefined;
   /** A failed send, above the buttons. */
-  failure: string | undefined;
+  failure: Failure | undefined;
   /** Text and choice fields the person has changed: only those are checked when left. */
   dirty: Record<string, true>;
   /** Bumped by every submit that found an error, so the card focuses the first invalid field once per attempt. */
@@ -51,6 +51,9 @@ export type CardState = {
   /** Secret fields whose value was typed in when the last submit went out: only those say "Enter it again.". */
   typed: Record<string, true>;
 };
+
+/** A failed send's line: the words, or a 409 `agent_archived` naming the receiver that was archived (by ref). */
+export type Failure = string | { archived: string };
 
 export const MSG = {
   required: "Required.",
@@ -164,7 +167,7 @@ export type Action =
   | { type: "feed"; fields: readonly Field[]; feed: FormPickerFeed }
   | { type: "blur"; field: Field }
   | { type: "submit"; fields: readonly Field[]; feed: FormPickerFeed | undefined }
-  | { type: "failed"; message: string; fieldErrors?: Record<string, string> }
+  | { type: "failed"; message: string; fieldErrors?: Record<string, string>; archived?: string }
   | { type: "openDecline" }
   | { type: "cancelDecline" }
   | { type: "note"; value: string }
@@ -268,7 +271,7 @@ export function reducer(s: CardState, a: Action): CardState {
         phase: "open",
         values,
         errors,
-        failure: a.message || undefined,
+        failure: a.archived ? { archived: a.archived } : a.message || undefined,
         attempt: named ? s.attempt + 1 : s.attempt,
         typed: {},
       };

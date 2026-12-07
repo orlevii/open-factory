@@ -123,6 +123,30 @@ test("a Chief of Staff's request is addressed to its owner", async () => {
   ]);
 });
 
+test("a Chief of Staff may name another human's agent its owner can see", async () => {
+  // lead reports to Sam, not to Or; Or can see it, so Or's Chief of Staff may name it.
+  const r = await ask({ fields: [secret("GH_TOKEN", "@lead")] }, "chief");
+  expect(r.err).toBe(false);
+  const [row] = await rows("chief");
+  expect(row?.fields).toEqual([expect.objectContaining({ for: h.seededRef("lead") })]);
+});
+
+test.each([
+  ["by handle", () => "@sam-chief", () => "@nobody-here"],
+  ["by mention", () => `<@${h.seededRef("sam-chief")}>`, () => "<@zzzzzzzz>"],
+])(
+  "another human's Chief of Staff, hidden from the caller's owner, is refused exactly like a missing agent (%s)",
+  async (_n, hidden, missing) => {
+    const a = await ask({ fields: [secret("GH_TOKEN", hidden())] }, "chief");
+    const b = await ask({ fields: [secret("GH_TOKEN", missing())] }, "chief");
+    expect(a.err).toBe(true);
+    expect(b.err).toBe(true);
+    expect(a.text).toBe(`No agent named ${hidden()}.`);
+    expect(b.text).toBe(`No agent named ${missing()}.`);
+    expect(await rows("chief")).toEqual([]);
+  },
+);
+
 test("a text field labelled 'Deploy password' adds the guard warning", async () => {
   const r = await ask({
     fields: [

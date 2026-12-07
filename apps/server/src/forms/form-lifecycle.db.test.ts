@@ -75,13 +75,13 @@ beforeAll(async () => {
   const o = await t.signUpUser({ handle: "or", name: "Or Levi" });
   or = { cookie: o.cookie, id: o.user.id, ref: (await t.refOf("or")) as string };
   beaCookie = (await t.signUpUser({ handle: "bea", name: "Bea Stone" })).cookie;
-  for (const handle of ["lead", "dev", "ops", "kid", "gone", "late"]) {
+  for (const handle of ["lead", "dev", "ops", "kid", "kid2", "gone", "late", "racer"]) {
     const a = await t.seedAgent({ handle, reportsTo: or.id });
     agents[handle] = { id: a.id, ref: a.ref, token: t.app.agentTokens.mint(a.id).token };
   }
-  // kid is lead's spawned agent: the one that can be terminated.
+  // kid and kid2 are lead's spawned agents: the ones that can be terminated.
   await t.sql`update agents set kind = 'ephemeral', reports_to = ${agents.lead?.id as string}
-    where id = ${agents.kid?.id as string}`;
+    where id in (${agents.kid?.id as string}, ${agents.kid2?.id as string})`;
   spy();
 });
 afterEach(() => {
@@ -334,11 +334,17 @@ describe("expiry", () => {
       .json()
       .entries.find((e: { kind: string; id?: string }) => e.kind === "form_request" && e.id === id);
     expect(entry).toMatchObject({ state: "expired", resolvedAt: request.resolvedAt });
+    const fresh = await ask("dev", "Fresh control");
     const page = await notifyPage(
       { db: t.app.db, inbox: t.app.inbox, agents: t.app.agents },
       or.id,
     );
-    expect(page.items.find((i) => i.form?.id === id)?.form?.state ?? "expired").toBe("expired");
+    // The page does carry form items (the fresh one, open); the overdue one is on it as expired, never open.
+    expect(page.items.find((i) => i.form?.id === fresh)?.form?.state).toBe("open");
+    expect(page.items.find((i) => i.form?.id === id)?.form).toMatchObject({
+      state: "expired",
+      resolvedAt: request.resolvedAt,
+    });
   });
 });
 
@@ -421,6 +427,45 @@ describe("withdrawal", () => {
     expect(await rowOf(id)).toMatchObject({ state: "withdrawn", read: true });
     const r = await decline(id);
     expect(r.json().error).toMatchObject({ code: "not_open", state: "withdrawn" });
+  });
+
+  test("terminating a requester whose open request is already overdue leaves it expired, with no notice", async () => {
+    const id = await ask("kid2");
+    await backdate(id, "25 hours");
+    deliver.mockClear();
+    await t.app.terminator.terminate(agents.kid2?.id as string, null);
+    expect(await rowOf(id)).toMatchObject({
+      state: "expired",
+      resolved_on_time: true,
+      resolved_by: null,
+      read: true,
+    });
+    expect(await noticesTo("kid2", "form_expired")).toEqual([]);
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  test("an answer and the requester's archive at once: answered or withdrawn, exactly once", async () => {
+    const id = await ask("racer");
+    const [answered, archived] = await Promise.all([
+      answerRegion(id),
+      t.app.inject({
+        method: "POST",
+        url: `/api/agents/${agents.racer?.ref}/archive`,
+        headers: { cookie: or.cookie, origin: TEST_ORIGIN },
+      }),
+    ]);
+    expect(archived.statusCode).toBe(200);
+    const state = (await rowOf(id))?.state;
+    const notices = await noticesTo("racer", "form_answered");
+    if (answered.statusCode === 200) {
+      expect(state).toBe("answered");
+      expect(notices).toHaveLength(1);
+    } else {
+      expect(answered.statusCode).toBe(409);
+      expect(answered.json().error).toMatchObject({ code: "not_open", state: "withdrawn" });
+      expect(state).toBe("withdrawn");
+      expect(notices).toEqual([]);
+    }
   });
 
   test("re-asking doesn't withdraw", async () => {

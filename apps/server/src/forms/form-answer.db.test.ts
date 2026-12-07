@@ -103,6 +103,7 @@ beforeAll(async () => {
   };
   const lead = await seed("lead", or.id);
   await seed("dev", lead.id);
+  await seed("intern", lead.id);
   await seed("ops", or.id, { secrets: { DEPLOY_KEY: "deploy-key" } });
   await seed("user1", or.id, { secrets: { SHARED_API_KEY: "api-key" } });
   // The notice's delivery and the restarts are the runtimes': recorded here, never run (no agent process starts).
@@ -386,6 +387,34 @@ describe("all or nothing", () => {
 });
 
 describe("refusals", () => {
+  test("a receiver archived after the request: 409 agent_archived, and nothing is stored or written", async () => {
+    const id = await ask("lead", [
+      { name: "F_TOKEN", label: "F", type: "secret", for: "@intern" },
+      { name: "region", label: "Region", type: "text" },
+    ]);
+    const archived = await t.app.inject({
+      method: "POST",
+      url: `/api/agents/${agents.intern?.ref}/archive`,
+      headers: { cookie: or.cookie, origin: TEST_ORIGIN },
+    });
+    expect(archived.statusCode).toBe(200);
+    const was = { lead: await yamlOf("lead"), intern: await yamlOf("intern") };
+    const r = await answer(id, {
+      answers: {
+        F_TOKEN: { secret: { mode: "new", value: CANARY } },
+        region: { value: "eu-west-1" },
+      },
+    });
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toMatchObject({ code: "agent_archived" });
+    expect(r.body).not.toContain(CANARY);
+    expect(await t.sql`select 1 from secrets where key = 'f-token'`).toHaveLength(0);
+    expect(await stateOf(id)).toEqual({ state: "open", answers: null });
+    expect(await yamlOf("lead")).toBe(was.lead);
+    expect(await yamlOf("intern")).toBe(was.intern);
+    expect((await noticesTo("lead")).some((n) => n.body.includes(id))).toBe(false);
+  });
+
   let openId: string;
   beforeAll(async () => {
     openId = await ask("lead", [

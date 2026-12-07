@@ -16,6 +16,9 @@ function render(text: string, cache: PrincipalsCache | undefined): Plain {
     (ref): MentionPrincipal | undefined => {
       const p = cache?.byRef.get(ref);
       if (p) return p;
+      // A Chief of Staff the viewer can't see: its owner label, bare (vis §5.1).
+      const label = cache?.ownerLabels?.get(ref);
+      if (label !== undefined) return { ref, label };
       // Nobody until the server says so; until then `@…`, like the chip.
       if (cache?.unknown.has(ref)) return undefined;
       pending.push(ref);
@@ -27,7 +30,8 @@ function render(text: string, cache: PrincipalsCache | undefined): Plain {
 }
 
 /** The text with each `<@ref>` as `@handle`, for surfaces that can't show a chip (a row title, the document title).
- *  A ref the cache lacks reads `@…` and is fetched; `@unknown` only once the server has said so. */
+ *  A ref the cache lacks reads `@…` and is fetched; `@unknown` only once the server has said so. A Chief of Staff the
+ *  viewer can't see reads its owner label. */
 export function usePlainMentions(text: string): string {
   const qc = useQueryClient();
   const { data } = useQuery({

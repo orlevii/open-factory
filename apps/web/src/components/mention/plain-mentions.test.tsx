@@ -18,6 +18,8 @@ const person = (ref: string, handle: string): VisiblePrincipalItem => ({
 });
 const ALICE = person("aaaaaaa1", "alice");
 const BOB = person("bbbbbbb2", "bob");
+/** Another human's Chief of Staff: a by-ref lookup answers its owner label alone (vis §5). */
+const CHIEF = "c0s0c0s0";
 
 let frames: FrameRequestCallback[];
 const runFrame = () =>
@@ -31,7 +33,10 @@ beforeEach(() => {
     "GET /api/principals": () => json({ principals: [ALICE] }),
     "GET /api/principals?": (_b, url) => {
       const refs = new URL(url, "http://x").searchParams.get("refs")?.split(",") ?? [];
-      return json({ principals: [ALICE, BOB].filter((p) => refs.includes(p.ref)) });
+      const hidden = refs.includes(CHIEF)
+        ? [{ ref: CHIEF, kind: "agent", private: { ownerLabel: "Or's Chief of Staff" } }]
+        : [];
+      return json({ principals: [...[ALICE, BOB].filter((p) => refs.includes(p.ref)), ...hidden] });
     },
   });
 });
@@ -62,4 +67,11 @@ test("a ref the server confirms is nobody reads @unknown", async () => {
   await waitFor(() => expect(frames.length).toBeGreaterThan(0));
   await runFrame();
   await waitFor(() => expect(result.current).toBe("@unknown"));
+});
+
+test("a Chief of Staff the viewer can't see reads its owner label, never @unknown or a handle", async () => {
+  const { result } = setup(`ask <@${CHIEF}> about it`);
+  await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+  await runFrame();
+  await waitFor(() => expect(result.current).toBe("ask Or's Chief of Staff about it"));
 });

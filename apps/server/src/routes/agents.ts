@@ -119,6 +119,8 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
               id: row.id,
               archivedAt: row.archivedAt,
               terminatedAt: row.terminatedAt,
+              chiefOfStaff: row.chiefOfStaff,
+              reportsTo: row.reportsTo,
             },
             user: { id: me.id, handle: me.handle },
           },

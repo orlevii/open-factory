@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AgentHandleLink } from "@/features/agents/agent-handle-link";
+import { chiefsOfStaffOf } from "@/features/principals/hidden-carriers";
 import { LINK } from "../helpers";
 
 /** A peek section: separated from the one above by a rule and spacing, never a card. `action` sits in the label row. */
@@ -79,10 +80,13 @@ function UsersLine({
   kits,
   profiles,
   agents,
+  labels,
 }: {
   kits: string[];
   profiles: string[];
   agents: string[];
+  /** Users the viewer can't see (another human's Chief of Staff), by their owners' labels: plain text (vis §8). */
+  labels: string[];
 }) {
   const all = [
     ...kits.map((k) => ({
@@ -105,6 +109,7 @@ function UsersLine({
         </AgentHandleLink>
       ),
     })),
+    ...labels.map((l) => ({ id: `l:${l}`, node: <span>{l}</span> })),
   ];
   const named = all.slice(0, 3);
   return (
@@ -140,17 +145,18 @@ export function failure(err: unknown, fallback: string): ReactNode {
   const profiles = strings(err.body.profiles);
   const agents = strings(err.body.agents);
   const skills = strings(err.body.skills);
+  const labels = chiefsOfStaffOf(err.body);
   if (err.code === "in_use")
     return (
       <>
-        Used by <UsersLine kits={kits} profiles={profiles} agents={agents} />.
+        Used by <UsersLine kits={kits} profiles={profiles} agents={agents} labels={labels} />.
       </>
     );
   if (err.code === "update_drops_used")
     return (
       <>
         Update would remove {skills.length === 1 ? "skill" : "skills"} {skills.join(", ")}, used by{" "}
-        <UsersLine kits={kits} profiles={profiles} agents={agents} />.
+        <UsersLine kits={kits} profiles={profiles} agents={agents} labels={labels} />.
       </>
     );
   return err.message;

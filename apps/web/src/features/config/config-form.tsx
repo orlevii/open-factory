@@ -1,9 +1,10 @@
 import type { HarnessId, ProfileIssue } from "@open-factory/shared";
-import { memo, type ReactNode, useId, useMemo } from "react";
+import { Fragment, memo, type ReactNode, useId, useMemo } from "react";
 import { IssueIcon, sortIssues } from "@/components/code-editor/issue-list";
 import { CodeText } from "@/components/code-text";
 import { Button } from "@/components/ui/button";
 import { BrowserSection } from "./browser-section";
+import { BuiltIn, type ChiefLock, ChiefLockContext } from "./chief-lock";
 import { EnvironmentSection } from "./environment-section";
 import { IdentitySection } from "./identity-section";
 import { KitsSection } from "./kits-section";
@@ -48,26 +49,51 @@ export function ConfigFormShell({ children, ...props }: ConfigFormProps & { chil
 export function AgentConfigForm({
   avatarVersion = null,
   harness,
+  chief = null,
   ...props
 }: ConfigFormProps & {
   avatarVersion?: string | null;
   /** The agent's harness (its summary's): null when agent.yaml can't be read. */
   harness: HarnessId | null;
+  /**
+   * A Chief of Staff's form (CoS spec §3.4, §8): its identity, model, effort, credential and kits stay editable; every
+   * other section is built in, read-only lines under the page's one note, and Run settings locks its runtime, image and warm window.
+   */
+  chief?: ChiefLock | null;
 }) {
+  const Locked = chief ? BuiltIn : Fragment;
   return (
-    <ConfigFormShell {...props}>
-      <IdentitySection avatarVersion={avatarVersion} />
-      <RunSettingsSection harness={harness} />
-      <KitsSection />
-      <EnvironmentSection />
-      <McpSection />
-      <SkillsSection />
-      <ProjectsSection />
-      <BrowserSection />
-      <PermissionsSection harness={harness} />
-      <PersonaSection />
-      <SpawningSection />
-    </ConfigFormShell>
+    <ChiefLockContext value={chief}>
+      <ConfigFormShell {...props}>
+        <IdentitySection avatarVersion={avatarVersion} />
+        <RunSettingsSection harness={harness} />
+        <KitsSection />
+        <Locked>
+          <EnvironmentSection />
+        </Locked>
+        <Locked>
+          <McpSection />
+        </Locked>
+        <Locked>
+          <SkillsSection />
+        </Locked>
+        <Locked>
+          <ProjectsSection />
+        </Locked>
+        <Locked>
+          <BrowserSection />
+        </Locked>
+        <Locked>
+          <PermissionsSection harness={harness} />
+        </Locked>
+        <Locked>
+          <PersonaSection />
+        </Locked>
+        <Locked>
+          <SpawningSection />
+        </Locked>
+      </ConfigFormShell>
+    </ChiefLockContext>
   );
 }
 

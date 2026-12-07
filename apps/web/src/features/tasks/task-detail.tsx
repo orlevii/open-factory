@@ -1,6 +1,7 @@
 import {
   ApiError,
   type TaskDetail as Detail,
+  type LinkInput,
   type TaskSummary,
   taskBodySchema,
   taskTitleSchema,
@@ -100,9 +101,12 @@ function SideSection({
   label,
   children,
   flush,
+  headingId,
 }: {
   label: string;
   children: ReactNode;
+  /** For an editor inside that the heading names. */
+  headingId?: string;
   /** The first section of the panel starts at the top edge. */
   flush?: boolean;
 }) {
@@ -110,7 +114,9 @@ function SideSection({
     <section
       className={`grid grid-cols-[minmax(0,1fr)] gap-1.5 border-b border-border py-3 ${flush ? "pt-0" : ""}`}
     >
-      <h3 className="text-[0.8125rem] font-normal text-muted-foreground">{label}</h3>
+      <h3 id={headingId} className="text-[0.8125rem] font-normal text-muted-foreground">
+        {label}
+      </h3>
       {children}
     </section>
   );
@@ -925,14 +931,15 @@ function LinksSection({ task, save }: { task: Detail; save: Save }) {
   const [editing, setEditing] = useState(false);
   const edit = useRef<HTMLButtonElement>(null);
   const returnFocus = useReturnFocus(editing, edit);
+  const headingId = useId();
   const close = () => {
     setEditing(false);
     returnFocus();
   };
   return (
-    <SideSection label="Links">
+    <SideSection label="Links" headingId={headingId}>
       {editing ? (
-        <LinksEditor task={task} save={save} onClose={close} />
+        <LinksEditor task={task} save={save} onClose={close} labelledBy={headingId} />
       ) : (
         <>
           <LinkList links={task.links} />
@@ -957,20 +964,35 @@ function LinksSection({ task, save }: { task: Detail; save: Save }) {
   );
 }
 
-function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClose(): void }) {
+/** A link to a Chief of Staff the viewer can't see (vis §5.1): its ref is no name they may type. */
+const isHiddenLink = (l: Detail["links"][number]) =>
+  l.kind === "agent" && !!l.agent && "private" in l.agent && !!l.agent.private;
+
+function LinksEditor({
+  task,
+  save,
+  onClose,
+  labelledBy,
+}: {
+  task: Detail;
+  save: Save;
+  onClose(): void;
+  /** The section's Links heading, which names the editor: one heading, not a second label under it. */
+  labelledBy: string;
+}) {
+  // Hidden links stay out of the editable rows: shown read-only as the owner label, and sent back at their own
+  // index, by the ref the server showed, on Save (the server keeps a hidden link the task already holds), so the rest stay editable.
+  const hidden = useMemo(() => task.links.filter(isHiddenLink), [task.links]);
   const [rows, setRows] = useState<LinkRow[]>(() =>
-    task.links.map((l) =>
-      newLinkRow({
-        kind: l.kind,
-        target:
-          l.kind === "agent"
-            ? l.agent && "private" in l.agent
-              ? `<@${l.agent.ref}>`
-              : `@${l.agent?.handle ?? ""}`
-            : (l.target ?? ""),
-        title: l.title ?? "",
-      }),
-    ),
+    task.links
+      .filter((l) => !isHiddenLink(l))
+      .map((l) =>
+        newLinkRow({
+          kind: l.kind,
+          target: l.kind === "agent" ? `@${l.agent?.handle ?? ""}` : (l.target ?? ""),
+          title: l.title ?? "",
+        }),
+      ),
   );
   // Which rows' notes may show their message: a row joins on its blur, every row on Save.
   const [checkedRows, setCheckedRows] = useState<ReadonlySet<string>>(() => new Set());
@@ -1001,7 +1023,23 @@ function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClos
     if (!f.submit()) return;
     setPending(true);
     try {
-      await save({ links: rowsToInput(rows) });
+      // Each hidden link goes back at its own index, the edited rows fill the other slots in order, so an untouched
+      // Save sends the task's own order (the server records a reorder as a change).
+      const edited = rowsToInput(rows);
+      const links: LinkInput[] = [];
+      for (const l of task.links) {
+        if (isHiddenLink(l))
+          links.push({
+            kind: "agent",
+            target: `<@${l.agent?.ref}>`,
+            ...(l.title ? { title: l.title } : {}),
+          });
+        else {
+          const next = edited.shift();
+          if (next) links.push(next);
+        }
+      }
+      await save({ links: [...links, ...edited] });
       onClose();
     } catch (e) {
       setPending(false);
@@ -1014,6 +1052,7 @@ function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClos
   return (
     <div ref={form} className="grid grid-cols-[minmax(0,1fr)] gap-1">
       <LinkEditor
+        labelledBy={labelledBy}
         rows={rows}
         onChange={(next) => {
           setRows(next);
@@ -1025,7 +1064,9 @@ function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClos
           setCheckedRows((s) => (s.has(id) ? s : new Set(s).add(id)));
           f.blur("links", e);
         }}
-      />
+      >
+        {hidden.length > 0 && <LinkList links={hidden} />}
+      </LinkEditor>
       {(active.isError || ended.isError) && (
         <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
           Couldn't load agents, so @agent links aren't checked here.

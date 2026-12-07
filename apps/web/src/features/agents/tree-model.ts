@@ -2,6 +2,9 @@ import { type AgentStatus, type TreeRow, treeOrder } from "@open-factory/shared"
 
 export type TreeNode = { ref: string; level: number; parent: string | null; hasChildren: boolean };
 
+/** A Chief of Staff is pinned in its own sidebar slot, so neither the sidebar tree nor the Agents index lists it. */
+export const inAgentTree = (a: { chiefOfStaff: boolean }): boolean => !a.chiefOfStaff;
+
 export const INDENT_PX = 8;
 export const MAX_INDENT_LEVEL = 4;
 export const indentOf = (level: number) => Math.min(level, MAX_INDENT_LEVEL) * INDENT_PX;

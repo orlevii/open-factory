@@ -178,12 +178,20 @@ export type UseChat = {
   earlierError: boolean;
   /** The pages end before the newest entry: a `?message=` window. */
   windowed: boolean;
+  /** Which starter rows the server offers (never in a window). */
+  starters: ChatPage["starters"];
   status: "pending" | "error" | "success";
   error: Error | null;
   retry(): void;
 };
 
-const NOTHING: ChatThread = { entries: [], working: null, hasEarlier: false, windowed: false };
+const NOTHING: ChatThread = {
+  entries: [],
+  working: null,
+  hasEarlier: false,
+  windowed: false,
+  starters: undefined,
+};
 
 /** One human's thread with one agent (I1 §6.4, §6.5): the entries, oldest first, with stable
  *  objects; the working line's data; which entries arrived live. A `messageId` opens the window
@@ -262,6 +270,7 @@ export function useChat(agentRef: string, o: { messageId?: string | undefined } 
     loadingEarlier: isFetchingNextPage,
     earlierError: isFetchNextPageError,
     windowed: thread.windowed,
+    starters: around ? undefined : thread.starters,
     status: q.status,
     error: q.error,
     retry,

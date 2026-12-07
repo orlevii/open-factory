@@ -40,13 +40,15 @@ import { isTerminated } from "@/features/agents/is-terminated";
 import { isRunning, useHandle, useRunningReports } from "@/features/agents/use-agent-index";
 import { agentDetailQueryOptions } from "@/features/session/api";
 import { harnessesQueryOptions } from "@/features/settings/api";
+import { type Session, sessionQueryOptions } from "@/lib/session";
 import { agentConfigQueryOptions, cacheConfigured, configureAgent } from "./api";
+import type { ChiefLock } from "./chief-lock";
 import { AgentConfigForm } from "./config-form";
 import { HeaderMenu, SaveAsProfileButton, ViewLinks } from "./config-header-actions";
 import { ConfigStatusLine, type RenameStatus, SpawnedNote, TerminatedNote } from "./config-states";
 import { setConfigDirty } from "./dirty-store";
 import type { IdentityDraft } from "./identity";
-import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, IDENTITY_COPY } from "./messages";
+import { CONFIG_COPY, CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, IDENTITY_COPY } from "./messages";
 import { outcomeLine } from "./outcome";
 import {
   clearTransient,
@@ -66,6 +68,14 @@ import { type AgentConfigDraft, identityFields, useAgentConfigDraft } from "./us
 import { readYamlRecord } from "./yaml-record";
 
 type Tab = "config" | AgentConfigFile;
+/** The files a Chief of Staff has built in (CoS spec §3.4): their raw tabs are read-only. agent.yaml keeps its unlocked keys. */
+const CHIEF_BUILT_IN_FILES: ReadonlySet<AgentConfigFile> = new Set([
+  "settings.json",
+  "codex.toml",
+  "mcp.json",
+  "AGENTS.md",
+]);
+const toChiefRef = (s: Session | null) => s?.user.chiefOfStaff?.ref;
 const isFile = (v: unknown): v is AgentConfigFile =>
   (AGENT_CONFIG_FILES as readonly unknown[]).includes(v);
 /** The file a field's doc path (`yaml.model`, `settings.permissions…`, `mcp.mcpServers…`) is written in. */
@@ -133,7 +143,7 @@ export function AgentConfigPage({
 
 /**
  * The page's header: the agent's avatar, "Configuration", the agent's name and "@ana", Save as profile (an outline
- * button) and the way back (DA6): ghost links to its Chat and its Session. Below a 40rem header all three are items
+ * button; never a Chief of Staff's) and the way back (DA6): ghost links to its Chat and its Session. Below a 40rem header all three are items
  * of one ⋯, the row's last item (D1).
  */
 const ConfigHeader = memo(function ConfigHeader({
@@ -144,8 +154,9 @@ const ConfigHeader = memo(function ConfigHeader({
   agent: AgentSummary | undefined;
 }) {
   const handle = useHandle(agentRef);
-  // A terminated agent's configuration is gone: nothing to save.
-  const canSave = agent !== undefined && !isTerminated(agent);
+  // A terminated agent's configuration is gone: nothing to save. A profile from a Chief of Staff would carry none of
+  // what makes it one (its role and locks are the factory's, not its files).
+  const canSave = agent !== undefined && !isTerminated(agent) && !agent.chiefOfStaff;
   return (
     <PageHeader
       wrap
@@ -213,6 +224,19 @@ function AgentConfigEditor({
   const spawned = agent.kind === "ephemeral";
   const archived = Boolean(agent.archivedAt);
   const readOnly = spawned || archived;
+  // A Chief of Staff's page: only its owner opens it (vis §1), and the owner may move a Local runtime to Docker.
+  const ownChief = useQuery({ ...sessionQueryOptions, select: toChiefRef }).data;
+  const owner = ownChief === agentRef;
+  const chief = useMemo(
+    (): ChiefLock | null => (agent.chiefOfStaff ? { owner } : null),
+    [agent.chiefOfStaff, owner],
+  );
+  // Its saved runtime, as the runtime line reads it: the page's note offers the move to Docker while it is Local.
+  const savedYamlText = state.saved?.["agent.yaml"];
+  const savedLocal = useMemo(
+    () => readYamlRecord(savedYamlText ?? "")?.runtime === "local",
+    [savedYamlText],
+  );
   const [tab, setTab] = useState<Tab>("config");
   // Set by a successful Undo: its button goes away with the rename line, so focus moves to the handle line's Change.
   const focusChange = useRef(false);
@@ -240,8 +264,13 @@ function AgentConfigEditor({
   const tabsId = useId();
   const saveId = useId();
   const labelId = (f: AgentConfigFile) => `${tabsId}-${f}`;
-  // The raw tabs: the neutral files and the agent's own harness-owned file (Codex: codex.toml, not settings.json).
-  const shownFiles = agentConfigFilesFor(agent.harness);
+  // The raw tabs: the neutral files and the agent's own harness-owned file (Codex: codex.toml, not settings.json). A
+  // Chief of Staff's role is not a file (CoS spec §3.4): its empty, unused AGENTS.md gets no tab.
+  const shownFiles = useMemo(
+    () =>
+      agentConfigFilesFor(agent.harness).filter((f) => !(agent.chiefOfStaff && f === "AGENTS.md")),
+    [agent.harness, agent.chiefOfStaff],
+  );
 
   // One draft: the files and the identity (spec §13.3a).
   const dirty = state.dirty.size > 0 || draft.identity.changed.length > 0;
@@ -529,6 +558,12 @@ function AgentConfigEditor({
         {/* Always mounted, hidden while a file tab shows, so the form's own state (an open MCP editor, Show all)
             survives a visit to a file. Radix lets `hidden` override its own under forceMount. */}
         <TabsContent value="config" forceMount hidden={tab !== "config"} className="min-w-0">
+          {/* A Chief of Staff's one note (CoS spec §8), under the tabs: its locked sections carry none of their own. */}
+          {chief ? (
+            <p className="mb-4 text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
+              {CONFIG_COPY.chiefBuiltIn(savedLocal)}
+            </p>
+          ) : null}
           <div className="grid min-w-0 gap-4 @min-[40rem]:grid-cols-[11.25rem_minmax(0,1fr)] @min-[40rem]:gap-10">
             <SectionNav marks={marks} selected={jump.selected} onJump={jump.jump} />
             {/* No max width of its own: the form ends where the tab strip does, at the page column's edge. */}
@@ -542,6 +577,7 @@ function AgentConfigEditor({
                     identity={identity}
                     avatarVersion={agent.avatarVersion}
                     harness={agent.harness}
+                    chief={chief}
                     meta={meta}
                     readOnly={readOnly}
                     onShowRaw={onShowRaw}
@@ -565,7 +601,7 @@ function AgentConfigEditor({
               states={states}
               editorRef={attachEditor}
               textareaRef={attachTextarea}
-              readOnly={readOnly}
+              readOnly={readOnly || (chief !== null && CHIEF_BUILT_IN_FILES.has(f))}
               onSave={() => void onSave()}
               scrollMarginBottom={footerHeight}
             />

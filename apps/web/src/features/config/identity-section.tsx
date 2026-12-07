@@ -8,6 +8,7 @@ import {
   ManagerField,
 } from "@/features/agents/identity";
 import { useHandleTaken } from "@/features/principals/use-handle-taken";
+import { useChiefLock } from "./chief-lock";
 import { IDENTITY_KEYS, type IdentityKey, type IdentityValues, identityCheck } from "./identity";
 import { IDENTITY_COPY } from "./messages";
 import { useConfigScope } from "./scope";
@@ -17,11 +18,13 @@ import { Section } from "./section";
  * Configure's first section (spec §13.3a): display name, "Handle @dev · Change", description, manager and colour, over
  * the identity slice of the page's one draft. Each field is checked as it is left; a refused save (a client check or the
  * server's "Handle taken.") puts its message on the field and moves focus there. Renders nothing outside an agent's form.
+ * A Chief of Staff's handle and manager are built in (CoS spec §3.2): read-only lines, under the page's one note.
  */
 export function IdentitySection({ avatarVersion }: { avatarVersion: string | null }) {
   const { identity, meta } = useConfigScope();
   const root = useRef<HTMLElement>(null);
   const taken = useHandleTaken(identity?.agentRef);
+  const chief = useChiefLock() !== null;
   const values = identity?.values;
   const savedHandle = identity?.saved.handle;
   const check = (k: IdentityKey) => () => {
@@ -74,23 +77,27 @@ export function IdentitySection({ avatarVersion }: { avatarVersion: string | nul
         onChange={(v) => set("handle", v)}
         onBlur={() => fe.blur("handle")}
         error={fe.errors.handle}
-        readOnly={readOnly}
+        readOnly={readOnly || chief}
         busy={busy}
       />
-      <DescriptionField
-        value={values.description}
-        onChange={(v) => set("description", v)}
-        onBlur={() => fe.blur("description")}
-        error={fe.errors.description}
-        readOnly={readOnly}
-        busy={busy}
-      />
+      {/* A Chief of Staff has no description: its help ("How others see it") is wrong for an agent nobody else
+          messages first. */}
+      {chief ? null : (
+        <DescriptionField
+          value={values.description}
+          onChange={(v) => set("description", v)}
+          onBlur={() => fe.blur("description")}
+          error={fe.errors.description}
+          readOnly={readOnly}
+          busy={busy}
+        />
+      )}
       <ManagerField
         agentRef={identity.agentRef}
         value={values.reportsTo}
         onChange={(v) => set("reportsTo", v ?? "")}
         error={fe.errors.reportsTo}
-        readOnly={readOnly}
+        readOnly={readOnly || chief}
       />
       <ColourField
         agentRef={identity.agentRef}

@@ -1,14 +1,12 @@
 import type { ChatEntry, SensitiveVerb, TaskStatus } from "@open-factory/shared";
 import { TASK_STATUSES } from "@open-factory/shared";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CircleAlert, type LucideIcon } from "lucide-react";
 import { memo, type ReactNode, useState } from "react";
 import { Mention } from "@/components/mention/mention";
 import { Button } from "@/components/ui/button";
 import { UntrustedReason, visibleControls } from "@/components/untrusted-text";
-import { principalsQueryOptions } from "@/features/principals/api";
-import { usePrincipal } from "@/features/principals/use-principal";
+import { useOwnerLabel, usePrincipal } from "@/features/principals/use-principal";
 import { STATUS } from "@/features/tasks/status-label";
 import {
   ACTION_COPY,
@@ -41,15 +39,6 @@ function Glyph({ Icon, className = "" }: { Icon: LucideIcon; className?: string 
       <Icon className={`size-3 ${className}`} />
     </span>
   );
-}
-
-/** A hidden Chief of Staff's owner label ("Or's Chief of Staff"), from the principals cache; never its handle. */
-function useOwnerLabel(ref: string): string | undefined {
-  const { data } = useQuery({
-    ...principalsQueryOptions,
-    select: (c) => c.ownerLabels?.get(ref),
-  });
-  return data;
 }
 
 /**

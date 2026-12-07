@@ -23,7 +23,8 @@ function commentMenu(taskKey: string, comment: Comment): RowMenuItem[] {
   ];
 }
 
-/** One comment (UI design §7): S3's message block, with Reply and a link to this comment. */
+/** One comment (UI design §7): S3's message block, with Reply (none to a hidden Chief of Staff) and a link to this
+ *  comment. */
 export function CommentBlock({
   taskKey,
   comment,
@@ -54,15 +55,18 @@ export function CommentBlock({
         <time dateTime={comment.at} title={at.toLocaleString()} className="text-muted-foreground">
           {formatInboxTime(at, now)}
         </time>
-        <Button
-          variant="ghost"
-          size="xs"
-          aria-label={`Reply to ${who}`}
-          className="ml-auto"
-          onClick={() => onReply(mentionOf(comment.author.ref))}
-        >
-          Reply
-        </Button>
+        {/* A hidden Chief of Staff's ref is no mention this viewer may send (vis §5.1): no Reply. */}
+        {!("private" in comment.author) && (
+          <Button
+            variant="ghost"
+            size="xs"
+            aria-label={`Reply to ${who}`}
+            className="ml-auto"
+            onClick={() => onReply(mentionOf(comment.author.ref))}
+          >
+            Reply
+          </Button>
+        )}
       </div>
       <ClampedMarkdown source={comment.body} />
       <RowMenu

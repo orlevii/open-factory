@@ -8,6 +8,7 @@ import {
 } from "@open-factory/shared";
 import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { sourceName } from "../chief-of-staff/org-actions.ts";
+import { otherAgents } from "../chief-of-staff/other-agents.ts";
 import { principalsByIds, principalsByRefs } from "../principals/principal-store.ts";
 import { SYSTEM, type Viewer } from "../principals/viewer.ts";
 import {
@@ -44,6 +45,9 @@ export interface ChatThread {
     id: string;
     archivedAt: Date | null;
     terminatedAt: Date | null;
+    chiefOfStaff: boolean;
+    /** Its manager's principal id: a Chief of Staff's owner. */
+    reportsTo: string;
   };
   user: { id: string; handle: string };
 }
@@ -56,6 +60,7 @@ export interface ChatSlice {
   entries: ChatEntry[];
   nextCursor: string | null;
   newerCursor: string | null;
+  starters?: "first" | "invited";
 }
 
 /** I1 §6.3: one human's thread with one agent, read from `messages` and `turns`. */
@@ -174,11 +179,32 @@ export class ChatStore {
       entries.push(a);
     // Equal instants keep a message ahead of the rows attached to it and of the outcome that follows it.
     entries.sort((a, b) => compareChatKeys(a.key, b.key));
+    // Spec §8: the newest page of a Chief of Staff's thread with its owner, holding only its welcome (the one message,
+    // from it), offers the starter rows. Derived from the thread, so they end with any message, from either side.
+    const welcomeOnly =
+      t.agent.chiefOfStaff &&
+      t.agent.reportsTo === t.user.id &&
+      q.before === undefined &&
+      q.around === undefined &&
+      !hasOlder &&
+      picked.length === 1 &&
+      oldest?.m.fromId === t.agent.id;
+    const starters = welcomeOnly ? await this.starters(oldest.iso) : undefined;
     return {
       entries: entries.map((e) => e.entry),
       nextCursor: hasOlder && oldest ? encode(oldest.iso, oldest.m.id) : null,
       newerCursor: newer.length > CHAT_AROUND && newest ? encode(newest.iso, newest.m.id) : null,
+      ...(starters ? { starters } : {}),
     };
+  }
+
+  /**
+   * Which starter rows the owner gets: "invited" when the welcome (`welcomeAt`, its `created_at`) counted any agent,
+   * read with the welcome's own helper as of that instant, so an agent made since can't flip the rows under it.
+   */
+  private async starters(welcomeAt: string): Promise<"first" | "invited"> {
+    const [other] = await otherAgents(this.db, { before: welcomeAt, limit: 1 });
+    return other ? "invited" : "first";
   }
 
   /**

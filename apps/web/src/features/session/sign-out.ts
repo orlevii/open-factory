@@ -27,7 +27,9 @@ export async function signOut(qc: QueryClient) {
   resetSignIn();
   resetToasts();
   await authClient.signOut();
-  // Step 2's preview is keyed by credential and name, not by user: the next person must not get this one's face.
-  qc.removeQueries({ queryKey: ["onboarding"] });
+  // Every cached answer was this user's view (their principals, agents, chats; a hidden Chief of Staff is visible to
+  // its owner only; step 2's preview is keyed by credential and name, not by user): the next person in this tab must
+  // see none of it. Only the session stays, refreshed below; sign-in and sign-up refetch their own state.
+  qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "session" });
   await refreshSession(qc);
 }

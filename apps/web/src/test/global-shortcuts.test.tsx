@@ -7,8 +7,10 @@ import { Viewport } from "@/features/viewport";
 import { lastWs, stubViewportGlobals } from "@/features/viewport/testing/fake-ws";
 import { useShortcut } from "@/lib/shortcuts";
 import type { WsOptions } from "@/lib/ws";
+import { credential } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
+import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
@@ -61,6 +63,51 @@ test.each([
   press("g");
   press(k);
   await waitFor(() => expect(router.state.location.pathname).toBe(path));
+});
+
+const cos = refFor("alice-cos");
+test.each([
+  [
+    "its chat",
+    { ...alice.user, chiefOfStaff: { ref: cos, displayName: "Chief of Staff" } },
+    `/agents/${cos}/chat`,
+    {},
+  ],
+  [
+    "step 2 with none",
+    { ...alice.user, onboarding: "skipped" as const },
+    "/onboarding",
+    { step: 2 },
+  ],
+])("g c opens %s", async (_, user, path, search) => {
+  // Step 2 needs a usable credential, or it sends the human back to step 1.
+  mockApi({
+    "GET /api/agents?ended=exclude": () => json({ agents: [], running: { count: 0 } }),
+    "GET /api/agents?ended=only": () => json({ agents: [], more: false, running: { count: 0 } }),
+    "GET /api/credentials": () => json({ credentials: [credential("work")] }),
+  });
+  const { router } = renderApp("/inbox", { user });
+  await screen.findByRole("heading", { level: 1, name: "Inbox" });
+  press("g");
+  press("c");
+  await waitFor(() => expect(router.state.location.pathname).toBe(path));
+  expect(router.state.location.search).toEqual(search);
+  // `c` alone (New task) didn't fire on the way.
+  expect(screen.queryByRole("dialog", { name: "New task" })).toBeNull();
+});
+
+test("the shortcuts sheet lists g c as Go to Chief of Staff", async () => {
+  await shell();
+  press("?", { shiftKey: true });
+  const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
+  const row = within(dialog).getByText("Go to Chief of Staff").closest("li") as HTMLElement;
+  expect(
+    within(row)
+      .getAllByText(/^[gc]$/)
+      .map((k) => k.textContent),
+  ).toEqual(["g", "c"]);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(sheet()).toBeNull());
 });
 
 test("c opens the New task sheet over the current page", async () => {

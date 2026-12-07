@@ -952,3 +952,125 @@ test("the Browser section: a human turns it on; a refused save's secret-value er
     files: { "agent.yaml": { content: expect.stringContaining("password: proxy-pw") } },
   });
 });
+
+/** Alice, owner of the Chief of Staff this page shows (only its owner can open it: vis §1). */
+const owner = { user: { ...alice.user, chiefOfStaff: { ref: refFor("ana"), displayName: "Ana" } } };
+async function openChief(yaml = "runtime: docker\nmodel: sonnet\n") {
+  agent = { ...agent, chiefOfStaff: true };
+  config = cfg({ files: { ...cfg().files, "agent.yaml": file(yaml, "h-yaml") } });
+  renderApp(`/agents/${refFor("ana")}/config`, owner);
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+}
+
+const CHIEF_NOTE =
+  "Most of a Chief of Staff's setup is built in. You can change its name, model, effort, credential and kits.";
+test.each([
+  { runtime: "docker", note: CHIEF_NOTE },
+  { runtime: "local", note: CHIEF_NOTE.replace(/\.$/, ", and move it to Docker.") },
+])(
+  "a Chief of Staff's Config says once, for the page, what is built in ($runtime)",
+  async ({ runtime, note }) => {
+    await openChief(`runtime: ${runtime}\nmodel: sonnet\n`);
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    // No section repeats it.
+    expect(screen.queryByText("Built into the Chief of Staff.")).toBeNull();
+  },
+);
+
+test("a Chief of Staff's built-in sections are read-only lines with no Change: Browser", async () => {
+  await openChief();
+  const section = screen.getByRole("region", { name: "Browser" });
+  // A read-only line, never a disabled control.
+  expect(within(section).getByText("Browser · Off")).toBeInTheDocument();
+  expect(within(section).queryByRole("checkbox")).toBeNull();
+  expect(within(section).queryByRole("button")).toBeNull();
+  // Its persona is built in too: no AGENTS.md editor, and it says where its role comes from instead of "None".
+  const persona = screen.getByRole("region", { name: "Persona" });
+  expect(within(persona).queryByRole("textbox")).toBeNull();
+  expect(
+    within(persona).getByText("Its role is built in and updates with the factory."),
+  ).toBeInTheDocument();
+  expect(within(persona).queryByText("None")).toBeNull();
+});
+
+test.each([
+  { runtime: "local", change: true },
+  { runtime: "docker", change: false },
+])(
+  "the owner sees Change on a Local runtime and not on Docker ($runtime)",
+  async ({ runtime, change }) => {
+    await openChief(`runtime: ${runtime}\nmodel: sonnet\n`);
+    const section = screen.getByRole("region", { name: "Run settings" });
+    expect(
+      within(section).getByText(`Runtime · ${runtime === "local" ? "Local" : "Docker"}`),
+    ).toBeInTheDocument();
+    const button = within(section).queryByRole("button", { name: "Change runtime" });
+    if (change) expect(button).toBeInTheDocument();
+    else expect(button).toBeNull();
+    // A Local Chief of Staff keeps the standing warning wherever Local appears (DESIGN Risk acknowledgements), whatever
+    // its harness.
+    const runtimeRow = section.querySelector("[data-run-setting=runtime]") as HTMLElement;
+    if (change) expect(within(runtimeRow).getByText("Local · full access")).toBeInTheDocument();
+    else expect(within(runtimeRow).queryByText("Local · full access")).toBeNull();
+    // Model stays its own to change.
+    expect(within(section).getByRole("combobox", { name: "Model" })).toBeInTheDocument();
+  },
+);
+
+test("a Chief of Staff's Identity: handle and manager are read-only lines; the rest stays editable", async () => {
+  await openChief();
+  const section = screen.getByRole("region", { name: "Identity" });
+  // Its handle is built in and it always reports to its owner (CoS spec §3.2): no Change, no picker.
+  expect(within(section).queryByRole("button", { name: "Change" })).toBeNull();
+  expect(within(section).queryByRole("combobox", { name: "Manager" })).toBeNull();
+  expect(within(section).getByText("@ana")).toBeInTheDocument();
+  expect(within(section).getByText("Manager")).toBeInTheDocument();
+  // Its name is its owner's to change. No description: it isn't how others see it (nobody else messages it).
+  expect(within(section).getByRole("textbox", { name: "Display name" })).not.toHaveAttribute(
+    "readonly",
+  );
+  expect(within(section).queryByRole("textbox", { name: "Description" })).toBeNull();
+});
+
+test("a Chief of Staff's image and warm window are read-only rows; its model and effort stay controls", async () => {
+  await openChief(
+    "runtime: docker\nmodel: sonnet\nimage: ghcr.io/acme/own:1\nwarm_window_minutes: 30\n",
+  );
+  const section = screen.getByRole("region", { name: "Run settings" });
+  expect(staticValue("Image")).toHaveTextContent("ghcr.io/acme/own:1");
+  expect(staticValue("Warm window")).toHaveTextContent("30 minutes");
+  expect(within(section).queryByRole("textbox", { name: "Image" })).toBeNull();
+  expect(within(section).queryByRole("spinbutton", { name: /Warm window/ })).toBeNull();
+  expect(within(section).queryByRole("combobox", { name: /Warm window/ })).toBeNull();
+  expect(within(section).getByRole("combobox", { name: "Model" })).toBeInTheDocument();
+});
+
+test("a Chief of Staff's Config has no AGENTS.md tab and no Save as profile", async () => {
+  await openChief();
+  // Its role is not a file, and a profile from it would carry none of what makes it one.
+  expect(screen.queryByRole("tab", { name: /AGENTS\.md/ })).toBeNull();
+  expect(screen.getByRole("tab", { name: /agent\.yaml/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Save as profile" })).toBeNull();
+  await userEvent.click(headerMenu());
+  const menu = await screen.findByRole("menu");
+  expect(
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((i) => i.textContent),
+  ).toEqual(["Chat", "Session"]);
+});
+
+test.each(["settings.json", "mcp.json"])(
+  "a Chief of Staff's built-in %s raw tab is read-only",
+  async (name) => {
+    await openChief();
+    await userEvent.click(tab(name));
+    expect(await fileText(name)).toHaveAttribute("readonly");
+  },
+);
+
+test("a Chief of Staff's agent.yaml raw tab stays editable: it holds the keys its owner may change", async () => {
+  await openChief();
+  await userEvent.click(tab("agent.yaml"));
+  expect(await fileText("agent.yaml")).not.toHaveAttribute("readonly");
+});

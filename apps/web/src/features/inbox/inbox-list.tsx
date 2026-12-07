@@ -1,5 +1,6 @@
 import type { ChatRow } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -13,6 +14,7 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { ErrorLine } from "@/components/error-line";
 import { Button } from "@/components/ui/button";
+import { MEET_CHIEF, useChiefOfStaff } from "@/features/chief-of-staff/chief-slot";
 import { InstallStrip } from "@/features/install/install-strip";
 import { NotifyStrip } from "@/features/notifications/notify-strip";
 import { requestComposerFocus } from "@/features/session/session-commands";
@@ -85,6 +87,7 @@ export function InboxList({
   const qc = useQueryClient();
   const open = useOpenItem();
   const viewer = useQuery(sessionQueryOptions).data?.user.handle;
+  const chief = useChiefOfStaff();
   const items = q.data ?? NO_ITEMS;
   const loaded = q.data !== undefined;
   const chats = useInboxChats();
@@ -226,7 +229,23 @@ export function InboxList({
       <div className="grid gap-4">
         <InstallStrip ruled />
         <NotifyStrip ruled />
-        <EmptyState inRows text="Nothing in your inbox." />
+        {chief === null ? (
+          // Design §6: the one reminder in the Inbox for a human who hasn't met their Chief of Staff (or skipped).
+          <EmptyState
+            inRows
+            text={
+              <Link
+                to="/onboarding"
+                search={{ step: 2 }}
+                className="underline decoration-current/40 underline-offset-4 transition-colors duration-150 hover:decoration-signal"
+              >
+                {MEET_CHIEF}
+              </Link>
+            }
+          />
+        ) : (
+          <EmptyState inRows text="Nothing in your inbox." />
+        )}
       </div>
     );
 

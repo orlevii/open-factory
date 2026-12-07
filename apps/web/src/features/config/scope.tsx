@@ -311,6 +311,17 @@ export function ConfigFormScope({
   );
 }
 
+/**
+ * The same scope with every field read-only, as text (`StaticValue`), never a disabled control: a Chief of Staff's
+ * built-in sections and rows (CoS spec §8).
+ */
+export function ReadOnlyScope({ children }: { children: ReactNode }) {
+  const s = useConfigScope();
+  return (
+    <Scope value={{ ...s, meta: { ...s.meta, readOnly: true, asText: true } }}>{children}</Scope>
+  );
+}
+
 /** A field's note: a client check first, then a server issue. */
 export function useFieldNote(field: ConfigField): { error?: string; warning?: string } {
   const s = useConfigScope();

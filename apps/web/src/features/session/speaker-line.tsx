@@ -263,7 +263,8 @@ function Speaker({ id, kind, self }: { id: string; kind?: SenderKind | undefined
   const principalRef = scanMentions(id).tokens[0]?.ref;
   if (!principalRef) return <HandleSpeaker id={id} kind={kind} self={self} />;
   if (principalRef === s.selfRef) return <SelfMention principalRef={principalRef} />;
-  return <Mention principalRef={principalRef} />;
+  // A Chief of Staff the viewer can't see: the attributed sender at the sender's 20px.
+  return <Mention principalRef={principalRef} privateSize="sender" />;
 }
 
 /** The signed-in human's mention: "You", with their avatar, once the principal is known. */

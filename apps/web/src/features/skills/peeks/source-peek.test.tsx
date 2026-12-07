@@ -424,6 +424,30 @@ test("a removal refused for a kit names the kit first, as a link to it", async (
   expect(notify).not.toHaveBeenCalled();
 });
 
+test("a removal refused for a Chief of Staff the viewer can't see names its owner label, unlinked", async () => {
+  const { user } = await open(detail("skills"), (m) =>
+    m.on("DELETE /api/library/sources/skills", () =>
+      json(
+        {
+          error: {
+            code: "in_use",
+            message: "Used by profile dev, Or's Chief of Staff.",
+            kits: [],
+            profiles: ["dev"],
+            agents: [],
+            chiefsOfStaff: ["Or's Chief of Staff"],
+          },
+        },
+        409,
+      ),
+    ),
+  );
+  await user.click(await screen.findByRole("button", { name: /^Remove source/ }));
+  const line = (await screen.findByRole("link", { name: "dev" })).closest("[role=alert]");
+  expect(line?.textContent).toMatch(/^Used by profile dev, Or's Chief of Staff\.$/);
+  expect(notify).not.toHaveBeenCalled();
+});
+
 test("Find more skills lists results inline and adds the ticked ones with an inline outcome, no toast and no Undo", async () => {
   const { mocks, user } = await open(detail("skills"), (m) => {
     m.on("POST /api/library/sources/skills/find", () =>

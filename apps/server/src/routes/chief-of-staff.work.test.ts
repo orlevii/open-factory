@@ -333,6 +333,113 @@ describe("row 14: filters and assignments naming C", () => {
   );
 });
 
+describe("row 14: re-saving the links of a task that links C", () => {
+  test("another human keeps C's link by its ref while changing the others: only a link the task already holds", async () => {
+    const made = await as("other human", "POST", "/api/tasks", { title: "links the chief" });
+    const key = made.json().task.key;
+    // The owner links C; B sees it redacted and can only send it back as the ref it was shown.
+    const linked = await as("owner", "PATCH", `/api/tasks/${key}`, {
+      links: [{ kind: "agent", target: `@${C_HANDLE}` }],
+    });
+    expect(linked.statusCode).toBe(200);
+    const kept = await as("other human", "PATCH", `/api/tasks/${key}`, {
+      links: [
+        { kind: "agent", target: `<@${refs.c}>` },
+        { kind: "url", target: "https://example.com/spec" },
+      ],
+    });
+    expect(kept.statusCode).toBe(200);
+    expectNoChief(kept.body);
+    expect(kept.json().task.links).toEqual([
+      { kind: "agent", agent: redacted() },
+      { kind: "url", target: "https://example.com/spec" },
+    ]);
+    // A task that doesn't link C: the same not-found as a missing ref, and nothing changes.
+    const fresh = (await as("other human", "POST", "/api/tasks", { title: "no chief here" })).json()
+      .task.key;
+    const hidden = await as("other human", "PATCH", `/api/tasks/${fresh}`, {
+      links: [{ kind: "agent", target: `<@${refs.c}>` }],
+    });
+    const none = await as("other human", "PATCH", `/api/tasks/${fresh}`, {
+      links: [{ kind: "agent", target: `<@${MISSING_REF}>` }],
+    });
+    expect(none.statusCode).toBe(400);
+    expect(hidden.statusCode).toBe(400);
+    expect(hidden.body).toBe(none.body.replaceAll(MISSING_REF, refs.c as string));
+    expect((await as("other human", "GET", `/api/tasks/${fresh}`)).json().links).toEqual([]);
+  });
+
+  test("C's link removed after the save read it but before the row lock: refused as a missing ref, never re-added", async () => {
+    const key = (
+      await as("other human", "POST", "/api/tasks", { title: "racing the chief" })
+    ).json().task.key;
+    expect(
+      (
+        await as("owner", "PATCH", `/api/tasks/${key}`, {
+          links: [{ kind: "agent", target: `@${C_HANDLE}` }],
+        })
+      ).statusCode,
+    ).toBe(200);
+    const number = Number(String(key).replace(/^T-/, ""));
+    // A concurrent removal holds the task row and has deleted C's link, uncommitted: B's save still reads the link
+    // before its row lock, then waits on that lock while the removal commits.
+    let release!: () => void;
+    let abort!: (e: Error) => void;
+    let ready!: () => void;
+    const gate = new Promise<void>((res, rej) => {
+      release = res;
+      abort = rej;
+    });
+    const isReady = new Promise<void>((r) => (ready = r));
+    const removal = t.sql.begin(async (tx) => {
+      const [row] = await tx`select id from tasks where number = ${number} for no key update`;
+      await tx`delete from task_links where task_id = ${row?.id as string} and agent_id = ${ids.c as string}`;
+      ready();
+      await gate; // rejecting rolls the transaction back and frees the task row
+    });
+    let kept: Awaited<ReturnType<typeof as>>;
+    try {
+      await isReady;
+      const save = as("other human", "PATCH", `/api/tasks/${key}`, {
+        links: [
+          { kind: "agent", target: `<@${refs.c}>` },
+          { kind: "url", target: "https://example.com/spec" },
+        ],
+      });
+      // Wait until the save is blocked on the task row lock (a Lock wait whose query reads tasks).
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        const w = await t.sql`
+          select 1 from pg_stat_activity
+          where wait_event_type = 'Lock' and datname = current_database()
+            and pid <> pg_backend_pid() and query ilike '%tasks%'`;
+        if (w.length) break;
+        if (Date.now() > deadline) {
+          throw new Error("the save never blocked on the task row lock within 5 s");
+        }
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      release();
+      await removal;
+      kept = await save;
+    } catch (e) {
+      abort(e instanceof Error ? e : new Error(String(e)));
+      await removal.catch(() => {});
+      throw e;
+    }
+    const none = await as("other human", "PATCH", `/api/tasks/${key}`, {
+      links: [
+        { kind: "agent", target: `<@${MISSING_REF}>` },
+        { kind: "url", target: "https://example.com/spec" },
+      ],
+    });
+    expect(none.statusCode).toBe(400);
+    expect(kept.statusCode).toBe(400);
+    expect(kept.body).toBe(none.body.replaceAll(MISSING_REF, refs.c as string));
+    expect((await as("owner", "GET", `/api/tasks/${key}`)).json().links).toEqual([]);
+  });
+});
+
 describe("row 14: results that name C as a recipient or assignee", () => {
   test.each(viewers)("%s commenting on C's task: deliveredTo names C: %s", async (who, sees) => {
     const r = await as(who, "POST", `/api/tasks/${cTask}/comments`, { body: `from ${who}` });

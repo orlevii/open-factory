@@ -1,7 +1,9 @@
-import type { ServerMessage } from "@open-factory/shared";
+import type { ChatEntry, ServerMessage } from "@open-factory/shared";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { mergePrincipals } from "@/features/principals/api";
+import type { Session } from "@/lib/session";
 import {
   ALICE_REF,
   chatMsg,
@@ -1261,4 +1263,157 @@ test("an action row that arrives live fades in; one loaded with the chat does no
   const [loaded, arrived] = [...document.querySelectorAll("[data-action-row]")];
   expect(loaded).not.toHaveAttribute("data-live");
   expect(arrived).toHaveAttribute("data-live");
+});
+
+// Spec §8 (design §5.2, §5.3): the Chief of Staff's starter rows and its header lock. Dev stands in for Alice's own.
+describe("the Chief of Staff's first run", () => {
+  const aliceWithDev: Session = {
+    user: { ...alice.user, chiefOfStaff: { ref: DEV_REF, displayName: "Dev agent" } },
+  };
+  const welcome = chatMsg(1, { body: "Hi, I'm your Chief of Staff." });
+  const HAND = "Here's something I'd like you to take off my plate: ";
+  const DAILY =
+    "Every weekday at 9:00, send me a short summary of what my agents did and what needs me.";
+  let thread: ChatEntry[];
+  let starters: "first" | "invited" | undefined;
+  let sent: unknown[];
+  beforeEach(() => {
+    localStorage.clear();
+    thread = [welcome];
+    starters = "first";
+    sent = [];
+    stubChatApi({
+      chat: () => page(thread, starters ? { starters } : {}),
+      agent: { chiefOfStaff: true },
+      other(url, init) {
+        if (url === "/api/messages" && init?.method === "POST") {
+          sent.push(JSON.parse(String(init.body)));
+          return json(
+            { results: [{ to: `<@${DEV_REF}|dev>`, status: "queued", id: "row-1" }] },
+            202,
+          );
+        }
+        return undefined;
+      },
+    });
+  });
+  const box = () => screen.findByRole("combobox", { name: "Message to Dev agent" });
+  const rows = () => screen.queryAllByRole("button", { description: /./ });
+
+  test.each([
+    [
+      "first",
+      [
+        ["Build my team", "Tell it about your work; it proposes the agents and profiles."],
+        ["Hand me one thing", "Give it a first real task and watch it run."],
+        ["Schedule a daily summary", "Every morning, a short note on what your agents did."],
+      ],
+    ],
+    [
+      "invited",
+      [
+        ["Who's here", "See what everyone is working on."],
+        ["Hand me one thing", "Give it a first real task and watch it run."],
+        ["Schedule a daily summary", "Every morning, a short note on what your agents did."],
+      ],
+    ],
+  ] as const)(
+    "starters '%s' show their three rows under the welcome, each described by its second line",
+    async (variant, shown) => {
+      starters = variant;
+      renderApp(`/agents/${DEV_REF}/chat`, aliceWithDev);
+      await screen.findByText("Hi, I'm your Chief of Staff.");
+      const buttons = await waitFor(() =>
+        shown.map(([title]) => screen.getByRole("button", { name: title })),
+      );
+      for (const [i, [, line]] of shown.entries())
+        expect(buttons[i]).toHaveAccessibleDescription(line);
+      // Reading order: the welcome, the rows, then the composer.
+      const welcomeRow = row("m1") as HTMLElement;
+      const input = await box();
+      for (const b of buttons) {
+        expect(
+          welcomeRow.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(b.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+    },
+  );
+
+  test("a page without starters shows no rows", async () => {
+    starters = undefined;
+    renderApp(`/agents/${DEV_REF}/chat`, aliceWithDev);
+    await screen.findByText("Hi, I'm your Chief of Staff.");
+    await box();
+    expect(screen.queryByRole("button", { name: "Hand me one thing" })).toBeNull();
+  });
+
+  test("clicking 'Hand me one thing' fills 'Here's something I'd like you to take off my plate: ' and focuses the composer without sending", async () => {
+    renderApp(`/agents/${DEV_REF}/chat`, aliceWithDev);
+    const input = (await box()) as HTMLTextAreaElement;
+    fireEvent.click(await screen.findByRole("button", { name: "Hand me one thing" }));
+    expect(input).toHaveValue(HAND);
+    expect(input).toHaveFocus();
+    expect(input.selectionStart).toBe(HAND.length);
+    expect(input.selectionEnd).toBe(HAND.length);
+    // Nothing was sent, and the rows stay until a send.
+    await act(async () => {});
+    expect(sent).toEqual([]);
+    expect(screen.getByRole("button", { name: "Hand me one thing" })).toBeInTheDocument();
+  });
+
+  test.each([
+    [
+      "first",
+      "Build my team",
+      "Help me build my team. Ask me about my work first, then propose the agents and profiles we need.",
+    ],
+    ["invited", "Who's here", "Who's here, and what is each of them working on right now?"],
+    ["first", "Schedule a daily summary", DAILY],
+  ] as const)("starters '%s': '%s' fills its prompt", async (variant, title, prompt) => {
+    starters = variant;
+    renderApp(`/agents/${DEV_REF}/chat`, aliceWithDev);
+    const input = await box();
+    fireEvent.click(await screen.findByRole("button", { name: title }));
+    expect(input).toHaveValue(prompt);
+  });
+
+  test("with a draft, the prompt goes on a new line", async () => {
+    renderApp(`/agents/${DEV_REF}/chat`, aliceWithDev);
+    const input = (await box()) as HTMLTextAreaElement;
+    await userEvent.type(input, "First, hello");
+    fireEvent.click(await screen.findByRole("button", { name: "Schedule a daily summary" }));
+    const both = `First, hello\n${DAILY}`;
+    expect(input).toHaveValue(both);
+    expect(input).toHaveFocus();
+    expect(input.selectionStart).toBe(both.length);
+    expect(sent).toEqual([]);
+  });
+
+  test("rows are gone after the first send", async () => {
+    renderApp(`/agents/${DEV_REF}/chat`, aliceWithDev);
+    const input = await box();
+    await screen.findByRole("button", { name: "Hand me one thing" });
+    await userEvent.type(input, "Hello there{Enter}");
+    // At once, with the optimistic message, before the server answers.
+    expect(await screen.findByText("Hello there")).toBeInTheDocument();
+    expect(rows()).toEqual([]);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(rows()).toEqual([]);
+  });
+
+  test("the header lock is labelled 'Only you can message this agent'", async () => {
+    renderApp(`/agents/${DEV_REF}/chat`, aliceWithDev);
+    const lock = await screen.findByRole("img", { name: "Only you can message this agent" });
+    // A tap shows the tooltip (touch has no hover).
+    fireEvent.click(lock);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Only you can message this agent");
+  });
+
+  test("another agent's header has no lock", async () => {
+    renderApp(`/agents/${DEV_REF}/chat`, alice);
+    await screen.findByText("Hi, I'm your Chief of Staff.");
+    await box();
+    expect(screen.queryByRole("img", { name: "Only you can message this agent" })).toBeNull();
+  });
 });

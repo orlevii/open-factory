@@ -29,6 +29,21 @@ export function registerComposerFocus(agentRef: string, focus: () => void): () =
   };
 }
 
+/** Each mounted chat composer's fill (a starter row's prompt), by agentRef. */
+const composerFill = new Map<string, (text: string) => void>();
+
+/** Puts `text` in the agent's chat composer, on a new line after any draft, and focuses it; a no-op if none is mounted. */
+export function fillComposer(agentRef: string, text: string) {
+  composerFill.get(agentRef)?.(text);
+}
+
+export function registerComposerFill(agentRef: string, fill: (text: string) => void): () => void {
+  composerFill.set(agentRef, fill);
+  return () => {
+    if (composerFill.get(agentRef) === fill) composerFill.delete(agentRef);
+  };
+}
+
 /** The mounted session page's Agent details opener (one session page at a time). */
 let detailsOpener: (() => void) | null = null;
 

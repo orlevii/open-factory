@@ -426,6 +426,17 @@ test.each(["session", "sidebar", "list"] as const)(
   },
 );
 
+test.each(["session", "sidebar", "list"] as const)(
+  "%s: a Chief of Staff's menu offers no Archive (spec §3.2) and no New report (it manages no agents)",
+  async (context) => {
+    setup({ agent: agentSummary({ chiefOfStaff: true }), context });
+    const names = itemNames(await openMenu(userEvent.setup()));
+    expect(names).not.toContain("Archive…");
+    expect(names).not.toContain("New report");
+    expect(names).toContain("New task");
+  },
+);
+
 test("Archive… archives at once (no confirmation, as before) and toasts with an Undo that restores", async () => {
   const api = mockApi({
     [`POST /api/agents/${refFor("dev")}/archive`]: () => json({ agent: archived() }),

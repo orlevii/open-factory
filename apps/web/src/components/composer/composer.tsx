@@ -160,6 +160,11 @@ export type ComposerHandle = {
   focus(): void;
   /** `text` goes at the start of the box, once (nothing when the box already starts with it). */
   insertAtStart(text: string): void;
+  /**
+   * `text` goes at the end of the box, on a new line when the box holds a draft (never replacing it), saved as the
+   * draft; the box takes focus at once (in the caller's event, so iOS raises the keyboard) with the caret at the end.
+   */
+  appendLine(text: string): void;
   /** Puts `text` in an empty box without focusing it and without keeping it as a draft. */
   prefillIfEmpty(text: string): boolean;
   /** Puts `text` in the box when it is empty, saved as the draft at once; true when it did. */
@@ -470,6 +475,17 @@ export const Composer = memo(function Composer({
       insertAtStart(t) {
         setView("write");
         setText((cur) => (cur.startsWith(t) ? cur : `${t}${cur}`));
+      },
+      appendLine(t) {
+        setView("write");
+        // Focus first, synchronously: the draft then writes as typed text does. In Preview the box mounts on the
+        // next render and the caret effect focuses it.
+        boxRef.current?.focus();
+        setText((cur) =>
+          cur.trim() === "" ? t : cur.endsWith("\n") ? `${cur}${t}` : `${cur}\n${t}`,
+        );
+        pendingCaret.current = { at: "end", look: false };
+        draft.persist();
       },
       // Emptiness comes from the draft's text as last set (the updater runs at once on it), not the
       // textarea, which Preview unmounts and whose state may not have committed yet.

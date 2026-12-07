@@ -42,13 +42,16 @@ export const putKitFiles = (name: string, files: PutKitFilesBody["files"]) =>
     schema: kitDetailResponseSchema,
   }).then((r) => r.kit);
 
-/** 204. A carried kit is a 409 `kit_in_use` (`agents: [{handle, archived}]`, `profiles`); `default` a 400. */
+/** 204. A carried kit is a 409 `kit_in_use` (`agents: [{handle, archived}]`, `profiles`, `chiefsOfStaff` labels);
+ *  `default` a 400. */
 export const deleteKit = (name: string) =>
   apiFetch(path(name), { method: "DELETE", schema: z.undefined() });
 
 const carriersSchema = z.object({
   agents: z.array(z.object({ handle: z.string(), archived: z.boolean() })),
   profiles: z.array(z.string()),
+  /** Carriers the viewer can't see (another human's Chief of Staff), by their owners' labels (vis §8). */
+  chiefsOfStaff: z.array(z.string()).optional(),
 });
 export type KitCarriers = z.infer<typeof carriersSchema>;
 

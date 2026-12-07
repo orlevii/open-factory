@@ -28,6 +28,17 @@ export function usePrincipal(rawRef: string): PrincipalLookup {
   return data ?? { status: "pending" };
 }
 
+/**
+ * A Chief of Staff the viewer can't see: its owner label ("Or's Chief of Staff") from the principals cache, never its
+ * handle (vis §5.1). Undefined for everyone else. `usePrincipal` reads such a ref as unknown; this is what the attributed
+ * sender shows instead.
+ */
+export function useOwnerLabel(rawRef: string): string | undefined {
+  const ref = normaliseRef(rawRef) ?? rawRef;
+  const { data } = useQuery({ ...principalsQueryOptions, select: (c) => c.ownerLabels?.get(ref) });
+  return data;
+}
+
 /** For rendering mentions as plain text: the handle of a ref the cache knows. */
 export function usePrincipalLookup(): (ref: string) => { ref: string; handle: string } | undefined {
   const { data } = useQuery(principalsQueryOptions);

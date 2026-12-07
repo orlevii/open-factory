@@ -52,6 +52,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Mark, Wordmark } from "@/components/wordmark";
 import { SidebarAgentTree } from "@/features/agents/sidebar-tree";
 import { useIsLiveAgent } from "@/features/agents/use-agent-index";
+import { ChiefSlot, useChiefOfStaff } from "@/features/chief-of-staff/chief-slot";
 import { useUnreadCount } from "@/features/inbox/api";
 import { openAddToHome, promptInstall, useInstall } from "@/features/install/install-state";
 import { type PushState, usePushState, useSyncSettled } from "@/features/notifications/push-state";
@@ -119,6 +120,15 @@ export function matchSession(pathname: string): string | undefined {
   return normaliseRef(decoded) ?? decoded;
 }
 
+/** The ref of a Chief of Staff page: `matchSession`'s pages plus its Usage page (the slot is active on each, design §6). */
+function matchChiefPage(pathname: string): string | undefined {
+  const m = /^\/agents\/([^/]+)\/usage\/?$/.exec(pathname);
+  const agentRef = m?.[1];
+  if (!agentRef || agentRef === "new") return matchSession(pathname);
+  const decoded = safeDecode(agentRef);
+  return normaliseRef(decoded) ?? decoded;
+}
+
 const parseCollapsed = (raw: string) =>
   raw === "true" ? true : raw === "false" ? false : undefined;
 
@@ -130,14 +140,18 @@ export function AppSidebar() {
   const { isMobile, setOpenMobile, state } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const activeRef = useRouterState({ select: (s) => matchSession(s.location.pathname) });
+  const pageRef = useRouterState({ select: (s) => matchChiefPage(s.location.pathname) });
   const live = useIsLiveAgent(activeRef ?? "");
   // The drawer always shows the full tree; only the desktop rail is compressed.
   const collapsedRail = state === "collapsed" && !isMobile;
   const [treeCollapsed, setTreeCollapsed] = usePref("of-tree-collapsed", false, parseCollapsed);
   // An ended agent's session belongs to the Agents section; a live one's row is the highlight,
   // unless the tree is hidden (collapsed by the chevron, not the rail). Not active until we know.
+  // The Chief of Staff's pages belong to its pinned slot, never to the Agents row.
+  const chiefRef = useChiefOfStaff()?.ref;
   const agentsActive =
     isActive(pathname, "/agents") &&
+    !(pageRef && pageRef === chiefRef) &&
     (!activeRef || live === false || (live === true && treeCollapsed && !collapsedRail));
   // The _app guard has already loaded this query; it is null only for a moment during sign-out.
   const { data: session } = useQuery(sessionQueryOptions);
@@ -201,6 +215,7 @@ export function AppSidebar() {
           </SidebarMenu>
         </SidebarGroup>
         <SidebarSeparator className="group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:w-6" />
+        <ChiefSlot activeRef={pageRef} onNavigate={closeMobile} />
         <SidebarGroup className="shrink-0">
           <SidebarGroupContent>
             <nav aria-label="Main">

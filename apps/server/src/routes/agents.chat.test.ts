@@ -303,6 +303,89 @@ describe("I1 §6.3: the chat thread", () => {
     expect(none.statusCode).toBe(404);
     expect(none.json().error.code).toBe("agent_not_found");
   });
+  // Spec §8: the starter rows' variant, derived from state on the Chief of Staff's first page.
+  describe("starters", () => {
+    /** Or's Chief of Staff (one per owner), and another human's, whom Or can't see. */
+    let mine: { id: string; handle: string };
+    beforeAll(async () => {
+      mine = await chief(or);
+      await chief((await s.signUpUser({ handle: "bea" })).user);
+    });
+    async function chief(owner: { id: string }) {
+      const c = await s.seedAgent({
+        handle: `cos-${randomUUID().slice(0, 6)}`,
+        reportsTo: owner.id,
+      });
+      await s.sql`update agents set chief_of_staff = true where id = ${c.id}`;
+      return c;
+    }
+    async function say(from: string, to: string, body: string, min: number) {
+      await s.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body, state, created_at)
+        values (${randomUUID()}, 'message', ${from}, ${to}, ${[to]}, ${body}, 'delivered', ${at(min)})`;
+    }
+    const starters = async (handle: string, who: { cookie: string } = or) => {
+      const r = await get("", who, handle);
+      expect(r.statusCode).toBe(200);
+      return (r.json() as { starters?: string }).starters;
+    };
+    /** Runs `fn` while `dev` and `ops` are archived: the owner sees no agent but their own Chief of Staff. */
+    async function alone(fn: () => Promise<void>) {
+      await s.sql`update agents set archived_at = now() where id in (${agentId}, ${opsId})`;
+      try {
+        await fn();
+      } finally {
+        await s.sql`update agents set archived_at = null where id in (${agentId}, ${opsId})`;
+      }
+    }
+
+    /** Puts `dev` and `ops` at `min` in this test's hour: the welcome counts only agents made before it. */
+    const madeAt = (min: number) =>
+      s.sql`update agents set created_at = ${at(min)} where id in (${agentId}, ${opsId})`;
+
+    test("a Chief of Staff's first page says starters 'first' while only the welcome exists, and nothing after a message", async () => {
+      // Every agent predates the welcome: both Chiefs of Staff (Or's own and Bea's) never count, dev and ops are archived.
+      await s.sql`update agents set created_at = ${at(-1)} where chief_of_staff`;
+      await madeAt(-1);
+      await say(mine.id, or.id, "Hi, I'm your Chief of Staff.", 0);
+      await alone(async () => {
+        expect(await starters(mine.handle)).toBe("first");
+        await say(or.id, mine.id, "Build my team", 1);
+        expect(await starters(mine.handle)).toBeUndefined();
+      });
+    });
+
+    test("an owner who could see another agent when the welcome was written gets starters 'invited'; a second message from it ends them too", async () => {
+      await madeAt(-1);
+      await say(mine.id, or.id, "Hi, I'm your Chief of Staff. There are 2 agents here already.", 0);
+      expect(await starters(mine.handle)).toBe("invited");
+      await say(mine.id, or.id, "Anything I can do?", 1);
+      expect(await starters(mine.handle)).toBeUndefined();
+    });
+
+    test("agents made after the welcome don't change its starters: still 'first' under a first-human welcome", async () => {
+      await say(
+        mine.id,
+        or.id,
+        "Hi, I'm your Chief of Staff. I set up and run the rest of your factory.",
+        0,
+      );
+      await madeAt(1);
+      expect(await starters(mine.handle)).toBe("first");
+    });
+
+    test("no starters for an empty thread, a plain agent's thread, or another human", async () => {
+      // No welcome (nothing in the thread) is not "only the welcome".
+      expect(await starters(mine.handle)).toBeUndefined();
+      // A plain agent's thread holding one message from it, for a viewer who sees nothing else.
+      await say(agentId, ann.id, "Hello", 0);
+      await alone(async () => {
+        expect(await starters("dev", ann)).toBeUndefined();
+      });
+      // Another human can't open it at all.
+      expect((await get("", ann, mine.handle)).statusCode).toBe(404);
+    });
+  });
+
   // Spec §6.2: a Chief of Staff's action rows, placed by turn (the rule is `placeAction`'s).
   describe("action rows", () => {
     /** A `chat_action` row from the agent to `to` (the owner) at `min`, in turn `turnId`. */

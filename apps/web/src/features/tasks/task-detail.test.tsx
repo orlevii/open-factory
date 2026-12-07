@@ -851,6 +851,71 @@ test("composer: a throwing localStorage (private mode) neither breaks typing nor
   );
 });
 
+test("links editor: a link to a hidden Chief of Staff stays read-only as its owner label and is sent back by its ref on Save", async () => {
+  const chief = { ref: refFor("or-cos"), private: { ownerLabel: "Or's Chief of Staff" } };
+  const api = world(() =>
+    detail({
+      links: [
+        { kind: "agent", agent: chief },
+        { kind: "file", target: "docs/plan.md" },
+      ],
+    }),
+  );
+  api.on("PATCH /api/tasks/T-42", () => json({ task: detail() }));
+  renderApp("/tasks/T-42", alice);
+  await userEvent.click(await screen.findByRole("button", { name: "Edit links" }));
+  // Only the visible link is an editable row; the hidden one is its owner label, never its ref.
+  expect(screen.getByLabelText("Link 1 target")).toHaveValue("docs/plan.md");
+  expect(screen.queryByLabelText("Link 2 target")).toBeNull();
+  expect(screen.getByText("Or's Chief of Staff")).toBeInTheDocument();
+  expect(screen.queryByDisplayValue(new RegExp(refFor("or-cos")))).toBeNull();
+  // One Links heading names the editor, the read-only hidden link and the editable rows alike.
+  expect(screen.getAllByText("Links", { exact: true })).toHaveLength(1);
+  const group = screen.getByRole("group", { name: "Links" });
+  expect(within(group).getByText("Or's Chief of Staff")).toBeInTheDocument();
+  expect(within(group).getByLabelText("Link 1 target")).toBeInTheDocument();
+  await userEvent.clear(screen.getByLabelText("Link 1 target"));
+  await userEvent.type(screen.getByLabelText("Link 1 target"), "docs/spec.md");
+  const save = screen.getByRole("button", { name: "Save" });
+  await waitFor(() => expect(save).toBeEnabled());
+  await userEvent.click(save);
+  await waitFor(() => expect(patches(api)).toHaveLength(1));
+  expect(patches(api)[0]?.body).toEqual({
+    links: [
+      { kind: "agent", target: `<@${refFor("or-cos")}>` },
+      { kind: "file", target: "docs/spec.md" },
+    ],
+  });
+});
+
+test("links editor: an untouched Save sends a hidden Chief of Staff's link back at its own position", async () => {
+  const chief = { ref: refFor("or-cos"), private: { ownerLabel: "Or's Chief of Staff" } };
+  const api = world(() =>
+    detail({
+      links: [
+        { kind: "url", target: "https://example.com/spec" },
+        { kind: "agent", agent: chief, title: "aide" },
+        { kind: "file", target: "docs/plan.md" },
+      ],
+    }),
+  );
+  api.on("PATCH /api/tasks/T-42", () => json({ task: detail() }));
+  renderApp("/tasks/T-42", alice);
+  await userEvent.click(await screen.findByRole("button", { name: "Edit links" }));
+  const save = screen.getByRole("button", { name: "Save" });
+  await waitFor(() => expect(save).toBeEnabled());
+  await userEvent.click(save);
+  await waitFor(() => expect(patches(api)).toHaveLength(1));
+  // The same order the task holds, so the server sees no change.
+  expect(patches(api)[0]?.body).toEqual({
+    links: [
+      { kind: "url", target: "https://example.com/spec" },
+      { kind: "agent", target: `<@${refFor("or-cos")}>`, title: "aide" },
+      { kind: "file", target: "docs/plan.md" },
+    ],
+  });
+});
+
 test("links editor: the agent lists load on the Edit click and Save waits for them", async () => {
   const api = world(() => detail({ links: [{ kind: "file", target: "docs/plan.md" }] }));
   const releases: (() => void)[] = [];

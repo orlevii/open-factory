@@ -10,6 +10,7 @@ const GROUPS: { title: string; rows: { label: string; keys: string[] }[] }[] = [
     title: "Global",
     rows: [
       { label: "Search", keys: ["Mod", "K"] },
+      { label: "Go to Chief of Staff", keys: ["g", "c"] },
       { label: "Go to Inbox", keys: ["g", "i"] },
       { label: "Go to Tasks", keys: ["g", "t"] },
       { label: "Go to Profiles", keys: ["g", "p"] },

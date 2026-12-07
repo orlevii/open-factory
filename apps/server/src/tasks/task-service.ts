@@ -471,9 +471,10 @@ export class TaskService {
     const newDeps = input.dependsOn
       ? await this.resolveDeps(tx, input.dependsOn, pre?.number)
       : undefined;
-    const links = input.links
-      ? await this.resolveLinks(tx, input.links, viewer, warnings)
+    const resolvedLinks = input.links
+      ? await this.resolveLinks(tx, input.links, viewer, warnings, pre?.id)
       : undefined;
+    const links = resolvedLinks?.links;
     const assigneeId = await this.resolveAssignee(tx, actor, input.assignee, warnings);
 
     // 2. The advisory lock, only when depends_on changes.
@@ -505,6 +506,11 @@ export class TaskService {
     if (pre && !before) throw new TaskError("task_not_found", `No task ${key}.`, 404);
     const oldDeps = before ? await T.dependencies(tx, before.id) : [];
     const oldLinks = before ? await T.links(tx, before.id) : [];
+    // A hidden link kept because the task held it, read before the lock: a removal committed since makes it the
+    // not-found of a missing ref again, so the save can't re-add it.
+    for (const k of resolvedLinks?.keptHeld ?? [])
+      if (!oldLinks.some((o) => o.agentId === k.agentId))
+        throw new TaskError("no_agent", unknownRefError(k.ref), 400, "links");
     const dependents = before && wantDependents ? await T.dependents(tx, before.id) : [];
 
     if (before) {
@@ -988,21 +994,42 @@ export class TaskService {
     return out;
   }
 
+  /**
+   * `taskId`: the task whose links these replace. A link it already holds to an agent the viewer can't see (another
+   * human's Chief of Staff, shown to them as its ref and owner label, vis §5.1) may be sent back by that ref, so the
+   * other links stay editable; naming such an agent anywhere else is the not-found of a missing one.
+   */
   private async resolveLinks(
     tx: Exec,
     links: LinkInput[],
     viewer: Viewer,
     warnings: string[],
-  ): Promise<ResolvedLink[]> {
+    taskId?: string,
+  ): Promise<{ links: ResolvedLink[]; keptHeld: { agentId: string; ref: string }[] }> {
     const out: ResolvedLink[] = [];
+    // Kept only because the task held them when read here, before the row lock; the caller re-checks under it.
+    const keptHeld: { agentId: string; ref: string }[] = [];
+    let held: Awaited<ReturnType<TaskStore["links"]>> | undefined;
     for (const l of links) {
       if (l.kind !== "agent") {
         out.push({ kind: l.kind, target: l.target, ...(l.title ? { title: l.title } : {}) });
         continue;
       }
       const r = await resolveArg(tx, l.target, viewer);
-      if (r.kind === "unknown_ref")
+      if (r.kind === "unknown_ref") {
+        held ??= taskId ? await this.d.tasks.links(tx, taskId) : [];
+        const kept = held.find((h) => h.agentId && h.agentRef === r.ref);
+        if (kept?.agentId) {
+          keptHeld.push({ agentId: kept.agentId, ref: r.ref });
+          out.push({
+            kind: "agent",
+            agentId: kept.agentId,
+            ...(l.title ? { title: l.title } : {}),
+          });
+          continue;
+        }
         throw new TaskError("no_agent", unknownRefError(r.ref), 400, "links");
+      }
       const agent = r.kind === "principal" ? await this.agentRowOf(tx, r.p.id) : undefined;
       if (r.kind !== "principal" || !agent)
         throw new TaskError(
@@ -1014,7 +1041,7 @@ export class TaskService {
       if (r.warning) warnings.push(r.warning);
       out.push({ kind: "agent", agentId: agent.id, ...(l.title ? { title: l.title } : {}) });
     }
-    return out;
+    return { links: out, keptHeld };
   }
 
   private async agentRowOf(tx: Exec, id: string) {

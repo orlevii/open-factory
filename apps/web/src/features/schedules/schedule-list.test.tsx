@@ -470,3 +470,20 @@ test("j and k move between the schedules' row buttons", async () => {
   fireEvent.keyDown(screen.getByRole("button", { name: /^S-3,/ }), { key: "k" });
   expect(screen.getByRole("button", { name: /^S-2,/ })).toHaveFocus();
 });
+
+test("a schedule by a Chief of Staff the viewer can't see names it as its attributed owner label, never a link", async () => {
+  const chief = { kind: "agent", ref: "c0s0c0s0", private: { ownerLabel: "Or's Chief of Staff" } };
+  mockApi({
+    "GET /api/agents?": agents,
+    "GET /api/schedules?": () => list([sched(3, { createdBy: chief })]),
+  });
+  renderApp("/schedules", alice);
+  const row = await screen.findByRole("button", {
+    name: /^S-3, .*created by Or's Chief of Staff, last written by @or$/,
+  });
+  const li = row.closest("li") as HTMLElement;
+  const label = within(li).getByText("Or's Chief of Staff");
+  // The attributed sender: the full label stays readable when it truncates; its pages are not this viewer's.
+  expect(label.closest("[title]")).toHaveAttribute("title", "Or's Chief of Staff");
+  expect(li.querySelector('a[href*="c0s0c0s0"]')).toBeNull();
+});

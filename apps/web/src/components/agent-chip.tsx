@@ -2,11 +2,12 @@ import type { AgentSummary } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
+import { AttributedSender } from "@/components/attributed-sender";
 import { MiddleTruncate } from "@/components/middle-truncate";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AgentName } from "@/features/agents/agent-tree";
 import { useAgent, useEndedAgent } from "@/features/agents/use-agent-index";
-import { usePrincipal } from "@/features/principals/use-principal";
+import { useOwnerLabel, usePrincipal } from "@/features/principals/use-principal";
 import { cn } from "@/lib/utils";
 
 export type AgentChipAgent = Pick<
@@ -202,6 +203,17 @@ function UnlistedChip({
   ...view
 }: ChipProps & { agentRef: string; name?: string }) {
   const p = usePrincipal(agentRef).principal;
+  const ownerLabel = useOwnerLabel(agentRef);
+  // A Chief of Staff the viewer can't see: its owner label, never "@…" or a link to its pages (vis §5.1).
+  if (!p && ownerLabel !== undefined)
+    return (
+      <AttributedSender
+        principalRef={agentRef}
+        ownerLabel={ownerLabel}
+        size={view.size === 16 ? "row" : "sender"}
+        className={view.className}
+      />
+    );
   const handle = p?.handle ?? "…";
   const a: ChipAgent = {
     ref: agentRef,
@@ -279,7 +291,7 @@ export function PrincipalChip({
   size,
   link,
 }: {
-  /** A Chief of Staff the viewer can't see comes `private`: its owner label, plain, never a link (vis §5.1). */
+  /** A Chief of Staff the viewer can't see comes `private`: the attributed sender, never a link (vis §5.1). */
   principal:
     | { kind: "agent" | "human"; ref: string; handle: string }
     | { kind: "agent"; ref: string; private: { ownerLabel: string } };
@@ -288,7 +300,13 @@ export function PrincipalChip({
   link?: boolean;
 }) {
   if ("private" in principal)
-    return <span className="min-w-0 truncate">{principal.private.ownerLabel}</span>;
+    return (
+      <AttributedSender
+        principalRef={principal.ref}
+        ownerLabel={principal.private.ownerLabel}
+        size={size === 16 ? "row" : "sender"}
+      />
+    );
   if (principal.kind === "agent")
     return <AgentChip agentRef={principal.ref} size={size} link={link} />;
   return <span className="min-w-0 truncate">@{principal.handle}</span>;

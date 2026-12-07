@@ -2,6 +2,7 @@ import { ApiError, type ScheduleItem } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CirclePause, CirclePlay } from "lucide-react";
 import { useRef, useState } from "react";
+import { AttributedSender } from "@/components/attributed-sender";
 import { ErrorLine } from "@/components/error-line";
 import { Markdown } from "@/components/markdown/markdown";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,15 @@ type Spec = { kind: "edit-schedule"; key: string; at?: string };
 
 const who = (a: ScheduleItem["createdBy"]) =>
   "private" in a ? a.private.ownerLabel : `@${a.handle}`;
+
+/** A hidden Chief of Staff is the attributed sender, never a handle (vis §5.1). */
+function Author({ a }: { a: ScheduleItem["createdBy"] }) {
+  return "private" in a ? (
+    <AttributedSender principalRef={a.ref} ownerLabel={a.private.ownerLabel} size="inline" />
+  ) : (
+    <span className="font-mono">{who(a)}</span>
+  );
+}
 
 function Description({ s }: { s: ScheduleItem }) {
   return (
@@ -116,13 +126,13 @@ function StateLine({ s, actionFailed }: { s: ScheduleItem; actionFailed: string 
         <ScheduleState state={s.state} className="text-foreground" />
         <span aria-hidden="true">·</span>
         <span>
-          created by <span className="font-mono">{who(s.createdBy)}</span>
+          created by <Author a={s.createdBy} />
         </span>
         {who(s.createdBy) !== who(s.bodyAuthor) && (
           <>
             <span aria-hidden="true">·</span>
             <span>
-              last written by <span className="font-mono">{who(s.bodyAuthor)}</span>
+              last written by <Author a={s.bodyAuthor} />
             </span>
           </>
         )}

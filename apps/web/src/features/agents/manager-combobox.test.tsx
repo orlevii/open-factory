@@ -100,6 +100,20 @@ test("the picker has a People group with you first, then an Agents group; disabl
   expect(headings).toEqual(["People", "Agents"]);
 });
 
+test.each(["New agent", "Configure"] as const)(
+  "%s: the picker never offers your Chief of Staff, which manages no agents",
+  async (where) => {
+    const agents = [
+      ...AGENTS,
+      agentSummary({ handle: "alice-cos", displayName: "Chief of Staff", chiefOfStaff: true }),
+    ];
+    const manager = where === "New agent" ? await openNew({ agents }) : await openSaved({ agents });
+    const names = await comboOptionNames(manager);
+    expect(names).toContain("CTO@cto");
+    expect(names.some((n) => n.includes("alice-cos"))).toBe(false);
+  },
+);
+
 test.each([
   ["@bob", ["Bob Builder@bob"]],
   ["bob", ["Bob Builder@bob"]],

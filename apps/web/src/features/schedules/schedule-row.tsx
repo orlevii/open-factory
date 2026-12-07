@@ -1,6 +1,7 @@
 import type { ScheduleAuthor, ScheduleItem } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { MoreHorizontal } from "lucide-react";
+import { AttributedSender } from "@/components/attributed-sender";
 import {
   AdaptiveMenu,
   AdaptiveMenuContent,
@@ -25,6 +26,15 @@ const who = (a: ScheduleAuthor) =>
       ? `@${a.handle}`
       : `@${a.handle}${a.terminated ? " (terminated)" : a.archived ? " (archived)" : ""}`;
 const whoPlain = (a: ScheduleAuthor) => ("private" in a ? a.private.ownerLabel : `@${a.handle}`);
+
+/** An author in the row's line: a hidden Chief of Staff is the attributed sender, never a handle (vis §5.1). */
+function Author({ a }: { a: ScheduleAuthor }) {
+  return "private" in a ? (
+    <AttributedSender principalRef={a.ref} ownerLabel={a.private.ownerLabel} size="inline" />
+  ) : (
+    <span className="font-mono">{who(a)}</span>
+  );
+}
 
 function when(s: ScheduleItem, now: Date) {
   const t = (iso: string) => <ScheduleTime at={iso} zone={s.timezone} now={now} />;
@@ -158,12 +168,11 @@ export function ScheduleRow({
         <div className="pl-[4.25rem] text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
           {same ? (
             <>
-              by <span className="font-mono">{who(s.createdBy)}</span>
+              by <Author a={s.createdBy} />
             </>
           ) : (
             <>
-              created by <span className="font-mono">{who(s.createdBy)}</span> · last written by{" "}
-              <span className="font-mono">{who(s.bodyAuthor)}</span>
+              created by <Author a={s.createdBy} /> · last written by <Author a={s.bodyAuthor} />
             </>
           )}
         </div>

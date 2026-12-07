@@ -756,3 +756,15 @@ test("a late save success with no reopen clears the draft", async () => {
   await waitFor(() => expect(notify).toHaveBeenCalledWith({ text: "Saved S-3." }));
   expect(hasDraft("edit-schedule:S-3")).toBe(false);
 });
+
+test("the state line names a Chief of Staff the viewer can't see as its attributed owner label", async () => {
+  const chief = { kind: "agent", ref: "c0s0c0s0", private: { ownerLabel: "Or's Chief of Staff" } };
+  mockApi(common(sched({ createdBy: chief })));
+  await openOver();
+  const dialog = await sheet();
+  const label = await within(dialog).findByText("Or's Chief of Staff");
+  // The attributed sender: the full label stays readable when it truncates; its pages are not this viewer's.
+  expect(label.closest("[title]")).toHaveAttribute("title", "Or's Chief of Staff");
+  expect(dialog.querySelector('a[href*="c0s0c0s0"]')).toBeNull();
+  expect(within(dialog).getByText("@or")).toBeInTheDocument();
+});

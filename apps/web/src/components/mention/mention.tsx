@@ -2,9 +2,10 @@ import type { VisiblePrincipalItem } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { createContext, type ReactNode, use } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
+import { AttributedSender, type AttributedSize } from "@/components/attributed-sender";
 import { HumanAvatar } from "@/components/human-avatar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { usePrincipal } from "@/features/principals/use-principal";
+import { useOwnerLabel, usePrincipal } from "@/features/principals/use-principal";
 import { cn } from "@/lib/utils";
 
 /** Set by a link (or any other control) around markdown: a chip inside it can't be a link of its own. */
@@ -84,17 +85,27 @@ function FoundMention({ p, interactive }: { p: VisiblePrincipalItem; interactive
   );
 }
 
-/** A `<@ref>` as a chip showing the principal's current handle. `interactive={false}` (inside a link) keeps the look only. */
+/**
+ * A `<@ref>` as a chip showing the principal's current handle. `interactive={false}` (inside a link) keeps the look only.
+ * A Chief of Staff the viewer can't see is the attributed sender instead, at `privateSize` (inline in prose).
+ */
 export function Mention({
   principalRef,
   interactive = true,
+  privateSize = "inline",
 }: {
   principalRef: string;
   interactive?: boolean;
+  privateSize?: AttributedSize;
 }) {
   const found = usePrincipal(principalRef);
+  const ownerLabel = useOwnerLabel(principalRef);
   if (found.status === "found")
     return <FoundMention p={found.principal} interactive={interactive} />;
+  if (ownerLabel !== undefined)
+    return (
+      <AttributedSender principalRef={principalRef} ownerLabel={ownerLabel} size={privateSize} />
+    );
   if (found.status === "pending")
     return (
       <span className={CHIP}>

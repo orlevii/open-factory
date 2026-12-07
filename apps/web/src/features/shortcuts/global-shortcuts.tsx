@@ -1,5 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { chiefOfStaffOf, goToChief } from "@/features/chief-of-staff/chief-slot";
 import { newTask } from "@/features/tasks/actions";
 import { useShortcut } from "@/lib/shortcuts";
 import { setShortcutsSheetOpen, toggleShortcutsSheet } from "./sheet-store";
@@ -13,6 +15,7 @@ const ownsSheet = (modal: Element) => modal.id === SHORTCUTS_SHEET_ID;
 export function GlobalShortcuts() {
   const navigate = useNavigate();
   const router = useRouter();
+  const qc = useQueryClient();
   useShortcut("g i", () => void navigate({ to: "/inbox" }));
   useShortcut("g t", () => void navigate({ to: "/tasks" }));
   useShortcut("g p", () => void navigate({ to: "/profiles" }));
@@ -21,6 +24,8 @@ export function GlobalShortcuts() {
   useShortcut("g s", () => void navigate({ to: "/schedules" }));
   useShortcut("g u", () => void navigate({ to: "/usage" }));
   useShortcut("g a", () => void navigate({ to: "/agents" }));
+  // Its chat, or onboarding's step 2 while there is none.
+  useShortcut("g c", () => void goToChief(navigate, chiefOfStaffOf(qc)));
   useShortcut("c", () => newTask(router));
   useShortcut("?", toggleShortcutsSheet, { allowInModal: ownsSheet });
   // Leaving the shell (sign-out) closes it, so the next shell doesn't open with it.

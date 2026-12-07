@@ -561,7 +561,8 @@ const BROWSER_WORD: Record<BrowserState, string> = {
 
 /**
  * The Browser row (browser spec §8.3, P8): while the setting is on, the state links to the Browser view; "Off" links
- * to the configuration's Browser section for a human viewer (plain text for an agent). Not in the header (P8).
+ * to the configuration's Browser section for a human viewer (plain text for an agent, and for a Chief of Staff, whose
+ * Browser is built in: CoS spec §8). Not in the header (P8).
  */
 function BrowserRow({ agent }: { agent: AgentSummary }) {
   const human = useViewerIsHuman();
@@ -573,8 +574,9 @@ function BrowserRow({ agent }: { agent: AgentSummary }) {
           <Link to="/agents/$ref/browser" params={{ ref: agent.ref }} className={LINK_CLASS}>
             {BROWSER_WORD[agent.browser.state]}
           </Link>
-        ) : !human ? (
-          // The setting is for humans (browser spec §8.7): an agent viewer gets no way to it.
+        ) : !human || agent.chiefOfStaff ? (
+          // The setting is for humans (browser spec §8.7): an agent viewer gets no way to it, nor does a Chief of Staff's
+          // page, where it is built in.
           "Off"
         ) : (
           <Link

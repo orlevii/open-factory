@@ -105,7 +105,8 @@ export function AgentMenu({
   const canStopCrons =
     session && stop !== undefined && agent.harnessCapabilities?.crons && agent.crons.length > 0;
   const canTerminate = session && spawned && live;
-  const canArchive = !spawned && live;
+  // A Chief of Staff is never archived from the web (spec §3.2, design §8).
+  const canArchive = !spawned && live && !agent.chiefOfStaff;
   const canRestore = archived && !terminated && !endedInList;
 
   // An item that opens a sheet hands over once the menu has gone, as Compact… does. Focus goes back
@@ -138,8 +139,8 @@ export function AgentMenu({
         >
           New schedule
         </AdaptiveMenuItem>,
-        // Only a persistent agent can manage (a spawned one reports to nobody).
-        ...(spawned
+        // Only a persistent agent can manage (a spawned one reports to nobody); a Chief of Staff manages no agents.
+        ...(spawned || agent.chiefOfStaff
           ? []
           : [
               <AdaptiveMenuItem

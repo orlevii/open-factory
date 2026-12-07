@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/adaptive-menu";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { chiefsOfStaffOf } from "@/features/principals/hidden-carriers";
 import {
   credentialsQueryOptions,
   deleteCredential,
@@ -94,7 +95,16 @@ function deleteBlocker(c: CredentialSummary): string | undefined {
 }
 
 /** The 409 credential_in_use race, with each agent linking to its Run settings on Configure (where it's fixed). */
-function InUseMessage({ usedBy, archived }: { usedBy: string[]; archived: string[] }) {
+function InUseMessage({
+  usedBy,
+  archived,
+  chiefs,
+}: {
+  usedBy: string[];
+  archived: string[];
+  /** Carriers the viewer can't see, by their owners' labels (vis §8). */
+  chiefs: string[];
+}) {
   return (
     <>
       {usedBy.length > 0 && (
@@ -110,6 +120,8 @@ function InUseMessage({ usedBy, archived }: { usedBy: string[]; archived: string
           it. Change them first.
         </>
       )}
+      {(usedBy.length > 0 || archived.length > 0) && chiefs.length > 0 && " "}
+      {chiefs.length > 0 && `Carried by: ${chiefs.join(", ")}.`}
     </>
   );
 }
@@ -588,7 +600,13 @@ export function CredentialsSection(p: { arriveAt?: string }) {
           Array.isArray(err.body[k]) ? (err.body[k] as unknown[]).map(String) : [];
         setRow(c.name, {
           tone: "error",
-          content: <InUseMessage usedBy={list("usedBy")} archived={list("archivedUsedBy")} />,
+          content: (
+            <InUseMessage
+              usedBy={list("usedBy")}
+              archived={list("archivedUsedBy")}
+              chiefs={chiefsOfStaffOf(err.body)}
+            />
+          ),
         });
         afterDialog.current = `credential-outcome-${c.name}`;
         void refresh();

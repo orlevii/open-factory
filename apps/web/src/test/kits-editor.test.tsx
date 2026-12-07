@@ -334,6 +334,32 @@ test("a 409 kit_in_use turns the confirm into the refusal", async () => {
   expect(refusal).toHaveTextContent("Can't delete acme: @dev1 (archived).");
 });
 
+test("a 409 kit_in_use carried only by a Chief of Staff the viewer can't see names its owner label", async () => {
+  setup({
+    "DELETE /api/kits/acme": () =>
+      json(
+        {
+          error: {
+            code: "kit_in_use",
+            message: "Kit acme is in use. Carried by: Or's Chief of Staff.",
+            agents: [],
+            profiles: [],
+            chiefsOfStaff: ["Or's Chief of Staff"],
+          },
+        },
+        409,
+      ),
+  });
+  renderApp("/kits/acme", alice);
+  await displayName();
+  await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
+  const dialog = await screen.findByRole("alertdialog", { name: "Delete kit acme?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete kit acme" }));
+  const refusal = await screen.findByRole("alertdialog", { name: "Delete kit acme" });
+  expect(refusal).toHaveTextContent("Can't delete acme: Or's Chief of Staff.");
+  expect(within(refusal).queryByRole("link")).toBeNull();
+});
+
 test("an unknown kit shows the not-found state", async () => {
   setup({
     "GET /api/kits/nope": () =>

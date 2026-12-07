@@ -5,6 +5,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentChip } from "@/components/agent-chip";
 import { Button } from "@/components/ui/button";
 import { AgentMenu } from "@/features/agents/agent-menu";
+import { whoText } from "@/features/principals/who-text";
 import { formatDay } from "@/features/session/format";
 import { resetPhrase, StatusBadge } from "@/features/session/status-badge";
 import { UnsandboxedBadge } from "@/features/session/unsandboxed-badge";
@@ -245,7 +246,7 @@ const AgentTreeRow = memo(function AgentTreeRow({
               {" "}
               {managerName
                 ? `reports to ${managerName} (@${a.reportsTo.handle})`
-                : `reports to @${a.reportsTo.handle}`}
+                : `reports to ${whoText(a.reportsTo)}`}
             </span>
           )}
         </span>

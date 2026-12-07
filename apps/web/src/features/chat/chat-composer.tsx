@@ -26,7 +26,11 @@ import { postInterrupt } from "@/features/session/api";
 import { commandsQueryOptions, knownCommand } from "@/features/session/commands";
 import { SEND_TIMEOUT_MS } from "@/features/session/composer";
 import { LINK_CLASS } from "@/features/session/message-block";
-import { registerComposerFocus, repinTimeline } from "@/features/session/session-commands";
+import {
+  registerComposerFill,
+  registerComposerFocus,
+  repinTimeline,
+} from "@/features/session/session-commands";
 import { uploadsFor } from "@/features/session/uploads";
 import { useMedia } from "@/lib/breakpoints";
 import {
@@ -108,6 +112,7 @@ export const ChatComposer = memo(function ChatComposer({
   const draftKey = chatDraftKey(agentRef);
   const inner = useRef<ComposerHandle>(null);
   useEffect(() => registerComposerFocus(agentRef, () => inner.current?.focus()), [agentRef]);
+  useEffect(() => registerComposerFill(agentRef, (t) => inner.current?.appendLine(t)), [agentRef]);
   const store = uploadsFor(userId, agentRef);
 
   // The agents you added (refs). Persisted beside the text; the ref is what handlers read.

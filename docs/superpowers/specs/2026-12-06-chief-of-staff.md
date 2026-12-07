@@ -114,7 +114,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
   The role is not a file. `chiefOfStaffSection` renders it into the instructions at every start, so a factory upgrade updates every Chief of Staff with no migration.
   - **One exception:** a secret granted to it through its own form request uses the normal grant (§9.6). It shows under "Used by" like any grant.
   - Locked writes are refused: "A Chief of Staff's <file or key> is built in."
-  - Config (web) shows the locked sections read-only, without the AGENTS.md editor.
+  - Config (web) shows the locked sections read-only, without the AGENTS.md editor or its raw tab, without Description (its "How others see it" help doesn't fit an agent nobody else messages first) and without Save as profile; Persona reads "Its role is built in and updates with the factory." (`apps/web/src/features/config/persona-section.tsx:20`, `identity-section.tsx:85`, `config-page.tsx:159,269`). The locked sections have no note of their own: one page-level note under the Config tabs says what is built in (§8).
 - **The instructions** are built into the factory: a `chiefOfStaffSection` in `workspace/instructions.ts` replaces `managingOrgSection` and holds its role. It covers:
   - What it is: it builds and runs the factory for its owner, and others can't message it first.
   - The org tools (today's text, updated for §5), plus "agents you create report to <owner> unless asked otherwise".
@@ -354,19 +354,19 @@ Messages get no row; they are speech.
 - **The Inbox empty line:** an empty Inbox for a human with no Chief of Staff shows one muted "Meet your Chief of Staff" line linking to step 2 (design §6; the CPO amends 12.1 to this condition).
 - **Starter rows** (design §5.2), in `chat-view.tsx`:
   - **When they show:** the thread is a Chief of Staff's and holds only the welcome. That's derived from the thread, so nothing is stored, and they leave instantly on the first send and never return.
-  - **Variants:** the first human and invited humans see different rows. The server sends `starters: "first" | "invited"` on the chat page for a Chief of Staff. It derives this at render time from state: "invited" when the owner can see any agent other than their Chief of Staff (the welcome's own count). Nothing is stored and no text is parsed.
+  - **Variants:** the first human and invited humans see different rows. The server sends `starters: "first" | "invited"` on the chat page for a Chief of Staff. It derives this at render time from state: "invited" when the owner can see any agent other than their Chief of Staff (the welcome's own count), counted as of the welcome's `created_at`, so an agent made after the welcome doesn't change its rows. The welcome and the rows read one helper, `otherAgents` (`apps/server/src/chief-of-staff/other-agents.ts:9`; used at `chief-of-staff-service.ts:134` and `agents/chat-store.ts:205`). Nothing is stored and no text is parsed.
   - **The third row** is "Schedule a daily summary" for both variants (the CPO, replacing "Connect a repo"). Copy is per the refreshed design §5.2.
   - **Fill, never send:** a click or Enter fills through the composer's draft store and never sends. If the composer holds a draft, the prompt goes on a new line and never replaces it.
   - **Focus:** it moves to the composer with the caret at the end, synchronously in the click handler so iOS raises the keyboard. "Hand me one thing" ends with a space.
   - **Accessibility:** each row is a button with `aria-describedby` on its second line. The reading order is welcome, rows, composer.
-- **The header lock** (design §5.3): a 12px muted lock with `role="img"` and `aria-label="Only you can message this agent"`. On fine pointers the tooltip shows on hover; on touch, a tap shows it, with a 40px hit area.
+- **The header lock** (design §5.3): right after the agent name (`apps/web/src/features/agents/agent-header.tsx:168`), a 12px muted lock with `role="img"` and `aria-label="Only you can message this agent"`. On fine pointers the tooltip shows on hover; on touch, a tap shows it, with a 40px hit area.
 - **Attributed sender:** a principal item with `private` renders as the default face plus `ownerLabel`, with no chip fill, link, hover card or handle, and it is not focusable.
   - **Sizes:** inline in prose, the chip's `min(1em,16px)`; 16px in Inbox rows and pickers; 20px as a sender in chat and session timelines (DESIGN.md Avatars).
   - **Truncation:** the label truncates before the time and keeps the full text in `title`.
   - **Where:** mentions, session timeline senders, task creator and assignee, Inbox rows, org toasts and push titles (visibility §7).
 - **Locked Config sections** (§3.4) follow DESIGN.md Forms: a row never says "can't change".
   - Locked rows render as read-only lines with no Change, e.g. "Runtime · Docker", "Browser · Off". The runtime line keeps the "Local · full access" warning badge when it applies, and shows Change only for the owner's Local→Docker move.
-  - Each locked section carries one note in its note slot, "Built into the Chief of Staff.", like the profile lock. They are not disabled controls.
+  - One page-level note under the Config tabs, not one per section: "Most of a Chief of Staff's setup is built in. You can change its name, model, effort, credential and kits." While its runtime is Local, ", and move it to Docker" goes before the period (`apps/web/src/features/config/messages.ts:33`, rendered at `config-page.tsx:564`). Locked sections, Identity included, carry no note of their own. They are not disabled controls.
   - Agent details' Browser row reads "Off" and doesn't link to a Browser section.
 
 ## 9. Form requests (B1, B2)

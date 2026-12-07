@@ -32,7 +32,7 @@ import {
 } from "@/features/onboarding/api";
 import { ONBOARDING_FALLBACK, safeNext } from "@/features/onboarding/next";
 import type { OnboardingSearch } from "@/features/onboarding/onboarding-page";
-import { harnessesQueryOptions, harnessModelsQueryOptions } from "@/features/settings/api";
+import { harnessModelsQueryOptions } from "@/features/settings/api";
 import { MoreOptions } from "@/features/sheets/more-options";
 import { FORM_MSG } from "@/lib/form-messages";
 import { refreshSession } from "@/lib/session";
@@ -106,6 +106,7 @@ export function StepMeetBody({
   const boxRef = useRef<HTMLButtonElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
   const backRef = useRef<HTMLAnchorElement>(null);
+  const startingRef = useRef(false);
 
   const defaultName = initial.defaultName;
   const [draft, setDraft] = useState<string>(defaultName);
@@ -184,6 +185,9 @@ export function StepMeetBody({
         throw e;
       }
     },
+    onSettled: () => {
+      startingRef.current = false;
+    },
     onSuccess: (ref) => void navigate({ to: "/agents/$ref/chat", params: { ref } }),
     onError: (e) => {
       if (
@@ -222,8 +226,9 @@ export function StepMeetBody({
     return r.name;
   };
 
-  const onStart = async () => {
-    if (busy) return;
+  const onStart = () => {
+    // A second click before the pending state renders must not create twice.
+    if (busy || startingRef.current) return;
     setFailure(undefined);
     const name = commit();
     if (name === undefined) {
@@ -239,15 +244,12 @@ export function StepMeetBody({
       boxRef.current?.focus();
       return;
     }
-    let acknowledgedRisk: string | undefined;
-    if (local) {
-      // The harness's own id goes back as the acknowledgement; an unloaded list reads as none.
-      const list =
-        qc.getQueryData(harnessesQueryOptions.queryKey) ??
-        (await qc.fetchQuery(harnessesQueryOptions).catch(() => undefined));
-      acknowledgedRisk = list?.find((h) => h.id === harness)?.localRisk ?? LOCAL_ACK;
-    }
+    // The harness's own risk id (the shared registry's, as the server checks it) goes back as the acknowledgement.
+    const acknowledgedRisk = local
+      ? ((harness ? HARNESSES[harness].localRisk : undefined) ?? LOCAL_ACK)
+      : undefined;
     setSince(new Date().toISOString());
+    startingRef.current = true;
     start.mutate({
       displayName: name,
       credential,
@@ -413,7 +415,7 @@ export function StepMeetBody({
           aria-disabled={busy || undefined}
           aria-busy={start.isPending || undefined}
           className="w-full sm:w-auto sm:justify-self-start"
-          onClick={() => void onStart()}
+          onClick={onStart}
         >
           {start.isPending ? <Spinner /> : null}
           {start.isPending ? STARTING : "Start"}

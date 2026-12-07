@@ -930,6 +930,21 @@ test.each([
   ]);
 });
 
+test("a double click on Start sends one create, and Codex local acknowledges 'codex-local' without waiting on /api/harnesses", async () => {
+  api.on("GET /api/harnesses", never);
+  api.on("GET /api/onboarding?", () =>
+    json(withOptions({ runtime: "local", harnesses: ["codex"], models: [{ id: "m1" }] })),
+  );
+  api.on(`POST ${CREATE}`, never);
+  renderApp(STEP_TWO, pending);
+  const start = await ready();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("checkbox"));
+  await user.dblClick(start);
+  await waitFor(() => expect(creates()).toHaveLength(1));
+  expect(creates()[0]?.body).toMatchObject({ acknowledgedRisk: "codex-local" });
+});
+
 test("a 409 chief_of_staff_exists navigates to the existing chat", async () => {
   const existing = refFor("alice-chief-of-staff-other-tab");
   api.on(`POST ${CREATE}`, () =>

@@ -573,10 +573,12 @@ function Combobox({
         side={lock?.side}
         alignOffset={lock?.offset ?? 0}
         avoidCollisions={!lock}
-        collisionPadding={8}
+        // Sideways it keeps to the page's 16px gutters (its width tops out at the viewport less 2rem), so on a
+        // small screen it never pokes past a card that reaches them.
+        collisionPadding={{ top: 8, bottom: 8, left: 16, right: 16 }}
         onEscapeKeyDown={stampInstant}
         aria-label={ariaLabel}
-        className="max-h-(--radix-popover-content-available-height) w-[max(var(--radix-popover-trigger-width),min(24rem,calc(100vw-2rem)))] max-w-[calc(100vw-1rem)] gap-0 p-0"
+        className="max-h-(--radix-popover-content-available-height) w-[max(var(--radix-popover-trigger-width),min(24rem,calc(100vw-2rem)))] max-w-[calc(100vw-2rem)] gap-0 p-0"
       >
         <ComboList
           label={ariaLabel}

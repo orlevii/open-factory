@@ -9,8 +9,9 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { existingSubjects } from "../agents/chat-store.ts";
 import { makeFixtureRepo } from "../library/testing/fixture-repo.ts";
-import { callTool } from "../mcp/testing/mcp-client.ts";
+import { callTool, mcpCall } from "../mcp/testing/mcp-client.ts";
 import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
+import { TOOL_ACTIONS } from "./org-actions.ts";
 
 /**
  * Spec §6: a Chief of Staff's org writes are stored as `chat_action` rows from it to its owner, recorded once at the
@@ -567,6 +568,44 @@ test("a chat_action row makes no Inbox item and doesn't count as an unread chat"
   });
   expect(inbox.statusCode).toBe(200);
   expect(inbox.json().chats).toEqual([]);
+});
+
+/**
+ * The tools a Chief of Staff is offered that record no row, each with why (spec §6.1: every org write gets a row;
+ * messages get none, they are speech). Every other tool it is offered is a write and must be in TOOL_ACTIONS.
+ */
+const RECORDS_NO_ROW: Record<string, string> = {
+  get_agent: "a read",
+  get_factory_settings: "a read",
+  get_kit: "a read",
+  get_profile: "a read",
+  get_task: "a read",
+  list_kits: "a read",
+  list_library: "a read",
+  list_org_resources: "a read",
+  list_peers: "a read",
+  list_profiles: "a read",
+  list_schedules: "a read",
+  list_tasks: "a read",
+  send_message: "speech: a message",
+  reply: "speech: a message",
+  send_command: "speech: a command is a message to an agent's session",
+  request_handoff: "speech: a message to the human",
+  request_form: "speech: a question to its owner, answered in the Inbox",
+  comment_task: "speech: a comment on a task's thread",
+};
+
+test("every write tool a Chief of Staff is offered has a TOOL_ACTIONS entry", async () => {
+  const offered = (
+    (await mcpCall(url, tok.chief as string, "tools/list", {})).json.result.tools as {
+      name: string;
+    }[]
+  ).map((x) => x.name);
+  // The allow-list names only tools it is offered, so a renamed or removed tool can't hide a write.
+  for (const name of Object.keys(RECORDS_NO_ROW)) expect(offered, name).toContain(name);
+  const writes = offered.filter((n) => !(n in RECORDS_NO_ROW));
+  expect(writes.length).toBeGreaterThan(0);
+  expect(writes.filter((n) => !(n in TOOL_ACTIONS))).toEqual([]);
 });
 
 /** `<ref:handle>` in an expected subject is that agent's ref. */

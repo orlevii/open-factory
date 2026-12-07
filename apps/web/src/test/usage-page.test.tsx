@@ -265,7 +265,7 @@ test("the per-credential table is headed By credential; the app has one Credenti
   expect(await screen.findAllByRole("heading", { name: "Credentials" })).toHaveLength(1);
 });
 
-test("Usage: the spend of Chiefs of Staff the viewer can't see is one plain 'Chiefs of Staff' line in both tables", async () => {
+test("Usage: the spend of Chiefs of Staff the viewer can't see is one plain 'Other people's Chiefs of Staff' line in both tables", async () => {
   world({
     daily: daily(30),
     agents: leadFamily(),
@@ -287,7 +287,9 @@ test("Usage: the spend of Chiefs of Staff the viewer can't see is one plain 'Chi
   renderApp("/usage", alice);
   await page();
   const agents = await screen.findByRole("table", { name: "Agents" });
-  const line = (await within(agents).findByText("Chiefs of Staff")).closest("tr") as HTMLElement;
+  const line = (await within(agents).findByText("Other people's Chiefs of Staff")).closest(
+    "tr",
+  ) as HTMLElement;
   const cells = within(line).getAllByRole("cell");
   expect(cells[1]).toHaveTextContent("7");
   // Own and Spawned aren't known for an anonymous line: they read as empty, like any other empty cell.
@@ -298,7 +300,9 @@ test("Usage: the spend of Chiefs of Staff the viewer can't see is one plain 'Chi
   expect(within(line).queryByRole("link")).toBeNull();
   const byCredential = screen.getByRole("table", { name: "By credential" });
   const row = within(byCredential).getAllByRole("row")[1] as HTMLElement;
-  expect(within(row).getAllByRole("cell")[3]).toHaveTextContent("@lead, Chiefs of Staff");
+  expect(within(row).getAllByRole("cell")[3]).toHaveTextContent(
+    "@lead, Other people's Chiefs of Staff",
+  );
   expect(
     within(row)
       .getAllByRole("link")

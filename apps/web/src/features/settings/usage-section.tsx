@@ -12,7 +12,6 @@ import { Fragment, type ReactNode, useId, useMemo, useState } from "react";
 import { ErrorLine } from "@/components/error-line";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useChiefOfStaff } from "@/features/chief-of-staff/chief-slot";
 import { agentsUsageQuery, credentialsUsageQuery, dailyUsageQuery } from "@/features/usage/api";
 import { EstimateLine } from "@/features/usage/estimate-line";
 import { formatCostTotal } from "@/features/usage/format";
@@ -26,12 +25,8 @@ import { KIND_LABEL, smallClass } from "./shared";
 const wide = "hidden md:table-cell";
 /** An empty figure, as `formatCostTotal` shows a cost with no turns behind it. */
 const NONE = "—";
-/**
- * The anonymous line's label (vis §8): beside the viewer's own Chief of Staff, listed by name in the same list, it is
- * only the others'.
- */
-const chiefsLabel = (c: { label: string }, ownListed: boolean) =>
-  ownListed ? "Other people's Chiefs of Staff" : c.label;
+/** The anonymous line's label (vis §8): a Chief of Staff the viewer can't see is by definition someone else's. */
+const CHIEFS_LABEL = "Other people's Chiefs of Staff";
 const cost = (t: Totals | undefined) => (t ? formatCostTotal(t) : "");
 const byTotal = (a: AgentUsageRow, b: AgentUsageRow) =>
   (b.total.costUsd ?? 0) - (a.total.costUsd ?? 0) ||
@@ -149,10 +144,10 @@ function groupAgents(agents: AgentUsageRow[]) {
 }
 
 /** The Chiefs of Staff the viewer can't see, as one anonymous line (vis §8): its label, never a link or a handle. */
-function ChiefsRow({ chiefs, ownListed }: { chiefs: ChiefsOfStaffUsage; ownListed: boolean }) {
+function ChiefsRow({ chiefs }: { chiefs: ChiefsOfStaffUsage }) {
   return (
     <tr>
-      <td className={`${td} text-muted-foreground`}>{chiefsLabel(chiefs, ownListed)}</td>
+      <td className={`${td} text-muted-foreground`}>{CHIEFS_LABEL}</td>
       <td className={`${tdNum} ${wide}`}>{chiefs.total.turns.toLocaleString("en-US")}</td>
       {/* Its own and spawned split isn't given for an anonymous line. */}
       <td className={`${tdNum} ${wide}`}>{NONE}</td>
@@ -165,13 +160,10 @@ function ChiefsRow({ chiefs, ownListed }: { chiefs: ChiefsOfStaffUsage; ownListe
 function AgentsTable({
   agents,
   chiefs,
-  ownChief,
 }: {
   agents: AgentUsageRow[];
   /** Present when hidden Chiefs of Staff spent in the range: the rows plus this line make the factory's total. */
   chiefs?: ChiefsOfStaffUsage | undefined;
-  /** The viewer's own Chief of Staff's ref, when they have one. */
-  ownChief: string | undefined;
 }) {
   const [openSpawners, setOpenSpawners] = useState<ReadonlySet<string>>(new Set());
   const [showIdle, setShowIdle] = useState(false);
@@ -224,7 +216,7 @@ function AgentsTable({
           </Fragment>
         );
       })}
-      {chiefs && <ChiefsRow chiefs={chiefs} ownListed={agents.some((a) => a.ref === ownChief)} />}
+      {chiefs && <ChiefsRow chiefs={chiefs} />}
       {idle.length > 0 && (
         <DisclosureRow>
           <span className={`${smallClass} text-muted-foreground`}>
@@ -247,13 +239,7 @@ function AgentsTable({
   );
 }
 
-function CredentialsTable({
-  data,
-  ownChief,
-}: {
-  data: CredentialsUsage;
-  ownChief: string | undefined;
-}) {
+function CredentialsTable({ data }: { data: CredentialsUsage }) {
   const { credentials, unattributed } = data;
   return (
     <Table
@@ -299,10 +285,7 @@ function CredentialsTable({
               {c.chiefsOfStaff && (
                 <>
                   {c.agents.length > 0 && ", "}
-                  {chiefsLabel(
-                    c.chiefsOfStaff,
-                    c.agents.some((a) => a.ref === ownChief),
-                  )}
+                  {CHIEFS_LABEL}
                 </>
               )}
             </td>
@@ -341,7 +324,6 @@ export function UsageSection({
     // No frame announces a rate-limit reset, so the lines poll while shown.
     refetchInterval: RATE_LIMIT_REFETCH_MS,
   });
-  const ownChief = useChiefOfStaff()?.ref;
   const failed = [daily, agents, credentials].filter((q) => q.isError && !q.data);
   const d = daily.data;
   // The range the data on screen covers: the previous one while a switch loads.
@@ -377,15 +359,11 @@ export function UsageSection({
                 />
               </div>
               <EstimateLine />
-              <AgentsTable
-                agents={agents.data.agents}
-                chiefs={agents.data.chiefsOfStaff}
-                ownChief={ownChief}
-              />
+              <AgentsTable agents={agents.data.agents} chiefs={agents.data.chiefsOfStaff} />
             </>
           )}
           {credentials.data.credentials.length > 0 || credentials.data.unattributed.turns > 0 ? (
-            <CredentialsTable data={credentials.data} ownChief={ownChief} />
+            <CredentialsTable data={credentials.data} />
           ) : null}
         </>
       )}

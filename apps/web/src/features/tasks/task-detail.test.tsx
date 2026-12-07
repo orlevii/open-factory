@@ -883,6 +883,34 @@ test("links editor: a link to a hidden Chief of Staff stays read-only as its own
   });
 });
 
+test("links editor: an untouched Save sends a hidden Chief of Staff's link back at its own position", async () => {
+  const chief = { ref: refFor("or-cos"), private: { ownerLabel: "Or's Chief of Staff" } };
+  const api = world(() =>
+    detail({
+      links: [
+        { kind: "url", target: "https://example.com/spec" },
+        { kind: "agent", agent: chief, title: "aide" },
+        { kind: "file", target: "docs/plan.md" },
+      ],
+    }),
+  );
+  api.on("PATCH /api/tasks/T-42", () => json({ task: detail() }));
+  renderApp("/tasks/T-42", alice);
+  await userEvent.click(await screen.findByRole("button", { name: "Edit links" }));
+  const save = screen.getByRole("button", { name: "Save" });
+  await waitFor(() => expect(save).toBeEnabled());
+  await userEvent.click(save);
+  await waitFor(() => expect(patches(api)).toHaveLength(1));
+  // The same order the task holds, so the server sees no change.
+  expect(patches(api)[0]?.body).toEqual({
+    links: [
+      { kind: "url", target: "https://example.com/spec" },
+      { kind: "agent", target: `<@${refFor("or-cos")}>`, title: "aide" },
+      { kind: "file", target: "docs/plan.md" },
+    ],
+  });
+});
+
 test("links editor: the agent lists load on the Edit click and Save waits for them", async () => {
   const api = world(() => detail({ links: [{ kind: "file", target: "docs/plan.md" }] }));
   const releases: (() => void)[] = [];

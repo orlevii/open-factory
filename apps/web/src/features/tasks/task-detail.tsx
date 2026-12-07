@@ -963,8 +963,8 @@ const isHiddenLink = (l: Detail["links"][number]) =>
   l.kind === "agent" && !!l.agent && "private" in l.agent && !!l.agent.private;
 
 function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClose(): void }) {
-  // Hidden links stay out of the editable rows: shown read-only as the owner label, and sent back first, by the ref
-  // the server showed, on Save (the server keeps a hidden link the task already holds), so the rest stay editable.
+  // Hidden links stay out of the editable rows: shown read-only as the owner label, and sent back at their own
+  // index, by the ref the server showed, on Save (the server keeps a hidden link the task already holds), so the rest stay editable.
   const hidden = useMemo(() => task.links.filter(isHiddenLink), [task.links]);
   const [rows, setRows] = useState<LinkRow[]>(() =>
     task.links
@@ -1006,12 +1006,23 @@ function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClos
     if (!f.submit()) return;
     setPending(true);
     try {
-      const kept: LinkInput[] = hidden.map((l) => ({
-        kind: "agent",
-        target: `<@${l.agent?.ref}>`,
-        ...(l.title ? { title: l.title } : {}),
-      }));
-      await save({ links: [...kept, ...rowsToInput(rows)] });
+      // Each hidden link goes back at its own index, the edited rows fill the other slots in order, so an untouched
+      // Save sends the task's own order (the server records a reorder as a change).
+      const edited = rowsToInput(rows);
+      const links: LinkInput[] = [];
+      for (const l of task.links) {
+        if (isHiddenLink(l))
+          links.push({
+            kind: "agent",
+            target: `<@${l.agent?.ref}>`,
+            ...(l.title ? { title: l.title } : {}),
+          });
+        else {
+          const next = edited.shift();
+          if (next) links.push(next);
+        }
+      }
+      await save({ links: [...links, ...edited] });
       onClose();
     } catch (e) {
       setPending(false);

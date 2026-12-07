@@ -710,11 +710,15 @@ test.each([
   });
   await user.type(await screen.findByRole("textbox", { name: "Region" }), "eu{Enter}");
   await waitFor(() => expect(posts("/answer")).toHaveLength(1));
-  const target =
-    focused === "Submit"
-      ? await screen.findByRole("button", { name: "Submit" })
-      : await screen.findByRole("textbox", { name: "Region" });
-  await waitFor(() => expect(target).toHaveFocus());
+  // Re-query on every attempt: the card re-renders while it settles, so an element found
+  // once can be a stale node by the time focus lands.
+  await waitFor(() =>
+    expect(
+      focused === "Submit"
+        ? screen.getByRole("button", { name: "Submit" })
+        : screen.getByRole("textbox", { name: "Region" }),
+    ).toHaveFocus(),
+  );
 });
 
 test("Enter in the decline note sends it", async () => {

@@ -240,13 +240,13 @@ test.each([
 ])("Decline expands to a note with Decline and Cancel, and %s cancels", async (_, cancel) => {
   const user = setup(request([text("region", "Region")]));
   await user.click(await screen.findByRole("button", { name: "Decline" }));
-  const note = screen.getByRole("textbox", { name: "Tell @dev why (optional)" });
+  const note = screen.getByRole("textbox", { name: "Tell @dev why Optional" });
   expect(note).toHaveFocus();
   expect(noteOf(note)).toContain("@dev will see this.");
   expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
   await cancel(user);
-  expect(screen.queryByRole("textbox", { name: "Tell @dev why (optional)" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Tell @dev why Optional" })).toBeNull();
   expect(screen.getByRole("button", { name: "Decline" })).toHaveFocus();
   expect(screen.getByRole("button", { name: "Submit" })).toBeInTheDocument();
   expect(posts("/decline")).toHaveLength(0);
@@ -266,7 +266,7 @@ test("a 409 declined shows 'Already declined at 11:54.' and discards input", asy
   expect(document.body.innerHTML).not.toContain("typed-answer");
 });
 
-test("after submit, the answered entry shows text answers verbatim and '🔒 Provided' for the secret, and no value is in the DOM", async () => {
+test("after submit, the answered entry shows text answers verbatim and 'Provided' for the secret, and no value is in the DOM", async () => {
   const r = request([text("region", "Region"), GH]);
   const user = setup(r, {
     routes: {
@@ -284,7 +284,8 @@ test("after submit, the answered entry shows text answers verbatim and '🔒 Pro
   await user.click(screen.getByRole("button", { name: "Submit" }));
   const entry = await screen.findByRole("group", { name: /Answered Release setup/ });
   expect(within(entry).getByText("eu-west-1")).toBeInTheDocument();
-  expect(within(entry).getByText("🔒 Provided")).toBeInTheDocument();
+  expect(within(entry).getByText("Provided")).toBeInTheDocument();
+  expect(entry).not.toHaveTextContent("🔒");
   expect(entry).toHaveFocus();
   expect(screen.getByRole("status")).toHaveTextContent("Answered");
   expect(posts("/answer")[0]?.body).toEqual({
@@ -507,7 +508,7 @@ test.each([
       preselect: "gh-token",
       grantedAs: { "gh-token": "GITHUB_TOKEN" },
     }),
-    /gets GitHub token as GH_TOKEN .* @dev.* already has it as GITHUB_TOKEN; this adds GH_TOKEN as well\./,
+    /^@dev.* already has GitHub token as GITHUB_TOKEN\. It also gets it as GH_TOKEN until you revoke it, and restarts to use it\.$/,
   ],
   [
     "a name that already gives the receiver another secret: answering replaces that",
@@ -517,7 +518,7 @@ test.each([
       preselect: "gh-token",
       grantedAs: { "old-token": "GH_TOKEN" },
     }),
-    /GH_TOKEN now gives @dev.* Old token; this replaces it\./,
+    /restarts to use it\. @dev.*'s GH_TOKEN comes from Old token now; this replaces it\.$/,
   ],
   [
     "a receiver other than the requester: 'Asked by @dev for @cto.' leads",
@@ -592,7 +593,7 @@ test("a decline note is capped at 500 characters counted as the server counts th
     },
   });
   await user.click(await screen.findByRole("button", { name: "Decline" }));
-  const note = screen.getByRole("textbox", { name: "Tell @dev why (optional)" });
+  const note = screen.getByRole("textbox", { name: "Tell @dev why Optional" });
   // 499 letters and one emoji: 500 symbols but 501 UTF-16 units, which the server refuses.
   fireEvent.change(note, { target: { value: `${"a".repeat(499)}😀` } });
   await user.click(screen.getByRole("button", { name: "Decline" }));
@@ -762,6 +763,44 @@ test("a picker feed refused as no longer open in the Inbox doesn't move focus to
   expect(entry).not.toHaveFocus();
 });
 
+// Call 2: every resolved state shows a time; an expired request's is when it expired (24 hours after it was made).
+test.each([
+  [
+    "expired",
+    { state: "expired" as const, resolvedAt: null },
+    /^Expired · Release setup wasn't answered in time · .*11:51$/,
+  ],
+  [
+    "withdrawn",
+    { state: "withdrawn" as const, resolvedAt: today(12, 5) },
+    /^Withdrawn · @dev.* no longer needs Release setup · 12:05$/,
+  ],
+])("the %s entry shows its time", async (_, o, line) => {
+  setup(request([text("region", "Region")], o));
+  const entry = await screen.findByRole("group", { name: /Expired|Withdrawn/ });
+  await waitFor(() => expect(entry.querySelector("p")?.textContent).toMatch(line));
+});
+
+// Call 9: the Inbox pane isn't the chat, so its summary says "the chat"; the chat's card keeps "this chat".
+test.each([
+  ["chat", [text("region", "Region")], "Your answers go to @dev and stay in this chat."],
+  ["inbox", [text("region", "Region")], "Your answers go to @dev and stay in the chat."],
+  ["chat", [GH], "Secrets are stored encrypted and never appear in this chat."],
+  ["inbox", [GH], "Secrets are stored encrypted and never appear in the chat."],
+  [
+    "inbox",
+    [text("region", "Region"), GH],
+    "Answers go to @dev and stay in the chat. Secrets are stored encrypted and never appear in it.",
+  ],
+] as const)("in the %s, the summary reads as expected", async (place, fields, line) => {
+  setup(request([...fields]), { place });
+  await screen.findByRole("button", { name: /Submit|Provide/ });
+  const summary = [...document.querySelectorAll("form p")].find((p) =>
+    /never appear|stay in/.test(p.textContent ?? ""),
+  );
+  await waitFor(() => expect(summary?.textContent?.replace(/@dev, dev/, "@dev")).toBe(line));
+});
+
 test("a decline that comes back 409 moves focus to the resolved entry", async () => {
   const r = request([text("region", "Region")]);
   const user = setup(r, {
@@ -821,7 +860,7 @@ test("Enter in the decline note sends it", async () => {
     },
   });
   await user.click(await screen.findByRole("button", { name: "Decline" }));
-  await user.type(screen.getByRole("textbox", { name: "Tell @dev why (optional)" }), "busy{Enter}");
+  await user.type(screen.getByRole("textbox", { name: "Tell @dev why Optional" }), "busy{Enter}");
   expect(await screen.findByRole("group", { name: /Declined Release setup/ })).toBeInTheDocument();
   expect(posts("/decline")[0]?.body).toEqual({ note: "busy" });
 });
@@ -838,12 +877,12 @@ test("while a decline is sending, Cancel and Esc do nothing", async () => {
     },
   });
   await user.click(await screen.findByRole("button", { name: "Decline" }));
-  const note = screen.getByRole("textbox", { name: "Tell @dev why (optional)" });
+  const note = screen.getByRole("textbox", { name: "Tell @dev why Optional" });
   await user.type(note, "busy{Enter}");
   await waitFor(() => expect(posts("/decline")).toHaveLength(1));
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("textbox", { name: "Tell @dev why (optional)" })).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Tell @dev why Optional" })).toBeInTheDocument();
   finish(resolved(r, { state: "declined", declineNote: "busy", resolvedAt: today(11, 54) }));
   expect(await screen.findByRole("group", { name: /Declined Release setup/ })).toBeInTheDocument();
 });
@@ -949,6 +988,12 @@ test.each([
     ],
     /^@dev.*, @cto.* and 2 more are restarting to use them$/,
   ],
+  [
+    "one receiver of two secrets, as 'them'",
+    [GH, secret("NPM_TOKEN", "npm token")],
+    [restarting(DEV_REF, "dev")],
+    /^@dev.* is restarting to use them$/,
+  ],
 ])("the restart line names %s", async (_, fields, agents, line) => {
   setup(provided(fields), { agents });
   await waitFor(() => expect(restartLine()).toMatch(line));
@@ -965,7 +1010,8 @@ test("a receiver drops from the line once it runs again, and the line goes with 
       [live(DEV_REF, "dev", { status: "working" }), restarting(CTO_REF, "cto")],
     ),
   );
-  await waitFor(() => expect(restartLine()).toMatch(/^@cto.* is restarting to use it$/));
+  // Two secrets were provided: "them", whoever is left restarting.
+  await waitFor(() => expect(restartLine()).toMatch(/^@cto.* is restarting to use them$/));
   act(() => qc.setQueryData(["agents", "exclude"], [live(DEV_REF, "dev"), live(CTO_REF, "cto")]));
   await waitFor(() => expect(restartLine()).toBeNull());
 });

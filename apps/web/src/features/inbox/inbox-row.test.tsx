@@ -83,11 +83,11 @@ const today = (h: number, m: number) => {
   return d.toISOString();
 };
 /** A `form_requested` notice as GET /api/inbox sends it (Chief of Staff spec §9.3). */
-const formItem = (form: Partial<FormInfo> = {}) => ({
+const formItem = (form: Partial<FormInfo> = {}, read = (form.state ?? "open") !== "open") => ({
   id: "i1",
   messageId: "m1",
   kind: "notice",
-  read: (form.state ?? "open") !== "open",
+  read,
   from: { kind: "factory" },
   about: "dev",
   to: "@alice",
@@ -106,10 +106,10 @@ const formItem = (form: Partial<FormInfo> = {}) => ({
   },
   link: { kind: "session", agentRef: refFor("dev") },
 });
-async function formRow(form: Partial<FormInfo>) {
+async function formRow(form: Partial<FormInfo>, read?: boolean) {
   fakeMatchMedia.installWidth(1280);
   mockApi({
-    "GET /api/inbox?": () => json({ chats: [], items: [formItem(form)], nextCursor: null }),
+    "GET /api/inbox?": () => json({ chats: [], items: [formItem(form, read)], nextCursor: null }),
     "GET /api/inbox/unread-count": () => json({ count: 0, byAgent: {} }),
   });
   renderApp("/inbox", alice);
@@ -146,11 +146,25 @@ test.each([
   ["answered", { state: "answered" as const, resolvedAt: today(11, 53) }, "Answered · 11:53"],
   ["provided", { state: "provided" as const, resolvedAt: today(11, 53) }, "Provided · 11:53"],
   ["declined", { state: "declined" as const, resolvedAt: today(11, 54) }, "Declined · 11:54"],
-  ["expired", { state: "expired" as const, resolvedAt: today(11, 51) }, "Expired"],
+  ["expired", { state: "expired" as const, resolvedAt: today(11, 51) }, "Expired · 11:51"],
   ["withdrawn", { state: "withdrawn" as const, resolvedAt: today(12, 10) }, "Withdrawn · 12:10"],
 ])("the %s request row reads its state and time in place of the ask", async (_n, form, line) => {
   const r = await formRow(form);
   expect(within(r).getByText(line)).toBeInTheDocument();
   expect(r).not.toHaveTextContent(/Asked for/);
   expect(r).toHaveTextContent("Release setup");
+});
+
+// N9: an open request still waits for an answer, so its ask stays in ink once read; a resolved one is muted.
+test.each([
+  ["an open read row is not muted", { state: "open" as const }, "Asked for some details", false],
+  [
+    "a resolved row is muted",
+    { state: "answered" as const, resolvedAt: today(11, 53) },
+    "Answered · 11:53",
+    true,
+  ],
+])("%s", async (_n, form, line, muted) => {
+  const r = await formRow(form, true);
+  expect(within(r).getByText(line).classList.contains("text-muted-foreground")).toBe(muted);
 });

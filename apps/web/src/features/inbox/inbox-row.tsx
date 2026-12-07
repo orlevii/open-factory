@@ -113,10 +113,11 @@ function ContextLine({
   viewer: string | undefined;
 }) {
   const tone = item.read ? "text-muted-foreground" : "text-foreground";
+  // N9: an open request's ask stays in ink even once read (it still waits for an answer); a resolved one is muted.
   if (item.form)
     return (
       <span
-        className={`min-w-0 truncate ${item.form.state === "open" ? tone : "text-muted-foreground"}`}
+        className={`min-w-0 truncate ${item.form.state === "open" ? "text-foreground" : "text-muted-foreground"}`}
       >
         {formLine(item.form, new Date(now))}
       </span>

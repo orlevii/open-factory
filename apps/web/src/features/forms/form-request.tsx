@@ -10,7 +10,7 @@ import {
 } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, CircleAlert, Clock, Lock, type LucideIcon, X } from "lucide-react";
+import { Check, CircleAlert, Clock, Lock, type LucideIcon, Undo2, X } from "lucide-react";
 import {
   type FocusEvent,
   type FormEvent,
@@ -151,6 +151,9 @@ const STATE_WORD: Record<FormRequestView["state"], string> = {
 };
 
 const at = (iso: string | null | undefined) => (iso ? formatClockTime(iso, new Date()) : "");
+/** When a request stops being open: 24 hours after it was made (spec §9.7); an expired one resolved then. */
+const expiryOf = (createdAt: string) =>
+  new Date(new Date(createdAt).getTime() + FORM_TTL_HOURS * 3_600_000).toISOString();
 
 /** Spec §9.4: the line a 409 `not_open` shows. */
 function NotOpenLine({ n, agentRef }: { n: NotOpen; agentRef: string }) {
@@ -354,9 +357,7 @@ function OpenCard({
     else formRef.current?.requestSubmit();
   };
 
-  const expires = new Date(
-    new Date(request.createdAt).getTime() + FORM_TTL_HOURS * 3_600_000,
-  ).toISOString();
+  const expires = expiryOf(request.createdAt);
 
   return (
     <form
@@ -366,6 +367,7 @@ function OpenCard({
       onKeyDown={onKeyDown}
       onFocus={onFocus}
       aria-labelledby={`${uid}-title`}
+      data-form-card=""
       className="grid min-w-0 gap-3 rounded-[6px] border border-border bg-card p-4 max-sm:p-3"
     >
       <div className="grid min-w-0 gap-1">
@@ -379,7 +381,12 @@ function OpenCard({
           buttonClassName="md:hidden"
         />
       </div>
-      <fieldset disabled={submitting} className="grid min-w-0 gap-3">
+      {/* N5: while sending, the fields take the light theme's greyed fill in dark too (the muted plate is too close to
+          the card there to read as disabled). */}
+      <fieldset
+        disabled={submitting}
+        className="grid min-w-0 gap-3 dark:[&_:is(input,textarea):disabled]:bg-secondary"
+      >
         {fields.map((f, i) => {
           const id = `${uid}-f${i}`;
           const v = s.values[f.name];
@@ -439,7 +446,7 @@ function OpenCard({
         })}
       </fieldset>
       <p className={NOTE}>
-        <Summary kind={summaryKind(fields)} agentRef={agentRef} />
+        <Summary kind={summaryKind(fields)} agentRef={agentRef} place={place} />
       </p>
       {s.failure ? (
         <p role="alert" className="flex items-start gap-1.5 text-[0.8125rem] text-destructive">
@@ -574,23 +581,33 @@ function OpenUntil({ at: iso }: { at: string }) {
   );
 }
 
-function Summary({ kind, agentRef }: { kind: "both" | "plain" | "secrets"; agentRef: string }) {
+/** Design §10.1's summary line; the Inbox pane isn't the chat, so there it says "the chat" (call 9). */
+function Summary({
+  kind,
+  agentRef,
+  place,
+}: {
+  kind: "both" | "plain" | "secrets";
+  agentRef: string;
+  place: "chat" | "inbox";
+}) {
+  const chat = place === "chat" ? "this chat" : "the chat";
   switch (kind) {
     case "both":
       return (
         <>
-          Answers go to <Mention principalRef={agentRef} /> and stay in this chat. Secrets are
-          stored encrypted and never appear in it.
+          Answers go to <Mention principalRef={agentRef} /> and stay in {chat}. Secrets are stored
+          encrypted and never appear in it.
         </>
       );
     case "plain":
       return (
         <>
-          Your answers go to <Mention principalRef={agentRef} /> and stay in this chat.
+          Your answers go to <Mention principalRef={agentRef} /> and stay in {chat}.
         </>
       );
     case "secrets":
-      return <>Secrets are stored encrypted and never appear in this chat.</>;
+      return <>Secrets are stored encrypted and never appear in {chat}.</>;
   }
 }
 
@@ -626,7 +643,12 @@ function DeclineRow({
       <div className="min-w-0 flex-1">
         <FieldShell
           name={id}
-          label={`Tell @${handle} why (optional)`}
+          label={
+            <>
+              Tell @{handle} why{" "}
+              <span className="ml-1 font-normal text-muted-foreground">Optional</span>
+            </>
+          }
           help={`@${handle} will see this.`}
           error={state.noteError ?? (typeof state.failure === "string" ? state.failure : undefined)}
         >
@@ -834,12 +856,17 @@ function SecretFieldView({
         </span>
       </div>
       {feedFailed ? (
-        <div className={cn(NOTE, "flex flex-wrap items-center gap-x-2")}>
-          <span>{MSG.feedFailed}</span>
-          <Button type="button" variant="ghost" size="sm" inForm onClick={onRetry}>
+        // N7: Retry runs on after the sentence when it fits and, wrapped, starts at the text's edge (no ghost inset).
+        <p className={NOTE}>
+          {MSG.feedFailed}{" "}
+          <button
+            type="button"
+            onClick={onRetry}
+            className="font-medium whitespace-nowrap text-foreground underline decoration-current/40 underline-offset-2 hover:decoration-current"
+          >
             Retry
-          </Button>
-        </div>
+          </button>
+        </p>
       ) : null}
       {choose ? (
         <SegmentedControl
@@ -926,10 +953,18 @@ const Revoke = () => (
 function SecretNoteText({ note }: { note: SecretNote }) {
   const r = <Mention principalRef={note.receiver} />;
   const env = <Env name={note.env} />;
+  // Call 10: a receiver that has the chosen secret under another name keeps it, and gets it as this one too; said
+  // with one chip ("@dev already has X as `A`. It also gets it as `B`…").
+  const also = note.alsoAs ? <Env name={note.alsoAs} /> : null;
   let main: ReactNode;
   switch (note.kind) {
     case "grant":
-      main = (
+      main = also ? (
+        <>
+          {r} already has <Name name={note.secretName ?? ""} /> as {also}. It also gets it as {env}{" "}
+          until you <Revoke /> it, and restarts to use it.
+        </>
+      ) : (
         <>
           {r} gets <Name name={note.secretName ?? ""} /> as {env} until you <Revoke /> it, and
           restarts to use it.
@@ -958,7 +993,12 @@ function SecretNoteText({ note }: { note: SecretNote }) {
       );
       break;
     case "replace":
-      main = (
+      main = also ? (
+        <>
+          Replaces the current value; agents using it restart. {r} already has it as {also}. It also
+          gets it as {env} until you <Revoke /> it.
+        </>
+      ) : (
         <>
           Replaces the current value; agents using it restart. {r} gets it as {env} until you{" "}
           <Revoke /> it.
@@ -982,16 +1022,14 @@ function SecretNoteText({ note }: { note: SecretNote }) {
         </>
       ) : null}
       {main}
-      {note.alsoAs ? (
-        <>
-          {" "}
-          {r} already has it as <Env name={note.alsoAs} />; this adds {env} as well.
-        </>
-      ) : null}
       {note.replacing ? (
         <>
           {" "}
-          {env} now gives {r} <Name name={note.replacing} />; this replaces it.
+          {r}'s {env} comes from{" "}
+          <em className="italic">
+            <UntrustedReason text={note.replacing} />
+          </em>{" "}
+          now; this replaces it.
         </>
       ) : null}
     </>
@@ -1064,8 +1102,9 @@ function Glyph({ Icon }: { Icon: LucideIcon }) {
 }
 
 /**
- * The request's only history entry once resolved (design §10.2): the Chat's action-row style, unboxed. A secret
- * reads "🔒 Provided" (with the picked secret's name, never a value); nothing typed is kept.
+ * The request's only history entry once resolved (design §10.2): the Chat's action-row style, unboxed, with a time on
+ * every state (call 2: an expired one's is when it expired). A secret reads "Provided" after a lock (with the picked
+ * secret's name, never a value); nothing typed is kept.
  */
 function ResolvedEntry({
   view,
@@ -1123,16 +1162,20 @@ function ResolvedEntry({
       head = (
         <>
           <Glyph Icon={Clock} />
-          <span>Expired · {title} wasn't answered in time</span>
+          <span>
+            Expired · {title} wasn't answered in time ·{" "}
+            {at(view.resolvedAt ?? expiryOf(view.createdAt))}
+          </span>
         </>
       );
       break;
     case "withdrawn":
       head = (
         <>
-          <Glyph Icon={X} />
+          <Glyph Icon={Undo2} />
           <span>
             Withdrawn · <Mention principalRef={agentRef} /> no longer needs {title}
+            {when ? ` · ${when}` : ""}
           </span>
         </>
       );
@@ -1209,11 +1252,13 @@ function RestartLine({ view, agentRef }: { view: FormRequestView; agentRef: stri
   const shown = key === "" ? [] : (restarting ?? []).filter((r) => visible(r) !== undefined);
   const [first, second] = shown;
   if (!first) return null;
+  // N4: the pronoun follows how many secrets were provided, not how many receivers restart.
+  const them = providedCount(view) > 1 ? "them" : "it";
   let line: ReactNode;
   if (!second)
     line = (
       <>
-        <Mention principalRef={first} /> is restarting to use it
+        <Mention principalRef={first} /> is restarting to use {them}
       </>
     );
   else if (shown.length === 2)
@@ -1236,6 +1281,13 @@ function RestartLine({ view, agentRef }: { view: FormRequestView; agentRef: stri
     </p>
   );
 }
+
+/** How many secret fields this request's answer provided (not skipped). */
+const providedCount = (view: FormRequestView) =>
+  view.fields.filter((f) => {
+    const a = view.answers?.[f.name];
+    return f.type === "secret" && a && "provided" in a;
+  }).length;
 
 function ProvidedText({ view, agentRef }: { view: FormRequestView; agentRef: string }) {
   const secrets = view.fields.filter((f): f is SecretField => f.type === "secret");
@@ -1268,7 +1320,7 @@ function ProvidedText({ view, agentRef }: { view: FormRequestView; agentRef: str
 
 function Answers({ view }: { view: FormRequestView }) {
   return (
-    <dl className="grid min-w-0 gap-1 pl-5">
+    <dl className="grid min-w-0 gap-1.5 pl-5">
       {view.fields.map((f) => {
         const a = view.answers?.[f.name];
         if (a === undefined) return null;
@@ -1284,14 +1336,17 @@ function Answers({ view }: { view: FormRequestView }) {
                 <Clamped text={a.value} className="text-foreground" clampClassName="line-clamp-3" />
               ) : (
                 <span className="flex flex-wrap items-center gap-x-2">
-                  <span className="text-foreground">
-                    {a.secretName ? (
-                      <>
-                        🔒 Provided <UntrustedReason text={a.secretName} />
-                      </>
-                    ) : (
-                      "🔒 Provided"
-                    )}
+                  <span className="inline-flex min-w-0 items-center gap-1 text-foreground">
+                    <Lock aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      {a.secretName ? (
+                        <>
+                          Provided <UntrustedReason text={a.secretName} />
+                        </>
+                      ) : (
+                        "Provided"
+                      )}
+                    </span>
                   </span>
                   <Button asChild variant="ghost" size="xs">
                     <Link to="/settings/secrets">Manage</Link>

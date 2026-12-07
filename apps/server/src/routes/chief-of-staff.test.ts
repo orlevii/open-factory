@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
+import { createFakeCodex } from "@open-factory/harness/testing";
 import { refOf } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
@@ -145,6 +146,57 @@ describe("create", () => {
     });
     expect(res.statusCode).toBe(401);
     expect(await chiefRows(app)).toHaveLength(0);
+  });
+});
+
+describe("a credential and harness that disagree", () => {
+  const nothingCreated = async (app: T, user: { id: string }) => {
+    expect(await chiefRows(app)).toHaveLength(0);
+    const [u] = await app.db.select().from(schema.users).where(eq(schema.users.id, user.id));
+    expect(u?.onboarding).toBe("pending");
+  };
+  const addCredential = async (app: T, name: string, harness: "claude" | "codex") => {
+    const id = randomUUID();
+    await app.db.insert(schema.credentials).values({
+      id,
+      name,
+      harness,
+      kind: harness === "codex" ? "api_key" : "oauth_token",
+      valueEnc: app.app.vault.seal("tok", `credentials:${id}`),
+    });
+  };
+
+  test("a Claude credential with harness codex (both installed) is 400 config_invalid with the plain sentence, nothing created", async () => {
+    const codex = createFakeCodex({ scenario: { onTurn: [] } });
+    try {
+      await mismatch(codex.bin);
+    } finally {
+      codex.cleanup();
+    }
+  });
+
+  const mismatch = async (codexBin: string) => {
+    t = await makeTestApp({ env: { FACTORY_CODEX_BIN: codexBin } });
+    await addCredential(t, "work", "claude");
+    const { cookie, user } = await t.signUpUser({ handle: "or" });
+    const res = await start(t, cookie, { harness: "codex" });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe("config_invalid");
+    expect(JSON.stringify(res.json().error)).toContain(
+      "work is a Claude Code credential; @or-chief-of-staff runs on Codex.",
+    );
+    await nothingCreated(t, user);
+  };
+
+  test("a Codex credential with no harness, Codex not installed, is the plain harness_not_installed refusal, nothing created", async () => {
+    const app = await setup();
+    await addCredential(app, "codex-work", "codex");
+    const { cookie, user } = await app.signUpUser({ handle: "or" });
+    const res = await start(app, cookie, { credential: "codex-work" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("harness_not_installed");
+    expect(res.json().error.message).toBe("Codex isn't installed on this server.");
+    await nothingCreated(app, user);
   });
 });
 

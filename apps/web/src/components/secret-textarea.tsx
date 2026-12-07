@@ -23,9 +23,10 @@ const supportsTextSecurity = () =>
 
 // A password input's value can't hold a line feed (the browser strips it), so the fallback shows each one as
 // U+2028, which it keeps and masks like any other character.
-const LINE_MARK = " ";
-const toDisplay = (v: string) => v.replace(/\r?\n/g, LINE_MARK);
-const fromDisplay = (v: string) => v.replaceAll(LINE_MARK, "\n");
+const LINE_MARK = "\u2028";
+// Any line ending (CRLF, lone CR, LF) is one line break; the value handed to the parent only ever holds "\n".
+const toDisplay = (v: string) => v.replace(/\r\n|\r|\n/g, LINE_MARK);
+const fromDisplay = (v: string) => v.replace(/\r\n|\r/g, "\n").replaceAll(LINE_MARK, "\n");
 
 type Props = Omit<ComponentProps<"textarea">, "value" | "onChange" | "name" | "type" | "rows"> & {
   value: string;
@@ -37,14 +38,22 @@ type Props = Omit<ComponentProps<"textarea">, "value" | "onChange" | "name" | "t
  * onto. The reveal eye hides the value again when focus leaves the field and when the enclosing form submits.
  * Submit `trimSecret(value)`.
  */
-export function SecretTextarea({ value, onChange, className, ...props }: Props) {
+export function SecretTextarea({
+  value,
+  onChange,
+  className,
+  onBlur: onBlurProp,
+  ...props
+}: Props) {
   const [shown, setShown] = useState(false);
   const [native] = useState(supportsTextSecurity);
   const wrapRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
+  const label = props["aria-label"];
   const caret = useRef<number | null>(null);
 
   useEffect(() => {
+    // Read once: a field outside a <form> never re-masks on submit (B2.2 renders it inside a form).
     const form = fieldRef.current?.form;
     if (!form) return;
     const hide = () => setShown(false);
@@ -58,13 +67,17 @@ export function SecretTextarea({ value, onChange, className, ...props }: Props) 
     caret.current = null;
   });
 
-  const onBlur = (e: FocusEvent) => {
+  const remask = (e: FocusEvent) => {
     if (!wrapRef.current?.contains(e.relatedTarget as Node | null)) setShown(false);
+  };
+  const onFieldBlur = (e: FocusEvent<HTMLTextAreaElement>) => {
+    onBlurProp?.(e);
+    remask(e);
   };
 
   const shared = {
     ...props,
-    onBlur,
+    onBlur: onFieldBlur,
     autoComplete: "off",
     autoCorrect: "off",
     autoCapitalize: "off",
@@ -74,6 +87,7 @@ export function SecretTextarea({ value, onChange, className, ...props }: Props) 
   } as const;
 
   const paste = (e: ClipboardEvent<HTMLInputElement>) => {
+    props.onPaste?.(e as unknown as ClipboardEvent<HTMLTextAreaElement>);
     const el = e.currentTarget;
     const text = e.clipboardData.getData("text");
     if (!text) return;
@@ -96,15 +110,16 @@ export function SecretTextarea({ value, onChange, className, ...props }: Props) 
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className={cn(
-            // One line at rest, six at most (then it scrolls); the 1.25rem / 1.5rem line follows the text size.
-            "min-h-9 max-h-[8.5rem] pointer-coarse:max-h-40 resize-none overflow-y-auto pr-10 font-mono leading-5 pointer-coarse:leading-6",
+            // One line at rest, six at most (then it scrolls): six lines of 1.25rem (1.5rem on touch) plus the 1.125rem
+            // of padding and border = 8.625rem (10.125rem).
+            "min-h-9 max-h-[8.625rem] pointer-coarse:max-h-[10.125rem] resize-none overflow-y-auto pr-10 font-mono leading-5 pointer-coarse:leading-6",
             !shown && "[-webkit-text-security:disc]",
             className,
           )}
         />
       ) : (
         <Input
-          {...(shared as ComponentProps<"input">)}
+          {...(shared as unknown as ComponentProps<"input">)}
           ref={fieldRef}
           type={shown ? "text" : "password"}
           value={toDisplay(value)}
@@ -117,9 +132,9 @@ export function SecretTextarea({ value, onChange, className, ...props }: Props) 
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label={shown ? "Hide value" : "Show value"}
+        aria-label={`${shown ? "Hide" : "Show"}${label ? ` ${label}` : ""}`}
         aria-pressed={shown}
-        onBlur={onBlur}
+        onBlur={remask}
         // Keep focus in the field, so the blur that hides the value is only ever a real leave.
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => setShown((s) => !s)}

@@ -37,15 +37,15 @@ test("the field is labelled, has autocomplete, autocorrect and spellcheck off, a
   expect(field).toHaveAttribute("data-lpignore", "true");
   expect(field).not.toHaveAttribute("name");
 
-  const eye = screen.getByRole("button", { name: "Show value" });
+  const eye = screen.getByRole("button", { name: "Show Secret value" });
   expect(eye).toHaveAttribute("aria-pressed", "false");
   await user.click(eye);
-  expect(screen.getByRole("button", { name: "Hide value" })).toHaveAttribute(
+  expect(screen.getByRole("button", { name: "Hide Secret value" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
   fireEvent.submit(field.closest("form") as HTMLFormElement);
-  expect(screen.getByRole("button", { name: "Show value" })).toHaveAttribute(
+  expect(screen.getByRole("button", { name: "Show Secret value" })).toHaveAttribute(
     "aria-pressed",
     "false",
   );
@@ -58,12 +58,12 @@ test("reveal shows the value and blur hides it again", async () => {
   const field = screen.getByLabelText("Secret value");
   expect(field.className).toContain("text-security");
   await user.click(field);
-  await user.click(screen.getByRole("button", { name: "Show value" }));
+  await user.click(screen.getByRole("button", { name: "Show Secret value" }));
   expect(field.className).not.toContain("text-security");
   expect(field).toHaveFocus();
   await user.tab();
   await user.tab();
-  expect(screen.getByRole("button", { name: "Show value" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Show Secret value" })).toBeInTheDocument();
   expect(field.className).toContain("text-security");
 });
 
@@ -89,4 +89,64 @@ test("trailing newlines are trimmed on submit", async () => {
   await user.paste("a\nb\n\n  ");
   await user.click(screen.getByRole("button", { name: "Send" }));
   expect(onSubmit).toHaveBeenCalledWith("a\nb");
+});
+
+test("the eye is named after the field's label, or plain Show/Hide without one", () => {
+  stubSupport(true);
+  const { unmount } = render(<SecretTextarea value="" onChange={() => {}} />);
+  expect(screen.getByRole("button", { name: "Show" })).toBeInTheDocument();
+  unmount();
+  render(<SecretTextarea aria-label="Token" value="" onChange={() => {}} />);
+  expect(screen.getByRole("button", { name: "Show Token" })).toBeInTheDocument();
+});
+
+test.each([true, false])(
+  "a caller's onBlur still runs and the value still re-masks (native: %s)",
+  async (native) => {
+    stubSupport(native);
+    const user = userEvent.setup();
+    const onBlur = vi.fn();
+    render(<SecretTextarea aria-label="Token" value="" onChange={() => {}} onBlur={onBlur} />);
+    const field = screen.getByLabelText("Token");
+    await user.click(field);
+    await user.click(screen.getByRole("button", { name: "Show Token" }));
+    expect(screen.getByRole("button", { name: "Hide Token" })).toBeInTheDocument();
+    await user.tab();
+    await user.tab();
+    expect(onBlur).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Show Token" })).toBeInTheDocument();
+  },
+);
+
+function Spy({ onPaste, seen }: { onPaste: () => void; seen: string[] }) {
+  const [value, setValue] = useState("");
+  return (
+    <SecretTextarea
+      aria-label="Token"
+      value={value}
+      onPaste={onPaste}
+      onChange={(v) => {
+        seen.push(v);
+        setValue(v);
+      }}
+    />
+  );
+}
+
+test("the fallback keeps a caller's onPaste and never hands U+2028 or carriage returns to the parent", async () => {
+  stubSupport(false);
+  const user = userEvent.setup();
+  const onPaste = vi.fn();
+  const seen: string[] = [];
+  render(<Spy onPaste={onPaste} seen={seen} />);
+  await user.click(screen.getByLabelText("Token"));
+  await user.paste("a\r\nb\rc\u2028d");
+  await user.type(screen.getByLabelText("Token"), "!");
+  expect(onPaste).toHaveBeenCalledTimes(1);
+  expect(seen.length).toBeGreaterThan(1);
+  for (const v of seen) {
+    expect(v).not.toContain("\u2028");
+    expect(v).not.toContain("\r");
+  }
+  expect(seen.at(-1)).toBe("a\nb\nc\nd!");
 });

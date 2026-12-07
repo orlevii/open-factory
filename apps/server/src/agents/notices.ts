@@ -31,6 +31,16 @@ export type NoticeType =
   | "form_withdrawn";
 
 /**
+ * Notices "Start a new session" keeps: a form request's outcome (Chief of Staff spec §9) is the requester's only copy of
+ * the answer, so it holds in any session.
+ */
+export const SESSION_PROOF_NOTICES: readonly NoticeType[] = [
+  "form_answered",
+  "form_declined",
+  "form_expired",
+];
+
+/**
  * Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn without new input, and a killed
  * tool may still have taken effect. The nudge after any stop that cut a turn short; fixed, never interpolated.
  */

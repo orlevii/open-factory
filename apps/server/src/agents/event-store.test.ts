@@ -145,6 +145,20 @@ test("createNotice replaces a pending notice of the same type and leaves a deliv
   expect(still?.state).toBe("delivered");
 });
 
+test.each(["form_answered", "form_declined", "form_expired"] as const)(
+  "Start a new session keeps a pending %s notice (the requester's only copy) and drops other pending notices",
+  async (notice) => {
+    await insertAgent(t.sql, { id: `keep-${notice}`, handle: `keep-${notice}`.replace(/_/g, "-") });
+    const agent = `keep-${notice}`;
+    const kept = await store.insertNotice({ toAgentId: agent, notice, body: "the answer" }, t.db);
+    await store.createNotice({ toAgentId: agent, notice: "crash", body: "c" });
+    await store.deletePendingNotices(agent);
+    expect((await store.pendingQueue(agent)).map((m) => [m.id, m.body])).toEqual([
+      [kept.id, "the answer"],
+    ]);
+  },
+);
+
 test("credential pauses extend, never shorten; a conditional clear keeps a later window", async () => {
   const at = (min: number) => new Date(Date.UTC(2026, 10, 19, 14, min));
   expect(await store.pauseCredential("cred-a1", at(30), true)).toEqual({

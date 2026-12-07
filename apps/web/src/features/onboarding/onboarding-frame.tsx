@@ -23,7 +23,7 @@ const LOAD_FAILED = "Couldn't load this step.";
 export function OnboardingFrame(props: {
   step: OnboardingStep;
   heading: string;
-  /** The one muted line under the heading. */
+  /** The one muted line under the heading (design §2: 14px). */
   help?: ReactNode;
   /** Step 2's "← Back" (spec §7.3), above the step line. */
   back?: ReactNode;
@@ -70,11 +70,7 @@ export function OnboardingFrame(props: {
         >
           {props.heading}
         </h1>
-        {props.help && (
-          <p className="mt-1 text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
-            {props.help}
-          </p>
-        )}
+        {props.help && <p className="mt-1 text-sm leading-5 text-muted-foreground">{props.help}</p>}
         <div className="mt-6">
           {props.state === "loading" ? (
             <StepSkeleton step={props.step} />

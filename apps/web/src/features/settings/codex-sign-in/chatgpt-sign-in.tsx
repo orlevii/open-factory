@@ -87,17 +87,20 @@ export function ChatgptSignInBody({
   s,
   name,
   betaNote = true,
+  pendingLine = true,
 }: {
   s: CodexSignIn;
   name?: string | undefined;
   betaNote?: boolean;
+  /** False where the host shows its own waiting status (onboarding): one announcement, not two. */
+  pendingLine?: boolean;
 }) {
   const part = partOf(s.attempt);
   return (
     <Ctx value={s}>
       <div data-chatgpt-sign-in="" className="field-stack min-w-0">
         {part === "before" ? <ChatgptSignIn.Before betaNote={betaNote} /> : null}
-        {part === "waiting" ? <ChatgptSignIn.Waiting /> : null}
+        {part === "waiting" ? <ChatgptSignIn.Waiting pendingLine={pendingLine} /> : null}
         {part === "done" ? <ChatgptSignIn.Done name={name} /> : null}
       </div>
     </Ctx>
@@ -205,7 +208,7 @@ function CopyCode({ code }: { code: string }) {
   );
 }
 
-function Waiting() {
+function Waiting({ pendingLine = true }: { pendingLine?: boolean }) {
   const s = useSignInCtx();
   return (
     <>
@@ -221,10 +224,12 @@ function Waiting() {
           </>
         ) : null}
       </div>
-      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner />
-        {CHATGPT_MSG.pending}
-      </p>
+      {pendingLine ? (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner />
+          {CHATGPT_MSG.pending}
+        </p>
+      ) : null}
       <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
         {CHATGPT_MSG.expiry}
       </p>

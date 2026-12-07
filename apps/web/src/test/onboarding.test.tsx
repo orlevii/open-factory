@@ -1,12 +1,14 @@
-import type {
-  AttemptView,
-  CodexAttemptView,
-  CredentialSummary,
-  Onboarding,
+import {
+  type AttemptView,
+  type CodexAttemptView,
+  type CredentialSummary,
+  nameSchema,
+  type Onboarding,
 } from "@open-factory/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
+import { suggestName } from "@/features/onboarding/onboarding-connect";
 import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
 import type { Session } from "@/lib/session";
 import { credential } from "@/test/agent-screens-fixtures";
@@ -641,11 +643,61 @@ test.each([
   api.on("GET /api/principals", () => json({ principals: [bob] }));
   renderApp("/onboarding", pending);
   expect(await screen.findByRole("radio", { name: /Use the factory's/ })).toBeInTheDocument();
-  if (line) expect(await screen.findByText(line)).toBeInTheDocument();
-  else {
+  if (line) {
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    // The line describes the radio it belongs to, so it is heard with it.
+    expect(screen.getByRole("radio", { name: /Use the factory's/ })).toHaveAccessibleDescription(
+      line,
+    );
+  } else {
     await new Promise((r) => setTimeout(r, 100));
     expect(screen.queryByText(/Added by/)).not.toBeInTheDocument();
   }
   // Never an email.
   expect(document.body.textContent).not.toContain("@example.com");
+});
+
+test("'Shared with everyone in this factory' describes Add my own", async () => {
+  renderApp("/onboarding", pending);
+  expect(await screen.findByRole("radio", { name: "Add my own" })).toHaveAccessibleDescription(
+    "Shared with everyone in this factory",
+  );
+});
+
+test("when neither sign-in can run here, the API-key form is open from the start, focus staying on the heading", async () => {
+  api.on("GET /api/credentials", () => json({ credentials: [] }));
+  api.on("GET /api/claude-sign-in", () => json({ available: false, attempt: null }));
+  renderApp("/onboarding", pending);
+  const h = await heading(CONNECT);
+  expect(await screen.findByRole("button", { name: "Connect" })).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("alice-key");
+  expect(screen.queryByRole("button", { name: CLAUDE })).not.toBeInTheDocument();
+  await new Promise((r) => setTimeout(r, 100));
+  expect(h).toHaveFocus();
+});
+
+test("ChatGPT's Waiting announces one status, the waiting line", async () => {
+  bothRows();
+  api.on("POST /api/codex-sign-in", () => json({ attempt: liveChatgpt() }));
+  api.on("POST /api/codex-sign-in/wait", never);
+  renderApp("/onboarding", pending);
+  await userEvent.setup().click(await methodRow(CHATGPT));
+  await screen.findByText("ABCD-EFGH".split("").join(" "));
+  const statuses = screen.getAllByRole("status");
+  expect(statuses.map((s) => s.textContent)).toEqual(["Waiting for you to finish signing in"]);
+});
+
+const taken = (base: string, upTo: number) => [
+  base,
+  ...Array.from({ length: upTo - 1 }, (_, i) => `${base}-${i + 2}`),
+];
+test.each([
+  ["a long handle, its base and -2 to -99 taken", "a".repeat(40), "claude", 99],
+  ["a long handle, -2 to -999 taken", "b".repeat(40), "chatgpt", 999],
+  ["a long handle, -2 to -1000 taken", "c".repeat(40), "key", 1000],
+])("suggestName stays a valid, free name: %s", (_, handle, word, upTo) => {
+  const existing = taken(suggestName(handle, word, []), upTo);
+  const name = suggestName(handle, word, existing);
+  expect(nameSchema.safeParse(name).success).toBe(true);
+  expect(existing).not.toContain(name);
 });

@@ -84,6 +84,7 @@ export function AddCredentialForm({
   pasteOnly,
   initialName,
   submitLabel: pasteLabel,
+  autoFocus = true,
   onDone,
   onCancel,
 }: {
@@ -101,6 +102,8 @@ export function AddCredentialForm({
   initialName?: string;
   /** The primary's label for a paste Method (onboarding: "Connect"). */
   submitLabel?: string;
+  /** False when the form opens with its host's page rather than on a press: the page's own focus stays. */
+  autoFocus?: boolean;
   onDone(c: CredentialSummary): void;
   onCancel(): void;
 }) {
@@ -271,7 +274,7 @@ export function AddCredentialForm({
       pending={pending || signInPending}
       outcome={o.outcome}
       // A restored attempt moves focus itself (to Open sign-in page), so the frame's mount focus stays off.
-      autoFocus={!restoring}
+      autoFocus={autoFocus && !restoring}
       hideSubmit={chatgpt}
       // The live panel has its own Cancel (it ends the attempt); a second one here would close the form under it.
       hideCancel={chatgpt && chatgptLive}

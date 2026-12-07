@@ -20,7 +20,8 @@ const reachesAnotherHost = (s: string) =>
  * `next` when it is a same-origin path (spec §7.2), else undefined. Every decoded form must also be one, so an encoded
  * "//" or "\" (which a later decode could turn into another host) is refused, and so is a path back into onboarding,
  * which would only bounce. A value with a malformed %-escape is refused. The normalised path is returned, never the raw
- * value.
+ * value. Known cost: a legitimate `next` with an encoded literal percent ("/a%25b") decodes to a bare "%" the next round,
+ * which is malformed, so it falls back to /inbox too.
  */
 export function safeNext(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;

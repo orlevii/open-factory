@@ -48,7 +48,7 @@ export function preselect(
 }
 
 /** "Added by <name>" (design §3.2): only when the adder is recorded; the person's name, never an email. */
-function AddedBy({ createdBy, me }: { createdBy: string | null; me: string }) {
+function AddedBy({ id, createdBy, me }: { id: string; createdBy: string | null; me: string }) {
   const someoneElse = createdBy !== null && createdBy !== me;
   const { data } = useQuery({ ...principalsQueryOptions, enabled: someoneElse });
   if (createdBy === null) return null;
@@ -58,7 +58,9 @@ function AddedBy({ createdBy, me }: { createdBy: string | null; me: string }) {
   // Not known yet (or not visible): the line is left out rather than naming nobody.
   if (!name) return null;
   return (
-    <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">Added by {name}</p>
+    <p id={id} className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
+      Added by {name}
+    </p>
   );
 }
 
@@ -147,7 +149,12 @@ export function StepConnectBody({
         >
           <div className="grid gap-1.5">
             <label htmlFor={`${ids}-factory`} className="flex items-center gap-2 text-sm">
-              <RadioGroupItem id={`${ids}-factory`} value="factory" />
+              {/* "Added by" belongs to this radio: heard with it, though it sits under the Select. */}
+              <RadioGroupItem
+                id={`${ids}-factory`}
+                value="factory"
+                aria-describedby={`${ids}-added-by`}
+              />
               {factoryLabel}
             </label>
             <div className="grid gap-1.5 pl-6">
@@ -176,15 +183,22 @@ export function StepConnectBody({
                   </SelectContent>
                 </Select>
               ) : null}
-              {current ? <AddedBy createdBy={current.createdBy} me={me.id} /> : null}
+              {current ? (
+                <AddedBy id={`${ids}-added-by`} createdBy={current.createdBy} me={me.id} />
+              ) : null}
             </div>
           </div>
           <label htmlFor={`${ids}-own`} className="flex items-center gap-2 text-sm">
-            <RadioGroupItem id={`${ids}-own`} value="own" />
+            <RadioGroupItem id={`${ids}-own`} value="own" aria-describedby={`${ids}-shared`} />
             Add my own
           </label>
         </RadioGroup>
-        <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">{SHARED_NOTE}</p>
+        <p
+          id={`${ids}-shared`}
+          className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
+        >
+          {SHARED_NOTE}
+        </p>
       </div>
       {choice === "own" ? (
         connect

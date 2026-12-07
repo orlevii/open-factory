@@ -31,15 +31,23 @@ const ELAPSED_AFTER_MS = 10_000;
 
 /**
  * A name for a credential added by a sign-in row, which asks for none: "<handle>-<word>", with "-2", "-3"… when it is
- * taken. A handle that can't start a name (a leading digit) gives "<word>" instead.
+ * taken. A handle that can't start a name (a leading digit) gives "<word>" instead. Every answer passes nameSchema:
+ * past "-999" the suffix goes on "<word>", and failing that on a time stamp.
  */
 export function suggestName(handle: string, word: string, existing: readonly string[]): string {
-  const room = 40 - word.length - 4; // "-" before the word, and up to "-999" after it
+  const room = 40 - word.length - 5; // "-" before the word, and up to "-999" after it
   const head = handle.slice(0, Math.max(0, room)).replace(/-+$/, "");
-  const base = nameSchema.safeParse(`${head}-${word}`).success ? `${head}-${word}` : word;
+  const valid = (n: string) => nameSchema.safeParse(n).success;
+  const base = valid(`${head}-${word}`) ? `${head}-${word}` : word;
   const taken = new Set(existing);
-  if (!taken.has(base)) return base;
-  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+  const free = (n: string) => valid(n) && !taken.has(n);
+  if (free(base)) return base;
+  for (let n = 2; n < 100_000; n++) {
+    // A suffix too long for "<handle>-<word>" goes on the bare word.
+    const c = valid(`${base}-${n}`) ? `${base}-${n}` : `${word}-${n}`;
+    if (free(c)) return c;
+  }
+  return `${word}-${Date.now().toString(36)}`;
 }
 
 /** A sign-in that left the attempt behind: the reason, in crimson, above the rows (design §3.3 Failed). */
@@ -145,7 +153,6 @@ export function OnboardingConnect({
   const qc = useQueryClient();
   const formRef = useRef<HTMLFormElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
-  const [keyOpen, setKeyOpen] = useState(false);
   const o = useOutcome();
   const fields = useFieldErrors<"name" | "code">({
     form: formRef,
@@ -163,6 +170,11 @@ export function OnboardingConnect({
   const claudeName = suggestName(handle, "claude", existing);
 
   const { data: codexStatus } = useQuery(codexSignInQueryOptions);
+  // With neither sign-in offered here, the API-key form is the only way on: it opens with the step ("default", so it
+  // leaves the arrival focus on the heading), and Cancel still folds it to its toggle.
+  const [keyOpen, setKeyOpen] = useState<boolean | "default">(() =>
+    !claude.available && codexStatus?.available !== true ? "default" : false,
+  );
   const chatgptName = suggestName(handle, "chatgpt", existing);
   const codex = useCodexSignIn({
     purpose: "create",
@@ -247,8 +259,9 @@ export function OnboardingConnect({
         tabIndex={-1}
         className="grid gap-4 outline-none" // ui-contract:allow focus lands here only when the link is missing
       >
-        <WaitingLine since={since} spinner={false} />
-        <ChatgptSignInBody s={codex} name={chatgptName} />
+        <WaitingLine since={since} spinner />
+        {/* The waiting line above is the one status: the panel's own pending line would announce it twice. */}
+        <ChatgptSignInBody s={codex} name={chatgptName} pendingLine={false} />
       </div>
     );
 
@@ -309,6 +322,7 @@ export function OnboardingConnect({
           existing={[...existing]}
           initialName={suggestName(handle, "key", existing)}
           submitLabel="Connect"
+          autoFocus={keyOpen !== "default"}
           onDone={onConnected}
           onCancel={() => setKeyOpen(false)}
         />

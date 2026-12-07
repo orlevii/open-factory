@@ -797,7 +797,7 @@ describe("Save as profile from a Chief of Staff", () => {
 
   test("the owner is refused, nothing written", async () => {
     const r = await save("owner", "own-chief", refs.c as string);
-    expect(r.statusCode).toBe(400);
+    expect(r.statusCode).toBe(409);
     expect(r.body).toContain(REFUSAL);
     await expectNothingWritten("own-chief");
   });

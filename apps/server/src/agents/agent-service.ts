@@ -116,7 +116,7 @@ export const chiefExists = () =>
   new ApiError(409, "chief_of_staff_exists", "You already have a Chief of Staff.");
 
 /** A Chief of Staff's lock refusal: 409 for everyone, whoever asks (spec §3.2). */
-const chiefLocked = (message: string) => new ApiError(409, "chief_of_staff_locked", message);
+export const chiefLocked = (message: string) => new ApiError(409, "chief_of_staff_locked", message);
 
 /**
  * What makes a create a Chief of Staff's: its owner (the signed-in human), its derived id and the welcome it greets the

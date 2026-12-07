@@ -14,7 +14,6 @@ import {
 } from "@/features/inbox/mark-all-read";
 import { NarrowItem } from "@/features/inbox/narrow-item";
 import { agentDetailQueryOptions } from "@/features/session/api";
-import { setupQueryOptions } from "@/features/setup/api";
 import { useMedia, WIDE } from "@/lib/breakpoints";
 
 export const Route = createFileRoute("/_app/inbox")({
@@ -22,11 +21,7 @@ export const Route = createFileRoute("/_app/inbox")({
   validateSearch: z.object({ item: z.string().min(1).optional().catch(undefined) }),
   // Only so the first load shows the route's pending mark; a failure is the list's own error line.
   loader: async ({ context }) => {
-    const noop = () => undefined;
-    await Promise.all([
-      context.queryClient.ensureInfiniteQueryData(inboxQueryOptions).catch(noop),
-      context.queryClient.ensureQueryData(setupQueryOptions).catch(noop),
-    ]);
+    await context.queryClient.ensureInfiniteQueryData(inboxQueryOptions).catch(() => undefined);
   },
   component: InboxPage,
 });
@@ -74,7 +69,6 @@ function InboxPage() {
   const chatRef = wide ? chatRefOf(itemId) : undefined;
   const item = useLoadedItem(chatRef === undefined ? itemId : undefined);
   const selectedChat = useSelectedChat(chatRef);
-  const showSetup = useQuery({ ...setupQueryOptions, select: (s) => s.hasAgent }).data === false;
 
   const onSelect = useCallback(
     (id: string, replace: boolean) => void navigate({ search: { item: id }, replace }),
@@ -106,15 +100,10 @@ function InboxPage() {
           <div className="relative w-[23.75rem] max-w-[45%] shrink-0 overflow-y-auto border-r border-border pb-[env(safe-area-inset-bottom)]">
             <div className="py-4">
               {outcome}
-              <InboxList
-                showSetup={showSetup}
-                selectedId={itemId}
-                selectedChat={selectedChat}
-                onSelect={onSelect}
-              />
+              <InboxList selectedId={itemId} selectedChat={selectedChat} onSelect={onSelect} />
             </div>
           </div>
-          <InboxPane showSetup={showSetup} selectedId={itemId} item={item} />
+          <InboxPane selectedId={itemId} item={item} />
         </div>
       </div>
     );
@@ -123,7 +112,7 @@ function InboxPage() {
       {header}
       <PageBody>
         {outcome}
-        <InboxList showSetup={showSetup} />
+        <InboxList />
       </PageBody>
     </>
   );

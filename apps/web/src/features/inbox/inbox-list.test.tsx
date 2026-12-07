@@ -620,29 +620,12 @@ test("on a phone, an empty Inbox shows the install suggestion above the empty li
   const cleanup = await dueInstall();
   mockApi({
     "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }),
-    "GET /api/setup": () => json({ hasCredential: true, hasProfile: true, hasAgent: true }),
   });
   renderApp("/inbox", alice);
   try {
     const region = await screen.findByRole("region", { name: "Suggestion" });
     const empty = await screen.findByText("Nothing in your inbox.");
     expect(region.compareDocumentPosition(empty)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  } finally {
-    await cleanup();
-  }
-});
-
-test("while the first-run setup steps show, there is no install suggestion", async () => {
-  const cleanup = await dueInstall();
-  mockApi({
-    "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }),
-    "GET /api/setup": () => json({ hasCredential: false, hasProfile: false, hasAgent: false }),
-    "GET /api/agents?": () => json({ agents: [], more: false, running: { count: 0 } }),
-  });
-  renderApp("/inbox", alice);
-  try {
-    await screen.findByRole("region", { name: "Set up your factory" });
-    expect(screen.queryByRole("region", { name: "Suggestion" })).toBeNull();
   } finally {
     await cleanup();
   }
@@ -692,28 +675,17 @@ test("in the installed app, the notify suggestion sits above the rows", async ()
   }
 });
 
-test("in the installed app, an empty Inbox shows the notify suggestion, but not over the setup steps", async () => {
+test("in the installed app, an empty Inbox shows the notify suggestion above the empty line", async () => {
   const cleanup = dueNotify();
   mockApi({
     ...pushRoutes,
     "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }),
-    "GET /api/setup": () => json({ hasCredential: true, hasProfile: true, hasAgent: true }),
   });
-  const first = renderApp("/inbox", alice);
+  renderApp("/inbox", alice);
   try {
     const region = await screen.findByRole("region", { name: "Suggestion" });
     const empty = await screen.findByText("Nothing in your inbox.");
     expect(region.compareDocumentPosition(empty)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    first.unmount();
-    mockApi({
-      ...pushRoutes,
-      "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }),
-      "GET /api/setup": () => json({ hasCredential: false, hasProfile: false, hasAgent: false }),
-      "GET /api/agents?": () => json({ agents: [], more: false, running: { count: 0 } }),
-    });
-    renderApp("/inbox", alice);
-    await screen.findByRole("region", { name: "Set up your factory" });
-    expect(screen.queryByRole("region", { name: "Suggestion" })).toBeNull();
   } finally {
     cleanup();
   }

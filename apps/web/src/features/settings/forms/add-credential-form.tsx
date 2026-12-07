@@ -25,7 +25,6 @@ import { ChatgptSignIn } from "@/features/settings/codex-sign-in/chatgpt-sign-in
 import { isLiveCreate, signInQueryOptions } from "@/features/settings/sign-in/api";
 import { SignInPanel } from "@/features/settings/sign-in/sign-in-panel";
 import { useSignIn } from "@/features/settings/sign-in/use-sign-in";
-import { setupQueryOptions } from "@/features/setup/api";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import {
   type EmbedProps,
@@ -94,7 +93,7 @@ export function AddCredentialForm({
   embed?: EmbedProps;
   /** The harness the credential is for (default Claude Code): its kinds decide the Methods offered. */
   harness?: { id: HarnessId; credentialKinds: readonly CredentialKind[] };
-  /** Settings and the setup sheet: the Harness is chosen from the installed ones; without it `harness` is fixed. */
+  /** Settings and the Add credential sheet: the Harness is chosen from the installed ones; without it `harness` is fixed. */
   pick?: true;
   /** Onboarding's "Use an API key or token": its own rows run the sign-ins, so only the paste Methods are offered. */
   pasteOnly?: true;
@@ -183,9 +182,7 @@ export function AddCredentialForm({
           : undefined,
     },
   });
-  // Both paths (paste and sign-in) add a credential: the first-run state changes for Settings, the sheet and New agent.
   const done = (c: CredentialSummary) => {
-    void qc.invalidateQueries({ queryKey: setupQueryOptions.queryKey });
     if (pick) remember(c.harness);
     onDone(c);
   };

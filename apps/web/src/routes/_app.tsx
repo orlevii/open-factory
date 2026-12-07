@@ -28,7 +28,6 @@ import { profilesQueryOptions } from "@/features/profiles/api";
 import { summaryFromAgentsList } from "@/features/session/api";
 import { invalidateCommands } from "@/features/session/commands";
 import { dropUploadsExcept } from "@/features/session/uploads";
-import { setupQueryOptions } from "@/features/setup/api";
 import { preloadAllSheets } from "@/features/sheets/sheet-bodies";
 import { SheetHost } from "@/features/sheets/sheet-host";
 import { GlobalShortcuts } from "@/features/shortcuts/global-shortcuts";
@@ -199,9 +198,6 @@ function AppLayout() {
           requestPrincipal(qc, m.by);
           if (m.subjectKind === "agent") requestPrincipal(qc, m.subject);
           orgToasts.onOrgAction(m);
-          // An org action means an agent exists: only a cache still saying otherwise needs the refetch.
-          if (qc.getQueryData(setupQueryOptions.queryKey)?.hasAgent === false)
-            void qc.invalidateQueries({ queryKey: setupQueryOptions.queryKey });
           if (m.action === "profile_created")
             void qc.invalidateQueries(
               { queryKey: profilesQueryOptions.queryKey, exact: true },

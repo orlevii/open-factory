@@ -49,12 +49,12 @@ Status: APPROVED by Or Levi on 2026-12-02 (frozen copy). Author: Designer. Basis
 - Copy:
   - Android: "Install Open Factory for one-tap access and notifications." [Not now] [Install]
   - iPhone: "Add Open Factory to your Home Screen for notifications and one-tap access." [Not now] [Show me]
-- Shows on an empty Inbox too (above the empty line); hidden only while the first-run setup steps show.
+- Shows on an empty Inbox too (above the empty line).
 - It is a plain row at the top of the Inbox list, present on first paint or not at all in that visit, so it never pushes rows the user is already reading. No animation; dismissing removes it instantly (the pointer was on the strip's own button, not on a row).
 - Android Install: calls the stashed prompt. Accepted: the strip goes. Dismissed in the native dialog: counts as "Not now".
 
 ### iPhone: "Show me" sheet (bottom drawer, standard sheet)
-Title **Add to Home Screen**. Three numbered rows (numbers in tabular Geist, the same pattern as the empty-factory setup steps: two-line rows, not cards):
+Title **Add to Home Screen**. Three numbered rows (numbers in tabular Geist; two-line rows, not cards):
 1. **Tap Share** — "In Safari, the square with an arrow, at the bottom of the screen." (Share icon drawn inline.)
 2. **Choose Add to Home Screen** — "Scroll down in the list if you don't see it."
 3. **Open Open Factory from your Home Screen** — "It starts signed out: sign in again, then turn on Notifications." *(Why: iOS gives the Home Screen app its own storage. Telling people up front avoids "it logged me out" support questions.)*

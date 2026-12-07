@@ -1,8 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { setupQueryOptions } from "@/features/setup/api";
 import { chatRefOf, type InboxItem, isFullWidthNotice, useLoadedItem, usePaneItem } from "./api";
 import { InboxPane } from "./inbox-pane";
 
@@ -57,13 +55,12 @@ function TargetNavigate({ link }: { link: InboxItem["link"] }) {
 
 function Resolved({ id }: { id: string }) {
   const { item, gone, failed } = usePaneItem(id, useLoadedItem(id));
-  const showSetup = useQuery({ ...setupQueryOptions, select: (s) => s.hasAgent }).data === false;
   if (item) {
     if (!isFullWidthNotice(item)) return <TargetNavigate link={item.link} />;
     return (
       <div className="flex h-svh min-h-0 flex-col">
         <BackBar />
-        <InboxPane showSetup={showSetup} selectedId={id} item={item} />
+        <InboxPane selectedId={id} item={item} />
       </div>
     );
   }

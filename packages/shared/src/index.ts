@@ -47,7 +47,6 @@ export * from "./ref.ts";
 export * from "./schedules.ts";
 export * from "./schemas.ts";
 export * from "./settings.ts";
-export * from "./setup.ts";
 export * from "./spawn-check.ts";
 export * from "./status.ts";
 export * from "./tasks.ts";

@@ -8,7 +8,6 @@ import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
 import { AddCredentialSheet } from "@/features/sheets/setup-sheets";
 import { harnessesBothBody } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
-import { SetupProbe } from "@/test/setup-probe";
 import { AddCredentialForm } from "./add-credential-form";
 
 // Synthetic values only: no real sign-in URL, code or token ever appears in a test.
@@ -66,7 +65,6 @@ beforeEach(() => {
   calls = [];
   routes = {
     [GET]: () => ok({ available: true, attempt: null }),
-    "GET /api/setup": () => ok({ hasCredential: false, hasProfile: false, hasAgent: false }),
   };
   vi.stubGlobal(
     "fetch",
@@ -107,7 +105,6 @@ function renderSheet(
   }
   render(
     <QueryClientProvider client={qc}>
-      <SetupProbe />
       <Sheet open onOpenChange={() => {}}>
         <SheetContent>
           <SheetHeader>
@@ -306,37 +303,6 @@ it("without an attempt the sheet focuses Name on open", async () => {
   await waitFor(() => expect(within(dialog).getByLabelText("Name")).toHaveFocus());
 });
 
-it("a credential added by paste leaves the setup answer stale: a mounted reader refetches it", async () => {
-  routes[CREATE] = () => ok({ credential: cred({ expiresAt: null }) }, 201);
-  const { dialog, onDone } = renderSheet();
-  const setup = screen.getByLabelText("Setup");
-  await waitFor(() => expect(setup).toHaveTextContent('"hasCredential":false'));
-  routes["GET /api/setup"] = () => ok({ hasCredential: true, hasProfile: false, hasAgent: false });
-  await userEvent.type(within(dialog).getByLabelText("Name"), "work");
-  await userEvent.click(radio(dialog, "Paste a token"));
-  await userEvent.type(within(dialog).getByLabelText("Token"), "sk-ant-oat01-SYNTHETIC{Enter}");
-  await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(setup).toHaveTextContent('"hasCredential":true'));
-});
-
-it("a credential added by sign-in leaves the setup answer stale: a mounted reader refetches it", async () => {
-  routes[START] = () => ok({ attempt: ready() });
-  routes[CODE] = () => ok({ credential: cred() }, 201);
-  const { dialog, onDone } = renderSheet();
-  const setup = screen.getByLabelText("Setup");
-  await waitFor(() => expect(setup).toHaveTextContent('"hasCredential":false'));
-  routes["GET /api/setup"] = () => ok({ hasCredential: true, hasProfile: false, hasAgent: false });
-  await userEvent.type(within(dialog).getByLabelText("Name"), "work");
-  fireEvent.click(primary(dialog));
-  await within(dialog).findByRole("link", { name: "Open sign-in page" });
-  fireEvent.change(within(dialog).getByRole("textbox", { name: "Code" }), {
-    target: { value: SYN_CODE },
-  });
-  fireEvent.click(primary(dialog));
-  await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(setup).toHaveTextContent('"hasCredential":true'));
-});
-
 it("for a harness with API keys only there is no Method to choose: a Key field, created for that harness", async () => {
   routes[CREATE] = () =>
     ok({ credential: cred({ name: "oai", harness: "codex", kind: "api_key" }) }, 201);
@@ -480,7 +446,7 @@ it("while a ChatGPT sign-in is live Name, Harness and Method are locked, with th
   );
 });
 
-it("Add credential from setup offers every installed harness", async () => {
+it("the Add credential sheet offers every installed harness", async () => {
   routes["GET /api/harnesses"] = () => ok(harnessesBothBody);
   routes["GET /api/credentials"] = () => ok({ credentials: [] });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -522,7 +488,6 @@ it("while a ChatGPT sign-in is waiting the embedded form has exactly one Cancel,
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <SetupProbe />
       <AddCredentialForm
         frame="embedded"
         existing={[]}

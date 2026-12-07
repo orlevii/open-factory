@@ -76,7 +76,7 @@ function StepMeet({ search }: { search: OnboardingSearch }) {
     <Link
       to="/onboarding"
       search={{
-        ...(search.credential ? { credential: search.credential } : {}),
+        ...(credential ? { credential } : {}),
         ...(search.next ? { next: search.next } : {}),
       }}
       className="mb-3 inline-block text-[0.8125rem] leading-[1.125rem] text-muted-foreground hover:text-foreground"

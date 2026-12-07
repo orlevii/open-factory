@@ -178,10 +178,20 @@ test.each([
 test("moving from step 2 back to step 1 moves focus to the new heading", async () => {
   const { router } = renderApp("/onboarding?step=2&credential=work", pending);
   await waitFor(async () => expect(await heading("Meet your Chief of Staff")).toHaveFocus());
-  await userEvent.setup().click(screen.getByRole("link", { name: "← Back" }));
+  await userEvent.setup().click(screen.getByRole("link", { name: /Back/ }));
   const h = await heading("Connect your AI account");
   await waitFor(() => expect(h).toHaveFocus());
   expect(router.state.location.search).toEqual({ credential: "work" });
+});
+
+test("Back from step 2 keeps the credential step 2 used when none was named", async () => {
+  api.on("GET /api/credentials", () =>
+    json({ credentials: [{ ...credential("old"), rejected: true }, credential("work")] }),
+  );
+  const { router } = renderApp("/onboarding?step=2&next=%2Ftasks", pending);
+  await userEvent.setup().click(await screen.findByRole("link", { name: /Back/ }));
+  expect(await heading("Connect your AI account")).toBeInTheDocument();
+  expect(router.state.location.search).toEqual({ credential: "work", next: "/tasks" });
 });
 
 test.each([

@@ -525,8 +525,8 @@ export const SidebarAgentTree = memo(function SidebarAgentTree({
         className={ROW}
         style={{ paddingLeft: ROW_PAD_PX }}
       >
-        <span aria-hidden="true" className="size-4 shrink-0" />
-        {/* An outlined circle: no dot, no badge, no colour (nothing is working). */}
+        {/* An outlined circle: no dot, no badge, no colour (nothing is working). It takes the chevron's column, which
+            this row never needs, so the whole label fits the 16rem sidebar. */}
         <span
           aria-hidden="true"
           className="size-5 shrink-0 rounded-full border border-muted-foreground"

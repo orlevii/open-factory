@@ -51,6 +51,8 @@ export function OnboardingFrame(props: {
           <Wordmark className="h-6" />
           <Button
             variant="ghost"
+            // Out by its own padding: the label, not the hover plate, lines up with the column's edge.
+            className="-mr-2.5"
             onClick={() =>
               void (async () => {
                 await signOut(qc);

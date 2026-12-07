@@ -97,6 +97,8 @@ export class ChiefOfStaffService {
         .where(eq(schema.agents.id, id));
       if (held) throw chiefExists();
       const runtime = await this.runtime();
+      if (runtime === undefined)
+        throw new ApiError(409, "docker_unavailable", DOCKER_AND_LOCAL_OFF);
       if (runtime === "local" && body.acknowledgedRisk === undefined)
         throw new FieldError("acknowledgedRisk", "Tick this to continue.");
       const handle = await this.handleFor(owner.handle, body.displayName);
@@ -141,9 +143,11 @@ export class ChiefOfStaffService {
       .where(eq(schema.credentials.name, q.credential));
     if (!cred) throw new ApiError(404, "credential_not_found", "No such credential.");
     const name = q.name?.trim() || CHIEF_OF_STAFF_DEFAULT_NAME;
-    const harnesses = this.d.harnesses.installed(cred.harness) ? [cred.harness] : [];
+    const installed = this.d.harnesses.installed(cred.harness);
+    const harnesses = installed ? [cred.harness] : [];
     const adapter = this.d.harnesses.get(cred.harness);
-    const models = await adapter.models();
+    // A harness that isn't installed offers nothing to pick.
+    const models = installed ? await adapter.models() : [];
     const recommendedModel = (models.find((m) => m.default) ?? models[0])?.id ?? null;
     return {
       chief: { ref: refOf(chiefOfStaffId(owner.id)) },
@@ -153,8 +157,9 @@ export class ChiefOfStaffService {
         harnesses,
         models,
         recommendedModel,
-        efforts: [...adapter.efforts(recommendedModel ?? undefined)],
-        runtime: await this.runtime(),
+        efforts: installed ? [...adapter.efforts(recommendedModel ?? undefined)] : [],
+        // Never a refusal: only create refuses when no runtime is available.
+        runtime: (await this.runtime()) ?? "unavailable",
       },
     };
   }
@@ -193,11 +198,10 @@ export class ChiefOfStaffService {
       .orderBy(asc(schema.agents.createdAt), asc(schema.principals.handle));
   }
 
-  /** Docker when it answers, else Local when the factory allows it, else the refusal. */
-  private async runtime(): Promise<"docker" | "local"> {
+  /** Docker when it answers, else Local when the factory allows it, else none. */
+  private async runtime(): Promise<"docker" | "local" | undefined> {
     if (await this.d.dockerAvailable()) return "docker";
-    if (this.d.localRuntimeAllowed()) return "local";
-    throw new ApiError(409, "docker_unavailable", DOCKER_AND_LOCAL_OFF);
+    return this.d.localRuntimeAllowed() ? "local" : undefined;
   }
 
   /** The harness when the body names none: the first installed one, in the registry's order. */

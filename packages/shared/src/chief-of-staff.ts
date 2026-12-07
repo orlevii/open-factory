@@ -14,12 +14,15 @@ export const CHIEF_LOCKS = {
 /** The refusal for a write to something a Chief of Staff has built in: a file or an `agent.yaml` key (spec §3.4). */
 export const chiefBuiltIn = (what: string): string => `A Chief of Staff's ${what} is built in.`;
 
+/** The Chief of Staff's display name: create and the onboarding preview apply this one rule. */
+export const chiefDisplayNameSchema = z.string().trim().min(1, "Enter a display name.").max(80);
+
 /**
  * `POST /api/me/chief-of-staff` (spec §3.2): the owner is the signed-in human, so the body names none. The runtime is
  * not the body's: Docker when available, else local; `acknowledgedRisk` is required when it resolves to local.
  */
 export const createChiefOfStaffBodySchema = z.object({
-  displayName: z.string().trim().min(1, "Enter a display name.").max(80),
+  displayName: chiefDisplayNameSchema,
   credential: nameSchema,
   harness: harnessIdSchema.optional(),
   model: modelSchema.optional(),

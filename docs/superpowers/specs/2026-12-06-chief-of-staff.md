@@ -314,7 +314,7 @@ Messages get no row; they are speech.
   - `chief: { ref }`: the ref of the derived id (§3.2), so the face shown is the face kept, across restarts too;
   - `defaultName: "Chief of Staff"`;
   - `handle`: the resolved handle for `name`, with the numeric suffix applied when taken;
-  - `options`: the harnesses this credential can run, the models with the recommended one, effort, and the runtime that will be used.
+  - `options`: the harnesses this credential can run (`[]` when its harness isn't installed, and then `models`, `recommendedModel` and `efforts` are empty/null too), the models with the recommended one, effort, and `runtime`: `"docker"` when Docker answers, else `"local"` when local runtimes are allowed, else `"unavailable"` (`chief-of-staff-service.ts` `preview`, `onboarding.ts` `onboardingSchema`). The preview never refuses for want of a runtime: only the create (`POST /api/me/chief-of-staff`) answers 409 `docker_unavailable`. `name` follows the create's display-name rule (trimmed, at most 80; over that is 400); blank means the default name.
 
   The web draws the face from `chief.ref` with the existing `botParts`.
 - **Name:** edited in place (design §4).

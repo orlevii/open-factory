@@ -697,7 +697,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - `apps/server/src/auth/require-user.ts:5-39` and `apps/server/src/routes/me.ts`;
   - `packages/shared/src/schemas.ts:17` (`meSchema`), which gains `onboarding` and `chiefOfStaff: { ref, displayName } | null`.
 - Create: `apps/server/src/routes/onboarding.ts`:
-  - `GET /api/onboarding?credential=&name=` → `{ chief: { ref }, defaultName, handle, options }`. The ref is `refOf(chiefOfStaffId(userId))`, and the handle comes from `chiefHandle` (A1.5);
+  - `GET /api/onboarding?credential=&name=` → `{ chief: { ref }, defaultName, handle, options }`, where `options.runtime` is `"docker" | "local" | "unavailable"` (never a 409; only create refuses). The ref is `refOf(chiefOfStaffId(userId))`, and the handle comes from `chiefHandle` (A1.5);
   - `POST /api/onboarding/skip`.
 - Shared: `packages/shared/src/onboarding.ts`.
 - Test: `apps/server/src/routes/onboarding.test.ts`, `apps/server/src/routes/credentials.test.ts`

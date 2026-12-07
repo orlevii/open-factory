@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { schema } from "@open-factory/db";
 import { HARNESSES, refOf } from "@open-factory/shared";
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
 import { chiefOfStaffId } from "../chief-of-staff/chief-of-staff-service.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
@@ -16,10 +17,13 @@ afterEach(async () => {
 const SECRET = "sk-ant-oat01-ONBOARDING-SECRET";
 
 /** An app with a Docker that answers (or not) and one credential named "work". */
-async function setup(o: { docker?: boolean } = {}) {
+async function setup(o: { docker?: boolean; allowLocal?: boolean } = {}) {
   const docker = new FakeDockerClient();
   if (o.docker === false) docker.down = new Error("Cannot connect to the Docker daemon");
-  t = await makeTestApp({ docker, env: { FACTORY_ALLOW_LOCAL_RUNTIME: "true" } });
+  t = await makeTestApp({
+    docker,
+    env: { FACTORY_ALLOW_LOCAL_RUNTIME: String(o.allowLocal ?? true) },
+  });
   const credId = randomUUID();
   await t.db.insert(schema.credentials).values({
     id: credId,
@@ -162,10 +166,56 @@ describe("GET /api/onboarding", () => {
     });
   });
 
-  test("the runtime is local when Docker doesn't answer", async () => {
+  test("the runtime is local when Docker doesn't answer and local is allowed", async () => {
     const app = await setup({ docker: false });
     const { cookie } = await app.signUpUser({ handle: "or" });
     expect((await onboarding(app, cookie)).json().options.runtime).toBe("local");
+  });
+
+  test("with Docker down and local off the preview is 200 'unavailable', and create is still 409 with nothing created", async () => {
+    const app = await setup({ docker: false, allowLocal: false });
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    const res = await onboarding(app, cookie);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().options.runtime).toBe("unavailable");
+    const made = await start(app, cookie);
+    expect(made.statusCode).toBe(409);
+    expect(made.json().error.code).toBe("docker_unavailable");
+    expect(
+      await app.db.select().from(schema.agents).where(eq(schema.agents.chiefOfStaff, true)),
+    ).toHaveLength(0);
+    expect((await me(app, cookie)).onboarding).toBe("pending");
+  });
+
+  test("a name over the display-name limit is 400 in the preview as in create", async () => {
+    const app = await setup();
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    const long = "x".repeat(81);
+    expect((await onboarding(app, cookie, `credential=work&name=${long}`)).statusCode).toBe(400);
+    expect((await start(app, cookie, long)).statusCode).toBe(400);
+    expect(
+      (await onboarding(app, cookie, `credential=work&name=${"x".repeat(80)}`)).statusCode,
+    ).toBe(200);
+  });
+
+  test("a credential whose harness isn't installed gives no harnesses, models, recommendation or efforts", async () => {
+    const app = await setup();
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    const id = randomUUID();
+    await app.db.insert(schema.credentials).values({
+      id,
+      name: "codex-work",
+      harness: "codex",
+      kind: "api_key",
+      valueEnc: app.app.vault.seal("k", `credentials:${id}`),
+    });
+    const { options } = (await onboarding(app, cookie, "credential=codex-work")).json();
+    expect(options).toMatchObject({
+      harnesses: [],
+      models: [],
+      recommendedModel: null,
+      efforts: [],
+    });
   });
 
   test("never returns anything of the credential's value", async () => {

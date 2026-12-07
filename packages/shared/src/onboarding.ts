@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chiefDisplayNameSchema } from "./chief-of-staff.ts";
 import { harnessIdSchema, modelInfoSchema } from "./harnesses/index.ts";
 import { nameSchema } from "./names.ts";
 
@@ -8,7 +9,11 @@ export const CHIEF_OF_STAFF_DEFAULT_NAME = "Chief of Staff";
 /** `GET /api/onboarding?credential=&name=`: the credential step 2 will use and the name being previewed. */
 export const onboardingQuerySchema = z.object({
   credential: nameSchema,
-  name: z.string().max(200).optional(),
+  /** Blank means "not typed yet" (the default name); anything else must be a valid display name, as create requires. */
+  name: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    chiefDisplayNameSchema.optional(),
+  ),
 });
 export type OnboardingQuery = z.infer<typeof onboardingQuerySchema>;
 
@@ -28,8 +33,11 @@ export const onboardingSchema = z.object({
     recommendedModel: z.string().nullable(),
     /** The recommended model's efforts. */
     efforts: z.array(z.string()),
-    /** The runtime the Chief of Staff will get: Docker when it answers, else Local. */
-    runtime: z.enum(["docker", "local"]),
+    /**
+     * The runtime the Chief of Staff will get: Docker when it answers, else Local when the factory allows it, else
+     * "unavailable" (create then refuses 409 `docker_unavailable`; the preview itself still answers).
+     */
+    runtime: z.enum(["docker", "local", "unavailable"]),
   }),
 });
 export type Onboarding = z.infer<typeof onboardingSchema>;

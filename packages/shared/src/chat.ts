@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ACTION_SUBJECT_KINDS, ACTION_VERBS, actionPartsSchema } from "./chat-actions.ts";
-import { FORM_REQUEST_STATES, formAnswerViewSchema, formFieldViewSchema } from "./form-requests.ts";
+import { formRequestViewSchema } from "./form-requests.ts";
 import { messageAttachmentSchema } from "./messaging.ts";
 
 /** I1 §6.3: the entries of one human's chat thread with one agent. */
@@ -67,19 +67,7 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
    * holds it. Open, it is the card; resolved, it is the request's only history entry. The title, reason and labels are
    * the agent's own text (plain text only). `answers` (null until answered) never holds a secret's value or key.
    */
-  z.object({
-    kind: z.literal("form_request"),
-    id: z.string(),
-    title: z.string(),
-    reason: z.string(),
-    fields: z.array(formFieldViewSchema),
-    state: z.enum(FORM_REQUEST_STATES),
-    answers: z.record(z.string(), formAnswerViewSchema).nullable(),
-    /** The addressee's own note to the agent, on a declined request. */
-    declineNote: z.string().nullable(),
-    createdAt: z.string(),
-    resolvedAt: z.string().nullable(),
-  }),
+  formRequestViewSchema.extend({ kind: z.literal("form_request") }),
 ]);
 export type ChatEntry = z.infer<typeof chatEntrySchema>;
 

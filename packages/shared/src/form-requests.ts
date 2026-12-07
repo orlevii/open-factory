@@ -134,6 +134,62 @@ export const formAnswerViewSchema = z.union([
   z.null(),
 ]);
 
+/**
+ * A form request as its addressee reads it (spec §9.3, §9.4): the chat entry's body and `GET /api/form-requests/:id`.
+ * The title, reason and labels are the agent's own text. `answers` (null until answered) never holds a secret's value
+ * or key.
+ */
+export const formRequestViewSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  reason: z.string(),
+  fields: z.array(formFieldViewSchema),
+  state: z.enum(FORM_REQUEST_STATES),
+  answers: z.record(z.string(), formAnswerViewSchema).nullable(),
+  /** The addressee's own note to the agent, on a declined request. */
+  declineNote: z.string().nullable(),
+  createdAt: z.string(),
+  resolvedAt: z.string().nullable(),
+});
+export type FormRequestView = z.infer<typeof formRequestViewSchema>;
+
+/**
+ * `GET /api/form-requests/:id` (spec §9.4): the request, with its requester's ref. An open request past its 24 hours
+ * reads `expired` (resolved at `createdAt` + 24h) before the sweep reaches it.
+ */
+export const formRequestResponseSchema = z.object({
+  request: formRequestViewSchema.extend({ agentRef: z.string() }),
+});
+
+/**
+ * `GET /api/form-requests/:id/secrets` (spec §9.4): the picker feed. Per secret its key, display name and how many live
+ * agents the addressee can see use it. Per secret field (by field name), computed for that field's receiver: the key
+ * a new value is stored under, whether that key exists (a new value replaces it), the secret to preselect, and the
+ * env name each key is already granted as on the receiver. Never a value, a length or a hint.
+ */
+export const formPickerFeedSchema = z.object({
+  secrets: z.array(
+    z.strictObject({ key: z.string(), displayName: z.string(), usedBy: z.number().int().min(0) }),
+  ),
+  fields: z.record(
+    z.string(),
+    z.strictObject({
+      newValueKey: z.string(),
+      replaces: z.boolean(),
+      preselect: z.string().nullable(),
+      /** Secret key → the env name the receiving agent's agent.yaml already maps to it. */
+      grantedAs: z.record(z.string(), z.string()),
+    }),
+  ),
+});
+export type FormPickerFeed = z.infer<typeof formPickerFeedSchema>;
+
+/** A request that's no longer open (spec §9.4): 409 `not_open` with these. */
+export const formNotOpenSchema = z.object({
+  state: z.enum(FORM_REQUEST_STATES),
+  resolvedAt: z.string(),
+});
+
 const collapsed = z
   .string()
   .transform((s) => s.replace(/\s+/g, " ").trim())

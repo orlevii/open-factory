@@ -9,6 +9,7 @@ import {
 import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { sourceName } from "../chief-of-staff/org-actions.ts";
 import { otherAgents } from "../chief-of-staff/other-agents.ts";
+import { formViews } from "../forms/form-view.ts";
 import { principalsByIds, principalsByRefs } from "../principals/principal-store.ts";
 import { SYSTEM, type Viewer } from "../principals/viewer.ts";
 import {
@@ -26,7 +27,7 @@ import {
 import { InvalidCursorError } from "./errors.ts";
 import { isCursorInstant } from "./event-store.ts";
 
-const { messages, formRequests, secrets } = schema;
+const { messages, formRequests } = schema;
 
 /** Entries each side of an `around` message (I1 §6.3). */
 export const CHAT_AROUND = 25;
@@ -347,46 +348,7 @@ export class ChatStore {
           end ? sql`${formRequests.createdAt} < ${end}::timestamptz` : undefined,
         ),
       );
-    if (!rows.length) return [];
-    const picked = [
-      ...new Set(
-        rows.flatMap(({ r }) =>
-          Object.values(r.answers ?? {}).flatMap((a) =>
-            a && "mode" in a && a.mode === "existing" ? [a.secretKey] : [],
-          ),
-        ),
-      ),
-    ];
-    const names = new Map(
-      picked.length
-        ? (
-            await this.db
-              .select({ key: secrets.key, name: secrets.displayName })
-              .from(secrets)
-              .where(inArray(secrets.key, picked))
-          ).map((x) => [x.key, x.name] as const)
-        : [],
-    );
-    return rows.map(({ r, at, resolved }) => ({
-      kind: "form_request" as const,
-      id: r.id,
-      title: r.title,
-      reason: r.reason,
-      fields: r.fields,
-      state: r.state,
-      answers: r.answers
-        ? Object.fromEntries(
-            Object.entries(r.answers).map(([field, a]) => {
-              if (a === null || "value" in a) return [field, a];
-              const name = a.mode === "existing" ? names.get(a.secretKey) : undefined;
-              return [field, { provided: true as const, ...(name ? { secretName: name } : {}) }];
-            }),
-          )
-        : null,
-      declineNote: r.declineNote,
-      createdAt: at,
-      resolvedAt: resolved,
-    }));
+    return (await formViews(this.db, rows)).map((v) => ({ kind: "form_request" as const, ...v }));
   }
 
   /**

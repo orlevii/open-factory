@@ -90,6 +90,7 @@ import { claudeSignInRoutes } from "./routes/claude-sign-in.ts";
 import { codexSignInRoutes } from "./routes/codex-sign-in.ts";
 import { credentialsRoutes } from "./routes/credentials.ts";
 import { filesRoutes } from "./routes/files.ts";
+import { formRequestsRoutes } from "./routes/form-requests.ts";
 import { harnessRoutes } from "./routes/harnesses.ts";
 import { hostRoutes } from "./routes/host.ts";
 import { inboxRoutes } from "./routes/inbox.ts";
@@ -184,6 +185,8 @@ declare module "fastify" {
     /** Spec §14: the in-memory "Sign in with ChatGPT" device attempts, one per user. */
     codexSignIn: CodexDeviceLogin;
     secrets: SecretService;
+    /** Chief of Staff spec §9: form requests. */
+    forms: FormService;
     projects: ProjectService;
     router: Router;
     neighborhood: Neighborhood;
@@ -427,6 +430,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
     clock: () => store.clock(),
   });
+  app.decorate("forms", forms);
   // Browser spec §4.1: one manager for every agent's browser container. Its holds read the runtimes live (built below;
   // an unloaded runtime holds nothing: no process, no takeover, no open request it knows of).
   const browsers = new BrowserManager({
@@ -917,6 +921,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(usersRoutes);
   await app.register(settingsRoutes, { db: deps.db });
   await app.register(secretsRoutes);
+  await app.register(formRequestsRoutes);
   await app.register(projectsRoutes);
   await app.register(profilesRoutes);
   await app.register(kitsRoutes);

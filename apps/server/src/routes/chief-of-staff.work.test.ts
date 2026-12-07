@@ -368,6 +368,58 @@ describe("row 14: re-saving the links of a task that links C", () => {
     expect(hidden.body).toBe(none.body.replaceAll(MISSING_REF, refs.c as string));
     expect((await as("other human", "GET", `/api/tasks/${fresh}`)).json().links).toEqual([]);
   });
+
+  test("C's link removed after the save read it but before the row lock: refused as a missing ref, never re-added", async () => {
+    const key = (
+      await as("other human", "POST", "/api/tasks", { title: "racing the chief" })
+    ).json().task.key;
+    expect(
+      (
+        await as("owner", "PATCH", `/api/tasks/${key}`, {
+          links: [{ kind: "agent", target: `@${C_HANDLE}` }],
+        })
+      ).statusCode,
+    ).toBe(200);
+    const number = Number(String(key).replace(/^T-/, ""));
+    // A concurrent removal holds the task row and has deleted C's link, uncommitted: B's save still reads the link
+    // before its row lock, then waits on that lock while the removal commits.
+    let release!: () => void;
+    let ready!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const isReady = new Promise<void>((r) => (ready = r));
+    const removal = t.sql.begin(async (tx) => {
+      const [row] = await tx`select id from tasks where number = ${number} for no key update`;
+      await tx`delete from task_links where task_id = ${row?.id as string} and agent_id = ${ids.c as string}`;
+      ready();
+      await gate;
+    });
+    await isReady;
+    const save = as("other human", "PATCH", `/api/tasks/${key}`, {
+      links: [
+        { kind: "agent", target: `<@${refs.c}>` },
+        { kind: "url", target: "https://example.com/spec" },
+      ],
+    });
+    for (;;) {
+      const w =
+        await t.sql`select 1 from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()`;
+      if (w.length) break;
+      await new Promise((r) => setImmediate(r));
+    }
+    release();
+    await removal;
+    const kept = await save;
+    const none = await as("other human", "PATCH", `/api/tasks/${key}`, {
+      links: [
+        { kind: "agent", target: `<@${MISSING_REF}>` },
+        { kind: "url", target: "https://example.com/spec" },
+      ],
+    });
+    expect(none.statusCode).toBe(400);
+    expect(kept.statusCode).toBe(400);
+    expect(kept.body).toBe(none.body.replaceAll(MISSING_REF, refs.c as string));
+    expect((await as("owner", "GET", `/api/tasks/${key}`)).json().links).toEqual([]);
+  });
 });
 
 describe("row 14: results that name C as a recipient or assignee", () => {

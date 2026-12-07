@@ -53,16 +53,54 @@ function useOwnerLabel(ref: string): string | undefined {
 }
 
 /**
- * An agent a row names, by ref: its Mention chip (an archived or terminated one in its ended state, ink-muted with
- * the avatar at 50%), a link to its Chat only when `linked`. A ref the server confirms it can't name is plain muted
- * text: a hidden Chief of Staff's owner label, else the stored ref, never words that read as a name.
+ * An agent a row names, by ref, after `before` (the row's verb words, with their space): its Mention chip (an archived
+ * or terminated one in its ended state, ink-muted with the avatar at 50%), a link to its Chat only when `linked`. One
+ * the server confirms it can't name is plain medium muted text, never its ref: a hidden Chief of Staff's owner label,
+ * else the handle the row snapshotted when it was written ("@dev"), else "an agent" (after `unnamedBefore` when given:
+ * "Created an agent").
  */
-function AgentChip({ principalRef, linked }: { principalRef: string; linked: boolean }) {
+function AgentChip({
+  principalRef,
+  linked,
+  snapshot,
+  before = "",
+  unnamedBefore = before,
+}: {
+  principalRef: string;
+  linked: boolean;
+  snapshot: string | null;
+  before?: string;
+  unnamedBefore?: string;
+}) {
   const found = usePrincipal(principalRef);
   const label = useOwnerLabel(principalRef);
   if (found.status !== "unknown")
-    return <Mention principalRef={principalRef} interactive={linked} />;
-  return <UntrustedReason text={label ?? principalRef} />;
+    return (
+      <>
+        {before}
+        <Mention principalRef={principalRef} interactive={linked} />
+      </>
+    );
+  if (label !== undefined)
+    return (
+      <>
+        {before}
+        <UntrustedReason text={label} />
+      </>
+    );
+  if (snapshot !== null)
+    return (
+      <>
+        {before}
+        <GoneName text={`@${snapshot}`} />
+      </>
+    );
+  return (
+    <>
+      {unnamedBefore}
+      <span className="font-medium">an agent</span>
+    </>
+  );
 }
 
 /** The trailing arrow of a linked subject, at the end of the sentence: on hover or focus only. Its box is zero wide, so
@@ -119,10 +157,14 @@ function Subject({ entry, linked, lead }: { entry: ActionEntry; linked: boolean;
         </>
       );
     return (
-      <>
-        {before}
-        <AgentChip principalRef={entry.subject} linked={linked} />
-      </>
+      <AgentChip
+        principalRef={entry.subject}
+        linked={linked}
+        snapshot={entry.handle}
+        before={before}
+        // "Created agent an agent" says it twice.
+        unnamedBefore={entry.verb === "agent_created" ? before.replace(/ agent $/, " ") : before}
+      />
     );
   }
   // A name can be text an agent set (a secret's display name, a folder's name): isolated, its controls shown.
@@ -152,6 +194,7 @@ function Target({ entry }: { entry: ActionEntry }) {
       <AgentChip
         principalRef={t.ref}
         linked={entry.subjectKind === "agent" ? entry.subjectExists : true}
+        snapshot={t.handle}
       />
     );
   const n = entry.count;

@@ -87,6 +87,7 @@ test("a secret added to the default kit stores one row for every visible carrier
       detail: "secrets",
       change: "secret_granted",
       object: "GitHub token",
+      handle: null,
       target: { kind: "kit", name: "default" },
       count: 12,
     }),
@@ -113,7 +114,8 @@ test("a kit with one visible carrier names it and links it; another human's Chie
       carrierRef: await t.refOf(solo.handle),
       change: "secret_granted",
       object: "npm token",
-      target: { kind: "agent", ref: await t.refOf(solo.handle) },
+      handle: null,
+      target: { kind: "agent", ref: await t.refOf(solo.handle), handle: solo.handle },
       count: null,
     }),
   ]);

@@ -362,6 +362,8 @@ describe("I1 §6.3: the chat thread", () => {
         subjectExists: true,
         effect: null,
         detail: null,
+        // A row stored before the handle snapshots reads as having none.
+        handle: null,
         change: null,
         object: null,
         target: null,

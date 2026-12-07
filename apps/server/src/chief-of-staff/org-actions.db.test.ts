@@ -152,6 +152,8 @@ test("a Chief of Staff's create_agent stores one chat_action row with the turn i
     subject: await t.refOf("made-by-chief"),
     effect: null,
     detail: null,
+    // The new agent's handle, snapshotted for its owner's chat once the agent is gone.
+    handle: "made-by-chief",
     change: null,
     object: null,
     target: null,
@@ -180,6 +182,8 @@ test("a refused create stores a failed row with the refusal sentence", async () 
       subject: "plain-dev",
       effect: null,
       detail: null,
+      // A failed create's tried handle is no ref: nothing to snapshot.
+      handle: null,
       change: null,
       object: null,
       target: null,
@@ -845,4 +849,60 @@ test("an update that assigns and moves a task stores its rows in emission order,
   } finally {
     vi.useRealTimers();
   }
+});
+
+// Designer B6: a row snapshots the handle of the agent it names, so its chat names one gone since without its ref; only
+// when the owner can see that agent, so another human's Chief of Staff is never named in a row.
+test("a row snapshots its agents' handles as the owner sees them: never a hidden Chief of Staff's", async () => {
+  const ann = await t.signUpUser({ handle: "ann-b6", name: "Ann B6" });
+  const HIDDEN = "ann-b6-chief-of-staff";
+  const annChief = await t.seedAgent({ handle: HIDDEN, reportsTo: ann.user.id });
+  await t.db
+    .update(schema.agents)
+    .set({ chiefOfStaff: true })
+    .where(eq(schema.agents.id, annChief.id));
+  const [hidden, plain, archived] = [
+    await t.refOf(HIDDEN),
+    await t.refOf("plain-dev"),
+    await t.refOf("comeback"),
+  ];
+  const by = { kind: "agent" as const, id: chiefId };
+  const sensitive = (ref: string) => ({
+    verb: "browser_on" as const,
+    subjectKind: "agent" as const,
+    subject: ref,
+    effect: "Turned on Browser",
+    detail: "browser",
+    parts: {
+      change: "browser_on" as const,
+      object: null,
+      target: { kind: "agent" as const, ref },
+      count: null,
+    },
+  });
+  const rows = await added(async () => {
+    await t.app.orgActions.emit(by, sensitive(plain));
+    await t.app.orgActions.emit(by, {
+      verb: "agent_restarted",
+      subjectKind: "agent",
+      subject: archived,
+    });
+    await t.app.orgActions.emit(by, sensitive(hidden));
+    await t.app.orgActions.emit(by, {
+      verb: "agent_archived",
+      subjectKind: "agent",
+      subject: hidden,
+    });
+  });
+  const actions = rows.map((r) => r.action as ChatAction);
+  expect(actions.map((a) => [a.handle, a.target])).toEqual([
+    ["plain-dev", { kind: "agent", ref: plain, handle: "plain-dev" }],
+    // An archived agent is still the owner's to see.
+    ["comeback", null],
+    [null, { kind: "agent", ref: hidden, handle: null }],
+    [null, null],
+  ]);
+  // Non-vacuous: the hidden Chief's handle is in no stored row.
+  expect(JSON.stringify(actions)).toContain("plain-dev");
+  expect(JSON.stringify(actions)).not.toContain(HIDDEN);
 });

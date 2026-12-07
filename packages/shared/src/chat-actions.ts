@@ -69,9 +69,13 @@ export const SENSITIVE_CHANGES = [
 ] as const;
 export type SensitiveVerb = (typeof SENSITIVE_CHANGES)[number];
 
-/** Whom a sensitive change reached: an agent (by ref), or a kit (by name) when it reached several of its carriers. */
+/**
+ * Whom a sensitive change reached: an agent (by ref), or a kit (by name) when it reached several of its carriers. An
+ * agent's `handle` is its handle when the row was written, kept only when the row's owner could see it then (null for a
+ * hidden Chief of Staff, and on rows stored before it), so a client can name an agent that is gone since.
+ */
 export const actionTargetSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("agent"), ref: z.string() }),
+  z.object({ kind: z.literal("agent"), ref: z.string(), handle: z.string().nullable() }),
   z.object({ kind: z.literal("kit"), name: z.string() }),
 ]);
 export type ActionTarget = z.infer<typeof actionTargetSchema>;
@@ -81,9 +85,12 @@ export type ActionTarget = z.infer<typeof actionTargetSchema>;
  * `change` is the sensitive change (a config write's row has it as its verb too; a kit's keeps `kit_updated`),
  * `object` the secret's display name or the credential's name it names (null when it names none), `target` whom it
  * reached, and `count` how many visible carriers a kit's change reached when `target` is the kit (else null). All null
- * on every other row.
+ * on every other row. `handle` is an agent subject's handle when the row was written, kept only when the row's owner
+ * could see that agent then (null for a hidden Chief of Staff, for every other subject kind, a failed create's tried
+ * handle and rows stored before it), so a client names an agent that is gone since without its ref.
  */
 export const actionPartsSchema = z.object({
+  handle: z.string().nullable(),
   change: z.enum(SENSITIVE_CHANGES).nullable(),
   object: z.string().nullable(),
   target: actionTargetSchema.nullable(),

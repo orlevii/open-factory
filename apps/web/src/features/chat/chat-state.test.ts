@@ -138,6 +138,7 @@ const act = (
   subjectExists: true,
   effect: null,
   detail: null,
+  handle: "ops",
   change: null,
   object: null,
   target: null,

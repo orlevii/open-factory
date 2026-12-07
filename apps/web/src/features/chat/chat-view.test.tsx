@@ -604,6 +604,7 @@ const action = (id: string, over: Partial<ActionEntry> = {}): ActionEntry => ({
   subjectExists: true,
   effect: null,
   detail: null,
+  handle: null,
   change: null,
   object: null,
   target: null,
@@ -669,7 +670,7 @@ const sensitive = (
     effect,
     detail: null,
     change,
-    target: { kind: "agent", ref: QA_REF },
+    target: { kind: "agent", ref: QA_REF, handle: "qa" },
     ...over,
   });
 
@@ -826,35 +827,103 @@ test.each([
   ["archived", "agent_archived", "Archived @qa"],
   ["terminated", "agent_updated", "Updated @qa"],
 ] as const)("an %s agent keeps its chip, in its ended state", async (state, verb, line) => {
-  await renderActions([action("a", { verb })], [{ ...principal(QA_REF, "qa"), state }]);
+  // The live handle, not the one the row snapshotted.
+  await renderActions(
+    [action("a", { verb, handle: "old-qa" })],
+    [{ ...principal(QA_REF, "qa"), state }],
+  );
   await waitFor(() => expect(actionLines()).toEqual([line]));
   const row = document.querySelector("[data-action-row]") as HTMLElement;
   expect(row.querySelector(`[data-of-mention="${QA_REF}"]`)).toHaveTextContent(`@qa, qa, ${state}`);
 });
 
+/** The agent row's name part, which must be plain medium text: no link, no chip, no underline. */
+const goneName = (row: Element, text: string) => {
+  const el = [...row.querySelectorAll("span.font-medium")].find((e) => e.textContent === text);
+  expect(el, `"${text}" as plain medium text`).toBeDefined();
+  expect(el?.closest("a")).toBeNull();
+  expect(el?.closest("[data-of-mention]")).toBeNull();
+  return el as HTMLElement;
+};
+
+// Designer B6: a gone agent reads as the handle the row snapshotted, else "an agent"; its ref is never shown.
 test.each([
-  [action("a", { verb: "agent_updated", subjectExists: false }), "Updated"],
-  [action("a", { verb: "agent_archived", subjectExists: false }), "Archived"],
-  [action("a", { verb: "agent_created", subjectExists: false }), "Created agent"],
+  ["agent_updated", "Updated @ghost", "Updated an agent"],
+  ["agent_archived", "Archived @ghost", "Archived an agent"],
+  ["agent_restarted", "Restarted @ghost", "Restarted an agent"],
+  ["agent_created", "Created agent @ghost", "Created an agent"],
 ] as const)(
-  "an agent the server can't name shows its stored ref as plain text, never 'an agent': %#",
-  async (row, lead) => {
+  "a gone agent's %s row names its snapshotted handle, else 'an agent', never its ref",
+  async (verb, named, unnamed) => {
     const ghost = refFor("ghost");
-    await renderActions([{ ...row, subject: ghost }]);
-    await waitFor(() => expect(actionLines()).toEqual([`${lead} ${ghost}`]));
-    expect(document.body.textContent).not.toContain("an agent");
-    const r = document.querySelector("[data-action-row]") as HTMLElement;
-    expect(within(r).queryByRole("link")).toBeNull();
+    await renderActions([
+      action("a", { verb, subject: ghost, subjectExists: false, handle: "ghost" }),
+      action("b", { verb, subject: ghost, subjectExists: false, handle: null, createdAt: AT(3) }),
+    ]);
+    await waitFor(() => expect(actionLines()).toEqual([named, unnamed]));
+    const [a, b] = [...document.querySelectorAll("[data-action-row]")] as HTMLElement[];
+    goneName(a as HTMLElement, "@ghost");
+    goneName(b as HTMLElement, "an agent");
+    for (const r of [a, b]) expect(within(r as HTMLElement).queryByRole("link")).toBeNull();
+    expect(document.body.textContent).not.toContain(ghost);
   },
 );
 
-test("a failed row names its agent by stored ref when the server can't name it", async () => {
+test("a failed row names a gone agent by its snapshotted handle, else 'an agent', never its ref", async () => {
   const ghost = refFor("ghost");
   await renderActions([
-    action("a", { verb: "agent_restarted", subject: ghost, failed: true, reason: "Gone." }),
+    action("a", {
+      verb: "agent_restarted",
+      subject: ghost,
+      failed: true,
+      reason: "Gone.",
+      handle: "ghost",
+    }),
+    action("b", {
+      verb: "agent_restarted",
+      subject: ghost,
+      failed: true,
+      reason: "Gone.",
+      createdAt: AT(3),
+    }),
   ]);
-  await waitFor(() => expect(actionLines()).toEqual([`Couldn't restart ${ghost} · Gone.`]));
+  await waitFor(() =>
+    expect(actionLines()).toEqual([
+      "Couldn't restart @ghost · Gone.",
+      "Couldn't restart an agent · Gone.",
+    ]),
+  );
+  expect(document.body.textContent).not.toContain(ghost);
 });
+
+test.each([
+  ["browser_on", "Turned on Browser for", "browser"],
+  ["unsandboxed", "Unsandboxed", "runtime"],
+  ["secret_revoked", "Revoked GitHub token from", null],
+] as const)(
+  "a sensitive row (%s) whose agent is gone names its snapshotted handle, else 'an agent', never its ref",
+  async (change, words, detail) => {
+    const ghost = refFor("ghost");
+    const object = change === "secret_revoked" ? "GitHub token" : null;
+    const gone = (id: string, handle: string | null, at: number) =>
+      sensitive(id, change, `${words} @ghost`, {
+        subject: ghost,
+        subjectExists: false,
+        detail,
+        object,
+        handle,
+        target: { kind: "agent", ref: ghost, handle },
+        createdAt: AT(at),
+      });
+    await renderActions([gone("a", "ghost", 1), gone("b", null, 3)]);
+    await waitFor(() => expect(actionLines()).toEqual([`${words} @ghost`, `${words} an agent`]));
+    const [a, b] = [...document.querySelectorAll("[data-action-row]")] as HTMLElement[];
+    goneName(a as HTMLElement, "@ghost");
+    goneName(b as HTMLElement, "an agent");
+    for (const r of [a, b]) expect(within(r as HTMLElement).queryByRole("link")).toBeNull();
+    expect(document.body.textContent).not.toContain(ghost);
+  },
+);
 
 test("another human's Chief of Staff reads as its owner label, never its handle", async () => {
   const hidden = refFor("hidden");
@@ -870,6 +939,24 @@ test("another human's Chief of Staff reads as its owner label, never its handle"
     ],
   );
   await waitFor(() => expect(actionLines()).toEqual(["Updated Bea's Chief of Staff"]));
+  expect(document.body.textContent).not.toContain(hidden);
+});
+
+test("another human's Chief of Staff unknown to the cache, with no snapshot, reads 'an agent', never its ref", async () => {
+  const hidden = refFor("hidden");
+  // The server never snapshots a hidden Chief of Staff's handle: as a subject or as a target.
+  await renderActions([
+    action("a", { verb: "agent_updated", subject: hidden, subjectExists: false, handle: null }),
+    sensitive("b", "browser_off", "Turned off Browser", {
+      subject: hidden,
+      subjectExists: false,
+      target: { kind: "agent", ref: hidden, handle: null },
+      createdAt: AT(3),
+    }),
+  ]);
+  await waitFor(() =>
+    expect(actionLines()).toEqual(["Updated an agent", "Turned off Browser for an agent"]),
+  );
   expect(document.body.textContent).not.toContain(hidden);
 });
 
@@ -1034,7 +1121,10 @@ const kitGrant = (id: string, to: { carrier: string } | { count: number }, over 
     change: "secret_granted",
     object: "GitHub token",
     ...("carrier" in to
-      ? { carrierRef: refFor(to.carrier), target: { kind: "agent", ref: refFor(to.carrier) } }
+      ? {
+          carrierRef: refFor(to.carrier),
+          target: { kind: "agent", ref: refFor(to.carrier), handle: to.carrier },
+        }
       : { target: { kind: "kit", name: "github" }, count: to.count }),
     ...over,
   } as Partial<ActionEntry>);
@@ -1076,12 +1166,27 @@ test.each([
   },
 );
 
-test("a kit row whose one carrier is gone names its stored ref and has no Review", async () => {
-  await renderActions([kitGrant("a", { carrier: "ghost" })]);
+test("a kit row whose one carrier is gone names its snapshotted handle, else 'an agent', and has no Review", async () => {
+  const ghost = refFor("ghost");
+  await renderActions([
+    kitGrant("a", { carrier: "ghost" }),
+    kitGrant(
+      "b",
+      { carrier: "ghost" },
+      { target: { kind: "agent", ref: ghost, handle: null }, createdAt: AT(3) },
+    ),
+  ]);
   await waitFor(() =>
-    expect(actionLines()).toEqual([`Granted GitHub token to ${refFor("ghost")}`]),
+    expect(actionLines()).toEqual([
+      "Granted GitHub token to @ghost",
+      "Granted GitHub token to an agent",
+    ]),
   );
+  const [a, b] = [...document.querySelectorAll("[data-action-row]")] as HTMLElement[];
+  goneName(a as HTMLElement, "@ghost");
+  goneName(b as HTMLElement, "an agent");
   expect(screen.queryByRole("link", { name: /^Review/ })).toBeNull();
+  expect(document.body.textContent).not.toContain(ghost);
 });
 
 test("a failed create names the handle it tried without looking it up as a ref", async () => {

@@ -278,9 +278,11 @@ export class ChatStore {
         effect: r.action.effect,
         detail: r.action.detail ?? null,
         ...(r.action.carrierRef ? { carrierRef: r.action.carrierRef } : {}),
+        // A row stored before the handle snapshots has none.
+        handle: r.action.handle ?? null,
         change: r.action.change ?? null,
         object: r.action.object ?? null,
-        target: r.action.target ?? null,
+        target: targetOf(r.action.target),
         count: r.action.count ?? null,
         failed: r.action.failed,
         reason: r.action.reason,
@@ -344,6 +346,10 @@ export class ChatStore {
     }));
   }
 }
+
+/** A stored row's target, an agent's with its handle snapshot (null on a row stored before it). */
+const targetOf = (t: ChatAction["target"] | undefined): ChatAction["target"] =>
+  !t ? null : t.kind === "agent" ? { kind: "agent", ref: t.ref, handle: t.handle ?? null } : t;
 
 /** `stripUnsafeText`'s characters as a Postgres bracket expression (text never holds a NUL). */
 const UNSAFE_CLASS =

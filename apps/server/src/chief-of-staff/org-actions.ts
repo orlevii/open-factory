@@ -4,6 +4,7 @@ import { type Db, schema } from "@open-factory/db";
 import {
   type ActionParts,
   type ActionSubjectKind,
+  type ActionTarget,
   type ActionVerb,
   type Actor,
   type ChatAction,
@@ -21,6 +22,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { EventBus } from "../agents/event-bus.ts";
 import { resolveAgentArg, resolveArg } from "../principals/principal-args.ts";
+import { principalsByRefs } from "../principals/principal-store.ts";
 import { actorViewer, viewerOfAgent } from "../principals/viewer.ts";
 
 /** One org write, as a service reports it: what was done to what. Names and references only, never a value. */
@@ -34,11 +36,17 @@ export type OrgAction = {
   detail?: string;
   /** A kit row's one visible carrier's ref (`ChatAction.carrierRef`). */
   carrierRef?: string;
-  /** A sensitive row's parts (`ChatAction`'s `change`, `object`, `target`, `count`), so a client renders it from them. */
-  parts?: ActionParts;
+  /** A sensitive row's parts (`ChatAction`'s `change`, `object`, `target`, `count`), so a client renders it from them.
+   *  The agents' handles are snapshotted when the row is stored (`record`). */
+  parts?: PartsGiven;
   /** A refused write: `reason` is the refusal sentence. */
   failed?: boolean;
   reason?: string;
+};
+
+/** A sensitive row's parts as a service gives them: an agent target by its ref alone. */
+export type PartsGiven = Omit<ActionParts, "handle" | "target"> & {
+  target: { kind: "agent"; ref: string } | Extract<ActionTarget, { kind: "kit" }> | null;
 };
 
 /** The longest reason a failed row stores. */
@@ -180,6 +188,10 @@ export function errorClass(err: unknown): { error: string; code?: string } {
     if (typeof x.code === "string") return { error, code: x.code };
   return { error };
 }
+
+/** Whether a row's subject is an agent's ref: an agent subject, other than a failed create's tried handle. */
+const agentSubject = (a: OrgAction) =>
+  a.subjectKind === "agent" && a.subject !== "" && !(a.verb === "agent_created" && a.failed);
 
 /** A Chief of Staff as its actions need it: the owner its rows and frames go to, and its ref (`org_action.by`). */
 type Chief = { owner: string; ref: string };
@@ -456,6 +468,11 @@ export class OrgActions {
       .where(and(eq(schema.turns.agentId, actor.id), isNull(schema.turns.endedAt)))
       .orderBy(desc(schema.turns.startedAt))
       .limit(1);
+    const given = action.parts?.target ?? null;
+    const handles = await this.handlesSeenBy(owner, [
+      ...(agentSubject(action) ? [action.subject] : []),
+      ...(given?.kind === "agent" ? [given.ref] : []),
+    ]);
     const payload: ChatAction = {
       verb: action.verb,
       subjectKind: action.subjectKind,
@@ -463,9 +480,13 @@ export class OrgActions {
       effect: action.effect ?? null,
       detail: action.detail ?? null,
       ...(action.carrierRef ? { carrierRef: action.carrierRef } : {}),
+      handle: agentSubject(action) ? (handles.get(action.subject) ?? null) : null,
       change: action.parts?.change ?? null,
       object: action.parts?.object ?? null,
-      target: action.parts?.target ?? null,
+      target:
+        given?.kind === "agent"
+          ? { kind: "agent", ref: given.ref, handle: handles.get(given.ref) ?? null }
+          : given,
       count: action.parts?.count ?? null,
       failed: action.failed ?? false,
       reason: action.reason ?? null,
@@ -483,5 +504,17 @@ export class OrgActions {
       deliveredAt: at,
       action: payload,
     });
+  }
+
+  /**
+   * The handles of the agents among `refs` that `owner` can see now, by ref: what a row snapshots, so its chat can
+   * name an agent that is gone since. A Chief of Staff hidden from the owner (another human's) is absent.
+   */
+  private async handlesSeenBy(owner: string, refs: string[]): Promise<Map<string, string>> {
+    if (!refs.length) return new Map();
+    const found = await principalsByRefs(this.d.db, refs, { kind: "human", userId: owner });
+    return new Map(
+      [...found.values()].filter((p) => p.kind === "agent").map((p) => [p.ref, p.handle]),
+    );
   }
 }

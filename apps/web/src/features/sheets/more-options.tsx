@@ -13,6 +13,7 @@ export function MoreOptions({
   onOpenChange,
   reason,
   summary,
+  label = "More options",
   children,
 }: {
   open: boolean;
@@ -20,6 +21,8 @@ export function MoreOptions({
   reason?: ReactNode;
   /** A create form's muted line of the defaults the toggle hides: on its own line, never truncated, and the toggle's description. */
   summary?: ReactNode;
+  /** The toggle's words: "More options" in a create form; onboarding's step 2 says "Options" (design §4). */
+  label?: string;
   children: ReactNode;
 }) {
   const id = useId();
@@ -63,7 +66,7 @@ export function MoreOptions({
               open && "rotate-90",
             )}
           />
-          More options
+          {label}
         </button>
         {reason && <span className="text-muted-foreground">{reason}</span>}
         {summary && (

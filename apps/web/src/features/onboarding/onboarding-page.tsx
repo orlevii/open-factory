@@ -1,10 +1,11 @@
 import type { CredentialSummary } from "@open-factory/shared";
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { type UseQueryResult, useIsMutating, useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { onboardingQueryOptions } from "@/features/onboarding/api";
 import { OnboardingFrame, type StepState } from "@/features/onboarding/onboarding-frame";
 import { STEP_ONE_HELP, StepConnectBody } from "@/features/onboarding/step-connect";
+import { STEP_MEET_FINISHING, StepMeetBody } from "@/features/onboarding/step-meet";
 import { credentialsQueryOptions } from "@/features/settings/api";
 import { codexSignInQueryOptions } from "@/features/settings/codex-sign-in/api";
 import { signInQueryOptions } from "@/features/settings/sign-in/api";
@@ -78,7 +79,7 @@ function StepConnect({ search }: { search: OnboardingSearch }) {
   );
 }
 
-/** Step 2: Meet your Chief of Staff (spec §7.5). Its body comes with A5.4. */
+/** Step 2: Meet your Chief of Staff (spec §7.5). */
 function StepMeet({ search }: { search: OnboardingSearch }) {
   const credentials = useQuery(credentialsQueryOptions);
   const credential = credentials.data
@@ -88,6 +89,8 @@ function StepMeet({ search }: { search: OnboardingSearch }) {
     ...onboardingQueryOptions(credential ?? ""),
     enabled: credential !== undefined,
   });
+  // While Start (or Skip) is under way, Back is disabled-shaped and goes nowhere (spec §7.5 Pending).
+  const finishing = useIsMutating({ mutationKey: STEP_MEET_FINISHING }) > 0;
   if (credentials.isSuccess && credential === undefined)
     return <Navigate to="/onboarding" search={search.next ? { next: search.next } : {}} replace />;
   const back = (
@@ -97,7 +100,11 @@ function StepMeet({ search }: { search: OnboardingSearch }) {
         ...(credential ? { credential } : {}),
         ...(search.next ? { next: search.next } : {}),
       }}
-      className="relative hit-40 mb-3 inline-block text-[0.8125rem] leading-[1.125rem] text-muted-foreground hover:text-foreground"
+      aria-disabled={finishing || undefined}
+      onClick={(e) => {
+        if (finishing) e.preventDefault();
+      }}
+      className="relative hit-40 mb-3 inline-block text-[0.8125rem] leading-[1.125rem] text-muted-foreground hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:hover:text-muted-foreground"
     >
       <span aria-hidden>← </span>Back
     </Link>
@@ -109,6 +116,10 @@ function StepMeet({ search }: { search: OnboardingSearch }) {
       back={back}
       state={stepState([credentials, preview])}
       onRetry={() => retry([credentials, preview])}
-    />
+    >
+      {credential && preview.data ? (
+        <StepMeetBody credential={credential} initial={preview.data} search={search} />
+      ) : null}
+    </OnboardingFrame>
   );
 }

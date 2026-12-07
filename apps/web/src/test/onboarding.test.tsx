@@ -11,7 +11,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { suggestName } from "@/features/onboarding/onboarding-connect";
 import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
 import type { Session } from "@/lib/session";
-import { credential } from "@/test/agent-screens-fixtures";
+import { agentSummary, credential, harnessesBothBody } from "@/test/agent-screens-fixtures";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
@@ -751,4 +751,258 @@ test.each([
   const name = suggestName(handle, word, existing);
   expect(nameSchema.safeParse(name).success).toBe(true);
   expect(existing).not.toContain(name);
+});
+
+// Step 2: Meet your Chief of Staff (spec §7.5).
+const STEP_TWO = "/onboarding?step=2&credential=work";
+const chiefRef = preview.chief.ref;
+const withOptions = (o: Partial<Onboarding["options"]>): Onboarding => ({
+  ...preview,
+  options: { ...preview.options, ...o },
+});
+/** The session `GET /api/me` answers once the Chief of Staff exists (or the user skipped). */
+const after = (o: Partial<Session["user"]>) => () => json({ ...alice.user, ...o });
+const created = after({
+  onboarding: "done",
+  chiefOfStaff: { ref: chiefRef, displayName: "Chief of Staff" },
+});
+const creates = () => api.calls.filter((c) => c.method === "POST" && c.url === CREATE);
+const CREATE = "/api/me/chief-of-staff";
+/** Step 2 once its preview has loaded (the skeleton's Start is disabled-shaped, not this one). */
+const ready = async () => {
+  await screen.findByRole("textbox", { name: "Name" });
+  return screen.getByRole("button", { name: "Start" });
+};
+const DOCKER_OFF = "Docker isn't available on this server and local runtimes are turned off.";
+
+test("committing a name refetches the handle and shows the server's suffix", async () => {
+  api.on("GET /api/onboarding?", (_, url) =>
+    json({
+      ...preview,
+      handle:
+        new URL(url, "http://x").searchParams.get("name") === "Ops"
+          ? "alice-ops-2"
+          : preview.handle,
+    }),
+  );
+  renderApp(STEP_TWO, pending);
+  await ready();
+  const name = screen.getByRole("textbox", { name: "Name" });
+  expect(name).toHaveAccessibleDescription("@alice-chief-of-staff");
+  const user = userEvent.setup();
+  await user.clear(name);
+  await user.type(name, "Ops");
+  // Never per keystroke.
+  expect(api.calls.some((c) => c.url.includes("name="))).toBe(false);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(name).toHaveAccessibleDescription("@alice-ops-2"));
+  expect(api.calls.map((c) => c.url)).toContain("/api/onboarding?credential=work&name=Ops");
+});
+
+test.each([
+  ["Esc", "Ops{Escape}"],
+  ["an empty name", "{Enter}"],
+])("%s puts the default name back", async (_, keys) => {
+  renderApp(STEP_TWO, pending);
+  await ready();
+  const name = screen.getByRole("textbox", { name: "Name" });
+  const user = userEvent.setup();
+  await user.clear(name);
+  await user.type(name, keys);
+  expect(name).toHaveValue("Chief of Staff");
+  expect(api.calls.some((c) => c.url.includes("name="))).toBe(false);
+});
+
+test("a name over 80 characters shows the length rule and isn't committed", async () => {
+  renderApp(STEP_TWO, pending);
+  await ready();
+  const name = screen.getByRole("textbox", { name: "Name" });
+  const user = userEvent.setup();
+  await user.clear(name);
+  await user.type(name, `${"x".repeat(81)}{Enter}`);
+  expect(await screen.findByText("Use 80 characters or fewer.")).toBeInTheDocument();
+  expect(name).toHaveAccessibleDescription(expect.stringContaining("Use 80 characters or fewer."));
+  expect(api.calls.some((c) => c.url.includes("name="))).toBe(false);
+});
+
+test.each([
+  ["one model and one harness", false, {}],
+  ["two models", true, { models: [{ id: "opus" }, { id: "sonnet" }] }],
+  ["two harnesses", true, { harnesses: ["claude", "codex"] as const }],
+  [
+    "one model with two efforts",
+    true,
+    { models: [{ id: "opus", efforts: ["low", "high"] }], efforts: ["low", "high"] },
+  ],
+])("with %s, the Options disclosure is drawn: %s", async (_, drawn, o) => {
+  api.on("GET /api/onboarding?", () => json(withOptions(o as Partial<Onboarding["options"]>)));
+  renderApp(STEP_TWO, pending);
+  await ready();
+  expect(screen.queryByRole("button", { name: "Options" }) !== null).toBe(drawn);
+});
+
+test("with runtime local, Start with the box unticked shows 'Tick this to continue.' in the checkbox note, focuses the checkbox and creates nothing; Start stays enabled", async () => {
+  api.on("GET /api/onboarding?", () => json(withOptions({ runtime: "local" })));
+  renderApp(STEP_TWO, pending);
+  const start = await ready();
+  expect(
+    screen.getByText(
+      (_, el) => el?.tagName === "P" && el.textContent === "Runtime · Local · full access",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Warning" })).toBeInTheDocument();
+  const box = screen.getByRole("checkbox");
+  await userEvent.setup().click(start);
+  await waitFor(() => expect(box).toHaveFocus());
+  expect(box).toHaveAccessibleDescription("Tick this to continue.");
+  expect(start).toBeEnabled();
+  expect(creates()).toHaveLength(0);
+});
+
+test("with runtime unavailable, there is no risk checkbox and Start shows the Docker sentence without creating", async () => {
+  api.on("GET /api/onboarding?", () => json(withOptions({ runtime: "unavailable" })));
+  renderApp(STEP_TWO, pending);
+  const start = await ready();
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Local/)).not.toBeInTheDocument();
+  await userEvent.setup().click(start);
+  expect(await screen.findByRole("alert")).toHaveTextContent(DOCKER_OFF);
+  expect(start).toBeEnabled();
+  expect(creates()).toHaveLength(0);
+});
+
+test.each([
+  ["docker", "claude", undefined],
+  ["local", "claude", "local"],
+  ["local", "codex", "codex-local"],
+] as const)("Start navigates to the new chat (runtime %s, %s)", async (runtime, harness, ack) => {
+  api.on("GET /api/harnesses", () => json(harnessesBothBody));
+  api.on("GET /api/onboarding?", () =>
+    json(
+      withOptions({
+        runtime,
+        harnesses: [harness],
+        models: [{ id: "m1" }],
+        recommendedModel: "m1",
+      }),
+    ),
+  );
+  api.on(`POST ${CREATE}`, () =>
+    json(
+      {
+        agent: agentSummary({ ref: chiefRef, handle: "alice-chief-of-staff", chiefOfStaff: true }),
+      },
+      201,
+    ),
+  );
+  api.on("GET /api/me", created);
+  const { router } = renderApp(STEP_TWO, pending);
+  const start = await ready();
+  const user = userEvent.setup();
+  if (runtime === "local") await user.click(screen.getByRole("checkbox"));
+  await user.click(start);
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/agents/${chiefRef}/chat`));
+  expect(creates().map((c) => c.body)).toEqual([
+    {
+      displayName: "Chief of Staff",
+      credential: "work",
+      harness,
+      model: "m1",
+      ...(ack ? { acknowledgedRisk: ack } : {}),
+    },
+  ]);
+});
+
+test("a 409 chief_of_staff_exists navigates to the existing chat", async () => {
+  const existing = refFor("alice-chief-of-staff-other-tab");
+  api.on(`POST ${CREATE}`, () =>
+    json({ error: { code: "chief_of_staff_exists", message: "exists" } }, 409),
+  );
+  api.on(
+    "GET /api/me",
+    after({ onboarding: "done", chiefOfStaff: { ref: existing, displayName: "Chief of Staff" } }),
+  );
+  const { router } = renderApp(STEP_TWO, pending);
+  await userEvent.setup().click(await ready());
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/agents/${existing}/chat`));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("a rejected credential shows 'That AI account was rejected. Go back to choose or add another.' with Back", async () => {
+  api.on(`POST ${CREATE}`, () =>
+    json({ error: { code: "credential_rejected", message: "invalid x-api-key" } }, 422),
+  );
+  const { router } = renderApp(`${STEP_TWO}&next=%2Ftasks`, pending);
+  await userEvent.setup().click(await ready());
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(
+    "That AI account was rejected. Go back to choose or add another.",
+  );
+  const back = within(alert).getByRole("link", { name: "Back" });
+  await waitFor(() => expect(back).toHaveFocus());
+  await userEvent.setup().click(back);
+  expect(await heading(WHICH)).toBeInTheDocument();
+  expect(router.state.location.search).toEqual({ next: "/tasks" });
+});
+
+test.each([
+  ["409 docker_unavailable", 409, "docker_unavailable", DOCKER_OFF, DOCKER_OFF],
+  ["a 500", 500, "internal", "boom", "Couldn't start your Chief of Staff. Try again."],
+])(
+  "%s shows its sentence under Start, the name kept, and Start retries",
+  async (_, status, code, message, shown) => {
+    let fail = true;
+    api.on(`POST ${CREATE}`, () =>
+      fail
+        ? json({ error: { code, message } }, status)
+        : json({ agent: agentSummary({ ref: chiefRef, chiefOfStaff: true }) }, 201),
+    );
+    api.on("GET /api/me", created);
+    const { router } = renderApp(STEP_TWO, pending);
+    const start = await ready();
+    const user = userEvent.setup();
+    const name = screen.getByRole("textbox", { name: "Name" });
+    await user.clear(name);
+    await user.type(name, "Ops{Enter}");
+    await user.click(start);
+    expect(await screen.findByRole("alert")).toHaveTextContent(shown);
+    await waitFor(() => expect(start).toHaveFocus());
+    expect(name).toHaveValue("Ops");
+    fail = false;
+    await user.click(start);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/agents/${chiefRef}/chat`));
+    expect(creates().map((c) => (c.body as { displayName: string }).displayName)).toEqual([
+      "Ops",
+      "Ops",
+    ]);
+  },
+);
+
+test("while Start is pending, Skip, Back and the name are disabled", async () => {
+  api.on(`POST ${CREATE}`, never);
+  renderApp(STEP_TWO, pending);
+  const start = await ready();
+  await userEvent.setup().click(start);
+  await waitFor(() => expect(start).toHaveTextContent("Starting…"));
+  expect(screen.getByRole("button", { name: "Skip for now" })).toBeDisabled();
+  expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("textbox", { name: "Name" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled();
+});
+
+test.each([
+  ["/tasks?x=1", "/tasks"],
+  [undefined, "/inbox"],
+])("Skip goes to next (%s)", async (next, path) => {
+  api.on("POST /api/onboarding/skip", () => json(null, 204));
+  api.on("GET /api/me", after({ onboarding: "skipped" }));
+  const { router } = renderApp(
+    next ? `${STEP_TWO}&next=${encodeURIComponent(next)}` : STEP_TWO,
+    pending,
+  );
+  await ready();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Skip for now" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(path));
+  expect(api.calls.filter((c) => c.url === "/api/onboarding/skip")).toHaveLength(1);
+  expect(creates()).toHaveLength(0);
 });

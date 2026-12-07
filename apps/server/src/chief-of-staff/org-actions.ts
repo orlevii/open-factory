@@ -153,7 +153,15 @@ export const TOOL_ACTIONS: Readonly<Record<string, ToolAction>> = {
   delete_secret: act("secret_deleted", "secret", "secretKey", "key"),
   delete_credential: act("credential_removed", "credential", "name", "name"),
   update_factory_settings: act("settings_changed", "settings", "factory"),
-  create_task: act("task_created", "task", "none"),
+  // A create with an assignee is two actions, created then assigned (TaskService.run's order).
+  create_task: act(
+    (a) => [
+      "task_created",
+      ...(a.assignee !== undefined && a.assignee !== null ? (["task_assigned"] as const) : []),
+    ],
+    "task",
+    "none",
+  ),
   // Only an assignment or a status change is an action (spec §6.1); a refused title edit records nothing. The order is
   // a success's (TaskService.run emits the assignment, then the status).
   update_task: act(

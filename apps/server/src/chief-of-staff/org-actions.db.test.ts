@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import { createFakeClaude } from "@open-factory/harness/testing";
-import type { ChatAction } from "@open-factory/shared";
+import type { ChatAction, ChatPage } from "@open-factory/shared";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { existingSubjects } from "../agents/chat-store.ts";
@@ -241,6 +241,49 @@ test("an update that assigns and closes a task stores task_assigned with the ass
   expect(unassigned.map((r) => r.action)).toMatchObject([
     { verb: "task_assigned", subject: key, detail: null },
   ]);
+});
+
+test("a create_task with an assignee stores task_created then task_assigned, and the owner's chat shows both", async () => {
+  let key = "";
+  const rows = await added(async () => {
+    const r = await call("chief", "create_task", { title: "Hand it on", assignee: "@plain-dev" });
+    expect(r.err, r.text).toBe(false);
+    key = r.json.key;
+  });
+  const dev = await t.refOf("plain-dev");
+  expect(rows.map((r) => r.action)).toMatchObject([
+    { verb: "task_created", subjectKind: "task", subject: key, detail: null, failed: false },
+    { verb: "task_assigned", subjectKind: "task", subject: key, detail: dev, failed: false },
+  ]);
+  // Strictly ordered instants (OrgActions.stamp), so the chat orders them as emitted.
+  expect(rows[0]?.createdAt.getTime()).toBeLessThan(rows[1]?.createdAt.getTime() as number);
+  const chat = await t.app.inject({
+    method: "GET",
+    url: `/api/agents/${await t.refOf("or-chief-of-staff")}/chat`,
+    headers: { cookie: ownerCookie },
+  });
+  expect(chat.statusCode).toBe(200);
+  const actions = (chat.json() as ChatPage).entries
+    .flatMap((e) => (e.kind === "action" && e.subject === key ? [e] : []))
+    .map((a) => [a.verb, a.subject, a.detail]);
+  expect(actions).toEqual([
+    ["task_created", key, null],
+    ["task_assigned", key, dev],
+  ]);
+});
+
+test("a refused create_task with an assignee stores failed task_created then task_assigned", async () => {
+  let text = "";
+  const rows = await added(async () => {
+    const r = await call("chief", "create_task", { title: "x", assignee: "@nobody-here" });
+    expect(r.err, r.text).toBe(true);
+    text = r.text;
+  });
+  expect(rows.map((r) => r.action)).toMatchObject([
+    { verb: "task_created", subject: "", detail: null, failed: true, reason: text },
+    { verb: "task_assigned", subject: "", detail: null, failed: true, reason: text },
+  ]);
+  expect(rows[0]?.createdAt.getTime()).toBeLessThan(rows[1]?.createdAt.getTime() as number);
 });
 
 test("a Chief of Staff's schedule_message stores schedule_created with its target, and cancel_schedule schedule_cancelled", async () => {
@@ -553,7 +596,7 @@ test.each([
     "T-999",
     "<ref:plain-dev>",
   ],
-  ["create_task", { title: "x", assignee: "@nobody-here" }, "task_created", "", null],
+  ["create_task", { title: "x", depends_on: ["T-99999"] }, "task_created", "", null],
   ["cancel_schedule", { id: "S-999" }, "schedule_cancelled", "S-999", null],
   [
     "schedule_message",

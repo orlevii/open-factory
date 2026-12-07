@@ -175,34 +175,27 @@ export class TaskService {
     );
     if (out.assigneeEnded && out.assigneeName)
       notes.push(`The assignee ${out.assigneeName} was ${out.assigneeEnded}.`);
-    // Spec §6.2: a create, and an update's assignment (to whom) and status change (to what), each one action.
+    // Spec §6.2: a create, and an assignment (to whom) and an update's status change (to what), each one action. A
+    // create with an assignee is two: created, then assigned.
     const subject = out.view.key;
     const assignee = out.view.assignee?.ref;
-    const actions: OrgAction[] =
-      key === null
-        ? [{ verb: "task_created", subjectKind: "task", subject }]
-        : [
-            ...(out.changed.includes("assignee")
-              ? [
-                  {
-                    verb: "task_assigned",
-                    subjectKind: "task",
-                    subject,
-                    ...(assignee ? { detail: assignee } : {}),
-                  } as const,
-                ]
-              : []),
-            ...(out.changed.includes("status")
-              ? [
-                  {
-                    verb: "task_status",
-                    subjectKind: "task",
-                    subject,
-                    detail: out.view.status,
-                  } as const,
-                ]
-              : []),
-          ];
+    const assigned = key === null ? assignee !== undefined : out.changed.includes("assignee");
+    const actions: OrgAction[] = [
+      ...(key === null ? [{ verb: "task_created", subjectKind: "task", subject } as const] : []),
+      ...(assigned
+        ? [
+            {
+              verb: "task_assigned",
+              subjectKind: "task",
+              subject,
+              ...(assignee ? { detail: assignee } : {}),
+            } as const,
+          ]
+        : []),
+      ...(key !== null && out.changed.includes("status")
+        ? [{ verb: "task_status", subjectKind: "task", subject, detail: out.view.status } as const]
+        : []),
+    ];
     for (const action of actions) await this.d.actions?.emit(actor, action);
     return {
       task: out.view,

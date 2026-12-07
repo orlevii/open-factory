@@ -380,6 +380,68 @@ test("a text field is one line and Enter in it submits; in a secret, Shift+Enter
   });
 });
 
+// Call 8: on touch, Enter walks the text fields (the keyboard's Next) and sends from the last; with a mouse it sends.
+test("on a coarse pointer, Enter in a text field moves to the next field and the last text field sends", async () => {
+  fakeMatchMedia.install(false, { coarse: true });
+  const r = request([text("branch", "Branch"), text("region", "Region"), GH]);
+  const user = setup(r);
+  const branch = await screen.findByRole("textbox", { name: "Branch" });
+  const region = screen.getByRole("textbox", { name: "Region" });
+  expect(branch).toHaveAttribute("enterkeyhint", "next");
+  expect(region).toHaveAttribute("enterkeyhint", "send");
+  await user.type(branch, "main{Enter}");
+  expect(region).toHaveFocus();
+  expect(screen.getByLabelText("GitHub token")).not.toHaveAttribute("aria-invalid");
+  await user.type(region, "eu{Enter}");
+  // A send: it finds the secret missing.
+  expect(noteOf(screen.getByLabelText("GitHub token"))).toContain("Enter a value.");
+  // In a secret, Enter on touch still adds a line.
+  const field = screen.getByLabelText("GitHub token");
+  await user.type(field, "a{Enter}b");
+  expect(field).toHaveValue("a\nb");
+  expect(posts("/answer")).toHaveLength(0);
+});
+
+test("on a fine pointer, Enter in any text field sends", async () => {
+  const r = request([text("branch", "Branch"), text("region", "Region")]);
+  const user = setup(r, {
+    routes: {
+      "POST /api/form-requests/fr1/answer": () =>
+        resolved(r, {
+          state: "answered",
+          answers: { branch: { value: "main" }, region: { value: "eu" } },
+          resolvedAt: today(11, 53),
+        }),
+    },
+  });
+  const branch = await screen.findByRole("textbox", { name: "Branch" });
+  expect(branch).toHaveAttribute("enterkeyhint", "send");
+  expect(screen.getByRole("textbox", { name: "Region" })).toHaveAttribute("enterkeyhint", "send");
+  await user.type(screen.getByRole("textbox", { name: "Region" }), "eu");
+  await user.type(branch, "main{Enter}");
+  await waitFor(() => expect(posts("/answer")).toHaveLength(1));
+});
+
+test.each([
+  ["coarse", true],
+  ["fine", false],
+])("on a %s pointer, an Enter that confirms an IME composition does nothing", async (_, coarse) => {
+  fakeMatchMedia.install(false, { coarse });
+  setup(request([text("branch", "Branch"), text("region", "Region")]));
+  const branch = await screen.findByRole("textbox", { name: "Branch" });
+  branch.focus();
+  fireEvent.change(branch, { target: { value: "東京" } });
+  fireEvent.keyDown(branch, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(branch, { key: "Enter", keyCode: 229 });
+  expect(branch).toHaveFocus();
+  expect(screen.queryByText("Required.")).toBeNull();
+  expect(posts("/answer")).toHaveLength(0);
+  // The same Enter once composing ends acts.
+  fireEvent.keyDown(branch, { key: "Enter" });
+  if (coarse) expect(screen.getByRole("textbox", { name: "Region" })).toHaveFocus();
+  else expect(await screen.findByText("Required.")).toBeInTheDocument();
+});
+
 test("when the secrets list fails to load, the masked field shows with 'Couldn't load your secrets. Enter a new value instead.' and Retry brings the choice back", async () => {
   let fail = true;
   const user = setup(request([GH]), {

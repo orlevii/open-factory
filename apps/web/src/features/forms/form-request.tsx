@@ -339,10 +339,24 @@ function OpenCard({
     return () => vv.removeEventListener("resize", lift);
   }, []);
 
+  // Call 8: on touch, Enter in a text field moves to the next field (the keyboard's Next) and the last text field
+  // sends; on fine pointers Enter sends from any text field. An Enter confirming an IME composition does nothing.
+  const coarse = isCoarsePointer();
+  let lastText = -1;
+  fields.forEach((f, i) => {
+    if (f.type === "text") lastText = i;
+  });
+  const textEnter = (e: KeyboardEvent<HTMLInputElement>, i: number) => {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.metaKey || e.ctrlKey) return; // the card's ⌘/Ctrl+Enter
+    e.preventDefault();
+    if (coarse && i < lastText) fieldControl(formRef.current, uid, i + 1)?.focus();
+    else formRef.current?.requestSubmit();
+  };
+
   const expires = new Date(
     new Date(request.createdAt).getTime() + FORM_TTL_HOURS * 3_600_000,
   ).toISOString();
-  const lastIndex = fields.length - 1;
 
   return (
     <form
@@ -370,7 +384,6 @@ function OpenCard({
           const id = `${uid}-f${i}`;
           const v = s.values[f.name];
           if (!v) return null;
-          const enterKeyHint = i === lastIndex ? "send" : "next";
           if (f.type === "secret" && v.type === "secret")
             return (
               <SecretFieldView
@@ -414,7 +427,8 @@ function OpenCard({
                   aria-invalid={a.invalid || undefined}
                   value={v.value}
                   maxLength={ANSWER_VALUE_MAX}
-                  enterKeyHint={enterKeyHint}
+                  enterKeyHint={coarse && i < lastText ? "next" : "send"}
+                  onKeyDown={(e) => textEnter(e, i)}
                   onChange={(e) => dispatch({ type: "text", name: f.name, value: e.target.value })}
                   onBlur={() => dispatch({ type: "blur", field: f })}
                   className={cn(CONTROL, SCROLL_MARGIN)}
@@ -493,19 +507,15 @@ function OpenCard({
   );
 }
 
-/** The first field's own control: a text input, a choice's radio or Select, a secret's masked field or picker. */
-function firstControl(form: HTMLFormElement | null, uid: string): HTMLElement | null {
+/** Field `i`'s own control: a text input, a choice's Select or first radio, a secret's masked field or picker. */
+function fieldControl(form: HTMLFormElement | null, uid: string, i: number): HTMLElement | null {
   const byId = (id: string) => {
     const el = document.getElementById(id);
     return el && form?.contains(el) ? el : null;
   };
-  return (
-    byId(`field-${uid}-f0`) ??
-    byId(`${uid}-f0`) ??
-    form?.querySelector<HTMLElement>("[data-field] [role=radio]") ??
-    null
-  );
+  return byId(`field-${uid}-f${i}`) ?? byId(`${uid}-f${i}`) ?? byId(`field-${uid}-f${i}-o0`);
 }
+const firstControl = (form: HTMLFormElement | null, uid: string) => fieldControl(form, uid, 0);
 
 /**
  * The receiver a 409 `agent_archived` is about (the server's line names no ref, and isn't shown): of the secret

@@ -340,6 +340,8 @@ test("Add credential opened for a result with no sheet open serves itself: submi
             usedBy: [],
             archivedUsedBy: [],
             profilesUsing: 0,
+            createdBy: null,
+            createdAt: "2026-11-01T00:00:00.000Z",
             rateLimit: null,
           },
         },

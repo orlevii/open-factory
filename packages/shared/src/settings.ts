@@ -24,6 +24,10 @@ export const credentialSummarySchema = z.object({
   rateLimit: rateLimitStateSchema.nullable(),
   pausedUntil: z.string().optional(),
   pauseExact: z.boolean().optional(),
+  /** The id of the human who added it; null for one added before this was recorded, or whose adder was deleted. */
+  createdBy: z.string().nullable(),
+  /** ISO time it was added: onboarding preselects the viewer's newest. */
+  createdAt: z.string(),
 });
 export type CredentialSummary = z.infer<typeof credentialSummarySchema>;
 export const credentialsListSchema = z.object({ credentials: z.array(credentialSummarySchema) });

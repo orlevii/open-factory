@@ -101,6 +101,8 @@ export class CredentialService {
       usedBy: handles(u.active),
       archivedUsedBy: handles(u.archived),
       profilesUsing: u.profiles.length,
+      createdBy: row.createdBy,
+      createdAt: row.createdAt.toISOString(),
       ...toRateLimitState(row, this.d.now()),
     };
   }

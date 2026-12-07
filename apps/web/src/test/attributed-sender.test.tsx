@@ -1,5 +1,5 @@
 import type { InboxItem } from "@open-factory/shared";
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -7,6 +7,7 @@ import { Mention } from "@/components/mention/mention";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { InboxRow } from "@/features/inbox/inbox-row";
 import { SpeakerLine } from "@/features/session/speaker-line";
+import { AssigneeMenu } from "@/features/tasks/assignee-menu";
 import { json, mockApi } from "@/test/mock-api";
 import { renderInRouter } from "@/test/render-in-router";
 
@@ -19,6 +20,7 @@ beforeEach(() => {
   mockApi({
     // Never in the list; only a by-ref lookup names it, redacted.
     "GET /api/principals": () => json({ principals: [] }),
+    "GET /api/agents?": () => json({ agents: [], more: false, running: { count: 0 } }),
     "GET /api/principals?": () =>
       json({ principals: [{ ref: CHIEF, kind: "agent", private: { ownerLabel: LABEL } }] }),
   });
@@ -50,6 +52,12 @@ test.each<{ where: string; ui: ReactNode; container?: (label: HTMLElement) => El
     // The row itself is one link (to the task); the sender inside it is not a control of its own.
     container: (label) => label.closest("[data-inbox-id]"),
   },
+  {
+    where: "the assignee picker",
+    ui: <AssigneeMenu value={{ ref: CHIEF, private: { ownerLabel: LABEL } }} onCommit={() => {}} />,
+    // The trigger is the one control; the sender inside it is not a stop of its own.
+    container: (label) => label.closest('[role="combobox"]'),
+  },
 ])(
   "a private principal renders 'Or's Chief of Staff' with no link and no focus stop, in $where",
   async ({ ui, container }) => {
@@ -71,6 +79,6 @@ test.each<{ where: string; ui: ReactNode; container?: (label: HTMLElement) => El
     for (const el of stops) expect(el === container?.(label) || !el.contains(label)).toBe(true);
     // Never a handle or the generic unknown.
     expect(root).not.toHaveTextContent("@unknown");
-    await waitFor(() => expect(root).toHaveTextContent(LABEL));
+    expect(root).not.toHaveTextContent("@…");
   },
 );

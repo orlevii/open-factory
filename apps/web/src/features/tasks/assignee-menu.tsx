@@ -1,4 +1,5 @@
 import type { TaskAgent } from "@open-factory/shared";
+import { AttributedSender } from "@/components/attributed-sender";
 import type { ComboOption } from "@/components/ui/combobox";
 import { AgentCombobox } from "@/features/agents/agent-combobox";
 
@@ -34,6 +35,19 @@ export function AssigneeMenu({
         ? value.private.ownerLabel
         : `@${value.handle}`
       : "Unassigned";
+  // A Chief of Staff the viewer can't see: its owner label, never the unlisted stub (spec §8).
+  const hidden = value && "private" in value ? value : null;
+  const renderValue = ended
+    ? chooseAgent
+    : hidden
+      ? () => (
+          <AttributedSender
+            principalRef={hidden.ref}
+            ownerLabel={hidden.private.ownerLabel}
+            size="row"
+          />
+        )
+      : undefined;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
       {value && ended && (
@@ -49,7 +63,7 @@ export function AssigneeMenu({
         pending={pending}
         triggerClassName="w-full min-w-0"
         value={ended ? ENDED : current}
-        renderValue={ended ? chooseAgent : undefined}
+        renderValue={renderValue}
         onValueChange={(next) => {
           // An ended assignee has no live current value, so Unassigned (null) is a real change.
           if (!ended && next === current) return;

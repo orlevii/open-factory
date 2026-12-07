@@ -1,4 +1,4 @@
-import { type CredentialSummary, HARNESSES } from "@open-factory/shared";
+import { type CredentialSummary, HARNESSES, type HarnessId } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Check } from "lucide-react";
@@ -24,6 +24,9 @@ export const STEP_ONE_HELP =
   "Your Chief of Staff and the agents you build run on this account. Everyone in this factory can use it.";
 /** Design §3.2: "Add my own" still adds a factory-wide credential. */
 const SHARED_NOTE = "Shared with everyone in this factory";
+
+/** The account a harness's credential is, by the name the person signed in with (design §3.1, §3.2). */
+const ACCOUNT_OF: Record<HarnessId, string> = { claude: "Claude", codex: "ChatGPT" };
 
 /** A credential step 2 can run with (as step 2 reads it): one that wasn't rejected. */
 const usable = (c: CredentialSummary) => !c.rejected;
@@ -132,7 +135,7 @@ export function StepConnectBody({
   const mixed = harnesses.size > 1;
   const factoryLabel = mixed
     ? "Use a factory account"
-    : `Use the factory's ${HARNESSES[usableOnes[0]?.harness ?? "claude"].label} account`;
+    : `Use the factory's ${ACCOUNT_OF[usableOnes[0]?.harness ?? "claude"]} account`;
   return (
     <div className="grid gap-6">
       <div className="grid gap-3">

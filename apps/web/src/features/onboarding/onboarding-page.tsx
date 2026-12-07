@@ -1,6 +1,7 @@
 import type { CredentialSummary } from "@open-factory/shared";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { onboardingQueryOptions } from "@/features/onboarding/api";
 import { OnboardingFrame, type StepState } from "@/features/onboarding/onboarding-frame";
 import { STEP_ONE_HELP, StepConnectBody } from "@/features/onboarding/step-connect";
@@ -45,9 +46,17 @@ export function OnboardingPage({ search }: { search: OnboardingSearch }) {
   return search.step === 2 ? <StepMeet search={search} /> : <StepConnect search={search} />;
 }
 
+/** Step 1's headings (design §3.1, §3.2): a first account to connect, or a choice among the factory's. */
+const CONNECT_HEADING = "Connect your AI account";
+const CHOOSE_HEADING = "Which AI account should it use?";
+
 /** Step 1: Connect your AI account (spec §7.4). */
 function StepConnect({ search }: { search: OnboardingSearch }) {
   const credentials = useQuery(credentialsQueryOptions);
+  // Decided by the first list this step sees, so connecting the first account doesn't retitle the page under the
+  // person (the body keeps its methods too).
+  const [choosing, setChoosing] = useState<boolean>();
+  if (choosing === undefined && credentials.data) setChoosing(credentials.data.some(usable));
   // The live attempts decide whether the step opens on its rows or on Waiting, so it never draws Idle first (§7.3).
   // A failed GET reads as no attempt, as in Settings.
   const claude = useQuery(signInQueryOptions);
@@ -57,7 +66,7 @@ function StepConnect({ search }: { search: OnboardingSearch }) {
   return (
     <OnboardingFrame
       step={1}
-      heading="Connect your AI account"
+      heading={choosing ? CHOOSE_HEADING : CONNECT_HEADING}
       help={STEP_ONE_HELP}
       state={stepState([credentials], [claude, codex])}
       onRetry={() => retry([credentials])}

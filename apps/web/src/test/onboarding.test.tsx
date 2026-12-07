@@ -56,12 +56,15 @@ beforeEach(() => {
 });
 
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
+/** Step 1's heading (design §3.1, §3.2): a first account to connect, or a choice among the factory's. */
+const CONNECT = "Connect your AI account";
+const WHICH = "Which AI account should it use?";
 
 test("a pending user opening /tasks lands on /onboarding?next=/tasks", async () => {
   const { router } = renderApp("/tasks", pending);
   await waitFor(() => expect(router.state.location.pathname).toBe("/onboarding"));
   expect(router.state.location.search).toEqual({ next: "/tasks" });
-  expect(await heading("Connect your AI account")).toBeInTheDocument();
+  expect(await heading(WHICH)).toBeInTheDocument();
   expect(screen.getByText("Step 1 of 2")).toBeInTheDocument();
   // The shell never mounted behind the gate.
   expect(connectWs).not.toHaveBeenCalled();
@@ -161,7 +164,7 @@ test("extra object and array search keys don't make the cleanup redirect again a
   router.subscribe("onResolved", () => {
     navigations += 1;
   });
-  expect(await heading("Connect your AI account")).toBeInTheDocument();
+  expect(await heading(WHICH)).toBeInTheDocument();
   await new Promise((r) => setTimeout(r, 300));
   expect(navigations).toBeLessThanOrEqual(2);
   expect(router.state.location.search).toMatchObject({ next: "/tasks", tags: [1, 2] });
@@ -170,12 +173,12 @@ test("extra object and array search keys don't make the cleanup redirect again a
 test("next=https://evil.example falls back to /inbox", async () => {
   // The pending user's step keeps no hostile `next` either: a later finish can't follow it.
   const { router } = renderApp("/onboarding?next=https://evil.example", pending);
-  expect(await heading("Connect your AI account")).toBeInTheDocument();
+  expect(await heading(WHICH)).toBeInTheDocument();
   expect(router.state.location.search).toEqual({});
 });
 
 test.each([
-  ["/onboarding", "Connect your AI account", "Step 1 of 2"],
+  ["/onboarding", WHICH, "Step 1 of 2"],
   ["/onboarding?step=2&credential=work", "Meet your Chief of Staff", "Step 2 of 2"],
 ])("focus is on the heading on arrival (%s)", async (path, name, step) => {
   renderApp(path, pending);
@@ -189,7 +192,7 @@ test("moving from step 2 back to step 1 moves focus to the new heading", async (
   const { router } = renderApp("/onboarding?step=2&credential=work", pending);
   await waitFor(async () => expect(await heading("Meet your Chief of Staff")).toHaveFocus());
   await userEvent.setup().click(screen.getByRole("link", { name: "Back" }));
-  const h = await heading("Connect your AI account");
+  const h = await heading(WHICH);
   await waitFor(() => expect(h).toHaveFocus());
   expect(router.state.location.search).toEqual({ credential: "work" });
 });
@@ -200,7 +203,7 @@ test("Back from step 2 keeps the credential step 2 used when none was named", as
   );
   const { router } = renderApp("/onboarding?step=2&next=%2Ftasks", pending);
   await userEvent.setup().click(await screen.findByRole("link", { name: "Back" }));
-  expect(await heading("Connect your AI account")).toBeInTheDocument();
+  expect(await heading(WHICH)).toBeInTheDocument();
   expect(router.state.location.search).toEqual({ credential: "work", next: "/tasks" });
 });
 
@@ -251,21 +254,23 @@ test.each([
 );
 
 test.each([
-  ["no credential exists", [], "/onboarding?step=2"],
+  ["no credential exists", [], "/onboarding?step=2", CONNECT],
   [
     "the named credential doesn't exist",
     [credential("work")],
     "/onboarding?step=2&credential=gone",
+    WHICH,
   ],
   [
     "the only credential was rejected",
     [{ ...credential("work"), rejected: true }],
     "/onboarding?step=2",
+    CONNECT,
   ],
-])("step 2 when %s goes to step 1, keeping next", async (_, credentials, path) => {
+])("step 2 when %s goes to step 1, keeping next", async (_, credentials, path, title) => {
   api.on("GET /api/credentials", () => json({ credentials }));
   const { router } = renderApp(`${path}&next=${encodeURIComponent("/tasks")}`, pending);
-  expect(await heading("Connect your AI account")).toBeInTheDocument();
+  expect(await heading(title)).toBeInTheDocument();
   expect(router.state.location.search).toEqual({ next: "/tasks" });
   expect(api.calls.some((c) => c.url.startsWith("/api/onboarding"))).toBe(false);
 });
@@ -284,7 +289,7 @@ test("step 2 without a credential previews the first usable one", async () => {
 test("Sign out ends the session and goes to /sign-in", async () => {
   api.on("GET /api/auth/sign-up-state", () => json({ bootstrap: false, invite: "missing" }));
   const { router } = renderApp("/onboarding", pending);
-  await heading("Connect your AI account");
+  await heading(WHICH);
   api.on("GET /api/me", () => json({ error: { code: "unauthorized", message: "no" } }, 401));
   await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
@@ -381,6 +386,8 @@ test("Connected shows 'Connected as …' and Continue takes focus, with no auto-
   await waitFor(() => expect(cont).toHaveFocus());
   await new Promise((r) => setTimeout(r, 200));
   expect(router.state.location.search).toEqual({ next: "/tasks" });
+  // The first account is connected, not chosen among others: the heading doesn't change under the person.
+  expect(screen.getByRole("heading", { level: 1, name: CONNECT })).toBeInTheDocument();
   await user.click(cont);
   await waitFor(() =>
     expect(router.state.location.search).toEqual({
@@ -530,7 +537,7 @@ test("with the API-key form open, Connect is the only primary", async () => {
 test("with one factory credential, its radio is preselected and Continue goes to step 2 with it", async () => {
   const { router } = renderApp("/onboarding?next=%2Ftasks", pending);
   const factory = await screen.findByRole("radio", {
-    name: "Use the factory's Claude Code account",
+    name: "Use the factory's Claude account",
   });
   expect(factory).toBeChecked();
   expect(screen.getByRole("radio", { name: "Add my own" })).not.toBeChecked();
@@ -540,6 +547,36 @@ test("with one factory credential, its radio is preselected and Continue goes to
   await waitFor(() =>
     expect(router.state.location.search).toEqual({ step: 2, credential: "work", next: "/tasks" }),
   );
+});
+
+test.each([
+  ["Claude", [credential("work")], "Use the factory's Claude account"],
+  [
+    "ChatGPT",
+    [{ ...credential("work"), harness: "codex" as const, kind: "api_key" as const }],
+    "Use the factory's ChatGPT account",
+  ],
+  [
+    "mixed",
+    [credential("a"), { ...credential("b"), harness: "codex" as const, kind: "api_key" as const }],
+    "Use a factory account",
+  ],
+])(
+  "with %s factory credentials, step 1 asks which account, the factory option checked",
+  async (_, credentials, option) => {
+    api.on("GET /api/credentials", () => json({ credentials }));
+    renderApp("/onboarding", pending);
+    expect(await heading(WHICH)).toBeInTheDocument();
+    expect(await screen.findByRole("radio", { name: option })).toBeChecked();
+  },
+);
+
+test("with no credential, step 1 is headed Connect your AI account and shows the rows", async () => {
+  api.on("GET /api/credentials", () => json({ credentials: [] }));
+  renderApp("/onboarding", pending);
+  expect(await heading(CONNECT)).toBeInTheDocument();
+  expect(await methodRow(CLAUDE)).toBeInTheDocument();
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
 });
 
 test("Add my own reveals the methods and drops Continue until something is connected", async () => {

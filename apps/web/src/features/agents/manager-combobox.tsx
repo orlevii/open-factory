@@ -16,10 +16,11 @@ const AGENTS = "Agents";
 
 type Person = { ref: string; handle: string; name: string; you: boolean };
 
-/** Persistent, live agents, in the reporting tree's order (the server's). */
+/** Persistent, live agents, in the reporting tree's order (the server's). A Chief of Staff manages no agents (the server
+ *  refuses it), so the owner's own is never offered. */
 const managersInTree = (data: AgentSummary[]) =>
   data
-    .filter((a) => a.kind === "persistent" && !a.archivedAt && !a.terminatedAt)
+    .filter((a) => a.kind === "persistent" && !a.archivedAt && !a.terminatedAt && !a.chiefOfStaff)
     .map((a) => ({ ref: a.ref, handle: a.handle, displayName: a.displayName }));
 const liveRefs = (data: AgentSummary[]) =>
   new Set(data.filter((a) => !a.archivedAt && !a.terminatedAt).map((a) => a.ref));

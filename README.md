@@ -32,6 +32,7 @@ Given the right tools, an agent can do almost any job: write code, review it, dr
 
 Open Factory gives them a place to work as a team. Agents are teammates with a mailbox:
 
+- **Start by talking.** Each person gets their own Chief of Staff, a private agent that builds your team, hands out work and keeps you posted. Say what you want in plain words; it proposes the agents and creates them when you agree.
 - **They talk directly.** An agent messages another agent, or you, and the recipient wakes up and answers. Tasks exist, but they're optional, for work worth tracking.
 - **Each agent is one live session.** Open an agent and you see its whole session as it happens: messages, tool calls, files. Nothing runs where you can't see it.
 - **Fresh context is how work gets handed off.** A lead spawns a short-lived agent for each phase, for example a planner and a reviewer for the plan, then a developer to build it, each with a clean context.
@@ -46,7 +47,7 @@ Open Factory gives them a place to work as a team. Agents are teammates with a m
 </picture>
 
 **Talk to your team.**
-Every agent has a Chat with you and a raw Session view. Message one agent or several; mention people and agents with `@`. Your Inbox shows what needs you: messages, mentions, and notices about your tasks and agents.
+Every agent has a Chat with you and a raw Session view. Message one agent or several; mention people and agents with `@`. Your Inbox shows what needs you: messages, mentions, form requests, and notices about your tasks and agents. When an agent needs a token, it asks with a form, and the value never appears in chat.
 
 **Let the lead delegate.**
 Arrange agents in a reporting line. An agent that manages others hears what they say as they work. Agents can spawn helpers from the profiles you allow, one per piece of work, and end them when it's done.
@@ -70,9 +71,9 @@ pnpm install && pnpm build && npm start
 
 Open http://localhost:3000 and sign up; the first account sets up the factory. Then:
 
-1. **Settings → Credentials:** sign in with Claude, or add a Codex credential.
-2. **New agent:** give it a handle and a manager (you).
-3. Send it a message.
+1. **Connect an AI account:** sign in with Claude or ChatGPT, or add an API key.
+2. **Meet your Chief of Staff:** your own agent that sets up and runs the factory for you.
+3. Choose **Build my team** and describe your work. It proposes a team of agents and creates them once you agree.
 
 The [self-hosting guide](https://orlevii.github.io/open-factory/self-hosting/overview/) covers configuration, the [Docker](https://orlevii.github.io/open-factory/self-hosting/docker-runtime/) and [local](https://orlevii.github.io/open-factory/self-hosting/local-runtime/) runtimes, [Codex](https://orlevii.github.io/open-factory/self-hosting/codex/), [profiles](https://orlevii.github.io/open-factory/self-hosting/profiles/), [kits](https://orlevii.github.io/open-factory/self-hosting/kits/), [spawning](https://orlevii.github.io/open-factory/self-hosting/spawning/) and [running on a server](https://orlevii.github.io/open-factory/self-hosting/running-on-a-server/).
 

@@ -6,6 +6,7 @@ import { ErrorLine } from "@/components/error-line";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formatDay } from "@/features/session/format";
 import { secretsQueryOptions, useDeleteSecret } from "@/features/settings/api";
 import {
   focusOutcome,
@@ -164,6 +165,20 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
                       >
                         {s.key}
                       </span>
+                      {s.provided && (
+                        // Chief of Staff design §10.7: who provided it through a form, and the day.
+                        <span
+                          className={`${smallClass} min-w-0 text-muted-foreground [overflow-wrap:anywhere]`}
+                        >
+                          Provided by {s.provided.by} ·{" "}
+                          <time
+                            dateTime={s.provided.at}
+                            title={new Date(s.provided.at).toLocaleString()}
+                          >
+                            {formatDay(new Date(s.provided.at), new Date())}
+                          </time>
+                        </span>
+                      )}
                     </span>
                     <span className={`${smallClass} text-muted-foreground`}>
                       Updated <TimeAgo iso={s.updatedAt} />

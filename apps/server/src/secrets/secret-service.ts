@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import type { Actor, AgentYaml, SecretSummary } from "@open-factory/shared";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { ConfigAgent, ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
 import type { Exec } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
@@ -112,12 +112,30 @@ export class SecretService {
     row: typeof schema.secrets.$inferSelect,
     viewer: Viewer,
   ): Promise<SecretSummary> {
+    const [usedBy, names] = await Promise.all([
+      this.usedBy(row.key, viewer),
+      this.providerNames([row]),
+    ]);
     return {
       key: row.key,
       displayName: row.displayName,
       updatedAt: row.updatedAt.toISOString(),
-      usedBy: await this.usedBy(row.key, viewer),
+      usedBy,
+      ...providedOf(row, names),
     };
+  }
+
+  /** Spec §9.8: the names of the humans who provided these rows' values through a form, by user id. */
+  private async providerNames(
+    rows: (typeof schema.secrets.$inferSelect)[],
+  ): Promise<Map<string, string>> {
+    const ids = [...new Set(rows.flatMap((r) => (r.providedBy ? [r.providedBy] : [])))];
+    if (!ids.length) return new Map();
+    const users = await this.d.db
+      .select({ id: schema.users.id, name: schema.users.name })
+      .from(schema.users)
+      .where(inArray(schema.users.id, ids));
+    return new Map(users.map((u) => [u.id, u.name]));
   }
 
   private async find(key: string) {
@@ -133,6 +151,7 @@ export class SecretService {
       this.d.readModel.agents(viewer),
       this.d.profiles.secretUsers(kits),
     ]);
+    const names = await this.providerNames(rows);
     rows.sort((a, b) => a.displayName.localeCompare(b.displayName) || a.key.localeCompare(b.key));
     const carriers = [...kits].map(([key, names]) => [key, carriesAny(names)] as const);
     const byKey = new Map<string, ConfigUser[]>();
@@ -153,6 +172,7 @@ export class SecretService {
           .map((u) => ({ handle: u.handle, archived: u.archived }))
           .sort((x, y) => x.handle.localeCompare(y.handle)),
       },
+      ...providedOf(r, names),
     }));
   }
 
@@ -287,6 +307,17 @@ export class SecretService {
     // A revoked (maybe leaked) value must leave live processes.
     await this.restartAll(this.live(users));
   }
+}
+
+/** Spec §9.8: `provided` when a form provided the value and its human still exists; nothing otherwise. */
+function providedOf(
+  row: typeof schema.secrets.$inferSelect,
+  names: Map<string, string>,
+): Pick<SecretSummary, "provided"> {
+  const by = row.providedBy ? names.get(row.providedBy) : undefined;
+  return by !== undefined && row.providedAt
+    ? { provided: { by, at: row.providedAt.toISOString() } }
+    : {};
 }
 
 const notFound = () => new ApiError(404, "secret_not_found", "No such secret.");

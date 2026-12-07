@@ -26,6 +26,13 @@ test("an unrelated agent may not", () => {
   expect(canChange(agent("qa"), task("dev", "kid"), managersOf)).toBe(false);
   expect(canChange(agent("kid"), task("dev", null), managersOf)).toBe(false);
 });
+// A Chief of Staff acts for its enabled owner (`actsFor`), so it changes any task; a disabled owner's has no `actsFor`.
+test.each([
+  ["regular agent refused", agent("qa"), false],
+  ["Chief of Staff allowed", { ...agent("qa"), actsFor: "owner-id" }, true],
+])("a task the agent neither created nor was assigned: %s", (_n, actor, allowed) => {
+  expect(canChange(actor, task("dev", "kid"), managersOf)).toBe(allowed);
+});
 test("the refusal names who can", () => {
   expect(forbiddenSentence("T-42", "@lead", "@dev")).toBe(
     "Only T-42's creator (@lead), its assignee (@dev) or their managers can change it; comment on it instead.",

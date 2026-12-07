@@ -784,19 +784,6 @@ test("the name and manager rows link to Configure at Identity", async () => {
   expect(getSheetState().parent).toBeUndefined();
 });
 
-test("Runtime: 'Manages the org: Yes' shows only for an agent that manages the org", async () => {
-  setup({ agent: agentSummary({ handle: "lead", manageOrg: true }) });
-  const runtime = within(await section("Runtime"));
-  expect(runtime.getByText("Manages the org")).toBeInTheDocument();
-  expect(runtime.getByText("Yes")).toBeInTheDocument();
-});
-
-test("Runtime: no Manages the org row when the flag is off", async () => {
-  setup({ agent: agentSummary({ handle: "lead", manageOrg: false }) });
-  await section("Runtime");
-  expect(screen.queryByText("Manages the org")).not.toBeInTheDocument();
-});
-
 test("Now: a pending restart carries Restart now", async () => {
   setup({ agent: agentSummary({ restartPending: true }) });
   expect(

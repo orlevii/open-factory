@@ -535,8 +535,20 @@ async function toEnvelopes(
   mentionLookup: (
     texts: readonly string[],
   ) => Promise<(ref: string) => MentionPrincipal | undefined>,
+  /** A Chief of Staff's first batch: its greeting to the owner, as a leading `system` envelope from the factory. */
+  welcome?: { id: string; ownerName: string; body: string },
 ): Promise<FactoryMessage[]> {
   const rows = batch.map(toBatchRow);
+  if (welcome)
+    rows.push({
+      id: welcome.id,
+      kind: "system",
+      from: "@factory",
+      fromKind: "factory",
+      urgent: false,
+      body: `You already greeted ${welcome.ownerName} with this message:\n\n${welcome.body}`,
+      createdAt: new Date(0), // before everything: notices sort by time
+    });
   const texts = rows.flatMap((r) => [
     r.from,
     r.body,
@@ -751,6 +763,8 @@ export class AgentRuntime {
   private stopsInProgress = 0; // stop() calls not yet returned: no process may be spawned meanwhile
   private afterExit: AfterExit | undefined; // the intent of the stop in progress, consumed by the `exited` job
   private noStart = false; // the closing latch (spec §5.6): never launch again
+  /** A Chief of Staff whose owner is disabled: it acts for them, so nothing starts (its queue is kept). */
+  private ownerDisabled = false;
   // The runtime of the last launched process (or of a container a start left that couldn't be stopped): its exit and
   // cleanup follow it, even if the row changed since.
   private procRuntime: "local" | "docker" | undefined;
@@ -841,6 +855,7 @@ export class AgentRuntime {
       return;
     }
     this.openHandoff = await this.d.handoffs?.open(this.agent.id);
+    this.ownerDisabled = await this.d.store.chiefOwnerDisabled(this.agent.id);
     const pending = (await this.d.store.pendingQueue(this.agent.id)).map(entryOf);
     for (const e of pending) this.seen.add(e.row.id);
     // I9 §4.8, boot: pending member updates wait out their debounce again (the timer re-arms from the oldest, firing at
@@ -2806,6 +2821,14 @@ export class AgentRuntime {
     this.armDebounceTimer();
   }
 
+  /**
+   * A Chief of Staff's owner was disabled or enabled. Synchronous, so no wake is granted after it. Disabling does not
+   * stop a process (`stop()` does); enabling wakes nothing: the queue is delivered on the next wake.
+   */
+  setOwnerDisabled(disabled: boolean): void {
+    this.ownerDisabled = disabled;
+  }
+
   /** The closing latch (spec §5.6). Synchronous: a start already inside prepareStart re-checks it before the launch. */
   setNoStart(): void {
     this.noStart = true;
@@ -2885,7 +2908,7 @@ export class AgentRuntime {
    * only for Start a new session; any other errored agent only for crash recovery, Restart, reset or a human's message.
    */
   acceptsWake(reason: WakeReason): boolean {
-    if (this.terminated || this.archived || this.noStart) return false;
+    if (this.terminated || this.archived || this.noStart || this.ownerDisabled) return false;
     if (this.attempting) return reason === this.attemptReason;
     if (!this.errored) return true;
     if (this.errorKind === "stop_failed") return reason === "restart";
@@ -4217,6 +4240,7 @@ export class AgentRuntime {
         this.rawAbandoned = false;
         this.clearOwedBound(); // the bound only runs while no turn is open
         this.openTurnId = await this.d.store.openTurn(this.agent.id, this.procCredentialId ?? null);
+        this.welcomeGiven = true;
         this.lastUsage = undefined;
         this.absorbed = [];
         this.turnRequests = [
@@ -5585,6 +5609,23 @@ export class AgentRuntime {
     }
   }
 
+  /** A turn exists for this Chief of Staff, so its context has the greeting for good (set when a turn is seen). */
+  private welcomeGiven = false;
+  /** The process the greeting was written to: until a turn exists, a new process gets it again (a crash loses it). */
+  private welcomedProc: unknown;
+
+  /** The greeting to prepend to the batch about to be written: a Chief of Staff's first, before any turn. */
+  private async welcomeFor(): Promise<{ id: string; ownerName: string; body: string } | undefined> {
+    if (!this.agent.chiefOfStaff || this.welcomeGiven || this.welcomedProc === this.proc)
+      return undefined;
+    const w = await this.d.store.welcomeNotGivenYet(this.agent);
+    if (w === "given") {
+      this.welcomeGiven = true; // turns exist: stop asking
+      return undefined;
+    }
+    return w && { id: `welcome-${this.agent.id}`, ...w };
+  }
+
   /** False when the write was rejected (the batch is back at the head of the queue). */
   private async writeBatch(batch: MessageEntry[]): Promise<boolean> {
     const proc = this.proc;
@@ -5603,8 +5644,12 @@ export class AgentRuntime {
     if (!batch.length) return true;
     const ids = batch.map((m) => m.row.id);
     let envelopes: FactoryMessage[];
+    let welcomeId: string | undefined;
     try {
-      envelopes = await toEnvelopes(batch, (t) => this.d.store.mentionLookup(t)); // inside the try: a throw here must not lose the batch
+      const welcome = await this.welcomeFor();
+      // inside the try: a throw here must not lose the batch
+      envelopes = await toEnvelopes(batch, (t) => this.d.store.mentionLookup(t), welcome);
+      welcomeId = welcome?.id;
       await proc.send(envelopes);
     } catch (err) {
       this.queue.unshift(...batch);
@@ -5648,6 +5693,7 @@ export class AgentRuntime {
       agent: this.agentRef,
       event: dto,
     });
+    if (welcomeId) this.welcomedProc = proc;
     this.lastActivityAt = Date.now();
     // Its own statement, after the batch's transaction committed: never inside it (S7 §10.2, the lock order of §5.7).
     this.persistActivity();

@@ -106,14 +106,22 @@ beforeAll(async () => {
   writeProfile("lead");
   await t.app.profiles.scan();
   await t.app.agents.create(body("hr-bot"), human);
-  await t.app.configs.configureIdentity(await t.refOf("hr-bot"), { manageOrg: true }, human);
+  // A Chief of Staff whose owner is disabled: it lists the org tools but is a plain agent actor (not its human), so the
+  // refusals an agent gets below apply to it.
+  await seedTestUser(t.db, "gone");
+  await t.sql`update agents set reports_to = (select id from principals where handle = 'gone'), chief_of_staff = true where id = (select id from principals where handle = 'hr-bot')`;
+  await t.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'gone')`;
   await t.app.agents.create(body("plain"), human);
   await t.app.agents.create(body("dev-1"), human);
-  for (const s of ["hr-bot", "plain"]) tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
+  // A Chief of Staff of the enabled owner "or".
+  await t.app.agents.create(body("chief-ok"), human);
+  await t.sql`update agents set chief_of_staff = true where id = (select id from principals where handle = 'chief-ok')`;
+  for (const s of ["hr-bot", "plain", "chief-ok"])
+    tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
 });
 afterAll(() => t.close());
 
-test("only a manage_org caller lists the org tools", async () => {
+test("org tools are listed for a Chief of Staff and for no other agent", async () => {
   const plain = await names("plain");
   for (const n of ORG_TOOLS) expect(plain).not.toContain(n);
   const hr = await names("hr-bot");
@@ -134,11 +142,12 @@ test("the config-writing tools say secrets is an ENV: key map that grants the va
 });
 
 test("a flag turned off after tools/list makes the call an unknown-tool error", async () => {
+  await seedTestUser(t.db, "ana");
   await t.app.agents.create(body("temp"), human);
-  await t.app.configs.configureIdentity(await t.refOf("temp"), { manageOrg: true }, human);
+  await t.sql`update agents set reports_to = (select id from principals where handle = 'ana'), chief_of_staff = true where id = (select id from principals where handle = 'temp')`;
   tok.temp = t.app.agentTokens.mint((await row("temp")).id).token;
   expect(await names("temp")).toContain("get_agent");
-  await t.app.configs.configureIdentity(await t.refOf("temp"), { manageOrg: false }, human);
+  await t.sql`update agents set chief_of_staff = false where id = (select id from principals where handle = 'temp')`;
   const r = await mcpCall(url, tok.temp as string, "tools/call", {
     name: "get_agent",
     arguments: { target: "hr-bot" },
@@ -149,10 +158,12 @@ test("a flag turned off after tools/list makes the call an unknown-tool error", 
 
 test("a handler reached with a revoked caller row refuses with the sentence", async () => {
   const { orgTools } = await import("./org-tools.ts");
-  const revoked = { ...(await row("hr-bot")), manageOrg: false };
+  const revoked = { ...(await row("hr-bot")), chiefOfStaff: false };
   const regs = orgTools({
     loadAgent: async () => revoked,
-    principalRef: async () => undefined,
+    agentActor: async () => {
+      throw new Error("not reached");
+    },
     facing: async () => ({ mention: (h) => `@${h}`, render: (x) => x }),
     agents: t.app.agents,
     config: t.app.configs,
@@ -179,7 +190,7 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
   );
   expect(res).toEqual({
     isError: true,
-    content: [{ type: "text", text: "@hr-bot can't manage the org any more." }],
+    content: [{ type: "text", text: "@hr-bot isn't a Chief of Staff any more." }],
   });
 });
 
@@ -194,8 +205,8 @@ const createArgs = (handle: string, extra: object = {}) => ({
 });
 
 test.each([
-  ["an agent with its @handle", "@hr-bot", "agent"],
-  ["an agent with its bare name", "hr-bot", "agent"],
+  ["an agent with its @handle", "@dev-1", "agent"],
+  ["an agent with its bare name", "dev-1", "agent"],
   ["a person with their @handle", "@or", "user"],
 ])("create_agent reports to %s", async (n, reports_to, kind) => {
   const handle = `c-${n.replace(/\W+/g, "-")}`;
@@ -209,11 +220,19 @@ test.each([
     `${r.json.mention} is created and starts when it gets its first message.`,
   );
   const created = await row(handle);
-  expect(created.reportsTo).toBe(kind === "agent" ? (await row("hr-bot")).id : "u-or");
-  expect(created.manageOrg).toBe(false);
+  expect(created.reportsTo).toBe(kind === "agent" ? (await row("dev-1")).id : "u-or");
+  expect(created.chiefOfStaff).toBe(false);
 });
 
-test("create_agent without reports_to is refused and creates nothing", async () => {
+test("create_agent without reports_to reports to the Chief of Staff's owner", async () => {
+  const r = await call("chief-ok", "create_agent", createArgs("to-owner"));
+  expect(r.err, r.text).toBe(false);
+  const created = await row("to-owner");
+  expect(created.reportsTo).toBe("u-or");
+  expect(created.chiefOfStaff).toBe(false);
+});
+
+test("create_agent without reports_to under a disabled owner is refused and creates nothing", async () => {
   const r = await call("hr-bot", "create_agent", createArgs("no-boss"));
   expect(r.err).toBe(true);
   expect(r.text).toContain("reports_to");
@@ -238,6 +257,18 @@ test("update_agent given a handle can't rename the agent", async () => {
   expect((await row("dev-1")).handle).toBe(before);
   expect(await t.sql`select 1 from principals where handle = 'renamed'`).toHaveLength(0);
 });
+
+test.each(["hr-bot", "chief-ok"])(
+  "update_agent given a handle can't rename a Chief of Staff: %s",
+  async (who) => {
+    const before = (await row("chief-ok")).handle;
+    await call(who, "update_agent", { target: "chief-ok", handle: "renamed-chief" }).catch(
+      () => {},
+    );
+    expect((await row("chief-ok")).handle).toBe(before);
+    expect(await t.sql`select 1 from principals where handle = 'renamed-chief'`).toHaveLength(0);
+  },
+);
 
 test("create_agent and update_agent refuse an unknown handle, a disabled person and a spawned agent as the manager", async () => {
   await seedTestUser(t.db, "off");
@@ -401,7 +432,7 @@ test("write_agent_file with a stale base_hash returns the stale sentence and wri
   expect((await filesOf("dev-1")).files).toEqual(before.files);
 });
 
-test("a manage_org agent's write_agent_file can't remove a deny rule, and nothing is written (done-when 5)", async () => {
+test("a Chief of Staff's write_agent_file can't remove a deny rule, and nothing is written (done-when 5)", async () => {
   const ref = await t.refOf("dev-1");
   const cur = await t.app.configs.getConfig(ref);
   await t.app.configs.save(
@@ -425,23 +456,19 @@ test("a manage_org agent's write_agent_file can't remove a deny rule, and nothin
   expect((await filesOf("dev-1")).files["settings.json"]).toEqual(settings);
 });
 
-test("write_agent_file on itself: a manage_org agent can't set manage_org in agent.yaml or drop its own deny rule", async () => {
+test("write_agent_file on itself: a Chief of Staff can't set chief_of_staff in agent.yaml or touch its built-in settings.json", async () => {
   const ref = await t.refOf("hr-bot");
-  const cur = await t.app.configs.getConfig(ref);
-  await t.app.configs.save(
-    ref,
-    { "settings.json": { content: DENY, baseHash: cur.files["settings.json"].hash } },
-    human,
-  );
+  // A Chief's settings.json is built in (locked for the save path), so seed it on disk.
+  writeFileSync(path.join(t.factoryHome, "agents", ref, "config", "settings.json"), DENY);
   const before = (await filesOf("hr-bot")).files;
   const yaml = before["agent.yaml"];
   const escalate = await call("hr-bot", "write_agent_file", {
     target: "hr-bot",
     file: "agent.yaml",
-    content: `${yaml.content}manage_org: true\n`,
+    content: `${yaml.content}chief_of_staff: true\n`,
     base_hash: yaml.hash,
   });
-  expect(escalate).toMatchObject({ err: true, text: "manage_org: Unknown field." });
+  expect(escalate).toMatchObject({ err: true, text: "chief_of_staff: Unknown field." });
   const drop = await call("hr-bot", "write_agent_file", {
     target: "hr-bot",
     file: "settings.json",
@@ -450,7 +477,7 @@ test("write_agent_file on itself: a manage_org agent can't set manage_org in age
   });
   expect(drop).toMatchObject({
     err: true,
-    text: "settings.permissions.deny.0: Deny rules can only be removed by a human.",
+    text: "A Chief of Staff's settings.json is built in.",
   });
   expect((await filesOf("hr-bot")).files).toEqual(before);
 });
@@ -503,7 +530,6 @@ test("get_agent: identity, the files with hashes, the effective values with sour
     handle: "dev-1",
     display_name: "Developer One",
     kind: "persistent",
-    manage_org: false,
     archived: false,
     files: cfg.files,
     issues: cfg.issues,
@@ -628,10 +654,17 @@ test("list_profiles lists name, display name, description and validity", async (
   });
 });
 
-test("archive_agent and unarchive_agent follow the human rules; self-archive is refused", async () => {
-  expect((await call("hr-bot", "archive_agent", { target: "hr-bot" })).text).toBe(
-    "Ask a human to archive you.",
-  );
+test("archive_agent and unarchive_agent follow the human rules; a Chief of Staff can't be archived, not even by itself", async () => {
+  for (const [who, target] of [
+    ["hr-bot", "hr-bot"],
+    ["hr-bot", "chief-ok"],
+    ["chief-ok", "chief-ok"],
+  ] as const) {
+    expect((await call(who, "archive_agent", { target })).text).toBe(
+      "A Chief of Staff can't be archived.",
+    );
+    expect((await row(target)).archivedAt).toBeNull();
+  }
   expect((await call("hr-bot", "archive_agent", { target: "plain" })).json).toMatchObject({
     handle: "plain",
     archived: true,
@@ -809,13 +842,9 @@ test("create_agent refuses an unknown ref as the manager with the fix-it sentenc
 });
 
 test("create_agent and get_agent warn on a plain handle and stay quiet for a mention", async () => {
-  const [boss] = await t.sql`select ref from principals where handle = 'hr-bot'`;
-  const warning = `Plain mention detected: @hr-bot was resolved to <@${boss?.ref}|hr-bot>. Mention as <@ref|handle>.`;
-  const plain = await call(
-    "hr-bot",
-    "create_agent",
-    createArgs("warned", { reports_to: "hr-bot" }),
-  );
+  const [boss] = await t.sql`select ref from principals where handle = 'dev-1'`;
+  const warning = `Plain mention detected: @dev-1 was resolved to <@${boss?.ref}|dev-1>. Mention as <@ref|handle>.`;
+  const plain = await call("hr-bot", "create_agent", createArgs("warned", { reports_to: "dev-1" }));
   expect(plain.json.warnings).toEqual([warning]);
   const mentioned = await call(
     "hr-bot",
@@ -823,9 +852,7 @@ test("create_agent and get_agent warn on a plain handle and stay quiet for a men
     createArgs("not-warned", { reports_to: `<@${boss?.ref}>` }),
   );
   expect(mentioned.json).not.toHaveProperty("warnings");
-  expect((await call("hr-bot", "get_agent", { target: "hr-bot" })).json.warnings).toEqual([
-    warning,
-  ]);
+  expect((await call("hr-bot", "get_agent", { target: "dev-1" })).json.warnings).toEqual([warning]);
   expect(
     (await call("hr-bot", "get_agent", { target: `<@${boss?.ref}>` })).json,
   ).not.toHaveProperty("warnings");

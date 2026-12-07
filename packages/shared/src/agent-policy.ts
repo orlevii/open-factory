@@ -85,6 +85,8 @@ export const LOCAL_RUNTIME_REFUSAL =
   "Local-runtime agents and profiles can only be changed by a human.";
 
 export type AgentPolicyInput = {
+  /** A human, or an agent acting for one (`actsAsHuman`): it has a human's powers, so no agent rule applies. */
+  actsAsHuman: boolean;
   before: ConfigDoc;
   after: ConfigDoc;
   frozen?: { runtime: string; image: string | null; permission_mode: string };
@@ -140,6 +142,7 @@ const own = (o: unknown, k: string): unknown =>
  * is a refusal. It runs after the human validation, which still refuses what no actor may write.
  */
 export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
+  if (i.actsAsHuman) return [];
   const out: ProfileIssue[] = [];
   // The harness-owned file is the harness's (Codex: codex.toml); a kit has none, so its name is never used.
   const files = {

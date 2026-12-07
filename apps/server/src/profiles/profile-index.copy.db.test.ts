@@ -11,6 +11,7 @@ import { schema } from "@open-factory/db";
 import { LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { localRefusalFor } from "../agents/config-validate.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
 import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { seedTestUser } from "../test/principals.ts";
@@ -21,12 +22,14 @@ import {
   human,
   makeProfileHarness,
   type ProfileHarness,
+  seedAgentActors,
 } from "./testing/profile-harness.ts";
 
 let h: ProfileHarness;
 let idx: ProfileIndex;
 let home: string;
 const hr = agent;
+let actors: Awaited<ReturnType<typeof seedAgentActors>>;
 
 const dirOf = (n: string) => path.join(home, "profiles", n);
 const fileOf = (n: string, f: string) => path.join(dirOf(n), f);
@@ -61,6 +64,7 @@ beforeAll(async () => {
   idx = h.idx;
   home = h.home;
   await seedTestUser(h.db, "or");
+  actors = await seedAgentActors(h.db, home);
 });
 afterAll(() => h.close());
 
@@ -311,7 +315,7 @@ test("fromAgent from an unknown agent is a 404", async () => {
   expect(existsSync(dirOf("saved-ghost"))).toBe(false);
 });
 
-test("rule 7: a manage_org agent can't save a local-runtime agent as a profile; a human can", async () => {
+test("rule 7: an agent can't save a local-runtime agent as a profile; a human can", async () => {
   const a = await sourceAgent("localy", "harness: claude\nruntime: local\n");
   await expect(
     idx.fromAgent({ name: "saved-local-a", description: "D.", agentRef: a.ref }, hr),
@@ -321,7 +325,7 @@ test("rule 7: a manage_org agent can't save a local-runtime agent as a profile; 
   expect(read("saved-local-h", "profile.yaml").toString("utf8")).toMatch(/^runtime: local$/m);
 });
 
-test("a manage_org agent saves a docker agent as a profile", async () => {
+test("an agent saves a docker agent as a profile", async () => {
   const a = await sourceAgent("dockery");
   const { issues } = await idx.fromAgent(
     { name: "saved-by-agent", description: "D.", agentRef: a.ref },
@@ -453,4 +457,68 @@ test("a Codex profile with settings.json and a Claude profile with codex.toml ar
       message: "Claude Code agents don't use codex.toml. Their permissions are in settings.json.",
     }),
   );
+});
+
+// The human-only rules over a local runtime, per actor: a regular agent and a Chief of Staff of a disabled owner are
+// refused; a Chief of Staff of an enabled owner is judged as its human (a Codex save then needs the acknowledgement).
+const kinds = [
+  ["regular agent", "regular", false],
+  ["Chief of Staff of a disabled owner", "cosOfDisabledOwner", false],
+  ["Chief of Staff", "cos", true],
+] as const;
+
+test.each(kinds)("save as profile of a local Codex agent: %s", async (_n, who, allowed) => {
+  const a = await seedConfigAgent(h.db, home, {
+    handle: `codex-local-${who}`,
+    yaml: "harness: codex\nruntime: local\n",
+  });
+  writeFileSync(path.join(agentConfigDir(home, a.ref), "AGENTS.md"), "# codex persona\n");
+  const name = `saved-codex-local-${who.toLowerCase()}`;
+  const save = (acknowledgedRisk?: string) =>
+    idx.fromAgent(
+      {
+        name,
+        description: "D.",
+        agentRef: a.ref,
+        ...(acknowledgedRisk ? { acknowledgedRisk } : {}),
+      },
+      actors[who],
+    );
+  if (!allowed) {
+    await expect(save("codex-local")).rejects.toThrow(
+      new OrgRefusedError(localRefusalFor("codex")),
+    );
+    expect(existsSync(dirOf(name))).toBe(false);
+    return;
+  }
+  await expect(save()).rejects.toMatchObject({
+    status: 400,
+    code: "invalid_config",
+    extra: {
+      issues: [
+        expect.objectContaining({
+          message: "Running Codex locally needs your explicit acknowledgement.",
+        }),
+      ],
+    },
+  });
+  expect(existsSync(dirOf(name))).toBe(false);
+  await save("codex-local");
+  expect(read(name, "profile.yaml").toString("utf8")).toMatch(/^runtime: local$/m);
+});
+
+test.each(kinds)("copy of a local profile: %s", async (_n, who, allowed) => {
+  source(`localsrc-${who.toLowerCase()}`, {
+    "profile.yaml": "description: L.\nharness: claude\nruntime: local\n",
+  });
+  await idx.scan();
+  const name = `c-localsrc-${who.toLowerCase()}`;
+  const copy = idx.copyFrom(b(`localsrc-${who.toLowerCase()}`, name), actors[who]);
+  if (allowed) {
+    await copy;
+    expect(read(name, "profile.yaml").toString("utf8")).toMatch(/^runtime: local$/m);
+  } else {
+    await expect(copy).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));
+    expect(existsSync(dirOf(name))).toBe(false);
+  }
 });

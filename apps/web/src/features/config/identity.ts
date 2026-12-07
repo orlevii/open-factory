@@ -15,7 +15,6 @@ export type IdentityValues = {
   description: string;
   reportsTo: ManagerRef;
   color: number | null;
-  manageOrg: boolean;
 };
 export type IdentityKey = keyof IdentityValues;
 export const IDENTITY_KEYS: readonly IdentityKey[] = [
@@ -24,7 +23,6 @@ export const IDENTITY_KEYS: readonly IdentityKey[] = [
   "description",
   "reportsTo",
   "color",
-  "manageOrg",
 ];
 
 /** The identity slice of the agent's Configure draft. */
@@ -54,7 +52,6 @@ export const identityValues = (v: AgentConfigResponse["identity"]["values"]): Id
   description: v.description,
   reportsTo: v.reportsTo.ref,
   color: v.color,
-  manageOrg: v.manageOrg,
 });
 
 export const changedKeys = (values: IdentityValues, base: IdentityValues): IdentityKey[] =>

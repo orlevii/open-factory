@@ -45,8 +45,8 @@ import { toolErrorOf } from "./org-errors.ts";
 
 export type OrgToolDeps = {
   loadAgent(id: string): Promise<AgentRecord | undefined>;
-  /** The caller's principal ref: the agent actor is named by its mention in stored text. */
-  principalRef(id: string): Promise<string | undefined>;
+  /** The caller as an actor, read fresh (`agentActor`). */
+  agentActor(id: string): Promise<AgentActor>;
   /** Mentions for the handles a result names and a renderer for the stored text it returns (spec §4.4). */
   facing(want: { handles?: readonly string[]; texts?: readonly string[] }): Promise<AgentFacing>;
   agents: AgentService;
@@ -168,27 +168,22 @@ const KIT_SECRET_GRANT =
   "In kit.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { FIGMA_TOKEN: figma-bot-token }`), and assigning a secret in a kit grants its value to every agent that carries the kit (and every agent spawned from a profile that carries it).";
 
 /**
- * The org tools (I7 §7.1), registered only for a `manage_org` caller (§5.2). Results are one text block of compact
+ * The org tools (I7 §7.1), registered only for a Chief of Staff caller. Results are one text block of compact
  * JSON. Every handler first re-reads the caller (the second gate), then calls the service the human route calls with
  * the agent `Actor`; a service refusal is the same sentence a human gets (`toolErrorOf`). No result holds a secret or
  * credential value or a host path: they return names, references and hashes only.
  */
 export function orgTools(d: OrgToolDeps): ToolRegistration[] {
-  /** The call-time check: the caller must still exist, be live and hold the flag. */
+  /** The call-time check: the caller must still exist, be live and still be a Chief of Staff. */
   const actorOf = async (tctx: ToolContext): Promise<AgentActor> => {
     const row = await d.loadAgent(callerOf(tctx));
-    if (!row || row.archivedAt || row.terminatedAt || !row.manageOrg)
+    if (!row || row.archivedAt || row.terminatedAt || !row.chiefOfStaff)
       throw new OrgRefusedError(
         row
-          ? `@${row.handle} can't manage the org any more.`
-          : "You can't manage the org any more.",
+          ? `@${row.handle} isn't a Chief of Staff any more.`
+          : "You aren't a Chief of Staff any more.",
       );
-    const ref = await d.principalRef(row.id);
-    if (!ref)
-      throw new OrgRefusedError(
-        `@${row.handle} has no principal; ask a human to check the factory.`,
-      );
-    return { kind: "agent", id: row.id, ref, handle: row.handle };
+    return d.agentActor(row.id);
   };
   const handler =
     <A>(fn: (args: A, actor: AgentActor) => Promise<unknown>) =>
@@ -433,7 +428,6 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           description: facing.render(a.description),
           kind: a.kind,
           reports_to: agentMentionOf(a.reportsTo),
-          manage_org: a.manageOrg,
           status: a.status,
           archived: a.archivedAt !== null,
           files: cfg.files,
@@ -446,11 +440,15 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_agent",
-      "Create a persistent agent. Only handle and reports_to are required; the credential is optional when the factory has exactly one. Pass profile to copy one in. Creating an agent that runs locally is for humans only.",
+      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the factory has exactly one. Pass profile to copy one in. Creating an agent that runs locally is for humans only.",
       createAgentToolSchema,
       async (a, actor) => {
         const handle = a.handle.trim().replace(/^@/, "");
-        const manager = await d.agents.managerHandleOf(a.reports_to);
+        // Left out, the new agent reports to the Chief of Staff's owner.
+        const manager: { handle: string; warning?: string } =
+          a.reports_to !== undefined
+            ? await d.agents.managerHandleOf(a.reports_to)
+            : { handle: await d.agents.ownerHandleOf(actor) };
         const mentionWarnings: string[] = [];
         await d.agents.create(
           {
@@ -548,7 +546,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "unarchive_agent",
-      "Unarchive an agent. Refused when its manager is archived, or when it can manage the org.",
+      "Unarchive an agent. Refused when its manager is archived, or when it is a Chief of Staff.",
       getAgentToolSchema,
       async ({ target }, actor) => {
         const { ref, mention, warning } = await d.agents.agentOf(target);

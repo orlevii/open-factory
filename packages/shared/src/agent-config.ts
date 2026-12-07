@@ -45,7 +45,7 @@ export const agentConfigFilesFor = (
 const list = <T extends z.ZodType>(item: T) => z.array(item).max(CONFIG_LIMITS.listItems);
 
 /**
- * agent.yaml as written (snake_case, strict), transformed into AgentYaml. Not here on purpose: `manage_org`, `description`
+ * agent.yaml as written (snake_case, strict), transformed into AgentYaml. Not here on purpose: `chief_of_staff`, `description`
  * and `may_spawn` (identity and authority live in the database, ADR 0025).
  */
 export const agentYamlSchema = strict(

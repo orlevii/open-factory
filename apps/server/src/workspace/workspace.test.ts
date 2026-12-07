@@ -114,8 +114,8 @@ function setup(fakeEnv: Record<string, string> = {}) {
     kind: "persistent" as const,
     spawner: null,
     spawning: false,
+    chiefOfStaff: null,
     secretNames: Object.keys(config.secrets),
-    manageOrg: false,
     descriptionWrittenBy: null,
     memberUpdateSeconds: 30,
   };

@@ -262,7 +262,7 @@ test("a human's credential change restarts the agent when idle with the change l
   expect(lines).toEqual([["credential: work → home"]]);
 });
 
-test("a manage_org agent's credential change (an agent actor through the config service) is accepted and restarts the agent when idle", async () => {
+test("an agent actor's credential change (an agent actor through the config service) is accepted and restarts the agent when idle", async () => {
   await h.addCredential("away");
   await h.svc.create({ profile: "tpl", handle: "dot", reportsTo: "or", credential: "work" }, human);
   await h.svc.create(

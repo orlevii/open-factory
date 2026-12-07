@@ -177,6 +177,55 @@ export class EventStore {
       .innerJoin(principals, eq(principals.id, agents.id))
       .orderBy(asc(principals.handle));
   }
+  /** Whether the agent is a Chief of Staff whose owner (the user it reports to) is disabled. */
+  async chiefOwnerDisabled(agentId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ disabledAt: schema.users.disabledAt })
+      .from(agents)
+      .innerJoin(schema.users, eq(schema.users.id, agents.reportsTo))
+      .where(and(eq(agents.id, agentId), eq(agents.chiefOfStaff, true)));
+    return row?.disabledAt != null;
+  }
+
+  /** The ids of the Chiefs of Staff that report to this user. */
+  async chiefIdsOf(userId: string): Promise<string[]> {
+    return (
+      await this.db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(eq(agents.reportsTo, userId), eq(agents.chiefOfStaff, true)))
+    ).map((r) => r.id);
+  }
+
+  /**
+   * A Chief of Staff's greeting to its owner (the first row of their chat) and the owner's name, while the agent has
+   * had no turn ("given" once it has had one): the first batch it is handed carries it, so the model knows what the owner already read.
+   */
+  async welcomeNotGivenYet(agent: {
+    id: string;
+    reportsTo: string;
+  }): Promise<{ ownerName: string; body: string } | "given" | undefined> {
+    const [turn] = await this.db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.agentId, agent.id))
+      .limit(1);
+    if (turn) return "given";
+    const [row] = await this.db
+      .select({ body: messages.body, ownerName: users.name })
+      .from(messages)
+      .innerJoin(users, eq(users.id, messages.toId))
+      .where(
+        and(
+          eq(messages.kind, "message"),
+          eq(messages.fromId, agent.id),
+          eq(messages.toId, agent.reportsTo),
+        ),
+      )
+      .orderBy(asc(messages.createdAt), asc(messages.id))
+      .limit(1);
+    return row;
+  }
   /** The agent whose principal has this ref (already normalised), if any. */
   async agentByRef(ref: string) {
     const p = (await principalsByRefs(this.db, [ref])).get(ref);

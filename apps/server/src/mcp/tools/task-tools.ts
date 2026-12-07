@@ -7,7 +7,7 @@ import {
   updateTaskToolSchema,
 } from "@open-factory/shared";
 import { agentMentionOf } from "@open-factory/shared/mentions";
-import type { AgentRecord, Principal } from "../../principals/principal-store.ts";
+import type { AgentRecord } from "../../principals/principal-store.ts";
 import { type AgentFacing, UnknownMentionsError } from "../../principals/principal-text.ts";
 import { TaskError } from "../../tasks/errors.ts";
 import type { Actor } from "../../tasks/permission.ts";
@@ -30,12 +30,14 @@ const listNote = (limit: number) =>
 /** A principal as an agent reads it: `<@ref|handle>`. */
 const principal = (p: { ref: string; handle: string }) => agentMentionOf(p);
 
+type AgentActor = Extract<Actor, { kind: "agent" }>;
+
 type TaskTools = {
   tasks: TaskService;
   /** The calling agent, from the token (never from an argument). */
   loadAgent(id: string): Promise<AgentRecord | undefined>;
-  /** The calling agent's principal: its ref and handle, which the actor carries. */
-  loadPrincipal(id: string): Promise<Principal | undefined>;
+  /** The calling agent as an actor, read fresh (`agentActor`). */
+  agentActor(id: string): Promise<AgentActor>;
   /** Mentions for the handles a result names and a renderer for the stored text it returns (spec §4.4). */
   facing(want: { handles?: readonly string[]; texts?: readonly string[] }): Promise<AgentFacing>;
 };
@@ -61,9 +63,8 @@ export function taskTools(d: TaskTools): ToolRegistration[] {
   const actorOf = async (tctx: ToolContext): Promise<Actor> => {
     const id = callerOf(tctx);
     const a = await d.loadAgent(id);
-    const p = a && (await d.loadPrincipal(a.id));
-    if (!p) throw new TaskError("ended", "You can't work on tasks: you were terminated.", 409);
-    return { kind: "agent", id: p.id, ref: p.ref, handle: p.handle };
+    if (!a) throw new TaskError("ended", "You can't work on tasks: you were terminated.", 409);
+    return d.agentActor(a.id);
   };
   const guard = async <T>(fn: () => Promise<T>) => {
     try {

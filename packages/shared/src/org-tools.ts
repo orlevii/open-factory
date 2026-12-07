@@ -29,9 +29,11 @@ export const getAgentToolSchema = z.object({ target: principalRef });
 /** Create copies the profile into the new agent's config files (spec §8.1); config is changed with write_agent_file. */
 export const createAgentToolSchema = z.strictObject({
   handle: ref.describe("The new agent's handle"),
-  reports_to: ref.describe(
-    "Who it reports to: an agent or a person, as their mention <@ref|handle>, ref, or @handle",
-  ),
+  reports_to: ref
+    .optional()
+    .describe(
+      "Who it reports to: an agent or a person, as their mention <@ref|handle>, ref, or @handle. Default: your owner.",
+    ),
   harness: harnessIdSchema.describe(
     "The agent's harness: claude (Claude Code) or codex (Codex). Fixed for good; with profile it must be the profile's.",
   ),
@@ -96,7 +98,7 @@ export const writeAgentFileToolSchema = z
 /** I7 §9.1: `restart_agent`; the note is an ordinary message, at most the message body limit. */
 export const restartAgentToolSchema = z.object({
   target: principalRef.describe(
-    "A direct report: their mention <@ref|handle>, ref, or @handle; with manage_org, any agent",
+    "A direct report: their mention <@ref|handle>, ref, or @handle; a Chief of Staff: any agent",
   ),
   note: z
     .string()

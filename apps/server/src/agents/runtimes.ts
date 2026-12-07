@@ -215,6 +215,35 @@ export class AgentRuntimes {
     return row ? this.runtimeOf(row) : undefined;
   }
 
+  /**
+   * A user was disabled or enabled: their Chiefs of Staff act for them, so a disabled owner's stops (nothing starts
+   * while the flag is set; its queue is kept) and an enabled owner's may start again on the next wake.
+   */
+  async ownerDisabledChanged(userId: string, _disabled: boolean): Promise<void> {
+    // The commit is done: nothing here may fail the disable/enable (the flag already holds it), so each step is
+    // logged on failure and the rest carries on.
+    const ids = await this.d.store.chiefIdsOf(userId).catch((err) => {
+      this.d.log.error({ err, user: userId }, "listing a user's Chiefs of Staff failed");
+      return [] as string[];
+    });
+    for (const id of ids) {
+      try {
+        const rt = await this.load(id);
+        if (!rt) continue;
+        // The DB is the truth, not the argument: a disable and an enable can race, and the later hook to run may
+        // carry the older state.
+        const now = await this.d.store.chiefOwnerDisabled(id);
+        rt.setOwnerDisabled(now);
+        if (now) await rt.stop();
+      } catch (err) {
+        this.d.log.error(
+          { err, agent: id },
+          "updating a Chief of Staff for its owner's state failed",
+        );
+      }
+    }
+  }
+
   /** A runtime whose init finished, synchronously (the handoff service's `handoffChanged`); never creates one. */
   byId(agentId: string): AgentRuntime | undefined {
     return this.loaded.get(agentId);

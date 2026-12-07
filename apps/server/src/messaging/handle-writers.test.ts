@@ -29,8 +29,9 @@ test("only agent create and spawn insert agents; the auth hook (better-auth) ins
     "src/agents/agent-service.ts",
     "src/spawning/spawn-service.ts",
   ]);
+  // The call may be wrapped across lines by the formatter; what matters is that it runs on the transaction.
   for (const f of ["agents/agent-service.ts", "spawning/spawn-service.ts"])
-    expect(readFileSync(path.join(server, "src", f), "utf8")).toContain("createPrincipal(tx");
+    expect(readFileSync(path.join(server, "src", f), "utf8")).toMatch(/createPrincipal\(\s*tx\b/);
 });
 
 test("fixtures and smoke scripts that insert agents or users create their principals through the test helper", () => {

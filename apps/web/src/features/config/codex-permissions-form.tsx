@@ -34,7 +34,7 @@ function entriesOf(codex: unknown): { index: number; argv: string[] }[] {
 
 /**
  * Codex's Permissions (spec §17.2, §9.1): its two settings in codex.toml, with no mode field. The note (first in the
- * section, above "Can manage the org") follows the
+ * section) follows the
  * runtime the page is about to save (a pending Local reads the local sentence). Web search is On unless the file
  * says `disabled`. Forbidden commands follow the Configuration-lists pattern: the count in the group label, a ghost
  * Add in that row, a ⋯ menu per entry. The raw tab edits the file itself.

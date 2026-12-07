@@ -80,24 +80,6 @@ test("PATCH colour is an int 1..12 or null", () => {
     expect(identityChangesSchema.safeParse({ color }).success).toBe(false);
 });
 
-test("PATCH manageOrg must be a boolean", () => {
-  expect(identityChangesSchema.safeParse({ manageOrg: "yes" }).success).toBe(false);
-  expect(identityChangesSchema.safeParse({ manageOrg: true }).success).toBe(true);
-});
-
-test("create body accepts manageOrg as a boolean", () => {
-  const valid = {
-    profile: "lead",
-    handle: "boss",
-    displayName: "Boss",
-    description: "",
-    reportsTo: "k7x2m9qd",
-    credential: "default",
-  };
-  expect(createAgentBodySchema.parse({ ...valid, manageOrg: true }).manageOrg).toBe(true);
-  expect(createAgentBodySchema.safeParse({ ...valid, manageOrg: "yes" }).success).toBe(false);
-});
-
 test.each([
   ["k7x2m9qd", "k7x2m9qd"],
   [" K7X2M9QD ", "k7x2m9qd"],

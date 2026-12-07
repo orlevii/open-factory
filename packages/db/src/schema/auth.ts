@@ -1,22 +1,37 @@
-import { type AnyPgColumn, boolean, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  type AnyPgColumn,
+  boolean,
+  check,
+  index,
+  pgTable,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
 import { principals } from "./principals.ts";
 
-export const users = pgTable("users", {
-  id: text("id")
-    .primaryKey()
-    .references(() => principals.id),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: boolean("email_verified").notNull().default(false),
-  image: text("image"),
-  disabledAt: timestamp("disabled_at", { withTimezone: true }),
-  disabledBy: text("disabled_by").references((): AnyPgColumn => users.id),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-  updatedAt: timestamp("updated_at")
-    .notNull()
-    .defaultNow()
-    .$onUpdate(() => new Date()),
-});
+export const users = pgTable(
+  "users",
+  {
+    id: text("id")
+      .primaryKey()
+      .references(() => principals.id),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").notNull().default(false),
+    image: text("image"),
+    disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    disabledBy: text("disabled_by").references((): AnyPgColumn => users.id),
+    /** The first-run onboarding state: 'pending' until the human starts or skips it. */
+    onboarding: text("onboarding").notNull().default("pending"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [check("users_onboarding", sql`${t.onboarding} IN ('pending','skipped','done')`)],
+);
 
 export const sessions = pgTable(
   "sessions",

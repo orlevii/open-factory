@@ -4,6 +4,7 @@ import {
   type Actor,
   type AgentConfigFile,
   type AgentConfigResponse,
+  actsAsHuman,
   BROWSER_PROXY_MSG,
   browserUnsupportedMessage,
   type CapabilityView,
@@ -12,6 +13,7 @@ import {
   type ConfigureAgentResponse,
   canonicalJson,
   capabilityView,
+  chiefBuiltIn,
   describeChanges,
   IDENTITY_NOT_SAVED,
   type IdentityChanges,
@@ -56,14 +58,11 @@ export type ConfigChangesInput = Partial<
  * config lock. Never `updated_at`, which every turn end, status change and start moves.
  */
 export function identityVersion(
-  row: Pick<
-    AgentRecord,
-    "displayName" | "handle" | "description" | "reportsTo" | "color" | "manageOrg"
-  >,
+  row: Pick<AgentRecord, "displayName" | "handle" | "description" | "reportsTo" | "color">,
 ): string {
-  const { displayName, handle, description, reportsTo, color, manageOrg } = row;
+  const { displayName, handle, description, reportsTo, color } = row;
   return createHash("sha256")
-    .update(canonicalJson({ displayName, handle, description, reportsTo, color, manageOrg }))
+    .update(canonicalJson({ displayName, handle, description, reportsTo, color }))
     .digest("hex");
 }
 
@@ -194,6 +193,13 @@ export class ConfigService {
     const row = await agentRowByRef(this.d.db, ref);
     if (!row) throw new ApiError(404, "agent_not_found", "No agent at this ref");
     return row;
+  }
+
+  /** The actor is the human the agent reports to (a Chief of Staff's owner). */
+  private async isOwner(row: AgentRecord, actor: Actor): Promise<boolean> {
+    if (actor.kind !== "human") return false;
+    const owner = await principalById(this.d.db, row.reportsTo);
+    return owner?.kind === "human" && owner.ref === actor.ref;
   }
 
   /** A spawned agent's spawner (its credential and projects come from there, spec §9); undefined for a persistent one. */
@@ -331,7 +337,6 @@ export class ConfigService {
         description: row.description,
         reportsTo: { kind: manager.kind, ref: manager.ref, handle: manager.handle },
         color: row.color,
-        manageOrg: row.manageOrg,
       },
       version: identityVersion(row),
     };
@@ -385,18 +390,27 @@ export class ConfigService {
   /**
    * The org tool's file write: under the agent's lock, `checkFiles` then `writeFiles`, all or none.
    */
-  async save(ref: string, changes: ConfigChangesInput, actor: Actor): Promise<FilesSaved> {
+  async save(
+    ref: string,
+    changes: ConfigChangesInput,
+    actor: Actor,
+    /** The form path's grant of a secret to a Chief of Staff (`secrets:` is otherwise built in for it). */
+    opts: { formGrant?: boolean } = {},
+  ): Promise<FilesSaved> {
     const row = await this.rowByRef(ref);
     this.assertConfigurable(row);
     return this.d.lock.run(ref, async () =>
-      this.writeFiles(await this.checkFiles(row, changes, actor), actor),
+      this.writeFiles(
+        await this.checkFiles(row, changes, actor, undefined, opts.formGrant === true),
+        actor,
+      ),
     );
   }
 
   /**
    * `PUT /api/agents/:ref/configure` (spec §13.3a): identity and files in one save. Under the agent's config lock,
    * every check runs before any write: the identity version, the identity rules (`AgentService.planUpdate`: fields,
-   * manage_org human-only, the manager, no cycle, the handle free) and the files (`checkFiles`). Then the files are
+   * the manager, no cycle, the handle free) and the files (`checkFiles`). Then the files are
    * written, then the identity row in its transaction. Files first: once they are written only the identity write can
    * fail, and that is a 200 with `failed: "identity"` (the files are the new baseline). The event, notice and restart
    * cover exactly what saved.
@@ -517,6 +531,7 @@ export class ConfigService {
     changes: ConfigChangesInput,
     actor: Actor,
     acknowledgedRisk?: string,
+    formGrant = false,
   ): Promise<FilePlan> {
     const ref = row.ref;
     const current = await this.d.store.read(ref);
@@ -530,7 +545,7 @@ export class ConfigService {
     const before = this.d.store.parse(current);
     // The agent policy diffs against what is there now: with files that don't parse, a removed deny rule or hook
     // would be invisible, so only a human repairs them.
-    if (actor.kind === "agent" && "issues" in before)
+    if (!actsAsHuman(actor) && "issues" in before)
       throw new ApiError(
         409,
         "config_needs_human",
@@ -550,18 +565,22 @@ export class ConfigService {
     const after = this.d.store.parse(next);
     if ("issues" in after) throw invalid(after.issues);
     const beforeDoc = "issues" in before ? null : before.doc;
+    if (row.chiefOfStaff)
+      assertChiefUnlocked(current, changes, this.agentYamlDoc(current), after.doc, {
+        formGrant,
+        ownerMoves: await this.isOwner(row, actor),
+      });
     // An agent may not add a local profile to may_spawn (rule 7); names already there don't count.
     const had = new Set(strs(beforeDoc?.yaml.may_spawn));
     const added = strs(after.doc.yaml.may_spawn).filter((n) => !had.has(n));
     const local =
-      actor.kind === "agent" &&
+      !actsAsHuman(actor) &&
       touchesLocalRuntime({ maySpawnRuntimes: await this.d.policy.profileRuntimes(added) });
     // Nor a kit a local-runtime agent or profile carries (Or §18a item 3); kits already listed don't count.
     const hadKits = new Set(strs(beforeDoc?.yaml.kits));
-    const localKits =
-      actor.kind === "agent"
-        ? await this.d.kits.locallyCarried(strs(after.doc.yaml.kits).filter((k) => !hadKits.has(k)))
-        : new Set<string>();
+    const localKits = !actsAsHuman(actor)
+      ? await this.d.kits.locallyCarried(strs(after.doc.yaml.kits).filter((k) => !hadKits.has(k)))
+      : new Set<string>();
     const persona = changes["AGENTS.md"]?.content;
     const efforts = await effortLookupFor(this.d.harnesses, after.doc);
     const issues = validateConfigWrite({
@@ -595,6 +614,15 @@ export class ConfigService {
     return { row, changes };
   }
 
+  /** The doc `agent.yaml` alone parses to, or null when it doesn't (whatever the other files are). */
+  private agentYamlDoc(current: AgentConfigFiles): ConfigDoc | null {
+    const alone = { ...current };
+    for (const f of Object.keys(alone) as AgentConfigFile[])
+      if (f !== "agent.yaml") alone[f] = { content: null, hash: null };
+    const r = this.d.store.parse(alone);
+    return "issues" in r ? null : r.doc;
+  }
+
   /**
    * Writes checked files (the caller holds the lock), all or none. A change to the effective config then goes through
    * `ConfigChanges.configSaved` (event, notice, restart when idle).
@@ -614,6 +642,45 @@ export class ConfigService {
     return { files, ...applied };
   }
 }
+
+/** What a Chief of Staff's `agent.yaml` lets change (spec §3.4); every other key, and every other file, is built in. */
+const CHIEF_YAML_KEYS = new Set(["model", "effort", "credential", "kits"]);
+const CHIEF_LOCKED_FILES = ["settings.json", "codex.toml", "mcp.json", "AGENTS.md"] as const;
+
+/**
+ * A Chief of Staff's config locks, whoever the actor is. Refuses a changed locked file or `agent.yaml` key with
+ * "A Chief of Staff's <file or key> is built in." Allowed: the unlocked keys, a `secrets` grant from the form path
+ * (`formGrant`), `runtime` local to docker when the actor is the owner (`ownerMoves`), and a repair of a config that
+ * doesn't parse by the owner.
+ */
+function assertChiefUnlocked(
+  current: AgentConfigFiles,
+  changes: ConfigChangesInput,
+  before: ConfigDoc | null,
+  after: ConfigDoc,
+  o: { formGrant: boolean; ownerMoves: boolean },
+) {
+  for (const f of CHIEF_LOCKED_FILES) {
+    const c = changes[f];
+    if (c && c.content !== current[f].content) throw builtIn(f);
+  }
+  // An agent.yaml that doesn't parse leaves nothing to diff against, so every key would read as changed; the owner (not
+  // the Chief itself, which never gets here, nor another human) may repair it, and the result still parsed. Another
+  // file that doesn't parse (a broken mcp.json) is no such case: agent.yaml's locked keys still diff.
+  if (!before && o.ownerMoves) return;
+  const was = before?.yaml ?? {};
+  const now = after.yaml;
+  for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    if (canonicalJson(was[key] ?? null) === canonicalJson(now[key] ?? null)) continue;
+    if (CHIEF_YAML_KEYS.has(key)) continue;
+    if (key === "secrets" && o.formGrant) continue;
+    if (key === "runtime" && o.ownerMoves && was[key] === "local" && now[key] === "docker")
+      continue;
+    throw builtIn(key);
+  }
+}
+
+const builtIn = (what: string) => new ApiError(409, "built_in", chiefBuiltIn(what));
 
 /** The secret key `browser.proxy.password` names in a doc's yaml, read leniently; undefined when none. */
 function proxyPasswordKey(doc: ConfigDoc): string | undefined {

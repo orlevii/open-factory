@@ -84,8 +84,7 @@ export function sectionMarks(input: {
 }): SectionMarks {
   const { files, saved, issues, identityChanged } = input;
   const dirty = new Set<SectionId>();
-  if (identityChanged.some((k) => k !== "manageOrg")) dirty.add("identity");
-  if (identityChanged.includes("manageOrg")) dirty.add("permissions");
+  if (identityChanged.length > 0) dirty.add("identity");
   for (const f of AGENT_CONFIG_FILES) {
     const section = FILE_SECTION[f];
     if (section && files[f] !== saved[f]) dirty.add(section);

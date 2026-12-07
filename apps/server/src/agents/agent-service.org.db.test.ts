@@ -3,8 +3,9 @@ import path from "node:path";
 import { schema } from "@open-factory/db";
 import { type Actor, kitLocalRefusal, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";
+import { agentActor } from "../principals/agent-actor.ts";
 import { agentRecords } from "../principals/principal-store.ts";
 import { seedTestUser, testRef } from "../test/principals.ts";
 import { OrgRefusedError } from "./errors.ts";
@@ -51,35 +52,18 @@ beforeAll(async () => {
   await h.svc.create(body("target"), human);
   await h.svc.create(body("loc", "localtpl"), human);
   hr = await asAgent("hr-bot");
+  // A Chief of Staff of the enabled owner "or", and one whose owner "gone" is disabled.
+  await h.svc.create(body("cos-bot"), human);
+  await h.svc.create(body("cos-gone"), human);
+  await seedTestUser(h.db, "gone");
+  await h.sql`update agents set chief_of_staff = true where id = (select id from principals where handle = 'cos-bot')`;
+  await h.sql`update agents set chief_of_staff = true, reports_to = (select id from principals where handle = 'gone') where id = (select id from principals where handle = 'cos-gone')`;
+  await h.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'gone')`;
 });
 afterAll(() => h.close());
 beforeEach(() => {
   h.runtimes.requestRestart.mockClear();
   h.bus.publishAll.mockClear();
-});
-
-test.each([
-  ["another agent", "target"],
-  ["the caller's own row", "hr-bot"],
-])("an agent can't grant manage_org to %s", async (_n, handle) => {
-  await expect(updateIdentity(h.svc, await refOf(handle), { manageOrg: true }, hr)).rejects.toThrow(
-    new OrgRefusedError("Only a human can grant manage_org."),
-  );
-  expect((await rowOf(handle))?.manageOrg).toBe(false);
-});
-
-test("a human grants manage_org and the agent is asked to restart; the same value asks for nothing", async () => {
-  const id = (await rowOf("target"))?.id;
-  expect(
-    await updateIdentity(h.svc, await refOf("target"), { manageOrg: true }, human),
-  ).toMatchObject({
-    manageOrg: true,
-  });
-  expect(h.runtimes.requestRestart).toHaveBeenCalledWith(id);
-  h.runtimes.requestRestart.mockClear();
-  await updateIdentity(h.svc, await refOf("target"), { manageOrg: true }, human);
-  expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
-  await updateIdentity(h.svc, await refOf("target"), { manageOrg: false }, human);
 });
 
 test("an agent can't archive itself", async () => {
@@ -89,37 +73,25 @@ test("an agent can't archive itself", async () => {
   expect((await rowOf("hr-bot"))?.archivedAt).toBeNull();
 });
 
-test("an agent can't unarchive an agent that can manage the org; a human can", async () => {
+test("an agent can't unarchive a Chief of Staff; a human can", async () => {
   await h.svc.create(body("boss"), human);
-  await updateIdentity(h.svc, await refOf("boss"), { manageOrg: true }, human);
+  await seedTestUser(h.db, "ana");
+  // Archived while still a plain agent: a Chief of Staff can't be archived.
   await h.svc.archive(await refOf("boss"), human);
+  await h.sql`update agents set chief_of_staff = true, reports_to = (select id from principals where handle = 'ana') where id = (select id from principals where handle = 'boss')`;
   await expect(h.svc.unarchive(await refOf("boss"), hr)).rejects.toThrow(
-    new OrgRefusedError("Only a human can unarchive @boss: it can manage the org."),
+    new OrgRefusedError("Only a human can unarchive @boss: it is a Chief of Staff."),
   );
   expect((await rowOf("boss"))?.archivedAt).not.toBeNull();
-  expect(await h.svc.unarchive(await refOf("boss"), human)).toMatchObject({
-    archivedAt: null,
-    manageOrg: true,
-  });
+  expect(await h.svc.unarchive(await refOf("boss"), human)).toMatchObject({ archivedAt: null });
 });
 
-test("an agent can archive and unarchive an agent that can't manage the org", async () => {
+test("an agent can archive and unarchive an agent that isn't a Chief of Staff", async () => {
   await h.svc.create(body("plain"), human);
   expect(await h.svc.archive(await refOf("plain"), hr)).toMatchObject({
     archivedAt: expect.any(String),
   });
   expect(await h.svc.unarchive(await refOf("plain"), hr)).toMatchObject({ archivedAt: null });
-});
-
-test("only a human can grant manage_org at creation; a human's grant is stored", async () => {
-  await expect(h.svc.create({ ...body("granted"), manageOrg: true }, hr)).rejects.toThrow(
-    new OrgRefusedError("Only a human can grant manage_org."),
-  );
-  expect(await rowOf("granted")).toBeUndefined();
-  expect(await h.svc.create({ ...body("granted"), manageOrg: true }, human)).toMatchObject({
-    manageOrg: true,
-  });
-  expect((await rowOf("granted"))?.manageOrg).toBe(true);
 });
 
 const agentFolders = () =>
@@ -176,6 +148,49 @@ test("an agent creates from a profile the policy wouldn't let it write: the prof
   await h.profiles.scan();
   await h.svc.create(body("rich-1", "rich"), hr);
   expect(await rowOf("rich-1")).toBeDefined();
+});
+
+// The rules only a human may pass: a regular agent is refused with today's sentence, a Chief of Staff acting for an
+// enabled owner passes, and one whose owner is disabled falls back to a regular agent (read fresh, per call).
+const actors = [
+  ["regular agent refused", "hr-bot", false],
+  ["Chief of Staff allowed", "cos-bot", true],
+  ["Chief of Staff of a disabled owner refused", "cos-gone", false],
+] as const;
+const actorFor = async (handle: string) => agentActor(h.db, (await rowOf(handle))?.id as string);
+
+test.each(actors)("create a local-runtime agent: %s", async (_n, who, allowed) => {
+  const actor = await actorFor(who);
+  const handle = `mk-${who}`;
+  if (allowed) {
+    expect(await h.svc.create(body(handle, "localtpl"), actor)).toMatchObject({ runtime: "local" });
+    expect(await h.svc.create({ ...body(`${handle}-2`), runtime: "local" }, actor)).toMatchObject({
+      runtime: "local",
+    });
+  } else {
+    await expect(h.svc.create(body(handle, "localtpl"), actor)).rejects.toThrow(
+      new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
+    );
+    await expect(h.svc.create({ ...body(`${handle}-2`), runtime: "local" }, actor)).rejects.toThrow(
+      new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
+    );
+    expect(await rowOf(handle)).toBeUndefined();
+    expect(await rowOf(`${handle}-2`)).toBeUndefined();
+  }
+});
+
+test.each(actors)("unarchive a local-runtime agent: %s", async (_n, who, allowed) => {
+  const actor = await actorFor(who);
+  const ref = await refOf("loc");
+  await h.svc.archive(ref, human);
+  if (allowed) expect(await h.svc.unarchive(ref, actor)).toMatchObject({ archivedAt: null });
+  else {
+    await expect(h.svc.unarchive(ref, actor)).rejects.toThrow(
+      new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
+    );
+    expect((await rowOf("loc"))?.archivedAt).not.toBeNull();
+    await h.svc.unarchive(ref, human);
+  }
 });
 
 test("an agent can't edit, archive or unarchive a local agent", async () => {
@@ -456,3 +471,123 @@ test("an explicit empty kits list gives an agent no kits though its profile list
   await h.svc.create(body("nk-3", "kitted"), human);
   expect(await kitsOf("nk-3")).toEqual(["lockit"]);
 });
+
+// ---------- A Chief of Staff's locks hold for everyone: its owner and itself alike ----------
+
+const LOCK = {
+  reportsTo: "A Chief of Staff always reports to its owner.",
+  archive: "A Chief of Staff can't be archived.",
+  manages: "A Chief of Staff manages no agents.",
+};
+const lockAs = [
+  ["a human", async () => human],
+  ["a Chief of Staff", () => actorFor("cos-bot")],
+] as const;
+
+test.each(lockAs)(
+  "%s can't change a Chief of Staff's manager; the row and restarts stay",
+  async (_n, who) => {
+    const actor = await who();
+    await seedTestUser(h.db, "ana");
+    const before = (await rowOf("cos-bot"))?.reportsTo;
+    for (const to of ["target", "ana"]) {
+      await expect(
+        updateIdentity(h.svc, await refOf("cos-bot"), { reportsTo: to }, actor),
+      ).rejects.toMatchObject({
+        message: LOCK.reportsTo,
+        extra: { fields: { reportsTo: LOCK.reportsTo } },
+      });
+    }
+    expect((await rowOf("cos-bot"))?.reportsTo).toBe(before);
+    expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
+  },
+);
+
+test.each(lockAs)(
+  "%s can rename a Chief of Staff; naming its owner again is no change",
+  async (_n, who) => {
+    const actor = await who();
+    const saved = await updateIdentity(
+      h.svc,
+      await refOf("cos-bot"),
+      { displayName: `Max ${_n}`, reportsTo: "or" },
+      actor,
+    );
+    expect(saved).toMatchObject({
+      displayName: `Max ${_n}`,
+      chiefOfStaff: true,
+      reportsTo: { handle: "or" },
+    });
+  },
+);
+
+let bystanders = 0;
+const handleLockAs = [
+  ["its owner", async () => human],
+  ["the Chief of Staff itself", () => actorFor("cos-bot")],
+  [
+    "another human",
+    async (): Promise<Actor> => {
+      const p = await seedTestUser(h.db, `bystander-${++bystanders}`);
+      return { kind: "human", ref: p.ref, handle: p.handle };
+    },
+  ],
+] as const;
+
+describe.each(handleLockAs)("a Chief of Staff's handle, changed by %s", (_n, who) => {
+  test("is refused, and nothing is written", async () => {
+    const actor = await who();
+    const message = "A Chief of Staff's handle is built in.";
+    await expect(
+      updateIdentity(h.svc, await refOf("cos-bot"), { handle: "renamed-chief" }, actor),
+    ).rejects.toMatchObject({ message, extra: { fields: { handle: message } } });
+    expect(await rowOf("renamed-chief")).toBeUndefined();
+    expect(await rowOf("cos-bot")).toBeDefined();
+    expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
+  });
+
+  test("a save naming the same handle is allowed, with the description and display name editable", async () => {
+    const actor = await who();
+    const saved = await updateIdentity(
+      h.svc,
+      await refOf("cos-bot"),
+      { handle: "cos-bot", displayName: "Max", description: "Keeps the org tidy." },
+      actor,
+    );
+    expect(saved).toMatchObject({ handle: "cos-bot", displayName: "Max" });
+  });
+});
+
+test.each(lockAs)("%s can't archive a Chief of Staff", async (_n, who) => {
+  const actor = await who();
+  await expect(h.svc.archive(await refOf("cos-bot"), actor)).rejects.toMatchObject({
+    status: 409,
+    message: LOCK.archive,
+  });
+  expect((await rowOf("cos-bot"))?.archivedAt).toBeNull();
+  expect(orgFrames()).toEqual([]);
+});
+
+test.each(lockAs)(
+  "%s can't make a Chief of Staff anyone's manager: create and re-manage are refused",
+  async (name, who) => {
+    const actor = await who();
+    const refusal = { extra: { fields: { reportsTo: LOCK.manages } } };
+    await expect(
+      h.svc.create(
+        { ...body(`under-${name.replace(/\W+/g, "-").toLowerCase()}`), reportsTo: "cos-bot" },
+        actor,
+      ),
+    ).rejects.toMatchObject(refusal);
+    expect(await rowOf(`under-${name.replace(/\W+/g, "-").toLowerCase()}`)).toBeUndefined();
+    const target = await rowOf("target");
+    await expect(
+      updateIdentity(h.svc, await refOf("target"), { reportsTo: "cos-bot" }, actor),
+    ).rejects.toMatchObject(refusal);
+    // Even one whose owner is disabled: no Chief of Staff has reports.
+    await expect(
+      updateIdentity(h.svc, await refOf("target"), { reportsTo: "cos-gone" }, actor),
+    ).rejects.toMatchObject(refusal);
+    expect((await rowOf("target"))?.reportsTo).toBe(target?.reportsTo);
+  },
+);

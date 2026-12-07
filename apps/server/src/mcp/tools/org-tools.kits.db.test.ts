@@ -94,8 +94,29 @@ beforeAll(async () => {
       },
       human,
     );
-  await t.app.configs.configureIdentity(await t.refOf("hr-bot"), { manageOrg: true }, human);
-  for (const s of ["hr-bot", "plain"]) tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
+  // Chiefs of Staff list the org tools: one of the enabled owner "or", and two whose owners are disabled ("gone",
+  // "hr-gone"), which are plain agent actors again. hr-bot is the last: the agent the refusals below are asserted on.
+  for (const handle of ["cos", "cos-gone"])
+    await t.app.agents.create(
+      {
+        profile: "dev",
+        handle,
+        displayName: handle,
+        description: "",
+        reportsTo: "or",
+        credential: "work",
+      },
+      human,
+    );
+  await seedTestUser(t.db, "gone");
+  await t.sql`update agents set reports_to = (select id from principals where handle = 'gone') where id = (select id from principals where handle = 'cos-gone')`;
+  await seedTestUser(t.db, "hr-gone");
+  await t.sql`update agents set reports_to = (select id from principals where handle = 'hr-gone') where id = (select id from principals where handle = 'hr-bot')`;
+  for (const h of ["cos", "cos-gone", "hr-bot"])
+    await t.sql`update agents set chief_of_staff = true where id = (select id from principals where handle = ${h})`;
+  await t.sql`update users set disabled_at = now() where id in (select id from principals where handle in ('gone', 'hr-gone'))`;
+  for (const s of ["hr-bot", "plain", "cos", "cos-gone"])
+    tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
 
   // Two kits mapping GH_TOKEN to different secrets, carried in order by a (local) agent: a collision.
   await humanKit("github", "secrets:\n  GH_TOKEN: personal-token\nenv:\n  GH_HOST: github.com\n");
@@ -107,7 +128,7 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-test("only a manage_org caller lists the kit tools; there is no rename", async () => {
+test("only a Chief of Staff lists the kit tools; there is no rename", async () => {
   const plain = (await tools("plain")).map((x) => x.name);
   for (const n of KIT_TOOLS) expect(plain).not.toContain(n);
   const hr = (await tools("hr-bot")).map((x) => x.name);
@@ -122,7 +143,7 @@ test("the kit tools say that assigning a secret in a kit grants its value to eve
   expect(of("get_agent")).toContain("collisions");
 });
 
-test("a manage_org agent creates kit design and maps FIGMA_TOKEN to a vault secret", async () => {
+test("a Chief of Staff creates kit design and maps FIGMA_TOKEN to a vault secret", async () => {
   const created = await call("hr-bot", "create_kit", {
     name: "design",
     display_name: "Design",
@@ -338,3 +359,58 @@ test("the value scan: no kit tool result holds a secret value, a credential toke
     for (const bad of [...VALUES, t.factoryHome, homedir()])
       expect(r.text, `${r.name} leaked ${bad}`).not.toContain(bad);
 });
+
+// The human-only kit rules: a regular agent (hr-bot) is refused with today's sentence, a Chief of Staff of an enabled
+// owner passes, and one whose owner is disabled is refused like a regular agent.
+const kitWriters = [
+  ["regular agent refused", "hr-bot", false],
+  ["Chief of Staff allowed", "cos", true],
+  ["Chief of Staff of a disabled owner refused", "cos-gone", false],
+] as const;
+
+test.each(kitWriters)(
+  "write_kit_file to a kit a local-runtime agent carries: %s",
+  async (_who, caller, allowed) => {
+    const before = readFileSync(kitFile("default"), "utf8");
+    const r = await call(caller, "write_kit_file", {
+      name: "default",
+      file: "kit.yaml",
+      content: `${before}
+# touched by ${caller}
+`,
+      base_hash: await hashOf("default"),
+    });
+    if (allowed) {
+      expect(r.err, r.text).toBe(false);
+      expect(readFileSync(kitFile("default"), "utf8")).not.toBe(before);
+    } else {
+      expect(r).toMatchObject({
+        err: true,
+        text: "Kit default is carried by a local-runtime agent; only a human can change it.",
+      });
+      expect(readFileSync(kitFile("default"), "utf8")).toBe(before);
+    }
+  },
+);
+
+test.each(kitWriters)(
+  "write_kit_file of a key an agent may not set: %s",
+  async (_who, caller, allowed) => {
+    const name = `keys-${caller}`;
+    await t.app.kits.create({ name }, human);
+    const base = (await t.app.kits.detail(name)).files.find((f) => f.file === "kit.yaml")?.hash;
+    const before = readFileSync(kitFile(name), "utf8");
+    const r = await call(caller, "write_kit_file", {
+      name,
+      file: "kit.yaml",
+      content: "description: keys\nenv:\n  HTTPS_PROXY: http://p.example.com\n",
+      base_hash: base,
+    });
+    if (allowed) expect(r.err, r.text).toBe(false);
+    else {
+      expect(r.err).toBe(true);
+      expect(r.text).toContain("HTTPS_PROXY can only be set by a human.");
+      expect(readFileSync(kitFile(name), "utf8")).toBe(before);
+    }
+  },
+);

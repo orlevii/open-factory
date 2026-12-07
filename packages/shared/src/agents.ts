@@ -133,6 +133,8 @@ export const agentSummarySchema = z.object({
   harnessCapabilities: harnessCapabilitiesSchema.nullable(),
   lastError: z.string().optional(),
   kind: z.enum(["persistent", "ephemeral"]),
+  /** A human's private personal agent: always reports to its owner, can't be archived, manages no agents. */
+  chiefOfStaff: z.boolean(),
   reportsTo: reportsToSchema,
   /** The agent's own model (agent.yaml); null = Claude Code's default. */
   model: z.string().nullable(),
@@ -145,8 +147,6 @@ export const agentSummarySchema = z.object({
   avatarVersion: z.string().nullable().default(null),
   /** I2 §11: identity colour 1..12 (`AVATAR_HUES`), null = Auto. */
   color: avatarColorSchema.nullable().default(null),
-  /** §5.1: the org manager flag; only persistent agents can hold it. */
-  manageOrg: z.boolean(),
   /** The credential its next start would use (its own, else its spawner's); null when none resolves. */
   credential: z.string().nullable(),
   /** The projects in its agent.yaml (a spawned agent's are its spawner's). */
@@ -338,7 +338,6 @@ export const createAgentBodySchema = z.object({
   maySpawn: z.array(nameSchema).optional(),
   runtime: z.enum(["docker", "local"]).optional(),
   acknowledgedRisk: acknowledgedRiskSchema.optional(),
-  manageOrg: z.boolean().optional(),
 });
 export type CreateAgentBody = z.infer<typeof createAgentBodySchema>;
 /** An agent's identity fields as a save names them (the DB row and its principal, never a config file). */
@@ -348,7 +347,6 @@ const identityFields = {
   description: z.string().trim().max(500),
   reportsTo: managerRefSchema,
   color: avatarColorSchema.nullable(),
-  manageOrg: z.boolean(),
 };
 /**
  * The identity fields a save changes (Configure's `identity`, the `update_agent` tool), each optional. Identity only:
@@ -414,7 +412,6 @@ export const agentConfigResponseSchema = z.object({
       description: z.string(),
       reportsTo: reportsToSchema,
       color: avatarColorSchema.nullable(),
-      manageOrg: z.boolean(),
     }),
     version: z.string(),
   }),

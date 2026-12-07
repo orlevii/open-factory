@@ -42,7 +42,6 @@ const cfg = (): AgentConfigResponse => ({
       description: "Reviews code.",
       reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },
       color: null,
-      manageOrg: false,
     },
     version: "v1",
   },
@@ -231,23 +230,6 @@ test("a partial save: files are clean, identity stays dirty, the outcome says so
   await userEvent.click(save());
   await waitFor(() => expect(puts()).toHaveLength(2));
   expect(puts()[1]?.body).toEqual({ identity: { version: "v1", displayName: "Ana B" } });
-});
-
-test("Permissions: Can manage the org first; turning it on is a change saved with the identity", async () => {
-  await open();
-  const permissions = document.getElementById("permissions") as HTMLElement;
-  const org = within(permissions).getByRole("checkbox", { name: "Can manage the org" });
-  const first = within(permissions).getAllByRole("checkbox")[0];
-  expect(first).toBe(org);
-  expect(
-    within(permissions).getByText(
-      "Gives @ana the org tools: create and configure agents, kits and profiles. Grant it like admin access.",
-    ),
-  ).toBeInTheDocument();
-  await userEvent.click(org);
-  await userEvent.click(save());
-  await waitFor(() => expect(puts()).toHaveLength(1));
-  expect(puts()[0]?.body).toEqual({ identity: { version: "v1", manageOrg: true } });
 });
 
 test("the agent.yaml tab says where identity is edited", async () => {

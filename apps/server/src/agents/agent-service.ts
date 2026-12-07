@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { type AgentRow, type Db, schema } from "@open-factory/db";
 import {
   type Actor,
@@ -6,9 +7,12 @@ import {
   type AgentYaml,
   actorBy,
   actorMention,
+  actsAsHuman,
   agentPolicyIssues,
+  CHIEF_LOCKS,
   type ConfigSnapshot,
   type CreateAgentBody,
+  chiefBuiltIn,
   HARNESS_FIXED,
   HARNESS_NOT_INSTALLED,
   type HarnessId,
@@ -103,6 +107,18 @@ function principalOf(r: AgentRow, m: Managers): Principal {
 type Manager =
   | { kind: "agent"; row: AgentRow; ref: string; handle: string }
   | { kind: "human"; id: string; ref: string; handle: string; name: string };
+
+export const chiefExists = () =>
+  new ApiError(409, "chief_of_staff_exists", "You already have a Chief of Staff.");
+
+/** A Chief of Staff's lock refusal: 409 for everyone, whoever asks (spec §3.2). */
+const chiefLocked = (message: string) => new ApiError(409, "chief_of_staff_locked", message);
+
+/**
+ * What makes a create a Chief of Staff's: its owner (the signed-in human), its derived id and the welcome it greets the
+ * owner with (a delivered message from it to the owner, written in the create's transaction).
+ */
+export type ChiefCreate = { userId: string; id: string; welcome: string };
 
 const handleTaken = () => new FieldError("handle", FIELD_MSG.handleTaken, "handle_taken");
 
@@ -414,6 +430,7 @@ export class AgentService {
           displayName: r.displayName,
           description: r.description,
           kind: r.kind as "persistent" | "ephemeral",
+          chiefOfStaff: r.chiefOfStaff,
           runtime,
           harness,
           harnessCapabilities:
@@ -427,7 +444,6 @@ export class AgentService {
           // U2 §15.3: the agent's own copy, checked live from disk (never cached across responses).
           avatarVersion: await this.d.configs.avatarVersion(ref),
           color: r.color,
-          manageOrg: r.manageOrg,
           credential: owner?.credential ?? null,
           projects: [...(owner?.projects ?? [])].sort(),
           depth,
@@ -602,6 +618,7 @@ export class AgentService {
       );
     // S7 §9.3: no spawned managers, so reports never hang under an agent that gets terminated.
     if (!m) throw refuse();
+    if (m.chiefOfStaff) throw new FieldError("reportsTo", CHIEF_LOCKS.manages);
     return { kind: "agent", row: m, ref: p.ref, handle: p.handle };
   }
 
@@ -620,7 +637,7 @@ export class AgentService {
     touched: Parameters<typeof touchesLocalRuntime>[0],
     harness?: HarnessId,
   ) {
-    if (actor.kind === "agent" && touchesLocalRuntime(touched))
+    if (!actsAsHuman(actor) && touchesLocalRuntime(touched))
       throw new OrgRefusedError(
         // A harness with a `localRisk` has its own sentence (spec §13.1); other writes keep today's.
         touched.maySpawnRuntimes?.includes("local") &&
@@ -633,7 +650,7 @@ export class AgentService {
 
   /** Rule 8 for an existing agent: its runtime from agent.yaml; one that can't be read counts as local (fail closed). */
   private async assertAgentNotLocal(actor: Actor, ref: string) {
-    if (actor.kind !== "agent") return;
+    if (actsAsHuman(actor)) return;
     this.assertNotLocal(
       actor,
       { agentRuntime: (await this.storedRuntimeOf(ref)) ?? "local" },
@@ -658,26 +675,46 @@ export class AgentService {
     );
   }
 
-  async create(b: CreateAgentBody, actor: Actor, warnings: string[] = []): Promise<AgentSummary> {
+  /** The handle of a Chief of Staff's owner (its manager): where its agents report when it names no one. */
+  async ownerHandleOf(actor: Actor): Promise<string> {
+    if (actor.kind !== "agent")
+      throw new OrgRefusedError("You have no owner to report to; name who the agent reports to.");
+    return this.handleOfId((await this.agentRowById(actor.id)).reportsTo);
+  }
+
+  private async agentRowById(id: string): Promise<AgentRow> {
+    const [r] = await this.d.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+    if (!r) throw this.notFound();
+    return r;
+  }
+
+  /** `chief`: the create is a Chief of Staff's (ChiefOfStaffService is its only caller). */
+  async create(
+    b: CreateAgentBody,
+    actor: Actor,
+    warnings: string[] = [],
+    chief?: ChiefCreate,
+  ): Promise<AgentSummary> {
     const handleOk = handleSchema.safeParse(b.handle);
     if (!handleOk.success)
       throw new FieldError("handle", handleOk.error.issues[0]?.message ?? FIELD_MSG.handleInvalid);
-    if (b.manageOrg !== undefined && actor.kind === "agent")
-      throw new OrgRefusedError("Only a human can grant manage_org.");
-    if (actor.kind === "agent")
+    if (!actsAsHuman(actor))
       await this.assertCreateNotLocal(
         b,
         actor,
         undefined,
         b.harness ?? (b.profile ? await this.d.profiles.harnessOf(b.profile) : undefined),
       );
-    return this.d.lock.run(`create:${b.handle}`, () => this.createLocked(b, actor, warnings));
+    return this.d.lock.run(`create:${b.handle}`, () =>
+      this.createLocked(b, actor, warnings, chief),
+    );
   }
 
   private async createLocked(
     b: CreateAgentBody,
     actor: Actor,
     warnings: string[],
+    chief?: ChiefCreate,
   ): Promise<AgentSummary> {
     const { db, workspace, configs } = this.d;
     // The cheap pre-read before materialising; the principal insert in the transaction is the guarantee (spec §4.1).
@@ -706,7 +743,7 @@ export class AgentService {
     const runtime = b.runtime ?? profileRuntime;
     if (runtime === "local" && b.image) throw new FieldError("image", "Only Docker uses an image.");
     // Re-check under the lock against the profile as just parsed: the index may have moved since the pre-check.
-    if (actor.kind === "agent")
+    if (!actsAsHuman(actor))
       await this.assertCreateNotLocal(b, actor, runtime, profile?.config.harness ?? b.harness);
     // Judged on the runtime written, however it resolved. A profile that itself names local is exempt from the gate
     // (it warns instead) unless the body picked local; bypass needs Docker always.
@@ -776,7 +813,7 @@ export class AgentService {
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
       acknowledgedRisk: b.acknowledgedRisk,
     });
-    if (actor.kind === "agent") {
+    if (!actsAsHuman(actor)) {
       // The agent is judged on what it changed from the profile's copy (the human-written baseline): its own
       // projects, credential and may_spawn are on its allowlist. The runtime is its pick at creation (spec §10.1;
       // local was already refused by assertCreateNotLocal), so the baseline carries the resolved runtime.
@@ -790,6 +827,7 @@ export class AgentService {
       const was = baseline.doc.yaml;
       issues.push(
         ...agentPolicyIssues({
+          actsAsHuman: actsAsHuman(actor),
           target: "agent",
           harness,
           before: baseline.doc,
@@ -845,7 +883,25 @@ export class AgentService {
     let id: string;
     try {
       id = await db.transaction(async (tx) => {
-        const principal = await createPrincipal(tx, "agent", b.handle);
+        // A Chief of Staff's id is derived, so a second create finds it here: never a random id in its place.
+        if (chief) {
+          const [held] = await tx
+            .select({ id: schema.agents.id })
+            .from(schema.agents)
+            .where(eq(schema.agents.id, chief.id));
+          if (held) throw chiefExists();
+        }
+        const principal = await createPrincipal(
+          tx,
+          "agent",
+          b.handle,
+          chief ? () => chief.id : undefined,
+        ).catch(async (err) => {
+          // Another process created this owner's Chief of Staff since the check above: its principal holds the derived
+          // id (the in-process mutex only serializes this process).
+          if (chief && (await principalById(tx, chief.id))) throw chiefExists();
+          throw err;
+        });
         const { id } = principal;
         made.ref = principal.ref;
         made.stage = "folder";
@@ -866,8 +922,26 @@ export class AgentService {
           // The profile's description is a human's; only a body description is the agent's own.
           descriptionBy: given !== undefined && actor.kind === "agent" ? actor.id : null,
           reportsTo: manager.kind === "agent" ? manager.row.id : manager.id,
-          manageOrg: b.manageOrg ?? false,
+          chiefOfStaff: chief !== undefined,
         });
+        // The owner has started: onboarding is over, in the same transaction as the agent.
+        if (chief)
+          await tx
+            .update(schema.users)
+            .set({ onboarding: "done" })
+            .where(eq(schema.users.id, chief.userId));
+        // The greeting is a real row, delivered: the owner's chat opens with it and no model turn is spent.
+        if (chief)
+          await tx.insert(schema.messages).values({
+            id: randomUUID(),
+            kind: "message",
+            fromId: id,
+            toId: chief.userId,
+            recipientIds: [chief.userId],
+            body: chief.welcome,
+            state: "delivered",
+            deliveredAt: new Date(),
+          });
         return id;
       });
     } catch (err) {
@@ -899,7 +973,7 @@ export class AgentService {
 
   /**
    * Validates an identity change outside any transaction, with no writes (configuration is saved as files, through
-   * `ConfigService`, and the runtime never changes): the field rules, manage_org human-only, the new manager (active,
+   * `ConfigService`, and the runtime never changes): the field rules, the new manager (active,
    * no cycle) and the new handle being free. Returns its writes: `write(tx)` runs in the caller's transaction after it
    * locked the row (it locks nothing itself), `after()` the refresh, peer events and restarts once that commits.
    *
@@ -914,8 +988,6 @@ export class AgentService {
     warnings: string[] = [],
   ): Promise<UpdatePlan> {
     const { db, runtimes } = this.d;
-    if (b.manageOrg !== undefined && actor.kind === "agent")
-      throw new OrgRefusedError("Only a human can grant manage_org.");
     const row = await this.rowByRef(ref);
     this.assertPersistent(row);
     await this.assertAgentNotLocal(actor, ref);
@@ -939,15 +1011,13 @@ export class AgentService {
       set.descriptionBy = actor.kind === "agent" ? actor.id : null;
       changed.reports = true;
     }
-    if (b.manageOrg !== undefined && b.manageOrg !== row.manageOrg) {
-      set.manageOrg = b.manageOrg;
-      changed.self = true;
-    }
     // A handle is the principal's, written to `principals`. Checked free here, before any write; `rename` still maps a
     // conflict a concurrent write commits in between.
     const renamed =
       b.handle !== undefined && b.handle !== (await this.handleOfId(row.id)) ? b.handle : undefined;
     if (renamed !== undefined) {
+      // A Chief of Staff's handle is fixed, for everyone.
+      if (row.chiefOfStaff) throw new FieldError("handle", chiefBuiltIn("handle"));
       const holder = (await principalsByHandles(db, [renamed])).get(renamed);
       if (holder && holder.id !== row.id) throw handleTaken();
       changed.reports = true;
@@ -959,6 +1029,7 @@ export class AgentService {
       if (manager.kind === "agent") await this.assertNoCycle(row.id, manager.row);
       const managerId = manager.kind === "agent" ? manager.row.id : manager.id;
       if (managerId !== row.reportsTo) {
+        if (row.chiefOfStaff) throw new FieldError("reportsTo", CHIEF_LOCKS.reportsTo);
         set.reportsTo = managerId;
         moved = {
           to: await mentionOfPrincipal(db, manager.kind === "agent" ? manager.row.id : manager.id),
@@ -1056,6 +1127,8 @@ export class AgentService {
   async archive(ref: string, actor: Actor): Promise<AgentSummary> {
     const { db, runtimes } = this.d;
     const row = await this.rowByRef(ref);
+    // The lock first: it holds for the Chief of Staff itself and for its owner alike.
+    if (row.chiefOfStaff) throw chiefLocked(CHIEF_LOCKS.archive);
     if (actor.kind === "agent" && actor.id === row.id)
       throw new OrgRefusedError("Ask a human to archive you.");
     await this.assertAgentNotLocal(actor, ref);
@@ -1125,9 +1198,9 @@ export class AgentService {
   async unarchive(ref: string, actor: Actor): Promise<AgentSummary> {
     const { db, runtimes } = this.d;
     const row = await this.rowByRef(ref);
-    if (actor.kind === "agent" && row.manageOrg)
+    if (!actsAsHuman(actor) && row.chiefOfStaff)
       throw new OrgRefusedError(
-        `Only a human can unarchive @${await this.handleOfId(row.id)}: it can manage the org.`,
+        `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
       );
     await this.assertAgentNotLocal(actor, ref);
     this.assertPersistent(row);
@@ -1139,16 +1212,16 @@ export class AgentService {
         .select({
           archivedAt: schema.agents.archivedAt,
           reportsTo: schema.agents.reportsTo,
-          manageOrg: schema.agents.manageOrg,
+          chiefOfStaff: schema.agents.chiefOfStaff,
         })
         .from(schema.agents)
         .where(eq(schema.agents.id, row.id))
         .for("no key update");
       if (!locked?.archivedAt) return false;
-      // A human may have granted manage_org since the read above.
-      if (actor.kind === "agent" && locked.manageOrg)
+      // A human may have made it a Chief of Staff since the read above.
+      if (!actsAsHuman(actor) && locked.chiefOfStaff)
         throw new OrgRefusedError(
-          `Only a human can unarchive @${await this.handleOfId(row.id)}: it can manage the org.`,
+          `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
         );
       if (locked.reportsTo) {
         const [m] = await tx

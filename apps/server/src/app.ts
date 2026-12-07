@@ -32,6 +32,7 @@ import { BrowserManager } from "./browser/manager.ts";
 import { closeBrowsersForShutdown, reconcileBrowsers } from "./browser/reconcile.ts";
 import { BrowserRelay } from "./browser/relay.ts";
 import { browserSupport } from "./browser/support.ts";
+import { ChiefOfStaffService } from "./chief-of-staff/chief-of-staff-service.ts";
 import type { Config } from "./config.ts";
 import { CredentialService } from "./credentials/credential-service.ts";
 import { ExpiryCheck } from "./credentials/expiry-check.ts";
@@ -68,8 +69,8 @@ import { LoopGuard } from "./messaging/loop-guard.ts";
 import { LoopResume } from "./messaging/loop-resume.ts";
 import { Neighborhood } from "./messaging/neighborhood.ts";
 import { Router } from "./messaging/router.ts";
+import { agentActor } from "./principals/agent-actor.ts";
 import { type PublishPrincipal, publishPrincipal } from "./principals/principal-events.ts";
-import { principalById } from "./principals/principal-store.ts";
 import { ProfileIndex } from "./profiles/profile-index.ts";
 import { ProjectService } from "./projects/project-service.ts";
 import { Presence } from "./push/presence.ts";
@@ -78,6 +79,7 @@ import { type PushSender, vapidSubject, webPushSender } from "./push/sender.ts";
 import { vapidKeys } from "./push/vapid.ts";
 import { agentsRoutes } from "./routes/agents.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { chiefOfStaffRoutes } from "./routes/chief-of-staff.ts";
 import { claudeSignInRoutes } from "./routes/claude-sign-in.ts";
 import { codexSignInRoutes } from "./routes/codex-sign-in.ts";
 import { credentialsRoutes } from "./routes/credentials.ts";
@@ -162,6 +164,7 @@ declare module "fastify" {
     /** The one change path for agent config changes: notice, image refresh, restart when idle. */
     configChanges: ConfigChanges;
     agents: AgentService;
+    chiefOfStaff: ChiefOfStaffService;
     configs: ConfigService;
     /** The agents' config folders on disk (`agents/<ref>/config/`). */
     configStore: AgentConfigStore;
@@ -635,6 +638,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       bus,
       signIn: app.signIn,
       publishPrincipal: publishPrincipalFrame,
+      ownerDisabledChanged: (id, disabled) => runtimes.ownerDisabledChanged(id, disabled),
     }),
   );
   app.decorate(
@@ -651,6 +655,21 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("resolver", resolver);
   app.decorate("configChanges", configChanges);
   app.decorate("agents", agents);
+  app.decorate(
+    "chiefOfStaff",
+    new ChiefOfStaffService({
+      agents,
+      db: deps.db,
+      lock,
+      harnesses,
+      dockerAvailable: () =>
+        docker.info().then(
+          () => true,
+          () => false,
+        ),
+      localRuntimeAllowed: () => config.allowLocalRuntime,
+    }),
+  );
   app.decorate("workspaceLock", lock);
   app.decorate("workspace", workspace);
   app.decorate("store", store);
@@ -824,6 +843,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(statusRoutes, { sql: deps.sql });
   await app.register(authRoutes, { db: deps.db });
   await app.register(meRoutes);
+  await app.register(chiefOfStaffRoutes);
   await app.register(principalsRoutes);
   await app.register(hostRoutes);
   await app.register(harnessRoutes, { harnesses });
@@ -977,7 +997,7 @@ async function listenForAgents(
     tasks: TaskService;
     schedules: ScheduleService;
     /** The services the org tools call; the caller's own row is `store.agentById`. */
-    org: Omit<OrgToolDeps, "loadAgent" | "principalRef" | "facing">;
+    org: Omit<OrgToolDeps, "loadAgent" | "agentActor" | "facing">;
     /** The `/browser` relay's manager and the agent's Browser setting (browser spec §6.4). */
     browsers: BrowserManager;
     browserOn(agentId: string): Promise<boolean>;
@@ -1018,7 +1038,7 @@ async function listenForAgents(
         ...taskTools({
           tasks: d.tasks,
           loadAgent: (id) => d.store.agentById(id),
-          loadPrincipal: (id) => principalById(d.db, id),
+          agentActor: (id) => agentActor(d.db, id),
           facing: (want) => d.store.facing(want),
         }),
         // Q12 and I7 §9.1: persistent agents only; a spawned agent never sees the schedule or restart tools.
@@ -1026,7 +1046,7 @@ async function listenForAgents(
           ? [
               restartAgentTool({
                 caller,
-                loadAgent: (id) => d.store.agentById(id),
+                agentActor: (id) => agentActor(d.db, id),
                 store: d.store,
                 runtimes: d.runtimes,
                 resolver: d.resolver,
@@ -1048,11 +1068,11 @@ async function listenForAgents(
           statusOf: (a) => d.runtimes.statusOf(a),
           backgroundOf: (a) => d.runtimes.backgroundOf(a),
         }),
-        ...(caller.manageOrg
+        ...(caller.chiefOfStaff
           ? orgTools({
               ...d.org,
               loadAgent: (id) => d.store.agentById(id),
-              principalRef: (id) => d.store.principalRef(id),
+              agentActor: (id) => agentActor(d.db, id),
               facing: (want) => d.store.facing(want),
             })
           : []),

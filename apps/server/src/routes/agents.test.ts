@@ -3,7 +3,6 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import { MAX_FOCUS_CHARS } from "@open-factory/shared";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { AgentService, endedAgentsQuery } from "../agents/agent-service.ts";
@@ -11,7 +10,7 @@ import { CompactingError } from "../agents/errors.ts";
 import { AgentEndedError } from "../agents/message-cancel.ts";
 import { PolicyInputs } from "../agents/policy-inputs.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
-import { agentRecords, principalsByHandles } from "../principals/principal-store.ts";
+import { principalsByHandles } from "../principals/principal-store.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { principalSql, seedTestUser, UNKNOWN_REF } from "../test/principals.ts";
@@ -551,11 +550,6 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
       expect(res.statusCode, `${m} ${url}`).toBe(404);
       expect(res.json().error.code).toBe("agent_not_found");
     }
-    const granted = await call("POST", "/api/agents", { ...body, handle: "gov", manageOrg: true });
-    expect(granted.statusCode).toBe(201);
-    expect(granted.json().agent).toMatchObject({ handle: "gov", manageOrg: true });
-    const [govRow] = await agentRecords(t2.db).where(eq(schema.principals.handle, "gov"));
-    expect(govRow?.manageOrg).toBe(true);
   } finally {
     await t2.close();
   }

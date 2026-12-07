@@ -15,6 +15,8 @@ export class UserAdminService {
       bus: EventBus;
       signIn: Pick<SignInAttempts, "endFor">;
       publishPrincipal: PublishPrincipal;
+      /** After a disable or enable commits: the user's Chiefs of Staff stop or may start (A1.8). */
+      ownerDisabledChanged: (userId: string, disabled: boolean) => Promise<void>;
     },
   ) {}
 
@@ -78,7 +80,14 @@ export class UserAdminService {
           .select({ handle: schema.principals.handle })
           .from(schema.agents)
           .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-          .where(and(eq(schema.agents.reportsTo, targetId), isNull(schema.agents.terminatedAt)))
+          .where(
+            and(
+              eq(schema.agents.reportsTo, targetId),
+              isNull(schema.agents.terminatedAt),
+              // Their own Chief of Staff reports to them for life and stops with them (A1.8).
+              eq(schema.agents.chiefOfStaff, false),
+            ),
+          )
           .orderBy(asc(schema.principals.handle));
         if (managed.length)
           throw new ApiError(
@@ -110,6 +119,8 @@ export class UserAdminService {
     });
     this.d.bus.closeUser(targetId);
     this.d.signIn.endFor(targetId);
+    // After the sockets are closed (a slow stop must not keep them open); never throws.
+    await this.d.ownerDisabledChanged(targetId, true);
     this.d.bus.publishAll({ type: "users_changed" });
     await this.d.publishPrincipal(targetId);
     return { revokedInvites };
@@ -143,6 +154,7 @@ export class UserAdminService {
         .set({ disabledAt: null, disabledBy: null })
         .where(eq(schema.users.id, targetId));
     });
+    await this.d.ownerDisabledChanged(targetId, false);
     this.d.bus.publishAll({ type: "users_changed" });
     await this.d.publishPrincipal(targetId);
   }

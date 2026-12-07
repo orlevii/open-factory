@@ -1,5 +1,6 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -21,16 +22,19 @@ import {
   human,
   makeProfileHarness,
   type ProfileHarness,
+  seedAgentActors,
 } from "./testing/profile-harness.ts";
 
 let h: ProfileHarness;
 let idx: ProfileIndex;
+let actors: Awaited<ReturnType<typeof seedAgentActors>>;
 const yamlOf = (n: string, extra = "") =>
   `harness: claude\ndescription: The ${n} profile.\n${extra}`;
 
 beforeAll(async () => {
   h = await makeProfileHarness();
   idx = h.idx;
+  actors = await seedAgentActors(h.db, h.home);
 });
 afterAll(() => h.close());
 afterEach(() => vi.restoreAllMocks());
@@ -482,4 +486,26 @@ test("kits: a missing kit refuses an agent's write; adding a kit a local-runtime
   kit("plain");
   await write("kits: [plain]\n");
   expect(h.read("kitted", "profile.yaml")).toContain("kits: [plain]");
+});
+
+// Writing through a link is containment (it guards the host filesystem), so every agent is refused, a Chief of Staff
+// acting as its human included.
+test.each([
+  ["regular agent", "regular"],
+  ["Chief of Staff of a disabled owner", "cosOfDisabledOwner"],
+  ["Chief of Staff", "cos"],
+] as const)("a write to a linked target file is refused: %s", async (_n, who) => {
+  const name = `linkfile-${who.toLowerCase()}`;
+  h.write(name);
+  const outside = path.join(h.home, `elsewhere-${who}.md`);
+  writeFileSync(outside, "# e\n");
+  const target = h.fileOf(name, "AGENTS.md");
+  renameSync(target, `${target}.orig`);
+  symlinkSync(outside, target);
+  await idx.scan();
+  await expect(
+    idx.writeFile(name, "AGENTS.md", "# x\n", h.hashOf(name, "AGENTS.md"), actors[who]),
+  ).rejects.toThrow(new OrgRefusedError("AGENTS.md is a link; ask a human."));
+  expect(lstatSync(target).isSymbolicLink()).toBe(true);
+  expect(readFileSync(outside, "utf8")).toBe("# e\n");
 });

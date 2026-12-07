@@ -4,7 +4,13 @@
  */
 export type Actor =
   | { kind: "human"; ref: string; handle: string }
-  | { kind: "agent"; id: string; ref: string; handle: string };
+  | { kind: "agent"; id: string; ref: string; handle: string; actsFor?: string };
+
+/**
+ * Whether the actor has a human's powers: a human, or an agent acting for one (`actsFor` is the owner's user id, set
+ * only for an enabled owner's Chief of Staff).
+ */
+export const actsAsHuman = (a: Actor): boolean => a.kind === "human" || a.actsFor !== undefined;
 
 /** How the actor is named in a stored body or event: its mention, `<@ref>`, so the handle shown is always current. */
 export const actorMention = (a: Actor): string => `<@${a.ref}>`;

@@ -9,7 +9,6 @@ import {
   DescriptionField,
   DisplayNameField,
   HandleField,
-  ManageOrgField,
   ManagerField,
   StaticValue,
   useCanManage,
@@ -115,26 +114,6 @@ test("ColourField for a spawned agent is Auto and read-only", () => {
   expect(screen.queryByRole("radio")).not.toBeInTheDocument();
 });
 
-test("ManageOrgField shows the help line with the handle", () => {
-  render(
-    <ManageOrgField
-      variant={{ kind: "configure", handle: "dev" }}
-      value={false}
-      onChange={() => {}}
-    />,
-  );
-  expect(screen.getByRole("checkbox")).toHaveAccessibleDescription(
-    /^Gives @dev the org tools: create and configure agents, kits and profiles\./,
-  );
-});
-
-test("ManageOrgField in Create never names a handle: the note speaks of this agent", () => {
-  render(<ManageOrgField variant={{ kind: "create" }} value={false} onChange={() => {}} />);
-  expect(screen.getByRole("checkbox")).toHaveAccessibleDescription(
-    "Gives this agent the org tools: create and configure agents, kits and profiles. Grant it like admin access.",
-  );
-});
-
 test("useCanManage excludes the agent and its descendants", () => {
   const cto = agentSummary({ handle: "cto" });
   const lead = agentSummary({
@@ -156,45 +135,6 @@ test("useCanManage excludes the agent and its descendants", () => {
   expect(result.current(dev.ref)).toBe(false);
   expect(result.current(cto.ref)).toBe(true);
   expect(result.current(other.ref)).toBe(true);
-});
-
-test("ManageOrgField is a checkbox with one note: the org tools, then the caution, as its description", () => {
-  render(
-    <ManageOrgField
-      variant={{ kind: "configure", handle: "dev" }}
-      value={false}
-      onChange={() => {}}
-    />,
-  );
-  const note =
-    "Gives @dev the org tools: create and configure agents, kits and profiles. Grant it like admin access.";
-  expect(screen.getByText(note)).toBeInTheDocument();
-  const box = screen.getByRole("checkbox", { name: "Can manage the org" });
-  expect(box).toHaveAccessibleDescription(note);
-  expect(screen.queryByRole("switch")).toBeNull();
-});
-
-test("two ManageOrgFields on one page: each checkbox has its own label and note ids", () => {
-  render(
-    <>
-      <ManageOrgField
-        variant={{ kind: "configure", handle: "dev" }}
-        value={false}
-        onChange={() => {}}
-      />
-      <ManageOrgField
-        variant={{ kind: "configure", handle: "ops" }}
-        value={true}
-        onChange={() => {}}
-      />
-    </>,
-  );
-  const [a, b] = screen.getAllByRole("checkbox", { name: "Can manage the org" });
-  expect(a?.id).not.toBe(b?.id);
-  expect(a?.getAttribute("aria-describedby")).not.toBe(b?.getAttribute("aria-describedby"));
-  expect(a).toHaveAccessibleDescription(/^Gives @dev/);
-  expect(b).toHaveAccessibleDescription(/^Gives @ops/);
-  expect(b).toBeChecked();
 });
 
 test("DescriptionField defaults its help and lets a prop override it", () => {
@@ -246,18 +186,11 @@ test("read-only parts show their values as text, never disabled inputs (DA7)", a
       <DisplayNameField readOnly value="Ana" onChange={() => {}} />
       <DescriptionField readOnly value="" onChange={() => {}} />
       <ManagerField readOnly value={cto.ref} onChange={() => {}} />
-      <ManageOrgField
-        readOnly
-        variant={{ kind: "configure", handle: "ana" }}
-        value
-        onChange={() => {}}
-      />
     </QueryClientProvider>,
   );
   expect(staticValue("Display name")).toHaveTextContent("Ana");
   expect(staticValue("Description")).toHaveTextContent("None");
   await vi.waitFor(() => expect(staticValue("Manager")).toHaveTextContent("@cto"));
-  expect(staticValue("Can manage the org")).toHaveTextContent("On");
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();

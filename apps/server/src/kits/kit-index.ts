@@ -5,6 +5,7 @@ import path from "node:path";
 import { type Db, type KitRow, schema } from "@open-factory/db";
 import {
   type Actor,
+  actsAsHuman,
   DEFAULT_KIT_DESCRIPTION,
   isReservedKitName,
   KIT_FILES,
@@ -366,7 +367,7 @@ export class KitIndex {
   }
 
   private async refuseLocal(name: string, actor: Actor) {
-    if (actor.kind === "agent" && (await this.carriedLocally(name)))
+    if (!actsAsHuman(actor) && (await this.carriedLocally(name)))
       throw new OrgRefusedError(kitLocalRefusal(name));
   }
 

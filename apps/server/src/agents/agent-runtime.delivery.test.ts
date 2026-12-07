@@ -34,7 +34,13 @@ let rt: AgentRuntime;
 let agentId: string;
 
 async function makeRuntime(
-  opts: { startError?: Error; sessionId?: string; status?: string; realHold?: boolean } = {},
+  opts: {
+    startError?: Error;
+    sessionId?: string;
+    status?: string;
+    realHold?: boolean;
+    chief?: boolean;
+  } = {},
 ) {
   n += 1;
   agentId = `a${n}`;
@@ -44,6 +50,13 @@ async function makeRuntime(
     ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
     ...(opts.status ? { status: opts.status } : {}),
   });
+  if (opts.chief) {
+    // Its owner is Or; the welcome is the first row of their chat, delivered at creation.
+    await t.sql`update agents set chief_of_staff = false where chief_of_staff`; // one per owner
+    await t.sql`update agents set chief_of_staff = true, reports_to = 'u1' where id = ${agentId}`;
+    await t.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body, state, delivered_at)
+                values (${`welcome-${agentId}`}, 'message', ${agentId}, 'u1', ${["u1"]}, ${WELCOME}, 'delivered', now())`;
+  }
   driver = new FakeDriver();
   bus = new EventBus();
   frames = [];
@@ -81,6 +94,7 @@ async function makeRuntime(
   await rt.init();
   return rt;
 }
+const WELCOME = "Hi, I'm your Chief of Staff.";
 const OR_MENTION = `<@${testRef("u1")}|or>`;
 const send = (body: string, urgent = false) =>
   sendAs(store, rt, { fromUserId: "u1", fromHandle: "or", body, urgent });
@@ -554,4 +568,44 @@ test("after a rename, a new delivery shows the new handle in from and in a body 
     from: `${human}|rn-new>`,
     body: `ask ${peer}|rn-peer-new> about it`,
   });
+});
+
+test("a Chief of Staff's first batch starts with the welcome as a system envelope", async () => {
+  await makeRuntime({ chief: true });
+  await send("hello");
+  expect(driver.last.sent[0]).toMatchObject([
+    {
+      from: "@factory",
+      kind: "system",
+      body: `You already greeted Or with this message:\n\n${WELCOME}`,
+    },
+    { from: OR_MENTION, kind: "message", body: "hello" },
+  ]);
+});
+
+test("its second batch does not", async () => {
+  await makeRuntime({ chief: true });
+  await startedIdle();
+  await send("again");
+  const last = driver.last.sent.at(-1) ?? [];
+  expect(last.map((m) => [m.kind, m.body])).toEqual([["message", "again"]]);
+});
+
+test("a process that exits before any turn loses the welcome: the re-sent batch carries it again", async () => {
+  await makeRuntime({ chief: true });
+  await send("hello");
+  driver.last.exit(1); // e.g. a bad credential: no session, no turn
+  await rt.settled();
+  expect(driver.starts).toHaveLength(2);
+  const kinds = driver.last.sent.flat().map((m) => [m.kind, m.body]);
+  expect(kinds).toContainEqual([
+    "system",
+    `You already greeted Or with this message:\n\n${WELCOME}`,
+  ]);
+  expect(kinds).toContainEqual(["message", "hello"]);
+});
+
+test("an ordinary agent's first batch has no welcome", async () => {
+  await send("hello");
+  expect(driver.last.sent[0]?.map((m) => m.kind)).toEqual(["message"]);
 });

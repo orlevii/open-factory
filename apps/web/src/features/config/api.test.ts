@@ -45,7 +45,6 @@ const before = (): AgentConfigResponse => ({
       description: "",
       reportsTo: { kind: "human", ref: "k7x2m9qd", handle: "or" },
       color: null,
-      manageOrg: false,
     },
     version: "v1",
   },
@@ -87,7 +86,6 @@ test("a saved identity: the cached GET takes the server's values and new version
     handle: "builder",
     displayName: "Ana B",
     color: 4,
-    manageOrg: true,
   });
   const identity: AgentConfigResponse["identity"] = {
     version: "v2",
@@ -97,7 +95,6 @@ test("a saved identity: the cached GET takes the server's values and new version
       description: "",
       reportsTo: agent.reportsTo,
       color: 4,
-      manageOrg: true,
     },
   };
   cacheConfigured(qc, refFor("ana"), {

@@ -101,6 +101,7 @@ test("an agent may edit every kit.yaml key; the policy judges kit.yaml and mcp.j
   });
   expect(
     agentPolicyIssues({
+      actsAsHuman: false,
       target: "kit",
       harness: null,
       before: doc({ description: "a" }, 1),

@@ -53,7 +53,7 @@ test("description: required, one line, 200 characters at most", () => {
   );
 });
 
-test.each(["name", "local_skills", "can_spawn", "projects", "may_spawn", "manage_org"])(
+test.each(["name", "local_skills", "can_spawn", "projects", "may_spawn", "chief_of_staff"])(
   "%s is an unknown field, and its key stays out of the message",
   (key) => {
     const r = parseProfileYaml("x1", {

@@ -362,7 +362,7 @@ test("a human switching to local while the factory doesn't allow it is refused, 
   expect(requestRestart).not.toHaveBeenCalled();
 });
 
-test("an agent actor (manage_org) changing the runtime is refused: Only a human can change the runtime.", async () => {
+test("an agent actor changing the runtime is refused: Only a human can change the runtime.", async () => {
   for (const content of [
     LOCAL_YAML,
     "harness: claude\nruntime: docker\ncredential: work\nmodel: opus\n",
@@ -378,7 +378,7 @@ test.each([
   ["enabled", "browser:\n  enabled: true\n"],
   ["proxy", "browser:\n  proxy:\n    server: socks5://p.example.com:1080\n"],
 ])(
-  "an agent actor (manage_org) changing browser %s is refused: The Browser setting is for humans.",
+  "an agent actor changing browser %s is refused: The Browser setting is for humans.",
   async (_n, extra) => {
     const err = await refusal(saveYaml(`${YAML}${extra}`, agentActor));
     expect(err).toMatchObject({ status: 400, code: "config_invalid" });

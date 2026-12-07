@@ -110,15 +110,26 @@ beforeAll(async () => {
       human,
     );
   await create("hr-bot");
-  await t.app.configs.configureIdentity(await t.refOf("hr-bot"), { manageOrg: true }, human);
   await create("plain");
   // The agent Save as profile copies: a credential, a project and a spawn list, none of which a profile keeps.
   await create("seasoned", { displayName: "Seasoned", projects: ["site"], maySpawn: ["lead"] });
-  for (const s of ["hr-bot", "plain"]) tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
+  // Chiefs of Staff list the org tools: one of the enabled owner "or", and two whose owners are disabled ("gone",
+  // "hr-gone"), which are plain agent actors again. hr-bot is the last: the agent the refusals below are asserted on.
+  await create("cos");
+  await create("cos-gone");
+  await seedTestUser(t.db, "gone");
+  await t.sql`update agents set reports_to = (select id from principals where handle = 'gone') where id = (select id from principals where handle = 'cos-gone')`;
+  await seedTestUser(t.db, "hr-gone");
+  await t.sql`update agents set reports_to = (select id from principals where handle = 'hr-gone') where id = (select id from principals where handle = 'hr-bot')`;
+  for (const h of ["cos", "cos-gone", "hr-bot"])
+    await t.sql`update agents set chief_of_staff = true where id = (select id from principals where handle = ${h})`;
+  await t.sql`update users set disabled_at = now() where id in (select id from principals where handle in ('gone', 'hr-gone'))`;
+  for (const s of ["hr-bot", "plain", "cos", "cos-gone"])
+    tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
 });
 afterAll(() => t.close());
 
-test("only a manage_org caller lists the profile tools", async () => {
+test("only a Chief of Staff lists the profile tools", async () => {
   const plain = await names("plain");
   for (const n of PROFILE_TOOLS) expect(plain).not.toContain(n);
   const hr = await names("hr-bot");
@@ -584,3 +595,61 @@ test("write_profile_file's description says the Browser setting is for humans", 
     "runtime, image, permission mode and the Browser setting are for humans",
   );
 });
+
+// The human-only profile fields: a regular agent (hr-bot) keeps today's refusal, a Chief of Staff of an enabled owner
+// writes them, and one whose owner is disabled is refused like a regular agent.
+const writers = [
+  ["regular agent refused", "hr-bot", false],
+  ["Chief of Staff allowed", "cos", true],
+  ["Chief of Staff of a disabled owner refused", "cos-gone", false],
+] as const;
+
+test.each(
+  [
+    ["browser", "browser:\n  enabled: true\n", "The Browser setting is for humans."],
+    ["permission_mode", "permission_mode: bypass\n", "permission_mode"],
+    ["a tier-2 env name", "env:\n  HTTPS_PROXY: http://p.example.com\n", "HTTPS_PROXY"],
+  ].flatMap(([rule, extra, text]) =>
+    writers.map(([who, caller, allowed]) => [rule, who, caller, allowed, extra, text] as const),
+  ),
+)("write_profile_file with %s: %s", async (_rule, _who, caller, allowed, extra, text) => {
+  const name = `w-${caller}-${randomUUID().slice(0, 6)}`;
+  writeProfile(name, "description: w\nharness: claude\nruntime: docker\n");
+  await t.app.profiles.scan();
+  const before = read(name, "profile.yaml");
+  const r = await call(caller, "write_profile_file", {
+    name,
+    file: "profile.yaml",
+    content: `${before}${extra}`,
+    base_hash: await hashOf(caller, name, "profile.yaml"),
+  });
+  if (allowed) {
+    expect(r.err, r.text).toBe(false);
+    expect(read(name, "profile.yaml")).toContain((extra ?? "").trim().split("\n")[0] ?? "");
+  } else {
+    expect(r.err).toBe(true);
+    expect(r.text).toContain(text);
+    expect(read(name, "profile.yaml")).toBe(before);
+  }
+});
+
+test.each(writers)(
+  "write_profile_file making a profile run locally: %s",
+  async (_who, caller, allowed) => {
+    const name = `l-${caller}`;
+    writeProfile(name, "description: w\nharness: claude\nruntime: docker\n");
+    await t.app.profiles.scan();
+    const before = read(name, "profile.yaml");
+    const r = await call(caller, "write_profile_file", {
+      name,
+      file: "profile.yaml",
+      content: before.replace("runtime: docker", "runtime: local"),
+      base_hash: await hashOf(caller, name, "profile.yaml"),
+    });
+    if (allowed) expect(read(name, "profile.yaml")).toContain("runtime: local");
+    else {
+      expect(r.err).toBe(true);
+      expect(read(name, "profile.yaml")).toBe(before);
+    }
+  },
+);

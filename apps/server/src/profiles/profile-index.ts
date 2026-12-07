@@ -16,6 +16,7 @@ import path from "node:path";
 import { type Db, schema } from "@open-factory/db";
 import {
   type Actor,
+  actsAsHuman,
   BROWSER_PROXY_MSG,
   CONFIG_FILES,
   CONFIG_MSG,
@@ -600,7 +601,7 @@ export class ProfileIndex {
       const fixed =
         file === "profile.yaml" ? harnessChangeIssue("profile.yaml", current, content) : null;
       if (fixed) throw invalidConfig([fixed]);
-      if (actor.kind === "agent") await this.refuseAgentWrite(dir, name, ctx, file, content, actor);
+      if (!actsAsHuman(actor)) await this.refuseAgentWrite(dir, name, ctx, file, content, actor);
       else if (file === "profile.yaml") {
         const was = parseYaml((current ?? "").toString("utf8")).value;
         const now = parseYaml(content).value;
@@ -662,7 +663,7 @@ export class ProfileIndex {
     ctx: ValidationContext,
     file: ProfileFile,
     content: string,
-    actor: Extract<Actor, { kind: "agent" }>,
+    actor: Actor,
   ) {
     const yamlText = await readOrNull(path.join(dir, "profile.yaml"));
     if (!yamlText || parseYaml(yamlText.toString("utf8")).error)
@@ -691,7 +692,7 @@ export class ProfileIndex {
     before: ConfigDoc,
     after: ConfigDoc,
     ctx: ValidationContext,
-    actor: Extract<Actor, { kind: "agent" }>,
+    actor: Actor,
     name: string,
   ) {
     const runtime = this.policy.runtimeOf(before.yaml.runtime);
@@ -966,7 +967,7 @@ export class ProfileIndex {
     if (harness === undefined) throw new FieldError("harness", "Pick a harness.");
     const dir = this.folder(b.name);
     if (
-      actor.kind === "agent" &&
+      !actsAsHuman(actor) &&
       touchesLocalRuntime({ profileRuntime: this.policy.runtimeOf(undefined) })
     )
       throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
@@ -1047,7 +1048,7 @@ export class ProfileIndex {
     if (b.harness !== undefined && b.harness !== src.row.config.harness)
       throw new FieldError("harness", HARNESS_FIXED);
     const ctx = await this.context("write");
-    if (actor.kind === "agent") {
+    if (!actsAsHuman(actor)) {
       const issues = await this.agentRules(src.doc, src.doc, ctx, actor, b.name);
       if (issues.length) throw invalidConfig(issues);
     } else {
@@ -1063,7 +1064,7 @@ export class ProfileIndex {
       await this.mkdirNew(dir);
       try {
         await this.copyFiles(srcDir, dir, files, { displayName: b.displayName, description });
-        if (actor.kind === "agent") await this.refuseCopied(src.doc, dir, b.name, actor, ctx);
+        if (!actsAsHuman(actor)) await this.refuseCopied(src.doc, dir, b.name, actor, ctx);
       } catch (e) {
         await rm(dir, { recursive: true, force: true });
         throw e;
@@ -1113,7 +1114,7 @@ export class ProfileIndex {
     before: ConfigDoc,
     dir: string,
     name: string,
-    actor: Extract<Actor, { kind: "agent" }>,
+    actor: Actor,
     ctx: ValidationContext,
   ) {
     const v = await validateProfile(dir, name, { ...ctx, mode: "write" });
@@ -1214,13 +1215,13 @@ export class ProfileIndex {
     if (b.harness !== undefined && b.harness !== value.harness)
       throw new FieldError("harness", HARNESS_FIXED);
     if (
-      actor.kind === "agent" &&
+      !actsAsHuman(actor) &&
       touchesLocalRuntime({ profileRuntime: this.policy.runtimeOf(value.runtime) })
     ) {
       const harness = harnessIdSchema.safeParse(value.harness);
       throw new OrgRefusedError(localRefusalFor(harness.success ? harness.data : undefined));
     }
-    if (actor.kind === "human")
+    if (actsAsHuman(actor))
       this.refuseUnacknowledgedLocal({
         harness: value.harness,
         before: undefined,
@@ -1231,7 +1232,7 @@ export class ProfileIndex {
       yamlText,
       b.displayName ?? agentRow.displayName,
       description,
-      actor.kind === "agent" ? ["browser"] : [],
+      !actsAsHuman(actor) ? ["browser"] : [],
     );
     const srcDir = agentConfigDir(this.serverConfig.factoryHome, b.agentRef);
     const files = (await this.planCopy(srcDir)).filter((f) => f !== "profile.yaml");
@@ -1256,7 +1257,7 @@ export class ProfileIndex {
         const v = await validateProfile(staging, b.name, { ...ctx, mode: "write" });
         const issues = dedupe([
           ...v.issues.filter((i) => i.severity === "error"),
-          ...(actor.kind === "agent"
+          ...(!actsAsHuman(actor)
             ? await this.agentRules(docOf(v), docOf(v), ctx, actor, b.name)
             : []),
         ]);

@@ -1,0 +1,158 @@
+import { createHash } from "node:crypto";
+import { type Db, schema } from "@open-factory/db";
+import {
+  type AgentSummary,
+  type CreateChiefOfStaffBody,
+  HARNESSES,
+  type HarnessId,
+} from "@open-factory/shared";
+import { and, asc, eq, isNull } from "drizzle-orm";
+import { type AgentService, chiefExists } from "../agents/agent-service.ts";
+import { ApiError, FieldError } from "../errors.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
+import { principalsByHandles } from "../principals/principal-store.ts";
+import type { KeyedMutex } from "../workspace/lock.ts";
+import { welcomeText } from "./welcome.ts";
+
+/** The fixed namespace every Chief of Staff id is derived under (uuidv5). Never change it: faces would move. */
+export const CHIEF_OF_STAFF_NAMESPACE = "6f1d1c9a-3c0e-5b8e-9a43-2f7c1d5e0b71";
+
+/**
+ * A uuidv5 (RFC 9562) of the owner's user id under `CHIEF_OF_STAFF_NAMESPACE`: its face (the ref) is known before
+ * creation and the same across restarts, so there is no reservation store.
+ */
+export function chiefOfStaffId(userId: string): string {
+  const ns = Buffer.from(CHIEF_OF_STAFF_NAMESPACE.replaceAll("-", ""), "hex");
+  const h = createHash("sha1").update(ns).update(userId).digest();
+  const b = h.subarray(0, 16);
+  b[6] = ((b[6] ?? 0) & 0x0f) | 0x50;
+  b[8] = ((b[8] ?? 0) & 0x3f) | 0x80;
+  const x = b.toString("hex");
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
+
+const HANDLE_MAX = 40;
+const FALLBACK_SLUG = "chief-of-staff";
+
+/** The display name as a handle part: lowercase ASCII letters and digits joined by single dashes; "" when none. */
+const slugOf = (displayName: string): string =>
+  displayName
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+/**
+ * `<owner>-<slug(displayName)>`, `<owner>-chief-of-staff` when the slug is empty, and `-2`, `-3`… while `taken`. The
+ * base is cut so the whole handle still fits the limit with its suffix.
+ */
+export async function chiefHandle(
+  ownerHandle: string,
+  displayName: string,
+  taken: (handle: string) => Promise<boolean>,
+): Promise<string> {
+  const slug = slugOf(displayName) || FALLBACK_SLUG;
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? "" : `-${n}`;
+    const base = `${ownerHandle}-${slug}`.slice(0, HANDLE_MAX - suffix.length).replace(/-+$/, "");
+    const handle = `${base}${suffix}`;
+    if (!(await taken(handle))) return handle;
+  }
+}
+
+const DOCKER_AND_LOCAL_OFF =
+  "Docker isn't available on this server and local runtimes are turned off.";
+
+export type ChiefOfStaffDeps = {
+  agents: Pick<AgentService, "create">;
+  db: Db;
+  lock: KeyedMutex;
+  harnesses: Pick<HarnessRegistry, "installed">;
+  /** Whether the Docker daemon answers right now. */
+  dockerAvailable(): Promise<boolean>;
+  /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live. */
+  localRuntimeAllowed(): boolean;
+};
+
+export class ChiefOfStaffService {
+  constructor(private readonly d: ChiefOfStaffDeps) {}
+
+  /**
+   * Creates the signed-in human's Chief of Staff. One per human: the create is serialized per owner, and the derived id
+   * and the partial unique index refuse a second whoever races. `owner` is the signed-in human.
+   */
+  async create(
+    owner: { id: string; ref: string; handle: string },
+    body: CreateChiefOfStaffBody,
+  ): Promise<AgentSummary> {
+    const id = chiefOfStaffId(owner.id);
+    return this.d.lock.run(`chief-of-staff:${owner.id}`, async () => {
+      const [held] = await this.d.db
+        .select({ id: schema.agents.id })
+        .from(schema.agents)
+        .where(eq(schema.agents.id, id));
+      if (held) throw chiefExists();
+      const runtime = await this.runtime();
+      if (runtime === "local" && body.acknowledgedRisk === undefined)
+        throw new FieldError("acknowledgedRisk", "Tick this to continue.");
+      const handle = await chiefHandle(owner.handle, body.displayName, async (h) =>
+        (await principalsByHandles(this.d.db, [h])).has(h),
+      );
+      return this.d.agents.create(
+        {
+          handle,
+          displayName: body.displayName,
+          reportsTo: owner.handle,
+          credential: body.credential,
+          harness: body.harness ?? this.defaultHarness(),
+          runtime,
+          kits: [],
+          ...(body.model !== undefined ? { model: body.model } : {}),
+          ...(body.effort !== undefined ? { effort: body.effort } : {}),
+          ...(body.acknowledgedRisk !== undefined
+            ? { acknowledgedRisk: body.acknowledgedRisk }
+            : {}),
+        },
+        { kind: "human", ref: owner.ref, handle: owner.handle },
+        [],
+        {
+          userId: owner.id,
+          id,
+          welcome: welcomeText({ otherAgents: await this.otherAgents() }),
+        },
+      );
+    });
+  }
+
+  /**
+   * The live agents the new owner may see, in creation order, without any Chief of Staff (none is the owner's own yet,
+   * and other people's are not theirs to meet).
+   */
+  private async otherAgents(): Promise<{ handle: string; ref: string }[]> {
+    return this.d.db
+      .select({ handle: schema.principals.handle, ref: schema.principals.ref })
+      .from(schema.agents)
+      .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
+      .where(
+        and(
+          eq(schema.agents.chiefOfStaff, false),
+          isNull(schema.agents.archivedAt),
+          isNull(schema.agents.terminatedAt),
+        ),
+      )
+      .orderBy(asc(schema.agents.createdAt), asc(schema.principals.handle));
+  }
+
+  /** Docker when it answers, else Local when the factory allows it, else the refusal. */
+  private async runtime(): Promise<"docker" | "local"> {
+    if (await this.d.dockerAvailable()) return "docker";
+    if (this.d.localRuntimeAllowed()) return "local";
+    throw new ApiError(409, "docker_unavailable", DOCKER_AND_LOCAL_OFF);
+  }
+
+  /** The harness when the body names none: the first installed one, in the registry's order. */
+  private defaultHarness(): HarnessId {
+    const ids = Object.keys(HARNESSES) as HarnessId[];
+    return ids.find((h) => this.d.harnesses.installed(h)) ?? "claude";
+  }
+}

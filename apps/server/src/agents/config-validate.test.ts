@@ -87,7 +87,7 @@ describe("validateConfigWrite", () => {
         [],
       );
     });
-    test("a manage_org agent changing an existing agent's credential gets no issue", () => {
+    test("an agent changing an existing agent's credential gets no issue", () => {
       expect(
         check(doc({ credential: "work" }), { actor: agent, before: doc({ credential: "other" }) }),
       ).toEqual([]);
@@ -742,6 +742,45 @@ describe("local Codex (spec §13.1)", () => {
       messages(codex({ runtime: "local" }), { before: codex(), localRuntimeAllowed: false }),
     ).toEqual([FIELD_MSG.localDisabled]);
   });
+
+  // A Chief of Staff of an enabled owner carries `actsFor` and is judged as its human; one whose owner is disabled
+  // arrives without it (`agentActor`), so it is the same actor as a regular agent.
+  const cos: Actor = { ...agent, actsFor: "u-or" };
+  const bySource = [
+    ["regular agent", agent, false],
+    ["Chief of Staff of a disabled owner", agent, false],
+    ["Chief of Staff", cos, true],
+  ] as const;
+  test.each(bySource)("localRisk: a local Codex switch, %s", (_n, actor, asHuman) => {
+    const write = (acknowledgedRisk?: string) =>
+      messages(codex({ runtime: "local" }), {
+        actor,
+        before: codex(),
+        beforeRuntime: "docker",
+        ...(acknowledgedRisk ? { acknowledgedRisk } : {}),
+      });
+    if (asHuman) {
+      expect(write()).toEqual([ACK]);
+      expect(write("codex-local")).toEqual([]);
+    } else {
+      expect(write("codex-local")).toContain("Only a human can run Codex locally.");
+      expect(write("codex-local")).not.toContain(ACK);
+    }
+  });
+  test.each(bySource)("localDisabled: a local switch with local off, %s", (_n, actor, asHuman) => {
+    const out = messages(codex({ runtime: "local" }), {
+      actor,
+      before: codex(),
+      beforeRuntime: "docker",
+      localRuntimeAllowed: false,
+    });
+    if (asHuman) expect(out).toEqual([FIELD_MSG.localDisabled]);
+    else
+      expect(out).toEqual([
+        "Only a human can change the runtime.",
+        "Only a human can run Codex locally.",
+      ]);
+  });
 });
 
 describe("a profile's credential", () => {
@@ -760,13 +799,13 @@ describe("a profile's credential", () => {
     });
   test.each([
     ["human", human],
-    ["manage_org", agent],
+    ["agent", agent],
   ])("a profile naming a credential of its own harness is accepted (%s)", (_w, actor) => {
     expect(profile({ credential: "team-key" }, actor)).toEqual([]);
   });
   test.each([
     ["human", human],
-    ["manage_org", agent],
+    ["agent", agent],
   ])(
     "a profile naming a credential of another harness is refused at credential (%s)",
     (_w, actor) => {

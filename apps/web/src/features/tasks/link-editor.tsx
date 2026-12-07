@@ -1,6 +1,6 @@
 import { type LinkInput, MSG } from "@open-factory/shared";
 import { Plus, X } from "lucide-react";
-import { type FocusEvent, useRef } from "react";
+import { type FocusEvent, type ReactNode, useRef } from "react";
 import { FieldNote, noteDescribedBy } from "@/components/field-note";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -93,6 +93,8 @@ export function LinkEditor({
   onChange,
   errors,
   onBlurRow,
+  labelledBy,
+  children,
 }: {
   rows: LinkRow[];
   onChange(rows: LinkRow[]): void;
@@ -100,14 +102,20 @@ export function LinkEditor({
   errors: Record<string, string | undefined>;
   /** The event's `relatedTarget` tells the form whether focus left for a `data-skip-validate` control. */
   onBlurRow(id: string, e: FocusEvent): void;
+  /** The id of a heading outside that already says "Links": it names the group and the legend is left out. */
+  labelledBy?: string;
+  /** Read-only rows shown above the editable ones, inside the group. */
+  children?: ReactNode;
 }) {
   // Opening the kind list moves focus into it; that is not leaving the field, so no check until it closes.
   const kindOpen = useRef(false);
   const patch = (id: string, p: Partial<LinkRow>) =>
     onChange(rows.map((r) => (r.id === id ? { ...r, ...p } : r)));
   return (
-    <fieldset className="grid min-w-0 gap-2">
-      <legend className="mb-1 text-[0.8125rem] font-medium">Links</legend>
+    // The rows follow the room the editor has, not the viewport: the task detail's side panel is narrow at any width.
+    <fieldset aria-labelledby={labelledBy} className="@container grid min-w-0 gap-2">
+      {!labelledBy && <legend className="mb-1 text-[0.8125rem] font-medium">Links</legend>}
+      {children}
       {rows.map((r, i) => {
         const err = errors[r.id];
         return (
@@ -115,7 +123,7 @@ export function LinkEditor({
             key={r.id}
             // The row is the field: focusField scrolls all of it, note included, into view (AC3).
             data-field=""
-            className="grid grid-cols-[6rem_minmax(0,1fr)_auto] gap-x-2 [grid-template-areas:'kind_target_remove''note_note_note''title_title_title'] md:grid-cols-[6rem_minmax(0,1fr)_12rem_auto] md:[grid-template-areas:'kind_target_title_remove''note_note_note_note']"
+            className="grid grid-cols-[6rem_minmax(0,1fr)_auto] gap-x-2 [grid-template-areas:'kind_target_remove''note_note_note''title_title_title'] @min-[24rem]:grid-cols-[6rem_minmax(0,1fr)_12rem_auto] @min-[24rem]:[grid-template-areas:'kind_target_title_remove''note_note_note_note']"
           >
             <Select
               value={r.kind}

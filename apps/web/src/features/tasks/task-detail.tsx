@@ -101,9 +101,12 @@ function SideSection({
   label,
   children,
   flush,
+  headingId,
 }: {
   label: string;
   children: ReactNode;
+  /** For an editor inside that the heading names. */
+  headingId?: string;
   /** The first section of the panel starts at the top edge. */
   flush?: boolean;
 }) {
@@ -111,7 +114,9 @@ function SideSection({
     <section
       className={`grid grid-cols-[minmax(0,1fr)] gap-1.5 border-b border-border py-3 ${flush ? "pt-0" : ""}`}
     >
-      <h3 className="text-[0.8125rem] font-normal text-muted-foreground">{label}</h3>
+      <h3 id={headingId} className="text-[0.8125rem] font-normal text-muted-foreground">
+        {label}
+      </h3>
       {children}
     </section>
   );
@@ -926,14 +931,15 @@ function LinksSection({ task, save }: { task: Detail; save: Save }) {
   const [editing, setEditing] = useState(false);
   const edit = useRef<HTMLButtonElement>(null);
   const returnFocus = useReturnFocus(editing, edit);
+  const headingId = useId();
   const close = () => {
     setEditing(false);
     returnFocus();
   };
   return (
-    <SideSection label="Links">
+    <SideSection label="Links" headingId={headingId}>
       {editing ? (
-        <LinksEditor task={task} save={save} onClose={close} />
+        <LinksEditor task={task} save={save} onClose={close} labelledBy={headingId} />
       ) : (
         <>
           <LinkList links={task.links} />
@@ -962,7 +968,18 @@ function LinksSection({ task, save }: { task: Detail; save: Save }) {
 const isHiddenLink = (l: Detail["links"][number]) =>
   l.kind === "agent" && !!l.agent && "private" in l.agent && !!l.agent.private;
 
-function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClose(): void }) {
+function LinksEditor({
+  task,
+  save,
+  onClose,
+  labelledBy,
+}: {
+  task: Detail;
+  save: Save;
+  onClose(): void;
+  /** The section's Links heading, which names the editor: one heading, not a second label under it. */
+  labelledBy: string;
+}) {
   // Hidden links stay out of the editable rows: shown read-only as the owner label, and sent back at their own
   // index, by the ref the server showed, on Save (the server keeps a hidden link the task already holds), so the rest stay editable.
   const hidden = useMemo(() => task.links.filter(isHiddenLink), [task.links]);
@@ -1034,8 +1051,8 @@ function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClos
   }
   return (
     <div ref={form} className="grid grid-cols-[minmax(0,1fr)] gap-1">
-      {hidden.length > 0 && <LinkList links={hidden} />}
       <LinkEditor
+        labelledBy={labelledBy}
         rows={rows}
         onChange={(next) => {
           setRows(next);
@@ -1047,7 +1064,9 @@ function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClos
           setCheckedRows((s) => (s.has(id) ? s : new Set(s).add(id)));
           f.blur("links", e);
         }}
-      />
+      >
+        {hidden.length > 0 && <LinkList links={hidden} />}
+      </LinkEditor>
       {(active.isError || ended.isError) && (
         <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
           Couldn't load agents, so @agent links aren't checked here.

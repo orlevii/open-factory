@@ -869,6 +869,11 @@ test("links editor: a link to a hidden Chief of Staff stays read-only as its own
   expect(screen.queryByLabelText("Link 2 target")).toBeNull();
   expect(screen.getByText("Or's Chief of Staff")).toBeInTheDocument();
   expect(screen.queryByDisplayValue(new RegExp(refFor("or-cos")))).toBeNull();
+  // One Links heading names the editor, the read-only hidden link and the editable rows alike.
+  expect(screen.getAllByText("Links", { exact: true })).toHaveLength(1);
+  const group = screen.getByRole("group", { name: "Links" });
+  expect(within(group).getByText("Or's Chief of Staff")).toBeInTheDocument();
+  expect(within(group).getByLabelText("Link 1 target")).toBeInTheDocument();
   await userEvent.clear(screen.getByLabelText("Link 1 target"));
   await userEvent.type(screen.getByLabelText("Link 1 target"), "docs/spec.md");
   const save = screen.getByRole("button", { name: "Save" });

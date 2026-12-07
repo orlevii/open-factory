@@ -3,7 +3,6 @@ import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
 import { arrivalProps } from "@/features/skills/list-parts";
 import type { Arrival } from "@/lib/use-arrival";
-import { BuiltInNote, useBuiltIn } from "./chief-lock";
 import type { ConfigField } from "./fields";
 import { fieldPath } from "./fields";
 import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
@@ -18,8 +17,7 @@ export const SectionArrivalContext = createContext<{
 
 /**
  * One form section (spec §12.2): an h2, then its fields in an I4 `field-stack`. `totals` follow the title on the label
- * line (a capability section's "· 6 · 1 overridden"); `action` sits at the end of it. A section a Chief of Staff has
- * built in carries its one note under the heading; `builtIn` draws it for a section only partly built in (Identity).
+ * line (a capability section's "· 6 · 1 overridden"); `action` sits at the end of it.
  */
 export function Section({
   id: sectionId,
@@ -27,7 +25,6 @@ export function Section({
   title,
   totals,
   action,
-  builtIn: partlyBuiltIn,
   children,
 }: {
   /** The section's stable id: the in-page jump's target (`identity`, `run-settings`, …). */
@@ -36,12 +33,9 @@ export function Section({
   title: string;
   totals?: ReactNode;
   action?: ReactNode;
-  /** Some of the section's fields are built into a Chief of Staff: it carries the one note. */
-  builtIn?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
-  const builtIn = useBuiltIn() || Boolean(partlyBuiltIn);
   const arrived = use(SectionArrivalContext);
   const mine = arrived && sectionId !== undefined && arrived.id === sectionId;
   return (
@@ -66,7 +60,6 @@ export function Section({
         </div>
         {action}
       </div>
-      {builtIn ? <BuiltInNote /> : null}
       <div className="field-stack">{children}</div>
     </section>
   );

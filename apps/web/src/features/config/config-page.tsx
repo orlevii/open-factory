@@ -48,7 +48,7 @@ import { HeaderMenu, SaveAsProfileButton, ViewLinks } from "./config-header-acti
 import { ConfigStatusLine, type RenameStatus, SpawnedNote, TerminatedNote } from "./config-states";
 import { setConfigDirty } from "./dirty-store";
 import type { IdentityDraft } from "./identity";
-import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, IDENTITY_COPY } from "./messages";
+import { CONFIG_COPY, CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, IDENTITY_COPY } from "./messages";
 import { outcomeLine } from "./outcome";
 import {
   clearTransient,
@@ -229,6 +229,12 @@ function AgentConfigEditor({
   const chief = useMemo(
     (): ChiefLock | null => (agent.chiefOfStaff ? { owner } : null),
     [agent.chiefOfStaff, owner],
+  );
+  // Its saved runtime, as the runtime line reads it: the page's note offers the move to Docker while it is Local.
+  const savedYamlText = state.saved?.["agent.yaml"];
+  const savedLocal = useMemo(
+    () => readYamlRecord(savedYamlText ?? "")?.runtime === "local",
+    [savedYamlText],
   );
   const [tab, setTab] = useState<Tab>("config");
   // Set by a successful Undo: its button goes away with the rename line, so focus moves to the handle line's Change.
@@ -546,6 +552,12 @@ function AgentConfigEditor({
         {/* Always mounted, hidden while a file tab shows, so the form's own state (an open MCP editor, Show all)
             survives a visit to a file. Radix lets `hidden` override its own under forceMount. */}
         <TabsContent value="config" forceMount hidden={tab !== "config"} className="min-w-0">
+          {/* A Chief of Staff's one note (CoS spec §8), under the tabs: its locked sections carry none of their own. */}
+          {chief ? (
+            <p className="mb-4 text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
+              {CONFIG_COPY.chiefBuiltIn(savedLocal)}
+            </p>
+          ) : null}
           <div className="grid min-w-0 gap-4 @min-[40rem]:grid-cols-[11.25rem_minmax(0,1fr)] @min-[40rem]:gap-10">
             <SectionNav marks={marks} selected={jump.selected} onJump={jump.jump} />
             {/* No max width of its own: the form ends where the tab strip does, at the page column's edge. */}

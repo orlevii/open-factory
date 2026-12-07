@@ -18,7 +18,7 @@ import { Section } from "./section";
  * Configure's first section (spec §13.3a): display name, "Handle @dev · Change", description, manager and colour, over
  * the identity slice of the page's one draft. Each field is checked as it is left; a refused save (a client check or the
  * server's "Handle taken.") puts its message on the field and moves focus there. Renders nothing outside an agent's form.
- * A Chief of Staff's handle and manager are built in (CoS spec §3.2): read-only lines under the section's one note.
+ * A Chief of Staff's handle and manager are built in (CoS spec §3.2): read-only lines, under the page's one note.
  */
 export function IdentitySection({ avatarVersion }: { avatarVersion: string | null }) {
   const { identity, meta } = useConfigScope();
@@ -61,7 +61,7 @@ export function IdentitySection({ avatarVersion }: { avatarVersion: string | nul
   };
 
   return (
-    <Section id="identity" ref={root} title={IDENTITY_COPY.title} builtIn={chief}>
+    <Section id="identity" ref={root} title={IDENTITY_COPY.title}>
       <DisplayNameField
         value={values.displayName}
         onChange={(v) => set("displayName", v)}

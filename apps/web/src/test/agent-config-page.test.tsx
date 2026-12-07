@@ -962,18 +962,31 @@ async function openChief(yaml = "runtime: docker\nmodel: sonnet\n") {
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
 }
 
-test("a Chief of Staff's Config shows 'Built into the Chief of Staff.' and no Change on Browser", async () => {
+const CHIEF_NOTE =
+  "Most of a Chief of Staff's setup is built in. You can change its name, model, effort, credential and kits.";
+test.each([
+  { runtime: "docker", note: CHIEF_NOTE },
+  { runtime: "local", note: CHIEF_NOTE.replace(/\.$/, ", and move it to Docker.") },
+])(
+  "a Chief of Staff's Config says once, for the page, what is built in ($runtime)",
+  async ({ runtime, note }) => {
+    await openChief(`runtime: ${runtime}\nmodel: sonnet\n`);
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    // No section repeats it.
+    expect(screen.queryByText("Built into the Chief of Staff.")).toBeNull();
+  },
+);
+
+test("a Chief of Staff's built-in sections are read-only lines with no Change: Browser", async () => {
   await openChief();
   const section = screen.getByRole("region", { name: "Browser" });
-  // A read-only line with the section's one note, never a disabled control.
+  // A read-only line, never a disabled control.
   expect(within(section).getByText("Browser · Off")).toBeInTheDocument();
-  expect(within(section).getAllByText("Built into the Chief of Staff.")).toHaveLength(1);
   expect(within(section).queryByRole("checkbox")).toBeNull();
   expect(within(section).queryByRole("button")).toBeNull();
   // Its persona is built in too: no AGENTS.md editor.
   const persona = screen.getByRole("region", { name: "Persona" });
   expect(within(persona).queryByRole("textbox")).toBeNull();
-  expect(within(persona).getByText("Built into the Chief of Staff.")).toBeInTheDocument();
 });
 
 test.each([
@@ -991,20 +1004,18 @@ test.each([
     if (change) expect(button).toBeInTheDocument();
     else expect(button).toBeNull();
     // A Local Chief of Staff keeps the standing warning wherever Local appears (DESIGN Risk acknowledgements), whatever
-    // its harness; a row its owner can change carries no built-in note.
+    // its harness.
     const runtimeRow = section.querySelector("[data-run-setting=runtime]") as HTMLElement;
     if (change) expect(within(runtimeRow).getByText("Local · full access")).toBeInTheDocument();
     else expect(within(runtimeRow).queryByText("Local · full access")).toBeNull();
-    if (change) expect(within(runtimeRow).queryByText("Built into the Chief of Staff.")).toBeNull();
     // Model stays its own to change.
     expect(within(section).getByRole("combobox", { name: "Model" })).toBeInTheDocument();
   },
 );
 
-test("a Chief of Staff's Identity: handle and manager are read-only lines under one note; the rest stays editable", async () => {
+test("a Chief of Staff's Identity: handle and manager are read-only lines; the rest stays editable", async () => {
   await openChief();
   const section = screen.getByRole("region", { name: "Identity" });
-  expect(within(section).getAllByText("Built into the Chief of Staff.")).toHaveLength(1);
   // Its handle is built in and it always reports to its owner (CoS spec §3.2): no Change, no picker.
   expect(within(section).queryByRole("button", { name: "Change" })).toBeNull();
   expect(within(section).queryByRole("combobox", { name: "Manager" })).toBeNull();

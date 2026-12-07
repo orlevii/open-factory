@@ -28,7 +28,7 @@ import {
 import { useChiefLock } from "./chief-lock";
 import { EffortField } from "./effort-field";
 import { FIELD_PATHS } from "./fields";
-import { CONFIG_COPY, RUN_SETTINGS_COPY, RUNTIME_COPY } from "./messages";
+import { RUN_SETTINGS_COPY, RUNTIME_COPY } from "./messages";
 import { ModelField } from "./model-field";
 import { NumberField } from "./number-field";
 import {
@@ -548,7 +548,7 @@ function RuntimeRow({
 }: {
   value: string;
   editable: boolean;
-  /** A Chief of Staff's: Local always reads "Local · full access"; a row its owner can't change notes it is built in. */
+  /** A Chief of Staff's: Local always reads "Local · full access". */
   builtIn?: boolean;
   localRefused: boolean;
   onChange: (v: "docker" | "local") => void;
@@ -600,13 +600,7 @@ function RuntimeRow({
         <FieldNote
           id="field-runtime"
           error={error}
-          help={
-            builtIn && !editable
-              ? CONFIG_COPY.chiefBuiltIn
-              : standing
-                ? RUN_SETTINGS_COPY.runsLocally
-                : undefined
-          }
+          help={standing ? RUN_SETTINGS_COPY.runsLocally : undefined}
         />
       </div>
     );

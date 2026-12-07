@@ -26,8 +26,12 @@ export const CONFIG_FIELD_MSG = {
 
 /** Labels and lines the spec fixes verbatim. Not field messages, so not bound by the 40-character rule. */
 export const CONFIG_COPY = {
-  /** The one note of each section a Chief of Staff has built in (CoS spec §8): read-only lines, no Change. */
-  chiefBuiltIn: "Built into the Chief of Staff.",
+  /**
+   * A Chief of Staff's Configuration says once, under its tabs, what is built in (CoS spec §8): its locked sections are
+   * read-only lines with no note of their own. A Local one can still be moved to Docker by its owner.
+   */
+  chiefBuiltIn: (local: boolean) =>
+    `Most of a Chief of Staff's setup is built in. You can change its name, model, effort, credential and kits${local ? ", and move it to Docker" : ""}.`,
   custom: "Custom…",
   thisAgent: "This agent",
   /** An empty value on a read-only page. */

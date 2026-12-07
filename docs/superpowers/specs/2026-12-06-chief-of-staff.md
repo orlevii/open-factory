@@ -114,7 +114,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
   The role is not a file. `chiefOfStaffSection` renders it into the instructions at every start, so a factory upgrade updates every Chief of Staff with no migration.
   - **One exception:** a secret granted to it through its own form request uses the normal grant (§9.6). It shows under "Used by" like any grant.
   - Locked writes are refused: "A Chief of Staff's <file or key> is built in."
-  - Config (web) shows the locked sections read-only, without the AGENTS.md editor and with no note of their own: one page-level note under the Config tabs says what is built in (§8).
+  - Config (web) shows the locked sections read-only, without the AGENTS.md editor or its raw tab, without Description (its "How others see it" help doesn't fit an agent nobody else messages first) and without Save as profile; Persona reads "Its role is built in and updates with the factory." (`apps/web/src/features/config/persona-section.tsx:20`, `identity-section.tsx:85`, `config-page.tsx:159,269`). The locked sections have no note of their own: one page-level note under the Config tabs says what is built in (§8).
 - **The instructions** are built into the factory: a `chiefOfStaffSection` in `workspace/instructions.ts` replaces `managingOrgSection` and holds its role. It covers:
   - What it is: it builds and runs the factory for its owner, and others can't message it first.
   - The org tools (today's text, updated for §5), plus "agents you create report to <owner> unless asked otherwise".

@@ -548,7 +548,7 @@ function RuntimeRow({
 }: {
   value: string;
   editable: boolean;
-  /** A Chief of Staff's: its note is the section's one "Built into the Chief of Staff.". */
+  /** A Chief of Staff's: Local always reads "Local · full access"; a row its owner can't change notes it is built in. */
   builtIn?: boolean;
   localRefused: boolean;
   onChange: (v: "docker" | "local") => void;
@@ -573,7 +573,8 @@ function RuntimeRow({
         : copy.switchError(identity?.saved.handle ?? "")
       : undefined;
   const error = refused ?? note.error;
-  const standing = riskLabel !== undefined && value === "local";
+  // A Local Chief of Staff always carries the badge, whatever its harness, as onboarding showed it (step-meet).
+  const standing = value === "local" && (riskLabel !== undefined || builtIn);
   // A switch to Local that needs the acknowledgement (here or from the raw tab) always shows its block.
   if (!open && !askRisk)
     return (
@@ -600,7 +601,7 @@ function RuntimeRow({
           id="field-runtime"
           error={error}
           help={
-            builtIn
+            builtIn && !editable
               ? CONFIG_COPY.chiefBuiltIn
               : standing
                 ? RUN_SETTINGS_COPY.runsLocally

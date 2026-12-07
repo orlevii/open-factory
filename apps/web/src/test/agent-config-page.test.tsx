@@ -987,10 +987,15 @@ test.each([
     expect(
       within(section).getByText(`Runtime · ${runtime === "local" ? "Local" : "Docker"}`),
     ).toBeInTheDocument();
-    expect(within(section).getAllByText("Built into the Chief of Staff.")).toHaveLength(1);
     const button = within(section).queryByRole("button", { name: "Change runtime" });
     if (change) expect(button).toBeInTheDocument();
     else expect(button).toBeNull();
+    // A Local Chief of Staff keeps the standing warning wherever Local appears (DESIGN Risk acknowledgements), whatever
+    // its harness; a row its owner can change carries no built-in note.
+    const runtimeRow = section.querySelector("[data-run-setting=runtime]") as HTMLElement;
+    if (change) expect(within(runtimeRow).getByText("Local · full access")).toBeInTheDocument();
+    else expect(within(runtimeRow).queryByText("Local · full access")).toBeNull();
+    if (change) expect(within(runtimeRow).queryByText("Built into the Chief of Staff.")).toBeNull();
     // Model stays its own to change.
     expect(within(section).getByRole("combobox", { name: "Model" })).toBeInTheDocument();
   },

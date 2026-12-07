@@ -703,7 +703,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 - Test: `apps/server/src/routes/onboarding.test.ts`, `apps/server/src/routes/credentials.test.ts`
 
 **Interfaces:**
-- Produces: `onboardingSchema = { chief: { ref }, defaultName: "Chief of Staff", handle: string, options: { harnesses: HarnessId[], models: …, recommendedModel, efforts, runtime: "docker" | "local" } }`.
+- Produces: `onboardingSchema = { chief: { ref }, defaultName: "Chief of Staff", handle: string, options: { harnesses: HarnessId[], models: …, recommendedModel, efforts, runtime: "docker" | "local" | "unavailable" } }`.
 
 - [ ] **Step 1: Failing tests:**
   - "a new user's /api/me says pending and chiefOfStaff null";

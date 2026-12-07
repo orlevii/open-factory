@@ -73,6 +73,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
   - **Its id is derived:** a uuidv5 of the owner's user id under a fixed namespace (CTO). There's one per human and it can't be archived, so the face is known before creation and stays the same across restarts, with no reservation store.
   - The handle is derived: `<owner-handle>-<slug(displayName)>`, with a numeric suffix when taken (U1, E1).
   - Runtime: Docker when available. Otherwise local if `allowLocalRuntime`, else 409 with the design §4.2 sentence.
+    - The onboarding preview (`GET /api/onboarding`, §7.5) reports runtime `"unavailable"` in that case instead of failing; only create keeps the 409 `docker_unavailable`, so §7.3's load-failure state stays for real failures only.
   - No profile is copied. Its config is built-in (§3.4).
   - Sets the owner's onboarding flag to `done` in the same transaction.
   - Writes the welcome (§3.5).
@@ -326,6 +327,7 @@ Messages get no row; they are speech.
 - **Runtime:** whenever it will be local, step 2 shows the read-only line "Runtime · Local · full access" with the warning badge, whether Local was picked or used because Docker is missing.
   - Local, whether picked in Options or used automatically because Docker is missing, needs the Risk acknowledgement: a risk paragraph behind a left rule, plus one checkbox (CPO: no unsandboxed agent without consent).
   - Start is refused until the box is ticked, but stays enabled (DESIGN.md: validated on submit only, and no disabled primary). Pressing Start with the box unticked puts "Tick this to continue." in the checkbox's note line, moves focus to the checkbox, and creates nothing.
+  - With runtime `"unavailable"` (neither Docker nor Local), step 2 doesn't offer Local or show the risk checkbox, and Start shows the design §4.2 sentence inline (the 409 `docker_unavailable` from create).
 - **Start:** `POST /api/me/chief-of-staff` (§3.2). It navigates to `/agents/<ref>/chat` as soon as that returns, without waiting for the runtime.
   - **Pending:** the spinner and "Starting…". Skip, Back and the name edit are disabled-shaped, and elapsed time shows after 10 s.
   - **409 `chief_of_staff_exists`** (created in another tab): navigate to the existing chat. It's not an error.

@@ -108,7 +108,7 @@ export class ChiefOfStaffService {
           displayName: body.displayName,
           reportsTo: owner.handle,
           credential: body.credential,
-          harness: body.harness ?? this.defaultHarness(),
+          harness: body.harness ?? (await this.credentialHarness(body.credential)),
           runtime,
           kits: [],
           ...(body.model !== undefined ? { model: body.model } : {}),
@@ -204,8 +204,16 @@ export class ChiefOfStaffService {
     return this.d.localRuntimeAllowed() ? "local" : undefined;
   }
 
-  /** The harness when the body names none: the first installed one, in the registry's order. */
-  private defaultHarness(): HarnessId {
+  /**
+   * The harness when the body names none: the named credential's own. An unknown credential falls to the first installed
+   * harness, and create refuses the credential itself.
+   */
+  private async credentialHarness(credential: string): Promise<HarnessId> {
+    const [cred] = await this.d.db
+      .select({ harness: schema.credentials.harness })
+      .from(schema.credentials)
+      .where(eq(schema.credentials.name, credential));
+    if (cred) return cred.harness;
     const ids = Object.keys(HARNESSES) as HarnessId[];
     return ids.find((h) => this.d.harnesses.installed(h)) ?? "claude";
   }

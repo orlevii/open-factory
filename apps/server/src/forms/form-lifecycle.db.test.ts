@@ -220,6 +220,22 @@ describe("expiry", () => {
     },
   );
 
+  test("a fresh request reads open in the request and the chat, even with the app's clock a day behind", async () => {
+    // created_at comes from the database's clock, the one that decides expiry.
+    vi.spyOn(t.app.store, "clock").mockReturnValue(new Date(Date.now() - 25 * 60 * 60 * 1000));
+    const id = await ask("dev", "Fresh one");
+    vi.mocked(t.app.store.clock).mockRestore();
+    const get = (url: string) =>
+      t.app.inject({ method: "GET", url, headers: { cookie: or.cookie } });
+    const request = (await get(`/api/form-requests/${id}`)).json().request;
+    expect(request).toMatchObject({ state: "open", resolvedAt: null });
+    expect(Math.abs(Date.parse(request.createdAt) - Date.now())).toBeLessThan(60_000);
+    const entry = (await get(`/api/agents/${agents.dev?.ref}/chat`))
+      .json()
+      .entries.find((e: { kind: string; id?: string }) => e.kind === "form_request" && e.id === id);
+    expect(entry).toMatchObject({ state: "open", resolvedAt: null });
+  });
+
   test("the sweep expires a request after 24h and notifies the agent", async () => {
     await t.app.forms.expireDue();
     const due = await ask("ops", "Rotate keys");

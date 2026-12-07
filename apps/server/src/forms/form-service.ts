@@ -153,7 +153,8 @@ export class FormService {
         title: args.title,
         reason: args.reason,
         fields,
-        createdAt: now,
+        // The database's clock, the one that decides its 24 hours (spec §9.7), not the app's.
+        createdAt: sql`now()`,
       });
       const { row } = await this.d.inbox.createHumanMessage(
         {

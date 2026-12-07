@@ -101,6 +101,9 @@ export function StepConnectBody({
   const ids = useId();
   const usableOnes = credentials.filter(usable);
   const [connected, setConnected] = useState<string>();
+  // Decided by the list the step opened with, as the heading is: a first account connecting refetches the list, and
+  // the radios must not flash in before Connected (the sign-in's own fetch is what reports it).
+  const [choosing] = useState(() => usableOnes.length > 0);
   // A sign-in this person left running opens on "Add my own", so its waiting state shows again (spec §7.4 Refresh).
   const [choice, setChoice] = useState<"factory" | "own">(() => {
     const claude = qc.getQueryData(signInQueryOptions.queryKey);
@@ -130,7 +133,7 @@ export function StepConnectBody({
       onConnected={(c) => setConnected(c.name)}
     />
   );
-  if (!usableOnes.length || selected === undefined) return connect;
+  if (!choosing || !usableOnes.length || selected === undefined) return connect;
 
   const current = usableOnes.find((c) => c.name === selected);
   const harnesses = new Set(usableOnes.map((c) => c.harness));

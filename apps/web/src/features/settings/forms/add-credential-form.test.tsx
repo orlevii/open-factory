@@ -2,7 +2,7 @@ import { type AttemptView, type CredentialSummary, MSG } from "@open-factory/sha
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
 import { AddCredentialSheet } from "@/features/sheets/setup-sheets";
@@ -548,4 +548,61 @@ it("while a ChatGPT sign-in is waiting the embedded form has exactly one Cancel,
   await within(group).findByRole("button", { name: "Start sign-in" });
   expect(within(group).getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
   expect(within(group).queryByText("Locked while a sign-in is in progress")).toBeNull();
+});
+
+describe("onboarding's props: pasteOnly, initialName, submitLabel, autoFocus", () => {
+  function renderInline(props: Partial<Parameters<typeof AddCredentialForm>[0]> = {}) {
+    const onDone = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AddCredentialForm
+          frame="inline"
+          existing={[]}
+          pasteOnly
+          initialName="alice-key"
+          submitLabel="Connect"
+          onDone={onDone}
+          onCancel={vi.fn()}
+          {...props}
+        />
+      </QueryClientProvider>,
+    );
+    return { onDone };
+  }
+
+  it("offers only the paste Methods, starts from the given Name and submits under the given label", async () => {
+    routes[CREATE] = () => ok({ credential: cred({ name: "alice-key", expiresAt: null }) }, 201);
+    const { onDone } = renderInline();
+    const form = screen.getByRole("form", { name: "Add credential" });
+    await waitFor(() => expect(radio(form, "Paste a token")).toBeChecked());
+    expect(
+      within(form)
+        .getAllByRole("radio")
+        .map((r) => r.getAttribute("value")),
+    ).toEqual(["paste_token", "api_key"]);
+    expect(within(form).getByLabelText("Name")).toHaveValue("alice-key");
+    await userEvent.type(within(form).getByLabelText("Token"), "sk-ant-oat01-SYNTHETIC");
+    await userEvent.click(within(form).getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(bodyOf(CREATE)).toMatchObject({ name: "alice-key", kind: "oauth_token" });
+    expect(count(START)).toBe(0);
+  });
+
+  it.each([
+    [true, "the Name field"],
+    [false, "what had it before (the host's page)"],
+  ])("autoFocus %s: on open, focus goes to %s", async (autoFocus) => {
+    const before = document.createElement("button");
+    document.body.append(before);
+    before.focus();
+    renderInline({ autoFocus });
+    const name = screen.getByLabelText("Name");
+    if (autoFocus) await waitFor(() => expect(name).toHaveFocus());
+    else {
+      await new Promise((r) => setTimeout(r, 50));
+      expect(before).toHaveFocus();
+    }
+    before.remove();
+  });
 });

@@ -504,6 +504,57 @@ test("after a failed Claude code, no stale focus request fires when the next sig
   expect(document.activeElement).toBe(signOut);
 });
 
+test("a ChatGPT sign-in runs through to Connected, never showing the radios on the way", async () => {
+  let credentials: CredentialSummary[] = [];
+  api.on("GET /api/credentials", () => json({ credentials }));
+  api.on("GET /api/codex-sign-in", () => json({ available: true, attempt: null }));
+  api.on("POST /api/codex-sign-in", () => json({ attempt: liveChatgpt() }));
+  let approve!: () => void;
+  api.on(
+    "POST /api/codex-sign-in/wait",
+    () =>
+      new Promise<Response>((r) => {
+        approve = () => {
+          credentials = [
+            { ...credential("alice-chatgpt"), harness: "codex", kind: "chatgpt", createdBy: "u1" },
+          ];
+          r(
+            json({
+              attempt: {
+                attemptId: "c1",
+                state: "settled",
+                purpose: "create",
+                name: "alice-chatgpt",
+                outcome: "added",
+              },
+            }),
+          );
+        };
+      }),
+  );
+  const { router } = renderApp("/onboarding", pending);
+  await userEvent.setup().click(await methodRow(CHATGPT));
+  await screen.findByText("Waiting for you to finish signing in");
+  expect(
+    api.calls.find((c) => c.url === "/api/codex-sign-in" && c.method === "POST")?.body,
+  ).toEqual({ name: "alice-chatgpt" });
+  // Anything the invalidated list draws between the settle and Connected is caught here.
+  let radios = false;
+  const seen = new MutationObserver(() => {
+    radios ||= document.querySelector('[role="radio"]') !== null;
+  });
+  seen.observe(document.body, { childList: true, subtree: true });
+  approve();
+  expect(await screen.findByText("Connected as alice-chatgpt")).toBeInTheDocument();
+  await new Promise((r) => setTimeout(r, 100));
+  seen.disconnect();
+  expect(radios).toBe(false);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ step: 2, credential: "alice-chatgpt" }),
+  );
+});
+
 test("ChatGPT Starting → Waiting moves focus from the pressed row to the ChatGPT link", async () => {
   bothRows();
   api.on("POST /api/codex-sign-in", () => json({ attempt: liveChatgpt() }));

@@ -19,7 +19,7 @@ const fieldName = z
   .min(1)
   .max(64)
   .refine(
-    (n) => !["__proto__", "constructor", "prototype"].includes(n),
+    (n) => !(n in Object.prototype) && n !== "__proto__" && n !== "prototype",
     "That field name is reserved.",
   );
 const fieldLabel = z.string().trim().min(1).max(120);
@@ -102,7 +102,18 @@ export const requestFormArgsSchema = z
       .max(FORM_MAX_FIELDS)
       .superRefine((fields, ctx) => {
         const seen = new Set<string>();
+        const keys = new Set<string>();
         fields.forEach((f, i) => {
+          if (f.type === "secret") {
+            const key = secretKeyFor(f.name);
+            if (keys.has(key) && !seen.has(f.name))
+              ctx.addIssue({
+                code: "custom",
+                path: [i, "name"],
+                message: "Two secret fields would be stored under the same key.",
+              });
+            keys.add(key);
+          }
           if (seen.has(f.name))
             ctx.addIssue({
               code: "custom",
@@ -143,7 +154,7 @@ const secretAnswerSchema = z
   .object({
     secret: z.discriminatedUnion("mode", [
       z.object({ mode: z.literal("new"), value: z.string().min(1).max(ANSWER_VALUE_MAX) }).strict(),
-      z.object({ mode: z.literal("existing"), key: z.string().min(1) }).strict(),
+      z.object({ mode: z.literal("existing"), key: secretKeySchema }).strict(),
     ]),
   })
   .strict();
@@ -151,14 +162,16 @@ const secretAnswerSchema = z
 /** `POST /api/form-requests/:id/answer` (spec §9.4): a value, a secret choice, or `null` to skip an optional field. */
 export const answerBodySchema = z
   .object({
-    answers: z.record(
-      z.string(),
-      z.union([
-        z.object({ value: z.string().max(ANSWER_VALUE_MAX) }).strict(),
-        secretAnswerSchema,
-        z.null(),
-      ]),
-    ),
+    answers: z
+      .record(
+        z.string(),
+        z.union([
+          z.object({ value: z.string().max(ANSWER_VALUE_MAX) }).strict(),
+          secretAnswerSchema,
+          z.null(),
+        ]),
+      )
+      .refine((a) => Object.keys(a).length <= FORM_MAX_FIELDS, "Too many answers."),
   })
   .strict();
 export type AnswerBody = z.infer<typeof answerBodySchema>;

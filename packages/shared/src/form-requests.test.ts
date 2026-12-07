@@ -107,6 +107,21 @@ describe("requestFormArgsSchema", () => {
     const s = { name: "GH_TOKEN", label: "Token", type: "secret", for: "dev-x1" };
     expect(requestFormArgsSchema.safeParse(args({ fields: [s, s] })).success).toBe(false);
   });
+  it.each([
+    ["mixed case", "Gh_Token", "GH_TOKEN"],
+    ["lower vs upper case", "GH_TOKEN", "gh_token"],
+  ])("refuses two secret fields whose keys collide, %s, pointing at the second", (_n, a, b) => {
+    const s = (name: string, f?: string) => ({ name, label: name, type: "secret", for: f });
+    for (const fields of [
+      [s(a, "dev-x1"), s(b, "dev-x1")],
+      [s(a, "dev-x1"), s(b, "dev-y2")],
+      [s(a), s(b, "dev-y2")],
+    ]) {
+      const r = requestFormArgsSchema.safeParse(args({ fields }));
+      expect(r.success).toBe(false);
+      expect(r.error?.issues[0]?.path).toEqual(["fields", 1, "name"]);
+    }
+  });
   it("refuses unknown keys", () => {
     expect(requestFormArgsSchema.safeParse(args({ extra: 1 })).success).toBe(false);
   });
@@ -134,7 +149,16 @@ describe("formFieldSchema", () => {
     expect(formFieldSchema.parse(choice).required).toBe(true);
     expect(formFieldSchema.parse(secret).required).toBe(true);
   });
-  it.each(["__proto__", "constructor", "prototype"])("refuses the field name %s", (name) => {
+  it.each([
+    "__proto__",
+    "constructor",
+    "prototype",
+    "toString",
+    "valueOf",
+    "hasOwnProperty",
+    "__defineGetter__",
+    "isPrototypeOf",
+  ])("refuses the field name %s", (name) => {
     expect(formFieldSchema.safeParse({ ...text, name }).success).toBe(false);
   });
   it.each([
@@ -173,6 +197,10 @@ describe("answerBodySchema", () => {
     ["existing secret", { answers: { a: { secret: { mode: "existing", key: "gh-token" } } } }],
     ["skipped", { answers: { a: null } }],
     ["no answers", { answers: {} }],
+    [
+      "8 answers",
+      { answers: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`f${i}`, null])) },
+    ],
   ])("accepts %s", (_n, v) => {
     expect(answerBodySchema.safeParse(v).success).toBe(true);
   });
@@ -182,6 +210,14 @@ describe("answerBodySchema", () => {
     ["a new secret with no value", { answers: { a: { secret: { mode: "new" } } } }],
     ["an existing secret with no key", { answers: { a: { secret: { mode: "existing" } } } }],
     ["no answers key", {}],
+    [
+      "an existing secret key that isn't a valid key",
+      { answers: { a: { secret: { mode: "existing", key: "Not A Key" } } } },
+    ],
+    [
+      "more than 8 answers",
+      { answers: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`f${i}`, null])) },
+    ],
     [
       "a value mixed with a secret",
       { answers: { a: { value: "x", secret: { mode: "existing", key: "k" } } } },

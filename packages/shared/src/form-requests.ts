@@ -279,3 +279,15 @@ export const answerBodySchema = z
   })
   .strict();
 export type AnswerBody = z.infer<typeof answerBodySchema>;
+
+/** A decline's note, at most this many characters (spec §9.4). */
+export const DECLINE_NOTE_MAX = 500;
+
+/**
+ * `POST /api/form-requests/:id/decline` (spec §9.4): an optional note to the agent; over 500 characters is a 400. The
+ * note is kept as typed (the requester reads it word for word); one that is only whitespace is no note.
+ */
+export const declineBodySchema = z
+  .object({ note: z.string().max(DECLINE_NOTE_MAX, "At most 500 characters.").optional() })
+  .strict();
+export type DeclineBody = z.infer<typeof declineBodySchema>;

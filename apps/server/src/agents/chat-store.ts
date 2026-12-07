@@ -9,7 +9,7 @@ import {
 import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { sourceName } from "../chief-of-staff/org-actions.ts";
 import { otherAgents } from "../chief-of-staff/other-agents.ts";
-import { formViews } from "../forms/form-view.ts";
+import { formViewColumns, formViews } from "../forms/form-view.ts";
 import { principalsByIds, principalsByRefs } from "../principals/principal-store.ts";
 import { SYSTEM, type Viewer } from "../principals/viewer.ts";
 import {
@@ -323,8 +323,9 @@ export class ChatStore {
 
   /**
    * Chief of Staff spec §9.3: the agent's form requests to this user (only the addressee's thread has them) created in
-   * [start, end), each at its own time, the window a turn outcome is paged by. A secret answer is only "provided",
-   * with the picked secret's display name: never its key, mode or value.
+   * [start, end), each at its own time, the window a turn outcome is paged by, in its effective state (an overdue open
+   * one reads expired). A secret answer is only "provided", with the picked secret's display name: never its key, mode
+   * or value.
    */
   private async forms(
     t: ChatThread,
@@ -332,13 +333,7 @@ export class ChatStore {
     end: string | null,
   ): Promise<Array<Extract<ChatEntry, { kind: "form_request" }>>> {
     const rows = await this.db
-      .select({
-        r: formRequests,
-        at: ISO(sql`${formRequests.createdAt}`),
-        resolved: sql<
-          string | null
-        >`case when ${formRequests.resolvedAt} is null then null else ${ISO(sql`${formRequests.resolvedAt}`)} end`,
-      })
+      .select(formViewColumns)
       .from(formRequests)
       .where(
         and(

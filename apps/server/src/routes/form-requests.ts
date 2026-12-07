@@ -1,5 +1,6 @@
 import {
   answerBodySchema,
+  declineBodySchema,
   formPickerFeedSchema,
   formRequestResponseSchema,
 } from "@open-factory/shared";
@@ -12,8 +13,8 @@ import { pickerFeed } from "../forms/picker-feed.ts";
 const idParams = z.object({ id: z.string().min(1) });
 
 /**
- * Chief of Staff spec §9.4: a form request, its secret picker feed and its answer, for its addressee only; anyone else
- * gets the 404 a missing id gets. Human session only: an agent token gets 401 like no auth.
+ * Chief of Staff spec §9.4: a form request, its secret picker feed, its answer and its decline, for its addressee only;
+ * anyone else gets the 404 a missing id gets. Human session only: an agent token gets 401 like no auth.
  */
 export const formRequestsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -54,6 +55,26 @@ export const formRequestsRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => ({
       request: await app.forms.answer(
+        { id: signedInUser(req).id, actor: signedInActor(req) },
+        req.params.id,
+        req.body,
+      ),
+    }),
+  );
+
+  // Spec §9.4, §9.7: an optional note (over 500 characters is a 400). A request that's no longer open (or past its 24
+  // hours) is 409 not_open with its true state, as the answer route gives.
+  app.post(
+    "/api/form-requests/:id/decline",
+    {
+      schema: {
+        params: idParams,
+        body: declineBodySchema,
+        response: { 200: formRequestResponseSchema },
+      },
+    },
+    async (req) => ({
+      request: await app.forms.decline(
         { id: signedInUser(req).id, actor: signedInActor(req) },
         req.params.id,
         req.body,

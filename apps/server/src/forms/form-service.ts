@@ -3,6 +3,7 @@ import { type Db, onCommit, schema } from "@open-factory/db";
 import {
   type Actor,
   type AnswerBody,
+  type DeclineBody,
   type FormField,
   type FormRequestState,
   type FormRequestView,
@@ -12,10 +13,11 @@ import {
   secretKeyFor,
 } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
-import { type AnyColumn, and, count, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import type { ConfigService } from "../agents/config-service.ts";
 import type { EventBus } from "../agents/event-bus.ts";
-import type { EventStore } from "../agents/event-store.ts";
+import type { EventStore, Exec } from "../agents/event-store.ts";
+import { notices } from "../agents/notices.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { ApiError } from "../errors.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
@@ -25,13 +27,13 @@ import type { Viewer } from "../principals/viewer.ts";
 import type { SecretService } from "../secrets/secret-service.ts";
 import type { TaskStore } from "../tasks/task-store.ts";
 import { answeredNotice, type CheckedAnswer, checkAnswers } from "./answers.ts";
-import { formViews } from "./form-view.ts";
+import { effective, formViewColumns, formViews, overdue } from "./form-view.ts";
 
 const { formRequests, users, principals, secrets } = schema;
 type StoredAnswer = NonNullable<(typeof formRequests.$inferSelect)["answers"]>[string];
 
-/** A request is open for 24 hours from `created_at` (spec §9.7). */
-export const FORM_TTL_MS = 24 * 60 * 60 * 1000;
+/** Requests one sweep expires at most; the rest wait for the next tick. */
+const SWEEP_BATCH = 100;
 
 /** Spec §9.4: anyone but the addressee gets exactly what a missing id gets. */
 const notFound = () => new ApiError(404, "form_request_not_found", "No such form request.");
@@ -39,9 +41,6 @@ const notFound = () => new ApiError(404, "form_request_not_found", "No such form
 /** Spec §9.4: a request that's no longer open, with its true state. */
 export const notOpen = (state: FormRequestState, resolvedAt: string) =>
   new ApiError(409, "not_open", "This request is no longer open.", { state, resolvedAt });
-
-const ISO = (col: AnyColumn) =>
-  sql<string>`to_char(${col} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 /** Spec §9.1 (exact): a secret field whose receiver would be a spawned agent. */
 export const SPAWNED_RECEIVER =
@@ -64,7 +63,10 @@ type FormDeps = {
   /** A listener's failure after the commit (the request stands). */
   log: { error: (o: object, msg: string) => void };
   clock: () => Date;
-  /** What answering writes through (spec §9.6), built after this service: read when an answer arrives. */
+  /**
+   * What answering writes through (spec §9.6), and how the requester's notices (answered, declined, expired) are
+   * stored and delivered; built after this service, so read when used.
+   */
   answering?: () => {
     secrets: Pick<SecretService, "createProvided" | "replaceProvided">;
     configs: Pick<ConfigService, "grantingSecrets">;
@@ -79,7 +81,7 @@ export const guardWarning = (name: string) =>
 
 /**
  * Chief of Staff spec §9: form requests. An agent asks the first human up its reporting line for details; only that
- * human (the addressee) can answer. No secret value exists at request time.
+ * human (the addressee) can answer or decline. No secret value exists at request time.
  */
 export class FormService {
   constructor(private readonly d: FormDeps) {}
@@ -128,7 +130,7 @@ export class FormService {
           and(
             eq(formRequests.agentId, caller.id),
             eq(formRequests.state, "open"),
-            sql`${formRequests.createdAt} + interval '24 hours' > now()`,
+            sql`not ${overdue}`,
           ),
         );
       if ((open?.n ?? 0) >= OPEN_CAP) throw new FormRefusedError(TOO_MANY_OPEN);
@@ -173,33 +175,20 @@ export class FormService {
 
   /**
    * Spec §9.4: request `id` as its addressee `userId` reads it, with the requester's ref; a 404 for anyone else, the
-   * same as for a missing id. An open request past its 24 hours (spec §9.7) reads `expired`, resolved at `created_at` +
-   * 24h: the routes check expiry themselves, so the card never offers a request the answer route would refuse. The
+   * same as for a missing id. In its effective state (`effective`): an open request past its 24 hours (spec §9.7) reads
+   * `expired`, resolved at `created_at` + 24h, by the database's clock, as the answer and decline routes decide it. The
    * row itself is the sweep's to move (and its notice the sweep's to send).
    */
   async forAddressee(userId: string, id: string): Promise<FormRequestView & { agentRef: string }> {
     const [row] = await this.d.db
-      .select({
-        r: formRequests,
-        at: ISO(formRequests.createdAt),
-        resolved: sql<
-          string | null
-        >`case when ${formRequests.resolvedAt} is null then null else ${ISO(formRequests.resolvedAt)} end`,
-        agentRef: principals.ref,
-      })
+      .select({ ...formViewColumns, agentRef: principals.ref })
       .from(formRequests)
       .innerJoin(principals, eq(principals.id, formRequests.agentId))
       .where(and(eq(formRequests.id, id), eq(formRequests.userId, userId)));
     if (!row) throw notFound();
     const [view] = await formViews(this.d.db, [row]);
     if (!view) throw notFound();
-    const due = row.r.createdAt.getTime() + FORM_TTL_MS;
-    const overdue = view.state === "open" && this.d.clock().getTime() >= due;
-    return {
-      ...view,
-      ...(overdue ? { state: "expired" as const, resolvedAt: new Date(due).toISOString() } : {}),
-      agentRef: row.agentRef,
-    };
+    return { ...view, agentRef: row.agentRef };
   }
 
   /**
@@ -242,23 +231,7 @@ export class FormService {
       given.map((c) => c.receiver),
       (grantSecret) =>
         this.d.db.transaction(async (tx) => {
-          const [row] = await tx
-            .select({
-              state: formRequests.state,
-              agentId: formRequests.agentId,
-              messageId: formRequests.messageId,
-              resolved: sql<
-                string | null
-              >`case when ${formRequests.resolvedAt} is null then null else ${ISO(formRequests.resolvedAt)} end`,
-              overdue: sql<boolean>`${formRequests.createdAt} + interval '24 hours' <= now()`,
-              due: sql<string>`to_char((${formRequests.createdAt} + interval '24 hours') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-            })
-            .from(formRequests)
-            .where(and(eq(formRequests.id, id), eq(formRequests.userId, user.id)))
-            .for("update");
-          if (!row) throw notFound();
-          if (row.state !== "open") throw notOpen(row.state, row.resolved ?? "");
-          if (row.overdue) throw notOpen("expired", row.due);
+          const row = await lockOpen(tx, user.id, id);
 
           const keys = new Map<string, string>();
           for (const c of given) {
@@ -317,8 +290,7 @@ export class FormService {
               resolvedBy: user.id,
             })
             .where(eq(formRequests.id, id));
-          if (row.messageId) await this.d.inbox.resolveMessage(tx, row.messageId, now);
-          else this.d.inbox.changed(tx, [user.id]);
+          await this.resolved(tx, row, now);
           const notice = await answering.store.insertNotice(
             {
               toAgentId: row.agentId,
@@ -334,13 +306,6 @@ export class FormService {
             tx,
           );
           noticeId = notice.id;
-          onCommit(tx, `chat_changed:${user.id}:${request.agentRef}`, () => {
-            try {
-              this.d.bus.publishToUser(user.id, { type: "chat_changed", agent: request.agentRef });
-            } catch (err) {
-              this.d.log.error({ err }, "publishing chat_changed failed");
-            }
-          });
         }),
     );
     // Committed: what follows never undoes the answer, so a failure is logged.
@@ -348,12 +313,185 @@ export class FormService {
       await run().catch((err: unknown) =>
         this.d.log.error({ err }, "restarting after a form's secret failed"),
       );
+    await this.deliver(answering, noticeId, "form_answered");
+    return this.forAddressee(user.id, id);
+  }
+
+  /**
+   * `POST /api/form-requests/:id/decline` (spec §9.4, §9.7) by the addressee `user` (a 404 for anyone else, as for a
+   * missing id). Under the request's row lock, so an answer and a decline at once resolve it exactly once: a request
+   * that's no longer open, or past its 24 hours by the database's clock, is a 409 `not_open` with its effective state.
+   * It becomes `declined` with the note (trimmed; only whitespace is none), its Inbox item resolved, and the requester
+   * gets a `form_declined` notice quoting the note word for word, delivered after the commit.
+   */
+  async decline(
+    user: { id: string; actor: Extract<Actor, { kind: "human" }> },
+    id: string,
+    body: DeclineBody,
+  ): Promise<FormRequestView & { agentRef: string }> {
+    const answering = this.d.answering?.();
+    if (!answering) throw new Error("FormService.decline: answering isn't wired");
+    const note = body.note?.trim() || null;
+    const noticeId = await this.d.db.transaction(async (tx) => {
+      const row = await lockOpen(tx, user.id, id);
+      const now = this.d.clock();
+      await tx
+        .update(formRequests)
+        .set({ state: "declined", declineNote: note, resolvedAt: now, resolvedBy: user.id })
+        .where(eq(formRequests.id, id));
+      await this.resolved(tx, row, now);
+      const notice = await answering.store.insertNotice(
+        {
+          toAgentId: row.agentId,
+          notice: "form_declined",
+          body: notices.formDeclined({
+            by: mentionOf(user.actor.ref),
+            title: row.title,
+            requestId: id,
+            note,
+          }),
+        },
+        tx,
+      );
+      return notice.id;
+    });
+    await this.deliver(answering, noticeId, "form_declined");
+    return this.forAddressee(user.id, id);
+  }
+
+  /**
+   * Spec §9.7: the sweep, on the Scheduler tick. Up to `SWEEP_BATCH` open requests past their 24 hours by the
+   * database's clock, each in its own transaction: locked `FOR UPDATE SKIP LOCKED` (one an answer or decline holds is
+   * left to it, and to the next sweep) and re-checked under the lock, it becomes `expired`, resolved at `created_at` +
+   * 24h, its Inbox item resolved, and the requester gets one `form_expired` notice in the same transaction (so a crash
+   * leaves a row either untouched or expired with its notice, and a request is never expired twice). The notice is
+   * delivered after the commit; one row's failure never stops the rest. Resolves to how many it expired.
+   */
+  async expireDue(): Promise<number> {
+    const answering = this.d.answering?.();
+    if (!answering) throw new Error("FormService.expireDue: answering isn't wired");
+    const due = await this.d.db
+      .select({ id: formRequests.id })
+      .from(formRequests)
+      .where(overdue)
+      .orderBy(asc(formRequests.createdAt), asc(formRequests.id))
+      .limit(SWEEP_BATCH);
+    let n = 0;
+    for (const { id } of due) {
+      let noticeId: string | undefined;
+      try {
+        noticeId = await this.d.db.transaction(async (tx) => {
+          const [row] = await tx
+            .select({
+              agentId: formRequests.agentId,
+              userId: formRequests.userId,
+              messageId: formRequests.messageId,
+              title: formRequests.title,
+              agentRef: principals.ref,
+              name: users.name,
+            })
+            .from(formRequests)
+            .innerJoin(principals, eq(principals.id, formRequests.agentId))
+            .innerJoin(users, eq(users.id, formRequests.userId))
+            .where(and(eq(formRequests.id, id), overdue))
+            .for("update", { of: formRequests, skipLocked: true });
+          if (!row) return undefined;
+          await tx
+            .update(formRequests)
+            .set({
+              state: "expired",
+              resolvedAt: sql`${formRequests.createdAt} + interval '24 hours'`,
+              resolvedBy: null,
+            })
+            .where(eq(formRequests.id, id));
+          await this.resolved(tx, row, this.d.clock());
+          const notice = await answering.store.insertNotice(
+            {
+              toAgentId: row.agentId,
+              notice: "form_expired",
+              body: notices.formExpired({ name: row.name, title: row.title, requestId: id }),
+            },
+            tx,
+          );
+          return notice.id;
+        });
+      } catch (err) {
+        this.d.log.error({ err, request: id }, "expiring a form request failed");
+        continue;
+      }
+      if (!noticeId) continue;
+      n++;
+      await this.deliver(answering, noticeId, "form_expired");
+    }
+    return n;
+  }
+
+  /**
+   * Spec §9.7 (U3): in the caller's transaction, which archives or terminates requester `agentId` (and holds its agent
+   * row lock): every open request of it is locked (`FOR UPDATE`, by id) and becomes `withdrawn`, resolved now by `by`
+   * (who ended it; null for the factory). One already past its 24 hours was `expired` to its addressee: it stays that,
+   * resolved at `created_at` + 24h. Each Inbox item is resolved and its addressee told after the commit. No notice: the
+   * requester is gone. An answered or declined request is never touched; a re-ask never withdraws.
+   */
+  async withdrawFor(tx: Exec, agentId: string, by: string | null): Promise<void> {
+    const rows = await tx
+      .select({
+        id: formRequests.id,
+        userId: formRequests.userId,
+        messageId: formRequests.messageId,
+        agentRef: principals.ref,
+      })
+      .from(formRequests)
+      .innerJoin(principals, eq(principals.id, formRequests.agentId))
+      .where(and(eq(formRequests.agentId, agentId), eq(formRequests.state, "open")))
+      .orderBy(asc(formRequests.id))
+      .for("update", { of: formRequests });
+    if (!rows.length) return;
+    const now = this.d.clock();
+    await tx
+      .update(formRequests)
+      .set({
+        state: sql`case when ${overdue} then 'expired' else 'withdrawn' end`,
+        resolvedAt: sql`case when ${overdue} then ${formRequests.createdAt} + interval '24 hours' else ${now.toISOString()}::timestamptz end`,
+        resolvedBy: sql`case when ${overdue} then null else ${by}::text end`,
+      })
+      .where(
+        inArray(
+          formRequests.id,
+          rows.map((r) => r.id),
+        ),
+      );
+    for (const row of rows) await this.resolved(tx, row, now);
+  }
+
+  /** In `tx`, a request just resolved: its Inbox item resolved (its addressee told), and their chat with the requester. */
+  private async resolved(
+    tx: Exec,
+    row: { userId: string; messageId: string | null; agentRef: string },
+    now: Date,
+  ): Promise<void> {
+    if (row.messageId) await this.d.inbox.resolveMessage(tx, row.messageId, now);
+    else this.d.inbox.changed(tx, [row.userId]);
+    onCommit(tx, `chat_changed:${row.userId}:${row.agentRef}`, () => {
+      try {
+        this.d.bus.publishToUser(row.userId, { type: "chat_changed", agent: row.agentRef });
+      } catch (err) {
+        this.d.log.error({ err }, "publishing chat_changed failed");
+      }
+    });
+  }
+
+  /** After the commit: the requester's notice delivered (it wakes the agent). A failure is logged: the request stands. */
+  private async deliver(
+    answering: NonNullable<ReturnType<NonNullable<FormDeps["answering"]>>>,
+    noticeId: string,
+    what: string,
+  ): Promise<void> {
     try {
       await answering.runtimes.deliver(await answering.store.pendingRow(noticeId), "agent");
     } catch (err) {
-      this.d.log.error({ err, message: noticeId }, "delivering form_answered failed");
+      this.d.log.error({ err, message: noticeId }, `delivering ${what} failed`);
     }
-    return this.forAddressee(user.id, id);
   }
 
   /** The receiving agent's ref for a secret field, or a refusal (spec §9.1). */
@@ -386,6 +524,32 @@ export class FormService {
       throw new FormRefusedError(`${label} is archived and can't receive a secret.`);
     return row.ref;
   }
+}
+
+/**
+ * In `tx`: request `id` of addressee `userId`, locked `FOR UPDATE`, while it is open in its effective state. Else a 404
+ * (missing, or anyone else's) or a 409 `not_open` with the effective state and resolution time (an open request past
+ * its 24 hours by the database's clock is `expired`). The lock serializes every resolution (answer, decline, sweep,
+ * withdrawal): the second reads the first's outcome.
+ */
+async function lockOpen(tx: Exec, userId: string, id: string) {
+  const [row] = await tx
+    .select({
+      state: effective.state,
+      resolved: effective.resolvedAt,
+      agentId: formRequests.agentId,
+      userId: formRequests.userId,
+      messageId: formRequests.messageId,
+      title: formRequests.title,
+      agentRef: principals.ref,
+    })
+    .from(formRequests)
+    .innerJoin(principals, eq(principals.id, formRequests.agentId))
+    .where(and(eq(formRequests.id, id), eq(formRequests.userId, userId)))
+    .for("update", { of: formRequests });
+  if (!row) throw notFound();
+  if (row.state !== "open") throw notOpen(row.state, row.resolved ?? "");
+  return row;
 }
 
 const notReport = (label: string) => `${label} isn't you or one of your reports.`;

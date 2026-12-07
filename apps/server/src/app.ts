@@ -550,6 +550,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     ...deps.schedulerTimers,
     // Browser spec §11: the handoff expiry rides the scheduler's tick (at least once a minute).
     expireHandoffs: (now) => handoffs.expireDue(now),
+    // Chief of Staff spec §9.7: so does the form request expiry (decided by the database's clock).
+    expireForms: () => forms.expireDue(),
   });
   const schedules = new ScheduleService({
     db: deps.db,
@@ -593,6 +595,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     harnesses,
     policy,
     scheduling: schedules,
+    forms,
   });
   const configs = new ConfigService({
     db: deps.db,
@@ -780,6 +783,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     router,
     log: app.log,
     publishPrincipal: publishPrincipalFrame,
+    forms,
   });
   app.decorate("terminator", terminator);
   const tasks = new TaskService({

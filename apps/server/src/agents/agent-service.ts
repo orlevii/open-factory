@@ -29,6 +29,7 @@ import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizz
 import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import type { FormService } from "../forms/form-service.ts";
 import { effortLookupFor } from "../harnesses/efforts.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
@@ -263,6 +264,8 @@ export class AgentService {
         recomputeForTarget(tx: Tx, agentId: string): Promise<void>;
         changed(): void;
       };
+      /** Chief of Staff spec §9.7: archiving withdraws the agent's open form requests in its transaction. */
+      forms?: Pick<FormService, "withdrawFor">;
     },
   ) {}
 
@@ -1252,6 +1255,12 @@ export class AgentService {
         .update(schema.agents)
         .set({ archivedAt: new Date() })
         .where(eq(schema.agents.id, row.id));
+      // Spec §9.7 (U3): its open form requests are withdrawn with it, after its row lock (agent rows before requests).
+      await this.d.forms?.withdrawFor(
+        tx,
+        row.id,
+        viewer.kind === "human" ? viewer.userId : actor.kind === "agent" ? actor.id : null,
+      );
       return snap;
     });
     if (!before) return this.summary(ref, viewer);

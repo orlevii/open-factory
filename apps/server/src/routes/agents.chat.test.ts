@@ -757,11 +757,14 @@ describe("I1 §6.3: the chat thread", () => {
         title: "Release setup",
         reason: "To ship.",
         fields: FIELDS,
-        state: "open",
+        // Its 24 hours are long past by the database's clock: before any sweep it reads expired (spec §9.7).
+        state: "expired",
         answers: null,
         declineNote: null,
         createdAt: at(2).replace("Z", "000Z"),
-        resolvedAt: null,
+        resolvedAt: new Date(Date.parse(at(2)) + 24 * 60 * 60 * 1000)
+          .toISOString()
+          .replace("Z", "000Z"),
       });
     });
 

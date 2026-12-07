@@ -6,6 +6,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { InvalidCursorError } from "../agents/errors.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import { type EventStore, type Exec, isCursorInstant } from "../agents/event-store.ts";
+import { effective } from "../forms/form-view.ts";
 import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
 import { redactedByRefs } from "../principals/principal-store.ts";
 
@@ -478,8 +479,9 @@ export class InboxStore {
   }
 
   /**
-   * Chief of Staff spec §9.3: the request each `form_requested` notice is about, with its state and counts. Only a
-   * request addressed to `userId` is read: its title is the agent's text, for its addressee alone.
+   * Chief of Staff spec §9.3: the request each `form_requested` notice is about, with its effective state (an overdue
+   * open one reads expired, so it no longer notifies) and counts. Only a request addressed to `userId` is read: its
+   * title is the agent's text, for its addressee alone.
    */
   private async formsOf(ms: MessageRow[], userId: string): Promise<Map<string, FormInfo>> {
     const ids = [
@@ -494,10 +496,10 @@ export class InboxStore {
     const rows = await this.d.db
       .select({
         id: formRequests.id,
-        state: formRequests.state,
+        state: effective.state,
         title: formRequests.title,
         fields: formRequests.fields,
-        resolvedAt: formRequests.resolvedAt,
+        resolvedAt: effective.resolvedAt,
       })
       .from(formRequests)
       .where(and(inArray(formRequests.id, ids), eq(formRequests.userId, userId)));
@@ -508,7 +510,7 @@ export class InboxStore {
         title: r.title,
         fieldCount: r.fields.length,
         secretFieldCount: r.fields.filter((f) => f.type === "secret").length,
-        resolvedAt: r.resolvedAt?.toISOString() ?? null,
+        resolvedAt: r.resolvedAt,
       });
     return out;
   }

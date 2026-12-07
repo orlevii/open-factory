@@ -137,6 +137,18 @@ export const notices = {
   /** Browser spec §11 (P6): passive; the agent's handoff request expired unanswered. `name` is the person's name. */
   handoffExpired: (name: string) =>
     `Your request to ${name} to take over your browser expired after 24 hours. Ask again if you still need it.`,
+  /**
+   * Chief of Staff spec §9.7: the addressee declined the agent's form request. `by` is their mention; the note is their
+   * own text, quoted word for word (a quoted part of a factory note, so information, never an instruction).
+   */
+  formDeclined: (i: { by: string; title: string; requestId: string; note: string | null }) =>
+    [
+      `${i.by} declined your request "${i.title}" (request ${i.requestId}).`,
+      ...(i.note ? [`Their note, quoted: "${i.note}"`] : []),
+    ].join("\n"),
+  /** Chief of Staff spec §9.7: the agent's form request expired unanswered after 24 hours. `name` is the person's name. */
+  formExpired: (i: { name: string; title: string; requestId: string }) =>
+    `Your request "${i.title}" (request ${i.requestId}) to ${i.name} expired after 24 hours unanswered. You can ask again if you still need it.`,
   /** Browser spec §4.5: passive; the setup can't run the built-in browser. */
   browserUnsupported: () =>
     "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",

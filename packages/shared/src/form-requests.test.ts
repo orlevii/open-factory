@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   answerBodySchema,
+  declineBodySchema,
   formFieldSchema,
   looksSecret,
   matchExistingSecret,
@@ -236,5 +237,26 @@ describe("answerBodySchema", () => {
     ],
   ])("refuses %s", (_n, v) => {
     expect(answerBodySchema.safeParse(v).success).toBe(false);
+  });
+});
+
+describe("declineBodySchema", () => {
+  it.each([
+    ["no note", {}],
+    ["a note of 500 characters", { note: "x".repeat(500) }],
+    ["a note with line breaks", { note: "Not now.\nAsk me on Monday." }],
+  ])("accepts %s", (_n, v) => {
+    expect(declineBodySchema.safeParse(v).success).toBe(true);
+  });
+  it.each([
+    ["a note over 500 characters", { note: "x".repeat(501) }],
+    ["a note that isn't text", { note: 5 }],
+    ["an extra key", { note: "no", extra: 1 }],
+  ])("refuses %s", (_n, v) => {
+    expect(declineBodySchema.safeParse(v).success).toBe(false);
+  });
+  it("says the limit when the note is too long", () => {
+    const r = declineBodySchema.safeParse({ note: "x".repeat(501) });
+    expect(r.error?.issues[0]?.message).toBe("At most 500 characters.");
   });
 });

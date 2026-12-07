@@ -30,6 +30,11 @@ export interface SchedulerDeps {
    * one at a time. It is never awaited by the tick: a failure is logged and never holds the schedules.
    */
   expireHandoffs?: (now: Date) => Promise<unknown>;
+  /**
+   * Chief of Staff spec §9.7: the form request expiry sweep, run with every tick like `expireHandoffs` (its own one at
+   * a time, never awaited by the tick). It decides by the database's clock, so it takes no instant.
+   */
+  expireForms?: () => Promise<unknown>;
 }
 
 /** The result of the occurrence math of §8.1 step 3. */
@@ -74,8 +79,8 @@ export class Scheduler {
   private rearmWanted = false;
   private readonly rearms = new Set<Promise<unknown>>();
   private readonly handoffs = new Set<Promise<unknown>>();
-  /** The handoff sweep in flight: a tick while it runs starts none. */
-  private sweeping: Promise<unknown> | undefined;
+  /** The sweeps in flight, by name: a tick while one runs starts no second of it. */
+  private readonly sweeping = new Map<string, Promise<unknown>>();
   private readonly setTimer: NonNullable<SchedulerDeps["setTimer"]>;
   private readonly clearTimer: NonNullable<SchedulerDeps["clearTimer"]>;
 
@@ -187,7 +192,9 @@ export class Scheduler {
   /** Returns whether any schedule made progress (fired, advanced, skipped for an archived target, or was removed). */
   private async runTick(): Promise<boolean> {
     const now = this.d.now();
-    this.sweepHandoffs(now);
+    const handoffs = this.d.expireHandoffs;
+    this.sweep("handoff", handoffs && (() => handoffs(now)));
+    this.sweep("form", this.d.expireForms);
     const due = await this.d.schedules.dueIds(this.d.db, now, DUE_BATCH);
     let progress = false;
     for (const s of due) {
@@ -308,17 +315,16 @@ export class Scheduler {
     return out;
   }
 
-  /** The handoff expiry sweep, alongside the tick: never awaited by it, never thrown, one at a time. */
-  private sweepHandoffs(now: Date): void {
-    const expire = this.d.expireHandoffs;
-    if (!expire || this.sweeping || this.stopped) return;
-    const p = expire(now)
-      .catch((err: unknown) => this.d.log.error({ err }, "expiring handoff requests failed"))
+  /** An expiry sweep (`what` requests), alongside the tick: never awaited by it, never thrown, one of each at a time. */
+  private sweep(what: "handoff" | "form", expire: (() => Promise<unknown>) | undefined): void {
+    if (!expire || this.sweeping.has(what) || this.stopped) return;
+    const p = (async () => expire())()
+      .catch((err: unknown) => this.d.log.error({ err }, `expiring ${what} requests failed`))
       .finally(() => {
-        this.sweeping = undefined;
+        this.sweeping.delete(what);
         this.handoffs.delete(p);
       });
-    this.sweeping = p;
+    this.sweeping.set(what, p);
     this.handoffs.add(p);
   }
 

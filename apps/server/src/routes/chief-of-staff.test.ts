@@ -148,7 +148,7 @@ describe("create", () => {
     expect(res.statusCode).toBe(422);
     expect(res.json().error).toMatchObject({
       code: "credential_rejected",
-      message: "That AI account was rejected. Go back to choose or add another.",
+      message: "That AI account was rejected. Choose another account.",
     });
     expect(await chiefRows(app)).toHaveLength(0);
     const principals = await app.db.select().from(schema.principals);

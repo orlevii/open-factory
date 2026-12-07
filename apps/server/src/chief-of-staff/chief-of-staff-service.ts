@@ -67,7 +67,7 @@ export async function chiefHandle(
 const DOCKER_AND_LOCAL_OFF =
   "Docker isn't available on this server and local runtimes are turned off.";
 
-const CREDENTIAL_REJECTED = "That AI account was rejected. Go back to choose or add another.";
+const CREDENTIAL_REJECTED = "That AI account was rejected. Choose another account.";
 
 export type ChiefOfStaffDeps = {
   agents: Pick<AgentService, "create">;

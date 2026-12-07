@@ -263,6 +263,9 @@ export function loggerOptions(config: Config) {
         "*.*.ANTHROPIC_API_KEY",
         "*.value",
         "*.*.value",
+        // A form answer (Chief of Staff spec §9.4): one level per wildcard, so the paths above don't reach it.
+        "req.body.answers.*.value",
+        "req.body.answers.*.secret.value",
         "*.token",
         "*.env",
       ],
@@ -429,6 +432,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     bus,
     log: app.log,
     clock: () => store.clock(),
+    // Built further down; read when an answer arrives.
+    answering: () => ({ secrets: app.secrets, configs, store, runtimes }),
   });
   app.decorate("forms", forms);
   // Browser spec §4.1: one manager for every agent's browser container. Its holds read the runtimes live (built below;

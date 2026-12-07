@@ -1,15 +1,19 @@
-import { formPickerFeedSchema, formRequestResponseSchema } from "@open-factory/shared";
+import {
+  answerBodySchema,
+  formPickerFeedSchema,
+  formRequestResponseSchema,
+} from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { signedInUser } from "../auth/scope.ts";
+import { signedInActor, signedInUser } from "../auth/scope.ts";
 import { notOpen } from "../forms/form-service.ts";
 import { pickerFeed } from "../forms/picker-feed.ts";
 
 const idParams = z.object({ id: z.string().min(1) });
 
 /**
- * Chief of Staff spec §9.4: a form request and its secret picker feed, for its addressee only; anyone else gets the
- * 404 a missing id gets. Human session only: an agent token gets 401 like no auth.
+ * Chief of Staff spec §9.4: a form request, its secret picker feed and its answer, for its addressee only; anyone else
+ * gets the 404 a missing id gets. Human session only: an agent token gets 401 like no auth.
  */
 export const formRequestsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -35,5 +39,25 @@ export const formRequestsRoutes: FastifyPluginAsyncZod = async (app) => {
         },
       );
     },
+  );
+
+  // Spec §9.6: all or nothing. A request that's no longer open (or past its 24 hours) is 409 not_open. The body's values
+  // are redacted from the log (app.ts) and never echoed: the response is the request as the addressee reads it.
+  app.post(
+    "/api/form-requests/:id/answer",
+    {
+      schema: {
+        params: idParams,
+        body: answerBodySchema,
+        response: { 200: formRequestResponseSchema },
+      },
+    },
+    async (req) => ({
+      request: await app.forms.answer(
+        { id: signedInUser(req).id, actor: signedInActor(req) },
+        req.params.id,
+        req.body,
+      ),
+    }),
   );
 };

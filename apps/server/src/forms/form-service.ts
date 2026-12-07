@@ -1,24 +1,34 @@
 import { randomUUID } from "node:crypto";
 import { type Db, onCommit, schema } from "@open-factory/db";
 import {
+  type Actor,
+  type AnswerBody,
   type FormField,
   type FormRequestState,
   type FormRequestView,
   looksSecret,
   type RequestFormArgs,
+  secretDisplayNameSchema,
+  secretKeyFor,
 } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
 import { type AnyColumn, and, count, eq, sql } from "drizzle-orm";
+import type { ConfigService } from "../agents/config-service.ts";
 import type { EventBus } from "../agents/event-bus.ts";
+import type { EventStore } from "../agents/event-store.ts";
+import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { ApiError } from "../errors.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
 import { resolveAgentArg } from "../principals/principal-args.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import type { Viewer } from "../principals/viewer.ts";
+import type { SecretService } from "../secrets/secret-service.ts";
 import type { TaskStore } from "../tasks/task-store.ts";
+import { answeredNotice, type CheckedAnswer, checkAnswers } from "./answers.ts";
 import { formViews } from "./form-view.ts";
 
-const { formRequests, users, principals } = schema;
+const { formRequests, users, principals, secrets } = schema;
+type StoredAnswer = NonNullable<(typeof formRequests.$inferSelect)["answers"]>[string];
 
 /** A request is open for 24 hours from `created_at` (spec §9.7). */
 export const FORM_TTL_MS = 24 * 60 * 60 * 1000;
@@ -47,13 +57,20 @@ export class FormRefusedError extends Error {}
 type FormDeps = {
   db: Db;
   tasks: Pick<TaskStore, "firstHumanUp" | "managerChain">;
-  /** The request's Inbox item, written in its transaction (spec §9.3). */
-  inbox: Pick<InboxStore, "createHumanMessage">;
+  /** The request's Inbox item, written in its transaction (spec §9.3), and resolved in the answer's. */
+  inbox: Pick<InboxStore, "createHumanMessage" | "resolveMessage" | "changed">;
   /** The addressee's `chat_changed`, after the commit. */
   bus: Pick<EventBus, "publishToUser">;
   /** A listener's failure after the commit (the request stands). */
   log: { error: (o: object, msg: string) => void };
   clock: () => Date;
+  /** What answering writes through (spec §9.6), built after this service: read when an answer arrives. */
+  answering?: () => {
+    secrets: Pick<SecretService, "createProvided" | "replaceProvided">;
+    configs: Pick<ConfigService, "grantingSecrets">;
+    store: Pick<EventStore, "insertNotice" | "pendingRow">;
+    runtimes: Pick<AgentRuntimes, "deliver">;
+  };
 };
 
 /** The guard line (spec §9.5) for a text field whose name or label reads like a secret. It never blocks. */
@@ -185,6 +202,160 @@ export class FormService {
     };
   }
 
+  /**
+   * `POST /api/form-requests/:id/answer` (spec §9.4, §9.6) by the addressee `user` (a 404 for anyone else, as for a
+   * missing id). All of it or none of it:
+   * 1. the answers are checked (`checkAnswers`: required, choice options, answer types);
+   * 2. each secret answer: `existing` must name a secret that exists and touches no value; `new` creates the secret
+   *    `secretKeyFor(name)` (display name from the label) or replaces that key's value, `provided_by` the addressee;
+   * 3. each secret is granted to its receiver's agent.yaml as `<name>: <key>` (`ConfigService.grantingSecrets`, as the
+   *    addressee; nothing written when already granted so);
+   * 4. the request becomes `answered` (`provided` when every field is a secret) with its answers (a secret's as its
+   *    mode and key, never a value), and its Inbox item is resolved;
+   * 5. the requester gets a `form_answered` notice (`answeredNotice`).
+   * The rows are one transaction, which checks the request is still open (locked, so of two answers at once exactly one
+   * wins and the other is a 409 `not_open`) and not past its 24 hours by the database's clock. The agent.yaml writes
+   * happen inside it after the secret rows, under each receiver's config lock, and are put back if it fails. Only once
+   * it has committed: the restarts (a replaced value's users, the grants' own), the notice's delivery and the frames.
+   * A secret value goes only into the vault: never a row, notice, log line, error or response.
+   */
+  async answer(
+    user: { id: string; actor: Extract<Actor, { kind: "human" }> },
+    id: string,
+    body: AnswerBody,
+  ): Promise<FormRequestView & { agentRef: string }> {
+    const answering = this.d.answering?.();
+    if (!answering) throw new Error("FormService.answer: answering isn't wired");
+    const request = await this.forAddressee(user.id, id);
+    if (request.state !== "open") throw notOpen(request.state, request.resolvedAt ?? "");
+    const checked = checkAnswers(request.fields, body.answers, request.agentRef);
+    const given = checked.filter(
+      (
+        c,
+      ): c is Extract<CheckedAnswer, { receiver: string }> & {
+        answer: NonNullable<Extract<CheckedAnswer, { receiver: string }>["answer"]>;
+      } => "receiver" in c && c.answer !== null,
+    );
+    const afterCommit: (() => Promise<void>)[] = [];
+    let noticeId = "";
+    await answering.configs.grantingSecrets(
+      given.map((c) => c.receiver),
+      (grantSecret) =>
+        this.d.db.transaction(async (tx) => {
+          const [row] = await tx
+            .select({
+              state: formRequests.state,
+              agentId: formRequests.agentId,
+              messageId: formRequests.messageId,
+              resolved: sql<
+                string | null
+              >`case when ${formRequests.resolvedAt} is null then null else ${ISO(formRequests.resolvedAt)} end`,
+              overdue: sql<boolean>`${formRequests.createdAt} + interval '24 hours' <= now()`,
+              due: sql<string>`to_char((${formRequests.createdAt} + interval '24 hours') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+            })
+            .from(formRequests)
+            .where(and(eq(formRequests.id, id), eq(formRequests.userId, user.id)))
+            .for("update");
+          if (!row) throw notFound();
+          if (row.state !== "open") throw notOpen(row.state, row.resolved ?? "");
+          if (row.overdue) throw notOpen("expired", row.due);
+
+          const keys = new Map<string, string>();
+          for (const c of given) {
+            const key = c.answer.mode === "existing" ? c.answer.key : secretKeyFor(c.field.name);
+            const [have] = await tx
+              .select({ id: secrets.id })
+              .from(secrets)
+              .where(eq(secrets.key, key));
+            if (c.answer.mode === "existing") {
+              if (!have)
+                throw new ApiError(400, "validation_error", SECRET_GONE, {
+                  fields: { [c.field.name]: SECRET_GONE },
+                });
+            } else if (have) {
+              const r = await answering.secrets.replaceProvided(tx, {
+                key,
+                value: c.answer.value,
+                providedBy: user.id,
+              });
+              afterCommit.push(r.afterCommit);
+            } else {
+              const r = await answering.secrets.createProvided(tx, {
+                key,
+                displayName: displayNameOf(c.field),
+                value: c.answer.value,
+                providedBy: user.id,
+              });
+              afterCommit.push(r.afterCommit);
+            }
+            keys.set(c.field.name, key);
+          }
+          for (const c of given)
+            await grantSecret(tx, c.receiver, c.field.name, keys.get(c.field.name) as string, {
+              formGrant: true,
+              actor: user.actor,
+            });
+
+          const stored = new Map<string, StoredAnswer>();
+          for (const c of checked) {
+            // A secret's answer is its mode and key: its value (a new one's) goes into the vault only.
+            if (c.answer === null) stored.set(c.field.name, null);
+            else if ("receiver" in c)
+              stored.set(c.field.name, {
+                mode: c.answer.mode,
+                secretKey: keys.get(c.field.name) as string,
+              });
+            else stored.set(c.field.name, { value: c.answer.value });
+          }
+          const now = this.d.clock();
+          await tx
+            .update(formRequests)
+            .set({
+              state: checked.every((c) => "receiver" in c) ? "provided" : "answered",
+              answers: Object.fromEntries(stored),
+              resolvedAt: now,
+              resolvedBy: user.id,
+            })
+            .where(eq(formRequests.id, id));
+          if (row.messageId) await this.d.inbox.resolveMessage(tx, row.messageId, now);
+          else this.d.inbox.changed(tx, [user.id]);
+          const notice = await answering.store.insertNotice(
+            {
+              toAgentId: row.agentId,
+              notice: "form_answered",
+              body: answeredNotice({
+                by: mentionOf(user.actor.ref),
+                title: request.title,
+                requestId: id,
+                requesterRef: request.agentRef,
+                answers: checked,
+              }),
+            },
+            tx,
+          );
+          noticeId = notice.id;
+          onCommit(tx, `chat_changed:${user.id}:${request.agentRef}`, () => {
+            try {
+              this.d.bus.publishToUser(user.id, { type: "chat_changed", agent: request.agentRef });
+            } catch (err) {
+              this.d.log.error({ err }, "publishing chat_changed failed");
+            }
+          });
+        }),
+    );
+    // Committed: what follows never undoes the answer, so a failure is logged.
+    for (const run of afterCommit)
+      await run().catch((err: unknown) =>
+        this.d.log.error({ err }, "restarting after a form's secret failed"),
+      );
+    try {
+      await answering.runtimes.deliver(await answering.store.pendingRow(noticeId), "agent");
+    } catch (err) {
+      this.d.log.error({ err, message: noticeId }, "delivering form_answered failed");
+    }
+    return this.forAddressee(user.id, id);
+  }
+
   /** The receiving agent's ref for a secret field, or a refusal (spec §9.1). */
   private async receiver(
     caller: AgentRecord,
@@ -218,3 +389,12 @@ export class FormService {
 }
 
 const notReport = (label: string) => `${label} isn't you or one of your reports.`;
+
+/** An `existing` answer names a secret deleted since the card read the feed. */
+export const SECRET_GONE = "That secret no longer exists. Pick another or paste a new value.";
+
+/** A new secret's display name: the field's label when it can be one (spec §9.6), else the env name. */
+function displayNameOf(field: { name: string; label: string }): string {
+  const name = secretDisplayNameSchema.safeParse(field.label.trim().slice(0, 80));
+  return name.success ? name.data : field.name;
+}

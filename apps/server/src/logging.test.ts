@@ -1,6 +1,8 @@
+import Fastify from "fastify";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { ev, FakeDriver } from "./agents/testing/fake-driver.ts";
-import { makeTestApp } from "./test/helpers.ts";
+import { loggerOptions } from "./app.ts";
+import { makeTestApp, TEST_ORIGIN } from "./test/helpers.ts";
 
 // Spec 11.1: credential values and secret values never reach the log output.
 const CRED = "sk-ant-oat01-SENTINEL-CREDENTIAL-VALUE";
@@ -35,6 +37,45 @@ afterAll(async () => {
 test("the capture is live: an unredacted field does show up", () => {
   t.app.log.info({ marker: "visible-marker" }, "probe");
   expect(out()).toContain("visible-marker");
+});
+
+test("a failing answer request's log line doesn't contain the secret value", async () => {
+  // Chief of Staff spec §9.4: an answer body nests its values one level deeper than `*.*.value` reaches.
+  const FORM = "FAKE-FORM-ANSWER-CANARY-5b1e";
+  const answers = { GH_TOKEN: { secret: { mode: "new", value: FORM } }, region: { value: FORM } };
+  for (const payload of [
+    { answers },
+    { answers: { ...answers, bad: { secret: { mode: "bogus", value: FORM } } } },
+  ]) {
+    const r = await t.app.inject({
+      method: "POST",
+      url: "/api/form-requests/no-such-request/answer",
+      headers: { cookie, origin: TEST_ORIGIN },
+      payload,
+    });
+    expect(r.statusCode).toBeGreaterThanOrEqual(400);
+    expect(r.body).not.toContain(FORM);
+  }
+  expect(out()).toContain("/api/form-requests/no-such-request/answer");
+  expect(out()).not.toContain(FORM);
+  // Fastify's `req` serializer leaves the body out today; the factory's redact paths hide it from a logger that keeps it.
+  const kept: string[] = [];
+  const { transport: _t, ...opts } = loggerOptions(t.config) as ReturnType<typeof loggerOptions> & {
+    transport?: unknown;
+  };
+  const bare = Fastify({
+    logger: {
+      ...opts,
+      level: "info",
+      stream: { write: (s: string) => void kept.push(s) },
+      serializers: { req: (r) => r as unknown as Record<string, unknown> },
+    },
+  });
+  bare.log.error({ req: { method: "POST", body: { answers } } }, "answer failed");
+  await bare.close();
+  expect(kept.join("")).toContain('"msg":"answer failed"');
+  expect(kept.join("")).toContain('"mode":"new"');
+  expect(kept.join("")).not.toContain(FORM);
 });
 
 test("POST /api/credentials, POST /api/secrets and PUT /api/secrets/:key/value never log their values", async () => {

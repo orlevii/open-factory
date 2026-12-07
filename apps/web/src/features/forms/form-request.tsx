@@ -1106,6 +1106,19 @@ function Glyph({ Icon }: { Icon: LucideIcon }) {
   );
 }
 
+/** A resolved line's " · time": the separator and the time never break apart (N13). The space before it stays a
+ *  plain one (a screen reader's name keeps it); the line's `text-pretty` then wraps the word ahead of it too, so
+ *  "· time" isn't left alone on the next line either. */
+function Stamp({ when }: { when: string | null | undefined }) {
+  if (!when) return null;
+  return (
+    <>
+      {" "}
+      <span className="whitespace-nowrap">· {when}</span>
+    </>
+  );
+}
+
 /**
  * The request's only history entry once resolved (design §10.2): the Chat's action-row style, unboxed, with a time on
  * every state (call 2: an expired one's is when it expired). A secret reads "Provided" after a lock (with the picked
@@ -1136,7 +1149,7 @@ function ResolvedEntry({
           <Glyph Icon={Check} />
           <span>
             Answered {title}
-            {when ? ` · ${when}` : ""}
+            <Stamp when={when} />
           </span>
         </>
       );
@@ -1147,7 +1160,7 @@ function ResolvedEntry({
           <Glyph Icon={Check} />
           <span>
             <ProvidedText view={view} agentRef={agentRef} />
-            {when ? ` · ${when}` : ""}
+            <Stamp when={when} />
           </span>
         </>
       );
@@ -1158,7 +1171,7 @@ function ResolvedEntry({
           <Glyph Icon={X} />
           <span>
             Declined {title}
-            {when ? ` · ${when}` : ""}
+            <Stamp when={when} />
           </span>
         </>
       );
@@ -1168,8 +1181,8 @@ function ResolvedEntry({
         <>
           <Glyph Icon={Clock} />
           <span>
-            Expired · {title} wasn't answered in time ·{" "}
-            {at(view.resolvedAt ?? expiryOf(view.createdAt))}
+            Expired · {title} wasn't answered in time
+            <Stamp when={at(view.resolvedAt ?? expiryOf(view.createdAt))} />
           </span>
         </>
       );
@@ -1180,7 +1193,7 @@ function ResolvedEntry({
           <Glyph Icon={Undo2} />
           <span>
             Withdrawn · <Mention principalRef={agentRef} /> no longer needs {title}
-            {when ? ` · ${when}` : ""}
+            <Stamp when={when} />
           </span>
         </>
       );
@@ -1197,7 +1210,7 @@ function ResolvedEntry({
       tabIndex={-1}
       className="grid min-w-0 gap-1 rounded-[4px] py-[5px] focus-visible:outline-2 focus-visible:outline-ring"
     >
-      <p id={headId} className={LINE}>
+      <p id={headId} className={cn(LINE, "text-pretty")}>
         {head}
       </p>
       <RestartLine view={view} agentRef={agentRef} />

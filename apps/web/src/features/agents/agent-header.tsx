@@ -155,7 +155,12 @@ export const AgentHeader = memo(function AgentHeader({
         </span>
       }
       heading={<AgentName agent={agent} />}
-      titleClassName="max-w-[45%] min-w-[12ch]"
+      // The title keeps 12ch (and a 4rem floor) before the badges give way; a Chief of Staff's short name keeps its
+      // own width instead, so its lock sits right after the name (design §5.3), not out by the status.
+      titleClassName={cn(
+        "max-w-[45%]",
+        ownChief && agent.displayName.length < 12 ? "min-w-0 shrink-0" : "min-w-[12ch]",
+      )}
       headerRef={headerRef}
       documentTitle={`${statusLabel(agent.status, "short")} · ${agent.displayName} · ${VIEW_TITLE[view]}`}
       meta={
@@ -235,7 +240,7 @@ export const AgentHeader = memo(function AgentHeader({
 const LOCK_LABEL = "Only you can message this agent";
 
 /**
- * Design §5.3: your Chief of Staff's 12px muted lock, saying why nobody else is in its chat. The tooltip shows on
+ * Design §5.3: your Chief of Staff's 12px muted lock right after its name, saying why nobody else is in its chat. The tooltip shows on
  * hover on fine pointers; on touch a tap shows it (a 40px hit area), as touch has no hover.
  */
 function ChiefLock() {
@@ -248,7 +253,8 @@ function ChiefLock() {
           role="img"
           aria-label={LOCK_LABEL}
           data-chief-lock
-          className="hit-40 relative inline-flex shrink-0 items-center text-muted-foreground"
+          // Close to the name it qualifies, set apart from the status that follows.
+          className="hit-40 relative -ml-1 mr-1 inline-flex shrink-0 items-center text-muted-foreground"
           // The trigger's own click closes the tooltip: a tap opens it instead.
           onClick={(e) => {
             e.preventDefault();

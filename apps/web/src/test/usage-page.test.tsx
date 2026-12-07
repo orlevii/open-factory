@@ -296,5 +296,9 @@ test("Usage: the spend of Chiefs of Staff the viewer can't see is one plain 'Chi
   const byCredential = screen.getByRole("table", { name: "By credential" });
   const row = within(byCredential).getAllByRole("row")[1] as HTMLElement;
   expect(within(row).getAllByRole("cell")[3]).toHaveTextContent("@lead, Chiefs of Staff");
-  expect(within(row).getAllByRole("link").map((l) => l.textContent)).toEqual(["@lead"]);
+  expect(
+    within(row)
+      .getAllByRole("link")
+      .map((l) => l.textContent),
+  ).toEqual(["@lead"]);
 });

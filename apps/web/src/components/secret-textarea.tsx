@@ -101,7 +101,7 @@ export function SecretTextarea({
   };
 
   return (
-    <div ref={wrapRef} className="relative">
+    <div ref={wrapRef} className="relative min-w-0">
       {native ? (
         <Textarea
           {...shared}

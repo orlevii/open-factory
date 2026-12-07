@@ -21,7 +21,7 @@ type RequestFormDeps = {
 /**
  * `request_form(title, reason, fields)` (Chief of Staff spec §9.1), registered for every agent: asks the first person
  * up the caller's reporting line for details, as a card in their chat with the caller and an Inbox item. The agent
- * keeps working; the answer arrives as a message. A text field that looks like a secret adds a warning, never a refusal.
+ * keeps working; the answer arrives as a notice in its inbox. A text field that looks like a secret adds a warning, never a refusal.
  */
 export function requestFormTool(d: RequestFormDeps): ToolRegistration {
   return {
@@ -30,7 +30,7 @@ export function requestFormTool(d: RequestFormDeps): ToolRegistration {
         "request_form",
         {
           description:
-            "Ask the first person up your reporting line for details you can't get yourself: text, a choice, or a secret. A secret field's name is the env var it's granted as, to you or to the agent named in for (one of your reports; a spawned agent names its spawner; a Chief of Staff may name any agent its owner can see); you never see its value, and the receiver restarts with it. The person answers in a form; their answer arrives as a message, so keep working.",
+            "Ask the first person up your reporting line for details you can't get yourself: text, a choice, or a secret. A secret field's name is the env var it's granted as, to you or to the agent named in for (one of your reports; a spawned agent names its spawner; a Chief of Staff may name any agent its owner can see); you never see its value, and the receiver restarts with it. The person answers in a form; their answer arrives as a notice in your inbox, so keep working.",
           inputSchema: requestFormArgsSchema,
         },
         async (args: RequestFormArgs, tctx: ToolContext) => {
@@ -42,7 +42,7 @@ export function requestFormTool(d: RequestFormDeps): ToolRegistration {
               content: [
                 {
                   type: "text" as const,
-                  text: `Asked ${r.addressee} (request ${r.id}). Their answer arrives as a message; you can keep working.`,
+                  text: `Asked ${r.addressee} (request ${r.id}). Their answer arrives as a notice in your inbox; you can keep working.`,
                 },
                 ...r.warnings.map((w) => ({ type: "text" as const, text: w })),
               ],

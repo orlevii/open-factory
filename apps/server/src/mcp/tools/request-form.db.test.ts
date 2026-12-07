@@ -14,7 +14,7 @@ const ids: Record<string, string> = {};
 const tok: Record<string, string> = {};
 
 const ASKED = (name: string, id: string) =>
-  `Asked ${name} (request ${id}). Their answer arrives as a message; you can keep working.`;
+  `Asked ${name} (request ${id}). Their answer arrives as a notice in your inbox; you can keep working.`;
 const SPAWNED = "A spawned agent can't receive a secret; name a persistent agent with for.";
 const NOT_REPORT = (label: string) => `${label} isn't you or one of your reports.`;
 

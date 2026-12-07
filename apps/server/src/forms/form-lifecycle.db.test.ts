@@ -75,7 +75,7 @@ beforeAll(async () => {
   const o = await t.signUpUser({ handle: "or", name: "Or Levi" });
   or = { cookie: o.cookie, id: o.user.id, ref: (await t.refOf("or")) as string };
   beaCookie = (await t.signUpUser({ handle: "bea", name: "Bea Stone" })).cookie;
-  for (const handle of ["lead", "dev", "ops", "kid", "kid2", "gone", "late", "racer"]) {
+  for (const handle of ["lead", "dev", "ops", "kid", "kid2", "gone", "late", "racer", "skew"]) {
     const a = await t.seedAgent({ handle, reportsTo: or.id });
     agents[handle] = { id: a.id, ref: a.ref, token: t.app.agentTokens.mint(a.id).token };
   }
@@ -475,4 +475,32 @@ describe("withdrawal", () => {
     expect((await rowOf(first))?.state).toBe("open");
     expect((await rowOf(second))?.state).toBe("open");
   });
+});
+
+describe("one clock", () => {
+  const resolveBy: Record<string, (id: string, who: string) => Promise<unknown>> = {
+    decline: (id) => decline(id, { note: "no" }),
+    answer: (id) => answerRegion(id),
+    withdraw: (_id, who) =>
+      t.app.inject({
+        method: "POST",
+        url: `/api/agents/${agents[who]?.ref}/archive`,
+        headers: { cookie: or.cookie, origin: TEST_ORIGIN },
+      }),
+  };
+
+  test.each(["decline", "answer", "withdraw"] as const)(
+    "a %s stores resolved_at from the database's clock, as created_at is, with the app's clock a day behind",
+    async (how) => {
+      const who = how === "withdraw" ? "skew" : "dev";
+      const id = await ask(who);
+      vi.spyOn(t.app.store, "clock").mockReturnValue(new Date(Date.now() - 25 * 60 * 60 * 1000));
+      await resolveBy[how]?.(id, who);
+      vi.mocked(t.app.store.clock).mockRestore();
+      const [row] = await t.sql<{ fresh: boolean; after: boolean }[]>`
+        select abs(extract(epoch from now() - resolved_at)) < 60 as fresh, resolved_at >= created_at as after
+        from form_requests where id = ${id}`;
+      expect(row).toEqual({ fresh: true, after: true });
+    },
+  );
 });

@@ -121,7 +121,7 @@ test.each([
     constraint_name: constraint,
   });
 });
-test("a message links a form request only as its form_requested notice, sent by the requester", async () => {
+test("only a system form_requested notice links a form request", async () => {
   await formRequest("fr1", "open", false);
   await sql`insert into messages (id, kind, from_id, subject_agent_id, notice, to_id, body, form_request_id)
             values ('fm1','system','lead','lead','form_requested','u1','x','fr1')`;

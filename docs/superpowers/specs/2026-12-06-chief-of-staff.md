@@ -359,7 +359,7 @@ Messages get no row; they are speech.
   - **Fill, never send:** a click or Enter fills through the composer's draft store and never sends. If the composer holds a draft, the prompt goes on a new line and never replaces it.
   - **Focus:** it moves to the composer with the caret at the end, synchronously in the click handler so iOS raises the keyboard. "Hand me one thing" ends with a space.
   - **Accessibility:** each row is a button with `aria-describedby` on its second line. The reading order is welcome, rows, composer.
-- **The header lock** (design §5.3): a 12px muted lock with `role="img"` and `aria-label="Only you can message this agent"`. On fine pointers the tooltip shows on hover; on touch, a tap shows it, with a 40px hit area.
+- **The header lock** (design §5.3): right after the agent name (`apps/web/src/features/agents/agent-header.tsx:168`), a 12px muted lock with `role="img"` and `aria-label="Only you can message this agent"`. On fine pointers the tooltip shows on hover; on touch, a tap shows it, with a 40px hit area.
 - **Attributed sender:** a principal item with `private` renders as the default face plus `ownerLabel`, with no chip fill, link, hover card or handle, and it is not focusable.
   - **Sizes:** inline in prose, the chip's `min(1em,16px)`; 16px in Inbox rows and pickers; 20px as a sender in chat and session timelines (DESIGN.md Avatars).
   - **Truncation:** the label truncates before the time and keeps the full text in `title`.

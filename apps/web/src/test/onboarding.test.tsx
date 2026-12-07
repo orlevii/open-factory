@@ -607,7 +607,7 @@ test.each([
   [
     "ChatGPT",
     [{ ...credential("work"), harness: "codex" as const, kind: "api_key" as const }],
-    "Use the factory's ChatGPT account",
+    "Use the factory's Codex account",
   ],
   [
     "mixed",

@@ -75,7 +75,18 @@ beforeAll(async () => {
   const o = await t.signUpUser({ handle: "or", name: "Or Levi" });
   or = { cookie: o.cookie, id: o.user.id, ref: (await t.refOf("or")) as string };
   beaCookie = (await t.signUpUser({ handle: "bea", name: "Bea Stone" })).cookie;
-  for (const handle of ["lead", "dev", "ops", "kid", "kid2", "gone", "late", "racer", "skew"]) {
+  for (const handle of [
+    "lead",
+    "dev",
+    "ops",
+    "kid",
+    "kid2",
+    "gone",
+    "late",
+    "racer",
+    "skew",
+    "told",
+  ]) {
     const a = await t.seedAgent({ handle, reportsTo: or.id });
     agents[handle] = { id: a.id, ref: a.ref, token: t.app.agentTokens.mint(a.id).token };
   }
@@ -477,7 +488,7 @@ describe("withdrawal", () => {
   });
 });
 
-describe("one clock", () => {
+describe("one clock and the frames", () => {
   const resolveBy: Record<string, (id: string, who: string) => Promise<unknown>> = {
     decline: (id) => decline(id, { note: "no" }),
     answer: (id) => answerRegion(id),
@@ -501,6 +512,29 @@ describe("one clock", () => {
         select abs(extract(epoch from now() - resolved_at)) < 60 as fresh, resolved_at >= created_at as after
         from form_requests where id = ${id}`;
       expect(row).toEqual({ fresh: true, after: true });
+    },
+  );
+
+  test.each(["decline", "answer", "expire", "withdraw"] as const)(
+    "a %s tells the addressee's open Inbox and chat (inbox_changed, chat_changed)",
+    async (how) => {
+      const who = how === "withdraw" ? "told" : "ops";
+      const id = await ask(who);
+      if (how === "expire") await backdate(id, "24 hours 1 minute");
+      const frames: { to: string | null; m: unknown }[] = [];
+      const untap = t.app.bus.tap((to, m) => frames.push({ to, m }));
+      try {
+        if (how === "expire") expect(await t.app.forms.expireDue()).toBeGreaterThanOrEqual(1);
+        else await resolveBy[how]?.(id, who);
+      } finally {
+        untap();
+      }
+      expect(frames.filter((f) => f.to === or.id).map((f) => f.m)).toEqual(
+        expect.arrayContaining([
+          { type: "inbox_changed" },
+          { type: "chat_changed", agent: agents[who]?.ref },
+        ]),
+      );
     },
   );
 });

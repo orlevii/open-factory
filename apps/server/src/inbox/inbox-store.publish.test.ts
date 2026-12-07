@@ -221,3 +221,48 @@ test("a listener that throws is logged after the commit, never thrown at the wri
   expect(errors).toHaveLength(1);
   expect(await t.sql`select 1 from inbox_items`).toHaveLength(1);
 });
+
+// Chief of Staff spec §9.3: a form request's notice, from its requester, is one item for its addressee only.
+test("a form request makes one unread item for the addressee and no unread chat, telling only them", async () => {
+  await t.sql`delete from form_requests`;
+  await t.sql`insert into form_requests (id, agent_id, user_id, title, reason, fields, created_at)
+    values ('fr1', 'a1', 'u1', 'Deploy keys', 'To ship.', ${JSON.stringify([
+      { name: "GH_TOKEN", label: "GitHub token", type: "secret", required: true },
+      { name: "region", label: "Region", type: "text", required: true },
+    ])}::jsonb, now())`;
+  await t.db.transaction(async (tx) => {
+    await inbox.createHumanMessage(
+      {
+        kind: "system",
+        notice: "form_requested",
+        fromAgentId: "a1",
+        subjectAgentId: "a1",
+        formRequestId: "fr1",
+        to: { userId: "u1" },
+        body: "asked",
+        urgent: false,
+      },
+      tx,
+    );
+    expect(told).toEqual([]);
+  });
+  expect(told).toEqual(["u1"]);
+  const page = await inbox.inboxPage("u1", undefined, 50, { unread: true, notify: true });
+  expect(page.chats).toEqual([]);
+  expect(page.items.map((i) => [i.notice, i.read, i.form])).toEqual([
+    [
+      "form_requested",
+      false,
+      {
+        id: "fr1",
+        state: "open",
+        title: "Deploy keys",
+        fieldCount: 2,
+        secretFieldCount: 1,
+        resolvedAt: null,
+      },
+    ],
+  ]);
+  expect(await inbox.unreadByAgent("u1")).toEqual({});
+  expect((await inbox.inboxPage("u2")).items).toEqual([]);
+});

@@ -238,3 +238,116 @@ test("a '#x' for reads '@x' in the refusal, not '@#x'", async () => {
   expect(r.text).not.toContain("@#");
   expect(r.text).toBe(NOT_REPORT("@x"));
 });
+
+// Spec §9.3: two places, one request. The Inbox item is the addressee's only; the system notice is from the requester.
+const get = async (url: string, who: { cookie: string }) => {
+  const r = await h.app.inject({ method: "GET", url, headers: { cookie: who.cookie } });
+  expect(r.statusCode).toBe(200);
+  return r.json();
+};
+const TITLE = "TITLE-MARK-8812";
+const LABEL = "LABEL-MARK-2290";
+const SECRET_NAME = "MARK_SECRET_6604";
+const marked = (who = "a") =>
+  ask(
+    {
+      title: TITLE,
+      reason: "REASON-MARK-1177",
+      fields: [
+        { name: "region", label: LABEL, type: "text" },
+        { name: SECRET_NAME, label: "SECRET-LABEL-MARK-4410", type: "secret" },
+      ],
+    },
+    who,
+  );
+
+test("a request makes one unread Inbox item for the addressee and no unread chat", async () => {
+  await marked();
+  const [row] = await rows();
+  const page = await get("/api/inbox", sam);
+  expect(page.chats).toEqual([]);
+  expect(page.items).toEqual([
+    expect.objectContaining({
+      kind: "notice",
+      notice: "form_requested",
+      read: false,
+      from: { kind: "factory" },
+      about: "a",
+      link: { kind: "session", agentRef: h.seededRef("a") },
+      form: {
+        id: row?.id,
+        state: "open",
+        title: TITLE,
+        fieldCount: 2,
+        secretFieldCount: 1,
+        resolvedAt: null,
+      },
+    }),
+  ]);
+  // Neither the reason, a label nor a secret name is in the item: only the title, for its row.
+  expect(JSON.stringify(page.items)).not.toMatch(/REASON-MARK|LABEL-MARK|MARK_SECRET/);
+  // It notifies (the notify filter), and counts as unread, but never as an unread chat with the agent.
+  expect((await get("/api/inbox?unread=true&notify=true", sam)).items).toHaveLength(1);
+  expect(await get("/api/inbox/unread-count", sam)).toEqual({ count: 1, byAgent: {} });
+  // The chat holds the request once: as its card, never as a message.
+  const chat = await get(`/api/agents/${h.seededRef("a")}/chat`, sam);
+  expect(chat.entries.map((e: { kind: string; id?: string }) => [e.kind, e.id])).toEqual([
+    ["form_request", row?.id],
+  ]);
+});
+
+test("the notice is sent by the requester, about it, and the request links its message", async () => {
+  await marked();
+  const [row] = await rows();
+  const [m, ...more] = await h.sql<
+    { id: string; kind: string; from_id: string; subject_agent_id: string; to_id: string }[]
+  >`select m.id, m.kind, m.from_id, m.subject_agent_id, m.to_id from messages m
+      where m.form_request_id = ${row?.id as string}`;
+  expect(more).toEqual([]);
+  expect(m).toMatchObject({
+    kind: "system",
+    from_id: ids.a,
+    subject_agent_id: ids.a,
+    to_id: sam.user.id,
+  });
+  const [link] = await h.sql<{ message_id: string }[]>`
+    select message_id from form_requests where id = ${row?.id as string}`;
+  expect(link?.message_id).toBe(m?.id);
+});
+
+test("another human never sees the request: not in their Inbox, counts, chat or frames", async () => {
+  const frames: { to: string | null; m: unknown }[] = [];
+  const untap = h.app.bus.tap((to, m) => frames.push({ to, m }));
+  await marked();
+  untap();
+  await h.app.push.idle();
+  expect((await get("/api/inbox", or)).items).toEqual([]);
+  expect(await get("/api/inbox/unread-count", or)).toEqual({ count: 0, byAgent: {} });
+  expect((await get(`/api/agents/${h.seededRef("a")}/chat`, or)).entries).toEqual([]);
+  // Only the addressee is told, and no frame carries the form's own words.
+  expect(frames.filter((f) => f.to !== sam.user.id)).toEqual([]);
+  expect(frames.map((f) => f.m)).toEqual(
+    expect.arrayContaining([
+      { type: "inbox_changed" },
+      { type: "chat_changed", agent: h.seededRef("a") },
+    ]),
+  );
+  expect(JSON.stringify(frames)).not.toMatch(/TITLE-MARK|REASON-MARK|LABEL-MARK|MARK_SECRET/);
+});
+
+test("a Chief of Staff's request reaches only its owner", async () => {
+  await marked("chief");
+  const [row] = await rows("chief");
+  expect(
+    (await get("/api/inbox", or)).items.map((i: { form?: { id: string } }) => i.form?.id),
+  ).toEqual([row?.id]);
+  expect((await get("/api/inbox", sam)).items).toEqual([]);
+});
+
+test("a refused request leaves no Inbox item and no message", async () => {
+  for (let i = 0; i < 10; i++) await askText();
+  await h.sql`update inbox_items set read_at = now()`;
+  expect((await askText()).text).toBe(CAP);
+  expect(await h.sql`select id from messages where form_request_id is not null`).toHaveLength(10);
+  expect(await get("/api/inbox/unread-count", sam)).toEqual({ count: 0, byAgent: {} });
+});

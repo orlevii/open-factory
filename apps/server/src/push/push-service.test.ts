@@ -283,6 +283,67 @@ describe("an item burst", () => {
     expect(sent.map((s) => s.target.endpoint)).toEqual([EP, "https://push.example.com/sam"]);
   });
 
+  // Chief of Staff spec §9.3, design §10.5: who and how many, never the form's words, and only to the addressee.
+  test("a form request pushes only its addressee, with no title, label or secret name in the push", async () => {
+    const sam = await signUp(h.app, { handle: "sam", name: "Sam" });
+    await subscribe(or.id, EP);
+    await subscribe(sam.user.id, "https://push.example.com/sam");
+    const dev = await h.seedAgent({ handle: "dev", reportsTo: or.id });
+    const url = `http://127.0.0.1:${h.app.agentListener.port}`;
+    const token = h.app.agentTokens.mint(dev.id).token;
+    const ask = (secretOnly: boolean) =>
+      callTool(url, token, "request_form", {
+        title: "TITLE-MARK-5150",
+        reason: "REASON-MARK-6261",
+        fields: [
+          { name: "MARK_SECRET_7372", label: "SECRET-LABEL-MARK-8483", type: "secret" },
+          ...(secretOnly ? [] : [{ name: "region", label: "LABEL-MARK-9594", type: "text" }]),
+        ],
+      });
+    expect((await ask(true)).isError).not.toBe(true);
+    await h.app.push.idle();
+    expect((await ask(false)).isError).not.toBe(true);
+    await h.app.push.idle();
+    const [oldest] = await h.app.inbox
+      .inboxPage(or.id, undefined, 50, { unread: true })
+      .then((p) => p.items.filter((i) => i.notice === "form_requested").reverse());
+    const sent = sender.sent.filter((s) => s.payload.key.startsWith("form:"));
+    expect(sent.map((s) => [s.target.endpoint, s.payload.title, s.payload.body])).toEqual([
+      [EP, "@dev", "Needs a secret"],
+      [EP, "@dev", "2 requests"],
+    ]);
+    expect(sent[1]?.payload).toMatchObject({
+      key: `form:${h.seededRef("dev")}`,
+      tag: `form:${h.seededRef("dev")}:${oldest?.id}`,
+      url: `/inbox?item=${oldest?.id}`,
+    });
+    expect(JSON.stringify(sender.sent)).not.toMatch(
+      /TITLE-MARK|REASON-MARK|LABEL-MARK|MARK_SECRET/,
+    );
+  });
+
+  test("a Chief of Staff's form request pushes its owner under its display name", async () => {
+    await subscribe(or.id, EP);
+    const chief = await h.seedAgent({ handle: "or-chief", reportsTo: or.id });
+    await h.db
+      .update(schema.agents)
+      .set({ chiefOfStaff: true, displayName: "My Chief" })
+      .where(eq(schema.agents.id, chief.id));
+    const url = `http://127.0.0.1:${h.app.agentListener.port}`;
+    const token = h.app.agentTokens.mint(chief.id).token;
+    const r = await callTool(url, token, "request_form", {
+      title: "Region",
+      reason: "For deploys.",
+      fields: [{ name: "region", label: "Region", type: "text" }],
+    });
+    expect(r.isError).not.toBe(true);
+    await h.app.push.idle();
+    const sent = sender.sent.filter((s) => s.payload.key.startsWith("form:"));
+    expect(sent.map((s) => [s.payload.title, s.payload.body])).toEqual([
+      ["My Chief", "Needs your input"],
+    ]);
+  });
+
   test("each device gets the credential date in its own time zone", async () => {
     await h.db.insert(schema.credentials).values({
       id: "c-work",

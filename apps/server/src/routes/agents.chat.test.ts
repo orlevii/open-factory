@@ -704,4 +704,117 @@ describe("I1 §6.3: the chat thread", () => {
       expect(hers.entries.map((e) => e.kind)).toEqual(["message"]);
     });
   });
+
+  // Chief of Staff spec §9.3: the requests between that human and that agent, merged by time; the resolved block is
+  // the only history entry, and never a secret's value.
+  describe("form requests", () => {
+    beforeEach(async () => {
+      await s.sql`delete from form_requests`;
+      await s.sql`delete from secrets`;
+    });
+    const FIELDS = [
+      { name: "region", label: "Region", type: "text", required: true, default: "eu" },
+      { name: "tier", label: "Tier", type: "choice", required: true, options: ["a", "b"] },
+      { name: "GH_TOKEN", label: "GitHub token", type: "secret", required: true },
+      { name: "NPM_TOKEN", label: "npm token", type: "secret", required: false },
+      { name: "note", label: "Note", type: "text", required: false },
+    ];
+    /** A request from the agent to `who` at `min`, with its `form_requested` notice as the tool writes it. */
+    async function request(
+      min: number,
+      o: { who?: { id: string }; state?: string; answers?: unknown } = {},
+    ) {
+      const id = randomUUID();
+      const who = o.who ?? or;
+      const state = o.state ?? "open";
+      await s.sql`insert into form_requests (id, agent_id, user_id, title, reason, fields, state, answers,
+          created_at, resolved_at)
+        values (${id}, ${agentId}, ${who.id}, 'Release setup', 'To ship.', ${JSON.stringify(FIELDS)}::jsonb, ${state},
+          ${o.answers === undefined ? null : JSON.stringify(o.answers)}::jsonb, ${at(min)},
+          ${state === "open" ? null : at(min + 1)})`;
+      const mid = randomUUID();
+      await s.sql`insert into messages (id, kind, notice, from_id, subject_agent_id, to_id, body, state,
+          created_at, delivered_at, form_request_id)
+        values (${mid}, 'system', 'form_requested', ${agentId}, ${agentId}, ${who.id}, 'asked', 'delivered',
+          ${at(min)}, ${at(min)}, ${id})`;
+      await s.sql`update form_requests set message_id = ${mid} where id = ${id}`;
+      return id;
+    }
+
+    test("the chat page shows the request once, between the messages by time", async () => {
+      await msg("user", "before", 1);
+      const id = await request(2);
+      await msg("agent", "after", 3);
+      const p = await page();
+      expect(p.entries.map((e) => (e.kind === "form_request" ? `form:${e.id}` : e.body))).toEqual([
+        "before",
+        `form:${id}`,
+        "after",
+      ]);
+      expect(p.entries[1]).toEqual({
+        kind: "form_request",
+        id,
+        title: "Release setup",
+        reason: "To ship.",
+        fields: FIELDS,
+        state: "open",
+        answers: null,
+        declineNote: null,
+        createdAt: at(2).replace("Z", "000Z"),
+        resolvedAt: null,
+      });
+    });
+
+    test("an answered request lists text and choice answers, and a secret only as provided, with a picked secret's name", async () => {
+      await s.sql`insert into secrets (id, key, display_name, value_enc)
+        values ('s1', 'npm-token', 'Team npm', decode('00', 'hex'))`;
+      const id = await request(1, {
+        state: "answered",
+        answers: {
+          region: { value: "us" },
+          tier: { value: "b" },
+          GH_TOKEN: { mode: "new", secretKey: "gh-token" },
+          NPM_TOKEN: { mode: "existing", secretKey: "npm-token" },
+          note: null,
+        },
+      });
+      const [e] = (await page()).entries as unknown as Record<string, unknown>[];
+      expect(e).toMatchObject({
+        kind: "form_request",
+        id,
+        state: "answered",
+        resolvedAt: at(2).replace("Z", "000Z"),
+        answers: {
+          region: { value: "us" },
+          tier: { value: "b" },
+          GH_TOKEN: { provided: true },
+          NPM_TOKEN: { provided: true, secretName: "Team npm" },
+          note: null,
+        },
+      });
+      expect(JSON.stringify(e)).not.toMatch(/gh-token|npm-token|secretKey|mode/);
+    });
+
+    test("another human's requests from the agent never show in your chat", async () => {
+      await request(1, { who: ann });
+      const mine = await request(2);
+      expect((await page()).entries.map((e) => e.id)).toEqual([mine]);
+      const hers = (await get("", ann)).json() as { entries: Entry[] };
+      expect(hers.entries.map((e) => e.kind)).toEqual(["form_request"]);
+      expect(hers.entries.map((e) => e.id)).not.toContain(mine);
+    });
+
+    test("a request sits on the page its time falls in", async () => {
+      for (let i = 0; i < 4; i++) await msg("user", `m${i}`, i * 2);
+      const id = await request(1);
+      const newest = await page("?limit=2");
+      expect(newest.entries.map((e) => e.kind)).toEqual(["message", "message"]);
+      const older = await page(`?limit=2&before=${newest.nextCursor}`);
+      expect(older.entries.map((e) => (e.kind === "form_request" ? e.id : e.body))).toEqual([
+        "m0",
+        id,
+        "m1",
+      ]);
+    });
+  });
 });

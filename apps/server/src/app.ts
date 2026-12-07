@@ -419,7 +419,14 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
   });
   // Chief of Staff spec §9: form requests.
-  const forms = new FormService({ db: deps.db, tasks: taskStore, clock: () => store.clock() });
+  const forms = new FormService({
+    db: deps.db,
+    tasks: taskStore,
+    inbox,
+    bus,
+    log: app.log,
+    clock: () => store.clock(),
+  });
   // Browser spec §4.1: one manager for every agent's browser container. Its holds read the runtimes live (built below;
   // an unloaded runtime holds nothing: no process, no takeover, no open request it knows of).
   const browsers = new BrowserManager({

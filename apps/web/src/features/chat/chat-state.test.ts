@@ -12,7 +12,8 @@ import {
 } from "./chat-state";
 
 const at = (i: number) => new Date(Date.UTC(2026, 10, 23, 9, 0, i)).toISOString();
-const msg = (i: number, o: Partial<Extract<ChatEntry, { kind: "message" }>> = {}): ChatEntry => ({
+type Message = Extract<ChatEntry, { kind: "message" }>;
+const msg = (i: number, o: Partial<Message> = {}): Message => ({
   kind: "message",
   id: `m${i}`,
   from: { kind: "agent", ref: "ada00000" },
@@ -65,6 +66,23 @@ test("pending to delivered replaces the entry under the same key", () => {
 test("a late entry is placed by time", () => {
   const next = unionEntries([msg(1), msg(3)], [msg(2)]);
   expect(next.map((e) => (e as { id: string }).id)).toEqual(["m1", "m2", "m3"]);
+});
+
+test("a form request arriving late sits at its own time, under its own key, even with a message's id", () => {
+  const form: ChatEntry = {
+    kind: "form_request",
+    id: "m2",
+    title: "Release setup",
+    reason: "To ship.",
+    fields: [{ name: "region", label: "Region", type: "text", required: true }],
+    state: "open",
+    answers: null,
+    declineNote: null,
+    createdAt: at(2),
+    resolvedAt: null,
+  };
+  const next = unionEntries([msg(1), msg(2), msg(3)], [form]);
+  expect(next.map(entryKey)).toEqual(["m1", "m2", "form:m2", "m3"]);
 });
 
 test("the outcome and its working line share a key", () => {
@@ -150,7 +168,15 @@ const act = (
   rank,
 });
 const names = (es: readonly ChatEntry[]) =>
-  es.map((e) => (e.kind === "action" ? `act:${e.id}` : e.kind === "message" ? e.body : e.outcome));
+  es.map((e) =>
+    e.kind === "action"
+      ? `act:${e.id}`
+      : e.kind === "message"
+        ? e.body
+        : e.kind === "turn_outcome"
+          ? e.outcome
+          : `form:${e.id}`,
+  );
 
 test("flattenPages over two pages keeps a message's rows below it, though they were made before it", () => {
   const data = {

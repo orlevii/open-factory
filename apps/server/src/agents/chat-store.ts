@@ -26,7 +26,7 @@ import {
 import { InvalidCursorError } from "./errors.ts";
 import { isCursorInstant } from "./event-store.ts";
 
-const { messages } = schema;
+const { messages, formRequests, secrets } = schema;
 
 /** Entries each side of an `around` message (I1 §6.3). */
 export const CHAT_AROUND = 25;
@@ -177,6 +177,8 @@ export class ChatStore {
       end,
     }))
       entries.push(a);
+    for (const f of await this.forms(t, start, end))
+      entries.push({ key: messageKey({ id: f.id, at: f.createdAt }), entry: f });
     // Equal instants keep a message ahead of the rows attached to it and of the outcome that follows it.
     entries.sort((a, b) => compareChatKeys(a.key, b.key));
     // Spec §8: the newest page of a Chief of Staff's thread with its owner, holding only its welcome (the one message,
@@ -315,6 +317,75 @@ export class ChatStore {
         createdAt: r.at,
         ...placed,
       },
+    }));
+  }
+
+  /**
+   * Chief of Staff spec §9.3: the agent's form requests to this user (only the addressee's thread has them) created in
+   * [start, end), each at its own time, the window a turn outcome is paged by. A secret answer is only "provided",
+   * with the picked secret's display name: never its key, mode or value.
+   */
+  private async forms(
+    t: ChatThread,
+    start: string | null,
+    end: string | null,
+  ): Promise<Array<Extract<ChatEntry, { kind: "form_request" }>>> {
+    const rows = await this.db
+      .select({
+        r: formRequests,
+        at: ISO(sql`${formRequests.createdAt}`),
+        resolved: sql<
+          string | null
+        >`case when ${formRequests.resolvedAt} is null then null else ${ISO(sql`${formRequests.resolvedAt}`)} end`,
+      })
+      .from(formRequests)
+      .where(
+        and(
+          eq(formRequests.agentId, t.agent.id),
+          eq(formRequests.userId, t.user.id),
+          start ? sql`${formRequests.createdAt} >= ${start}::timestamptz` : undefined,
+          end ? sql`${formRequests.createdAt} < ${end}::timestamptz` : undefined,
+        ),
+      );
+    if (!rows.length) return [];
+    const picked = [
+      ...new Set(
+        rows.flatMap(({ r }) =>
+          Object.values(r.answers ?? {}).flatMap((a) =>
+            a && "mode" in a && a.mode === "existing" ? [a.secretKey] : [],
+          ),
+        ),
+      ),
+    ];
+    const names = new Map(
+      picked.length
+        ? (
+            await this.db
+              .select({ key: secrets.key, name: secrets.displayName })
+              .from(secrets)
+              .where(inArray(secrets.key, picked))
+          ).map((x) => [x.key, x.name] as const)
+        : [],
+    );
+    return rows.map(({ r, at, resolved }) => ({
+      kind: "form_request" as const,
+      id: r.id,
+      title: r.title,
+      reason: r.reason,
+      fields: r.fields,
+      state: r.state,
+      answers: r.answers
+        ? Object.fromEntries(
+            Object.entries(r.answers).map(([field, a]) => {
+              if (a === null || "value" in a) return [field, a];
+              const name = a.mode === "existing" ? names.get(a.secretKey) : undefined;
+              return [field, { provided: true as const, ...(name ? { secretName: name } : {}) }];
+            }),
+          )
+        : null,
+      declineNote: r.declineNote,
+      createdAt: at,
+      resolvedAt: resolved,
     }));
   }
 

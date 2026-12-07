@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { type Db, schema } from "@open-factory/db";
+import { type Db, onCommit, schema } from "@open-factory/db";
 import { type FormField, looksSecret, type RequestFormArgs } from "@open-factory/shared";
+import { mentionOf } from "@open-factory/shared/mentions";
 import { and, count, eq, sql } from "drizzle-orm";
+import type { EventBus } from "../agents/event-bus.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 import { resolveAgentArg } from "../principals/principal-args.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import type { Viewer } from "../principals/viewer.ts";
@@ -23,6 +26,12 @@ export class FormRefusedError extends Error {}
 type FormDeps = {
   db: Db;
   tasks: Pick<TaskStore, "firstHumanUp" | "managerChain">;
+  /** The request's Inbox item, written in its transaction (spec §9.3). */
+  inbox: Pick<InboxStore, "createHumanMessage">;
+  /** The addressee's `chat_changed`, after the commit. */
+  bus: Pick<EventBus, "publishToUser">;
+  /** A listener's failure after the commit (the request stands). */
+  log: { error: (o: object, msg: string) => void };
   clock: () => Date;
 };
 
@@ -44,6 +53,11 @@ export class FormService {
    * must be a persistent, live agent. Refusals name only what the caller wrote, so an agent it can't see reads as one
    * that isn't its report. Duplicate field names (so a duplicate secret `(for, name)`) are the args schema's refusal.
    * `warnings` holds the guard line for each text field that looks like a secret.
+   *
+   * Spec §9.3: in the same transaction, one `form_requested` notice from the requester to the addressee (their Inbox
+   * item; not a chat message, so never an unread chat), its id written back as the request's `message_id`. Its body
+   * names only the requester: the title, reason and labels never leave the request row. The addressee alone is told
+   * (`inbox_changed`, and `chat_changed` for its thread with the requester).
    */
   async request(
     caller: AgentRecord,
@@ -80,6 +94,7 @@ export class FormService {
           ),
         );
       if ((open?.n ?? 0) >= OPEN_CAP) throw new FormRefusedError(TOO_MANY_OPEN);
+      const now = this.d.clock();
       await tx.insert(formRequests).values({
         id,
         agentId: caller.id,
@@ -87,7 +102,29 @@ export class FormService {
         title: args.title,
         reason: args.reason,
         fields,
-        createdAt: this.d.clock(),
+        createdAt: now,
+      });
+      const { row } = await this.d.inbox.createHumanMessage(
+        {
+          kind: "system",
+          fromAgentId: caller.id,
+          subjectAgentId: caller.id,
+          notice: "form_requested",
+          formRequestId: id,
+          to: { userId },
+          body: `${mentionOf(caller.ref)} asked you for some details.`,
+          urgent: false,
+          createdAt: now,
+        },
+        tx,
+      );
+      await tx.update(formRequests).set({ messageId: row.id }).where(eq(formRequests.id, id));
+      onCommit(tx, `chat_changed:${userId}:${caller.ref}`, () => {
+        try {
+          this.d.bus.publishToUser(userId, { type: "chat_changed", agent: caller.ref });
+        } catch (err) {
+          this.d.log.error({ err }, "publishing chat_changed failed");
+        }
       });
     });
     const warnings = args.fields

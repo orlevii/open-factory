@@ -128,7 +128,7 @@ const aboutTitle = (about: InboxItem["about"]): string =>
 const aboutKey = (about: NonNullable<InboxItem["about"]>): string =>
   typeof about === "string" ? about : about.ref;
 
-type Kind = "loop" | "handoff" | "error" | "credential" | "task";
+type Kind = "loop" | "handoff" | "form" | "error" | "credential" | "task";
 type Group = { kind: Kind; items: InboxItem[] };
 
 /** The burst key an unread item belongs to, or undefined when no notification is fired for it. */
@@ -136,6 +136,9 @@ function groupOf(i: InboxItem): { id: string; kind: Kind } | undefined {
   if (i.notice === "loop_held" && i.loopHold) return { id: `loop:${i.loopHold.id}`, kind: "loop" };
   if (i.notice === "handoff_requested" && i.handoff && i.about)
     return { id: `handoff:${i.handoff.id}`, kind: "handoff" };
+  // One burst per requesting agent (design §10.5), however many of its requests are open.
+  if (i.notice === "form_requested" && i.form?.state === "open" && i.link.kind === "session")
+    return { id: `form:${i.link.agentRef}`, kind: "form" };
   if (i.notice === "agent_errored" && i.about)
     return { id: `error:${aboutKey(i.about)}`, kind: "error" };
   if (i.kind === "credential" && i.credential)
@@ -189,6 +192,28 @@ function itemBurst(
         itemIds,
         open: { to: `/agents/${oldest.link.agentRef}/browser` },
         resolved: handoff.state !== "open",
+      };
+    }
+    case "form": {
+      // Design §10.5: who and how many, never the form's title, a label, a value or a secret's name (agent text or
+      // the person's data, on a lock screen). No `shownOn`: a request for a person always pushes (the handoff rule).
+      const form = oldest.form;
+      if (!form || oldest.link.kind !== "session") return undefined;
+      const chief = o.chiefNames?.get(oldest.link.agentRef.toLowerCase());
+      return {
+        key,
+        tag,
+        title: chief !== undefined ? capTitle(chief, "name") : aboutTitle(oldest.about),
+        body:
+          sorted.length > 1
+            ? `${NUM.format(sorted.length)} requests`
+            : form.secretFieldCount === form.fieldCount
+              ? "Needs a secret"
+              : "Needs your input",
+        newestId: newest.id,
+        itemIds,
+        open: { to: "/inbox", search: { item: oldest.id } },
+        resolved: false,
       };
     }
     case "error": {
@@ -260,7 +285,7 @@ function itemBurst(
 /**
  * The notifications the page calls for (spec §5.1): one burst per chat, and per key among the unread items.
  * A chat, a mention and a handoff read like a message: who, then the newest words, cleaned and capped
- * (`notificationText`). Errors, credentials and held loops are the fact only: names, counts, dates.
+ * (`notificationText`). Errors, credentials, held loops and form requests are the fact only: names, counts, dates.
  */
 export function burstsOf(page: NotifyPage, o: CopyOptions = {}): Burst[] {
   const out: Burst[] = [];

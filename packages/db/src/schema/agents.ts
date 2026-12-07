@@ -2,6 +2,7 @@ import type {
   ChatAction,
   Command,
   FormField,
+  FormRequestState,
   MessageAttachment,
   RequestRef,
 } from "@open-factory/shared";
@@ -339,17 +340,6 @@ export const handoffRequests = pgTable(
   ],
 );
 export type HandoffRequestRow = typeof handoffRequests.$inferSelect;
-
-/** A form request's lifecycle (spec §9.2): `provided` is an answered form whose fields were all secrets. */
-export const FORM_REQUEST_STATES = [
-  "open",
-  "answered",
-  "provided",
-  "declined",
-  "expired",
-  "withdrawn",
-] as const;
-export type FormRequestState = (typeof FORM_REQUEST_STATES)[number];
 
 /**
  * A text or choice answer's value, or a secret field's choice: never a secret's value (spec §9.2). Keyed by field

@@ -83,6 +83,57 @@ export const formFieldSchema = z.discriminatedUnion("type", [
 ]);
 export type FormField = z.infer<typeof formFieldSchema>;
 
+/**
+ * A stored field as a chat entry carries it (spec §9.3): the field schema's shape without its write-time checks, so a
+ * request stays readable after a rule tightens. It holds no answer.
+ */
+export const formFieldViewSchema = z.discriminatedUnion("type", [
+  z.object({
+    name: z.string(),
+    label: z.string(),
+    type: z.literal("text"),
+    required: z.boolean(),
+    default: z.string().optional(),
+  }),
+  z.object({
+    name: z.string(),
+    label: z.string(),
+    type: z.literal("choice"),
+    required: z.boolean(),
+    options: z.array(z.string()),
+    default: z.string().optional(),
+  }),
+  z.object({
+    name: z.string(),
+    label: z.string(),
+    type: z.literal("secret"),
+    required: z.boolean(),
+    for: z.string().optional(),
+  }),
+]);
+
+/** A form request's lifecycle (spec §9.2): `provided` is an answered form whose fields were all secrets. */
+export const FORM_REQUEST_STATES = [
+  "open",
+  "answered",
+  "provided",
+  "declined",
+  "expired",
+  "withdrawn",
+] as const;
+export type FormRequestState = (typeof FORM_REQUEST_STATES)[number];
+
+/**
+ * One field's answer as the addressee's chat shows it (spec §9.3): a text or choice value verbatim; a secret only as
+ * provided, with the picked secret's display name when an existing one was granted (never a value or key); `null`
+ * for a skipped optional field.
+ */
+export const formAnswerViewSchema = z.union([
+  z.strictObject({ value: z.string() }),
+  z.strictObject({ provided: z.literal(true), secretName: z.string().optional() }),
+  z.null(),
+]);
+
 const collapsed = z
   .string()
   .transform((s) => s.replace(/\s+/g, " ").trim())

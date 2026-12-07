@@ -1060,6 +1060,31 @@ test("a rejected credential shows 'That AI account was rejected. Go back to choo
   expect(router.state.location.search).toEqual({ next: "/tasks" });
 });
 
+test("when the reloaded accounts mark it rejected, step 2 stays with the alert and its focused link", async () => {
+  api.on(`POST ${CREATE}`, () => {
+    // The server has marked it rejected by the time the list is reloaded.
+    api.on("GET /api/credentials", () =>
+      json({ credentials: [{ ...credential("work"), rejected: true }] }),
+    );
+    return json({ error: { code: "credential_rejected", message: "rejected" } }, 422);
+  });
+  const { router } = renderApp(STEP_TWO, pending);
+  await userEvent.setup().click(await ready());
+  const alert = await screen.findByRole("alert");
+  const back = within(alert).getByRole("link", { name: "Choose another account" });
+  await waitFor(() => expect(back).toHaveFocus());
+  // Long enough for the reload to land and any redirect to step 1 to happen.
+  await waitFor(() =>
+    expect(api.calls.filter((c) => c.url === "/api/credentials").length).toBeGreaterThan(1),
+  );
+  await new Promise((r) => setTimeout(r, 200));
+  expect(router.state.location.search).toMatchObject({ step: 2 });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "That AI account was rejected. Go back to choose or add another.",
+  );
+  expect(screen.getByRole("link", { name: "Choose another account" })).toHaveFocus();
+});
+
 test.each([
   ["409 docker_unavailable", 409, "docker_unavailable", DOCKER_OFF, DOCKER_OFF],
   ["a 500", 500, "internal", "boom", "Couldn't start your Chief of Staff. Try again."],

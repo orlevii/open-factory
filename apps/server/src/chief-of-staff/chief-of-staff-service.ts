@@ -67,6 +67,8 @@ export async function chiefHandle(
 const DOCKER_AND_LOCAL_OFF =
   "Docker isn't available on this server and local runtimes are turned off.";
 
+const CREDENTIAL_REJECTED = "That AI account was rejected. Go back to choose or add another.";
+
 export type ChiefOfStaffDeps = {
   agents: Pick<AgentService, "create">;
   db: Db;
@@ -96,6 +98,12 @@ export class ChiefOfStaffService {
         .from(schema.agents)
         .where(eq(schema.agents.id, id));
       if (held) throw chiefExists();
+      // A rejected credential can't run anyone: refuse it before anything is written (spec §7.5).
+      const [cred] = await this.d.db
+        .select({ rejectedAt: schema.credentials.rejectedAt })
+        .from(schema.credentials)
+        .where(eq(schema.credentials.name, body.credential));
+      if (cred?.rejectedAt) throw new ApiError(422, "credential_rejected", CREDENTIAL_REJECTED);
       const runtime = await this.runtime();
       if (runtime === undefined)
         throw new ApiError(409, "docker_unavailable", DOCKER_AND_LOCAL_OFF);

@@ -94,11 +94,14 @@ export function StepMeetBody({
   credential,
   initial,
   search,
+  onRejected,
 }: {
   credential: string;
   /** The preview for the default name, already loaded by the page. */
   initial: Onboarding;
   search: OnboardingSearch;
+  /** The create refused the credential as rejected: the page keeps this step up while the alert shows. */
+  onRejected(): void;
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -208,8 +211,10 @@ export function StepMeetBody({
       }
       const f = failureOf(e);
       // Step 1 must list the accounts afresh, so going back can't land on the rejected one as it was.
-      if (f.kind === "rejected")
+      if (f.kind === "rejected") {
+        onRejected();
         void qc.invalidateQueries({ queryKey: credentialsQueryOptions.queryKey });
+      }
       setFailure(f);
     },
   });

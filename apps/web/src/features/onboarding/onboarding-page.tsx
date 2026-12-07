@@ -83,9 +83,13 @@ function StepConnect({ search }: { search: OnboardingSearch }) {
 /** Step 2: Meet your Chief of Staff (spec §7.5). */
 function StepMeet({ search }: { search: OnboardingSearch }) {
   const credentials = useQuery(credentialsQueryOptions);
-  const credential = credentials.data
+  const live = credentials.data
     ? stepTwoCredential(credentials.data, search.credential)
     : undefined;
+  // A create refused as rejected reloads the list, which then marks this credential unusable: step 2 stays, with its
+  // alert and the focused link back, until the person leaves it (spec §7.5).
+  const [rejected, setRejected] = useState<string>();
+  const credential = live ?? rejected;
   const preview = useQuery({
     ...onboardingQueryOptions(credential ?? ""),
     enabled: credential !== undefined,
@@ -99,7 +103,7 @@ function StepMeet({ search }: { search: OnboardingSearch }) {
     <Link
       to="/onboarding"
       search={{
-        ...(credential ? { credential } : {}),
+        ...(live ? { credential: live } : {}),
         ...(search.next ? { next: search.next } : {}),
       }}
       aria-disabled={finishing || undefined}
@@ -120,7 +124,12 @@ function StepMeet({ search }: { search: OnboardingSearch }) {
       onRetry={() => retry([credentials, preview])}
     >
       {credential && preview.data ? (
-        <StepMeetBody credential={credential} initial={preview.data} search={search} />
+        <StepMeetBody
+          credential={credential}
+          initial={preview.data}
+          search={search}
+          onRejected={() => setRejected(credential)}
+        />
       ) : null}
     </OnboardingFrame>
   );

@@ -137,6 +137,26 @@ describe("create", () => {
     expect((await start(app, cookie)).statusCode).toBe(201);
   });
 
+  test("a rejected credential is 422 credential_rejected: nothing created, onboarding stays pending", async () => {
+    const app = await setup();
+    const { cookie, user } = await app.signUpUser({ handle: "or" });
+    await app.db
+      .update(schema.credentials)
+      .set({ rejectedAt: new Date(), lastError: "invalid x-api-key" })
+      .where(eq(schema.credentials.name, "work"));
+    const res = await start(app, cookie);
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error).toMatchObject({
+      code: "credential_rejected",
+      message: "That AI account was rejected. Go back to choose or add another.",
+    });
+    expect(await chiefRows(app)).toHaveLength(0);
+    const principals = await app.db.select().from(schema.principals);
+    expect(principals.filter((p) => p.handle.startsWith("or-"))).toHaveLength(0);
+    const [u] = await app.db.select().from(schema.users).where(eq(schema.users.id, user.id));
+    expect(u?.onboarding).toBe("pending");
+  });
+
   test("a signed-out create is 401", async () => {
     const app = await setup();
     const res = await app.app.inject({

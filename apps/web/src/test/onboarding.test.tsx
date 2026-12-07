@@ -305,6 +305,26 @@ test("step 2 without a credential previews the first usable one", async () => {
   );
 });
 
+test.each([
+  ["/onboarding", WHICH],
+  ["/onboarding?step=2&credential=work", "Meet your Chief of Staff"],
+])(
+  "on %s the Wordmark and Sign out share one line at the top of the step column",
+  async (url, title) => {
+    renderApp(url, pending);
+    const h1 = await heading(title);
+    const signOut = screen.getByRole("button", { name: "Sign out" });
+    const header = signOut.closest("header") as HTMLElement;
+    // One line: the Wordmark (an svg) and Sign out, nothing else.
+    expect(header.querySelector("svg")).not.toBeNull();
+    expect(header.children).toHaveLength(2);
+    // In the column itself, before the step line, as the auth pages' Wordmark is.
+    const column = h1.parentElement as HTMLElement;
+    expect(column.firstElementChild).toBe(header);
+    expect(column).toHaveClass("max-w-[28rem]");
+  },
+);
+
 test("Sign out ends the session and goes to /sign-in", async () => {
   api.on("GET /api/auth/sign-up-state", () => json({ bootstrap: false, invite: "missing" }));
   const { router } = renderApp("/onboarding", pending);

@@ -15,8 +15,8 @@ const TITLE = "Set up · Open Factory";
 const LOAD_FAILED = "Couldn't load this step.";
 
 /**
- * The layout both onboarding steps share (spec §7.3): the auth pages' column with the Wordmark and Sign out on top,
- * "Step N of 2", the heading (focused on arrival at each step) and its help line, then the step's body. While the
+ * The layout both onboarding steps share (spec §7.3): the auth pages' column, topped by one line with the Wordmark on
+ * the left and Sign out on the right; then "Step N of 2", the heading (focused on arrival at each step) and its help line, then the step's body. While the
  * step loads, static plates at the body's real size stand in, with its primary disabled-shaped; a failed load is one
  * crimson line with Retry. The heading and Sign out stay in every state.
  */
@@ -43,22 +43,24 @@ export function OnboardingFrame(props: {
     headingRef.current?.focus({ preventScroll: true });
   }, [props.step]);
   return (
-    <main className="min-h-svh px-4 pt-[calc(1.5rem_+_env(safe-area-inset-top))] pb-[calc(3rem_+_env(safe-area-inset-bottom))]">
-      <header className="flex items-center justify-between gap-4">
-        <Wordmark className="h-6" />
-        <Button
-          variant="ghost"
-          onClick={() =>
-            void (async () => {
-              await signOut(qc);
-              await navigate({ to: "/sign-in" });
-            })()
-          }
-        >
-          Sign out
-        </Button>
-      </header>
-      <div className="mx-auto mt-12 w-full max-w-[28rem]">
+    <main className="min-h-svh px-4 pt-[calc(3rem_+_env(safe-area-inset-top))] pb-[calc(3rem_+_env(safe-area-inset-bottom))]">
+      <div className="mx-auto w-full max-w-[28rem]">
+        {/* The auth pages' Wordmark line (AuthCard), with Sign out on the column's right edge. The row is the
+            Wordmark's 24px, so the Wordmark sits where it does on sign-in; the 32px button overhangs it evenly. */}
+        <header className="mb-10 flex h-6 items-center justify-between gap-4">
+          <Wordmark className="h-6" />
+          <Button
+            variant="ghost"
+            onClick={() =>
+              void (async () => {
+                await signOut(qc);
+                await navigate({ to: "/sign-in" });
+              })()
+            }
+          >
+            Sign out
+          </Button>
+        </header>
         {props.back}
         <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground tabular-nums">
           Step {props.step} of 2

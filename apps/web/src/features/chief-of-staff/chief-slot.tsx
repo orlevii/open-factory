@@ -45,8 +45,9 @@ export function goToChief(
     : navigate({ to: "/onboarding", search: { step: 2 } });
 }
 
+// A 6px gap after the 20px avatar (the nav's 16px icons take 10px): its name starts where the nav labels do.
 const ROW =
-  "relative gap-2.5 transition-colors duration-150 data-active:bg-sidebar-selected data-active:hover:bg-sidebar-selected group-data-[collapsible=icon]:p-1.5!";
+  "relative gap-1.5 transition-colors duration-150 data-active:bg-sidebar-selected data-active:hover:bg-sidebar-selected group-data-[collapsible=icon]:p-1.5!";
 
 /**
  * The Chief of Staff, pinned under Search and above the nav with a rule beneath (design §6): its avatar, display name,

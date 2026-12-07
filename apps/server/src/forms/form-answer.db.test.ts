@@ -1,9 +1,9 @@
+import { ANSWER_VALUE_MAX } from "@open-factory/shared";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { parse } from "yaml";
 import { callTool } from "../mcp/testing/mcp-client.ts";
 import { secretValue } from "../secrets/secret-service.ts";
 import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
-import { ANSWER_VALUE_MAX } from "@open-factory/shared";
 import {
   checkAnswers,
   NEEDS_ANSWER,
@@ -324,6 +324,54 @@ describe("all or nothing", () => {
     const lost = rs.find((r) => r.statusCode === 409);
     expect(lost?.json().error).toMatchObject({ code: "not_open", state: "answered" });
     expect((await noticesTo("lead")).filter((n) => n.body.includes(id))).toHaveLength(1);
+  });
+
+  test("two answers at once to a text-only request (no config lock): the row lock lets exactly one win", async () => {
+    const id = await ask("lead", [{ name: "region", label: "Region", type: "text" }]);
+    const body = (region: string) => ({ answers: { region: { value: region } } });
+    const rs = await Promise.all([answer(id, body("one")), answer(id, body("two"))]);
+    expect(rs.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    const won = rs.find((r) => r.statusCode === 200)?.json().request.answers.region.value;
+    expect(rs.find((r) => r.statusCode === 409)?.json().error).toMatchObject({
+      code: "not_open",
+      state: "answered",
+    });
+    expect((await stateOf(id))?.answers).toEqual({ region: { value: won } });
+    expect((await noticesTo("lead")).filter((n) => n.body.includes(id))).toHaveLength(1);
+  });
+
+  test("two answers at once replacing the same two secrets in opposite field order both complete, no deadlock", async () => {
+    await createSecret("k-one-token", "K one", "old-1");
+    await createSecret("k-two-token", "K two", "old-2");
+    const one = { name: "K_ONE_TOKEN", label: "K one", type: "secret" };
+    const two = { name: "K_TWO_TOKEN", label: "K two", type: "secret" };
+    const a = await ask("lead", [one, two]);
+    const b = await ask("ops", [two, one]);
+    // Each answer pauses after its first secret write until the other has made its own (or a while has passed), so
+    // writes in field order would cross: a holds k-one and wants k-two, b the reverse.
+    const secrets = t.app.secrets;
+    const real = secrets.replaceProvided.bind(secrets);
+    let firsts = 0;
+    let bothFirst!: () => void;
+    const crossed = new Promise<void>((r) => (bothFirst = r));
+    const seen = new Set<unknown>();
+    vi.spyOn(secrets, "replaceProvided").mockImplementation(async (tx, o) => {
+      const out = await real(tx, o);
+      if (!seen.has(tx)) {
+        seen.add(tx);
+        if (++firsts === 2) bothFirst();
+        await Promise.race([crossed, new Promise((r) => setTimeout(r, 300))]);
+      }
+      return out;
+    });
+    const value = (v: string) => ({ secret: { mode: "new", value: v } });
+    const rs = await Promise.all([
+      answer(a, { answers: { K_ONE_TOKEN: value("a-1"), K_TWO_TOKEN: value("a-2") } }),
+      answer(b, { answers: { K_TWO_TOKEN: value("b-2"), K_ONE_TOKEN: value("b-1") } }),
+    ]);
+    expect(rs.map((r) => r.statusCode)).toEqual([200, 200]);
+    expect((await stateOf(a))?.state).toBe("provided");
+    expect((await stateOf(b))?.state).toBe("provided");
   });
 });
 

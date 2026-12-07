@@ -245,9 +245,16 @@ export class FormService {
         this.d.db.transaction(async (tx) => {
           const row = await lockOpen(tx, user.id, id);
 
+          const keyOf = (c: (typeof given)[number]) =>
+            c.answer.mode === "existing" ? c.answer.key : secretKeyFor(c.field.name);
           const keys = new Map<string, string>();
-          for (const c of given) {
-            const key = c.answer.mode === "existing" ? c.answer.key : secretKeyFor(c.field.name);
+          // In key order, never field order: two answers writing the same secrets lock their rows in one order, so
+          // they can't deadlock.
+          const byKey = [...given].sort((x, y) =>
+            keyOf(x) < keyOf(y) ? -1 : keyOf(x) > keyOf(y) ? 1 : 0,
+          );
+          for (const c of byKey) {
+            const key = keyOf(c);
             const [have] = await tx
               .select({ id: secrets.id })
               .from(secrets)

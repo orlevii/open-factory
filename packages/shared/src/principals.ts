@@ -8,7 +8,7 @@ export const principalStateSchema = z.enum(["live", "archived", "terminated", "d
  * What a mention chip needs to draw one principal; `avatar` is what `AgentAvatar` takes, null for a human. An agent's
  * avatar image is `GET /api/agents/:ref/avatar.svg?v=<avatarVersion>` (its own `config/avatar.svg`).
  */
-export const principalItemSchema = z.object({
+export const visiblePrincipalItemSchema = z.object({
   id: z.string(),
   ref: z.string(),
   kind: z.enum(["agent", "human"]),
@@ -21,7 +21,25 @@ export const principalItemSchema = z.object({
       color: avatarColorSchema.nullable(),
     })
     .nullable(),
+  private: z.undefined().optional(),
 });
+export type VisiblePrincipalItem = z.infer<typeof visiblePrincipalItemSchema>;
+
+/**
+ * Vis §5: a Chief of Staff the viewer can't see, given by ref only (`?refs=` and mention rendering): no id, handle,
+ * name, colour or avatar version, only the owner label. The web draws the default face from the ref.
+ */
+export const redactedPrincipalItemSchema = z.strictObject({
+  ref: z.string(),
+  kind: z.literal("agent"),
+  private: z.strictObject({ ownerLabel: z.string() }),
+});
+export type RedactedPrincipalItem = z.infer<typeof redactedPrincipalItemSchema>;
+
+export const principalItemSchema = z.union([
+  visiblePrincipalItemSchema,
+  redactedPrincipalItemSchema,
+]);
 export type PrincipalItem = z.infer<typeof principalItemSchema>;
 
 export const principalsResponseSchema = z.object({ principals: z.array(principalItemSchema) });

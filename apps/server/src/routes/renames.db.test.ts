@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import type { PrincipalItem, ServerMessage } from "@open-factory/shared";
+import type { ServerMessage, VisiblePrincipalItem } from "@open-factory/shared";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { SYSTEM } from "../principals/viewer.ts";
 import { makeTestApp, signUp } from "../test/helpers.ts";
 
 let h: Awaited<ReturnType<typeof makeTestApp>>;
@@ -51,8 +52,10 @@ const configure = async (ref: string, identity: object) => {
   const version = config.json().identity.version;
   return send("PUT", `/api/agents/${ref}/configure`, { identity: { ...identity, version } });
 };
-const updates = (): PrincipalItem[] =>
-  frames.flatMap((f) => (f.type === "principal_updated" ? [f.principal] : []));
+const updates = (): VisiblePrincipalItem[] =>
+  frames.flatMap((f) =>
+    f.type === "principal_updated" && f.principal.private === undefined ? [f.principal] : [],
+  );
 
 test("renaming an agent returns 200 and publishes principal_updated with the new handle", async () => {
   const dev = await h.seedAgent({ handle: "dev" });
@@ -135,7 +138,7 @@ test("archiving and unarchiving an agent each publish its new state", async () =
 test("a rename refreshes the loaded runtime without restarting it, so its refusals name the new handle", async () => {
   await h.seedAgent({ handle: "dev" });
   const ref = await h.refOf("dev");
-  const rt = await h.app.runtimes.byRef(ref);
+  const rt = await h.app.runtimes.byRef(ref, SYSTEM);
   if (!rt) throw new Error("no runtime");
   await configure(ref, { handle: "builder" });
   expect(frames.some((f) => f.type === "agent_status" && f.restartPending)).toBe(false);

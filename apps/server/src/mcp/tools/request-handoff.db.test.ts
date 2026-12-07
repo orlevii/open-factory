@@ -208,7 +208,7 @@ test("an agent the factory doesn't know is told to turn the setting on, and noth
     store: h.app.store,
     inbox: h.app.inbox,
     browserOn: async (id) => {
-      const a = await h.app.store.agentById(id);
+      const a = await h.app.store.agentByIdSystem(id);
       return a ? (await h.app.configStore.browserOf(a.ref)).enabled : false;
     },
     tasks: new TaskStore({ db: h.db, clock: () => new Date() }),
@@ -706,4 +706,27 @@ test("a runtime that fails to load costs neither the pin of one in memory nor an
   const [boxNotice] = await h.sql<{ body: string }[]>`
     select body from messages where notice = 'handoff_expired' and to_id = ${ids.box as string}`;
   expect(boxNotice?.body).toBe(EXPIRED);
+});
+
+// Vis §6.3: a Chief of Staff may ask only its owner for a handoff; another person couldn't open its session.
+test("a Chief of Staff asking a person other than its owner is refused, and nothing is stored or pushed", async () => {
+  await h.sql`update agents set reports_to = ${sam.user.id}, chief_of_staff = true where id = ${ids.a as string}`;
+  const before = (await itemsOf(or.user.id)).length;
+  expect(await ask({ to: "@or", reason: "Log in to X" })).toEqual({
+    err: true,
+    text: "You can message your owner and agents; reach other people through a task or their agents.",
+  });
+  expect(await requests()).toEqual([]);
+  expect(await itemsOf(or.user.id)).toHaveLength(before);
+  expect(await h.sql`select 1 from push_bursts where user_id = ${or.user.id}`).toEqual([]);
+  expect(await handoffEvents()).toEqual([]);
+});
+
+test("a Chief of Staff asking its owner works", async () => {
+  await h.sql`update agents set reports_to = ${sam.user.id}, chief_of_staff = true where id = ${ids.a as string}`;
+  expect(await ask({ to: "@sam", reason: "Log in to X" })).toEqual({
+    err: false,
+    text: RESULT("Sam"),
+  });
+  expect(await requests()).toHaveLength(1);
 });

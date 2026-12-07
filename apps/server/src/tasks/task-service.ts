@@ -22,23 +22,30 @@ import type { Router } from "../messaging/router.ts";
 import { resolveArg } from "../principals/principal-args.ts";
 import { principalsByIds, principalsByRefs } from "../principals/principal-store.ts";
 import { resolveField } from "../principals/principal-text.ts";
+import { actorViewer, SYSTEM, type Viewer } from "../principals/viewer.ts";
 import { blockedBy, isBlocked } from "./blocked.ts";
 import { TaskError } from "./errors.ts";
 import type { Who } from "./notifier.ts";
 import { type PlannedRow, plan } from "./notifier.ts";
 import { type Actor, canChange, forbiddenSentence } from "./permission.ts";
-import { type ListFilter, TaskReads } from "./task-reads.ts";
+import { type ListFilter, type RedactedAgentRef, TaskReads } from "./task-reads.ts";
 import type { EventType, ResolvedLink, TaskStore } from "./task-store.ts";
 
 export type TaskView = {
   key: string;
   title: string;
   status: TaskStatus;
-  /** The assignee's principal; an MCP result writes it as its mention. */
-  assignee?: { ref: string; handle: string };
+  /** The assignee's principal; an MCP result writes it as its mention (a hidden Chief of Staff: its owner label). */
+  assignee?: ShownAgent;
   assigneeEnded?: "archived" | "terminated";
   blockedBy: string[];
 };
+/** An agent as a result names it to its caller: ref and handle, or a Chief of Staff it can't see redacted (vis §5). */
+export type ShownAgent = { ref: string; handle: string } | RedactedAgentRef;
+/** The `@handle` of a shown agent, or a hidden Chief of Staff's owner label: how a sentence names it. */
+export const nameOfShown = (a: ShownAgent) =>
+  "private" in a ? a.private.ownerLabel : `@${a.handle}`;
+
 export type ChangeResult = {
   task: TaskView;
   changed: string[];
@@ -52,7 +59,7 @@ export type CommentResult = {
   /** The stored text: every mention as `<@ref>`. */
   body: string;
   createdAt: Date;
-  deliveredTo: { ref: string; handle: string }[];
+  deliveredTo: ShownAgent[];
   mentionedHumans: { ref: string; handle: string }[];
   notReached: { name: string; reason: "archived" | "terminated" | "too_many" }[];
   /** Agent recipients the loop guard parked (I8 §6.3): the comment is posted, their copy waits for a human's Resume. */
@@ -85,7 +92,8 @@ type Outcome = {
   keys: string[];
   /** Recipients of a `task_assigned` row, for the errored note (computed after the commit). */
   assignedAgentIds: string[];
-  assigneeHandle?: string;
+  /** `@handle`, or a hidden Chief of Staff's owner label, as the actor reads it. */
+  assigneeName?: string;
   assigneeEnded?: "archived" | "terminated";
 };
 
@@ -118,8 +126,8 @@ export class TaskService {
     return this.reads.list(actor, filter, warnings);
   }
 
-  detail(key: string, o: Parameters<TaskReads["detail"]>[1]) {
-    return this.reads.detail(key, o);
+  detail(viewer: Viewer, key: string, o: Parameters<TaskReads["detail"]>[2]) {
+    return this.reads.detail(viewer, key, o);
   }
 
   async create(
@@ -149,8 +157,10 @@ export class TaskService {
       () => this.d.db.transaction((tx) => this.procedure(tx, actor, key, input, warnings)),
       taskConflict,
     );
+    const viewer = actorViewer(actor);
     const notes = await this.finish(
       out,
+      viewer,
       // Every agent that gets a task message to wait on (not a human's comment, which starts recovery): a note when errored.
       [
         ...new Set(
@@ -160,8 +170,8 @@ export class TaskService {
         ),
       ],
     );
-    if (out.assigneeEnded && out.assigneeHandle)
-      notes.push(`The assignee @${out.assigneeHandle} was ${out.assigneeEnded}.`);
+    if (out.assigneeEnded && out.assigneeName)
+      notes.push(`The assignee ${out.assigneeName} was ${out.assigneeEnded}.`);
     return {
       task: out.view,
       changed: out.changed,
@@ -177,13 +187,14 @@ export class TaskService {
    */
   private async finish(
     out: { agentRows: Outcome["agentRows"]; keys: string[] },
+    viewer: Viewer,
     erroredCheck: string[],
   ): Promise<string[]> {
     const notes: string[] = [];
     for (const id of erroredCheck) {
       if ((await this.d.router.statusOfAgent(id)) === "errored")
         notes.push(
-          `@${await this.handleOf(id)} is errored; it will see this after it is restarted (restart_agent, or a human).`,
+          `${await this.nameOf(id, viewer)} is errored; it will see this after it is restarted (restart_agent, or a human).`,
         );
     }
     this.d.router.handOffTaskRows(out.agentRows);
@@ -208,6 +219,7 @@ export class TaskService {
     );
     const notes = await this.finish(
       out,
+      actorViewer(actor),
       out.agentRows
         .filter((r) => r.wake === "task_message")
         .flatMap((r) => (r.row.toId ? [r.row.toId] : [])),
@@ -236,14 +248,15 @@ export class TaskService {
     if (!task) throw new TaskError("task_not_found", `No task ${key}.`, 404);
 
     // The mentions: the stored text and the refs they name (an unknown ref refuses the comment).
-    const { text, refs } = await resolveField(tx, raw, actor.kind, "body", warnings);
+    const viewer = actorViewer(actor);
+    const { text, refs } = await resolveField(tx, raw, actor.kind, "body", viewer, warnings);
     const notReached: CommentResult["notReached"] = [];
     const candidates: { id: string; handle: string }[] = [];
     const userIds: string[] = [];
     const handles = new Map<string, { ref: string; handle: string }>();
     const isAuthorAgent = (id: string) => actor.kind === "agent" && actor.id === id;
     const isAuthorUser = (id: string) => actor.kind === "human" && actor.id === id;
-    const mentioned = await principalsByRefs(tx, refs);
+    const mentioned = await principalsByRefs(tx, refs, viewer);
     const reached = refs.slice(0, MAX_MENTIONS).flatMap((r) => mentioned.get(r) ?? []);
     const agentRows = reached.length
       ? await tx
@@ -292,8 +305,10 @@ export class TaskService {
     }
     if (task.assigneeAgentId) {
       const e = ended.get(task.assigneeAgentId);
-      if (e && !isAuthorAgent(task.assigneeAgentId))
-        notReached.push({ name: await this.handleOf(task.assigneeAgentId, tx), reason: e });
+      if (e && !isAuthorAgent(task.assigneeAgentId)) {
+        const a = await this.shownAgent(task.assigneeAgentId, viewer, tx);
+        notReached.push({ name: "private" in a ? a.private.ownerLabel : a.handle, reason: e });
+      }
     }
     const live = new Set(locked.filter((a) => !ended.has(a.id)).map((a) => a.id));
 
@@ -335,18 +350,17 @@ export class TaskService {
       },
     });
     const written = await this.write(tx, actor, planned);
-    const deliveredTo: { ref: string; handle: string }[] = [];
+    const deliveredTo: ShownAgent[] = [];
     for (const r of written.agentRows) {
-      const p = await this.principalOfAgent(r.row.toId as string, tx);
-      if (!deliveredTo.some((d) => d.ref === p.ref))
-        deliveredTo.push({ ref: p.ref, handle: p.handle });
+      const p = await this.shownAgent(r.row.toId as string, viewer, tx);
+      if (!deliveredTo.some((d) => d.ref === p.ref)) deliveredTo.push(p);
     }
     const mentionedHumans = userIds
       .filter((u) => written.userIds.includes(u))
       .flatMap((u) => handles.get(u) ?? []);
     const held: CommentResult["held"] = [];
     for (const g of written.loopHeld) {
-      const to = await this.mentionOf(tx, g.toAgentId);
+      const to = await this.mentionOf(tx, g.toAgentId, viewer);
       held.push({
         to,
         note: g.verdict.opened
@@ -374,18 +388,24 @@ export class TaskService {
     };
   }
 
-  /** Inside a transaction, pass `tx`: a call on its own connection would wait on our uncommitted rows (§13.1). */
-  private async principalOfAgent(
+  /**
+   * An agent a row holds, as a result shows it to `viewer`: a Chief of Staff the viewer can't see is its ref and owner
+   * label (vis §4.4). Inside a transaction, pass `tx`: a call on its own connection would wait on our uncommitted rows
+   * (§13.1).
+   */
+  private async shownAgent(
     agentId: string,
+    viewer: Viewer,
     tx: Exec = this.d.db,
-  ): Promise<{ ref: string; handle: string }> {
-    const p = (await principalsByIds(tx, [agentId])).get(agentId);
+  ): Promise<ShownAgent> {
+    const p = (await principalsByIds(tx, [agentId], viewer, { redacted: true })).get(agentId);
     if (!p) throw new Error(`No principal ${agentId}`);
-    return p;
+    return "private" in p ? { ref: p.ref, private: p.private } : { ref: p.ref, handle: p.handle };
   }
 
-  private async handleOf(agentId: string, tx?: Exec): Promise<string> {
-    return (await this.principalOfAgent(agentId, tx)).handle;
+  /** `@handle`, or a hidden Chief of Staff's owner label: how a sentence to `viewer` names the agent. */
+  private async nameOf(agentId: string, viewer: Viewer, tx?: Exec): Promise<string> {
+    return nameOfShown(await this.shownAgent(agentId, viewer, tx));
   }
 
   /** Spec §13.1, in order. */
@@ -398,11 +418,16 @@ export class TaskService {
   ): Promise<Outcome> {
     const T = this.d.tasks;
     // Spec §4.3: the mentions in the title and the body are stored as `<@ref>`; an unknown ref refuses the write.
+    const viewer = actorViewer(actor);
     const mentioned: Input = { ...input };
     if (input.title !== undefined)
-      mentioned.title = (await resolveField(tx, input.title, actor.kind, "title", warnings)).text;
+      mentioned.title = (
+        await resolveField(tx, input.title, actor.kind, "title", viewer, warnings)
+      ).text;
     if (input.body !== undefined)
-      mentioned.body = (await resolveField(tx, input.body, actor.kind, "body", warnings)).text;
+      mentioned.body = (
+        await resolveField(tx, input.body, actor.kind, "body", viewer, warnings)
+      ).text;
     input = mentioned;
     // 1. Unlocked read of the acted-on task; which rows to lock comes from the input.
     let pre: TaskRow | undefined;
@@ -414,7 +439,9 @@ export class TaskService {
     const newDeps = input.dependsOn
       ? await this.resolveDeps(tx, input.dependsOn, pre?.number)
       : undefined;
-    const links = input.links ? await this.resolveLinks(tx, input.links, warnings) : undefined;
+    const links = input.links
+      ? await this.resolveLinks(tx, input.links, viewer, warnings)
+      : undefined;
     const assigneeId = await this.resolveAssignee(tx, actor, input.assignee, warnings);
 
     // 2. The advisory lock, only when depends_on changes.
@@ -453,9 +480,9 @@ export class TaskService {
       for (const who of [before.createdById, before.assigneeAgentId])
         if (who) managers.set(who, await T.managerChain(tx, who));
       if (!canChange(actor, before, (id) => managers.get(id) ?? [])) {
-        const creator = await this.labelOf(tx, before.createdById);
+        const creator = await this.labelOf(tx, before.createdById, viewer);
         const assignee = before.assigneeAgentId
-          ? await this.labelOf(tx, before.assigneeAgentId)
+          ? await this.labelOf(tx, before.assigneeAgentId, viewer)
           : null;
         throw new TaskError(
           "task_forbidden",
@@ -571,10 +598,9 @@ export class TaskService {
     if (assigneeId && (!before || changedAssignee)) {
       const e = ended.get(assigneeId);
       if (e) {
-        const handle = await this.handleOf(assigneeId, tx);
         throw new TaskError(
           "assignee_ended",
-          `@${handle} was ${e} and can't be assigned tasks.`,
+          `${await this.nameOf(assigneeId, viewer, tx)} was ${e} and can't be assigned tasks.`,
           409,
           "assignee",
         );
@@ -721,15 +747,15 @@ export class TaskService {
     const written = await this.write(tx, actor, planned);
 
     const assignee = next.assigneeAgentId
-      ? await this.principalOfAgent(next.assigneeAgentId, tx)
+      ? await this.shownAgent(next.assigneeAgentId, viewer, tx)
       : undefined;
-    const assigneeHandle = assignee?.handle;
+    const assigneeName = assignee && nameOfShown(assignee);
     const assigneeEnded = next.assigneeAgentId ? ended.get(next.assigneeAgentId) : undefined;
     const view: TaskView = {
       key: taskKey(row.number),
       title: next.title,
       status: next.status,
-      ...(assignee ? { assignee: { ref: assignee.ref, handle: assignee.handle } } : {}),
+      ...(assignee ? { assignee } : {}),
       ...(assigneeEnded ? { assigneeEnded } : {}),
       blockedBy: blocked,
     };
@@ -746,7 +772,7 @@ export class TaskService {
       assignedAgentIds: planned
         .filter((p) => p.kind === "task_assigned")
         .flatMap((p) => (p.to.kind === "agent" ? [p.to.id] : [])),
-      ...(assigneeHandle ? { assigneeHandle } : {}),
+      ...(assigneeName ? { assigneeName } : {}),
       ...(assigneeEnded && changedNames.length ? { assigneeEnded } : {}),
     };
   }
@@ -782,7 +808,8 @@ export class TaskService {
         ...i.links.map((l) => l.agentId),
       ].filter((x): x is string => !!x),
     );
-    const people = await principalsByIds(tx, [...ids]);
+    // The stored bodies name principals by `<@ref>` (rendered per reader later): the system's read of ids from rows.
+    const people = await principalsByIds(tx, [...ids], SYSTEM);
     // A principal named in a stored body is its mention, so the text shows the current handle wherever it is read.
     const label = (id: string) => {
       const p = people.get(id);
@@ -891,16 +918,17 @@ export class TaskService {
     return { agentRows, userIds: [...userIds], loopHeld };
   }
 
-  /** `<@ref|handle>` of a principal, read from `principals`, as an agent reads it. */
-  private async mentionOf(tx: Exec, id: string): Promise<string> {
-    const p = (await principalsByIds(tx, [id])).get(id);
+  /** `<@ref|handle>` of a principal as an agent reads it; a Chief of Staff `viewer` can't see is its plain owner label. */
+  private async mentionOf(tx: Exec, id: string, viewer: Viewer): Promise<string> {
+    const p = (await principalsByIds(tx, [id], viewer, { redacted: true })).get(id);
     if (!p) throw new Error(`No principal ${id}`);
-    return agentMentionOf(p);
+    return "private" in p ? p.private.ownerLabel : agentMentionOf(p);
   }
 
-  /** `@handle` of a principal, read from `principals` . */
-  private async labelOf(tx: Exec, id: string): Promise<string> {
-    const p = (await principalsByIds(tx, [id])).get(id);
+  /** `@handle` of a principal, or a Chief of Staff `viewer` can't see as its owner label. */
+  private async labelOf(tx: Exec, id: string, viewer: Viewer): Promise<string> {
+    const p = (await principalsByIds(tx, [id], viewer, { redacted: true })).get(id);
+    if (p && "private" in p) return p.private.ownerLabel;
     return `@${p?.handle ?? id}`;
   }
 
@@ -931,6 +959,7 @@ export class TaskService {
   private async resolveLinks(
     tx: Exec,
     links: LinkInput[],
+    viewer: Viewer,
     warnings: string[],
   ): Promise<ResolvedLink[]> {
     const out: ResolvedLink[] = [];
@@ -939,7 +968,7 @@ export class TaskService {
         out.push({ kind: l.kind, target: l.target, ...(l.title ? { title: l.title } : {}) });
         continue;
       }
-      const r = await resolveArg(tx, l.target);
+      const r = await resolveArg(tx, l.target, viewer);
       if (r.kind === "unknown_ref")
         throw new TaskError("no_agent", unknownRefError(r.ref), 400, "links");
       const agent = r.kind === "principal" ? await this.agentRowOf(tx, r.p.id) : undefined;
@@ -972,7 +1001,7 @@ export class TaskService {
     if (raw === undefined || raw === null) return raw;
     const name = raw.trim().replace(/^@/, "");
     if (name === "me" && actor.kind === "agent") return actor.id;
-    const r = await resolveArg(tx, raw);
+    const r = await resolveArg(tx, raw, actorViewer(actor));
     switch (r.kind) {
       case "principal": {
         const agent = await this.agentRowOf(tx, r.p.id);

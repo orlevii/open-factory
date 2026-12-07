@@ -1,4 +1,4 @@
-import type { AgentSummary, PrincipalItem } from "@open-factory/shared";
+import type { AgentSummary, VisiblePrincipalItem } from "@open-factory/shared";
 
 /** The agent fields a mention reads (from the cached live agents list). */
 export type MentionAgent = Pick<AgentSummary, "ref" | "reportsTo">;
@@ -33,7 +33,7 @@ const isWordStart = (name: string, q: string) =>
   name.startsWith(q) || name.split(/[\s_-]+/).some((w) => w.startsWith(q));
 
 /** 0 a prefix match (the handle, or a word of the name), 1 a match inside either, -1 none. */
-function matchClass(p: PrincipalItem, q: string): number {
+function matchClass(p: VisiblePrincipalItem, q: string): number {
   if (!q) return 0;
   const name = p.name.toLowerCase();
   if (p.handle.startsWith(q) || isWordStart(name, q)) return 0;
@@ -49,7 +49,7 @@ const NO_REFS: ReadonlySet<string> = new Set();
  */
 export function rankMentions(
   query: string,
-  principals: readonly PrincipalItem[],
+  principals: readonly VisiblePrincipalItem[],
   {
     me,
     recent = [],
@@ -62,11 +62,11 @@ export function rankMentions(
     /** Refs of the agents that report to you. */
     reports?: ReadonlySet<string>;
   },
-): PrincipalItem[] {
+): VisiblePrincipalItem[] {
   const q = query.toLowerCase();
   const recentAt = new Map<string, number>();
   for (const s of recent) if (!recentAt.has(s)) recentAt.set(s, recentAt.size);
-  const rows: { p: PrincipalItem; cls: number; tier: number; order: number }[] = [];
+  const rows: { p: VisiblePrincipalItem; cls: number; tier: number; order: number }[] = [];
   for (const p of principals) {
     if (p.state !== "live" || p.ref === me) continue;
     const cls = matchClass(p, q);

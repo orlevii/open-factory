@@ -4,8 +4,10 @@ import {
   createTaskToolSchema,
   linkInputSchema,
   parseTaskKey,
+  taskAgentSchema,
   taskBodySchema,
   taskListQuerySchema,
+  taskPrincipalSchema,
   taskTitleSchema,
   updateTaskToolSchema,
 } from "./tasks.ts";
@@ -87,3 +89,15 @@ test("the list query's q rejects a NUL byte (Postgres text parameters cannot hol
   expect(taskListQuerySchema.safeParse({ q: "a\u0000b" }).success).toBe(false);
   expect(taskListQuerySchema.safeParse({ q: "\u0000" }).success).toBe(false);
 });
+
+test.each([
+  ["taskAgentSchema", taskAgentSchema, { ref: "abcd2345", handle: "c", displayName: "C" }],
+  ["taskPrincipalSchema", taskPrincipalSchema, { kind: "agent", ref: "abcd2345", handle: "c" }],
+])(
+  "%s: a shape carrying both a handle and private fails rather than losing private",
+  (_n, schema, full) => {
+    const both = { ...full, private: { ownerLabel: "Or's Chief of Staff" } };
+    expect(schema.safeParse(both).success).toBe(false);
+    expect(schema.safeParse(full).success).toBe(true);
+  },
+);

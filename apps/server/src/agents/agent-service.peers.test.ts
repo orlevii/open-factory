@@ -4,6 +4,7 @@ import path from "node:path";
 import { schema } from "@open-factory/db";
 import { mentionOf } from "@open-factory/shared/mentions";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { SYSTEM } from "../principals/viewer.ts";
 import { agentRowOf, makeTestApp } from "../test/helpers.ts";
 import { seedTestUser, testRef } from "../test/principals.ts";
 import { FakeDriver } from "./testing/fake-driver.ts";
@@ -149,11 +150,11 @@ test("archive and unarchive send left and joined; archived agents receive nothin
 });
 
 test("summaries count non-archived direct reports", async () => {
-  expect((await h.app.agents.summary(await h.refOf("lead"))).reports).toBe(1);
+  expect((await h.app.agents.summary(await h.refOf("lead"), SYSTEM)).reports).toBe(1);
   await h.app.agents.archive(await h.refOf("dev"), {
     kind: "human",
     ref: "k7x2m9qd",
     handle: "or",
   });
-  expect((await h.app.agents.summary(await h.refOf("lead"))).reports).toBe(0);
+  expect((await h.app.agents.summary(await h.refOf("lead"), SYSTEM)).reports).toBe(0);
 });

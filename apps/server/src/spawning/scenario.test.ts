@@ -19,6 +19,7 @@ import { afterEach, expect, test } from "vitest";
 import { parse } from "yaml";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
 import { callTool, mcpCall } from "../mcp/testing/mcp-client.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { agentRefOf, agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
@@ -73,7 +74,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   writeFileSync(path.join(repo, "README.md"), "# app\n");
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "init");
-  await h.app.projects.create({ name: "app", hostPath: repo });
+  await h.app.projects.create({ name: "app", hostPath: repo }, SYSTEM);
 
   for (const n of ["lead", "tech-lead", "proxy-reviewer", "developer"])
     writeProfile(h.factoryHome, n);
@@ -506,10 +507,13 @@ test("kit projects stay with the spawner: kit design lists acme-web; the CTO hol
   await seedTestUser(h.db, "or");
   // A kit may list only projects that exist.
   for (const name of ["acme-web", "acme-api"])
-    await h.app.projects.create({
-      name,
-      hostPath: realpathSync(mkdtempSync(path.join(tmpdir(), `of-${name}-`))),
-    });
+    await h.app.projects.create(
+      {
+        name,
+        hostPath: realpathSync(mkdtempSync(path.join(tmpdir(), `of-${name}-`))),
+      },
+      SYSTEM,
+    );
   writeKit(h.factoryHome, "design", "description: Design.\nprojects: [acme-web]\n");
   writeProfile(h.factoryHome, "cto");
   writeProfile(h.factoryHome, "designer", "kits: [design]\n");
@@ -565,7 +569,7 @@ async function crossSetup(
   await seedTestUser(h.db, "or");
   const url = `http://127.0.0.1:${h.app.agentListener.port}`;
   const repo = realpathSync(tmpDir("of-xh-"));
-  await h.app.projects.create({ name: "app", hostPath: repo });
+  await h.app.projects.create({ name: "app", hostPath: repo }, SYSTEM);
   const seedCredential = async (name: string, harness: "claude" | "codex") => {
     const id = randomUUID();
     await h.db.insert(schema.credentials).values({
@@ -744,7 +748,7 @@ test("a Codex lead spawns a Claude Code profile in bypass and the child runs byp
 test("a cross-harness child gets its spawner's projects, not its profile's kit's", async () => {
   const s = await crossSetup("claude", "kits: [extra]\n");
   const { h } = s;
-  await h.app.projects.create({ name: "other", hostPath: realpathSync(tmpDir("of-xh-")) });
+  await h.app.projects.create({ name: "other", hostPath: realpathSync(tmpDir("of-xh-")) }, SYSTEM);
   writeKit(h.factoryHome, "extra", "description: Extra.\nprojects: [other]\n");
   const { spawn } = await startLead(s, "claude");
   const r = await spawn();

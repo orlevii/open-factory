@@ -16,6 +16,7 @@ vi.mock("./skill-files.ts", async (orig) => {
   };
 });
 
+import { SYSTEM } from "../principals/viewer.ts";
 import { LibraryIndex, type LibraryStore, type ProfilesPort } from "./library-index.ts";
 
 let tmp: string;
@@ -107,7 +108,7 @@ test("host discovery skips zips, folders without SKILL.md and invalid names", as
   mkdirSync(path.join(claude, "skills", "nomd"));
   host("bad name");
   host(".hidden");
-  const groups = await make().skills();
+  const groups = await make().skills(SYSTEM);
   expect(groups[0]).toMatchObject({ group: "host", kind: "host" });
   expect(groups[0]?.skills.map((s) => s.name)).toEqual(["good"]);
   expect(groups[0]?.skills[0]).toMatchObject({ description: "about good", state: "ok" });
@@ -117,7 +118,7 @@ test("a frontmatter name that differs from the folder is still usable, under the
   host("foo", "name: bar");
   const idx = make();
   expect(await idx.resolveSkill("foo")).toMatchObject({ ok: true, name: "foo" });
-  expect((await idx.skills())[0]?.skills[0]).toMatchObject({ name: "foo", state: "ok" });
+  expect((await idx.skills(SYSTEM))[0]?.skills[0]).toMatchObject({ name: "foo", state: "ok" });
 });
 
 test("a host skill resolves to its realpath with ref host", async () => {
@@ -185,7 +186,7 @@ test("a registered GitHub skill hides the host skill of the same name and resolv
     dir,
     ref: `github:${SHA}`,
   });
-  const groups = await idx.skills();
+  const groups = await idx.skills(SYSTEM);
   expect(groups.map((g) => g.group)).toEqual(["host", `source:${s.id}`]);
   expect(groups[0]?.skills[0]).toMatchObject({
     name: "tdd",
@@ -221,14 +222,14 @@ test("a missing GitHub cache dir is missing, with Fetch again", async () => {
 test("a GitHub skill whose cache holds no code is flagged fetchAgain on its row and detail", async () => {
   const s = source({});
   const idx = make({ sources: [s] });
-  const row = (await idx.skills()).find((g) => g.group === `source:${s.id}`)?.skills[0];
+  const row = (await idx.skills(SYSTEM)).find((g) => g.group === `source:${s.id}`)?.skills[0];
   expect(row).toMatchObject({ state: "missing", stateDetail: "Fetch again", fetchAgain: true });
-  expect(await idx.detail(`source:${s.id}`, "tdd")).toMatchObject({ fetchAgain: true });
+  expect(await idx.detail(`source:${s.id}`, "tdd", SYSTEM)).toMatchObject({ fetchAgain: true });
 });
 
 test("a missing host skill is not flagged fetchAgain", async () => {
   const idx = make({ profiles: { dev: { skills: ["ghost"] } } });
-  const d = await idx.detail("unknown", "ghost");
+  const d = await idx.detail("unknown", "ghost", SYSTEM);
   expect(d.state).toBe("missing");
   expect(d.fetchAgain).toBeUndefined();
 });
@@ -236,7 +237,7 @@ test("a missing host skill is not flagged fetchAgain", async () => {
 test("bundled skills form a group per profile and never resolve", async () => {
   md(path.join(home, "profiles", "dev", "skills", "mine"), "name: mine\ndescription: local one");
   const idx = make({ profiles: { dev: { bundled: ["mine"] }, ops: {} } });
-  const groups = await idx.skills();
+  const groups = await idx.skills(SYSTEM);
   expect(groups.map((g) => g.group)).toEqual(["host", "profile:dev"]);
   expect(groups[1]).toMatchObject({ kind: "profile", profile: "dev" });
   expect(groups[1]?.skills[0]).toMatchObject({
@@ -254,7 +255,7 @@ test("a bundled skill has no users of its own and does not take a same-named ent
     profiles: { dev: { bundled: ["shared"] }, ops: { skills: ["shared"] } },
     agents: [{ ref: "r-ann", handle: "ann", skills: ["shared"] }],
   });
-  const groups = await idx.skills();
+  const groups = await idx.skills(SYSTEM);
   expect(groups.map((g) => g.group)).toEqual(["host", "profile:dev"]);
   expect(groups[0]?.skills[0]).toMatchObject({
     name: "shared",
@@ -276,7 +277,7 @@ test("a name a profile lists that resolves nowhere is in the unknown group with 
       { ref: "r-cy", handle: "cy", skills: ["gone"] },
     ],
   });
-  const groups = await idx.skills();
+  const groups = await idx.skills(SYSTEM);
   expect(groups.map((g) => g.group)).toEqual(["host", "unknown"]);
   const unknown = groups[1];
   expect(unknown?.skills).toEqual([
@@ -309,24 +310,31 @@ test("usedBy lists the profiles that list a name and the agents whose agent.yaml
       { ref: "r-cy", handle: "cy", skills: [] },
     ],
   });
-  expect(await idx.usedBy("x")).toEqual({ kits: [], profiles: ["dev"], agents: ["ann", "bob"] });
-  expect(await idx.usedBy("y")).toEqual({ kits: [], profiles: ["ops"], agents: ["bob"] });
+  expect(await idx.usedBy("x", SYSTEM)).toEqual({
+    kits: [],
+    profiles: ["dev"],
+    agents: ["ann", "bob"],
+  });
+  expect(await idx.usedBy("y", SYSTEM)).toEqual({ kits: [], profiles: ["ops"], agents: ["bob"] });
 });
 
 test("a host skill is Hidden only by a ready source, the same rule the resolver uses", async () => {
   host("tdd");
   const idx = make({ sources: [source({ state: "adding", skills: ["tdd"] })] });
-  expect((await idx.skills())[0]?.skills[0]).toMatchObject({ name: "tdd", state: "ok" });
+  expect((await idx.skills(SYSTEM))[0]?.skills[0]).toMatchObject({ name: "tdd", state: "ok" });
   expect(await idx.resolveSkill("tdd")).toMatchObject({ ok: true, ref: "host" });
   const ready = make({ sources: [source({ skills: ["tdd"] })] });
-  expect((await ready.skills())[0]?.skills[0]).toMatchObject({ name: "tdd", state: "hidden" });
+  expect((await ready.skills(SYSTEM))[0]?.skills[0]).toMatchObject({
+    name: "tdd",
+    state: "hidden",
+  });
 });
 
 test("a host skill's detail has its row, files and SKILL.md; a link to it is followed", async () => {
   const dir = host("tdd");
   writeFileSync(path.join(dir, "notes.txt"), "n");
   const idx = make();
-  const d = await idx.detail("host", "tdd");
+  const d = await idx.detail("host", "tdd", SYSTEM);
   expect(d).toMatchObject({ group: "host", name: "tdd", state: "ok", description: "about tdd" });
   expect(d.files).toEqual({ shown: 2, total: 2 });
   expect(d.frontmatter).toEqual([
@@ -334,7 +342,7 @@ test("a host skill's detail has its row, files and SKILL.md; a link to it is fol
     { key: "description", value: "about tdd" },
   ]);
   expect(d.frontmatterError).toBeNull();
-  const files = await idx.skillFiles("host", "tdd");
+  const files = await idx.skillFiles("host", "tdd", SYSTEM);
   expect(files.dir).toBe(realpathSync(path.join(claude, "skills", "tdd")));
   expect([...files.walk.shown].sort()).toEqual(["SKILL.md", "notes.txt"]);
 });
@@ -353,7 +361,7 @@ test("a skill's detail carries its hooks and everyone who lists it, sorted", asy
       { ref: "r-cy", handle: "cy", skills: ["y"] },
     ],
   });
-  const d = await idx.detail("host", "x");
+  const d = await idx.detail("host", "x", SYSTEM);
   expect(d.hooks).toEqual([{ event: "PreToolUse", matcher: "Bash", command: "./guard.sh" }]);
   expect(d.users).toEqual({
     agents: [
@@ -391,7 +399,7 @@ test("a skill listed by a kit, a profile and agents names them all; a bundled sk
       bundledSkillsOf: async () => [],
     }),
   });
-  expect((await idx.detail("host", "x")).users).toEqual({
+  expect((await idx.detail("host", "x", SYSTEM)).users).toEqual({
     agents: [
       { ref: "r-ada", handle: "ada" },
       { ref: "r-bo", handle: "bo" },
@@ -399,7 +407,7 @@ test("a skill listed by a kit, a profile and agents names them all; a bundled sk
     profiles: ["dev"],
     kits: ["k1"],
   });
-  expect((await idx.detail("profile:dev", "x")).users).toEqual({
+  expect((await idx.detail("profile:dev", "x", SYSTEM)).users).toEqual({
     agents: [],
     profiles: ["dev"],
     kits: [],
@@ -410,7 +418,7 @@ test("the detail of a skill over 2,000 files counts the rest", async () => {
   const dir = host("big");
   mkdirSync(path.join(dir, "d"));
   for (let i = 0; i < 2049; i++) writeFileSync(path.join(dir, "d", `f${i}.txt`), "");
-  expect((await make().detail("host", "big")).files).toEqual({ shown: 2000, total: 2050 });
+  expect((await make().detail("host", "big", SYSTEM)).files).toEqual({ shown: 2000, total: 2050 });
 });
 
 test("a source skill and a bundled skill resolve in their own groups", async () => {
@@ -419,8 +427,8 @@ test("a source skill and a bundled skill resolve in their own groups", async () 
   const local = md(path.join(home, "profiles", "dev", "skills", "mine"), "name: mine");
   writeFileSync(path.join(local, "a.txt"), "local");
   const idx = make({ sources: [s], profiles: { dev: { bundled: ["mine"] } } });
-  expect((await idx.detail(`source:${s.id}`, "tdd")).files).toEqual({ shown: 1, total: 1 });
-  expect([...(await idx.skillFiles("profile:dev", "mine")).walk.shown].sort()).toEqual([
+  expect((await idx.detail(`source:${s.id}`, "tdd", SYSTEM)).files).toEqual({ shown: 1, total: 1 });
+  expect([...(await idx.skillFiles("profile:dev", "mine", SYSTEM)).walk.shown].sort()).toEqual([
     "SKILL.md",
     "a.txt",
   ]);
@@ -428,21 +436,21 @@ test("a source skill and a bundled skill resolve in their own groups", async () 
 
 test("a skill with no usable folder has no files, and a name the group lacks is a 404", async () => {
   const idx = make({ profiles: { dev: { skills: ["ghost"] } } });
-  expect(await idx.detail("unknown", "ghost")).toMatchObject({
+  expect(await idx.detail("unknown", "ghost", SYSTEM)).toMatchObject({
     state: "missing",
     files: { shown: 0, total: 0 },
     frontmatter: [],
     frontmatterError: null,
   });
-  await expect(idx.detail("host", "ghost")).rejects.toMatchObject({
+  await expect(idx.detail("host", "ghost", SYSTEM)).rejects.toMatchObject({
     status: 404,
     code: "skill_not_found",
   });
-  await expect(idx.skillFiles("unknown", "ghost")).rejects.toMatchObject({
+  await expect(idx.skillFiles("unknown", "ghost", SYSTEM)).rejects.toMatchObject({
     status: 409,
     code: "skill_unavailable",
   });
-  await expect(idx.skillFiles("host", "ghost")).rejects.toMatchObject({
+  await expect(idx.skillFiles("host", "ghost", SYSTEM)).rejects.toMatchObject({
     status: 404,
     code: "skill_not_found",
   });
@@ -457,12 +465,12 @@ test("a link picked inside a folder source never exposes its target's files", as
     sources: [source({ kind: "folder", path: root, repo: null, skills: ["x"] })],
   });
   const id = "11111111-1111-4111-8111-111111111111";
-  expect(await idx.detail(`source:${id}`, "x")).toMatchObject({
+  expect(await idx.detail(`source:${id}`, "x", SYSTEM)).toMatchObject({
     state: "unusable",
     files: { shown: 0, total: 0 },
     frontmatter: [],
   });
-  await expect(idx.skillFiles(`source:${id}`, "x")).rejects.toMatchObject({
+  await expect(idx.skillFiles(`source:${id}`, "x", SYSTEM)).rejects.toMatchObject({
     status: 409,
     code: "skill_unavailable",
     message: "It's a link",
@@ -514,7 +522,7 @@ test("a source summary carries what the list needs for its state: the update, a 
     ],
     checkingSince: (id) => (id === upd ? "2026-11-24T10:05:00.000Z" : undefined),
   });
-  const summaries = (await idx.skills())
+  const summaries = (await idx.skills(SYSTEM))
     .filter((g) => g.kind === "source")
     .map((g) => (g.kind === "source" ? g.source : undefined));
   expect(
@@ -536,14 +544,14 @@ test("a second file list of the same skill within the TTL doesn't walk it again"
   host("tdd");
   const idx = make({});
   walked.calls = 0;
-  await idx.skillFiles("host", "tdd");
-  await idx.skillFiles("host", "tdd");
-  await idx.detail("host", "tdd");
+  await idx.skillFiles("host", "tdd", SYSTEM);
+  await idx.skillFiles("host", "tdd", SYSTEM);
+  await idx.detail("host", "tdd", SYSTEM);
   expect(walked.calls).toBe(1);
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
     vi.setSystemTime(Date.now() + 10_000);
-    await idx.skillFiles("host", "tdd");
+    await idx.skillFiles("host", "tdd", SYSTEM);
     expect(walked.calls).toBe(2);
   } finally {
     vi.useRealTimers();
@@ -554,9 +562,9 @@ test("forgetWalks makes the next list walk again", async () => {
   host("tdd");
   const idx = make({});
   walked.calls = 0;
-  await idx.skillFiles("host", "tdd");
+  await idx.skillFiles("host", "tdd", SYSTEM);
   idx.forgetWalks();
-  await idx.skillFiles("host", "tdd");
+  await idx.skillFiles("host", "tdd", SYSTEM);
   expect(walked.calls).toBe(2);
 });
 
@@ -594,7 +602,7 @@ test("detail and skillDir find a row as the listing builds it, in every group", 
       bundledSkillsOf: async (k) => (k === "k1" ? ["kitted"] : []),
     }),
   });
-  const groups = await idx.skills();
+  const groups = await idx.skills(SYSTEM);
   expect(groups.map((g) => g.group)).toEqual([
     "host",
     `source:${folder.id}`,
@@ -604,13 +612,13 @@ test("detail and skillDir find a row as the listing builds it, in every group", 
   ]);
   for (const g of groups)
     for (const row of g.skills) {
-      const d = await idx.detail(g.group, row.name);
+      const d = await idx.detail(g.group, row.name, SYSTEM);
       expect({ ...d, group: g.group }, `${g.group} ${row.name}`).toMatchObject(row);
       // A hidden host skill is still readable: only the Library namespace prefers the picked one.
       if (row.state === "ok" || row.state === "hidden")
-        expect(await idx.skillDir(g.group, row.name)).toBeTruthy();
+        expect(await idx.skillDir(g.group, row.name, SYSTEM)).toBeTruthy();
       else
-        await expect(idx.skillDir(g.group, row.name)).rejects.toMatchObject({
+        await expect(idx.skillDir(g.group, row.name, SYSTEM)).rejects.toMatchObject({
           code: "skill_unavailable",
         });
     }
@@ -622,5 +630,7 @@ test("detail and skillDir find a row as the listing builds it, in every group", 
     ["unknown", "plain"],
     [`source:${folder.id}`, "plain"],
   ] as const)
-    await expect(idx.detail(group, name)).rejects.toMatchObject({ code: "skill_not_found" });
+    await expect(idx.detail(group, name, SYSTEM)).rejects.toMatchObject({
+      code: "skill_not_found",
+    });
 });

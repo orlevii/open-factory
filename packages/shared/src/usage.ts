@@ -40,7 +40,21 @@ export const agentUsageRowSchema = z.object({
   total: totalsSchema,
 });
 export type AgentUsageRow = z.infer<typeof agentUsageRowSchema>;
-export const agentsUsageSchema = z.object({ agents: z.array(agentUsageRowSchema) });
+
+/**
+ * Vis §8: the spend of the Chiefs of Staff the reader can't see, as one anonymous line so totals stay complete. Strict:
+ * it carries no ref, handle or name, only the fixed label.
+ */
+export const CHIEFS_OF_STAFF_LABEL = "Chiefs of Staff";
+const chiefsLabel = z.literal(CHIEFS_OF_STAFF_LABEL);
+export const chiefsOfStaffUsageSchema = z.strictObject({ label: chiefsLabel, total: totalsSchema });
+export type ChiefsOfStaffUsage = z.infer<typeof chiefsOfStaffUsageSchema>;
+
+export const agentsUsageSchema = z.object({
+  agents: z.array(agentUsageRowSchema),
+  /** Present when hidden Chiefs of Staff spent in the window: the rows plus this line sum to the factory's total. */
+  chiefsOfStaff: chiefsOfStaffUsageSchema.optional(),
+});
 export type AgentsUsage = z.infer<typeof agentsUsageSchema>;
 
 export const rateLimitStateSchema = z.object({
@@ -59,6 +73,8 @@ export const credentialUsageRowSchema = z.object({
   agents: z.array(
     z.object({ ref: z.string(), handle: z.string(), costUsd: z.number().nullable() }),
   ),
+  /** The hidden Chiefs of Staff's spend on this credential (vis §8), present when there is any. */
+  chiefsOfStaff: z.strictObject({ label: chiefsLabel, costUsd: z.number().nullable() }).optional(),
   rateLimit: rateLimitStateSchema.nullable(),
   pausedUntil: z.string().optional(),
   pauseExact: z.boolean().optional(),

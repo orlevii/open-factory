@@ -84,7 +84,7 @@ class World {
     const id = `rl${n}`;
     await insertAgent(t.sql, { id, handle: `rl${n}` });
     await t.sql`update agents set started_credential_id = ${credId} where id = ${id}`;
-    const agent = await store.agentById(id);
+    const agent = await store.agentByIdSystem(id);
     if (!agent) throw new Error("no agent");
     const rt = new AgentRuntime({
       tokens: noopTokens,
@@ -165,7 +165,7 @@ async function credRow(id: string) {
   return { ...r, until: r.until === null ? null : new Date(r.until) };
 }
 const owed = async (rt: AgentRuntime) =>
-  (await store.agentById(rt.agent.id))?.rateLimitNoticeOwed ?? false;
+  (await store.agentByIdSystem(rt.agent.id))?.rateLimitNoticeOwed ?? false;
 
 function rejected(resetsAt?: number): HarnessEvent {
   return {

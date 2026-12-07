@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { ApiError } from "../errors.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
 import { human, makeProfileHarness, type ProfileHarness } from "./testing/profile-harness.ts";
@@ -61,11 +62,11 @@ test("every non-terminated spawner is listed, sorted by handle; a terminated one
   expect(e.message).toBe(
     `Can't delete writer: <@${a.ref}|abe>, <@${b.ref}|bea> may spawn it. Remove it from their Spawning first.`,
   );
-  expect((await h.idx.detail("writer")).spawnableBy).toEqual([
+  expect((await h.idx.detail("writer", SYSTEM)).spawnableBy).toEqual([
     { ref: a.ref, handle: "abe", archived: false },
     { ref: b.ref, handle: "bea", archived: false },
   ]);
-  const counts = await h.idx.spawnableByCounts();
+  const counts = await h.idx.spawnableByCounts(SYSTEM);
   expect(counts.get("writer")).toBe(2);
   expect(counts.get("designer")).toBe(2);
 });
@@ -77,7 +78,7 @@ test("with no references, remove deletes the folder and the row", async () => {
   await h.idx.remove("lonely", human);
   expect(existsSync(h.dirOf("lonely"))).toBe(false);
   expect(await rowOf("lonely")).toBeUndefined();
-  expect((await h.idx.spawnableByCounts()).get("lonely")).toBeUndefined();
+  expect((await h.idx.spawnableByCounts(SYSTEM)).get("lonely")).toBeUndefined();
 });
 
 test("an agent whose settings.json is broken still blocks the delete through its agent.yaml's may_spawn", async () => {

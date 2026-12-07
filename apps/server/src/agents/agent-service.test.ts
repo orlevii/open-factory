@@ -17,6 +17,7 @@ import { parse } from "yaml";
 import { FIELD_MSG } from "../field-messages.ts";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { agentRecords, principalById, principalsByHandles } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { principalSql, seedTestPrincipal } from "../test/principals.ts";
 import { ConfigResolver } from "./config-resolver.ts";
 import {
@@ -30,7 +31,7 @@ const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 
 const leadYaml = "description: Leads the team.\nharness: claude\nruntime: local\n";
 const idOf = async (handle: string) => {
-  const [r] = await agentRecords(h.db).where(eq(schema.principals.handle, handle));
+  const [r] = await agentRecords(h.db, SYSTEM, eq(schema.principals.handle, handle));
   if (!r) throw new Error(`no agent ${handle}`);
   return r.id;
 };
@@ -47,7 +48,7 @@ const body = (handle: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const agentRows = async (handle: string) =>
-  agentRecords(h.db).where(eq(schema.principals.handle, handle));
+  agentRecords(h.db, SYSTEM, eq(schema.principals.handle, handle));
 
 beforeAll(async () => {
   h = await makeAgentServiceHarness();
@@ -125,7 +126,7 @@ test("an agent's summary names its harness and what the harness supports", async
   h.writeProfile("designer", "harness: claude\ndescription: Reviews UI.\n");
   await h.profiles.scan();
   await h.svc.create(body("cap-1", { profile: "designer" }), human);
-  const s = await h.svc.summary(await refFor("cap-1"));
+  const s = await h.svc.summary(await refFor("cap-1"), SYSTEM);
   expect(s.harness).toBe("claude");
   expect(s.harnessCapabilities).toEqual(HARNESSES.claude.capabilities);
 });
@@ -134,7 +135,7 @@ test("an agent whose agent.yaml can't be parsed summarizes with no harness (neve
   await h.svc.create(body("cap-2", { profile: "dev" }), human);
   const ref = await refFor("cap-2");
   writeFileSync(path.join(h.configDir(ref), "agent.yaml"), "harness: [unclosed\n  : :\n");
-  const s = await h.svc.summary(ref);
+  const s = await h.svc.summary(ref, SYSTEM);
   expect(s.harness).toBeNull();
   expect(s.harnessCapabilities).toBeNull();
 });
@@ -149,7 +150,7 @@ test("create from profile designer: the description is the profile's; editing it
   writeFileSync(path.join(h.home, "profiles", "designer", "AGENTS.md"), "# changed\n");
   await h.profiles.scanOne("designer");
   expect(readFileSync(path.join(h.configDir(ref), "AGENTS.md"), "utf8")).toBe(persona);
-  expect((await h.svc.summary(ref)).description).toBe("Reviews UI.");
+  expect((await h.svc.summary(ref, SYSTEM)).description).toBe("Reviews UI.");
 });
 
 test("the agent's avatar is its own config/avatar.svg, still served after the profile's is deleted", async () => {
@@ -157,8 +158,8 @@ test("the agent's avatar is its own config/avatar.svg, still served after the pr
   const ref = await refFor("dev-av");
   rmSync(path.join(h.home, "profiles", "dev", "avatar.svg"), { force: true });
   await h.profiles.scanOne("dev");
-  expect((await h.svc.summary(ref)).avatarVersion).toMatch(/^\d+-6$/);
-  expect((await h.svc.avatar(ref))?.body.toString()).toBe("<svg/>");
+  expect((await h.svc.summary(ref, SYSTEM)).avatarVersion).toMatch(/^\d+-6$/);
+  expect((await h.svc.avatar(ref, SYSTEM))?.body.toString()).toBe("<svg/>");
   writeFileSync(path.join(h.home, "profiles", "dev", "avatar.svg"), "<svg/>");
   await h.profiles.scanOne("dev");
 });
@@ -196,7 +197,7 @@ test("editing the profile afterwards changes nothing in the agent's config/ and 
     expect(readFileSync(path.join(h.configDir(ref), f), "utf8")).toBe(content);
   expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
   // The avatar shown is the agent's own copy.
-  expect((await h.svc.summary(ref)).avatarVersion).toMatch(/^\d+-6$/);
+  expect((await h.svc.summary(ref, SYSTEM)).avatarVersion).toMatch(/^\d+-6$/);
 });
 
 test("create from a profile that names no runtime writes docker", async () => {
@@ -271,21 +272,21 @@ test("create: layout on disk, rows, projects from the body; then summary in tree
   expect(existsSync(path.join(h.home, "agents", "lead"))).toBe(false);
   const b = await h.svc.create(body("dev-1", { reportsTo: "lead", projects: [] }), human);
   expect(b).toMatchObject({ projects: [], depth: 1 });
-  const live = (await h.svc.list("exclude")).agents.map((x) => x.handle);
+  const live = (await h.svc.list("exclude", SYSTEM)).agents.map((x) => x.handle);
   expect(live.indexOf("dev-1")).toBe(live.indexOf("lead") + 1);
 });
 
 test("summaries read the avatar from config/avatar.svg, never through a link", async () => {
   const ref = await refFor("lead");
   const avatar = path.join(h.configDir(ref), "avatar.svg");
-  expect((await h.svc.summary(ref)).avatarVersion).toBeNull();
+  expect((await h.svc.summary(ref, SYSTEM)).avatarVersion).toBeNull();
   writeFileSync(avatar, "<svg/>");
-  expect((await h.svc.summary(ref)).avatarVersion).toMatch(/^\d+-6$/);
+  expect((await h.svc.summary(ref, SYSTEM)).avatarVersion).toMatch(/^\d+-6$/);
   const elsewhere = path.join(h.home, "secret.svg");
   writeFileSync(elsewhere, "<svg/>");
   rmSync(avatar);
   symlinkSync(elsewhere, avatar);
-  expect((await h.svc.summary(ref)).avatarVersion).toBeNull();
+  expect((await h.svc.summary(ref, SYSTEM)).avatarVersion).toBeNull();
   rmSync(avatar);
 });
 
@@ -329,7 +330,7 @@ test("create with a reserved handle is refused and creates no principal", async 
     await expect(h.svc.create(body(handle), human)).rejects.toMatchObject({
       code: "validation_error",
     });
-  expect((await principalsByHandles(h.db, handles)).size).toBe(0);
+  expect((await principalsByHandles(h.db, handles, SYSTEM)).size).toBe(0);
 });
 
 test("create: a folder that carries the handle's name is no collision and stays untouched", async () => {
@@ -373,7 +374,7 @@ test("update: a display-name change restarts the agent and exactly its direct re
 
 test("update: a colour-only change never restarts, shows in the summary, and null returns to Auto", async () => {
   expect((await updateIdentity(h.svc, await refFor("lead"), { color: 7 }, human)).color).toBe(7);
-  expect((await h.svc.summary(await refFor("lead"))).color).toBe(7);
+  expect((await h.svc.summary(await refFor("lead"), SYSTEM)).color).toBe(7);
   expect(
     (await updateIdentity(h.svc, await refFor("lead"), { color: null }, human)).color,
   ).toBeNull();
@@ -397,8 +398,8 @@ test("archive is blocked while active reports exist", async () => {
 
 test("archive hides and allows PATCH; unarchive restores", async () => {
   await h.svc.archive(await refFor("dev-1"), human);
-  expect((await h.svc.list("only")).agents.map((a) => a.handle)).toEqual(["dev-1"]);
-  expect((await h.svc.list("exclude")).agents.map((a) => a.handle)).not.toContain("dev-1");
+  expect((await h.svc.list("only", SYSTEM)).agents.map((a) => a.handle)).toEqual(["dev-1"]);
+  expect((await h.svc.list("exclude", SYSTEM)).agents.map((a) => a.handle)).not.toContain("dev-1");
   expect(
     (await updateIdentity(h.svc, await refFor("dev-1"), { description: "parked" }, human))
       .description,
@@ -585,7 +586,7 @@ test("a spawned agent can't be edited, archived or unarchived: 409 ephemeral_age
 
 test("an agent with no model or effort has them null in its summary", async () => {
   await h.svc.create(noProfile("bare-sum"), human);
-  expect(await h.svc.summary(await refFor("bare-sum"))).toMatchObject({
+  expect(await h.svc.summary(await refFor("bare-sum"), SYSTEM)).toMatchObject({
     model: null,
     effort: null,
   });
@@ -594,7 +595,7 @@ test("an agent with no model or effort has them null in its summary", async () =
 test("a spawned agent's summary shows its spawner's credential and projects", async () => {
   const id = await createSpawner("spawner-8");
   await insertChild(h.sql, id, "spawner-8-aa11");
-  expect(await h.svc.summary(await refFor("spawner-8-aa11"))).toMatchObject({
+  expect(await h.svc.summary(await refFor("spawner-8-aa11"), SYSTEM)).toMatchObject({
     kind: "ephemeral",
     credential: "work",
     projects: ["app"],
@@ -629,9 +630,9 @@ test("a display-name change on a spawner restarts its live spawned agents, never
 
 test("a human-managed agent reports its manager as a human", async () => {
   const created = await h.svc.create(body("human-led", { projects: [] }), human);
-  const or = (await principalsByHandles(h.db, ["or"])).get("or");
+  const or = (await principalsByHandles(h.db, ["or"], SYSTEM)).get("or");
   expect(created.reportsTo).toEqual({ kind: "human", ref: or?.ref, handle: "or" });
-  expect((await h.svc.summary(await refFor("human-led"))).reportsTo).toEqual({
+  expect((await h.svc.summary(await refFor("human-led"), SYSTEM)).reportsTo).toEqual({
     kind: "human",
     ref: or?.ref,
     handle: "or",
@@ -672,12 +673,12 @@ test.each([
     const make = c.svc.create({ profile: "lead", handle: "newbie", reportsTo: "or" }, human);
     if ("error" in want) {
       await expect(make).rejects.toMatchObject(want.error);
-      expect(await principalsByHandles(c.db, ["newbie"])).toEqual(new Map());
+      expect(await principalsByHandles(c.db, ["newbie"], SYSTEM)).toEqual(new Map());
       expect(existsSync(path.join(c.home, "agents"))).toBe(false);
       return;
     }
     await make;
-    const [row] = await agentRecords(c.db).where(eq(schema.principals.handle, "newbie"));
+    const [row] = await agentRecords(c.db, SYSTEM, eq(schema.principals.handle, "newbie"));
     if (!row) throw new Error("no agent newbie");
     expect(parse(readFileSync(path.join(c.configDir(row.ref), "agent.yaml"), "utf8"))).toEqual(
       want.yaml,
@@ -811,12 +812,12 @@ test("a live agent's summary is its entry in the live list, depth included", asy
   await h.svc.create(body("chain-a"), human);
   await h.svc.create(body("chain-b", { reportsTo: "chain-a" }), human);
   await h.svc.create(body("chain-c", { reportsTo: "chain-b" }), human);
-  const live = (await h.svc.list("exclude")).agents;
+  const live = (await h.svc.list("exclude", SYSTEM)).agents;
   expect(live.find((a) => a.handle === "chain-c")?.depth).toBe(2);
-  for (const a of live) expect(await h.svc.summary(a.ref)).toEqual(a);
+  for (const a of live) expect(await h.svc.summary(a.ref, SYSTEM)).toEqual(a);
   const c = live.find((a) => a.handle === "chain-c");
   const lead = live.find((a) => a.handle === "chain-a");
   if (!c || !lead) throw new Error("chain not listed");
   // A batch keeps the order asked for, a repeated ref included.
-  expect(await h.svc.summaries([c.ref, lead.ref, c.ref])).toEqual([c, lead, c]);
+  expect(await h.svc.summaries([c.ref, lead.ref, c.ref], SYSTEM)).toEqual([c, lead, c]);
 });

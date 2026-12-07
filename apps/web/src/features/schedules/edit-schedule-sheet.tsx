@@ -32,7 +32,8 @@ import { ScheduleTime } from "./schedule-time";
 
 type Spec = { kind: "edit-schedule"; key: string; at?: string };
 
-const who = (a: ScheduleItem["createdBy"]) => `@${a.handle}`;
+const who = (a: ScheduleItem["createdBy"]) =>
+  "private" in a ? a.private.ownerLabel : `@${a.handle}`;
 
 function Description({ s }: { s: ScheduleItem }) {
   return (

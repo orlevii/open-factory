@@ -48,6 +48,8 @@ export interface SupervisorDeps {
  */
 export class Supervisor implements SlotPort {
   private readonly holders = new Set<string>();
+  /** The holders that are a Chief of Staff: a private agent, so never part of the running count (vis row 21). */
+  private readonly chiefHolders = new Set<string>();
   /** Slots handed over whose grant job hasn't run yet; the entry is kept to restore its place on a pause. */
   private readonly granted = new Map<string, Entry>();
   private queue: Entry[] = [];
@@ -109,11 +111,12 @@ export class Supervisor implements SlotPort {
   release(agentId: string): void {
     if (!this.holders.has(agentId)) return;
     this.holders.delete(agentId);
+    const wasChief = this.chiefHolders.delete(agentId);
     const granted = this.granted.get(agentId);
     this.granted.delete(agentId);
     // A grant refused for a credential paused since it was granted goes back to its place (spec §5.2).
     if (granted && !this.closed && this.pausedFor(agentId)) this.requeue(granted);
-    this.publish();
+    if (!wasChief) this.publish();
   }
 
   closing(): boolean {
@@ -143,7 +146,7 @@ export class Supervisor implements SlotPort {
   }
 
   running(): { count: number } {
-    return { count: this.holders.size };
+    return { count: this.holders.size - this.chiefHolders.size };
   }
 
   /**
@@ -351,7 +354,9 @@ export class Supervisor implements SlotPort {
 
   private hold(agentId: string) {
     this.holders.add(agentId);
-    this.publish();
+    // No frame either: a frame at a Chief of Staff's start would tell everyone it woke.
+    if (this.d.runtimes.get(agentId)?.agent.chiefOfStaff) this.chiefHolders.add(agentId);
+    else this.publish();
   }
 
   /** Marks the agent granted (synchronously, closing the double-start window) and enqueues its grant job. */
@@ -411,6 +416,9 @@ export class Supervisor implements SlotPort {
   }
 
   private publish() {
-    this.d.bus.publishAll({ type: "supervisor", running: this.holders.size });
+    this.d.bus.publishAll({
+      type: "supervisor",
+      running: this.holders.size - this.chiefHolders.size,
+    });
   }
 }

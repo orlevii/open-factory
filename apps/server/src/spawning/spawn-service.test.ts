@@ -11,6 +11,7 @@ import { parse } from "yaml";
 import { AgentConfigStore } from "../agents/config-store.ts";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { type AgentRecord, principalsByHandles } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { agentRowOf, makeTestApp } from "../test/helpers.ts";
 import { seedTestPrincipal, testRef } from "../test/principals.ts";
 import { asRunning } from "../test/running.ts";
@@ -516,7 +517,7 @@ test("an ephemeral caller can't spawn, whatever its agent.yaml says", async () =
   const { t, lead } = await setup();
   const r = await fixed(t).spawn(lead.id, args({ profile: "dev", suffix: "s" }), null);
   if (!r.ok) throw new Error(r.message);
-  const child = await t.app.store.agentById(r.agentId);
+  const child = await t.app.store.agentByIdSystem(r.agentId);
   if (!child) throw new Error("no child");
   // Even running, with may_spawn hand-written into its copy.
   writeYaml(t, child, "harness: claude\nruntime: local\nmay_spawn: [dev]\n");
@@ -647,7 +648,9 @@ test("a taken handle retries a new random ending: a human holds one at the pre-r
   });
   // Only the winner's folder was added: the one made for the refused name was removed.
   expect(folders(t)).toHaveLength(before.length + 1);
-  const holder = (await principalsByHandles(t.db, ["tech-lead-ddddd"])).get("tech-lead-ddddd");
+  const holder = (await principalsByHandles(t.db, ["tech-lead-ddddd"], SYSTEM)).get(
+    "tech-lead-ddddd",
+  );
   expect(holder?.kind).toBe("agent");
 });
 
@@ -688,7 +691,7 @@ test("a refusal under the lock leaves no principal behind", async () => {
     message: "refused under the lock",
   });
   expect(calls).toBe(2);
-  expect((await principalsByHandles(t.db, ["tech-lead-orph-abcde"])).size).toBe(0);
+  expect((await principalsByHandles(t.db, ["tech-lead-orph-abcde"], SYSTEM)).size).toBe(0);
 });
 
 test("Review Focus 4: a profile that turned invalid or went missing after the spawner started is refused before anything is made", async () => {
@@ -806,7 +809,7 @@ test("a profile's kit lists projects the spawner doesn't hold: the note names th
   // The copy keeps the profile's kits, and none of the kit's projects.
   expect(childYaml(t, child.ref).kits).toEqual(["design"]);
   const effective = await t.app.resolver.effective(
-    (await t.app.store.agentById(child.id)) as AgentRecord,
+    (await t.app.store.agentByIdSystem(child.id)) as AgentRecord,
     lead,
   );
   expect(effective.config.projects).toEqual(["app", "web"]);

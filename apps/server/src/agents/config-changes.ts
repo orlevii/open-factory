@@ -15,6 +15,7 @@ import {
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { DEFAULT_KIT, type KitIndex } from "../kits/kit-index.ts";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
 import { type ConfigResolver, type Effective, effectiveProjects } from "./config-resolver.ts";
 import type { AgentConfigStore } from "./config-store.ts";
@@ -68,6 +69,7 @@ export interface ConfigChangeAgents {
   kitsOf(agent: AgentRecord): Promise<string[] | undefined>;
 }
 
+/** The factory's own fan-out of a config change (which agents restart): it reads every agent, as the system. */
 export function dbConfigChangeAgents(
   db: Db,
   resolver: Pick<ConfigResolver, "effective">,
@@ -75,15 +77,15 @@ export function dbConfigChangeAgents(
 ): ConfigChangeAgents {
   return {
     liveChildren: async (spawnerId, only) => {
-      const kids = await agentRecords(db)
-        .where(
-          and(
-            eq(schema.agents.reportsTo, spawnerId),
-            eq(schema.agents.kind, "ephemeral"),
-            isNull(schema.agents.terminatedAt),
-          ),
-        )
-        .orderBy(asc(schema.agents.id));
+      const kids = await agentRecords(
+        db,
+        SYSTEM,
+        and(
+          eq(schema.agents.reportsTo, spawnerId),
+          eq(schema.agents.kind, "ephemeral"),
+          isNull(schema.agents.terminatedAt),
+        ),
+      ).orderBy(asc(schema.agents.id));
       if (!only?.followingCredential) return kids.map((k) => k.id);
       // A config that can't be read counts as following: a restart of a child that can't start anyway is harmless.
       const follows = await Promise.all(
@@ -95,19 +97,21 @@ export function dbConfigChangeAgents(
       return kids.filter((_, i) => follows[i]).map((k) => k.id);
     },
     allLive: () =>
-      agentRecords(db)
-        .where(and(isNull(schema.agents.archivedAt), isNull(schema.agents.terminatedAt)))
-        .orderBy(asc(schema.principals.handle)),
+      agentRecords(
+        db,
+        SYSTEM,
+        and(isNull(schema.agents.archivedAt), isNull(schema.agents.terminatedAt)),
+      ).orderBy(asc(schema.principals.handle)),
     kitsOf: async (agent) => {
       const parsed = await configs.parsed(agent.ref);
       return "issues" in parsed ? undefined : parsed.yaml.kits;
     },
     currentEffective: async (agentId, kits) => {
-      const [row] = await agentRecords(db).where(eq(schema.agents.id, agentId));
+      const [row] = await agentRecords(db, SYSTEM, eq(schema.agents.id, agentId));
       if (!row) return undefined;
       const [spawner] =
         row.kind === "ephemeral"
-          ? await agentRecords(db).where(eq(schema.agents.id, row.reportsTo))
+          ? await agentRecords(db, SYSTEM, eq(schema.agents.id, row.reportsTo))
           : [];
       try {
         return await resolver.effective(row, spawner, kits ? { kits } : {});
@@ -141,7 +145,7 @@ export class ConfigChanges {
         | "startedOf"
         | "browserChanged"
       >;
-      bus: Pick<EventBus, "publishAll">;
+      bus: Pick<EventBus, "publishAll" | "publishToUser">;
       log: Pick<RuntimeLog, "error">;
       /** A kit's lock and its lock-free layer read, for `kitSaved`. */
       kits: Pick<KitIndex, "withLock" | "peekLayer">;
@@ -356,10 +360,13 @@ export class ConfigChanges {
       else await this.d.store.append(agent.id, null, { type: "config_changed", by, changes });
       // The agent frame goes with an event only. A restart-check-only change (`before: null`) shows up through the
       // agent's own status frame (`restartPending`, `restartChanges`), which the runtime publishes.
-      this.d.bus.publishAll({
+      const frame = {
         type: "config_changed",
         agent: await this.d.store.refOfAgent(agent.id),
-      });
+      } as const;
+      // A Chief of Staff's frames go to its owner only (vis §7).
+      if (agent.chiefOfStaff) this.d.bus.publishToUser(agent.reportsTo, frame);
+      else this.d.bus.publishAll(frame);
     }
     if (agent.archivedAt || agent.terminatedAt)
       return { changes, restartChecked: false, done: this.settle(agent, work) };

@@ -68,6 +68,8 @@ import type { HarnessRegistry } from "../harnesses/types.ts";
 import { carriesAny } from "../kits/carries.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
+import { hiddenOwnerLabels, labelsOf } from "../principals/hidden-agents.ts";
+import { SYSTEM, type Viewer, viewerOfActor, visibleAgents } from "../principals/viewer.ts";
 import { NO_AGENT_AT_REF } from "../routes/ref-params.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
 import { avatarStat } from "./avatar.ts";
@@ -473,23 +475,25 @@ export class ProfileIndex {
   /**
    * Every non-terminated agent (archived included and marked) with the profiles its agent.yaml's `may_spawn` names,
    * sorted by handle. Read from agent.yaml alone and leniently (spec §14, `maySpawns`): an agent whose agent.yaml isn't
-   * YAML names none.
+   * YAML names none. Those `viewer` may see (vis §4.4); the delete refusal reads every agent.
    */
-  private async spawners(): Promise<
-    { ref: string; handle: string; archived: boolean; maySpawn: string[] }[]
-  > {
+  private async spawners(
+    viewer: Viewer,
+  ): Promise<{ id: string; ref: string; handle: string; archived: boolean; maySpawn: string[] }[]> {
     const rows = await this.db
       .select({
+        id: schema.agents.id,
         ref: schema.principals.ref,
         handle: schema.principals.handle,
         archivedAt: schema.agents.archivedAt,
       })
       .from(schema.agents)
       .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-      .where(isNull(schema.agents.terminatedAt));
+      .where(and(visibleAgents(viewer), isNull(schema.agents.terminatedAt)));
     const lists = new Map((await this.configs.maySpawns()).map((c) => [c.ref, c.maySpawn]));
     return rows
       .map((r) => ({
+        id: r.id,
         ref: r.ref,
         handle: r.handle,
         archived: r.archivedAt !== null,
@@ -499,22 +503,31 @@ export class ProfileIndex {
   }
 
   /** The agents whose `may_spawn` names `name` (archived ones too), sorted by handle. */
-  async spawnableBy(name: string): Promise<{ ref: string; handle: string; archived: boolean }[]> {
-    return (await this.spawners())
-      .filter((a) => a.maySpawn.includes(name))
-      .map(({ ref, handle, archived }) => ({ ref, handle, archived }));
+  async spawnableBy(
+    name: string,
+    viewer: Viewer,
+  ): Promise<{ ref: string; handle: string; archived: boolean }[]> {
+    return (await this.spawnersOf(name, viewer)).map(({ ref, handle, archived }) => ({
+      ref,
+      handle,
+      archived,
+    }));
+  }
+
+  private async spawnersOf(name: string, viewer: Viewer) {
+    return (await this.spawners(viewer)).filter((a) => a.maySpawn.includes(name));
   }
 
   /** For the list: how many agents (archived included) name each profile in `may_spawn`; one none name is absent. */
-  async spawnableByCounts(): Promise<Map<string, number>> {
+  async spawnableByCounts(viewer: Viewer): Promise<Map<string, number>> {
     const counts = new Map<string, number>();
-    for (const a of await this.spawners())
+    for (const a of await this.spawners(viewer))
       for (const n of new Set(a.maySpawn)) counts.set(n, (counts.get(n) ?? 0) + 1);
     return counts;
   }
 
   /** The editor's view, with the agents whose `may_spawn` names it. */
-  async detail(name: string): Promise<ProfileDetail> {
+  async detail(name: string, viewer: Viewer): Promise<ProfileDetail> {
     const row = await this.scanOne(name);
     if (!row) throw notFound(name);
     const files = await Promise.all(
@@ -533,7 +546,7 @@ export class ProfileIndex {
       ...(row.config ? { config: configOnly(row.config) } : {}),
       files,
       issues: row.issues,
-      spawnableBy: await this.spawnableBy(name),
+      spawnableBy: await this.spawnableBy(name, viewer),
       avatar: await avatarStat(row.path, this.dir),
     };
   }
@@ -1146,19 +1159,31 @@ export class ProfileIndex {
   /**
    * Under the profile's lock: a profile that any non-terminated agent (archived included) names in `may_spawn` is a 409
    * `profile_in_use` listing them, and nothing is deleted (spec §14). Otherwise the folder (a link is unlinked, never
-   * followed) and the row go. The same for humans and agents.
+   * followed) and the row go. The same for humans and agents. Every agent refuses; one the actor can't see is named by
+   * its owner's label, never its handle or ref (vis §8).
    */
-  async remove(name: string, _actor: Actor): Promise<void> {
+  async remove(name: string, actor: Actor): Promise<void> {
     const dir = this.folder(name);
     return this.locks.run(name, async () => {
-      const agents = await this.spawnableBy(name);
-      if (agents.length)
+      const all = await this.spawnersOf(name, SYSTEM);
+      if (all.length) {
+        const hidden = await hiddenOwnerLabels(
+          this.db,
+          await viewerOfActor(this.db, actor),
+          all.map((a) => a.id),
+        );
+        const agents = all
+          .filter((a) => !hidden.has(a.id))
+          .map(({ ref, handle, archived }) => ({ ref, handle, archived }));
+        const chiefsOfStaff = labelsOf(hidden);
+        const who = [...agents.map((a) => `<@${a.ref}|${a.handle}>`), ...chiefsOfStaff];
         throw new ApiError(
           409,
           "profile_in_use",
-          `Can't delete ${name}: ${agents.map((a) => `<@${a.ref}|${a.handle}>`).join(", ")} may spawn it. Remove it from their Spawning first.`,
-          { agents },
+          `Can't delete ${name}: ${who.join(", ")} may spawn it. Remove it from their Spawning first.`,
+          { agents, ...(chiefsOfStaff.length ? { chiefsOfStaff } : {}) },
         );
+      }
       let st: Awaited<ReturnType<typeof lstat>>;
       try {
         st = await lstat(dir);

@@ -90,13 +90,19 @@ export function mentionRefs(texts: readonly string[]): string[] {
 /**
  * Someone's words (markdown, maybe a cut prefix) as one short line for a notification body: plain text, a code block
  * as "[code]" (several in a row as one), headings and lists as a sentence, each mention as `@handle` (from `handles` by
- * ref, else the token's label, else `@unknown`), a leading mention of `drop` (the person notified) left out, whitespace
+ * ref, else the token's label, else `@unknown`) or, for a ref in `labels` (a Chief of Staff the reader can't see), that
+ * bare label, a leading mention of `drop` (the person notified) left out, whitespace
  * collapsed, at most `max` graphemes ending in "…" when cut (at a word's end when one is near). Empty when nothing but
  * code (or nothing) is left.
  */
 export function notificationText(
   markdown: string,
-  o: { max?: number; handles?: ReadonlyMap<string, string>; drop?: string } = {},
+  o: {
+    max?: number;
+    handles?: ReadonlyMap<string, string>;
+    labels?: ReadonlyMap<string, string>;
+    drop?: string;
+  } = {},
 ): string {
   const max = o.max ?? NOTIFICATION_TEXT_MAX;
   let md = markdown.replace(CUT_MENTION, "");
@@ -108,6 +114,7 @@ export function notificationText(
       .replace(
         MENTION,
         (_, ref: string, label?: string) =>
+          o.labels?.get(ref.toLowerCase()) ??
           `@${o.handles?.get(ref.toLowerCase()) ?? (label || "unknown")}`,
       )
       .replace(AUTOLINK, "$1")

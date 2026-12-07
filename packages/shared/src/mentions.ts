@@ -16,10 +16,18 @@ const TRAILING_HYPHENS = /-+$/;
 export type MentionToken = { ref: string; start: number; end: number; name: string };
 export type PlainCandidate = { name: string; start: number; end: number };
 export type MentionScan = { tokens: MentionToken[]; plain: PlainCandidate[] };
-export type MentionPrincipal = { ref: string; handle: string };
+/** A principal a mention can name: its ref and current handle. */
+export type HandlePrincipal = { ref: string; handle: string };
+/**
+ * What rendering finds for a ref: a principal by its handle, or (vis §5.1) a Chief of Staff the reader can't see, by
+ * its plain label alone ("Or's Chief of Staff"), never its handle.
+ */
+export type MentionPrincipal =
+  | (HandlePrincipal & { label?: undefined })
+  | { ref: string; label: string; handle?: undefined };
 export type MentionLookup = {
-  byRef: ReadonlyMap<string, MentionPrincipal>;
-  byHandle: ReadonlyMap<string, MentionPrincipal>;
+  byRef: ReadonlyMap<string, HandlePrincipal>;
+  byHandle: ReadonlyMap<string, HandlePrincipal>;
 };
 export type MentionWarning = { written: string; ref: string; handle: string };
 export type AppliedMentions = {
@@ -136,12 +144,12 @@ export function scanMentions(text: string): MentionScan {
 }
 
 export const mentionOf = (ref: string): string => `<@${ref}>`;
-export const agentMentionOf = (p: MentionPrincipal): string => `<@${p.ref}|${p.handle}>`;
+export const agentMentionOf = (p: HandlePrincipal): string => `<@${p.ref}|${p.handle}>`;
 
 type Edit = {
   start: number;
   end: number;
-  hit?: MentionPrincipal;
+  hit?: HandlePrincipal;
   unknown?: string;
   written?: string;
 };
@@ -197,7 +205,10 @@ export function applyMentions(
   return { text: out + text.slice(at), refs, warnings, unknownRefs };
 }
 
-/** Replaces tokens only: `"agent"` → `<@ref|handle>`, `"plain"` → `@handle`; an unknown ref → `unknown`. */
+/**
+ * Replaces tokens only: `"agent"` → `<@ref|handle>`, `"plain"` → `@handle`; an unknown ref → `unknown`. A principal
+ * with a label (a Chief of Staff the reader can't see) is its bare label in either style, with no mention syntax.
+ */
 export function renderMentions(
   text: string,
   lookup: (ref: string) => MentionPrincipal | undefined,
@@ -207,7 +218,9 @@ export function renderMentions(
   let at = 0;
   for (const t of scanMentions(text).tokens) {
     const p = lookup(t.ref) ?? { ref: t.ref, handle: "unknown" };
-    out += text.slice(at, t.start) + (style === "agent" ? agentMentionOf(p) : `@${p.handle}`);
+    const shown =
+      p.label !== undefined ? p.label : style === "agent" ? agentMentionOf(p) : `@${p.handle}`;
+    out += text.slice(at, t.start) + shown;
     at = t.end;
   }
   return out + text.slice(at);

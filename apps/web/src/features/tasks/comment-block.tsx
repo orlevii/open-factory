@@ -8,8 +8,11 @@ import { RowMenu, type RowMenuItem } from "@/features/session/row-menu";
 
 type Comment = Extract<TaskActivity, { type: "comment" }>;
 
-export const authorName = (c: Comment["author"]) => c.handle;
-export const authorMention = (c: Comment["author"]) => `@${authorName(c)}`;
+/** A Chief of Staff the viewer can't see is its owner label, which is never a mention (vis §5.1). */
+export const authorName = (c: Comment["author"]) =>
+  "private" in c ? c.private.ownerLabel : c.handle;
+export const authorMention = (c: Comment["author"]) =>
+  "private" in c ? c.private.ownerLabel : `@${c.handle}`;
 
 /** A comment's menu: its deep link and its markdown source (U3 §7.5's row menu). */
 function commentMenu(taskKey: string, comment: Comment): RowMenuItem[] {

@@ -367,6 +367,29 @@ describe("notices on open", () => {
     );
   });
 
+  test("vis row 20: a hold with a Chief of Staff is one notice for its owner, and the other member's manager is told nothing", async () => {
+    await t.sql.unsafe(principalSql("u3", "human", "bea"));
+    await t.sql`insert into users (id, name, email) values ('u3', 'Bea', 'bea@x.io')`;
+    try {
+      const m = await nextAgent();
+      const x = await nextAgent({ reportsTo: m });
+      const c = await nextAgent({ reportsTo: "u1" });
+      await t.sql`update agents set chief_of_staff = true where id = ${c}`;
+      const r = await trip(c, x);
+      const msgs =
+        await t.sql`select id, to_all_humans, to_id from messages where notice = 'loop_held'`;
+      expect(msgs).toEqual([expect.objectContaining({ to_all_humans: false, to_id: "u1" })]);
+      const items = await t.sql`select user_id from inbox_items where message_id = ${msgs[0]?.id}`;
+      expect(items.map((i) => i.user_id)).toEqual(["u1"]);
+      expect(r.managerRows).toEqual([]);
+      expect(await notices(m)).toEqual([]);
+    } finally {
+      await t.sql`delete from inbox_items`;
+      await t.sql`delete from messages`;
+      await t.sql`delete from users where id = 'u3'`;
+    }
+  });
+
   test("a manager gets a notice for the pair, with no hold link; a shared manager gets one", async () => {
     const m = await nextAgent();
     const x = await nextAgent({ reportsTo: m });

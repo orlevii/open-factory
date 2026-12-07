@@ -11,6 +11,7 @@ import { parse, stringify } from "yaml";
 import { CONFIG_STALE } from "../../agents/config-store.ts";
 import { insertAgent } from "../../agents/testing/rows.ts";
 import { agentRecords } from "../../principals/principal-store.ts";
+import { SYSTEM, viewerOfAgent } from "../../principals/viewer.ts";
 import { makeTestApp } from "../../test/helpers.ts";
 import { seedTestUser } from "../../test/principals.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
@@ -45,7 +46,7 @@ let url: string;
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 const tok: Record<string, string> = {};
 const row = async (handle: string) => {
-  const [r] = await agentRecords(t.db).where(eq(schema.principals.handle, handle));
+  const [r] = await agentRecords(t.db, SYSTEM, eq(schema.principals.handle, handle));
   if (!r) throw new Error(`no agent ${handle}`);
   return r;
 };
@@ -99,9 +100,9 @@ beforeAll(async () => {
     kind: "api_key",
     valueEnc: Buffer.from("x"),
   });
-  await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET });
+  await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET }, SYSTEM);
   const repo = mkdtempSync(path.join(tmpdir(), "repo-"));
-  await t.app.projects.create({ name: "site", hostPath: repo });
+  await t.app.projects.create({ name: "site", hostPath: repo }, SYSTEM);
   writeProfile("dev", `secrets:\n  GH_TOKEN: gh-key\n`);
   writeProfile("lead");
   await t.app.profiles.scan();
@@ -160,6 +161,7 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
   const { orgTools } = await import("./org-tools.ts");
   const revoked = { ...(await row("hr-bot")), chiefOfStaff: false };
   const regs = orgTools({
+    viewer: SYSTEM,
     loadAgent: async () => revoked,
     agentActor: async () => {
       throw new Error("not reached");
@@ -371,7 +373,7 @@ test("write_agent_file refuses a credential for another harness, and create_agen
   expect(c.text).toContain("openai is a Codex credential; @wrong-cred runs on Claude Code.");
 });
 
-const filesOf = async (handle: string) => t.app.configs.getConfig(await t.refOf(handle));
+const filesOf = async (handle: string) => t.app.configs.getConfig(await t.refOf(handle), SYSTEM);
 const DENY = JSON.stringify({ permissions: { deny: ["Bash(rm:*)"] } });
 
 test("write_agent_file writes one file through the config save and returns its hash, changes and restart", async () => {
@@ -434,7 +436,7 @@ test("write_agent_file with a stale base_hash returns the stale sentence and wri
 
 test("a Chief of Staff's write_agent_file can't remove a deny rule, and nothing is written (done-when 5)", async () => {
   const ref = await t.refOf("dev-1");
-  const cur = await t.app.configs.getConfig(ref);
+  const cur = await t.app.configs.getConfig(ref, SYSTEM);
   await t.app.configs.save(
     ref,
     { "settings.json": { content: DENY, baseHash: cur.files["settings.json"].hash } },
@@ -657,7 +659,6 @@ test("list_profiles lists name, display name, description and validity", async (
 test("archive_agent and unarchive_agent follow the human rules; a Chief of Staff can't be archived, not even by itself", async () => {
   for (const [who, target] of [
     ["hr-bot", "hr-bot"],
-    ["hr-bot", "chief-ok"],
     ["chief-ok", "chief-ok"],
   ] as const) {
     expect((await call(who, "archive_agent", { target })).text).toBe(
@@ -665,6 +666,11 @@ test("archive_agent and unarchive_agent follow the human rules; a Chief of Staff
     );
     expect((await row(target)).archivedAt).toBeNull();
   }
+  // Another owner's Chief of Staff is not found (vis §1), so the archive never reaches it.
+  expect((await call("hr-bot", "archive_agent", { target: "chief-ok" })).text).toBe(
+    "No agent named chief-ok",
+  );
+  expect((await row("chief-ok")).archivedAt).toBeNull();
   expect((await call("hr-bot", "archive_agent", { target: "plain" })).json).toMatchObject({
     handle: "plain",
     archived: true,
@@ -695,13 +701,19 @@ test("list_library: sources are kinds, host paths are not, 201 skills set more",
 
 test("list_org_resources lists credentials by name and kind only, with secrets, projects and no host paths", async () => {
   const r = await call("hr-bot", "list_org_resources", {});
-  // Expected from the fixture: the profiles naming the key plus every agent whose effective config uses it.
+  // Expected from the fixture: the profiles naming the key plus every agent whose effective config uses it, of those
+  // the caller may see (vis row 17: hr-bot, a Chief of Staff, doesn't see chief-ok).
+  const caller = await viewerOfAgent(t.db, (await row("hr-bot")).id);
   let agentUsers = 0;
-  for (const a of await agentRecords(t.db))
-    if (Object.values((await t.app.configs.getConfigAndSecrets(a.ref)).secrets).includes("gh-key"))
+  for (const a of await agentRecords(t.db, caller))
+    if (
+      Object.values((await t.app.configs.getConfigAndSecrets(a.ref, caller)).secrets).includes(
+        "gh-key",
+      )
+    )
       agentUsers++;
   const usedBy =
-    (await t.app.secrets.usedBy("gh-key")).kits.length +
+    (await t.app.secrets.usedBy("gh-key", caller)).kits.length +
     (await t.app.profiles.usingSecret("gh-key")).length +
     agentUsers;
   expect(usedBy).toBeGreaterThan(1);

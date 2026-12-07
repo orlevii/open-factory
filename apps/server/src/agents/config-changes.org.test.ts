@@ -89,7 +89,7 @@ function world() {
       imageRef: () => undefined,
       startedOf: () => undefined,
     },
-    bus: { publishAll: () => {} },
+    bus: { publishAll: () => {}, publishToUser: () => {} },
     log: { error: () => {} },
   });
   return { changes, reportNotices, own, events, restarts };

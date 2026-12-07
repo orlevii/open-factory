@@ -216,7 +216,7 @@ export class RuntimeHarness {
     const frames: ServerMessage[] = [];
     this.frames = frames;
     this.bus.subscribeAll((m) => frames.push(m));
-    const agent = await this.store.agentById(this.agentId);
+    const agent = await this.store.agentByIdSystem(this.agentId);
     if (!agent) throw new Error("no agent");
     this.bus.subscribe(agent.id, (m) => frames.push(m));
     this.rt = new AgentRuntime({

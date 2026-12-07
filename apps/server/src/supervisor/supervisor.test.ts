@@ -67,7 +67,7 @@ class World {
         body,
         urgent: false,
       });
-    const agent = await store.agentById(id);
+    const agent = await store.agentByIdSystem(id);
     if (!agent) throw new Error("no agent");
     const rt = new AgentRuntime({
       tokens: noopTokens,
@@ -339,6 +339,28 @@ test("running counts are published as supervisor frames", async () => {
   await w.settleAll();
   const frames = w.frames.filter((f) => f.type === "supervisor");
   expect(frames).toEqual([
+    { type: "supervisor", running: 1 },
+    { type: "supervisor", running: 0 },
+  ]);
+});
+
+test("vis row 21: a running Chief of Staff raises neither the count nor a frame", async () => {
+  w = new World();
+  const a = await w.agent();
+  const c = await w.agent();
+  await t.sql`update agents set chief_of_staff = true where id = ${c.agent.id}`;
+  c.agent.chiefOfStaff = true;
+  await busy(c);
+  expect(started(c)).toBe(true);
+  expect(w.sup.running()).toEqual({ count: 0 });
+  expect(w.frames.filter((f) => f.type === "supervisor")).toEqual([]);
+  await busy(a);
+  expect(w.sup.running()).toEqual({ count: 1 });
+  endTurnAndExit(c);
+  endTurnAndExit(a);
+  await w.settleAll();
+  expect(w.sup.running()).toEqual({ count: 0 });
+  expect(w.frames.filter((f) => f.type === "supervisor")).toEqual([
     { type: "supervisor", running: 1 },
     { type: "supervisor", running: 0 },
   ]);

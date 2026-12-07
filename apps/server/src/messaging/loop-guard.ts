@@ -142,8 +142,13 @@ export class LoopGuard {
     to: string,
     counts: { ab: number; ba: number; minutes: number },
   ): Promise<PendingRow[]> {
-    const pair = await tx.execute<{ id: string; ref: string; reports_to: string | null }>(
-      sql`select a.id, p.ref, a.reports_to from agents a join principals p on p.id = a.id where a.id in (${from}, ${to})`,
+    const pair = await tx.execute<{
+      id: string;
+      ref: string;
+      reports_to: string | null;
+      chief_of_staff: boolean;
+    }>(
+      sql`select a.id, p.ref, a.reports_to, a.chief_of_staff from agents a join principals p on p.id = a.id where a.id in (${from}, ${to})`,
     );
     const a = pair.find((r) => r.id === from);
     const b = pair.find((r) => r.id === to);
@@ -151,19 +156,29 @@ export class LoopGuard {
     const total = counts.ab + counts.ba;
     const exchanged = `${mentionOf(a.ref)} and ${mentionOf(b.ref)} exchanged ${plural(total, "message", "messages")} in ${plural(counts.minutes, "minute", "minutes")}`;
 
-    await this.d.inbox.createHumanMessage(
-      {
-        kind: "system",
-        fromAgentId: null,
-        notice: "loop_held",
-        subjectAgentId: from,
-        loopHoldId: holdId,
-        to: "all",
-        body: `${exchanged}; further messages between them are held.`,
-        urgent: false,
-      },
-      tx,
-    );
+    // Vis row 20: a hold with a Chief of Staff is its owner's alone: one notice per owner, never every human.
+    const chiefOwners = [
+      ...new Set([a, b].filter((x) => x.chief_of_staff && x.reports_to).map((x) => x.reports_to)),
+    ].filter((o): o is string => !!o);
+    for (const to of chiefOwners.length
+      ? chiefOwners.map((userId) => ({ userId }))
+      : (["all"] as const))
+      await this.d.inbox.createHumanMessage(
+        {
+          kind: "system",
+          fromAgentId: null,
+          notice: "loop_held",
+          subjectAgentId: from,
+          loopHoldId: holdId,
+          to,
+          body: `${exchanged}; further messages between them are held.`,
+          urgent: false,
+        },
+        tx,
+      );
+
+    // A manager of the other member can't see the Chief of Staff, and the notice names both: it gets none.
+    if (chiefOwners.length) return [];
 
     const managerIds = [
       ...new Set(

@@ -239,9 +239,12 @@ function TaskHeader({ task }: { task: TaskDetail }) {
       </h2>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] leading-[1.125rem]">
         <StatusLabel status={task.status} />
-        {task.assignee && (
-          <AgentChip agentRef={task.assignee.ref} name={task.assignee.displayName} size={16} />
-        )}
+        {task.assignee &&
+          ("private" in task.assignee ? (
+            <span className="min-w-0 truncate">{task.assignee.private.ownerLabel}</span>
+          ) : (
+            <AgentChip agentRef={task.assignee.ref} name={task.assignee.displayName} size={16} />
+          ))}
       </div>
     </div>
   );
@@ -310,7 +313,7 @@ function MentionReply({
   useEffect(() => {
     if (mention) replyRef.current?.prefill(mention);
   }, [mention, replyRef]);
-  const assignee = task.assignee && !task.assignee.ended ? task.assignee.handle : undefined;
+  const assignee = task.assignee?.handle && !task.assignee.ended ? task.assignee.handle : undefined;
   return (
     // Capped, scrolling within itself (the editor resizes): the body keeps most of the pane.
     <div
@@ -338,7 +341,11 @@ function TaskFact({ item, task }: { item: InboxItem; task: TaskDetail }) {
     (a) => a.type === "event" && a.event === "status" && a.to === fact,
   );
   const by =
-    change?.type === "event" ? change.actor : item.from.kind === "factory" ? undefined : item.from;
+    change?.type === "event"
+      ? change.actor
+      : item.from.kind === "factory" || "private" in item.from
+        ? undefined
+        : item.from;
   const when = change?.at ?? item.createdAt;
   return (
     <p data-testid="task-fact" className="min-w-0 text-sm">

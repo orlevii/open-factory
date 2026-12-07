@@ -18,6 +18,7 @@ import type { EventStore, Exec } from "../agents/event-store.ts";
 import { withDeadlockRetry } from "../db-errors.ts";
 import { resolveArg } from "../principals/principal-args.ts";
 import { resolveField } from "../principals/principal-text.ts";
+import { type Viewer, viewerOfAgent } from "../principals/viewer.ts";
 import { ScheduleError } from "./errors.ts";
 import { AGENT_AT_HORIZON_MS, MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "./limits.ts";
 import {
@@ -56,11 +57,16 @@ export type AgentScheduleView = {
   yours: boolean;
   body: string;
   truncated?: true;
+  /** Which of `created_by` and `by` are a hidden Chief of Staff's owner label rather than a handle (vis §5.1). */
+  labelled?: ("created_by" | "by")[];
 };
 
-/** A principal as prose or the `by` attribute writes it: `@handle` for a human, the bare handle for an agent. */
+/**
+ * A principal as prose or the `by` attribute writes it: `@handle` for a human, the bare handle for an agent; a Chief of
+ * Staff the reader can't see, its owner label.
+ */
 const label = (a: ScheduleRecord["createdBy"], at = false) =>
-  a.kind === "human" || at ? `@${a.handle}` : a.handle;
+  "private" in a ? a.private.ownerLabel : a.kind === "human" || at ? `@${a.handle}` : a.handle;
 const isAgent = (a: Actor) => a.kind === "agent";
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 
@@ -107,14 +113,22 @@ export class ScheduleService {
     const when = this.checkTiming(actor, input, now);
     if (bytes(input.body) < 1)
       throw new ScheduleError("invalid_schedule", MSG.messageEmpty, 400, "body");
-    const target = await this.resolveTarget(actor, input.target);
+    const viewer = await this.viewerOf(actor);
+    const target = await this.resolveTarget(actor, viewer, input.target);
     const warnings: string[] = target.warning ? [target.warning] : [];
 
     const out = await withDeadlockRetry(
       () =>
         this.d.db.transaction(async (tx) => {
           // Spec §4.3: the body's mentions are stored as `<@ref>`; the limit counts the stored text.
-          const { text: body } = await resolveField(tx, input.body, actor.kind, "body", warnings);
+          const { text: body } = await resolveField(
+            tx,
+            input.body,
+            actor.kind,
+            "body",
+            viewer,
+            warnings,
+          );
           if (bytes(body) > SCHEDULE_BODY_MAX)
             throw new ScheduleError("invalid_schedule", MSG.bodyTooLong, 400, "body");
           const wants: LockWant[] = [{ id: target.id, mode: "share" }];
@@ -155,7 +169,7 @@ export class ScheduleService {
             nextRunAt: when.nextRunAt,
             now,
           });
-          const rec = await this.d.schedules.recordById(tx, row.id);
+          const rec = await this.d.schedules.recordById(tx, row.id, viewer);
           return { rec: rec as ScheduleRecord, target: t };
         }),
       scheduleConflict,
@@ -212,24 +226,32 @@ export class ScheduleService {
     return { cron: null, runAt: at, nextRunAt: at };
   }
 
+  /** The actor as the viewer its names resolve with (vis §4.2): the human, or the agent read fresh. */
+  private viewerOf(actor: Actor): Promise<Viewer> {
+    return actor.kind === "human"
+      ? Promise.resolve({ kind: "human", userId: actor.id })
+      : viewerOfAgent(this.d.db, actor.id);
+  }
+
   /** Resolves the target name without locks (§12.1 step 1). An agent's default is itself. */
   private async resolveTarget(
     actor: Actor,
+    viewer: Viewer,
     raw: string | undefined,
   ): Promise<{ id: string; handle: string; warning?: string }> {
     const name = raw?.trim() ?? "";
     if (isAgent(actor) && (name === "" || name === "me")) {
-      const me = await this.d.store.agentById(actor.id);
+      const me = await this.d.store.agentByIdSystem(actor.id);
       if (!me)
         throw new ScheduleError("ended", "You can't schedule messages: you were terminated.", 409);
       return { id: me.id, handle: me.handle };
     }
     if (name === "") throw new ScheduleError("invalid_schedule", "Choose an agent.", 400, "target");
-    const r = await resolveArg(this.d.db, name);
+    const r = await resolveArg(this.d.db, name, viewer);
     if (r.kind === "unknown_ref")
       throw new ScheduleError("target_not_found", unknownRefError(r.ref), 404, "target");
     if (r.kind === "principal") {
-      const agent = r.p.kind === "agent" ? await this.d.store.agentById(r.p.id) : undefined;
+      const agent = r.p.kind === "agent" ? await this.d.store.agentByIdSystem(r.p.id) : undefined;
       if (agent)
         return {
           id: agent.id,
@@ -276,20 +298,28 @@ export class ScheduleService {
 
   // ---------- reads ----------
 
-  /** One schedule by key; a deleted one only with `includeDeleted` (the edit page's badge link offers Restore). */
-  async get(key: string, o: { includeDeleted?: boolean } = {}): Promise<ScheduleItem | undefined> {
+  /**
+   * One schedule by key as `viewer` sees it (one targeting a Chief of Staff it can't see is not found); a deleted one
+   * only with `includeDeleted` (the edit page's badge link offers Restore).
+   */
+  async get(
+    viewer: Viewer,
+    key: string,
+    o: { includeDeleted?: boolean } = {},
+  ): Promise<ScheduleItem | undefined> {
     const n = parseKey("S", key);
     if (n === null) return undefined;
-    const r = await this.d.schedules.recordByNumber(this.d.db, n);
+    const r = await this.d.schedules.recordByNumber(this.d.db, n, viewer);
     if (!r || (r.deletedAt && !o.includeDeleted)) return undefined;
     return this.toItem(r);
   }
 
   /** Humans' list (spec §11; `target` is an agent's normalised ref): active by next run, then paused, then done newest first, then key; at most 500. */
   async list(
+    viewer: Viewer,
     f: { target?: string; done?: boolean } = {},
   ): Promise<{ items: ScheduleItem[]; more: boolean }> {
-    const rows = await this.d.schedules.records(this.d.db, this.d.schedules.live());
+    const rows = await this.d.schedules.records(this.d.db, viewer, this.d.schedules.live());
     const rank = (r: ScheduleRecord) => (isDone(r) ? 2 : r.pausedAt ? 1 : 0);
     const at = (r: ScheduleRecord) => r.nextRunAt?.getTime() ?? Number.POSITIVE_INFINITY;
     const doneAt = (r: ScheduleRecord) => (r.lastFiredAt ?? r.runAt)?.getTime() ?? 0;
@@ -309,6 +339,7 @@ export class ScheduleService {
   async listForAgent(agentId: string): Promise<AgentScheduleView[]> {
     const rows = await this.d.schedules.records(
       this.d.db,
+      await viewerOfAgent(this.d.db, agentId),
       and(
         this.d.schedules.live(),
         or(eq(schedules.createdById, agentId), eq(schedules.targetAgentId, agentId)),
@@ -321,6 +352,10 @@ export class ScheduleService {
       .map((r) => {
         const chars = Array.from(r.body);
         const long = chars.length > TOOL_BODY_CAP;
+        const labelled = [
+          ...("private" in r.createdBy ? (["created_by"] as const) : []),
+          ...("private" in r.bodyAuthor ? (["by"] as const) : []),
+        ];
         return {
           id: formatKey("S", r.number),
           to: r.target.handle,
@@ -334,6 +369,7 @@ export class ScheduleService {
           yours: r.createdById === agentId,
           body: long ? chars.slice(0, TOOL_BODY_CAP).join("") : r.body,
           ...(long ? { truncated: true as const } : {}),
+          ...(labelled.length ? { labelled } : {}),
         };
       });
   }
@@ -390,8 +426,12 @@ export class ScheduleService {
         400,
         "timezone",
       );
+    const viewer = await this.viewerOf(actor);
     const target =
-      patch.target !== undefined ? await this.resolveTarget(actor, patch.target) : undefined;
+      patch.target !== undefined
+        ? await this.resolveTarget(actor, viewer, patch.target)
+        : undefined;
+    // Vis §4.4: a schedule targeting a Chief of Staff the editor can't see reads as missing.
     const rec = await withDeadlockRetry(
       () =>
         this.d.db.transaction(async (tx) => {
@@ -405,10 +445,11 @@ export class ScheduleService {
           }
           const row = await this.d.schedules.lockByNumber(tx, n);
           if (!row || row.deletedAt) throw this.gone();
+          await this.visible(tx, row.id, viewer);
           const set: Partial<ScheduleRow> = { updatedAt: now };
           if (target) set.targetAgentId = target.id;
           if (patch.body !== undefined) {
-            const { text: body } = await resolveField(tx, patch.body, actor.kind, "body");
+            const { text: body } = await resolveField(tx, patch.body, actor.kind, "body", viewer);
             // Checked again as stored: a mention grows to its `<@ref>`, as create checks it.
             if (bytes(body) > SCHEDULE_BODY_MAX)
               throw new ScheduleError("invalid_schedule", MSG.bodyTooLong, 400, "body");
@@ -476,7 +517,7 @@ export class ScheduleService {
           set.failCount = 0;
           set.retryAt = null;
           await this.d.schedules.update(tx, row.id, set);
-          return (await this.d.schedules.recordById(tx, row.id)) as ScheduleRecord;
+          return this.visible(tx, row.id, viewer);
         }),
       scheduleConflict,
     );
@@ -484,8 +525,8 @@ export class ScheduleService {
     return this.toItem(rec);
   }
 
-  async pause(_actor: Actor, key: string): Promise<ScheduleItem> {
-    return this.mutate(key, (row, now) => {
+  async pause(actor: Actor, key: string): Promise<ScheduleItem> {
+    return this.mutate(actor, key, (row, now) => {
       if (isDone(row))
         throw new ScheduleError(
           "schedule_done",
@@ -502,8 +543,9 @@ export class ScheduleService {
     });
   }
 
-  async resume(_actor: Actor, key: string): Promise<ScheduleItem> {
+  async resume(actor: Actor, key: string): Promise<ScheduleItem> {
     return this.mutate(
+      actor,
       key,
       (row, now) => {
         if (isDone(row))
@@ -521,14 +563,19 @@ export class ScheduleService {
   }
 
   /** Soft delete (Q17): `deleted_at` set, `next_run_at` null. Agents reach it through `cancelForAgent`. */
-  async remove(_actor: Actor, key: string): Promise<ScheduleItem> {
-    return this.mutate(key, (_row, now) => ({ deletedAt: now, nextRunAt: null, updatedAt: now }));
+  async remove(actor: Actor, key: string): Promise<ScheduleItem> {
+    return this.mutate(actor, key, (_row, now) => ({
+      deletedAt: now,
+      nextRunAt: null,
+      updatedAt: now,
+    }));
   }
 
   /** Undo of a delete: humans only; refused when the target ended (R2); recomputes from now. */
-  async restore(_actor: Actor, key: string): Promise<ScheduleItem> {
+  async restore(actor: Actor, key: string): Promise<ScheduleItem> {
     const n = this.keyOrThrow(key);
-    const probe = await this.d.schedules.recordByNumber(this.d.db, n);
+    const viewer = await this.viewerOf(actor);
+    const probe = await this.d.schedules.recordByNumber(this.d.db, n, viewer);
     if (!probe) throw this.gone();
     const rec = await withDeadlockRetry(
       () =>
@@ -545,6 +592,7 @@ export class ScheduleService {
             throw new ScheduleError("target_ended", `@${t.handle} is archived.`, 409);
           const row = await this.d.schedules.lockByNumber(tx, n);
           if (!row) throw this.gone();
+          await this.visible(tx, row.id, viewer);
           if (row.deletedAt) {
             // A restore counts like a create toward an agent creator's 20 (delete + restore must not bypass it); a
             // one-shot that restores as done doesn't count.
@@ -557,13 +605,13 @@ export class ScheduleService {
             )
               throw new ScheduleError(
                 "schedule_limit",
-                `@${creator.handle} already has ${MAX_AGENT_SCHEDULES} schedules; delete one first.`,
+                `${label(probe.createdBy, true)} already has ${MAX_AGENT_SCHEDULES} schedules; delete one first.`,
                 409,
               );
             await this.d.schedules.update(tx, row.id, { deletedAt: null, updatedAt: this.d.now() });
             await this.recomputeFromNow(tx, row.id);
           }
-          return (await this.d.schedules.recordById(tx, row.id)) as ScheduleRecord;
+          return this.visible(tx, row.id, viewer);
         }),
       scheduleConflict,
     );
@@ -574,7 +622,9 @@ export class ScheduleService {
   /** `cancel_schedule`: only what the caller created (spec §9); a pending firing is still delivered. */
   async cancelForAgent(agentId: string, key: string): Promise<{ id: string; status: "cancelled" }> {
     const n = parseKey("S", key);
-    const rec = n === null ? undefined : await this.d.schedules.recordByNumber(this.d.db, n);
+    const viewer = await viewerOfAgent(this.d.db, agentId);
+    const rec =
+      n === null ? undefined : await this.d.schedules.recordByNumber(this.d.db, n, viewer);
     const id = n === null ? key : formatKey("S", n);
     if (!rec || rec.deletedAt)
       throw new ScheduleError("schedule_not_found", `There is no schedule ${id}.`, 404);
@@ -584,7 +634,7 @@ export class ScheduleService {
         `${id} was created by ${label(rec.createdBy, true)}; only its creator or a human can cancel it.`,
         403,
       );
-    await this.mutate(key, (row, now) => {
+    await this.mutate({ kind: "agent", id: agentId }, key, (row, now) => {
       if (row.createdById !== agentId)
         throw new ScheduleError(
           "forbidden",
@@ -596,27 +646,40 @@ export class ScheduleService {
     return { id, status: "cancelled" };
   }
 
-  /** Locks the schedule, applies `fn`'s change, optionally recomputes from now, commits, publishes. */
+  /**
+   * Locks the schedule, applies `fn`'s change, optionally recomputes from now, commits, publishes. One `actor` can't see
+   * (it targets a hidden Chief of Staff) is missing.
+   */
   private async mutate(
+    actor: Actor,
     key: string,
     fn: (row: ScheduleRow, now: Date) => Partial<ScheduleRow>,
     recompute = false,
   ): Promise<ScheduleItem> {
     const n = this.keyOrThrow(key);
+    const viewer = await this.viewerOf(actor);
     const rec = await withDeadlockRetry(
       () =>
         this.d.db.transaction(async (tx) => {
           const row = await this.d.schedules.lockByNumber(tx, n);
           if (!row || row.deletedAt) throw this.gone();
+          await this.visible(tx, row.id, viewer);
           const set = fn(row, this.d.now());
           await this.d.schedules.update(tx, row.id, set);
           if (recompute) await this.recomputeFromNow(tx, row.id);
-          return (await this.d.schedules.recordById(tx, row.id)) as ScheduleRecord;
+          return this.visible(tx, row.id, viewer);
         }),
       scheduleConflict,
     );
     this.d.onChanged();
     return this.toItem(rec);
+  }
+
+  /** The record as `viewer` sees it, read in `tx`; one it can't see is the missing schedule's 404. */
+  private async visible(tx: Exec, id: string, viewer: Viewer): Promise<ScheduleRecord> {
+    const rec = await this.d.schedules.recordById(tx, id, viewer);
+    if (!rec) throw this.gone();
+    return rec;
   }
 
   private keyOrThrow(key: string): number {
@@ -648,16 +711,18 @@ export class ScheduleService {
           : r.pendingFiring && targetErrored
             ? "pending_errored"
             : "active";
-    const author = (a: ScheduleRecord["createdBy"]) =>
-      a.kind === "agent"
-        ? {
-            kind: "agent" as const,
-            ref: a.ref,
-            handle: a.handle,
-            archived: a.archivedAt !== null,
-            terminated: a.terminatedAt !== null,
-          }
-        : { kind: "human" as const, ref: a.ref, handle: a.handle };
+    const author = (a: ScheduleRecord["createdBy"]): ScheduleItem["createdBy"] =>
+      "private" in a
+        ? { kind: "agent", ref: a.ref, private: a.private }
+        : a.kind === "agent"
+          ? {
+              kind: "agent" as const,
+              ref: a.ref,
+              handle: a.handle,
+              archived: a.archivedAt !== null,
+              terminated: a.terminatedAt !== null,
+            }
+          : { kind: "human" as const, ref: a.ref, handle: a.handle };
     return {
       key: formatKey("S", r.number),
       target: {

@@ -7,6 +7,7 @@ import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { isDeadlock } from "../db-errors.ts";
 import { type GuardResult, type LoopGuard, pairOf } from "../messaging/loop-guard.ts";
 import { principalById } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { backoffMs, DUE_BATCH, LATE_MS, TICK_MAX_MS, TICK_MIN_MS } from "./limits.ts";
 import type { ScheduleStore } from "./schedule-store.ts";
 
@@ -221,7 +222,9 @@ export class Scheduler {
     this.d.log.error({ err, schedule: id }, "firing a schedule failed");
     try {
       const now = this.d.now();
-      const [row] = await this.d.schedules.recordById(this.d.db, id).then((r) => (r ? [r] : []));
+      const [row] = await this.d.schedules
+        .recordById(this.d.db, id, SYSTEM)
+        .then((r) => (r ? [r] : []));
       const failCount = row?.failCount ?? 0;
       await this.d.schedules.recordFailure(
         this.d.db,

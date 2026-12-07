@@ -20,6 +20,7 @@ import { Vault } from "../crypto/vault.ts";
 import { KitIndex } from "../kits/kit-index.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { seedTestPrincipal, testManagerUserId, testRef } from "../test/principals.ts";
@@ -66,7 +67,7 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 async function reload(id: string): Promise<AgentRecord> {
-  const [row] = await agentRecords(t.db).where(eq(schema.agents.id, id));
+  const [row] = await agentRecords(t.db, SYSTEM, eq(schema.agents.id, id));
   if (!row) throw new Error("no agent");
   return row;
 }
@@ -580,6 +581,36 @@ test("a peer's description an agent wrote is quoted with that agent's current ha
     `- <@${testRef(dev.id)}|dev> (Dev), written by <@${testRef(agent.id)}|${agent.handle}>: "Builds."`,
   );
   expect(text).toContain(`- <@${testRef(qa.id)}|qa> (QA): Tests.`);
+});
+
+test("vis row 11: an agent reporting to a Chief of Staff's owner neither lists it nor sees its handle as a writer", async () => {
+  const owner = agent.reportsTo;
+  const [user] = await t.sql`select name from users where id = ${owner}`;
+  const label = `${String(user?.name).split(/\s+/)[0]}'s Chief of Staff`;
+  const chief = await seedAgent({
+    handle: "mgr-chief-of-staff",
+    yaml: LEAD_YAML,
+    displayName: "Secret Aide",
+    reportsTo: owner,
+  });
+  await t.sql`update agents set chief_of_staff = true where id = ${chief.id}`;
+  // The Chief of Staff wrote a peer's description and this agent's own.
+  const peer = await seedAgent({
+    handle: "peer",
+    yaml: LEAD_YAML,
+    displayName: "Peer",
+    description: "Builds.",
+    descriptionBy: chief.id,
+    reportsTo: owner,
+  });
+  await t.sql`update agents set description = 'Leads.', description_by = ${chief.id} where id = ${agent.id}`;
+  await prepareStart(await reload(agent.id), { agentToken: "tok" });
+  const text = md(agent);
+  expect(text).toContain(`- <@${testRef(peer.id)}|peer> (Peer), written by ${label}: "Builds."`);
+  expect(text).toContain(`- Description, written by ${label}: "Leads."`);
+  expect(text).not.toContain("mgr-chief-of-staff");
+  expect(text).not.toContain(testRef(chief.id));
+  expect(text).not.toContain("Secret Aide");
 });
 
 test("a persistent agent without may_spawn has no Spawning section", async () => {

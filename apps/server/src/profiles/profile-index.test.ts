@@ -6,6 +6,7 @@ import { schema } from "@open-factory/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { human, makeProfileHarness, type ProfileHarness } from "./testing/profile-harness.ts";
 
 let h: ProfileHarness;
@@ -34,7 +35,7 @@ test("create → scan → detail; on-disk edits and deletions show on the next s
     h.fileOf("tech-lead", "profile.yaml"),
     "harness: claude\ndisplay_name: TL2\ndescription: Leads.\n",
   );
-  expect((await idx.detail("tech-lead")).config?.displayName).toBe("TL2");
+  expect((await idx.detail("tech-lead", SYSTEM)).config?.displayName).toBe("TL2");
   mkdirSync(path.join(home, "profiles/.hidden"));
   mkdirSync(path.join(home, "profiles/not-a-profile"));
   rows = await idx.scan();
@@ -94,7 +95,7 @@ test("a profile.yaml without harness shows as invalid in the list and its detail
   const row = rows.find((r) => r.name === "noharness");
   expect(row?.valid).toBe(false);
   expect(row?.config).toBeNull();
-  const detail = await idx.detail("noharness");
+  const detail = await idx.detail("noharness", SYSTEM);
   expect(detail.config).toBeUndefined();
   expect(errors(detail.issues)).toEqual([
     expect.objectContaining({ file: "profile.yaml", path: "profile.harness" }),
@@ -214,7 +215,7 @@ test("spawnable lists a name repeated in may_spawn once, at its first place", as
 
 test("writeFile: hash check, invalid content still written, optional file creation", async () => {
   await idx.create({ harness: "claude", name: "w1", description: "W." }, human);
-  const yaml = (await idx.detail("w1")).files.find((f) => f.file === "profile.yaml");
+  const yaml = (await idx.detail("w1", SYSTEM)).files.find((f) => f.file === "profile.yaml");
   const res = await idx.writeFile(
     "w1",
     "profile.yaml",
@@ -243,7 +244,7 @@ test("validate substitutes content without writing", async () => {
 
 test("detail returns the profile files; orgView reports a link instead of following it", async () => {
   await idx.create({ harness: "claude", name: "det", description: "Det." }, human);
-  const d = await idx.detail("det");
+  const d = await idx.detail("det", SYSTEM);
   expect(d.files.map((f) => f.file)).toEqual([
     "profile.yaml",
     "AGENTS.md",
@@ -273,7 +274,7 @@ test("remove deletes a folder, and only the link for a symlinked folder; 404 for
   expect((await idx.scan()).map((r) => r.name)).toContain("linked");
   await idx.remove("linked", human);
   expect(existsSync(outside)).toBe(true);
-  await expect(idx.detail("linked")).rejects.toMatchObject({ code: "profile_not_found" });
+  await expect(idx.detail("linked", SYSTEM)).rejects.toMatchObject({ code: "profile_not_found" });
 });
 
 test("create round-trips special-character descriptions and display names", async () => {
@@ -282,7 +283,7 @@ test("create round-trips special-character descriptions and display names", asyn
     { name: "d-spec", harness: "claude", displayName: "Hash # and: colon", description: special },
     human,
   );
-  const d = await idx.detail("d-spec");
+  const d = await idx.detail("d-spec", SYSTEM);
   expect(d.config?.description).toBe(special);
   expect(d.config?.displayName).toBe("Hash # and: colon");
   expect(errors(d.issues)).toEqual([]);
@@ -303,7 +304,7 @@ test("create removes its folder when a later write fails", async () => {
 
 test("names that fail the pattern are 404 everywhere", async () => {
   for (const n of ["../x", "A"]) {
-    await expect(idx.detail(n)).rejects.toMatchObject({ code: "profile_not_found" });
+    await expect(idx.detail(n, SYSTEM)).rejects.toMatchObject({ code: "profile_not_found" });
     await expect(idx.writeFile(n, "AGENTS.md", "x", null, human)).rejects.toMatchObject({
       status: 404,
     });

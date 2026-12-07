@@ -22,6 +22,7 @@ import type { EventStore } from "../../agents/event-store.ts";
 import type { AgentRuntimes } from "../../agents/runtimes.ts";
 import type { HarnessRegistry } from "../../harnesses/types.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
+import type { Viewer } from "../../principals/viewer.ts";
 import {
   callerOf,
   type McpServer,
@@ -40,6 +41,8 @@ const utf8 = new TextEncoder();
  */
 export function sendCommandTool(d: {
   caller: AgentRecord;
+  /** The caller as the viewer of every lookup (vis §4.2), built once for this request. */
+  viewer: Viewer;
   runtimes: AgentRuntimes;
   store: Pick<EventStore, "agentByArg" | "agentCommands" | "principalMention" | "agentMention">;
   /** The skill list and the harness: the running process's (`started`), else the resolver's (I2 §6.2). */
@@ -73,7 +76,7 @@ export function sendCommandTool(d: {
           const asSelf = wanted === "me";
           if (asSelf) target = d.caller;
           else {
-            const found = await d.store.agentByArg(args.target);
+            const found = await d.store.agentByArg(args.target, d.viewer);
             if (found.kind === "unknown_ref") return toolError(unknownRefError(found.ref));
             if (found.kind === "agent") {
               label = `@${found.handle}`;

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { EventStore } from "../agents/event-store.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
 import { callerOf, callIdOf, createFactoryMcp } from "./server.ts";
@@ -38,10 +39,11 @@ test("list_peers returns each peer's mention, relation and status for the authen
   const mcp = createFactoryMcp({
     version: "0.0.0",
     onerror: (e) => errors.push(e),
-    loadCaller: (id) => new EventStore(t.db).agentById(id),
+    loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),
     tools: () => [
       listPeersTool({
         neighborhood: new Neighborhood(t.db),
+        viewer: SYSTEM,
         statusOf: () => "idle",
         backgroundOf: () => undefined,
       }),
@@ -114,10 +116,11 @@ test("a peer waiting on a shell and a monitor shows its counts, never the comman
   const mcp = createFactoryMcp({
     version: "0.0.0",
     onerror: () => {},
-    loadCaller: (id) => new EventStore(t.db).agentById(id),
+    loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),
     tools: () => [
       listPeersTool({
         neighborhood: new Neighborhood(t.db),
+        viewer: SYSTEM,
         statusOf: (a) => (a.id === "lead" ? "waiting" : "idle"),
         backgroundOf: (a) => (a.id === "lead" ? backgroundCounts(tasks) : undefined),
       }),
@@ -140,10 +143,11 @@ test("an idle peer kept only by crons has no background field", async () => {
   const mcp = createFactoryMcp({
     version: "0.0.0",
     onerror: () => {},
-    loadCaller: (id) => new EventStore(t.db).agentById(id),
+    loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),
     tools: () => [
       listPeersTool({
         neighborhood: new Neighborhood(t.db),
+        viewer: SYSTEM,
         statusOf: () => "idle",
         backgroundOf: () => undefined,
       }),
@@ -211,10 +215,11 @@ test("an agent id smuggled in the arguments is ignored: list_peers answers for t
   const mcp = createFactoryMcp({
     version: "0.0.0",
     onerror: () => {},
-    loadCaller: (id) => new EventStore(t.db).agentById(id),
+    loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),
     tools: () => [
       listPeersTool({
         neighborhood: new Neighborhood(t.db),
+        viewer: SYSTEM,
         statusOf: () => "idle",
         backgroundOf: () => undefined,
       }),
@@ -249,12 +254,13 @@ test("an unknown caller gets no server: the request fails and no tools are built
   const mcp = createFactoryMcp({
     version: "0.0.0",
     onerror: (e) => errors.push(e),
-    loadCaller: (id) => new EventStore(t.db).agentById(id),
+    loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),
     tools: () => {
       built += 1;
       return [
         listPeersTool({
           neighborhood: new Neighborhood(t.db),
+          viewer: SYSTEM,
           statusOf: () => "idle",
           backgroundOf: () => undefined,
         }),
@@ -272,7 +278,7 @@ async function callOf(tools: ReturnType<typeof listPeersTool>[], name: string, a
   const mcp = createFactoryMcp({
     version: "0.0.0",
     onerror: () => {},
-    loadCaller: (id) => new EventStore(t.db).agentById(id),
+    loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),
     tools: () => tools,
   });
   const res = await mcp(rpc("tools/call", { name, arguments: args }), "dev");
@@ -289,6 +295,7 @@ test("list_peers shows a taken-over (paused) peer as 'paused (a human has its br
     [
       listPeersTool({
         neighborhood: new Neighborhood(t.db),
+        viewer: SYSTEM,
         statusOf: (a) => (a.id === "lead" ? "paused" : "idle"),
         backgroundOf: () => undefined,
       }),

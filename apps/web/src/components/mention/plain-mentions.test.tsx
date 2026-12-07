@@ -1,4 +1,4 @@
-import type { PrincipalItem } from "@open-factory/shared";
+import type { VisiblePrincipalItem } from "@open-factory/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -7,7 +7,7 @@ import { createQueryClient } from "@/lib/query-client";
 import { json, mockApi } from "@/test/mock-api";
 import { usePlainMentions } from "./plain-mentions";
 
-const person = (ref: string, handle: string): PrincipalItem => ({
+const person = (ref: string, handle: string): VisiblePrincipalItem => ({
   id: `id-${ref}`,
   ref,
   kind: "human",

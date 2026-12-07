@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { ConfigChanges, dbConfigChangeAgents } from "../agents/config-changes.ts";
 import { ConfigResolver } from "../agents/config-resolver.ts";
 import { agentRecords } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { human, type KitHarness, makeKitHarness } from "./testing/kit-harness.ts";
 
 /**
@@ -60,7 +61,7 @@ function wire(h: KitHarness) {
       imageRef: () => undefined,
       startedOf: () => undefined,
     },
-    bus: { publishAll: () => {} },
+    bus: { publishAll: () => {}, publishToUser: () => {} },
     log: {
       error: (o: unknown) => {
         throw new Error(`logged an error: ${String((o as { err?: unknown }).err)}`);
@@ -153,7 +154,7 @@ test("a refused write (stale hash) restarts nobody; concurrent saves of two kits
   const a = await h.agentWith({ handle: "both", yaml: carries(["github", "acme"]) });
   w.running.add(a.id);
   h.write("acme", { "kit.yaml": "env:\n  ACME: one\n" });
-  const [row] = await agentRecords(h.db).where(eq(schema.agents.id, a.id));
+  const [row] = await agentRecords(h.db, SYSTEM, eq(schema.agents.id, a.id));
   if (!row) throw new Error("no agent row");
 
   await expect(

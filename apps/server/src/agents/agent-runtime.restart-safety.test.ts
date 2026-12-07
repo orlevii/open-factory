@@ -203,7 +203,7 @@ test("a forced restart mid-turn (a crash) recovers on the same session", async (
 
 // ---------- Task 15b: a cut-off turn is always resumed with a nudge ----------
 
-const journal = async () => (await h.store.agentById(h.agentId))?.runtimeJournal ?? null;
+const journal = async () => (await h.store.agentByIdSystem(h.agentId))?.runtimeJournal ?? null;
 const restartNow = (changes: string[] = ["model"]) =>
   h.rt.restartNow({ by: "<@u1>", force: false, changes, runtimeAllowed: true });
 const allSent = (p: FakeProcess | undefined) => batches(p).flat();

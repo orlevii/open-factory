@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { CONFIG_STALE } from "../agents/config-store.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { agentRecords } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
@@ -194,7 +195,7 @@ describe("PUT configure, files", () => {
 
   test("a spawned agent can't be configured", async () => {
     await t.seedAgent({ handle: "kid" });
-    const [lead] = await agentRecords(t.db).where(eq(schema.principals.handle, "dev"));
+    const [lead] = await agentRecords(t.db, SYSTEM, eq(schema.principals.handle, "dev"));
     // A spawned agent always reports to its spawner (agents_manager).
     await t.db
       .update(schema.agents)

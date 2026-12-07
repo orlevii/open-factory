@@ -8,6 +8,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
 import { mcpCall } from "../mcp/testing/mcp-client.ts";
 import { agentRecords } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { makeTestApp } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { asRunning } from "../test/running.ts";
@@ -83,7 +84,7 @@ async function setup() {
 }
 
 async function row(app: T, handle: string) {
-  const [r] = await agentRecords(app.db).where(eq(schema.principals.handle, handle));
+  const [r] = await agentRecords(app.db, SYSTEM, eq(schema.principals.handle, handle));
   if (!r) throw new Error(`no agent ${handle}`);
   return r;
 }
@@ -91,7 +92,7 @@ async function row(app: T, handle: string) {
 /** A human's save of agent.yaml (Configure), on the current hash. */
 async function saveYaml(app: T, handle: string, edit: (text: string) => string) {
   const ref = await app.refOf(handle);
-  const { files } = await app.app.configs.getConfig(ref);
+  const { files } = await app.app.configs.getConfig(ref, SYSTEM);
   const current = files["agent.yaml"];
   await app.app.configs.save(
     ref,

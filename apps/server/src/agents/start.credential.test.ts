@@ -11,6 +11,7 @@ import type { HarnessAdapter } from "../harnesses/types.ts";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestPrincipal, testManagerUserId, testRef } from "../test/principals.ts";
 import { WorkspaceError } from "../workspace/links.ts";
@@ -154,7 +155,7 @@ async function seedAgent(
 }
 
 async function reload(id: string): Promise<AgentRecord> {
-  const [row] = await agentRecords(t.db).where(eq(schema.agents.id, id));
+  const [row] = await agentRecords(t.db, SYSTEM, eq(schema.agents.id, id));
   if (!row) throw new Error("no agent");
   return row;
 }

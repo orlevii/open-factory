@@ -5,6 +5,7 @@ import type { Actor } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { agentRecords } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
 import { ConfigResolver } from "./config-resolver.ts";
 import { ConfigService } from "./config-service.ts";
@@ -44,7 +45,7 @@ const browser = {
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 
 const rowOf = async (handle: string) => {
-  const [r] = await agentRecords(h.db).where(eq(schema.principals.handle, handle));
+  const [r] = await agentRecords(h.db, SYSTEM, eq(schema.principals.handle, handle));
   if (!r) throw new Error(`no agent ${handle}`);
   return r;
 };
@@ -90,7 +91,7 @@ beforeAll(async () => {
     agents,
     store,
     runtimes,
-    bus: { publishAll: () => {} },
+    bus: { publishAll: () => {}, publishToUser: () => {} },
     log: { error: () => {} },
     resolver,
     kits: h.kits,
@@ -142,7 +143,7 @@ test("a rename and a model change on a running agent: one pending restart, and i
   const r = await cfg.configure(
     ref,
     {
-      identity: { handle: "adaline", version: (await cfg.getConfig(ref)).identity.version },
+      identity: { handle: "adaline", version: (await cfg.getConfig(ref, SYSTEM)).identity.version },
       files: {
         "agent.yaml": {
           content: `${yaml}model: opus\n`,
@@ -192,7 +193,7 @@ test("a rename and a model change on an idle running agent: one restart, and its
   const r = await cfg.configure(
     ref,
     {
-      identity: { handle: "beatrix", version: (await cfg.getConfig(ref)).identity.version },
+      identity: { handle: "beatrix", version: (await cfg.getConfig(ref, SYSTEM)).identity.version },
       files: {
         "agent.yaml": {
           content: `${yaml}model: opus\n`,

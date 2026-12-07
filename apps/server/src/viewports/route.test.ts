@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";
 import { LABEL_BROWSER_OF } from "../browser/spec.ts";
 import { createFakeCdpBrowser, type FakeCdpBrowser } from "../browser/testing/fake-cdp.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp, runtimeOf, signUp, TEST_ORIGIN } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
@@ -84,7 +85,7 @@ const orActor = () => ({ kind: "human" as const, ref: or.user.ref, handle: "or" 
 
 /** Saves the agent's Browser setting on or off through Configure, as a human. */
 async function setBrowser(ref: string, on: boolean) {
-  const y = (await t.app.configs.getConfig(ref)).files["agent.yaml"];
+  const y = (await t.app.configs.getConfig(ref, SYSTEM)).files["agent.yaml"];
   if (!y.content) throw new Error("no agent.yaml");
   const content = y.content.replace(/"enabled":(true|false)/, `"enabled":${on}`);
   await t.app.configs.configure(

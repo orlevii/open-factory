@@ -274,7 +274,7 @@ test("reload re-reads the row: a rename shows in summaries and archiving refuses
 test("the runtime does not hold the handle lock around prepareStart (the real one takes it; KeyedMutex isn't re-entrant)", async () => {
   await makeRuntime();
   const lock = new KeyedMutex();
-  const agent = await store.agentById(agentId);
+  const agent = await store.agentByIdSystem(agentId);
   if (!agent) throw new Error("no agent");
   rt = new AgentRuntime({
     tokens: noopTokens,
@@ -481,7 +481,7 @@ test("pending after a failed start, then delivered as one turn on the next start
   await makeRuntime({ startError: new AgentStartError("Secret X isn't set.", "secrets") });
   await expect(send("hello")).rejects.toBeInstanceOf(AgentStartError);
   // the secret is set and the server restarted: a fresh runtime for the same agent
-  const agent = await store.agentById(agentId);
+  const agent = await store.agentByIdSystem(agentId);
   if (!agent) throw new Error("no agent");
   rt = new AgentRuntime({
     tokens: noopTokens,

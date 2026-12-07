@@ -75,7 +75,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
   /** Unknown, not an agent, terminated, archived or the Browser setting off: the same 404, so nothing leaks (D9). */
   async function findAgent(request: FastifyRequest, reply: FastifyReply) {
     const ref = normaliseRef((request.params as z.infer<typeof paramsSchema>).ref);
-    const row = ref ? await app.store.agentByRef(ref) : undefined;
+    const row = ref ? await app.store.agentByRef(ref, request.viewer) : undefined;
     if (!row || row.terminatedAt || row.archivedAt) return notFound(reply);
     if (!(await app.configStore.browserOf(row.ref)).enabled) return notFound(reply);
     // The setting is on: an `off` its last remove left reads sleeping before the view reads it (the config change's
@@ -154,12 +154,17 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
       set.add(member);
       // S10 §9.4: disabling the user closes this socket, as on /api/ws.
       const offUser = app.bus.onUserClose(user.id, () => closeWith(1008, "user disabled"));
+      // A Chief of Staff's status frames go to its owner's sockets only, so its `browser: null` reaches this socket here.
+      const offOwn = app.bus.subscribeUser(user.id, (m) => {
+        if (m.type === "agent_status" && m.agent === agent && m.browser === null)
+          closeWith(1000, "agent ended");
+      });
       const detach = sessions.attach(agentId, handle);
       // Once subscribed, one re-check: a disable, archive, terminate or setting change that committed between the
       // upgrade's checks and the listeners above was missed by them.
       void Promise.all([
         app.userAdmin.isDisabled(user.id),
-        app.store.agentById(agentId),
+        app.store.agentByIdSystem(agentId),
         app.configStore.browserOf(agent),
       ])
         .then(([disabled, row, browser]) => {
@@ -178,6 +183,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         if (s?.size === 0) members.delete(agent);
         view.close();
         offUser();
+        offOwn();
         detach();
       });
       socket.on("message", (data) => {

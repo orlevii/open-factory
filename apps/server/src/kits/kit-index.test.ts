@@ -4,6 +4,7 @@ import { schema } from "@open-factory/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { ApiError } from "../errors.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { human, type KitHarness, makeKitHarness } from "./testing/kit-harness.ts";
 
 let h: KitHarness;
@@ -182,7 +183,7 @@ test("hidden entries are ignored: a hidden folder is no kit, a hidden entry unde
   await idx.scan();
   expect(await idx.names()).not.toContain(".trash");
   expect(await rowOf("hid")).toMatchObject({ valid: true });
-  expect((await idx.detail("hid")).bundledSkills).toEqual([]);
+  expect((await idx.detail("hid", SYSTEM)).bundledSkills).toEqual([]);
 });
 
 test("remove: refused while an archived agent or a profile carries it (409 listing them), default is a 400", async () => {
@@ -228,7 +229,7 @@ test("a display_name edit changes the label and nothing else; name: in kit.yaml 
     h.hashOf("label", "kit.yaml"),
     human,
   );
-  const d = await idx.detail("label");
+  const d = await idx.detail("label", SYSTEM);
   expect(d.displayName).toBe("Pretty Label");
   expect(d.name).toBe("label");
   expect(existsSync(h.dirOf("label"))).toBe(true);
@@ -266,7 +267,7 @@ test("detail: files with hashes, issues, the parsed config, bundled skills and c
     handle: "shower",
     yaml: "harness: claude\nruntime: docker\nkits: [shown]\n",
   });
-  const d = await idx.detail("shown");
+  const d = await idx.detail("shown", SYSTEM);
   expect(d).toMatchObject({
     name: "shown",
     displayName: "shown",
@@ -281,5 +282,5 @@ test("detail: files with hashes, issues, the parsed config, bundled skills and c
     { file: "kit.yaml", content: "description: Shown.\n", hash: h.hashOf("shown", "kit.yaml") },
     { file: "mcp.json", content: '{"mcpServers":{}}\n', hash: h.hashOf("shown", "mcp.json") },
   ]);
-  await expect(idx.detail("ghost")).rejects.toMatchObject({ status: 404 });
+  await expect(idx.detail("ghost", SYSTEM)).rejects.toMatchObject({ status: 404 });
 });

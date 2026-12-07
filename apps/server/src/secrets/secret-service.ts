@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import type { AgentYaml, SecretSummary } from "@open-factory/shared";
 import { eq, sql } from "drizzle-orm";
-import type { ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
+import type { ConfigAgent, ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import type { Vault } from "../crypto/vault.ts";
 import { pgCode } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { carriesAny } from "../kits/carries.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
+import type { Viewer } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
 
 const aad = (id: string) => `secrets:${id}`;
@@ -67,11 +68,19 @@ export class SecretService {
    * The agents using `key`: their own agent.yaml maps an env name to it or names it as the browser's proxy password
    * (browser spec §10), or their own `kits:` list (a spawned agent's
    * copied one; every agent for `default`) carries a kit in `viaKits`. Archived ones included and marked; one entry
-   * per agent however many ways it reaches the key. The one list every restart reads.
+   * per agent however many ways it reaches the key. Every agent: the one list every restart reads; a display passes
+   * its viewer's snapshot (vis §4.4, a Chief of Staff shows only to its owner).
    */
-  private async usersOf(key: string, viaKits?: string[]): Promise<ConfigUser[]> {
+  private async usersOf(
+    key: string,
+    viaKits?: string[],
+    snapshot?: ConfigAgent[],
+  ): Promise<ConfigUser[]> {
     const carries = carriesAny(viaKits ?? (await this.kitsByKey()).get(key) ?? []);
-    return this.d.readModel.agentsListing((y) => keysOf(y).includes(key) || carries(y.kits));
+    return this.d.readModel.agentsListing(
+      (y) => keysOf(y).includes(key) || carries(y.kits),
+      snapshot,
+    );
   }
 
   private live(users: ConfigUser[]) {
@@ -80,13 +89,13 @@ export class SecretService {
 
   /**
    * `kits`: the kits mapping the key. `profiles`: those mapping it themselves or carrying one of those kits (a spawn is
-   * granted it). `agents`: see `usersOf`.
+   * granted it). `agents`: see `usersOf`, those `viewer` may see.
    */
-  async usedBy(key: string): Promise<SecretSummary["usedBy"]> {
+  async usedBy(key: string, viewer: Viewer): Promise<SecretSummary["usedBy"]> {
     const kits = (await this.kitsByKey()).get(key) ?? [];
     const [profiles, users] = await Promise.all([
       this.d.profiles.usingSecret(key, kits),
-      this.usersOf(key, kits),
+      this.d.readModel.agents(viewer).then((seen) => this.usersOf(key, kits, seen)),
     ]);
     return {
       kits,
@@ -95,12 +104,15 @@ export class SecretService {
     };
   }
 
-  private async summary(row: typeof schema.secrets.$inferSelect): Promise<SecretSummary> {
+  private async summary(
+    row: typeof schema.secrets.$inferSelect,
+    viewer: Viewer,
+  ): Promise<SecretSummary> {
     return {
       key: row.key,
       displayName: row.displayName,
       updatedAt: row.updatedAt.toISOString(),
-      usedBy: await this.usedBy(row.key),
+      usedBy: await this.usedBy(row.key, viewer),
     };
   }
 
@@ -110,11 +122,11 @@ export class SecretService {
     return row;
   }
 
-  async list(): Promise<SecretSummary[]> {
+  async list(viewer: Viewer): Promise<SecretSummary[]> {
     const kits = await this.kitsByKey();
     const [rows, agents, profiles] = await Promise.all([
       this.d.db.select().from(schema.secrets),
-      this.d.readModel.agents(),
+      this.d.readModel.agents(viewer),
       this.d.profiles.secretUsers(kits),
     ]);
     rows.sort((a, b) => a.displayName.localeCompare(b.displayName) || a.key.localeCompare(b.key));
@@ -140,7 +152,10 @@ export class SecretService {
     }));
   }
 
-  async create(b: { key: string; displayName: string; value: string }): Promise<SecretSummary> {
+  async create(
+    b: { key: string; displayName: string; value: string },
+    viewer: Viewer,
+  ): Promise<SecretSummary> {
     const id = randomUUID();
     let row: typeof schema.secrets.$inferSelect | undefined;
     try {
@@ -160,21 +175,21 @@ export class SecretService {
     if (!row) throw new FieldError("key", "Key already in use.");
     // Agents may already reference a key that did not exist yet: they get the value now.
     await this.restartAll(this.live(await this.usersOf(b.key)));
-    return this.summary(row);
+    return this.summary(row, viewer);
   }
 
   /** The label changes; the value does not, so nobody restarts and `updatedAt` (the value's age) stays. */
-  async setDisplayName(key: string, displayName: string): Promise<SecretSummary> {
+  async setDisplayName(key: string, displayName: string, viewer: Viewer): Promise<SecretSummary> {
     const [row] = await this.d.db
       .update(schema.secrets)
       .set({ displayName, updatedAt: sql`${schema.secrets.updatedAt}` })
       .where(eq(schema.secrets.key, key))
       .returning();
     if (!row) throw notFound();
-    return this.summary(row);
+    return this.summary(row, viewer);
   }
 
-  async replaceValue(key: string, value: string): Promise<SecretSummary> {
+  async replaceValue(key: string, value: string, viewer: Viewer): Promise<SecretSummary> {
     const existing = await this.find(key);
     const [row] = await this.d.db
       .update(schema.secrets)
@@ -183,7 +198,7 @@ export class SecretService {
       .returning();
     if (!row) throw notFound();
     await this.restartAll(this.live(await this.usersOf(key)));
-    return this.summary(row);
+    return this.summary(row, viewer);
   }
 
   async remove(key: string): Promise<void> {

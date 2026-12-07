@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { type AgentRow, type Db, schema } from "@open-factory/db";
 import { refOf } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
-import { eq, getTableColumns, inArray } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, not, type SQL } from "drizzle-orm";
+import { ownerLabel } from "./owner-label.ts";
+import { type Viewer, visibleAgents, visiblePrincipals } from "./viewer.ts";
 
 /** An agent's row with its current handle and ref, which live on `principals` (the agent's id is its principal's id). */
 export type AgentRecord = AgentRow & { handle: string; ref: string };
@@ -13,18 +15,30 @@ export const agentRecordColumns = {
   ref: schema.principals.ref,
 };
 
-/** Every agent column plus its handle: `agents` inner-joined to `principals` on the shared id. */
-export const agentRecords = (tx: Tx) =>
+/**
+ * Every agent column plus its handle: `agents` inner-joined to `principals` on the shared id, limited to the agents
+ * `viewer` may see (vis §4.3) and to `where`. The WHERE is set here, so a caller passes its condition rather than
+ * chaining `.where` (which would replace the visibility condition).
+ */
+export const agentRecords = (tx: Tx, viewer: Viewer, where?: SQL) =>
   tx
     .select(agentRecordColumns)
     .from(schema.agents)
-    .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id));
+    .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
+    .where(and(visibleAgents(viewer), where));
 
 /** A database or a transaction on it. */
 export type Tx = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 export type PrincipalKind = "agent" | "human";
 export type Principal = { id: string; ref: string; kind: PrincipalKind; handle: string };
+/**
+ * Vis §5: a Chief of Staff the viewer can't see, as a by-ref lookup for display gives it: the ref and the owner label,
+ * never its id, handle or name.
+ */
+export type RedactedPrincipal = { ref: string; kind: "agent"; private: { ownerLabel: string } };
+/** Asks a by-ref lookup to give a hidden Chief of Staff as a `RedactedPrincipal` (display only, vis §5). */
+export type Redacted = { redacted: true };
 
 /** The handle belongs to another principal (spec §4.1: one namespace for agents and humans). */
 export class HandleTakenError extends Error {
@@ -73,7 +87,9 @@ export async function createPrincipal(
   throw new Error("Couldn't find an unused ref for a new principal");
 }
 
-const toPrincipal = (r: typeof schema.principals.$inferSelect): Principal => ({
+const toPrincipal = (
+  r: Pick<typeof schema.principals.$inferSelect, keyof Principal>,
+): Principal => ({
   id: r.id,
   ref: r.ref,
   kind: r.kind,
@@ -97,50 +113,150 @@ export async function principalById(tx: Tx, id: string): Promise<Principal | und
   return row && toPrincipal(row);
 }
 
+/**
+ * The principals with these ids that `viewer` may see, keyed by id. A hidden Chief of Staff is absent, or with
+ * `{ redacted: true }` (display of ids a row the viewer may read already holds) a `RedactedPrincipal`.
+ */
 export async function principalsByIds(
   tx: Tx,
   ids: readonly string[],
-): Promise<Map<string, Principal>> {
-  if (!ids.length) return new Map();
-  const rows = await tx
-    .select()
-    .from(schema.principals)
-    .where(inArray(schema.principals.id, [...ids]));
-  return new Map(rows.map((r) => [r.id, toPrincipal(r)]));
-}
-
-/** Keyed by ref. */
-export async function principalsByRefs(
+  viewer: Viewer,
+): Promise<Map<string, Principal>>;
+export async function principalsByIds(
   tx: Tx,
-  refs: readonly string[],
-): Promise<Map<string, Principal>> {
-  if (!refs.length) return new Map();
-  const rows = await tx
-    .select()
-    .from(schema.principals)
-    .where(inArray(schema.principals.ref, [...refs]));
-  return new Map(rows.map((r) => [r.ref, toPrincipal(r)]));
-}
-
-/** The agent row whose principal has this ref (already normalised), or undefined. */
-export async function agentRowByRef(tx: Tx, ref: string): Promise<AgentRecord | undefined> {
-  const [found] = await tx
-    .select(agentRecordColumns)
-    .from(schema.principals)
-    .innerJoin(schema.agents, eq(schema.agents.id, schema.principals.id))
-    .where(eq(schema.principals.ref, ref));
+  ids: readonly string[],
+  viewer: Viewer,
+  opts: Redacted,
+): Promise<Map<string, Principal | RedactedPrincipal>>;
+export async function principalsByIds(
+  tx: Tx,
+  ids: readonly string[],
+  viewer: Viewer,
+  opts?: Redacted,
+): Promise<Map<string, Principal | RedactedPrincipal>> {
+  if (!ids.length) return new Map();
+  const rows = await visiblePrincipalRows(tx, viewer, inArray(schema.principals.id, [...ids]));
+  const found = new Map<string, Principal | RedactedPrincipal>(
+    rows.map((r) => [r.id, toPrincipal(r)]),
+  );
+  const missing = ids.filter((id) => !found.has(id));
+  if (opts?.redacted && missing.length) {
+    // The rows hold these ids, so their refs are the viewer's to know; the predicate's negation picks the hidden ones.
+    const held = await tx
+      .select({ id: schema.principals.id, ref: schema.principals.ref })
+      .from(schema.principals)
+      .where(inArray(schema.principals.id, missing));
+    const hidden = new Map(
+      (
+        await redactedByRefs(
+          tx,
+          held.map((h) => h.ref),
+          viewer,
+        )
+      ).map((p) => [p.ref, p]),
+    );
+    for (const h of held) {
+      const p = hidden.get(h.ref);
+      if (p) found.set(h.id, p);
+    }
+  }
   return found;
 }
 
-/** Keyed by handle. */
+/** `principals` left-joined to `agents`, limited to what `viewer` may see and to `where`. */
+function visiblePrincipalRows(tx: Tx, viewer: Viewer, where: SQL) {
+  return tx
+    .select({
+      id: schema.principals.id,
+      ref: schema.principals.ref,
+      kind: schema.principals.kind,
+      handle: schema.principals.handle,
+    })
+    .from(schema.principals)
+    .leftJoin(schema.agents, eq(schema.agents.id, schema.principals.id))
+    .where(and(visiblePrincipals(viewer), where));
+}
+
+/**
+ * The Chiefs of Staff among `refs` that `viewer` can't see, as redacted principals: the predicate's negation in SQL,
+ * never a filter over fetched rows (vis §1 condition a). Nothing for the system, which sees every agent.
+ */
+export async function redactedByRefs(
+  tx: Tx,
+  refs: readonly string[],
+  viewer: Viewer,
+): Promise<RedactedPrincipal[]> {
+  const visible = visibleAgents(viewer);
+  if (!refs.length || !visible) return [];
+  const rows = await tx
+    .select({ ref: schema.principals.ref, owner: schema.agents.reportsTo })
+    .from(schema.principals)
+    .innerJoin(schema.agents, eq(schema.agents.id, schema.principals.id))
+    .where(and(inArray(schema.principals.ref, [...refs]), not(visible)));
+  const labels = new Map<string, string>();
+  for (const r of rows)
+    if (!labels.has(r.owner)) labels.set(r.owner, await ownerLabel(tx, r.owner));
+  return rows.map((r) => ({
+    ref: r.ref,
+    kind: "agent",
+    private: { ownerLabel: labels.get(r.owner) as string },
+  }));
+}
+
+/**
+ * Keyed by ref: the principals `viewer` may see. A hidden Chief of Staff is absent, or with `{ redacted: true }` (only
+ * for display: `?refs=` and mention rendering) a `RedactedPrincipal`.
+ */
+export async function principalsByRefs(
+  tx: Tx,
+  refs: readonly string[],
+  viewer: Viewer,
+): Promise<Map<string, Principal>>;
+export async function principalsByRefs(
+  tx: Tx,
+  refs: readonly string[],
+  viewer: Viewer,
+  opts: Redacted,
+): Promise<Map<string, Principal | RedactedPrincipal>>;
+export async function principalsByRefs(
+  tx: Tx,
+  refs: readonly string[],
+  viewer: Viewer,
+  opts?: Redacted,
+): Promise<Map<string, Principal | RedactedPrincipal>> {
+  if (!refs.length) return new Map();
+  const rows = await visiblePrincipalRows(tx, viewer, inArray(schema.principals.ref, [...refs]));
+  const found = new Map<string, Principal | RedactedPrincipal>(
+    rows.map((r) => [r.ref, toPrincipal(r)]),
+  );
+  if (opts?.redacted) {
+    const missing = refs.filter((r) => !found.has(r));
+    for (const p of await redactedByRefs(tx, missing, viewer)) found.set(p.ref, p);
+  }
+  return found;
+}
+
+/** The agent row whose principal has this ref (already normalised), if `viewer` may see it; else undefined. */
+export async function agentRowByRef(
+  tx: Tx,
+  ref: string,
+  viewer: Viewer,
+): Promise<AgentRecord | undefined> {
+  const [found] = await agentRecords(tx, viewer, eq(schema.principals.ref, ref));
+  return found;
+}
+
+/** Keyed by handle: the principals `viewer` may see. A hidden Chief of Staff is absent (never redacted). */
 export async function principalsByHandles(
   tx: Tx,
   handles: readonly string[],
+  viewer: Viewer,
 ): Promise<Map<string, Principal>> {
   if (!handles.length) return new Map();
-  const rows = await tx
-    .select()
-    .from(schema.principals)
-    .where(inArray(schema.principals.handle, [...handles]));
+  const rows = await visiblePrincipalRows(
+    tx,
+    viewer,
+    inArray(schema.principals.handle, [...handles]),
+  );
   return new Map(rows.map((r) => [r.handle, toPrincipal(r)]));
 }

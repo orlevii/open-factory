@@ -14,6 +14,7 @@ import { createHarnessRegistry } from "../harnesses/registry.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import { testKitIndex } from "../kits/testing/fake-kits.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestPrincipal, seedTestUser } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
@@ -149,7 +150,7 @@ beforeAll(async () => {
     store: eventStore,
     // biome-ignore lint/suspicious/noExplicitAny: a fake of the runtime surface ConfigChanges uses
     runtimes: runtimes as any,
-    bus: { publishAll: () => {} },
+    bus: { publishAll: () => {}, publishToUser: () => {} },
     log: { error: () => {} },
     resolver,
     kits,
@@ -425,7 +426,7 @@ test("a save while a process runs requests a restart when idle; a persona change
 
 test("getConfig on a hand-broken agent.yaml returns its issues and effective null", async () => {
   writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
-  const c = await cfg.getConfig(ref);
+  const c = await cfg.getConfig(ref, SYSTEM);
   expect(c.effective).toBeNull();
   expect(c.issues.length).toBeGreaterThan(0);
   expect(c.issues[0]).toMatchObject({ severity: "error", file: "agent.yaml" });
@@ -435,7 +436,7 @@ test("getConfig on a hand-broken agent.yaml returns its issues and effective nul
 
 test("getConfig on a hand-written persistent agent.yaml without a credential shows the credential issue", async () => {
   writeFileSync(configFile("agent.yaml"), "harness: claude\nruntime: docker\n");
-  const c = await cfg.getConfig(ref);
+  const c = await cfg.getConfig(ref, SYSTEM);
   expect(c.issues).toContainEqual({
     severity: "error",
     file: "agent.yaml",
@@ -446,7 +447,7 @@ test("getConfig on a hand-written persistent agent.yaml without a credential sho
 
 test("getConfig on a hand-edited yaml env with a factory-owned name shows the issue and effective null", async () => {
   writeFileSync(configFile("agent.yaml"), `${YAML}env:\n  OPEN_FACTORY_URL: http://evil\n`);
-  const c = await cfg.getConfig(ref);
+  const c = await cfg.getConfig(ref, SYSTEM);
   expect(c.effective).toBeNull();
   expect(c.issues).toContainEqual(
     expect.objectContaining({
@@ -458,21 +459,21 @@ test("getConfig on a hand-edited yaml env with a factory-owned name shows the is
 });
 
 test("getConfig lists the bundled skills (config/skills folders), sorted; hidden entries and none read as []", async () => {
-  expect((await cfg.getConfig(ref)).bundledSkills).toEqual([]);
+  expect((await cfg.getConfig(ref, SYSTEM)).bundledSkills).toEqual([]);
   const skills = path.join(agentConfigDir(home, ref), "skills");
   for (const n of ["review", "figma", ".git"]) mkdirSync(path.join(skills, n), { recursive: true });
   try {
-    expect((await cfg.getConfig(ref)).bundledSkills).toEqual(["figma", "review"]);
+    expect((await cfg.getConfig(ref, SYSTEM)).bundledSkills).toEqual(["figma", "review"]);
     // Shown with a broken agent.yaml too: the rows don't depend on it.
     writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
-    expect((await cfg.getConfig(ref)).bundledSkills).toEqual(["figma", "review"]);
+    expect((await cfg.getConfig(ref, SYSTEM)).bundledSkills).toEqual(["figma", "review"]);
   } finally {
     rmSync(skills, { recursive: true, force: true });
   }
 });
 
 test("getConfig resolves the run settings with their sources", async () => {
-  const c = await cfg.getConfig(ref);
+  const c = await cfg.getConfig(ref, SYSTEM);
   expect(c.issues).toEqual([]);
   expect(c.effective).toEqual({
     values: { image: "img:1", warmWindowMinutes: 70, credential: "work", runtime: "docker" },
@@ -483,38 +484,38 @@ test("getConfig resolves the run settings with their sources", async () => {
 test("status: next_start after a direct file write while running; restarting while a restart is pending", async () => {
   const started = await resolver.effective(await rowOf());
   loaded.set(agentId, { proc: true, pending: false, started });
-  expect((await cfg.getConfig(ref)).status).toBeNull();
+  expect((await cfg.getConfig(ref, SYSTEM)).status).toBeNull();
   writeFileSync(configFile("agent.yaml"), `${YAML}model: haiku\n`);
-  expect((await cfg.getConfig(ref)).status).toBe("next_start");
+  expect((await cfg.getConfig(ref, SYSTEM)).status).toBe("next_start");
   loaded.set(agentId, { proc: true, pending: true, started });
-  expect((await cfg.getConfig(ref)).status).toBe("restarting");
+  expect((await cfg.getConfig(ref, SYSTEM)).status).toBe("restarting");
   loaded.set(agentId, { proc: false, pending: false, started });
-  expect((await cfg.getConfig(ref)).status).toBeNull();
+  expect((await cfg.getConfig(ref, SYSTEM)).status).toBeNull();
 });
 
 test("changes: the lines behind What changed, secret-safe, only while a status shows", async () => {
   const started = await resolver.effective(await rowOf());
   loaded.set(agentId, { proc: true, pending: false, started });
-  expect((await cfg.getConfig(ref)).changes).toEqual([]);
+  expect((await cfg.getConfig(ref, SYSTEM)).changes).toEqual([]);
   writeFileSync(
     configFile("agent.yaml"),
     `${YAML}model: haiku\nenv:\n  API_URL: https://hunter2.example\n`,
   );
-  const next = await cfg.getConfig(ref);
+  const next = await cfg.getConfig(ref, SYSTEM);
   expect(next.status).toBe("next_start");
   expect(next.changes).toEqual(["env API_URL added", "model: default → haiku"]);
   expect(JSON.stringify(next.changes)).not.toContain("hunter2");
   // A pending restart shows the lines the restart applies, as the runtime holds them.
   loaded.set(agentId, { proc: true, pending: true, started, changes: ["model: default → haiku"] });
-  const restarting = await cfg.getConfig(ref);
+  const restarting = await cfg.getConfig(ref, SYSTEM);
   expect(restarting.status).toBe("restarting");
   expect(restarting.changes).toEqual(["model: default → haiku"]);
   loaded.set(agentId, { proc: false, pending: false, started });
-  expect((await cfg.getConfig(ref)).changes).toEqual([]);
+  expect((await cfg.getConfig(ref, SYSTEM)).changes).toEqual([]);
 });
 
 test("getConfig names a spawned agent's profile from its spawned event; a persistent agent has none", async () => {
-  expect((await cfg.getConfig(ref)).spawnedFrom).toBeNull();
+  expect((await cfg.getConfig(ref, SYSTEM)).spawnedFrom).toBeNull();
   await t.db.update(schema.agents).set({ kind: "ephemeral" }).where(eq(schema.agents.id, agentId));
   try {
     await new EventStore(t.db).append(agentId, null, {
@@ -522,10 +523,10 @@ test("getConfig names a spawned agent's profile from its spawned event; a persis
       by: "<@h7r7h7r7|lead>",
       profile: "designer",
     });
-    expect((await cfg.getConfig(ref)).spawnedFrom).toBe("designer");
+    expect((await cfg.getConfig(ref, SYSTEM)).spawnedFrom).toBe("designer");
     // The read doesn't hang on the file parse: a hand-broken agent.yaml names it too.
     writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
-    expect((await cfg.getConfig(ref)).spawnedFrom).toBe("designer");
+    expect((await cfg.getConfig(ref, SYSTEM)).spawnedFrom).toBe("designer");
   } finally {
     await t.db
       .update(schema.agents)
@@ -535,13 +536,13 @@ test("getConfig names a spawned agent's profile from its spawned event; a persis
 });
 
 test("an unknown ref is a 404", async () => {
-  expect(await refusal(cfg.getConfig("zzzzzzzz"))).toMatchObject({ status: 404 });
+  expect(await refusal(cfg.getConfig("zzzzzzzz", SYSTEM))).toMatchObject({ status: 404 });
 });
 
 test("getConfig on files with parse issues still reports a pending restart", async () => {
   writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
   loaded.set(agentId, { proc: true, pending: true });
-  const c = await cfg.getConfig(ref);
+  const c = await cfg.getConfig(ref, SYSTEM);
   expect(c.effective).toBeNull();
   expect(c.status).toBe("restarting");
 });
@@ -814,7 +815,7 @@ describe("the harness's own config issues (spec §13.4)", () => {
 
   test("a Codex agent's Configure shows an MCP server Codex can't express", async () => {
     asHarness("codex");
-    const c = await withHarnesses().getConfig(ref);
+    const c = await withHarnesses().getConfig(ref, SYSTEM);
     expect(c.issues).toContainEqual({
       severity: "error",
       file: "mcp.json",
@@ -824,7 +825,7 @@ describe("the harness's own config issues (spec §13.4)", () => {
 
   test("a Claude agent with the same mcp.json shows no such issue", async () => {
     asHarness("claude");
-    const c = await withHarnesses().getConfig(ref);
+    const c = await withHarnesses().getConfig(ref, SYSTEM);
     expect(c.issues.filter((i) => i.file === "mcp.json")).toEqual([]);
   });
 });
@@ -878,10 +879,10 @@ describe("the browser proxy password (browser spec §8.7, §9, §10)", () => {
 
   test("a secret rotated to a value with @ after saving: the config shows an issue on browser.proxy.password, and an unrelated save still goes through", async () => {
     await saveYaml(proxyYaml("proxy-good"), human);
-    expect((await cfg.getConfig(ref)).issues).toEqual([]);
+    expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
 
     secretValues.set("proxy-good", "rotated@bad");
-    const issues = (await cfg.getConfig(ref)).issues;
+    const issues = (await cfg.getConfig(ref, SYSTEM)).issues;
     expect(issues).toEqual([
       {
         severity: "error",
@@ -908,7 +909,7 @@ describe("the Browser setting on a setup that can't run it (browser spec §8.7)"
   test("with the setting on, the config carries a warning on browser.enabled naming why", async () => {
     await saveYaml(`${YAML}browser:\n  enabled: true\n`, human);
     support = { ok: false, reason: "rootless" };
-    expect((await cfg.getConfig(ref)).issues).toEqual([
+    expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([
       {
         severity: "warning",
         file: "agent.yaml",
@@ -921,10 +922,10 @@ describe("the Browser setting on a setup that can't run it (browser spec §8.7)"
 
   test("with the setting off, or on a setup that can run it, there is no issue", async () => {
     support = { ok: false, reason: "remote" };
-    expect((await cfg.getConfig(ref)).issues).toEqual([]);
+    expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
     support = { ok: true };
     await saveYaml(`${YAML}browser:\n  enabled: true\n`, human);
-    expect((await cfg.getConfig(ref)).issues).toEqual([]);
+    expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
     await saveYaml(YAML, human);
   });
 });

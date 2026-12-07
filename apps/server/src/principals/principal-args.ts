@@ -10,6 +10,7 @@ import {
   principalsByRefs,
   type Tx,
 } from "./principal-store.ts";
+import type { Viewer } from "./viewer.ts";
 
 /** `@humans` was an address for every person; people are addressed by handle now (spec §4.5). */
 export const HUMANS_SEND_REFUSAL =
@@ -49,9 +50,14 @@ function parse(raw: string): Parsed {
 /**
  * Resolves principal arguments with one lookup by ref and one by handle. Accepts `<@ref|…>`, `<@ref>`, a bare ref,
  * `@handle` or `handle`. A plain handle resolves with a warning; only a full mention whose ref is unknown is `unknown_ref`.
- * Archived and ended agents resolve (callers refuse them).
+ * Archived and ended agents resolve (callers refuse them). Only principals `viewer` may see resolve: a hidden Chief of
+ * Staff is unknown (vis §5), never redacted.
  */
-export async function resolveArgs(tx: Tx, raws: readonly string[]): Promise<ArgResolution[]> {
+export async function resolveArgs(
+  tx: Tx,
+  raws: readonly string[],
+  viewer: Viewer,
+): Promise<ArgResolution[]> {
   const parsed = raws.map((r) => parse(r.trim()));
   const refs = new Set<string>();
   const handles = new Set<string>();
@@ -62,8 +68,8 @@ export async function resolveArgs(tx: Tx, raws: readonly string[]): Promise<ArgR
     else if (!RESERVED.includes(p.name)) handles.add(p.name);
   }
   const [byRef, byHandle] = await Promise.all([
-    principalsByRefs(tx, [...refs]),
-    principalsByHandles(tx, [...handles]),
+    principalsByRefs(tx, [...refs], viewer),
+    principalsByHandles(tx, [...handles], viewer),
   ]);
   const warn = (written: string, p: Principal) =>
     plainMentionWarning({ written, ref: p.ref, handle: p.handle });
@@ -84,8 +90,8 @@ export async function resolveArgs(tx: Tx, raws: readonly string[]): Promise<ArgR
   });
 }
 
-export const resolveArg = async (tx: Tx, raw: string): Promise<ArgResolution> =>
-  (await resolveArgs(tx, [raw]))[0] as ArgResolution;
+export const resolveArg = async (tx: Tx, raw: string, viewer: Viewer): Promise<ArgResolution> =>
+  (await resolveArgs(tx, [raw], viewer))[0] as ArgResolution;
 
 export type AgentArg =
   | { kind: "agent"; row: AgentRecord; ref: string; handle: string; warning?: string }
@@ -94,11 +100,11 @@ export type AgentArg =
   | { kind: "not_agent"; name: string };
 
 /** `resolveArg` for a tool that names an agent: the agent's row (by id, fresh), or why it isn't one. */
-export async function resolveAgentArg(tx: Tx, raw: string): Promise<AgentArg> {
-  const r = await resolveArg(tx, raw);
+export async function resolveAgentArg(tx: Tx, raw: string, viewer: Viewer): Promise<AgentArg> {
+  const r = await resolveArg(tx, raw, viewer);
   if (r.kind === "unknown_ref") return r;
   if (r.kind === "principal" && r.p.kind === "agent") {
-    const [row] = await agentRecords(tx).where(eq(schema.agents.id, r.p.id));
+    const [row] = await agentRecords(tx, viewer, eq(schema.agents.id, r.p.id));
     if (row)
       return {
         kind: "agent",

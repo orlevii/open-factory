@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestPrincipal } from "../test/principals.ts";
 import { type ArgResolution, resolveArg, resolveArgs } from "./principal-args.ts";
+import { SYSTEM } from "./viewer.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let dev: Awaited<ReturnType<typeof seedTestPrincipal>>;
@@ -44,10 +45,10 @@ test.each<[string, (ref: string) => string, (ref: string) => ArgResolution]>([
     () => ({ kind: "none", name: "zzzzzzzz" }),
   ],
 ])("%s resolves as expected", async (_name, raw, expected) => {
-  expect(await resolveArg(t.db, raw(dev.ref))).toEqual(expected(dev.ref));
+  expect(await resolveArg(t.db, raw(dev.ref), SYSTEM)).toEqual(expected(dev.ref));
 });
 
 test("a batch resolves every argument in order", async () => {
-  const out = await resolveArgs(t.db, [`<@${dev.ref}>`, "ghost", "#ops"]);
+  const out = await resolveArgs(t.db, [`<@${dev.ref}>`, "ghost", "#ops"], SYSTEM);
   expect(out.map((r) => r.kind)).toEqual(["principal", "none", "channel"]);
 });

@@ -15,6 +15,8 @@ import type { z } from "zod";
 import type { ConfigReadModel } from "../agents/config-read-model.ts";
 import { hostSkillsDirOf } from "../config.ts";
 import { ApiError } from "../errors.ts";
+import { hiddenOwnerLabelsByRef, labelsOf } from "../principals/hidden-agents.ts";
+import { SYSTEM, type Viewer } from "../principals/viewer.ts";
 import { readSkillMdText, type SkillWalk, walkSkill } from "./skill-files.ts";
 import { frontmatterRows, readSkillMd } from "./skill-md.ts";
 
@@ -78,8 +80,8 @@ export interface AgentUse {
 export interface LibraryStore {
   /** Live (not soft-deleted) skill sources, oldest first. */
   sources(): Promise<SkillSourceRow[]>;
-  /** Non-archived, non-terminated agents whose agent.yaml parses. */
-  agents(): Promise<AgentUse[]>;
+  /** Non-archived, non-terminated agents whose agent.yaml parses, those `viewer` may see. */
+  agents(viewer: Viewer): Promise<AgentUse[]>;
 }
 
 export function dbStore(
@@ -93,8 +95,8 @@ export function dbStore(
         .from(schema.skillSources)
         .where(isNull(schema.skillSources.deletedAt))
         .orderBy(asc(schema.skillSources.addedAt)),
-    agents: async () =>
-      (await readModel.agents()).flatMap((a) =>
+    agents: async (viewer) =>
+      (await readModel.agents(viewer)).flatMap((a) =>
         !a.archived && a.yaml ? [{ ref: a.ref, handle: a.handle, skills: a.yaml.skills }] : [],
       ),
   };
@@ -155,6 +157,7 @@ export class LibraryIndex {
   private readonly profiles: () => ProfilesPort;
   private readonly kits: () => KitsPort;
   private readonly checkingSince: (id: string) => string | undefined;
+  private readonly db: Db;
 
   constructor(d: {
     db: Db;
@@ -170,6 +173,7 @@ export class LibraryIndex {
     /** When a check was queued for a source, while one is queued or running (the sources service's). */
     checkingSince?: (id: string) => string | undefined;
   }) {
+    this.db = d.db;
     this.store = d.store ?? dbStore(d.db, d.readModel);
     this.hostSkillsDir = hostSkillsDirOf(d);
     this.factoryHome = d.factoryHome;
@@ -279,7 +283,7 @@ export class LibraryIndex {
    * Who lists each name: kit names by their kit.yaml's skills, profile names by their profile.yaml's, and agent
    * handles by their agent.yaml's.
    */
-  private async usage(): Promise<Map<string, Usage>> {
+  private async usage(viewer: Viewer): Promise<Map<string, Usage>> {
     const port = this.profiles();
     const out = new Map<string, Usage>();
     const of = (n: string) => {
@@ -295,34 +299,64 @@ export class LibraryIndex {
     for (const p of await port.names()) {
       for (const n of configs.get(p)?.skills ?? []) of(n).profiles.add(p);
     }
-    for (const a of await this.store.agents())
+    for (const a of await this.store.agents(viewer))
       for (const n of a.skills) of(n).agents.set(a.handle, a.ref);
     return out;
   }
 
-  async usedBy(name: string): Promise<UsedBy> {
-    return this.usedByAny([name]);
+  async usedBy(name: string, viewer: Viewer): Promise<UsedBy> {
+    return this.usedByAny([name], viewer);
   }
 
   /** Who lists any of `names` (one usage pass): sorted kit and profile names and agent handles, each once. */
-  async usedByAny(names: string[]): Promise<UsedBy> {
-    const usage = await this.usage();
-    const out = { kits: new Set<string>(), profiles: new Set<string>(), agents: new Set<string>() };
+  async usedByAny(names: string[], viewer: Viewer): Promise<UsedBy> {
+    const u = await this.usedByAnyRefs(names, viewer);
+    return { kits: u.kits, profiles: u.profiles, agents: u.agents };
+  }
+
+  /** `usedByAny` with each agent handle's ref. */
+  private async usedByAnyRefs(
+    names: string[],
+    viewer: Viewer,
+  ): Promise<UsedBy & { refs: Map<string, string> }> {
+    const usage = await this.usage(viewer);
+    const out = { kits: new Set<string>(), profiles: new Set<string>() };
+    const refs = new Map<string, string>();
     for (const n of names) {
       const u = usage.get(n);
       for (const k of u?.kits ?? []) out.kits.add(k);
       for (const p of u?.profiles ?? []) out.profiles.add(p);
-      for (const a of u?.agents.keys() ?? []) out.agents.add(a);
+      for (const [handle, ref] of u?.agents ?? []) refs.set(handle, ref);
     }
     return {
       kits: [...out.kits].sort(),
       profiles: [...out.profiles].sort(),
-      agents: [...out.agents].sort(),
+      agents: [...refs.keys()].sort(),
+      refs,
     };
   }
 
-  async skills(): Promise<SkillGroup[]> {
-    const usage = await this.usage();
+  /**
+   * For a refusal that must name its dependants (vis §8): who lists any of `names`, read over every agent so the
+   * refusal can't break one `viewer` can't see. Such an agent is in `chiefsOfStaff` by its owner's label, never in
+   * `agents` by its handle.
+   */
+  async usersForRefusal(
+    names: string[],
+    viewer: Viewer,
+  ): Promise<UsedBy & { chiefsOfStaff: string[] }> {
+    const all = await this.usedByAnyRefs(names, SYSTEM);
+    const hidden = await hiddenOwnerLabelsByRef(this.db, viewer, [...all.refs.values()]);
+    return {
+      kits: all.kits,
+      profiles: all.profiles,
+      agents: all.agents.filter((h) => !hidden.has(all.refs.get(h) ?? "")),
+      chiefsOfStaff: labelsOf(hidden),
+    };
+  }
+
+  async skills(viewer: Viewer): Promise<SkillGroup[]> {
+    const usage = await this.usage(viewer);
     const usedBy = (n: string) => ({
       kits: usage.get(n)?.kits.size ?? 0,
       profiles: usage.get(n)?.profiles.size ?? 0,
@@ -474,8 +508,8 @@ export class LibraryIndex {
   }
 
   /** One skill's row, hooks, users, frontmatter and file counts (spec §9.1); a 404 when the group has no such skill. */
-  async detail(group: string, name: string): Promise<SkillDetail> {
-    const usage = once(() => this.usage());
+  async detail(group: string, name: string, viewer: Viewer): Promise<SkillDetail> {
+    const usage = once(() => this.usage(viewer));
     const hit = await this.lookup(group, name, usage);
     if (!hit) throw new ApiError(404, "skill_not_found", "That skill isn't in the Library.");
     const { row } = hit;
@@ -509,12 +543,12 @@ export class LibraryIndex {
    * The real folder of a readable skill. 404 `skill_not_found` when the group has no such skill; 409
    * `skill_unavailable` (the row's `stateDetail` as the message) when it is missing or unusable, so no file is read.
    */
-  async skillDir(group: string, name: string): Promise<string> {
+  async skillDir(group: string, name: string, viewer: Viewer): Promise<string> {
     // Only the row's state is read here: no counts.
     const hit = await this.lookup(
       group,
       name,
-      once(() => this.usage()),
+      once(() => this.usage(viewer)),
       false,
     );
     if (!hit) throw new ApiError(404, "skill_not_found", "That skill isn't in the Library.");
@@ -530,8 +564,12 @@ export class LibraryIndex {
   }
 
   /** `skillDir` and the skill's walk: only the folder listing needs the walk. */
-  async skillFiles(group: string, name: string): Promise<{ dir: string; walk: SkillWalk }> {
-    const dir = await this.skillDir(group, name);
+  async skillFiles(
+    group: string,
+    name: string,
+    viewer: Viewer,
+  ): Promise<{ dir: string; walk: SkillWalk }> {
+    const dir = await this.skillDir(group, name, viewer);
     return { dir, walk: await this.walkOf(dir) };
   }
 

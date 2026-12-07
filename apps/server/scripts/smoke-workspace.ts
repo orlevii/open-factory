@@ -22,6 +22,7 @@ import type { AnyEvent } from "@open-factory/shared";
 import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { ApiError } from "../src/errors.ts";
+import { SYSTEM } from "../src/principals/viewer.ts";
 import { principalSql, testRef } from "../src/test/principals.ts";
 import { agentConfigDir, agentWorkdir, claudeConfigDir } from "../src/workspace/paths.ts";
 import { byHandle } from "./by-handle.ts";
@@ -254,38 +255,47 @@ try {
 
   // 1. Credentials (each create runs the real verification turn).
   await step("1. credential smoke-a created (live verification turn passed)", () =>
-    app.credentials.create({
-      name: "smoke-a",
-      harness: "claude",
-      kind: "oauth_token",
-      value: token,
-      expiresAt: null,
-    }),
+    app.credentials.create(
+      {
+        name: "smoke-a",
+        harness: "claude",
+        kind: "oauth_token",
+        value: token,
+        expiresAt: null,
+      },
+      SYSTEM,
+    ),
   );
   await step("1. credential smoke-b created (live verification turn passed)", () =>
-    app.credentials.create({
-      name: "smoke-b",
-      harness: "claude",
-      kind: "oauth_token",
-      value: token,
-      expiresAt: null,
-    }),
+    app.credentials.create(
+      {
+        name: "smoke-b",
+        harness: "claude",
+        kind: "oauth_token",
+        value: token,
+        expiresAt: null,
+      },
+      SYSTEM,
+    ),
   );
   {
     // A made-up value, never the real one: verification must reject it and store nothing.
     let code = "accepted";
     try {
-      await app.credentials.create({
-        name: "smoke-bad",
-        harness: "claude",
-        kind: "oauth_token",
-        value: "sk-ant-oat01-smoke-invalid-value-0000000000",
-        expiresAt: null,
-      });
+      await app.credentials.create(
+        {
+          name: "smoke-bad",
+          harness: "claude",
+          kind: "oauth_token",
+          value: "sk-ant-oat01-smoke-invalid-value-0000000000",
+          expiresAt: null,
+        },
+        SYSTEM,
+      );
     } catch (err) {
       code = err instanceof ApiError ? `${err.status} ${err.code}` : String(err);
     }
-    const names = (await app.credentials.list()).map((c) => c.name);
+    const names = (await app.credentials.list(SYSTEM)).map((c) => c.name);
     check(
       "1. an invalid token is rejected (422 credential_rejected, no row)",
       code === "422 credential_rejected" && !names.includes("smoke-bad"),
@@ -301,7 +311,7 @@ try {
     git("init", "-q");
     git("add", ".");
     git("-c", "user.name=smoke", "-c", "user.email=smoke@example.invalid", "commit", "-qm", "init");
-    return app.projects.create({ name: "smoke-repo", hostPath: repoDir });
+    return app.projects.create({ name: "smoke-repo", hostPath: repoDir }, SYSTEM);
   });
 
   // 3. Profiles.

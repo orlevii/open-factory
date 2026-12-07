@@ -3,6 +3,8 @@ import { and, eq } from "drizzle-orm";
 import type { EventStore, PendingRow } from "../agents/event-store.ts";
 import { ApiError } from "../errors.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
+import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
+import type { Tx } from "../principals/principal-store.ts";
 import type { LoopGuard } from "./loop-guard.ts";
 import type { Router } from "./router.ts";
 
@@ -19,11 +21,25 @@ export class LoopResume {
     },
   ) {}
 
+  /** Vis row 20: a hold with a Chief of Staff is its owner's; for anyone else it does not exist. */
+  private async visibleTo(
+    tx: Tx,
+    hold: { agentA: string; agentB: string },
+    userId: string,
+  ): Promise<boolean> {
+    const hidden = await hiddenOwnerLabels(tx, { kind: "human", userId }, [
+      hold.agentA,
+      hold.agentB,
+    ]);
+    return hidden.size === 0;
+  }
+
   /** Opens the hold's window again and sends its held rows on; resolves with how many. */
   async resume(id: string, userId: string): Promise<{ sentOn: number }> {
     const rows = await this.d.store.transaction(async (tx) => {
       const [hold] = await tx.select().from(loopHolds).where(eq(loopHolds.id, id));
-      if (!hold) throw new ApiError(404, "not_found", "Not found");
+      if (!hold || !(await this.visibleTo(tx, hold, userId)))
+        throw new ApiError(404, "not_found", "Not found");
       // The pair lock comes before the row lock, always: a send that saw the hold open has committed its held row
       // by the time this reads them.
       await this.d.guard.lockPairs(tx, [{ a: hold.agentA, b: hold.agentB }]);

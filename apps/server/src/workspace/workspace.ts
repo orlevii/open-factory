@@ -16,6 +16,7 @@ import {
   type Mentioned,
   type OrgEntry,
   type OrgHuman,
+  type Writer,
 } from "./instructions.ts";
 import {
   linkProjects,
@@ -57,7 +58,7 @@ export interface PrepareInput {
   /** The secrets this start actually passes (a spawned agent's are intersected with its spawner's). */
   secretNames: string[];
   /** The agent that last wrote this agent's own description, or null (I7 §10). */
-  descriptionWrittenBy: Mentioned | null;
+  descriptionWrittenBy: Writer | null;
   /** The member-update debounce in seconds at this start (I9 §4.8). */
   memberUpdateSeconds: number;
   /** The Browser setting is on: the instructions carry the browser lines (browser spec §13). */

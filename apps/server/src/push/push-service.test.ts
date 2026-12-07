@@ -866,3 +866,81 @@ describe("mark all read, then Undo", () => {
     expect(sender.dismissed).toEqual([]);
   });
 });
+
+describe("vis §7: a push about a Chief of Staff", () => {
+  test("its owner's title reads the default display name when it was never renamed", async () => {
+    const zed = await signUp(h.app, { handle: "zed", name: "Zed Owner" });
+    const chief = await h.seedAgent({ handle: "zed-chief-of-staff", reportsTo: zed.user.id });
+    await h.sql`update agents set chief_of_staff = true, display_name = 'Chief of Staff' where id = ${chief.id}`;
+    await h.app.tasks.create(orActor(), { title: "Plan", assignee: "ada" });
+    const actor: Actor = {
+      kind: "agent",
+      id: chief.id,
+      ref: chief.ref,
+      handle: "zed-chief-of-staff",
+      actsFor: zed.user.id,
+    };
+    await subscribe(zed.user.id, EP);
+    await h.app.tasks.comment(actor, "T-1", "@zed ping");
+    await h.app.push.idle();
+    expect(sender.sent.at(-1)?.payload?.title).toBe("Chief of Staff on T-1");
+  });
+
+  test.each([
+    ["its owner", true],
+    ["another human", false],
+  ] as const)("%s sees its handle in the title and body: %s", async (_who, owner) => {
+    const zed = await signUp(h.app, { handle: "zed", name: "Zed Owner" });
+    const chief = await h.seedAgent({ handle: "zed-chief-of-staff", reportsTo: zed.user.id });
+    await h.sql`update agents set chief_of_staff = true, display_name = 'Private Aide' where id = ${chief.id}`;
+    const reader = owner ? { id: zed.user.id, handle: "zed" } : { id: or.id, handle: "or" };
+    await h.app.tasks.create(orActor(), { title: "Plan", assignee: "ada" });
+    const actor: Actor = {
+      kind: "agent",
+      id: chief.id,
+      ref: chief.ref,
+      handle: "zed-chief-of-staff",
+      actsFor: zed.user.id,
+    };
+    await subscribe(reader.id, EP);
+    await h.app.tasks.comment(actor, "T-1", `@${reader.handle} and <@${chief.ref}> once more`);
+    await h.app.push.idle();
+    const payload = sender.sent.at(-1)?.payload;
+    const json = JSON.stringify(sender.sent.map((s) => s.payload));
+    if (owner) {
+      // Ruled (vis §7, design §10.5): its owner's title reads its display name, not the handle.
+      expect(payload?.title).toBe("Private Aide on T-1");
+      expect(payload?.body).toContain("@zed-chief-of-staff");
+    } else {
+      expect(payload?.title).toBe("Zed's Chief of Staff on T-1");
+      expect(payload?.body).toContain("and Zed's Chief of Staff once more");
+      expect(json).not.toContain("zed-chief-of-staff");
+      expect(json).not.toContain("Private Aide");
+      expect(json).not.toContain(chief.ref);
+      expect(json).not.toContain("unknown");
+    }
+  });
+
+  test("another human's push for its agent_errored reads the owner label, never an object", async () => {
+    const zed = await signUp(h.app, { handle: "zed", name: "Zed Owner" });
+    const chief = await h.seedAgent({ handle: "zed-chief-of-staff", reportsTo: zed.user.id });
+    await h.sql`update agents set chief_of_staff = true, display_name = 'Private Aide' where id = ${chief.id}`;
+    await subscribe(or.id, EP);
+    await h.app.inbox.createHumanMessage({
+      kind: "system",
+      notice: "agent_errored",
+      subjectAgentId: chief.id,
+      fromAgentId: null,
+      to: "all",
+      body: "it broke",
+      urgent: false,
+    });
+    h.app.bus.publishToUser(or.id, { type: "inbox_changed" });
+    await h.app.push.idle();
+    const json = JSON.stringify(sender.sent.map((s) => s.payload));
+    expect(sender.sent.at(-1)?.payload?.title).toBe("Zed's Chief of Staff");
+    expect(json).not.toContain("[object Object]");
+    expect(json).not.toContain("zed-chief-of-staff");
+    expect(json).not.toContain("Private Aide");
+  });
+});

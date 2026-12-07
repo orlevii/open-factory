@@ -18,6 +18,7 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { signedInUser } from "../auth/scope.ts";
 import { ApiError } from "../errors.ts";
+import type { Viewer } from "../principals/viewer.ts";
 import { readAvatar } from "../profiles/avatar.ts";
 import { profileView } from "../profiles/profile-view.ts";
 
@@ -31,15 +32,15 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
   };
 
   /** The detail with its effective view (`default`, its kits, its own). */
-  const detailOf = async (name: string) => {
-    const profile = await app.profiles.detail(name);
+  const detailOf = async (name: string, viewer: Viewer) => {
+    const profile = await app.profiles.detail(name, viewer);
     const capabilities = await profileView(app.db, app.kits, profile);
     return capabilities ? { ...profile, capabilities } : profile;
   };
 
-  app.get("/api/profiles", { schema: { response: { 200: profilesListSchema } } }, async (_req) => {
+  app.get("/api/profiles", { schema: { response: { 200: profilesListSchema } } }, async (req) => {
     const rows = await app.profiles.scan();
-    const counts = await app.profiles.spawnableByCounts();
+    const counts = await app.profiles.spawnableByCounts(req.viewer);
     // What spawning a profile grants beyond `default` (every agent carries that): its own secrets and its kits'. A
     // profile's `kits:` can't list `default` (validation refuses it), so its secrets never appear here.
     const kitSecrets = new Map(
@@ -76,7 +77,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     "/api/profiles/:name",
     { schema: { params, response: { 200: profileDetailResponseSchema } } },
-    async (req) => ({ profile: await detailOf(req.params.name) }),
+    async (req) => ({ profile: await detailOf(req.params.name, req.viewer) }),
   );
 
   /**
@@ -108,7 +109,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
       else if (fromAgent !== undefined)
         await app.profiles.fromAgent({ ...b, agentRef: fromAgent }, actor);
       else await app.profiles.create(b, actor);
-      return reply.code(201).send({ profile: await detailOf(b.name) });
+      return reply.code(201).send({ profile: await detailOf(b.name, req.viewer) });
     },
   );
 

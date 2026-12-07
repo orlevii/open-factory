@@ -55,7 +55,7 @@ async function agent(o: Omit<Parameters<typeof insertAgent>[1], "id" | "handle">
   return id;
 }
 async function rowOf(id: string) {
-  const row = await h.store.agentById(id);
+  const row = await h.store.agentByIdSystem(id);
   if (!row) throw new Error(`no agent ${id}`);
   return row;
 }

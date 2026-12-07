@@ -33,6 +33,7 @@ import { type AnyEvent, type Envelope, refOf, type SessionEvent } from "@open-fa
 import Docker from "dockerode";
 import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
+import { SYSTEM } from "../src/principals/viewer.ts";
 import { LABEL_AGENT_ID } from "../src/runtime/docker/containers.ts";
 import { byHandle } from "./by-handle.ts";
 
@@ -483,13 +484,16 @@ try {
     patchFactorySettings(users.or.cookie, { memberUpdateDebounceSeconds: 180 }),
   );
   await step("1. credential created (live verification turn passed)", () =>
-    app.credentials.create({
-      name: "smoke",
-      harness: "claude",
-      kind: "oauth_token",
-      value: token,
-      expiresAt: null,
-    }),
+    app.credentials.create(
+      {
+        name: "smoke",
+        harness: "claude",
+        kind: "oauth_token",
+        value: token,
+        expiresAt: null,
+      },
+      SYSTEM,
+    ),
   );
   await step(
     `1. profiles sched and kid (${LOCAL ? "local" : "docker"}, haiku, warm window 1 min) are valid`,

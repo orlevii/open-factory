@@ -10,6 +10,7 @@ import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import { testKitIndex } from "../kits/testing/fake-kits.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
@@ -56,7 +57,7 @@ test("create stores the realpath of a symlinked folder", async () => {
   const real = dir("real-app");
   const link = path.join(root, "link-app");
   symlinkSync(real, link);
-  const p = await svc.create({ name: "app", hostPath: link });
+  const p = await svc.create({ name: "app", hostPath: link }, SYSTEM);
   // A profile carries no projects (spec §5.1), so the summary lists none.
   expect(p).toEqual({
     name: "app",
@@ -67,7 +68,7 @@ test("create stores the realpath of a symlinked folder", async () => {
 });
 
 test("a missing path or a file path is a hostPath field error", async () => {
-  await expect(svc.create({ name: "x", hostPath: "/x" })).rejects.toMatchObject({
+  await expect(svc.create({ name: "x", hostPath: "/x" }, SYSTEM)).rejects.toMatchObject({
     status: 400,
     code: "validation_error",
     message: FIELD_MSG.noFolder,
@@ -75,11 +76,11 @@ test("a missing path or a file path is a hostPath field error", async () => {
   });
   const file = path.join(root, "a-file");
   writeFileSync(file, "hi");
-  await expect(svc.create({ name: "x", hostPath: file })).rejects.toMatchObject({
+  await expect(svc.create({ name: "x", hostPath: file }, SYSTEM)).rejects.toMatchObject({
     message: FIELD_MSG.noFolder,
   });
   for (const bad of ["relative/dir", "~other/x"]) {
-    await expect(svc.create({ name: "x", hostPath: bad })).rejects.toMatchObject({
+    await expect(svc.create({ name: "x", hostPath: bad }, SYSTEM)).rejects.toMatchObject({
       extra: { fields: { hostPath: MSG.hostPathStart } },
     });
   }
@@ -90,9 +91,9 @@ test("~/… is stored as the realpath under HOME; update with ~ to the same fold
   mkdirSync(path.join(home, "code", "tilde"), { recursive: true });
   vi.stubEnv("HOME", home);
   try {
-    const p = await svc.create({ name: "tilde", hostPath: "~/code/tilde" });
+    const p = await svc.create({ name: "tilde", hostPath: "~/code/tilde" }, SYSTEM);
     expect(p.hostPath).toBe(realpathSync(path.join(home, "code/tilde")));
-    const again = await svc.update("tilde", "~/code/tilde");
+    const again = await svc.update("tilde", "~/code/tilde", SYSTEM);
     expect(again.hostPath).toBe(p.hostPath);
   } finally {
     vi.unstubAllEnvs();
@@ -100,12 +101,12 @@ test("~/… is stored as the realpath under HOME; update with ~ to the same fold
 });
 
 test("duplicate name is 409 project_exists; duplicate path is a hostPath field error", async () => {
-  await expect(svc.create({ name: "app", hostPath: dir("other") })).rejects.toMatchObject({
+  await expect(svc.create({ name: "app", hostPath: dir("other") }, SYSTEM)).rejects.toMatchObject({
     status: 409,
     code: "project_exists",
   });
   await expect(
-    svc.create({ name: "second", hostPath: path.join(root, "link-app") }),
+    svc.create({ name: "second", hostPath: path.join(root, "link-app") }, SYSTEM),
   ).rejects.toMatchObject({
     code: "validation_error",
     message: FIELD_MSG.folderInUse,
@@ -118,26 +119,26 @@ test("update re-points the folder and restarts exactly the granted active agents
   await grant("gone", "app", true);
   restarts.length = 0;
   const moved = dir("moved");
-  const p = await svc.update("app", moved);
+  const p = await svc.update("app", moved, SYSTEM);
   expect(p.hostPath).toBe(realpathSync(moved));
   expect(p.grantedTo).toEqual(["alpha"]);
   expect(p.archivedGrantedTo).toEqual(["gone"]);
   expect(restarts).toEqual([a]);
-  await expect(svc.update("ghost", moved)).rejects.toMatchObject({
+  await expect(svc.update("ghost", moved, SYSTEM)).rejects.toMatchObject({
     status: 404,
     code: "project_not_found",
     message: "No project named ghost.",
   });
-  await svc.create({ name: "web", hostPath: dir("web") });
-  await expect(svc.update("web", moved)).rejects.toMatchObject({
+  await svc.create({ name: "web", hostPath: dir("web") }, SYSTEM);
+  await expect(svc.update("web", moved, SYSTEM)).rejects.toMatchObject({
     message: FIELD_MSG.folderInUse,
   });
 });
 
 test("remove while granted is 409 project_in_use; archived holders listed separately", async () => {
-  await svc.create({ name: "held", hostPath: dir("held") });
+  await svc.create({ name: "held", hostPath: dir("held") }, SYSTEM);
   await grant("holder", "held", true);
-  await expect(svc.remove("held")).rejects.toMatchObject({
+  await expect(svc.remove("held", SYSTEM)).rejects.toMatchObject({
     status: 409,
     code: "project_in_use",
     message: "Archived agents @holder still hold a grant.",
@@ -145,7 +146,7 @@ test("remove while granted is 409 project_in_use; archived holders listed separa
   });
   await grant("h1", "held");
   await grant("h2", "held");
-  await expect(svc.remove("held")).rejects.toMatchObject({
+  await expect(svc.remove("held", SYSTEM)).rejects.toMatchObject({
     message:
       "Granted to @h1, @h2. Remove the grant first. Archived agents @holder still hold a grant.",
     extra: { grantedTo: ["h1", "h2"], archivedGrantedTo: ["holder"] },
@@ -153,7 +154,7 @@ test("remove while granted is 409 project_in_use; archived holders listed separa
 });
 
 test("a spawned agent follows its spawner's projects: never blocks by its own file, restarts with its spawner", async () => {
-  await svc.create({ name: "kids", hostPath: dir("kids") });
+  await svc.create({ name: "kids", hostPath: dir("kids") }, SYSTEM);
   const boss = await grant("boss", "kids");
   const kid = await seedConfigAgent(t.db, home, { handle: "tl-ab12", reportsTo: boss });
   // A spawned agent's file naming a project grants nothing: its projects are its spawner's (spec §9).
@@ -162,45 +163,45 @@ test("a spawned agent follows its spawner's projects: never blocks by its own fi
     reportsTo: await grant("boss2", "web2"),
     yaml: "harness: claude\nruntime: local\nprojects: [kids]\n",
   });
-  await expect(svc.remove("kids")).rejects.toMatchObject({
+  await expect(svc.remove("kids", SYSTEM)).rejects.toMatchObject({
     status: 409,
     code: "project_in_use",
     message: "Granted to @boss. Remove the grant first.",
     extra: { grantedTo: ["boss"], archivedGrantedTo: [] },
   });
   restarts.length = 0;
-  await svc.update("kids", dir("kids-moved"));
+  await svc.update("kids", dir("kids-moved"), SYSTEM);
   expect(restarts.sort()).toEqual([boss, kid.id].sort());
 });
 
 test("a hand-edited agent.yaml naming a project blocks its delete; a terminated agent never does", async () => {
-  await svc.create({ name: "hand", hostPath: dir("hand") });
+  await svc.create({ name: "hand", hostPath: dir("hand") }, SYSTEM);
   await seedConfigAgent(t.db, home, {
     handle: "hand-dead",
     terminated: true,
     reportsTo: await grant("hand-lead", "elsewhere"),
     yaml: "harness: claude\nruntime: local\nprojects: [hand]\n",
   });
-  await svc.remove("hand");
-  await svc.create({ name: "hand", hostPath: dir("hand") });
+  await svc.remove("hand", SYSTEM);
+  await svc.create({ name: "hand", hostPath: dir("hand") }, SYSTEM);
   await grant("hand-holder", "hand");
-  await expect(svc.remove("hand")).rejects.toMatchObject({
+  await expect(svc.remove("hand", SYSTEM)).rejects.toMatchObject({
     code: "project_in_use",
     extra: { grantedTo: ["hand-holder"] },
   });
 });
 
 test("remove when unused works; unknown is 404", async () => {
-  await svc.create({ name: "spare", hostPath: dir("spare") });
-  await svc.remove("spare");
-  expect((await svc.list()).map((p) => p.name)).not.toContain("spare");
-  await expect(svc.remove("spare")).rejects.toMatchObject({ status: 404 });
+  await svc.create({ name: "spare", hostPath: dir("spare") }, SYSTEM);
+  await svc.remove("spare", SYSTEM);
+  expect((await svc.list(SYSTEM)).map((p) => p.name)).not.toContain("spare");
+  await expect(svc.remove("spare", SYSTEM)).rejects.toMatchObject({ status: 404 });
 });
 
 test("a project granted to an agent is refused with project_in_use", async () => {
-  await svc.create({ name: "tpl-held", hostPath: dir("tpl-held") });
+  await svc.create({ name: "tpl-held", hostPath: dir("tpl-held") }, SYSTEM);
   await grant("tpl-holder", "tpl-held");
-  const e = await svc.remove("tpl-held").catch((x: unknown) => x);
+  const e = await svc.remove("tpl-held", SYSTEM).catch((x: unknown) => x);
   expect(e).toMatchObject({ code: "project_in_use" });
   expect((e as { extra: object }).extra).toEqual({
     grantedTo: ["tpl-holder"],
@@ -210,11 +211,11 @@ test("a project granted to an agent is refused with project_in_use", async () =>
 });
 
 test("update with an unchanged path restarts nobody; one failed restart does not abort the rest", async () => {
-  await svc.create({ name: "same", hostPath: dir("same") });
+  await svc.create({ name: "same", hostPath: dir("same") }, SYSTEM);
   const a = await grant("same-a", "same");
   const b = await grant("same-b", "same");
   restarts.length = 0;
-  await svc.update("same", dir("same"));
+  await svc.update("same", dir("same"), SYSTEM);
   expect(restarts).toEqual([]);
   const failing = new ProjectService({
     db: t.db,
@@ -227,7 +228,7 @@ test("update with an unchanged path restarts nobody; one failed restart does not
     readModel,
     kits,
   });
-  const p = await failing.update("same", dir("same-moved"));
+  const p = await failing.update("same", dir("same-moved"), SYSTEM);
   expect(p.hostPath).toBe(realpathSync(dir("same-moved")));
   expect(restarts).toEqual([b]);
 });
@@ -243,10 +244,10 @@ const kit = (name: string, projects: string[], valid = true) =>
   });
 
 test("deleting a project named in a kit.yaml is 409 listing the kit; the kit's carriers count as granted", async () => {
-  await svc.create({ name: "acme-api", hostPath: dir("acme-api") });
+  await svc.create({ name: "acme-api", hostPath: dir("acme-api") }, SYSTEM);
   await kit("acme", ["acme-api"]);
   await kit("other-kit", ["elsewhere"]);
-  await expect(svc.remove("acme-api")).rejects.toMatchObject({
+  await expect(svc.remove("acme-api", SYSTEM)).rejects.toMatchObject({
     status: 409,
     code: "project_in_use",
     message: "Named in kit acme. Remove it from the kit first.",
@@ -266,17 +267,17 @@ test("deleting a project named in a kit.yaml is 409 listing the kit; the kit's c
     handle: "acme-no",
     yaml: "harness: claude\nruntime: local\nkits: [other-kit]\n",
   });
-  expect((await svc.list()).find((p) => p.name === "acme-api")).toMatchObject({
+  expect((await svc.list(SYSTEM)).find((p) => p.name === "acme-api")).toMatchObject({
     grantedTo: ["acme-dev"],
     archivedGrantedTo: ["acme-old"],
   });
-  await expect(svc.remove("acme-api")).rejects.toMatchObject({
+  await expect(svc.remove("acme-api", SYSTEM)).rejects.toMatchObject({
     message:
       "Granted to @acme-dev. Remove the grant first. Archived agents @acme-old still hold a grant. Named in kit acme. Remove it from the kit first.",
     extra: { grantedTo: ["acme-dev"], archivedGrantedTo: ["acme-old"], kits: ["acme"] },
   });
   restarts.length = 0;
-  await svc.update("acme-api", dir("acme-api-moved"));
+  await svc.update("acme-api", dir("acme-api-moved"), SYSTEM);
   expect(restarts.sort()).toEqual([dev.id, kid.id].sort());
   await t.db.delete(schema.kits);
 });

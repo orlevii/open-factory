@@ -11,6 +11,7 @@ import { AgentEndedError } from "../agents/message-cancel.ts";
 import { PolicyInputs } from "../agents/policy-inputs.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { principalSql, seedTestUser, UNKNOWN_REF } from "../test/principals.ts";
@@ -363,7 +364,7 @@ test("create refuses a malformed image on the image field", async () => {
   });
   expect(bad.statusCode).toBe(400);
   expect(bad.json().error.fields.image).toBe("Not a valid image reference.");
-  expect((await principalsByHandles(t.db, ["imgbad"])).size).toBe(0);
+  expect((await principalsByHandles(t.db, ["imgbad"], SYSTEM)).size).toBe(0);
 });
 
 test("create refuses an image with the local runtime", async () => {
@@ -627,7 +628,7 @@ describe("S7: terminate, workspace pin, the ended list, summary fields", () => {
     await child("boss-uu01");
     const res = await call("POST", `/api/agents/${await s.refOf("boss-uu01")}/terminate`);
     expect(res.statusCode).toBe(200);
-    const [or7] = [...(await principalsByHandles(s.db, ["or7"])).values()];
+    const [or7] = [...(await principalsByHandles(s.db, ["or7"], SYSTEM)).values()];
     expect(res.json().agent.terminatedBy).toEqual({ ref: or7?.ref, handle: "or7" });
     const [row] =
       await s.sql`select terminated_by from agents where id = (select id from principals where handle = 'boss-uu01')`;
@@ -826,7 +827,7 @@ describe("S7: the ended list is bounded", () => {
   });
 
   test("the ended query is served by agents_ended_idx", async () => {
-    const q = endedAgentsQuery(s.db).toSQL();
+    const q = endedAgentsQuery(s.db, SYSTEM).toSQL();
     const plan = await s.sql.begin(async (tx) => {
       // A near-empty table would otherwise pick a seq scan (or a bitmap scan plus a sort); with both off, a plan
       // without a Sort shows the index serves the ORDER BY too, not just the WHERE.
@@ -860,12 +861,12 @@ describe("S7: the ended list is bounded", () => {
     });
     for (const ended of ["exclude", "only"] as const) {
       queries.length = 0;
-      await svc.list(ended);
+      await svc.list(ended, SYSTEM);
       const unscoped = queries.filter((q) => /from "agents"/.test(q) && !/ where /.test(q));
       expect(unscoped, ended).toEqual([]);
     }
     queries.length = 0;
-    await svc.summary(await s.refOf("old-5"));
+    await svc.summary(await s.refOf("old-5"), SYSTEM);
     expect(queries.filter((q) => /from "agents"/.test(q) && !/ where /.test(q))).toEqual([]);
   });
 });

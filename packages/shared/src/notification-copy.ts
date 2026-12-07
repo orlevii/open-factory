@@ -19,9 +19,12 @@ export type Burst = {
 const PLURAL = new Intl.PluralRules("en");
 const NUM = new Intl.NumberFormat();
 
-/** The sender's handle as the row copy writes it; `factory` for the factory's own items. */
+/**
+ * The sender as the row copy names it: its handle, `factory` for the factory's own items, or a hidden Chief of Staff's
+ * owner label (never a handle: it has none here).
+ */
 export const senderHandle = (from: InboxItem["from"]): string =>
-  from.kind === "factory" ? "factory" : from.handle;
+  from.kind === "factory" ? "factory" : "private" in from ? from.private.ownerLabel : from.handle;
 
 /** `now` and `timeZone` default to the clock and the runtime's zone; the server passes the recipient's zone. */
 type CopyOptions = { now?: number; timeZone?: string };
@@ -37,6 +40,13 @@ export type NotifyPage = {
   chats: NotifyChat[];
   items: InboxItem[];
   handles?: ReadonlyMap<string, string>;
+  /**
+   * By ref, the owner label of each Chief of Staff the person notified can't see (vis §7): such a sender or mention
+   * reads as the bare label, never its handle.
+   */
+  labels?: ReadonlyMap<string, string>;
+  /** By ref, the display name of each Chief of Staff the person notified owns: its title reads the name, not the handle. */
+  chiefNames?: ReadonlyMap<string, string>;
   recipient?: string;
 };
 
@@ -85,8 +95,38 @@ const chatBurst = (c: NotifyChat, handles: CopyText): Burst => {
   };
 };
 
-/** What `notificationText` needs from the page: the mentioned handles, and the ref of the person notified. */
-type CopyText = { handles?: ReadonlyMap<string, string>; drop?: string };
+/** What `notificationText` needs from the page: the mentioned handles and labels, and the ref of the person notified. */
+type CopyText = {
+  handles?: ReadonlyMap<string, string>;
+  labels?: ReadonlyMap<string, string>;
+  chiefNames?: ReadonlyMap<string, string>;
+  drop?: string;
+};
+
+/** A sender as a title names it, capped: `@handle`, its display name for a Chief of Staff the viewer owns, or a hidden Chief of Staff's label (vis §7). */
+const senderTitle = (from: InboxItem["from"], o: CopyText): string => {
+  const label =
+    from.kind === "factory"
+      ? undefined
+      : "private" in from
+        ? from.private.ownerLabel
+        : (o.chiefNames?.get(from.ref.toLowerCase()) ?? o.labels?.get(from.ref.toLowerCase()));
+  return label !== undefined
+    ? capTitle(label, "name")
+    : capTitle(`@${senderHandle(from)}`, "handle");
+};
+
+/** An item's `about` as a title names it: `@handle`, or a hidden Chief of Staff's owner label (never its handle). */
+const aboutTitle = (about: InboxItem["about"]): string =>
+  about === undefined
+    ? "An agent"
+    : typeof about === "string"
+      ? capTitle(`@${about}`, "handle")
+      : capTitle(about.private.ownerLabel, "name");
+
+/** What identifies the agent an item is about, for burst keys: its handle, or the redacted ref. */
+const aboutKey = (about: NonNullable<InboxItem["about"]>): string =>
+  typeof about === "string" ? about : about.ref;
 
 type Kind = "loop" | "handoff" | "error" | "credential" | "task";
 type Group = { kind: Kind; items: InboxItem[] };
@@ -96,7 +136,8 @@ function groupOf(i: InboxItem): { id: string; kind: Kind } | undefined {
   if (i.notice === "loop_held" && i.loopHold) return { id: `loop:${i.loopHold.id}`, kind: "loop" };
   if (i.notice === "handoff_requested" && i.handoff && i.about)
     return { id: `handoff:${i.handoff.id}`, kind: "handoff" };
-  if (i.notice === "agent_errored" && i.about) return { id: `error:${i.about}`, kind: "error" };
+  if (i.notice === "agent_errored" && i.about)
+    return { id: `error:${aboutKey(i.about)}`, kind: "error" };
   if (i.kind === "credential" && i.credential)
     return { id: `credential:${i.credential.name}`, kind: "credential" };
   if (i.kind === "mention" && i.task) return { id: `task:${i.task.key}`, kind: "task" };
@@ -142,7 +183,7 @@ function itemBurst(
       return {
         key,
         tag: key,
-        title: `${capTitle(`@${oldest.about}`, "handle")} needs you at its browser`,
+        title: `${aboutTitle(oldest.about)} needs you at its browser`,
         body: reason ? `“${isolate(reason)}”` : "Open its Browser view to take over",
         newestId: newest.id,
         itemIds,
@@ -156,7 +197,7 @@ function itemBurst(
       return {
         key,
         tag,
-        title: capTitle(`@${oldest.about}`, "handle"),
+        title: aboutTitle(oldest.about),
         body: "Hit an error",
         newestId: newest.id,
         itemIds,
@@ -190,7 +231,7 @@ function itemBurst(
       const handles = new Set(sorted.map((i) => senderHandle(i.from)));
       const title =
         handles.size === 1
-          ? `${capTitle(`@${senderHandle(oldest.from)}`, "handle")} on ${taskKey}`
+          ? `${senderTitle(oldest.from, o)} on ${taskKey}`
           : capTitle(taskKey, "handle");
       const comment = oldest.link.kind === "task" ? oldest.link.commentId : undefined;
       return {
@@ -202,7 +243,7 @@ function itemBurst(
           sorted.length - 1,
           counted(sorted.length, "Mentioned you", (n) => `${n} mentions`),
           // Several senders: the title is the task key, so the body says who wrote the newest.
-          handles.size === 1 ? "" : `${capTitle(`@${senderHandle(newest.from)}`, "handle")}: `,
+          handles.size === 1 ? "" : `${senderTitle(newest.from, o)}: `,
         ),
         newestId: newest.id,
         itemIds,
@@ -225,6 +266,8 @@ export function burstsOf(page: NotifyPage, o: CopyOptions = {}): Burst[] {
   const out: Burst[] = [];
   const text: CopyText = {
     ...(page.handles ? { handles: page.handles } : {}),
+    ...(page.labels ? { labels: page.labels } : {}),
+    ...(page.chiefNames ? { chiefNames: page.chiefNames } : {}),
     ...(page.recipient ? { drop: page.recipient } : {}),
   };
   for (const c of page.chats) if (c.unread > 0) out.push(chatBurst(c, text));

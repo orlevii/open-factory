@@ -11,14 +11,15 @@ import { z } from "zod";
 const params = z.object({ name: nameSchema });
 
 export const projectsRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.get("/api/projects", { schema: { response: { 200: projectsListSchema } } }, async () => ({
-    projects: await app.projects.list(),
+  app.get("/api/projects", { schema: { response: { 200: projectsListSchema } } }, async (req) => ({
+    projects: await app.projects.list(req.viewer),
   }));
 
   app.post(
     "/api/projects",
     { schema: { body: createProjectBodySchema, response: { 201: projectResponseSchema } } },
-    async (req, reply) => reply.code(201).send({ project: await app.projects.create(req.body) }),
+    async (req, reply) =>
+      reply.code(201).send({ project: await app.projects.create(req.body, req.viewer) }),
   );
 
   app.patch(
@@ -30,11 +31,13 @@ export const projectsRoutes: FastifyPluginAsyncZod = async (app) => {
         response: { 200: projectResponseSchema },
       },
     },
-    async (req) => ({ project: await app.projects.update(req.params.name, req.body.hostPath) }),
+    async (req) => ({
+      project: await app.projects.update(req.params.name, req.body.hostPath, req.viewer),
+    }),
   );
 
   app.delete("/api/projects/:name", { schema: { params } }, async (req, reply) => {
-    await app.projects.remove(req.params.name);
+    await app.projects.remove(req.params.name, req.viewer);
     return reply.code(204).send();
   });
 };

@@ -174,7 +174,7 @@ const setJournal = (id: string, j: Omit<RuntimeJournal, "takenAt">) =>
 const events = async (id: string): Promise<AnyEvent[]> =>
   (await store.after(id, 0, 1000)).map((e) => e.event);
 const row = async (id: string) => {
-  const r = await store.agentById(id);
+  const r = await store.agentByIdSystem(id);
   if (!r) throw new Error("no agent");
   return r;
 };

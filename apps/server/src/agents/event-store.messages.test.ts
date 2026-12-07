@@ -2,6 +2,7 @@ import { messageLookupSchema } from "@open-factory/shared";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { InboxStore } from "../inbox/inbox-store.ts";
 import { testInbox } from "../inbox/testing.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
 import { EventStore } from "./event-store.ts";
@@ -173,15 +174,15 @@ test("markPending clears delivered_event_seq; rejected is a state", async () => 
   });
   await store.markDelivered([m.id]);
   await store.setDeliveredEventSeq([m.id], 7);
-  expect((await store.messageLookup(m.id))?.recipientEvent).toEqual({
+  expect((await store.messageLookup(m.id, SYSTEM))?.recipientEvent).toEqual({
     agentRef: testRef("a2"),
     seq: 7,
   });
   await store.markPending([m.id]);
-  expect((await store.messageLookup(m.id))?.recipientEvent).toBeUndefined();
+  expect((await store.messageLookup(m.id, SYSTEM))?.recipientEvent).toBeUndefined();
   await store.markRejected(m.id);
-  expect((await store.messageLookup(m.id))?.state).toBe("rejected");
-  expect(await store.messageLookup("nope")).toBeUndefined();
+  expect((await store.messageLookup(m.id, SYSTEM))?.state).toBe("rejected");
+  expect(await store.messageLookup("nope", SYSTEM)).toBeUndefined();
 });
 
 test("rows stamped in the same millisecond keep insert order", async () => {
@@ -216,7 +217,7 @@ test("messageLookup satisfies the shared schema and renders from and to", async 
     body: "x",
     urgent: false,
   });
-  const lookup = messageLookupSchema.parse(await store.messageLookup(m.id));
+  const lookup = messageLookupSchema.parse(await store.messageLookup(m.id, SYSTEM));
   expect(lookup).toMatchObject({
     kind: "message",
     from: "@dev",
@@ -234,7 +235,7 @@ test("messageLookup satisfies the shared schema and renders from and to", async 
     urgent: false,
   });
   expect(
-    messageLookupSchema.parse(await store.messageLookup(human.row?.id as string)),
+    messageLookupSchema.parse(await store.messageLookup(human.row?.id as string, SYSTEM)),
   ).toMatchObject({
     to: "everyone",
   });
@@ -248,7 +249,7 @@ test("messageLookup satisfies the shared schema and renders from and to", async 
     urgent: false,
   });
   expect(
-    messageLookupSchema.parse(await store.messageLookup(fact.row?.id as string)),
+    messageLookupSchema.parse(await store.messageLookup(fact.row?.id as string, SYSTEM)),
   ).toMatchObject({
     kind: "system",
     from: "@factory",
@@ -262,7 +263,10 @@ test("messageLookup satisfies the shared schema and renders from and to", async 
     body: "u",
     urgent: false,
   });
-  expect(await store.messageLookup(fromUser.id)).toMatchObject({ from: "@or", fromKind: "human" });
+  expect(await store.messageLookup(fromUser.id, SYSTEM)).toMatchObject({
+    from: "@or",
+    fromKind: "human",
+  });
 });
 
 test("factory inbox items link the subject's session; unlinkable human rows are refused", async () => {
@@ -331,7 +335,7 @@ test("markRejected only touches pending rows", async () => {
   });
   await store.markDelivered([m.id]);
   await store.markRejected(m.id);
-  expect((await store.messageLookup(m.id))?.state).toBe("delivered");
+  expect((await store.messageLookup(m.id, SYSTEM))?.state).toBe("delivered");
 });
 
 test("bootWakes orders by deliverable rows only", async () => {

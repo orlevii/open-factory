@@ -9,9 +9,10 @@ import {
 import { agentMentionOf } from "@open-factory/shared/mentions";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import { type AgentFacing, UnknownMentionsError } from "../../principals/principal-text.ts";
+import { actorViewer } from "../../principals/viewer.ts";
 import { TaskError } from "../../tasks/errors.ts";
 import type { Actor } from "../../tasks/permission.ts";
-import type { TaskService } from "../../tasks/task-service.ts";
+import type { ShownAgent, TaskService } from "../../tasks/task-service.ts";
 import {
   callerOf,
   type McpServer,
@@ -27,8 +28,9 @@ const listNote = (limit: number) =>
     ? "Showing the 200 most recently updated; narrow the filter."
     : `Showing the ${limit} most recently updated; pass a larger limit (max 200) or narrow the filter.`;
 
-/** A principal as an agent reads it: `<@ref|handle>`. */
-const principal = (p: { ref: string; handle: string }) => agentMentionOf(p);
+/** A principal as an agent reads it: `<@ref|handle>`; a Chief of Staff it can't see, its plain owner label (vis §5.1). */
+const principal = (p: { ref: string; handle: string } | { private: { ownerLabel: string } }) =>
+  "private" in p ? p.private.ownerLabel : agentMentionOf(p);
 
 type AgentActor = Extract<Actor, { kind: "agent" }>;
 
@@ -55,6 +57,15 @@ const NOT_REACHED_TEXT = {
 const notReachedText = (n: { name: string; reason: keyof typeof NOT_REACHED_TEXT }) =>
   NOT_REACHED_TEXT[n.reason](n.name);
 
+/**
+ * A dependent's assignee: a mention for a handle a principal holds; anything else is a hidden Chief of Staff's owner
+ * label (the read already redacted it), shown plain with no `@` or mention syntax (vis §5.1).
+ */
+const assigneeText = (facing: AgentFacing, name: string) => {
+  const m = facing.mention(name);
+  return m.startsWith("<@") ? m : name;
+};
+
 /** `warnings` only when there is one. */
 const warned = (w: readonly string[] | undefined) =>
   w?.length ? { warnings: [...new Set(w)] } : {};
@@ -78,7 +89,7 @@ export function taskTools(d: TaskTools): ToolRegistration[] {
     task: {
       key: string;
       status: string;
-      assignee?: { ref: string; handle: string };
+      assignee?: ShownAgent;
       assigneeEnded?: string;
       blockedBy: string[];
     };
@@ -88,7 +99,7 @@ export function taskTools(d: TaskTools): ToolRegistration[] {
     return {
       key: r.task.key,
       status: r.task.status,
-      ...(r.task.assignee ? { assignee: agentMentionOf(r.task.assignee) } : {}),
+      ...(r.task.assignee ? { assignee: principal(r.task.assignee) } : {}),
       ...(r.task.assigneeEnded ? { assignee_ended: r.task.assigneeEnded } : {}),
       blocked_by: r.task.blockedBy,
     };
@@ -222,8 +233,7 @@ export function taskTools(d: TaskTools): ToolRegistration[] {
           },
           (args: { id: string; comments_before?: string }, tctx: ToolContext) =>
             guard(async () => {
-              await actorOf(tctx);
-              const t = await d.tasks.detail(args.id, {
+              const t = await d.tasks.detail(actorViewer(await actorOf(tctx)), args.id, {
                 comments: {
                   limit: 50,
                   ...(args.comments_before ? { before: args.comments_before } : {}),
@@ -260,7 +270,7 @@ export function taskTools(d: TaskTools): ToolRegistration[] {
                   key: x.key,
                   title: facing.render(x.title),
                   status: x.status,
-                  ...(x.assignee ? { assignee: facing.mention(x.assignee) } : {}),
+                  ...(x.assignee ? { assignee: assigneeText(facing, x.assignee) } : {}),
                 })),
                 links: t.links.map((l) => ({
                   kind: l.kind,
@@ -297,7 +307,7 @@ export function taskTools(d: TaskTools): ToolRegistration[] {
               const facing = await d.facing({ handles: r.notReached.map((n) => n.name) });
               return {
                 id: r.id,
-                delivered_to: r.deliveredTo.map(agentMentionOf),
+                delivered_to: r.deliveredTo.map(principal),
                 mentioned_humans: r.mentionedHumans.map(agentMentionOf),
                 not_reached: r.notReached.map((n) => {
                   const name = facing.mention(n.name);

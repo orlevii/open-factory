@@ -72,8 +72,9 @@ export const tasksRoutes: FastifyPluginAsyncZod = async (app) => {
       handle: signedInUser(req).handle,
     };
   };
-  const detail = async (key: string) => {
-    const d = await app.tasks.detail(key, { comments: "all", events: true });
+  /** The task as the signed-in human sees it (vis §4.4: a Chief of Staff of someone else is its owner label). */
+  const detail = async (req: FastifyRequest, key: string) => {
+    const d = await app.tasks.detail(req.viewer, key, { comments: "all", events: true });
     return toDetail(d, await app.usage.task(d.id));
   };
 
@@ -108,14 +109,14 @@ export const tasksRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const r = await app.tasks.create(actorOf(req), req.body);
       reply.code(201);
-      return { task: await detail(r.task.key), ...(r.note ? { note: r.note } : {}) };
+      return { task: await detail(req, r.task.key), ...(r.note ? { note: r.note } : {}) };
     },
   );
 
   app.get(
     "/api/tasks/:key",
     { schema: { params: keyParams, response: { 200: taskDetailSchema } } },
-    async (req) => detail(req.params.key),
+    async (req) => detail(req, req.params.key),
   );
 
   app.patch(
@@ -129,7 +130,7 @@ export const tasksRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const r = await app.tasks.update(actorOf(req), req.params.key, req.body);
-      return { task: await detail(r.task.key), ...(r.note ? { note: r.note } : {}) };
+      return { task: await detail(req, r.task.key), ...(r.note ? { note: r.note } : {}) };
     },
   );
 

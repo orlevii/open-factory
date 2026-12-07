@@ -10,6 +10,7 @@ import { PolicyInputs } from "../agents/policy-inputs.ts";
 import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { loadConfig } from "../config.ts";
 import { KitIndex } from "../kits/kit-index.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { ProfileIndex } from "../profiles/profile-index.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
@@ -122,18 +123,22 @@ test("the database store reads live sources, live agents and indexed profiles; b
     ["ops", false],
   ]);
   // Each live agent's skills are its agent.yaml's: archived bob and invalid dee count for nothing.
-  expect(await idx.usedBy("tdd")).toEqual({
+  expect(await idx.usedBy("tdd", SYSTEM)).toEqual({
     kits: ["github"],
     profiles: ["designer"],
     agents: ["ann", "cy"],
   });
-  expect(await idx.usedBy("other")).toEqual({ kits: [], profiles: ["ops"], agents: ["cy"] });
-  expect(await idx.usedByAny(["tdd", "other"])).toEqual({
+  expect(await idx.usedBy("other", SYSTEM)).toEqual({
+    kits: [],
+    profiles: ["ops"],
+    agents: ["cy"],
+  });
+  expect(await idx.usedByAny(["tdd", "other"], SYSTEM)).toEqual({
     kits: ["github"],
     profiles: ["designer", "ops"],
     agents: ["ann", "cy"],
   });
-  const groups = await idx.skills();
+  const groups = await idx.skills(SYSTEM);
   expect(groups.map((g) => g.group)).toEqual([
     "host",
     expect.stringMatching(/^source:/),
@@ -171,14 +176,18 @@ test("the database store reads live sources, live agents and indexed profiles; b
     ],
   });
   expect(groups[4]?.skills.map((s) => s.name)).toEqual(["other"]);
-  expect((await idx.skillFiles("profile:designer", "x")).walk.shown.has("SKILL.md")).toBe(true);
-  expect((await idx.skillFiles("kit:github", "gh-helper")).walk.shown.has("SKILL.md")).toBe(true);
-  expect(await idx.detail("kit:github", "gh-helper")).toMatchObject({
+  expect((await idx.skillFiles("profile:designer", "x", SYSTEM)).walk.shown.has("SKILL.md")).toBe(
+    true,
+  );
+  expect((await idx.skillFiles("kit:github", "gh-helper", SYSTEM)).walk.shown.has("SKILL.md")).toBe(
+    true,
+  );
+  expect(await idx.detail("kit:github", "gh-helper", SYSTEM)).toMatchObject({
     group: "kit:github",
     users: { agents: [], profiles: [], kits: ["github"] },
   });
   // An archived agent listing the skill is no user of it.
-  const users = (await idx.detail(`source:${live?.id}`, "tdd")).users;
+  const users = (await idx.detail(`source:${live?.id}`, "tdd", SYSTEM)).users;
   expect(users.agents.map((a) => a.handle)).toEqual(["ann", "cy"]);
   expect(users.agents.every((a) => a.ref.length > 0)).toBe(true);
 });

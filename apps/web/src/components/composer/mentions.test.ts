@@ -1,4 +1,4 @@
-import type { PrincipalItem } from "@open-factory/shared";
+import type { VisiblePrincipalItem } from "@open-factory/shared";
 import { QueryClient } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
 import { mentionSource } from "@/features/mentions/mention-source";
@@ -9,8 +9,8 @@ import { acceptMention, mentionOpensAt, rankMentions } from "./mentions";
 const person = (
   handle: string,
   name: string,
-  over: Partial<PrincipalItem> = {},
-): PrincipalItem => ({
+  over: Partial<VisiblePrincipalItem> = {},
+): VisiblePrincipalItem => ({
   id: handle,
   ref: refFor(handle),
   kind: "agent",
@@ -20,7 +20,7 @@ const person = (
   avatar: { avatarVersion: null, color: null },
   ...over,
 });
-const human = (handle: string, name: string, over: Partial<PrincipalItem> = {}) =>
+const human = (handle: string, name: string, over: Partial<VisiblePrincipalItem> = {}) =>
   person(handle, name, { kind: "human", avatar: null, ...over });
 
 const everyone = [
@@ -41,7 +41,7 @@ const handles = (q: string, o: { recent?: string[]; reports?: string[]; me?: str
     reports: new Set((o.reports ?? []).map(refFor)),
   }).map((p) => p.handle);
 
-function cached(...items: PrincipalItem[]) {
+function cached(...items: VisiblePrincipalItem[]) {
   const qc = new QueryClient();
   const cache: PrincipalsCache = {
     byRef: new Map(items.map((p) => [p.ref, p])),

@@ -159,11 +159,13 @@ The redacted principal is returned **only for a by-ref lookup** (`?refs=` and th
 
 ### 6.2 Refusals that already exist and now cover it
 - `send_message` to C from anyone but its owner gets the router's not-found (`messaging/router.ts:446–465`), because `resolveArgs` finds nothing.
-- Human sends: `POST /api/messages` resolves `to` with `principalsByRefs(viewer)`, which gives the existing `NO_AGENT_AT_REF`.
+- Human sends: `POST /api/messages` resolves `to` with `principalsByRefs(viewer)`, which gives the route's existing 400 `validation_error` on field `to` ("No agent at this ref"), identical to a ref nobody holds.
 - `list_peers` (both scopes) and the "Your org" section never list it. Peers are computed as agents with the same manager, so **agents reporting to O would otherwise list C as a peer**; the predicate removes it.
 
 ### 6.3 A Chief of Staff messaging humans
 A Chief of Staff can message agents and its owner. A `send_message` from it to another human is refused: `You can message your owner and agents; reach other people through a task or their agents.` That person couldn't answer it, since its chat would be a page they can't open. *(My call. It follows from decision 6, and the proxy will confirm it in review.)* Other humans still get Inbox items caused by its actions (task events, mentions of them in its task comments) under the attributed sender.
+
+The same refusal applies to `request_handoff` naming a human other than its owner.
 
 ## 7. Live frames, notifications, counts
 
@@ -185,6 +187,7 @@ A Chief of Staff can message agents and its owner. A `send_message` from it to a
 - **A refusal that must name a dependant.** For example, deleting a kit or credential that C carries. The refusal names it with the label ("Carried by: Or's Chief of Staff"). It doesn't hide it, since hiding it would let the delete break C.
 - **Its face can drift.** Others see the default generated face drawn from the ref (the redacted principal has no `avatarVersion`, and `/api/agents/<ref>/avatar` is 404 under row 4). If the owner changes its avatar, others keep seeing the default. This is accepted rather than making an exception to row 4 (N1).
 - **The disable rule.** `manages_agents` (`user-admin.ts:77`) ignores Chiefs of Staff (A1 stops C on disable), so disabling its owner is never blocked by it and its handle is never shown.
+- **Git identity.** A Chief of Staff's commits in a shared project carry its handle as the git author (`runtime-spec.ts` `GIT_AUTHOR_NAME`); accepted like handle collisions.
 
 ## 9. Surfaces and their crossing tests
 
@@ -199,7 +202,7 @@ Each row is one surface. Each has **one test that tries to cross it**: actor B (
 | 5 | Viewport | `viewports/route.ts:76` | 404 | B's viewport open gets 404 |
 | 6 | WS per-agent stream | `ws/route.ts:84` | `agent_not_found` | B's subscribe is refused |
 | 7 | WS broadcast frames | §7 | No C frames | B's socket gets no `agent_status`/`config_changed` for C; O's does |
-| 8 | Human send | `POST /api/messages` | 404 | B sending to C's ref gets `NO_AGENT_AT_REF` |
+| 8 | Human send | `POST /api/messages` | 400 | B sending to C's ref gets 400 `validation_error` on field `to` ("No agent at this ref"), identical to a ref nobody holds |
 | 9 | `send_message` | `router.ts:405` | Not found | B's agent sending to C's handle or mention gets not found and nothing is stored |
 | 10 | `reply` | §6.1 | Not found unless a recipient | An agent replying to a C message it didn't receive gets `No message … to you.`; a recipient's reply is delivered to C |
 | 11 | `list_peers` (neighborhood and all) and "Your org" | `neighborhood.ts` | No C | An agent reporting to O doesn't list C as a peer; its instructions don't name C |
@@ -217,6 +220,8 @@ Each row is one surface. Each has **one test that tries to cross it**: actor B (
 | 23 | Users admin | `user-admin.ts:77` | No block, no handle | Disabling O succeeds and C stops |
 | 24 | Inbox read-from | `routes/inbox.ts:88` | 404 | B's `read-from/<C-ref>` gets 404 |
 | 24b | O's Inbox from C | Inbox reads | Nothing | No MCP tool or route gives C O's Inbox items (decision 9) |
+| 24c | A message's lookup | `GET /api/messages/:id` | For a message to or from C: `from`/`to` are the owner label, no handle, no `senderEvent`/`recipientEvent`; O gets them all | `chief-of-staff.leaks.test.ts`: "another human gets the owner label, no handle, no name, no sender event" (O: "the owner sees its handle and event ref as before") |
+| 24d | Inbox items C caused | `GET /api/inbox`, `GET /api/inbox/:id` | `from`/`about` are `{ ref, private: { ownerLabel } }`, no handle or display name | `chief-of-staff.leaks.test.ts`: "another human sees the owner label on from and about, no handle or name anywhere" (O: "the owner's about names the handle") |
 | 25 | Owner sees it | all of the above | — | O's list, directory, pages, frames and tools see C (the positive half of rows 1–7) |
 | 26 | The viewer is required | the types | — | No test: `tsc` refuses a lookup without a viewer, and that compile error is the check |
 
@@ -225,3 +230,4 @@ Each row is one surface. Each has **one test that tries to cross it**: actor B (
 - Whether `agentRecords(tx, viewer)` or a `.where(visibleAgents(viewer))` at each call site reads better. The predicate stays one function either way.
 - How `principal_updated` for an owner's rename is debounced (§5.1).
 - The order of the work inside A2. Shared lookups first is suggested: the type errors then list the rest.
+- Other humans' open pages keep a stale owner label ("Or's Chief of Staff") until reload when another human signs up or renames and the first-name collision rule changes it (known gap; the label is recomputed on every read).

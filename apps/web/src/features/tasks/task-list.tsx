@@ -18,6 +18,12 @@ import { isDefault } from "./task-filters";
 
 function Assignee({ t }: { t: TaskSummary }) {
   if (!t.assignee) return <span className="text-muted-foreground">Unassigned</span>;
+  if ("private" in t.assignee)
+    return (
+      <span data-assignee className="flex min-w-0 text-foreground">
+        <span className="min-w-0 truncate">{t.assignee.private.ownerLabel}</span>
+      </span>
+    );
   const chip = <AgentChip agentRef={t.assignee.ref} name={t.assignee.displayName} size={20} />;
   if (t.assignee.ended)
     return (
@@ -36,9 +42,11 @@ function Assignee({ t }: { t: TaskSummary }) {
 const BLOCKERS_SHOWN = 3;
 
 function label(t: TaskSummary, title: string) {
-  const assignee = t.assignee
-    ? `assigned to @${t.assignee.handle}${t.assignee.ended ? ` (${t.assignee.ended})` : ""}`
-    : "unassigned";
+  const assignee = !t.assignee
+    ? "unassigned"
+    : "private" in t.assignee
+      ? `assigned to ${t.assignee.private.ownerLabel}`
+      : `assigned to @${t.assignee.handle}${t.assignee.ended ? ` (${t.assignee.ended})` : ""}`;
   const blocked = t.blockedBy.length
     ? `, blocked by ${t.blockedBy.slice(0, BLOCKERS_SHOWN).join(", ")}${
         t.blockedBy.length > BLOCKERS_SHOWN

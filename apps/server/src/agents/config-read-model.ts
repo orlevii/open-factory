@@ -2,8 +2,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { type Db, schema } from "@open-factory/db";
 import type { AgentYaml } from "@open-factory/shared";
-import { eq, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { parse as parseYaml } from "yaml";
+import { SYSTEM, type Viewer, visibleAgents } from "../principals/viewer.ts";
 import type { AgentConfigStore } from "./config-store.ts";
 
 /** A non-terminated agent with its parsed agent.yaml; `yaml` is null when the file is missing or invalid. */
@@ -49,7 +50,8 @@ const byHandle = (a: { handle: string }, b: { handle: string }) => a.handle.loca
 export class ConfigReadModel {
   constructor(private readonly d: { db: Db; configs: Pick<AgentConfigStore, "all"> }) {}
 
-  async agents(): Promise<ConfigAgent[]> {
+  /** The agents `viewer` may see (vis §4.4: the used-by lists). */
+  async agents(viewer: Viewer): Promise<ConfigAgent[]> {
     const rows = await this.d.db
       .select({
         id: schema.agents.id,
@@ -61,7 +63,7 @@ export class ConfigReadModel {
       })
       .from(schema.agents)
       .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-      .where(isNull(schema.agents.terminatedAt));
+      .where(and(visibleAgents(viewer), isNull(schema.agents.terminatedAt)));
     const yamls = new Map((await this.d.configs.all()).map((c) => [c.ref, c.yaml]));
     return rows.map((r) => ({
       id: r.id,
@@ -86,7 +88,8 @@ export class ConfigReadModel {
     pred: (yaml: AgentYaml) => boolean,
     opts?: { ownCredential?: boolean; agents?: ConfigAgent[] },
   ): Promise<ConfigUser[]> {
-    const all = opts?.agents ?? (await this.agents());
+    // Display callers pass a viewer-filtered snapshot; restarts and refusals need every agent (vis §8).
+    const all = opts?.agents ?? (await this.agents(SYSTEM));
     const own = opts?.ownCredential === true;
     const users = all.filter((a) => a.kind !== "ephemeral" && a.yaml && pred(a.yaml));
     const byId = new Map(users.map((u) => [u.id, u.handle]));
@@ -140,9 +143,15 @@ export class ConfigReadModel {
     return { agents, profiles };
   }
 
-  /** Every agent whose own agent.yaml satisfies `pred`, spawned ones included (a spawned agent's secrets are its file's). */
-  async agentsListing(pred: (yaml: AgentYaml) => boolean): Promise<ConfigUser[]> {
-    return (await this.agents())
+  /**
+   * Every agent whose own agent.yaml satisfies `pred`, spawned ones included (a spawned agent's secrets are its file's).
+   * Every agent by default (restarts); a display passes its viewer's snapshot.
+   */
+  async agentsListing(
+    pred: (yaml: AgentYaml) => boolean,
+    snapshot?: ConfigAgent[],
+  ): Promise<ConfigUser[]> {
+    return (snapshot ?? (await this.agents(SYSTEM)))
       .filter((a) => a.yaml && pred(a.yaml))
       .map((a) => ({ id: a.id, handle: a.handle, archived: a.archived }))
       .sort(byHandle);

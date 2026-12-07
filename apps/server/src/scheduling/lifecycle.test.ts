@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import {
   agentRowOf,
   makeTestApp,
@@ -52,9 +53,9 @@ test("terminating a spawned target soft-deletes its schedules and rejects its pe
   expect(await rows()).toMatchObject([{ state: "pending" }]);
   await h.app.terminator.terminate(await idOf("kid"), await seedTestUser(h.app.db, "or"));
   expect(await rows()).toMatchObject([{ state: "rejected" }]);
-  const got = await h.app.schedules.get(item.key, { includeDeleted: true });
+  const got = await h.app.schedules.get(SYSTEM, item.key, { includeDeleted: true });
   expect(got).toMatchObject({ deleted: true, nextRunAt: null, target: { terminated: true } });
-  expect(await h.app.schedules.get(item.key)).toBeUndefined();
+  expect(await h.app.schedules.get(SYSTEM, item.key)).toBeUndefined();
   await expect(
     h.app.schedules.restore({ kind: "human", id: userId }, item.key),
   ).rejects.toMatchObject({
@@ -75,14 +76,14 @@ test("archived target: firings skip; unarchive recomputes from now without catch
   });
   await fireAt("2026-11-23T08:00:00Z");
   expect(await rows()).toHaveLength(0);
-  expect((await h.app.schedules.get(item.key))?.state).toBe("skipped_archived");
+  expect((await h.app.schedules.get(SYSTEM, item.key))?.state).toBe("skipped_archived");
   clock = new Date("2026-11-26T12:00:00Z"); // three runs passed while archived
   await h.app.agents.unarchive(await h.refOf("ceo"), {
     kind: "human",
     ref: "k7x2m9qd",
     handle: "or",
   });
-  const s = await h.app.schedules.get(item.key);
+  const s = await h.app.schedules.get(SYSTEM, item.key);
   expect(s).toMatchObject({ state: "active", nextRunAt: "2026-11-27T08:00:00.000Z" });
   await h.app.scheduler.tick();
   await h.app.scheduler.idle();
@@ -104,7 +105,7 @@ test("an archived persistent creator's schedules keep firing", async () => {
   });
   await fireAt("2026-11-23T08:00:00Z");
   expect(await rows()).toHaveLength(1);
-  expect((await h.app.schedules.get(item.key))?.createdBy).toMatchObject({
+  expect((await h.app.schedules.get(SYSTEM, item.key))?.createdBy).toMatchObject({
     kind: "agent",
     handle: "dev",
     archived: true,
@@ -119,7 +120,7 @@ test("an errored target: the row is pending and the item says so; no attempt sta
   await fireAt("2026-11-23T08:00:00Z");
   await settle("ceo");
   expect(driver.starts).toHaveLength(0);
-  expect(await h.app.schedules.get(item.key)).toMatchObject({
+  expect(await h.app.schedules.get(SYSTEM, item.key)).toMatchObject({
     state: "pending_errored",
     pendingFiring: true,
   });

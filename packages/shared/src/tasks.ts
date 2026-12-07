@@ -147,18 +147,42 @@ export const taskAgentRefSchema = z.object({
   ended: z.enum(["archived", "terminated"]).optional(),
 });
 export type TaskAgentRef = z.infer<typeof taskAgentRefSchema>;
-/** A principal: its kind, its 8-char ref and its current handle (spec §4.1). */
-export const taskPrincipalSchema = z.object({
-  kind: z.enum(["agent", "human"]),
+/** Vis §5: a Chief of Staff the viewer can't see, as an assignee or link: its ref and owner label, never a handle or name. */
+export const taskPrivateAgentSchema = z.strictObject({
   ref: z.string(),
-  handle: z.string(),
+  private: z.strictObject({ ownerLabel: z.string() }),
+  /** Never present: lets a reader ask `assignee.handle` of either kind. */
+  handle: z.undefined().optional(),
+  displayName: z.undefined().optional(),
+  ended: z.undefined().optional(),
 });
+export type TaskPrivateAgent = z.infer<typeof taskPrivateAgentSchema>;
+/** An agent a task names: visible, or a hidden Chief of Staff redacted. */
+export const taskAgentSchema = z.union([
+  // Strict: a shape with a handle and `private` fails rather than losing `private` and leaking the handle (vis §5).
+  z.strictObject(taskAgentRefSchema.shape),
+  taskPrivateAgentSchema,
+]);
+export type TaskAgent = z.infer<typeof taskAgentSchema>;
+/** A principal: its kind, its 8-char ref and its current handle (spec §4.1); a hidden Chief of Staff redacted (vis §5). */
+export const taskPrincipalSchema = z.union([
+  z.strictObject({
+    kind: z.enum(["agent", "human"]),
+    ref: z.string(),
+    handle: z.string(),
+  }),
+  z.strictObject({
+    kind: z.literal("agent"),
+    ref: z.string(),
+    private: z.strictObject({ ownerLabel: z.string() }),
+  }),
+]);
 export type TaskPrincipal = z.infer<typeof taskPrincipalSchema>;
 export const taskSummarySchema = z.object({
   key: z.string(),
   title: z.string(),
   status: taskStatusSchema,
-  assignee: taskAgentRefSchema.nullable(),
+  assignee: taskAgentSchema.nullable(),
   blockedBy: z.array(z.string()),
   createdBy: taskPrincipalSchema,
   updatedAt: z.string(),
@@ -172,7 +196,7 @@ export type TaskPage = z.infer<typeof taskPageSchema>;
 export const taskLinkSchema = z.object({
   kind: z.enum(TASK_LINK_KINDS),
   target: z.string().optional(),
-  agent: taskAgentRefSchema.optional(),
+  agent: taskAgentSchema.optional(),
   title: z.string().optional(),
 });
 export type TaskLink = z.infer<typeof taskLinkSchema>;
@@ -217,7 +241,9 @@ export const taskChangeResponseSchema = z.object({
 });
 export const taskCommentResponseSchema = z.object({
   comment: taskActivitySchema.options[0],
-  deliveredTo: z.array(z.object({ ref: z.string(), handle: z.string() })),
+  deliveredTo: z.array(
+    z.union([z.strictObject({ ref: z.string(), handle: z.string() }), taskPrivateAgentSchema]),
+  ),
   mentionedHumans: z.array(z.object({ ref: z.string(), handle: z.string() })),
   notReached: z.array(z.object({ name: z.string(), reason: z.string() })),
   note: z.string().optional(),

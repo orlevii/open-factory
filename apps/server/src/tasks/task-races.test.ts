@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { makeTestApp, runtimeOf, signUp } from "../test/helpers.ts";
 import { seedTestUser, testRef } from "../test/principals.ts";
 import type { TaskError } from "./errors.ts";
@@ -182,7 +183,7 @@ test("an edge added while its dependency is marked done: never blocked by a done
     outcome(h.app.tasks.update(or, "T-1", { status: "done" })),
   ]);
   expect(rs.every((r) => r.ok)).toBe(true);
-  const detail = await h.app.tasks.detail("T-2", { comments: "all" });
+  const detail = await h.app.tasks.detail(SYSTEM, "T-2", { comments: "all" });
   expect(detail.blockedBy).toEqual([]);
   expect((await kinds("dev")).filter((k) => k.notice === "unblocked").length).toBeLessThanOrEqual(
     1,

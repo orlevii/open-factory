@@ -22,6 +22,7 @@ import { eq } from "drizzle-orm";
 import type { z } from "zod";
 import { ApiError, FieldError } from "../errors.ts";
 import { resolveHostFolder } from "../host-path.ts";
+import type { Viewer } from "../principals/viewer.ts";
 import {
   CHECKOUT_CAP_BYTES,
   checkErrorText,
@@ -148,8 +149,19 @@ export function dbSourcesStore(db: Db): SourcesStore {
 
 export interface SourcesDeps {
   store: SourcesStore;
-  /** Who lists any of the skills: kit and profile names and agent handles (`LibraryIndex.usedByAny`). */
-  usedByAny(names: string[]): Promise<{ kits: string[]; profiles: string[]; agents: string[] }>;
+  /** Who lists any of the skills, as `viewer` may see them: kit and profile names and agent handles (`LibraryIndex.usedByAny`). */
+  usedByAny(
+    names: string[],
+    viewer: Viewer,
+  ): Promise<{ kits: string[]; profiles: string[]; agents: string[] }>;
+  /**
+   * For a refusal: every user of the skills, agents `viewer` can't see as their owners' labels in `chiefsOfStaff`
+   * (`LibraryIndex.usersForRefusal`).
+   */
+  usersForRefusal(
+    names: string[],
+    viewer: Viewer,
+  ): Promise<{ kits: string[]; profiles: string[]; agents: string[]; chiefsOfStaff: string[] }>;
   factoryHome: string;
   hostClaudeDir: string;
   /** For `resolveHostFolder`; defaults to `os.homedir()`. */
@@ -195,6 +207,9 @@ const hookKey = (h: HookDecl) => JSON.stringify([h.event, h.matcher, h.command])
 
 /** Who made a Library change: a human principal. */
 export type Who = { id: string; ref: string; handle: string };
+
+/** The Library is for humans only: the signed-in human who acts is the viewer of what comes back. */
+const viewerOf = (who: Who): Viewer => ({ kind: "human", userId: who.id });
 
 /** Hooks and executable files (by content hash) of a skill folder: what makes an update run different code. */
 async function codeSurface(
@@ -371,8 +386,8 @@ export class SourcesService {
     return row;
   }
 
-  private async detail(row: SkillSourceRow): Promise<SourceDetail> {
-    const users = await this.d.usedByAny(row.skills);
+  private async detail(row: SkillSourceRow, viewer: Viewer): Promise<SourceDetail> {
+    const users = await this.d.usedByAny(row.skills, viewer);
     const iso = (v: Date | null) => (v ? v.toISOString() : null);
     return {
       id: row.id,
@@ -399,8 +414,8 @@ export class SourcesService {
     };
   }
 
-  async detailOf(id: string): Promise<SourceDetail> {
-    return this.detail(await this.get(id));
+  async detailOf(id: string, viewer: Viewer): Promise<SourceDetail> {
+    return this.detail(await this.get(id), viewer);
   }
 
   /** Who holds `name` already: a live source's label, or "Host". `except` is a source to ignore. */
@@ -519,7 +534,7 @@ export class SourcesService {
   // Add -----------------------------------------------------------------------------------
 
   async add(b: SkillSourceAddBody, by: Who): Promise<{ status: 201 | 202; source: SourceDetail }> {
-    const out = await (b.kind === "folder" ? this.addFolder(b, by.id) : this.addGithub(b, by.id));
+    const out = await (b.kind === "folder" ? this.addFolder(b, by) : this.addGithub(b, by));
     await this.after(undefined, undefined);
     return out;
   }
@@ -539,7 +554,8 @@ export class SourcesService {
     }
   }
 
-  private async addFolder(b: Extract<SkillSourceAddBody, { kind: "folder" }>, by: string) {
+  private async addFolder(b: Extract<SkillSourceAddBody, { kind: "folder" }>, who: Who) {
+    const by = who.id;
     return libraryLock.run(LIBRARY_KEY, async () => {
       const real = await this.checkedFolder(b.path);
       const rows = await this.live();
@@ -548,7 +564,7 @@ export class SourcesService {
       const now = this.now();
       const row = this.newRow({ kind: "folder", path: real, skills: b.skills, by, now });
       await this.d.store.insert(row);
-      return { status: 201 as const, source: await this.detail(row) };
+      return { status: 201 as const, source: await this.detail(row, viewerOf(who)) };
     });
   }
 
@@ -613,7 +629,8 @@ export class SourcesService {
     return out;
   }
 
-  private async addGithub(b: Extract<SkillSourceAddBody, { kind: "github" }>, by: string) {
+  private async addGithub(b: Extract<SkillSourceAddBody, { kind: "github" }>, who: Who) {
+    const by = who.id;
     const meta = this.previews.get(b.previewId);
     if (!meta) throw new FieldError("previewId", SOURCE_MSG.previewExpired);
     const dir = path.join(this.previewRoot, b.previewId);
@@ -640,7 +657,7 @@ export class SourcesService {
         await this.d.store.insert(row);
         this.previews.delete(b.previewId);
         await removeTree(dir).catch(() => {});
-        return { status: 201 as const, source: await this.detail(row) };
+        return { status: 201 as const, source: await this.detail(row, viewerOf(who)) };
       }
       const row = this.newRow({
         kind: "github",
@@ -653,7 +670,7 @@ export class SourcesService {
       });
       await this.d.store.insert(row);
       this.previews.delete(b.previewId);
-      return { status: 202 as const, source: await this.detail(row) };
+      return { status: 202 as const, source: await this.detail(row, viewerOf(who)) };
     });
     if (done.status === 202) this.background(() => this.finishAdding(id));
     return done;
@@ -775,7 +792,7 @@ export class SourcesService {
         return next as SkillSourceRow;
       });
       await this.after(undefined, undefined);
-      return this.detail(row);
+      return this.detail(row, viewerOf(by));
     } finally {
       if (tmp) await removeTree(tmp).catch(() => {});
     }
@@ -810,23 +827,23 @@ export class SourcesService {
   }
 
   /** One source's check. The `library_changed` frame goes out after the checking mark is cleared, so the web's refetch sees the result. */
-  async check(id: string): Promise<SourceDetail> {
+  async check(id: string, viewer: Viewer): Promise<SourceDetail> {
     const owns = !this.checking.has(id);
     if (owns) {
       this.checking.set(id, this.now());
       this.d.publish?.();
     }
     try {
-      return await this.runCheck(id);
+      return await this.detail(await this.runCheck(id), viewer);
     } finally {
       if (owns) this.checking.delete(id);
       this.d.publish?.();
     }
   }
 
-  private async runCheck(id: string): Promise<SourceDetail> {
+  private async runCheck(id: string): Promise<SkillSourceRow> {
     const row = await this.get(id);
-    if (row.kind !== "github" || row.state !== "ready") return this.detail(row);
+    if (row.kind !== "github" || row.state !== "ready") return row;
     let patch: Partial<SkillSourceRow>;
     try {
       const ref = await resolveRef(
@@ -855,7 +872,7 @@ export class SourcesService {
       if (!cur || cur.deletedAt !== null || cur.commit !== row.commit) return cur;
       return this.d.store.update(id, { ...patch, checkedAt: this.now() });
     });
-    return this.detail(next ?? row);
+    return next ?? row;
   }
 
   private async logOf(co: string): Promise<{ committedAt: string; subject: string }> {
@@ -1000,18 +1017,26 @@ export class SourcesService {
         const f = (await readSkillMd(dir)) ? await inspect(n, dir) : undefined;
         (f?.state === "ok" ? keep : dropped).push(n);
       }
+      // Every user refuses, so an update can't break an agent the caller can't see (vis §8).
       const usedDropped: string[] = [];
       for (const n of dropped) {
-        const u = await this.d.usedByAny([n]);
-        if (u.kits.length + u.profiles.length + u.agents.length > 0) usedDropped.push(n);
+        const u = await this.d.usersForRefusal([n], viewerOf(by));
+        if (u.kits.length + u.profiles.length + u.agents.length + u.chiefsOfStaff.length > 0)
+          usedDropped.push(n);
       }
       if (usedDropped.length > 0) {
-        const users = await this.d.usedByAny(usedDropped);
+        const users = await this.d.usersForRefusal(usedDropped, viewerOf(by));
         throw new ApiError(
           409,
           "update_drops_used",
-          `Update would remove ${usedDropped.length === 1 ? "skill" : "skills"} ${usedDropped.join(", ")}, used by ${usersLine(users.kits, users.profiles, users.agents)}.`,
-          { skills: usedDropped, kits: users.kits, profiles: users.profiles, agents: users.agents },
+          `Update would remove ${usedDropped.length === 1 ? "skill" : "skills"} ${usedDropped.join(", ")}, used by ${usersLine(users.kits, users.profiles, users.agents, users.chiefsOfStaff)}.`,
+          {
+            skills: usedDropped,
+            kits: users.kits,
+            profiles: users.profiles,
+            agents: users.agents,
+            ...(users.chiefsOfStaff.length ? { chiefsOfStaff: users.chiefsOfStaff } : {}),
+          },
         );
       }
       if (keep.length === 0) throw new ApiError(409, "empties_source", SOURCE_MSG.emptiesSource);
@@ -1035,10 +1060,10 @@ export class SourcesService {
     });
     await removeTree(co).catch(() => {});
     await this.after(result.skills, by, undefined, result.before);
-    return this.detail(result.row);
+    return this.detail(result.row, viewerOf(by));
   }
 
-  async refetch(id: string): Promise<SourceDetail> {
+  async refetch(id: string, viewer: Viewer): Promise<SourceDetail> {
     const row = await this.get(id);
     if (row.kind !== "github" || row.state !== "ready" || row.commit === null) {
       throw new ApiError(409, "not_github", SOURCE_MSG.noCache);
@@ -1064,21 +1089,24 @@ export class SourcesService {
       }
     }
     this.d.publish?.();
-    return this.detail(row);
+    return this.detail(row, viewer);
   }
 
   // Remove and Undo -----------------------------------------------------------------------
 
-  async remove(id: string): Promise<{ undoUntil: string }> {
+  async remove(id: string, viewer: Viewer): Promise<{ undoUntil: string }> {
     const undoUntil = await libraryLock.run(LIBRARY_KEY, async () => {
       const row = await this.get(id);
-      const users = await this.d.usedByAny(row.skills);
-      if (users.kits.length + users.profiles.length + users.agents.length > 0) {
-        const line = usersLine(users.kits, users.profiles, users.agents);
+      // Every user refuses, so a removal can't break an agent the caller can't see (vis §8).
+      const users = await this.d.usersForRefusal(row.skills, viewer);
+      const hidden = users.chiefsOfStaff;
+      if (users.kits.length + users.profiles.length + users.agents.length + hidden.length > 0) {
+        const line = usersLine(users.kits, users.profiles, users.agents, hidden);
         throw new ApiError(409, "in_use", `Used by ${line}.`, {
           kits: users.kits,
           profiles: users.profiles,
           agents: users.agents,
+          ...(hidden.length ? { chiefsOfStaff: hidden } : {}),
         });
       }
       const now = this.now();
@@ -1108,7 +1136,7 @@ export class SourcesService {
       };
     });
     await this.after(row.row.skills, by, undefined, row.before);
-    return this.detail(row.row);
+    return this.detail(row.row, viewerOf(by));
   }
 
   // Previews ------------------------------------------------------------------------------

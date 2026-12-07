@@ -72,7 +72,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     "/api/agents",
     { schema: { querystring: agentListQuerySchema, response: { 200: agentListSchema } } },
     async (req) => ({
-      ...(await app.agents.list(req.query.ended)),
+      ...(await app.agents.list(req.query.ended, req.viewer)),
       running: app.runtimes.supervisor.running(),
     }),
   );
@@ -81,6 +81,8 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     "/api/agents/:ref/usage",
     { schema: { params: refParams, response: { 200: agentUsageSchema } } },
     async (req, reply) => {
+      // The usage figures are the usage service's (vis row 19); whether this viewer may see the agent is decided here.
+      if (!(await app.store.agentByRef(req.params.ref, req.viewer))) return notFound(reply);
       const u = await app.usage.agent(req.params.ref, parseDays(req.query));
       if (!u) return notFound(reply);
       return u;
@@ -98,7 +100,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       },
     },
     async (req, reply) => {
-      const rt = await app.runtimes.byRef(req.params.ref);
+      const rt = await app.runtimes.byRef(req.params.ref, req.viewer);
       if (!rt) return notFound(reply);
       const me = signedInUser(req);
       const { before, around, limit } = req.query;
@@ -108,7 +110,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       // not yet visible to either read, never both missing (§6.3 read order).
       const working = rt.workingFor(me.id);
       // The runtime's row can be stale (archived since): a rejected row's reason reads the stored one.
-      const row = (await app.store.agentByRef(req.params.ref)) ?? rt.agent;
+      const row = (await app.store.agentByRef(req.params.ref, req.viewer)) ?? rt.agent;
       let slice: Awaited<ReturnType<typeof app.chat.page>>;
       try {
         slice = await app.chat.page(
@@ -147,10 +149,10 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
   );
 
   app.get("/api/agents/:ref", { schema: { params: refParams } }, async (req, reply) => {
-    const rt = await app.runtimes.byRef(req.params.ref);
+    const rt = await app.runtimes.byRef(req.params.ref, req.viewer);
     if (!rt) return notFound(reply);
     const [agent, lastSeq] = await Promise.all([
-      app.agents.summary(req.params.ref),
+      app.agents.summary(req.params.ref, req.viewer),
       app.store.lastSeq(rt.agent.id),
     ]);
     return agentDetailSchema.parse({ agent, queue: rt.queueItems(), lastSeq });
@@ -161,7 +163,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     "/api/agents/:ref/commands",
     { schema: { params: refParams, response: { 200: agentCommandsResponseSchema } } },
     async (req, reply) => {
-      const row = await app.store.agentByRef(req.params.ref);
+      const row = await app.store.agentByRef(req.params.ref, req.viewer);
       if (!row) return notFound(reply);
       // The skills the next start would have, never `started`: a stored session list is the running process's own,
       // so against `started` it could never be stale. Before the first start they are the list itself.
@@ -178,7 +180,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
   app.get(
     "/api/agents/:ref/config",
     { schema: { params: refParams, response: { 200: agentConfigResponseSchema } } },
-    async (req) => app.configs.getConfig(req.params.ref),
+    async (req) => app.configs.getConfig(req.params.ref, req.viewer),
   );
 
   // Spec §13.3a: Configure's one save, identity and files, checked together and written files first.
@@ -200,7 +202,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
    * avatar route's is.
    */
   app.get("/api/agents/:ref/avatar.svg", { schema: { params: refParams } }, async (req, reply) => {
-    const avatar = await app.agents.avatar(req.params.ref);
+    const avatar = await app.agents.avatar(req.params.ref, req.viewer);
     if (!avatar) throw new ApiError(404, "avatar_not_found", "This agent has no avatar.");
     return reply
       .header("Content-Type", "image/svg+xml")
@@ -228,11 +230,11 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     "/api/agents/:ref/terminate",
     { schema: { params: refParams, response: { 200: agentResponseSchema } } },
     async (req, reply) => {
-      const row = await app.store.agentByRef(req.params.ref);
+      const row = await app.store.agentByRef(req.params.ref, req.viewer);
       if (!row) return notFound(reply);
       const { id, ref, handle } = signedInUser(req);
       await app.terminator.terminate(row.id, { id, kind: "human", ref, handle });
-      return { agent: await app.agents.summary(req.params.ref) };
+      return { agent: await app.agents.summary(req.params.ref, req.viewer) };
     },
   );
 
@@ -241,12 +243,16 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
    * row re-read under it: a pin that returned success always keeps the workspace.
    */
   const setPin =
-    (pinned: boolean) => async (req: { params: { ref: string } }, reply: FastifyReply) => {
+    (pinned: boolean) =>
+    async (
+      req: Pick<FastifyRequest, "viewer"> & { params: { ref: string } },
+      reply: FastifyReply,
+    ) => {
       const ref = req.params.ref;
-      const found = await app.store.agentByRef(ref);
+      const found = await app.store.agentByRef(ref, req.viewer);
       if (!found) return notFound(reply);
       const outcome = await app.workspace.lock.run(ref, async () => {
-        const row = await app.store.agentById(found.id);
+        const row = await app.store.agentByIdSystem(found.id);
         if (!row) return "not_found" as const;
         if (!row.terminatedAt) return "not_terminated" as const;
         if (row.workspaceDeletedAt) return "workspace_deleted" as const;
@@ -263,7 +269,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
         );
       if (outcome === "workspace_deleted")
         return err(reply, 409, "workspace_deleted", "This agent's workspace was already deleted.");
-      return { agent: await app.agents.summary(ref) };
+      return { agent: await app.agents.summary(ref, req.viewer) };
     };
   const pinRoute = { schema: { params: refParams, response: { 200: agentResponseSchema } } };
   app.put("/api/agents/:ref/workspace-pin", pinRoute, setPin(true));
@@ -273,7 +279,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     "/api/agents/:ref/events",
     { schema: { params: refParams, querystring: eventsQuerySchema } },
     async (req, reply) => {
-      const rt = await app.runtimes.byRef(req.params.ref);
+      const rt = await app.runtimes.byRef(req.params.ref, req.viewer);
       if (!rt) return notFound(reply);
       const { before, around, limit } = req.query;
       if (before !== undefined && around !== undefined) {
@@ -311,11 +317,11 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
   /** The audit line (U3 §6.4): who, which agent, which message, and the refusal when there was one. */
   const queueAction = async <T>(
     action: "cancel" | "restore",
-    req: Pick<FastifyRequest, "user"> & { params: { ref: string; messageId: string } },
+    req: Pick<FastifyRequest, "user" | "viewer"> & { params: { ref: string; messageId: string } },
     reply: FastifyReply,
     run: (rt: AgentRuntime, userId: string) => Promise<T>,
   ) => {
-    const rt = await app.runtimes.byRef(req.params.ref);
+    const rt = await app.runtimes.byRef(req.params.ref, req.viewer);
     if (!rt) return notFound(reply);
     const o = {
       user: signedInUser(req).id,
@@ -357,7 +363,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     "/api/agents/:ref/compact",
     { schema: { params: refParams, body: compactBodySchema } },
     async (req, reply) => {
-      const rt = await app.runtimes.byRef(req.params.ref);
+      const rt = await app.runtimes.byRef(req.params.ref, req.viewer);
       if (!rt) return notFound(reply);
       try {
         const item = await rt.compact({
@@ -387,8 +393,8 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     { schema: { params: refParams, body: inputBodySchema } },
     async (req, reply) => {
       const u = signedInUser(req);
-      const row = await app.store.agentByRef(req.params.ref);
-      const rt = row && (await app.runtimes.byRef(req.params.ref));
+      const row = await app.store.agentByRef(req.params.ref, req.viewer);
+      const rt = row && (await app.runtimes.byRef(req.params.ref, req.viewer));
       if (!row || !rt) return notFound(reply);
       const { clientMessageId } = req.body;
       const text = req.body.text.trimEnd();
@@ -470,11 +476,11 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       },
     },
     async (req, reply) => {
-      const rt = await app.runtimes.byRef(req.params.ref);
+      const rt = await app.runtimes.byRef(req.params.ref, req.viewer);
       if (!rt) return notFound(reply);
       try {
         // The row is read fresh, not the runtime's (it can be stale), so the config is the one a start would use.
-        const row = await app.store.agentByRef(req.params.ref);
+        const row = await app.store.agentByRef(req.params.ref, req.viewer);
         if (!row) return notFound(reply);
         const outcome = await rt.restartNow({
           by: mentionOf(signedInUser(req).ref),
@@ -498,7 +504,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     "/api/agents/:ref/stop-crons",
     { schema: { params: refParams, response: { 200: stopCronsResponseSchema } } },
     async (req, reply) => {
-      const rt = await app.runtimes.byRef(req.params.ref);
+      const rt = await app.runtimes.byRef(req.params.ref, req.viewer);
       if (!rt) return notFound(reply);
       try {
         return await rt.stopCrons(mentionOf(signedInUser(req).ref));
@@ -512,7 +518,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     "/api/agents/:ref/reset-session",
     { schema: { params: refParams } },
     async (req, reply) => {
-      const rt = await app.runtimes.byRef(req.params.ref);
+      const rt = await app.runtimes.byRef(req.params.ref, req.viewer);
       if (!rt) return notFound(reply);
       try {
         await rt.resetSession({ by: mentionOf(signedInUser(req).ref) });
@@ -524,7 +530,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
   );
 
   app.post("/api/agents/:ref/interrupt", { schema: { params: refParams } }, async (req, reply) => {
-    const rt = await app.runtimes.byRef(req.params.ref);
+    const rt = await app.runtimes.byRef(req.params.ref, req.viewer);
     if (!rt) return notFound(reply);
     try {
       await rt.interrupt({ by: mentionOf(signedInUser(req).ref) });

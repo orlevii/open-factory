@@ -14,6 +14,7 @@ import type { AgentRuntimes } from "../../agents/runtimes.ts";
 import type { Router } from "../../messaging/router.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import { resolveText, UnknownMentionsError } from "../../principals/principal-text.ts";
+import type { Viewer } from "../../principals/viewer.ts";
 import {
   callerOf,
   type McpServer,
@@ -26,6 +27,8 @@ import {
 type RestartAgentDeps = {
   /** The persistent agent holding the token, as the registration built it. */
   caller: AgentRecord;
+  /** The caller as the viewer of every lookup (vis §4.2), built once for this request. */
+  viewer: Viewer;
   /** The caller as an actor, read at call time: whether it acts for its owner is decided from the fresh rows. */
   agentActor(id: string): Promise<Actor>;
   /** The target's row by name, read fresh (a runtime's row can be stale). */
@@ -59,7 +62,7 @@ export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
           if (callerOf(tctx) !== d.caller.id)
             throw new Error("restart_agent was built for another caller");
           const anyAgent = actsAsHuman(await d.agentActor(d.caller.id));
-          const found = await d.store.agentByArg(args.target);
+          const found = await d.store.agentByArg(args.target, d.viewer);
           if (found.kind === "unknown_ref") return toolError(unknownRefError(found.ref));
           const row = found.kind === "agent" ? found.row : undefined;
           const label = `@${found.kind === "agent" ? found.handle : found.name}`;
@@ -81,7 +84,7 @@ export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
           // An unknown mention in the note refuses the call before the restart: nothing happens, nothing is sent.
           if (args.note !== undefined) {
             try {
-              await resolveText(d.db, args.note, "agent");
+              await resolveText(d.db, args.note, "agent", d.viewer);
             } catch (e) {
               if (e instanceof UnknownMentionsError) return toolError(e.message);
               throw e;

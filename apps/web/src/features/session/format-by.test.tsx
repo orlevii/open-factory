@@ -1,4 +1,4 @@
-import type { PrincipalItem } from "@open-factory/shared";
+import type { VisiblePrincipalItem } from "@open-factory/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -17,7 +17,7 @@ test("@factory is the inactivity TTL, never shown as a handle", () => {
 });
 
 test("a restart by a human shows their current handle", async () => {
-  const ada: PrincipalItem = {
+  const ada: VisiblePrincipalItem = {
     id: "u-ada",
     ref: "a1d2a3d4",
     kind: "human",

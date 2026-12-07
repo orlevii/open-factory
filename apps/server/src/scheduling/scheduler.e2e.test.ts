@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { agentRowOf, makeTestApp, runtimeOf, signUp } from "../test/helpers.ts";
 
 let h: Awaited<ReturnType<typeof makeTestApp>>;
@@ -86,7 +87,7 @@ test("catch-up: a server stopped across the next 09:00 fires once at boot, late,
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ firings: 2, late: true });
   expect(new Date(rows[0]?.due_at as string).toISOString()).toBe("2026-11-24T08:00:00.000Z");
-  const got = await again.app.schedules.get(item.key);
+  const got = await again.app.schedules.get(SYSTEM, item.key);
   expect(got?.nextRunAt).toBe("2026-11-25T08:00:00.000Z");
   await (await runtimeOf(again.app, "ceo"))?.settled();
   const p = driver.starts.at(-1);

@@ -27,10 +27,16 @@ import { OrgRefusedError } from "../../agents/errors.ts";
 import type { EventBus } from "../../agents/event-bus.ts";
 import type { CredentialService } from "../../credentials/credential-service.ts";
 import { ApiError } from "../../errors.ts";
-import { DEFAULT_KIT, type KitCarriers, type KitIndex } from "../../kits/kit-index.ts";
+import {
+  DEFAULT_KIT,
+  type KitCarriers,
+  type KitIndex,
+  kitInUseMessage,
+} from "../../kits/kit-index.ts";
 import type { LibraryIndex } from "../../library/library-index.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import type { AgentFacing } from "../../principals/principal-text.ts";
+import type { Viewer } from "../../principals/viewer.ts";
 import type { ProfileIndex } from "../../profiles/profile-index.ts";
 import type { ProjectService } from "../../projects/project-service.ts";
 import type { SecretService } from "../../secrets/secret-service.ts";
@@ -44,6 +50,8 @@ import {
 import { toolErrorOf } from "./org-errors.ts";
 
 export type OrgToolDeps = {
+  /** The caller as the viewer of every lookup (vis §4.2), built once for this request. */
+  viewer: Viewer;
   loadAgent(id: string): Promise<AgentRecord | undefined>;
   /** The caller as an actor, read fresh (`agentActor`). */
   agentActor(id: string): Promise<AgentActor>;
@@ -249,7 +257,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         if (a.from !== undefined)
           ({ issues } = await d.profiles.copyFrom({ ...b, from: a.from.trim() }, actor));
         else if (a.from_agent !== undefined) {
-          const agent = await d.agents.agentOf(a.from_agent);
+          const agent = await d.agents.agentOf(a.from_agent, d.viewer);
           warning = agent.warning;
           ({ issues } = await d.profiles.fromAgent({ ...b, agentRef: agent.ref }, actor));
         } else
@@ -302,7 +310,10 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
             Number(y.name === DEFAULT_KIT) - Number(x.name === DEFAULT_KIT) ||
             x.name.localeCompare(y.name),
         );
-        const carriers = await d.kits.carriedByEach(rows.map((r) => r.name));
+        const carriers = await d.kits.carriedByEach(
+          rows.map((r) => r.name),
+          d.viewer,
+        );
         return Promise.all(
           rows.map(async (r) => {
             const c = carriers.get(r.name) as KitCarriers;
@@ -322,7 +333,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "Read a kit: its two files (kit.yaml, mcp.json) with their hashes (pass one back as base_hash to write_kit_file; null for a file that doesn't exist), its issues, its config (null while kit.yaml has errors; secrets are ENV: key, never values), its bundled skills and who carries it.",
       getKitToolSchema,
       async ({ name }) => {
-        const k = await d.kits.detail(name.trim());
+        const k = await d.kits.detail(name.trim(), d.viewer);
         const facing = await d.facing({ handles: k.carriers.agents.map((a) => a.handle) });
         return {
           name: k.name,
@@ -391,12 +402,17 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           if (err instanceof ApiError && err.code === "kit_in_use") {
             const agents = (err.extra.agents ?? []) as { handle: string; archived: boolean }[];
             const profiles = (err.extra.profiles ?? []) as string[];
+            // A carrier the caller can't see comes as its owner's label (vis §8): plain text, no mention.
+            const chiefs = (err.extra.chiefsOfStaff ?? []) as string[];
             const facing = await d.facing({ handles: agents.map((x) => x.handle) });
             const who = [
               ...agents.map((x) => `${facing.mention(x.handle)}${x.archived ? " (archived)" : ""}`),
+              ...chiefs,
               ...profiles.map((p) => `profile ${p}`),
             ];
-            throw new OrgRefusedError(`${err.message} Carried by: ${who.join(", ")}.`);
+            throw new OrgRefusedError(
+              `${kitInUseMessage(name.trim())} Carried by: ${who.join(", ")}.`,
+            );
           }
           throw err;
         }
@@ -408,11 +424,11 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "Read an agent: its identity and manager, its four config files (agent.yaml, settings.json, mcp.json, AGENTS.md) each with its hash (pass it back as base_hash to write_agent_file), its effective run settings with where each comes from (agent or factory), where each effective capability comes from (sources: the kits in order, then each env name, secret, MCP server, skill and project with its layer, kit:<name> or agent) and its collisions (a capability an earlier layer also set, with the layers it overrides; names only), its own secrets (the `secrets:` of its own agent.yaml: each env name with its secret key and that secret's display name, null when no such secret exists yet; a kit's secrets are under effective.sources.secrets), and the issues in its files. References, never secret or credential values.",
       getAgentToolSchema,
       async ({ target }) => {
-        const { ref, mention, warning } = await d.agents.agentOf(target);
+        const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);
         const [a, { config: cfg, secrets: secretMap }, known] = await Promise.all([
-          d.agents.summary(ref),
-          d.config.getConfigAndSecrets(ref),
-          d.secrets.list(),
+          d.agents.summary(ref, d.viewer),
+          d.config.getConfigAndSecrets(ref, d.viewer),
+          d.secrets.list(d.viewer),
         ]);
         // The agent's own agent.yaml `secrets:` only; the effective ones, kits' included, are `effective.sources.secrets`.
         // A key with no row (not created yet) has a null display name: the key is never echoed as a label.
@@ -447,7 +463,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         // Left out, the new agent reports to the Chief of Staff's owner.
         const manager: { handle: string; warning?: string } =
           a.reports_to !== undefined
-            ? await d.agents.managerHandleOf(a.reports_to)
+            ? await d.agents.managerHandleOf(a.reports_to, d.viewer)
             : { handle: await d.agents.ownerHandleOf(actor) };
         const mentionWarnings: string[] = [];
         await d.agents.create(
@@ -482,10 +498,12 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "Change an agent's display name, description or manager. A field you leave out is unchanged. Its configuration is changed with write_agent_file. The result's restart is a hint that a restart was requested, not a guarantee (an errored or hibernated agent does not restart).",
       updateAgentToolSchema,
       async (a, actor) => {
-        const { ref, handle, mention, warning } = await d.agents.agentOf(a.target);
+        const { ref, handle, mention, warning } = await d.agents.agentOf(a.target, d.viewer);
         const manager =
-          a.reports_to !== undefined ? await d.agents.managerHandleOf(a.reports_to) : undefined;
-        const before = await d.agents.summary(ref);
+          a.reports_to !== undefined
+            ? await d.agents.managerHandleOf(a.reports_to, d.viewer)
+            : undefined;
+        const before = await d.agents.summary(ref, d.viewer);
         const patch: IdentityChanges = {
           ...(a.display_name !== undefined ? { displayName: a.display_name } : {}),
           ...(a.description !== undefined ? { description: a.description } : {}),
@@ -515,7 +533,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "Replace one of an agent's config files (agent.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content: the only way to change its configuration, may_spawn included. base_hash is the hash get_agent gave you for that file; null only for a file that doesn't exist yet. The file is validated first and a write with an error is refused whole; you can add deny and ask rules but not remove them, and the runtime is fixed. In agent.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash, the change lines and whether a restart (when idle) was requested.",
       writeAgentFileToolSchema,
       async (a, actor) => {
-        const { ref, warning } = await d.agents.agentOf(a.target);
+        const { ref, warning } = await d.agents.agentOf(a.target, d.viewer);
         const r = await d.config.save(
           ref,
           { [a.file]: { content: a.content, baseHash: a.base_hash } },
@@ -534,7 +552,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "Archive an agent (not yourself). Refused while it has reports; the refusal names them.",
       getAgentToolSchema,
       async ({ target }, actor) => {
-        const { ref, mention, warning } = await d.agents.agentOf(target);
+        const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);
         const a = await d.agents.archive(ref, actor);
         return {
           handle: a.handle,
@@ -549,7 +567,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "Unarchive an agent. Refused when its manager is archived, or when it is a Chief of Staff.",
       getAgentToolSchema,
       async ({ target }, actor) => {
-        const { ref, mention, warning } = await d.agents.agentOf(target);
+        const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);
         const a = await d.agents.unarchive(ref, actor);
         return {
           handle: a.handle,
@@ -564,7 +582,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       "List the Library's skills. Narrow with query.",
       listLibraryToolSchema,
       async ({ query }) => {
-        const groups = await d.library.skills();
+        const groups = await d.library.skills(d.viewer);
         const skills = groups.flatMap((g) => {
           const source =
             g.kind === "host"
@@ -605,9 +623,9 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       noArgs,
       async () => {
         const [credentials, secrets, projects] = await Promise.all([
-          d.credentials.list(),
-          d.secrets.list(),
-          d.projects.list(),
+          d.credentials.list(d.viewer),
+          d.secrets.list(d.viewer),
+          d.projects.list(d.viewer),
         ]);
         return {
           credentials: credentials.map((c) => ({ name: c.name, kind: c.kind })),

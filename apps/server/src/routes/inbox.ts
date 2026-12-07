@@ -47,7 +47,7 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
         // The chat rows carry their agent's summary fields (I1 §6.7). The response schema validates and serializes it.
         const { chats: unread, ...rest } = page;
         if (!unread) return rest;
-        return { ...rest, chats: await enrichChats(app.agents, unread) };
+        return { ...rest, chats: await enrichChats(app.agents, unread, req.viewer) };
       } catch (err) {
         if (err instanceof InvalidCursorError) throw new FieldError("before", err.message);
         throw err;

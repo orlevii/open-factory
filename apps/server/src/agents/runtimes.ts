@@ -12,6 +12,7 @@ import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
 import type { Forward } from "../messaging/forwarder.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
+import type { Viewer } from "../principals/viewer.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts";
 import type { ProcessJournal } from "../runtime/local/journal.ts";
@@ -89,14 +90,14 @@ export interface RuntimesDeps {
  * reaps (idempotent).
  */
 export function localCleanup(
-  store: Pick<EventStore, "agentById">,
+  store: Pick<EventStore, "agentByIdSystem">,
   journal: Pick<ProcessJournal, "reap">,
 ): (agent: CleanupTarget) => Promise<CleanupResult | undefined> {
   return async (agent) => {
     if (agent.runtime === "docker") return undefined;
     let j: AgentRecord["runtimeJournal"] | undefined;
     try {
-      j = (await store.agentById(agent.id))?.runtimeJournal;
+      j = (await store.agentByIdSystem(agent.id))?.runtimeJournal;
     } catch (err) {
       // The process did exit: what failed is the DB read, so nothing could be verified or reaped.
       throw new Error("Reading the runtime journal from the database failed; nothing was reaped", {
@@ -201,9 +202,12 @@ export class AgentRuntimes {
     };
   }
 
-  /** The runtime of the agent with this ref (already normalised), created and initialised on first use. */
-  async byRef(ref: string): Promise<AgentRuntime | undefined> {
-    const row = await this.d.store.agentByRef(ref);
+  /**
+   * The runtime of the agent with this ref (already normalised) if `viewer` may see it, created and initialised on
+   * first use.
+   */
+  async byRef(ref: string, viewer: Viewer): Promise<AgentRuntime | undefined> {
+    const row = await this.d.store.agentByRef(ref, viewer);
     return row ? this.runtimeOf(row) : undefined;
   }
 
@@ -211,7 +215,7 @@ export class AgentRuntimes {
   async load(agentId: string): Promise<AgentRuntime | undefined> {
     const loaded = this.inits.get(agentId);
     if (loaded) return loaded;
-    const row = await this.d.store.agentById(agentId);
+    const row = await this.d.store.agentByIdSystem(agentId);
     return row ? this.runtimeOf(row) : undefined;
   }
 
@@ -609,11 +613,11 @@ export class AgentRuntimes {
     lines: string[],
   ): Promise<void> {
     if (!lines.length) return;
-    const manager = await this.d.store.agentById(managerId);
+    const manager = await this.d.store.agentByIdSystem(managerId);
     if (!manager || manager.archivedAt || manager.terminatedAt) return;
     const rt = await this.get(managerId);
     if (rt) return rt.recordReportNotice(reportId, by, lines);
-    const report = await this.d.store.agentById(reportId);
+    const report = await this.d.store.agentByIdSystem(reportId);
     if (!report) return;
     const row = await this.d.store.createNotice({
       toAgentId: managerId,

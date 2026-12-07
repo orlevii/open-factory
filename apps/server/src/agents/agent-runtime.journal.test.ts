@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 const events = async () => (await h.store.after(h.agentId, 0, 1000)).map((e) => e.event);
-const journalRow = async () => (await h.store.agentById(h.agentId))?.runtimeJournal ?? null;
+const journalRow = async () => (await h.store.agentByIdSystem(h.agentId))?.runtimeJournal ?? null;
 const without = (j: RuntimeJournal | null) => {
   if (!j) return j;
   const { takenAt, ...rest } = j;
@@ -173,14 +173,14 @@ test("a new process's journal doesn't inherit the previous process's descendants
 test("localCleanup names the DB when the journal read fails", async () => {
   const cleanup = localCleanup(
     {
-      agentById: async () => {
+      agentByIdSystem: async () => {
         throw new Error("connection refused");
       },
     },
     { reap: async () => 0 },
   );
   await h.makeRuntime();
-  const row = await h.store.agentById(h.agentId);
+  const row = await h.store.agentByIdSystem(h.agentId);
   if (!row) throw new Error("no row");
   await expect(cleanup({ ...row, runtime: "local" })).rejects.toThrow(
     "Reading the runtime journal from the database failed",
@@ -407,7 +407,7 @@ test("a failed cleanup at a Restart's exit is stop_failed with no wake, and keep
   await h.rt.settled();
   expect(h.rt.live()).toMatchObject({ status: "errored", errorKind: "stop_failed" });
   expect(h.driver.starts).toHaveLength(1);
-  const row = await h.store.agentById(h.agentId);
+  const row = await h.store.agentByIdSystem(h.agentId);
   expect(row?.attempting).toBe(false);
   expect(row?.runtimeJournal).toMatchObject({ proc: SNAP.proc });
 });
@@ -416,7 +416,7 @@ test("localCleanup does nothing for a Docker agent or an empty journal; an unkno
   const reap = vi.fn(async () => 1);
   const cleanup = localCleanup(h.store, { reap });
   await h.makeRuntime();
-  const found = await h.store.agentById(h.agentId);
+  const found = await h.store.agentByIdSystem(h.agentId);
   if (!found) throw new Error("no row");
   const row = { ...found, runtime: "local" as const };
   expect(await cleanup(row)).toBeUndefined(); // no journal
@@ -444,7 +444,7 @@ test("dockerCleanup stops the container for a Docker or an unknown runtime, neve
     { refOfAgent: async () => "ref" },
   );
   await h.makeRuntime();
-  const row = await h.store.agentById(h.agentId);
+  const row = await h.store.agentByIdSystem(h.agentId);
   if (!row) throw new Error("no row");
   expect(await cleanup({ ...row, runtime: "local" })).toBeUndefined();
   expect(await cleanup({ ...row, runtime: "docker" })).toEqual({ container: "stopped" });

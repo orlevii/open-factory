@@ -12,6 +12,7 @@ import path from "node:path";
 import { createFakeCodex, type FakeCodexLogEntry } from "@open-factory/harness/testing";
 import type { Actor } from "@open-factory/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { SYSTEM } from "../principals/viewer.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 
@@ -258,7 +259,7 @@ describe("the acknowledgement (spec §13.1)", () => {
       ),
     ).rejects.toThrow(HUMAN_ONLY);
     const a = await seed("cx-bot-target", { runtime: "docker" });
-    const cur = (await t.app.configs.getConfig(a.ref)).files["agent.yaml"];
+    const cur = (await t.app.configs.getConfig(a.ref, SYSTEM)).files["agent.yaml"];
     expect(
       await issuesOf(
         t.app.configs.save(
@@ -277,7 +278,7 @@ describe("the acknowledgement (spec §13.1)", () => {
 
   test("an agent's write to a local Codex agent is refused with the human-only sentence", async () => {
     const a = await seed("cx-bot-local");
-    const cur = (await t.app.configs.getConfig(a.ref)).files["agent.yaml"];
+    const cur = (await t.app.configs.getConfig(a.ref, SYSTEM)).files["agent.yaml"];
     const content = cur.content?.replace("}", ',"model":"x"}') ?? "";
     expect(
       await issuesOf(

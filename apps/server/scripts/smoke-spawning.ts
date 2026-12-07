@@ -35,6 +35,7 @@ import { type AnyEvent, type Envelope, refOf, type SessionEvent } from "@open-fa
 import Docker from "dockerode";
 import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
+import { SYSTEM } from "../src/principals/viewer.ts";
 import { LABEL_AGENT_ID } from "../src/runtime/docker/containers.ts";
 import { byHandle } from "./by-handle.ts";
 
@@ -478,16 +479,19 @@ try {
     patchFactorySettings(or.cookie, { memberUpdateDebounceSeconds: 10 }),
   );
   await step("0. credential created (live verification turn passed)", () =>
-    app.credentials.create({
-      name: "smoke",
-      harness: "claude",
-      kind: "oauth_token",
-      value: token,
-      expiresAt: null,
-    }),
+    app.credentials.create(
+      {
+        name: "smoke",
+        harness: "claude",
+        kind: "oauth_token",
+        value: token,
+        expiresAt: null,
+      },
+      SYSTEM,
+    ),
   );
   await step("0. temp git repo registered as project app", () =>
-    app.projects.create({ name: "app", hostPath: repo }),
+    app.projects.create({ name: "app", hostPath: repo }, SYSTEM),
   );
   const PROFILES = ["lead", "helper", "tech-lead", "proxy-reviewer", "developer"];
   await step(`0. profiles ${PROFILES.join(", ")} (${runtime}, haiku) are valid`, async () => {

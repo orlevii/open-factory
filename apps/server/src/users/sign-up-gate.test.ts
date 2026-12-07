@@ -5,6 +5,7 @@ import type { ServerMessage } from "@open-factory/shared";
 import { count, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { principalsByHandles } from "../principals/principal-store.ts";
+import { SYSTEM } from "../principals/viewer.ts";
 import { makeTestApp, signUp, TEST_ORIGIN } from "../test/helpers.ts";
 import { handleSignUp, signUpContext } from "./sign-up-gate.ts";
 
@@ -210,7 +211,7 @@ describe("with one user", () => {
       const { d, log } = deps(fakeAuth({}, { email: p.email }));
       const res = await handleSignUp(d as never, req(), p);
       expect(res.status).toBe(200);
-      const principal = (await principalsByHandles(h.db, [p.handle])).get(p.handle);
+      const principal = (await principalsByHandles(h.db, [p.handle], SYSTEM)).get(p.handle);
       const [row] = await h.db.select().from(schema.invites).where(eq(schema.invites.id, inv.id));
       expect(row?.usedBy).toBe(principal?.id);
       expect(log.error).not.toHaveBeenCalled();

@@ -117,6 +117,10 @@ function ContextLine({
   return null;
 }
 
+/** A sender as a screen reader hears it: `@handle`, or a hidden Chief of Staff's owner label. */
+const whoOf = (from: InboxItem["from"]) =>
+  "private" in from ? from.private.ownerLabel : `@${senderHandle(from)}`;
+
 function labelOf(item: InboxItem, time: string, now: number): string {
   const unread = item.read ? "" : "Unread, ";
   if (item.kind === "credential") {
@@ -126,14 +130,14 @@ function labelOf(item: InboxItem, time: string, now: number): string {
   }
   const task = item.task ? `${item.task.key} ${item.task.title}` : "";
   if (item.kind === "mention") {
-    return `${unread}@${senderHandle(item.from)} mentioned you on ${task}, ${time}`;
+    return `${unread}${whoOf(item.from)} mentioned you on ${task}, ${time}`;
   }
   if (item.kind === "task_event")
     return `${unread}Factory, ${item.fact === "cancelled" ? "cancelled" : "done"}, ${task}, ${time}`;
   const who =
     item.from.kind === "factory"
-      ? `Factory${item.about ? ` about @${item.about}` : ""}`
-      : `@${item.from.handle}`;
+      ? `Factory${item.about ? ` about ${aboutOf(item)}` : ""}`
+      : whoOf(item.from);
   const hold = item.loopHold ? `, ${item.loopHold.resumedAt ? "resumed" : "held"}` : "";
   const handoff = item.handoff ? `, ${HANDOFF_STATE_WORD[item.handoff.state].toLowerCase()}` : "";
   return `${unread}From ${who} to ${item.to}${item.urgent ? ", urgent" : ""}${hold}${handoff}, ${time}`;

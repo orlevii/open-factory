@@ -54,16 +54,25 @@ export type CreateScheduleBody = z.infer<typeof createScheduleBodySchema>;
 export const patchScheduleBodySchema = createScheduleBodySchema.partial();
 export type PatchScheduleBody = z.infer<typeof patchScheduleBodySchema>;
 
-/** A principal on a schedule: its kind, ref and current handle; an agent also says whether it ended. */
-export const scheduleAuthorSchema = z.discriminatedUnion("kind", [
-  z.object({
+/**
+ * A principal on a schedule: its kind, ref and current handle; an agent also says whether it ended. A Chief of Staff
+ * the viewer can't see is its ref and owner label only (vis §5).
+ */
+export const scheduleAuthorSchema = z.union([
+  // Strict: a shape with a handle and `private` fails rather than losing `private` and leaking the handle (vis §5).
+  z.strictObject({
     kind: z.literal("agent"),
     ref: z.string(),
     handle: z.string(),
     archived: z.boolean(),
     terminated: z.boolean(),
   }),
-  z.object({ kind: z.literal("human"), ref: z.string(), handle: z.string() }),
+  z.strictObject({ kind: z.literal("human"), ref: z.string(), handle: z.string() }),
+  z.strictObject({
+    kind: z.literal("agent"),
+    ref: z.string(),
+    private: z.strictObject({ ownerLabel: z.string() }),
+  }),
 ]);
 export type ScheduleAuthor = z.infer<typeof scheduleAuthorSchema>;
 

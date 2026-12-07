@@ -3,7 +3,11 @@ import type { InboxItem } from "./api";
 
 /** What a factory item is "about": the agent's `@handle`, or a credential's name (mono, no `@`). */
 export function aboutOf(item: InboxItem): string | undefined {
-  return item.link.kind === "credential" ? item.link.name : item.about && `@${item.about}`;
+  return item.link.kind === "credential"
+    ? item.link.name
+    : typeof item.about === "string"
+      ? `@${item.about}`
+      : item.about?.private.ownerLabel;
 }
 
 export type CredentialLine = { tone: "muted" | "warning" | "crimson"; text: string };

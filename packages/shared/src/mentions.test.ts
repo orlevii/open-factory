@@ -111,3 +111,11 @@ test.each([
 ])("MENTION_SHAPE accepts only the exact shapes: %s", (s, ok) =>
   expect([...s.matchAll(MENTION_SHAPE)].some((m) => m[0] === s)).toBe(ok),
 );
+
+test("renderMentions writes a label as is, so a label without mention syntax never forms a mention", () => {
+  const label = "@k7x2m9qd|cto's Chief of Staff";
+  const out = renderMentions("hi <@k7x2m9qd>", () => ({ ref: "k7x2m9qd", label }), "agent");
+  expect(out).toBe(`hi ${label}`);
+  expect(scanMentions(out).tokens).toEqual([]);
+  expect(out.match(MENTION_SHAPE)).toBeNull();
+});

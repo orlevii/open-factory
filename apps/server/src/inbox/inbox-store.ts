@@ -6,6 +6,8 @@ import { alias } from "drizzle-orm/pg-core";
 import { InvalidCursorError } from "../agents/errors.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import { type EventStore, type Exec, isCursorInstant } from "../agents/event-store.ts";
+import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
+import { redactedByRefs } from "../principals/principal-store.ts";
 
 const {
   agents,
@@ -43,7 +45,7 @@ export interface InboxEntry {
   kind: InboxItem["kind"];
   read: boolean;
   from: InboxItem["from"];
-  about?: string;
+  about?: InboxItem["about"];
   to: string;
   preview: string;
   urgent: boolean;
@@ -277,11 +279,31 @@ export class InboxStore {
 
   /** Maps joined inbox rows to entries (sender, task, link), in order. */
   private async toEntries(
+    userId: string,
     page: Awaited<ReturnType<InboxStore["inboxRows"]>>,
   ): Promise<InboxEntry[]> {
+    // Vis §1: the inbox is the user's, so a Chief of Staff of someone else shows as its owner label, never its handle.
+    const hidden = new Map(
+      (
+        await redactedByRefs(
+          this.d.db,
+          page.flatMap((r) => [
+            ...(r.fromKind === "agent" && r.fromRef ? [r.fromRef] : []),
+            ...(r.subjectRef ? [r.subjectRef] : []),
+          ]),
+          { kind: "human", userId },
+        )
+      ).map((p) => [p.ref, p.private] as const),
+    );
     const senders = await this.senderEvents(page.map((r) => r.m));
-    const holds = await this.loopHoldsOf(page.map((r) => r.m));
-    const handoffs = await this.handoffsOf(page.map((r) => r.m));
+    const holds = await this.loopHoldsOf(
+      page.map((r) => r.m),
+      userId,
+    );
+    const handoffs = await this.handoffsOf(
+      page.map((r) => r.m),
+      userId,
+    );
     const items: InboxEntry[] = [];
     for (const r of page) {
       // Never selected (SHOWN); the check narrows the kind.
@@ -310,6 +332,8 @@ export class InboxStore {
       // By kind and sender columns: a human-authored mention is that human, not the factory.
       const factory = !r.fromHandle || r.m.kind === "system" || r.m.kind === "task_update";
       const sender = senders.get(r.m.id);
+      const fromHidden = r.fromKind === "agent" && r.fromRef ? hidden.get(r.fromRef) : undefined;
+      const aboutHidden = r.subjectRef ? hidden.get(r.subjectRef) : undefined;
       const fromAgent = r.fromKind === "agent" ? r.fromRef : null;
       const agentRef =
         sender?.agentRef ?? (factory ? r.subjectRef : fromAgent) ?? r.subjectRef ?? "";
@@ -329,8 +353,17 @@ export class InboxStore {
         from:
           factory || !r.fromHandle || !r.fromRef || !r.fromKind
             ? { kind: "factory" }
-            : { kind: r.fromKind, ref: r.fromRef, handle: r.fromHandle },
-        ...(r.subjectHandle ? { about: r.subjectHandle } : {}),
+            : fromHidden
+              ? { kind: "agent", ref: r.fromRef, private: fromHidden }
+              : { kind: r.fromKind, ref: r.fromRef, handle: r.fromHandle },
+        ...(r.subjectHandle
+          ? {
+              about:
+                aboutHidden && r.subjectRef
+                  ? { ref: r.subjectRef, private: aboutHidden }
+                  : r.subjectHandle,
+            }
+          : {}),
         to: r.m.toAllHumans ? "everyone" : `@${r.toHandle ?? ""}`,
         preview: r.preview,
         urgent: r.m.urgent,
@@ -353,7 +386,11 @@ export class InboxStore {
                 key: task.key,
                 ...(r.item.kind === "mention" && r.m.commentId ? { commentId: r.m.commentId } : {}),
               }
-            : { kind: "session", agentRef, ...(sender ? { seq: sender.seq } : {}) },
+            : {
+                kind: "session",
+                agentRef,
+                ...(sender && !hidden.has(sender.agentRef) ? { seq: sender.seq } : {}),
+              },
       });
     }
     return items;
@@ -364,7 +401,7 @@ export class InboxStore {
    * `handoff_requests` row only: a `viewport_handback` row (a `stop_failed` one is stored-only, a `cancelled` one
    * leaves the request open) never decides it.
    */
-  private async handoffsOf(ms: MessageRow[]): Promise<Map<string, HandoffInfo>> {
+  private async handoffsOf(ms: MessageRow[], userId: string): Promise<Map<string, HandoffInfo>> {
     const ids = [
       ...new Set(
         ms.flatMap((m) =>
@@ -385,10 +422,17 @@ export class InboxStore {
         resolution: handoffRequests.resolution,
         byRef: rb.ref,
         byHandle: rb.handle,
+        byId: handoffRequests.resolvedBy,
       })
       .from(handoffRequests)
       .leftJoin(rb, eq(rb.id, handoffRequests.resolvedBy))
       .where(inArray(handoffRequests.id, ids));
+    // A Chief of Staff of someone else resolved it (a later request of its own replaced this one): unnamed.
+    const hiddenBy = await hiddenOwnerLabels(
+      this.d.db,
+      { kind: "human", userId },
+      rows.flatMap((r) => (r.byId ? [r.byId] : [])),
+    );
     for (const r of rows)
       out.set(r.id, {
         id: r.id,
@@ -402,7 +446,7 @@ export class InboxStore {
               : r.resolution === "expired"
                 ? "expired"
                 : "ended",
-        ...(r.resolvedAt && r.byRef && r.byHandle
+        ...(r.resolvedAt && r.byRef && r.byHandle && !(r.byId && hiddenBy.has(r.byId))
           ? { resolvedBy: { ref: r.byRef, handle: r.byHandle } }
           : {}),
         at: (r.resolvedAt ?? r.createdAt).toISOString(),
@@ -420,7 +464,7 @@ export class InboxStore {
   }
 
   /** I8 §6.4: the hold each `loop_held` notice is about, with its agents' live status and its rows' counts. */
-  private async loopHoldsOf(ms: MessageRow[]): Promise<Map<string, LoopHoldInfo>> {
+  private async loopHoldsOf(ms: MessageRow[], userId: string): Promise<Map<string, LoopHoldInfo>> {
     const ids = [
       ...new Set(
         ms.flatMap((m) => (m.notice === "loop_held" && m.loopHoldId ? [m.loopHoldId] : [])),
@@ -436,6 +480,8 @@ export class InboxStore {
     const rows = await this.d.db
       .select({
         id: loopHolds.id,
+        aId: aa.id,
+        bId: ab.id,
         aRef: pa.ref,
         aHandle: pa.handle,
         aEnded: sql<
@@ -458,8 +504,15 @@ export class InboxStore {
       .innerJoin(pa, eq(pa.id, aa.id))
       .innerJoin(pb, eq(pb.id, ab.id))
       .leftJoin(rb, eq(rb.id, loopHolds.resumedBy))
-      .where(inArray(loopHolds.id, ids));
-    for (const r of rows)
+      .where(and(inArray(loopHolds.id, ids)));
+    // Vis row 20: a hold with a Chief of Staff is its owner's; for anyone else the hold is not there.
+    const hiddenAgents = await hiddenOwnerLabels(
+      this.d.db,
+      { kind: "human", userId },
+      rows.flatMap((r) => [r.aId, r.bId]),
+    );
+    for (const r of rows) {
+      if (hiddenAgents.has(r.aId) || hiddenAgents.has(r.bId)) continue;
       out.set(r.id, {
         id: r.id,
         agents: [
@@ -482,6 +535,7 @@ export class InboxStore {
             ? { ref: r.resumedByRef, handle: r.resumedByHandle }
             : null,
       });
+    }
     return out;
   }
 
@@ -490,7 +544,7 @@ export class InboxStore {
     const rows = await this.inboxRows(
       and(eq(inboxItems.userId, userId), eq(inboxItems.id, id), SHOWN),
     );
-    return (await this.toEntries(rows))[0] ?? null;
+    return (await this.toEntries(userId, rows))[0] ?? null;
   }
 
   /**
@@ -537,7 +591,7 @@ export class InboxStore {
       .orderBy(desc(inboxItems.createdAt), desc(inboxItems.id))
       .limit(limit + 1);
     const page = rows.slice(0, limit);
-    const items = await this.toEntries(page);
+    const items = await this.toEntries(userId, page);
     const last = page.at(-1);
     const nextCursor =
       rows.length > limit && last
@@ -661,7 +715,8 @@ export class InboxStore {
     upTo: string,
   ): Promise<{ marked: number; readAt: string } | null> {
     if (!isCursorInstant(upTo)) throw new InvalidCursorError();
-    const agent = await this.d.store.agentByRef(ref);
+    // As the user sees it (vis row 24): a Chief of Staff they can't see is an unknown ref.
+    const agent = await this.d.store.agentByRef(ref, { kind: "human", userId });
     if (!agent) return null;
     const readAt = this.d.store.clock();
     const rows = await this.d.db

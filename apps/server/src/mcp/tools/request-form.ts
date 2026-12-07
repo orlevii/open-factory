@@ -30,7 +30,7 @@ export function requestFormTool(d: RequestFormDeps): ToolRegistration {
         "request_form",
         {
           description:
-            "Ask the first person up your reporting line for details you can't get yourself: text, a choice, or a secret. A secret field's name is the env var it's granted as, to you or to the agent named in for (one of your reports); you never see its value, and the receiver restarts with it. The person answers in a form; their answer arrives as a message, so keep working.",
+            "Ask the first person up your reporting line for details you can't get yourself: text, a choice, or a secret. A secret field's name is the env var it's granted as, to you or to the agent named in for (one of your reports; a spawned agent names its spawner; a Chief of Staff may name any agent its owner can see); you never see its value, and the receiver restarts with it. The person answers in a form; their answer arrives as a message, so keep working.",
           inputSchema: requestFormArgsSchema,
         },
         async (args: RequestFormArgs, tctx: ToolContext) => {

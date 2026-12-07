@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import { type FormField, looksSecret, type RequestFormArgs } from "@open-factory/shared";
-import { eq } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import { resolveAgentArg } from "../principals/principal-args.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import type { Viewer } from "../principals/viewer.ts";
@@ -12,6 +12,9 @@ const { formRequests, users } = schema;
 /** Spec §9.1 (exact): a secret field whose receiver would be a spawned agent. */
 export const SPAWNED_RECEIVER =
   "A spawned agent can't receive a secret; name a persistent agent with for.";
+/** Open requests one agent may hold; agents can't withdraw, so it frees up on an answer or after the 24 hours. */
+const OPEN_CAP = 10;
+export const TOO_MANY_OPEN = `You already have ${OPEN_CAP} open requests. Wait for an answer, or for one to expire after 24 hours.`;
 export const NO_HUMAN_UP = "There's no person up your reporting line to ask.";
 
 /** `request_form` refused: the message is the tool error the agent reads. */
@@ -63,14 +66,29 @@ export class FormService {
       fields.push(receiver === caller.ref ? rest : { ...rest, for: receiver });
     }
     const id = randomUUID();
-    await this.d.db.insert(formRequests).values({
-      id,
-      agentId: caller.id,
-      userId,
-      title: args.title,
-      reason: args.reason,
-      fields,
-      createdAt: this.d.clock(),
+    // A rare overshoot from concurrent calls is accepted, so there is no lock. An overdue request the sweep hasn't
+    // reached yet (spec §9.7: created_at + 24h) doesn't count.
+    await this.d.db.transaction(async (tx) => {
+      const [open] = await tx
+        .select({ n: count() })
+        .from(formRequests)
+        .where(
+          and(
+            eq(formRequests.agentId, caller.id),
+            eq(formRequests.state, "open"),
+            sql`${formRequests.createdAt} + interval '24 hours' > now()`,
+          ),
+        );
+      if ((open?.n ?? 0) >= OPEN_CAP) throw new FormRefusedError(TOO_MANY_OPEN);
+      await tx.insert(formRequests).values({
+        id,
+        agentId: caller.id,
+        userId,
+        title: args.title,
+        reason: args.reason,
+        fields,
+        createdAt: this.d.clock(),
+      });
     });
     const warnings = args.fields
       .filter((f) => f.type === "text" && (looksSecret(f.name) || looksSecret(f.label)))
@@ -91,7 +109,8 @@ export class FormService {
     const anyAgent = viewer.kind === "agent" && viewer.actsFor !== null;
     const found = await resolveAgentArg(this.d.db, written, viewer);
     if (found.kind !== "agent") {
-      const label = found.kind === "unknown_ref" ? `<@${found.ref}>` : `@${found.name}`;
+      const label =
+        found.kind === "unknown_ref" ? `<@${found.ref}>` : `@${found.name.replace(/^[#@]+/, "")}`;
       throw new FormRefusedError(anyAgent ? `No agent named ${label}.` : notReport(label));
     }
     const row = found.row;

@@ -208,3 +208,33 @@ test("several open requests per agent are allowed", async () => {
   expect(all.map((r) => r.state)).toEqual(["open", "open"]);
   expect(new Set(all.map((r) => r.id)).size).toBe(2);
 });
+
+const CAP =
+  "You already have 10 open requests. Wait for an answer, or for one to expire after 24 hours.";
+const askText = () => ask({ fields: [{ name: "region", label: "Region", type: "text" }] });
+
+test("the 11th open request is refused with the cap sentence and writes no row", async () => {
+  for (let i = 0; i < 10; i++) expect((await askText()).err).toBe(false);
+  const r = await askText();
+  expect(r.err).toBe(true);
+  expect(r.text).toBe(CAP);
+  expect(await rows()).toHaveLength(10);
+  // The cap is per requester.
+  expect((await ask({ fields: [secret("GH_TOKEN")] }, "sib")).err).toBe(false);
+});
+
+test("an open request past its 24 hours does not count toward the cap", async () => {
+  for (let i = 0; i < 10; i++) await askText();
+  await h.sql`update form_requests set created_at = now() - interval '25 hours'
+    where id = (select id from form_requests where agent_id = ${ids.a as string} limit 1)`;
+  expect((await askText()).err).toBe(false);
+  expect(await rows()).toHaveLength(11);
+  expect((await askText()).text).toBe(CAP);
+});
+
+test("a '#x' for reads '@x' in the refusal, not '@#x'", async () => {
+  const r = await ask({ fields: [secret("GH_TOKEN", "#x")] });
+  expect(r.err).toBe(true);
+  expect(r.text).not.toContain("@#");
+  expect(r.text).toBe(NOT_REPORT("@x"));
+});

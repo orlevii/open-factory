@@ -3,6 +3,9 @@ import { ONBOARDING_FALLBACK, safeNext } from "@/features/onboarding/next";
 import { OnboardingPage, type OnboardingSearch } from "@/features/onboarding/onboarding-page";
 import { SESSION_GUARD_RETRIES, sessionQueryOptions } from "@/lib/session";
 
+/** How old a cached session /onboarding still trusts: its own step changes don't refetch, a visit later does. */
+const ONBOARDING_SESSION_STALE_MS = 5_000;
+
 /** Every key is returned, undefined when refused: the router spreads the result over the raw search, so an omitted
  *  key would keep the raw value. */
 function validateSearch(raw: Record<string, unknown>): OnboardingSearch {
@@ -20,8 +23,11 @@ function validateSearch(raw: Record<string, unknown>): OnboardingSearch {
 export const Route = createFileRoute("/onboarding")({
   validateSearch,
   beforeLoad: async ({ context, location, search }) => {
-    const session = await context.queryClient.ensureQueryData({
+    // Reached from inside the app too (the Chief slot, `g c`, the palette, the Inbox line): a session read more than a
+    // few seconds ago is read again, so one met or skipped in another tab doesn't show this tab a stale step.
+    const session = await context.queryClient.fetchQuery({
       ...sessionQueryOptions,
+      staleTime: ONBOARDING_SESSION_STALE_MS,
       retry: SESSION_GUARD_RETRIES,
     });
     if (!session) throw redirect({ to: "/sign-in" });

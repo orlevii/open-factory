@@ -91,6 +91,22 @@ test("a skipped user can open /onboarding and stays on it", async () => {
   expect(router.state.location.pathname).toBe("/onboarding");
 });
 
+test("a visit to /onboarding from inside the app checks a session older than a few seconds again: done elsewhere goes on", async () => {
+  const { router, queryClient } = renderApp("/tasks", as("skipped"));
+  await waitFor(() => expect(router.state.status).toBe("idle"));
+  // The tab's session was read a minute ago; meanwhile the Chief of Staff was met in another tab.
+  queryClient.setQueryData(["session"], as("skipped"), { updatedAt: Date.now() - 60_000 });
+  api.on("GET /api/me", () =>
+    json({
+      ...alice.user,
+      onboarding: "done",
+      chiefOfStaff: { ref: refFor("alice-cos"), displayName: "Chief of Staff" },
+    }),
+  );
+  await router.navigate({ to: "/onboarding" });
+  await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+});
+
 test("signed out, /onboarding redirects to /sign-in", async () => {
   api.on("GET /api/auth/sign-up-state", () => json({ bootstrap: false, invite: "missing" }));
   const { router } = renderApp("/onboarding", null);

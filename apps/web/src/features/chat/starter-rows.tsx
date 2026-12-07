@@ -61,7 +61,8 @@ export function StarterRows({
             aria-labelledby={`${id}-${i}-title`}
             aria-describedby={`${id}-${i}`}
             onClick={() => fillComposer(agentRef, s.prompt)}
-            className="of-row flex min-h-14 w-full flex-col justify-center gap-0.5 rounded-sm px-2 py-2 text-left"
+            // Pulled out by its own padding: the text sits on the message body's edge and the hover fill bleeds past it.
+            className="of-row -mx-2 flex min-h-14 w-[calc(100%+1rem)] flex-col justify-center gap-0.5 rounded-sm px-2 py-2 text-left"
           >
             <span id={`${id}-${i}-title`} className="text-sm font-medium">
               {s.title}

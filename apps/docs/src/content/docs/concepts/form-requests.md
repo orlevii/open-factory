@@ -25,4 +25,4 @@ Text and choice answers go back to the agent. You can also decline the request, 
 
 When you fill in a secret field, the value is saved as an ordinary factory secret, marked with who provided it. It is granted to the agent as an environment variable, and the agent restarts to pick it up.
 
-Secret values never appear in chats, messages, the Inbox, push notifications or the request history, and they never enter the model's context. The agent's process can still read the environment variable it was granted, as it can for any secret. See [Secrets](../../self-hosting/secrets/).
+The factory never shows secret values in chats, messages, the Inbox, push notifications or the request history, and never passes them to the model. The agent's process can still read the environment variable it was granted, as it can for any secret. See [Secrets](../../self-hosting/secrets/).

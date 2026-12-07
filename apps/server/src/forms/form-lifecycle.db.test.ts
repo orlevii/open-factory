@@ -75,7 +75,7 @@ beforeAll(async () => {
   const o = await t.signUpUser({ handle: "or", name: "Or Levi" });
   or = { cookie: o.cookie, id: o.user.id, ref: (await t.refOf("or")) as string };
   beaCookie = (await t.signUpUser({ handle: "bea", name: "Bea Stone" })).cookie;
-  for (const handle of ["lead", "dev", "ops", "kid", "gone"]) {
+  for (const handle of ["lead", "dev", "ops", "kid", "gone", "late"]) {
     const a = await t.seedAgent({ handle, reportsTo: or.id });
     agents[handle] = { id: a.id, ref: a.ref, token: t.app.agentTokens.mint(a.id).token };
   }
@@ -357,6 +357,42 @@ describe("withdrawal", () => {
     await backdate(open, "25 hours");
     await t.app.forms.expireDue();
     expect((await rowOf(open))?.state).toBe("withdrawn");
+  });
+
+  test("a request in flight while its requester is archived is refused or withdrawn, never left open", async () => {
+    // The archive's transaction is held open right after it withdrew the (no) open requests.
+    let release!: () => void;
+    let withdrawn!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const reached = new Promise<void>((r) => (withdrawn = r));
+    const real = t.app.forms.withdrawFor.bind(t.app.forms);
+    vi.spyOn(t.app.forms, "withdrawFor").mockImplementation(async (...a) => {
+      await real(...a);
+      withdrawn();
+      await gate;
+    });
+    const archiving = t.app.inject({
+      method: "POST",
+      url: `/api/agents/${agents.late?.ref}/archive`,
+      headers: { cookie: or.cookie, origin: TEST_ORIGIN },
+    });
+    await reached;
+    const asking = callTool(
+      `http://127.0.0.1:${t.app.agentListener.port}`,
+      agents.late?.token as string,
+      "request_form",
+      { title: "Racing the archive", reason: "I need this to deploy.", fields: REGION },
+    );
+    // Long enough for an unguarded request to commit while the archive is still open.
+    await Promise.race([asking, new Promise((r) => setTimeout(r, 500))]);
+    release();
+    expect((await archiving).statusCode).toBe(200);
+    const result = await asking;
+    const rows = await t.sql<{ state: string }[]>`
+      select state from form_requests where agent_id = ${agents.late?.id as string}`;
+    expect(rows.filter((r) => r.state === "open")).toEqual([]);
+    if (rows.length === 0) expect(result.isError).toBe(true);
+    else expect(rows.map((r) => r.state)).toEqual(["withdrawn"]);
   });
 
   test("terminating a spawned requester withdraws its open requests", async () => {

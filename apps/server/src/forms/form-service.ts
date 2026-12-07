@@ -29,7 +29,7 @@ import type { TaskStore } from "../tasks/task-store.ts";
 import { answeredNotice, type CheckedAnswer, checkAnswers } from "./answers.ts";
 import { effective, formViewColumns, formViews, overdue } from "./form-view.ts";
 
-const { formRequests, users, principals, secrets } = schema;
+const { formRequests, users, principals, secrets, agents: agentRows } = schema;
 type StoredAnswer = NonNullable<(typeof formRequests.$inferSelect)["answers"]>[string];
 
 /** Requests one sweep expires at most; the rest wait for the next tick. */
@@ -49,6 +49,8 @@ export const SPAWNED_RECEIVER =
 const OPEN_CAP = 10;
 export const TOO_MANY_OPEN = `You already have ${OPEN_CAP} open requests. Wait for an answer, or for one to expire after 24 hours.`;
 export const NO_HUMAN_UP = "There's no person up your reporting line to ask.";
+/** An archived or terminated requester, in the words the other tools refuse an ended agent with. */
+export const REQUESTER_ENDED = "You can't request forms: you were terminated.";
 
 /** `request_form` refused: the message is the tool error the agent reads. */
 export class FormRefusedError extends Error {}
@@ -120,9 +122,18 @@ export class FormService {
       fields.push(receiver === caller.ref ? rest : { ...rest, for: receiver });
     }
     const id = randomUUID();
-    // A rare overshoot from concurrent calls is accepted, so there is no lock. An overdue request the sweep hasn't
-    // reached yet (spec §9.7: created_at + 24h) doesn't count.
     await this.d.db.transaction(async (tx) => {
+      // The requester's row, shared: an archive or terminate (which lock it, then withdraw its open requests) either
+      // committed before, and this refuses, or waits for this request and withdraws it. Never an open request left
+      // behind by an ended agent.
+      const [me] = await tx
+        .select({ archivedAt: agentRows.archivedAt, terminatedAt: agentRows.terminatedAt })
+        .from(agentRows)
+        .where(eq(agentRows.id, caller.id))
+        .for("share");
+      if (!me || me.archivedAt || me.terminatedAt) throw new FormRefusedError(REQUESTER_ENDED);
+      // A rare overshoot from concurrent calls is accepted, so the cap takes no lock. An overdue request the sweep
+      // hasn't reached yet (spec §9.7: created_at + 24h) doesn't count.
       const [open] = await tx
         .select({ n: count() })
         .from(formRequests)

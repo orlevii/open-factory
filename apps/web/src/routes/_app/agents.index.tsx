@@ -9,14 +9,15 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { AgentTree } from "@/features/agents/agent-tree";
 import { agentsListQueryOptions } from "@/features/agents/api";
-import { inAgentTree } from "@/features/agents/tree-model";
+import { chiefFirst } from "@/features/agents/tree-model";
 import { endedMoreQueryOptions, runningQueryOptions } from "@/features/session/api";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 import { agentsUsageQuery } from "@/features/usage/api";
 
 const newAgentIntent = sheetIntent("new-agent");
-const selectTreeAgents = (list: AgentSummary[]) => list.filter(inAgentTree);
+/** The Chief of Staff (listed to its owner only) leads the list (design §6). */
+const selectTreeAgents = (list: AgentSummary[]) => chiefFirst(list);
 
 export const Route = createFileRoute("/_app/agents/")({
   // Unknown values fall back to the default view rather than an error page, and unknown keys are

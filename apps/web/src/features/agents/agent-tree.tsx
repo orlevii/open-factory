@@ -1,10 +1,11 @@
 import { type AgentSummary, type AgentUsageRow, backgroundNoun } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
-import { MoreHorizontal, RotateCw } from "lucide-react";
+import { MoreHorizontal, RotateCw, Star } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentChip } from "@/components/agent-chip";
 import { Button } from "@/components/ui/button";
 import { AgentMenu } from "@/features/agents/agent-menu";
+import { CHIEF_LABEL } from "@/features/chief-of-staff/chief";
 import { whoText } from "@/features/principals/who-text";
 import { formatDay } from "@/features/session/format";
 import { resetPhrase, StatusBadge } from "@/features/session/status-badge";
@@ -228,7 +229,23 @@ const AgentTreeRow = memo(function AgentTreeRow({
             )}
             {/* The full name for a name cut to a few characters on a phone (U4 §11.6). */}
             <span title={a.displayName} className="flex min-w-0">
-              <AgentChip agent={a} showHandle />
+              <AgentChip
+                agent={a}
+                showHandle
+                afterName={
+                  a.chiefOfStaff ? (
+                    <>
+                      {/* Read as "Penny, Chief of Staff", not run together. */}
+                      <span className="sr-only">, </span>
+                      <Star
+                        role="img"
+                        aria-label={CHIEF_LABEL}
+                        className="size-3 shrink-0 text-muted-foreground"
+                      />
+                    </>
+                  ) : undefined
+                }
+              />
             </span>
             {/* Inline, not a second line, so live updates never change the row height. It
                   gives way (truncates) before the name does. */}

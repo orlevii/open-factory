@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { chiefOfStaffOf, goToChief } from "@/features/chief-of-staff/chief-slot";
+import { chiefOfStaffOf, goToChief } from "@/features/chief-of-staff/chief";
 import { newTask } from "@/features/tasks/actions";
 import { useShortcut } from "@/lib/shortcuts";
 import { setShortcutsSheetOpen, toggleShortcutsSheet } from "./sheet-store";

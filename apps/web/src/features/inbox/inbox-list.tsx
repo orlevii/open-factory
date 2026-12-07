@@ -14,7 +14,7 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { ErrorLine } from "@/components/error-line";
 import { Button } from "@/components/ui/button";
-import { MEET_CHIEF, useChiefOfStaff } from "@/features/chief-of-staff/chief-slot";
+import { MEET_CHIEF, useChiefOfStaff } from "@/features/chief-of-staff/chief";
 import { InstallStrip } from "@/features/install/install-strip";
 import { NotifyStrip } from "@/features/notifications/notify-strip";
 import { requestComposerFocus } from "@/features/session/session-commands";

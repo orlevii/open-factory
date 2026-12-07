@@ -130,6 +130,17 @@ test("Chief of Staff spec §9.8: a secret a form provided lists who provided it 
   expect(JSON.stringify(listed)).not.toContain(VALUE);
 });
 
+test("replacing a form-provided secret's value by hand clears who provided it", async () => {
+  await t.db.transaction((tx) =>
+    svc.createProvided(tx, { key: "gh", displayName: "GitHub", value: VALUE, providedBy: "u-or" }),
+  );
+  const replaced = await svc.replaceValue("gh", "new-value", SYSTEM);
+  expect(replaced).not.toHaveProperty("provided");
+  expect((await svc.list(SYSTEM)).find((s) => s.key === "gh")).not.toHaveProperty("provided");
+  const r = await rowOf("gh");
+  expect({ by: r.providedBy, at: r.providedAt }).toEqual({ by: null, at: null });
+});
+
 test("concurrent creates of one key: one wins, the other gets the field error", async () => {
   const res = await Promise.allSettled([
     svc.create({ key: "race", displayName: "A", value: "1" }, SYSTEM),

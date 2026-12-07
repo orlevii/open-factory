@@ -225,9 +225,15 @@ export class SecretService {
 
   async replaceValue(key: string, value: string, viewer: Viewer): Promise<SecretSummary> {
     const existing = await this.find(key);
+    // A value pasted by hand is no longer the one a form's addressee provided: its provenance goes with it.
     const [row] = await this.d.db
       .update(schema.secrets)
-      .set({ valueEnc: this.d.vault.seal(value, aad(existing.id)), updatedAt: new Date() })
+      .set({
+        valueEnc: this.d.vault.seal(value, aad(existing.id)),
+        updatedAt: new Date(),
+        providedBy: null,
+        providedAt: null,
+      })
       .where(eq(schema.secrets.id, existing.id))
       .returning();
     if (!row) throw notFound();

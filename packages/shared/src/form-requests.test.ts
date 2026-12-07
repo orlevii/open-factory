@@ -158,8 +158,9 @@ describe("formFieldSchema", () => {
     "hasOwnProperty",
     "__defineGetter__",
     "isPrototypeOf",
-  ])("refuses the field name %s", (name) => {
+  ])("refuses the field name %s, on a text and on a secret field", (name) => {
     expect(formFieldSchema.safeParse({ ...text, name }).success).toBe(false);
+    expect(formFieldSchema.safeParse({ ...secret, name }).success).toBe(false);
   });
   it.each([
     ["a 1-char name", "X"],

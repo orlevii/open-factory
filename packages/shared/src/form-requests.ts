@@ -13,15 +13,11 @@ export const FORM_CHOICE_MAX_OPTIONS = 20;
 export const FORM_NOTE_MAX = 500;
 export const ANSWER_VALUE_MAX = 10_000;
 
-/** Answers are keyed by field name, so the names an object key could shadow are refused. */
-const fieldName = z
-  .string()
-  .min(1)
-  .max(64)
-  .refine(
-    (n) => !(n in Object.prototype) && n !== "__proto__" && n !== "prototype",
-    "That field name is reserved.",
-  );
+/** Answers are keyed by field name, so the names an object key could shadow are refused, on every field type. */
+const notShadowing = (n: string) =>
+  !(n in Object.prototype) && n !== "__proto__" && n !== "prototype";
+const RESERVED_FIELD_NAME = "That field name is reserved.";
+const fieldName = z.string().min(1).max(64).refine(notShadowing, RESERVED_FIELD_NAME);
 const fieldLabel = z.string().trim().min(1).max(120);
 const option = z.string().min(1).max(120);
 
@@ -62,6 +58,7 @@ const secretFieldSchema = z
     name: z
       .string()
       .regex(ENV_NAME, "Not a valid env name.")
+      .refine(notShadowing, RESERVED_FIELD_NAME)
       .refine((n) => !isReservedEnvName(n), "That env name is reserved.")
       .refine(
         (n) => secretKeySchema.safeParse(secretKeyFor(n)).success,

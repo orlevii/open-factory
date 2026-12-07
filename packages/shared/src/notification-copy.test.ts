@@ -437,6 +437,100 @@ describe("loop bursts", () => {
   });
 });
 
+// Chief of Staff spec §9.3, design §10.5: who and how many, never the form's own words.
+const FORM_TITLE = "FORM-TITLE-MARKER-3317";
+const formItem = (
+  form: Partial<NonNullable<InboxItem["form"]>> = {},
+  itemOver: Partial<ItemFixture> = {},
+) =>
+  item({
+    kind: "notice",
+    notice: "form_requested",
+    about: "dev",
+    from: { kind: "factory" },
+    preview: `<@${refFor("dev")}> asked you for some details.`,
+    link: { kind: "session", agentRef: refFor("dev") },
+    form: {
+      id: `f-${seq + 1}`,
+      state: "open",
+      title: FORM_TITLE,
+      fieldCount: 2,
+      secretFieldCount: 1,
+      resolvedAt: null,
+      ...form,
+    },
+    ...itemOver,
+  });
+
+describe("form request bursts", () => {
+  test.each([
+    ["one form with only secrets", [{ fieldCount: 2, secretFieldCount: 2 }], "Needs a secret"],
+    ["one form with any other field", [{ fieldCount: 3, secretFieldCount: 1 }], "Needs your input"],
+    ["one form with no secret", [{ fieldCount: 1, secretFieldCount: 0 }], "Needs your input"],
+    [
+      "three open from the same agent",
+      [
+        { fieldCount: 1, secretFieldCount: 1 },
+        { fieldCount: 2, secretFieldCount: 0 },
+        { fieldCount: 1, secretFieldCount: 1 },
+      ],
+      "3 requests",
+    ],
+  ])("%s: titled with the requester's handle, with the matching body", (_, forms, body) => {
+    const items = forms.map((f) => formItem(f));
+    const bursts = burstsOf({ chats: [], items });
+    const oldest = items[0] as ItemFixture;
+    expect(bursts).toEqual([
+      {
+        key: `form:${refFor("dev")}`,
+        tag: `form:${refFor("dev")}:${oldest.id}`,
+        title: "@dev",
+        body,
+        newestId: items.at(-1)?.id,
+        itemIds: items.map((i) => i.id),
+        open: { to: "/inbox", search: { item: oldest.id } },
+        resolved: false,
+      },
+    ]);
+  });
+
+  test("a Chief of Staff's request to its owner is titled with its display name", () => {
+    const [b] = burstsOf({
+      chats: [],
+      items: [formItem()],
+      chiefNames: new Map([[refFor("dev"), "Chief of Staff"]]),
+    });
+    expect(b?.title).toBe("Chief of Staff");
+  });
+
+  test("two requesting agents are two bursts; a read or resolved request is not counted", () => {
+    const bursts = burstsOf({
+      chats: [],
+      items: [
+        formItem(),
+        formItem({}, { read: true }),
+        formItem({ state: "answered", resolvedAt: "2026-11-25T11:00:00.000Z" }),
+        formItem({}, { about: "ops", link: { kind: "session", agentRef: refFor("ops") } }),
+      ],
+    });
+    expect(bursts.map((b) => [b.key, b.body])).toEqual([
+      [`form:${refFor("dev")}`, "Needs your input"],
+      [`form:${refFor("ops")}`, "Needs your input"],
+    ]);
+  });
+
+  test("no push body or title contains the title, a label or a secret name", () => {
+    // Only the title reaches the item; labels and secret names never do (the server never puts them in the preview).
+    const bursts = burstsOf({
+      chats: [],
+      items: [formItem(), formItem({ fieldCount: 1, secretFieldCount: 1 }), formItem()],
+      chiefNames: new Map(),
+    });
+    expect(bursts).toHaveLength(1);
+    for (const b of bursts) expect(`${b.title}\n${b.body}`).not.toContain(FORM_TITLE);
+  });
+});
+
 describe("what does not notify", () => {
   test.each([
     ["a task event", item({ kind: "task_event", fact: "done", task: { key: "T-1", title: "x" } })],

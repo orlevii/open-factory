@@ -47,7 +47,12 @@ import { type AgentFacing, agentFacing, mentionLookupFor } from "../principals/p
 import { SYSTEM, type Viewer, viewerOfAgent } from "../principals/viewer.ts";
 import { capPayload, scrubNul } from "./cap.ts";
 import type { RuntimeOfRecord } from "./config-store.ts";
-import { type NoticeType, parseConfigNotice, renderConfigNotice } from "./notices.ts";
+import {
+  type NoticeType,
+  parseConfigNotice,
+  renderConfigNotice,
+  SESSION_PROOF_NOTICES,
+} from "./notices.ts";
 
 /**
  * Only an instant `inboxPage` minted (UTC ISO, microseconds kept) is accepted, so nothing malformed reaches Postgres;
@@ -1413,12 +1418,20 @@ export class EventStore {
     if (!row) throw new Error("insert returned no row");
     return row;
   }
-  /** Pending system notices describe the old session; "Start a new session" drops them. */
+  /**
+   * Pending system notices describe the old session; "Start a new session" drops them. Not a form request's outcome
+   * (answered, declined, expired): it is the requester's only copy of the answer and holds in any session.
+   */
   async deletePendingNotices(agentId: string): Promise<void> {
     await this.db
       .delete(messages)
       .where(
-        and(eq(messages.toId, agentId), eq(messages.kind, "system"), eq(messages.state, "pending")),
+        and(
+          eq(messages.toId, agentId),
+          eq(messages.kind, "system"),
+          eq(messages.state, "pending"),
+          or(isNull(messages.notice), notInArray(messages.notice, [...SESSION_PROOF_NOTICES])),
+        ),
       );
   }
   /** Pending items in delivery order (system notices first, then by age), as the joined row. */
@@ -1519,8 +1532,12 @@ export class EventStore {
       .where(eq(messages.id, id));
     if (!r) return undefined;
     const { m } = r;
-    // Spec §6.2: a Chief of Staff's action row is its owner's chat only; to anyone else it is no message.
-    if (m.notice === "chat_action" && !(viewer.kind === "human" && viewer.userId === m.toId))
+    // Spec §6.2: a Chief of Staff's action row is its owner's chat only; to anyone else it is no message. Spec §9.3:
+    // so is a form request's notice, its addressee's alone.
+    if (
+      (m.notice === "chat_action" || m.notice === "form_requested") &&
+      !(viewer.kind === "human" && viewer.userId === m.toId)
+    )
       return undefined;
     // Vis §1: a Chief of Staff the viewer can't see is its owner label, with no handle and no event of its own.
     const hidden = new Map(

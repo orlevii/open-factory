@@ -95,7 +95,7 @@ import {
   assertSender,
   NotSenderError,
 } from "./message-cancel.ts";
-import { boundedHandbackNote, type NoticeType, notices } from "./notices.ts";
+import { boundedHandbackNote, type NoticeType, notices, SESSION_PROOF_NOTICES } from "./notices.ts";
 import { SerialQueue } from "./serial-queue.ts";
 import type { PreparedSpec, StartPreparer } from "./start.ts";
 import type { TakeoverEnded, TakeoverState } from "./takeover.ts";
@@ -2517,10 +2517,12 @@ export class AgentRuntime {
       await this.d.store.setSessionId(this.agent.id, null);
       await this.append(null, { type: "session_reset", by });
       await this.d.store.deletePendingNotices(this.agent.id);
-      // Written to a failing start but never confirmed: still pending rows, so they are gone too.
-      this.queue = this.queue.filter((e) => !isNotice(e));
+      // Written to a failing start but never confirmed: still pending rows, so they are gone too (but a form's outcome).
+      const dropped = (e: Entry) =>
+        isNotice(e) && !SESSION_PROOF_NOTICES.includes(e.row.notice as NoticeType);
+      this.queue = this.queue.filter((e) => !dropped(e));
       this.inFlight = this.inFlight
-        .map((b) => b.filter((e) => !isNotice(e)))
+        .map((b) => b.filter((e) => !dropped(e)))
         .filter((b) => b.length > 0);
       this.publishQueue();
       this.errored = false;

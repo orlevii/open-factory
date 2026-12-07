@@ -446,6 +446,36 @@ test("restart with a force that isn't a boolean: 400", async () => {
   await park(rt);
 });
 
+// Chief of Staff spec §9: a form's outcome is the requester's only copy of the answer, so it outlives the session.
+test("reset-session keeps a pending form_answered notice and delivers it in the first turn", async () => {
+  const { handle, rt } = await agent();
+  await send(handle, "hi");
+  lastProc(rt).emit(...ev.fullTurn("sess-F"));
+  await rt.settled();
+  await rt.hibernate("apply_changes");
+  await rt.settled();
+  await send(handle, "again");
+  lastProc(rt).emit({
+    type: "error",
+    source: "resume",
+    message: "No conversation found with session ID sess-F",
+  });
+  await rt.settled();
+  expect(rt.live().errorKind).toBe("resume_unrecoverable");
+  await rt.postNotice("form_answered", "the answer");
+  await rt.postNotice("restart", `Restarted by ${orMention} after an error.`);
+
+  const r = await post(`/api/agents/${await t.refOf(handle)}/reset-session`);
+  expect(r.statusCode).toBe(202);
+  await rt.settled();
+  expect(lastProc(rt).sent[0]?.map((m) => m.body)).toEqual(["the answer", "again"]);
+  lastProc(rt).emit(...ev.fullTurn("sess-G"));
+  await rt.settled();
+  const pending = await t.sql`
+    select notice from messages where to_id = ${rt.agent.id} and kind = 'system' and state = 'pending'`;
+  expect(pending).toEqual([]);
+});
+
 // Viewport spec §5.6: Restart and Start a new session would stop the process under the human driving its browser.
 test.each(["restart", "reset-session"])(
   "%s is refused 409 taken_over during a takeover",

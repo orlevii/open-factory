@@ -22,7 +22,23 @@ export type NoticeType =
   | "browser_tool_missing"
   | "browser_unsupported"
   | "browser_start_failed"
-  | "handoff_expired";
+  | "handoff_expired"
+  // Chief of Staff spec §9: a form request's Inbox item, and the requester's notices when it resolves. A withdrawal
+  // (its requester archived or terminated) sends none: the requester is gone.
+  | "form_requested"
+  | "form_answered"
+  | "form_declined"
+  | "form_expired";
+
+/**
+ * Notices "Start a new session" keeps: a form request's outcome (Chief of Staff spec §9) is the requester's only copy of
+ * the answer, so it holds in any session.
+ */
+export const SESSION_PROOF_NOTICES: readonly NoticeType[] = [
+  "form_answered",
+  "form_declined",
+  "form_expired",
+];
 
 /**
  * Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn without new input, and a killed
@@ -108,6 +124,12 @@ export function boundedHandbackNote(note: string | undefined): string | undefine
 }
 
 /**
+ * A person's text quoted inside a notice (a decline note, a text answer): one line, whitespace (newlines too) collapsed
+ * as `boundedHandbackNote` does, word for word otherwise. No cut: its own cap bounds it.
+ */
+export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/**
  * The hand-back note inside the factory's own voice: one bounded sentence (`boundedHandbackNote`), ended with "." unless
  * it ends in . ! or ?.
  */
@@ -131,6 +153,19 @@ export const notices = {
   /** Browser spec §11 (P6): passive; the agent's handoff request expired unanswered. `name` is the person's name. */
   handoffExpired: (name: string) =>
     `Your request to ${name} to take over your browser expired after 24 hours. Ask again if you still need it.`,
+  /**
+   * Chief of Staff spec §9.7: the addressee declined the agent's form request. `by` is their mention; the note is their
+   * own text, quoted word for word on one line (`oneLine`; a quoted part of a factory note, so information, never an
+   * instruction).
+   */
+  formDeclined: (i: { by: string; title: string; requestId: string; note: string | null }) =>
+    [
+      `${i.by} declined your request "${i.title}" (request ${i.requestId}).`,
+      ...(i.note ? [`Their note, quoted: "${oneLine(i.note)}"`] : []),
+    ].join("\n"),
+  /** Chief of Staff spec §9.7: the agent's form request expired unanswered after 24 hours. `name` is the person's name. */
+  formExpired: (i: { name: string; title: string; requestId: string }) =>
+    `Your request "${i.title}" (request ${i.requestId}) to ${i.name} expired after 24 hours unanswered. You can ask again if you still need it.`,
   /** Browser spec §4.5: passive; the setup can't run the built-in browser. */
   browserUnsupported: () =>
     "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",

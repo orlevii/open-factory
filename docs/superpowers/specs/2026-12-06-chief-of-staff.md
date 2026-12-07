@@ -387,10 +387,12 @@ Behaviour and every screen follow design §10. This section covers the data, the
 - **Refused:**
   - two secret fields with the same `(for, name)` (design 13.2);
   - duplicate field names;
-  - no human up the reporting line.
+  - no human up the reporting line;
+  - a requester archived or terminated by the time the request is stored ("You can't request forms: you were terminated.", the other tools' words). The request locks the requester's agent row (`FOR SHARE`), so an archive or terminate in flight either refuses it or withdraws it (§9.7).
 - **The addressee** is `firstHumanUp(requester)`. For a Chief of Staff that is its owner.
 - **Returns:** "Asked <human> (request <id>). Their answer arrives as a message; you can keep working."
 - **Several open requests per agent** are allowed (decision 15).
+- **Open requests are capped at 10 per agent** (`OPEN_CAP` in `apps/server/src/forms/form-service.ts`, checked in the insert's transaction). Agents can't withdraw, so without a cap one loop floods the addressee's Inbox; a request past its 24 hours (§9.7) does not count, so the cap frees on an answer or expiry.
 
 ### 9.2 Data
 - **`form_requests`:**

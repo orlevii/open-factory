@@ -1,4 +1,11 @@
-import type { ChatAction, Command, MessageAttachment, RequestRef } from "@open-factory/shared";
+import type {
+  ChatAction,
+  Command,
+  FormField,
+  FormRequestState,
+  MessageAttachment,
+  RequestRef,
+} from "@open-factory/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -230,6 +237,8 @@ export const messages = pgTable(
     loopHoldId: text("loop_hold_id").references((): AnyPgColumn => loopHolds.id),
     // Viewport spec §6.2: the handoff request a `handoff_requested` notice is about (like `loop_hold_id`).
     handoffRequestId: text("handoff_request_id").references((): AnyPgColumn => handoffRequests.id),
+    // Chief of Staff spec §9.2: the form request a `form_requested` notice is about (as `handoff_request_id`).
+    formRequestId: text("form_request_id").references((): AnyPgColumn => formRequests.id),
     deliveredTurnId: text("delivered_turn_id").references(() => turns.id, { onDelete: "set null" }),
     // S8: task messages. (task_id, comment_id) is a composite foreign key to task_comments, added in SQL.
     taskId: text("task_id").references((): AnyPgColumn => tasks.id),
@@ -281,6 +290,10 @@ export const messages = pgTable(
       sql`${t.handoffRequestId} IS NULL OR (${t.kind} = 'system' AND ${t.notice} = 'handoff_requested')`,
     ),
     check(
+      "messages_form_request",
+      sql`${t.formRequestId} IS NULL OR (${t.kind} = 'system' AND ${t.notice} = 'form_requested')`,
+    ),
+    check(
       "messages_action",
       sql`${t.action} IS NULL OR (${t.kind} = 'system' AND ${t.notice} = 'chat_action')`,
     ),
@@ -327,6 +340,63 @@ export const handoffRequests = pgTable(
   ],
 );
 export type HandoffRequestRow = typeof handoffRequests.$inferSelect;
+
+/**
+ * A text or choice answer's value, or a secret field's choice: never a secret's value (spec §9.2). Keyed by field
+ * name; `null` is a skipped optional field.
+ */
+export type FormAnswer = { value: string } | { mode: "new" | "existing"; secretKey: string } | null;
+
+/**
+ * Chief of Staff spec §9: an agent asks the first human up its reporting line for details (`request_form`). Several
+ * may be open per agent. The title, reason and labels are the agent's own text: shown as plain text only, never in a
+ * push. A secret field's `for` holds the receiving agent's ref, absent for the requester itself. No secret value is
+ * ever stored here.
+ */
+export const formRequests = pgTable(
+  "form_requests",
+  {
+    id: text("id").primaryKey(),
+    /** The requester. */
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id),
+    /** The addressee: the only human who can see or answer it. */
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    reason: text("reason").notNull(),
+    fields: jsonb("fields").$type<FormField[]>().notNull(),
+    state: text("state").$type<FormRequestState>().notNull().default("open"),
+    answers: jsonb("answers").$type<Record<string, FormAnswer>>(),
+    declineNote: text("decline_note"),
+    /** The Inbox item's message; set in the request's transaction, right after the insert. */
+    messageId: text("message_id").references((): AnyPgColumn => messages.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    /** The principal who resolved it (the addressee, or the human who ended the requester); null for the factory. */
+    resolvedBy: text("resolved_by").references(() => principals.id),
+  },
+  (t) => [
+    // The expiry sweep, withdrawal and the push's oldest open request per agent read open rows only.
+    index("form_requests_open_idx").on(t.agentId, t.createdAt).where(sql`${t.state} = 'open'`),
+    check(
+      "form_requests_state",
+      sql`${t.state} IN ('open','answered','provided','declined','expired','withdrawn')`,
+    ),
+    check("form_requests_resolved", sql`(${t.state} = 'open') = (${t.resolvedAt} IS NULL)`),
+    check("form_requests_title", sql`char_length(${t.title}) BETWEEN 1 AND 80`),
+    check("form_requests_reason", sql`char_length(${t.reason}) BETWEEN 1 AND 500`),
+    check(
+      "form_requests_decline_note",
+      sql`${t.declineNote} IS NULL OR (${t.state} = 'declined' AND char_length(${t.declineNote}) <= 500)`,
+    ),
+  ],
+);
+export type FormRequestRow = typeof formRequests.$inferSelect;
 
 /** Loop guard: a held agent pair. At most one open hold per pair; resuming sets resumedAt. */
 export const loopHolds = pgTable(

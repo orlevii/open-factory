@@ -3,6 +3,7 @@ import { type Db, schema } from "@open-factory/db";
 import type { Actor, AgentYaml, SecretSummary } from "@open-factory/shared";
 import { eq, sql } from "drizzle-orm";
 import type { ConfigAgent, ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
+import type { Exec } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import type { Vault } from "../crypto/vault.ts";
@@ -214,6 +215,62 @@ export class SecretService {
     return this.summary(row, viewer);
   }
 
+  /**
+   * Chief of Staff spec §9.6 step 2: a form answer's new secret, inside the caller's transaction `tx`, with
+   * `providedBy` (the addressee) and `providedAt` set. A key taken meanwhile (another create since the caller looked)
+   * is a 409 that leaves `tx` usable. Resolves to the restart of the agents that already named the key, for the caller
+   * to run once `tx` has committed. Never returns, logs or throws the value.
+   */
+  async createProvided(
+    tx: Exec,
+    b: { key: string; displayName: string; value: string; providedBy: string },
+  ): Promise<{ afterCommit: () => Promise<void> }> {
+    const id = randomUUID();
+    const now = new Date();
+    const [row] = await tx
+      .insert(schema.secrets)
+      .values({
+        id,
+        key: b.key,
+        displayName: b.displayName,
+        valueEnc: this.d.vault.seal(b.value, aad(id)),
+        providedBy: b.providedBy,
+        providedAt: now,
+      })
+      .onConflictDoNothing({ target: schema.secrets.key })
+      .returning({ id: schema.secrets.id });
+    if (!row) throw secretChanged();
+    return { afterCommit: async () => this.restartAll(this.live(await this.usersOf(b.key))) };
+  }
+
+  /**
+   * Spec §9.6 step 2: a form answer's new value for the existing secret `key`, inside `tx`, with `providedBy` and
+   * `providedAt` set. Resolves to the restart of every live agent using it, for the caller to run once `tx` has
+   * committed (spec: they restart at their next idle moment). Never returns, logs or throws the value.
+   */
+  async replaceProvided(
+    tx: Exec,
+    b: { key: string; value: string; providedBy: string },
+  ): Promise<{ afterCommit: () => Promise<void> }> {
+    const [existing] = await tx
+      .select({ id: schema.secrets.id })
+      .from(schema.secrets)
+      .where(eq(schema.secrets.key, b.key))
+      .for("update");
+    if (!existing) throw secretChanged();
+    const now = new Date();
+    await tx
+      .update(schema.secrets)
+      .set({
+        valueEnc: this.d.vault.seal(b.value, aad(existing.id)),
+        updatedAt: now,
+        providedBy: b.providedBy,
+        providedAt: now,
+      })
+      .where(eq(schema.secrets.id, existing.id));
+    return { afterCommit: async () => this.restartAll(this.live(await this.usersOf(b.key))) };
+  }
+
   async remove(key: string, actor: Actor): Promise<void> {
     const users = await this.usersOf(key);
     const deleted = await this.d.db
@@ -233,3 +290,10 @@ export class SecretService {
 }
 
 const notFound = () => new ApiError(404, "secret_not_found", "No such secret.");
+/** A form answer raced a change to the same key (created or deleted since the card read it). */
+const secretChanged = () =>
+  new ApiError(
+    409,
+    "secret_changed",
+    "This secret changed since you opened the request. Reload and try again.",
+  );

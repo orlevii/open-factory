@@ -813,27 +813,36 @@ test.each(chiefActors)("runtime local to docker by %s", async (n, actorFor) => {
   }
 });
 
+// Only a form's answer (`grantingSecrets`) grants a Chief of Staff a secret; a save with the same file is refused.
 test.each([
-  ["the form path", { formGrant: true }, true],
-  ["any other path", {}, false],
-])("a secret grant to a Chief of Staff by %s", async (_n, opts, saved) => {
+  ["the form path", true],
+  ["a save (any other path)", false],
+])("a secret grant to a Chief of Staff by %s", async (_n, form) => {
   const chief = await makeChief();
   await h.sql`insert into secrets (id, key, display_name, value_enc) values (gen_random_uuid()::text, 'gh', 'GitHub', ${Buffer.from("x")}) on conflict do nothing`;
-  const call = cfg.save(
-    await refOf(chief.handle),
-    {
-      "agent.yaml": {
-        content: `${await yamlOf(chief.handle)}secrets: { GH_TOKEN: gh }\n`,
-        baseHash: await yamlHash(chief.handle),
-      },
-    },
-    chief.owner,
-    opts,
-  );
-  if (saved) {
+  const ref = await refOf(chief.handle);
+  const owner = chief.owner as Extract<Actor, { kind: "human" }>;
+  const call = form
+    ? cfg.grantingSecrets([ref], (grant) =>
+        h.db.transaction((tx) =>
+          grant(tx, ref, "GH_TOKEN", "gh", { formGrant: true, actor: owner }),
+        ),
+      )
+    : cfg.save(
+        ref,
+        {
+          "agent.yaml": {
+            content: `${await yamlOf(chief.handle)}secrets: { GH_TOKEN: gh }\n`,
+            baseHash: await yamlHash(chief.handle),
+          },
+        },
+        owner,
+      );
+  if (form) {
     await call;
     expect(await yamlOf(chief.handle)).toContain("GH_TOKEN: gh");
   } else {
     expect(await refusal(call)).toMatchObject({ status: 409, message: BUILT_IN("secrets") });
+    expect(await yamlOf(chief.handle)).not.toContain("GH_TOKEN");
   }
 });

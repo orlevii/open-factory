@@ -10,17 +10,19 @@ export type ChatData = InfiniteData<ChatPage, string>;
  *  line's key, so the outcome and the working line are one node). */
 export function entryKey(e: ChatEntry): string {
   if (e.kind === "action") return `action:${e.id}`;
+  if (e.kind === "form_request") return `form:${e.id}`;
   return e.kind === "message" ? (e.clientMessageId ?? e.id) : `turn:${e.key}`;
 }
 
 /** An outcome's rank at its instant: after the action rows at its turn's end (`rank` 2). */
 const OUTCOME_RANK = 3;
 
-/** Where an entry sits: a message at its time, an outcome at its turn's end, an action row where the server placed it
+/** Where an entry sits: a message or a form request at its time, an outcome at its turn's end, an action row where the server placed it
  *  (spec §6.2: after its message, which it predates, so never by its own time; at the bottom while its turn runs). */
 function placeOf(e: ChatEntry): { at: number; rank: number } {
   if (e.kind === "turn_outcome") return { at: Date.parse(e.endedAt), rank: OUTCOME_RANK };
-  if (e.kind === "message") return { at: Date.parse(e.createdAt), rank: 0 };
+  if (e.kind === "message" || e.kind === "form_request")
+    return { at: Date.parse(e.createdAt), rank: 0 };
   return { at: e.placedAt === null ? Infinity : Date.parse(e.placedAt), rank: e.rank };
 }
 
@@ -178,6 +180,7 @@ export function liveKeys(
     if (cursor.has(k)) continue;
     if (
       e.kind === "action" ||
+      e.kind === "form_request" ||
       (e.kind === "message" ? e.from.kind === "agent" : e.key !== workingKey)
     )
       live.add(k);

@@ -43,6 +43,7 @@ import { probePython, startHostPty, sweepStaleDirs } from "./credentials/sign-in
 import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
 import { Vault } from "./crypto/vault.ts";
 import { registerErrorHandlers } from "./errors.ts";
+import { FormService } from "./forms/form-service.ts";
 import { ChatgptAccounts } from "./harnesses/codex/sign-in/accounts.ts";
 import { CodexDeviceLogin } from "./harnesses/codex/sign-in/device-login.ts";
 import { readAuthFile } from "./harnesses/codex/sign-in/read-auth.ts";
@@ -60,6 +61,7 @@ import { AgentTokens } from "./mcp/tokens.ts";
 import { listPeersTool } from "./mcp/tools/list-peers.ts";
 import { type OrgToolDeps, orgTools } from "./mcp/tools/org-tools.ts";
 import { replyTool } from "./mcp/tools/reply.ts";
+import { requestFormTool } from "./mcp/tools/request-form.ts";
 import { requestHandoffTool } from "./mcp/tools/request-handoff.ts";
 import { restartAgentTool } from "./mcp/tools/restart-agent.ts";
 import { scheduleTools } from "./mcp/tools/schedule-tools.ts";
@@ -88,6 +90,7 @@ import { claudeSignInRoutes } from "./routes/claude-sign-in.ts";
 import { codexSignInRoutes } from "./routes/codex-sign-in.ts";
 import { credentialsRoutes } from "./routes/credentials.ts";
 import { filesRoutes } from "./routes/files.ts";
+import { formRequestsRoutes } from "./routes/form-requests.ts";
 import { harnessRoutes } from "./routes/harnesses.ts";
 import { hostRoutes } from "./routes/host.ts";
 import { inboxRoutes } from "./routes/inbox.ts";
@@ -182,6 +185,8 @@ declare module "fastify" {
     /** Spec §14: the in-memory "Sign in with ChatGPT" device attempts, one per user. */
     codexSignIn: CodexDeviceLogin;
     secrets: SecretService;
+    /** Chief of Staff spec §9: form requests. */
+    forms: FormService;
     projects: ProjectService;
     router: Router;
     neighborhood: Neighborhood;
@@ -258,6 +263,9 @@ export function loggerOptions(config: Config) {
         "*.*.ANTHROPIC_API_KEY",
         "*.value",
         "*.*.value",
+        // A form answer (Chief of Staff spec §9.4): one level per wildcard, so the paths above don't reach it.
+        "req.body.answers.*.value",
+        "req.body.answers.*.secret.value",
         "*.token",
         "*.env",
       ],
@@ -416,6 +424,18 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     runtimes: () => runtimes,
     log: app.log,
   });
+  // Chief of Staff spec §9: form requests.
+  const forms = new FormService({
+    db: deps.db,
+    tasks: taskStore,
+    inbox,
+    bus,
+    log: app.log,
+    clock: () => store.clock(),
+    // Built further down; read when an answer arrives.
+    answering: () => ({ secrets: app.secrets, configs, store, runtimes }),
+  });
+  app.decorate("forms", forms);
   // Browser spec §4.1: one manager for every agent's browser container. Its holds read the runtimes live (built below;
   // an unloaded runtime holds nothing: no process, no takeover, no open request it knows of).
   const browsers = new BrowserManager({
@@ -530,6 +550,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     ...deps.schedulerTimers,
     // Browser spec §11: the handoff expiry rides the scheduler's tick (at least once a minute).
     expireHandoffs: (now) => handoffs.expireDue(now),
+    // Chief of Staff spec §9.7: so does the form request expiry (decided by the database's clock).
+    expireForms: () => forms.expireDue(),
   });
   const schedules = new ScheduleService({
     db: deps.db,
@@ -573,6 +595,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     harnesses,
     policy,
     scheduling: schedules,
+    forms,
   });
   const configs = new ConfigService({
     db: deps.db,
@@ -760,6 +783,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     router,
     log: app.log,
     publishPrincipal: publishPrincipalFrame,
+    forms,
   });
   app.decorate("terminator", terminator);
   const tasks = new TaskService({
@@ -906,6 +930,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(usersRoutes);
   await app.register(settingsRoutes, { db: deps.db });
   await app.register(secretsRoutes);
+  await app.register(formRequestsRoutes);
   await app.register(projectsRoutes);
   await app.register(profilesRoutes);
   await app.register(kitsRoutes);
@@ -929,6 +954,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       tokens,
       store,
       handoffs,
+      forms,
       router,
       neighborhood,
       runtimes,
@@ -1030,6 +1056,7 @@ async function listenForAgents(
     tokens: AgentTokens;
     store: EventStore;
     handoffs: HandoffService;
+    forms: FormService;
     router: Router;
     neighborhood: Neighborhood;
     runtimes: AgentRuntimes;
@@ -1115,6 +1142,7 @@ async function listenForAgents(
             ]
           : []),
         requestHandoffTool({ caller, handoffs: d.handoffs }),
+        requestFormTool({ caller, viewer, forms: d.forms }),
         listPeersTool({
           neighborhood: d.neighborhood,
           viewer,

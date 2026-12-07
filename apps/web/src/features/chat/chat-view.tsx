@@ -339,6 +339,9 @@ function Thread({
     () =>
       entries.flatMap((e, i) => {
         const key = entryKey(e);
+        // Chief of Staff spec §9.8: the form request's card comes with the FormRequest component (B2); until then the
+        // chat skips it.
+        if (e.kind === "form_request") return [];
         if (e.kind === "action") {
           const g = groups.get(i) as ActionPlace;
           const open = g.rest.length === 0 || expanded.has(g.key);
@@ -440,7 +443,7 @@ function Thread({
   const announce = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
       const e = entries[i] as ChatEntry;
-      if (!live.has(entryKey(e)) || e.kind === "action") continue;
+      if (!live.has(entryKey(e)) || e.kind === "action" || e.kind === "form_request") continue;
       if (e.kind === "turn_outcome") return `${outcomeSentence(agentName, e.outcome)}.`;
       if (e.from.kind === "agent") return `${agentName}: ${e.body.split("\n", 1)[0]}`;
     }

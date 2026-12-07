@@ -593,6 +593,14 @@ describe("row 16: by-arg agent tools naming C", () => {
   const tools: [string, Args][] = [
     ["restart_agent", target],
     ["send_command", (t) => ({ target: t, command: "/compact" })],
+    [
+      "request_form",
+      (t) => ({
+        title: "Deploys",
+        reason: "To deploy.",
+        fields: [{ name: "GH_TOKEN", label: "GitHub token", type: "secret", for: t }],
+      }),
+    ],
   ];
   const callers: [string, string, [string, Args][]][] = [
     ["B's agent", "bea-dev", tools],
@@ -617,6 +625,16 @@ describe("row 16: by-arg agent tools naming C", () => {
       expect(hidden.text).not.toContain(C_NAME);
     },
   );
+
+  test("request_form exists: naming a visible agent of its own succeeds", async () => {
+    const ok = await call("bea-dev", "request_form", {
+      title: "Deploys",
+      reason: "To deploy.",
+      fields: [{ name: "GH_TOKEN", label: "GitHub token", type: "secret", for: "@bea-dev" }],
+    });
+    expect(ok.err).toBe(false);
+    expect(ok.text).toMatch(/^Asked .+ \(request .+\)\./);
+  });
 
   test.each(namings())(
     "B's agent terminating C by %s gets the refusal of a missing one",

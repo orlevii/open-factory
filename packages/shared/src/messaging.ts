@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FORM_REQUEST_STATES } from "./form-requests.ts";
 
 export const MESSAGE_KINDS = [
   "message",
@@ -137,6 +138,20 @@ export const handoffInfoSchema = z.object({
   expiresAt: z.string().optional(),
 });
 
+/**
+ * A `form_requested` notice's request (Chief of Staff spec §9.3), only ever on its addressee's item. `title` is the
+ * agent's own text: plain text, never in a push. The counts pick the row's line ("Asked for a secret" for one secret
+ * field) and the push body.
+ */
+export const formInfoSchema = z.object({
+  id: z.string(),
+  state: z.enum(FORM_REQUEST_STATES),
+  title: z.string(),
+  fieldCount: z.number().int(),
+  secretFieldCount: z.number().int(),
+  resolvedAt: z.string().nullable(),
+});
+
 export const inboxItemSchema = z.object({
   id: z.string(),
   messageId: z.string(),
@@ -178,6 +193,8 @@ export const inboxItemSchema = z.object({
   loopHold: loopHoldSchema.optional(),
   /** A `handoff_requested` notice's request. */
   handoff: handoffInfoSchema.optional(),
+  /** A `form_requested` notice's request. */
+  form: formInfoSchema.optional(),
   link: z.discriminatedUnion("kind", [
     z.object({
       kind: z.literal("session"),

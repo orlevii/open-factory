@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ACTION_SUBJECT_KINDS, ACTION_VERBS, actionPartsSchema } from "./chat-actions.ts";
+import { formRequestViewSchema } from "./form-requests.ts";
 import { messageAttachmentSchema } from "./messaging.ts";
 
 /** I1 §6.3: the entries of one human's chat thread with one agent. */
@@ -61,6 +62,12 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
      *  (before the turn's outcome, whose rank is 3) or at the bottom. A message ranks 0. */
     rank: z.number().int().min(0).max(2),
   }),
+  /**
+   * Chief of Staff spec §9.3: a form request from the agent to this human, at its own time. Only its addressee's chat
+   * holds it. Open, it is the card; resolved, it is the request's only history entry. The title, reason and labels are
+   * the agent's own text (plain text only). `answers` (null until answered) never holds a secret's value or key.
+   */
+  formRequestViewSchema.extend({ kind: z.literal("form_request") }),
 ]);
 export type ChatEntry = z.infer<typeof chatEntrySchema>;
 

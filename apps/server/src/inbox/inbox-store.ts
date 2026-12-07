@@ -6,6 +6,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { InvalidCursorError } from "../agents/errors.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import { type EventStore, type Exec, isCursorInstant } from "../agents/event-store.ts";
+import { effective } from "../forms/form-view.ts";
 import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
 import { redactedByRefs } from "../principals/principal-store.ts";
 
@@ -20,6 +21,7 @@ const {
   principals,
   handoffRequests,
   loopHolds,
+  formRequests,
 } = schema;
 
 type MessageRow = typeof messages.$inferSelect;
@@ -39,6 +41,7 @@ export type UnreadChat = {
 };
 type LoopHoldInfo = NonNullable<InboxItem["loopHold"]>;
 type HandoffInfo = NonNullable<InboxItem["handoff"]>;
+type FormInfo = NonNullable<InboxItem["form"]>;
 export interface InboxEntry {
   id: string;
   messageId: string;
@@ -62,6 +65,8 @@ export interface InboxEntry {
   loopHold?: InboxItem["loopHold"];
   /** A `handoff_requested` notice's request (viewport §6.3). */
   handoff?: InboxItem["handoff"];
+  /** A `form_requested` notice's request (Chief of Staff spec §9.3). */
+  form?: InboxItem["form"];
   link:
     | { kind: "session"; agentRef: string; seq?: number }
     | { kind: "task"; key: string; commentId?: string }
@@ -125,6 +130,8 @@ export class InboxStore {
       loopHoldId?: string;
       /** The handoff request a `handoff_requested` notice is about (viewport spec §6.2). */
       handoffRequestId?: string;
+      /** The form request a `form_requested` notice is about (Chief of Staff spec §9.3). */
+      formRequestId?: string;
       taskId?: string;
       commentId?: string;
       /** The message's timestamp when it must equal another written elsewhere (the expiry check); the clock otherwise. */
@@ -179,6 +186,7 @@ export class InboxStore {
           subjectCredentialId: m.subjectCredentialId ?? null,
           loopHoldId: m.loopHoldId ?? null,
           handoffRequestId: m.handoffRequestId ?? null,
+          formRequestId: m.formRequestId ?? null,
           taskId: m.taskId ?? null,
           commentId: m.commentId ?? null,
           toId: m.to === "all" ? null : m.to.userId,
@@ -304,6 +312,10 @@ export class InboxStore {
       page.map((r) => r.m),
       userId,
     );
+    const forms = await this.formsOf(
+      page.map((r) => r.m),
+      userId,
+    );
     const items: InboxEntry[] = [];
     for (const r of page) {
       // Never selected (SHOWN); the check narrows the kind.
@@ -378,6 +390,9 @@ export class InboxStore {
         r.m.handoffRequestId &&
         handoffs.get(r.m.handoffRequestId)
           ? { handoff: handoffs.get(r.m.handoffRequestId) }
+          : {}),
+        ...(r.m.notice === "form_requested" && r.m.formRequestId && forms.get(r.m.formRequestId)
+          ? { form: forms.get(r.m.formRequestId) }
           : {}),
         link:
           task && r.item.kind !== "message"
@@ -459,6 +474,43 @@ export class InboxStore {
                 (r.updatedAt ?? r.createdAt).getTime() + HANDOFF_TTL_MS,
               ).toISOString(),
             }),
+      });
+    return out;
+  }
+
+  /**
+   * Chief of Staff spec §9.3: the request each `form_requested` notice is about, with its effective state (an overdue
+   * open one reads expired, so it no longer notifies) and counts. Only a request addressed to `userId` is read: its
+   * title is the agent's text, for its addressee alone.
+   */
+  private async formsOf(ms: MessageRow[], userId: string): Promise<Map<string, FormInfo>> {
+    const ids = [
+      ...new Set(
+        ms.flatMap((m) =>
+          m.notice === "form_requested" && m.formRequestId ? [m.formRequestId] : [],
+        ),
+      ),
+    ];
+    const out = new Map<string, FormInfo>();
+    if (!ids.length) return out;
+    const rows = await this.d.db
+      .select({
+        id: formRequests.id,
+        state: effective.state,
+        title: formRequests.title,
+        fields: formRequests.fields,
+        resolvedAt: effective.resolvedAt,
+      })
+      .from(formRequests)
+      .where(and(inArray(formRequests.id, ids), eq(formRequests.userId, userId)));
+    for (const r of rows)
+      out.set(r.id, {
+        id: r.id,
+        state: r.state,
+        title: r.title,
+        fieldCount: r.fields.length,
+        secretFieldCount: r.fields.filter((f) => f.type === "secret").length,
+        resolvedAt: r.resolvedAt,
       });
     return out;
   }
@@ -576,13 +628,18 @@ export class InboxStore {
         SHOWN,
         cursor,
         o.unread || o.notify ? isNull(inboxItems.readAt) : undefined,
-        // What notifies (I8 §5.1): a mention, a credential, or an @factory error, held loop or handoff request.
+        // What notifies (I8 §5.1): a mention, a credential, or an @factory error, held loop, handoff or form request.
         o.notify
           ? or(
               inArray(inboxItems.kind, ["mention", "credential"]),
               and(
                 eq(messages.kind, "system"),
-                inArray(messages.notice, ["agent_errored", "loop_held", "handoff_requested"]),
+                inArray(messages.notice, [
+                  "agent_errored",
+                  "loop_held",
+                  "handoff_requested",
+                  "form_requested",
+                ]),
               ),
             )
           : undefined,

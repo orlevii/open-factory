@@ -22,6 +22,7 @@ import {
   touchesLocalRuntime,
 } from "@open-factory/shared";
 import { and, asc, eq } from "drizzle-orm";
+import { type Document, isMap, parseDocument } from "yaml";
 import { proxyPasswordProblem } from "../browser/proxy-conf.ts";
 import type { Unsupported as BrowserUnsupported } from "../browser/support.ts";
 import { ApiError } from "../errors.ts";
@@ -48,6 +49,7 @@ import {
 } from "./config-store.ts";
 import { type ConfigWrite, harnessChangeIssue, validateConfigWrite } from "./config-validate.ts";
 import { AgentStartError } from "./errors.ts";
+import type { Exec } from "./event-store.ts";
 import type { PolicyInputs } from "./policy-inputs.ts";
 
 export type ConfigChangesInput = Partial<
@@ -107,7 +109,7 @@ export async function secretDisplayNames(db: Db): Promise<Map<string, string>> {
  * so a write sees them as they are on disk now; a `"read"` takes the valid kits from their index rows.
  */
 export async function configRefs(
-  db: Db,
+  db: Exec,
   kits: Pick<KitIndex, "validNames" | "indexedValidNames">,
   use: "read" | "write",
 ): Promise<ConfigWrite["refs"]> {
@@ -221,8 +223,9 @@ export class ConfigService {
     }
   }
 
-  private refs(use: "read" | "write") {
-    return configRefs(this.d.db, this.d.kits, use);
+  /** `db`: a caller's transaction whose writes the check must see (a form's new secret, spec §9.6). */
+  private refs(use: "read" | "write", db: Exec = this.d.db) {
+    return configRefs(db, this.d.kits, use);
   }
 
   /**
@@ -398,20 +401,132 @@ export class ConfigService {
     changes: ConfigChangesInput,
     actor: Actor,
     opts: {
-      /** The form path's grant of a secret to a Chief of Staff (`secrets:` is otherwise built in for it). */
-      formGrant?: boolean;
       /** The human path's local-risk acknowledgement (spec §13.1), from `write_agent_file`. */
       acknowledgedRisk?: string;
     } = {},
   ): Promise<FilesSaved> {
     const row = await this.rowByRef(ref, await viewerOfActor(this.d.db, actor));
     this.assertConfigurable(row);
+    // A Chief of Staff's `secrets:` stays built in here: only a form's answer (`grantingSecrets`) grants it one.
     return this.d.lock.run(ref, async () =>
-      this.writeFiles(
-        await this.checkFiles(row, changes, actor, opts.acknowledgedRisk, opts.formGrant === true),
-        actor,
-      ),
+      this.writeFiles(await this.checkFiles(row, changes, actor, opts.acknowledgedRisk), actor),
     );
+  }
+
+  /**
+   * Chief of Staff spec §9.6 step 3: `fn` runs holding the config lock of every agent in `refs` (taken in sorted order,
+   * so two of these can't deadlock), and is handed `grantSecret` for those agents. `fn` is where the caller's
+   * transaction begins and commits. When `fn` throws (a refused grant, a failed write, a failed commit), every
+   * agent.yaml a grant wrote is put back as it was before the error leaves here. When it resolves, each written grant
+   * goes through `ConfigChanges.configSaved` (the change lines, notice and idle restart), still under the locks.
+   */
+  async grantingSecrets<T>(
+    refs: string[],
+    fn: (grantSecret: SecretGrant) => Promise<T>,
+  ): Promise<T> {
+    const held = [...new Set(refs)].sort();
+    const written: WrittenGrant[] = [];
+    const grantSecret: SecretGrant = async (tx, agentRef, env, key, o) => {
+      if (!held.includes(agentRef)) throw new Error(`grantSecret: @${agentRef}'s lock isn't held`);
+      const w = await this.grantSecret(tx, agentRef, env, key, o);
+      if (w) written.push(w);
+      return w !== null;
+    };
+    const run = async (): Promise<T> => {
+      let out: T;
+      try {
+        out = await fn(grantSecret);
+      } catch (err) {
+        for (const w of [...written].reverse()) await this.restoreGrant(w);
+        throw err;
+      }
+      for (const w of written) await this.grantSaved(w);
+      return out;
+    };
+    const locked = held.reduceRight<() => Promise<T>>(
+      (inner, ref) => () => this.d.lock.run(ref, inner),
+      run,
+    );
+    return locked();
+  }
+
+  /**
+   * One grant (the caller holds `agentRef`'s config lock): `secrets: { <env>: <key> }` in its agent.yaml, written as
+   * the human `actor` through the normal checks, with the form path's leave to touch a Chief of Staff's `secrets`.
+   * References are read in `tx`, so a secret created there counts. Null, writing nothing, when `env` already maps to
+   * `key`.
+   */
+  private async grantSecret(
+    tx: Exec,
+    agentRef: string,
+    env: string,
+    key: string,
+    o: { formGrant: true; actor: Extract<Actor, { kind: "human" }> },
+  ): Promise<WrittenGrant | null> {
+    const row = await this.rowByRef(agentRef, await viewerOfActor(this.d.db, o.actor));
+    this.assertConfigurable(row);
+    const current = await this.d.store.read(agentRef);
+    const before = this.d.store.parse(current);
+    if (!("issues" in before)) {
+      const granted = before.yaml.secrets;
+      if (Object.hasOwn(granted, env) && granted[env] === key) return null;
+    }
+    const was = await this.effectiveOrNull(row);
+    const content = grantInYaml(current["agent.yaml"].content ?? "", env, key);
+    if (content === null)
+      throw new ApiError(
+        409,
+        "config_needs_repair",
+        `The agent.yaml of @${row.handle} doesn't parse. Fix it, then answer again.`,
+      );
+    const plan = await this.checkFiles(
+      row,
+      { "agent.yaml": { content, baseHash: current["agent.yaml"].hash } },
+      o.actor,
+      undefined,
+      o.formGrant,
+      tx,
+    );
+    const files = await this.d.store.write(agentRef, plan.changes);
+    return {
+      row,
+      actor: o.actor,
+      previous: current["agent.yaml"].content,
+      writtenHash: files["agent.yaml"].hash,
+      was,
+      wasDoc: "issues" in before ? null : before.doc,
+    };
+  }
+
+  /** A grant's agent.yaml back as it was (the caller's transaction failed). A failure is logged: the error stands. */
+  private async restoreGrant(w: WrittenGrant): Promise<void> {
+    try {
+      await this.d.store.write(w.row.ref, {
+        "agent.yaml": { content: w.previous ?? "", baseHash: w.writtenHash },
+      });
+    } catch (err) {
+      this.d.log.error(
+        { err, agent: w.row.handle },
+        "restoring agent.yaml after a failed form answer failed",
+      );
+    }
+  }
+
+  /** A committed grant through `configSaved`, as a save's write goes. A failure is logged: the answer stands. */
+  private async grantSaved(w: WrittenGrant): Promise<void> {
+    try {
+      const now = await this.effectiveOrNull(w.row);
+      let after: ConfigDoc | null = null;
+      if (!w.was || !now) {
+        const r = this.d.store.parse(await this.d.store.read(w.row.ref));
+        after = "issues" in r ? null : r.doc;
+      }
+      await this.d.configChanges.configSaved(w.row, w.actor, w.was, now, {
+        docs: { before: w.wasDoc, after },
+      });
+    } catch (err) {
+      this.d.log.error({ err, agent: w.row.handle }, "applying a form's secret grant failed");
+    }
   }
 
   /**
@@ -540,6 +655,8 @@ export class ConfigService {
     actor: Actor,
     acknowledgedRisk?: string,
     formGrant = false,
+    /** Where references are read: a caller's transaction (a form grant), else the pool. */
+    refsDb: Exec = this.d.db,
   ): Promise<FilePlan> {
     const ref = row.ref;
     const current = await this.d.store.read(ref);
@@ -602,7 +719,7 @@ export class ConfigService {
       ...(persona !== undefined ? { afterPersona: persona } : {}),
       actor,
       handle: row.handle,
-      refs: await this.refs("write"),
+      refs: await this.refs("write", refsDb),
       local,
       localKits,
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
@@ -657,6 +774,43 @@ export class ConfigService {
     });
     return { files, ...applied };
   }
+}
+
+/** A form grant (spec §9.6 step 3): true when it wrote agent.yaml, false when `env` already mapped to `key`. */
+export type SecretGrant = (
+  tx: Exec,
+  agentRef: string,
+  env: string,
+  key: string,
+  o: { formGrant: true; actor: Extract<Actor, { kind: "human" }> },
+) => Promise<boolean>;
+
+/** A grant written to agent.yaml: what restores it, and what `configSaved` compares once it has committed. */
+type WrittenGrant = {
+  row: AgentRecord;
+  actor: Actor;
+  previous: string | null;
+  writtenHash: string | null;
+  was: Effective | null;
+  wasDoc: ConfigDoc | null;
+};
+
+/**
+ * `text` (agent.yaml) with `secrets.<env>` set to `key`, through the YAML Document so comments, key order and every
+ * other key survive; null when it doesn't parse to a mapping (or a `secrets` that isn't one).
+ */
+export function grantInYaml(text: string, env: string, key: string): string | null {
+  const doc = parseDocument(text) as unknown as Document;
+  if (doc.errors.length) return null;
+  if (doc.contents === null) doc.contents = doc.createNode({});
+  const map = doc.contents;
+  if (!isMap(map)) return null;
+  const secrets = map.get("secrets", true);
+  if (secrets === undefined || secrets === null)
+    map.set("secrets", doc.createNode(new Map([[env, key]])));
+  else if (isMap(secrets)) secrets.set(env, key);
+  else return null;
+  return doc.toString({ lineWidth: 0 });
 }
 
 /** What a Chief of Staff's `agent.yaml` lets change (spec §3.4); every other key, and every other file, is built in. */

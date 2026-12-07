@@ -9,6 +9,7 @@ import {
 import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { sourceName } from "../chief-of-staff/org-actions.ts";
 import { otherAgents } from "../chief-of-staff/other-agents.ts";
+import { formViewColumns, formViews } from "../forms/form-view.ts";
 import { principalsByIds, principalsByRefs } from "../principals/principal-store.ts";
 import { SYSTEM, type Viewer } from "../principals/viewer.ts";
 import {
@@ -26,7 +27,7 @@ import {
 import { InvalidCursorError } from "./errors.ts";
 import { isCursorInstant } from "./event-store.ts";
 
-const { messages } = schema;
+const { messages, formRequests } = schema;
 
 /** Entries each side of an `around` message (I1 §6.3). */
 export const CHAT_AROUND = 25;
@@ -177,6 +178,8 @@ export class ChatStore {
       end,
     }))
       entries.push(a);
+    for (const f of await this.forms(t, start, end))
+      entries.push({ key: messageKey({ id: f.id, at: f.createdAt }), entry: f });
     // Equal instants keep a message ahead of the rows attached to it and of the outcome that follows it.
     entries.sort((a, b) => compareChatKeys(a.key, b.key));
     // Spec §8: the newest page of a Chief of Staff's thread with its owner, holding only its welcome (the one message,
@@ -316,6 +319,31 @@ export class ChatStore {
         ...placed,
       },
     }));
+  }
+
+  /**
+   * Chief of Staff spec §9.3: the agent's form requests to this user (only the addressee's thread has them) created in
+   * [start, end), each at its own time, the window a turn outcome is paged by, in its effective state (an overdue open
+   * one reads expired). A secret answer is only "provided", with the picked secret's display name: never its key, mode
+   * or value.
+   */
+  private async forms(
+    t: ChatThread,
+    start: string | null,
+    end: string | null,
+  ): Promise<Array<Extract<ChatEntry, { kind: "form_request" }>>> {
+    const rows = await this.db
+      .select(formViewColumns)
+      .from(formRequests)
+      .where(
+        and(
+          eq(formRequests.agentId, t.agent.id),
+          eq(formRequests.userId, t.user.id),
+          start ? sql`${formRequests.createdAt} >= ${start}::timestamptz` : undefined,
+          end ? sql`${formRequests.createdAt} < ${end}::timestamptz` : undefined,
+        ),
+      );
+    return (await formViews(this.db, rows)).map((v) => ({ kind: "form_request" as const, ...v }));
   }
 
   /**

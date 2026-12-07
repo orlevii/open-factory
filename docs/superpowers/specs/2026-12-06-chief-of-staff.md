@@ -89,7 +89,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
 - `Actor` (`packages/shared/src/actor.ts`) gains `actsFor?: string` on the agent variant: the owner's user id when the agent is a Chief of Staff. It is read fresh from the row for each MCP call, as manage_org is today.
 - One function: `actsAsHuman(actor): boolean` (`packages/shared/src/actor.ts`). It returns true for a human, or for a Chief of Staff whose owner may do it. Today "the owner may" means the owner is enabled, since every human is an admin. The function is the one seam where roles plug in later.
 - **Every human-only check becomes `!actsAsHuman(actor)`** in place of `actor.kind === "agent"`:
-  - the agent policy (`AGENT_EDITABLE` and frozen fields, `packages/shared/src/agent-policy.ts`), so a Chief of Staff may write runtime, image, permission mode and `browser`, add or re-point tier-2 secret and env names (`agent-policy.ts:233–239`; plain `secrets`/`env` edits are already allowed), and remove deny/ask rules;
+  - the agent policy (`AGENT_EDITABLE` and frozen fields, `packages/shared/src/agent-policy.ts`), so a Chief of Staff may write image, permission mode and `browser`, add or re-point tier-2 secret and env names (`agent-policy.ts:233–239`; plain `secrets`/`env` edits are already allowed), and remove deny/ask rules. On the runtime, a Chief of Staff chooses the runtime at create and may change another agent's or a profile's runtime (`write_profile_file`, `create_profile` copy/from_agent included) as a human can (the harness's risk acknowledgement is required for local where a human needs it); its own runtime is locked except the owner's Local→Docker. Plain agents never change a runtime.
   - the local runtime (`agent-service.ts:617–658`, `profile-index.ts`, `kit-index.ts`);
   - config repair (`config-service.ts:533`);
   - `config-validate.ts:293`;
@@ -103,7 +103,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
 ### 3.4 Its config and built-in instructions
 - **Changeable** by its owner and by itself: display name, model with effort, credential and kits. A changed credential is what rescues it when its credential is removed.
 - **Locked:** role and instructions, `settings.json`, `mcp.json`, skills, env and projects, plus runtime, image, permission mode, `browser` and the warm window. Its capabilities come only from kits (decision 5, Q3).
-  - **One runtime exception:** its owner may move it from Local to Docker (owner only; the Chief of Staff itself can't). Otherwise one created on Local because Docker was missing would stay unsandboxed for good. Docker→Local is never offered: every agent's runtime is fixed at create today (`agent-service.ts`, "the runtime never changes"), and this exception doesn't widen that. Confirmed by the CPO (clarification 19).
+  - **One runtime exception:** its owner may move it from Local to Docker (owner only; the Chief of Staff itself can't). Otherwise one created on Local because Docker was missing would stay unsandboxed for good. Docker→Local is never offered for the Chief of Staff itself. Confirmed by the CPO (clarification 19).
 - **Kits are its capability path by design:** it may create and edit kits (the default kit included) and add them to itself, including kits that carry secrets. That is guarded by the ask-first rule and the action rows, not by a lock.
 - **What's in its config, written once at create** (my call):
   - `agent.yaml`: `credential`, `model`, `effort`, `kits: []`, the runtime chosen at create, and nothing else;
@@ -177,8 +177,8 @@ Org tools are registered for a Chief of Staff only. Each new tool calls the same
 | `get_factory_settings()`, `update_factory_settings(patch)` | settings service | `patchFactorySettingsSchema` as is |
 
 ### 5.2 Changed tools
-- `create_agent`: `reports_to` optional (§3.2); runtime `local` allowed via `actsAsHuman`.
-- `write_agent_file`, `write_profile_file`, `write_kit_file`: frozen fields and `browser` allowed via `actsAsHuman`.
+- `create_agent`: `reports_to` optional (§3.2); takes an optional `acknowledged_risk`, the harness's local-risk id (the human path's `acknowledgedRisk`; no boolean). A Chief of Staff chooses the runtime at create as a human can: local on a harness that declares a local risk (Codex) needs that id, refused with the REST risk sentence without it; Claude Code's local needs none; refused with today's sentence while the factory turns local off, a profile that itself names local included. A plain agent still can't reach local.
+- `write_agent_file`, `write_profile_file`, `write_kit_file`: frozen fields and `browser` allowed via `actsAsHuman`. `write_agent_file`, `write_profile_file` and `create_profile` take the same optional `acknowledged_risk`: a Chief of Staff may change another agent's runtime, or a profile's, as a human can (the harness's risk acknowledgement is required for local where a human needs it); its own runtime is locked except the owner's Local→Docker. Plain agents never change a runtime ("Only a human can change the runtime.").
 - `unarchive_agent`: the manage_org refusal is gone.
 - `list_org_resources`: secrets' `used_by` counts only visible agents.
 

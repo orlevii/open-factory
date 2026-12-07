@@ -276,11 +276,17 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
 }
 
 /**
+ * The refusal of a plain agent's runtime change. A Chief of Staff acting for its owner changes another agent's runtime as
+ * a human can (CoS spec §3.3); its own is built in.
+ */
+export const RUNTIME_FIXED = "Only a human can change the runtime.";
+
+/**
  * An agent actor may never change an agent's runtime (spec §7.1a): it is I7's frozen field, so there is no docker →
  * local escape. A human may (the caller applies this to agent actors only).
  */
 export function runtimeChangeIssue(before: ConfigDoc, after: ConfigDoc): ProfileIssue | undefined {
   return same(before.yaml.runtime, after.yaml.runtime)
     ? undefined
-    : { severity: "error", file: "agent.yaml", message: "Only a human can change the runtime." };
+    : { severity: "error", file: "agent.yaml", message: RUNTIME_FIXED };
 }

@@ -2,10 +2,11 @@ import { z } from "zod";
 import { AGENT_CONFIG_FILES } from "./agent-config.ts";
 import { MAX_BODY_BYTES } from "./agents.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
-import { harnessIdSchema } from "./harnesses/index.ts";
+import { HARNESSES, harnessIdSchema } from "./harnesses/index.ts";
 import { KIT_FILES } from "./kits.ts";
 import { nameSchema } from "./names.ts";
-import { createProfileBodySchema, profileFileSchema } from "./profiles.ts";
+import { acknowledgedRiskSchema, createProfileBodySchema, profileFileSchema } from "./profiles.ts";
+import { secretDisplayNameSchema } from "./settings.ts";
 
 /**
  * MCP inputs of the org tools (I7 spec §7.1; snake_case like the task tools). Names stay loose strings: the services
@@ -18,6 +19,18 @@ const principalRef = z
   .min(1)
   .max(80)
   .describe("An agent or person: their mention <@ref|handle>, ref, or @handle");
+
+/**
+ * The human path's `acknowledgedRisk` (spec §13.1): the harness's own local-risk id, asked for only by a harness that
+ * declares one, when a write makes an agent or profile run locally. Listed from the registry, never a harness name.
+ */
+const acknowledgedRisk = acknowledgedRiskSchema.optional().describe(
+  `Only when this makes an agent or profile run locally on a harness that asks for an acknowledgement, and your owner agreed: that harness's risk id (${Object.values(
+    HARNESSES,
+  )
+    .flatMap((h) => (h.localRisk ? [`${h.label}: ${h.localRisk}`] : []))
+    .join("; ")}). Others need none.`,
+);
 
 export const getProfileToolSchema = z.object({ name: ref.describe("The profile's name") });
 
@@ -55,9 +68,12 @@ export const createAgentToolSchema = z.strictObject({
     .optional()
     .describe("Profile names it may spawn (default: none, so it gets no spawn tools)"),
   runtime: z
-    .literal("docker")
+    .enum(["docker", "local"])
     .optional()
-    .describe("Optional; agents can only create docker agents."),
+    .describe(
+      "docker (sandboxed) or local (full access to the host). Default: the profile's, else docker.",
+    ),
+  acknowledged_risk: acknowledgedRisk,
 });
 
 /** Identity only: configuration is the agent's files, changed with write_agent_file (spec §11). */
@@ -92,6 +108,7 @@ export const writeAgentFileToolSchema = z
       .string()
       .nullable()
       .describe("The file's hash get_agent gave you; null only for a file that doesn't exist yet"),
+    acknowledged_risk: acknowledgedRisk,
   })
   .superRefine(agentsMdFits);
 
@@ -158,6 +175,7 @@ export const createProfileToolSchema = z
       .describe(
         "An agent to copy its config from, without its credential, projects and may_spawn: their mention <@ref|handle>, ref, or @handle (not with from)",
       ),
+    acknowledged_risk: acknowledgedRisk,
   })
   .refine((b) => b.from === undefined || b.from_agent === undefined, {
     message: "Pick a profile or an agent to copy, not both.",
@@ -183,6 +201,7 @@ export const writeProfileFileToolSchema = z
       .string()
       .nullable()
       .describe("The hash get_profile gave you; null only for a file that doesn't exist yet"),
+    acknowledged_risk: acknowledgedRisk,
   })
   .superRefine(agentsMdFits);
 
@@ -216,4 +235,76 @@ export const writeKitFileToolSchema = z.strictObject({
     .string()
     .nullable()
     .describe("The hash get_kit gave you; null only for a file that doesn't exist yet"),
+});
+
+/** A project is a host folder an agent can be granted; the service judges the name and the path (the REST sentences). */
+export const createProjectToolSchema = z.strictObject({
+  name: ref.describe("The project's name"),
+  host_path: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4096)
+    .describe("The absolute path of an existing folder on the host"),
+});
+export const updateProjectToolSchema = createProjectToolSchema.describe(
+  "Point an existing project at another folder; agents that hold it restart at their next start",
+);
+export const deleteProjectToolSchema = z.strictObject({ name: ref.describe("The project's name") });
+
+/**
+ * The patch is judged by `patchFactorySettingsSchema` in the handler, so a bad value answers with the same range
+ * sentence the Settings page shows (a schema here would answer in the SDK's words).
+ */
+export const updateFactorySettingsToolSchema = z.strictObject({
+  patch: z
+    .record(z.string(), z.unknown())
+    .describe(
+      "Settings to change, any of: warmWindowMinutes, memberUpdateDebounceSeconds, loopGuardMessages, loopGuardWindowMinutes (whole numbers; the sentence of a refused one names its range). Others are left alone.",
+    ),
+});
+
+export const deleteCredentialToolSchema = z.strictObject({
+  name: ref.describe("The credential's name"),
+});
+
+/**
+ * A Library skill source, added in one step: a folder on the host, or a GitHub repo (its preview is made for you). The
+ * service judges the fields and answers with the sentences the Library page shows.
+ */
+export const addSkillSourceToolSchema = z.strictObject({
+  kind: z.enum(["folder", "github"]).describe("folder: a folder on the host; github: a repo"),
+  path: z
+    .string()
+    .max(4096)
+    .optional()
+    .describe("folder: the absolute path (or ~/path) of the folder that holds the skill folders"),
+  repo: z
+    .string()
+    .max(200)
+    .optional()
+    .describe("github: owner/repo or a github.com URL (no credentials in it)"),
+  subpath: z
+    .string()
+    .max(400)
+    .optional()
+    .describe("github: the folder in the repo (default: root)"),
+  branch: z.string().max(200).optional().describe("github: the branch (default: the repo's own)"),
+  skills: z
+    .array(z.string().trim().min(1).max(80))
+    .min(1)
+    .describe("The skill folder names to take from the source"),
+});
+
+const sourceId = z.string().trim().min(1).max(80).describe("The source's id, from list_library");
+export const updateSkillSourceToolSchema = z.strictObject({ id: sourceId });
+export const removeSkillSourceToolSchema = z.strictObject({ id: sourceId });
+
+/** A secret's key is permanent; only its label changes. There is no tool that takes a secret's value. */
+export const renameSecretToolSchema = z.strictObject({
+  key: z.string().trim().min(1).max(80).describe("The secret's key, from list_org_resources"),
+  display_name: secretDisplayNameSchema.describe("The new display name"),
+});
+export const deleteSecretToolSchema = z.strictObject({
+  key: z.string().trim().min(1).max(80).describe("The secret's key, from list_org_resources"),
 });

@@ -170,6 +170,7 @@ test.each(actors)("create a local-runtime agent: %s", async (_n, who, allowed) =
   const actor = await actorFor(who);
   const handle = `mk-${who}`;
   if (allowed) {
+    // CoS spec §3.3: as its human, so a Claude local create needs no acknowledgement (Claude Code declares no localRisk).
     expect(await h.svc.create(body(handle, "localtpl"), actor)).toMatchObject({ runtime: "local" });
     expect(await h.svc.create({ ...body(`${handle}-2`), runtime: "local" }, actor)).toMatchObject({
       runtime: "local",

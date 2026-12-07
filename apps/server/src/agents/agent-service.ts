@@ -793,7 +793,7 @@ export class AgentService {
     // handle (a profile's display name labels the profile, not each agent made from it).
     const description = given ?? profile?.config.description ?? "";
     const displayName = b.displayName ?? b.handle;
-    // Spec §7.1: the body's, else the profile's, else docker; fixed from here on.
+    // Spec §7.1: the body's, else the profile's, else docker.
     const named = profile?.doc.yaml.runtime;
     // The rule the policy reads too. A valid profile names docker, local or nothing, so this resolves.
     const profileRuntime = resolveProfileRuntime(named);
@@ -803,10 +803,12 @@ export class AgentService {
     // Re-check under the lock against the profile as just parsed: the index may have moved since the pre-check.
     if (!actsAsHuman(actor))
       await this.assertCreateNotLocal(b, actor, runtime, profile?.config.harness ?? b.harness);
-    // Judged on the runtime written, however it resolved. A profile that itself names local is exempt from the gate
-    // (it warns instead) unless the body picked local; bypass needs Docker always.
+    // Judged on the runtime written, however it resolved. A human's create from a profile that itself names local is
+    // exempt from the gate (it warns instead) unless the body picked local; an agent actor's never is, a Chief of Staff
+    // included (CoS spec §3.3). Bypass needs Docker always.
     if (runtime === "local") {
-      const profileNamedLocal = named === "local" && b.runtime === undefined;
+      const profileNamedLocal =
+        actor.kind === "human" && named === "local" && b.runtime === undefined;
       if (!profileNamedLocal && !this.d.localRuntimeAllowed())
         throw new FieldError("runtime", FIELD_MSG.localDisabled);
       if (profile?.config.permissionMode === "bypass")
@@ -1031,7 +1033,7 @@ export class AgentService {
 
   /**
    * Validates an identity change outside any transaction, with no writes (configuration is saved as files, through
-   * `ConfigService`, and the runtime never changes): the field rules, the new manager (active,
+   * `ConfigService`, and the identity path never changes the runtime): the field rules, the new manager (active,
    * no cycle) and the new handle being free. Returns its writes: `write(tx)` runs in the caller's transaction after it
    * locked the row (it locks nothing itself), `after()` the refresh, peer events and restarts once that commits.
    *

@@ -491,6 +491,29 @@ describe("validateConfigWrite", () => {
     ]);
   });
 
+  // ConfigService reads a stored agent.yaml with no `runtime:` key as docker (storedRuntime); an after doc with no key
+  // reads as the same default, so a save that leaves the runtime alone is no runtime change (the schema's own issue
+  // about the missing key is the only one).
+  test.each([
+    ["regular agent", agent],
+    ["Chief of Staff", { ...agent, actsFor: "u-or" } as Actor],
+    ["human", human],
+  ])(
+    "agent.yaml with no runtime key: a save that leaves it alone is no runtime change, %s",
+    (_n, actor) => {
+      const noKey = (yaml: Record<string, unknown> = {}) => {
+        const d = doc(yaml);
+        delete d.yaml.runtime;
+        return d;
+      };
+      for (const after of [noKey({ model: "opus" }), noKey()]) {
+        const out = messages(after, { actor, before: noKey(), beforeRuntime: "docker" });
+        expect(out).not.toContain("Only a human can change the runtime.");
+        expect(out).toEqual(['runtime: Invalid option: expected one of "docker"|"local"']);
+      }
+    },
+  );
+
   test("agent.yaml unreadable (beforeRuntime null): a human may set the runtime, an agent is judged as a create", () => {
     const after = doc({ runtime: "local" });
     expect(check(after, { before: null, beforeRuntime: null })).toEqual([]);
@@ -743,8 +766,9 @@ describe("local Codex (spec §13.1)", () => {
     ).toEqual([FIELD_MSG.localDisabled]);
   });
 
-  // A Chief of Staff of an enabled owner carries `actsFor` and is judged as its human; one whose owner is disabled
-  // arrives without it (`agentActor`), so it is the same actor as a regular agent.
+  // A Chief of Staff of an enabled owner carries `actsFor` and changes another agent's runtime as its human, through the
+  // human's checks (CoS spec §3.3); one whose owner is disabled arrives without it (`agentActor`), so it is the same
+  // actor as a regular agent: a plain agent never changes a runtime.
   const cos: Actor = { ...agent, actsFor: "u-or" };
   const bySource = [
     ["regular agent", agent, false],
@@ -766,6 +790,15 @@ describe("local Codex (spec §13.1)", () => {
       expect(write("codex-local")).toContain("Only a human can run Codex locally.");
       expect(write("codex-local")).not.toContain(ACK);
     }
+  });
+  test.each(bySource)("a Claude Code switch to local, %s", (_n, actor, asHuman) => {
+    const out = messages(doc({ runtime: "local" }), {
+      actor,
+      before: doc({ runtime: "docker" }),
+      beforeRuntime: "docker",
+    });
+    if (asHuman) expect(out).toEqual([]);
+    else expect(out).toContain("Only a human can change the runtime.");
   });
   test.each(bySource)("localDisabled: a local switch with local off, %s", (_n, actor, asHuman) => {
     const out = messages(codex({ runtime: "local" }), {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
@@ -634,23 +634,200 @@ test.each(
   }
 });
 
-test.each(writers)(
-  "write_profile_file making a profile run locally: %s",
-  async (_who, caller, allowed) => {
-    const name = `l-${caller}`;
-    writeProfile(name, "description: w\nharness: claude\nruntime: docker\n");
+// Spec §3.3 (CTO ruling): a Chief of Staff acting for its owner changes a profile's runtime as a human can, through the
+// human's checks (Codex's local needs its risk id; Claude Code's needs none); a plain agent never changes a runtime.
+const CODEX_RISK = "Running Codex locally needs your explicit acknowledgement.";
+test.each(
+  (
+    [
+      ["docker to local", "docker", "local"],
+      ["local to docker", "local", "docker"],
+    ] as const
+  ).flatMap(([d, from, to]) =>
+    writers.map(([, caller, allowed]) => [d, caller, allowed, from, to] as const),
+  ),
+)(
+  "write_profile_file changing a Claude profile's runtime %s by %s",
+  async (_d, caller, allowed, from, to) => {
+    const name = `l-${caller}-${from}`;
+    writeProfile(name, `description: w\nharness: claude\nruntime: ${from}\n`);
     await t.app.profiles.scan();
     const before = read(name, "profile.yaml");
     const r = await call(caller, "write_profile_file", {
       name,
       file: "profile.yaml",
-      content: before.replace("runtime: docker", "runtime: local"),
+      content: before.replace(`runtime: ${from}`, `runtime: ${to}`),
       base_hash: await hashOf(caller, name, "profile.yaml"),
     });
-    if (allowed) expect(read(name, "profile.yaml")).toContain("runtime: local");
-    else {
+    if (allowed) {
+      expect(r.err, r.text).toBe(false);
+      expect(read(name, "profile.yaml")).toContain(`runtime: ${to}`);
+    } else {
       expect(r.err).toBe(true);
       expect(read(name, "profile.yaml")).toBe(before);
     }
   },
 );
+
+test.each(writers)(
+  "write_profile_file switching a Codex profile to local: %s",
+  async (_who, caller, allowed) => {
+    const name = `cx-${caller}`;
+    writeProfile(name, "description: w\nharness: codex\nruntime: docker\n");
+    await t.app.profiles.scan();
+    const before = read(name, "profile.yaml");
+    const write = async (extra: object = {}) =>
+      call(caller, "write_profile_file", {
+        name,
+        file: "profile.yaml",
+        content: before.replace("runtime: docker", "runtime: local"),
+        base_hash: await hashOf(caller, name, "profile.yaml"),
+        ...extra,
+      });
+    if (!allowed) {
+      const r = await write({ acknowledged_risk: "codex-local" });
+      expect(r.err).toBe(true);
+      expect(r.text).not.toContain(CODEX_RISK);
+      expect(read(name, "profile.yaml")).toBe(before);
+      return;
+    }
+    for (const extra of [{}, { acknowledged_risk: "local" }]) {
+      const r = await write(extra);
+      expect(r).toMatchObject({ err: true });
+      expect(r.text).toContain(CODEX_RISK);
+      expect(read(name, "profile.yaml")).toBe(before);
+    }
+    const ok = await write({ acknowledged_risk: "codex-local" });
+    expect(ok.err, ok.text).toBe(false);
+    expect(read(name, "profile.yaml")).toContain("runtime: local");
+  },
+);
+
+// A stored runtime that doesn't resolve (hand-broken) is no local runtime to keep: writing local over it is a switch.
+test.each(["runtime: kube\n", "runtime: 7\n", "runtime: [local\n"])(
+  "a Chief of Staff writing a Codex profile's runtime: local over %j needs the risk id",
+  async (broken) => {
+    const name = `cx-broken-${randomUUID().slice(0, 6)}`;
+    writeProfile(name, `description: w\nharness: codex\n${broken}`);
+    await t.app.profiles.scan();
+    const stored = read(name, "profile.yaml");
+    const write = async (extra: object = {}) =>
+      call("cos", "write_profile_file", {
+        name,
+        file: "profile.yaml",
+        content: "description: w\nharness: codex\nruntime: local\n",
+        base_hash: await hashOf("cos", name, "profile.yaml"),
+        ...extra,
+      });
+    const r = await write();
+    expect(r.err).toBe(true);
+    expect(r.text).toContain(CODEX_RISK);
+    expect(read(name, "profile.yaml")).toBe(stored);
+    const ok = await write({ acknowledged_risk: "codex-local" });
+    expect(ok.err, ok.text).toBe(false);
+    expect(read(name, "profile.yaml")).toContain("runtime: local");
+  },
+);
+
+// A copy of a local profile, or of a local agent's config, is a new local profile: the human's acknowledgement.
+test.each(writers)(
+  "create_profile copying a local Codex profile: %s",
+  async (_who, caller, allowed) => {
+    writeProfile("cx-src", "description: w\nharness: codex\nruntime: local\n");
+    await t.app.profiles.scan();
+    const name = `cx-copy-${caller}`;
+    const copy = (extra: object = {}) =>
+      call(caller, "create_profile", {
+        name,
+        description: "A copy",
+        harness: "codex",
+        from: "cx-src",
+        ...extra,
+      });
+    if (!allowed) {
+      expect((await copy({ acknowledged_risk: "codex-local" })).err).toBe(true);
+      expect(existsSync(dirOf(name))).toBe(false);
+      return;
+    }
+    const r = await copy();
+    expect(r.err).toBe(true);
+    expect(r.text).toContain(CODEX_RISK);
+    expect(existsSync(dirOf(name))).toBe(false);
+    const ok = await copy({ acknowledged_risk: "codex-local" });
+    expect(ok.err, ok.text).toBe(false);
+    expect(read(name, "profile.yaml")).toMatch(/^runtime: local$/m);
+  },
+);
+
+test.each(writers)(
+  "create_profile copying a local Claude profile needs no argument for a Chief of Staff: %s",
+  async (_who, caller, allowed) => {
+    writeProfile("cl-src", "description: w\nharness: claude\nruntime: local\n");
+    await t.app.profiles.scan();
+    const name = `cl-copy-${caller}`;
+    const r = await call(caller, "create_profile", {
+      name,
+      description: "A copy",
+      harness: "claude",
+      from: "cl-src",
+    });
+    expect(r.err, r.text).toBe(!allowed);
+    expect(existsSync(dirOf(name))).toBe(allowed);
+  },
+);
+
+test.each(writers)("create_profile from a local Codex agent: %s", async (_who, caller, allowed) => {
+  const handle = `cx-agent-${caller}`;
+  await t.app.agents.create(
+    {
+      profile: "dev",
+      handle,
+      displayName: handle,
+      description: "",
+      reportsTo: "or",
+      credential: "work",
+    },
+    human,
+  );
+  const config = agentConfigDir(t.factoryHome, await t.refOf(handle));
+  writeFileSync(
+    path.join(config, "agent.yaml"),
+    "harness: codex\nruntime: local\ncredential: team-key\n",
+  );
+  rmSync(path.join(config, "settings.json"), { force: true });
+  const name = `cx-saved-${caller}`;
+  const save = (extra: object = {}) =>
+    call(caller, "create_profile", {
+      name,
+      description: "Saved",
+      harness: "codex",
+      from_agent: `@${handle}`,
+      ...extra,
+    });
+  if (!allowed) {
+    expect((await save({ acknowledged_risk: "codex-local" })).err).toBe(true);
+    expect(existsSync(dirOf(name))).toBe(false);
+    return;
+  }
+  const r = await save();
+  expect(r.err).toBe(true);
+  expect(r.text).toContain(CODEX_RISK);
+  expect(existsSync(dirOf(name))).toBe(false);
+  const ok = await save({ acknowledged_risk: "codex-local" });
+  expect(ok.err, ok.text).toBe(false);
+  expect(read(name, "profile.yaml")).toMatch(/^runtime: local$/m);
+});
+
+test("a Chief of Staff still edits a local profile's other fields", async () => {
+  writeProfile("l-other", "description: w\nharness: claude\nruntime: local\n");
+  await t.app.profiles.scan();
+  const before = read("l-other", "profile.yaml");
+  const r = await call("cos", "write_profile_file", {
+    name: "l-other",
+    file: "profile.yaml",
+    content: before.replace("description: w", "description: edited"),
+    base_hash: await hashOf("cos", "l-other", "profile.yaml"),
+  });
+  expect(r.err, r.text).toBe(false);
+  expect(read("l-other", "profile.yaml")).toContain("description: edited");
+});

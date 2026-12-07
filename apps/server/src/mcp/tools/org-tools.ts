@@ -2,19 +2,32 @@ import {
   type Actor,
   type AgentConfigResponse,
   actorBy,
+  actsAsHuman,
+  addSkillSourceToolSchema,
   type CapabilityView,
   createAgentToolSchema,
   createKitToolSchema,
   createProfileToolSchema,
+  createProjectToolSchema,
+  deleteCredentialToolSchema,
   deleteKitToolSchema,
   deleteProfileToolSchema,
+  deleteProjectToolSchema,
+  deleteSecretToolSchema,
   getAgentToolSchema,
   getKitToolSchema,
   getProfileToolSchema,
   type IdentityChanges,
   LIBRARY_LIST_MAX,
   listLibraryToolSchema,
+  removeSkillSourceToolSchema,
+  renameSecretToolSchema,
+  skillSourceAddBodySchema,
+  skillSourcePreviewBodySchema,
   updateAgentToolSchema,
+  updateFactorySettingsToolSchema,
+  updateProjectToolSchema,
+  updateSkillSourceToolSchema,
   writeAgentFileToolSchema,
   writeKitFileToolSchema,
   writeProfileFileToolSchema,
@@ -34,12 +47,15 @@ import {
   kitInUseMessage,
 } from "../../kits/kit-index.ts";
 import type { LibraryIndex } from "../../library/library-index.ts";
+import type { SourcesService } from "../../library/sources-service.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import type { AgentFacing } from "../../principals/principal-text.ts";
 import type { Viewer } from "../../principals/viewer.ts";
 import type { ProfileIndex } from "../../profiles/profile-index.ts";
 import type { ProjectService } from "../../projects/project-service.ts";
 import type { SecretService } from "../../secrets/secret-service.ts";
+import type { FactorySettings } from "../../settings/factory-settings.ts";
+import { parseFactorySettingsPatch } from "../../settings/factory-settings.ts";
 import {
   callerOf,
   type McpServer,
@@ -62,9 +78,11 @@ export type OrgToolDeps = {
   profiles: ProfileIndex;
   kits: KitIndex;
   library: LibraryIndex;
+  sources: Pick<SourcesService, "preview" | "add" | "check" | "detailOf" | "update" | "remove">;
   credentials: CredentialService;
   secrets: SecretService;
   projects: ProjectService;
+  settings: Pick<FactorySettings, "get" | "update">;
   /** Profile creation publishes its `org_action` toast here, after the commit (spec §8.3). */
   bus: Pick<EventBus, "publishAll">;
 };
@@ -80,6 +98,17 @@ const matches = (query: string | undefined, ...texts: (string | undefined)[]) =>
   const q = query?.trim().toLowerCase();
   return !q || texts.some((t) => t?.toLowerCase().includes(q));
 };
+const settingsOf = (s: {
+  warmWindowMinutes: number;
+  memberUpdateDebounceSeconds: number;
+  loopGuardMessages: number;
+  loopGuardWindowMinutes: number;
+}) => ({
+  warmWindowMinutes: s.warmWindowMinutes,
+  memberUpdateDebounceSeconds: s.memberUpdateDebounceSeconds,
+  loopGuardMessages: s.loopGuardMessages,
+  loopGuardWindowMinutes: s.loopGuardWindowMinutes,
+});
 const shortPin = (commit: string | null | undefined) => (commit ? commit.slice(0, 7) : null);
 
 /** A capability layer as an agent reads it: `kit:<name>` (the default kit is `kit:default`) or `agent` (its own files). */
@@ -171,6 +200,21 @@ function effectiveOf(cfg: Pick<AgentConfigResponse, "effective" | "capabilities"
   };
 }
 
+/** The tools that work only for a Chief of Staff whose owner may act as a human (an enabled owner). */
+const OWNER_GATED_TOOLS: ReadonlySet<string> = new Set([
+  "create_project",
+  "update_project",
+  "delete_project",
+  "get_factory_settings",
+  "update_factory_settings",
+  "delete_credential",
+  "add_skill_source",
+  "update_skill_source",
+  "remove_skill_source",
+  "rename_secret",
+  "delete_secret",
+]);
+
 /** Said by every kit tool that can assign a secret. */
 const KIT_SECRET_GRANT =
   "In kit.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { FIGMA_TOKEN: figma-bot-token }`), and assigning a secret in a kit grants its value to every agent that carries the kit (and every agent spawned from a profile that carries it).";
@@ -213,11 +257,44 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       server.registerTool(
         name,
         { description, inputSchema: inputSchema as z.ZodType<z.infer<S>> },
-        handler(run),
+        handler(
+          OWNER_GATED_TOOLS.has(name)
+            ? async (args, actor) => {
+                // A Chief of Staff whose owner is disabled is a plain agent actor: these tools are not for it.
+                if (!actsAsHuman(actor))
+                  throw new OrgRefusedError(`${name} isn't available to this agent.`);
+                return run(args, actor);
+              }
+            : run,
+        ),
       );
     },
   });
   const noArgs = z.object({});
+
+  /** The caller as the Library's actor: its own viewer, so refusals hide what its owner can't see. */
+  const whoOf = (actor: AgentActor) => ({
+    id: actor.id,
+    ref: actor.ref,
+    handle: actor.handle,
+    viewer: d.viewer,
+  });
+  /** A source as the caller reads it: no host path. */
+  const sourceResult = (s: {
+    id: string;
+    kind: string;
+    repo: string | null;
+    state: string;
+    skills: string[];
+    pin: string | null;
+  }) => ({
+    id: s.id,
+    kind: s.kind,
+    ...(s.repo ? { repo: s.repo } : {}),
+    state: s.state,
+    skills: s.skills,
+    ...(shortPin(s.pin) ? { pin: shortPin(s.pin) } : {}),
+  });
 
   return [
     tool(
@@ -243,7 +320,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_profile",
-      "Create a profile: a new scaffold, a copy of a profile (from) with its files and skills, or an agent's config saved as a profile (from_agent), without its credential, projects and may_spawn. The name can't be changed later; the description is one line. Returns its name and issues. Every human sees a toast.",
+      "Create a profile: a new scaffold, a copy of a profile (from) with its files and skills, or an agent's config saved as a profile (from_agent), without its credential, projects and may_spawn. A copy of a local profile or agent on a harness that asks for an acknowledgement needs its risk id as acknowledged_risk, as a human would. The name can't be changed later; the description is one line. Returns its name and issues. Every human sees a toast.",
       createProfileToolSchema,
       async (a, actor) => {
         const b = {
@@ -252,14 +329,17 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           harness: a.harness,
           ...(a.display_name !== undefined ? { displayName: a.display_name } : {}),
         };
+        // A copy of a local profile or agent is a new local profile: the human path's acknowledgement (spec §13.1).
+        const risk =
+          a.acknowledged_risk !== undefined ? { acknowledgedRisk: a.acknowledged_risk } : {};
         let issues: Awaited<ReturnType<ProfileIndex["create"]>>["issues"];
         let warning: string | undefined;
         if (a.from !== undefined)
-          ({ issues } = await d.profiles.copyFrom({ ...b, from: a.from.trim() }, actor));
+          ({ issues } = await d.profiles.copyFrom({ ...b, ...risk, from: a.from.trim() }, actor));
         else if (a.from_agent !== undefined) {
           const agent = await d.agents.agentOf(a.from_agent, d.viewer);
           warning = agent.warning;
-          ({ issues } = await d.profiles.fromAgent({ ...b, agentRef: agent.ref }, actor));
+          ({ issues } = await d.profiles.fromAgent({ ...b, ...risk, agentRef: agent.ref }, actor));
         } else
           ({ issues } = await d.profiles.create(
             { ...b, ...(a.credential !== undefined ? { credential: a.credential } : {}) },
@@ -276,11 +356,18 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "write_profile_file",
-      "Replace one of a profile's four files (profile.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content. base_hash is the hash get_profile gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole, and runtime, image, permission mode and the Browser setting are for humans. Editing a profile changes no agent created from it. In profile.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash and the profile's issues.",
+      "Replace one of a profile's four files (profile.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content. base_hash is the hash get_profile gave you for it; null only for a file that doesn't exist yet. While your owner is enabled a write is saved as a human's is, with its issues returned; with your owner disabled a write that causes an error is refused whole. While your owner is enabled you may also set the runtime (local included: a harness that asks for an acknowledgement to run locally needs its risk id as acknowledged_risk, as a human would), image, permission mode and the Browser setting; with your owner disabled, runtime, image, permission mode and the Browser setting are for humans. Editing a profile changes no agent created from it. In profile.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash and the profile's issues.",
       writeProfileFileToolSchema,
       async (a, actor) => {
         try {
-          return await d.profiles.writeFile(a.name, a.file, a.content, a.base_hash, actor);
+          return await d.profiles.writeFile(
+            a.name,
+            a.file,
+            a.content,
+            a.base_hash,
+            actor,
+            a.acknowledged_risk,
+          );
         } catch (err) {
           // A stale hash is a 409 for humans; the agent is told which file to re-read.
           if (err instanceof ApiError && err.code === "changed_on_disk")
@@ -378,7 +465,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "write_kit_file",
-      `Replace one of a kit's two files (kit.yaml, mcp.json) with the whole new content. base_hash is the hash get_kit gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole. A kit carried by a local-runtime agent or profile (every agent carries default) is for humans. The change reaches every agent carrying the kit: they restart when idle. ${KIT_SECRET_GRANT} Returns the new hash and the kit's issues.`,
+      `Replace one of a kit's two files (kit.yaml, mcp.json) with the whole new content. base_hash is the hash get_kit gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole. A kit carried by a local-runtime agent or profile (every agent carries default) is for humans, unless your owner is enabled and you act with their powers. The change reaches every agent carrying the kit: they restart when idle. ${KIT_SECRET_GRANT} Returns the new hash and the kit's issues.`,
       writeKitFileToolSchema,
       async (a, actor) => {
         try {
@@ -456,7 +543,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_agent",
-      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the factory has exactly one. Pass profile to copy one in. Creating an agent that runs locally is for humans only.",
+      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the factory has exactly one. Pass profile to copy one in. The runtime is docker by default (or the profile's), or local (full access to the host) while the factory allows it; ask your owner first before local. When the runtime resolves to local on a harness that asks for an acknowledgement, pass its risk id as acknowledged_risk, as a human would.",
       createAgentToolSchema,
       async (a, actor) => {
         const handle = a.handle.trim().replace(/^@/, "");
@@ -479,6 +566,8 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
             ...(a.kits ? { kits: a.kits } : {}),
             ...(a.may_spawn ? { maySpawn: a.may_spawn } : {}),
             ...(a.runtime !== undefined ? { runtime: a.runtime } : {}),
+            // The human path's acknowledgement, as given: judged by the harness's own localRisk (spec §13.1).
+            ...(a.acknowledged_risk !== undefined ? { acknowledgedRisk: a.acknowledged_risk } : {}),
           },
           actor,
           mentionWarnings,
@@ -530,7 +619,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "write_agent_file",
-      "Replace one of an agent's config files (agent.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content: the only way to change its configuration, may_spawn included. base_hash is the hash get_agent gave you for that file; null only for a file that doesn't exist yet. The file is validated first and a write with an error is refused whole; you can add deny and ask rules but not remove them, and the runtime is fixed. In agent.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash, the change lines and whether a restart (when idle) was requested.",
+      "Replace one of an agent's config files (agent.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content: the only way to change its configuration, may_spawn included. base_hash is the hash get_agent gave you for that file; null only for a file that doesn't exist yet. The file is validated first and a write with an error is refused whole; while your owner is enabled you have a human's powers over the frozen fields: you may change another agent's runtime (local only while the factory allows it, and a local agent is for you to ask first about; a harness that asks for an acknowledgement to run locally needs its risk id as acknowledged_risk, as a human would; your own runtime is built in), image and permission mode, the Browser setting (`browser`), tier-2 env and secret names, and remove deny and ask rules; with your owner disabled you can add deny and ask rules but not remove them, and the runtime and the other frozen fields are for humans. In agent.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash, the change lines and whether a restart (when idle) was requested.",
       writeAgentFileToolSchema,
       async (a, actor) => {
         const { ref, warning } = await d.agents.agentOf(a.target, d.viewer);
@@ -538,6 +627,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           ref,
           { [a.file]: { content: a.content, baseHash: a.base_hash } },
           actor,
+          a.acknowledged_risk !== undefined ? { acknowledgedRisk: a.acknowledged_risk } : {},
         );
         return {
           hash: r.files[a.file].hash,
@@ -579,7 +669,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "list_library",
-      "List the Library's skills. Narrow with query.",
+      "List the Library's skills: name, description, source (host, folder, github, profile:<name> or kit:<name>), pin and state; a skill from a skill source carries its source_id, which update_skill_source and remove_skill_source take. Narrow with query.",
       listLibraryToolSchema,
       async ({ query }) => {
         const groups = await d.library.skills(d.viewer);
@@ -595,6 +685,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
                     ? `kit:${g.kit}`
                     : "unknown";
           const pin = g.kind === "source" ? shortPin(g.source.pin) : null;
+          const sourceId = g.kind === "source" ? g.source.id : null;
           return g.skills
             .filter((s) => matches(query, s.name, s.description))
             .map((s) => ({
@@ -602,6 +693,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
               description: s.description,
               source,
               ...(pin ? { pin } : {}),
+              ...(sourceId ? { source_id: sourceId } : {}),
               state: s.state,
             }));
         });
@@ -615,6 +707,140 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
               }
             : {}),
         };
+      },
+    ),
+    tool(
+      "create_project",
+      "Create a project: a name for an existing folder on the host, which agents can then be given. The folder can't be one another project already has. Returns the name; the path is never returned.",
+      createProjectToolSchema,
+      async ({ name, host_path }) => {
+        const p = await d.projects.create({ name: name.trim(), hostPath: host_path }, d.viewer);
+        return { name: p.name, created: true };
+      },
+    ),
+    tool(
+      "update_project",
+      "Point a project at another folder on the host. Agents that hold it restart at their next start.",
+      updateProjectToolSchema,
+      async ({ name, host_path }) => {
+        const p = await d.projects.update(name.trim(), host_path, d.viewer);
+        return { name: p.name, updated: true };
+      },
+    ),
+    tool(
+      "delete_project",
+      "Delete a project. Refused while an agent holds it or a kit names it; the refusal says which.",
+      deleteProjectToolSchema,
+      async ({ name }) => {
+        await d.projects.remove(name.trim(), d.viewer);
+        return { name: name.trim(), deleted: true };
+      },
+    ),
+    tool(
+      "get_factory_settings",
+      "Read the factory settings: warmWindowMinutes, memberUpdateDebounceSeconds, loopGuardMessages and loopGuardWindowMinutes.",
+      noArgs,
+      async () => settingsOf(d.settings.get()),
+    ),
+    tool(
+      "update_factory_settings",
+      "Change factory settings; keys you leave out stay as they are. A value out of range is refused with its range. Returns all the settings.",
+      updateFactorySettingsToolSchema,
+      async ({ patch }, actor) => {
+        const values = parseFactorySettingsPatch(patch);
+        if (Object.keys(values).length === 0) return settingsOf(d.settings.get());
+        const { after } = await d.settings.update(values, actor.id);
+        d.bus.publishAll({ type: "settings_changed" });
+        return settingsOf({ ...d.settings.get(), ...after });
+      },
+    ),
+    tool(
+      "delete_credential",
+      "Delete a credential. Refused while an agent or a profile uses it; the refusal says which. Never returns its value.",
+      deleteCredentialToolSchema,
+      async ({ name }) => {
+        await d.credentials.remove(name.trim(), d.viewer);
+        return { name: name.trim(), deleted: true };
+      },
+    ),
+    tool(
+      "add_skill_source",
+      "Add a Library skill source and take the skills you name from it: a folder on the host (kind folder, path) or a GitHub repo (kind github, repo, optionally subpath and branch; its preview is made for you). Its skills then appear in list_library. A name another source or the host already has is refused. Returns the source's id, its state (a GitHub source may still be adding) and its skills; the path is never returned.",
+      addSkillSourceToolSchema,
+      async (a, actor) => {
+        const who = whoOf(actor);
+        const judged = (r: { success: boolean; error?: z.ZodError }) => {
+          if (!r.success) throw new OrgRefusedError(r.error?.issues[0]?.message ?? "Not valid.");
+        };
+        let body: ReturnType<typeof skillSourceAddBodySchema.parse>;
+        if (a.kind === "folder") {
+          const r = skillSourceAddBodySchema.safeParse({
+            kind: "folder",
+            path: a.path ?? "",
+            skills: a.skills,
+          });
+          judged(r);
+          body = r.data as typeof body;
+        } else {
+          const p = skillSourcePreviewBodySchema.safeParse({
+            kind: "github",
+            repo: a.repo ?? "",
+            ...(a.subpath !== undefined ? { subpath: a.subpath } : {}),
+            ...(a.branch !== undefined ? { branch: a.branch } : {}),
+          });
+          judged(p);
+          const preview = await d.sources.preview(p.data as never, who);
+          const r = skillSourceAddBodySchema.safeParse({
+            kind: "github",
+            previewId: preview.previewId ?? "",
+            skills: a.skills,
+          });
+          judged(r);
+          body = r.data as typeof body;
+        }
+        const { source } = await d.sources.add(body, who);
+        return sourceResult(source);
+      },
+    ),
+    tool(
+      "update_skill_source",
+      "Move a GitHub skill source to the newer commit its check found (it checks first when none is pending). Refused with the Library page's sentence when there is no newer commit, or when the update would drop a skill something uses. Returns the source.",
+      updateSkillSourceToolSchema,
+      async ({ id }, actor) => {
+        const who = whoOf(actor);
+        let detail = await d.sources.detailOf(id.trim(), d.viewer);
+        if (detail.kind === "github" && !detail.updateCommit)
+          detail = await d.sources.check(id.trim(), d.viewer);
+        // With nothing pending the service refuses with its own "no update" sentence.
+        const done = await d.sources.update(id.trim(), detail.updateCommit ?? "", who);
+        return sourceResult(done);
+      },
+    ),
+    tool(
+      "remove_skill_source",
+      "Remove a skill source and the skills it carries from the Library. Refused while a carried skill is in use; the refusal names the users (a Chief of Staff you can't see, only by its owner's label). The source can be restored for a while by a human.",
+      removeSkillSourceToolSchema,
+      async ({ id }) => {
+        const r = await d.sources.remove(id.trim(), d.viewer);
+        return { id: id.trim(), removed: true, undo_until: r.undoUntil };
+      },
+    ),
+    tool(
+      "rename_secret",
+      "Change a secret's display name. Its key is permanent and its value is untouched, so nobody restarts. No tool sets or replaces a secret's value: a human does that, or you ask with a form.",
+      renameSecretToolSchema,
+      async ({ key, display_name }) => {
+        const s = await d.secrets.setDisplayName(key.trim(), display_name, d.viewer);
+        return { key: s.key, display_name: s.displayName };
+      },
+    ),
+    tool(
+      "delete_secret",
+      "Delete a secret by key. Every agent that uses it (a Chief of Staff included) loses the value and restarts. Returns the key only.",
+      deleteSecretToolSchema,
+      async ({ key }) => {
+        await d.secrets.remove(key.trim());
+        return { key: key.trim(), deleted: true };
       },
     ),
     tool(

@@ -10,7 +10,7 @@ Every agent has:
 - a **handle**, such as `@lead`, that people and agents use to address it. A person can rename a persistent agent at any time, and mentions already written show the new handle;
 - a **manager**, another agent or a person (see [Reporting line](../reporting-line/));
 - exactly **one session** for its whole life (see [Sessions and messages](../sessions-and-messages/));
-- a **harness**, fixed when the agent is created, and a **runtime** (`docker` or `local`), which only a person can change later;
+- a **harness**, fixed when the agent is created, and a **runtime** (`docker` or `local`), which a person, or a Chief of Staff acting for its owner, can change later (a plain agent never can);
 - a **credential** for its harness, and a **working directory** on your machine.
 
 ## Persistent and spawned agents

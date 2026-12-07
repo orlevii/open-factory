@@ -153,8 +153,8 @@ Read all three before starting. Copy, states and layout come from the design unl
 - Consumes: `actsAsHuman`, `agentActor` (A1.2).
 
 - [ ] **Step 1: Failing tests.** One `test.each(["regular agent refused", "Chief of Staff allowed"])` per file, each case naming its rule:
-  - create a local-runtime agent;
-  - write `browser:` / `permission_mode` / `runtime` in a profile and a kit;
+  - create a local-runtime agent (a Chief of Staff as its human: the harness's local-risk id in `acknowledged_risk` where the harness declares one, e.g. Codex; none for Claude Code);
+  - write `browser:` / `permission_mode` / `runtime` in a profile and a kit (a Chief of Staff changes another agent's or a profile's runtime as a human can, with the human's checks; its own runtime is locked except the owner's Local→Docker; plain agents never change a runtime; CTO ruling in A3.2's second fix wave);
   - add a tier-2 secret name;
   - remove a deny rule;
   - unarchive;
@@ -542,7 +542,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - `add_skill_source(...)`, `update_skill_source(id)`, `remove_skill_source(id)` → `SourcesService` (mirror `routes/library.ts:131-212`; preview is part of add);
   - `rename_secret(key, display_name)`, `delete_secret(key)` → `SecretService`.
 - Modify: `org-tools.ts` `list_org_resources`: `used_by` counts visible agents.
-- Modify: `create_agent`, `write_*_file`: descriptions updated (runtime local, frozen fields, `browser` allowed for a Chief of Staff).
+- Modify: `create_agent`, `write_*_file`, `create_profile`: descriptions updated; create takes an optional `acknowledged_risk`, the harness's local-risk id (no boolean), and so do `write_agent_file`, `write_profile_file` and `create_profile`. A Chief of Staff chooses the runtime at create and may change another agent's runtime as a human can (the harness's risk acknowledgement is required for local where a human needs it); its own runtime is locked except the owner's Local→Docker. Plain agents never change a runtime. Frozen fields and `browser` allowed for a Chief of Staff.
 - Modify: `apps/server/src/workspace/chief-of-staff-section.ts`: list the new tools.
 - Test: `apps/server/src/mcp/tools/org-tools.parity.db.test.ts`
 

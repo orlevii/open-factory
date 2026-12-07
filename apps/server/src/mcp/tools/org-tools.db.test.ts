@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { createFakeClaude } from "@open-factory/harness/testing";
-import type { Actor } from "@open-factory/shared";
+import { createFakeClaude, createFakeCodex } from "@open-factory/harness/testing";
+import { type Actor, RUNTIME_FIXED } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { parse, stringify } from "yaml";
@@ -39,6 +39,17 @@ const ORG_TOOLS = [
   "delete_kit",
   "list_library",
   "list_org_resources",
+  "create_project",
+  "update_project",
+  "delete_project",
+  "get_factory_settings",
+  "update_factory_settings",
+  "delete_credential",
+  "add_skill_source",
+  "update_skill_source",
+  "remove_skill_source",
+  "rename_secret",
+  "delete_secret",
 ];
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
@@ -79,9 +90,14 @@ const names = async (who: string) =>
       name: string;
     }[]
   ).map((x) => x.name);
+// Codex installed, so a Codex agent can be created (its local runtime asks for the acknowledgement).
+const codex = createFakeCodex({ scenario: { onTurn: [] } });
 beforeAll(async () => {
   t = await makeTestApp({
-    env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
+    env: {
+      FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin,
+      FACTORY_CODEX_BIN: codex.bin,
+    },
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;
   await seedTestUser(t.db, "or");
@@ -120,7 +136,13 @@ beforeAll(async () => {
   for (const s of ["hr-bot", "plain", "chief-ok"])
     tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
 });
-afterAll(() => t.close());
+afterAll(async () => {
+  try {
+    await t.close();
+  } finally {
+    codex.cleanup();
+  }
+});
 
 test("org tools are listed for a Chief of Staff and for no other agent", async () => {
   const plain = await names("plain");
@@ -172,9 +194,11 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
     profiles: t.app.profiles,
     kits: t.app.kits,
     library: t.app.library,
+    sources: t.app.skillSources,
     credentials: t.app.credentials,
     secrets: t.app.secrets,
     projects: t.app.projects,
+    settings: t.app.factorySettings,
     bus: t.app.bus,
   });
   let handler:
@@ -251,6 +275,194 @@ test("create_agent without harness is refused and creates nothing", async () => 
   expect(
     await t.sql`select 1 from agents where id = (select id from principals where handle = 'no-harness')`,
   ).toHaveLength(0);
+});
+
+// Spec §3.3: a Chief of Staff picks the runtime at create as a human can, through the human's checks: a harness that
+// declares a localRisk (Codex) needs that id in acknowledged_risk; Claude goes local with no argument. A plain agent
+// never reaches local. The runtime it resolves to is what's judged: asked for, or the profile's.
+const CODEX_RISK = "Running Codex locally needs your explicit acknowledgement.";
+const exists = async (handle: string) =>
+  (
+    await t.sql`select 1 from agents where id = (select id from principals where handle = ${handle})`
+  ).length > 0;
+const runtimeOf = async (handle: string) =>
+  (
+    parse(
+      (await t.app.configs.getConfig(await t.refOf(handle), SYSTEM)).files["agent.yaml"].content ??
+        "",
+    ) as { runtime?: string }
+  ).runtime;
+const localProfile = (name: string, harness: string) => {
+  writeProfile(name, "");
+  writeFileSync(
+    path.join(t.factoryHome, "profiles", name, "profile.yaml"),
+    `description: The ${name} profile\nharness: ${harness}\nruntime: local\n`,
+  );
+};
+const codexArgs = (handle: string, extra: object = {}) =>
+  createArgs(handle, { harness: "codex", profile: undefined, credential: "openai", ...extra });
+let n = 0;
+
+test.each([
+  ["runtime local", () => codexArgs(`cx-${++n}`, { runtime: "local" })],
+  [
+    "runtime local with another risk id",
+    () => codexArgs(`cx-${++n}`, { runtime: "local", acknowledged_risk: "local" }),
+  ],
+  ["a Codex profile that names local", () => codexArgs(`cx-${++n}`, { profile: "cx-loc" })],
+])(
+  "a Chief of Staff's Codex create_agent with %s and no risk id is refused and creates nothing",
+  async (_n, args) => {
+    localProfile("cx-loc", "codex");
+    await t.app.profiles.scan();
+    const a = args();
+    const r = await call("chief-ok", "create_agent", a);
+    expect(r.err).toBe(true);
+    expect(r.text).toContain(CODEX_RISK);
+    expect(await exists(a.handle.slice(1))).toBe(false);
+  },
+);
+
+test.each([
+  ["runtime local", () => codexArgs(`cx-${++n}`, { runtime: "local" })],
+  ["a Codex profile that names local", () => codexArgs(`cx-${++n}`, { profile: "cx-loc" })],
+])(
+  "a Chief of Staff's Codex create_agent with %s and the risk id is created local",
+  async (_n, args) => {
+    localProfile("cx-loc", "codex");
+    await t.app.profiles.scan();
+    const a = { ...args(), acknowledged_risk: "codex-local" };
+    const r = await call("chief-ok", "create_agent", a);
+    expect(r.err, r.text).toBe(false);
+    expect(await runtimeOf(a.handle.slice(1))).toBe("local");
+  },
+);
+
+test.each([
+  ["runtime local", { runtime: "local" }],
+  ["a profile that names local", { profile: "loc" }],
+])(
+  "a Chief of Staff's Claude create_agent with %s goes local with no argument",
+  async (n, extra) => {
+    localProfile("loc", "claude");
+    await t.app.profiles.scan();
+    const handle = `cl-${n.length}`;
+    const r = await call("chief-ok", "create_agent", createArgs(handle, extra));
+    expect(r.err, r.text).toBe(false);
+    expect(await runtimeOf(handle)).toBe("local");
+  },
+);
+
+test.each([
+  ["Claude", () => createArgs(`off-${++n}`, { runtime: "local" })],
+  [
+    "Codex, with the risk id",
+    () => codexArgs(`off-${++n}`, { runtime: "local", acknowledged_risk: "codex-local" }),
+  ],
+  // A human's create from a profile that itself names local is exempt from the gate (it warns); an agent actor's isn't.
+  ["Claude, from a profile that names local", () => createArgs(`off-${++n}`, { profile: "loc" })],
+  [
+    "Codex, from a profile that names local, with the risk id",
+    () => codexArgs(`off-${++n}`, { profile: "cx-loc", acknowledged_risk: "codex-local" }),
+  ],
+])(
+  "a Chief of Staff's local create_agent (%s) is refused while the factory turns local off",
+  async (_n, args) => {
+    localProfile("loc", "claude");
+    localProfile("cx-loc", "codex");
+    await t.app.profiles.scan();
+    const config = t.app.config as { allowLocalRuntime: boolean };
+    config.allowLocalRuntime = false;
+    try {
+      const a = args();
+      const r = await call("chief-ok", "create_agent", a);
+      expect(r).toMatchObject({ err: true, text: "runtime: Local is off on this factory." });
+      expect(await exists(a.handle.slice(1))).toBe(false);
+    } finally {
+      config.allowLocalRuntime = true;
+    }
+  },
+);
+
+test("a human's create from a profile that names local stays exempt while the factory turns local off", async () => {
+  localProfile("loc", "claude");
+  await t.app.profiles.scan();
+  const config = t.app.config as { allowLocalRuntime: boolean };
+  config.allowLocalRuntime = false;
+  try {
+    expect(await t.app.agents.create({ ...body("h-off"), profile: "loc" }, human)).toMatchObject({
+      runtime: "local",
+    });
+  } finally {
+    config.allowLocalRuntime = true;
+  }
+});
+
+test.each([
+  ["no runtime", {}],
+  ["runtime docker", { runtime: "docker" }],
+])("a Chief of Staff's create_agent with %s is docker", async (n, extra) => {
+  const handle = `dock-${n.length}`;
+  const r = await call("chief-ok", "create_agent", createArgs(handle, extra));
+  expect(r.err, r.text).toBe(false);
+  expect(await runtimeOf(handle)).toBe("docker");
+});
+
+test.each([
+  ["Claude", () => createArgs(`pl-${++n}`, { reports_to: "@or", runtime: "local" })],
+  [
+    "Codex, with the risk id",
+    () =>
+      codexArgs(`pl-${++n}`, {
+        reports_to: "@or",
+        runtime: "local",
+        acknowledged_risk: "codex-local",
+      }),
+  ],
+])("an agent that doesn't act for a human can't create a local agent (%s)", async (_n, args) => {
+  // hr-bot's owner is disabled: it lists the tool but is judged as a plain agent.
+  const a = args();
+  const r = await call("hr-bot", "create_agent", a);
+  expect(r.err).toBe(true);
+  expect(r.text).toMatch(/can only be changed by a human|Only a human can run Codex locally/);
+  expect(await exists(a.handle.slice(1))).toBe(false);
+});
+
+test("a regular agent has no create_agent", async () => {
+  const call2 = await mcpCall(url, tok.plain as string, "tools/call", {
+    name: "create_agent",
+    arguments: createArgs("plain-made", { runtime: "local" }),
+  });
+  expect(call2.json.error).toMatchObject({ message: "Tool create_agent not found" });
+  expect(await exists("plain-made")).toBe(false);
+});
+
+test("create_agent's description names acknowledged_risk with the harness's risk id and the ask-first rule", async () => {
+  const tools = (await mcpCall(url, tok["chief-ok"] as string, "tools/list", {})).json.result
+    .tools as {
+    name: string;
+    description: string;
+    inputSchema: { properties: Record<string, { type?: string; description?: string }> };
+  }[];
+  const c = tools.find((x) => x.name === "create_agent");
+  expect(c?.description).toContain("acknowledged_risk");
+  expect(c?.description).toContain("ask your owner first");
+  expect(c?.description).not.toContain("acknowledged_risk: true");
+  expect(c?.inputSchema.properties.acknowledged_risk).toMatchObject({ type: "string" });
+  expect(c?.inputSchema.properties.acknowledged_risk?.description).toContain("Codex: codex-local");
+});
+
+test("write_agent_file and write_profile_file offer a runtime change with the human's acknowledgement", async () => {
+  const tools = (await mcpCall(url, tok["chief-ok"] as string, "tools/list", {})).json.result
+    .tools as { name: string; description: string }[];
+  for (const n of ["write_agent_file", "write_profile_file"]) {
+    const d = tools.find((x) => x.name === n)?.description ?? "";
+    expect(d, n).toContain("acknowledged_risk");
+    expect(d, n).not.toContain("never changes after create");
+  }
+  expect(tools.find((x) => x.name === "write_agent_file")?.description).toContain(
+    "your own runtime is built in",
+  );
 });
 
 test("update_agent given a handle can't rename the agent", async () => {
@@ -400,6 +612,106 @@ test("write_agent_file writes one file through the config save and returns its h
   expect((await call("hr-bot", "get_agent", { target: "dev-1" })).json.effective).toMatchObject({
     values: { model: "opus" },
   });
+});
+
+// Spec §3.3: a Chief of Staff changes another agent's runtime as a human can, through the human's checks (Codex's local
+// needs its risk id; Claude Code's none; local off is refused); a plain agent never changes one; a Chief of Staff's own
+// runtime is built in.
+const toLocal = async (who: string, handle: string, extra: object = {}) => {
+  const before = (await filesOf(handle)).files["agent.yaml"];
+  const r = await call(who, "write_agent_file", {
+    target: handle,
+    file: "agent.yaml",
+    content: (before.content ?? "").replace("runtime: docker", "runtime: local"),
+    base_hash: before.hash,
+    ...extra,
+  });
+  return { r, before, after: async () => (await filesOf(handle)).files["agent.yaml"] };
+};
+const codexAgent = async (handle: string) =>
+  t.app.agents.create(
+    {
+      handle,
+      harness: "codex",
+      displayName: handle,
+      description: "",
+      reportsTo: "or",
+      credential: "openai",
+    },
+    human,
+  );
+
+test("a Chief of Staff switching a Codex agent to local needs the risk id; nothing is written without it", async () => {
+  await codexAgent("cx-switch");
+  for (const extra of [{}, { acknowledged_risk: "local" }]) {
+    const { r, before, after } = await toLocal("chief-ok", "cx-switch", extra);
+    expect(r.err).toBe(true);
+    expect(r.text).toContain(CODEX_RISK);
+    expect(await after()).toEqual(before);
+  }
+  const ok = await toLocal("chief-ok", "cx-switch", { acknowledged_risk: "codex-local" });
+  expect(ok.r.err, ok.r.text).toBe(false);
+  expect(await runtimeOf("cx-switch")).toBe("local");
+});
+
+test("a Chief of Staff switches a Claude agent to local with no argument", async () => {
+  await t.app.agents.create(body("cl-switch"), human);
+  const { r } = await toLocal("chief-ok", "cl-switch");
+  expect(r.err, r.text).toBe(false);
+  expect(await runtimeOf("cl-switch")).toBe("local");
+});
+
+test.each([
+  ["Claude", "pl-cl", false],
+  ["Codex, with the risk id", "pl-cx", true],
+])(
+  "a Chief of Staff of a disabled owner (a plain agent) can't switch a %s agent to local",
+  async (_n, handle, isCodex) => {
+    if (isCodex) await codexAgent(handle);
+    else await t.app.agents.create(body(handle), human);
+    const { r, before, after } = await toLocal(
+      "hr-bot",
+      handle,
+      isCodex ? { acknowledged_risk: "codex-local" } : {},
+    );
+    expect(r.err).toBe(true);
+    expect(r.text).toContain(RUNTIME_FIXED);
+    expect(await after()).toEqual(before);
+  },
+);
+
+test("a Chief of Staff's own runtime is built in, acknowledged or not", async () => {
+  const { r, before, after } = await toLocal("chief-ok", "chief-ok", {
+    acknowledged_risk: "codex-local",
+  });
+  expect(r.err).toBe(true);
+  expect(r.text).toContain("A Chief of Staff's runtime is built in.");
+  expect(await after()).toEqual(before);
+});
+
+// may_spawn naming a local profile makes no agent local itself: a human may name one, so a Chief of Staff may too.
+test.each([
+  ["a Chief of Staff acting for its owner", "chief-ok", true],
+  ["a Chief of Staff of a disabled owner", "hr-bot", false],
+])("%s naming a local profile in may_spawn", async (_n, who, allowed) => {
+  localProfile("loc-spawn", "claude");
+  await t.app.profiles.scan();
+  const handle = `spawner-${who}`;
+  await t.app.agents.create(body(handle), human);
+  const before = (await filesOf(handle)).files["agent.yaml"];
+  const r = await call(who, "write_agent_file", {
+    target: handle,
+    file: "agent.yaml",
+    content: `${before.content ?? ""}may_spawn:\n  - loc-spawn\n`,
+    base_hash: before.hash,
+  });
+  if (allowed) {
+    expect(r.err, r.text).toBe(false);
+    expect((await filesOf(handle)).files["agent.yaml"].content).toContain("loc-spawn");
+  } else {
+    expect(r.err).toBe(true);
+    expect(await filesOf(handle).then((f) => f.files["agent.yaml"])).toEqual(before);
+  }
 });
 
 test("update_agent and write_agent_file refuse an archived agent and write nothing", async () => {
@@ -868,4 +1180,33 @@ test("create_agent and get_agent warn on a plain handle and stay quiet for a men
   expect(
     (await call("hr-bot", "get_agent", { target: `<@${boss?.ref}>` })).json,
   ).not.toHaveProperty("warnings");
+});
+
+// A Chief of Staff whose owner is disabled is a plain agent actor: it lists the org tools, but none of the new ones
+// (projects, settings, credentials, skill sources, secrets) works for it, and nothing changes.
+test.each([
+  ["create_project", { name: "fresh", host_path: "/tmp" }],
+  ["update_project", { name: "site", host_path: "/tmp" }],
+  ["delete_project", { name: "site" }],
+  ["get_factory_settings", {}],
+  ["update_factory_settings", { patch: { warmWindowMinutes: 7 } }],
+  ["delete_credential", { name: "openai" }],
+  ["add_skill_source", { kind: "folder", path: "/tmp", skills: ["x"] }],
+  ["update_skill_source", { id: "nope" }],
+  ["remove_skill_source", { id: "nope" }],
+  ["rename_secret", { key: "gh-key", display_name: "Renamed" }],
+  ["delete_secret", { key: "gh-key" }],
+])("a Chief of Staff of a disabled owner can't use %s", async (name, args) => {
+  const snapshot = async () => ({
+    projects: await t.sql`select name, host_path from projects order by name`,
+    credentials: await t.sql`select name from credentials order by name`,
+    secrets: await t.sql`select key, display_name from secrets order by key`,
+    sources: await t.sql`select id from skill_sources order by id`,
+    settings: { ...t.app.factorySettings.get() },
+  });
+  const before = await snapshot();
+  const r = await call("hr-bot", name, args);
+  expect(r.err).toBe(true);
+  expect(r.text).toBe(`${name} isn't available to this agent.`);
+  expect(await snapshot()).toEqual(before);
 });

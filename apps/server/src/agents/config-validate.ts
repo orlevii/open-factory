@@ -281,10 +281,12 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   if (i.afterPersona !== undefined && Buffer.byteLength(i.afterPersona) > CONFIG_LIMITS.bytes)
     issue("AGENTS.md", "AGENTS.md is over 256 KB.");
 
-  // 5. The runtime (spec §7.1a): fixed at creation for agent actors, a human may change it afterwards. Unknown (no
-  // before, or agent.yaml itself unreadable): a human's save sets it, since the owner hand-broke the file and the
-  // original can't be known (controller ruling). An agent never saves over files that don't parse (ConfigService
-  // refuses it); its create is judged below (docker only, a local runtime refused), so it stays fail-closed.
+  // 5. The runtime (spec §7.1a): fixed at creation for agent actors, a human may change it afterwards, and so may a
+  // Chief of Staff acting for its owner, through the human's checks below (CoS spec §3.3; its own runtime is locked by
+  // ConfigService's Chief of Staff locks, before this). Unknown (no before, or agent.yaml itself unreadable): a human's
+  // save sets it, since the owner hand-broke the file and the original can't be known (controller ruling). An agent
+  // never saves over files that don't parse (ConfigService refuses it); its create is judged below (docker only, a
+  // local runtime refused), so it stays fail-closed.
   const beforeRuntime =
     i.target === "agent" && i.beforeRuntime !== undefined
       ? (i.beforeRuntime ?? undefined)

@@ -50,7 +50,7 @@ const ROW =
 
 /**
  * The Chief of Staff, pinned under Search and above the nav with a rule beneath (design §6): its avatar, display name,
- * the tooth while it works and its unread count, active on its agent pages (`matchSession`). Without one it reads
+ * the tooth while it works and its unread count, active on its agent pages and its Usage (`matchChiefPage`). Without one it reads
  * "Meet your Chief of Staff" and opens step 2. The rail shows the avatar alone; the drawer shares this content.
  */
 export function ChiefSlot({

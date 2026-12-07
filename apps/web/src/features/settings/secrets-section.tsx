@@ -166,15 +166,10 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
                         {s.key}
                       </span>
                     </span>
-                    <span className={`${smallClass} text-muted-foreground`}>
-                      Updated <TimeAgo iso={s.updatedAt} />
-                    </span>
-                    <span className={smallClass}>
-                      <SecretUsersPeek secret={s} />
-                    </span>
                     {s.provided && (
                       // Chief of Staff design §10.7: who provided it through a form, and the day. A line of its own
-                      // under the row's metadata, so the rest of the row lays out as it does without it.
+                      // under the name (from md, under the row's metadata), so the rest of the row lays out as it
+                      // does without it.
                       <span
                         className={`${smallClass} -mt-0.5 min-w-0 basis-full text-muted-foreground [overflow-wrap:anywhere] md:order-last`}
                       >
@@ -187,6 +182,22 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
                         </time>
                       </span>
                     )}
+                    {/* Under md the name column has no fixed width, so beside it these facts started at a different x
+                        on every row: there they are one line of their own under the name ("Updated … · 1 agent");
+                        from md, `contents` lets the two parts sit in the row as their own items again. */}
+                    <span
+                      className={`${smallClass} min-w-0 basis-full text-muted-foreground md:contents`}
+                    >
+                      <span>
+                        Updated <TimeAgo iso={s.updatedAt} />
+                      </span>
+                      <span aria-hidden="true" className="md:hidden">
+                        {" · "}
+                      </span>
+                      <span className={smallClass}>
+                        <SecretUsersPeek secret={s} />
+                      </span>
+                    </span>
                   </RowLine>
                 </li>
               ))}

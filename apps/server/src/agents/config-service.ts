@@ -401,19 +401,15 @@ export class ConfigService {
     changes: ConfigChangesInput,
     actor: Actor,
     opts: {
-      /** The form path's grant of a secret to a Chief of Staff (`secrets:` is otherwise built in for it). */
-      formGrant?: boolean;
       /** The human path's local-risk acknowledgement (spec §13.1), from `write_agent_file`. */
       acknowledgedRisk?: string;
     } = {},
   ): Promise<FilesSaved> {
     const row = await this.rowByRef(ref, await viewerOfActor(this.d.db, actor));
     this.assertConfigurable(row);
+    // A Chief of Staff's `secrets:` stays built in here: only a form's answer (`grantingSecrets`) grants it one.
     return this.d.lock.run(ref, async () =>
-      this.writeFiles(
-        await this.checkFiles(row, changes, actor, opts.acknowledgedRisk, opts.formGrant === true),
-        actor,
-      ),
+      this.writeFiles(await this.checkFiles(row, changes, actor, opts.acknowledgedRisk), actor),
     );
   }
 

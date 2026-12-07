@@ -23,12 +23,12 @@ export type NoticeType =
   | "browser_unsupported"
   | "browser_start_failed"
   | "handoff_expired"
-  // Chief of Staff spec §9: a form request's Inbox item, and the requester's notices when it resolves.
+  // Chief of Staff spec §9: a form request's Inbox item, and the requester's notices when it resolves. A withdrawal
+  // (its requester archived or terminated) sends none: the requester is gone.
   | "form_requested"
   | "form_answered"
   | "form_declined"
-  | "form_expired"
-  | "form_withdrawn";
+  | "form_expired";
 
 /**
  * Notices "Start a new session" keeps: a form request's outcome (Chief of Staff spec §9) is the requester's only copy of

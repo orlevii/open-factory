@@ -155,9 +155,9 @@ export class ChiefOfStaffService {
     const installed = this.d.harnesses.installed(cred.harness);
     const harnesses = installed ? [cred.harness] : [];
     const adapter = this.d.harnesses.get(cred.harness);
-    // A harness that isn't installed offers nothing to pick.
+    // A harness that isn't installed offers nothing to pick. No model is chosen here: an unset one is the harness's own
+    // default, so the Chief of Staff never lands on whichever model happens to be listed first.
     const models = installed ? await adapter.models() : [];
-    const recommendedModel = (models.find((m) => m.default) ?? models[0])?.id ?? null;
     return {
       chief: { ref: refOf(chiefOfStaffId(owner.id)) },
       defaultName: CHIEF_OF_STAFF_DEFAULT_NAME,
@@ -165,8 +165,7 @@ export class ChiefOfStaffService {
       options: {
         harnesses,
         models,
-        recommendedModel,
-        efforts: installed ? [...adapter.efforts(recommendedModel ?? undefined)] : [],
+        efforts: installed ? [...adapter.efforts()] : [],
         // Never a refusal: only create refuses when no runtime is available.
         runtime: (await this.runtime()) ?? "unavailable",
       },

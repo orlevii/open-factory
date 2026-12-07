@@ -28,10 +28,10 @@ export const onboardingSchema = z.object({
   options: z.object({
     /** The installed harnesses this credential can run. */
     harnesses: z.array(harnessIdSchema),
-    /** The first harness's models, each with its efforts where it has them. */
+    /** The first harness's models, each with its efforts where it has them. None is picked: unset, the harness's own
+     *  default model runs, as an agent created with no model does. */
     models: z.array(modelInfoSchema),
-    recommendedModel: z.string().nullable(),
-    /** The recommended model's efforts. */
+    /** The harness's own efforts (a model that lists its own, as Codex's do, carries them in `models`). */
     efforts: z.array(z.string()),
     /**
      * The runtime the Chief of Staff will get: Docker when it answers, else Local when the factory allows it, else

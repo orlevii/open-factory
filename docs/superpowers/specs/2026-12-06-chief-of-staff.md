@@ -334,7 +334,7 @@ Messages get no row; they are speech.
 - **Start:** `POST /api/me/chief-of-staff` (§3.2). It navigates to `/agents/<ref>/chat` as soon as that returns, without waiting for the runtime.
   - **Pending:** the spinner and "Starting…". Skip, Back and the name edit are disabled-shaped, and elapsed time shows after 10 s.
   - **409 `chief_of_staff_exists`** (created in another tab): navigate to the existing chat. It's not an error.
-  - **A rejected credential:** "That AI account was rejected. Go back to choose or add another." with Back to step 1 (CPO). Settings is behind the gate, so the design §4.2 sentence can't be used.
+  - **A rejected credential:** "That AI account was rejected." followed by the link "Choose another account", which goes back to step 1 and takes focus (CPO; wording per the A5 design review). Settings is behind the gate, so the design §4.2 sentence can't be used.
   - **Other errors:** inline per design §4.2. The name and Options survive.
 - **Skip for now:** `POST /api/onboarding/skip` sets `skipped`, then goes to `next` or `/inbox`. A skipped user may come back at `?step=2` at any time.
 

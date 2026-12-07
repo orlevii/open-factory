@@ -27,7 +27,7 @@ import type { Viewer } from "../principals/viewer.ts";
 import type { SecretService } from "../secrets/secret-service.ts";
 import type { TaskStore } from "../tasks/task-store.ts";
 import { answeredNotice, type CheckedAnswer, checkAnswers } from "./answers.ts";
-import { effective, formViewColumns, formViews, overdue } from "./form-view.ts";
+import { dueAt, effective, formViewColumns, formViews, overdue } from "./form-view.ts";
 
 const { formRequests, users, principals, secrets, agents: agentRows } = schema;
 type StoredAnswer = NonNullable<(typeof formRequests.$inferSelect)["answers"]>[string];
@@ -419,7 +419,7 @@ export class FormService {
             .update(formRequests)
             .set({
               state: "expired",
-              resolvedAt: sql`${formRequests.createdAt} + interval '24 hours'`,
+              resolvedAt: dueAt,
               resolvedBy: null,
             })
             .where(eq(formRequests.id, id));
@@ -471,7 +471,7 @@ export class FormService {
       .update(formRequests)
       .set({
         state: sql`case when ${overdue} then 'expired' else 'withdrawn' end`,
-        resolvedAt: sql`case when ${overdue} then ${formRequests.createdAt} + interval '24 hours' else ${now.toISOString()}::timestamptz end`,
+        resolvedAt: sql`case when ${overdue} then ${dueAt} else ${now.toISOString()}::timestamptz end`,
         resolvedBy: sql`case when ${overdue} then null else ${by}::text end`,
       })
       .where(

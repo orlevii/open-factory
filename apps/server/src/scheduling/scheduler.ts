@@ -78,7 +78,8 @@ export class Scheduler {
   /** A `rearm()` arrived while a tick ran: the tick re-reads the earliest run once more before it settles. */
   private rearmWanted = false;
   private readonly rearms = new Set<Promise<unknown>>();
-  private readonly handoffs = new Set<Promise<unknown>>();
+  /** What the ticks started and never await: the scheduled messages' hand-offs and the expiry sweeps. */
+  private readonly background = new Set<Promise<unknown>>();
   /** The sweeps in flight, by name: a tick while one runs starts no second of it. */
   private readonly sweeping = new Map<string, Promise<unknown>>();
   private readonly setTimer: NonNullable<SchedulerDeps["setTimer"]>;
@@ -115,13 +116,13 @@ export class Scheduler {
     void p.finally(() => this.rearms.delete(p));
   }
 
-  /** Resolves when no tick is running and every hand-off promise of the ticks so far has settled. */
+  /** Resolves when no tick is running and every hand-off and sweep of the ticks so far has settled. */
   async idle(): Promise<void> {
     for (;;) {
       await this.running;
-      if (this.handoffs.size) await Promise.allSettled([...this.handoffs]);
+      if (this.background.size) await Promise.allSettled([...this.background]);
       if (this.rearms.size) await Promise.allSettled([...this.rearms]);
-      if (!this.running && !this.handoffs.size && !this.rearms.size) return;
+      if (!this.running && !this.background.size && !this.rearms.size) return;
     }
   }
 
@@ -322,10 +323,10 @@ export class Scheduler {
       .catch((err: unknown) => this.d.log.error({ err }, `expiring ${what} requests failed`))
       .finally(() => {
         this.sweeping.delete(what);
-        this.handoffs.delete(p);
+        this.background.delete(p);
       });
     this.sweeping.set(what, p);
-    this.handoffs.add(p);
+    this.background.add(p);
   }
 
   /** After the commit: hand the row to its runtime. Never awaited by the tick, never thrown, skipped once stopped. */
@@ -339,7 +340,7 @@ export class Scheduler {
     })().catch((err: unknown) =>
       this.d.log.error({ err, message: messageId }, "handing a scheduled message over failed"),
     );
-    this.handoffs.add(p);
-    void p.finally(() => this.handoffs.delete(p));
+    this.background.add(p);
+    void p.finally(() => this.background.delete(p));
   }
 }

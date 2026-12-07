@@ -9,11 +9,14 @@ type FormRequestRow = typeof schema.formRequests.$inferSelect;
 export const isoOf = (v: AnyColumn | SQL) =>
   sql<string>`to_char(${v} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
+/** Spec §9.7: when a request falls due, 24 hours after it was made; where an overdue one is resolved. */
+export const dueAt = sql<Date>`(${formRequests.createdAt} + interval '24 hours')`;
+
 /**
  * Spec §9.7: an open request past its 24 hours, by the database's clock (never the app's). The sweep moves such a row
  * only on the Scheduler tick; until then every read and every route treats it as expired.
  */
-export const overdue = sql<boolean>`(${formRequests.state} = 'open' and ${formRequests.createdAt} + interval '24 hours' <= now())`;
+export const overdue = sql<boolean>`(${formRequests.state} = 'open' and ${dueAt} <= now())`;
 
 /**
  * The one effective state of a request, in SQL, for every reader (the request, the chat entry, the Inbox item and so
@@ -23,7 +26,7 @@ export const overdue = sql<boolean>`(${formRequests.state} = 'open' and ${formRe
 export const effective = {
   state: sql<FormRequestState>`case when ${overdue} then 'expired' else ${formRequests.state} end`,
   resolvedAt: isoOf(
-    sql`case when ${overdue} then ${formRequests.createdAt} + interval '24 hours' else ${formRequests.resolvedAt} end`,
+    sql`case when ${overdue} then ${dueAt} else ${formRequests.resolvedAt} end`,
   ) as SQL<string | null>,
 };
 

@@ -501,3 +501,28 @@ test("the handoff sweep runs alongside the tick: a slow one never holds a firing
   await sched.tick();
   expect(expireHandoffs).toHaveBeenCalledTimes(2);
 });
+
+test("the form sweep runs one at a time, and its slowness or failure never stops the handoff sweep", async () => {
+  clock = new Date("2026-11-23T08:00:00Z");
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const expireForms = vi.fn(async () => {
+    await gate;
+    throw new Error("db down");
+  });
+  const expireHandoffs = vi.fn(async () => undefined);
+  const error = vi.fn();
+  sched = new Scheduler({ ...deps, expireForms, expireHandoffs, log: { ...silentLog, error } });
+  await sched.tick();
+  await sched.tick();
+  // A tick while the form sweep runs starts no second one; the handoff sweep runs on every tick.
+  expect(expireForms).toHaveBeenCalledTimes(1);
+  expect(expireHandoffs).toHaveBeenCalledTimes(2);
+  release();
+  await sched.idle();
+  expect(error).toHaveBeenCalledWith(expect.anything(), "expiring form requests failed");
+  await sched.tick();
+  await sched.idle();
+  expect(expireForms).toHaveBeenCalledTimes(2);
+  expect(expireHandoffs).toHaveBeenCalledTimes(3);
+});

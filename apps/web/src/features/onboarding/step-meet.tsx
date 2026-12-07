@@ -445,15 +445,18 @@ export function StepMeetBody({
                   {localRiskCopy("").checkbox}
                 </label>
               </div>
-              {tickRefused && !ticked ? (
-                <p
-                  id={tickNoteId}
-                  className="flex items-start gap-1.5 text-[0.8125rem] leading-[1.125rem] text-destructive"
-                >
-                  <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-                  {TICK}
-                </p>
-              ) : null}
+              {/* The checkbox's note line, reserved, so the refusal moves nothing below it (DESIGN.md Inputs). */}
+              <p
+                id={tickNoteId}
+                className="flex min-h-[1.125rem] items-start gap-1.5 text-[0.8125rem] leading-[1.125rem] text-destructive"
+              >
+                {tickRefused && !ticked ? (
+                  <>
+                    <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                    {TICK}
+                  </>
+                ) : null}
+              </p>
             </div>
           </div>
         ) : null}
@@ -474,25 +477,28 @@ export function StepMeetBody({
             </span>
           ) : null}
         </Button>
-        {failure ? (
-          <StartFailure>
-            {failure.kind === "rejected" ? (
-              <>
-                {REJECTED}{" "}
-                <Link
-                  ref={backRef}
-                  to="/onboarding"
-                  search={search.next ? { next: search.next } : {}}
-                  className="underline underline-offset-2"
-                >
-                  Choose another account
-                </Link>
-              </>
-            ) : (
-              failure.text
-            )}
-          </StartFailure>
-        ) : null}
+        {/* One outcome line under Start, reserved, so a failure doesn't push Skip down. */}
+        <div className="min-h-5">
+          {failure ? (
+            <StartFailure>
+              {failure.kind === "rejected" ? (
+                <>
+                  {REJECTED}{" "}
+                  <Link
+                    ref={backRef}
+                    to="/onboarding"
+                    search={search.next ? { next: search.next } : {}}
+                    className="underline underline-offset-2"
+                  >
+                    Choose another account
+                  </Link>
+                </>
+              ) : (
+                failure.text
+              )}
+            </StartFailure>
+          ) : null}
+        </div>
         <Button
           ref={skipRef}
           variant="ghost"

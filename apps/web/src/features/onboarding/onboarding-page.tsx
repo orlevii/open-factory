@@ -79,9 +79,9 @@ function StepMeet({ search }: { search: OnboardingSearch }) {
         ...(credential ? { credential } : {}),
         ...(search.next ? { next: search.next } : {}),
       }}
-      className="mb-3 inline-block text-[0.8125rem] leading-[1.125rem] text-muted-foreground hover:text-foreground"
+      className="relative hit-40 mb-3 inline-block text-[0.8125rem] leading-[1.125rem] text-muted-foreground hover:text-foreground"
     >
-      ← Back
+      <span aria-hidden>← </span>Back
     </Link>
   );
   return (

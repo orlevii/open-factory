@@ -309,6 +309,22 @@ export const RADIO_MAX = 4;
 export const receiverOf = (f: SecretField, requesterRef: string): string => f.for ?? requesterRef;
 
 /**
+ * Who got a secret from this answered request, once each in field order: the receivers of its provided (not skipped)
+ * secret fields. Only they restart for it; other agents using a replaced value are not this request's (design 13.8).
+ */
+export function secretReceivers(view: FormRequestView, requesterRef: string): string[] {
+  if (view.state !== "answered" && view.state !== "provided") return [];
+  const out: string[] = [];
+  for (const f of view.fields) {
+    const a = view.answers?.[f.name];
+    if (f.type !== "secret" || !a || !("provided" in a)) continue;
+    const r = receiverOf(f, requesterRef);
+    if (!out.includes(r)) out.push(r);
+  }
+  return out;
+}
+
+/**
  * The secret field's destination note (design §10.1), as data the card renders with chips and links:
  * - `grant`: an existing secret, not yet granted as this name ("@dev gets *X* as `ENV` until you revoke it…");
  * - `already`: the receiver already has it as this name ("@dev already has *X* as `ENV`.");

@@ -1,4 +1,5 @@
 import {
+  type AgentSummary,
   answerBodySchema,
   declineBodySchema,
   type FormPickerFeed,
@@ -21,6 +22,7 @@ import { chatQueryOptions } from "@/features/chat/api";
 import { createQueryClient } from "@/lib/query-client";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { type Handler, json, type MockApi, mockApi, validBody } from "@/test/mock-api";
+import { agentSummary } from "@/test/session-fixtures";
 import { FormRequest } from "./form-request";
 
 const DEV_REF = "k7x2m9qd";
@@ -34,7 +36,12 @@ const principal = (ref: string, handle: string): VisiblePrincipalItem => ({
   state: "live",
   avatar: { avatarVersion: null, color: null },
 });
-const PRINCIPALS = [principal(DEV_REF, "dev"), principal(CTO_REF, "cto")];
+const PRINCIPALS = [
+  principal(DEV_REF, "dev"),
+  principal(CTO_REF, "cto"),
+  principal("b8b8b8b8", "builder"),
+  principal("e9e9e9e9", "ops"),
+];
 
 const today = (h: number, m: number) => {
   const d = new Date();
@@ -102,6 +109,7 @@ function setup(
     routes = {} as Record<string, Handler>,
     place = "chat" as "chat" | "inbox",
     chatOpen = false,
+    agents = undefined as AgentSummary[] | undefined,
   } = {},
 ) {
   api = mockApi({
@@ -112,6 +120,7 @@ function setup(
     ...routes,
   });
   qc = createQueryClient({ queries: { retry: false } });
+  if (agents) qc.setQueryData(["agents", "exclude"], agents);
   const root = createRootRoute({
     component: () => (
       <QueryClientProvider client={qc}>
@@ -788,4 +797,111 @@ test.each([
     await user.click(await screen.findByRole("button", { name: "Decline" }));
   await waitFor(() => expect(posts(suffix)).toHaveLength(1));
   await waitFor(() => expect(chatGets()).toHaveLength(2));
+});
+
+// Design §10.2: after an answer with a secret, the entry says who restarts to use it, while they restart, for 10 minutes.
+const BUILDER_REF = "b8b8b8b8";
+const OPS_REF = "e9e9e9e9";
+const HIDDEN_REF = "h0h0h0h0";
+const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+const live = (ref: string, handle: string, o: Partial<AgentSummary> = {}) =>
+  agentSummary({ ref, handle, status: "idle", restartPending: false, ...o });
+const restarting = (ref: string, handle: string) => live(ref, handle, { restartPending: true });
+/** The restart line's text (mentions read "@dev, dev"), or null when it isn't shown. */
+const restartLine = () =>
+  screen.queryByText(/restarting to use/)?.closest("p")?.textContent ?? null;
+const provided = (fields: Field[], resolvedAt = minutesAgo(1)) =>
+  request(fields, {
+    state: fields.every((f) => f.type === "secret") ? "provided" : "answered",
+    answers: Object.fromEntries(
+      fields.map((f) => [f.name, f.type === "secret" ? { provided: true } : { value: "main" }]),
+    ),
+    resolvedAt,
+  });
+
+test("a provided secret says '@dev is restarting to use it' while the requester restarts", async () => {
+  setup(provided([GH]), { agents: [restarting(DEV_REF, "dev")] });
+  await waitFor(() => expect(restartLine()).toMatch(/^@dev.* is restarting to use it$/));
+});
+
+test.each([
+  [
+    "the requester and a 'for' agent",
+    [GH, secret("CTO_TOKEN", "CTO token", { for: CTO_REF })],
+    [restarting(DEV_REF, "dev"), restarting(CTO_REF, "cto")],
+    /^@dev.* and @cto.* are restarting to use them$/,
+  ],
+  [
+    "only the 'for' agent of an answered form, never another agent using a replaced value",
+    [text("branch", "Branch"), secret("GH_TOKEN", "GitHub token", { for: CTO_REF })],
+    [restarting(DEV_REF, "dev"), restarting(CTO_REF, "cto"), restarting(BUILDER_REF, "builder")],
+    /^@cto.* is restarting to use it$/,
+  ],
+  [
+    "more than two",
+    [
+      GH,
+      secret("A", "A", { for: CTO_REF }),
+      secret("B", "B", { for: BUILDER_REF }),
+      secret("C", "C", { for: OPS_REF }),
+    ],
+    [
+      restarting(DEV_REF, "dev"),
+      restarting(CTO_REF, "cto"),
+      restarting(BUILDER_REF, "builder"),
+      live(OPS_REF, "ops", { status: "queued" }),
+    ],
+    /^@dev.*, @cto.* and 2 more are restarting to use them$/,
+  ],
+])("the restart line names %s", async (_, fields, agents, line) => {
+  setup(provided(fields), { agents });
+  await waitFor(() => expect(restartLine()).toMatch(line));
+});
+
+test("a receiver drops from the line once it runs again, and the line goes with the last", async () => {
+  setup(provided([GH, secret("CTO_TOKEN", "CTO token", { for: CTO_REF })]), {
+    agents: [live(DEV_REF, "dev", { status: "queued" }), restarting(CTO_REF, "cto")],
+  });
+  await waitFor(() => expect(restartLine()).toMatch(/are restarting to use them$/));
+  act(() =>
+    qc.setQueryData(
+      ["agents", "exclude"],
+      [live(DEV_REF, "dev", { status: "working" }), restarting(CTO_REF, "cto")],
+    ),
+  );
+  await waitFor(() => expect(restartLine()).toMatch(/^@cto.* is restarting to use it$/));
+  act(() => qc.setQueryData(["agents", "exclude"], [live(DEV_REF, "dev"), live(CTO_REF, "cto")]));
+  await waitFor(() => expect(restartLine()).toBeNull());
+});
+
+test.each([
+  ["resolved over 10 minutes ago", provided([GH], minutesAgo(11)), [restarting(DEV_REF, "dev")]],
+  ["a text-only answer", provided([text("branch", "Branch")]), [restarting(DEV_REF, "dev")]],
+  [
+    "a skipped secret",
+    request([text("branch", "Branch"), secret("GH_TOKEN", "GitHub token", { required: false })], {
+      state: "answered",
+      answers: { branch: { value: "main" }, GH_TOKEN: null },
+      resolvedAt: minutesAgo(1),
+    }),
+    [restarting(DEV_REF, "dev")],
+  ],
+  [
+    "a receiver the viewer can't see",
+    provided([secret("GH_TOKEN", "GitHub token", { for: HIDDEN_REF })]),
+    [restarting(HIDDEN_REF, "hidden")],
+  ],
+])("no restart line for %s", async (_, r, agents) => {
+  setup(r, { agents });
+  await screen.findByRole("group", { name: /Answered|Provided/ });
+  await act(async () => {});
+  expect(restartLine()).toBeNull();
+  expect(document.body.textContent).not.toContain("@hidden");
+});
+
+test("the restart line goes when 10 minutes have passed since the answer", async () => {
+  const r = provided([GH], new Date(Date.now() - 10 * 60_000 + 300).toISOString());
+  setup(r, { agents: [restarting(DEV_REF, "dev")] });
+  expect(await screen.findByText(/restarting to use/)).toBeInTheDocument();
+  await waitFor(() => expect(restartLine()).toBeNull());
 });

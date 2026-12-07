@@ -476,7 +476,8 @@ All of these succeed together, or nothing changes:
 - **Withdrawal:** when the requester is archived or terminated, every open request becomes `withdrawn` (U3). It never happens on a re-ask.
 
 ### 9.8 Web (B2)
-- **One `FormRequest` component** for the chat card and the Inbox pane (`apps/web/src/features/inbox/inbox-pane.tsx:412–416`, the `PaneBody` dispatch, `/inbox?item=`, full-width below 1024px). It has every state in design §10.2 except read-only (§9.3) and the "@dev is restarting to use it" line: the view carries no runtime status, so the card can't know when the restart is done and doesn't claim one. It has the secret modes and picker (§10.1), the guard and mobile (§10.6).
+- **One `FormRequest` component** for the chat card and the Inbox pane (`apps/web/src/features/inbox/inbox-pane.tsx:412–416`, the `PaneBody` dispatch, `/inbox?item=`, full-width below 1024px). It has every state in design §10.2 except read-only (§9.3). It has the secret modes and picker (§10.1), the guard and mobile (§10.6).
+- **The restart line** (design §10.2, 13.8): an answered or provided entry with a provided secret shows one muted polite line, "@dev is restarting to use it" ("@dev and @builder are restarting to use them"; "@dev, @builder and 1 more …" past two), naming only this request's secret receivers (the requester, or a field's `for`) that the viewer can see, while each has `restartPending` or is `queued` in the live agents list, and only within 10 minutes of `resolvedAt` (a timeout, no poll). A receiver leaves the line once it runs again; nothing shows on a reload once they are up, or for a text-only answer (`apps/web/src/features/forms/form-request.tsx:1141`, receivers from `secretReceivers` at `form-request-state.ts:315`).
 - **Field values** live only in component state:
   - no draft store, URL or query cache;
   - cleared on submit and on a failed secret submit.

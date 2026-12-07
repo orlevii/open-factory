@@ -1,4 +1,5 @@
 import {
+  type AgentSummary,
   ANSWER_VALUE_MAX,
   ApiError,
   FORM_TTL_HOURS,
@@ -6,6 +7,7 @@ import {
   type FormRequestView,
   looksSecret,
 } from "@open-factory/shared";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, CircleAlert, Clock, Lock, type LucideIcon, X } from "lucide-react";
 import {
@@ -40,7 +42,9 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { UntrustedReason, visibleControls } from "@/components/untrusted-text";
-import { useHandleText } from "@/features/principals/use-principal";
+import { agentIndex } from "@/features/agents/use-agent-index";
+import { useHandleText, usePrincipalLookup } from "@/features/principals/use-principal";
+import { agentsListQueryOptions } from "@/features/session/api";
 import { formatClockTime } from "@/features/session/format";
 import { isCoarsePointer, isSendKey } from "@/lib/send-key";
 import { cn } from "@/lib/utils";
@@ -63,6 +67,7 @@ import {
   type SecretValue,
   secretModeOf,
   secretNote,
+  secretReceivers,
   summaryKind,
   validate,
   withNotOpen,
@@ -1098,6 +1103,7 @@ function ResolvedEntry({
       <p id={headId} className={LINE}>
         {head}
       </p>
+      <RestartLine view={view} agentRef={agentRef} />
       {view.state === "declined" && view.declineNote ? (
         <p className={cn(LINE, "pl-5")}>
           <UntrustedReason text={`“${view.declineNote}”`} />
@@ -1105,6 +1111,80 @@ function ResolvedEntry({
       ) : null}
       {view.state === "answered" && view.answers ? <Answers view={view} /> : null}
     </div>
+  );
+}
+
+/** How long after an answer its restart line may show (design §10.2): a restart still pending later isn't this one's. */
+const RESTART_LINE_MS = 10 * 60_000;
+
+/** Whether the clock is still before `at` (ms); re-renders once when it passes, by a timeout rather than a poll. */
+function useBefore(at: number): boolean {
+  const [, passed] = useReducer((n: number) => n + 1, 0);
+  const before = Date.now() < at;
+  useEffect(() => {
+    if (!before) return;
+    const t = setTimeout(passed, at - Date.now());
+    return () => clearTimeout(t);
+  }, [at, before]);
+  return before;
+}
+
+/** A receiver restarts while its restart is pending and until its new process is up (`queued` is starting). */
+const restartingNow = (a: AgentSummary | undefined) =>
+  a !== undefined && (a.restartPending || a.status === "queued");
+
+/**
+ * "@dev is restarting to use it" (design §10.2, 13.8) under an answered entry with a secret: the receivers of this
+ * request's secrets that the viewer can see and that are restarting now, within 10 minutes of the answer. Each leaves
+ * the line once it runs again; the line goes with the last. Live statuses come from the agents list the sidebar reads.
+ */
+function RestartLine({ view, agentRef }: { view: FormRequestView; agentRef: string }) {
+  const resolvedMs = view.resolvedAt ? Date.parse(view.resolvedAt) : Number.NaN;
+  const recent = useBefore(Number.isNaN(resolvedMs) ? 0 : resolvedMs + RESTART_LINE_MS);
+  const key = recent ? secretReceivers(view, agentRef).join(" ") : "";
+  const select = useCallback(
+    (l: AgentSummary[]) => {
+      const ix = agentIndex(l);
+      return key === "" ? [] : key.split(" ").filter((r) => restartingNow(ix.get(r)));
+    },
+    [key],
+  );
+  const restarting = useQuery({
+    ...agentsListQueryOptions("exclude"),
+    refetchOnMount: false,
+    select,
+    enabled: key !== "",
+  }).data;
+  // A receiver the viewer can't see is left out, never named.
+  const visible = usePrincipalLookup();
+  const shown = key === "" ? [] : (restarting ?? []).filter((r) => visible(r) !== undefined);
+  const [first, second] = shown;
+  if (!first) return null;
+  let line: ReactNode;
+  if (!second)
+    line = (
+      <>
+        <Mention principalRef={first} /> is restarting to use it
+      </>
+    );
+  else if (shown.length === 2)
+    line = (
+      <>
+        <Mention principalRef={first} /> and <Mention principalRef={second} /> are restarting to use
+        them
+      </>
+    );
+  else
+    line = (
+      <>
+        <Mention principalRef={first} />, <Mention principalRef={second} /> and {shown.length - 2}{" "}
+        more are restarting to use them
+      </>
+    );
+  return (
+    <p role="status" aria-live="polite" className={cn(LINE, "block pl-5")}>
+      {line}
+    </p>
   );
 }
 

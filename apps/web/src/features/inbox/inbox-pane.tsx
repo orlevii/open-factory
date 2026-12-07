@@ -14,6 +14,7 @@ import {
 } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { AgentChip, PrincipalChip } from "@/components/agent-chip";
+import { AttributedSender } from "@/components/attributed-sender";
 import { Button } from "@/components/ui/button";
 import { AgentName } from "@/features/agents/agent-tree";
 import { useHandle } from "@/features/agents/use-agent-index";
@@ -240,7 +241,11 @@ function TaskHeader({ task }: { task: TaskDetail }) {
         <StatusLabel status={task.status} />
         {task.assignee &&
           ("private" in task.assignee ? (
-            <span className="min-w-0 truncate">{task.assignee.private.ownerLabel}</span>
+            <AttributedSender
+              principalRef={task.assignee.ref}
+              ownerLabel={task.assignee.private.ownerLabel}
+              size="row"
+            />
           ) : (
             <AgentChip agentRef={task.assignee.ref} name={task.assignee.displayName} size={16} />
           ))}

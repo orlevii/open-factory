@@ -1,5 +1,6 @@
 import type { TaskActivity as Activity, TaskPrincipal } from "@open-factory/shared";
 import { memo } from "react";
+import { AttributedSender } from "@/components/attributed-sender";
 import { formatInboxTime } from "@/features/session/format";
 import { AgentLink } from "@/features/session/message-block";
 import { QuietLine } from "@/features/session/quiet-line";
@@ -10,7 +11,7 @@ type Event = Extract<Activity, { type: "event" }>;
 
 const Who = ({ p }: { p: TaskPrincipal }) =>
   "private" in p ? (
-    <span>{p.private.ownerLabel}</span>
+    <AttributedSender principalRef={p.ref} ownerLabel={p.private.ownerLabel} size="inline" />
   ) : p.kind === "agent" ? (
     <AgentLink agentRef={p.ref} />
   ) : (

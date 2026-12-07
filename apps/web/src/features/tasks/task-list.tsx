@@ -3,6 +3,7 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from "react";
 import { AgentChip, PrincipalChip } from "@/components/agent-chip";
+import { AttributedSender } from "@/components/attributed-sender";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorLine } from "@/components/error-line";
 import { usePlainMentions } from "@/components/mention/plain-mentions";
@@ -21,7 +22,11 @@ function Assignee({ t }: { t: TaskSummary }) {
   if ("private" in t.assignee)
     return (
       <span data-assignee className="flex min-w-0 text-foreground">
-        <span className="min-w-0 truncate">{t.assignee.private.ownerLabel}</span>
+        <AttributedSender
+          principalRef={t.assignee.ref}
+          ownerLabel={t.assignee.private.ownerLabel}
+          size="sender"
+        />
       </span>
     );
   const chip = <AgentChip agentRef={t.assignee.ref} name={t.assignee.displayName} size={20} />;

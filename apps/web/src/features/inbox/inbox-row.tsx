@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
 import { type ComponentProps, type MouseEvent, memo, type ReactNode, useMemo } from "react";
 import { AgentChip } from "@/components/agent-chip";
+import { AttributedSender } from "@/components/attributed-sender";
 import { usePlainMentions } from "@/components/mention/plain-mentions";
 import { ROW_GRID } from "@/components/row-grid";
 import { formatInboxTime } from "@/features/session/format";
@@ -19,7 +20,8 @@ const previewOf = (markdown: string) => {
   return s.length > PREVIEW_MAX ? `${s.slice(0, PREVIEW_MAX)}…` : s;
 };
 
-/** The agent as a 16px chip, "Factory" (about whom) or the human's name: the first thing on line one. */
+/** The agent as a 16px chip (a hidden Chief of Staff as the attributed sender), "Factory" (about whom) or the human's
+ *  name: the first thing on line one. */
 function Sender({ item }: { item: InboxItem }) {
   const about = aboutOf(item);
   if (item.from.kind === "factory")
@@ -32,6 +34,14 @@ function Sender({ item }: { item: InboxItem }) {
           </span>
         )}
       </>
+    );
+  if ("private" in item.from)
+    return (
+      <AttributedSender
+        principalRef={item.from.ref}
+        ownerLabel={item.from.private.ownerLabel}
+        size="row"
+      />
     );
   if (item.from.kind === "agent") return <AgentChip agentRef={item.from.ref} size={16} />;
   return <span className="truncate font-mono">@{item.from.handle}</span>;

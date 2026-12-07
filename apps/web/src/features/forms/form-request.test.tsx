@@ -544,25 +544,46 @@ test.each([
     "its only secret's receiver",
     [text("region", "Region"), secret("F_TOKEN", "Token", { for: CTO_REF })],
     "@cto",
+    undefined,
   ],
   [
-    "the receiver the principals list knows is archived, of two",
+    "the receiver the principals list knows is archived, of two, when the server names none",
     [
       text("region", "Region"),
       secret("F_TOKEN", "Token", { for: CTO_REF }),
       secret("T_TOKEN", "Temp token", { for: TEMP_REF }),
     ],
     "@temp",
+    undefined,
+  ],
+  [
+    "the receiver the server names, even when the principals list says another is archived",
+    [
+      text("region", "Region"),
+      secret("F_TOKEN", "Token", { for: CTO_REF }),
+      secret("T_TOKEN", "Temp token", { for: TEMP_REF }),
+    ],
+    "@cto",
+    CTO_REF,
   ],
 ])(
   "an answer refused because the receiver was archived names %s plainly, keeps text and clears the secret",
-  async (_, fields, who) => {
+  async (_, fields, who, agent) => {
     const r = request(fields);
     const user = setup(r, {
       feed: { secrets: [], fields: {} },
       routes: {
         "POST /api/form-requests/fr1/answer": () =>
-          json({ error: { code: "agent_archived", message: "Unarchive @cto to change it." } }, 409),
+          json(
+            {
+              error: {
+                code: "agent_archived",
+                message: "Unarchive @cto to change it.",
+                ...(agent ? { agent } : {}),
+              },
+            },
+            409,
+          ),
       },
     });
     await user.type(await screen.findByRole("textbox", { name: "Region" }), "eu");

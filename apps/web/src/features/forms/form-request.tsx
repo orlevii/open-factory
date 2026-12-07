@@ -525,7 +525,7 @@ function fieldControl(form: HTMLFormElement | null, uid: string, i: number): HTM
 const firstControl = (form: HTMLFormElement | null, uid: string) => fieldControl(form, uid, 0);
 
 /**
- * The receiver a 409 `agent_archived` is about (the server's line names no ref, and isn't shown): of the secret
+ * The fallback for a 409 `agent_archived` that names no `agent` ref (the server's line isn't shown): of the secret
  * fields this answer filled, the first receiver the principals list knows is archived, else the first of them, else
  * the requester. Shown as a Mention, so a receiver the viewer can't see is never named.
  */
@@ -566,8 +566,15 @@ function failure(
     };
   }
   // A receiver archived after the request: the card's own line names it (design §10.2), never the server's words.
-  if (err instanceof ApiError && err.status === 409 && err.code === "agent_archived")
-    return { type: "failed", message: "", archived: archived() };
+  // The server names the agent by ref; the guess is only for a body without one.
+  if (err instanceof ApiError && err.status === 409 && err.code === "agent_archived") {
+    const named = err.body.agent;
+    return {
+      type: "failed",
+      message: "",
+      archived: typeof named === "string" ? named : archived(),
+    };
+  }
   // Other refusals carry the server's line.
   if (err instanceof ApiError && err.status < 500) return { type: "failed", message: err.message };
   return { type: "failed", message: MSG.sendFailed };

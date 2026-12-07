@@ -445,6 +445,64 @@ describe("a form request", () => {
     await waitFor(() => expect(field).toHaveFocus());
   });
 
+  // Review M2: focus follows how this pane was reached, not the list's last action.
+  describe("focus follows how the pane was reached", () => {
+    beforeEach(() => {
+      api.on("GET /api/form-requests/fr0", () =>
+        json({ request: request({ id: "fr0", state: "declined", resolvedAt: today(11, 53) }) }),
+      );
+      items = [
+        {
+          ...formItem({ id: "fr0", state: "declined", resolvedAt: today(11, 53) }),
+          id: "f0",
+          messageId: "m-f0",
+          createdAt: today(11, 52),
+        },
+        formItem(),
+      ];
+    });
+    const rowOf = async (id: string) =>
+      waitFor(() => {
+        const el = document.querySelector<HTMLElement>(`a[data-inbox-id="${id}"]`);
+        expect(el).not.toBeNull();
+        return el as HTMLElement;
+      });
+
+    test("a jump to /inbox?item= after a j sweep (the palette, a deep link) focuses the first field", async () => {
+      fakeMatchMedia.installWidth(1280);
+      const app = renderApp("/inbox?item=f0", alice);
+      (await rowOf("f0")).focus();
+      const user = userEvent.setup();
+      await user.keyboard("j");
+      await cardOpen();
+      await user.keyboard("k");
+      await waitFor(() => expect(app.router.state.location.search).toEqual({ item: "f0" }));
+      await act(async () => {
+        await app.router.navigate({ to: "/inbox", search: { item: "f1" } });
+      });
+      const field = await cardOpen();
+      await waitFor(() => expect(field).toHaveFocus());
+    });
+
+    test("Back to an entry a sweep selected doesn't take focus, even after a click", async () => {
+      fakeMatchMedia.installWidth(1280);
+      const app = renderApp("/inbox?item=f0", alice);
+      (await rowOf("f0")).focus();
+      const user = userEvent.setup();
+      await user.keyboard("j");
+      await cardOpen();
+      // A click opens f0 deliberately (a push); Back returns to the f1 entry the sweep chose.
+      await user.click(await rowOf("f0"));
+      await waitFor(() => expect(app.router.state.location.search).toEqual({ item: "f0" }));
+      const f0 = await rowOf("f0");
+      f0.focus();
+      await act(async () => app.router.history.back());
+      const field = await cardOpen();
+      await new Promise((r) => setTimeout(r, 400));
+      expect(field).not.toHaveFocus();
+    });
+  });
+
   test("below 1024px the row opens the card full-width at /inbox?item=, with Back", async () => {
     fakeMatchMedia.installWidth(375);
     renderApp("/inbox?item=f1", alice);

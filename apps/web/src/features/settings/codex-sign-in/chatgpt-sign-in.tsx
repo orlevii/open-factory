@@ -194,6 +194,8 @@ function CopyCode({ code }: { code: string }) {
         size="sm"
         inForm
         data-skip-validate
+        // Pulled back by its padding and border, so its icon lines up with the code above, as Cancel's label does.
+        className="-ml-[11px]"
         onClick={(e) => void copy.copy(code, e.detail === 0)}
       >
         <CopyIcon

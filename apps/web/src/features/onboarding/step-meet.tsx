@@ -520,7 +520,8 @@ export function StepMeetBody({
           ref={skipRef}
           variant="ghost"
           disabled={busy}
-          className="w-full sm:w-auto sm:justify-self-start"
+          // From `sm` its label lines up under Start's edge, pulled back by its padding as step 1's toggle is.
+          className="w-full sm:-ml-2.5 sm:w-auto sm:justify-self-start"
           onClick={() => {
             setFailure(undefined);
             skip.mutate();

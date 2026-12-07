@@ -41,7 +41,8 @@ export const hasThreeViews = (
  * The header's Chat ↔ Session switch (spec §6.2): navigation, so a ghost button with icon and label. Its
  * slot keeps the width of the wider label (the other one is laid over it, hidden), so it never moves
  * between views. Below a 24rem header only the icon shows, the label is its accessible name and its
- * tooltip. The session header sets `inMenu`: the switch hides below a 22rem header (which at 200% text is 704px, so a phone): the ⋯ menu then carries it.
+ * tooltip. The session header sets `inMenu`: the switch hides below a 30rem header (a phone, or 200% text on a tablet): the ⋯
+ * menu then carries it.
  */
 export function ViewSwitch({
   agentRef,
@@ -61,7 +62,7 @@ export function ViewSwitch({
           asChild
           variant="ghost"
           size="default"
-          className={cn("@max-[24rem]:px-0 @max-[24rem]:w-8", inMenu && "@max-[22rem]:hidden")}
+          className={cn("@max-[24rem]:px-0 @max-[24rem]:w-8", inMenu && "@max-[30rem]:hidden")}
         >
           <Link data-view-switch to={to.to} params={{ ref: agentRef }}>
             <to.Icon aria-hidden="true" />
@@ -84,12 +85,13 @@ export function ViewSwitch({
  * The three views as one ghost group in a fixed order, Chat · Session · Browser (amendment A): the
  * current one in steel-selected with medium weight and `aria-current="page"`. Labels show from a 52rem
  * header (with the badge, Configure, Agent details and ⋯ beside them, a 1280px window with Agent details
- * open has a 45rem header); below, icons with tooltips (the label stays the accessible name); below 22rem the group
- * leaves the header and the ⋯ menu carries the views.
+ * open has a 45rem header); below, icons with tooltips (the label stays the accessible name); below 36rem the group
+ * leaves the header and the ⋯ menu carries the views (with the name, the badge and four actions, the row needs about
+ * 34rem on touch).
  */
 export function ViewNav({ agentRef, view }: { agentRef: string; view: AgentView }) {
   return (
-    <nav aria-label="Views" className="flex items-center gap-0.5 @max-[22rem]:hidden">
+    <nav aria-label="Views" className="flex items-center gap-0.5 @max-[36rem]:hidden">
       {ORDER.map((v) => {
         const { to, label, Icon } = VIEWS[v];
         const current = v === view;

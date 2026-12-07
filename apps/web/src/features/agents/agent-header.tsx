@@ -42,6 +42,7 @@ import {
 import type { StopCrons } from "@/features/session/stop-crons";
 import { useViewportOptional } from "@/features/viewport/viewport-context";
 import { sessionQueryOptions } from "@/lib/session";
+import { cn } from "@/lib/utils";
 import { isTerminated } from "./is-terminated";
 import type { AgentView } from "./view-memory";
 import { hasThreeViews, ViewNav, ViewSwitch } from "./view-switch";
@@ -133,8 +134,9 @@ export const AgentHeader = memo(function AgentHeader({
     </>
   );
   // A third header action (Restart / Start a new session, or Pin) beside Agent details and ⋯, each a 40px box on
-  // touch: below a 22rem header the avatar, the view switch and the details toggle give way (the ⋯ menu carries
-  // both) so the row stays one line. 22rem is 352px at 100% text and 704px at 200%: a phone at either.
+  // touch: below a 22rem header the avatar gives way so the row stays one line. 22rem is 352px at 100% text and
+  // 704px at 200%: a phone at either. The view switch, Configure and the details toggle give way earlier (see
+  // AgentActions).
   return (
     <PageHeader
       title={agent.displayName}
@@ -258,25 +260,30 @@ function AgentActions({
   // can't wait (Pin, Restart) and Configure, the one way to change the agent. Stop sits in the composer, where the turn is (U3 §6.1, §14). A
   // terminated agent's session is read-only for good.
   const live = !archived && agent.status !== "terminated";
+  const threeViews = hasThreeViews(agent, view);
+  // Beside the name (its 12ch floor), the badge and ⋯, the view switch, Configure and Agent details need about 28rem
+  // of header on touch, the three-view group about 34rem: below 30rem (36rem with the group) they give way and the ⋯
+  // menu carries them, so the row never pushes a 390px phone sideways. A literal per case, for Tailwind.
+  const giveWay = threeViews ? "@max-[36rem]:hidden" : "@max-[30rem]:hidden";
   return (
     <>
       {agent.status === "terminated" && canPin(agent) && (
         <PinButton agent={agent} onAgent={onAgent} onOutcome={onPinOutcome} header />
       )}
       {live && <RecoveryActions agent={agent} />}
-      {view === "browser" || hasThreeViews(agent, view) ? (
+      {view === "browser" || threeViews ? (
         <ViewNav agentRef={agent.ref} view={view} />
       ) : (
         <ViewSwitch agentRef={agent.ref} view={view} inMenu />
       )}
-      {!isTerminated(agent) && <ConfigureButton agent={agent} />}
+      {!isTerminated(agent) && <ConfigureButton agent={agent} giveWay={giveWay} />}
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
             id={AGENT_DETAILS_TOGGLE_ID}
             variant="ghost"
             size="icon"
-            className="@max-[22rem]:hidden"
+            className={giveWay}
             aria-label="Agent details"
             aria-expanded={panel.open}
             aria-controls={AGENT_DETAILS_ID}
@@ -294,11 +301,11 @@ function AgentActions({
 
 /**
  * Configure (§13.3a, DA6): the same ghost in the same slot in the Chat and the Session header, since both share this
- * header. Icon and label; below a 32rem header only the icon shows (its name and tooltip say "Configure @dev"); below
- * 22rem it gives way and the ⋯ menu carries Configure. Spawned and archived agents open it read-only; a terminated
+ * header. Icon and label; below a 36rem header only the icon shows (its name and tooltip say "Configure @dev"); below
+ * `giveWay` it leaves and the ⋯ menu carries Configure. Spawned and archived agents open it read-only; a terminated
  * agent has none.
  */
-function ConfigureButton({ agent }: { agent: AgentSummary }) {
+function ConfigureButton({ agent, giveWay }: { agent: AgentSummary; giveWay: string }) {
   const name = `${CONFIG_PAGE_COPY.configure} @${agent.handle}`;
   return (
     <Tooltip>
@@ -307,7 +314,7 @@ function ConfigureButton({ agent }: { agent: AgentSummary }) {
           asChild
           variant="ghost"
           size="default"
-          className="@max-[32rem]:px-0 @max-[32rem]:w-8 @max-[22rem]:hidden"
+          className={cn("@max-[36rem]:px-0 @max-[36rem]:w-8", giveWay)}
         >
           <Link
             data-configure
@@ -316,7 +323,7 @@ function ConfigureButton({ agent }: { agent: AgentSummary }) {
             aria-label={name}
           >
             <SlidersHorizontal aria-hidden="true" />
-            <span className="@max-[32rem]:sr-only">{CONFIG_PAGE_COPY.configure}</span>
+            <span className="@max-[36rem]:sr-only">{CONFIG_PAGE_COPY.configure}</span>
           </Link>
         </Button>
       </TooltipTrigger>

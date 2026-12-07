@@ -1,0 +1,112 @@
+import { randomUUID } from "node:crypto";
+import { type Db, schema } from "@open-factory/db";
+import { type FormField, looksSecret, type RequestFormArgs } from "@open-factory/shared";
+import { eq } from "drizzle-orm";
+import { resolveAgentArg } from "../principals/principal-args.ts";
+import type { AgentRecord } from "../principals/principal-store.ts";
+import type { Viewer } from "../principals/viewer.ts";
+import type { TaskStore } from "../tasks/task-store.ts";
+
+const { formRequests, users } = schema;
+
+/** Spec §9.1 (exact): a secret field whose receiver would be a spawned agent. */
+export const SPAWNED_RECEIVER =
+  "A spawned agent can't receive a secret; name a persistent agent with for.";
+export const NO_HUMAN_UP = "There's no person up your reporting line to ask.";
+
+/** `request_form` refused: the message is the tool error the agent reads. */
+export class FormRefusedError extends Error {}
+
+type FormDeps = {
+  db: Db;
+  tasks: Pick<TaskStore, "firstHumanUp" | "managerChain">;
+  clock: () => Date;
+};
+
+/** The guard line (spec §9.5) for a text field whose name or label reads like a secret. It never blocks. */
+export const guardWarning = (name: string) =>
+  `Field ${name} looks like a secret; ask for it as type secret.`;
+
+/**
+ * Chief of Staff spec §9: form requests. An agent asks the first human up its reporting line for details; only that
+ * human (the addressee) can answer. No secret value exists at request time.
+ */
+export class FormService {
+  constructor(private readonly d: FormDeps) {}
+
+  /**
+   * `request_form` (spec §9.1): stores one open request addressed to `firstHumanUp(caller)` (for a Chief of Staff, its
+   * owner). Each secret field's receiver (`for`, default the requester) is resolved with `viewer`: the requester, a
+   * direct or indirect report, a spawned requester's spawner, or for a Chief of Staff any agent its owner can see. It
+   * must be a persistent, live agent. Refusals name only what the caller wrote, so an agent it can't see reads as one
+   * that isn't its report. Duplicate field names (so a duplicate secret `(for, name)`) are the args schema's refusal.
+   * `warnings` holds the guard line for each text field that looks like a secret.
+   */
+  async request(
+    caller: AgentRecord,
+    args: RequestFormArgs,
+    viewer: Viewer,
+  ): Promise<{ id: string; addressee: string; warnings: string[] }> {
+    const userId = await this.d.tasks.firstHumanUp(this.d.db, caller.id);
+    const [human] = userId
+      ? await this.d.db.select({ name: users.name }).from(users).where(eq(users.id, userId))
+      : [];
+    if (!userId || !human) throw new FormRefusedError(NO_HUMAN_UP);
+    const fields: FormField[] = [];
+    for (const f of args.fields) {
+      if (f.type !== "secret") {
+        fields.push(f);
+        continue;
+      }
+      const receiver = await this.receiver(caller, f.for, viewer);
+      const { for: _written, ...rest } = f;
+      fields.push(receiver === caller.ref ? rest : { ...rest, for: receiver });
+    }
+    const id = randomUUID();
+    await this.d.db.insert(formRequests).values({
+      id,
+      agentId: caller.id,
+      userId,
+      title: args.title,
+      reason: args.reason,
+      fields,
+      createdAt: this.d.clock(),
+    });
+    const warnings = args.fields
+      .filter((f) => f.type === "text" && (looksSecret(f.name) || looksSecret(f.label)))
+      .map((f) => guardWarning(f.name));
+    return { id, addressee: human.name, warnings };
+  }
+
+  /** The receiving agent's ref for a secret field, or a refusal (spec §9.1). */
+  private async receiver(
+    caller: AgentRecord,
+    written: string | undefined,
+    viewer: Viewer,
+  ): Promise<string> {
+    if (written === undefined) {
+      if (caller.kind !== "persistent") throw new FormRefusedError(SPAWNED_RECEIVER);
+      return caller.ref;
+    }
+    const anyAgent = viewer.kind === "agent" && viewer.actsFor !== null;
+    const found = await resolveAgentArg(this.d.db, written, viewer);
+    if (found.kind !== "agent") {
+      const label = found.kind === "unknown_ref" ? `<@${found.ref}>` : `@${found.name}`;
+      throw new FormRefusedError(anyAgent ? `No agent named ${label}.` : notReport(label));
+    }
+    const row = found.row;
+    const label = `@${found.handle}`;
+    const reachable =
+      row.id === caller.id ||
+      anyAgent ||
+      (caller.kind === "ephemeral" && caller.reportsTo === row.id) ||
+      (await this.d.tasks.managerChain(this.d.db, row.id)).includes(caller.id);
+    if (!reachable) throw new FormRefusedError(notReport(label));
+    if (row.kind !== "persistent") throw new FormRefusedError(SPAWNED_RECEIVER);
+    if (row.archivedAt)
+      throw new FormRefusedError(`${label} is archived and can't receive a secret.`);
+    return row.ref;
+  }
+}
+
+const notReport = (label: string) => `${label} isn't you or one of your reports.`;

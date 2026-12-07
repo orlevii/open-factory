@@ -43,6 +43,7 @@ import { probePython, startHostPty, sweepStaleDirs } from "./credentials/sign-in
 import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
 import { Vault } from "./crypto/vault.ts";
 import { registerErrorHandlers } from "./errors.ts";
+import { FormService } from "./forms/form-service.ts";
 import { ChatgptAccounts } from "./harnesses/codex/sign-in/accounts.ts";
 import { CodexDeviceLogin } from "./harnesses/codex/sign-in/device-login.ts";
 import { readAuthFile } from "./harnesses/codex/sign-in/read-auth.ts";
@@ -60,6 +61,7 @@ import { AgentTokens } from "./mcp/tokens.ts";
 import { listPeersTool } from "./mcp/tools/list-peers.ts";
 import { type OrgToolDeps, orgTools } from "./mcp/tools/org-tools.ts";
 import { replyTool } from "./mcp/tools/reply.ts";
+import { requestFormTool } from "./mcp/tools/request-form.ts";
 import { requestHandoffTool } from "./mcp/tools/request-handoff.ts";
 import { restartAgentTool } from "./mcp/tools/restart-agent.ts";
 import { scheduleTools } from "./mcp/tools/schedule-tools.ts";
@@ -416,6 +418,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     runtimes: () => runtimes,
     log: app.log,
   });
+  // Chief of Staff spec §9: form requests.
+  const forms = new FormService({ db: deps.db, tasks: taskStore, clock: () => store.clock() });
   // Browser spec §4.1: one manager for every agent's browser container. Its holds read the runtimes live (built below;
   // an unloaded runtime holds nothing: no process, no takeover, no open request it knows of).
   const browsers = new BrowserManager({
@@ -929,6 +933,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       tokens,
       store,
       handoffs,
+      forms,
       router,
       neighborhood,
       runtimes,
@@ -1030,6 +1035,7 @@ async function listenForAgents(
     tokens: AgentTokens;
     store: EventStore;
     handoffs: HandoffService;
+    forms: FormService;
     router: Router;
     neighborhood: Neighborhood;
     runtimes: AgentRuntimes;
@@ -1115,6 +1121,7 @@ async function listenForAgents(
             ]
           : []),
         requestHandoffTool({ caller, handoffs: d.handoffs }),
+        requestFormTool({ caller, viewer, forms: d.forms }),
         listPeersTool({
           neighborhood: d.neighborhood,
           viewer,

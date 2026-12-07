@@ -22,7 +22,13 @@ export type NoticeType =
   | "browser_tool_missing"
   | "browser_unsupported"
   | "browser_start_failed"
-  | "handoff_expired";
+  | "handoff_expired"
+  // Chief of Staff spec §9: a form request's Inbox item, and the requester's notices when it resolves.
+  | "form_requested"
+  | "form_answered"
+  | "form_declined"
+  | "form_expired"
+  | "form_withdrawn";
 
 /**
  * Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn without new input, and a killed

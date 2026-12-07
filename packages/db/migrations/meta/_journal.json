@@ -421,6 +421,13 @@
       "when": 1796604636817,
       "tag": "0059_shiny_wonder_man",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1796624796485,
+      "tag": "0060_slimy_lady_ursula",
+      "breakpoints": true
     }
   ]
 }

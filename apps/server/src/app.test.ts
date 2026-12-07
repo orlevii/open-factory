@@ -71,6 +71,7 @@ const BASE_TOOLS = [
   "list_peers",
   "list_tasks",
   "reply",
+  "request_form",
   "request_handoff",
   "send_command",
   "send_message",

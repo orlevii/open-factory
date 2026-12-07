@@ -1,0 +1,210 @@
+import { schema } from "@open-factory/db";
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { makeTestApp, signUp } from "../../test/helpers.ts";
+import { callTool } from "../testing/mcp-client.ts";
+
+// Chief of Staff spec §9.1–9.2: request_form(title, reason, fields), the form_requests row and the tool's result.
+type App = Awaited<ReturnType<typeof makeTestApp>>;
+let h: App;
+let url: string;
+let or: Awaited<ReturnType<typeof signUp>>;
+let sam: Awaited<ReturnType<typeof signUp>>;
+const ids: Record<string, string> = {};
+const tok: Record<string, string> = {};
+
+const ASKED = (name: string, id: string) =>
+  `Asked ${name} (request ${id}). Their answer arrives as a message; you can keep working.`;
+const SPAWNED = "A spawned agent can't receive a secret; name a persistent agent with for.";
+const NOT_REPORT = (label: string) => `${label} isn't you or one of your reports.`;
+
+beforeEach(async () => {
+  h = await makeTestApp();
+  url = `http://127.0.0.1:${h.app.agentListener.port}`;
+  or = await signUp(h.app, { handle: "or", name: "Or Levi" });
+  sam = await signUp(h.app, { handle: "sam", name: "Sam" });
+  // lead → Sam; a → lead; mid → a; leaf → mid; sib → lead. solo → Or. chief: Or's Chief of Staff; bea-chief: Sam's.
+  const seed = async (handle: string, reportsTo: string) => {
+    ids[handle] = (await h.seedAgent({ handle, reportsTo })).id;
+    tok[handle] = h.app.agentTokens.mint(ids[handle] as string).token;
+  };
+  await seed("lead", sam.user.id);
+  await seed("a", ids.lead as string);
+  await seed("mid", ids.a as string);
+  await seed("leaf", ids.mid as string);
+  await seed("sib", ids.lead as string);
+  await seed("solo", or.user.id);
+  await seed("chief", or.user.id);
+  await seed("sam-chief", sam.user.id);
+  for (const c of ["chief", "sam-chief"])
+    await h.db
+      .update(schema.agents)
+      .set({ chiefOfStaff: true })
+      .where(eq(schema.agents.id, ids[c] as string));
+});
+afterEach(async () => h.close());
+
+const secret = (name: string, forArg?: string) => ({
+  name,
+  label: `The ${name}`,
+  type: "secret",
+  ...(forArg ? { for: forArg } : {}),
+});
+const ask = async (args: Record<string, unknown>, who = "a") => {
+  const r = await callTool(url, tok[who] as string, "request_form", {
+    title: "Set up deploys",
+    reason: "I need these   to deploy.",
+    ...args,
+  });
+  return {
+    err: r.isError === true,
+    text: r.content[0]?.text ?? "",
+    all: r.content.map((c: { text?: string }) => c.text ?? ""),
+  };
+};
+const rows = (who = "a") =>
+  h.sql<
+    {
+      id: string;
+      user_id: string;
+      title: string;
+      reason: string;
+      fields: Record<string, unknown>[];
+      state: string;
+      answers: unknown;
+      resolved_at: Date | null;
+    }[]
+  >`select id, user_id, title, reason, fields, state, answers, resolved_at from form_requests
+      where agent_id = ${ids[who] as string} order by created_at, id`;
+
+test("a request stores one open row addressed to the first human up and returns 'Asked <human> (request <id>)…'", async () => {
+  const r = await ask({ fields: [{ name: "region", label: "Region", type: "text" }] });
+  const [row, ...more] = await rows();
+  expect(more).toEqual([]);
+  expect(r).toEqual({
+    err: false,
+    text: ASKED("Sam", row?.id as string),
+    all: [expect.any(String)],
+  });
+  expect(row).toMatchObject({
+    user_id: sam.user.id,
+    title: "Set up deploys",
+    reason: "I need these to deploy.",
+    fields: [{ name: "region", label: "Region", type: "text", required: true }],
+    state: "open",
+    answers: null,
+    resolved_at: null,
+  });
+});
+
+test("with no enabled human up the line it is refused", async () => {
+  await h.sql`update users set disabled_at = now() where id = ${sam.user.id}`;
+  const r = await ask({ fields: [secret("GH_TOKEN")] });
+  expect(r.err).toBe(true);
+  expect(r.text).toBe("There's no person up your reporting line to ask.");
+  expect(await rows()).toEqual([]);
+});
+
+test("a Chief of Staff's request is addressed to its owner", async () => {
+  // It may name any agent its owner can see (U4), even one that isn't its report.
+  const r = await ask({ fields: [secret("GH_TOKEN", "@sib"), secret("NPM_TOKEN")] }, "chief");
+  const [row] = await rows("chief");
+  expect(r.text).toBe(ASKED("Or Levi", row?.id as string));
+  expect(row?.user_id).toBe(or.user.id);
+  expect(row?.fields).toEqual([
+    {
+      name: "GH_TOKEN",
+      label: "The GH_TOKEN",
+      type: "secret",
+      required: true,
+      for: h.seededRef("sib"),
+    },
+    { name: "NPM_TOKEN", label: "The NPM_TOKEN", type: "secret", required: true },
+  ]);
+});
+
+test("a text field labelled 'Deploy password' adds the guard warning", async () => {
+  const r = await ask({
+    fields: [
+      { name: "deploy", label: "Deploy password", type: "text" },
+      { name: "api_key", label: "Which", type: "choice", options: ["API key A", "token B"] },
+      secret("DEPLOY_PASSWORD"),
+    ],
+  });
+  const [row] = await rows();
+  // One warning, for the text field only; it never blocks.
+  expect(r.all).toEqual([
+    ASKED("Sam", row?.id as string),
+    "Field deploy looks like a secret; ask for it as type secret.",
+  ]);
+  expect(row?.state).toBe("open");
+});
+
+test.each([
+  ["a sibling", "@sib", "@sib"],
+  ["its manager", "lead", "@lead"],
+  ["a person", "@sam", "@sam"],
+  ["another human's Chief of Staff", "@sam-chief", "@sam-chief"],
+  ["nobody", "@nobody", "@nobody"],
+])("for naming a non-report is refused: %s", async (_case, forArg, label) => {
+  const r = await ask({ fields: [secret("GH_TOKEN", forArg)] });
+  expect(r).toMatchObject({ err: true, text: NOT_REPORT(label) });
+  expect(await rows()).toEqual([]);
+});
+
+test("for naming the requester or a direct or indirect report is allowed", async () => {
+  for (const forArg of ["@a", "@mid", "@leaf"])
+    expect((await ask({ fields: [secret("GH_TOKEN", forArg)] })).err).toBe(false);
+  // The requester itself is stored as no `for`.
+  expect((await rows()).map((r) => r.fields[0]?.for)).toEqual([
+    undefined,
+    h.seededRef("mid"),
+    h.seededRef("leaf"),
+  ]);
+});
+
+test("for naming a spawned agent, or a spawned requester without for, is refused with the exact sentence", async () => {
+  await h.sql`update agents set kind = 'ephemeral' where id = ${ids.leaf as string}`;
+  expect(await ask({ fields: [secret("GH_TOKEN", "@leaf")] })).toMatchObject({
+    err: true,
+    text: SPAWNED,
+  });
+  expect(await ask({ fields: [secret("GH_TOKEN")] }, "leaf")).toMatchObject({
+    err: true,
+    text: SPAWNED,
+  });
+  expect(await rows("a")).toEqual([]);
+  expect(await rows("leaf")).toEqual([]);
+  expect(await ask({ fields: [secret("GH_TOKEN", "@leaf")] }, "leaf")).toMatchObject({
+    err: true,
+    text: SPAWNED,
+  });
+  // A spawned requester may name its spawner (spec §9.1), but no one further up; and a text field needs no receiver.
+  expect(await ask({ fields: [secret("GH_TOKEN", "@a")] }, "leaf")).toMatchObject({
+    err: true,
+    text: NOT_REPORT("@a"),
+  });
+  expect((await ask({ fields: [secret("GH_TOKEN", "@mid")] }, "leaf")).err).toBe(false);
+  expect((await ask({ fields: [{ name: "x", label: "X", type: "text" }] }, "leaf")).err).toBe(
+    false,
+  );
+  expect((await rows("leaf")).map((r) => r.fields[0]?.for)).toEqual([
+    h.seededRef("mid"),
+    undefined,
+  ]);
+});
+
+test("two secret fields for the same agent and name are refused", async () => {
+  const r = await ask({ fields: [secret("GH_TOKEN", "@mid"), secret("GH_TOKEN", "@mid")] });
+  expect(r.err).toBe(true);
+  expect(r.text).toContain("Field names must be distinct.");
+  expect(await rows()).toEqual([]);
+});
+
+test("several open requests per agent are allowed", async () => {
+  await ask({ fields: [secret("GH_TOKEN")] });
+  await ask({ fields: [secret("GH_TOKEN")] });
+  const all = await rows();
+  expect(all.map((r) => r.state)).toEqual(["open", "open"]);
+  expect(new Set(all.map((r) => r.id)).size).toBe(2);
+});

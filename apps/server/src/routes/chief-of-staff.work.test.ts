@@ -593,6 +593,14 @@ describe("row 16: by-arg agent tools naming C", () => {
   const tools: [string, Args][] = [
     ["restart_agent", target],
     ["send_command", (t) => ({ target: t, command: "/compact" })],
+    [
+      "request_form",
+      (t) => ({
+        title: "Deploys",
+        reason: "To deploy.",
+        fields: [{ name: "GH_TOKEN", label: "GitHub token", type: "secret", for: t }],
+      }),
+    ],
   ];
   const callers: [string, string, [string, Args][]][] = [
     ["B's agent", "bea-dev", tools],

@@ -105,3 +105,31 @@ test("an ephemeral Chief of Staff is refused", async () => {
     constraint_name: "agents_chief_of_staff_persistent",
   });
 });
+const formRequest = (id: string, state: string, resolved: boolean, note: string | null = null) =>
+  sql`insert into form_requests (id, agent_id, user_id, title, reason, fields, state, created_at, resolved_at, decline_note)
+      values (${id}, 'lead', 'u1', 'T', 'R', ${sql.json([])}, ${state}, now(), ${resolved ? new Date() : null}, ${note})`;
+test.each([
+  ["an unknown state", "pending", true, null, "form_requests_state"],
+  ["an open request with a resolution time", "open", true, null, "form_requests_resolved"],
+  ["a resolved request without one", "answered", false, null, "form_requests_resolved"],
+  ["a decline note on an answered request", "answered", true, "no", "form_requests_decline_note"],
+])("a form request with %s is refused", async (_case, state, resolved, note, constraint) => {
+  await expect(
+    formRequest(`bad-${constraint}-${state}`, state, resolved, note),
+  ).rejects.toMatchObject({
+    code: "23514",
+    constraint_name: constraint,
+  });
+});
+test("a message links a form request only as its form_requested notice, sent by the requester", async () => {
+  await formRequest("fr1", "open", false);
+  await sql`insert into messages (id, kind, from_id, subject_agent_id, notice, to_id, body, form_request_id)
+            values ('fm1','system','lead','lead','form_requested','u1','x','fr1')`;
+  await expect(sql`insert into messages (id, kind, notice, to_id, body, form_request_id)
+                   values ('fm2','system','form_answered','lead','x','fr1')`).rejects.toMatchObject(
+    {
+      code: "23514",
+      constraint_name: "messages_form_request",
+    },
+  );
+});

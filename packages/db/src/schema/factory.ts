@@ -114,6 +114,9 @@ export const secrets = pgTable("secrets", {
   key: text("key").notNull().unique(),
   displayName: text("display_name").notNull(),
   valueEnc: bytea("value_enc").notNull(),
+  /** Chief of Staff spec §9.2: the human whose form answer created the secret or last replaced its value. */
+  providedBy: text("provided_by").references(() => users.id, { onDelete: "set null" }),
+  providedAt: ts("provided_at"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at")
     .notNull()

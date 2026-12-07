@@ -196,8 +196,8 @@ function OpenCard({
   const declineRef = useRef<HTMLButtonElement>(null);
   const refocusDecline = useRef(false);
   const uid = useId();
-  const answer = useAnswerForm(request.id);
-  const decline = useDeclineForm(request.id);
+  const answer = useAnswerForm(request.id, agentRef);
+  const decline = useDeclineForm(request.id, agentRef);
   const handle = useHandleText()(agentRef);
 
   useEffect(() => {

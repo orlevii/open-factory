@@ -43,6 +43,7 @@ import {
   isSending,
   keysOf,
 } from "./chat-state";
+import { FormEntry } from "./form-entry";
 import { StarterRows } from "./starter-rows";
 import { outcomeSentence, TurnLine } from "./turn-line";
 import { refreshChat, useChat, useWorkingKey } from "./use-chat";
@@ -339,9 +340,17 @@ function Thread({
     () =>
       entries.flatMap((e, i) => {
         const key = entryKey(e);
-        // Chief of Staff spec §9.8: the form request's card comes with the FormRequest component (B2); until then the
-        // chat skips it.
-        if (e.kind === "form_request") return [];
+        // Chief of Staff spec §9.8: a form request is its card (open) or its history entry, never a message.
+        if (e.kind === "form_request")
+          return [
+            <FormEntry
+              key={key}
+              entry={e}
+              agentRef={agentRef}
+              live={live.has(key)}
+              gap={rowGap(i === 0)}
+            />,
+          ];
         if (e.kind === "action") {
           const g = groups.get(i) as ActionPlace;
           const open = g.rest.length === 0 || expanded.has(g.key);

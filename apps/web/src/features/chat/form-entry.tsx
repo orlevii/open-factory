@@ -1,0 +1,56 @@
+import type { ChatEntry } from "@open-factory/shared";
+import { memo } from "react";
+import { useHandle } from "@/features/agents/use-agent-index";
+import { FormRequest } from "@/features/forms/form-request";
+import { formatTime } from "@/features/session/format";
+import { SpeakerLine } from "@/features/session/speaker-line";
+import { ROW_GUTTER } from "@/features/session/timeline-item";
+
+type FormEntryData = Extract<ChatEntry, { kind: "form_request" }>;
+
+/**
+ * A form request in the chat (Chief of Staff design §10.1, §10.2): the chat's own speaker line, "[av] Dev agent @dev
+ * asked for some details 11:51", then the `FormRequest` card aligned with message bodies; once resolved, the same
+ * line over its history entry, the request's only entry. The card never takes focus here. It is not one of the
+ * log's arrow-key rows: it holds its own controls.
+ */
+export const FormEntry = memo(function FormEntry({
+  entry,
+  agentRef,
+  live,
+  gap,
+}: {
+  entry: FormEntryData;
+  agentRef: string;
+  /** Arrived by a live frame: the card fades in once. */
+  live: boolean;
+  gap: string;
+}) {
+  const handle = useHandle(agentRef);
+  // The Inbox row's rule (design §10.4): "a secret" only for a form of exactly one field that is a secret.
+  const only = entry.fields.length === 1 ? entry.fields[0] : undefined;
+  const asked = only?.type === "secret" ? "asked for a secret" : "asked for some details";
+  return (
+    <div data-form-entry className={`min-w-0 ${ROW_GUTTER} ${gap}`}>
+      <SpeakerLine
+        from={handle}
+        fromKind="agent"
+        self
+        status={
+          <time
+            dateTime={entry.createdAt}
+            title={new Date(entry.createdAt).toLocaleString()}
+            className="shrink-0 text-muted-foreground tabular-nums"
+          >
+            {formatTime(entry.createdAt)}
+          </time>
+        }
+      >
+        <span className="shrink-0 text-muted-foreground">{asked}</span>
+      </SpeakerLine>
+      <div className="pl-8">
+        <FormRequest request={entry} agentRef={agentRef} place="chat" live={live} />
+      </div>
+    </div>
+  );
+});

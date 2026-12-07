@@ -8,6 +8,7 @@ import {
 } from "@open-factory/shared";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { refreshOpenChat } from "@/features/chat/use-chat";
 import { inboxQueryKey, unreadQueryKey } from "@/features/inbox/api";
 import type { NotOpen } from "./form-request-state";
 
@@ -51,13 +52,18 @@ export function notOpenOf(e: unknown): NotOpen | null {
   return { state: parsed.data.state, resolvedAt: parsed.data.resolvedAt };
 }
 
-/** After an answer or a decline settles: the request's own copy and the Inbox (its item resolves) refetch. */
-function useSettle(id: string) {
+/**
+ * After an answer or a decline settles: the request's own copy, the Inbox (its item resolves) and its unread count
+ * refetch, and an open chat with the requester refreshes, so the card in the other place turns into the same resolved
+ * entry without waiting for the server's `chat_changed` frame.
+ */
+function useSettle(id: string, agentRef: string) {
   const qc = useQueryClient();
   return useCallback(() => {
     void qc.invalidateQueries({ queryKey: formRequestKey(id) });
     for (const key of [inboxQueryKey, unreadQueryKey]) void qc.invalidateQueries({ queryKey: key });
-  }, [qc, id]);
+    refreshOpenChat(qc, agentRef);
+  }, [qc, id, agentRef]);
 }
 
 /**
@@ -65,9 +71,9 @@ function useSettle(id: string) {
  * client's mutation cache, and this body can hold a secret's value. The body lives only in the caller's closure for
  * the length of the request; only the response (which never holds a value) reaches the cache.
  */
-export function useAnswerForm(id: string) {
+export function useAnswerForm(id: string, agentRef: string) {
   const qc = useQueryClient();
-  const settle = useSettle(id);
+  const settle = useSettle(id, agentRef);
   return useCallback(
     async (body: AnswerBody) => {
       try {
@@ -87,9 +93,9 @@ export function useAnswerForm(id: string) {
 }
 
 /** Decline a request with an optional note to the agent (spec §9.4, §9.7). */
-export function useDeclineForm(id: string) {
+export function useDeclineForm(id: string, agentRef: string) {
   const qc = useQueryClient();
-  const settle = useSettle(id);
+  const settle = useSettle(id, agentRef);
   return useMutation({
     mutationFn: (note: string | undefined) =>
       apiFetch(`${path(id)}/decline`, {

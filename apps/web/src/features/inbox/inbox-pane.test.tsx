@@ -1,7 +1,7 @@
 import type { ServerMessage } from "@open-factory/shared";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { chatQueryOptions } from "@/features/chat/api";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, type MockApi, mockApi } from "@/test/mock-api";
@@ -313,4 +313,162 @@ test("your message in the pane is the chat cache's own entry, keyed by its clien
     cached?.pages.flatMap((p) => p.entries).filter((e) => e.clientMessageId === id),
   ).toHaveLength(1);
   fireEvent.keyDown(box, { key: "Escape" });
+});
+
+// Chief of Staff design §10.4, spec §9.8: a form request's pane is the FormRequest card, read from the request itself.
+describe("a form request", () => {
+  const today = (h: number, m: number) => {
+    const d = new Date();
+    d.setHours(h, m, 0, 0);
+    return d.toISOString();
+  };
+  const request = (o: Record<string, unknown> = {}) => ({
+    id: "fr1",
+    title: "Release setup",
+    reason: "To prepare the v2 release",
+    fields: [{ name: "branch", label: "Release branch", type: "text", required: true }],
+    state: "open",
+    answers: null,
+    declineNote: null,
+    createdAt: today(11, 51),
+    resolvedAt: null,
+    agentRef: refFor("dev"),
+    ...o,
+  });
+  const formItem = (o: Record<string, unknown> = {}, about: unknown = "dev") => ({
+    id: "f1",
+    messageId: "m-f1",
+    kind: "notice",
+    read: false,
+    from: { kind: "factory" },
+    about,
+    to: "@alice",
+    preview: `<@${refFor("dev")}> asked you for some details.`,
+    urgent: false,
+    createdAt: today(11, 51),
+    notice: "form_requested",
+    form: {
+      id: "fr1",
+      state: "open",
+      title: "Release setup",
+      fieldCount: 1,
+      secretFieldCount: 0,
+      resolvedAt: null,
+      ...o,
+    },
+    link: { kind: "session", agentRef: refFor("dev") },
+  });
+  let current: Record<string, unknown>;
+  let items: unknown[];
+  beforeEach(() => {
+    current = request();
+    items = [formItem()];
+    chats = [];
+    api.on("GET /api/inbox?", () => json({ chats, items, nextCursor: null }));
+    api.on("GET /api/form-requests/fr1", () => json({ request: current }));
+    api.on("GET /api/form-requests/fr1/secrets", () => json({ secrets: [], fields: {} }));
+    api.on("GET /api/principals?", () =>
+      json({
+        principals: [
+          {
+            id: "id-dev",
+            ref: refFor("dev"),
+            kind: "agent",
+            handle: "dev",
+            name: "dev",
+            state: "live",
+            avatar: { avatarVersion: null, color: null },
+          },
+        ],
+      }),
+    );
+  });
+  const cardOpen = async () =>
+    within(await screen.findByRole("region", { name: "Reading pane" })).findByRole("textbox", {
+      name: "Release branch",
+    });
+
+  test("its pane shows the card, focuses the first field on a fine pointer, and links to the requester's chat", async () => {
+    fakeMatchMedia.installWidth(1280);
+    renderApp("/inbox?item=f1", alice);
+    const field = await cardOpen();
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(within(pane()).getByText("Release setup")).toBeInTheDocument();
+    expect(within(pane()).getByRole("link", { name: "Open chat with @dev" })).toHaveAttribute(
+      "href",
+      `/agents/${refFor("dev")}/chat`,
+    );
+    // The row's own link opens this pane at every width.
+    expect(document.querySelector('a[data-inbox-id="f1"]')).toHaveAttribute(
+      "href",
+      "/inbox?item=f1",
+    );
+  });
+
+  test("below 1024px the row opens the card full-width at /inbox?item=, with Back", async () => {
+    fakeMatchMedia.installWidth(375);
+    renderApp("/inbox?item=f1", alice);
+    await cardOpen();
+    expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/inbox");
+    expect(screen.getByRole("link", { name: "Open chat with @dev" })).toBeInTheDocument();
+  });
+
+  test("answering in the pane turns it into its answered entry and refetches the Inbox and its unread count", async () => {
+    fakeMatchMedia.installWidth(1280);
+    const answered = request({
+      state: "answered",
+      answers: { branch: { value: "main" } },
+      resolvedAt: today(11, 53),
+    });
+    api.on("POST /api/form-requests/fr1/answer", () => {
+      current = answered;
+      items = [formItem({ state: "answered", resolvedAt: today(11, 53) })];
+      return json({ request: answered });
+    });
+    renderApp("/inbox?item=f1", alice);
+    const user = userEvent.setup();
+    const field = await cardOpen();
+    const before = {
+      list: api.calls.filter((c) => c.url.startsWith("/api/inbox?")).length,
+      unread: api.calls.filter((c) => c.url === "/api/inbox/unread-count").length,
+    };
+    await user.type(field, "main");
+    await user.click(within(pane()).getByRole("button", { name: "Submit" }));
+    expect(
+      await within(pane()).findByRole("group", { name: /Answered Release setup/ }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.querySelector('a[data-inbox-id="f1"]')).toHaveTextContent("Answered · 11:53"),
+    );
+    expect(api.calls.filter((c) => c.url.startsWith("/api/inbox?")).length).toBeGreaterThan(
+      before.list,
+    );
+    expect(api.calls.filter((c) => c.url === "/api/inbox/unread-count").length).toBeGreaterThan(
+      before.unread,
+    );
+  });
+
+  test("an answered request opens as its answered entry, with no field", async () => {
+    fakeMatchMedia.installWidth(1280);
+    current = request({
+      state: "answered",
+      answers: { branch: { value: "main" } },
+      resolvedAt: today(11, 53),
+    });
+    items = [formItem({ state: "answered", resolvedAt: today(11, 53) })];
+    renderApp("/inbox?item=f1", alice);
+    expect(
+      await screen.findByRole("group", { name: /Answered Release setup/ }),
+    ).toBeInTheDocument();
+    expect(within(pane()).queryByRole("textbox")).toBeNull();
+  });
+
+  test("a hidden Chief of Staff's request names its owner and offers no chat link", async () => {
+    fakeMatchMedia.installWidth(1280);
+    items = [formItem({}, { ref: refFor("dev"), private: { ownerLabel: "Or's Chief of Staff" } })];
+    renderApp("/inbox?item=f1", alice);
+    await cardOpen();
+    expect(within(pane()).queryByRole("link", { name: /Open chat with/ })).toBeNull();
+    expect(screen.getAllByText("Or's Chief of Staff").length).toBeGreaterThan(0);
+  });
 });

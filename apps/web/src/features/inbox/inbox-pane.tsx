@@ -40,6 +40,8 @@ import {
   usePaneItem,
 } from "./api";
 import { aboutOf } from "./credential-notice";
+import { FormPane } from "./form-pane";
+import { requesterOf } from "./form-row";
 import { HandoffPane } from "./handoff-pane";
 import { LoopHoldPane } from "./loop-hold-pane";
 
@@ -61,6 +63,18 @@ function ExcerptSkeleton() {
 /** The sender as the pane's header shows it: a 20px chip for an agent, otherwise the name. */
 function Sender({ item }: { item: InboxItem }) {
   const about = aboutOf(item);
+  // A form request's header names its requester, as its row does (design §10.4).
+  const requester = requesterOf(item);
+  if (requester)
+    return requester.ownerLabel !== undefined ? (
+      <AttributedSender
+        principalRef={requester.ref}
+        ownerLabel={requester.ownerLabel}
+        size="sender"
+      />
+    ) : (
+      <AgentChip agentRef={requester.ref} size={20} />
+    );
   // A Chief of Staff the viewer can't see: its owner label, never a handle or a link (vis §5.1).
   if ("private" in item.from)
     return (
@@ -429,6 +443,8 @@ function PaneBody({ item }: { item: InboxItem }) {
     return <LoopHoldPane item={item} hold={item.loopHold} />;
   if (item.notice === "handoff_requested" && item.handoff)
     return <HandoffPane item={item} handoff={item.handoff} />;
+  if (item.notice === "form_requested" && item.form)
+    return <FormPane item={item} form={item.form} />;
   const link = item.link;
   switch (link.kind) {
     case "session":

@@ -5,7 +5,7 @@ import {
   type FormRequestView,
   type VisiblePrincipalItem,
 } from "@open-factory/shared";
-import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { type QueryClient, QueryClientProvider, useInfiniteQuery } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -17,6 +17,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { chatQueryOptions } from "@/features/chat/api";
 import { createQueryClient } from "@/lib/query-client";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { type Handler, json, type MockApi, mockApi, validBody } from "@/test/mock-api";
@@ -100,6 +101,7 @@ function setup(
     feed = NO_SECRETS as FormPickerFeed | (() => Response),
     routes = {} as Record<string, Handler>,
     place = "chat" as "chat" | "inbox",
+    chatOpen = false,
   } = {},
 ) {
   api = mockApi({
@@ -115,6 +117,7 @@ function setup(
       <QueryClientProvider client={qc}>
         <TooltipProvider>
           <FormRequest request={r} agentRef={DEV_REF} place={place} />
+          {chatOpen && <OpenChat />}
         </TooltipProvider>
       </QueryClientProvider>
     ),
@@ -128,6 +131,13 @@ function setup(
   render(<RouterProvider router={router} />);
   return userEvent.setup();
 }
+
+/** The requester's chat on screen elsewhere (the Inbox pane's card beside an open chat). */
+function OpenChat() {
+  useInfiniteQuery(chatQueryOptions(DEV_REF));
+  return null;
+}
+const chatGets = () => api.calls.filter((c) => c.url.startsWith(`/api/agents/${DEV_REF}/chat`));
 
 const posts = (suffix: string) =>
   api.calls.filter((c) => c.method === "POST" && c.url.endsWith(suffix));
@@ -697,4 +707,31 @@ test("on a coarse pointer the card listens to the visual viewport once while mou
   expect(added).toHaveLength(1);
   cleanup();
   expect(vv.removeEventListener).toHaveBeenCalledWith("resize", added[0]?.[1]);
+});
+
+// Chief of Staff spec §9.3 (B2.3): one request in two places. Answering or declining in one refreshes an open chat with
+// the requester at once, so its card turns into the same resolved entry; a chat that isn't open is left alone.
+test.each([
+  ["answering", "Submit", "/answer", { state: "answered", answers: { branch: { value: "main" } } }],
+  ["declining", "Decline", "/decline", { state: "declined" }],
+] as const)("%s refreshes an open chat with the requester", async (_n, button, suffix, after) => {
+  const r = request([text("branch", "Release branch")]);
+  const user = setup(r, {
+    place: "inbox",
+    chatOpen: true,
+    routes: {
+      [`POST /api/form-requests/fr1${suffix}`]: () =>
+        resolved(r, { ...after, resolvedAt: today(11, 53) }),
+      [`GET /api/agents/${DEV_REF}/chat?`]: () =>
+        json({ entries: [], nextCursor: null, newerCursor: null, working: null }),
+    },
+  });
+  await waitFor(() => expect(chatGets()).toHaveLength(1));
+  if (button === "Submit")
+    await user.type(screen.getByRole("textbox", { name: "Release branch" }), "main");
+  await user.click(screen.getByRole("button", { name: button }));
+  if (button === "Decline")
+    await user.click(await screen.findByRole("button", { name: "Decline" }));
+  await waitFor(() => expect(posts(suffix)).toHaveLength(1));
+  await waitFor(() => expect(chatGets()).toHaveLength(2));
 });

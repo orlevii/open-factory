@@ -115,8 +115,14 @@ export function refreshChat(qc: QueryClient, agentRef: string, source: Source): 
  *  open; any other chat is refreshed when it opens. */
 export function onChatChanged(qc: QueryClient, m: ServerMessage): void {
   if (m.type !== "chat_changed") return;
-  const q = qc.getQueryCache().find({ queryKey: chatQueryOptions(m.agent).queryKey, exact: true });
-  if (q && q.getObserversCount() > 0) void refreshChat(qc, m.agent, "frame");
+  refreshOpenChat(qc, m.agent);
+}
+
+/** Refreshes the chat with `agentRef` if it is on screen, as a frame would (an Inbox answer to a form request turns
+ *  its card in an open chat into its resolved entry); a chat that isn't open refreshes when it opens. */
+export function refreshOpenChat(qc: QueryClient, agentRef: string): void {
+  const q = qc.getQueryCache().find({ queryKey: chatQueryOptions(agentRef).queryKey, exact: true });
+  if (q && q.getObserversCount() > 0) void refreshChat(qc, agentRef, "frame");
 }
 
 /** Your send, in the thread at once (I1 §6.4): an entry of the thread's own list, keyed by its

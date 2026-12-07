@@ -359,7 +359,8 @@ const UNSAFE_CLASS =
  * Spec §6.2 "a subject that no longer exists": which of `actions`' subjects exist now, as `viewer` sees them, in one
  * read per kind. An agent is its ref, and an agent the viewer can't see counts as gone (so its ref links nowhere).
  * Profiles, kits, projects and credentials are names; a secret is its display name; a source its repo or folder name
- * (not removed); a schedule (not deleted) and a task are keys. The settings always exist; an empty subject never does.
+ * (not removed); a schedule (not deleted) and a task are keys. The settings always exist (whatever the row names
+ * them); any other empty subject never does.
  */
 export async function existingSubjects(
   db: Db,
@@ -470,6 +471,6 @@ export async function existingSubjects(
         ),
   ]);
   return (a) =>
-    a.subject !== "" &&
-    (a.subjectKind === "settings" || (found.get(a.subjectKind)?.has(a.subject) ?? false));
+    a.subjectKind === "settings" ||
+    (a.subject !== "" && (found.get(a.subjectKind)?.has(a.subject) ?? false));
 }

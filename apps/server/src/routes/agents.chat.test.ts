@@ -522,6 +522,9 @@ describe("I1 §6.3: the chat thread", () => {
             added_by_id, added_at, deleted_at)
           values (${kind}, ${path}, ${r}, ${r ? "" : null}, ${r ? "main" : null}, ${r ? "a".repeat(40) : null},
             ${JSON.stringify(["s"])}::jsonb, 'ready', now(), ${or.id}, now(), ${deleted})`;
+      const credential = `cred-${tag}`;
+      await s.sql`insert into credentials (id, name, harness, kind, value_enc)
+        values (${randomUUID()}, ${credential}, 'claude', 'api_key', ${Buffer.from("x")})`;
       const hidden = await s.seedAgent({
         handle: `ann-cos-${randomUUID().slice(0, 6)}`,
         reportsTo: ann.id,
@@ -547,6 +550,22 @@ describe("I1 §6.3: the chat thread", () => {
           verb: "settings_changed",
           subjectKind: "settings",
           subject: "factory",
+        }),
+        // The settings always exist, whatever the row names them.
+        settingsUnnamed: await action(2.55, t1, {
+          verb: "settings_changed",
+          subjectKind: "settings",
+          subject: "",
+        }),
+        credential: await action(2.56, t1, {
+          verb: "credential_assigned",
+          subjectKind: "credential",
+          subject: credential,
+        }),
+        removedCredential: await action(2.57, t1, {
+          verb: "credential_removed",
+          subjectKind: "credential",
+          subject: `gone-${tag}`,
         }),
         failedCreate: await action(2.6, t1, { subject: "made-up-handle" }),
         repo: await action(2.7, t1, { verb: "source_added", subjectKind: "source", subject: repo }),
@@ -578,6 +597,9 @@ describe("I1 §6.3: the chat thread", () => {
         project: true,
         task: false,
         settings: true,
+        settingsUnnamed: true,
+        credential: true,
+        removedCredential: false,
         failedCreate: false,
         repo: true,
         folder: true,
@@ -585,6 +607,8 @@ describe("I1 §6.3: the chat thread", () => {
       });
       await s.sql`delete from projects where name = ${project}`;
       expect((await exists()).project).toBe(false);
+      await s.sql`delete from credentials where name = ${credential}`;
+      expect((await exists()).credential).toBe(false);
     });
 
     test("another human's chat never holds the owner's action rows", async () => {

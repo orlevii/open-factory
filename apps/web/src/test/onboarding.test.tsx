@@ -141,6 +141,22 @@ test.each([
   expect(router.state.location.href).toBe(landed);
 });
 
+test("extra object and array search keys don't make the cleanup redirect again and again", async () => {
+  const extra = encodeURIComponent(JSON.stringify({ a: [1, 2], b: { c: 1 } }));
+  const { router } = renderApp(
+    `/onboarding?tags=${encodeURIComponent("[1,2]")}&obj=${extra}&next=%2Ftasks`,
+    pending,
+  );
+  let navigations = 0;
+  router.subscribe("onResolved", () => {
+    navigations += 1;
+  });
+  expect(await heading("Connect your AI account")).toBeInTheDocument();
+  await new Promise((r) => setTimeout(r, 300));
+  expect(navigations).toBeLessThanOrEqual(2);
+  expect(router.state.location.search).toMatchObject({ next: "/tasks", tags: [1, 2] });
+});
+
 test("next=https://evil.example falls back to /inbox", async () => {
   // The pending user's step keeps no hostile `next` either: a later finish can't follow it.
   const { router } = renderApp("/onboarding?next=https://evil.example", pending);

@@ -30,8 +30,9 @@ export const Route = createFileRoute("/onboarding")({
     // The address keeps only what was accepted: a refused `next` never stays where a later finish could follow it.
     const given = location.search as Record<string, unknown>;
     const kept = search as Record<string, unknown>;
-    const keys = new Set([...Object.keys(given), ...Object.keys(kept)]);
-    if ([...keys].some((k) => given[k] !== kept[k]))
+    // Only the keys this route owns, all strings or numbers: an extra object or array key is a new object on every
+    // parse, so comparing it by reference would redirect forever.
+    if ((["step", "credential", "next"] as const).some((k) => given[k] !== kept[k]))
       throw redirect({ to: "/onboarding", search, replace: true });
   },
   component: Onboarding,

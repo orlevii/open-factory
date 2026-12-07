@@ -107,7 +107,10 @@ beforeEach(() => {
   vi.stubGlobal("CSS", { supports: () => true });
   fakeMatchMedia.install(false);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function setup(
   r: FormRequestView,
@@ -1047,8 +1050,17 @@ test.each([
 });
 
 test("the restart line goes when 10 minutes have passed since the answer", async () => {
-  const r = provided([GH], new Date(Date.now() - 10 * 60_000 + 300).toISOString());
+  // A pinned clock: the answer is 1 minute short of the window, and time only moves when the test moves it.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const r = provided([GH], new Date(Date.now() - 9 * 60_000).toISOString());
   setup(r, { agents: [restarting(DEV_REF, "dev")] });
   expect(await screen.findByText(/restarting to use/)).toBeInTheDocument();
-  await waitFor(() => expect(restartLine()).toBeNull());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000);
+  });
+  expect(restartLine()).not.toBeNull();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(40_000);
+  });
+  expect(restartLine()).toBeNull();
 });

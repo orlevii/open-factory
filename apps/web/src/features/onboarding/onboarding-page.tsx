@@ -68,7 +68,8 @@ function StepConnect({ search }: { search: OnboardingSearch }) {
     <OnboardingFrame
       step={1}
       heading={choosing ? CHOOSE_HEADING : CONNECT_HEADING}
-      help={STEP_ONE_HELP}
+      // The help line belongs to the first account only: choosing among the factory's has none (spec §7.3).
+      help={choosing ? undefined : STEP_ONE_HELP}
       state={stepState([credentials], [claude, codex])}
       onRetry={() => retry([credentials])}
     >

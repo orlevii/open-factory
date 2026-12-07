@@ -752,6 +752,20 @@ test.each([
   expect(document.body.textContent).not.toContain("@example.com");
 });
 
+const STEP_ONE_HELP_LINE =
+  "Your Chief of Staff and the agents you build run on this account. Everyone in this factory can use it.";
+test.each([
+  ["no credential: the help line shows", [], CONNECT, true],
+  ["a factory credential: no help line", [credential("work")], WHICH, false],
+])("step 1 with %s", async (_, credentials, title, shown) => {
+  api.on("GET /api/credentials", () => json({ credentials }));
+  renderApp("/onboarding", pending);
+  expect(await heading(title)).toBeInTheDocument();
+  await screen.findByRole("button", { name: shown ? CLAUDE : "Continue" });
+  if (shown) expect(screen.getByText(STEP_ONE_HELP_LINE)).toBeInTheDocument();
+  else expect(screen.queryByText(STEP_ONE_HELP_LINE)).not.toBeInTheDocument();
+});
+
 test("'Shared with everyone in this factory' describes Add my own", async () => {
   renderApp("/onboarding", pending);
   expect(await screen.findByRole("radio", { name: "Add my own" })).toHaveAccessibleDescription(

@@ -12,6 +12,8 @@ export const FORM_CHOICE_MIN_OPTIONS = 2;
 export const FORM_CHOICE_MAX_OPTIONS = 20;
 export const FORM_NOTE_MAX = 500;
 export const ANSWER_VALUE_MAX = 10_000;
+/** An open request expires this long after it was asked (the server's `dueAt`: `created_at + interval '24 hours'`). */
+export const FORM_TTL_HOURS = 24;
 
 /** Answers are keyed by field name, so the names an object key could shadow are refused, on every field type. */
 const notShadowing = (n: string) =>

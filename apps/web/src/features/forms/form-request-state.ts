@@ -1,4 +1,5 @@
 import {
+  ANSWER_VALUE_MAX,
   type AnswerBody,
   DECLINE_NOTE_MAX,
   type FormPickerFeed,
@@ -47,6 +48,8 @@ export type CardState = {
   dirty: Record<string, true>;
   /** Bumped by every submit that found an error, so the card focuses the first invalid field once per attempt. */
   attempt: number;
+  /** Secret fields whose value was typed in when the last submit went out: only those say "Enter it again.". */
+  typed: Record<string, true>;
 };
 
 export const MSG = {
@@ -57,6 +60,8 @@ export const MSG = {
   sendFailed: "Couldn't send it. Try again.",
   declineFailed: "Couldn't decline it. Try again.",
   noteTooLong: "At most 500 characters.",
+  valueTooLong: "At most 10,000 characters.",
+  checkAnswers: "Couldn't send it. Check the answers and try again.",
   guard: "This looks like a secret but will be shown to the agent.",
   feedFailed: "Couldn't load your secrets. Enter a new value instead.",
 } as const;
@@ -80,38 +85,61 @@ export const initialState = (fields: readonly Field[]): CardState => ({
   noteError: undefined,
   failure: undefined,
   attempt: 0,
+  typed: {},
 });
 
-/** Whether a field's value would answer it (an optional field may stay empty). */
-function checkField(f: Field, v: FieldValue | undefined): string | undefined {
-  if (!f.required || !v) return undefined;
+export type SecretValue = Extract<FieldValue, { type: "secret" }>;
+
+/**
+ * The mode a secret field is really in: the one the card shows, checks and sends. "existing" only while the feed has
+ * secrets to pick from; otherwise only the masked field shows, so it's "new" whatever was stored.
+ */
+export const secretModeOf = (v: SecretValue, feed: FormPickerFeed | undefined): SecretMode =>
+  v.mode === "existing" && feed !== undefined && feed.secrets.length > 0 ? "existing" : "new";
+
+/** Whether a field's value would answer it (an optional field may stay empty; no value may pass the server's cap). */
+function checkField(
+  f: Field,
+  v: FieldValue | undefined,
+  feed: FormPickerFeed | undefined,
+): string | undefined {
+  if (!v) return undefined;
   if (v.type === "secret") {
-    if (v.mode === "existing") return v.key ? undefined : MSG.chooseSecret;
-    return trimSecret(v.value) ? undefined : MSG.enterValue;
+    if (secretModeOf(v, feed) === "existing")
+      return v.key || !f.required ? undefined : MSG.chooseSecret;
+    const value = trimSecret(v.value);
+    if (value.length > ANSWER_VALUE_MAX) return MSG.valueTooLong;
+    return value || !f.required ? undefined : MSG.enterValue;
   }
-  return v.value.trim() ? undefined : MSG.required;
+  if (v.value.length > ANSWER_VALUE_MAX) return MSG.valueTooLong;
+  return v.value.trim() || !f.required ? undefined : MSG.required;
 }
 
 export function validate(
   fields: readonly Field[],
   values: Values,
+  feed: FormPickerFeed | undefined,
 ): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {};
   for (const f of fields) {
-    const e = checkField(f, values[f.name]);
+    const e = checkField(f, values[f.name], feed);
     if (e) out[f.name] = e;
   }
   return out;
 }
 
 /** The answer body (spec §9.4): text and choice verbatim, a secret by mode, `null` for a skipped optional field. */
-export function answerBody(fields: readonly Field[], values: Values): AnswerBody {
+export function answerBody(
+  fields: readonly Field[],
+  values: Values,
+  feed: FormPickerFeed | undefined,
+): AnswerBody {
   const answers: AnswerBody["answers"] = {};
   for (const f of fields) {
     const v = values[f.name];
     if (!v) continue;
     if (v.type === "secret") {
-      if (v.mode === "existing")
+      if (secretModeOf(v, feed) === "existing")
         answers[f.name] = v.key ? { secret: { mode: "existing", key: v.key } } : null;
       else {
         const value = trimSecret(v.value);
@@ -135,7 +163,7 @@ export type Action =
   | { type: "secretKey"; name: string; key: string }
   | { type: "feed"; fields: readonly Field[]; feed: FormPickerFeed }
   | { type: "blur"; field: Field }
-  | { type: "submit"; fields: readonly Field[] }
+  | { type: "submit"; fields: readonly Field[]; feed: FormPickerFeed | undefined }
   | { type: "failed"; message: string; fieldErrors?: Record<string, string> }
   | { type: "openDecline" }
   | { type: "cancelDecline" }
@@ -143,11 +171,11 @@ export type Action =
   | { type: "declineSubmit" }
   | { type: "declineFailed"; message: string; noteError?: boolean };
 
-const withValue = (s: CardState, name: string, v: FieldValue, clearError = true): CardState => ({
+const withValue = (s: CardState, name: string, v: FieldValue): CardState => ({
   ...s,
   values: { ...s.values, [name]: v },
   // An error is only ever set on leave or submit; changing the value takes it away (never re-checked while typing).
-  errors: clearError ? { ...s.errors, [name]: undefined } : s.errors,
+  errors: { ...s.errors, [name]: undefined },
 });
 
 /** Every typed secret value emptied: on submit (the body is already built) and after a failure. */
@@ -184,13 +212,20 @@ export function reducer(s: CardState, a: Action): CardState {
       return withValue(s, a.name, { ...v, key: a.key, touched: true });
     }
     case "feed": {
-      // Preselect per the feed, only on a field the person hasn't touched (typing never waits for the list).
-      if (a.feed.secrets.length === 0) return s;
+      // A picked secret that's no longer in the list (or no list at all) falls back to a new value, so what's
+      // stored never disagrees with what shows. Then preselect per the feed, only on a field the person hasn't
+      // touched (typing never waits for the list).
+      const keys = new Set(a.feed.secrets.map((x) => x.key));
       let values = s.values;
       for (const f of a.fields) {
-        const v = values[f.name];
+        let v = values[f.name];
+        if (f.type !== "secret" || v?.type !== "secret") continue;
+        if (v.mode === "existing" && (keys.size === 0 || (v.key && !keys.has(v.key)))) {
+          v = { ...v, mode: "new", key: "" };
+          values = { ...values, [f.name]: v };
+        }
         const pre = a.feed.fields[f.name]?.preselect;
-        if (f.type !== "secret" || v?.type !== "secret" || v.touched || v.value || !pre) continue;
+        if (keys.size === 0 || v.touched || v.value || !pre || !keys.has(pre)) continue;
         if (v.mode === "existing" && v.key === pre) continue;
         values = { ...values, [f.name]: { ...v, mode: "existing", key: pre } };
       }
@@ -200,29 +235,33 @@ export function reducer(s: CardState, a: Action): CardState {
       // A required field is checked when it's left (if changed): a text or choice whose value is now empty.
       const v = s.values[a.field.name];
       if (!v || v.type === "secret" || !s.dirty[a.field.name]) return s;
-      const e = checkField(a.field, v);
+      const e = checkField(a.field, v, undefined);
       return e === s.errors[a.field.name]
         ? s
         : { ...s, errors: { ...s.errors, [a.field.name]: e } };
     }
     case "submit": {
-      const errors = validate(a.fields, s.values);
+      const errors = validate(a.fields, s.values, a.feed);
       if (Object.keys(errors).length > 0)
         return { ...s, errors, failure: undefined, attempt: s.attempt + 1 };
+      const typed: Record<string, true> = {};
+      for (const [name, v] of Object.entries(s.values))
+        if (v.type === "secret" && secretModeOf(v, a.feed) === "new" && trimSecret(v.value))
+          typed[name] = true;
       return {
         ...s,
         errors: {},
         failure: undefined,
         phase: "submitting",
         values: clearSecrets(s.values),
+        typed,
       };
     }
     case "failed": {
       // Design §10.2 "Failed to send": text and choice answers are kept; a typed secret is cleared and says so.
       const errors: Record<string, string | undefined> = { ...a.fieldErrors };
       const values = clearSecrets(s.values);
-      for (const [name, v] of Object.entries(s.values))
-        if (v.type === "secret" && v.mode === "new" && !errors[name]) errors[name] = MSG.enterAgain;
+      for (const name of Object.keys(s.typed)) if (!errors[name]) errors[name] = MSG.enterAgain;
       const named = Object.keys(a.fieldErrors ?? {}).length > 0;
       return {
         ...s,
@@ -231,11 +270,14 @@ export function reducer(s: CardState, a: Action): CardState {
         errors,
         failure: a.message || undefined,
         attempt: named ? s.attempt + 1 : s.attempt,
+        typed: {},
       };
     }
     case "openDecline":
       return { ...s, phase: "declining", note: "", noteError: undefined, failure: undefined };
     case "cancelDecline":
+      // Inert while the decline is on its way: it may already have been recorded.
+      if (s.phase === "declineSubmitting") return s;
       return { ...s, phase: "open", note: "", noteError: undefined, failure: undefined };
     case "note":
       return { ...s, note: a.value, noteError: undefined };
@@ -290,7 +332,7 @@ export type SecretNote = {
 
 export function secretNote(
   f: SecretField,
-  v: Extract<FieldValue, { type: "secret" }>,
+  v: SecretValue,
   requesterRef: string,
   feed: FormPickerFeed | undefined,
 ): SecretNote {
@@ -310,7 +352,7 @@ export function secretNote(
       alsoAs: undefined,
       replacing: undefined,
     };
-  const existing = v.mode === "existing" && feed.secrets.length > 0;
+  const existing = secretModeOf(v, feed) === "existing";
   const key = existing ? v.key : info.newValueKey;
   if (existing && !key)
     return {

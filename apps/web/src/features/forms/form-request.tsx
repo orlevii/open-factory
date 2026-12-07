@@ -1,5 +1,7 @@
 import {
+  ANSWER_VALUE_MAX,
   ApiError,
+  FORM_TTL_HOURS,
   type FormPickerFeed,
   type FormRequestView,
   looksSecret,
@@ -49,7 +51,6 @@ import {
   type CardState,
   declineNote,
   type Field,
-  type FieldValue,
   initialState,
   MSG,
   type NotOpen,
@@ -59,6 +60,8 @@ import {
   reducer,
   type SecretField,
   type SecretNote,
+  type SecretValue,
+  secretModeOf,
   secretNote,
   summaryKind,
   validate,
@@ -208,16 +211,26 @@ function OpenCard({
   useEffect(() => {
     if (s.attempt > 0) focusField(formRef.current);
   }, [s.attempt]);
-  // Design §10.1: never in the chat (it must not steal the caret or raise a keyboard); the Inbox pane on fine pointers.
+  // Design §10.1: never in the chat (it must not steal the caret or raise a keyboard); the Inbox pane on fine pointers
+  // focuses the first field's own control (a secret's masked field or picker, never its mode switch).
+  const autoFocused = useRef<HTMLElement | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: on mount only
   useEffect(() => {
     if (place !== "inbox" || isCoarsePointer()) return;
-    formRef.current
-      ?.querySelector<HTMLElement>(
-        "[data-field] :is(input:not([type=hidden]),textarea,[role=radio],[role=combobox])",
-      )
-      ?.focus({ preventScroll: true });
+    const el = firstControl(formRef.current, uid);
+    el?.focus({ preventScroll: true });
+    autoFocused.current = el;
   }, []);
+  // A late preselect swaps the focused masked field for the picker: focus moves to the picker, not out of the card.
+  useLayoutEffect(() => {
+    const was = autoFocused.current;
+    if (!was || was.isConnected) return;
+    autoFocused.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const el = firstControl(formRef.current, uid);
+    el?.focus({ preventScroll: true });
+    autoFocused.current = el;
+  });
   useLayoutEffect(() => {
     if (s.phase === "open" && refocusDecline.current) {
       refocusDecline.current = false;
@@ -231,17 +244,17 @@ function OpenCard({
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     if (s.phase !== "open") return;
-    const invalid = Object.keys(validate(fields, s.values)).length > 0;
+    const invalid = Object.keys(validate(fields, s.values, feed)).length > 0;
     // Built before the reducer empties the typed secrets; it lives only in this closure for the request.
-    const body = invalid ? null : answerBody(fields, s.values);
-    dispatch({ type: "submit", fields });
+    const body = invalid ? null : answerBody(fields, s.values, feed);
+    dispatch({ type: "submit", fields, feed });
     if (!body) return;
     try {
       onResolved(await answer(body));
     } catch (err) {
       const n = notOpenOf(err);
       if (n) return onNotOpen(n);
-      dispatch(failure(err));
+      dispatch(failure(err, fields));
     }
   };
 
@@ -261,6 +274,7 @@ function OpenCard({
     });
   };
   const cancelDecline = () => {
+    if (s.phase !== "declining") return;
     refocusDecline.current = true;
     dispatch({ type: "cancelDecline" });
   };
@@ -272,21 +286,26 @@ function OpenCard({
     e.preventDefault();
     formRef.current?.requestSubmit();
   };
-  // Spec §9.8: on a phone, a focused field scrolls into view above the keyboard and the composer (its scroll margin).
+  // Spec §9.8: on a phone, a focused field scrolls into view above the keyboard and the composer (its scroll margin),
+  // and again when the visual viewport resizes (the keyboard opening) while focus is in the card. One listener per card.
   const onFocus = (e: FocusEvent<HTMLFormElement>) => {
-    if (!isCoarsePointer()) return;
-    const el = e.target as HTMLElement;
-    el.scrollIntoView?.({ block: "nearest" });
+    if (isCoarsePointer()) (e.target as HTMLElement).scrollIntoView?.({ block: "nearest" });
+  };
+  useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
     const lift = () => {
-      if (document.activeElement === el) el.scrollIntoView?.({ block: "nearest" });
-      else vv.removeEventListener("resize", lift);
+      const el = document.activeElement;
+      if (isCoarsePointer() && el instanceof HTMLElement && formRef.current?.contains(el))
+        el.scrollIntoView?.({ block: "nearest" });
     };
     vv.addEventListener("resize", lift);
-  };
+    return () => vv.removeEventListener("resize", lift);
+  }, []);
 
-  const expires = new Date(new Date(request.createdAt).getTime() + 24 * 3_600_000).toISOString();
+  const expires = new Date(
+    new Date(request.createdAt).getTime() + FORM_TTL_HOURS * 3_600_000,
+  ).toISOString();
   const lastIndex = fields.length - 1;
 
   return (
@@ -305,7 +324,8 @@ function OpenCard({
         </h3>
         <Clamped
           text={`“${request.reason}”`}
-          className="text-sm text-muted-foreground max-md:line-clamp-2"
+          className="text-sm text-muted-foreground"
+          clampClassName="max-md:line-clamp-2"
           buttonClassName="md:hidden"
         />
       </div>
@@ -357,6 +377,7 @@ function OpenCard({
                   aria-describedby={a.describedBy}
                   aria-invalid={a.invalid || undefined}
                   value={v.value}
+                  maxLength={ANSWER_VALUE_MAX}
                   enterKeyHint={enterKeyHint}
                   onChange={(e) => dispatch({ type: "text", name: f.name, value: e.target.value })}
                   onBlur={() => dispatch({ type: "blur", field: f })}
@@ -426,20 +447,37 @@ function OpenCard({
   );
 }
 
-function failure(err: unknown): Parameters<typeof reducer>[1] {
+/** The first field's own control: a text input, a choice's radio or Select, a secret's masked field or picker. */
+function firstControl(form: HTMLFormElement | null, uid: string): HTMLElement | null {
+  const byId = (id: string) => {
+    const el = document.getElementById(id);
+    return el && form?.contains(el) ? el : null;
+  };
+  return (
+    byId(`field-${uid}-f0`) ??
+    byId(`${uid}-f0`) ??
+    form?.querySelector<HTMLElement>("[data-field] [role=radio]") ??
+    null
+  );
+}
+
+function failure(err: unknown, fields: readonly Field[]): Parameters<typeof reducer>[1] {
   if (err instanceof ApiError && err.status === 400) {
+    // Only lines for fields the card shows go under a field; a request-shape refusal (`answers`, or none) shows above
+    // the buttons, so a 400 never shows nothing.
+    const names = new Set(fields.map((f) => f.name));
     const named = err.body.fields;
     const fieldErrors =
       named && typeof named === "object"
         ? Object.fromEntries(
             Object.entries(named as Record<string, unknown>).filter(
-              (e): e is [string, string] => typeof e[1] === "string",
+              (e): e is [string, string] => names.has(e[0]) && typeof e[1] === "string",
             ),
           )
         : {};
     return {
       type: "failed",
-      message: Object.keys(fieldErrors).length > 0 ? "" : err.message,
+      message: Object.keys(fieldErrors).length > 0 ? "" : err.message || MSG.checkAnswers,
       fieldErrors,
     };
   }
@@ -544,7 +582,13 @@ function DeclineRow({
           {sending ? <Spinner /> : null}
           Decline
         </Button>
-        <Button type="button" variant="ghost" inForm onClick={onCancel}>
+        <Button
+          type="button"
+          variant="ghost"
+          inForm
+          aria-disabled={sending || undefined}
+          onClick={onCancel}
+        >
           Cancel
         </Button>
       </div>
@@ -570,7 +614,7 @@ function ChoiceField({
   // An optional choice, once picked, can be cleared (design §10.1).
   const clear =
     !f.required && value ? (
-      <Button type="button" variant="ghost" size="sm" onClick={() => onChange("")}>
+      <Button type="button" variant="ghost" size="sm" inForm onClick={() => onChange("")}>
         Clear
       </Button>
     ) : null;
@@ -653,7 +697,7 @@ function SecretFieldView({
 }: {
   id: string;
   f: SecretField;
-  v: Extract<FieldValue, { type: "secret" }>;
+  v: SecretValue;
   error: string | undefined;
   feed: FormPickerFeed | undefined;
   feedFailed: boolean;
@@ -662,9 +706,11 @@ function SecretFieldView({
   dispatch(a: Parameters<typeof reducer>[1]): void;
 }) {
   const choose = !!feed && feed.secrets.length > 0;
-  const mode = choose ? v.mode : "new";
+  const mode = secretModeOf(v, feed);
   const noteId = `${id}-note`;
   const label = visibleControls(f.label);
+  // Named as its visible label reads, "Optional" included.
+  const name = f.required ? label : `${label} Optional`;
   const options = useMemo(
     () =>
       (feed?.secrets ?? []).map(
@@ -710,7 +756,7 @@ function SecretFieldView({
       {feedFailed ? (
         <div className={cn(NOTE, "flex flex-wrap items-center gap-x-2")}>
           <span>{MSG.feedFailed}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
+          <Button type="button" variant="ghost" size="sm" inForm onClick={onRetry}>
             Retry
           </Button>
         </div>
@@ -732,7 +778,7 @@ function SecretFieldView({
       {mode === "existing" ? (
         <Combobox
           id={id}
-          aria-label={label}
+          aria-label={name}
           aria-describedby={noteId}
           aria-invalid={error ? true : undefined}
           value={v.key}
@@ -754,7 +800,7 @@ function SecretFieldView({
       ) : (
         <SecretTextarea
           id={id}
-          aria-label={label}
+          aria-label={name}
           aria-describedby={noteId}
           aria-invalid={error ? true : undefined}
           value={v.value}
@@ -876,10 +922,14 @@ function SecretNoteText({ note }: { note: SecretNote }) {
 function Clamped({
   text,
   className,
+  clampClassName,
   buttonClassName,
 }: {
   text: string;
+  /** Always applied (the text's own style). */
   className: string;
+  /** The line clamp, dropped by "Show all". */
+  clampClassName: string;
   buttonClassName?: string;
 }) {
   const [all, setAll] = useState(false);
@@ -900,7 +950,11 @@ function Clamped({
     <div className="min-w-0">
       <p
         ref={ref}
-        className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", all ? undefined : className)}
+        className={cn(
+          "whitespace-pre-wrap [overflow-wrap:anywhere]",
+          className,
+          all ? undefined : clampClassName,
+        )}
       >
         <UntrustedReason text={text} />
       </p>
@@ -1072,7 +1126,7 @@ function Answers({ view }: { view: FormRequestView }) {
               {a === null ? (
                 <span className="text-muted-foreground">Skipped</span>
               ) : "value" in a ? (
-                <Clamped text={a.value} className="line-clamp-3 text-foreground" />
+                <Clamped text={a.value} className="text-foreground" clampClassName="line-clamp-3" />
               ) : (
                 <span className="flex flex-wrap items-center gap-x-2">
                   <span className="text-foreground">

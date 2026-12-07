@@ -244,7 +244,8 @@ test("a 409 declined shows 'Already declined at 11:54.' and discards input", asy
   await user.type(await screen.findByRole("textbox", { name: "Region" }), "typed-answer");
   await user.click(screen.getByRole("button", { name: "Submit" }));
   expect(await screen.findByText("Already declined at 11:54.")).toBeInTheDocument();
-  expect(screen.getByRole("group", { name: /Declined Release setup · 11:54/ })).toBeInTheDocument();
+  // Our own send learned it: focus moves to the resolved entry.
+  expect(screen.getByRole("group", { name: /Declined Release setup · 11:54/ })).toHaveFocus();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(document.body.innerHTML).not.toContain("typed-answer");
 });
@@ -651,6 +652,59 @@ test("a picker feed refused as no longer open shows the request's resolved line"
   setup(request([GH]), { feed: () => notOpen("expired", today(11, 55)) });
   expect(await screen.findByText("This request expired at 11:55.")).toBeInTheDocument();
   expect(screen.queryByLabelText("GitHub token")).toBeNull();
+});
+
+// Review M4: the feed learning it isn't the person acting, so focus stays where they were.
+test("a picker feed refused as no longer open in the Inbox doesn't move focus to the resolved entry", async () => {
+  setup(request([GH]), { feed: () => notOpen("expired", today(11, 55)), place: "inbox" });
+  const entry = await screen.findByRole("group", { name: /Expired · Release setup/ });
+  expect(entry).not.toHaveFocus();
+});
+
+test("a decline that comes back 409 moves focus to the resolved entry", async () => {
+  const r = request([text("region", "Region")]);
+  const user = setup(r, {
+    routes: { "POST /api/form-requests/fr1/decline": () => notOpen("answered", today(11, 54)) },
+  });
+  await user.click(await screen.findByRole("button", { name: "Decline" }));
+  await user.click(screen.getByRole("button", { name: "Decline" }));
+  expect(await screen.findByText("Already answered at 11:54.")).toBeInTheDocument();
+  expect(screen.getByRole("group", { name: /Answered Release setup/ })).toHaveFocus();
+});
+
+// Review M5: a failed send hands focus back to the card, not to the page.
+test.each([
+  [
+    "a failure naming no field returns focus to Submit",
+    () => json({ error: { code: "internal", message: "boom" } }, 500),
+    "Submit",
+  ],
+  [
+    "a 400 naming a field focuses that field",
+    () =>
+      json(
+        {
+          error: {
+            code: "invalid",
+            message: "Check your answers.",
+            fields: { region: "Not a region." },
+          },
+        },
+        400,
+      ),
+    "Region",
+  ],
+])("%s", async (_, reply, focused) => {
+  const user = setup(request([text("region", "Region")]), {
+    routes: { "POST /api/form-requests/fr1/answer": reply },
+  });
+  await user.type(await screen.findByRole("textbox", { name: "Region" }), "eu{Enter}");
+  await waitFor(() => expect(posts("/answer")).toHaveLength(1));
+  const target =
+    focused === "Submit"
+      ? await screen.findByRole("button", { name: "Submit" })
+      : await screen.findByRole("textbox", { name: "Region" });
+  await waitFor(() => expect(target).toHaveFocus());
 });
 
 test("Enter in the decline note sends it", async () => {

@@ -91,16 +91,19 @@ export function FormRequest({
   /** Arrived by a live frame: fades in once (never on load). */
   live?: boolean;
 }) {
-  const [local, setLocal] = useState<{ view?: FormRequestView; notOpen?: NotOpen }>({});
+  // `byUs`: this person's own answer or decline resolved it (or learned it was resolved), so focus follows to the entry.
+  const [local, setLocal] = useState<{ view?: FormRequestView; notOpen?: NotOpen; byUs?: boolean }>(
+    {},
+  );
   // After a 409 the request's true resolved entry is fetched; the 409's state shows until it lands.
   const fetched = useFormRequest(request.id, local.notOpen !== undefined).data;
   let view = request;
   if (local.view) view = local.view;
   else if (local.notOpen)
     view = fetched && fetched.state !== "open" ? fetched : withNotOpen(request, local.notOpen);
-  const onResolved = useCallback((v: FormRequestView) => setLocal({ view: v }), []);
-  const onNotOpen = useCallback((n: NotOpen) => setLocal({ notOpen: n }), []);
-  const byUs = local.view !== undefined || local.notOpen !== undefined;
+  const onResolved = useCallback((v: FormRequestView) => setLocal({ view: v, byUs: true }), []);
+  const onNotOpen = useCallback((n: NotOpen, byUs: boolean) => setLocal({ notOpen: n, byUs }), []);
+  const byUs = local.byUs === true;
 
   return (
     <section data-form-request="" data-live={live ? "" : undefined} className="min-w-0">
@@ -191,7 +194,8 @@ function OpenCard({
   place: "chat" | "inbox";
   autoFocus: boolean;
   onResolved(v: FormRequestView): void;
-  onNotOpen(n: NotOpen): void;
+  /** `byUs`: from this person's own submit or decline, not the picker feed finding it resolved elsewhere. */
+  onNotOpen(n: NotOpen, byUs: boolean): void;
 }) {
   const fields = request.fields;
   const [s, dispatch] = useReducer(reducer, fields, initialState);
@@ -200,7 +204,9 @@ function OpenCard({
   const feed = feedQ.data;
   const formRef = useRef<HTMLFormElement>(null);
   const declineRef = useRef<HTMLButtonElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
   const refocusDecline = useRef(false);
+  const refocusSubmit = useRef(false);
   const uid = useId();
   const answer = useAnswerForm(request.id, agentRef);
   const decline = useDeclineForm(request.id, agentRef);
@@ -212,7 +218,7 @@ function OpenCard({
   // A feed refused as no longer open: the request resolved elsewhere.
   useEffect(() => {
     const n = notOpenOf(feedQ.error);
-    if (n) onNotOpen(n);
+    if (n) onNotOpen(n, false);
   }, [feedQ.error, onNotOpen]);
   useEffect(() => {
     if (s.attempt > 0) focusField(formRef.current);
@@ -244,6 +250,14 @@ function OpenCard({
       declineRef.current?.focus();
     }
   });
+  // A send that failed without naming a field: focus comes back to Submit, unless it has since gone outside the card.
+  useLayoutEffect(() => {
+    if (s.phase !== "open" || !refocusSubmit.current) return;
+    refocusSubmit.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body && !formRef.current?.contains(active)) return;
+    submitRef.current?.focus();
+  });
 
   const submitting = s.phase === "submitting";
   const declining = s.phase === "declining" || s.phase === "declineSubmitting";
@@ -260,8 +274,12 @@ function OpenCard({
       onResolved(await answer(body));
     } catch (err) {
       const n = notOpenOf(err);
-      if (n) return onNotOpen(n);
-      dispatch(failure(err, fields));
+      if (n) return onNotOpen(n, true);
+      const failed = failure(err, fields);
+      // A named field takes focus through `attempt`; otherwise Submit does.
+      if (failed.type === "failed" && Object.keys(failed.fieldErrors ?? {}).length === 0)
+        refocusSubmit.current = true;
+      dispatch(failed);
     }
   };
 
@@ -273,7 +291,7 @@ function OpenCard({
       onSuccess: onResolved,
       onError: (err) => {
         const n = notOpenOf(err);
-        if (n) return onNotOpen(n);
+        if (n) return onNotOpen(n, true);
         if (err instanceof ApiError && err.status === 400)
           return dispatch({ type: "declineFailed", message: MSG.noteTooLong, noteError: true });
         dispatch({ type: "declineFailed", message: MSG.declineFailed });
@@ -416,6 +434,7 @@ function OpenCard({
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
           <Button
+            ref={submitRef}
             type="submit"
             inForm
             aria-disabled={submitting || undefined}

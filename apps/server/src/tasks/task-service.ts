@@ -472,7 +472,7 @@ export class TaskService {
       ? await this.resolveDeps(tx, input.dependsOn, pre?.number)
       : undefined;
     const links = input.links
-      ? await this.resolveLinks(tx, input.links, viewer, warnings)
+      ? await this.resolveLinks(tx, input.links, viewer, warnings, pre?.id)
       : undefined;
     const assigneeId = await this.resolveAssignee(tx, actor, input.assignee, warnings);
 
@@ -988,21 +988,39 @@ export class TaskService {
     return out;
   }
 
+  /**
+   * `taskId`: the task whose links these replace. A link it already holds to an agent the viewer can't see (another
+   * human's Chief of Staff, shown to them as its ref and owner label, vis §5.1) may be sent back by that ref, so the
+   * other links stay editable; naming such an agent anywhere else is the not-found of a missing one.
+   */
   private async resolveLinks(
     tx: Exec,
     links: LinkInput[],
     viewer: Viewer,
     warnings: string[],
+    taskId?: string,
   ): Promise<ResolvedLink[]> {
     const out: ResolvedLink[] = [];
+    let held: Awaited<ReturnType<TaskStore["links"]>> | undefined;
     for (const l of links) {
       if (l.kind !== "agent") {
         out.push({ kind: l.kind, target: l.target, ...(l.title ? { title: l.title } : {}) });
         continue;
       }
       const r = await resolveArg(tx, l.target, viewer);
-      if (r.kind === "unknown_ref")
+      if (r.kind === "unknown_ref") {
+        held ??= taskId ? await this.d.tasks.links(tx, taskId) : [];
+        const kept = held.find((h) => h.agentId && h.agentRef === r.ref);
+        if (kept?.agentId) {
+          out.push({
+            kind: "agent",
+            agentId: kept.agentId,
+            ...(l.title ? { title: l.title } : {}),
+          });
+          continue;
+        }
         throw new TaskError("no_agent", unknownRefError(r.ref), 400, "links");
+      }
       const agent = r.kind === "principal" ? await this.agentRowOf(tx, r.p.id) : undefined;
       if (r.kind !== "principal" || !agent)
         throw new TaskError(

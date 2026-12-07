@@ -1,6 +1,7 @@
 import {
   ApiError,
   type TaskDetail as Detail,
+  type LinkInput,
   type TaskSummary,
   taskBodySchema,
   taskTitleSchema,
@@ -957,20 +958,24 @@ function LinksSection({ task, save }: { task: Detail; save: Save }) {
   );
 }
 
+/** A link to a Chief of Staff the viewer can't see (vis §5.1): its ref is no name they may type. */
+const isHiddenLink = (l: Detail["links"][number]) =>
+  l.kind === "agent" && !!l.agent && "private" in l.agent && !!l.agent.private;
+
 function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClose(): void }) {
+  // Hidden links stay out of the editable rows: shown read-only as the owner label, and sent back first, by the ref
+  // the server showed, on Save (the server keeps a hidden link the task already holds), so the rest stay editable.
+  const hidden = useMemo(() => task.links.filter(isHiddenLink), [task.links]);
   const [rows, setRows] = useState<LinkRow[]>(() =>
-    task.links.map((l) =>
-      newLinkRow({
-        kind: l.kind,
-        target:
-          l.kind === "agent"
-            ? l.agent && "private" in l.agent
-              ? `<@${l.agent.ref}>`
-              : `@${l.agent?.handle ?? ""}`
-            : (l.target ?? ""),
-        title: l.title ?? "",
-      }),
-    ),
+    task.links
+      .filter((l) => !isHiddenLink(l))
+      .map((l) =>
+        newLinkRow({
+          kind: l.kind,
+          target: l.kind === "agent" ? `@${l.agent?.handle ?? ""}` : (l.target ?? ""),
+          title: l.title ?? "",
+        }),
+      ),
   );
   // Which rows' notes may show their message: a row joins on its blur, every row on Save.
   const [checkedRows, setCheckedRows] = useState<ReadonlySet<string>>(() => new Set());
@@ -1001,7 +1006,12 @@ function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClos
     if (!f.submit()) return;
     setPending(true);
     try {
-      await save({ links: rowsToInput(rows) });
+      const kept: LinkInput[] = hidden.map((l) => ({
+        kind: "agent",
+        target: `<@${l.agent?.ref}>`,
+        ...(l.title ? { title: l.title } : {}),
+      }));
+      await save({ links: [...kept, ...rowsToInput(rows)] });
       onClose();
     } catch (e) {
       setPending(false);
@@ -1013,6 +1023,7 @@ function LinksEditor({ task, save, onClose }: { task: Detail; save: Save; onClos
   }
   return (
     <div ref={form} className="grid grid-cols-[minmax(0,1fr)] gap-1">
+      {hidden.length > 0 && <LinkList links={hidden} />}
       <LinkEditor
         rows={rows}
         onChange={(next) => {

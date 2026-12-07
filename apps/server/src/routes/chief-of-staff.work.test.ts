@@ -333,6 +333,43 @@ describe("row 14: filters and assignments naming C", () => {
   );
 });
 
+describe("row 14: re-saving the links of a task that links C", () => {
+  test("another human keeps C's link by its ref while changing the others: only a link the task already holds", async () => {
+    const made = await as("other human", "POST", "/api/tasks", { title: "links the chief" });
+    const key = made.json().task.key;
+    // The owner links C; B sees it redacted and can only send it back as the ref it was shown.
+    const linked = await as("owner", "PATCH", `/api/tasks/${key}`, {
+      links: [{ kind: "agent", target: `@${C_HANDLE}` }],
+    });
+    expect(linked.statusCode).toBe(200);
+    const kept = await as("other human", "PATCH", `/api/tasks/${key}`, {
+      links: [
+        { kind: "agent", target: `<@${refs.c}>` },
+        { kind: "url", target: "https://example.com/spec" },
+      ],
+    });
+    expect(kept.statusCode).toBe(200);
+    expectNoChief(kept.body);
+    expect(kept.json().task.links).toEqual([
+      { kind: "agent", agent: redacted() },
+      { kind: "url", target: "https://example.com/spec" },
+    ]);
+    // A task that doesn't link C: the same not-found as a missing ref, and nothing changes.
+    const fresh = (await as("other human", "POST", "/api/tasks", { title: "no chief here" })).json()
+      .task.key;
+    const hidden = await as("other human", "PATCH", `/api/tasks/${fresh}`, {
+      links: [{ kind: "agent", target: `<@${refs.c}>` }],
+    });
+    const none = await as("other human", "PATCH", `/api/tasks/${fresh}`, {
+      links: [{ kind: "agent", target: `<@${MISSING_REF}>` }],
+    });
+    expect(none.statusCode).toBe(400);
+    expect(hidden.statusCode).toBe(400);
+    expect(hidden.body).toBe(none.body.replaceAll(MISSING_REF, refs.c as string));
+    expect((await as("other human", "GET", `/api/tasks/${fresh}`)).json().links).toEqual([]);
+  });
+});
+
 describe("row 14: results that name C as a recipient or assignee", () => {
   test.each(viewers)("%s commenting on C's task: deliveredTo names C: %s", async (who, sees) => {
     const r = await as(who, "POST", `/api/tasks/${cTask}/comments`, { body: `from ${who}` });

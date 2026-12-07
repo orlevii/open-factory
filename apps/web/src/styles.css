@@ -377,10 +377,11 @@
   }
 }
 
-/* A Chief of Staff's action row that arrived live (spec §6.3) fades in once over 150ms, opacity only; never on load,
-   and under reduced motion it appears at once. */
+/* A Chief of Staff's action row that arrived live (spec §6.3), and a form request card or its resolved entry (spec
+   §9.8), fade in once over 150ms, opacity only; never on load, and under reduced motion they appear at once. */
 @media (prefers-reduced-motion: no-preference) {
-  [data-action-row][data-live] {
+  [data-action-row][data-live],
+  [data-form-request][data-live] {
     transition: opacity 150ms var(--ease-out);
     @starting-style {
       opacity: 0;

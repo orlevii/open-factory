@@ -1,0 +1,513 @@
+import {
+  answerBodySchema,
+  declineBodySchema,
+  type FormPickerFeed,
+  type FormRequestView,
+  type VisiblePrincipalItem,
+} from "@open-factory/shared";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { createQueryClient } from "@/lib/query-client";
+import { fakeMatchMedia } from "@/test/fake-match-media";
+import { type Handler, json, type MockApi, mockApi, validBody } from "@/test/mock-api";
+import { FormRequest } from "./form-request";
+
+const DEV_REF = "k7x2m9qd";
+const CTO_REF = "c7c7c7c7";
+const principal = (ref: string, handle: string): VisiblePrincipalItem => ({
+  id: `id-${ref}`,
+  ref,
+  handle,
+  kind: "agent",
+  name: handle,
+  state: "live",
+  avatar: { avatarVersion: null, color: null },
+});
+const PRINCIPALS = [principal(DEV_REF, "dev"), principal(CTO_REF, "cto")];
+
+const today = (h: number, m: number) => {
+  const d = new Date();
+  d.setHours(h, m, 0, 0);
+  return d.toISOString();
+};
+
+type Field = FormRequestView["fields"][number];
+const text = (name: string, label: string, o: Partial<Field> = {}): Field =>
+  ({ name, label, type: "text", required: true, ...o }) as Field;
+const secret = (name: string, label: string, o: Partial<Field> = {}): Field =>
+  ({ name, label, type: "secret", required: true, ...o }) as Field;
+const choice = (name: string, label: string, options: string[], o: Partial<Field> = {}): Field =>
+  ({ name, label, type: "choice", required: true, options, ...o }) as Field;
+
+const request = (fields: Field[], o: Partial<FormRequestView> = {}): FormRequestView => ({
+  id: "fr1",
+  title: "Release setup",
+  reason: "To prepare the v2 release",
+  fields,
+  state: "open",
+  answers: null,
+  declineNote: null,
+  createdAt: today(11, 51),
+  resolvedAt: null,
+  ...o,
+});
+
+const GH = secret("GH_TOKEN", "GitHub token");
+const NO_SECRETS: FormPickerFeed = {
+  secrets: [],
+  fields: {
+    GH_TOKEN: { newValueKey: "gh-token", replaces: false, preselect: null, grantedAs: {} },
+  },
+};
+const MATCHING: FormPickerFeed = {
+  secrets: [{ key: "gh-token", displayName: "GitHub token", usedBy: 2 }],
+  fields: {
+    GH_TOKEN: { newValueKey: "gh-token", replaces: true, preselect: "gh-token", grantedAs: {} },
+  },
+};
+
+const CANARY = "s3cr3t-canary-value";
+const notOpen = (state: string, resolvedAt: string) =>
+  json(
+    { error: { code: "not_open", message: "This request is no longer open.", state, resolvedAt } },
+    409,
+  );
+const resolved = (r: FormRequestView, o: Partial<FormRequestView>) =>
+  json({ request: { ...r, agentRef: DEV_REF, ...o } });
+
+let api: MockApi;
+let qc: QueryClient;
+beforeEach(() => {
+  // The native masked textarea (B2.1); the fallback is that component's own concern.
+  vi.stubGlobal("CSS", { supports: () => true });
+  fakeMatchMedia.install(false);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function setup(
+  r: FormRequestView,
+  {
+    feed = NO_SECRETS as FormPickerFeed | (() => Response),
+    routes = {} as Record<string, Handler>,
+    place = "chat" as "chat" | "inbox",
+  } = {},
+) {
+  api = mockApi({
+    "GET /api/principals": () => json({ principals: PRINCIPALS }),
+    "GET /api/principals?": () => json({ principals: PRINCIPALS }),
+    "GET /api/form-requests/fr1/secrets": typeof feed === "function" ? feed : () => json(feed),
+    "GET /api/form-requests/fr1": () => json({ request: { ...r, agentRef: DEV_REF } }),
+    ...routes,
+  });
+  qc = createQueryClient({ queries: { retry: false } });
+  const root = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={qc}>
+        <TooltipProvider>
+          <FormRequest request={r} agentRef={DEV_REF} place={place} />
+        </TooltipProvider>
+      </QueryClientProvider>
+    ),
+  });
+  const stub = (path: string) =>
+    createRoute({ getParentRoute: () => root, path, component: () => null });
+  const router = createRouter({
+    routeTree: root.addChildren([stub("/settings/secrets"), stub("/agents/$ref/chat")]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  render(<RouterProvider router={router} />);
+  return userEvent.setup();
+}
+
+const posts = (suffix: string) =>
+  api.calls.filter((c) => c.method === "POST" && c.url.endsWith(suffix));
+/** The note line a control's aria-describedby names. */
+const noteOf = (el: HTMLElement) => {
+  const ids = el.getAttribute("aria-describedby")?.split(" ") ?? [];
+  return ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+};
+
+test("a text field labelled 'Deploy password' shows the guard and Submit still works", async () => {
+  const r = request([text("deploy_password", "Deploy password")]);
+  const user = setup(r, {
+    routes: {
+      "POST /api/form-requests/fr1/answer": validBody(answerBodySchema, () =>
+        resolved(r, {
+          state: "answered",
+          answers: { deploy_password: { value: "hunter2" } },
+          resolvedAt: today(11, 53),
+        }),
+      ),
+    },
+  });
+  const field = await screen.findByRole("textbox", { name: "Deploy password" });
+  expect(noteOf(field)).toContain("This looks like a secret but will be shown to the agent.");
+  await user.type(field, "hunter2");
+  await user.click(screen.getByRole("button", { name: "Submit" }));
+  await screen.findByRole("group", { name: /Answered Release setup/ });
+  expect(posts("/answer")[0]?.body).toEqual({
+    answers: { deploy_password: { value: "hunter2" } },
+  });
+});
+
+test("with matching secrets, 'Use an existing secret' is selected with it preselected, and the note names @dev, the secret and GH_TOKEN", async () => {
+  setup(request([GH]), { feed: MATCHING });
+  const existing = await screen.findByRole("radio", { name: "Use an existing secret" });
+  expect(existing).toBeChecked();
+  const picker = screen.getByRole("combobox", { name: "GitHub token" });
+  expect(picker).toHaveTextContent("GitHub token");
+  await waitFor(() =>
+    expect(noteOf(picker)).toMatch(
+      /@dev.* gets GitHub token as GH_TOKEN until you revoke it, and restarts to use it\./,
+    ),
+  );
+});
+
+test("switching to 'Enter a new value' clears the field and shows 'Replaces the current value; agents using it restart.' when replaces", async () => {
+  const user = setup(request([GH]), { feed: MATCHING });
+  await user.click(await screen.findByRole("radio", { name: "Enter a new value" }));
+  const field = screen.getByLabelText("GitHub token");
+  await user.type(field, "half-typed");
+  await user.click(screen.getByRole("radio", { name: "Use an existing secret" }));
+  await user.click(screen.getByRole("radio", { name: "Enter a new value" }));
+  const again = screen.getByLabelText("GitHub token");
+  expect(again).toHaveValue("");
+  expect(noteOf(again)).toMatch(/^Replaces the current value; agents using it restart\./);
+});
+
+test("a required empty secret says 'Enter a value.' on submit and focuses it", async () => {
+  const user = setup(request([text("region", "Region"), GH]));
+  await user.type(await screen.findByRole("textbox", { name: "Region" }), "eu");
+  await user.click(screen.getByRole("button", { name: "Submit" }));
+  const field = screen.getByLabelText("GitHub token");
+  expect(noteOf(field)).toContain("Enter a value.");
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(field).toHaveFocus();
+  expect(posts("/answer")).toHaveLength(0);
+});
+
+test.each([
+  ["all-secret forms say Provide", [GH], "Provide"],
+  ["a form with a text field says Submit", [text("region", "Region"), GH], "Submit"],
+])("%s", async (_, fields, label) => {
+  setup(request(fields));
+  expect(await screen.findByRole("button", { name: label })).toHaveAttribute("type", "submit");
+});
+
+test.each([
+  ["Esc", (user: ReturnType<typeof userEvent.setup>) => user.keyboard("{Escape}")],
+  [
+    "Cancel",
+    (user: ReturnType<typeof userEvent.setup>) =>
+      user.click(screen.getByRole("button", { name: "Cancel" })),
+  ],
+])("Decline expands to a note with Decline and Cancel, and %s cancels", async (_, cancel) => {
+  const user = setup(request([text("region", "Region")]));
+  await user.click(await screen.findByRole("button", { name: "Decline" }));
+  const note = screen.getByRole("textbox", { name: "Tell @dev why (optional)" });
+  expect(note).toHaveFocus();
+  expect(noteOf(note)).toContain("@dev will see this.");
+  expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
+  await cancel(user);
+  expect(screen.queryByRole("textbox", { name: "Tell @dev why (optional)" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Decline" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Submit" })).toBeInTheDocument();
+  expect(posts("/decline")).toHaveLength(0);
+});
+
+test("a 409 declined shows 'Already declined at 11:54.' and discards input", async () => {
+  const r = request([text("region", "Region")]);
+  const user = setup(r, {
+    routes: { "POST /api/form-requests/fr1/answer": () => notOpen("declined", today(11, 54)) },
+  });
+  await user.type(await screen.findByRole("textbox", { name: "Region" }), "typed-answer");
+  await user.click(screen.getByRole("button", { name: "Submit" }));
+  expect(await screen.findByText("Already declined at 11:54.")).toBeInTheDocument();
+  expect(screen.getByRole("group", { name: /Declined Release setup · 11:54/ })).toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(document.body.innerHTML).not.toContain("typed-answer");
+});
+
+test("after submit, the answered entry shows text answers verbatim and '🔒 Provided' for the secret, and no value is in the DOM", async () => {
+  const r = request([text("region", "Region"), GH]);
+  const user = setup(r, {
+    routes: {
+      "POST /api/form-requests/fr1/answer": validBody(answerBodySchema, () =>
+        resolved(r, {
+          state: "answered",
+          answers: { region: { value: "eu-west-1" }, GH_TOKEN: { provided: true } },
+          resolvedAt: today(11, 53),
+        }),
+      ),
+    },
+  });
+  await user.type(await screen.findByRole("textbox", { name: "Region" }), "eu-west-1");
+  await user.type(screen.getByLabelText("GitHub token"), CANARY);
+  await user.click(screen.getByRole("button", { name: "Submit" }));
+  const entry = await screen.findByRole("group", { name: /Answered Release setup/ });
+  expect(within(entry).getByText("eu-west-1")).toBeInTheDocument();
+  expect(within(entry).getByText("🔒 Provided")).toBeInTheDocument();
+  expect(entry).toHaveFocus();
+  expect(screen.getByRole("status")).toHaveTextContent("Answered");
+  expect(posts("/answer")[0]?.body).toEqual({
+    answers: {
+      region: { value: "eu-west-1" },
+      GH_TOKEN: { secret: { mode: "new", value: CANARY } },
+    },
+  });
+  expect(document.body.innerHTML).not.toContain(CANARY);
+});
+
+test("after submit, no typed value is in the query client's caches", async () => {
+  const r = request([text("region", "Region"), GH]);
+  const user = setup(r, {
+    routes: {
+      "POST /api/form-requests/fr1/answer": () =>
+        resolved(r, {
+          state: "answered",
+          answers: { region: { value: "eu" }, GH_TOKEN: { provided: true } },
+          resolvedAt: today(11, 53),
+        }),
+    },
+  });
+  await user.type(await screen.findByRole("textbox", { name: "Region" }), "eu");
+  await user.type(screen.getByLabelText("GitHub token"), CANARY);
+  await user.click(screen.getByRole("button", { name: "Submit" }));
+  await screen.findByRole("group", { name: /Answered/ });
+  const cached = JSON.stringify([
+    qc
+      .getQueryCache()
+      .getAll()
+      .map((q) => q.state),
+    qc
+      .getMutationCache()
+      .getAll()
+      .map((m) => m.state),
+  ]);
+  expect(cached).not.toContain(CANARY);
+});
+
+test("a choice of up to four options is a radio group with nothing picked unless the agent's default says so, and a required one must be picked", async () => {
+  const r = request([
+    choice("env", "Environment", ["staging", "production"]),
+    choice("size", "Size", ["s", "m", "l"], { default: "m" }),
+  ]);
+  const user = setup(r, {
+    routes: {
+      "POST /api/form-requests/fr1/answer": validBody(answerBodySchema, () =>
+        resolved(r, { state: "answered", answers: {}, resolvedAt: today(11, 53) }),
+      ),
+    },
+  });
+  const env = await screen.findByRole("radiogroup", { name: "Environment" });
+  for (const r of within(env).getAllByRole("radio")) expect(r).not.toBeChecked();
+  expect(screen.getByRole("radio", { name: "m" })).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Submit" }));
+  expect(noteOf(env)).toContain("Required.");
+  expect(within(env).getByRole("radio", { name: "staging" })).toHaveFocus();
+  expect(posts("/answer")).toHaveLength(0);
+  await user.click(screen.getByRole("radio", { name: "production" }));
+  await user.click(screen.getByRole("button", { name: "Submit" }));
+  await waitFor(() => expect(posts("/answer")).toHaveLength(1));
+  expect(posts("/answer")[0]?.body).toEqual({
+    answers: { env: { value: "production" }, size: { value: "m" } },
+  });
+});
+
+test("a text field is one line and Enter in it submits; in a secret, Shift+Enter adds a line and Enter submits", async () => {
+  const r = request([text("region", "Region"), GH]);
+  const user = setup(r, {
+    routes: {
+      "POST /api/form-requests/fr1/answer": () =>
+        resolved(r, {
+          state: "answered",
+          answers: { region: { value: "eu" }, GH_TOKEN: { provided: true } },
+          resolvedAt: today(11, 53),
+        }),
+    },
+  });
+  const region = await screen.findByRole("textbox", { name: "Region" });
+  expect(region.tagName).toBe("INPUT");
+  // Enter with the secret still empty is a submit that finds it missing.
+  await user.type(region, "eu{Enter}");
+  expect(noteOf(screen.getByLabelText("GitHub token"))).toContain("Enter a value.");
+  const field = screen.getByLabelText("GitHub token");
+  await user.type(field, "line1{Shift>}{Enter}{/Shift}line2");
+  expect(field).toHaveValue("line1\nline2");
+  expect(posts("/answer")).toHaveLength(0);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(posts("/answer")).toHaveLength(1));
+  expect(posts("/answer")[0]?.body).toMatchObject({
+    answers: { GH_TOKEN: { secret: { mode: "new", value: "line1\nline2" } } },
+  });
+});
+
+test("when the secrets list fails to load, the masked field shows with 'Couldn't load your secrets. Enter a new value instead.' and Retry brings the choice back", async () => {
+  let fail = true;
+  const user = setup(request([GH]), {
+    feed: () => (fail ? json({ error: { code: "boom", message: "x" } }, 500) : json(MATCHING)),
+  });
+  expect(
+    await screen.findByText("Couldn't load your secrets. Enter a new value instead."),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText("GitHub token").tagName).toBe("TEXTAREA");
+  expect(screen.queryByRole("radio", { name: "Use an existing secret" })).toBeNull();
+  fail = false;
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("radio", { name: "Use an existing secret" })).toBeChecked();
+  expect(screen.queryByText("Couldn't load your secrets. Enter a new value instead.")).toBeNull();
+});
+
+test("with no secrets yet, only the masked field shows and the note says where a new value goes", async () => {
+  setup(request([GH]));
+  const field = await screen.findByLabelText("GitHub token");
+  await waitFor(() =>
+    expect(noteOf(field)).toMatch(
+      /^Stored encrypted\. @dev.* gets it as GH_TOKEN until you revoke it, and restarts to use it\./,
+    ),
+  );
+  expect(screen.queryByRole("radio", { name: "Use an existing secret" })).toBeNull();
+});
+
+const feedWith = (
+  secrets: FormPickerFeed["secrets"],
+  f: Partial<FormPickerFeed["fields"][string]>,
+): FormPickerFeed => ({
+  secrets,
+  fields: {
+    GH_TOKEN: { newValueKey: "gh-token", replaces: false, preselect: null, grantedAs: {}, ...f },
+  },
+});
+const PROD = { key: "prod-db", displayName: "Prod database", usedBy: 1 };
+const OLD = { key: "old-token", displayName: "Old token", usedBy: 1 };
+const GHS = { key: "gh-token", displayName: "GitHub token", usedBy: 2 };
+
+test.each([
+  [
+    "a secret preselected by its label is named in the note",
+    GH,
+    feedWith([PROD], { preselect: "prod-db" }),
+    /@dev.* gets Prod database as GH_TOKEN until you revoke it, and restarts to use it\./,
+  ],
+  [
+    "a receiver that already has it under that name: 'already has', nothing restarts",
+    GH,
+    feedWith([GHS], {
+      replaces: true,
+      preselect: "gh-token",
+      grantedAs: { "gh-token": "GH_TOKEN" },
+    }),
+    /^@dev.* already has GitHub token as GH_TOKEN\.$/,
+  ],
+  [
+    "a receiver that maps the secret under another name: answering adds a second name",
+    GH,
+    feedWith([GHS], {
+      replaces: true,
+      preselect: "gh-token",
+      grantedAs: { "gh-token": "GITHUB_TOKEN" },
+    }),
+    /gets GitHub token as GH_TOKEN .* @dev.* already has it as GITHUB_TOKEN; this adds GH_TOKEN as well\./,
+  ],
+  [
+    "a name that already gives the receiver another secret: answering replaces that",
+    GH,
+    feedWith([GHS, OLD], {
+      replaces: true,
+      preselect: "gh-token",
+      grantedAs: { "old-token": "GH_TOKEN" },
+    }),
+    /GH_TOKEN now gives @dev.* Old token; this replaces it\./,
+  ],
+  [
+    "a receiver other than the requester: 'Asked by @dev for @cto.' leads",
+    secret("GH_TOKEN", "GitHub token", { for: CTO_REF }),
+    feedWith([], {}),
+    /^Asked by @dev.* for @cto.*\. Stored encrypted\. @cto.* gets it as GH_TOKEN/,
+  ],
+])("%s", async (_, field, feed, note) => {
+  setup(request([field]), { feed });
+  await waitFor(() => {
+    const control =
+      screen.queryByRole("combobox", { name: "GitHub token" }) ??
+      screen.getByLabelText("GitHub token");
+    expect(noteOf(control)).toMatch(note);
+  });
+});
+
+test("an answer refused because the receiver was archived says the server's line, keeps text and clears the secret", async () => {
+  const r = request([text("region", "Region"), secret("F_TOKEN", "Token", { for: CTO_REF })]);
+  const user = setup(r, {
+    feed: feedWith([], {}),
+    routes: {
+      "POST /api/form-requests/fr1/answer": () =>
+        json({ error: { code: "agent_archived", message: "Unarchive @cto to change it." } }, 409),
+    },
+  });
+  await user.type(await screen.findByRole("textbox", { name: "Region" }), "eu");
+  await user.type(screen.getByLabelText("Token"), CANARY);
+  await user.click(screen.getByRole("button", { name: "Submit" }));
+  expect(await screen.findByText("Unarchive @cto to change it.")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Region" })).toHaveValue("eu");
+  const field = screen.getByLabelText("Token");
+  expect(field).toHaveValue("");
+  expect(noteOf(field)).toContain("Enter it again.");
+  expect(document.body.innerHTML).not.toContain(CANARY);
+});
+
+test("a decline note is capped at 500 characters counted as the server counts them, and a note within it is sent as typed", async () => {
+  const r = request([text("region", "Region")]);
+  const user = setup(r, {
+    routes: {
+      "POST /api/form-requests/fr1/decline": validBody(declineBodySchema, (b) =>
+        resolved(r, {
+          state: "declined",
+          declineNote: (b as { note?: string }).note ?? null,
+          resolvedAt: today(11, 54),
+        }),
+      ),
+    },
+  });
+  await user.click(await screen.findByRole("button", { name: "Decline" }));
+  const note = screen.getByRole("textbox", { name: "Tell @dev why (optional)" });
+  // 499 letters and one emoji: 500 symbols but 501 UTF-16 units, which the server refuses.
+  fireEvent.change(note, { target: { value: `${"a".repeat(499)}😀` } });
+  await user.click(screen.getByRole("button", { name: "Decline" }));
+  expect(noteOf(note)).toContain("At most 500 characters.");
+  expect(posts("/decline")).toHaveLength(0);
+  const within500 = ` ${"b".repeat(498)} `;
+  fireEvent.change(note, { target: { value: within500 } });
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("group", { name: /Declined Release setup/ })).toBeInTheDocument();
+  expect(posts("/decline")[0]?.body).toEqual({ note: within500 });
+});
+
+test.each([
+  ["inbox", true],
+  ["chat", false],
+] as const)(
+  "in the %s, the first field takes focus on a fine pointer: %s",
+  async (place, focused) => {
+    setup(request([text("region", "Region")]), { place });
+    const field = await screen.findByRole("textbox", { name: "Region" });
+    if (focused) await waitFor(() => expect(field).toHaveFocus());
+    else expect(field).not.toHaveFocus();
+  },
+);
+
+test("on a coarse pointer the Inbox pane doesn't focus the first field", async () => {
+  fakeMatchMedia.install(false, { coarse: true });
+  setup(request([text("region", "Region")]), { place: "inbox" });
+  expect(await screen.findByRole("textbox", { name: "Region" })).not.toHaveFocus();
+});

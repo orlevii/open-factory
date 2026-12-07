@@ -1,0 +1,1098 @@
+import {
+  ApiError,
+  type FormPickerFeed,
+  type FormRequestView,
+  looksSecret,
+} from "@open-factory/shared";
+import { Link } from "@tanstack/react-router";
+import { Check, CircleAlert, Clock, Lock, type LucideIcon, X } from "lucide-react";
+import {
+  type FocusEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
+import { FieldShell } from "@/components/field-shell";
+import { focusField } from "@/components/forms/focus-field";
+import { Mention } from "@/components/mention/mention";
+import { SecretTextarea } from "@/components/secret-textarea";
+import { Button } from "@/components/ui/button";
+import { Combobox, type ComboOption } from "@/components/ui/combobox";
+import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import { UntrustedReason, visibleControls } from "@/components/untrusted-text";
+import { useHandleText } from "@/features/principals/use-principal";
+import { formatClockTime } from "@/features/session/format";
+import { isCoarsePointer, isSendKey } from "@/lib/send-key";
+import { cn } from "@/lib/utils";
+import { notOpenOf, useAnswerForm, useDeclineForm, useFormRequest, usePickerFeed } from "./api";
+import {
+  allSecret,
+  answerBody,
+  type CardState,
+  declineNote,
+  type Field,
+  type FieldValue,
+  initialState,
+  MSG,
+  type NotOpen,
+  noteTooLong,
+  RADIO_MAX,
+  receiverOf,
+  reducer,
+  type SecretField,
+  type SecretNote,
+  secretNote,
+  summaryKind,
+  validate,
+  withNotOpen,
+} from "./form-request-state";
+
+/**
+ * One form request (design §10, spec §9.8): the card while it's open, and in its place its resolved entry, in the
+ * chat and in the Inbox pane alike. Values live only in the open card's own state: never a query cache, URL, draft
+ * store or log; a secret's value is gone from state (and so from the DOM) on submit and on a failed submit.
+ */
+export function FormRequest({
+  request,
+  agentRef,
+  place,
+  live,
+}: {
+  /** The request as the chat entry or `GET /api/form-requests/:id` carries it. */
+  request: FormRequestView;
+  /** The requester. */
+  agentRef: string;
+  /** In the chat nothing takes focus; the Inbox pane opened for it focuses the first field on fine pointers. */
+  place: "chat" | "inbox";
+  /** Arrived by a live frame: fades in once (never on load). */
+  live?: boolean;
+}) {
+  const [local, setLocal] = useState<{ view?: FormRequestView; notOpen?: NotOpen }>({});
+  // After a 409 the request's true resolved entry is fetched; the 409's state shows until it lands.
+  const fetched = useFormRequest(request.id, local.notOpen !== undefined).data;
+  let view = request;
+  if (local.view) view = local.view;
+  else if (local.notOpen)
+    view = fetched && fetched.state !== "open" ? fetched : withNotOpen(request, local.notOpen);
+  const onResolved = useCallback((v: FormRequestView) => setLocal({ view: v }), []);
+  const onNotOpen = useCallback((n: NotOpen) => setLocal({ notOpen: n }), []);
+  const byUs = local.view !== undefined || local.notOpen !== undefined;
+
+  return (
+    <section data-form-request="" data-live={live ? "" : undefined} className="min-w-0">
+      {/* One polite region: "Answered" or "Provided" after a submit; a 409's line, shown and announced. */}
+      <div role="status" aria-live="polite">
+        {local.notOpen ? (
+          <p className="mb-1 text-[0.8125rem] text-foreground">
+            <NotOpenLine n={local.notOpen} agentRef={agentRef} />
+          </p>
+        ) : local.view ? (
+          <span className="sr-only">{STATE_WORD[local.view.state]}</span>
+        ) : null}
+      </div>
+      {view.state === "open" ? (
+        <OpenCard
+          request={view}
+          agentRef={agentRef}
+          place={place}
+          onResolved={onResolved}
+          onNotOpen={onNotOpen}
+        />
+      ) : (
+        <ResolvedEntry view={view} agentRef={agentRef} focusOnMount={byUs} />
+      )}
+    </section>
+  );
+}
+
+/** What the polite region announces once the card resolves by this person's hand. */
+const STATE_WORD: Record<FormRequestView["state"], string> = {
+  open: "",
+  answered: "Answered",
+  provided: "Provided",
+  declined: "Declined",
+  expired: "Expired",
+  withdrawn: "Withdrawn",
+};
+
+const at = (iso: string | null | undefined) => (iso ? formatClockTime(iso, new Date()) : "");
+
+/** Spec §9.4: the line a 409 `not_open` shows. */
+function NotOpenLine({ n, agentRef }: { n: NotOpen; agentRef: string }) {
+  const when = at(n.resolvedAt);
+  switch (n.state) {
+    case "answered":
+    case "provided":
+      return when ? `Already answered at ${when}.` : "Already answered.";
+    case "declined":
+      return when ? `Already declined at ${when}.` : "Already declined.";
+    case "expired":
+      return when ? `This request expired at ${when}.` : "This request expired.";
+    case "withdrawn":
+      return (
+        <>
+          <Mention principalRef={agentRef} /> no longer needs this.
+        </>
+      );
+  }
+}
+
+const NOTE = "text-[0.8125rem] text-muted-foreground";
+/** A focused field in a tall card stays above the docked composer (and the phone keyboard over it). */
+const SCROLL_MARGIN = "scroll-mb-[calc(var(--composer-h,0px)+1rem)]";
+const CONTROL = "pointer-coarse:h-10";
+
+function LabelText({ f }: { f: Field }) {
+  return (
+    <>
+      <UntrustedReason text={f.label} />
+      {f.required ? null : (
+        <span className="ml-1.5 font-normal text-muted-foreground">Optional</span>
+      )}
+    </>
+  );
+}
+
+function OpenCard({
+  request,
+  agentRef,
+  place,
+  onResolved,
+  onNotOpen,
+}: {
+  request: FormRequestView;
+  agentRef: string;
+  place: "chat" | "inbox";
+  onResolved(v: FormRequestView): void;
+  onNotOpen(n: NotOpen): void;
+}) {
+  const fields = request.fields;
+  const [s, dispatch] = useReducer(reducer, fields, initialState);
+  const hasSecret = fields.some((f) => f.type === "secret");
+  const feedQ = usePickerFeed(request.id, hasSecret);
+  const feed = feedQ.data;
+  const formRef = useRef<HTMLFormElement>(null);
+  const declineRef = useRef<HTMLButtonElement>(null);
+  const refocusDecline = useRef(false);
+  const uid = useId();
+  const answer = useAnswerForm(request.id);
+  const decline = useDeclineForm(request.id);
+  const handle = useHandleText()(agentRef);
+
+  useEffect(() => {
+    if (feed) dispatch({ type: "feed", fields, feed });
+  }, [feed, fields]);
+  // A feed refused as no longer open: the request resolved elsewhere.
+  useEffect(() => {
+    const n = notOpenOf(feedQ.error);
+    if (n) onNotOpen(n);
+  }, [feedQ.error, onNotOpen]);
+  useEffect(() => {
+    if (s.attempt > 0) focusField(formRef.current);
+  }, [s.attempt]);
+  // Design §10.1: never in the chat (it must not steal the caret or raise a keyboard); the Inbox pane on fine pointers.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on mount only
+  useEffect(() => {
+    if (place !== "inbox" || isCoarsePointer()) return;
+    formRef.current
+      ?.querySelector<HTMLElement>(
+        "[data-field] :is(input:not([type=hidden]),textarea,[role=radio],[role=combobox])",
+      )
+      ?.focus({ preventScroll: true });
+  }, []);
+  useLayoutEffect(() => {
+    if (s.phase === "open" && refocusDecline.current) {
+      refocusDecline.current = false;
+      declineRef.current?.focus();
+    }
+  });
+
+  const submitting = s.phase === "submitting";
+  const declining = s.phase === "declining" || s.phase === "declineSubmitting";
+
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (s.phase !== "open") return;
+    const invalid = Object.keys(validate(fields, s.values)).length > 0;
+    // Built before the reducer empties the typed secrets; it lives only in this closure for the request.
+    const body = invalid ? null : answerBody(fields, s.values);
+    dispatch({ type: "submit", fields });
+    if (!body) return;
+    try {
+      onResolved(await answer(body));
+    } catch (err) {
+      const n = notOpenOf(err);
+      if (n) return onNotOpen(n);
+      dispatch(failure(err));
+    }
+  };
+
+  const sendDecline = () => {
+    if (s.phase !== "declining") return;
+    dispatch({ type: "declineSubmit" });
+    if (noteTooLong(s.note)) return;
+    decline.mutate(declineNote(s.note), {
+      onSuccess: onResolved,
+      onError: (err) => {
+        const n = notOpenOf(err);
+        if (n) return onNotOpen(n);
+        if (err instanceof ApiError && err.status === 400)
+          return dispatch({ type: "declineFailed", message: MSG.noteTooLong, noteError: true });
+        dispatch({ type: "declineFailed", message: MSG.declineFailed });
+      },
+    });
+  };
+  const cancelDecline = () => {
+    refocusDecline.current = true;
+    dispatch({ type: "cancelDecline" });
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLFormElement>) => {
+    // ⌘/Ctrl+Enter submits from anywhere in the card (DESIGN.md → Composers).
+    if (e.defaultPrevented || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || s.phase !== "open")
+      return;
+    e.preventDefault();
+    formRef.current?.requestSubmit();
+  };
+  // Spec §9.8: on a phone, a focused field scrolls into view above the keyboard and the composer (its scroll margin).
+  const onFocus = (e: FocusEvent<HTMLFormElement>) => {
+    if (!isCoarsePointer()) return;
+    const el = e.target as HTMLElement;
+    el.scrollIntoView?.({ block: "nearest" });
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const lift = () => {
+      if (document.activeElement === el) el.scrollIntoView?.({ block: "nearest" });
+      else vv.removeEventListener("resize", lift);
+    };
+    vv.addEventListener("resize", lift);
+  };
+
+  const expires = new Date(new Date(request.createdAt).getTime() + 24 * 3_600_000).toISOString();
+  const lastIndex = fields.length - 1;
+
+  return (
+    <form
+      ref={formRef}
+      noValidate
+      onSubmit={submit}
+      onKeyDown={onKeyDown}
+      onFocus={onFocus}
+      aria-labelledby={`${uid}-title`}
+      className="grid min-w-0 gap-3 rounded-[6px] border border-border bg-card p-4 max-sm:p-3"
+    >
+      <div className="grid min-w-0 gap-1">
+        <h3 id={`${uid}-title`} className="text-sm font-medium [overflow-wrap:anywhere]">
+          <UntrustedReason text={request.title} />
+        </h3>
+        <Clamped
+          text={`“${request.reason}”`}
+          className="text-sm text-muted-foreground max-md:line-clamp-2"
+          buttonClassName="md:hidden"
+        />
+      </div>
+      <fieldset disabled={submitting} className="grid min-w-0 gap-3">
+        {fields.map((f, i) => {
+          const id = `${uid}-f${i}`;
+          const v = s.values[f.name];
+          if (!v) return null;
+          const enterKeyHint = i === lastIndex ? "send" : "next";
+          if (f.type === "secret" && v.type === "secret")
+            return (
+              <SecretFieldView
+                key={f.name}
+                id={id}
+                f={f}
+                v={v}
+                error={s.errors[f.name]}
+                feed={feed}
+                feedFailed={feedQ.isError && !feed && !notOpenOf(feedQ.error)}
+                onRetry={() => void feedQ.refetch()}
+                requesterRef={agentRef}
+                dispatch={dispatch}
+              />
+            );
+          if (f.type === "choice" && v.type === "choice")
+            return (
+              <ChoiceField
+                key={f.name}
+                id={id}
+                f={f}
+                value={v.value}
+                error={s.errors[f.name]}
+                onChange={(value) => dispatch({ type: "text", name: f.name, value })}
+                onBlur={() => dispatch({ type: "blur", field: f })}
+              />
+            );
+          if (v.type !== "text") return null;
+          return (
+            <FieldShell
+              key={f.name}
+              name={id}
+              label={<LabelText f={f} />}
+              error={s.errors[f.name]}
+              warning={looksSecret(f.name) || looksSecret(f.label) ? MSG.guard : undefined}
+            >
+              {(a) => (
+                <Input
+                  id={a.id}
+                  aria-describedby={a.describedBy}
+                  aria-invalid={a.invalid || undefined}
+                  value={v.value}
+                  enterKeyHint={enterKeyHint}
+                  onChange={(e) => dispatch({ type: "text", name: f.name, value: e.target.value })}
+                  onBlur={() => dispatch({ type: "blur", field: f })}
+                  className={cn(CONTROL, SCROLL_MARGIN)}
+                />
+              )}
+            </FieldShell>
+          );
+        })}
+      </fieldset>
+      <p className={NOTE}>
+        <Summary kind={summaryKind(fields)} agentRef={agentRef} />
+      </p>
+      {s.failure ? (
+        <p role="alert" className="flex items-start gap-1.5 text-[0.8125rem] text-destructive">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{s.failure}</span>
+        </p>
+      ) : null}
+      {declining ? (
+        <DeclineRow
+          id={`${uid}-decline`}
+          handle={handle}
+          state={s}
+          onNote={(value) => dispatch({ type: "note", value })}
+          onDecline={sendDecline}
+          onCancel={cancelDecline}
+        />
+      ) : (
+        <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
+          <Button
+            type="submit"
+            inForm
+            aria-disabled={submitting || undefined}
+            aria-busy={submitting || undefined}
+          >
+            {submitting ? (
+              <>
+                <Spinner />
+                Sending…
+              </>
+            ) : allSecret(fields) ? (
+              "Provide"
+            ) : (
+              "Submit"
+            )}
+          </Button>
+          <Button
+            ref={declineRef}
+            type="button"
+            variant="ghost"
+            inForm
+            aria-disabled={submitting || undefined}
+            onClick={() => !submitting && dispatch({ type: "openDecline" })}
+          >
+            Decline
+          </Button>
+          <OpenUntil at={expires} />
+        </div>
+      )}
+      {declining ? (
+        <div className="flex justify-end max-sm:justify-start">
+          <OpenUntil at={expires} />
+        </div>
+      ) : null}
+    </form>
+  );
+}
+
+function failure(err: unknown): Parameters<typeof reducer>[1] {
+  if (err instanceof ApiError && err.status === 400) {
+    const named = err.body.fields;
+    const fieldErrors =
+      named && typeof named === "object"
+        ? Object.fromEntries(
+            Object.entries(named as Record<string, unknown>).filter(
+              (e): e is [string, string] => typeof e[1] === "string",
+            ),
+          )
+        : {};
+    return {
+      type: "failed",
+      message: Object.keys(fieldErrors).length > 0 ? "" : err.message,
+      fieldErrors,
+    };
+  }
+  // A 409 `agent_archived` (the receiver was archived after the request) and other refusals carry the server's line.
+  if (err instanceof ApiError && err.status < 500) return { type: "failed", message: err.message };
+  return { type: "failed", message: MSG.sendFailed };
+}
+
+function OpenUntil({ at: iso }: { at: string }) {
+  return (
+    <span className={cn(NOTE, "ml-auto tabular-nums max-sm:ml-0")}>
+      Open until <time dateTime={iso}>{at(iso)}</time>
+    </span>
+  );
+}
+
+function Summary({ kind, agentRef }: { kind: "both" | "plain" | "secrets"; agentRef: string }) {
+  switch (kind) {
+    case "both":
+      return (
+        <>
+          Answers go to <Mention principalRef={agentRef} /> and stay in this chat. Secrets are
+          stored encrypted and never appear in it.
+        </>
+      );
+    case "plain":
+      return (
+        <>
+          Your answers go to <Mention principalRef={agentRef} /> and stay in this chat.
+        </>
+      );
+    case "secrets":
+      return <>Secrets are stored encrypted and never appear in this chat.</>;
+  }
+}
+
+function DeclineRow({
+  id,
+  handle,
+  state,
+  onNote,
+  onDecline,
+  onCancel,
+}: {
+  id: string;
+  handle: string;
+  state: CardState;
+  onNote(v: string): void;
+  onDecline(): void;
+  onCancel(): void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  const sending = state.phase === "declineSubmitting";
+  return (
+    // Esc cancels from the note and from its buttons alike.
+    // biome-ignore lint/a11y/noStaticElementInteractions: a key handler for the controls inside, not a control
+    <div
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        onCancel();
+      }}
+      className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1 max-sm:flex-col max-sm:items-stretch"
+    >
+      <div className="min-w-0 flex-1">
+        <FieldShell
+          name={id}
+          label={`Tell @${handle} why (optional)`}
+          help={`@${handle} will see this.`}
+          error={state.noteError ?? state.failure}
+        >
+          {(a) => (
+            <Input
+              ref={ref}
+              id={a.id}
+              aria-describedby={a.describedBy}
+              aria-invalid={a.invalid || undefined}
+              value={state.note}
+              readOnly={sending}
+              enterKeyHint="send"
+              onChange={(e) => onNote(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                onDecline();
+              }}
+              className={cn(CONTROL, SCROLL_MARGIN)}
+            />
+          )}
+        </FieldShell>
+      </div>
+      <div className="flex shrink-0 gap-2 pt-[1.375rem] max-sm:flex-col max-sm:pt-0">
+        <Button
+          type="button"
+          variant="outline"
+          inForm
+          aria-disabled={sending || undefined}
+          aria-busy={sending || undefined}
+          onClick={onDecline}
+        >
+          {sending ? <Spinner /> : null}
+          Decline
+        </Button>
+        <Button type="button" variant="ghost" inForm onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ChoiceField({
+  id,
+  f,
+  value,
+  error,
+  onChange,
+  onBlur,
+}: {
+  id: string;
+  f: Extract<Field, { type: "choice" }>;
+  value: string;
+  error: string | undefined;
+  onChange(v: string): void;
+  onBlur(): void;
+}) {
+  // An optional choice, once picked, can be cleared (design §10.1).
+  const clear =
+    !f.required && value ? (
+      <Button type="button" variant="ghost" size="sm" onClick={() => onChange("")}>
+        Clear
+      </Button>
+    ) : null;
+  if (f.options.length <= RADIO_MAX)
+    return (
+      <FieldShell
+        name={id}
+        legend
+        label={<LabelText f={f} />}
+        error={error}
+        legendAction={clear ? () => clear : undefined}
+      >
+        {(a) => (
+          <RadioGroup
+            value={value}
+            onValueChange={onChange}
+            aria-labelledby={`${a.id}-legend`}
+            aria-describedby={a.describedBy}
+            aria-invalid={a.invalid || undefined}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onBlur();
+            }}
+            className="gap-0"
+          >
+            {f.options.map((o, n) => (
+              <label
+                key={o}
+                htmlFor={`${a.id}-o${n}`}
+                className="flex min-h-8 cursor-pointer items-center gap-2 text-sm pointer-coarse:min-h-10"
+              >
+                <RadioGroupItem id={`${a.id}-o${n}`} value={o} className={SCROLL_MARGIN} />
+                <UntrustedReason text={o} />
+              </label>
+            ))}
+          </RadioGroup>
+        )}
+      </FieldShell>
+    );
+  return (
+    <FieldShell name={id} label={<LabelText f={f} />} error={error} action={clear}>
+      {(a) => (
+        <Select value={value} onValueChange={onChange}>
+          <SelectTrigger
+            id={a.id}
+            aria-describedby={a.describedBy}
+            aria-invalid={a.invalid || undefined}
+            onBlur={onBlur}
+            className={cn(CONTROL, SCROLL_MARGIN)}
+          >
+            <SelectValue placeholder="Choose…" />
+          </SelectTrigger>
+          <SelectContent>
+            {f.options.map((o) => (
+              <SelectItem key={o} value={o} textValue={o}>
+                {visibleControls(o)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </FieldShell>
+  );
+}
+
+const usedByText = (count: number) => {
+  if (count === 0) return "Not used yet";
+  return count === 1 ? "Used by 1 agent" : `Used by ${count} agents`;
+};
+
+function SecretFieldView({
+  id,
+  f,
+  v,
+  error,
+  feed,
+  feedFailed,
+  onRetry,
+  requesterRef,
+  dispatch,
+}: {
+  id: string;
+  f: SecretField;
+  v: Extract<FieldValue, { type: "secret" }>;
+  error: string | undefined;
+  feed: FormPickerFeed | undefined;
+  feedFailed: boolean;
+  onRetry(): void;
+  requesterRef: string;
+  dispatch(a: Parameters<typeof reducer>[1]): void;
+}) {
+  const choose = !!feed && feed.secrets.length > 0;
+  const mode = choose ? v.mode : "new";
+  const noteId = `${id}-note`;
+  const label = visibleControls(f.label);
+  const options = useMemo(
+    () =>
+      (feed?.secrets ?? []).map(
+        (s): ComboOption => ({
+          value: s.key,
+          label: s.displayName,
+          keywords: [s.displayName, s.key],
+        }),
+      ),
+    [feed],
+  );
+  // A picker option: names only (design §10.1), never a value, a length or a hint of one.
+  const renderOption = useCallback(
+    (o: ComboOption) => (
+      <span className="grid min-w-0">
+        <span className="whitespace-normal [overflow-wrap:anywhere]">
+          {visibleControls(o.label)}{" "}
+          <span className="font-mono text-xs text-muted-foreground">{o.value}</span>
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {usedByText(feed?.secrets.find((s) => s.key === o.value)?.usedBy ?? 0)}
+        </span>
+      </span>
+    ),
+    [feed],
+  );
+  const sendKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!isSendKey(e.nativeEvent)) return;
+    e.preventDefault();
+    e.currentTarget.form?.requestSubmit();
+  };
+  return (
+    <div data-field="" className="grid min-w-0 gap-1.5">
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <label htmlFor={id} className="text-[0.8125rem] font-medium [overflow-wrap:anywhere]">
+          <LabelText f={f} />
+        </label>
+        <span className="flex shrink-0 items-center gap-1 text-[0.8125rem] text-muted-foreground">
+          <Lock aria-hidden="true" className="size-3.5" />
+          Secret
+        </span>
+      </div>
+      {feedFailed ? (
+        <div className={cn(NOTE, "flex flex-wrap items-center gap-x-2")}>
+          <span>{MSG.feedFailed}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+      {choose ? (
+        <SegmentedControl
+          legend={label}
+          name={`${id}-mode`}
+          value={mode}
+          wrap
+          options={[
+            { value: "existing", label: "Use an existing secret" },
+            { value: "new", label: "Enter a new value" },
+          ]}
+          onChange={(m) => dispatch({ type: "secretMode", name: f.name, mode: m })}
+          className="max-sm:w-full max-sm:[&_[data-slot=segmented-track]]:flex max-sm:[&_[data-slot=segmented-track]]:w-full max-sm:[&_label]:flex-1"
+        />
+      ) : null}
+      {mode === "existing" ? (
+        <Combobox
+          id={id}
+          aria-label={label}
+          aria-describedby={noteId}
+          aria-invalid={error ? true : undefined}
+          value={v.key}
+          onValueChange={(key) => dispatch({ type: "secretKey", name: f.name, key })}
+          options={options}
+          placeholder="Choose a secret"
+          renderOption={renderOption}
+          renderValue={(key) => {
+            const s = feed?.secrets.find((x) => x.key === key);
+            return (
+              <span className="truncate">
+                {visibleControls(s?.displayName ?? key)}{" "}
+                <span className="font-mono text-xs text-muted-foreground">{key}</span>
+              </span>
+            );
+          }}
+          triggerClassName={cn(CONTROL, SCROLL_MARGIN)}
+        />
+      ) : (
+        <SecretTextarea
+          id={id}
+          aria-label={label}
+          aria-describedby={noteId}
+          aria-invalid={error ? true : undefined}
+          value={v.value}
+          onChange={(value) => dispatch({ type: "secretValue", name: f.name, value })}
+          onKeyDown={sendKey}
+          className={SCROLL_MARGIN}
+        />
+      )}
+      <p id={noteId} className="text-[0.8125rem]">
+        {error ? (
+          <span className="flex items-start gap-1.5 text-destructive">
+            <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+            <span className="min-w-0">{error}</span>
+          </span>
+        ) : (
+          <span className="text-muted-foreground [overflow-wrap:anywhere]">
+            <SecretNoteText note={secretNote(f, v, requesterRef, feed)} />
+          </span>
+        )}
+      </p>
+    </div>
+  );
+}
+
+const Env = ({ name }: { name: string }) => (
+  <code className="font-mono text-[0.8125rem]">{name}</code>
+);
+const Name = ({ name }: { name: string }) => (
+  <span className="font-medium text-foreground">
+    <UntrustedReason text={name} />
+  </span>
+);
+const Revoke = () => (
+  <Link
+    to="/settings/secrets"
+    className="underline decoration-current/40 underline-offset-2 hover:decoration-current"
+  >
+    revoke
+  </Link>
+);
+
+/** Design §10.1's destination note: where the value goes, to whom, as what, and what restarts. */
+function SecretNoteText({ note }: { note: SecretNote }) {
+  const r = <Mention principalRef={note.receiver} />;
+  const env = <Env name={note.env} />;
+  let main: ReactNode;
+  switch (note.kind) {
+    case "grant":
+      main = (
+        <>
+          {r} gets <Name name={note.secretName ?? ""} /> as {env} until you <Revoke /> it, and
+          restarts to use it.
+        </>
+      );
+      break;
+    case "already":
+      main = (
+        <>
+          {r} already has <Name name={note.secretName ?? ""} /> as {env}.
+        </>
+      );
+      break;
+    case "pick":
+      main = (
+        <>
+          {r} gets the secret you choose as {env} until you <Revoke /> it, and restarts to use it.
+        </>
+      );
+      break;
+    case "new":
+      main = (
+        <>
+          Stored encrypted. {r} gets it as {env} until you <Revoke /> it, and restarts to use it.
+        </>
+      );
+      break;
+    case "replace":
+      main = (
+        <>
+          Replaces the current value; agents using it restart. {r} gets it as {env} until you{" "}
+          <Revoke /> it.
+        </>
+      );
+      break;
+    case "unknown":
+      main = (
+        <>
+          Stored encrypted, replacing any current value of that name. {r} gets it as {env} until you{" "}
+          <Revoke /> it, and restarts to use it.
+        </>
+      );
+      break;
+  }
+  return (
+    <>
+      {note.askedBy ? (
+        <>
+          Asked by <Mention principalRef={note.askedBy} /> for {r}.{" "}
+        </>
+      ) : null}
+      {main}
+      {note.alsoAs ? (
+        <>
+          {" "}
+          {r} already has it as <Env name={note.alsoAs} />; this adds {env} as well.
+        </>
+      ) : null}
+      {note.replacing ? (
+        <>
+          {" "}
+          {env} now gives {r} <Name name={note.replacing} />; this replaces it.
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** Text clamped by `className`'s line clamp, with "Show all" once it overflows. */
+function Clamped({
+  text,
+  className,
+  buttonClassName,
+}: {
+  text: string;
+  className: string;
+  buttonClassName?: string;
+}) {
+  const [all, setAll] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `text` changes what fits, so it re-measures
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || all) return;
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const o = new ResizeObserver(measure);
+    o.observe(el);
+    return () => o.disconnect();
+  }, [all, text]);
+  return (
+    <div className="min-w-0">
+      <p
+        ref={ref}
+        className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", all ? undefined : className)}
+      >
+        <UntrustedReason text={text} />
+      </p>
+      {overflows && !all ? (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className={cn(
+            "mt-1 text-xs text-muted-foreground underline-offset-2 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-10 pointer-coarse:items-center",
+            buttonClassName,
+          )}
+        >
+          Show all
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+const LINE = "flex min-w-0 items-start text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
+function Glyph({ Icon }: { Icon: LucideIcon }) {
+  return (
+    <span aria-hidden="true" className="mr-2 inline-flex h-[1.125rem] shrink-0 items-center">
+      <Icon className="size-3" />
+    </span>
+  );
+}
+
+/**
+ * The request's only history entry once resolved (design §10.2): the Chat's action-row style, unboxed. A secret
+ * reads "🔒 Provided" (with the picked secret's name, never a value); nothing typed is kept.
+ */
+function ResolvedEntry({
+  view,
+  agentRef,
+  focusOnMount,
+}: {
+  view: FormRequestView;
+  agentRef: string;
+  focusOnMount: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const headId = useId();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on mount only
+  useEffect(() => {
+    if (focusOnMount) ref.current?.focus();
+  }, []);
+  const when = at(view.resolvedAt);
+  const title = <UntrustedReason text={view.title} />;
+  let head: ReactNode;
+  switch (view.state) {
+    case "answered":
+      head = (
+        <>
+          <Glyph Icon={Check} />
+          <span>
+            Answered {title}
+            {when ? ` · ${when}` : ""}
+          </span>
+        </>
+      );
+      break;
+    case "provided":
+      head = (
+        <>
+          <Glyph Icon={Check} />
+          <span>
+            <ProvidedText view={view} agentRef={agentRef} />
+            {when ? ` · ${when}` : ""}
+          </span>
+        </>
+      );
+      break;
+    case "declined":
+      head = (
+        <>
+          <Glyph Icon={X} />
+          <span>
+            Declined {title}
+            {when ? ` · ${when}` : ""}
+          </span>
+        </>
+      );
+      break;
+    case "expired":
+      head = (
+        <>
+          <Glyph Icon={Clock} />
+          <span>Expired · {title} wasn't answered in time</span>
+        </>
+      );
+      break;
+    case "withdrawn":
+      head = (
+        <>
+          <Glyph Icon={X} />
+          <span>
+            Withdrawn · <Mention principalRef={agentRef} /> no longer needs {title}
+          </span>
+        </>
+      );
+      break;
+    case "open":
+      return null;
+  }
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a history entry named by its line, not a form fieldset
+    <div
+      ref={ref}
+      role="group"
+      aria-labelledby={headId}
+      tabIndex={-1}
+      className="grid min-w-0 gap-1 rounded-[4px] py-[5px] focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <p id={headId} className={LINE}>
+        {head}
+      </p>
+      {view.state === "declined" && view.declineNote ? (
+        <p className={cn(LINE, "pl-5")}>
+          <UntrustedReason text={`“${view.declineNote}”`} />
+        </p>
+      ) : null}
+      {view.state === "answered" && view.answers ? <Answers view={view} /> : null}
+    </div>
+  );
+}
+
+function ProvidedText({ view, agentRef }: { view: FormRequestView; agentRef: string }) {
+  const secrets = view.fields.filter((f): f is SecretField => f.type === "secret");
+  const receivers = new Set(secrets.map((f) => receiverOf(f, agentRef)));
+  const [only] = receivers;
+  const forWhom =
+    receivers.size === 1 && only ? (
+      <>
+        {" "}
+        for <Mention principalRef={only} />
+      </>
+    ) : null;
+  const [first] = secrets;
+  if (secrets.length === 1 && first) {
+    const a = view.answers?.[first.name];
+    const name = a && "provided" in a && a.secretName ? a.secretName : first.label;
+    return (
+      <>
+        Provided <UntrustedReason text={name} />
+        {forWhom}
+      </>
+    );
+  }
+  return (
+    <>
+      Provided {secrets.length} secrets{forWhom}
+    </>
+  );
+}
+
+function Answers({ view }: { view: FormRequestView }) {
+  return (
+    <dl className="grid min-w-0 gap-1 pl-5">
+      {view.fields.map((f) => {
+        const a = view.answers?.[f.name];
+        if (a === undefined) return null;
+        return (
+          <div key={f.name} className="grid min-w-0 gap-0.5 text-[0.8125rem] leading-[1.125rem]">
+            <dt className="text-muted-foreground [overflow-wrap:anywhere]">
+              <UntrustedReason text={f.label} />
+            </dt>
+            <dd className="min-w-0">
+              {a === null ? (
+                <span className="text-muted-foreground">Skipped</span>
+              ) : "value" in a ? (
+                <Clamped text={a.value} className="line-clamp-3 text-foreground" />
+              ) : (
+                <span className="flex flex-wrap items-center gap-x-2">
+                  <span className="text-foreground">
+                    {a.secretName ? (
+                      <>
+                        🔒 Provided <UntrustedReason text={a.secretName} />
+                      </>
+                    ) : (
+                      "🔒 Provided"
+                    )}
+                  </span>
+                  <Button asChild variant="ghost" size="xs">
+                    <Link to="/settings/secrets">Manage</Link>
+                  </Button>
+                </span>
+              )}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}

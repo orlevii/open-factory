@@ -32,6 +32,8 @@ export const CONFIG_COPY = {
    */
   chiefBuiltIn: (local: boolean) =>
     `Most of a Chief of Staff's setup is built in. You can change its name, model, effort, credential and kits${local ? ", and move it to Docker" : ""}.`,
+  /** A Chief of Staff's Persona section: its role is the factory's, not an AGENTS.md. */
+  chiefPersona: "Its role is built in and updates with the factory.",
   custom: "Custom…",
   thisAgent: "This agent",
   /** An empty value on a read-only page. */

@@ -1,6 +1,7 @@
 import { FieldShell } from "@/components/field-shell";
 import { Textarea } from "@/components/ui/textarea";
 import { StaticValue } from "@/features/agents/identity";
+import { useChiefLock } from "./chief-lock";
 import { CONFIG_COPY } from "./messages";
 import { useConfigScope } from "./scope";
 import { Section } from "./section";
@@ -14,6 +15,14 @@ export function PersonaSection() {
   const text = s.state.files["AGENTS.md"];
   const { setFile } = s.actions;
   const { readOnly, asText } = s.meta;
+  const chief = useChiefLock();
+  // A Chief of Staff's role is not a file (CoS spec §3.4): rendered into its instructions at every start.
+  if (chief)
+    return (
+      <Section id="persona" title="Persona">
+        <p className="text-sm text-muted-foreground">{CONFIG_COPY.chiefPersona}</p>
+      </Section>
+    );
   if (asText)
     return (
       <Section id="persona" title="Persona">

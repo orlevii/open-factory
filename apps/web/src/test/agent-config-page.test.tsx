@@ -984,9 +984,13 @@ test("a Chief of Staff's built-in sections are read-only lines with no Change: B
   expect(within(section).getByText("Browser · Off")).toBeInTheDocument();
   expect(within(section).queryByRole("checkbox")).toBeNull();
   expect(within(section).queryByRole("button")).toBeNull();
-  // Its persona is built in too: no AGENTS.md editor.
+  // Its persona is built in too: no AGENTS.md editor, and it says where its role comes from instead of "None".
   const persona = screen.getByRole("region", { name: "Persona" });
   expect(within(persona).queryByRole("textbox")).toBeNull();
+  expect(
+    within(persona).getByText("Its role is built in and updates with the factory."),
+  ).toBeInTheDocument();
+  expect(within(persona).queryByText("None")).toBeNull();
 });
 
 test.each([
@@ -1021,13 +1025,11 @@ test("a Chief of Staff's Identity: handle and manager are read-only lines; the r
   expect(within(section).queryByRole("combobox", { name: "Manager" })).toBeNull();
   expect(within(section).getByText("@ana")).toBeInTheDocument();
   expect(within(section).getByText("Manager")).toBeInTheDocument();
-  // Its name and description are its owner's to change.
+  // Its name is its owner's to change. No description: it isn't how others see it (nobody else messages it).
   expect(within(section).getByRole("textbox", { name: "Display name" })).not.toHaveAttribute(
     "readonly",
   );
-  expect(within(section).getByRole("textbox", { name: "Description" })).not.toHaveAttribute(
-    "readonly",
-  );
+  expect(within(section).queryByRole("textbox", { name: "Description" })).toBeNull();
 });
 
 test("a Chief of Staff's image and warm window are read-only rows; its model and effort stay controls", async () => {

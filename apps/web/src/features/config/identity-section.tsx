@@ -80,14 +80,18 @@ export function IdentitySection({ avatarVersion }: { avatarVersion: string | nul
         readOnly={readOnly || chief}
         busy={busy}
       />
-      <DescriptionField
-        value={values.description}
-        onChange={(v) => set("description", v)}
-        onBlur={() => fe.blur("description")}
-        error={fe.errors.description}
-        readOnly={readOnly}
-        busy={busy}
-      />
+      {/* A Chief of Staff has no description: its help ("How others see it") is wrong for an agent nobody else
+          messages first. */}
+      {chief ? null : (
+        <DescriptionField
+          value={values.description}
+          onChange={(v) => set("description", v)}
+          onBlur={() => fe.blur("description")}
+          error={fe.errors.description}
+          readOnly={readOnly}
+          busy={busy}
+        />
+      )}
       <ManagerField
         agentRef={identity.agentRef}
         value={values.reportsTo}

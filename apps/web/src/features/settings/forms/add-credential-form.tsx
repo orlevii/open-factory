@@ -81,6 +81,9 @@ export function AddCredentialForm({
   embed,
   harness: fixed = CLAUDE,
   pick,
+  pasteOnly,
+  initialName,
+  submitLabel: pasteLabel,
   onDone,
   onCancel,
 }: {
@@ -92,12 +95,18 @@ export function AddCredentialForm({
   harness?: { id: HarnessId; credentialKinds: readonly CredentialKind[] };
   /** Settings and the setup sheet: the Harness is chosen from the installed ones; without it `harness` is fixed. */
   pick?: true;
+  /** Onboarding's "Use an API key or token": its own rows run the sign-ins, so only the paste Methods are offered. */
+  pasteOnly?: true;
+  /** A Name to start from (onboarding suggests one). */
+  initialName?: string;
+  /** The primary's label for a paste Method (onboarding: "Connect"). */
+  submitLabel?: string;
   onDone(c: CredentialSummary): void;
   onCancel(): void;
 }) {
   const qc = useQueryClient();
   const lockId = useId();
-  const [name, setName] = useState(embed?.start.name ?? "");
+  const [name, setName] = useState(embed?.start.name ?? initialName ?? "");
   const [chatgptLive, setChatgptLive] = useState(false);
   const [chosen, setChosen] = useState<Method | undefined>(
     METHODS.find((m) => m.value === embed?.start.method)?.value,
@@ -139,9 +148,11 @@ export function AddCredentialForm({
   });
   const chatgptOffered = harness.id === "codex" && codexStatus?.available === true;
   const methods = METHODS.filter((m) =>
-    m.value === "chatgpt"
-      ? chatgptOffered
-      : harness.credentialKinds.includes(KIND_OF_METHOD[m.value]),
+    pasteOnly && !isPaste(m.value)
+      ? false
+      : m.value === "chatgpt"
+        ? chatgptOffered
+        : harness.credentialKinds.includes(KIND_OF_METHOD[m.value]),
   );
   // One kind reads "API key" where the harness has no other; the harness's note sits under its kind.
   const labelOf = (m: { value: Method; label: string }) =>
@@ -232,7 +243,7 @@ export function AddCredentialForm({
 
   const chatgpt = method === "chatgpt";
   const submitLabel = !signingIn
-    ? "Verify and add"
+    ? (pasteLabel ?? "Verify and add")
     : s.phase === "ready"
       ? "Sign in and add"
       : s.line?.tone === "error"

@@ -1,7 +1,13 @@
-import type { Onboarding } from "@open-factory/shared";
-import { screen, waitFor } from "@testing-library/react";
+import type {
+  AttemptView,
+  CodexAttemptView,
+  CredentialSummary,
+  Onboarding,
+} from "@open-factory/shared";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
+import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
 import type { Session } from "@/lib/session";
 import { credential } from "@/test/agent-screens-fixtures";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
@@ -38,6 +44,7 @@ const never: Handler = () => new Promise<Response>(() => {});
 
 let api: MockApi;
 beforeEach(() => {
+  resetSignIn();
   connectWs.mockClear();
   auth.signOut.mockClear();
   api = mockApi({
@@ -282,4 +289,215 @@ test("Sign out ends the session and goes to /sign-in", async () => {
   await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
   expect(auth.signOut).toHaveBeenCalledOnce();
+});
+
+// Step 1's body (spec §7.4). Synthetic values only: no real sign-in URL or code.
+const SYN_URL = "https://claude.com/cai/oauth/authorize?state=SYNTHETIC";
+const liveClaude = (o: Partial<AttemptView> = {}): AttemptView => ({
+  attemptId: "a1",
+  state: "awaiting_code",
+  url: SYN_URL,
+  codeDeadline: new Date(Date.now() + 9 * 60_000).toISOString(),
+  purpose: "create",
+  ...o,
+});
+const methodRow = (name: RegExp) => screen.findByRole("button", { name });
+const CLAUDE = /Sign in with Claude/;
+const CHATGPT = /Sign in with ChatGPT/;
+const KEY = "Use an API key or token";
+
+test.each([
+  ["no credential", []],
+  ["a factory credential", [credential("work")]],
+])(
+  "with a live Claude attempt, step 1 opens on 'Waiting for you to finish signing in' (%s)",
+  async (_, credentials) => {
+    api.on("GET /api/credentials", () => json({ credentials }));
+    api.on("GET /api/claude-sign-in", () => json({ available: true, attempt: liveClaude() }));
+    renderApp("/onboarding", pending);
+    expect(await screen.findByText("Waiting for you to finish signing in")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open sign-in page" })).toHaveAttribute(
+      "href",
+      SYN_URL,
+    );
+    expect(screen.queryByRole("button", { name: CLAUDE })).not.toBeInTheDocument();
+  },
+);
+
+test("with a live ChatGPT attempt, step 1 opens on waiting with its code", async () => {
+  const attempt: CodexAttemptView = {
+    attemptId: "c1",
+    state: "awaiting_approval",
+    verificationUrl: "https://auth.openai.com/codex/device",
+    userCode: "ABCD-EFGH",
+    purpose: "create",
+  };
+  api.on("GET /api/credentials", () => json({ credentials: [] }));
+  api.on("GET /api/codex-sign-in", () => json({ available: true, attempt }));
+  api.on("POST /api/codex-sign-in/wait", never);
+  renderApp("/onboarding", pending);
+  expect(await screen.findByText("Waiting for you to finish signing in")).toBeInTheDocument();
+  expect(screen.getByText("A B C D - E F G H")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: CHATGPT })).not.toBeInTheDocument();
+});
+
+test("pressing Sign in with Claude disables the other rows", async () => {
+  api.on("GET /api/credentials", () => json({ credentials: [] }));
+  api.on("GET /api/codex-sign-in", () => json({ available: true, attempt: null }));
+  api.on("POST /api/claude-sign-in", never);
+  renderApp("/onboarding", pending);
+  await userEvent.setup().click(await methodRow(CLAUDE));
+  const pressed = screen.getByRole("button", { name: CLAUDE });
+  expect(within(pressed).getByText("Starting…")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: CHATGPT })).toBeDisabled();
+  expect(screen.getByRole("button", { name: KEY })).toBeDisabled();
+  // A second press starts nothing more.
+  await userEvent.setup().click(pressed);
+  expect(
+    api.calls.filter((c) => c.method === "POST" && c.url === "/api/claude-sign-in"),
+  ).toHaveLength(1);
+});
+
+test("Connected shows 'Connected as …' and Continue takes focus, with no auto-advance", async () => {
+  let credentials: CredentialSummary[] = [];
+  api.on("GET /api/credentials", () => json({ credentials }));
+  api.on("POST /api/claude-sign-in", () => json({ attempt: liveClaude() }));
+  api.on("POST /api/claude-sign-in/code", () => {
+    credentials = [{ ...credential("alice-claude"), createdBy: "u1" }];
+    return json({ credential: credentials[0] });
+  });
+  const { router } = renderApp("/onboarding?next=%2Ftasks", pending);
+  const user = userEvent.setup();
+  await user.click(await methodRow(CLAUDE));
+  expect(await screen.findByText("Waiting for you to finish signing in")).toBeInTheDocument();
+  await user.type(screen.getByRole("textbox", { name: "Code" }), "SYNTHETIC-code");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(await screen.findByText("Connected as alice-claude")).toBeInTheDocument();
+  // The credential is named for the person, since the row asks for no name.
+  expect(api.calls.find((c) => c.url === "/api/claude-sign-in/code")?.body).toMatchObject({
+    name: "alice-claude",
+  });
+  const cont = screen.getByRole("button", { name: "Continue" });
+  await waitFor(() => expect(cont).toHaveFocus());
+  await new Promise((r) => setTimeout(r, 200));
+  expect(router.state.location.search).toEqual({ next: "/tasks" });
+  await user.click(cont);
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      step: 2,
+      credential: "alice-claude",
+      next: "/tasks",
+    }),
+  );
+});
+
+test("Cancel returns to the rows", async () => {
+  api.on("GET /api/credentials", () => json({ credentials: [] }));
+  api.on("GET /api/claude-sign-in", () => json({ available: true, attempt: liveClaude() }));
+  api.on("DELETE /api/claude-sign-in/a1", () => new Response(null, { status: 204 }));
+  renderApp("/onboarding", pending);
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(await methodRow(CLAUDE)).toBeEnabled();
+  expect(screen.queryByText("Waiting for you to finish signing in")).not.toBeInTheDocument();
+  expect(api.calls.some((c) => c.method === "DELETE" && c.url === "/api/claude-sign-in/a1")).toBe(
+    true,
+  );
+});
+
+test("with the API-key form open, Connect is the only primary", async () => {
+  api.on("GET /api/credentials", () => json({ credentials: [] }));
+  renderApp("/onboarding", pending);
+  await userEvent.setup().click(await screen.findByRole("button", { name: KEY }));
+  expect(await screen.findByRole("button", { name: "Connect" })).toBeInTheDocument();
+  const primaries = screen
+    .getAllByRole("button")
+    .filter((b) => b.getAttribute("data-variant") === "default");
+  expect(primaries.map((b) => b.textContent)).toEqual(["Connect"]);
+  expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+});
+
+test("with one factory credential, its radio is preselected and Continue goes to step 2 with it", async () => {
+  const { router } = renderApp("/onboarding?next=%2Ftasks", pending);
+  const factory = await screen.findByRole("radio", {
+    name: "Use the factory's Claude Code account",
+  });
+  expect(factory).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Add my own" })).not.toBeChecked();
+  // The methods stay hidden until "Add my own".
+  expect(screen.queryByRole("button", { name: CLAUDE })).not.toBeInTheDocument();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ step: 2, credential: "work", next: "/tasks" }),
+  );
+});
+
+test("Add my own reveals the methods and drops Continue until something is connected", async () => {
+  renderApp("/onboarding", pending);
+  await userEvent.setup().click(await screen.findByRole("radio", { name: "Add my own" }));
+  expect(await methodRow(CLAUDE)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+});
+
+/** Continue once the radios show (the loading skeleton has a disabled Continue of its own). */
+async function continueFromRadios() {
+  await screen.findByRole("radio", { name: /Use the factory's/ });
+  await userEvent.setup().click(screen.getByRole("button", { name: "Continue" }));
+}
+const at = (iso: string) => `2026-11-${iso}T00:00:00.000Z`;
+test.each([
+  ["the address names one", "?credential=b", "b"],
+  ["none named, the newest the viewer added", "", "c"],
+])("with several credentials, the preselected one is %s", async (_, query, chosen) => {
+  api.on("GET /api/credentials", () =>
+    json({
+      credentials: [
+        { ...credential("a"), createdBy: "u2", createdAt: at("09") },
+        { ...credential("b"), createdBy: "u1", createdAt: at("01") },
+        { ...credential("c"), createdBy: "u1", createdAt: at("05") },
+      ],
+    }),
+  );
+  const { router } = renderApp(`/onboarding${query}`, pending);
+  await continueFromRadios();
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ step: 2, credential: chosen }),
+  );
+});
+
+test("with several credentials and none the viewer added, the first is preselected", async () => {
+  api.on("GET /api/credentials", () =>
+    json({ credentials: [credential("a"), { ...credential("b"), createdBy: "u2" }] }),
+  );
+  const { router } = renderApp("/onboarding", pending);
+  await continueFromRadios();
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ credential: "a" }));
+});
+
+const bob = {
+  id: "u2",
+  ref: refFor("bob"),
+  kind: "human",
+  handle: "bob",
+  name: "Bob Stone",
+  state: "live",
+  avatar: null,
+};
+test.each([
+  [null, null],
+  ["u2", "Added by Bob Stone"],
+  ["u1", "Added by you"],
+])("a credential with createdBy %s shows %s", async (createdBy, line) => {
+  api.on("GET /api/credentials", () =>
+    json({ credentials: [{ ...credential("work"), createdBy }] }),
+  );
+  api.on("GET /api/principals", () => json({ principals: [bob] }));
+  renderApp("/onboarding", pending);
+  expect(await screen.findByRole("radio", { name: /Use the factory's/ })).toBeInTheDocument();
+  if (line) expect(await screen.findByText(line)).toBeInTheDocument();
+  else {
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.queryByText(/Added by/)).not.toBeInTheDocument();
+  }
+  // Never an email.
+  expect(document.body.textContent).not.toContain("@example.com");
 });

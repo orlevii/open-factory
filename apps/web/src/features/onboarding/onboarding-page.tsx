@@ -3,9 +3,11 @@ import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "@tanstack/react-router";
 import { onboardingQueryOptions } from "@/features/onboarding/api";
 import { OnboardingFrame, type StepState } from "@/features/onboarding/onboarding-frame";
+import { STEP_ONE_HELP, StepConnectBody } from "@/features/onboarding/step-connect";
 import { credentialsQueryOptions } from "@/features/settings/api";
 import { codexSignInQueryOptions } from "@/features/settings/codex-sign-in/api";
 import { signInQueryOptions } from "@/features/settings/sign-in/api";
+import { sessionQueryOptions } from "@/lib/session";
 
 export type OnboardingSearch = {
   step?: 1 | 2 | undefined;
@@ -43,20 +45,27 @@ export function OnboardingPage({ search }: { search: OnboardingSearch }) {
   return search.step === 2 ? <StepMeet search={search} /> : <StepConnect search={search} />;
 }
 
-/** Step 1: Connect your AI account (spec §7.4). Its body comes with A5.3. */
-function StepConnect({ search: _search }: { search: OnboardingSearch }) {
+/** Step 1: Connect your AI account (spec §7.4). */
+function StepConnect({ search }: { search: OnboardingSearch }) {
   const credentials = useQuery(credentialsQueryOptions);
   // The live attempts decide whether the step opens on its rows or on Waiting, so it never draws Idle first (§7.3).
   // A failed GET reads as no attempt, as in Settings.
   const claude = useQuery(signInQueryOptions);
   const codex = useQuery(codexSignInQueryOptions);
+  // The route's guard has loaded the session before this renders.
+  const me = useQuery(sessionQueryOptions).data?.user;
   return (
     <OnboardingFrame
       step={1}
       heading="Connect your AI account"
+      help={STEP_ONE_HELP}
       state={stepState([credentials], [claude, codex])}
       onRetry={() => retry([credentials])}
-    />
+    >
+      {credentials.data && me ? (
+        <StepConnectBody credentials={credentials.data} search={search} me={me} />
+      ) : null}
+    </OnboardingFrame>
   );
 }
 

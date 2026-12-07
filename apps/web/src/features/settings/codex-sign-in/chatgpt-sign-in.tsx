@@ -71,12 +71,28 @@ export function ChatgptSignIn({
       onDone?.({ name: a.name ?? name ?? "", outcome: a.outcome ?? "added" });
     },
   });
-  const part = partOf(s.attempt);
-  const live = part === "waiting";
+  const live = partOf(s.attempt) === "waiting";
   useEffect(() => {
     onLive?.(live);
     return () => onLive?.(false);
   }, [live, onLive]);
+  return <ChatgptSignInBody s={s} name={name} betaNote={betaNote} />;
+}
+
+/**
+ * The panel's parts for a host that runs `useCodexSignIn` itself (onboarding starts the sign-in from its own row and
+ * owns the states around it): the same `.Before`, `.Waiting` and `.Done` as `ChatgptSignIn`.
+ */
+export function ChatgptSignInBody({
+  s,
+  name,
+  betaNote = true,
+}: {
+  s: CodexSignIn;
+  name?: string | undefined;
+  betaNote?: boolean;
+}) {
+  const part = partOf(s.attempt);
   return (
     <Ctx value={s}>
       <div data-chatgpt-sign-in="" className="field-stack min-w-0">

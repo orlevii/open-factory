@@ -1,0 +1,195 @@
+import { type CredentialSummary, HARNESSES } from "@open-factory/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { Check } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { OnboardingConnect } from "@/features/onboarding/onboarding-connect";
+import type { OnboardingSearch } from "@/features/onboarding/onboarding-page";
+import { principalsQueryOptions } from "@/features/principals/api";
+import { codexSignInQueryOptions } from "@/features/settings/codex-sign-in/api";
+import { LIVE_STATES } from "@/features/settings/codex-sign-in/use-codex-sign-in";
+import { isLiveCreate, signInQueryOptions } from "@/features/settings/sign-in/api";
+
+/** Design §3.1: who the account serves and that it is shared (Or: credentials stay shared). */
+export const STEP_ONE_HELP =
+  "Your Chief of Staff and the agents you build run on this account. Everyone in this factory can use it.";
+/** Design §3.2: "Add my own" still adds a factory-wide credential. */
+const SHARED_NOTE = "Shared with everyone in this factory";
+
+/** A credential step 2 can run with (as step 2 reads it): one that wasn't rejected. */
+const usable = (c: CredentialSummary) => !c.rejected;
+
+/**
+ * Step 1's preselection (spec §7.2, §7.4): the credential named in the address, then the newest the viewer added, then
+ * the first.
+ */
+export function preselect(
+  credentials: readonly CredentialSummary[],
+  named: string | undefined,
+  me: string,
+): string | undefined {
+  if (named !== undefined && credentials.some((c) => c.name === named)) return named;
+  const mine = credentials
+    .filter((c) => c.createdBy === me)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+  return mine?.name ?? credentials[0]?.name;
+}
+
+/** "Added by <name>" (design §3.2): only when the adder is recorded; the person's name, never an email. */
+function AddedBy({ createdBy, me }: { createdBy: string | null; me: string }) {
+  const someoneElse = createdBy !== null && createdBy !== me;
+  const { data } = useQuery({ ...principalsQueryOptions, enabled: someoneElse });
+  if (createdBy === null) return null;
+  const name = someoneElse
+    ? [...(data?.byRef.values() ?? [])].find((p) => p.kind === "human" && p.id === createdBy)?.name
+    : "you";
+  // Not known yet (or not visible): the line is left out rather than naming nobody.
+  if (!name) return null;
+  return (
+    <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">Added by {name}</p>
+  );
+}
+
+/** Design §3.3 Connected: a check and the account, and Continue as the primary, focused. It never advances itself. */
+function Connected({ credential, onContinue }: { credential: string; onContinue(): void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return (
+    <div className="grid gap-6">
+      <p role="status" className="flex items-center gap-2 text-sm">
+        <Check aria-hidden="true" className="size-4 shrink-0" />
+        <span className="min-w-0 [overflow-wrap:anywhere]">Connected as {credential}</span>
+      </p>
+      <Button ref={ref} className="w-full sm:w-auto sm:justify-self-start" onClick={onContinue}>
+        Continue
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Step 1's body (spec §7.4): with no usable credential, the methods; otherwise a radio group between the factory's
+ * account (preselected) and "Add my own", which reveals the methods. Continue goes to step 2 with the credential.
+ */
+export function StepConnectBody({
+  credentials,
+  search,
+  me,
+}: {
+  credentials: readonly CredentialSummary[];
+  search: OnboardingSearch;
+  me: { id: string; handle: string };
+}) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const ids = useId();
+  const usableOnes = credentials.filter(usable);
+  const [connected, setConnected] = useState<string>();
+  // A sign-in this person left running opens on "Add my own", so its waiting state shows again (spec §7.4 Refresh).
+  const [choice, setChoice] = useState<"factory" | "own">(() => {
+    const claude = qc.getQueryData(signInQueryOptions.queryKey);
+    const codex = qc.getQueryData(codexSignInQueryOptions.queryKey)?.attempt;
+    const live =
+      (claude !== undefined && isLiveCreate(claude)) ||
+      (codex != null && codex.purpose === "create" && LIVE_STATES.has(codex.state));
+    return live ? "own" : "factory";
+  });
+  const [picked, setPicked] = useState<string>();
+  const selected =
+    picked !== undefined && usableOnes.some((c) => c.name === picked)
+      ? picked
+      : preselect(usableOnes, search.credential, me.id);
+  const go = (credential: string) =>
+    void navigate({
+      to: "/onboarding",
+      search: { step: 2, credential, ...(search.next ? { next: search.next } : {}) },
+    });
+
+  if (connected !== undefined)
+    return <Connected credential={connected} onContinue={() => go(connected)} />;
+  const connect = (
+    <OnboardingConnect
+      existing={credentials.map((c) => c.name)}
+      handle={me.handle}
+      onConnected={(c) => setConnected(c.name)}
+    />
+  );
+  if (!usableOnes.length || selected === undefined) return connect;
+
+  const current = usableOnes.find((c) => c.name === selected);
+  const harnesses = new Set(usableOnes.map((c) => c.harness));
+  const mixed = harnesses.size > 1;
+  const factoryLabel = mixed
+    ? "Use a factory account"
+    : `Use the factory's ${HARNESSES[usableOnes[0]?.harness ?? "claude"].label} account`;
+  return (
+    <div className="grid gap-6">
+      <div className="grid gap-3">
+        <RadioGroup
+          aria-label="AI account"
+          value={choice}
+          onValueChange={(v) => setChoice(v as "factory" | "own")}
+          className="gap-3"
+        >
+          <div className="grid gap-1.5">
+            <label htmlFor={`${ids}-factory`} className="flex items-center gap-2 text-sm">
+              <RadioGroupItem id={`${ids}-factory`} value="factory" />
+              {factoryLabel}
+            </label>
+            <div className="grid gap-1.5 pl-6">
+              {usableOnes.length > 1 ? (
+                <Select
+                  value={selected}
+                  onValueChange={(v) => {
+                    setPicked(v);
+                    setChoice("factory");
+                  }}
+                >
+                  <SelectTrigger aria-label="Factory account">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {usableOnes.map((c) => (
+                      <SelectItem
+                        key={c.name}
+                        value={c.name}
+                        textValue={c.name}
+                        description={mixed ? HARNESSES[c.harness].label : undefined}
+                      >
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
+              {current ? <AddedBy createdBy={current.createdBy} me={me.id} /> : null}
+            </div>
+          </div>
+          <label htmlFor={`${ids}-own`} className="flex items-center gap-2 text-sm">
+            <RadioGroupItem id={`${ids}-own`} value="own" />
+            Add my own
+          </label>
+        </RadioGroup>
+        <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">{SHARED_NOTE}</p>
+      </div>
+      {choice === "own" ? (
+        connect
+      ) : (
+        <Button className="w-full sm:w-auto sm:justify-self-start" onClick={() => go(selected)}>
+          Continue
+        </Button>
+      )}
+    </div>
+  );
+}

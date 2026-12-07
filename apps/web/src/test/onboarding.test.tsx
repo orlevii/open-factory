@@ -920,6 +920,23 @@ test.each([
   expect(api.calls.some((c) => c.url.includes("name="))).toBe(false);
 });
 
+test.each([
+  ["Enter", "Ops{Enter}", "Ops", true],
+  ["Esc", "Ops{Escape}", "Chief of Staff", false],
+])("%s ends the edit on Rename, with the name it settled on", async (_, keys, value, looked) => {
+  renderApp(STEP_TWO, pending);
+  await ready();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Rename" }));
+  const name = screen.getByRole("textbox", { name: "Name" });
+  expect(name).toHaveFocus();
+  await user.keyboard(keys);
+  expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+  expect(name).toHaveValue(value);
+  // Only a committed name looks its handle up.
+  await waitFor(() => expect(api.calls.some((c) => c.url.includes("name=Ops"))).toBe(looked));
+});
+
 test("a name over 80 characters shows the length rule and isn't committed", async () => {
   renderApp(STEP_TWO, pending);
   await ready();

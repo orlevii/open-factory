@@ -107,6 +107,9 @@ export function StepMeetBody({
   const navigate = useNavigate();
   const ids = useId();
   const nameRef = useRef<HTMLInputElement>(null);
+  const renameRef = useRef<HTMLButtonElement>(null);
+  // Set while Esc moves focus away, so that blur doesn't commit the draft Esc abandoned.
+  const reverting = useRef(false);
   const boxRef = useRef<HTMLButtonElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
   const backRef = useRef<HTMLAnchorElement>(null);
@@ -318,21 +321,30 @@ export function StepMeetBody({
                   value={draft}
                   disabled={busy}
                   onChange={(e) => setDraft(e.target.value)}
-                  onBlur={() => void commit()}
-                  // Archivo 20 on touch too: the unlayered coarse-pointer rule (16px inputs) beats a plain utility.
+                  onBlur={() => {
+                    // Esc already put the committed name back: the draft this render holds is the abandoned one.
+                    if (reverting.current) reverting.current = false;
+                    else void commit();
+                  }}
                   onKeyDown={(e) => {
+                    // Both end the edit where it began: on Rename. A name that can't be committed keeps focus here.
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      commit();
+                      if (commit() !== undefined) renameRef.current?.focus();
                     } else if (e.key === "Escape") {
                       e.preventDefault();
                       setDraft(committed);
                       setNameError(undefined);
+                      reverting.current = true;
+                      renameRef.current?.focus();
+                      reverting.current = false;
                     }
                   }}
+                  // Archivo 20 on touch too: the unlayered coarse-pointer rule (16px inputs) beats a plain utility.
                   className="min-w-0 flex-1 rounded-sm bg-transparent font-heading text-xl leading-7 font-[650] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-invalid:outline-destructive pointer-coarse:text-xl! disabled:text-muted-foreground"
                 />
                 <Button
+                  ref={renameRef}
                   type="button"
                   variant="ghost"
                   size="icon-sm"
@@ -352,7 +364,8 @@ export function StepMeetBody({
                 <p
                   id={handleId}
                   aria-hidden={handlePending || undefined}
-                  className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground [overflow-wrap:anywhere] aria-hidden:opacity-50"
+                  // 2px more under the name, so its focus ring (offset 2px) clears this line.
+                  className="mt-0.5 text-[0.8125rem] leading-[1.125rem] text-muted-foreground [overflow-wrap:anywhere] aria-hidden:opacity-50"
                 >
                   @{handle}
                 </p>

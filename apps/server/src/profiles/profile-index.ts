@@ -72,12 +72,17 @@ import type { LibraryIndex } from "../library/library-index.ts";
 import { hiddenOwnerLabels, labelsOf } from "../principals/hidden-agents.ts";
 import { SYSTEM, type Viewer, viewerOfActor, visibleAgents } from "../principals/viewer.ts";
 import { NO_AGENT_AT_REF } from "../routes/ref-params.ts";
+
 import { agentConfigDir } from "../workspace/paths.ts";
 import { avatarStat } from "./avatar.ts";
 import { KeyLock } from "./key-lock.ts";
 import { parseJson, parseYaml } from "./parse.ts";
 import { type ValidationContext, validateProfile } from "./validate.ts";
 import { agentYamlToProfile, applyConfigToYaml, copyIdentityToYaml } from "./yaml-write.ts";
+
+/** Save as profile refuses a Chief of Staff for everyone. */
+const CHIEF_NOT_A_PROFILE =
+  "A Chief of Staff's role is built in, so it can't be saved as a profile.";
 
 export type ProfileRow = typeof schema.profiles.$inferSelect;
 
@@ -1244,12 +1249,22 @@ export class ProfileIndex {
   ): Promise<{ issues: ProfileIssue[] }> {
     const description = checkNew(b);
     const dir = this.folder(b.name);
+    // Resolved as the actor sees it (vis §4.3): a Chief of Staff it can't see is the not-found of a missing ref.
+    const viewer = await viewerOfActor(this.db, actor);
     const [agentRow] = await this.db
-      .select({ displayName: schema.agents.displayName })
+      .select({ displayName: schema.agents.displayName, chief: schema.agents.chiefOfStaff })
       .from(schema.agents)
       .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-      .where(and(eq(schema.principals.ref, b.agentRef), isNull(schema.agents.terminatedAt)));
+      .where(
+        and(
+          eq(schema.principals.ref, b.agentRef),
+          isNull(schema.agents.terminatedAt),
+          visibleAgents(viewer),
+        ),
+      );
     if (!agentRow) throw new ApiError(404, "agent_not_found", NO_AGENT_AT_REF);
+    // Its role is built into the factory, so nobody (its owner and itself included) copies it.
+    if (agentRow.chief) throw new ApiError(400, "chief_of_staff_locked", CHIEF_NOT_A_PROFILE);
     // A link at the agent's own folder or at one of the four files fails here (SafeFs).
     const agentFiles = await this.configs.read(b.agentRef);
     const yamlText = agentFiles["agent.yaml"].content;

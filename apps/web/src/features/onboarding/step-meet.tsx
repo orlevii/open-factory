@@ -45,8 +45,11 @@ const ABOUT =
   "Tell it what you want done, in plain words. It builds your team of agents, hands out work and keeps you posted. Only you can message it.";
 /** Design §4.2: no runtime at all (the create's 409 `docker_unavailable` says the same). */
 const DOCKER_OFF = "Docker isn't available on this server and local runtimes are turned off.";
-/** Spec §7.5 (CPO): Settings is behind the gate, so the design's "Check it in Settings" sentence can't be used. */
-const REJECTED = "That AI account was rejected. Go back to choose or add another.";
+/**
+ * Spec §7.5: Settings is behind the gate, so the design's "Check it in Settings" sentence can't be used; the link after
+ * it ("Choose another account") is the way on.
+ */
+const REJECTED = "That AI account was rejected.";
 const START_FAILED = "Couldn't start your Chief of Staff. Try again.";
 const SKIP_FAILED = "Couldn't skip for now. Try again.";
 /** CPO: the local runtime, chosen because Docker is missing. */
@@ -501,7 +504,8 @@ export function StepMeetBody({
                     ref={backRef}
                     to="/onboarding"
                     search={search.next ? { next: search.next } : {}}
-                    className="underline underline-offset-2"
+                    // One box (it wraps whole), so its ring never crosses the sentence; the inline-link radius.
+                    className="inline-block rounded-[4px] underline underline-offset-2"
                   >
                     Choose another account
                   </Link>

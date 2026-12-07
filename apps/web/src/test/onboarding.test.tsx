@@ -1087,7 +1087,7 @@ test("a 409 chief_of_staff_exists navigates to the existing chat", async () => {
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
-test("a rejected credential shows 'That AI account was rejected. Go back to choose or add another.' with a link to choose another, and reloads the accounts", async () => {
+test("a rejected credential shows 'That AI account was rejected.' with the link 'Choose another account', and reloads the accounts", async () => {
   api.on(`POST ${CREATE}`, () =>
     json({ error: { code: "credential_rejected", message: "invalid x-api-key" } }, 422),
   );
@@ -1097,9 +1097,7 @@ test("a rejected credential shows 'That AI account was rejected. Go back to choo
   const loadsBefore = credentialLoads();
   await userEvent.setup().click(start);
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent(
-    "That AI account was rejected. Go back to choose or add another.",
-  );
+  expect(alert).toHaveTextContent("That AI account was rejected. Choose another account");
   // The list step 1 shows again must be fresh, so it can't offer the rejected account as it was.
   await waitFor(() => expect(credentialLoads()).toBeGreaterThan(loadsBefore));
   // One "Back" on the page: the frame's.
@@ -1131,7 +1129,7 @@ test("when the reloaded accounts mark it rejected, step 2 stays with the alert a
   await new Promise((r) => setTimeout(r, 200));
   expect(router.state.location.search).toMatchObject({ step: 2 });
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "That AI account was rejected. Go back to choose or add another.",
+    "That AI account was rejected. Choose another account",
   );
   expect(screen.getByRole("link", { name: "Choose another account" })).toHaveFocus();
 });

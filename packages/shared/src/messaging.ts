@@ -140,8 +140,8 @@ export const handoffInfoSchema = z.object({
 
 /**
  * A `form_requested` notice's request (Chief of Staff spec §9.3), only ever on its addressee's item. `title` is the
- * agent's own text: plain text, never in a push. The counts pick the row's line ("Asked for a secret" for one secret
- * field) and the push body.
+ * agent's own text: plain text, never in a push. The counts pick the row's line and the push body (`secretsAsked`:
+ * "Asked for 2 secrets" when every field is a secret).
  */
 export const formInfoSchema = z.object({
   id: z.string(),

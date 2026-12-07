@@ -9,6 +9,7 @@ export const CHIEF_LOCKS = {
   reportsTo: "A Chief of Staff always reports to its owner.",
   archive: "A Chief of Staff can't be archived.",
   manages: "A Chief of Staff manages no agents.",
+  profile: "A Chief of Staff's role is built in, so it can't be saved as a profile.",
 } as const;
 
 /** The refusal for a write to something a Chief of Staff has built in: a file or an `agent.yaml` key (spec §3.4). */

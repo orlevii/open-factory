@@ -390,7 +390,9 @@ export class ConfigService {
         "Spawned agents can't be edited; terminate it instead.",
       );
     if (row.archivedAt)
-      throw new ApiError(409, "agent_archived", `Unarchive @${row.handle} to change it.`);
+      throw new ApiError(409, "agent_archived", `Unarchive @${row.handle} to change it.`, {
+        agent: row.ref,
+      });
   }
 
   /**

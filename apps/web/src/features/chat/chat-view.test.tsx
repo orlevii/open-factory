@@ -1417,3 +1417,95 @@ describe("the Chief of Staff's first run", () => {
     expect(screen.queryByRole("img", { name: "Only you can message this agent" })).toBeNull();
   });
 });
+
+// Chief of Staff design §10.1, §10.2, spec §9.3: a form request is one entry in the chat: the card under the chat's own
+// speaker line while open, its resolved entry after; the Inbox and the chat read the same server state.
+describe("a form request in the chat", () => {
+  type FormEntry = Extract<ChatEntry, { kind: "form_request" }>;
+  const form = (o: Partial<FormEntry> = {}): FormEntry => ({
+    kind: "form_request",
+    id: "fr1",
+    title: "Release setup",
+    reason: "To prepare the v2 release",
+    fields: [{ name: "branch", label: "Release branch", type: "text", required: true }],
+    state: "open",
+    answers: null,
+    declineNote: null,
+    createdAt: "2026-11-23T09:00:02.000Z",
+    resolvedAt: null,
+    ...o,
+  });
+  const formApi = (current: () => FormEntry) =>
+    stubChatApi({
+      chat: () => page([mine(1), form(current())]),
+      other: (url) =>
+        url === "/api/form-requests/fr1/secrets"
+          ? json({ secrets: [], fields: {} })
+          : url === "/api/form-requests/fr1"
+            ? json({ request: { ...current(), kind: undefined, agentRef: DEV_REF } })
+            : undefined,
+    });
+
+  test.each([
+    ["some details", form().fields, "asked for some details"],
+    [
+      "a secret",
+      [
+        { name: "GH_TOKEN", label: "GitHub token", type: "secret", required: true },
+      ] as FormEntry["fields"],
+      "asked for a secret",
+    ],
+    [
+      "two secrets",
+      [
+        { name: "GH_TOKEN", label: "GitHub token", type: "secret", required: true },
+        { name: "NPM_TOKEN", label: "npm token", type: "secret", required: true },
+      ] as FormEntry["fields"],
+      "asked for 2 secrets",
+    ],
+    [
+      "a secret and a text field",
+      [
+        { name: "GH_TOKEN", label: "GitHub token", type: "secret", required: true },
+        { name: "region", label: "Region", type: "text", required: true },
+      ] as FormEntry["fields"],
+      "asked for some details",
+    ],
+  ])(
+    "an open request for %s is the card under its speaker line, and takes no focus",
+    async (_n, fields, line) => {
+      vi.stubGlobal("CSS", { supports: () => true, escape: (s: string) => s });
+      formApi(() => form({ fields }));
+      renderApp(`/agents/${refFor("dev")}/chat`, alice);
+      const card = (await screen.findByText("Release setup")).closest(
+        "[data-form-request]",
+      ) as HTMLElement;
+      const entry = card.closest("[data-form-entry]") as HTMLElement;
+      const speaker = within(entry).getByText(line).closest("[data-speaker-line]") as HTMLElement;
+      expect(within(speaker).getByText("Dev agent")).toBeInTheDocument();
+      expect(within(speaker).getByText("09:00")).toBeInTheDocument();
+      expect(card.contains(document.activeElement)).toBe(false);
+    },
+  );
+
+  test("answering in the Inbox turns the chat card into its answered entry", async () => {
+    let current = form();
+    formApi(() => current);
+    const { queryClient } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    expect(await screen.findByRole("textbox", { name: "Release branch" })).toBeInTheDocument();
+    // Answered in the Inbox pane: the server publishes chat_changed for this thread.
+    current = form({
+      state: "answered",
+      answers: { branch: { value: "main" } },
+      resolvedAt: "2026-11-23T09:05:00.000Z",
+    });
+    act(() => onChatChanged(queryClient, { type: "chat_changed", agent: refFor("dev") }));
+    expect(
+      await screen.findByRole("group", { name: /Answered Release setup/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Release branch" })).toBeNull();
+    expect(screen.getByText("main")).toBeInTheDocument();
+    // One entry for the request: the answered block is its history, never a second message.
+    expect(document.querySelectorAll("[data-form-request]")).toHaveLength(1);
+  });
+});

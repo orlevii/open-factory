@@ -166,3 +166,6 @@ export class OrgRefusedError extends ApiError {
     this.name = "OrgRefusedError";
   }
 }
+
+/** A Chief of Staff's lock refusal: 409 for everyone, whoever asks (spec §3.2). */
+export const chiefLocked = (message: string) => new ApiError(409, "chief_of_staff_locked", message);

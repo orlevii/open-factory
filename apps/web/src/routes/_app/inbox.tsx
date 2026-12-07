@@ -1,6 +1,6 @@
 import type { ChatRow } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { PageBody, PageHeader } from "@/components/page-header";
@@ -59,6 +59,11 @@ function useSelectedChat(agentRef: string | undefined): ChatRow | undefined {
   }, [agent, stamp]);
 }
 
+/** The history state an Inbox selection carries: whether a j/k sweep chose it. */
+const sweptState = (swept: boolean) => ({ inboxSwept: swept }) as never;
+const sweptFrom = (state: unknown): boolean =>
+  typeof state === "object" && state !== null && "inboxSwept" in state && state.inboxSwept === true;
+
 function InboxPage() {
   const button = useRef<HTMLButtonElement>(null);
   const lastReadAt = useRef<string>(undefined);
@@ -70,8 +75,14 @@ function InboxPage() {
   const item = useLoadedItem(chatRef === undefined ? itemId : undefined);
   const selectedChat = useSelectedChat(chatRef);
 
+  // A j/k sweep replace-selects; only a deliberate open (a click, Enter, Space, a deep link, the palette) lets the pane
+  // take focus. How the entry was reached lives in its own history state, so Back, Forward and a jump from elsewhere
+  // read that entry's answer, never the list's last action.
+  const swept = useLocation({ select: (l) => sweptFrom(l.state) });
   const onSelect = useCallback(
-    (id: string, replace: boolean) => void navigate({ search: { item: id }, replace }),
+    (id: string, replace: boolean) => {
+      void navigate({ search: { item: id }, replace, state: sweptState(replace) });
+    },
     [navigate],
   );
 
@@ -103,7 +114,7 @@ function InboxPage() {
               <InboxList selectedId={itemId} selectedChat={selectedChat} onSelect={onSelect} />
             </div>
           </div>
-          <InboxPane selectedId={itemId} item={item} />
+          <InboxPane selectedId={itemId} item={item} autoFocus={!swept} />
         </div>
       </div>
     );

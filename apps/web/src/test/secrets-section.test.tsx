@@ -83,6 +83,20 @@ test("the list shows display name, key, updated and a used-by peek with archived
   expect(peek).toHaveTextContent("@old-1 (archived)");
 });
 
+// Chief of Staff design §10.7: a secret a form provided names who and the day; any other row says nothing of it.
+test("a provided secret row in Settings shows 'Provided by Or'", async () => {
+  const at = new Date(new Date().getFullYear(), 11, 7, 11, 53).toISOString();
+  world([
+    secret({ provided: { by: "Or", at } }),
+    secret({ key: "typed", displayName: "Typed here" }),
+  ]);
+  renderApp("/settings/secrets", alice);
+  const region = await section();
+  const r = await waitFor(() => row(region, "github-token"));
+  expect(r).toHaveTextContent("Provided by Or · 7 Dec");
+  expect(row(region, "typed")).not.toHaveTextContent("Provided by");
+});
+
 test("the list counts kits first and the peek lists kits, profiles, then agents", async () => {
   world([
     secret({

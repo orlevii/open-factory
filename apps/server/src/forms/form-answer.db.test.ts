@@ -387,32 +387,71 @@ describe("all or nothing", () => {
 });
 
 describe("refusals", () => {
-  test("a receiver archived after the request: 409 agent_archived, and nothing is stored or written", async () => {
-    const id = await ask("lead", [
-      { name: "F_TOKEN", label: "F", type: "secret", for: "@intern" },
-      { name: "region", label: "Region", type: "text" },
-    ]);
-    const archived = await t.app.inject({
-      method: "POST",
-      url: `/api/agents/${agents.intern?.ref}/archive`,
-      headers: { cookie: or.cookie, origin: TEST_ORIGIN },
+  describe("a receiver archived after the request", () => {
+    // Both forms are asked while @intern is live, then @intern is archived.
+    const ids: Record<string, string> = {};
+    beforeAll(async () => {
+      ids.one = await ask("lead", [
+        { name: "F_TOKEN", label: "F", type: "secret", for: "@intern" },
+        { name: "region", label: "Region", type: "text" },
+      ]);
+      ids.second = await ask("lead", [
+        { name: "G_TOKEN", label: "G", type: "secret", for: "@dev" },
+        { name: "F_TOKEN", label: "F", type: "secret", for: "@intern" },
+      ]);
+      const archived = await t.app.inject({
+        method: "POST",
+        url: `/api/agents/${agents.intern?.ref}/archive`,
+        headers: { cookie: or.cookie, origin: TEST_ORIGIN },
+      });
+      expect(archived.statusCode).toBe(200);
     });
-    expect(archived.statusCode).toBe(200);
-    const was = { lead: await yamlOf("lead"), intern: await yamlOf("intern") };
-    const r = await answer(id, {
-      answers: {
-        F_TOKEN: { secret: { mode: "new", value: CANARY } },
-        region: { value: "eu-west-1" },
+
+    test.each([
+      {
+        name: "the only receiver",
+        form: "one",
+        answers: {
+          F_TOKEN: { secret: { mode: "new", value: CANARY } },
+          region: { value: "eu-west-1" },
+        },
+        keys: ["f-token"],
       },
-    });
-    expect(r.statusCode).toBe(409);
-    expect(r.json().error).toMatchObject({ code: "agent_archived" });
-    expect(r.body).not.toContain(CANARY);
-    expect(await t.sql`select 1 from secrets where key = 'f-token'`).toHaveLength(0);
-    expect(await stateOf(id)).toEqual({ state: "open", answers: null });
-    expect(await yamlOf("lead")).toBe(was.lead);
-    expect(await yamlOf("intern")).toBe(was.intern);
-    expect((await noticesTo("lead")).some((n) => n.body.includes(id))).toBe(false);
+      {
+        name: "the second receiver, the first live",
+        form: "second",
+        answers: {
+          G_TOKEN: { secret: { mode: "new", value: `${CANARY}-g` } },
+          F_TOKEN: { secret: { mode: "new", value: CANARY } },
+        },
+        keys: ["g-token", "f-token"],
+      },
+    ])(
+      "$name: 409 agent_archived naming that receiver, and nothing is stored or written",
+      async ({ form, answers, keys }) => {
+        const id = ids[form] as string;
+        const was = {
+          lead: await yamlOf("lead"),
+          dev: await yamlOf("dev"),
+          intern: await yamlOf("intern"),
+        };
+        const r = await answer(id, { answers });
+        expect(r.statusCode).toBe(409);
+        expect(r.json().error).toMatchObject({
+          code: "agent_archived",
+          message: "Unarchive @intern to change it.",
+          agent: agents.intern?.ref,
+        });
+        expect(r.body).not.toContain(CANARY);
+        for (const key of keys)
+          expect(await t.sql`select 1 from secrets where key = ${key}`).toHaveLength(0);
+        expect(await stateOf(id)).toEqual({ state: "open", answers: null });
+        expect(await yamlOf("lead")).toBe(was.lead);
+        expect(await yamlOf("dev")).toBe(was.dev);
+        expect(await yamlOf("intern")).toBe(was.intern);
+        expect((await noticesTo("lead")).some((n) => n.body.includes(id))).toBe(false);
+      },
+    );
   });
 
   let openId: string;

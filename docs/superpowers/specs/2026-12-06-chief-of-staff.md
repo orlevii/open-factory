@@ -91,13 +91,14 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
 - One function: `actsAsHuman(actor): boolean` (`packages/shared/src/actor.ts`). It returns true for a human, or for a Chief of Staff whose owner may do it. Today "the owner may" means the owner is enabled, since every human is an admin. The function is the one seam where roles plug in later.
 - **Every human-only check becomes `!actsAsHuman(actor)`** in place of `actor.kind === "agent"`:
   - the agent policy (`AGENT_EDITABLE` and frozen fields, `packages/shared/src/agent-policy.ts`), so a Chief of Staff may write image, permission mode and `browser`, add or re-point tier-2 secret and env names (`agent-policy.ts:233–239`; plain `secrets`/`env` edits are already allowed), and remove deny/ask rules. On the runtime, a Chief of Staff chooses the runtime at create and may change another agent's or a profile's runtime (`write_profile_file`, `create_profile` copy/from_agent included) as a human can (the harness's risk acknowledgement is required for local where a human needs it); its own runtime is locked except the owner's Local→Docker. Plain agents never change a runtime.
-  - the local runtime (`agent-service.ts:617–658`, `profile-index.ts`, `kit-index.ts`);
-  - config repair (`config-service.ts:533`);
-  - `config-validate.ts:293`;
-  - unarchive (`agent-service.ts:1128`);
+  - the local runtime (`agent-service.ts:698–740`, `assertNotLocal`, `assertAgentNotLocal` and `assertCreateNotLocal`; `profile-index.ts`, `kit-index.ts`);
+  - config repair (`config-service.ts:673`);
+  - `config-validate.ts:296`;
+  - unarchive (`agent-service.ts:1286`);
   - task permission (`tasks/permission.ts`).
 - **What stays human-only**, with no tool and no `actsAsHuman` path: inviting and disabling users, typing a secret or credential value, and the Claude and ChatGPT sign-in flows (decision 7).
 - **Containment checks stay agent-wide:** the symlink refusals (profile-index.ts, kit-index.ts) apply to every agent actor, a Chief of Staff included; they guard the host filesystem, not authority.
+- **Schedule limits stay agent-wide too, deliberately:** a Chief of Staff's crons fire no more often than every 15 minutes and its one-offs are at most a year ahead (`scheduling/schedule-service.ts:71`, `isAgent`; cron at :226, one-off at :248). They guard against agent loops, not authority.
 - `restart_agent` reaches any agent for a Chief of Staff, which replaces the manage_org branch.
 - **Each refactored check** keeps its refusal test for a regular agent and gains the Chief of Staff case.
 
@@ -119,7 +120,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
   - What it is: it builds and runs the factory for its owner, and others can't message it first.
   - The org tools (today's text, updated for §5), plus "agents you create report to <owner> unless asked otherwise".
   - **Ask first (decision 10, Q5), as a principle with cases.** Ask the owner in chat before a step that can't be undone, that other people will see or feel, or that widens what an agent can reach outside its sandbox. Otherwise act; the action row discloses it.
-    - Cases: local runtime or unsandboxing; loosening a permission mode; granting a secret or credential to an agent; deleting anything; removing a credential; changing factory settings; changing or restarting an agent that reports to another human; replacing a secret's value.
+    - Cases: local runtime or unsandboxing; loosening a permission mode; granting a secret or credential to an agent, itself included; creating a project or pointing one at another folder, and adding a folder skill source (they bring a host folder into agents); deleting anything; removing a credential; changing factory settings; changing or restarting an agent that reports to another human; replacing a secret's value (`workspace/chief-of-staff-section.ts:33`).
     - Not cases: archiving, Browser on, creating agents. "Build my team" proposes before acting anyway.
   - **Role templates (decision 12),** proposed under "Build my team" after asking about the owner's work:
     - a coding team: lead, dev, reviewer;
@@ -132,7 +133,7 @@ Stack B follows A for now (the CTO may run it in parallel once A2 exists). Each 
 ### 3.5 The welcome (design §5.1)
 - At creation, the factory writes a `kind='message'` row from the Chief of Staff to its owner with the welcome text, marked delivered. No model turn runs. The text depends on the facts at creation:
   - the first human's version;
-  - the invited version, with N other agents visible to the owner (other people's Chiefs of Staff excluded) and up to two handles as mentions.
+  - the invited version, with N other persistent agents visible to the owner (temporary agents and other people's Chiefs of Staff excluded) and up to two handles as mentions.
 - **Its context (T4):** the welcome reaches the Chief of Staff on its first delivered batch, as a leading `system` envelope: "You already greeted <owner> with this message: …". It is part of its session from the first turn.
 
 ### 3.6 A disabled owner (decision 5, Q2)
@@ -207,13 +208,13 @@ Messages get no row; they are speech.
 ### 6.2 Storage and frames
 - **Stored as `messages` rows** (CTO): `kind='system'`, `notice='chat_action'`, from the Chief of Staff to its owner, `state='delivered'`, with a new `action jsonb` payload `{ verb, subjectKind, subject, effect, detail, carrierRef?, handle, change, object, target, count, failed, reason, turnId }`. `detail` is the second name a sentence needs: the assignee's ref (`task_assigned`), the new status key (`task_status`), the target's ref (`schedule_created`; on a failed row too, when the call named one that resolves), or a loosening or granting row's Review section key (none for Browser turned off or a secret revoked); else null. `carrierRef` is a kit row's one visible carrier, present only then. A sensitive row also stores its parts, so the web renders it from words and names, not from the sentence: `change` (the sensitive change; a kit's row keeps `kit_updated` as its verb), `object` (the secret's display name or the credential's name it quotes, else null), `target` (`{ kind: "agent", ref, handle }`, or `{ kind: "kit", name }` when a kit's change reached several carriers) and `count` (those carriers, with a kit target only); all four are null on every other row. `handle` (the subject agent's) and the agent target's `handle` are snapshots of the agent's handle when the row is written, set only when the owner can see that agent then (never a hidden Chief of Staff's; null for a failed create's tried handle, any other subject kind, and rows stored before them), so the chat names an agent that is gone since without its ref. `effect` stays the plain sentence for logs and Review's accessible name. A subject or effect never holds a control or bidi character (`OrgActions.emit` strips them), and a secret's display name refuses them. They hold no values, ever. They are inserted directly, so they make no Inbox item and are never an unread chat. There is no separate table.
 - **One recording path, at the service boundary** (CTO): every service write that takes an `Actor` emits through `OrgActions.emit`, which publishes `org_action` (AgentService calls it from `orgAction`, `agents/agent-service.ts:288`, and a create through `ConfigChanges.agentCreated`). When the actor is a Chief of Staff, it stores the row and publishes the frames.
-  - **Config writes** emit from `ConfigChanges.configSaved`, using `sensitiveChanges` (`chief-of-staff/config-actions.ts:61`), which compares the two sides' effective configs, or their parsed files when a side doesn't resolve. Each sensitive change is one row with a plain effect and a Review link (table below); a write with none is one plain `agent_updated`.
+  - **Config writes** emit from `ConfigChanges.configSaved`, using `sensitiveChanges` (`chief-of-staff/config-actions.ts:60`), which compares the two sides' effective configs, or their parsed files when a side doesn't resolve. Each sensitive change is one row with a plain effect and a Review link (table below); a write with none is one plain `agent_updated`.
   - **Kit writes** record from `ConfigChanges.kitSaved`: one row per sensitive change (not per carrier), counting only the carriers the owner can see ("to kit ops (12 agents)", the kit its target; "to @dev" with `carrierRef` and the agent its target when there is one). A change that reached only hidden carriers stores no row; with no row left, the write is one plain `kit_updated`.
   - **Refusals** for a Chief of Staff actor go through `recordRefusal` (`mcp/tools/org-errors.ts:39`) for any `ApiError` a write tool answers (`toolErrorOf`), and from the task, schedule and restart tools. An `update_task` with both a status and an assignee gives two failed rows, in a success's order (assigned, then status). The reason is the tool's sentence through `storedReason`: one line, URL userinfo stripped, at most 200 characters; an unknown mention's sentence is replaced by "A mention in the text isn't anyone in this factory."
   - **Order:** the rows of one write are stamped with strictly increasing instants (`OrgActions.stamp`), so the chat shows them in the order they were emitted.
   - There are no per-tool wrappers.
 - **`org_action`** (`packages/shared/src/ws.ts:152`) widens its `action` enum to these verbs plus `subjectKind`, and carries `detail` when the action has a second name that is a status or a ref (not a Review key), so a toast reads "moved T-12 to Done" or "scheduled a message to @x". It is published for Chief of Staff actors, with `by` = its ref. Who receives it:
-  - **Its owner** gets every verb, each exactly once: the four broadcast kinds through `publishAll` (which reaches the owner too), the rest through `publishToUser`. Their chat updates from `chat_changed`, and toasts follow §6.3. A failed action publishes no frame (`chief-of-staff/org-actions.ts:255`).
+  - **Its owner** gets every verb, each exactly once: the four broadcast kinds through `publishAll` (which reaches the owner too), the rest through `publishToUser`. Their chat updates from `chat_changed`, and toasts follow §6.3. A failed action publishes no frame (`chief-of-staff/org-actions.ts:286`).
   - **Everyone else** gets only today's four kinds (`agent_created`, `agent_archived`, `agent_unarchived`, `profile_created`), under the attributed sender (visibility §5).
   - **A change whose subject is any Chief of Staff** (itself, or another human's) goes to its owner only.
 - **`ChatStore.page`** returns `action` entries (a new `chatEntrySchema` kind) **grouped by turn**. The model acts before it reports, so sorting by time alone would put the rows above the message (design §7). The rule is the same live and on reload:
@@ -300,7 +301,7 @@ Messages get no row; they are speech.
 - **Failed:** a crimson line with the reason, and the rows return.
 - **Cancelled:** back to Idle.
 - While the API-key expansion is open, its **Connect** is the page's one primary. Continue is absent until something is connected.
-- **Refresh:** the live attempts are per user, in memory, for 10 minutes. A refresh resumes at Waiting or Connected. A server restart loses them, which is accepted (T8).
+- **Refresh:** the live attempts are per user, in memory, for 10 minutes for Claude and 5 for ChatGPT (`credentials/sign-in/attempts.ts:21`, `harnesses/codex/sign-in/device-login.ts:22`). A refresh resumes at Waiting or Connected. A server restart loses them, which is accepted (T8).
 
 **No credential exists:** the three methods (design §3.1).
 
@@ -346,7 +347,7 @@ Messages get no row; they are speech.
 
 ## 8. The Chief of Staff in the shell (A6)
 
-- **The pinned slot** (design §6) sits in `app-sidebar.tsx` between the Search group (:224) and the nav (:226), reading `me.chiefOfStaff` and the agent's live status.
+- **The pinned slot** (design §6) sits in `app-sidebar.tsx` between the Search group (which ends at :216) and the nav's group (:219), rendered at :218, reading `me.chiefOfStaff` and the agent's live status.
   - Accessible name built from its display name: "<display name>, working, 2 unread". The placeholder row's name is "Meet your Chief of Staff", and it opens `/onboarding?step=2`.
   - It appears in the icon rail and as the first row of the mobile drawer.
   - It is excluded from `SidebarAgentTree` and the Agents index.
@@ -354,7 +355,7 @@ Messages get no row; they are speech.
 - **The Inbox empty line:** an empty Inbox for a human with no Chief of Staff shows one muted "Meet your Chief of Staff" line linking to step 2 (design §6; the CPO amends 12.1 to this condition).
 - **Starter rows** (design §5.2), in `chat-view.tsx`:
   - **When they show:** the thread is a Chief of Staff's and holds only the welcome. That's derived from the thread, so nothing is stored, and they leave instantly on the first send and never return.
-  - **Variants:** the first human and invited humans see different rows. The server sends `starters: "first" | "invited"` on the chat page for a Chief of Staff. It derives this at render time from state: "invited" when the owner can see any agent other than their Chief of Staff (the welcome's own count), counted as of the welcome's `created_at`, so an agent made after the welcome doesn't change its rows. The welcome and the rows read one helper, `otherAgents` (`apps/server/src/chief-of-staff/other-agents.ts:9`; used at `chief-of-staff-service.ts:134` and `agents/chat-store.ts:205`). Nothing is stored and no text is parsed.
+  - **Variants:** the first human and invited humans see different rows. The server sends `starters: "first" | "invited"` on the chat page for a Chief of Staff. It derives this at render time from state: "invited" when the owner can see any persistent agent other than their Chief of Staff (the welcome's own count), counted as of the welcome's `created_at`, so an agent made after the welcome doesn't change its rows. The welcome and the rows read one helper, `otherAgents` (`apps/server/src/chief-of-staff/other-agents.ts:9`; used at `chief-of-staff-service.ts:134` and in `starters`, `agents/chat-store.ts:208–211`). Nothing is stored and no text is parsed.
   - **The third row** is "Schedule a daily summary" for both variants (the CPO, replacing "Connect a repo"). Copy is per the refreshed design §5.2.
   - **Fill, never send:** a click or Enter fills through the composer's draft store and never sends. If the composer holds a draft, the prompt goes on a new line and never replaces it.
   - **Focus:** it moves to the composer with the caret at the end, synchronously in the click handler so iOS raises the keyboard. "Hand me one thing" ends with a space.
@@ -385,8 +386,8 @@ Behaviour and every screen follow design §10. This section covers the data, the
     - A spawned requester must name a persistent `for`, such as its spawner.
     - Otherwise the call is refused: "A spawned agent can't receive a secret; name a persistent agent with for."
 - **Refused:**
-  - two secret fields with the same `(for, name)` (design 13.2);
-  - duplicate field names;
+  - duplicate field names: field names must be distinct, which also covers two secret fields with the same `(for, name)` (design 13.2);
+  - two secret fields stored under the same key (`secretKeyFor`), even with different names (`packages/shared/src/form-requests.ts:209–230`, `requestFormArgsSchema`);
   - no human up the reporting line;
   - a requester archived or terminated by the time the request is stored ("You can't request forms: you were terminated.", the other tools' words). The request locks the requester's agent row (`FOR SHARE`), so an archive or terminate in flight either refuses it or withdraws it (§9.7).
 - **The addressee** is `firstHumanUp(requester)`. For a Chief of Staff that is its owner.
@@ -414,14 +415,15 @@ Behaviour and every screen follow design §10. This section covers the data, the
   - `form_requested` joins the notify filter (`apps/server/src/inbox/inbox-store.ts:579–588`, which lists `agent_errored`, `loop_held` and `handoff_requested` today).
   - It stays unread until it is resolved or read (design §10.4).
   - `toEntries` attaches a `form` sub-object: `{ id, state, title, fieldCount, secretFieldCount, resolvedAt }`.
-    - "Asked for a secret" when `fieldCount = 1` and `secretFieldCount = 1`.
-    - "Needs a secret" and **Provide** when `secretFieldCount = fieldCount`.
+    - One rule (`secretsAsked` in `packages/shared/src/form-requests.ts`) for the row, the chat's speaker line and the push: when `secretFieldCount = fieldCount`, the count: "Asked for a secret" / "Needs a secret" for one, "Asked for 2 secrets" / "Needs 2 secrets" for more; otherwise "Asked for some details" / "Needs your input". Never a name.
+    - **Provide** when `secretFieldCount = fieldCount`.
 - **Chat:** a `form_request` kind in `chatEntrySchema`. `ChatStore.page` merges the requests between that user and that agent by `created_at`. The resolved block is the only history entry (design 13.5).
   - The request's `system` message is not a chat message (`unreadChats` counts `kind='message'` only, `inbox-store.ts:609–620`), so one request is one Inbox item, never also an unread chat.
 - **Only the addressee ever sees the card.** Design §10.2's "read-only" state is dropped (CPO, for privacy).
 - **Push** (design §10.5; `packages/shared/src/notification-copy.ts:135` `groupOf`, `:265` `burstsOf`):
   - group key `form:<agentRef>`;
-  - body "Needs a secret", "Needs your input" or "N requests";
+  - body "Needs a secret" ("Needs 2 secrets"), "Needs your input" or "N requests";
+  - shown, like a chat burst, while the requester's chat or the newest request's Inbox pane (`/inbox?item=<id>`) is visible: then not pushed;
   - title the requester's handle, or for a Chief of Staff to its owner, its display name;
   - opens `/inbox?item=<oldest open id>`.
 - **Live:** every state change publishes `inbox_changed` to the addressee and `chat_changed` for that thread.
@@ -475,7 +477,8 @@ All of these succeed together, or nothing changes:
 - **Withdrawal:** when the requester is archived or terminated, every open request becomes `withdrawn` (U3). It never happens on a re-ask.
 
 ### 9.8 Web (B2)
-- **One `FormRequest` component** for the chat card and the Inbox pane (`apps/web/src/features/inbox/inbox-pane.tsx:412–416`, the `PaneBody` dispatch, `/inbox?item=`, full-width below 1024px). It has every state in design §10.2 except read-only (§9.3), the secret modes and picker (§10.1), the guard and mobile (§10.6).
+- **One `FormRequest` component** for the chat card and the Inbox pane (`apps/web/src/features/inbox/inbox-pane.tsx:412–416`, the `PaneBody` dispatch, `/inbox?item=`, full-width below 1024px). It has every state in design §10.2 except read-only (§9.3). It has the secret modes and picker (§10.1), the guard and mobile (§10.6).
+- **The restart line** (design §10.2, 13.8): an answered or provided entry with a provided secret shows one muted polite line, "@dev is restarting to use it" ("@dev and @builder are restarting to use them"; "@dev, @builder and 1 more …" past two), naming only this request's secret receivers (the requester, or a field's `for`) that the viewer can see, while each has `restartPending` or is `queued` in the live agents list, and only within 10 minutes of `resolvedAt` (a timeout, no poll). A receiver leaves the line once it runs again; nothing shows on a reload once they are up, or for a text-only answer (`apps/web/src/features/forms/form-request.tsx:1141`, receivers from `secretReceivers` at `form-request-state.ts:315`).
 - **Field values** live only in component state:
   - no draft store, URL or query cache;
   - cleared on submit and on a failed secret submit.
@@ -549,8 +552,8 @@ These are design §12, applied by the PR that builds each piece, with these chan
 
 ## 12. Builder's calls
 - The exact module layout for `chiefOfStaffSection` and the role templates' wording. The templates are short; the CPO may tune their copy.
-- How the org-tool wrapper maps tools to verbs (§6.2).
-- Whether `form_requests` merge into `ChatStore.page` in SQL or in memory per page (action rows are `messages` rows, so they come with the thread query).
+- Refusals map a tool to the verb it attempted in `TOOL_ACTIONS` (`chief-of-staff/org-actions.ts:133`). A new write tool must be added there, or its refusal records no row; a test checks that every write tool a Chief of Staff is offered has an entry (`chief-of-staff/org-actions.db.test.ts:623`). Successful restarts are recorded from the MCP tool (`mcp/tools/restart-agent.ts:158`).
+- Action rows come from their own query, not the thread query, and are placed by turn: `actions()` (`agents/chat-store.ts:219–322`) places each row with `placeAction` (`agents/chat-placement.ts:42`, called at `chat-store.ts:289`). Form requests are merged into the page in memory by `created_at`: `forms()` (`agents/chat-store.ts:330–347`) reads the agent's requests to this user in the page's window, and `page` adds each under its `created_at` key and sorts the page (`chat-store.ts:181–184`).
 
 ## 13. Decisions rated 3/5 or lower (for Or's end review)
 | # | Decision | Rating |
@@ -561,5 +564,9 @@ These are design §12, applied by the PR that builds each piece, with these chan
 | Q4 | Tasks (create, assign, status) get action rows too | 3 |
 | Q5 | Ask-first cases: archiving and Browser-on dropped; changing another human's agents and replacing a secret's value added | 3 |
 | N1 | Others see the default face from the ref; an owner-changed avatar doesn't reach them | 3 |
+| R1 | Action rows are `messages` rows (`kind='system'`, `notice='chat_action'`, `action jsonb`), not a separate `chat_actions` table | 3 |
+| R2 | Actions are recorded on one path at the service boundary (`OrgActions.emit`), with refusals in `toolErrorOf`, not by per-tool MCP wrappers | 3 |
+| R3 | A Chief of Staff's id is a uuidv5 of its owner's user id, so step 2's face is the face kept; there is no reservation store | 3 |
+| G3 | Which starter rows show is derived from the welcome's own count as of its `created_at`; nothing is stored | 3 |
 
 The CPO's clarifications 12–19 settled every UX item; nothing is pending.

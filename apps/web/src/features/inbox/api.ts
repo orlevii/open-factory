@@ -288,7 +288,11 @@ export function useResumeHold(holdId: string) {
 
 /** Notices whose action lives only in the Inbox: their row links to `/inbox?item=<id>` at every width, and below
  *  1024px the pane opens full-width. */
-export const FULL_WIDTH_NOTICES: readonly string[] = ["loop_held", "handoff_requested"];
+export const FULL_WIDTH_NOTICES: readonly string[] = [
+  "loop_held",
+  "handoff_requested",
+  "form_requested",
+];
 export const isFullWidthNotice = (item: InboxItem): boolean =>
   item.notice !== undefined && FULL_WIDTH_NOTICES.includes(item.notice);
 

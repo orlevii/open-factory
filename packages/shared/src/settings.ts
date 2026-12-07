@@ -73,6 +73,11 @@ export const secretSummarySchema = z.object({
     /** Every non-terminated agent (archived marked) mapping it or carrying one of those kits. */
     agents: z.array(z.object({ handle: z.string(), archived: z.boolean() })),
   }),
+  /**
+   * Chief of Staff spec §9.8: who last provided its value through a form (that human's name) and when. Absent when no
+   * form did, or that human was deleted.
+   */
+  provided: z.object({ by: z.string(), at: z.string() }).optional(),
 });
 export type SecretSummary = z.infer<typeof secretSummarySchema>;
 export const secretsListSchema = z.object({ secrets: z.array(secretSummarySchema) });

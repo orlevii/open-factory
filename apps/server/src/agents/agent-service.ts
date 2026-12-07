@@ -61,7 +61,7 @@ import type { ConfigChanges } from "./config-changes.ts";
 import { configRefs } from "./config-service.ts";
 import type { AgentConfigStore } from "./config-store.ts";
 import { localRefusalFor, validateConfigWrite } from "./config-validate.ts";
-import { OrgRefusedError } from "./errors.ts";
+import { chiefLocked, OrgRefusedError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { Exec, Tx } from "./event-store.ts";
 import { type PolicyInputs, resolveProfileRuntime } from "./policy-inputs.ts";
@@ -114,9 +114,6 @@ type Manager =
 
 export const chiefExists = () =>
   new ApiError(409, "chief_of_staff_exists", "You already have a Chief of Staff.");
-
-/** A Chief of Staff's lock refusal: 409 for everyone, whoever asks (spec §3.2). */
-const chiefLocked = (message: string) => new ApiError(409, "chief_of_staff_locked", message);
 
 /**
  * What makes a create a Chief of Staff's: its owner (the signed-in human), its derived id and the welcome it greets the

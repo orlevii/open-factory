@@ -305,7 +305,8 @@ export class FormService {
             .set({
               state: checked.every((c) => "receiver" in c) ? "provided" : "answered",
               answers: Object.fromEntries(stored),
-              resolvedAt: now,
+              // The database's clock, as created_at is (spec §9.7).
+              resolvedAt: sql`now()`,
               resolvedBy: user.id,
             })
             .where(eq(formRequests.id, id));
@@ -356,7 +357,12 @@ export class FormService {
       const now = this.d.clock();
       await tx
         .update(formRequests)
-        .set({ state: "declined", declineNote: note, resolvedAt: now, resolvedBy: user.id })
+        .set({
+          state: "declined",
+          declineNote: note,
+          resolvedAt: sql`now()`,
+          resolvedBy: user.id,
+        })
         .where(eq(formRequests.id, id));
       await this.resolved(tx, row, now);
       const notice = await answering.store.insertNotice(
@@ -471,7 +477,7 @@ export class FormService {
       .update(formRequests)
       .set({
         state: sql`case when ${overdue} then 'expired' else 'withdrawn' end`,
-        resolvedAt: sql`case when ${overdue} then ${dueAt} else ${now.toISOString()}::timestamptz end`,
+        resolvedAt: sql`case when ${overdue} then ${dueAt} else now() end`,
         resolvedBy: sql`case when ${overdue} then null else ${by}::text end`,
       })
       .where(

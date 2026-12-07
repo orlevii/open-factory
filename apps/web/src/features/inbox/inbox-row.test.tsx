@@ -1,5 +1,5 @@
 import type { ServerMessage } from "@open-factory/shared";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
@@ -67,4 +67,104 @@ test("a hold row says Held, then Resumed once inbox_changed brings resumedAt", a
     expect(screen.getByRole("link", { name: /resumed/ })).toHaveTextContent("Resumed"),
   );
   expect(screen.getByRole("link", { name: /resumed/ })).not.toHaveTextContent("Held");
+});
+
+type FormInfo = {
+  id: string;
+  state: "open" | "answered" | "provided" | "declined" | "expired" | "withdrawn";
+  title: string;
+  fieldCount: number;
+  secretFieldCount: number;
+  resolvedAt: string | null;
+};
+const today = (h: number, m: number) => {
+  const d = new Date();
+  d.setHours(h, m, 0, 0);
+  return d.toISOString();
+};
+/** A `form_requested` notice as GET /api/inbox sends it (Chief of Staff spec §9.3). */
+const formItem = (form: Partial<FormInfo> = {}, read = (form.state ?? "open") !== "open") => ({
+  id: "i1",
+  messageId: "m1",
+  kind: "notice",
+  read,
+  from: { kind: "factory" },
+  about: "dev",
+  to: "@alice",
+  preview: `<@${refFor("dev")}> asked you for some details.`,
+  urgent: false,
+  createdAt: today(11, 51),
+  notice: "form_requested",
+  form: {
+    id: "fr1",
+    state: "open",
+    title: "Release setup",
+    fieldCount: 3,
+    secretFieldCount: 1,
+    resolvedAt: null,
+    ...form,
+  },
+  link: { kind: "session", agentRef: refFor("dev") },
+});
+async function formRow(form: Partial<FormInfo>, read?: boolean) {
+  fakeMatchMedia.installWidth(1280);
+  mockApi({
+    "GET /api/inbox?": () => json({ chats: [], items: [formItem(form, read)], nextCursor: null }),
+    "GET /api/inbox/unread-count": () => json({ count: 0, byAgent: {} }),
+  });
+  renderApp("/inbox", alice);
+  return waitFor(() => {
+    const el = document.querySelector<HTMLElement>('a[data-inbox-id="i1"]');
+    expect(el).not.toBeNull();
+    return el as HTMLElement;
+  });
+}
+
+// Design §10.4 (call 5): a form whose every field is a secret is asked for by count; any other for "some details".
+test.each([
+  ["one secret field", { fieldCount: 1, secretFieldCount: 1 }, "Asked for a secret"],
+  ["two secret fields", { fieldCount: 2, secretFieldCount: 2 }, "Asked for 2 secrets"],
+  ["three secret fields", { fieldCount: 3, secretFieldCount: 3 }, "Asked for 3 secrets"],
+  ["a text and a secret", { fieldCount: 2, secretFieldCount: 1 }, "Asked for some details"],
+  ["no secret", { fieldCount: 1, secretFieldCount: 0 }, "Asked for some details"],
+])("an open request row with %s reads its line over its title", async (_n, counts, line) => {
+  const r = await formRow(counts);
+  expect(r).toHaveTextContent(line);
+  expect(r.textContent?.indexOf(line)).toBeLessThan(r.textContent?.indexOf("Release setup") ?? -1);
+  expect(r).not.toHaveTextContent("asked you for some details");
+  expect(r).toHaveAttribute("href", "/inbox?item=i1");
+  expect(r).toHaveAccessibleName(expect.stringContaining(line.toLowerCase()));
+});
+
+test("an open request row reads 'Asked for a secret' over its title", async () => {
+  const r = await formRow({ fieldCount: 1, secretFieldCount: 1 });
+  expect(within(r).getByText("Asked for a secret")).toBeInTheDocument();
+  expect(within(r).getByText("Release setup")).toBeInTheDocument();
+});
+
+test.each([
+  ["answered", { state: "answered" as const, resolvedAt: today(11, 53) }, "Answered · 11:53"],
+  ["provided", { state: "provided" as const, resolvedAt: today(11, 53) }, "Provided · 11:53"],
+  ["declined", { state: "declined" as const, resolvedAt: today(11, 54) }, "Declined · 11:54"],
+  ["expired", { state: "expired" as const, resolvedAt: today(11, 51) }, "Expired · 11:51"],
+  ["withdrawn", { state: "withdrawn" as const, resolvedAt: today(12, 10) }, "Withdrawn · 12:10"],
+])("the %s request row reads its state and time in place of the ask", async (_n, form, line) => {
+  const r = await formRow(form);
+  expect(within(r).getByText(line)).toBeInTheDocument();
+  expect(r).not.toHaveTextContent(/Asked for/);
+  expect(r).toHaveTextContent("Release setup");
+});
+
+// N9: an open request still waits for an answer, so its ask stays in ink once read; a resolved one is muted.
+test.each([
+  ["an open read row is not muted", { state: "open" as const }, "Asked for some details", false],
+  [
+    "a resolved row is muted",
+    { state: "answered" as const, resolvedAt: today(11, 53) },
+    "Answered · 11:53",
+    true,
+  ],
+])("%s", async (_n, form, line, muted) => {
+  const r = await formRow(form, true);
+  expect(within(r).getByText(line).classList.contains("text-muted-foreground")).toBe(muted);
 });

@@ -12,6 +12,7 @@ import { TaskBadge } from "@/features/tasks/task-badge";
 import { skipFocusPreload } from "@/lib/row-nav";
 import { type InboxItem, isFullWidthNotice } from "./api";
 import { aboutOf, credentialLine } from "./credential-notice";
+import { formLine, requesterOf } from "./form-row";
 import { HANDOFF_STATE_WORD } from "./handoff-state";
 
 const PREVIEW_MAX = 280;
@@ -24,6 +25,14 @@ const previewOf = (markdown: string) => {
  *  name: the first thing on line one. */
 function Sender({ item }: { item: InboxItem }) {
   const about = aboutOf(item);
+  // Design §10.4: a form request's row starts with its requester, not the factory that carried it.
+  const requester = requesterOf(item);
+  if (requester)
+    return requester.ownerLabel !== undefined ? (
+      <AttributedSender principalRef={requester.ref} ownerLabel={requester.ownerLabel} size="row" />
+    ) : (
+      <AgentChip agentRef={requester.ref} size={16} />
+    );
   if (item.from.kind === "factory")
     return (
       <>
@@ -104,6 +113,15 @@ function ContextLine({
   viewer: string | undefined;
 }) {
   const tone = item.read ? "text-muted-foreground" : "text-foreground";
+  // N9: an open request's ask stays in ink even once read (it still waits for an answer); a resolved one is muted.
+  if (item.form)
+    return (
+      <span
+        className={`min-w-0 truncate ${item.form.state === "open" ? "text-foreground" : "text-muted-foreground"}`}
+      >
+        {formLine(item.form, new Date(now))}
+      </span>
+    );
   if (item.kind === "credential") {
     // Live from `expiresAt` and the `now` prop, like the Credentials row; never truncated.
     const line = credentialLine(item, new Date(now));
@@ -144,6 +162,13 @@ function labelOf(item: InboxItem, time: string, now: number): string {
   }
   if (item.kind === "task_event")
     return `${unread}Factory, ${item.fact === "cancelled" ? "cancelled" : "done"}, ${task}, ${time}`;
+  const requester = requesterOf(item);
+  if (item.form && requester) {
+    const who =
+      requester.ownerLabel ?? (typeof item.about === "string" ? `@${item.about}` : "An agent");
+    const line = formLine(item.form, new Date(now));
+    return `${unread}${who}, ${line.charAt(0).toLowerCase()}${line.slice(1)}, ${time}`;
+  }
   const who =
     item.from.kind === "factory"
       ? `Factory${item.about ? ` about ${aboutOf(item)}` : ""}`
@@ -189,7 +214,9 @@ export const InboxRow = memo(function InboxRow({
   const hasPreview = item.kind !== "credential";
   const previewId = `inbox-preview-${item.id}`;
   const text = usePlainMentions(item.preview);
-  const preview = useMemo(() => previewOf(text), [text]);
+  // A form request's third line is its title (design §10.4): the agent's own text, plain, end-truncated.
+  const formTitle = item.form?.title;
+  const preview = useMemo(() => formTitle ?? previewOf(text), [formTitle, text]);
   const common: RowCommon = {
     "data-inbox-id": item.id,
     "data-row": "",

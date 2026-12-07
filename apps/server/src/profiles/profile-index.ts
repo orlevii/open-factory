@@ -18,6 +18,7 @@ import {
   type Actor,
   actsAsHuman,
   BROWSER_PROXY_MSG,
+  CHIEF_LOCKS,
   CONFIG_FILES,
   CONFIG_MSG,
   type ConfigDoc,
@@ -57,7 +58,7 @@ import {
   localRiskIssue,
   validateConfigWrite,
 } from "../agents/config-validate.ts";
-import { OrgRefusedError } from "../agents/errors.ts";
+import { chiefLocked, OrgRefusedError } from "../agents/errors.ts";
 import { type PolicyInputs, resolveProfileRuntime } from "../agents/policy-inputs.ts";
 import { proxyPasswordProblem } from "../browser/proxy-conf.ts";
 import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
@@ -1244,12 +1245,22 @@ export class ProfileIndex {
   ): Promise<{ issues: ProfileIssue[] }> {
     const description = checkNew(b);
     const dir = this.folder(b.name);
+    // Resolved as the actor sees it (vis §4.3): a Chief of Staff it can't see is the not-found of a missing ref.
+    const viewer = await viewerOfActor(this.db, actor);
     const [agentRow] = await this.db
-      .select({ displayName: schema.agents.displayName })
+      .select({ displayName: schema.agents.displayName, chief: schema.agents.chiefOfStaff })
       .from(schema.agents)
       .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-      .where(and(eq(schema.principals.ref, b.agentRef), isNull(schema.agents.terminatedAt)));
+      .where(
+        and(
+          eq(schema.principals.ref, b.agentRef),
+          isNull(schema.agents.terminatedAt),
+          visibleAgents(viewer),
+        ),
+      );
     if (!agentRow) throw new ApiError(404, "agent_not_found", NO_AGENT_AT_REF);
+    // Its role is built into the factory, so nobody (its owner and itself included) copies it.
+    if (agentRow.chief) throw chiefLocked(CHIEF_LOCKS.profile);
     // A link at the agent's own folder or at one of the four files fails here (SafeFs).
     const agentFiles = await this.configs.read(b.agentRef);
     const yamlText = agentFiles["agent.yaml"].content;

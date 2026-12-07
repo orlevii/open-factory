@@ -377,6 +377,30 @@ describe("the welcome", () => {
     expect(await startersOf(app, or)).toBe("invited");
   });
 
+  test("a live temporary agent is not counted or named by the welcome or the starters", async () => {
+    const app = await setup();
+    const or = await app.signUpUser({ handle: "or" });
+    const lead = await app.seedAgent({ handle: "lead" });
+    const kid = await app.seedAgent({ handle: "lead-kid", reportsTo: lead.id });
+    await app.db
+      .update(schema.agents)
+      .set({ kind: "ephemeral" })
+      .where(eq(schema.agents.id, kid.id));
+    expect((await start(app, or.cookie)).statusCode).toBe(201);
+    const row = await welcomeTo(app, or.user.id);
+    expect(row?.body).toBe(welcomeText({ otherAgents: [{ handle: "lead", ref: lead.ref }] }));
+    expect(row?.body).not.toContain(kid.ref);
+    // With the lead archived, the temporary agent alone doesn't make the starters the invited ones.
+    await app.db
+      .update(schema.agents)
+      .set({ archivedAt: new Date() })
+      .where(eq(schema.agents.id, lead.id));
+    const ana = await app.signUpUser({ handle: "ana" });
+    expect((await start(app, ana.cookie)).statusCode).toBe(201);
+    expect((await welcomeTo(app, ana.user.id))?.body).toBe(welcomeText({ otherAgents: [] }));
+    expect(await startersOf(app, ana)).toBe("first");
+  });
+
   test("a failed create writes no welcome", async () => {
     const app = await setup();
     const or = await app.signUpUser({ handle: "or" });

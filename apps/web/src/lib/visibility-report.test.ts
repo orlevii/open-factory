@@ -106,3 +106,17 @@ test.each([
 ] as const)("the view of %s", (path, expected) => {
   expect(viewOfPath(path)).toEqual(expected);
 });
+
+// Chief of Staff design §10.5 (call 6): a form request's Inbox pane is a view a push can be about.
+test.each([
+  ["/inbox", { item: "i-42" }, { kind: "inbox", item: "i-42" }],
+  ["/inbox/", { item: "i-42" }, { kind: "inbox", item: "i-42" }],
+  ["/inbox", {}, null],
+  ["/inbox", { item: "" }, null],
+  ["/inbox", { item: 42 }, null],
+  ["/inbox", { item: "x".repeat(201) }, null],
+  ["/tasks", { item: "i-42" }, null],
+  ["/agents/abc123/chat", { item: "i-42" }, { kind: "chat", agent: "abc123" }],
+] as const)("the view of %s with search %j", (path, search, expected) => {
+  expect(viewOfPath(path, search)).toEqual(expected);
+});

@@ -116,6 +116,31 @@ test("create seals the value, lists by display name then key; a taken key is a f
   expect(vault.open((await rowOf("gh")).valueEnc, `secrets:${r.id}`)).toBe(VALUE);
 });
 
+test("Chief of Staff spec §9.8: a secret a form provided lists who provided it and when; others list no provider", async () => {
+  await svc.create({ key: "plain", displayName: "Plain", value: "x" }, SYSTEM);
+  await t.db.transaction((tx) =>
+    svc.createProvided(tx, { key: "gh", displayName: "GitHub", value: VALUE, providedBy: "u-or" }),
+  );
+  const listed = await svc.list(SYSTEM);
+  const gh = listed.find((s) => s.key === "gh");
+  expect(gh?.provided).toEqual({ by: "Or", at: (await rowOf("gh")).providedAt?.toISOString() });
+  expect(listed.find((s) => s.key === "plain")).not.toHaveProperty("provided");
+  // The rename's response carries it too.
+  expect((await svc.setDisplayName("gh", "GH", SYSTEM, A_HUMAN)).provided?.by).toBe("Or");
+  expect(JSON.stringify(listed)).not.toContain(VALUE);
+});
+
+test("replacing a form-provided secret's value by hand clears who provided it", async () => {
+  await t.db.transaction((tx) =>
+    svc.createProvided(tx, { key: "gh", displayName: "GitHub", value: VALUE, providedBy: "u-or" }),
+  );
+  const replaced = await svc.replaceValue("gh", "new-value", SYSTEM);
+  expect(replaced).not.toHaveProperty("provided");
+  expect((await svc.list(SYSTEM)).find((s) => s.key === "gh")).not.toHaveProperty("provided");
+  const r = await rowOf("gh");
+  expect({ by: r.providedBy, at: r.providedAt }).toEqual({ by: null, at: null });
+});
+
 test("concurrent creates of one key: one wins, the other gets the field error", async () => {
   const res = await Promise.allSettled([
     svc.create({ key: "race", displayName: "A", value: "1" }, SYSTEM),

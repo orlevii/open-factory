@@ -4,13 +4,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import { createFakeClaude } from "@open-factory/harness/testing";
-import type { ChatAction } from "@open-factory/shared";
+import type { ChatAction, ChatPage } from "@open-factory/shared";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { existingSubjects } from "../agents/chat-store.ts";
 import { makeFixtureRepo } from "../library/testing/fixture-repo.ts";
-import { callTool } from "../mcp/testing/mcp-client.ts";
+import { callTool, mcpCall } from "../mcp/testing/mcp-client.ts";
+import { agentActor } from "../principals/agent-actor.ts";
 import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
+import { TOOL_ACTIONS } from "./org-actions.ts";
 
 /**
  * Spec §6: a Chief of Staff's org writes are stored as `chat_action` rows from it to its owner, recorded once at the
@@ -241,6 +243,87 @@ test("an update that assigns and closes a task stores task_assigned with the ass
   expect(unassigned.map((r) => r.action)).toMatchObject([
     { verb: "task_assigned", subject: key, detail: null },
   ]);
+});
+
+test("a create_task with an assignee stores task_created then task_assigned, and the owner's chat shows both", async () => {
+  let key = "";
+  const rows = await added(async () => {
+    const r = await call("chief", "create_task", { title: "Hand it on", assignee: "@plain-dev" });
+    expect(r.err, r.text).toBe(false);
+    key = r.json.key;
+  });
+  const dev = await t.refOf("plain-dev");
+  expect(rows.map((r) => r.action)).toMatchObject([
+    { verb: "task_created", subjectKind: "task", subject: key, detail: null, failed: false },
+    { verb: "task_assigned", subjectKind: "task", subject: key, detail: dev, failed: false },
+  ]);
+  // Strictly ordered instants (OrgActions.stamp), so the chat orders them as emitted.
+  expect(rows[0]?.createdAt.getTime()).toBeLessThan(rows[1]?.createdAt.getTime() as number);
+  const chat = await t.app.inject({
+    method: "GET",
+    url: `/api/agents/${await t.refOf("or-chief-of-staff")}/chat`,
+    headers: { cookie: ownerCookie },
+  });
+  expect(chat.statusCode).toBe(200);
+  const actions = (chat.json() as ChatPage).entries
+    .flatMap((e) => (e.kind === "action" && e.subject === key ? [e] : []))
+    .map((a) => [a.verb, a.subject, a.detail]);
+  expect(actions).toEqual([
+    ["task_created", key, null],
+    ["task_assigned", key, dev],
+  ]);
+});
+
+test("a Chief of Staff's create_task assigned to itself stores one task_created and one task_assigned", async () => {
+  let key = "";
+  const rows = await added(async () => {
+    const r = await call("chief", "create_task", {
+      title: "Mine",
+      assignee: "@or-chief-of-staff",
+    });
+    expect(r.err, r.text).toBe(false);
+    key = r.json.key;
+  });
+  expect(rows.map((r) => r.action)).toMatchObject([
+    { verb: "task_created", subject: key, failed: false },
+    { verb: "task_assigned", subject: key, detail: await t.refOf("or-chief-of-staff") },
+  ]);
+  expect(rows).toHaveLength(2);
+});
+
+test("a regular agent's create_task with an assignee stores nothing", async () => {
+  const rows = await added(async () => {
+    const r = await call("plain", "create_task", { title: "Theirs", assignee: "@plain-dev" });
+    expect(r.err, r.text).toBe(false);
+  });
+  expect(rows).toEqual([]);
+});
+
+test("a refused create_task with an assignee stores failed task_created then task_assigned", async () => {
+  let text = "";
+  const rows = await added(async () => {
+    const r = await call("chief", "create_task", { title: "x", assignee: "@nobody-here" });
+    expect(r.err, r.text).toBe(true);
+    text = r.text;
+  });
+  expect(rows.map((r) => r.action)).toMatchObject([
+    { verb: "task_created", subject: "", detail: null, failed: true, reason: text },
+    { verb: "task_assigned", subject: "", detail: null, failed: true, reason: text },
+  ]);
+  expect(rows[0]?.createdAt.getTime()).toBeLessThan(rows[1]?.createdAt.getTime() as number);
+});
+
+// The tool's schema refuses an empty assignee before the call, so this drives the refusal path directly.
+test("a refused create_task with an empty assignee stores one failed task_created", async () => {
+  const rows = await added(async () => {
+    await t.app.orgActions.refused(
+      await agentActor(t.db, chiefId),
+      "create_task",
+      { title: "x", assignee: "" },
+      "Refused.",
+    );
+  });
+  expect(rows.map((r) => r.action)).toMatchObject([{ verb: "task_created", failed: true }]);
 });
 
 test("a Chief of Staff's schedule_message stores schedule_created with its target, and cancel_schedule schedule_cancelled", async () => {
@@ -526,6 +609,44 @@ test("a chat_action row makes no Inbox item and doesn't count as an unread chat"
   expect(inbox.json().chats).toEqual([]);
 });
 
+/**
+ * The tools a Chief of Staff is offered that record no row, each with why (spec §6.1: every org write gets a row;
+ * messages get none, they are speech). Every other tool it is offered is a write and must be in TOOL_ACTIONS.
+ */
+const RECORDS_NO_ROW: Record<string, string> = {
+  get_agent: "a read",
+  get_factory_settings: "a read",
+  get_kit: "a read",
+  get_profile: "a read",
+  get_task: "a read",
+  list_kits: "a read",
+  list_library: "a read",
+  list_org_resources: "a read",
+  list_peers: "a read",
+  list_profiles: "a read",
+  list_schedules: "a read",
+  list_tasks: "a read",
+  send_message: "speech: a message",
+  reply: "speech: a message",
+  send_command: "speech: a command is a message to an agent's session",
+  request_handoff: "speech: a message to the human",
+  request_form: "speech: a question to its owner, answered in the Inbox",
+  comment_task: "speech: a comment on a task's thread",
+};
+
+test("every write tool a Chief of Staff is offered has a TOOL_ACTIONS entry", async () => {
+  const offered = (
+    (await mcpCall(url, tok.chief as string, "tools/list", {})).json.result.tools as {
+      name: string;
+    }[]
+  ).map((x) => x.name);
+  // The allow-list names only tools it is offered, so a renamed or removed tool can't hide a write.
+  for (const name of Object.keys(RECORDS_NO_ROW)) expect(offered, name).toContain(name);
+  const writes = offered.filter((n) => !(n in RECORDS_NO_ROW));
+  expect(writes.length).toBeGreaterThan(0);
+  expect(writes.filter((n) => !(n in TOOL_ACTIONS))).toEqual([]);
+});
+
 /** `<ref:handle>` in an expected subject is that agent's ref. */
 const subjectOf = async (s: string) => (s.startsWith("<ref:") ? t.refOf(s.slice(5, -1)) : s);
 
@@ -553,7 +674,7 @@ test.each([
     "T-999",
     "<ref:plain-dev>",
   ],
-  ["create_task", { title: "x", assignee: "@nobody-here" }, "task_created", "", null],
+  ["create_task", { title: "x", depends_on: ["T-99999"] }, "task_created", "", null],
   ["cancel_schedule", { id: "S-999" }, "schedule_cancelled", "S-999", null],
   [
     "schedule_message",

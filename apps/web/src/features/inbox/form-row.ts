@@ -1,0 +1,37 @@
+import { secretsAsked } from "@open-factory/shared";
+import { formatClockTime } from "@/features/session/format";
+import type { InboxItem } from "./api";
+
+type FormInfo = NonNullable<InboxItem["form"]>;
+
+const RESOLVED_WORD: Record<Exclude<FormInfo["state"], "open">, string> = {
+  answered: "Answered",
+  provided: "Provided",
+  declined: "Declined",
+  expired: "Expired",
+  withdrawn: "Withdrawn",
+};
+
+/**
+ * A form request's row line (Chief of Staff design §10.4), from the state the server sends (an overdue open request
+ * already reads expired): "Asked for a secret" / "Asked for 2 secrets" for a form whose every field is a secret
+ * (`secretsAsked`), else "Asked for some details"; once resolved, "Answered · 11:53", "Provided · 11:53", "Declined · 11:54", "Withdrawn · 12:10" or "Expired · 10:22" (call 2: a time on every state).
+ */
+export function formLine(form: FormInfo, now: Date): string {
+  if (form.state === "open")
+    return `Asked for ${secretsAsked(form.fieldCount, form.secretFieldCount) ?? "some details"}`;
+  const word = RESOLVED_WORD[form.state];
+  // An expired request's time is when it expired (created_at + 24h, the server's resolvedAt for it).
+  if (!form.resolvedAt) return word;
+  return `${word} · ${formatClockTime(form.resolvedAt, now)}`;
+}
+
+/** The requester of a `form_requested` item: its ref (the item's link) and, for a Chief of Staff the viewer can't
+ *  see, its owner label. */
+export function requesterOf(
+  item: InboxItem,
+): { ref: string; ownerLabel?: string | undefined } | undefined {
+  if (!item.form || item.link.kind !== "session") return undefined;
+  const ownerLabel = typeof item.about === "object" ? item.about.private.ownerLabel : undefined;
+  return { ref: item.link.agentRef, ownerLabel };
+}

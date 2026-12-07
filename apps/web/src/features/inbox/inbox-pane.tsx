@@ -40,6 +40,8 @@ import {
   usePaneItem,
 } from "./api";
 import { aboutOf } from "./credential-notice";
+import { FormPane } from "./form-pane";
+import { requesterOf } from "./form-row";
 import { HandoffPane } from "./handoff-pane";
 import { LoopHoldPane } from "./loop-hold-pane";
 
@@ -61,6 +63,18 @@ function ExcerptSkeleton() {
 /** The sender as the pane's header shows it: a 20px chip for an agent, otherwise the name. */
 function Sender({ item }: { item: InboxItem }) {
   const about = aboutOf(item);
+  // A form request's header names its requester, as its row does (design §10.4).
+  const requester = requesterOf(item);
+  if (requester)
+    return requester.ownerLabel !== undefined ? (
+      <AttributedSender
+        principalRef={requester.ref}
+        ownerLabel={requester.ownerLabel}
+        size="sender"
+      />
+    ) : (
+      <AgentChip agentRef={requester.ref} size={20} />
+    );
   // A Chief of Staff the viewer can't see: its owner label, never a handle or a link (vis §5.1).
   if ("private" in item.from)
     return (
@@ -424,11 +438,13 @@ function TaskContent({
 }
 
 /** The body by link kind; a new kind fails to compile here. */
-function PaneBody({ item }: { item: InboxItem }) {
+function PaneBody({ item, autoFocus }: { item: InboxItem; autoFocus: boolean }) {
   if (item.notice === "loop_held" && item.loopHold)
     return <LoopHoldPane item={item} hold={item.loopHold} />;
   if (item.notice === "handoff_requested" && item.handoff)
     return <HandoffPane item={item} handoff={item.handoff} />;
+  if (item.notice === "form_requested" && item.form)
+    return <FormPane item={item} form={item.form} autoFocus={autoFocus} />;
   const link = item.link;
   switch (link.kind) {
     case "session":
@@ -448,11 +464,13 @@ function PaneItem({
   id,
   loaded,
   rested,
+  autoFocus,
 }: {
   id: string;
   loaded: InboxItem | undefined;
   /** The body (and its fetches) waits until the selection has rested; the header doesn't. */
   rested: boolean;
+  autoFocus: boolean;
 }) {
   const { item, gone, failed } = usePaneItem(id, loaded);
   useDwellRead(item);
@@ -485,7 +503,7 @@ function PaneItem({
           <ExcerptSkeleton />
         </Body>
       ) : (
-        <PaneBody key={item.id} item={item} />
+        <PaneBody key={item.id} item={item} autoFocus={autoFocus} />
       )}
     </>
   );
@@ -595,10 +613,13 @@ function ChatPane({ agentRef, rested }: { agentRef: string; rested: boolean }) {
 export function InboxPane({
   selectedId,
   item,
+  autoFocus = true,
 }: {
   selectedId: string | undefined;
   /** The selected row from the loaded pages, when it is there. */
   item: InboxItem | undefined;
+  /** False when a j/k sweep selected it: its body never takes focus from the list (a form's first field). */
+  autoFocus?: boolean;
 }) {
   const rested = useRested(selectedId);
   const chat = chatRefOf(selectedId);
@@ -609,7 +630,13 @@ export function InboxPane({
       ) : chat ? (
         <ChatPane key={selectedId} agentRef={chat} rested={rested} />
       ) : (
-        <PaneItem key={selectedId} id={selectedId} loaded={item} rested={rested} />
+        <PaneItem
+          key={selectedId}
+          id={selectedId}
+          loaded={item}
+          rested={rested}
+          autoFocus={autoFocus}
+        />
       )}
     </section>
   );

@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { callTool } from "../mcp/testing/mcp-client.ts";
@@ -773,4 +775,48 @@ describe("row 16: org tools naming C, called by B's Chief of Staff", () => {
       expect(await manager()).toEqual(before);
     },
   );
+});
+
+describe("Save as profile from a Chief of Staff", () => {
+  const REFUSAL = "A Chief of Staff's role is built in, so it can't be saved as a profile.";
+  const save = (who: keyof typeof cookies, name: string, fromAgent: string) =>
+    as(who, "POST", "/api/profiles", { name, description: "Saved.", fromAgent });
+  const expectNothingWritten = async (name: string) => {
+    expect(await t.sql`select name from profiles where name = ${name}`).toEqual([]);
+    expect(existsSync(path.join(t.factoryHome, "profiles", name))).toBe(false);
+  };
+
+  test("another human with C's ref gets the not-found of a missing ref, nothing written", async () => {
+    const hidden = await save("other human", "leaked-chief", refs.c as string);
+    const none = await save("other human", "leaked-chief", MISSING_REF);
+    expect(none.statusCode).toBe(404);
+    expect(hidden.statusCode).toBe(none.statusCode);
+    expect(hidden.body).toBe(none.body);
+    await expectNothingWritten("leaked-chief");
+  });
+
+  test("the owner is refused, nothing written", async () => {
+    const r = await save("owner", "own-chief", refs.c as string);
+    expect(r.statusCode).toBe(409);
+    expect(r.body).toContain(REFUSAL);
+    await expectNothingWritten("own-chief");
+  });
+
+  test.each(namings())("C saving itself by %s is refused, nothing written", async (_how, n) => {
+    const r = await call("c", "create_profile", {
+      name: "self-chief",
+      description: "Saved.",
+      harness: "claude",
+      from_agent: n.arg,
+    });
+    expect(r.err).toBe(true);
+    expect(r.text).toContain(REFUSAL);
+    await expectNothingWritten("self-chief");
+  });
+
+  test("a visible agent still saves as a profile", async () => {
+    const r = await save("other human", "from-or-dev", refs["or-dev"] as string);
+    expect(r.statusCode).toBe(201);
+    expect(r.json().profile).toMatchObject({ name: "from-or-dev" });
+  });
 });

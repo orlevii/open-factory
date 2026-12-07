@@ -1,0 +1,96 @@
+import type { CredentialSummary } from "@open-factory/shared";
+import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { Link, Navigate } from "@tanstack/react-router";
+import { onboardingQueryOptions } from "@/features/onboarding/api";
+import { OnboardingFrame, type StepState } from "@/features/onboarding/onboarding-frame";
+import { credentialsQueryOptions } from "@/features/settings/api";
+import { codexSignInQueryOptions } from "@/features/settings/codex-sign-in/api";
+import { signInQueryOptions } from "@/features/settings/sign-in/api";
+
+export type OnboardingSearch = {
+  step?: 1 | 2 | undefined;
+  credential?: string | undefined;
+  next?: string | undefined;
+};
+
+/** One state for the queries a step needs: loading until every one has settled, failed when a required one did. */
+function stepState(required: UseQueryResult[], settled: UseQueryResult[] = []): StepState {
+  if (required.some((q) => q.isError)) return "error";
+  if ([...required, ...settled].some((q) => q.isPending)) return "loading";
+  return "ready";
+}
+const retry = (qs: UseQueryResult[]) => {
+  for (const q of qs) if (q.isError) void q.refetch();
+};
+
+/** A credential step 2 can run with: it exists and wasn't rejected. */
+const usable = (c: CredentialSummary) => !c.rejected;
+
+/** Step 2's credential (spec §7.2): the named one when usable, else (none named) the first usable one; undefined
+ *  sends the user to step 1. */
+export function stepTwoCredential(
+  credentials: readonly CredentialSummary[],
+  named: string | undefined,
+): string | undefined {
+  if (named !== undefined) {
+    const c = credentials.find((x) => x.name === named);
+    return c && usable(c) ? c.name : undefined;
+  }
+  return credentials.find(usable)?.name;
+}
+
+export function OnboardingPage({ search }: { search: OnboardingSearch }) {
+  return search.step === 2 ? <StepMeet search={search} /> : <StepConnect search={search} />;
+}
+
+/** Step 1: Connect your AI account (spec §7.4). Its body comes with A5.3. */
+function StepConnect({ search: _search }: { search: OnboardingSearch }) {
+  const credentials = useQuery(credentialsQueryOptions);
+  // The live attempts decide whether the step opens on its rows or on Waiting, so it never draws Idle first (§7.3).
+  // A failed GET reads as no attempt, as in Settings.
+  const claude = useQuery(signInQueryOptions);
+  const codex = useQuery(codexSignInQueryOptions);
+  return (
+    <OnboardingFrame
+      step={1}
+      heading="Connect your AI account"
+      state={stepState([credentials], [claude, codex])}
+      onRetry={() => retry([credentials])}
+    />
+  );
+}
+
+/** Step 2: Meet your Chief of Staff (spec §7.5). Its body comes with A5.4. */
+function StepMeet({ search }: { search: OnboardingSearch }) {
+  const credentials = useQuery(credentialsQueryOptions);
+  const credential = credentials.data
+    ? stepTwoCredential(credentials.data, search.credential)
+    : undefined;
+  const preview = useQuery({
+    ...onboardingQueryOptions(credential ?? ""),
+    enabled: credential !== undefined,
+  });
+  if (credentials.isSuccess && credential === undefined)
+    return <Navigate to="/onboarding" search={search.next ? { next: search.next } : {}} replace />;
+  const back = (
+    <Link
+      to="/onboarding"
+      search={{
+        ...(search.credential ? { credential: search.credential } : {}),
+        ...(search.next ? { next: search.next } : {}),
+      }}
+      className="mb-3 inline-block text-[0.8125rem] leading-[1.125rem] text-muted-foreground hover:text-foreground"
+    >
+      ← Back
+    </Link>
+  );
+  return (
+    <OnboardingFrame
+      step={2}
+      heading="Meet your Chief of Staff"
+      back={back}
+      state={stepState([credentials, preview])}
+      onRetry={() => retry([credentials, preview])}
+    />
+  );
+}

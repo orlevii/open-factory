@@ -48,35 +48,23 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { resetToasts } from "@/components/ui/toaster";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Mark, Wordmark } from "@/components/wordmark";
 import { SidebarAgentTree } from "@/features/agents/sidebar-tree";
 import { useIsLiveAgent } from "@/features/agents/use-agent-index";
 import { useUnreadCount } from "@/features/inbox/api";
 import { openAddToHome, promptInstall, useInstall } from "@/features/install/install-state";
-import {
-  type PushState,
-  resetPushWithin,
-  usePushState,
-  useSyncSettled,
-} from "@/features/notifications/push-state";
+import { type PushState, usePushState, useSyncSettled } from "@/features/notifications/push-state";
 import { openPalette, prefetchPaletteData } from "@/features/palette/command-palette";
-import { resetUploads } from "@/features/session/uploads";
-import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
-import { resetDrafts } from "@/features/sheets/drafts";
+import { signOut as endSession } from "@/features/session/sign-out";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
-import { openSheet, resetSheets } from "@/features/sheets/sheet-store";
+import { openSheet } from "@/features/sheets/sheet-store";
 
-import { authClient } from "@/lib/auth-client";
 import { usePref } from "@/lib/prefs";
 import { safeDecode } from "@/lib/safe-decode";
-import { refreshSession, sessionQueryOptions } from "@/lib/session";
+import { sessionQueryOptions } from "@/lib/session";
 import { setPreference, type ThemePreference, useThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
-
-/** How long sign-out waits for the browser to drop its push subscription before ending the session anyway. */
-const PUSH_RESET_WAIT_MS = 2000;
 
 const newAgentIntent = sheetIntent("new-agent");
 
@@ -162,18 +150,7 @@ export function AppSidebar() {
   const pushLabel = pushSettled ? pushStateLabel(push) : undefined;
 
   async function signOut() {
-    // In-flight uploads stop and every file of this user is dropped from memory (U3 §13.5).
-    resetUploads();
-    resetSheets();
-    // This browser forgets its push switch and drops its subscription, before the session goes.
-    // Bounded: with no active service worker the browser never answers, and the session must still end.
-    await resetPushWithin(PUSH_RESET_WAIT_MS);
-    resetDrafts();
-    // Every sign-in wait loop stops and this tab forgets which attempts it submitted (I3 §8.3, R3).
-    resetSignIn();
-    resetToasts();
-    await authClient.signOut();
-    await refreshSession(qc);
+    await endSession(qc);
     await navigate({ to: "/sign-in" });
   }
 

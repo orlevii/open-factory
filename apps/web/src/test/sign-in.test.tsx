@@ -105,6 +105,14 @@ test("a successful sign-in lands on the Inbox", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: "Inbox" })).toBeInTheDocument();
 });
 
+test("a user who hasn't onboarded lands on onboarding after signing in", async () => {
+  auth.signIn.email.mockResolvedValue({ data: { user: alice.user }, error: null });
+  api.on("GET /api/me", () => json({ ...alice.user, onboarding: "pending" }));
+  const { router } = renderApp("/sign-in", null);
+  await signIn("alice@example.com", "password123");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/onboarding"));
+});
+
 test("tabbing through an empty form shows no error", async () => {
   renderApp("/sign-in", null);
   const user = userEvent.setup();

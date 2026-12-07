@@ -1,0 +1,31 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { resetToasts } from "@/components/ui/toaster";
+import { resetPushWithin } from "@/features/notifications/push-state";
+import { resetUploads } from "@/features/session/uploads";
+import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
+import { resetDrafts } from "@/features/sheets/drafts";
+import { resetSheets } from "@/features/sheets/sheet-store";
+import { authClient } from "@/lib/auth-client";
+import { refreshSession } from "@/lib/session";
+
+/** How long sign-out waits for the browser to drop its push subscription before ending the session anyway. */
+const PUSH_RESET_WAIT_MS = 2000;
+
+/**
+ * Ends the session and forgets this user's in-memory state, from the shell's user menu and the onboarding frame alike.
+ * The caller navigates to /sign-in afterwards.
+ */
+export async function signOut(qc: QueryClient) {
+  // In-flight uploads stop and every file of this user is dropped from memory (U3 §13.5).
+  resetUploads();
+  resetSheets();
+  // This browser forgets its push switch and drops its subscription, before the session goes.
+  // Bounded: with no active service worker the browser never answers, and the session must still end.
+  await resetPushWithin(PUSH_RESET_WAIT_MS);
+  resetDrafts();
+  // Every sign-in wait loop stops and this tab forgets which attempts it submitted (I3 §8.3, R3).
+  resetSignIn();
+  resetToasts();
+  await authClient.signOut();
+  await refreshSession(qc);
+}

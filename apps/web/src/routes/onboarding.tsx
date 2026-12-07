@@ -1,0 +1,42 @@
+import { createFileRoute, redirect } from "@tanstack/react-router";
+import { ONBOARDING_FALLBACK, safeNext } from "@/features/onboarding/next";
+import { OnboardingPage, type OnboardingSearch } from "@/features/onboarding/onboarding-page";
+import { SESSION_GUARD_RETRIES, sessionQueryOptions } from "@/lib/session";
+
+/** Every key is returned, undefined when refused: the router spreads the result over the raw search, so an omitted
+ *  key would keep the raw value. */
+function validateSearch(raw: Record<string, unknown>): OnboardingSearch {
+  return {
+    // Step 1 is the bare address (spec §7.2).
+    step: raw.step === 2 || raw.step === "2" ? 2 : undefined,
+    credential:
+      typeof raw.credential === "string" && raw.credential !== "" ? raw.credential : undefined,
+    next: safeNext(raw.next),
+  };
+}
+
+/** Outside the shell, with its own session guard. The shell's gate sends a pending user here; a skipped user may
+ *  come back at any time; a done user goes on to `next`. */
+export const Route = createFileRoute("/onboarding")({
+  validateSearch,
+  beforeLoad: async ({ context, location, search }) => {
+    const session = await context.queryClient.ensureQueryData({
+      ...sessionQueryOptions,
+      retry: SESSION_GUARD_RETRIES,
+    });
+    if (!session) throw redirect({ to: "/sign-in" });
+    if (session.user.onboarding === "done")
+      throw redirect({ href: search.next ?? ONBOARDING_FALLBACK, replace: true });
+    // The address keeps only what was accepted: a refused `next` never stays where a later finish could follow it.
+    const given = location.search as Record<string, unknown>;
+    const kept = search as Record<string, unknown>;
+    const keys = new Set([...Object.keys(given), ...Object.keys(kept)]);
+    if ([...keys].some((k) => given[k] !== kept[k]))
+      throw redirect({ to: "/onboarding", search, replace: true });
+  },
+  component: Onboarding,
+});
+
+function Onboarding() {
+  return <OnboardingPage search={Route.useSearch()} />;
+}

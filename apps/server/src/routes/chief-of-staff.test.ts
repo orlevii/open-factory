@@ -224,6 +224,47 @@ describe("the runtime", () => {
     expect(ok.json().agent.runtime).toBe("local");
   });
 
+  test("a Codex credential on Local needs Codex's own risk id: 'accepted' is refused with nothing created, 'codex-local' creates", async () => {
+    const codex = createFakeCodex({ scenario: { onTurn: [] } });
+    try {
+      const docker = new FakeDockerClient();
+      docker.down = new Error("Cannot connect to the Docker daemon");
+      t = await makeTestApp({
+        docker,
+        env: { FACTORY_ALLOW_LOCAL_RUNTIME: "true", FACTORY_CODEX_BIN: codex.bin },
+      });
+      const credId = randomUUID();
+      await t.db.insert(schema.credentials).values({
+        id: credId,
+        name: "work",
+        harness: "codex",
+        kind: "api_key",
+        valueEnc: t.app.vault.seal("tok", `credentials:${credId}`),
+      });
+      const { cookie } = await t.signUpUser({ handle: "or" });
+      const refused = await start(t, cookie, { acknowledgedRisk: "accepted" });
+      // The agents' own rule (localRiskIssue) refuses it: the Chief of Staff's non-empty check isn't enough here.
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json().error).toMatchObject({
+        code: "config_invalid",
+        issues: [
+          {
+            file: "agent.yaml",
+            path: "runtime",
+            message: "Running Codex locally needs your explicit acknowledgement.",
+          },
+        ],
+      });
+      expect(await chiefRows(t)).toHaveLength(0);
+      const ok = await start(t, cookie, { acknowledgedRisk: "codex-local" });
+      expect(ok.statusCode).toBe(201);
+      expect(ok.json().agent.runtime).toBe("local");
+      expect(ok.json().agent.harness).toBe("codex");
+    } finally {
+      codex.cleanup();
+    }
+  });
+
   test("Docker up creates on Docker without any acknowledgement, even with Local allowed", async () => {
     const app = await setup({ docker: true, allowLocal: true });
     const { cookie } = await app.signUpUser({ handle: "or" });

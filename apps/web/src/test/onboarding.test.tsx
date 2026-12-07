@@ -299,6 +299,19 @@ test("Sign out ends the session and goes to /sign-in", async () => {
   expect(auth.signOut).toHaveBeenCalledOnce();
 });
 
+test("Sign out forgets step 2's preview, so the next person can't see this one's face or handle", async () => {
+  api.on("GET /api/auth/sign-up-state", () => json({ bootstrap: false, invite: "missing" }));
+  const { router, queryClient } = renderApp(STEP_TWO, pending);
+  expect(await heading("Meet your Chief of Staff")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(queryClient.getQueryCache().findAll({ queryKey: ["onboarding"] })).not.toHaveLength(0),
+  );
+  api.on("GET /api/me", () => json({ error: { code: "unauthorized", message: "no" } }, 401));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
+  expect(queryClient.getQueryCache().findAll({ queryKey: ["onboarding"] })).toHaveLength(0);
+});
+
 // Step 1's body (spec §7.4). Synthetic values only: no real sign-in URL or code.
 const SYN_URL = "https://claude.com/cai/oauth/authorize?state=SYNTHETIC";
 const liveClaude = (o: Partial<AttemptView> = {}): AttemptView => ({

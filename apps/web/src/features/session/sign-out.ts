@@ -27,5 +27,7 @@ export async function signOut(qc: QueryClient) {
   resetSignIn();
   resetToasts();
   await authClient.signOut();
+  // Step 2's preview is keyed by credential and name, not by user: the next person must not get this one's face.
+  qc.removeQueries({ queryKey: ["onboarding"] });
   await refreshSession(qc);
 }

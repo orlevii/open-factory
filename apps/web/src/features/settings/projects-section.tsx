@@ -15,6 +15,7 @@ import {
   AdaptiveMenuTrigger,
 } from "@/components/ui/adaptive-menu";
 import { Button } from "@/components/ui/button";
+import { chiefsOfStaffOf } from "@/features/principals/hidden-carriers";
 import { agentsQueryOptions } from "@/features/session/api";
 import {
   createProject,
@@ -77,10 +78,13 @@ function InUseMessage({
   grantedTo,
   archived,
   kits,
+  chiefs,
 }: {
   grantedTo: string[];
   archived: string[];
   kits: string[];
+  /** Holders the viewer can't see, by their owners' labels (vis §8). */
+  chiefs: string[];
 }) {
   const noun = kits.length === 1 ? "kit" : "kits";
   return (
@@ -99,6 +103,8 @@ function InUseMessage({
       )}
       {(grantedTo.length > 0 || archived.length > 0) && kits.length > 0 && " "}
       {kits.length > 0 && `Named in ${noun} ${kits.join(", ")}. Remove it from the ${noun} first.`}
+      {(grantedTo.length > 0 || archived.length > 0 || kits.length > 0) && chiefs.length > 0 && " "}
+      {chiefs.length > 0 && `Granted to: ${chiefs.join(", ")}.`}
     </>
   );
 }
@@ -245,6 +251,7 @@ export function ProjectsSection() {
               grantedTo={list("grantedTo")}
               archived={list("archivedGrantedTo")}
               kits={list("kits")}
+              chiefs={chiefsOfStaffOf(body)}
             />
           ) : err instanceof ApiError ? (
             err.message

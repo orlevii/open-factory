@@ -373,6 +373,47 @@ test("a credential taken while the dialog was open shows a crimson row line link
   expect(getSheetState().parent).toBeUndefined();
 });
 
+test("a credential carried only by a Chief of Staff the viewer can't see: the refusal names its owner label", async () => {
+  world({
+    credentials: [cred({ name: "work" })],
+    extra: {
+      "DELETE /api/credentials/work": () =>
+        json(
+          {
+            error: {
+              code: "credential_in_use",
+              message: "Carried by: Or's Chief of Staff.",
+              usedBy: [],
+              archivedUsedBy: [],
+              profiles: [],
+              chiefsOfStaff: ["Or's Chief of Staff"],
+            },
+          },
+          409,
+        ),
+    },
+  });
+  renderApp("/settings/credentials", alice);
+  const region = await section("Credentials");
+  await waitFor(() => expect(row(region, "work")).toBeDefined());
+  await userEvent.click(
+    within(row(region, "work")).getByRole("button", { name: "Actions for work" }),
+  );
+  await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+  await userEvent.click(
+    within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete work" }),
+  );
+  const alert = await waitFor(() => {
+    const a = within(row(region, "work"))
+      .getAllByRole("alert")
+      .find((x) => x.textContent?.includes("Or's Chief of Staff"));
+    expect(a).toBeDefined();
+    return a as HTMLElement;
+  });
+  expect(alert).toHaveTextContent(/^Carried by: Or's Chief of Staff\.$/);
+  expect(within(alert).queryByRole("link")).toBeNull();
+});
+
 test.each([["credentials", "Credentials", "work"]] as const)(
   "after principal_updated, the %s section shows the agent's new handle",
   async (page, title, name) => {
@@ -541,6 +582,44 @@ test("projects: a live spawned grantee is named through its spawner in Remove's 
       name: "Remove (granted to @tech-lead-ab12, spawned by @lead)",
     }),
   ).toHaveAttribute("aria-disabled", "true");
+});
+
+test("a project granted only to a Chief of Staff the viewer can't see: Remove's refusal names its owner label", async () => {
+  world({
+    projects: [project({ name: "app" })],
+    extra: {
+      "DELETE /api/projects/app": () =>
+        json(
+          {
+            error: {
+              code: "project_in_use",
+              message: "Granted to: Or's Chief of Staff.",
+              grantedTo: [],
+              archivedGrantedTo: [],
+              kits: [],
+              chiefsOfStaff: ["Or's Chief of Staff"],
+            },
+          },
+          409,
+        ),
+    },
+  });
+  renderApp("/settings/projects", alice);
+  const region = await section("Projects");
+  await waitFor(() => expect(row(region, "app")).toBeDefined());
+  await userEvent.click(
+    within(row(region, "app")).getByRole("button", { name: "Actions for app" }),
+  );
+  await userEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+  const alert = await waitFor(() => {
+    const a = within(row(region, "app"))
+      .getAllByRole("alert")
+      .find((x) => x.textContent?.includes("Or's Chief of Staff"));
+    expect(a).toBeDefined();
+    return a as HTMLElement;
+  });
+  expect(alert).toHaveTextContent(/^Granted to: Or's Chief of Staff\.$/);
+  expect(within(alert).queryByRole("link")).toBeNull();
 });
 
 test("removing an unused project offers Undo, and Undo re-adds it", async () => {

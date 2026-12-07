@@ -1,4 +1,10 @@
-import type { AgentUsageRow, CredentialsUsage, Totals, UsageDays } from "@open-factory/shared";
+import type {
+  AgentUsageRow,
+  ChiefsOfStaffUsage,
+  CredentialsUsage,
+  Totals,
+  UsageDays,
+} from "@open-factory/shared";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
@@ -133,7 +139,27 @@ function groupAgents(agents: AgentUsageRow[]) {
   return { used, idle, children };
 }
 
-function AgentsTable({ agents }: { agents: AgentUsageRow[] }) {
+/** The Chiefs of Staff the viewer can't see, as one anonymous line (vis §8): its label, never a link or a handle. */
+function ChiefsRow({ chiefs }: { chiefs: ChiefsOfStaffUsage }) {
+  return (
+    <tr>
+      <td className={`${td} text-muted-foreground`}>{chiefs.label}</td>
+      <td className={`${tdNum} ${wide}`}>{chiefs.total.turns.toLocaleString("en-US")}</td>
+      <td className={`${tdNum} ${wide}`} />
+      <td className={`${tdNum} ${wide}`} />
+      <td className={tdNum}>{cost(chiefs.total)}</td>
+    </tr>
+  );
+}
+
+function AgentsTable({
+  agents,
+  chiefs,
+}: {
+  agents: AgentUsageRow[];
+  /** Present when hidden Chiefs of Staff spent in the range: the rows plus this line make the factory's total. */
+  chiefs?: ChiefsOfStaffUsage | undefined;
+}) {
   const [openSpawners, setOpenSpawners] = useState<ReadonlySet<string>>(new Set());
   const [showIdle, setShowIdle] = useState(false);
 
@@ -185,6 +211,7 @@ function AgentsTable({ agents }: { agents: AgentUsageRow[] }) {
           </Fragment>
         );
       })}
+      {chiefs && <ChiefsRow chiefs={chiefs} />}
       {idle.length > 0 && (
         <DisclosureRow>
           <span className={`${smallClass} text-muted-foreground`}>
@@ -249,6 +276,13 @@ function CredentialsTable({ data }: { data: CredentialsUsage }) {
                   <AgentLink agentRef={a.ref} handle={a.handle} />
                 </Fragment>
               ))}
+              {/* The hidden Chiefs of Staff's spend on it: one plain label, never an agent (vis §8). */}
+              {c.chiefsOfStaff && (
+                <>
+                  {c.agents.length > 0 && ", "}
+                  {c.chiefsOfStaff.label}
+                </>
+              )}
             </td>
             <td className={`${td} ${wide}`}>{rateLimit}</td>
           </tr>
@@ -320,7 +354,7 @@ export function UsageSection({
                 />
               </div>
               <EstimateLine />
-              <AgentsTable agents={agents.data.agents} />
+              <AgentsTable agents={agents.data.agents} chiefs={agents.data.chiefsOfStaff} />
             </>
           )}
           {credentials.data.credentials.length > 0 || credentials.data.unattributed.turns > 0 ? (

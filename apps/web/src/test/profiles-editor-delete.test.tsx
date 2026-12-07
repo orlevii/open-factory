@@ -129,6 +129,40 @@ test("a 409 turns the confirm into the refusal: the agents as links, archived ma
   expect(router.state.location.pathname).toBe("/profiles/designer");
 });
 
+test("a 409 naming only a Chief of Staff the viewer can't see reads its owner label, as plain text", async () => {
+  const api = setup({
+    "DELETE /api/profiles/designer": () =>
+      json(
+        {
+          error: {
+            code: "profile_in_use",
+            message:
+              "Can't delete designer: @dev1, Or's Chief of Staff may spawn it. Remove it from their Spawning first.",
+            agents: [agent(1)],
+            chiefsOfStaff: ["Or's Chief of Staff"],
+          },
+        },
+        409,
+      ),
+  });
+  await pressDelete();
+  await userEvent.click(
+    within(screen.getByRole("alertdialog")).getByRole("button", {
+      name: "Delete profile designer",
+    }),
+  );
+  const refusal = await screen.findByRole("alertdialog", { name: "Delete profile designer" });
+  expect(refusal).toHaveTextContent(
+    "Can't delete designer: @dev1, Or's Chief of Staff may spawn it. Remove it from their Spawning first.",
+  );
+  expect(
+    within(refusal)
+      .getAllByRole("link")
+      .map((l) => l.textContent),
+  ).toEqual(["@dev1"]);
+  expect(deletes(api)).toHaveLength(1);
+});
+
 test("agents the page already knows: Delete opens the refusal at once, capped at 8 with Show all", async () => {
   const blockers = Array.from({ length: 10 }, (_, i) => agent(i + 1));
   const api = setup({}, blockers);

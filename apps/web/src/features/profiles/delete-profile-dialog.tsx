@@ -22,6 +22,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
+import { chiefsOfStaffOf } from "@/features/principals/hidden-carriers";
 import { useLatchedMobile } from "@/hooks/use-latched-mobile";
 
 const blockerSchema = z.object({ ref: z.string(), handle: z.string(), archived: z.boolean() });
@@ -43,11 +44,18 @@ export const DELETE_PROFILE_COPY = {
   archived: "(archived)",
 } as const;
 
-/** The agents of a 409 `profile_in_use` (the server lists them at `error.agents`); null for any other failure. */
-export function inUseAgents(e: unknown): Blocker[] | null {
+type Refusal = {
+  agents: readonly Blocker[];
+  /** Agents the viewer can't see (another human's Chief of Staff), by their owners' labels (vis §8). */
+  chiefsOfStaff: readonly string[];
+};
+
+/** The agents of a 409 `profile_in_use` (the server lists them at `error.agents`, hidden ones at
+ *  `error.chiefsOfStaff`); null for any other failure. */
+export function inUseAgents(e: unknown): Refusal | null {
   if (!(e instanceof ApiError) || e.status !== 409 || e.code !== "profile_in_use") return null;
   const r = blockersSchema.safeParse(e.body.agents);
-  return r.success ? r.data : null;
+  return r.success ? { agents: r.data, chiefsOfStaff: chiefsOfStaffOf(e.body) } : null;
 }
 
 /** "a, b and c": the names a delete takes with it. */
@@ -82,13 +90,13 @@ export function DeleteProfileDialog({
   onDelete(): Promise<void>;
 }) {
   // The 409's agents: newer than `blockers`, for this opening only.
-  const [refused, setRefused] = useState<readonly Blocker[] | null>(null);
+  const [refused, setRefused] = useState<Refusal | null>(null);
   const change = (next: boolean) => {
     if (!next) setRefused(null);
     onOpenChange(next);
   };
-  const shown = refused ?? (blockers.length > 0 ? blockers : null);
-  if (shown) return <RefusalDialog open={open} onOpenChange={change} name={name} agents={shown} />;
+  const shown = refused ?? (blockers.length > 0 ? { agents: blockers, chiefsOfStaff: [] } : null);
+  if (shown) return <RefusalDialog open={open} onOpenChange={change} name={name} refusal={shown} />;
   return (
     <ConfirmDialog
       open={open}
@@ -112,9 +120,9 @@ export function DeleteProfileDialog({
         try {
           await onDelete();
         } catch (e) {
-          const agents = inUseAgents(e);
+          const r = inUseAgents(e);
           // The refusal replaces the confirm (this one unmounts, its error line with it).
-          if (agents) setRefused(agents);
+          if (r) setRefused(r);
           throw e;
         }
       }}
@@ -127,36 +135,48 @@ function RefusalDialog({
   open,
   onOpenChange,
   name,
-  agents,
+  refusal,
 }: {
   open: boolean;
   onOpenChange(open: boolean): void;
   name: string;
-  agents: readonly Blocker[];
+  refusal: Refusal;
 }) {
   const mobile = useLatchedMobile(open);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [all, setAll] = useState(false);
-  const listed = all ? agents : agents.slice(0, CAP);
-  const hidden = agents.length - listed.length;
+  // A Chief of Staff the viewer can't see is its owner label, plain text, after the agents they can open.
+  const everyone: (Blocker | { label: string })[] = [
+    ...refusal.agents,
+    ...refusal.chiefsOfStaff.map((label) => ({ label })),
+  ];
+  const listed = all ? everyone : everyone.slice(0, CAP);
+  const hidden = everyone.length - listed.length;
   const close = () => onOpenChange(false);
   const sentence = (
     <>
       Can't delete {name}:{" "}
-      {listed.map((a, i) => (
-        <Fragment key={a.ref}>
-          {i > 0 ? ", " : null}
-          <Link
-            to="/agents/$ref/config"
-            params={{ ref: a.ref }}
-            onClick={close}
-            className="font-mono text-foreground underline underline-offset-4"
-          >
-            @{a.handle}
-          </Link>
-          {a.archived ? ` ${DELETE_PROFILE_COPY.archived}` : null}
-        </Fragment>
-      ))}
+      {listed.map((a, i) =>
+        "label" in a ? (
+          <Fragment key={`l:${a.label}`}>
+            {i > 0 ? ", " : null}
+            {a.label}
+          </Fragment>
+        ) : (
+          <Fragment key={a.ref}>
+            {i > 0 ? ", " : null}
+            <Link
+              to="/agents/$ref/config"
+              params={{ ref: a.ref }}
+              onClick={close}
+              className="font-mono text-foreground underline underline-offset-4"
+            >
+              @{a.handle}
+            </Link>
+            {a.archived ? ` ${DELETE_PROFILE_COPY.archived}` : null}
+          </Fragment>
+        ),
+      )}
       {hidden > 0 ? ` and ${hidden} more` : null} may spawn it. Remove it from their Spawning first.
     </>
   );

@@ -264,3 +264,37 @@ test("the per-credential table is headed By credential; the app has one Credenti
   await router.navigate({ to: "/settings/credentials" });
   expect(await screen.findAllByRole("heading", { name: "Credentials" })).toHaveLength(1);
 });
+
+test("Usage: the spend of Chiefs of Staff the viewer can't see is one plain 'Chiefs of Staff' line in both tables", async () => {
+  world({
+    daily: daily(30),
+    agents: leadFamily(),
+    credentials: [
+      credUsage({
+        totals: totals({ costUsd: 5, turns: 40 }),
+        agents: [{ ref: refFor("lead"), handle: "lead", costUsd: 3 }],
+        chiefsOfStaff: { label: "Chiefs of Staff", costUsd: 2 },
+      }),
+    ],
+    extra: {
+      "GET /api/usage/agents?": () =>
+        json({
+          agents: leadFamily(),
+          chiefsOfStaff: { label: "Chiefs of Staff", total: totals({ costUsd: 2, turns: 7 }) },
+        }),
+    },
+  });
+  renderApp("/usage", alice);
+  await page();
+  const agents = await screen.findByRole("table", { name: "Agents" });
+  const line = (await within(agents).findByText("Chiefs of Staff")).closest("tr") as HTMLElement;
+  const cells = within(line).getAllByRole("cell");
+  expect(cells[1]).toHaveTextContent("7");
+  expect(cells[4]).toHaveTextContent("$2.00");
+  // Anonymous: nothing in it links to an agent.
+  expect(within(line).queryByRole("link")).toBeNull();
+  const byCredential = screen.getByRole("table", { name: "By credential" });
+  const row = within(byCredential).getAllByRole("row")[1] as HTMLElement;
+  expect(within(row).getAllByRole("cell")[3]).toHaveTextContent("@lead, Chiefs of Staff");
+  expect(within(row).getAllByRole("link").map((l) => l.textContent)).toEqual(["@lead"]);
+});

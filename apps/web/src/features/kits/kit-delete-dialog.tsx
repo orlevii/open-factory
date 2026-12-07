@@ -116,7 +116,12 @@ export function KitDeleteDialog({
 
 type Carrier =
   | { kind: "agent"; handle: string; archived: boolean }
-  | { kind: "profile"; name: string };
+  | { kind: "profile"; name: string }
+  /** A Chief of Staff the viewer can't see: its owner label, plain text (vis §8). */
+  | { kind: "label"; label: string };
+
+const carrierKey = (c: Carrier) =>
+  c.kind === "agent" ? `a:${c.handle}` : c.kind === "profile" ? `p:${c.name}` : `l:${c.label}`;
 
 /** Agents' refs by handle, from the live and ended lists (an archived agent is in the ended one). Only while open. */
 function useRefsByHandle(open: boolean) {
@@ -154,6 +159,7 @@ function RefusalDialog({
   const everyone: Carrier[] = [
     ...carriers.agents.map((a) => ({ kind: "agent" as const, ...a })),
     ...carriers.profiles.map((p) => ({ kind: "profile" as const, name: p })),
+    ...(carriers.chiefsOfStaff ?? []).map((label) => ({ kind: "label" as const, label })),
   ];
   const listed = all ? everyone : everyone.slice(0, CAP);
   const hidden = everyone.length - listed.length;
@@ -164,9 +170,11 @@ function RefusalDialog({
       {listed.map((c, i) => {
         const ref = c.kind === "agent" ? refs.get(c.handle) : undefined;
         return (
-          <Fragment key={c.kind === "agent" ? `a:${c.handle}` : `p:${c.name}`}>
+          <Fragment key={carrierKey(c)}>
             {i > 0 ? ", " : null}
-            {c.kind === "profile" ? (
+            {c.kind === "label" ? (
+              c.label
+            ) : c.kind === "profile" ? (
               <Link to="/profiles/$name" params={{ name: c.name }} onClick={close} className={LINK}>
                 {c.name}
               </Link>

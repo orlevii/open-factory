@@ -275,6 +275,8 @@ export function AddCredentialForm({
       hideSubmit={chatgpt}
       // The live panel has its own Cancel (it ends the attempt); a second one here would close the form under it.
       hideCancel={chatgpt && chatgptLive}
+      // Onboarding's column (the only paste-only host): its buttons stack on a phone, as Start and Skip do.
+      stacked={pasteOnly === true}
       embed={embed}
       ref={formRef}
     >

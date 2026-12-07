@@ -80,6 +80,7 @@ export function FormFrame({
   submitDisabled = false,
   hideSubmit = false,
   hideCancel = false,
+  stacked = false,
   submitClassName,
   pendingExtra,
   outcome,
@@ -107,6 +108,8 @@ export function FormFrame({
   hideSubmit?: boolean;
   /** Inline and embedded: no Cancel, while the body has its own (a live ChatGPT sign-in's). The sheet's Close stays. */
   hideCancel?: boolean;
+  /** Inline frame only: onboarding's column, where below `sm` the primary is full width with Cancel under it. */
+  stacked?: boolean;
   /** Sheet frame only: a quiet note at the footer's left ("Draft restored · Discard"). */
   left?: ReactNode;
   /** Embedded frame only. */
@@ -255,6 +258,7 @@ export function FormFrame({
         pending={pending}
         hideSubmit={hideSubmit}
         hideCancel={hideCancel}
+        stacked={stacked}
         outcome={outcome}
         ref={setForm as (el: HTMLFormElement | null) => void}
         autoFocusId={autoFocusId}

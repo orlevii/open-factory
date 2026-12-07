@@ -233,7 +233,7 @@ export function OnboardingConnect({
         {fields.errors.name ? <FailedLine>{fields.errors.name}</FailedLine> : null}
         <SignInPanel s={claude} frame="inline" codeRef={codeRef} />
         <FormOutcome outcome={o.outcome} pending={claude.pendingLabel} />
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
           <Button type="submit" aria-disabled={busy || undefined} className="w-full sm:w-auto">
             {busy ? <Spinner /> : null}
             {busy ? claude.pendingLabel : "Connect"}
@@ -241,6 +241,7 @@ export function OnboardingConnect({
           <Button
             type="button"
             variant="ghost"
+            className="w-full sm:w-auto"
             data-skip-validate
             aria-disabled={busy || undefined}
             onClick={() => !busy && void claude.cancel()}

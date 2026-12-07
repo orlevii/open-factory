@@ -11,16 +11,21 @@ const MAX_DECODES = 4;
 const localPath = (s: string) =>
   s.startsWith("/") && s[1] !== "/" && s[1] !== "\\" && !hasControl(s);
 
+/** What a browser resolves `s` to on this origin: dot segments collapse, so "/.//evil" becomes "//evil" (a host). */
+const resolved = (s: string) => new URL(s, BASE);
+const reachesAnotherHost = (s: string) =>
+  s.includes("\\") || resolved(s).origin !== BASE || resolved(s).pathname.startsWith("//");
+
 /**
  * `next` when it is a same-origin path (spec §7.2), else undefined. Every decoded form must also be one, so an encoded
  * "//" or "\" (which a later decode could turn into another host) is refused, and so is a path back into onboarding,
- * which would only bounce. The value is used as given.
+ * which would only bounce. The normalised path is returned, never the raw value.
  */
 export function safeNext(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   let s = raw;
   for (let round = 0; ; round++) {
-    if (!localPath(s)) return undefined;
+    if (!localPath(s) || reachesAnotherHost(s)) return undefined;
     let decoded: string;
     try {
       decoded = decodeURIComponent(s);
@@ -32,9 +37,10 @@ export function safeNext(raw: unknown): string | undefined {
     if (round === MAX_DECODES) return undefined;
     s = decoded;
   }
-  if (new URL(raw, BASE).origin !== BASE) return undefined;
   // Decoded, so "/%6Fnboarding" is caught too.
-  const path = new URL(s, BASE).pathname.toLowerCase().replace(/\/+$/, "");
+  const path = resolved(s).pathname.toLowerCase().replace(/\/+$/, "");
   if (path === "/onboarding") return undefined;
-  return raw;
+  // The normalised form, so no later consumer can re-emit a "//host" shape from the raw one.
+  const url = resolved(raw);
+  return url.pathname + url.search + url.hash;
 }

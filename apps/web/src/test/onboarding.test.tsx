@@ -116,10 +116,29 @@ test.each([
   "/onboarding",
   "/onboarding?step=2",
   "123",
+  "/.//evil.example",
+  "/..//evil.example",
+  "/a/..//evil.example",
+  "/%2e//evil.example",
+  "/.\\/evil.example",
+  "/x\\..\\..\\/evil.example",
+  "/a/%2e%2e//evil",
+  "/.%2f/evil",
 ])("next=%s falls back to /inbox", async (next) => {
   const { router } = renderApp(`/onboarding?next=${encodeURIComponent(next)}`, alice);
   await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   expect(router.state.location.href).toBe("/inbox");
+});
+
+test.each([
+  ["/tasks?x=1#h", "/tasks?x=1#h"],
+  ["/a/../tasks", "/tasks"],
+])("a safe next %s is followed as %s", async (next, landed) => {
+  const { router } = renderApp(`/onboarding?next=${encodeURIComponent(next)}`, alice);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(new URL(landed, "http://x").pathname),
+  );
+  expect(router.state.location.href).toBe(landed);
 });
 
 test("next=https://evil.example falls back to /inbox", async () => {

@@ -148,7 +148,7 @@ function ChiefRow({
           />
         )}
         {unread > 0 && (
-          // Ink, never orange: the count is information, not "live".
+          // Muted, never orange: the count is information, not "live".
           <span
             aria-hidden="true"
             className="ml-auto text-[0.8125rem] text-muted-foreground tabular-nums group-data-[collapsible=icon]:hidden"

@@ -872,7 +872,11 @@ test("Runtime: for an agent viewer, the Browser setting off reads Off as plain t
 test("Runtime: a Chief of Staff's Browser row reads Off with no link, even for its owner", async () => {
   setup({
     agent: agentSummary({ handle: "ana", browser: null, chiefOfStaff: true }),
-    seed: (qc) => qc.setQueryData(sessionQueryOptions.queryKey, { user: { ref: "h_or" } } as never),
+    // The viewer is its owner: their session names it as their Chief of Staff.
+    seed: (qc) =>
+      qc.setQueryData(sessionQueryOptions.queryKey, {
+        user: { ref: refFor("or"), chiefOfStaff: { ref: refFor("ana"), displayName: "Ana" } },
+      } as never),
   });
   const rt = within(await section("Runtime"));
   expect(rt.getByText("Off").tagName).toBe("DD");

@@ -338,7 +338,14 @@ describe("I1 §6.3: the chat thread", () => {
       }
     }
 
+    /** Puts `dev` and `ops` at `min` in this test's hour: the welcome counts only agents made before it. */
+    const madeAt = (min: number) =>
+      s.sql`update agents set created_at = ${at(min)} where id in (${agentId}, ${opsId})`;
+
     test("a Chief of Staff's first page says starters 'first' while only the welcome exists, and nothing after a message", async () => {
+      // Every agent predates the welcome: both Chiefs of Staff (Or's own and Bea's) never count, dev and ops are archived.
+      await s.sql`update agents set created_at = ${at(-1)} where chief_of_staff`;
+      await madeAt(-1);
       await say(mine.id, or.id, "Hi, I'm your Chief of Staff.", 0);
       await alone(async () => {
         expect(await starters(mine.handle)).toBe("first");
@@ -347,11 +354,23 @@ describe("I1 §6.3: the chat thread", () => {
       });
     });
 
-    test("an owner who can see another agent gets starters 'invited'; a second message from it ends them too", async () => {
+    test("an owner who could see another agent when the welcome was written gets starters 'invited'; a second message from it ends them too", async () => {
+      await madeAt(-1);
       await say(mine.id, or.id, "Hi, I'm your Chief of Staff. There are 2 agents here already.", 0);
       expect(await starters(mine.handle)).toBe("invited");
       await say(mine.id, or.id, "Anything I can do?", 1);
       expect(await starters(mine.handle)).toBeUndefined();
+    });
+
+    test("agents made after the welcome don't change its starters: still 'first' under a first-human welcome", async () => {
+      await say(
+        mine.id,
+        or.id,
+        "Hi, I'm your Chief of Staff. I set up and run the rest of your factory.",
+        0,
+      );
+      await madeAt(1);
+      expect(await starters(mine.handle)).toBe("first");
     });
 
     test("no starters for an empty thread, a plain agent's thread, or another human", async () => {

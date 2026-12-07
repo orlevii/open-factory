@@ -317,6 +317,16 @@ describe("chiefHandle", () => {
 describe("the welcome", () => {
   const welcomeTo = async (app: T, userId: string) =>
     (await app.db.select().from(schema.messages).where(eq(schema.messages.toId, userId)))[0];
+  /** The starter rows the owner's chat with their Chief of Staff offers now (spec §8). */
+  const startersOf = async (app: T, owner: { cookie: string; user: { id: string } }) => {
+    const r = await app.app.inject({
+      method: "GET",
+      url: `/api/agents/${refOf(chiefOfStaffId(owner.user.id))}/chat`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(r.statusCode).toBe(200);
+    return (r.json() as { starters?: string }).starters;
+  };
 
   test("the first human's welcome is the first-human text, from the Chief of Staff, already delivered", async () => {
     const app = await setup();
@@ -332,6 +342,9 @@ describe("the welcome", () => {
     });
     expect(row?.body).toBe(welcomeText({ otherAgents: [] }));
     expect(agent.chiefOfStaff).toBe(true);
+    // An agent made after the welcome doesn't put the invited rows under a first-human welcome.
+    await app.seedAgent({ handle: "later" });
+    expect(await startersOf(app, or)).toBe("first");
   });
 
   test("the welcome counts agents visible to the owner, excluding other people's Chiefs of Staff", async () => {
@@ -360,6 +373,8 @@ describe("the welcome", () => {
     );
     expect(row?.body).toContain("There are 3 agents here already");
     expect(row?.body).not.toContain("ana-chief-of-staff");
+    // The starter rows agree with the welcome: the agents it counted are why they are the invited ones.
+    expect(await startersOf(app, or)).toBe("invited");
   });
 
   test("a failed create writes no welcome", async () => {

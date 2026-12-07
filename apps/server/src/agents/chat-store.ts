@@ -6,10 +6,11 @@ import {
   parseKey,
   parseTaskKey,
 } from "@open-factory/shared";
-import { and, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { sourceName } from "../chief-of-staff/org-actions.ts";
+import { otherAgents } from "../chief-of-staff/other-agents.ts";
 import { principalsByIds, principalsByRefs } from "../principals/principal-store.ts";
-import { SYSTEM, type Viewer, visibleAgents } from "../principals/viewer.ts";
+import { SYSTEM, type Viewer } from "../principals/viewer.ts";
 import {
   actionKey,
   type ChatKey,
@@ -188,7 +189,7 @@ export class ChatStore {
       !hasOlder &&
       picked.length === 1 &&
       oldest?.m.fromId === t.agent.id;
-    const starters = welcomeOnly ? await this.starters(t) : undefined;
+    const starters = welcomeOnly ? await this.starters(oldest.iso) : undefined;
     return {
       entries: entries.map((e) => e.entry),
       nextCursor: hasOlder && oldest ? encode(oldest.iso, oldest.m.id) : null,
@@ -198,22 +199,11 @@ export class ChatStore {
   }
 
   /**
-   * Which starter rows the owner gets, read now: "invited" when they can see a live agent besides this Chief of Staff
-   * (the agents its welcome counts: other people's Chiefs of Staff are not visible to them), else "first".
+   * Which starter rows the owner gets: "invited" when the welcome (`welcomeAt`, its `created_at`) counted any agent,
+   * read with the welcome's own helper as of that instant, so an agent made since can't flip the rows under it.
    */
-  private async starters(t: ChatThread): Promise<"first" | "invited"> {
-    const [other] = await this.db
-      .select({ id: schema.agents.id })
-      .from(schema.agents)
-      .where(
-        and(
-          visibleAgents({ kind: "human", userId: t.user.id }),
-          ne(schema.agents.id, t.agent.id),
-          isNull(schema.agents.archivedAt),
-          isNull(schema.agents.terminatedAt),
-        ),
-      )
-      .limit(1);
+  private async starters(welcomeAt: string): Promise<"first" | "invited"> {
+    const [other] = await otherAgents(this.db, { before: welcomeAt, limit: 1 });
     return other ? "invited" : "first";
   }
 

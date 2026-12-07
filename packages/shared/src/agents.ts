@@ -3,6 +3,7 @@ import { AGENT_CONFIG_FILES } from "./agent-config.ts";
 import { avatarColorSchema } from "./avatar.ts";
 import { backgroundSchema } from "./background.ts";
 import { capabilityViewSchema } from "./capabilities.ts";
+import { chiefDisplayNameSchema } from "./chief-of-staff.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
 import { sessionEventSchema } from "./events.ts";
 import { handleSchema } from "./handle.ts";
@@ -330,7 +331,7 @@ export const createAgentBodySchema = z.object({
   /** Required for a blank agent; with a profile it is the profile's (a different one is refused). */
   harness: harnessIdSchema.optional(),
   handle: handleSchema,
-  displayName: z.string().trim().min(1, "Enter a display name.").max(80).optional(),
+  displayName: chiefDisplayNameSchema.optional(),
   description: z.string().trim().max(500).optional(),
   reportsTo: managerRefSchema,
   credential: nameSchema.optional(),
@@ -347,7 +348,7 @@ export const createAgentBodySchema = z.object({
 export type CreateAgentBody = z.infer<typeof createAgentBodySchema>;
 /** An agent's identity fields as a save names them (the DB row and its principal, never a config file). */
 const identityFields = {
-  displayName: z.string().trim().min(1, "Enter a display name.").max(80),
+  displayName: chiefDisplayNameSchema,
   handle: handleSchema,
   description: z.string().trim().max(500),
   reportsTo: managerRefSchema,

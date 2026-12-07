@@ -8,13 +8,15 @@ import { liveCronSchema } from "./schedules.ts";
 import { opSchema } from "./tool-ops.ts";
 
 /**
- * What a window shows that a push can be about: an agent's chat, any other page of an agent, or a task. The server
- * suppresses a push only for what a visible window shows (Slack model); a page showing none of these is `null`.
+ * What a window shows that a push can be about: an agent's chat, any other page of an agent, a task, or one Inbox
+ * item's pane (`/inbox?item=<id>`). The server suppresses a push only for what a visible window shows (Slack model); a
+ * page showing none of these is `null`.
  */
 export const pushViewSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("chat"), agent: z.string() }),
   z.object({ kind: z.literal("agent"), agent: z.string() }),
   z.object({ kind: z.literal("task"), key: z.string() }),
+  z.object({ kind: z.literal("inbox"), item: z.string().min(1).max(200) }),
 ]);
 export type PushView = z.infer<typeof pushViewSchema>;
 

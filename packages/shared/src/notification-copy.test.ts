@@ -490,6 +490,7 @@ describe("form request bursts", () => {
         itemIds: items.map((i) => i.id),
         open: { to: "/inbox", search: { item: oldest.id } },
         resolved: false,
+        shownOn: { kind: "form", agent: refFor("dev"), item: items.at(-1)?.id },
       },
     ]);
   });
@@ -623,6 +624,12 @@ describe("where a burst is shown", () => {
     ]);
   });
 
+  test("a form request is shown on its requester's chat and on its newest item's Inbox pane", () => {
+    const items = [formItem(), formItem()];
+    const [b] = burstsOf({ chats: [], items });
+    expect(b?.shownOn).toEqual({ kind: "form", agent: refFor("dev"), item: items[1]?.id });
+  });
+
   test("an error whose item links nowhere, a held loop and a credential are shown nowhere", () => {
     const bursts = burstsOf({
       chats: [],
@@ -682,6 +689,42 @@ describe("viewShows", () => {
     [
       "a task does not show an agent's burst",
       { kind: "task", key: A },
+      { kind: "agent", agent: A },
+      false,
+    ],
+    [
+      "A's chat shows A's form request",
+      { kind: "chat", agent: A },
+      { kind: "form", agent: A, item: "i1" },
+      true,
+    ],
+    [
+      "the request's Inbox pane shows it",
+      { kind: "inbox", item: "i1" },
+      { kind: "form", agent: A, item: "i1" },
+      true,
+    ],
+    [
+      "another item's Inbox pane does not show it",
+      { kind: "inbox", item: "i2" },
+      { kind: "form", agent: A, item: "i1" },
+      false,
+    ],
+    [
+      "A's other pages do not show A's form request",
+      { kind: "agent", agent: A },
+      { kind: "form", agent: A, item: "i1" },
+      false,
+    ],
+    [
+      "B's chat does not show A's form request",
+      { kind: "chat", agent: B },
+      { kind: "form", agent: A, item: "i1" },
+      false,
+    ],
+    [
+      "an Inbox pane does not show a chat or an error burst",
+      { kind: "inbox", item: A },
       { kind: "agent", agent: A },
       false,
     ],

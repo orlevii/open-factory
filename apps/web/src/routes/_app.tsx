@@ -234,8 +234,10 @@ function AppLayout() {
           { send: (m) => connection.send(m) },
           {
             // What is rendered, not a navigation still loading.
-            current: () =>
-              viewOfPath((router.state.resolvedLocation ?? router.state.location).pathname),
+            current: () => {
+              const at = router.state.resolvedLocation ?? router.state.location;
+              return viewOfPath(at.pathname, at.search);
+            },
             subscribe: (fn) => router.subscribe("onResolved", fn),
           },
         );

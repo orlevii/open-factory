@@ -13,6 +13,7 @@ import { checkUpgrade } from "./upgrade-auth.ts";
 /** A reported view with its agent ref or task key in canonical form (the form bursts carry); a malformed one shows nothing. */
 function viewOf(view: PushView | null): PushView | null {
   if (!view) return null;
+  if (view.kind === "inbox") return view;
   if (view.kind === "task") {
     const n = parseTaskKey(view.key);
     return n === null ? null : { kind: "task", key: taskKey(n) };

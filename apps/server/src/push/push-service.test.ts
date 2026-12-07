@@ -322,6 +322,38 @@ describe("an item burst", () => {
     );
   });
 
+  // Call 6: a form push follows the chat bursts' rule: not while that agent's chat or this item's pane is on screen.
+  test("a form request is not pushed while a visible window is on the requester's chat or on that request's Inbox pane", async () => {
+    const dev = await h.seedAgent({ handle: "dev", reportsTo: or.id });
+    const url = `http://127.0.0.1:${h.app.agentListener.port}`;
+    const token = h.app.agentTokens.mint(dev.id).token;
+    const ask = async () => {
+      const r = await callTool(url, token, "request_form", {
+        title: "Region",
+        reason: "For deploys.",
+        fields: [{ name: "region", label: "Region", type: "text" }],
+      });
+      expect(r.isError).not.toBe(true);
+      await h.app.push.idle();
+    };
+    const forms = () => sender.sent.filter((s) => s.payload.key.startsWith("form:"));
+    await ask(); // not subscribed yet: the next run finds it new
+    const [item] = (await unreadItems()).filter((i) => i.notice === "form_requested");
+    await subscribe(or.id, EP); // no baseline
+    h.app.presence.set(or.id, "tab-1", true, { kind: "inbox", item: item?.id as string });
+    await h.app.push.run(or.id);
+    expect(forms()).toEqual([]);
+    h.app.presence.set(or.id, "tab-1", true, await onChat("dev"));
+    await ask();
+    expect(forms()).toEqual([]);
+    // Another item's pane, or another page of the requester, shows neither.
+    h.app.presence.set(or.id, "tab-1", true, { kind: "inbox", item: item?.id as string });
+    await ask();
+    h.app.presence.set(or.id, "tab-1", true, await onAgent("dev"));
+    await ask();
+    expect(forms().map((s) => s.payload.body)).toEqual(["3 requests", "4 requests"]);
+  });
+
   test("a Chief of Staff's form request pushes its owner under its display name", async () => {
     await subscribe(or.id, EP);
     const chief = await h.seedAgent({ handle: "or-chief", reportsTo: or.id });

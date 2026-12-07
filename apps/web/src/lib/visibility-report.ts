@@ -19,11 +19,22 @@ const decode = (s: string) => {
 };
 
 /**
- * What a path shows that a push can be about: an agent's chat, any other page of that agent, or a task. Every other
- * page (Inbox, lists, settings) shows none, so it suppresses no push.
+ * What a location shows that a push can be about: an agent's chat, any other page of that agent, a task, or one Inbox
+ * item's pane (`/inbox?item=<id>`, a form request's card). Every other page (the Inbox list, lists, settings) shows
+ * none, so it suppresses no push.
  */
-export function viewOfPath(pathname: string): PushView | null {
+export function viewOfPath(
+  pathname: string,
+  search?: Readonly<Record<string, unknown>>,
+): PushView | null {
   const [first, id, page] = pathname.split("/").filter(Boolean).map(decode);
+  if (first === "inbox" && !id) {
+    const item = search?.item;
+    // The server refuses a view over its cap (pushViewSchema): such a pane shows nothing a push is about.
+    return typeof item === "string" && item !== "" && item.length <= 200
+      ? { kind: "inbox", item }
+      : null;
+  }
   if (!id) return null;
   if (first === "agents") return { kind: page === "chat" ? "chat" : "agent", agent: id };
   if (first === "tasks") return { kind: "task", key: id };

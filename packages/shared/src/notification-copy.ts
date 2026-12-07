@@ -13,8 +13,14 @@ export type Burst = {
   open: { to: string; search?: Record<string, string | number> };
   resolved?: boolean;
   /** The view that shows what the burst is about; a visible window on it suppresses the push. None: always pushed. */
-  shownOn?: PushView;
+  shownOn?: ShownOn;
 };
+
+/**
+ * Where a burst is shown: a window's view, or a form request (shown on its requester's chat and on its newest item's
+ * Inbox pane, `/inbox?item=<id>`).
+ */
+export type ShownOn = PushView | { kind: "form"; agent: string; item: string };
 
 const PLURAL = new Intl.PluralRules("en");
 const NUM = new Intl.NumberFormat();
@@ -196,7 +202,8 @@ function itemBurst(
     }
     case "form": {
       // Design §10.5: who and how many, never the form's title, a label, a value or a secret's name (agent text or
-      // the person's data, on a lock screen). No `shownOn`: a request for a person always pushes (the handoff rule).
+      // the person's data, on a lock screen). Shown, like a chat burst, while the requester's chat is on screen (the
+      // card is there) or the newest request's own Inbox pane is.
       const form = oldest.form;
       if (!form || oldest.link.kind !== "session") return undefined;
       const chief = o.chiefNames?.get(oldest.link.agentRef.toLowerCase());
@@ -214,6 +221,7 @@ function itemBurst(
         itemIds,
         open: { to: "/inbox", search: { item: oldest.id } },
         resolved: false,
+        shownOn: { kind: "form", agent: oldest.link.agentRef, item: newest.id },
       };
     }
     case "error": {
@@ -315,16 +323,24 @@ export function burstsOf(page: NotifyPage, o: CopyOptions = {}): Burst[] {
 
 /**
  * Whether a window on `window` shows what a burst shown on `burst` is about. An agent's chat is one of its pages, so
- * it shows the agent's errors too; the agent's other pages do not show its chat.
+ * it shows the agent's errors too; the agent's other pages do not show its chat. A form request shows on its
+ * requester's chat and on its own Inbox pane.
  */
-export function viewShows(window: PushView, burst: PushView): boolean {
+export function viewShows(window: PushView, burst: ShownOn): boolean {
   switch (burst.kind) {
     case "chat":
       return window.kind === "chat" && window.agent === burst.agent;
     case "agent":
-      return window.kind !== "task" && window.agent === burst.agent;
+      return (window.kind === "chat" || window.kind === "agent") && window.agent === burst.agent;
     case "task":
       return window.kind === "task" && window.key === burst.key;
+    case "inbox":
+      return window.kind === "inbox" && window.item === burst.item;
+    case "form":
+      return (
+        (window.kind === "chat" && window.agent === burst.agent) ||
+        (window.kind === "inbox" && window.item === burst.item)
+      );
   }
 }
 

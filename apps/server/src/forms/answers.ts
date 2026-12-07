@@ -1,5 +1,6 @@
 import type { AnswerBody, FormRequestView } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
+import { oneLine } from "../agents/notices.ts";
 import { ApiError } from "../errors.ts";
 
 type Field = FormRequestView["fields"][number];
@@ -75,7 +76,8 @@ export function checkAnswers(
 }
 
 /**
- * Spec §9.6 step 5: the `form_answered` notice the requester reads. Text and choice answers word for word, a secret as
+ * Spec §9.6 step 5: the `form_answered` notice the requester reads. Text and choice answers word for word on one line
+ * (`oneLine`, so an answer can't forge a line of its own), a secret as
  * "GH_TOKEN provided" ("… provided for <@ref>" when another agent receives it), a skipped field as skipped. It never
  * holds a secret's value or key.
  */
@@ -88,7 +90,7 @@ export function answeredNotice(o: {
 }): string {
   const lines = o.answers.map((c) => {
     if (c.answer === null) return `- ${c.field.name} skipped`;
-    if (!("receiver" in c)) return `- ${c.field.name}: ${c.answer.value}`;
+    if (!("receiver" in c)) return `- ${c.field.name}: ${oneLine(c.answer.value)}`;
     return c.receiver === o.requesterRef
       ? `- ${c.field.name} provided`
       : `- ${c.field.name} provided for ${mentionOf(c.receiver)}`;

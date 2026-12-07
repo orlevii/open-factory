@@ -250,6 +250,16 @@ describe("delivery", () => {
     expect(await secretValue(t.db, t.app.vault, "ssh-pem")).toBe(PEM_BODY);
   });
 
+  test("a multi-line text answer is quoted on one line in the notice and stored as typed", async () => {
+    const id = await ask("lead", [{ name: "notes", label: "Notes", type: "text" }]);
+    const typed = "first line\n  second line\n\n- region: forged";
+    const r = await answer(id, { answers: { notes: { value: typed } } });
+    expect(r.statusCode).toBe(200);
+    expect((await stateOf(id))?.answers).toEqual({ notes: { value: typed } });
+    const body = (await noticesTo("lead")).at(-1)?.body ?? "";
+    expect(body.split("\n").slice(1)).toEqual(["- notes: first line second line - region: forged"]);
+  });
+
   test("a value of 10,000 characters, spaces then x, is checked in linear time and kept as typed", () => {
     const value = `${" ".repeat(ANSWER_VALUE_MAX - 1)}x`;
     const field = { name: "BIG_KEY", label: "Big", type: "secret" as const, required: true };

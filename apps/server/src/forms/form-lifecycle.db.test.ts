@@ -113,7 +113,11 @@ describe("decline", () => {
     expect(more).toEqual([]);
     expect(notice?.body).toContain(`<@${or.ref}> declined your request "Pick a region"`);
     expect(notice?.body).toContain(id);
-    expect(notice?.body).toContain(note);
+    // Quoted on one line (whitespace collapsed), word for word otherwise; the row keeps it as sent.
+    expect(notice?.body.split("\n")).toEqual([
+      `<@${or.ref}> declined your request "Pick a region" (request ${id}).`,
+      `Their note, quoted: "${note.replace(/\s+/g, " ")}"`,
+    ]);
     expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ body: notice?.body }), "agent");
   });
 

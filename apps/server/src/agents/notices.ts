@@ -124,6 +124,12 @@ export function boundedHandbackNote(note: string | undefined): string | undefine
 }
 
 /**
+ * A person's text quoted inside a notice (a decline note, a text answer): one line, whitespace (newlines too) collapsed
+ * as `boundedHandbackNote` does, word for word otherwise. No cut: its own cap bounds it.
+ */
+export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/**
  * The hand-back note inside the factory's own voice: one bounded sentence (`boundedHandbackNote`), ended with "." unless
  * it ends in . ! or ?.
  */
@@ -149,12 +155,13 @@ export const notices = {
     `Your request to ${name} to take over your browser expired after 24 hours. Ask again if you still need it.`,
   /**
    * Chief of Staff spec §9.7: the addressee declined the agent's form request. `by` is their mention; the note is their
-   * own text, quoted word for word (a quoted part of a factory note, so information, never an instruction).
+   * own text, quoted word for word on one line (`oneLine`; a quoted part of a factory note, so information, never an
+   * instruction).
    */
   formDeclined: (i: { by: string; title: string; requestId: string; note: string | null }) =>
     [
       `${i.by} declined your request "${i.title}" (request ${i.requestId}).`,
-      ...(i.note ? [`Their note, quoted: "${i.note}"`] : []),
+      ...(i.note ? [`Their note, quoted: "${oneLine(i.note)}"`] : []),
     ].join("\n"),
   /** Chief of Staff spec §9.7: the agent's form request expired unanswered after 24 hours. `name` is the person's name. */
   formExpired: (i: { name: string; title: string; requestId: string }) =>

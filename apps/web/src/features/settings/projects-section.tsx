@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/adaptive-menu";
 import { Button } from "@/components/ui/button";
 import { chiefsOfStaffOf } from "@/features/principals/hidden-carriers";
+import { whoText } from "@/features/principals/who-text";
 import { agentsQueryOptions } from "@/features/session/api";
 import {
   createProject,
@@ -64,7 +65,7 @@ function removeBlocker(p: ProjectSummary, spawners: Map<string, string>): string
   const list = (s: string[]) => cappedList(s.map((x) => `@${x}`));
   const grantee = (x: string) => {
     const by = spawners.get(x);
-    return by ? `@${x}, spawned by @${by}` : `@${x}`;
+    return by ? `@${x}, spawned by ${whoText({ handle: by })}` : `@${x}`;
   };
   if (p.grantedTo.length) return `granted to ${cappedList(p.grantedTo.map(grantee))}`;
   if (p.archivedGrantedTo.length) {

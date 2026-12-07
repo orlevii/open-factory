@@ -3,10 +3,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArchiveRestore, ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
+import { AttributedSender } from "@/components/attributed-sender";
 import { Button } from "@/components/ui/button";
 import { restartAgentNow, restoreAgent, useRestartPending } from "@/features/agents/lifecycle";
 import { useRestartHold } from "@/features/agents/restart-hold";
-import { usePrincipal } from "@/features/principals/use-principal";
+import { useOwnerLabel, usePrincipal } from "@/features/principals/use-principal";
+import { isOwnerLabel } from "@/features/principals/who-text";
 import { instantOnKeyboard } from "@/features/session/quiet-line";
 import { cn } from "@/lib/utils";
 import {
@@ -236,13 +238,25 @@ function UnarchiveButton({
  * spawner is named by its ref through the principals lookup, so a renamed or terminated spawner reads as it is now.
  */
 export function SpawnedNote({ spawner, profile }: { spawner: ReportsTo; profile: string | null }) {
-  const handle = usePrincipal(spawner.ref).principal?.handle ?? spawner.handle;
+  const found = usePrincipal(spawner.ref).principal;
+  const ownerLabel = useOwnerLabel(spawner.ref);
+  const handle = found?.handle ?? spawner.handle;
+  // A Chief of Staff the viewer can't see spawned it: its owner label, never a link to its chat (vis §5.1).
+  const hidden = !found && (ownerLabel !== undefined || isOwnerLabel(spawner));
   return (
     <p className="text-sm leading-5 [overflow-wrap:anywhere]">
       {SPAWNED_LINE.lead}{" "}
-      <Link to="/agents/$ref/chat" params={{ ref: spawner.ref }} className={LINK}>
-        @{handle}
-      </Link>
+      {hidden ? (
+        <AttributedSender
+          principalRef={spawner.ref}
+          ownerLabel={ownerLabel ?? spawner.handle}
+          size="inline"
+        />
+      ) : (
+        <Link to="/agents/$ref/chat" params={{ ref: spawner.ref }} className={LINK}>
+          @{handle}
+        </Link>
+      )}
       {profile ? SPAWNED_LINE.fromProfile(profile) : "."} {SPAWNED_LINE.fixed}
     </p>
   );

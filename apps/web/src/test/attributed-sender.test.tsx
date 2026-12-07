@@ -3,8 +3,10 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { AgentChip } from "@/components/agent-chip";
 import { Mention } from "@/components/mention/mention";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { SpawnedNote } from "@/features/config/config-states";
 import { InboxRow } from "@/features/inbox/inbox-row";
 import { AgentLink } from "@/features/session/message-block";
 import { SpeakerLine } from "@/features/session/speaker-line";
@@ -56,6 +58,13 @@ test.each<{ where: string; ui: ReactNode; container?: (label: HTMLElement) => El
     ui: <InboxRow item={inboxItem} now={Date.now()} onOpen={() => {}} />,
     // The row itself is one link (to the task); the sender inside it is not a control of its own.
     container: (label) => label.closest("[data-inbox-id]"),
+  },
+  // An agent named by ref that no list holds (a manager, a terminator, a task's assignee chip).
+  { where: "an agent chip by ref", ui: <AgentChip agentRef={CHIEF} link size={16} /> },
+  {
+    where: "a spawned agent's Configuration note",
+    // The server's spawner handle field holds the owner label for a hidden Chief of Staff (A2.3).
+    ui: <SpawnedNote spawner={{ kind: "agent", ref: CHIEF, handle: LABEL }} profile={null} />,
   },
   { where: "a task's links", ui: <LinkList links={[{ kind: "agent", agent: privateChief }]} /> },
   // Task history, a scheduled-by line, a spawn or update row: every agent link resolves through AgentLink.

@@ -12,6 +12,7 @@ import { useState } from "react";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { whoText } from "@/features/principals/who-text";
 import { cn } from "@/lib/utils";
 import { setWorkspacePin } from "./api";
 import { NETWORK_ERROR } from "./composer";
@@ -59,7 +60,7 @@ function firstLine(text: string): string {
 function terminatedText(agent: AgentSummary, now: Date): string {
   const by = agent.terminatedBy;
   const who =
-    by === undefined ? "" : by === null ? " after 3 days without activity" : ` by @${by.handle}`;
+    by === undefined ? "" : by === null ? " after 3 days without activity" : ` by ${whoText(by)}`;
   const parts = [`Terminated${who}`];
   if (agent.terminatedAt) parts.push(formatInboxTime(new Date(agent.terminatedAt), now));
   if (agent.workspaceDeletedAt) parts.push("workspace deleted");

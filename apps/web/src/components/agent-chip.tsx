@@ -7,7 +7,7 @@ import { MiddleTruncate } from "@/components/middle-truncate";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AgentName } from "@/features/agents/agent-tree";
 import { useAgent, useEndedAgent } from "@/features/agents/use-agent-index";
-import { usePrincipal } from "@/features/principals/use-principal";
+import { useOwnerLabel, usePrincipal } from "@/features/principals/use-principal";
 import { cn } from "@/lib/utils";
 
 export type AgentChipAgent = Pick<
@@ -203,6 +203,17 @@ function UnlistedChip({
   ...view
 }: ChipProps & { agentRef: string; name?: string }) {
   const p = usePrincipal(agentRef).principal;
+  const ownerLabel = useOwnerLabel(agentRef);
+  // A Chief of Staff the viewer can't see: its owner label, never "@…" or a link to its pages (vis §5.1).
+  if (!p && ownerLabel !== undefined)
+    return (
+      <AttributedSender
+        principalRef={agentRef}
+        ownerLabel={ownerLabel}
+        size={view.size === 16 ? "row" : "sender"}
+        className={view.className}
+      />
+    );
   const handle = p?.handle ?? "…";
   const a: ChipAgent = {
     ref: agentRef,

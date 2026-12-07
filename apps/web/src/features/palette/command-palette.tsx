@@ -18,7 +18,7 @@ import {
   goToChief,
   MEET_CHIEF,
   useChiefOfStaff,
-} from "@/features/chief-of-staff/chief-slot";
+} from "@/features/chief-of-staff/chief";
 import {
   agentDetailQueryOptions,
   agentsListQueryOptions,
@@ -312,7 +312,7 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
 
   const endedMore = agents.some((a) => a.ended) && qc.getQueryData<boolean>(endedMoreQueryKey);
   const goTo = GO_TO.filter((g) => matches(g.label, lower));
-  // The human's own Chief of Staff heads Go to, as its slot heads the sidebar; with none it offers step 2.
+  // The human's own Chief of Staff heads Go to, as its row heads the Agents tree; with none it offers step 2.
   const chief = useChiefOfStaff();
   const chiefLabel = chief ? CHIEF_LABEL : MEET_CHIEF;
   const offerChief = chief !== undefined && matches(chiefLabel, lower);

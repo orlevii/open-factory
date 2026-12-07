@@ -24,7 +24,6 @@ import { AgentName } from "@/features/agents/agent-tree";
 import {
   ancestorsOf,
   buildTree,
-  inAgentTree,
   indentOf,
   isExpanded,
   MAX_INDENT_LEVEL,
@@ -35,6 +34,8 @@ import {
   workingCounts,
 } from "@/features/agents/tree-model";
 import { agentIndex, useAgent } from "@/features/agents/use-agent-index";
+import { CHIEF_LABEL, MEET_CHIEF } from "@/features/chief-of-staff/chief";
+import { ChiefStar } from "@/features/chief-of-staff/chief-star";
 import { type Unread, unreadCountQueryOptions, useUnreadByAgent } from "@/features/inbox/api";
 import { agentsListQueryOptions } from "@/features/session/api";
 import { statusLabel } from "@/features/session/status-badge";
@@ -61,16 +62,23 @@ function parseStored(raw: string): Record<string, boolean> | undefined {
 }
 
 /** The list reduced to what the tree's shape depends on, as one string: a status frame leaves it
- *  equal, so the tree re-renders only when an agent is added, removed, renamed or moved. */
+ *  equal, so the tree re-renders only when an agent is added, removed, renamed or moved. The Chief of Staff (listed
+ *  to its owner only) is marked: it leads the tree. */
 const shapeKeyOf = (list: AgentSummary[]) =>
-  JSON.stringify(
-    list.filter(inAgentTree).map((a) => [a.ref, a.handle, a.displayName, a.reportsTo]),
-  );
+  JSON.stringify(list.map((a) => [a.ref, a.handle, a.displayName, a.reportsTo, a.chiefOfStaff]));
 
-const parseShape = (key: string): TreeRow[] =>
-  (JSON.parse(key) as [string, string, string, TreeRow["reportsTo"]][]).map(
-    ([ref, handle, displayName, reportsTo]) => ({ ref, handle, displayName, reportsTo }),
-  );
+function parseShape(key: string): { rows: TreeRow[]; chiefRef: string | undefined } {
+  const parsed = JSON.parse(key) as [string, string, string, TreeRow["reportsTo"], boolean][];
+  return {
+    rows: parsed.map(([ref, handle, displayName, reportsTo]) => ({
+      ref,
+      handle,
+      displayName,
+      reportsTo,
+    })),
+    chiefRef: parsed.find((r) => r[4])?.[0],
+  };
+}
 
 /** The shape key, or undefined while the live list loads. */
 function useShapeKey(): string | undefined {
@@ -232,15 +240,22 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
           className="flex h-5 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden"
         >
           <TruncTooltip
-            text={
-              managerName
-                ? `${name} · ${rowFacts(agent)} · reports to ${managerName}`
-                : `${name} · ${rowFacts(agent)}`
-            }
+            text={[
+              name,
+              // The role, unless the name already says it (the default name is "Chief of Staff").
+              agent.chiefOfStaff && name !== CHIEF_LABEL ? CHIEF_LABEL : null,
+              rowFacts(agent),
+              managerName ? `reports to ${managerName}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             className="min-w-16 grow basis-16"
             always
           >
             <AgentName agent={agent} />
+            {agent.chiefOfStaff ? (
+              <ChiefStar className="ml-1 self-center group-data-[active]/row:text-sidebar-muted-selected" />
+            ) : null}
           </TruncTooltip>
           <span className="sr-only">
             , {rowFacts(agent)}, {statusLabel(agent.status, "short")}
@@ -329,7 +344,8 @@ const RailRow = memo(function RailRow({ agentRef, active }: { agentRef: string; 
           ) : null}
         </span>
         <span className="sr-only">
-          {agent.displayName}, {rowFacts(agent)}, {status}
+          {agent.displayName}
+          {agent.chiefOfStaff ? `, ${CHIEF_LABEL}` : ""}, {rowFacts(agent)}, {status}
           {unread > 0 ? `, ${unread} unread` : ""}
         </span>
         {tip ? (
@@ -387,14 +403,20 @@ const rowOf = (ul: HTMLElement | null, agentRef: string) =>
 export const SidebarAgentTree = memo(function SidebarAgentTree({
   activeRef,
   collapsedRail,
+  meetChief = false,
 }: {
   activeRef?: string;
   collapsedRail: boolean;
+  /** The human has no Chief of Staff yet: "Meet your Chief of Staff" leads the tree (not on the rail). */
+  meetChief?: boolean;
 }) {
   const { isMobile, setOpenMobile } = useSidebar();
   const shapeKey = useShapeKey();
-  const shape = useMemo(() => (shapeKey ? parseShape(shapeKey) : []), [shapeKey]);
-  const nodes = useMemo(() => buildTree(shape), [shape]);
+  const { rows: shape, chiefRef } = useMemo(
+    () => (shapeKey ? parseShape(shapeKey) : { rows: [], chiefRef: undefined }),
+    [shapeKey],
+  );
+  const nodes = useMemo(() => buildTree(shape, chiefRef), [shape, chiefRef]);
   const byRef = useMemo(() => new Map(nodes.map((n) => [n.ref, n])), [nodes]);
   const names = useMemo(() => new Map(shape.map((r) => [r.ref, r.displayName])), [shape]);
   const positions = useMemo(() => {
@@ -488,6 +510,28 @@ export const SidebarAgentTree = memo(function SidebarAgentTree({
     return () => cancelAnimationFrame(id);
   }, [activeRef, loaded]);
 
+  // Before the tree, a plain link rather than a treeitem: the tree's keys move among agents only.
+  const meet =
+    meetChief && !collapsedRail ? (
+      <Link
+        to="/onboarding"
+        search={{ step: 2 }}
+        onClick={() => {
+          if (isMobile) setOpenMobile(false);
+        }}
+        className={ROW}
+        style={{ paddingLeft: ROW_PAD_PX }}
+      >
+        {/* An outlined circle: no dot, no badge, no colour (nothing is working). It is centred on the chevron's column,
+            which this row never needs, so its label sits on the nav labels' line and fits the 16rem sidebar. */}
+        <span
+          aria-hidden="true"
+          className="-ml-0.5 size-5 shrink-0 rounded-full border border-muted-foreground"
+        />
+        <span className="truncate">{MEET_CHIEF}</span>
+      </Link>
+    ) : null;
+
   if (!loaded)
     return (
       <div aria-hidden="true" className="flex flex-col">
@@ -498,20 +542,22 @@ export const SidebarAgentTree = memo(function SidebarAgentTree({
     );
   if (nodes.length === 0)
     return collapsedRail ? null : (
-      <div className="flex flex-col gap-1 px-2 py-1.5 text-sm">
-        <p className="text-muted-foreground">No agents yet.</p>
-        <button
-          type="button"
-          onClick={() => {
-            if (isMobile) setOpenMobile(false);
-            openSheet({ kind: "new-agent" });
-          }}
-          {...newAgentIntent}
-          className="self-start underline-offset-4 hover:underline"
-        >
-          New agent
-        </button>
-      </div>
+      <EmptyWrap meet={meet}>
+        <div className="flex flex-col gap-1 px-2 py-1.5 text-sm">
+          <p className="text-muted-foreground">No agents yet.</p>
+          <button
+            type="button"
+            onClick={() => {
+              if (isMobile) setOpenMobile(false);
+              openSheet({ kind: "new-agent" });
+            }}
+            {...newAgentIntent}
+            className="self-start underline-offset-4 hover:underline"
+          >
+            New agent
+          </button>
+        </div>
+      </EmptyWrap>
     );
   if (collapsedRail) return <AgentRail nodes={nodes} activeRef={activeRef} />;
 
@@ -584,6 +630,7 @@ export const SidebarAgentTree = memo(function SidebarAgentTree({
 
   return (
     <nav aria-label="Agents">
+      {meet}
       <ul
         ref={ulRef}
         // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the APG treeview, a flat list of treeitem links
@@ -635,6 +682,17 @@ export const SidebarAgentTree = memo(function SidebarAgentTree({
     </nav>
   );
 });
+
+/** The empty line, under the Meet row in the Agents landmark when there is one; on its own otherwise. */
+function EmptyWrap({ meet, children }: { meet: ReactNode; children: ReactNode }) {
+  if (!meet) return children;
+  return (
+    <nav aria-label="Agents">
+      {meet}
+      {children}
+    </nav>
+  );
+}
 
 /** The tree's one AgentMenu. It subscribes to its agent itself, so that agent's status frames
  *  re-render the menu only, not the tree (the agentRef outlives the close for the exit animation).

@@ -25,6 +25,8 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { LocalFullAccessBadge, localRiskCopy } from "@/features/agents/local-risk";
+import { defaultLabels } from "@/features/agents/use-create-agent-state";
+import { effortLabel } from "@/features/config/effort-field";
 import {
   createChiefOfStaff,
   onboardingQueryOptions,
@@ -65,7 +67,8 @@ const ELAPSED_AFTER_MS = 10_000;
  */
 const LOCAL_ACK = "local";
 /** The Effort select's value for "the harness's own default": nothing is sent. */
-const HARNESS_DEFAULT = "__default";
+/** The unset row of Model and Effort: the harness decides, and nothing is sent. */
+const UNSET = "__default";
 
 /** `retry` names the button that tries again, which a failure focuses. */
 type Failure = { kind: "rejected" } | { kind: "message"; text: string; retry?: "skip" };
@@ -156,29 +159,22 @@ export function StepMeetBody({
   }).data;
   const models: readonly HarnessModel[] =
     harness === options.harnesses[0] ? options.models : (otherModels ?? []);
-  const recommended =
-    harness === options.harnesses[0]
-      ? (options.recommendedModel ?? undefined)
-      : (models.find((m) => m.default) ?? models[0])?.id;
-  const chosenModel =
-    model !== undefined && models.some((m) => m.id === model) ? model : recommended;
-  const chosen = models.find((m) => m.id === chosenModel);
+  // Nothing is picked until the human picks it: unset, the harness's own default model and effort run (sent as nothing),
+  // as in the New agent form. Never the list's first model.
+  const chosenModel = model !== undefined && models.some((m) => m.id === model) ? model : undefined;
+  // The model in use: the picked one, else the one the harness marks as its default (Codex does; Claude doesn't).
+  const inUse = models.find((m) => m.id === chosenModel) ?? models.find((m) => m.default);
   // A model's own efforts (Codex) where it lists them, else the harness's (Claude's are harness-level): the preview's
-  // for its recommended model, the registry's otherwise.
+  // for the first harness, the registry's otherwise.
   const efforts: readonly string[] =
-    chosen?.efforts ??
-    (harness === options.harnesses[0] && chosenModel === options.recommendedModel
-      ? options.efforts
-      : undefined) ??
+    inUse?.efforts ??
+    (harness === options.harnesses[0] ? options.efforts : undefined) ??
     (harness ? HARNESSES[harness].efforts : []);
   const chosenEffort = effort !== undefined && efforts.includes(effort) ? effort : undefined;
-  // What the Effort select reads when nothing is picked: the model's default, else the harness's own (sent as nothing).
-  const modelDefaultEffort =
-    chosen?.defaultEffort !== undefined && efforts.includes(chosen.defaultEffort)
-      ? chosen.defaultEffort
-      : undefined;
-  // Design §4: drawn only when a control has a real choice; the runtime is the server's, never a choice here.
-  const hasOptions = options.harnesses.length > 1 || models.length > 1 || efforts.length > 1;
+  // The unset rows read as the New agent form's do ("Default (gpt-5)", "Model default").
+  const { unsetModel, unsetEffort } = defaultLabels(models, chosenModel);
+  // Design §4: drawn only when a control has a real choice (the unset row is one); the runtime is the server's.
+  const hasOptions = options.harnesses.length > 1 || models.length > 0 || efforts.length > 0;
   const local = options.runtime === "local";
 
   const start = useMutation({
@@ -401,30 +397,30 @@ export function StepMeetBody({
                 items={options.harnesses.map((h) => ({ value: h, label: HARNESSES[h].label }))}
               />
             ) : null}
-            {models.length > 1 ? (
+            {models.length > 0 ? (
               <Choice
                 label="Model"
-                value={chosenModel ?? ""}
+                value={chosenModel ?? UNSET}
                 disabled={busy}
                 onChange={(v) => {
-                  setModel(v);
+                  setModel(v === UNSET ? undefined : v);
                   setEffort(undefined);
                 }}
-                items={models.map((m) => ({ value: m.id, label: m.label ?? m.id }))}
+                items={[
+                  { value: UNSET, label: unsetModel },
+                  ...models.map((m) => ({ value: m.id, label: m.label ?? m.id })),
+                ]}
               />
             ) : null}
-            {efforts.length > 1 ? (
+            {efforts.length > 0 ? (
               <Choice
                 label="Effort"
-                value={chosenEffort ?? modelDefaultEffort ?? HARNESS_DEFAULT}
+                value={chosenEffort ?? UNSET}
                 disabled={busy}
-                onChange={(v) => setEffort(v === HARNESS_DEFAULT ? undefined : v)}
+                onChange={(v) => setEffort(v === UNSET ? undefined : v)}
                 items={[
-                  // With no default the model names, the harness decides: never a blank trigger.
-                  ...(modelDefaultEffort === undefined
-                    ? [{ value: HARNESS_DEFAULT, label: "Default" }]
-                    : []),
-                  ...efforts.map((x) => ({ value: x, label: x })),
+                  { value: UNSET, label: unsetEffort },
+                  ...efforts.map((x) => ({ value: x, label: effortLabel(x) })),
                 ]}
               />
             ) : null}

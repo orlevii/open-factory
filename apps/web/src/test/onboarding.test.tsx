@@ -36,7 +36,6 @@ const preview: Onboarding = {
   options: {
     harnesses: ["claude"],
     models: [{ id: "opus" }],
-    recommendedModel: "opus",
     efforts: [],
     runtime: "docker",
   },
@@ -304,6 +303,26 @@ test("step 2 without a credential previews the first usable one", async () => {
     expect(api.calls.map((c) => c.url)).toContain("/api/onboarding?credential=work"),
   );
 });
+
+test.each([
+  ["/onboarding", WHICH],
+  ["/onboarding?step=2&credential=work", "Meet your Chief of Staff"],
+])(
+  "on %s the Wordmark and Sign out share one line at the top of the step column",
+  async (url, title) => {
+    renderApp(url, pending);
+    const h1 = await heading(title);
+    const signOut = screen.getByRole("button", { name: "Sign out" });
+    const header = signOut.closest("header") as HTMLElement;
+    // One line: the Wordmark (an svg) and Sign out, nothing else.
+    expect(header.querySelector("svg")).not.toBeNull();
+    expect(header.children).toHaveLength(2);
+    // In the column itself, before the step line, as the auth pages' Wordmark is.
+    const column = h1.parentElement as HTMLElement;
+    expect(column.firstElementChild).toBe(header);
+    expect(column).toHaveClass("max-w-[28rem]");
+  },
+);
 
 test("Sign out ends the session and goes to /sign-in", async () => {
   api.on("GET /api/auth/sign-up-state", () => json({ bootstrap: false, invite: "missing" }));
@@ -966,25 +985,26 @@ test("a name over 80 characters shows the length rule and isn't committed", asyn
 });
 
 test.each([
-  ["one model and one harness", false, {}, undefined],
+  ["no model and one harness", false, { models: [] }, undefined],
+  // One model is still a choice: the harness's default or that model, as in the New agent form.
+  ["one model", true, {}, undefined],
   ["two models", true, { models: [{ id: "opus" }, { id: "sonnet" }] }, undefined],
   ["two harnesses", true, { harnesses: ["claude", "codex"] as const }, undefined],
   [
-    "one model with two efforts and its default",
+    "a default model with two efforts and its default effort",
     true,
     {
-      models: [{ id: "gpt", efforts: ["low", "high"], defaultEffort: "high" }],
-      recommendedModel: "gpt",
+      models: [{ id: "gpt", default: true, efforts: ["low", "high"], defaultEffort: "high" }],
       efforts: ["low", "high"],
     },
-    "high",
+    "Default (high)",
   ],
   // Claude's models carry no efforts: they are the harness's (the preview's `efforts`).
   [
     "Claude: Effort drawn",
     true,
     { models: [{ id: "opus" }], efforts: [...HARNESSES.claude.efforts] },
-    "Default",
+    "Model default",
   ],
 ])("with %s, the Options disclosure is drawn: %s", async (_, drawn, o, effort) => {
   api.on("GET /api/onboarding?", () => json(withOptions(o as Partial<Onboarding["options"]>)));
@@ -993,7 +1013,7 @@ test.each([
   expect(screen.queryByRole("button", { name: "Options" }) !== null).toBe(drawn);
   if (effort === undefined) return;
   await userEvent.setup().click(screen.getByRole("button", { name: "Options" }));
-  // Never a blank trigger: the model's default effort, else the harness's own default.
+  // Never a blank trigger: the New agent form's unset row, naming the default model's effort when it has one.
   expect(await screen.findByRole("combobox", { name: "Effort" })).toHaveTextContent(effort);
 });
 
@@ -1043,7 +1063,6 @@ test.each([
         runtime,
         harnesses: [harness],
         models: [{ id: "m1" }],
-        recommendedModel: "m1",
       }),
     ),
   );
@@ -1067,7 +1086,6 @@ test.each([
       displayName: "Chief of Staff",
       credential: "work",
       harness,
-      model: "m1",
       ...(ack ? { acknowledgedRisk: ack } : {}),
     },
   ]);
@@ -1283,12 +1301,11 @@ test("a failed Skip after the checkbox was asked for leaves focus on Skip", asyn
   await waitFor(() => expect(skip).toHaveFocus());
 });
 
-test("choosing 'Default' effort sends no effort field", async () => {
+test("choosing the default effort again sends no effort field", async () => {
   api.on("GET /api/onboarding?", () =>
     json(
       withOptions({
         models: [{ id: "opus" }],
-        recommendedModel: "opus",
         efforts: [...HARNESSES.claude.efforts],
       }),
     ),
@@ -1303,11 +1320,101 @@ test("choosing 'Default' effort sends no effort field", async () => {
   await user.click(screen.getByRole("button", { name: "Options" }));
   await user.click(await screen.findByRole("combobox", { name: "Effort" }));
   await user.click(
-    (await screen.findAllByRole("option")).find((o) => o.textContent !== "Default") as HTMLElement,
+    (await screen.findAllByRole("option")).find(
+      (o) => o.textContent !== "Model default",
+    ) as HTMLElement,
   );
   await user.click(await screen.findByRole("combobox", { name: "Effort" }));
-  await user.click(await screen.findByRole("option", { name: "Default" }));
+  await user.click(await screen.findByRole("option", { name: "Model default" }));
   await user.click(start);
   await waitFor(() => expect(creates()).toHaveLength(1));
   expect(creates()[0]?.body).not.toHaveProperty("effort");
+});
+
+const pickerStubs = () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.releasePointerCapture = vi.fn();
+};
+
+test("Start without touching Options sends no model and no effort: the Chief of Staff runs on the harness's defaults", async () => {
+  // Fable first and nothing marked default: the list's first model must never be picked for the human.
+  api.on("GET /api/onboarding?", () =>
+    json(
+      withOptions({
+        models: [{ id: "fable" }, { id: "opus" }],
+        efforts: [...HARNESSES.claude.efforts],
+      }),
+    ),
+  );
+  api.on(`POST ${CREATE}`, never);
+  renderApp(STEP_TWO, pending);
+  const start = await ready();
+  await userEvent.setup().click(start);
+  await waitFor(() => expect(creates()).toHaveLength(1));
+  expect(creates()[0]?.body).not.toHaveProperty("model");
+  expect(creates()[0]?.body).not.toHaveProperty("effort");
+});
+
+test.each([
+  // Claude's list marks no default: the New agent form's words for that.
+  ["Claude", [{ id: "fable" }, { id: "opus" }], "Model default", "Model default"],
+  // Codex marks its default model and that model's effort.
+  [
+    "Codex",
+    [
+      { id: "gpt-a", efforts: ["low", "high"] },
+      { id: "gpt-b", default: true, efforts: ["low", "high"], defaultEffort: "high" },
+    ],
+    "Default (gpt-b)",
+    "Default (high)",
+  ],
+] satisfies [string, Onboarding["options"]["models"], string, string][])(
+  "%s: Model and Effort start on the New agent form's unset rows",
+  async (_, models, model, effort) => {
+    api.on("GET /api/onboarding?", () =>
+      json(withOptions({ models, efforts: [...HARNESSES.claude.efforts] })),
+    );
+    renderApp(STEP_TWO, pending);
+    await ready();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Options" }));
+    expect(await screen.findByRole("combobox", { name: "Model" })).toHaveTextContent(model);
+    expect(screen.getByRole("combobox", { name: "Effort" })).toHaveTextContent(effort);
+  },
+);
+
+test("a model picked and then put back on the default sends no model", async () => {
+  api.on("GET /api/onboarding?", () =>
+    json(withOptions({ models: [{ id: "fable" }, { id: "opus" }] })),
+  );
+  api.on(`POST ${CREATE}`, never);
+  pickerStubs();
+  renderApp(STEP_TWO, pending);
+  const start = await ready();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Options" }));
+  await user.click(await screen.findByRole("combobox", { name: "Model" }));
+  await user.click(await screen.findByRole("option", { name: "opus" }));
+  await user.click(await screen.findByRole("combobox", { name: "Model" }));
+  await user.click(await screen.findByRole("option", { name: "Model default" }));
+  await user.click(start);
+  await waitFor(() => expect(creates()).toHaveLength(1));
+  expect(creates()[0]?.body).not.toHaveProperty("model");
+});
+
+test("a picked model is sent", async () => {
+  api.on("GET /api/onboarding?", () =>
+    json(withOptions({ models: [{ id: "fable" }, { id: "opus" }] })),
+  );
+  api.on(`POST ${CREATE}`, never);
+  pickerStubs();
+  renderApp(STEP_TWO, pending);
+  const start = await ready();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Options" }));
+  await user.click(await screen.findByRole("combobox", { name: "Model" }));
+  await user.click(await screen.findByRole("option", { name: "opus" }));
+  await user.click(start);
+  await waitFor(() => expect(creates()).toHaveLength(1));
+  expect(creates()[0]?.body).toMatchObject({ model: "opus" });
 });

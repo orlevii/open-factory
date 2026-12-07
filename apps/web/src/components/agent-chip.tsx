@@ -108,6 +108,7 @@ function ChipView({
   handleInTooltip,
   className,
   handleClassName,
+  afterName,
 }: {
   a: ChipAgent;
   size: Size;
@@ -118,6 +119,7 @@ function ChipView({
   handleInTooltip: boolean;
   className?: string;
   handleClassName?: string;
+  afterName?: ReactNode;
 }) {
   const classes = cn(
     "inline-flex min-w-0 items-center gap-1.5",
@@ -152,6 +154,7 @@ function ChipView({
         >
           <AgentName agent={{ displayName: a.displayName, kind: a.kind ?? "persistent" }} />
         </TruncTooltip>
+        {afterName}
       </span>
       {handleShown ? (
         <TruncTooltip
@@ -194,6 +197,8 @@ type ChipProps = {
   inline?: boolean;
   /** The handle shows in the name's tooltip, with no line of its own (a list row's chip). */
   handleInTooltip?: boolean;
+  /** Drawn on the name's line, right after it (the Chief of Staff's star). */
+  afterName?: ReactNode;
 };
 
 /** An agent no list holds (one named by a mention, or by a row from another page): the principals cache names it. */
@@ -268,6 +273,7 @@ export function AgentChip(
       handleInTooltip = false,
       className,
       handleClassName,
+      afterName,
     } = props;
     return (
       <ChipView
@@ -280,6 +286,7 @@ export function AgentChip(
         handleInTooltip={handleInTooltip}
         className={className}
         handleClassName={handleClassName}
+        afterName={afterName}
       />
     );
   }

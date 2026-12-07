@@ -179,7 +179,7 @@ describe("GET /api/onboarding", () => {
     expect(agent.handle).toBe(taken);
   });
 
-  test("options: the credential's harness, its models with the recommended one and its efforts, the runtime", async () => {
+  test("options: the credential's harness, its models (none picked: the harness decides) and its efforts, the runtime", async () => {
     const app = await setup();
     const { cookie } = await app.signUpUser({ handle: "or" });
     const { options } = (await onboarding(app, cookie)).json();
@@ -191,10 +191,23 @@ describe("GET /api/onboarding", () => {
     expect(options).toEqual({
       harnesses: ["claude"],
       models,
-      recommendedModel: (models.find((m) => m.default) ?? models[0])?.id,
       efforts: [...HARNESSES.claude.efforts],
       runtime: "docker",
     });
+  });
+
+  test("a create that names no model or effort stores none: the agent runs on the harness's defaults", async () => {
+    const app = await setup();
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    const made = await start(app, cookie);
+    expect(made.statusCode).toBe(201);
+    const ref = made.json().agent.ref as string;
+    expect(made.json().agent).toMatchObject({ model: null, effort: null });
+    // As stored, not only as answered.
+    const listed = (await get(app, cookie, "/api/agents?ended=exclude")).json() as {
+      agents: { ref: string; model: string | null; effort: string | null }[];
+    };
+    expect(listed.agents.find((a) => a.ref === ref)).toMatchObject({ model: null, effort: null });
   });
 
   test("the runtime is local when Docker doesn't answer and local is allowed", async () => {
@@ -229,7 +242,7 @@ describe("GET /api/onboarding", () => {
     ).toBe(200);
   });
 
-  test("a credential whose harness isn't installed gives no harnesses, models, recommendation or efforts", async () => {
+  test("a credential whose harness isn't installed gives no harnesses, models or efforts", async () => {
     const app = await setup();
     const { cookie } = await app.signUpUser({ handle: "or" });
     const id = randomUUID();
@@ -244,7 +257,6 @@ describe("GET /api/onboarding", () => {
     expect(options).toMatchObject({
       harnesses: [],
       models: [],
-      recommendedModel: null,
       efforts: [],
     });
   });

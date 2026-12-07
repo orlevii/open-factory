@@ -5,6 +5,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentChip } from "@/components/agent-chip";
 import { Button } from "@/components/ui/button";
 import { AgentMenu } from "@/features/agents/agent-menu";
+import { ChiefStar } from "@/features/chief-of-staff/chief-star";
 import { whoText } from "@/features/principals/who-text";
 import { formatDay } from "@/features/session/format";
 import { resetPhrase, StatusBadge } from "@/features/session/status-badge";
@@ -228,7 +229,14 @@ const AgentTreeRow = memo(function AgentTreeRow({
             )}
             {/* The full name for a name cut to a few characters on a phone (U4 §11.6). */}
             <span title={a.displayName} className="flex min-w-0">
-              <AgentChip agent={a} showHandle />
+              <AgentChip
+                agent={a}
+                showHandle
+                afterName={
+                  // Hugs the name (the chip's gap is 6px; the sidebar's star sits 4px after it).
+                  a.chiefOfStaff ? <ChiefStar tip className="-ml-0.5" /> : undefined
+                }
+              />
             </span>
             {/* Inline, not a second line, so live updates never change the row height. It
                   gives way (truncates) before the name does. */}

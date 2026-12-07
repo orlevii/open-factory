@@ -4,6 +4,7 @@ import { refFor } from "@/test/refs";
 import {
   ancestorsOf,
   buildTree,
+  chiefFirst,
   indentOf,
   isExpanded,
   pruneStored,
@@ -40,6 +41,28 @@ test("buildTree records level, parent and hasChildren", () => {
   });
   expect(n.find((x) => x.ref === "a")?.hasChildren).toBe(true);
   expect(isExpanded(n[0] as never, {}, new Set())).toBe(true);
+});
+
+test("buildTree puts the Chief of Staff first, at the top level, whatever its manager and name", () => {
+  const n = buildTree([...rows, row("z", "Z", "c")], "z");
+  expect(n[0]).toEqual({ ref: "z", level: 0, parent: null, hasChildren: false });
+  expect(n.slice(1)).toEqual(buildTree(rows));
+});
+
+test("buildTree ignores a Chief of Staff ref that isn't in the rows", () => {
+  expect(buildTree(rows, "gone")).toEqual(buildTree(rows));
+});
+
+test("chiefFirst moves the Chief of Staff to the front and keeps the rest in order", () => {
+  const list = [
+    { ref: "a", chiefOfStaff: false },
+    { ref: "b", chiefOfStaff: false },
+    { ref: "z", chiefOfStaff: true },
+    { ref: "c", chiefOfStaff: false },
+  ];
+  expect(chiefFirst(list).map((x) => x.ref)).toEqual(["z", "a", "b", "c"]);
+  const none = list.filter((x) => !x.chiefOfStaff);
+  expect(chiefFirst(none)).toBe(none);
 });
 
 test("working count on collapsed managers counts all working descendants", () => {

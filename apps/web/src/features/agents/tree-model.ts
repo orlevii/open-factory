@@ -2,14 +2,25 @@ import { type AgentStatus, type TreeRow, treeOrder } from "@open-factory/shared"
 
 export type TreeNode = { ref: string; level: number; parent: string | null; hasChildren: boolean };
 
-/** A Chief of Staff is pinned in its own sidebar slot, so neither the sidebar tree nor the Agents index lists it. */
-export const inAgentTree = (a: { chiefOfStaff: boolean }): boolean => !a.chiefOfStaff;
+/** The Chief of Staff leads the Agents index (design §6): moved to the front, the rest in their order. The server
+ *  lists it to its owner only, so this never reveals one. */
+export function chiefFirst<T extends { chiefOfStaff: boolean }>(list: T[]): T[] {
+  const i = list.findIndex((a) => a.chiefOfStaff);
+  return i <= 0 ? list : [list[i] as T, ...list.slice(0, i), ...list.slice(i + 1)];
+}
 
 export const INDENT_PX = 8;
 export const MAX_INDENT_LEVEL = 4;
 export const indentOf = (level: number) => Math.min(level, MAX_INDENT_LEVEL) * INDENT_PX;
 
-export function buildTree(rows: TreeRow[]): TreeNode[] {
+/** The reporting tree in display order. `chiefRef` names the Chief of Staff: it leads at the top level, whatever its
+ *  manager (design §6), and is never anyone's manager here. */
+export function buildTree(rows: TreeRow[], chiefRef?: string): TreeNode[] {
+  const chief = chiefRef ? rows.find((r) => r.ref === chiefRef) : undefined;
+  if (chief) {
+    const rest = buildTree(rows.filter((r) => r !== chief));
+    return [{ ref: chief.ref, level: 0, parent: null, hasChildren: false }, ...rest];
+  }
   const order = treeOrder(rows);
   const parents = new Set(rows.map((r) => r.ref));
   const parentOf = new Map(

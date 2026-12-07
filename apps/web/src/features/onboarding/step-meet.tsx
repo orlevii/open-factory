@@ -488,7 +488,8 @@ export function StepMeetBody({
           {start.isPending ? <Spinner /> : null}
           {start.isPending ? STARTING : "Start"}
           {start.isPending && since ? (
-            <span className="text-muted-foreground">
+            // Quieter than the label, yet at least 7:1 on the primary fill in both themes (muted text is ~3:1 there).
+            <span className="text-primary-foreground/75">
               <Elapsed since={since} hideUnderMs={ELAPSED_AFTER_MS} />
             </span>
           ) : null}

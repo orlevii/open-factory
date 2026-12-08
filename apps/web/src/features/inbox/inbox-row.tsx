@@ -215,7 +215,7 @@ export const InboxRow = memo(function InboxRow({
   const previewId = `inbox-preview-${item.id}`;
   const text = usePlainMentions(item.preview);
   // A form request's third line is its title (design §10.4): the agent's own text, plain, end-truncated.
-  const formTitle = item.form?.title;
+  const formTitle = item.form?.title ?? item.form?.reason;
   const preview = useMemo(() => formTitle ?? previewOf(text), [formTitle, text]);
   const common: RowCommon = {
     "data-inbox-id": item.id,

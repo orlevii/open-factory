@@ -310,6 +310,7 @@ const KINDS: readonly Kind[] = [
   { test: /^MCP server /, label: "MCP server", plural: "MCP servers" },
   { test: /^settings key /, label: "settings key", plural: "settings keys" },
   { test: /^browser proxy /, label: "browser proxy" },
+  { test: /^docker inside: /, label: "docker inside" },
 ];
 
 /** The pending-restart line a credential replace adds: the agent restarts to run on the new value. */

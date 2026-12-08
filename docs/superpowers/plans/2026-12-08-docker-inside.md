@@ -16,7 +16,7 @@
 
 ## Setup (once per PR, by that PR's dev)
 
-- **Worktrees:** each PR's branch stacks on the one below. Branches `feat/docker-inside` (PR 1, draft #348 already open) → `feat/docker-inside-2` → `-3` → `-4`, at `/home/ubuntu/projects/open-factory/.worktrees/docker-inside[-pN]`. The tech lead creates each one after refreshing its slice.
+- **Worktrees** (proxy D2): `feat/docker-inside-2` (PR 2, the image) is based on **main**; it has no dependency on `request_access` and lands as soon as it is green. `feat/docker-inside` (PR 1, draft #348) → `feat/docker-inside-3` → `-4` stack on each other. PR 3 needs PR 2 only for the published image and the label name, so it merges after PR 2. Worktrees are at `/home/ubuntu/projects/open-factory/.worktrees/docker-inside[-pN]`. The tech lead creates each one after refreshing its slice.
 - **Test Postgres:** create it if it's absent:
   `docker run -d --name docker-inside-pg -e POSTGRES_PASSWORD=postgres -p 5481:5432 postgres:18`
 - **Every test command** pins the database. **Never use :5432**: it is the live factory, and the main checkout's `.env` points at it.
@@ -118,14 +118,16 @@
 - Produces: columns `kind text NOT NULL DEFAULT 'form'` and `capability text NULL`. CHECK constraints (exact names, spec §5.1):
   - `form_requests_kind`: `kind IN ('form','access')`;
   - `form_requests_capability`: `capability IS NULL OR capability IN ('browser','docker')`;
-  - `form_requests_kind_shape`: `(kind='form' AND capability IS NULL) OR (kind='access' AND capability IS NOT NULL AND fields = '[]'::jsonb AND state <> 'provided')`.
+  - `title` becomes nullable (proxy B2: no constant junk column);
+  - `form_requests_kind_shape`: `(kind='form' AND capability IS NULL AND title IS NOT NULL) OR (kind='access' AND capability IS NOT NULL AND title IS NULL AND fields = '[]'::jsonb AND state <> 'provided')`.
 - Unique index `form_requests_open_access_idx` on `(agent_id, capability) WHERE kind='access' AND state='open'`.
 
 - [ ] **Step 1: Failing tests:** one `test.each`, each insert refused with its constraint name:
   - an access row with no capability;
   - a form row with a capability;
   - an access row with fields;
-  - an access row in state `provided`.
+  - an access row in state `provided`;
+  - an access row with a title, and a form row without one.
 
   Plus "a second open access request for the same agent and capability is refused (23505)", and "a declined one doesn't block a new open one".
 - [ ] **Step 2: Run; they fail.**
@@ -146,10 +148,10 @@
 - Consumes: Task 1.1 schemas. `browserSupport` (`apps/server/src/browser/support.ts:10`). `AgentConfigStore.browserOf` (`apps/server/src/agents/config-store.ts:135`). `AgentRuntimes.startedOf` (`apps/server/src/agents/runtimes.ts:387`).
 - Produces:
   - `FormService.requestAccess(caller: AgentRecord, args: RequestAccessArgs): Promise<{ id: string; addressee: string }>`.
-  - `type AccessDeps = { settingOn(ref: string, c: AccessCapability): Promise<boolean>; startedWith(agentId: string, c: AccessCapability): boolean | undefined; browserSupport(): Promise<{ ok: true } | { ok: false; reason: Unsupported }>; runtimeOf(ref: string): Promise<"docker" | "local" | undefined>; sysbox(): Promise<"present" | "absent" | "unknown"> }`. In PR 1, `sysbox` is unused and is wired as `async () => "unknown"`.
+  - `type AccessDeps = { settingOn(ref: string, c: AccessCapability): Promise<boolean>; startedWith(agentId: string, c: AccessCapability): boolean | undefined; browserSupport(): Promise<{ ok: true } | { ok: false; reason: Unsupported }>; runtimeOf(ref: string): Promise<"docker" | "local" | undefined> }`. PR 3 adds `sysbox(): Promise<"present" | "absent" | "unknown">`, where it is real (proxy B3); PR 1 has no stub.
   - Exported refusal constants with spec §4's exact text: `SPAWNED_ACCESS`, `alreadyOn(c, pendingRestart: boolean)`, `alreadyAsked(c, id)`, `LOCAL_HAS_DOCKER`, `NO_SYSBOX`, `ACCESS_ENDED = "You can't request access: you were terminated."`.
   - Order of checks: spawned → ended → already on → open one exists (read in the tx; the unique index backs it, so map 23505 to `alreadyAsked`) → unsupported → no human up → cap.
-  - The Inbox notice body is "<@ref> asked you for <capabilityName>.", with `title` = `capabilityHeading(c)`, `fields = []` and `kind='access'`.
+  - The Inbox notice body is "<@ref> asked you for <capabilityName>.", with `title` = null, `fields = []` and `kind='access'`. The view's `title` is nullable, and the UI derives the heading from `capability`.
 - Tool text: "Asked <human> to turn on <capabilityName> for you (request <id>). If they approve, you restart with it on and get a notice; you can keep working." The description names the Browser only.
 
 - [ ] **Step 1: Failing tests:**
@@ -187,7 +189,7 @@
 - Approve flow (spec §5.3):
   - `lockOpen` (`form-service.ts:560`), then the blockers;
   - a blocker → `ApiError(409, "cannot_approve", blockerLine(...))`, and the request stays open;
-  - setting already on → resolve `already_on` with `resolved_by` = the approver;
+  - setting already on → resolve `already_on` with `resolved_by` = **null** ("by the factory"): the approver didn't turn it on, and §5.4's auto-resolve missed it (a file edit), so the real actor is unknown (proxy A2);
   - otherwise `set`, then state `answered`, `answers = { outcome: "approved" }`, resolve the Inbox item (`this.resolved`, `:493`);
   - after the commit: insert the `access_approved` notice. Adopt it without waking when the agent has a process (`runtimes.adoptNotice`, `runtimes.ts:600`); otherwise deliver it (`this.deliver`).
 
@@ -210,7 +212,7 @@
 ### Task 1.5: Auto-resolve "already on", decline and expiry copy, withdrawal
 
 **Files:**
-- Modify: `apps/server/src/agents/config-changes.ts:560-590` (`apply`): when `changes` include `BROWSER_TURNED_ON` (`packages/shared/src/config-changes.ts:138`), call `forms.resolveAlreadyOn(agent.id, "browser", actor)`. Wire `forms` into `ConfigChanges` deps; it is built in `app.ts:428`, so read it lazily.
+- Modify: `apps/server/src/agents/config-changes.ts:560-590` (`apply`): when `changes` include `BROWSER_TURNED_ON` (`packages/shared/src/config-changes.ts:138`), call the narrow callback `onCapabilityOn(agentId, capability, actor)`. `ConfigChanges` takes it as a dependency, and `app.ts` wires it to `forms.resolveAlreadyOn` after both are built. `ConfigChanges` never imports `FormService`, so there is no cycle (proxy E).
 - Modify: `apps/server/src/forms/form-service.ts`: `resolveAlreadyOn(agentId, c, actor: Actor | null)`.
 - Modify: `apps/server/src/agents/notices.ts:161-168`: `formDeclined` and `formExpired` take an optional `capability` and use spec §5.5's exact access copy.
 - Test: `apps/server/src/forms/access-lifecycle.db.test.ts`
@@ -357,19 +359,21 @@ Apply `react-best-practices` and `composition-patterns`.
 
 **Files:**
 - Modify: `images/base/entrypoint.sh`. Between step 6 (`:71`) and the ready marker (`:74`):
-  - when `DOCKER_INSIDE=1` and running as root: start `dockerd --group docker` in the background, logging to `/var/log/dockerd.log`, and poll `docker info` for up to 30 s. If dockerd exits or never answers, die with exit 70 and print the log's last 20 lines;
-  - `DOCKER_INSIDE` values: unset/`0` (off), `1` (on) or `unavailable`; any other value dies with exit 64;
-  - the ready marker is still touched only after all of this.
+  - when `DOCKER_INSIDE=1` and running as root: start `dockerd --group docker` in the background, logging to `/var/log/dockerd.log`, and poll `docker info` for up to 45 s. **If dockerd exits or never answers, the start goes on** (proxy C1, the Q7 rule): it writes `/run/open-factory/docker-failed`, logs the last 20 lines of the log, and continues;
+  - `DOCKER_INSIDE` values: unset/`0` (off), `1` (on), `unavailable:no_sysbox` or `unavailable:unknown` (proxy A1); there is no exit-code path for other values (proxy B5);
+  - the ready marker is touched after the dockerd attempt, whether it succeeded or not.
 - Create: `images/base/docker-standin.sh`, installed as `/opt/factory/bin/docker` (first on PATH, `Dockerfile:13`):
   - when `/var/run/docker.sock` exists, `exec /usr/bin/docker "$@"`;
-  - when `DOCKER_INSIDE=unavailable`: "Docker inside is on for this agent, but this host can't run it (no Sysbox). A human has to fix the host." (stderr, exit 1);
+  - when `DOCKER_INSIDE=unavailable:no_sysbox`: "Docker inside is on for this agent, but this host can't run it (no Sysbox). A human has to fix the host." (stderr, exit 1);
+  - when `DOCKER_INSIDE=unavailable:unknown`: "Docker inside is on for this agent, but this host can't run it right now (Docker couldn't be checked). A human has to look at the host." (stderr, exit 1);
+  - when `/run/open-factory/docker-failed` exists: "Docker inside didn't start; see /var/log/dockerd.log." (stderr, exit 1);
   - else: "Docker isn't enabled for this agent. Ask for it with the request_access tool (capability docker); a human can approve it." (stderr, exit 1).
   - The entrypoint exports `DOCKER_INSIDE` into the dropped environment (`setpriv … env …`, `:78-79`), so `docker exec` sessions see it too. Note that `docker exec` takes the container's `Env`, which the factory sets (Task 3.4).
 - Modify: `.github/workflows/base-image.yml:41`: shellcheck adds `images/base/docker-standin.sh`.
 - Test: `images/base/test/smoke.sh`, section `docker`.
 
 **What is verified here, and what isn't:**
-- **Verified:** both stand-in messages and exit codes; an invalid `DOCKER_INSIDE` exits 64; that `DOCKER_INSIDE=1` under runc fails closed (exit 70 within 30 s with the log tail, no ready marker); `/usr/bin/docker` is reached when a socket exists. For the last one, the smoke test creates a fake socket with `nc -lU` in a test container, unprivileged, and checks that `docker version --format x` attempts it (the stand-in's exec path).
+- **Verified:** both stand-in messages and exit codes; that `DOCKER_INSIDE=1` under runc (dockerd can't run there) still becomes ready within 45 s, writes `docker-failed`, and the stand-in prints the didn't-start message; never privileged; `/usr/bin/docker` is reached when a socket exists. For the last one, the smoke test creates a fake socket with `nc -lU` in a test container, unprivileged, and checks that `docker version --format x` attempts it (the stand-in's exec path).
 - **Not verified (spec §3.1 V2):** a dockerd that really starts. It needs Sysbox, so do not try `--privileged`.
 
 - [ ] **Step 1: Failing smoke assertions,** as listed above. Each uses `docker run --rm` with `-e HOST_UID/HOST_GID`, never `--privileged`.
@@ -417,7 +421,7 @@ Apply `react-best-practices` and `composition-patterns`.
   - `packages/shared/src/agent-policy.ts:14,82,195`: `docker` is on no editable list; an agent's change is refused with `DOCKER_HUMANS_ONLY = "The Docker inside setting is for humans."`;
   - `packages/shared/src/config-changes.ts:136-170`: `DOCKER_TURNED_ON = "docker inside: off → on"` and `DOCKER_TURNED_OFF`, emitted like `browserLines`;
   - `packages/shared/src/chat-actions.ts:38,62`: `docker_on` and `docker_off`;
-  - `packages/shared/src/access-requests.ts`: `OFFERED_CAPABILITIES` gains `"docker"`.
+  - `packages/shared/src/access-requests.ts`: `OFFERED_CAPABILITIES` is deleted; `requestAccessArgsSchema` uses `ACCESS_CAPABILITIES` directly, so there is one list (proxy B3).
 - Test: `packages/shared/src/docker-config.test.ts`, `agent-policy.test.ts` and `config-changes.test.ts`
 
 - [ ] **Step 1: Failing tests:**
@@ -485,14 +489,15 @@ Apply `react-best-practices` and `composition-patterns`.
   - setting off → `off`;
   - setting on and runtime local → `off` (Q6);
   - setting on and Sysbox `present` (read with `fresh: true`) → `on`;
-  - otherwise → `unavailable` (Q7).
+  - Sysbox `absent` → `unavailable:no_sysbox`; `unknown` → `unavailable:unknown` (Q7, proxy A1).
 - Modify: `apps/server/src/workspace/paths.ts:20`: `dockerDataDir(factoryHome, ref) = path.join(agentStateDir(...), "docker")`. Create it with mode 0700 before an `on` create, like `browser/manager.ts:553`.
 - Modify: `apps/server/src/agents/agent-runtime.ts:3966-3973`: pass the launch fields through.
-- Modify: `apps/server/src/runtime/docker/containers.ts:22-23,` `waitReady`: an `on` container waits up to `DOCKER_INSIDE_READY_TIMEOUT_MS = 60_000` (spec §6.3; dockerd's own wait is 30 s). Every other container keeps `READY_TIMEOUT_MS` (30 s). Test: "an `on` container's ready wait is 60 s, the others' 30 s". V2 measures the real start time.
+- Modify: `apps/server/src/runtime/docker/containers.ts:22-23,` `waitReady`: an `on` container waits up to `DOCKER_INSIDE_READY_TIMEOUT_MS = 60_000` (spec §6.3; dockerd's own wait is 45 s, and a failed dockerd still becomes ready). Every other container keeps `READY_TIMEOUT_MS` (30 s). Test: "an `on` container's ready wait is 60 s, the others' 30 s". V2 measures the real start time.
 - Test: `apps/server/src/runtime/docker/containers.test.ts`, a new `spec-hash.test.ts` and `apps/server/src/agents/start.test.ts` (or the existing start test file)
 
 **What is verified here, and what isn't:**
 - **Verified:** the hash changes and the create options for each mode (fake docker); `off` keeps today's hash byte-equal; the fallback mode on this host.
+- **Setuid gate (proxy A5):** if PR 2's CI shows V4 failing (an inner root plants a setuid-root file on the host), the fix is part of this task, before anything else in PR 3: a `nosuid` workspace mount, or a Sysbox ID-mapping option. The tech lead picks which from the CI evidence.
 - **Not verified:** V1, V3, V5 and V8 (a real `sysbox-runc` container; the 5 s stop with an inner dockerd). The stop timeout stays `STOP_T_SECONDS = 5` (`containers.ts:19`), and V8 decides whether it changes.
 
 - [ ] **Step 1: Failing tests:**
@@ -509,12 +514,13 @@ Apply `react-best-practices` and `composition-patterns`.
 **Files:**
 - Modify: `apps/server/src/agents/notices.ts`:
   - `NoticeType` gains `docker_inside_unavailable`;
-  - `notices.dockerInsideUnavailable(reason: "no_sysbox" | "no_engine")`: "Docker inside is on, but this host has no Sysbox, so this start runs without it." / "Docker inside is on, but this image has no Docker Engine, so this start runs without it.".
+  - `notices.dockerInsideUnavailable(reason: "no_sysbox" | "unknown" | "no_engine" | "failed")`: "Docker inside is on, but this host has no Sysbox, so this start runs without it." / "… but this host can't run it right now (Docker couldn't be checked), so this start runs without it." / "… but this image has no Docker Engine, so this start runs without it." / "… but Docker inside didn't start; see /var/log/dockerd.log in the sandbox.". The CPO confirms the two new lines with PR 3's decision comment (proxy A1, C1).
 - Modify: `apps/server/src/agents/agent-runtime.ts` (after `ensureContainer`):
   - read `io.open-factory.docker-engine` from the image (`docker.imageLabel`, used at `containers.ts:197-200`). When the mode is `on` and the label is missing, the state is `no_engine`;
+  - after the ready wait, check for `/run/open-factory/docker-failed` (one `execRun`); when it exists, the state is `failed` (proxy C1);
   - keep the last start's state in the runtime (`dockerInsideState`);
   - deliver the notice only when the state changes from the last start's, and order it after a pending `access_approved`.
-- Modify: the agent status/summary schema (`packages/shared` `AgentSummary`, as `browser` is published at `agent-runtime.ts:5738`): `dockerInside: "off" | "on" | "no_sysbox" | "no_engine" | "local" | null`.
+- Modify: the agent status/summary schema (`packages/shared` `AgentSummary`, as `browser` is published at `agent-runtime.ts:5738`): `dockerInside: "off" | "on" | "no_sysbox" | "unknown" | "no_engine" | "failed" | "local" | null`.
 - Test: `apps/server/src/agents/docker-inside.db.test.ts`
 
 - [ ] **Step 1: Failing tests:**
@@ -529,8 +535,8 @@ Apply `react-best-practices` and `composition-patterns`.
 
 **Files:**
 - Create: `apps/server/src/runtime/docker/docker-data.ts`:
-  - `dockerDataUsage(ref): Promise<{ bytes: number } | { bytes: null } | null>`: null when there is no folder; `{ bytes: null }` when it isn't measured within 1000 ms. Try `du -sb` as the factory user first, then a helper container `docker run --rm --network none -v <dir>:/d:ro <defaultImage> du -sb /d` (runc, unprivileged);
-  - `removeDockerData(ref)`: `SafeFs.removeAll`, and on EACCES/EPERM the helper container `rm -rf /s/docker` with `-v <stateDir>:/s`.
+  - `dockerDataUsage(ref): Promise<{ bytes: number } | { bytes: null } | null>`: null when there is no folder; `{ bytes: null }` when it isn't measured within 1000 ms. **Always** through a helper container `docker run --rm --network none -v <dir>:/d:ro <defaultImage> du -sb /d` (runc, unprivileged). One path (proxy B4): under Sysbox the inner root owns the files. If V10 later shows the factory user can do it directly, swap it to the plain call and drop the helper. Don't keep both;
+  - `removeDockerData(ref)`: **always** the helper container `rm -rf /s/docker` with `-v <stateDir>:/s` (same rule).
 - Modify: `apps/server/src/workspace/workspace.ts:203-204`: `deleteWorkspace` calls `removeDockerData` before removing the state folder.
 - Modify: `apps/server/src/routes/agents.ts`: `GET /api/agents/:ref/docker-usage` → `{ bytes: number | null } | { folder: false }`. Humans only; an agent token gets 404, as `?section=browser` paths do.
 - Test: `apps/server/src/runtime/docker/docker-data.test.ts` and `apps/server/src/routes/agents.test.ts`
@@ -543,7 +549,7 @@ Apply `react-best-practices` and `composition-patterns`.
   - "usage of a folder with a 1 MB file is ≥ 1 MB";
   - "no folder → folder: false";
   - "a du slower than 1 s → bytes null";
-  - "EACCES on remove runs the helper with the state dir bound and no privilege";
+  - "remove runs the helper with the state dir bound and no privilege";
   - "an agent token gets 404 on docker-usage".
 - [ ] **Step 2–4.**
 - [ ] **Step 5: Commit:** `feat: Docker data usage and cleanup`.
@@ -585,7 +591,7 @@ Apply `react-best-practices` and `composition-patterns`.
 ### Task 3.9: PR 3 wrap-up
 - [ ] Whole-branch review, with a scoped security review: the human-only setting, never privileged, the helper container's mounts, and the usage route's audience.
 - [ ] No new UI, so no screenshots. Say so.
-- [ ] Pre-push checklist (shared schemas changed: web and server `tsc`, and grep the tests for fixtures of the changed responses `GET /api/agents/:ref/config` and the agent summary); push; draft PR based on `feat/docker-inside-2`; watch CI; report.
+- [ ] Pre-push checklist (shared schemas changed: web and server `tsc`, and grep the tests for fixtures of the changed responses `GET /api/agents/:ref/config` and the agent summary); push; draft PR based on `feat/docker-inside` (PR 1; PR 2 is on main, proxy D2); watch CI; report.
 
 ---
 
@@ -679,5 +685,5 @@ Apply `react-best-practices` and `composition-patterns`:
   - the docker_on row;
   - the docker request card with a blocker.
 
-  `present` needs a fake: a test-only `docker info` override in the dev server is acceptable if it is gated to `NODE_ENV=test`. Otherwise, take that state from the component test harness. Send every screenshot to the designer and copy the tech lead.
+  `present` comes from the component test harness only. There is no test hook in the server (proxy B1). Send every screenshot to the designer and copy the tech lead.
 - [ ] Pre-push checklist; push; draft PR based on `feat/docker-inside-3`; watch CI; report. The last PR's body closes #349.

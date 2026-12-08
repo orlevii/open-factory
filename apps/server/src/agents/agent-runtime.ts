@@ -3233,7 +3233,8 @@ export class AgentRuntime {
    */
   private dockerInsideLive(): DockerInsideState | null {
     if (this.terminated || this.archived) return null;
-    if (this.dockerInsideState !== undefined) return this.dockerInsideState;
+    // A start's state is kept only when it is one: a local start with the setting off has none (null), and reads as no start.
+    if (this.dockerInsideState) return this.dockerInsideState;
     if (this.dockerOn === undefined || this.runtime === "unknown") return null;
     if (this.runtime === "local") return this.dockerOn ? "local" : "off";
     if (!this.dockerOn) return "off";
@@ -5874,7 +5875,7 @@ function startDockerInside(
  * T-11 ruling §3: the state of a Docker agent whose setting is on, from the host's Sysbox reading, before any start. The
  * start's own mapping (`startDockerInside`) gives the same states for the same reading.
  */
-function sysboxDockerInside(reading: SysboxSupport): DockerInsideState {
+export function sysboxDockerInside(reading: SysboxSupport): DockerInsideState {
   return reading === "present" ? "on" : reading === "absent" ? "no_sysbox" : "unknown";
 }
 

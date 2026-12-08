@@ -28,6 +28,7 @@ import {
   cronZoneOf,
   liveBrowser,
   type RuntimeLog,
+  sysboxDockerInside,
 } from "./agent-runtime.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
 import type { AgentConfigStore, RuntimeOfRecord } from "./config-store.ts";
@@ -695,8 +696,9 @@ export class AgentRuntimes {
   }
 
   /**
-   * T-11 §8.2: an unloaded agent has no start to read, so its Docker inside state follows the setting alone: `off` for a
-   * Docker agent with it off, `local` for a local one with it on. Null otherwise (the last start's state is in memory).
+   * T-11 §8.2: an unloaded agent has no start to read (a loaded runtime with no start derives the same from the setting and
+   * the host's Sysbox reading, via `peek`, never a daemon call). A cold reading is null, and nothing is asked here: the
+   * runtime that loads later asks and publishes it.
    */
   private async unloadedDockerInside(row: {
     ref: string;
@@ -706,8 +708,10 @@ export class AgentRuntimes {
   }): Promise<DockerInsideState | null> {
     if (row.terminatedAt || row.archivedAt || !this.d.configs.dockerOf) return null;
     const on = (await this.d.configs.dockerOf(row.ref)).enabled;
-    if (row.runtime === "local") return on ? "local" : null;
-    return on ? null : "off";
+    if (row.runtime === "local") return on ? "local" : "off";
+    if (!on) return "off";
+    const reading = this.d.sysbox?.peek();
+    return reading === undefined ? null : sysboxDockerInside(reading);
   }
 
   /**

@@ -313,6 +313,15 @@ test.each([
     { yaml: "harness: claude\nruntime: docker\ncredential: work\n", sysbox: "present" as const },
     "off",
   ],
+  [
+    "off for a local agent with the setting off, started",
+    {
+      yaml: "harness: claude\nruntime: local\ncredential: work\n",
+      sysbox: "present" as const,
+      env: { FACTORY_ALLOW_LOCAL_RUNTIME: "true" },
+    },
+    "off",
+  ],
 ] as const)(
   "the summary reads %s for an agent in that Docker inside state",
   async (_name, o, state) => {

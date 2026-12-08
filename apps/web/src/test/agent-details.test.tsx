@@ -894,3 +894,57 @@ test("Runtime: a terminated agent has no Browser row", async () => {
   const rt = within(await section("Runtime"));
   expect(rt.queryByText("Browser")).toBeNull();
 });
+
+test.each([
+  ["on", "On"],
+  ["no_sysbox", "On · no Sysbox"],
+  ["unknown", "On · couldn't check"],
+  ["failed", "On · didn't start"],
+  ["local", "On · not used (Local)"],
+  ["no_engine", "On · no Docker Engine"],
+] as const)(
+  "Runtime: the Docker inside row reads %s as %s, as text with no dot or link",
+  async (state, word) => {
+    setup({ agent: agentSummary({ handle: "ana", dockerInside: state, browser: null }) });
+    const rt = within(await section("Runtime"));
+    expect(rt.getByText("Docker inside").tagName).toBe("DT");
+    const value = rt.getByText(word);
+    expect(value.tagName).toBe("DD");
+    expect(value.querySelector("[data-dot], svg")).toBeNull();
+    expect(rt.queryByRole("link", { name: word })).toBeNull();
+  },
+);
+
+test("Runtime: the Docker inside setting off reads Off, linking a person to the configuration's Docker inside section", async () => {
+  setup({
+    agent: agentSummary({ handle: "ana", dockerInside: "off", browser: null }),
+    seed: (qc) => qc.setQueryData(sessionQueryOptions.queryKey, { user: { ref: "h_or" } } as never),
+  });
+  const rt = within(await section("Runtime"));
+  const row = rt.getByText("Docker inside").nextElementSibling as HTMLElement;
+  expect(within(row).getByRole("link", { name: "Off" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("ana")}/config?section=docker`,
+  );
+});
+
+test("Runtime: for an agent viewer, the Docker inside setting off reads Off as plain text", async () => {
+  setup({ agent: agentSummary({ handle: "ana", dockerInside: "off", browser: null }) });
+  const rt = within(await section("Runtime"));
+  const row = rt.getByText("Docker inside").nextElementSibling as HTMLElement;
+  expect(row).toHaveTextContent(/^Off$/);
+  expect(within(row).queryByRole("link")).toBeNull();
+});
+
+test("Runtime: a terminated agent (no Docker inside state) has no Docker inside row", async () => {
+  setup({
+    agent: agentSummary({
+      status: "terminated",
+      terminatedAt: "2026-11-19T10:00:00.000Z",
+      browser: null,
+      dockerInside: null,
+    }),
+  });
+  const rt = within(await section("Runtime"));
+  expect(rt.queryByText("Docker inside")).toBeNull();
+});

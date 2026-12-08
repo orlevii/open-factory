@@ -1,4 +1,9 @@
-import { BROWSER_TURNED_ON } from "@open-factory/shared";
+import {
+  type AccessCapability,
+  BROWSER_TURNED_ON,
+  capabilityHeading,
+  DOCKER_TURNED_ON,
+} from "@open-factory/shared";
 import { SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { InlineMentions } from "@/components/mention/inline-mentions";
@@ -23,13 +28,27 @@ function ByName({ by }: { by: string }) {
   return <InlineMentions text={by} />;
 }
 
+/** The access grant a change list turned on (its capability), or null: the Browser's and Docker inside's own lines. */
+const GRANT_LINES = new Map<string, AccessCapability>([
+  [BROWSER_TURNED_ON, "browser"],
+  [DOCKER_TURNED_ON, "docker"],
+]);
+function grantOf(changes: string[]): AccessCapability | null {
+  for (const c of changes) {
+    const cap = GRANT_LINES.get(c);
+    if (cap) return cap;
+  }
+  return null;
+}
+
 /**
  * "Configuration changed by @orlevi · 3 changes" (I2 §7.3): the change lines are the secret-safe ones the server wrote
  * (names and kinds, never an env, MCP or header value). The list is two muted lines until Show all, whatever the
  * width, and breaks anywhere so one long name can't widen the row. Only the clamp class toggles.
  *
- * An approved access request (`requestedBy`, spec §5.6) that turned the Browser on reads on one line: "Turned on Browser ·
- * by Dana Lee, requested by @dev": the person by display name in plain text, the requester as a Mention.
+ * An approved access request (`requestedBy`, spec §5.6) that turned the Browser or Docker inside on reads on one line:
+ * "Turned on Docker inside · by Dana Lee, requested by @dev": the person by display name in plain text, the requester
+ * as a Mention.
  */
 export function ConfigChangedLine({
   by,
@@ -45,13 +64,14 @@ export function ConfigChangedLine({
   const [all, setAll] = useState(false);
   const n = changes.length;
   const clamped = !all && n > SHOWN;
-  if (requestedBy !== undefined && changes.includes(BROWSER_TURNED_ON))
+  const grant = requestedBy === undefined ? null : grantOf(changes);
+  if (requestedBy !== undefined && grant !== null)
     return (
       <div {...rowProps} className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
         <p className="flex items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:shrink-0">
           <SlidersHorizontal aria-hidden="true" />
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            Turned on Browser · by <ByName by={by} />, requested by{" "}
+            Turned on {capabilityHeading(grant)} · by <ByName by={by} />, requested by{" "}
             <Mention principalRef={requestedBy} />
           </span>
         </p>

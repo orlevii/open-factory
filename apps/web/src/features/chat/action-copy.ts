@@ -83,6 +83,7 @@ export const KEY_ICON = KeyRound;
  *  only narrow what an agent may do. */
 export const REVIEWED: ReadonlySet<SensitiveVerb> = new Set([
   "browser_on",
+  "docker_on",
   "unsandboxed",
   "secret_granted",
   "credential_assigned",
@@ -92,6 +93,7 @@ export const REVIEWED: ReadonlySet<SensitiveVerb> = new Set([
 /** The Config section (`?section=`) a sensitive row's Review opens, by the row's stored `detail`. */
 export const REVIEW_SECTION = {
   browser: "browser",
+  docker: "docker",
   runtime: "run-settings",
   secrets: "env",
   credential: "run-settings",

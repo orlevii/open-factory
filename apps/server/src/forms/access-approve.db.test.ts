@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
@@ -248,4 +249,25 @@ test.each([
     headers: { cookie: sam.cookie, origin: TEST_ORIGIN },
   });
   expect(g.json().request).toMatchObject({ blocker: "browser_unsupported", unsupported: reason });
+});
+
+test("a Chief of Staff's open request: GET shows blocker built_in; approve is 409 cannot_approve and the request stays open", async () => {
+  const cos = await h.seedAgent({ handle: "cos", reportsTo: sam.user.id });
+  await h.sql`update agents set chief_of_staff = true where id = ${cos.id}`;
+  const id = randomUUID();
+  await h.sql`insert into form_requests (id, agent_id, user_id, kind, capability, reason, fields, created_at)
+    values (${id}, ${cos.id}, ${sam.user.id}, 'access', 'browser', 'Log in', '[]'::jsonb, now())`;
+  const g = await h.app.inject({
+    method: "GET",
+    url: `/api/form-requests/${id}`,
+    headers: { cookie: sam.cookie, origin: TEST_ORIGIN },
+  });
+  expect(g.json().request).toMatchObject({ state: "open", blocker: "built_in" });
+  const r = await approve(id);
+  expect(r.statusCode).toBe(409);
+  expect(r.json().error).toMatchObject({
+    code: "cannot_approve",
+    message: "@cos's Browser setting is built in, so it can't change.",
+  });
+  expect((await rowOf(id))?.state).toBe("open");
 });

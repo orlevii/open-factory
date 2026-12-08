@@ -182,6 +182,7 @@ check_root_path() {
   echo "$out"
   reject "a planted command ran as root" ' ran as 0$' "$out"
   # The command the entrypoint starts as agent gets the image's PATH back.
+  # shellcheck disable=SC2016 # $PATH expands inside the container
   out="$(run_agent 'echo "path=$PATH"' 2>/dev/null)"
   want "the agent keeps the image PATH" '^path=/opt/factory/bin:/opt/uv/bin:' "$out"
 }

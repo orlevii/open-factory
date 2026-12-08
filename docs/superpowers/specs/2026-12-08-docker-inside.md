@@ -218,12 +218,12 @@ An **access request** is a variant of the Form request (DESIGN.md amendment A). 
 - **Pending:** copies Submit's (`form-request.tsx:474–500`): "Approving…" with a spinner, the button keeps its width, `aria-busy` and `aria-disabled`, and Decline is held.
 - **A blocker, checked first:**
   - The open view carries `blocker: null | "spawned" | "browser_unsupported" | "no_sysbox" | "local"`, computed by `GET /api/form-requests/:id`.
-  - With a blocker, the form's failure line (`role=alert`, crimson CircleAlert) shows on render with a **human-facing** sentence, never the agent-facing §4 text (CPO):
+  - With a blocker, a line in **warning tone** (a `warning` TriangleAlert, the text in ink, `role=status`; not an error: nothing failed and the human can't fix it) shows on render, in the failure line's slot, with a **human-facing** sentence, never the agent-facing §4 text (CPO):
     - spawned: "@dev is a spawned agent, so its settings can't change.";
     - browser unsupported: "This factory can't run browsers because its Docker runs rootless." (worded per reason: remote Docker, a factory running as root);
     - no Sysbox: "This host has no Sysbox, so Docker inside can't run.";
     - local: "@dev runs on this machine and already has Docker." Approve is held (`aria-disabled`, focusable, `aria-describedby` the line).
-  - The server re-checks on click. A 409 `cannot_approve` shows the same line and sends focus back to Approve.
+  - The server re-checks on click. A 409 `cannot_approve` shows the same line as a crimson failure (`role=alert`, CircleAlert) and sends focus back to Approve.
   - An Approve whose response is `already_on` shows that resolved entry, never an error.
 - **Resolved while on screen** (another tab, §5.4): the card collapses instantly, as today. If focus was inside it, focus moves to the resolved entry, which is announced through the existing polite region.
 

@@ -401,6 +401,61 @@ test("a cold Sysbox reading reads null, asks the daemon once, then sends the age
   expect(w.docker.ops().filter((op) => op === "info")).toHaveLength(1);
 });
 
+test("an unknown Sysbox reading is asked again once it is a minute old, not before and not in a loop", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+  try {
+    const w = await setup({ yaml: DOCKER_ON, sysbox: "present" });
+    const info = vi.spyOn(w.docker, "info");
+    const infos = () => info.mock.calls.length;
+    w.docker.down = new Error("connect ENOENT /var/run/docker.sock");
+
+    // The cold read asks once and lands as unknown (the daemon was still coming up).
+    expect(w.rt.live().dockerInside).toBeNull();
+    await until(() => expect(w.rt.live().dockerInside).toBe("unknown"));
+    const asked = infos();
+    w.docker.down = undefined;
+
+    // Reading it again inside the minute doesn't ask again, however often it is read.
+    vi.setSystemTime(1_000_000 + 59_000);
+    expect(w.rt.live().dockerInside).toBe("unknown");
+    expect(w.rt.live().dockerInside).toBe("unknown");
+    expect(infos()).toBe(asked);
+
+    // A little over a minute on, the next read asks (once, though read twice) and the answer replaces it.
+    vi.setSystemTime(1_000_000 + 61_000);
+    expect(w.rt.live().dockerInside).toBe("unknown");
+    expect(w.rt.live().dockerInside).toBe("unknown");
+    await until(() => expect(w.rt.live().dockerInside).toBe("on"));
+    expect(infos()).toBe(asked + 1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("an unknown reading that is still unknown a minute later waits another minute before the next ask", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: 2_000_000 });
+  try {
+    const w = await setup({ yaml: DOCKER_ON, sysbox: "present" });
+    const info = vi.spyOn(w.docker, "info");
+    const infos = () => info.mock.calls.length;
+    w.docker.down = new Error("connect ENOENT /var/run/docker.sock");
+    w.rt.live();
+    await until(() => expect(w.rt.live().dockerInside).toBe("unknown"));
+
+    vi.setSystemTime(2_000_000 + 61_000);
+    w.rt.live();
+    await until(() => expect(infos()).toBe(2));
+    // Let that refresh settle, then read again straight away: it was just refreshed, so no ask.
+    await new Promise((r) => setTimeout(r, 50));
+    w.rt.live();
+    w.rt.live();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(infos()).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test.each([
   ["a local agent with the setting on", LOCAL_ON, "local"],
   [

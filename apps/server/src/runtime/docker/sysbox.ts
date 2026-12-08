@@ -9,7 +9,7 @@ export const DOCKER_INSIDE_RUNTIME = "sysbox-runc";
 const INFO_TIMEOUT_MS = 3000;
 
 /** How long a present or absent reading holds before the daemon is asked again. */
-const TTL_MS = 60_000;
+export const TTL_MS = 60_000;
 
 /**
  * The last reading per daemon client, so each app (and each test's fake) keeps its own. `unknown` is kept too, for
@@ -38,7 +38,10 @@ export async function sysboxSupport(
     (info) => (info.runtimes.includes(DOCKER_INSIDE_RUNTIME) ? "present" : "absent"),
     () => "unknown",
   );
-  readings.set(d.docker, { at: now(), value });
+  // A transient `unknown` must not wipe out what the daemon last said: the peek keeps a present or absent reading.
+  const last = readings.get(d.docker);
+  if (value !== "unknown" || last === undefined || last.value === "unknown")
+    readings.set(d.docker, { at: now(), value });
   return value;
 }
 
@@ -48,6 +51,11 @@ export async function sysboxSupport(
  */
 export function peekSysbox(docker: object): SysboxSupport | undefined {
   return readings.get(docker)?.value;
+}
+
+/** When the peeked reading was taken (the `now` clock's ms), undefined before any. */
+export function peekedAt(docker: object): number | undefined {
+  return readings.get(docker)?.at;
 }
 
 /**
@@ -65,9 +73,15 @@ export function refreshSysbox(d: { docker: Pick<DockerClient, "info"> }): Promis
 /** What an agent runtime reads of the host's Sysbox: the last reading, and a refresh of it (ruling §3). */
 export interface SysboxPort {
   peek(): SysboxSupport | undefined;
+  /** When `peek`'s reading was taken (epoch ms); an `unknown` one older than a minute is worth asking again. */
+  peekedAt(): number | undefined;
   refresh(): Promise<SysboxSupport>;
 }
 
 export function sysboxPort(d: { docker: Pick<DockerClient, "info"> }): SysboxPort {
-  return { peek: () => peekSysbox(d.docker), refresh: () => refreshSysbox(d) };
+  return {
+    peek: () => peekSysbox(d.docker),
+    peekedAt: () => peekedAt(d.docker),
+    refresh: () => refreshSysbox(d),
+  };
 }

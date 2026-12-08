@@ -184,6 +184,7 @@ test.each([
     const w = world({
       sysbox: {
         peek: () => reading,
+        peekedAt: () => undefined,
         refresh: async () => reading ?? "unknown",
       },
     });

@@ -66,7 +66,7 @@ import {
 } from "../runtime/docker/containers.ts";
 import { dockerStartError } from "../runtime/docker/errors.ts";
 import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
-import type { SysboxPort } from "../runtime/docker/sysbox.ts";
+import { TTL_MS as SYSBOX_TTL_MS, type SysboxPort } from "../runtime/docker/sysbox.ts";
 import type { SlotPort, WakeReason } from "../supervisor/slots.ts";
 import type { HandoffPort, OpenHandoff } from "../viewports/handoffs.ts";
 import { WorkspaceError } from "../workspace/links.ts";
@@ -3242,12 +3242,17 @@ export class AgentRuntime {
     return reading === undefined ? null : sysboxDockerInside(reading);
   }
 
-  /** The host's Sysbox reading as the port has it; a cold one starts the refresh that publishes it. */
+  /**
+   * The host's Sysbox reading as the port has it. A cold one starts the refresh that publishes it; so does an `unknown`
+   * one older than a minute (the daemon may have been coming up). One refresh at a time, and one a minute at most while
+   * it stays unknown.
+   */
   private sysboxReading(): SysboxSupport | undefined {
     const port = this.d.sysbox;
     if (!port) return undefined;
     const reading = port.peek();
-    if (reading === undefined && !this.sysboxRefreshing) {
+    const stale = reading === "unknown" && Date.now() - (port.peekedAt() ?? 0) >= SYSBOX_TTL_MS;
+    if ((reading === undefined || stale) && !this.sysboxRefreshing) {
       this.sysboxRefreshing = true;
       port.refresh().then(
         () => {

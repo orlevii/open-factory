@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { peekSysbox, refreshSysbox, sysboxSupport } from "./sysbox.ts";
+import { peekedAt, peekSysbox, refreshSysbox, sysboxSupport } from "./sysbox.ts";
 import { FakeDockerClient } from "./testing/fake-docker.ts";
 
 const daemon = (runtimes: string[]) => {
@@ -86,6 +86,34 @@ describe("peekSysbox", () => {
     docker.down = new Error("connect ENOENT /var/run/docker.sock");
     await sysboxSupport({ docker });
     expect(peekSysbox(docker)).toBe("unknown");
+  });
+});
+
+describe("a transient unknown", () => {
+  test("does not overwrite an earlier present or absent reading in the peek store", async () => {
+    const docker = daemon(["runc", "sysbox-runc"]);
+    await sysboxSupport({ docker }, { now: () => 1000 });
+    docker.down = new Error("connect ENOENT /var/run/docker.sock");
+    expect(await sysboxSupport({ docker }, { fresh: true, now: () => 5000 })).toBe("unknown");
+    expect(peekSysbox(docker)).toBe("present");
+    expect(peekedAt(docker)).toBe(1000);
+  });
+
+  test("is recorded with its time when nothing better is known", async () => {
+    const docker = daemon(["runc"]);
+    docker.down = new Error("connect ENOENT /var/run/docker.sock");
+    await sysboxSupport({ docker }, { now: () => 7000 });
+    expect(peekSysbox(docker)).toBe("unknown");
+    expect(peekedAt(docker)).toBe(7000);
+  });
+
+  test("is replaced by the first present or absent reading", async () => {
+    const docker = daemon(["runc"]);
+    docker.down = new Error("connect ENOENT /var/run/docker.sock");
+    await sysboxSupport({ docker });
+    docker.down = undefined;
+    await sysboxSupport({ docker });
+    expect(peekSysbox(docker)).toBe("absent");
   });
 });
 

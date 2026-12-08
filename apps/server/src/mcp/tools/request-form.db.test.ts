@@ -302,6 +302,8 @@ test("a request makes one unread Inbox item for the addressee and no unread chat
         id: row?.id,
         kind: "form",
         capability: null,
+        outcome: null,
+        reason: null,
         state: "open",
         title: TITLE,
         fieldCount: 2,

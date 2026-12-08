@@ -83,7 +83,7 @@
 - Produces:
   - `ACCESS_CAPABILITIES = ["browser", "docker"] as const`; `type AccessCapability`.
   - `OFFERED_CAPABILITIES: readonly AccessCapability[] = ["browser"]`. PR 3 adds `"docker"`.
-  - `requestAccessArgsSchema`: `{ capability: z.enum(OFFERED_CAPABILITIES), reason }`, strict. The reason uses the same collapse as `requestFormArgsSchema` (`form-requests.ts:205-209`); export that `collapsed` helper instead of copying it.
+  - `requestAccessArgsSchema`: `{ capability: z.enum(OFFERED_CAPABILITIES), reason }`, strict. The reason uses the same collapse as `requestFormArgsSchema` (`form-requests.ts:202-205`); export that `collapsed` helper instead of copying it.
   - `ACCESS_BLOCKERS = ["spawned", "browser_unsupported", "no_sysbox", "local"] as const`.
   - `accessOutcomeSchema = z.enum(["approved", "already_on"])`.
   - `capabilityName(c)`: "the Browser" / "Docker inside".

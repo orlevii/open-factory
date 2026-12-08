@@ -97,7 +97,7 @@ export async function formViews(
       resolvedAt: resolved,
       capability: r.capability,
       outcome: accessOutcomeSchema.safeParse(r.answers?.outcome).data ?? null,
-      // The blocker is what approving would hit now (spec §5.6); the approve path that checks it comes later.
+      // The blocker is what approving would hit now (spec §5.6): `FormService.forAddressee` computes it for the open card.
       blocker: null,
     };
   });

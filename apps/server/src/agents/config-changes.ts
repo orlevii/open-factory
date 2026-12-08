@@ -204,10 +204,20 @@ export class ConfigChanges {
       deferRestart?: boolean;
       /** The files as parsed, before and after (null: they don't parse): compared when a side doesn't resolve. */
       docs?: { before: ConfigDoc | null; after: ConfigDoc | null };
+      /** The ref of the agent whose access request this save approves (spec §5.3): the event names it, and when it is the agent itself, its restart wakes it. */
+      requestedBy?: string;
     } = {},
   ): Promise<{ changes: string[]; restartChecked: boolean }> {
     const { changes, restartChecked } = after
-      ? await this.apply(agent, actorMention(actor), before, after, actor, opts.deferRestart)
+      ? await this.apply(
+          agent,
+          actorMention(actor),
+          before,
+          after,
+          actor,
+          opts.deferRestart,
+          opts.requestedBy,
+        )
       : { changes: [], restartChecked: false };
     const sides: [ConfigSide, ConfigSide] | null =
       before && after
@@ -537,10 +547,15 @@ export class ConfigChanges {
     actor: Actor | null,
     /** Skip the agent's own restart check (the caller schedules it); children and the notice stay. */
     deferRestart = false,
+    /** The requester's ref when a human approved its access request (spec §5.3). */
+    requestedBy?: string,
   ): Promise<Applied> {
     const { runtimes } = this.d;
-    // An agent that edits its own configuration is woken by the restart it asked for (spec §9.5).
-    const wake = actor?.kind === "agent" && actor.id === agent.id;
+    // An agent that edits its own configuration is woken by the restart it asked for (spec §9.5); so is one whose
+    // access request a human approved (spec §5.3).
+    const wake =
+      (actor?.kind === "agent" && actor.id === agent.id) ||
+      (requestedBy !== undefined && requestedBy === agent.ref);
     const changes = before ? describeChanges(before, after) : [];
     // What a spawner's children inherit, against the previous config or what its process started with. A kit edit can
     // change it while the spawner's own files (and so `changes`) stay the same.
@@ -563,8 +578,14 @@ export class ConfigChanges {
     const rt = await runtimes.get(agent.id);
     if (changes.length) {
       // Through the runtime when loaded, so it publishes in seq order; else straight to the store.
-      if (rt) work.push(rt.appendConfigChanged(by, changes));
-      else await this.d.store.append(agent.id, null, { type: "config_changed", by, changes });
+      if (rt) work.push(rt.appendConfigChanged(by, changes, requestedBy));
+      else
+        await this.d.store.append(agent.id, null, {
+          type: "config_changed",
+          by,
+          changes,
+          ...(requestedBy ? { requestedBy } : {}),
+        });
       // The agent frame goes with an event only. A restart-check-only change (`before: null`) shows up through the
       // agent's own status frame (`restartPending`, `restartChanges`), which the runtime publishes.
       const frame = {

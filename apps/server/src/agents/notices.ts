@@ -1,4 +1,4 @@
-import type { HandbackReason } from "@open-factory/shared";
+import type { AccessCapability, HandbackReason } from "@open-factory/shared";
 import { agentBrowserNotice } from "../browser/agent-browser-check.ts";
 import type { BrowserStartProblem } from "../browser/manager.ts";
 
@@ -28,7 +28,9 @@ export type NoticeType =
   | "form_requested"
   | "form_answered"
   | "form_declined"
-  | "form_expired";
+  | "form_expired"
+  // Spec §5.3: the requester's notice that a human approved its access request.
+  | "access_approved";
 
 /**
  * Notices "Start a new session" keeps: a form request's outcome (Chief of Staff spec §9) is the requester's only copy of
@@ -38,6 +40,7 @@ export const SESSION_PROOF_NOTICES: readonly NoticeType[] = [
   "form_answered",
   "form_declined",
   "form_expired",
+  "access_approved",
 ];
 
 /**
@@ -166,6 +169,9 @@ export const notices = {
   /** Chief of Staff spec §9.7: the agent's form request expired unanswered after 24 hours. `name` is the person's name. */
   formExpired: (i: { name: string; title: string; requestId: string }) =>
     `Your request "${i.title}" (request ${i.requestId}) to ${i.name} expired after 24 hours unanswered. You can ask again if you still need it.`,
+  /** Spec §5.3: a human approved the agent's access request. `by` is the approver's mention. */
+  accessApproved: (i: { by: string; capability: AccessCapability }) =>
+    `${i.by} approved your request: ${i.capability === "browser" ? "your browser" : "Docker inside"} is on.`,
   /** Browser spec §4.5: passive; the setup can't run the built-in browser. */
   browserUnsupported: () =>
     "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",

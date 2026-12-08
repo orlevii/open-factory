@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { type Db, onCommit, schema } from "@open-factory/db";
 import {
+  type AccessBlocker,
   type AccessCapability,
   type Actor,
   type AnswerBody,
+  blockerLine,
   browserUnsupportedMessage,
   capabilityName,
   type DeclineBody,
@@ -19,7 +21,7 @@ import {
 } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
-import type { ConfigService } from "../agents/config-service.ts";
+import type { ConfigService, HumanActor } from "../agents/config-service.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec } from "../agents/event-store.ts";
 import { notices } from "../agents/notices.ts";
@@ -112,9 +114,9 @@ type FormDeps = {
    */
   answering?: () => {
     secrets: Pick<SecretService, "createProvided" | "replaceProvided">;
-    configs: Pick<ConfigService, "grantingSecrets">;
+    configs: Pick<ConfigService, "grantingSecrets" | "settingCapability">;
     store: Pick<EventStore, "insertNotice" | "pendingRow">;
-    runtimes: Pick<AgentRuntimes, "deliver">;
+    runtimes: Pick<AgentRuntimes, "deliver" | "get" | "adoptNotice">;
   };
   /** What `request_access` checks (spec §4); built after this service, so read when used. */
   access?: () => AccessDeps;
@@ -356,14 +358,114 @@ export class FormService {
    */
   async forAddressee(userId: string, id: string): Promise<FormRequestView & { agentRef: string }> {
     const [row] = await this.d.db
-      .select({ ...formViewColumns, agentRef: principals.ref })
+      .select({
+        ...formViewColumns,
+        agentRef: principals.ref,
+        handle: principals.handle,
+        agentKind: agentRows.kind,
+      })
       .from(formRequests)
       .innerJoin(principals, eq(principals.id, formRequests.agentId))
+      .innerJoin(agentRows, eq(agentRows.id, formRequests.agentId))
       .where(and(eq(formRequests.id, id), eq(formRequests.userId, userId)));
     if (!row) throw notFound();
     const [view] = await formViews(this.d.db, [row]);
     if (!view) throw notFound();
-    return { ...view, agentRef: row.agentRef };
+    // What approving would hit now (spec §5.6): only an open access request has one.
+    const access = this.d.access?.();
+    const blocker =
+      access && view.kind === "access" && view.state === "open" && view.capability
+        ? ((
+            await blockerOf(access, {
+              capability: view.capability,
+              agentKind: row.agentKind,
+              ref: row.agentRef,
+              handle: row.handle,
+            })
+          )?.blocker ?? null)
+        : null;
+    return { ...view, blocker, agentRef: row.agentRef };
+  }
+
+  /**
+   * `POST /api/form-requests/:id/approve` (spec §5.3) by the addressee `user` (a 404 for anyone else, as for a missing
+   * id; a 400 on a form). Under the agent's config lock and the request's row lock (so of two approves at once exactly
+   * one wins and the other is a 409 `not_open`):
+   * 1. a blocker is a 409 `cannot_approve` with its human line, and the request stays open;
+   * 2. the setting turned on already (a file edit §5.4 missed) resolves it `already_on`, `resolved_by` null: the
+   *    approver turned nothing on, and who did is unknown; nothing is written and the agent gets no notice;
+   * 3. else the capability is turned on in agent.yaml as the addressee (put back if the commit fails; an agent.yaml
+   *    that doesn't parse is a 409 `config_needs_repair`, the request still open), and the request is `answered` with
+   *    `{ outcome: "approved" }` and its Inbox item resolved.
+   * After the commit the requester's `access_approved` notice: adopted without waking when it has a process (the
+   * restart `configSaved` asked for, with wake, delivers it), else delivered.
+   */
+  async approve(
+    user: { id: string; actor: HumanActor },
+    id: string,
+  ): Promise<FormRequestView & { agentRef: string }> {
+    const answering = this.d.answering?.();
+    const access = this.d.access?.();
+    if (!answering || !access) throw new Error("FormService.approve: access checks aren't wired");
+    const request = await this.forAddressee(user.id, id);
+    if (request.kind !== "access" || !request.capability)
+      throw new ApiError(400, "not_an_access_request", NOT_ACCESS);
+    if (request.state !== "open") throw notOpen(request.state, request.resolvedAt ?? "");
+    const c = request.capability;
+    let noticeId: string | undefined;
+    let agentId = "";
+    await answering.configs.settingCapability(request.agentRef, c, (set) =>
+      this.d.db.transaction(async (tx) => {
+        const row = await lockOpen(tx, user.id, id);
+        agentId = row.agentId;
+        // Already on (a file edit): nothing to refuse, whatever the host can run now (spec §5.3 step 1).
+        const on = await access.settingOn(row.agentRef, c);
+        const refused = await blockerOf(access, { ...row, capability: c, ref: row.agentRef }, on);
+        if (refused)
+          throw new ApiError(
+            409,
+            "cannot_approve",
+            blockerLine(refused.blocker, `@${row.handle}`, refused.unsupported),
+          );
+        const turnedOn = await set(tx, { actor: user.actor, requestedBy: row.agentRef });
+        await tx
+          .update(formRequests)
+          .set({
+            state: "answered",
+            // An access request's answers hold its outcome (spec §5.4), not field answers; the column's type is a form's.
+            answers: {
+              outcome: turnedOn ? "approved" : "already_on",
+            } as unknown as typeof formRequests.$inferInsert.answers,
+            resolvedAt: sql`now()`,
+            resolvedBy: turnedOn ? user.id : null,
+          })
+          .where(eq(formRequests.id, id));
+        await this.resolved(tx, row, this.d.clock());
+        if (turnedOn)
+          noticeId = (
+            await answering.store.insertNotice(
+              {
+                toAgentId: row.agentId,
+                notice: "access_approved",
+                body: notices.accessApproved({ by: mentionOf(user.actor.ref), capability: c }),
+              },
+              tx,
+            )
+          ).id;
+      }),
+    );
+    if (noticeId) {
+      try {
+        // A running process restarts into the new setting (that restart wakes it and reads the notice first); one that
+        // is asleep is woken by the notice itself.
+        if ((await answering.runtimes.get(agentId))?.hasProcess())
+          await answering.runtimes.adoptNotice(agentId, noticeId);
+        else await this.deliver(answering, noticeId, "access_approved");
+      } catch (err) {
+        this.d.log.error({ err, message: noticeId }, "handing over access_approved failed");
+      }
+    }
+    return this.forAddressee(user.id, id);
   }
 
   /**
@@ -384,13 +486,14 @@ export class FormService {
    * A secret value goes only into the vault: never a row, notice, log line, error or response.
    */
   async answer(
-    user: { id: string; actor: Extract<Actor, { kind: "human" }> },
+    user: { id: string; actor: HumanActor },
     id: string,
     body: AnswerBody,
   ): Promise<FormRequestView & { agentRef: string }> {
     const answering = this.d.answering?.();
     if (!answering) throw new Error("FormService.answer: answering isn't wired");
     const request = await this.forAddressee(user.id, id);
+    if (request.kind === "access") throw new ApiError(400, "not_a_form", NOT_FORM);
     if (request.state !== "open") throw notOpen(request.state, request.resolvedAt ?? "");
     const checked = checkAnswers(request.fields, body.answers, request.agentRef);
     const given = checked.filter(
@@ -732,15 +835,38 @@ async function lockOpen(tx: Exec, userId: string, id: string) {
       title: formRequests.title,
       capability: formRequests.capability,
       agentRef: principals.ref,
+      handle: principals.handle,
+      agentKind: agentRows.kind,
     })
     .from(formRequests)
     .innerJoin(principals, eq(principals.id, formRequests.agentId))
+    .innerJoin(agentRows, eq(agentRows.id, formRequests.agentId))
     .where(and(eq(formRequests.id, id), eq(formRequests.userId, userId)))
     .for("update", { of: formRequests });
   if (!row) throw notFound();
   if (row.state !== "open") throw notOpen(row.state, row.resolved ?? "");
   return row;
 }
+
+/** Why a human can't approve an access request right now (spec §5.3 step 1, §5.6), with the browser's reason; null when none. */
+async function blockerOf(
+  access: AccessDeps,
+  r: { capability: AccessCapability; agentKind: string; ref: string; handle: string },
+  settingOn = false,
+): Promise<{ blocker: AccessBlocker; unsupported?: UnsupportedReason } | null> {
+  if (r.agentKind === "ephemeral") return { blocker: "spawned" };
+  if (settingOn) return null;
+  if (r.capability === "browser") {
+    const support = await access.browserSupport();
+    return support.ok ? null : { blocker: "browser_unsupported", unsupported: support.reason };
+  }
+  // Docker (PR 3) adds Sysbox here.
+  return (await access.runtimeOf(r.ref)) === "local" ? { blocker: "local" } : null;
+}
+
+/** Answering an access request, or approving a form: the card never offers it; only a direct call gets here. */
+const NOT_FORM = "This is an access request: approve it or decline it.";
+const NOT_ACCESS = "This is a form: answer it.";
 
 const notReport = (label: string) => `${label} isn't you or one of your reports.`;
 

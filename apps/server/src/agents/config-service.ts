@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import {
+  type AccessCapability,
   type Actor,
   type AgentConfigFile,
   type AgentConfigResponse,
@@ -453,6 +454,79 @@ export class ConfigService {
   }
 
   /**
+   * Spec §5.3: turns capability `c` on in `ref`'s agent.yaml, as the human actor `set` is given. `fn` runs holding the
+   * agent's config lock and is handed `set`, which writes `<c>.enabled: true` through the normal checks and returns
+   * false, writing nothing, when the setting is already on. `fn` is where the caller's transaction begins and commits;
+   * when it throws, the file is put back as it was. When it resolves, a written change goes through `configSaved`
+   * (the change line, notice and the agent's waking restart: `requestedBy` is its own ref), still under the lock.
+   */
+  async settingCapability<T>(
+    ref: string,
+    c: AccessCapability,
+    fn: (
+      set: (tx: Exec, o: { actor: HumanActor; requestedBy: string }) => Promise<boolean>,
+    ) => Promise<T>,
+  ): Promise<T> {
+    const written: WrittenGrant[] = [];
+    const set = async (tx: Exec, o: { actor: HumanActor; requestedBy: string }) => {
+      const w = await this.setCapability(tx, ref, c, o);
+      if (w) written.push(w);
+      return w !== null;
+    };
+    return this.d.lock.run(ref, async () => {
+      let out: T;
+      try {
+        out = await fn(set);
+      } catch (err) {
+        for (const w of [...written].reverse()) await this.restoreGrant(w);
+        throw err;
+      }
+      for (const w of written) await this.grantSaved(w);
+      return out;
+    });
+  }
+
+  /** One capability turned on (the caller holds `agentRef`'s config lock); null, writing nothing, when it is on already. */
+  private async setCapability(
+    tx: Exec,
+    agentRef: string,
+    c: AccessCapability,
+    o: { actor: HumanActor; requestedBy: string },
+  ): Promise<WrittenGrant | null> {
+    const row = await this.rowByRef(agentRef, await viewerOfActor(this.d.db, o.actor));
+    this.assertConfigurable(row);
+    const current = await this.d.store.read(agentRef);
+    const before = this.d.store.parse(current);
+    const was = await this.effectiveOrNull(row);
+    const content = setCapabilityInYaml(current["agent.yaml"].content ?? "", c, true);
+    if (content === null)
+      throw new ApiError(
+        409,
+        "config_needs_repair",
+        `The agent.yaml of @${row.handle} doesn't parse. Fix it, then approve again.`,
+      );
+    if (content === current["agent.yaml"].content) return null;
+    const plan = await this.checkFiles(
+      row,
+      { "agent.yaml": { content, baseHash: current["agent.yaml"].hash } },
+      o.actor,
+      undefined,
+      false,
+      tx,
+    );
+    const files = await this.d.store.write(agentRef, plan.changes);
+    return {
+      row,
+      actor: o.actor,
+      previous: current["agent.yaml"].content,
+      writtenHash: files["agent.yaml"].hash,
+      was,
+      wasDoc: "issues" in before ? null : before.doc,
+      requestedBy: o.requestedBy,
+    };
+  }
+
+  /**
    * One grant (the caller holds `agentRef`'s config lock): `secrets: { <env>: <key> }` in its agent.yaml, written as
    * the human `actor` through the normal checks, with the form path's leave to touch a Chief of Staff's `secrets`.
    * References are read in `tx`, so a secret created there counts. Null, writing nothing, when `env` already maps to
@@ -525,6 +599,7 @@ export class ConfigService {
       }
       await this.d.configChanges.configSaved(w.row, w.actor, w.was, now, {
         docs: { before: w.wasDoc, after },
+        ...(w.requestedBy ? { requestedBy: w.requestedBy } : {}),
       });
     } catch (err) {
       this.d.log.error({ err, agent: w.row.handle }, "applying a form's secret grant failed");
@@ -778,6 +853,9 @@ export class ConfigService {
   }
 }
 
+/** The human a write is made as. */
+export type HumanActor = Extract<Actor, { kind: "human" }>;
+
 /** A form grant (spec §9.6 step 3): true when it wrote agent.yaml, false when `env` already mapped to `key`. */
 export type SecretGrant = (
   tx: Exec,
@@ -795,6 +873,8 @@ type WrittenGrant = {
   writtenHash: string | null;
   was: Effective | null;
   wasDoc: ConfigDoc | null;
+  /** An approved access request's requester (spec §5.3). */
+  requestedBy?: string;
 };
 
 /**
@@ -812,6 +892,26 @@ export function grantInYaml(text: string, env: string, key: string): string | nu
     map.set("secrets", doc.createNode(new Map([[env, key]])));
   else if (isMap(secrets)) secrets.set(env, key);
   else return null;
+  return doc.toString({ lineWidth: 0 });
+}
+
+/**
+ * `text` (agent.yaml) with `<c>.enabled` set to `on`, through the YAML Document so comments, key order and every other
+ * key survive; the text unchanged when it is that already; null when it doesn't parse to a mapping (or a `<c>` that
+ * isn't one).
+ */
+export function setCapabilityInYaml(text: string, c: AccessCapability, on: boolean): string | null {
+  const doc = parseDocument(text) as unknown as Document;
+  if (doc.errors.length) return null;
+  if (doc.contents === null) doc.contents = doc.createNode({});
+  const map = doc.contents;
+  if (!isMap(map)) return null;
+  const section = map.get(c, true);
+  if (section === undefined || section === null) map.set(c, doc.createNode({ enabled: on }));
+  else if (isMap(section)) {
+    if (section.get("enabled") === on) return text;
+    section.set("enabled", on);
+  } else return null;
   return doc.toString({ lineWidth: 0 });
 }
 

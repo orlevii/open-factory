@@ -16,7 +16,7 @@ Refreshed by the tech lead on 2026-12-08 against `origin/main` at `646474a8`. Th
 ## Corrections to the plan
 1. **Base is `main`, not PR 1** (proxy D2). Open the draft PR against `main`. Task 2.4's "draft PR based on `feat/docker-inside`" is wrong; use `main`.
 2. **The build budget (CTO):**
-   - **one** local amd64 build of `base` in total, run in the background under `nice -n 19` with `--platform linux/amd64`;
+   - **one** native **arm64** local build of `base` (this host is aarch64 with no amd64 emulation; the CTO approved the swap), run in the background under `nice -n 19`. amd64 is covered by CI. The CTO also approved one tail-layer rebuild for the tini fix. That is the last one; any further build needs the CTO's OK;
    - no multi-arch builds, no `--no-cache`;
    - CI is the main check for the image.
 
@@ -33,5 +33,9 @@ Refreshed by the tech lead on 2026-12-08 against `origin/main` at `646474a8`. Th
    - The kit's source is `/home/ubuntu/open-factory/agents/3d2wsq84/workspace/sysbox-check/`.
 6. **The CI evidence goes in the PR body, not the spec** (Task 2.3 step 3). The spec isn't on this branch. Post each PASS or FAIL with the runner's `uname -r` in the PR body and send it to the tech lead, who records it in spec §3.1 on PR 1's branch.
 7. **The Sysbox step is blocking** (proxy D3): no allow-failure and no skip switch. If it is flaky on the runner's kernel, report it; don't work around it.
-8. **arm64:** v0.7.2's release assets decide it. If there is no arm64 .deb, the arm64 job logs "Sysbox smoke: amd64 only (no arm64 package for v0.7.2)" and goes on.
+8. **Both arches:** v0.7.2 ships an arm64 .deb, so the Sysbox step runs on amd64 and arm64. The sha256 values from the release's asset digests:
+   - amd64 `50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9`;
+   - arm64 `b565c1ae4fbd4df4892e771edf121e4308db5b4699402b45768d00cda52ea2e9`.
+
+   The arm64 runner's result is the closer evidence for our host, which is arm64 as well.
 9. **Never `--privileged`,** not even to make a dockerd start locally (spec §2, §3.1 V2). On this host, dockerd under runc is expected to fail, and that exercises the C1 path.

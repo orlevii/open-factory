@@ -5,6 +5,12 @@ import { HARNESS_PID_FILE } from "../exec-transport.ts";
 
 export type Call = { op: string; args: unknown[] };
 
+export interface HelperRun {
+  delayMs?: number;
+  code?: number;
+  stdout?: string;
+}
+
 export interface FakeContainer {
   id: string;
   name: string;
@@ -250,6 +256,20 @@ export class FakeDockerClient implements DockerClient {
       }, timeoutMs);
       set.add(done);
     });
+  }
+
+  /**
+   * What a short-lived helper container (`runToExit`) does, by its create options: how long it runs, its exit code and
+   * its stdout. Unset: it exits 0 at once with no output.
+   */
+  helperRun: ((opts: ContainerCreateOptions) => HelperRun | undefined) | undefined;
+  async runToExit(opts: ContainerCreateOptions, timeoutMs: number) {
+    this.rec("runToExit", opts, timeoutMs);
+    const run = this.helperRun?.(opts) ?? {};
+    const delayMs = run.delayMs ?? 0;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(delayMs, timeoutMs)));
+    if (delayMs > timeoutMs) return "timeout" as const;
+    return { code: run.code ?? 0, stdout: run.stdout ?? "" };
   }
 
   bridge: { gateway?: string; subnet?: string } = {};

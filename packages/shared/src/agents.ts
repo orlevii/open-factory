@@ -221,6 +221,16 @@ export const agentListSchema = z.object({
   more: z.boolean().default(false),
   running: z.object({ count: z.number().int().nonnegative() }),
 });
+/**
+ * `GET /api/agents/:ref/docker-usage` (T-11 spec §6.6): the bytes of the agent's Docker data folder, `bytes: null` when
+ * it wasn't measured in time, or `folder: false` when the agent has no such folder.
+ */
+export const dockerUsageSchema = z.union([
+  z.object({ bytes: z.number().int().nonnegative().nullable() }),
+  z.object({ folder: z.literal(false) }),
+]);
+export type DockerUsage = z.infer<typeof dockerUsageSchema>;
+
 export const agentDetailSchema = z.object({
   agent: agentSummarySchema,
   queue: z.array(queueItemSchema),

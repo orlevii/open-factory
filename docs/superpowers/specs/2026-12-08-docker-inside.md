@@ -110,6 +110,9 @@ Each Stack B PR adds to this list whatever it couldn't verify. Every row is open
 | V14 | Done 2: a real agent runs a Postgres-in-Docker suite | All of it | spec | not covered |
 | V15 | The CI Sysbox smoke step (§6.4) passes on a GitHub runner | Only CI can install it | spec | PASS |
 | V16 | Under sysbox-runc the harness exec runs as HOST_UID with HOME=/home/agent and reaches the socket through its primary group (numeric exec, no supplementary groups) | Exec user resolution under Sysbox | PR 3 | PASS |
+| V17 | With real sysbox-runc, the `on` container's create options are accepted (Runtime, the rw data bind on `/var/lib/docker`, `DOCKER_INSIDE=1`), and the factory-created 0700 data folder is usable by the inner dockerd under ID mapping | The runtime itself, ID-mapped mounts | PR 3 | not covered |
+| V18 | `deleteWorkspace` through the helper container removes the workdir and the state folder when inner root left root-owned subfolders (V4-del), and `docker-usage` measures such a folder | Inner-root file ownership | PR 3 | not covered (V10 covers the data folder only) |
+| V19 | The `no_engine` (image label `io.open-factory.docker-engine`) and `failed` (marker `/run/open-factory/docker-failed`) fallbacks against the real PR 2 image and entrypoint | Needs the PR 2 image under Sysbox | PR 3 | not covered |
 
 ## 4. `request_access` (MCP, every agent)
 

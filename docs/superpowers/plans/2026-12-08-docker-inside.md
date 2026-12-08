@@ -488,6 +488,7 @@ Apply `react-best-practices` and `composition-patterns`.
   - otherwise → `unavailable` (Q7).
 - Modify: `apps/server/src/workspace/paths.ts:20`: `dockerDataDir(factoryHome, ref) = path.join(agentStateDir(...), "docker")`. Create it with mode 0700 before an `on` create, like `browser/manager.ts:553`.
 - Modify: `apps/server/src/agents/agent-runtime.ts:3966-3973`: pass the launch fields through.
+- Modify: `apps/server/src/runtime/docker/containers.ts:22-23,` `waitReady`: an `on` container waits up to `DOCKER_INSIDE_READY_TIMEOUT_MS = 60_000` (spec §6.3; dockerd's own wait is 30 s). Every other container keeps `READY_TIMEOUT_MS` (30 s). Test: "an `on` container's ready wait is 60 s, the others' 30 s". V2 measures the real start time.
 - Test: `apps/server/src/runtime/docker/containers.test.ts`, a new `spec-hash.test.ts` and `apps/server/src/agents/start.test.ts` (or the existing start test file)
 
 **What is verified here, and what isn't:**

@@ -1,4 +1,4 @@
-import { secretsAsked } from "@open-factory/shared";
+import { accessAsked, secretsAsked } from "@open-factory/shared";
 import { formatClockTime } from "@/features/session/format";
 import type { InboxItem } from "./api";
 
@@ -18,9 +18,16 @@ const RESOLVED_WORD: Record<Exclude<FormInfo["state"], "open">, string> = {
  * (`secretsAsked`), else "Asked for some details"; once resolved, "Answered · 11:53", "Provided · 11:53", "Declined · 11:54", "Withdrawn · 12:10" or "Expired · 10:22" (call 2: a time on every state).
  */
 export function formLine(form: FormInfo, now: Date): string {
+  const access = form.kind === "access" && form.capability ? accessAsked(form.capability) : null;
   if (form.state === "open")
-    return `Asked for ${secretsAsked(form.fieldCount, form.secretFieldCount) ?? "some details"}`;
-  const word = RESOLVED_WORD[form.state];
+    return `Asked for ${access ?? secretsAsked(form.fieldCount, form.secretFieldCount) ?? "some details"}`;
+  // An access request resolves `answered` with an outcome: it says "Approved" or "Already on", never "Answered".
+  const word =
+    access && form.state === "answered"
+      ? form.outcome === "already_on"
+        ? "Already on"
+        : "Approved"
+      : RESOLVED_WORD[form.state];
   // An expired request's time is when it expired (created_at + 24h, the server's resolvedAt for it).
   if (!form.resolvedAt) return word;
   return `${word} · ${formatClockTime(form.resolvedAt, now)}`;

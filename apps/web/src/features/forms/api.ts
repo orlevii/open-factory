@@ -106,3 +106,21 @@ export function useDeclineForm(id: string, agentRef: string) {
     onSettled: settle,
   });
 }
+
+/**
+ * Approve an access request (spec §5.3, §5.6). No body. The response is the resolved view: `approved`, or `already_on`
+ * when the setting was on already. A blocker is a 409 `cannot_approve` carrying the human line.
+ */
+export function useApprove(id: string, agentRef: string) {
+  const qc = useQueryClient();
+  const settle = useSettle(id, agentRef);
+  return useMutation({
+    mutationFn: () =>
+      apiFetch(`${path(id)}/approve`, {
+        method: "POST",
+        schema: formRequestResponseSchema,
+      }).then((r) => r.request),
+    onSuccess: (request) => qc.setQueryData(formRequestKey(id), request),
+    onSettled: settle,
+  });
+}

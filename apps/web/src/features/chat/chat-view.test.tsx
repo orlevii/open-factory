@@ -1492,6 +1492,28 @@ describe("a form request in the chat", () => {
     },
   );
 
+  test("an access request is the Browser card under 'asked for the Browser'", async () => {
+    const entry = form({
+      requestKind: "access",
+      capability: "browser",
+      title: null,
+      fields: [],
+      reason: "To check the staging deploy",
+    });
+    stubChatApi({
+      chat: () => page([mine(1), entry]),
+      other: (url) =>
+        url === "/api/form-requests/fr1"
+          ? json({ request: { ...entry, kind: "access", agentRef: DEV_REF } })
+          : undefined,
+    });
+    renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    const heading = await screen.findByRole("heading", { name: "Browser" });
+    const row = heading.closest("[data-form-entry]") as HTMLElement;
+    expect(within(row).getByText("asked for the Browser")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Approve" })).toBeInTheDocument();
+  });
+
   test("answering in the Inbox turns the chat card into its answered entry", async () => {
     let current = form();
     formApi(() => current);

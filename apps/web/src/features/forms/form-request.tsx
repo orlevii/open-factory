@@ -51,6 +51,7 @@ import { agentsListQueryOptions } from "@/features/session/api";
 import { formatClockTime } from "@/features/session/format";
 import { isCoarsePointer, isSendKey } from "@/lib/send-key";
 import { cn } from "@/lib/utils";
+import { AccessRequest } from "./access-request";
 import { notOpenOf, useAnswerForm, useDeclineForm, useFormRequest, usePickerFeed } from "./api";
 import {
   allSecret,
@@ -76,18 +77,7 @@ import {
   withNotOpen,
 } from "./form-request-state";
 
-/**
- * One form request (design §10, spec §9.8): the card while it's open, and in its place its resolved entry, in the
- * chat and in the Inbox pane alike. Values live only in the open card's own state: never a query cache, URL, draft
- * store or log; a secret's value is gone from state (and so from the DOM) on submit and on a failed submit.
- */
-export function FormRequest({
-  request,
-  agentRef,
-  place,
-  autoFocus = true,
-  live,
-}: {
+type FormRequestProps = {
   /** The request as the chat entry or `GET /api/form-requests/:id` carries it. */
   request: FormRequestView;
   /** The requester. */
@@ -98,7 +88,28 @@ export function FormRequest({
   autoFocus?: boolean;
   /** Arrived by a live frame: fades in once (never on load). */
   live?: boolean;
-}) {
+};
+
+/** An access request (spec §5.6): a sibling card, `AccessRequest`, shares this file's shell pieces. */
+const isAccess = (r: FormRequestView): r is FormRequestView & { kind: "access" } =>
+  r.kind === "access";
+
+/** One request: a form's card or an access request's, by `kind`. */
+export function FormRequest(props: FormRequestProps) {
+  const { request, ...rest } = props;
+  return isAccess(request) ? (
+    <AccessRequest request={request} {...rest} />
+  ) : (
+    <FormCard request={request} {...rest} />
+  );
+}
+
+/**
+ * One form request (design §10, spec §9.8): the card while it's open, and in its place its resolved entry, in the
+ * chat and in the Inbox pane alike. Values live only in the open card's own state: never a query cache, URL, draft
+ * store or log; a secret's value is gone from state (and so from the DOM) on submit and on a failed submit.
+ */
+function FormCard({ request, agentRef, place, autoFocus = true, live }: FormRequestProps) {
   // `byUs`: this person's own answer or decline resolved it (or learned it was resolved), so focus follows to the entry.
   const [local, setLocal] = useState<{ view?: FormRequestView; notOpen?: NotOpen; byUs?: boolean }>(
     {},
@@ -122,7 +133,7 @@ export function FormRequest({
             <NotOpenLine n={local.notOpen} agentRef={agentRef} />
           </p>
         ) : local.view ? (
-          <span className="sr-only">{STATE_WORD[local.view.state]}</span>
+          <span className="sr-only">{stateWord(local.view)}</span>
         ) : null}
       </div>
       {view.state === "open" ? (
@@ -155,13 +166,23 @@ const STATE_WORD: Record<FormRequestView["state"], string> = {
   withdrawn: "Withdrawn",
 };
 
-const at = (iso: string | null | undefined) => (iso ? formatClockTime(iso, new Date()) : "");
+/** The polite region's word for a resolved view: an access request says its outcome's own words (spec §5.6). */
+export const stateWord = (v: FormRequestView) =>
+  v.kind === "access"
+    ? v.outcome === "already_on"
+      ? "Already on"
+      : v.state === "answered"
+        ? "Approved"
+        : STATE_WORD[v.state]
+    : STATE_WORD[v.state];
+
+export const at = (iso: string | null | undefined) => (iso ? formatClockTime(iso, new Date()) : "");
 /** When a request stops being open: 24 hours after it was made (spec §9.7); an expired one resolved then. */
-const expiryOf = (createdAt: string) =>
+export const expiryOf = (createdAt: string) =>
   new Date(new Date(createdAt).getTime() + FORM_TTL_HOURS * 3_600_000).toISOString();
 
 /** Spec §9.4: the line a 409 `not_open` shows. */
-function NotOpenLine({ n, agentRef }: { n: NotOpen; agentRef: string }) {
+export function NotOpenLine({ n, agentRef }: { n: NotOpen; agentRef: string }) {
   const when = at(n.resolvedAt);
   switch (n.state) {
     case "answered":
@@ -180,10 +201,10 @@ function NotOpenLine({ n, agentRef }: { n: NotOpen; agentRef: string }) {
   }
 }
 
-const NOTE = "text-[0.8125rem] text-muted-foreground";
+export const NOTE = "text-[0.8125rem] text-muted-foreground";
 /** A focused field in a tall card stays above the docked composer (and the phone keyboard over it). */
 const SCROLL_MARGIN = "scroll-mb-[calc(var(--composer-h,0px)+1rem)]";
-const CONTROL = "pointer-coarse:h-10";
+export const CONTROL = "pointer-coarse:h-10";
 
 function LabelText({ f }: { f: Field }) {
   return (
@@ -583,7 +604,7 @@ function failure(
   return { type: "failed", message: MSG.sendFailed };
 }
 
-function OpenUntil({ at: iso }: { at: string }) {
+export function OpenUntil({ at: iso }: { at: string }) {
   return (
     <span className={cn(NOTE, "ml-auto tabular-nums max-sm:ml-0")}>
       Open until <time dateTime={iso}>{at(iso)}</time>
@@ -621,7 +642,7 @@ function Summary({
   }
 }
 
-function DeclineRow({
+export function DeclineRow({
   id,
   handle,
   state,
@@ -1047,7 +1068,7 @@ function SecretNoteText({ note }: { note: SecretNote }) {
 }
 
 /** Text clamped by `className`'s line clamp, with "Show all" once it overflows. */
-function Clamped({
+export function Clamped({
   text,
   className,
   clampClassName,
@@ -1102,8 +1123,9 @@ function Clamped({
   );
 }
 
-const LINE = "flex min-w-0 items-start text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
-function Glyph({ Icon }: { Icon: LucideIcon }) {
+export const LINE =
+  "flex min-w-0 items-start text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
+export function Glyph({ Icon }: { Icon: LucideIcon }) {
   return (
     <span aria-hidden="true" className="mr-2 inline-flex h-[1.125rem] shrink-0 items-center">
       <Icon className="size-3" />
@@ -1114,7 +1136,7 @@ function Glyph({ Icon }: { Icon: LucideIcon }) {
 /** A resolved line's " · time": the separator and the time never break apart (N13). The space before it stays a
  *  plain one (a screen reader's name keeps it); the line's `text-pretty` then wraps the word ahead of it too, so
  *  "· time" isn't left alone on the next line either. */
-function Stamp({ when }: { when: string | null | undefined }) {
+export function Stamp({ when }: { when: string | null | undefined }) {
   if (!when) return null;
   return (
     <>
@@ -1253,7 +1275,7 @@ const restartingNow = (a: AgentSummary | undefined) =>
  * request's secrets that the viewer can see and that are restarting now, within 10 minutes of the answer. Each leaves
  * the line once it runs again; the line goes with the last. Live statuses come from the agents list the sidebar reads.
  */
-function RestartLine({ view, agentRef }: { view: FormRequestView; agentRef: string }) {
+export function RestartLine({ view, agentRef }: { view: FormRequestView; agentRef: string }) {
   const resolvedMs = view.resolvedAt ? Date.parse(view.resolvedAt) : Number.NaN;
   const recent = useBefore(Number.isNaN(resolvedMs) ? 0 : resolvedMs + RESTART_LINE_MS);
   const key = recent ? secretReceivers(view, agentRef).join(" ") : "";

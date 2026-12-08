@@ -1,0 +1,36 @@
+import { expect, test } from "vitest";
+import type { InboxItem } from "./api";
+import { formLine } from "./form-row";
+
+type Form = NonNullable<InboxItem["form"]>;
+const form = (o: Partial<Form>): Form => ({
+  id: "fr1",
+  kind: "access",
+  capability: "browser",
+  state: "open",
+  title: null,
+  fieldCount: 0,
+  secretFieldCount: 0,
+  resolvedAt: null,
+  ...o,
+});
+const now = new Date(2026, 11, 8, 12, 30);
+const at = new Date(2026, 11, 8, 11, 53).toISOString();
+
+test.each([
+  ["open", form({}), "Asked for the Browser"],
+  ["open, Docker inside", form({ capability: "docker" }), "Asked for Docker inside"],
+  [
+    "approved",
+    form({ state: "answered", outcome: "approved", resolvedAt: at }),
+    "Approved · 11:53",
+  ],
+  [
+    "already on",
+    form({ state: "answered", outcome: "already_on", resolvedAt: at }),
+    "Already on · 11:53",
+  ],
+  ["declined", form({ state: "declined", resolvedAt: at }), "Declined · 11:53"],
+])("an access request row, %s", (_, f, line) => {
+  expect(formLine(f, now)).toBe(line);
+});

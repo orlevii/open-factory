@@ -1,5 +1,6 @@
 import {
   ApiError,
+  accessOutcomeWord,
   approvingGives,
   blockerLine,
   capabilityHeading,
@@ -35,6 +36,15 @@ import { useSelfRef } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { notOpenOf, useApprove, useDeclineForm, useFormRequest } from "./api";
 import {
+  declineNote,
+  initialState,
+  MSG,
+  type NotOpen,
+  noteTooLong,
+  reducer,
+  withNotOpen,
+} from "./form-request-state";
+import {
   at,
   Clamped,
   DeclineRow,
@@ -48,16 +58,7 @@ import {
   Stamp,
   SwapLabel,
   stateWord,
-} from "./form-request";
-import {
-  declineNote,
-  initialState,
-  MSG,
-  type NotOpen,
-  noteTooLong,
-  reducer,
-  withNotOpen,
-} from "./form-request-state";
+} from "./request-shell";
 
 type AccessView = FormRequestView & {
   kind: "access";
@@ -364,16 +365,17 @@ function AccessEntry({
   const onAlready = view.outcome === "already_on";
   const resolvedAt =
     view.state === "expired" ? (view.resolvedAt ?? expiryOf(view.createdAt)) : view.resolvedAt;
-  const [Icon, word]: [typeof Check, string] =
+  const word = view.state === "open" ? "" : accessOutcomeWord(view.state, view.outcome);
+  const Icon =
     view.state === "declined"
-      ? [X, "Declined"]
+      ? X
       : view.state === "expired"
-        ? [Clock, "Expired"]
+        ? Clock
         : view.state === "withdrawn"
-          ? [Undo2, "Withdrawn"]
+          ? Undo2
           : onAlready
-            ? [SlidersHorizontal, "Already on"]
-            : [Check, "Approved"];
+            ? SlidersHorizontal
+            : Check;
   let by: ReactNode = null;
   if (onAlready) {
     const who = view.resolvedBy;

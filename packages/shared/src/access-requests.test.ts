@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ACCESS_BLOCKERS,
+  accessOutcomeWord,
   approvingGives,
   blockerLine,
   requestAccessArgsSchema,
@@ -55,5 +56,18 @@ describe("approvingGives", () => {
       "a profile kept next to its workspace",
       "a restart when it's idle",
     ]);
+  });
+});
+
+describe("accessOutcomeWord", () => {
+  it.each([
+    ["answered", "approved", "Approved"],
+    ["answered", "already_on", "Already on"],
+    ["answered", null, "Approved"],
+    ["declined", null, "Declined"],
+    ["expired", null, "Expired"],
+    ["withdrawn", null, "Withdrawn"],
+  ] as const)("%s with outcome %s reads %s", (state, outcome, word) => {
+    expect(accessOutcomeWord(state, outcome)).toBe(word);
   });
 });

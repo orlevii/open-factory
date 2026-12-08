@@ -53,13 +53,15 @@ start_agent() { # start_agent NAME
       return 1
     fi
     docker exec "sbxchk-$n" test -f /run/open-factory/ready 2>/dev/null &&
-      docker exec -u agent "sbxchk-$n" docker info >/dev/null 2>&1 && return 0
+      docker exec -u "$HOST_UID:$HOST_GID" "sbxchk-$n" docker info >/dev/null 2>&1 && return 0
     sleep 0.5
   done
   docker logs --tail 50 "sbxchk-$n" 2>&1 | tr -d '\000'
   return 1
 }
-ax() { local n="$1"; shift; T docker exec -u agent -w "$ROOT/agents/$n/workspace" "sbxchk-$n" bash -lc "$*" 2>&1 | tr -d '\000'; }
+# Numeric ids, not the name: under sysbox-runc `docker exec -u agent` resolved to uid 1000 (the build-time id)
+# although the entrypoint had remapped agent to HOST_UID. See the PR 2 notes: PR 3 must exec by id too.
+ax() { local n="$1"; shift; T docker exec -u "$HOST_UID:$HOST_GID" -w "$ROOT/agents/$n/workspace" "sbxchk-$n" bash -lc "$*" 2>&1 | tr -d '\000'; }
 
 preflight() {
   mkdir -p "$ROOT"; : >"$LOG"

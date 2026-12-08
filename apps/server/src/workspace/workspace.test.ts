@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -599,3 +600,41 @@ test("a helper that fails leaves the agent's folders and its deletion unrecorded
   expect(existsSync(path.join(state, "browser-profile", "b.txt"))).toBe(true);
   expect(marked).toEqual([]);
 });
+
+test.skipIf(process.getuid?.() === 0)(
+  "root-owned leftovers with the Docker data folder already deleted: SafeFs fails with EACCES, the helper removes them, the workspace is marked deleted",
+  async () => {
+    const { ws, docker, agent } = deletionSetup();
+    const { wd, state } = agent("leftover", false);
+    // What inner root left in the workdir: a subfolder the factory user can't empty.
+    const stuck = path.join(wd, "root-owned");
+    mkdirSync(stuck);
+    writeFileSync(path.join(stuck, "f"), "x");
+    chmodSync(stuck, 0o500);
+    docker.helperRun = (opts) => {
+      for (const bind of opts.HostConfig?.Binds ?? []) {
+        const source = bind.split(":")[0] as string;
+        if (existsSync(stuck)) chmodSync(stuck, 0o700);
+        for (const entry of readdirSync(source))
+          rmSync(path.join(source, entry), { recursive: true });
+      }
+      return {};
+    };
+    const marked: string[] = [];
+
+    expect(
+      await ws.deleteWorkspace(
+        "leftover",
+        async () => true,
+        async () => {
+          marked.push("leftover");
+        },
+      ),
+    ).toBe(true);
+
+    expect(docker.calls.filter((c) => c.op === "runToExit")).toHaveLength(1);
+    expect(existsSync(wd)).toBe(false);
+    expect(existsSync(state)).toBe(false);
+    expect(marked).toEqual(["leftover"]);
+  },
+);

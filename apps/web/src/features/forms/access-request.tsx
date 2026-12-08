@@ -5,7 +5,15 @@ import {
   capabilityHeading,
   type FormRequestView,
 } from "@open-factory/shared";
-import { Check, CircleAlert, Clock, SlidersHorizontal, Undo2, X } from "lucide-react";
+import {
+  Check,
+  CircleAlert,
+  Clock,
+  SlidersHorizontal,
+  TriangleAlert,
+  Undo2,
+  X,
+} from "lucide-react";
 import {
   type FocusEvent,
   type FormEvent,
@@ -20,7 +28,6 @@ import {
 } from "react";
 import { Mention } from "@/components/mention/mention";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { UntrustedReason } from "@/components/untrusted-text";
 import { useHandleText } from "@/features/principals/use-principal";
 import { isCoarsePointer } from "@/lib/send-key";
@@ -39,6 +46,7 @@ import {
   OpenUntil,
   RestartLine,
   Stamp,
+  SwapLabel,
   stateWord,
 } from "./form-request";
 import {
@@ -183,7 +191,11 @@ function OpenAccess({
     }
   });
 
-  const held = refused ?? (blocker ? blockerLine(blocker, `@${handle}`, unsupported) : null);
+  // The blocker the server found before any click is not an error (nothing failed, and the person can't fix it): a
+  // warning line. A 409 after a click, or a failed send, is crimson.
+  const blockerText = blocker ? blockerLine(blocker, `@${handle}`, unsupported) : null;
+  const held = refused ?? blockerText;
+  const warn = refused === null && blockerText !== null;
   const line = held ?? failed;
   const pending = approve.isPending;
   const declining = s.phase === "declining" || s.phase === "declineSubmitting";
@@ -273,10 +285,17 @@ function OpenAccess({
       {line ? (
         <p
           id={`${uid}-line`}
-          role="alert"
-          className="flex items-start gap-1.5 text-[0.8125rem] text-destructive"
+          role={warn ? "status" : "alert"}
+          className={cn(
+            "flex items-start gap-1.5 text-[0.8125rem]",
+            warn ? "text-foreground" : "text-destructive",
+          )}
         >
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          {warn ? (
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warning" />
+          ) : (
+            <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          )}
           <span className="min-w-0 [overflow-wrap:anywhere]">{line}</span>
         </p>
       ) : null}
@@ -299,14 +318,7 @@ function OpenAccess({
             aria-busy={pending || undefined}
             aria-describedby={line ? `${uid}-line` : undefined}
           >
-            {pending ? (
-              <>
-                <Spinner />
-                Approving…
-              </>
-            ) : (
-              "Approve"
-            )}
+            <SwapLabel busy={pending} idle="Approve" pending="Approving…" />
           </Button>
           <Button
             ref={declineRef}
@@ -367,7 +379,7 @@ function AccessEntry({
     by = (
       <p className={cn(LINE, "pl-5")}>
         Turned on by{" "}
-        {who === undefined || who === null ? "the factory" : who.ref === self ? "you" : who.handle}
+        {who === undefined || who === null ? "the factory" : who.ref === self ? "you" : who.name}
       </p>
     );
   }

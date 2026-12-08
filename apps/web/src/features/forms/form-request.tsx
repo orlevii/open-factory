@@ -201,6 +201,38 @@ export function NotOpenLine({ n, agentRef }: { n: NotOpen; agentRef: string }) {
   }
 }
 
+/**
+ * A button's label that swaps for a pending one ("Submit" / "Sending…", "Approve" / "Approving…", with the spinner) and
+ * keeps the button's width: both sit in one grid cell and the one not shown is invisible and hidden from assistive
+ * technology, so the button is as wide as the wider and Decline beside it never moves.
+ */
+export function SwapLabel({
+  busy,
+  idle,
+  pending,
+}: {
+  busy: boolean;
+  idle: string;
+  pending: string;
+}) {
+  const hide = (off: boolean) =>
+    cn(
+      "col-start-1 row-start-1 inline-flex items-center justify-center gap-[inherit]",
+      off && "invisible",
+    );
+  return (
+    <span className="inline-grid">
+      <span aria-hidden={busy ? "true" : undefined} className={hide(busy)}>
+        {idle}
+      </span>
+      <span aria-hidden={busy ? undefined : "true"} className={hide(!busy)}>
+        <Spinner />
+        {pending}
+      </span>
+    </span>
+  );
+}
+
 export const NOTE = "text-[0.8125rem] text-muted-foreground";
 /** A focused field in a tall card stays above the docked composer (and the phone keyboard over it). */
 const SCROLL_MARGIN = "scroll-mb-[calc(var(--composer-h,0px)+1rem)]";
@@ -505,16 +537,11 @@ function OpenCard({
             aria-disabled={submitting || undefined}
             aria-busy={submitting || undefined}
           >
-            {submitting ? (
-              <>
-                <Spinner />
-                Sending…
-              </>
-            ) : allSecret(fields) ? (
-              "Provide"
-            ) : (
-              "Submit"
-            )}
+            <SwapLabel
+              busy={submitting}
+              idle={allSecret(fields) ? "Provide" : "Submit"}
+              pending="Sending…"
+            />
           </Button>
           <Button
             ref={declineRef}

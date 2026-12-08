@@ -15,6 +15,7 @@ import {
   looksSecret,
   type RequestAccessArgs,
   type RequestFormArgs,
+  type SysboxSupport,
   secretDisplayNameSchema,
   secretKeyFor,
   type UnsupportedReason,
@@ -92,6 +93,8 @@ export type AccessDeps = {
   startedWith(agentId: string, c: AccessCapability): boolean | undefined;
   /** Whether this factory can run the built-in browser here (spec §4.5, Q2). */
   browserSupport(): Promise<{ ok: true } | { ok: false; reason: UnsupportedReason }>;
+  /** Whether this host's Docker lists Sysbox (spec §4, PR 3): Docker inside needs it present. */
+  sysbox(): Promise<SysboxSupport>;
   /** The runtime of record, which decides Docker inside (PR 3). */
   runtimeOf(ref: string): Promise<"docker" | "local" | undefined>;
 };

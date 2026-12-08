@@ -109,6 +109,7 @@ beforeAll(async () => {
     configChanges,
     agents: h.svc,
     log: { error: () => {} },
+    sysbox: async () => "unknown" as const,
   });
   await h.svc.create({ profile: "tpl", handle: "ada", reportsTo: "or", credential: "work" }, human);
 });

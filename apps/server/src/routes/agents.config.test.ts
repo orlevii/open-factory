@@ -7,6 +7,7 @@ import { CONFIG_STALE } from "../agents/config-store.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { agentRecords } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
+import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
@@ -17,7 +18,9 @@ let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
 const driver = new FakeDriver();
 beforeAll(async () => {
-  t = await makeTestApp({ harnesses: { claude: { driver } } });
+  const docker = new FakeDockerClient();
+  docker.runtimes = ["runc", "sysbox-runc"];
+  t = await makeTestApp({ harnesses: { claude: { driver } }, docker });
   await t.seedAgent();
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });
@@ -68,6 +71,10 @@ describe("GET", () => {
     expect(body.effective.values).toMatchObject({ runtime: "local" });
     expect(body.effective.sources).toEqual(expect.any(Object));
     expect(body.status).toBeNull();
+  });
+
+  test("carries the host's Sysbox support, read from the daemon", async () => {
+    expect((await get()).json().host).toEqual({ sysbox: "present" });
   });
 
   test("an unknown agent is 404", async () => {

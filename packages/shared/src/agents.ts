@@ -5,6 +5,7 @@ import { backgroundSchema } from "./background.ts";
 import { capabilityViewSchema } from "./capabilities.ts";
 import { chiefDisplayNameSchema } from "./chief-of-staff.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
+import { hostFactsSchema } from "./docker-config.ts";
 import { sessionEventSchema } from "./events.ts";
 import { handleSchema } from "./handle.ts";
 import { harnessCapabilitiesSchema } from "./harnesses/api.ts";
@@ -396,6 +397,8 @@ export const agentConfigResponseSchema = z.object({
       sources: z.object({ warmWindowMinutes: z.enum(["agent", "factory"]) }),
     })
     .nullable(),
+  /** The factory host's facts (Sysbox, for the Docker inside setting). */
+  host: hostFactsSchema,
   status: z.enum(["restarting", "next_start"]).nullable(),
   /** The secret-safe change lines behind the status ("What changed"); empty when there is no status. */
   changes: z.array(z.string()),

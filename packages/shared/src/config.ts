@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hostFactsSchema } from "./docker-config.ts";
 import type { HarnessId } from "./harnesses/id.ts";
 import { HARNESSES } from "./harnesses/index.ts";
 import { acknowledgedRiskSchema, profileIssueSchema } from "./profiles.ts";
@@ -50,6 +51,8 @@ export const profileConfigResponseSchema = z.object({
   hashes: configHashesSchema,
   issues: z.array(profileIssueSchema),
   bundledSkills: z.array(z.string()),
+  /** The factory host's facts (Sysbox, for the Docker inside setting). */
+  host: hostFactsSchema,
 });
 export type ProfileConfigResponse = z.infer<typeof profileConfigResponseSchema>;
 

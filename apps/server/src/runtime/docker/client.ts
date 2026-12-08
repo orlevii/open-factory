@@ -51,8 +51,8 @@ export interface DockerClient {
   ensureNetwork(name: string, opts: { iccOff: true }): Promise<void>;
   /** The host port published for a container port (from inspect `NetworkSettings.Ports`), read after each start. */
   hostPort(containerId: string, containerPort: "9410/tcp"): Promise<number | undefined>;
-  /** Whether the daemon is rootless (`SecurityOptions` contains `name=rootless`). */
-  info(): Promise<{ rootless: boolean }>;
+  /** Whether the daemon is rootless (`SecurityOptions` contains `name=rootless`), and the runtimes it lists (`Runtimes`). */
+  info(): Promise<{ rootless: boolean; runtimes: string[] }>;
   /** Waits for the container to exit, or gives up after `timeoutMs`. */
   wait(containerId: string, timeoutMs: number): Promise<"exited" | "timeout">;
 }
@@ -272,8 +272,14 @@ export function dockerodeClient(docker: Docker = new Docker()): DockerClient {
     },
 
     async info() {
-      const info = (await docker.info()) as { SecurityOptions?: string[] };
-      return { rootless: (info.SecurityOptions ?? []).includes("name=rootless") };
+      const info = (await docker.info()) as {
+        SecurityOptions?: string[];
+        Runtimes?: Record<string, unknown>;
+      };
+      return {
+        rootless: (info.SecurityOptions ?? []).includes("name=rootless"),
+        runtimes: Object.keys(info.Runtimes ?? {}),
+      };
     },
 
     async wait(containerId, timeoutMs) {

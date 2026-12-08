@@ -540,5 +540,5 @@ test("fake ensureNetwork never recreates, wait resolves on stop or times out, in
   const w = docker.wait(id, 5000);
   await docker.stop(id, 1);
   expect(await w).toBe("exited");
-  expect(await docker.info()).toEqual({ rootless: false });
+  expect(await docker.info()).toEqual({ rootless: false, runtimes: ["runc"] });
 });

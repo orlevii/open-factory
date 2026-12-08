@@ -20,6 +20,7 @@ import {
   type IdentityChanges,
   PROXY_PASSWORD_REFUSED,
   type ProfileIssue,
+  type SysboxSupport,
   touchesLocalRuntime,
 } from "@open-factory/shared";
 import { and, asc, eq } from "drizzle-orm";
@@ -160,6 +161,8 @@ export class ConfigService {
       secretValue?: (key: string) => Promise<string | undefined>;
       /** Whether this factory can run the browser (browser spec §4.5); without it every setup counts as able. */
       browserSupport?: () => Promise<{ ok: true } | { ok: false; reason: BrowserUnsupported }>;
+      /** Whether this host's Docker lists Sysbox (spec §4): a warning on `docker.enabled` when absent, and `host` in the config. */
+      sysbox: () => Promise<SysboxSupport>;
     },
   ) {}
 
@@ -178,6 +181,19 @@ export class ConfigService {
       file: "agent.yaml",
       path: "browser.enabled",
       message: browserUnsupportedMessage(s.reason),
+    };
+  }
+
+  /** T-11 spec §4: a warning on `docker.enabled` while the setting is on and this host has no Sysbox (it starts without Docker inside). */
+  private async dockerSupportIssue(doc: ConfigDoc): Promise<ProfileIssue | null> {
+    const d = doc.yaml.docker;
+    const on = d !== null && typeof d === "object" && (d as { enabled?: unknown }).enabled === true;
+    if (!on || (await this.d.sysbox()) !== "absent") return null;
+    return {
+      severity: "warning",
+      file: "agent.yaml",
+      path: "docker.enabled",
+      message: "This host has no Sysbox; it starts without Docker inside",
     };
   }
 
@@ -259,6 +275,7 @@ export class ConfigService {
           capabilities: null,
           identity,
           spawnedFrom,
+          host: { sysbox: await this.d.sysbox() },
         },
         secrets: {},
       };
@@ -287,6 +304,7 @@ export class ConfigService {
     // A secret rotated to a value the proxy can't take since the save: the next browser start fails (spec §10).
     const proxyIssue = await this.proxyPasswordIssue(parsed.doc, PROXY_PASSWORD_REFUSED);
     const supportIssue = await this.browserSupportIssue(parsed.doc);
+    const dockerIssue = await this.dockerSupportIssue(parsed.doc);
     const config: AgentConfigResponse = {
       files,
       issues: [
@@ -294,6 +312,7 @@ export class ConfigService {
         ...harnessIssues,
         ...(proxyIssue ? [proxyIssue] : []),
         ...(supportIssue ? [supportIssue] : []),
+        ...(dockerIssue ? [dockerIssue] : []),
       ],
       effective: current
         ? {
@@ -313,6 +332,7 @@ export class ConfigService {
       capabilities: await this.view(row),
       identity,
       spawnedFrom,
+      host: { sysbox: await this.d.sysbox() },
     };
     return { config, secrets: current?.config.secrets ?? {} };
   }

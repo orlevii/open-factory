@@ -56,6 +56,7 @@ const requestRestart = vi.fn(async () => {});
 const secretValues = new Map<string, string>();
 /** Whether this factory can run the browser (browser spec §4.5), as ConfigService asks it. */
 let support: { ok: true } | { ok: false; reason: "rootless" | "remote" | "root" } = { ok: true };
+let sysbox: "present" | "absent" | "unknown" = "present";
 
 const library = {
   resolveSkill: async () => ({ ok: false as const, reason: "not_added" as const }),
@@ -172,6 +173,7 @@ beforeAll(async () => {
     log: { error: () => {} },
     secretValue: async (key: string) => secretValues.get(key),
     browserSupport: async () => support,
+    sysbox: async () => sysbox,
   };
   cfg = new ConfigService(svcDeps);
   await store.create(ref, { "agent.yaml": YAML, "AGENTS.md": "You review UI.\n" });
@@ -925,6 +927,37 @@ describe("the Browser setting on a setup that can't run it (browser spec §8.7)"
     expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
     support = { ok: true };
     await saveYaml(`${YAML}browser:\n  enabled: true\n`, human);
+    expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
+    await saveYaml(YAML, human);
+  });
+});
+
+describe("the Docker setting on a host without Sysbox (T-11 spec §4)", () => {
+  afterEach(() => {
+    sysbox = "present";
+  });
+
+  test("with the setting on and no Sysbox, the config carries a warning on docker.enabled", async () => {
+    await saveYaml(`${YAML}docker:\n  enabled: true\n`, human);
+    sysbox = "absent";
+    expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([
+      {
+        severity: "warning",
+        file: "agent.yaml",
+        path: "docker.enabled",
+        message: "This host has no Sysbox; it starts without Docker inside",
+      },
+    ]);
+    await saveYaml(YAML, human);
+  });
+
+  test("with the setting off, or with Sysbox present or unknown, there is no issue", async () => {
+    sysbox = "absent";
+    expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
+    sysbox = "unknown";
+    await saveYaml(`${YAML}docker:\n  enabled: true\n`, human);
+    expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
+    sysbox = "present";
     expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
     await saveYaml(YAML, human);
   });

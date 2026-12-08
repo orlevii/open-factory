@@ -22,6 +22,7 @@ let config: AgentConfigResponse;
 
 beforeEach(() => {
   config = {
+    host: { sysbox: "present" },
     files: {
       "agent.yaml": file("runtime: docker\nmodel: sonnet\n", "h-yaml"),
       "AGENTS.md": file("You review.\n", "h-md"),

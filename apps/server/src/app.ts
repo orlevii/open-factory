@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import websocket from "@fastify/websocket";
 import type { Db } from "@open-factory/db";
-import type { HarnessId } from "@open-factory/shared";
+import type { HarnessId, SysboxSupport } from "@open-factory/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
   serializerCompiler,
@@ -116,6 +116,7 @@ import { signUpStateRoutes, usersRoutes } from "./routes/users.ts";
 import { type DockerClient, dockerodeClient } from "./runtime/docker/client.ts";
 import { ContainerManager } from "./runtime/docker/containers.ts";
 import { dockerTransport } from "./runtime/docker/exec-transport.ts";
+import { sysboxSupport } from "./runtime/docker/sysbox.ts";
 import { ProcessJournal } from "./runtime/local/journal.ts";
 import { ScheduleService } from "./scheduling/schedule-service.ts";
 import { ScheduleStore } from "./scheduling/schedule-store.ts";
@@ -176,6 +177,8 @@ declare module "fastify" {
     agents: AgentService;
     chiefOfStaff: ChiefOfStaffService;
     configs: ConfigService;
+    /** Whether this host's Docker lists Sysbox (spec §4), read through a 60 s cache. */
+    sysbox: () => Promise<SysboxSupport>;
     /** The agents' config folders on disk (`agents/<ref>/config/`). */
     configStore: AgentConfigStore;
     credentials: CredentialService;
@@ -444,6 +447,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       },
       browserSupport: () =>
         browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
+      sysbox: () => sysboxSupport({ docker }),
       runtimeOf: async (ref) => {
         const r = await configStore.runtimeOf(ref);
         return r === "unknown" ? undefined : r;
@@ -631,8 +635,10 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     secretValue: (key) => secretValue(deps.db, vault, key),
     browserSupport: () =>
       browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
+    sysbox: () => sysboxSupport({ docker }),
   });
   app.decorate("configs", configs);
+  app.decorate("sysbox", () => sysboxSupport({ docker }));
   app.decorate("configStore", configStore);
   const credentials = new CredentialService({
     db: deps.db,

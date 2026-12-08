@@ -299,13 +299,53 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 - Nothing else changes: `no-new-privileges`, the default bridge network, `host.docker.internal` and no CPU or memory limits (decision 5).
 - The data folder is never passed through `checkMounts`. It is a factory-owned path, created with mode 0700 before the create, like the browser profile (`apps/server/src/browser/manager.ts:553`).
 
-### 6.6 Ownership, deletion and the setuid risk (PR 3; from the check)
-- **The data folder** is written by the inner (user-namespaced) root, so the factory's non-root user may not be able to read or delete it. The check (`single` step 10) shows which.
-  - Measuring and deleting **always** go through a short-lived helper container (`docker run --rm --network none -v <state>/agents/<ref>:/s <default image> …`, runc, unprivileged), run by the factory as it runs any container. There is one path, not a plain call with a fallback (proxy B4 ⚠). If V10 shows the factory user can do it directly, the helper is swapped out.
-  - Deletion happens with the workspace on terminate.
-- **Inner containers writing to the workspace:** ID-mapped mounts keep host ids. A file the inner root writes may be owned by host root. If the setuid probe fails, PR 3 must close it before anything ships. Candidate fixes, chosen after the check:
-  - mount the workspace `nosuid` (the Docker API's `BindOptions` has no `nosuid`, so this may need the mount made through `Binds` or Sysbox config);
-  - a Sysbox option that maps the inner root to an unprivileged host id for bind mounts.
+### 6.6 Ownership, deletion and the setuid boundary (PR 3)
+
+**The evidence.**
+- PR 2's CI, run 48069367520 (Sysbox 0.7.2, kernel 7.0.0-1020-azure, amd64 and arm64): an inner container's root, writing through `-v ./fixtures:/data`, created a file the host sees as `0:0 4755`. The re-run (run 48070575098, both arches) used a source owned by a non-root user (`fixtures` and the workspace both `1001:1001 755`, logged from the host first). The result was the same: `0:0 4755`, and an inner-root file read `0:0 644`.
+- Sysbox's storage guide says the same: through a bind mount, the container's root "will do so as if it were the root user on the host" (docs/user-guide/storage.md, "Security Precautions for Storage Mounts"). The ID-mapped bind is identity over 0–65535.
+- So with Docker inside, an agent can act as **host root inside every folder bind-mounted into its sandbox**, through any inner container it runs.
+
+**A. Required: every bind source on a `nosuid,nodev` host mount** (Or to rule; certainty 3, a design change: decision 1 named only the Sysbox install)
+- **The check:**
+  - **What it covers:** before a Docker-inside start, the factory reads `/proc/self/mountinfo` and finds the mount that holds each bind source.
+  - **Which binds:** every bind in the container's final mount list, read-only ones included: the workspace, the granted projects, skills, the CLI bundle (`apps/server/src/workspace/mounts.ts:24–28`) and the Docker data folder.
+  - **Anything added later:** the check runs over the list `containerSpec` receives (`spec-hash.ts:22`), not over a list kept by hand, so any bind PR 3 or a later change adds is covered automatically.
+  - **Pass:** every holding mount has both `nosuid` and `nodev`.
+  - **Fail:** the start falls back by the Q7 rule, with reason `host_not_hardened`. The notice, the `docker` stand-in, the Agent details row and the setting's note say which path isn't hardened. `request_access("docker")` and the Approve preflight refuse with the same reason.
+- **The host step (docs; the operator does it once, like installing Sysbox):**
+  - a systemd mount unit that bind-remounts `<FACTORY_HOME>` and the folders that hold granted projects and the factory's install with `nosuid,nodev`;
+  - the docs give the exact unit and a check command.
+- **What it stops:**
+  - a setuid or setgid binary, or one with file capabilities, planted by inner root, gaining privilege when run on the host;
+  - device nodes.
+
+**What A does not stop (accepted; Or to rule, certainty 3).** Inside any folder that is bind-mounted read-write, inner root has root's file powers:
+- it can overwrite, delete or chown files that belong to root or to other users, `.git` internals included;
+- it can leave root-owned files and folders that the human can't change or delete without `sudo`.
+
+Why we accept it:
+- These folders are already writable by the agent.
+- The new part is the bypass of file permissions and the root-owned leftovers, not reach beyond the agent's own mounts.
+- Nothing outside the mount list is reachable.
+
+The docs say so in the setting's section. They tell humans to grant Docker-inside agents only projects they would let the agent rewrite, and they give the repair command `sudo chown -R <user>: <path>`.
+
+**Rejected:**
+- `nosuid` on the container's bind only: it isn't applied when the file is run on the host.
+- Sweeping setuid bits after each stop: it races, misses file capabilities, and is slow on large repos.
+- An inner dockerd with userns-remap: `--userns=host` undoes it without an authorization plugin, and inner containers then can't write into binds.
+- Refusing Docker inside for agents with granted projects: it defeats the main use (running a project's tests).
+
+**B. A spike that may replace A** (certainty 2): run the inner dockerd **rootless, as the agent user**. Then inner root is the agent's uid, which is the factory user on the host, and neither the host step nor the leftovers happen.
+- The unknowns: rootlesskit needs `newuidmap`, which is setuid and blocked by `no-new-privileges` unless the entrypoint, as sandbox root, prepares it; and how inner containers can write into binds.
+- It runs in the CI kit after Or rules on A. If it works, A's host step and the `host_not_hardened` reason are removed.
+
+**Deletion and measuring (P2).** One path: a short-lived helper container (runc, unprivileged, no network). It is used **only on the agent's own folders**: the Docker data folder, and the workspace on terminate.
+- It **never** touches granted projects. The factory never deletes project content, so root-owned leftovers there are the human's to fix, with the documented `sudo chown`.
+- The V10 evidence shows the factory user could delete inner-root **files** in a folder it owns. Inner root can also create **subfolders** owned by root, mode 755. By plain permission rules the factory user can't delete what is inside those.
+  - So on terminate, the workspace of an agent whose Docker data folder exists is removed through the helper container too, not through `SafeFs.removeAll` (`apps/server/src/workspace/workspace.ts:203`).
+  - Agents that never had Docker inside keep today's path.
 
 ### 6.7 Lifecycle (PR 3)
 - **Hibernate:** the container stops with `STOP_T_SECONDS = 5` (`containers.ts:19`). That SIGTERMs the inner dockerd, which stops its containers. If the check shows 5 s is too short to stop cleanly, the Docker-inside stop timeout is raised (for example to 20 s) for these containers only.
@@ -422,6 +462,10 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 | P-B4 | Docker data is always measured and deleted through a helper container (one path) | 3 |
 | P-C1 | A dockerd that fails to start doesn't fail the agent's start (the Q7 rule) | 3 |
 | P-D2 | PR 2 (the image) is based on main, not on PR 1 | 3 |
+| V4-A | Docker inside needs nosuid,nodev host mounts for every bind (checked at start; else fallback host_not_hardened) | 3 |
+| V4-acc | Inner root's file powers inside read-write mounts (overwrite, chown, root-owned leftovers) are accepted and documented | 3 |
+| V4-B | Spike: a rootless inner dockerd as the agent user may replace V4-A | 2 |
+| V4-del | The workspace of an agent that had Docker inside is removed through the helper container | 4 |
 
 ## 12. Testing
 - **PR 1:**

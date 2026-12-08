@@ -499,6 +499,44 @@ describe("form request bursts", () => {
     ]);
   });
 
+  test.each([
+    ["the Browser", "Needs the Browser", "browser"],
+    ["Docker inside", "Needs Docker inside", "docker"],
+  ])("an open access item for %s pushes '%s' titled with the requester", (_, body, capability) => {
+    const [b] = burstsOf({
+      chats: [],
+      items: [
+        formItem({
+          kind: "access",
+          capability: capability as "browser" | "docker",
+          title: null,
+          fieldCount: 0,
+          secretFieldCount: 0,
+        }),
+      ],
+    });
+    expect(b).toMatchObject({ key: `form:${refFor("dev")}`, title: "@dev", body });
+  });
+
+  test("an access request and a form from one agent group as '2 requests'", () => {
+    const bursts = burstsOf({
+      chats: [],
+      items: [
+        formItem({
+          kind: "access",
+          capability: "browser",
+          title: null,
+          fieldCount: 0,
+          secretFieldCount: 0,
+        }),
+        formItem(),
+      ],
+    });
+    expect(bursts.map((b) => [b.key, b.title, b.body])).toEqual([
+      [`form:${refFor("dev")}`, "@dev", "2 requests"],
+    ]);
+  });
+
   test("a Chief of Staff's request to its owner is titled with its display name", () => {
     const [b] = burstsOf({
       chats: [],

@@ -949,7 +949,7 @@ describe("the Docker setting on a host without Sysbox (T-11 spec §4)", () => {
         severity: "warning",
         file: "agent.yaml",
         path: "docker.enabled",
-        message: "This host has no Sysbox; it starts without Docker inside",
+        message: "This host has no Sysbox; it starts without Docker inside.",
       },
     ]);
     await saveYaml(YAML, human);

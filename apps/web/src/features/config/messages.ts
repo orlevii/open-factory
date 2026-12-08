@@ -310,21 +310,25 @@ export const DOCKER_SETTING_COPY = {
   title: "Docker inside",
   label: "Docker inside",
   note: "Its own Docker for tests and builds.",
-  turningOff:
-    "Its inner containers stop. Its Docker data is kept; delete the agent to free the space.",
+  /** `who` is "@handle" on an agent's page, "the agent" on a profile's. */
+  turningOff: (who: string) =>
+    `Its inner containers stop. Its Docker data is kept; turn this on again and ask ${who} to prune, or delete the folder on the host.`,
+  /** The profile editor has no agent to name. */
+  anyAgent: "the agent",
   localOff: "Local agents use this machine's Docker",
   localOn: "Ignored while Local",
   heldReason: "Needs Sysbox on the host",
-  noSysbox: "This host has no Sysbox; it starts without Docker inside",
+  noSysbox: "This host has no Sysbox; it starts without Docker inside.",
   couldntCheck: "This host's Docker couldn't be checked; it starts without Docker inside.",
   noEngine:
     "The image has no Docker Engine, so the last start ran without Docker inside. Change the image in Run settings → Image.",
   didntStart: "Docker inside didn't start last time; see the agent's session.",
-  docsLink: "Learn more",
+  docsLink: "How to install Sysbox",
   docsUrl: "https://orlevii.github.io/open-factory/self-hosting/docker-inside/",
   on: "On",
   off: "Off",
   dataLabel: "Docker data",
-  reclaim: "Delete the agent to free the space.",
+  /** Under the size, when the setting is saved off and the data is kept. */
+  reclaim: (who: string) => `To free it, turn Docker inside on again and ask ${who} to prune.`,
   notMeasured: "Not measured",
 } as const;

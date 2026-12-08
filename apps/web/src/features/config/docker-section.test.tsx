@@ -65,7 +65,7 @@ test.each<{ name: string; props: HarnessProps; held: boolean; note: string }>([
     name: "Docker with no Sysbox, on: an enabled checkbox with the warning",
     props: { sysbox: "absent", yaml: DOCKER_ON },
     held: false,
-    note: "This host has no Sysbox; it starts without Docker inside",
+    note: "This host has no Sysbox; it starts without Docker inside.",
   },
   {
     name: "Docker with Sysbox unknown, on: enabled, with the couldn't-check warning",
@@ -113,7 +113,7 @@ test("a held checkbox ignores click and Space, stays focusable, and is described
   await section();
   const box = checkbox();
   expect(box).toHaveAccessibleDescription(described("Needs Sysbox on the host"));
-  expect(screen.getByRole("link", { name: /Learn more/ })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /^How to install Sysbox/ })).toHaveAttribute(
     "href",
     "https://orlevii.github.io/open-factory/self-hosting/docker-inside/",
   );
@@ -148,7 +148,7 @@ test("a saved-on setting under Local stays an enabled checkbox while it is unche
   expect(checkbox()).toBe(box);
   expect(checkbox()).toHaveAccessibleDescription(
     described(
-      "Its inner containers stop. Its Docker data is kept; delete the agent to free the space.",
+      "Its inner containers stop. Its Docker data is kept; turn this on again and ask the agent to prune, or delete the folder on the host.",
     ),
   );
   expect(box).toHaveFocus();
@@ -441,10 +441,28 @@ describe("with fake timers", () => {
 test("with the setting off and its data kept, a muted line says how to get the space back", async () => {
   api.on(usageUrl(), () => json({ bytes: Math.round(3.2 * GIB) }));
   showAgent({ yaml: { runtime: "docker" } });
-  await waitFor(() =>
-    expect(dataLine()).toHaveTextContent(
-      /^Docker data · 3\.2 GB\. Delete the agent to free the space\.$/,
-    ),
+  await waitFor(() => expect(dataLine()).toHaveTextContent(/^Docker data · 3\.2 GB$/));
+  expect(
+    screen.getByText("To free it, turn Docker inside on again and ask @ana to prune."),
+  ).toBeInTheDocument();
+});
+
+test("a profile's turning-off note says the agent, with no handle to name", async () => {
+  show({ yaml: DOCKER_ON });
+  await section();
+  await userEvent.click(checkbox());
+  expect(checkbox()).toHaveAccessibleDescription(
+    "Its inner containers stop. Its Docker data is kept; turn this on again and ask the agent to prune, or delete the folder on the host.",
+  );
+});
+
+test("an agent's turning-off note names its handle", async () => {
+  api.on(usageUrl(), () => json({ folder: false }));
+  showAgent({ yaml: DOCKER_ON });
+  await section();
+  await userEvent.click(checkbox());
+  expect(checkbox()).toHaveAccessibleDescription(
+    "Its inner containers stop. Its Docker data is kept; turn this on again and ask @ana to prune, or delete the folder on the host.",
   );
 });
 

@@ -30,6 +30,8 @@ export type DockerSectionInput = {
   /** A form error and a server warning on the field, both ahead of the fallbacks. */
   error?: string;
   warning?: string;
+  /** The agent's handle for the turning-off note; a profile has none and says "the agent". */
+  handle?: string;
 };
 
 export type DockerNote = {
@@ -71,7 +73,12 @@ export function dockerSectionState(i: DockerSectionInput): DockerSectionState {
           ? { tone: "muted", text: COPY.localOn }
           : null;
   const turningOff: DockerNote | null =
-    i.savedOn && !i.draftOn ? { tone: "help", text: COPY.turningOff } : null;
+    i.savedOn && !i.draftOn
+      ? {
+          tone: "help",
+          text: COPY.turningOff(i.handle === undefined ? COPY.anyAgent : `@${i.handle}`),
+        }
+      : null;
   // The note's priority, first to last: error, warning, fallback warning, held or Local reason, turning off, help.
   const ranked: (DockerNote | null)[] = [
     i.error ? { tone: "error", text: i.error } : null,

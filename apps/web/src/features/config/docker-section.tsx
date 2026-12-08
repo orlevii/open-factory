@@ -99,12 +99,28 @@ function useOverBudget(ms: number): boolean {
  * or a failed read, shows a dash that a late size replaces. No folder, no line. With the setting saved off, the data kept
  * gets a muted line that says how to get the space back.
  */
-function DockerDataLine({ agentRef, savedOn }: { agentRef: string | undefined; savedOn: boolean }) {
-  if (agentRef === undefined) return null;
-  return <DockerDataMeasure agentRef={agentRef} savedOn={savedOn} />;
+function DockerDataLine({
+  agentRef,
+  handle,
+  savedOn,
+}: {
+  agentRef: string | undefined;
+  handle: string | undefined;
+  savedOn: boolean;
+}) {
+  if (agentRef === undefined || handle === undefined) return null;
+  return <DockerDataMeasure agentRef={agentRef} handle={handle} savedOn={savedOn} />;
 }
 
-function DockerDataMeasure({ agentRef, savedOn }: { agentRef: string; savedOn: boolean }) {
+function DockerDataMeasure({
+  agentRef,
+  handle,
+  savedOn,
+}: {
+  agentRef: string;
+  handle: string;
+  savedOn: boolean;
+}) {
   const { data, isError } = useQuery(dockerUsageQueryOptions(agentRef));
   const overBudget = useOverBudget(MEASURE_BUDGET_MS);
   // The server's answer when there is no folder: no line at all.
@@ -123,10 +139,14 @@ function DockerDataMeasure({ agentRef, savedOn }: { agentRef: string; savedOn: b
   // The folder is known only once answered: then the data is kept, and a saved-off setting says how to reclaim it.
   const kept = data !== undefined;
   return (
-    <ReadOnlyLine label={COPY.dataLabel}>
-      <span className="inline-block min-w-[5ch] tabular-nums">{value}</span>
-      {kept && !savedOn ? `. ${COPY.reclaim}` : null}
-    </ReadOnlyLine>
+    <>
+      <ReadOnlyLine label={COPY.dataLabel}>
+        <span className="inline-block min-w-[5ch] tabular-nums">{value}</span>
+      </ReadOnlyLine>
+      {kept && !savedOn ? (
+        <p className="text-sm text-muted-foreground">{COPY.reclaim(`@${handle}`)}</p>
+      ) : null}
+    </>
   );
 }
 
@@ -144,6 +164,7 @@ function DockerForm() {
     issue,
     error: note.error,
     warning: note.warning,
+    handle: s.identity?.saved.handle,
   });
   const slots = noteSlots(state.note);
   const noteProps = { ...slots, helpLink: state.note?.link === "docs" ? DOCS_LINK : undefined };
@@ -156,7 +177,11 @@ function DockerForm() {
           {COPY.off}
         </ReadOnlyLine>
         <FieldNote id={id} {...noteProps} />
-        <DockerDataLine agentRef={s.identity?.agentRef} savedOn={d.savedOn} />
+        <DockerDataLine
+          agentRef={s.identity?.agentRef}
+          handle={s.identity?.saved.handle}
+          savedOn={d.savedOn}
+        />
       </div>
     );
   const held = state.control === "held";
@@ -187,7 +212,11 @@ function DockerForm() {
         </label>
       </div>
       <FieldNote id={id} {...noteProps} />
-      <DockerDataLine agentRef={s.identity?.agentRef} savedOn={d.savedOn} />
+      <DockerDataLine
+        agentRef={s.identity?.agentRef}
+        handle={s.identity?.saved.handle}
+        savedOn={d.savedOn}
+      />
     </div>
   );
 }

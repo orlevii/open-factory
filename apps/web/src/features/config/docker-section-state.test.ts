@@ -64,12 +64,12 @@ test.each<[string, Partial<DockerSectionInput>, ReturnType<typeof shown>]>([
   [
     "saved on and drafted off, Docker with no Sysbox: an enabled checkbox with the turning-off note",
     { savedOn: true, sysbox: "absent" },
-    { control: "checkbox", text: COPY.turningOff, tone: "help", link: undefined },
+    { control: "checkbox", text: COPY.turningOff("the agent"), tone: "help", link: undefined },
   ],
   [
     "saved on and drafted off, Local: an enabled checkbox with the turning-off note, not the read-only line",
     { savedOn: true, draftRuntime: "local" },
-    { control: "checkbox", text: COPY.turningOff, tone: "help", link: undefined },
+    { control: "checkbox", text: COPY.turningOff("the agent"), tone: "help", link: undefined },
   ],
   [
     "saved off and drafted on, Docker with no Sysbox: the warning, an enabled checkbox",

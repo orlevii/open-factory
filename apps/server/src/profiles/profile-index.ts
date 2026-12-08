@@ -1293,7 +1293,7 @@ export class ProfileIndex {
       yamlText,
       b.displayName ?? agentRow.displayName,
       description,
-      !actsAsHuman(actor) ? ["browser"] : [],
+      !actsAsHuman(actor) ? ["browser", "docker"] : [],
     );
     const srcDir = agentConfigDir(this.serverConfig.factoryHome, b.agentRef);
     const files = (await this.planCopy(srcDir)).filter((f) => f !== "profile.yaml");

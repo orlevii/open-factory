@@ -9,6 +9,8 @@ import {
   type BrowserConfig,
   browserYamlSchema,
   type ConfigDoc,
+  type DockerConfig,
+  dockerYamlSchema,
   foreignConfigFile,
   HARNESS_CONFIG_FILES,
   HARNESSES,
@@ -18,6 +20,7 @@ import {
   schemaIssueMessage,
   settingsEnvRefused,
   toBrowserConfig,
+  toDockerConfig,
 } from "@open-factory/shared";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
@@ -137,6 +140,20 @@ export class AgentConfigStore {
       const y = parseYaml((await readOne(new SafeFs(this.root(ref)), "agent.yaml")) ?? "");
       const b = browserYamlSchema.safeParse(isObj(y.value) ? y.value.browser : undefined);
       return toBrowserConfig(b.success ? b.data : undefined);
+    } catch {
+      return { enabled: false };
+    }
+  }
+
+  /**
+   * The Docker inside setting: agent.yaml's `docker` key, read from that file alone and leniently. Off when it can't
+   * be read or doesn't parse, as the Browser's.
+   */
+  async dockerOf(ref: string): Promise<DockerConfig> {
+    try {
+      const y = parseYaml((await readOne(new SafeFs(this.root(ref)), "agent.yaml")) ?? "");
+      const d = dockerYamlSchema.safeParse(isObj(y.value) ? y.value.docker : undefined);
+      return toDockerConfig(d.success ? d.data : undefined);
     } catch {
       return { enabled: false };
     }

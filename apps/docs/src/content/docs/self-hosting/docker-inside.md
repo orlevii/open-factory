@@ -6,10 +6,22 @@ Docker inside gives a Docker agent its own Docker Engine, so it can run containe
 
 ## Install Sysbox on the host
 
-Docker inside needs Sysbox CE v0.7.2 on the factory's host, next to Docker. It works only on Linux.
+Docker inside needs Sysbox on the factory's host, next to Docker. It works only on Linux. It is tested with Sysbox CE v0.7.2.
 
-1. Check the host's architecture with `uname -m`. `x86_64` needs the amd64 package and `aarch64` needs the arm64 package: Sysbox ships them separately.
-2. Take the package for your architecture, and its sha256, from the [Sysbox release page](https://github.com/nestybox/sysbox/releases). Check the download against that sha256 before you install it.
+1. Check the host's architecture with `uname -m`. `x86_64` needs the amd64 package and `aarch64` needs the arm64 package: Sysbox ships them separately, and an arm64 host can't use the amd64 one.
+2. Download the package for your architecture from the v0.7.2 release, and check it against its sha256 before you install it:
+
+   ```sh
+   # amd64 (x86_64)
+   curl -fsSLO https://github.com/nestybox/sysbox/releases/download/v0.7.2/sysbox-ce_0.7.2.linux_amd64.deb
+   echo "50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9  sysbox-ce_0.7.2.linux_amd64.deb" | sha256sum -c -
+
+   # arm64 (aarch64)
+   curl -fsSLO https://github.com/nestybox/sysbox/releases/download/v0.7.2/sysbox-ce_0.7.2.linux_arm64.deb
+   echo "b565c1ae4fbd4df4892e771edf121e4308db5b4699402b45768d00cda52ea2e9  sysbox-ce_0.7.2.linux_arm64.deb" | sha256sum -c -
+   ```
+
+   `sha256sum` must print `OK` for the file. For a newer version, take the package and its sha256 from the [Sysbox release page](https://github.com/nestybox/sysbox/releases).
 3. Install it with `sudo apt install ./<package>.deb`.
 4. The installer registers `sysbox-runc` with Docker and restarts the Docker daemon, which stops running containers. Do it while no agent is running. The installer may also add `bip` and `default-address-pools` to `/etc/docker/daemon.json` and restart Docker. These set the address ranges for Docker's networks. If your own network already uses those ranges, change the values before you install.
 5. Check that Docker lists the runtime: `docker info --format '{{json .Runtimes}}'` should include `sysbox-runc`.

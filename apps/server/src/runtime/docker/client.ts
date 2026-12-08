@@ -38,7 +38,7 @@ export interface DockerClient {
   remove(id: string, opts?: { force?: boolean }): Promise<void>;
   execRun(
     id: string,
-    o: { cmd: string[]; user: string },
+    o: { cmd: string[]; user: string; env?: string[] },
   ): Promise<{ code: number; stdout: string }>;
   execStream(
     id: string,
@@ -180,6 +180,7 @@ export function dockerodeClient(docker: Docker = new Docker()): DockerClient {
       const exec = await docker.getContainer(id).exec({
         Cmd: o.cmd,
         User: o.user,
+        Env: o.env,
         AttachStdout: true,
         AttachStderr: true,
       });

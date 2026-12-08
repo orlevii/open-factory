@@ -15,7 +15,14 @@ import type { ContainerManager } from "./containers.ts";
 export const HARNESS_PID_FILE = "/tmp/open-factory-harness.pid";
 /** A fixed script (spec §11.3): the harness path and its arguments are argv entries (`$0`, `$@`), never interpolated. */
 export const HARNESS_WRAPPER = `echo $$ > ${HARNESS_PID_FILE} && exec "$0" "$@"`;
-const AGENT_USER = "agent";
+/** The entrypoint's privilege drop (images/base/entrypoint.sh) sets these; every Docker exec sets them explicitly. */
+const AGENT_HOME = "/home/agent";
+const AGENT_IDENTITY_ENV = {
+  HOME: AGENT_HOME,
+  USER: "agent",
+  LOGNAME: "agent",
+  SHELL: "/usr/bin/zsh",
+} as const;
 /** Empties each `$HOME/<path>` (argv entries, never interpolated) as the agent, before the harness starts. */
 export const HOME_SCRUB = 'for p in "$@"; do rm -rf -- "$HOME/$p"; done';
 const SCRUB_FAILED = "Could not clear the harness's user folders in the container.";
@@ -28,6 +35,10 @@ export function parsePid(s: string): number | undefined {
   return /^[1-9][0-9]{0,9}$/.test(t) ? Number(t) : undefined;
 }
 
+/** The exec env: the caller's env with the identity variables on top (explicit values win for those four). */
+const identityEnv = (extra: Readonly<Record<string, string>> = {}): string[] =>
+  Object.entries({ ...extra, ...AGENT_IDENTITY_ENV }).map(([k, v]) => `${k}=${v}`);
+
 const lines = (input: Readable, queue: AsyncQueue<string>) =>
   new Promise<void>((resolve) => {
     const rl = createInterface({ input });
@@ -38,7 +49,8 @@ const lines = (input: Readable, queue: AsyncQueue<string>) =>
   });
 
 /**
- * The harness in the agent's container through one hijacked `docker exec -i -u agent -w <workdir>` (spec §11.3).
+ * The harness in the agent's container through one hijacked `docker exec -i -u <uid>:<gid> -w <workdir>` (spec §11.3).
+ * Every Docker exec (the harness, the home scrub, the terminate's execs) runs as the numeric ids with the identity env.
  * Uses `spec.docker.containerId`, `spec.docker.bin`, `spec.cwd` and `spec.env` (the complete exec env).
  */
 export function dockerTransport(d: {
@@ -75,7 +87,8 @@ export function dockerTransport(d: {
       if (scrub.length === 0) return;
       const r = await d.docker.execRun(id, {
         cmd: ["sh", "-c", HOME_SCRUB, "sh", ...scrub],
-        user: AGENT_USER,
+        user: d.containers.execUser(),
+        env: identityEnv(),
       });
       if (r.code !== 0) throw new Error(SCRUB_FAILED);
     };
@@ -84,9 +97,9 @@ export function dockerTransport(d: {
           .then(() =>
             d.docker.execStream(container.containerId, {
               cmd: ["sh", "-c", HARNESS_WRAPPER, container.bin, ...args],
-              user: AGENT_USER,
+              user: d.containers.execUser(),
               workdir: spec.cwd,
-              env: Object.entries(spec.env).map(([k, v]) => `${k}=${v}`),
+              env: identityEnv(spec.env),
             }),
           )
           .then(
@@ -118,7 +131,11 @@ export function dockerTransport(d: {
 
     const run = (cmd: string[]) => {
       if (!container) throw new Error("no container");
-      return d.docker.execRun(container.containerId, { cmd, user: AGENT_USER });
+      return d.docker.execRun(container.containerId, {
+        cmd,
+        user: d.containers.execUser(),
+        env: identityEnv(),
+      });
     };
 
     /**

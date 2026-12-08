@@ -167,7 +167,7 @@ export class FakeDockerClient implements DockerClient {
     for (const p of this.procs.get(id) ?? []) p.kill("SIGKILL");
     this.containers.delete(c.name);
   }
-  async execRun(id: string, o: { cmd: string[]; user: string }) {
+  async execRun(id: string, o: { cmd: string[]; user: string; env?: string[] }) {
     this.rec("execRun", id, o);
     const c = this.byId(id);
     if (!c.running) throw Object.assign(new Error("container is not running"), { statusCode: 409 });

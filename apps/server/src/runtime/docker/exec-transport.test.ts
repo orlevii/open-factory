@@ -13,7 +13,7 @@ import {
   TERMINATE_BOUND_MS,
 } from "./exec-transport.ts";
 
-type Exec = { cmd: string[]; user: string };
+type Exec = { cmd: string[]; user: string; env?: string[] };
 type StreamCall = { id: string; cmd: string[]; user: string; workdir: string; env: string[] };
 
 /** A scripted exec stream: tests feed stdout/stderr and end it with an exit code. */
@@ -59,7 +59,7 @@ function fakeDocker(o: {
   const s = fakeStream();
   const client: Partial<DockerClient> = {
     async execRun(_id, e) {
-      execs.push({ cmd: e.cmd, user: e.user });
+      execs.push({ cmd: e.cmd, user: e.user, env: e.env });
       if (e.cmd[0] === "cat" && e.cmd[1] === HARNESS_PID_FILE)
         return { code: 0, stdout: o.pidFile ?? "" };
       if (e.cmd[0] === "cat" && e.cmd[1]?.startsWith("/proc/"))
@@ -76,6 +76,7 @@ function fakeDocker(o: {
   };
   const stops: { agentId: string; ref: string }[] = [];
   const containers = {
+    execUser: () => "501:20",
     async stop(agentId: string, ref: string) {
       stops.push({ agentId, ref });
     },
@@ -94,6 +95,14 @@ const spec: AgentRuntimeSpec = {
   mounts: [],
   docker: { containerId: "c1", bin: "claude" },
 };
+
+/** The entrypoint's privilege-drop env (images/base/entrypoint.sh), set on every Docker exec explicitly. */
+const IDENTITY_ENV = ["HOME=/home/agent", "USER=agent", "LOGNAME=agent", "SHELL=/usr/bin/zsh"];
+const ALL_AGENT_ENV = [
+  "CLAUDE_CONFIG_DIR=/home/agent/workspace/.claude-config",
+  "OPEN_FACTORY_URL=http://x",
+  ...IDENTITY_ENV,
+];
 
 const transport = (
   d: ReturnType<typeof fakeDocker>,
@@ -124,7 +133,11 @@ test.each(["sh\n", "claude-x\n", "", "node\n"])(
     const d = fakeDocker({ pidFile: "42\n", comm });
     expect(await transport(d).terminate()).toBe(false);
     expect(d.execs.some((e) => e.cmd[0] === "kill")).toBe(false);
-    expect(d.execs.at(-1)).toEqual({ cmd: ["cat", "/proc/42/comm"], user: "agent" });
+    expect(d.execs.at(-1)).toEqual({
+      cmd: ["cat", "/proc/42/comm"],
+      user: "501:20",
+      env: IDENTITY_ENV,
+    });
   },
 );
 
@@ -177,7 +190,8 @@ test("spec §13.2: a harness's user-scope folders in the container home are empt
   expect(d.execs).toEqual([
     {
       cmd: ["sh", "-c", 'for p in "$@"; do rm -rf -- "$HOME/$p"; done', "sh", ".agents/skills"],
-      user: "agent",
+      user: "501:20",
+      env: IDENTITY_ENV,
     },
   ]);
   d.s.finish(0);
@@ -187,6 +201,64 @@ test("spec §13.2: a harness's user-scope folders in the container home are empt
   transport(c);
   await vi.waitFor(() => expect(c.streams).toHaveLength(1));
   expect(c.execs).toEqual([]);
+});
+
+const execIdentityCases = {
+  "the harness exec": async () => {
+    const d = fakeDocker({});
+    const t = transport(d);
+    await vi.waitFor(() => expect(d.streams).toHaveLength(1));
+    expect(d.streams[0]?.user).toBe("501:20");
+    expect(d.streams[0]?.env).toEqual(ALL_AGENT_ENV);
+    d.s.finish(0);
+    await t.exit;
+  },
+  "the home scrub": async () => {
+    const d = fakeDocker({});
+    const t = dockerTransport({
+      docker: d.client,
+      containers: d.containers,
+      commOf: () => "codex",
+      homeScrubOf: () => [".agents/skills"],
+    })({ ...spec, harness: { id: "codex", permissionMode: "auto" } }, ["app-server"]);
+    await vi.waitFor(() => expect(d.streams).toHaveLength(1));
+    expect(d.execs[0]?.user).toBe("501:20");
+    expect(d.execs[0]?.env).toEqual(IDENTITY_ENV);
+    d.s.finish(0);
+    await t.exit;
+  },
+  execRun: async () => {
+    const d = fakeDocker({ pidFile: "42\n", comm: "claude\n" });
+    expect(await transport(d).terminate()).toBe(true);
+    expect(d.execs.map((e) => e.cmd[0])).toEqual(["cat", "cat", "kill"]);
+    for (const e of d.execs) {
+      expect(e.user).toBe("501:20");
+      expect(e.env).toEqual(IDENTITY_ENV);
+    }
+  },
+};
+
+test.each(Object.keys(execIdentityCases) as (keyof typeof execIdentityCases)[])(
+  "every Docker exec uses the numeric uid:gid and the explicit HOME/USER/LOGNAME/SHELL: %s",
+  async (name) => {
+    await execIdentityCases[name]();
+  },
+);
+
+test("the explicit identity env wins over a spec env with the same keys", async () => {
+  const d = fakeDocker({});
+  const t = dockerTransport({ docker: d.client, containers: d.containers, commOf: () => "claude" })(
+    { ...spec, env: { ...spec.env, HOME: "/tmp/x", SHELL: "/bin/sh" } },
+    ["-p"],
+  );
+  await vi.waitFor(() => expect(d.streams).toHaveLength(1));
+  const env = Object.fromEntries(
+    (d.streams[0]?.env ?? []).map((kv) => kv.split(/=(.*)/s).slice(0, 2)),
+  );
+  expect(env.HOME).toBe("/home/agent");
+  expect(env.SHELL).toBe("/usr/bin/zsh");
+  d.s.finish(0);
+  await t.exit;
 });
 
 test("a scrub that fails refuses the start (fails closed): no harness exec", async () => {
@@ -225,9 +297,9 @@ test("good pid: kill -TERM as agent, argv only", async () => {
   const d = fakeDocker({ pidFile: "42\n", comm: "claude\n" });
   expect(await transport(d).terminate()).toBe(true);
   expect(d.execs).toEqual([
-    { cmd: ["cat", "/tmp/open-factory-harness.pid"], user: "agent" },
-    { cmd: ["cat", "/proc/42/comm"], user: "agent" },
-    { cmd: ["kill", "-TERM", "42"], user: "agent" },
+    { cmd: ["cat", "/tmp/open-factory-harness.pid"], user: "501:20", env: IDENTITY_ENV },
+    { cmd: ["cat", "/proc/42/comm"], user: "501:20", env: IDENTITY_ENV },
+    { cmd: ["kill", "-TERM", "42"], user: "501:20", env: IDENTITY_ENV },
   ]);
 });
 
@@ -298,9 +370,13 @@ test("exec Cmd uses the fixed wrapper and argv args; Env is the spec env", async
     {
       id: "c1",
       cmd: ["sh", "-c", HARNESS_WRAPPER, "claude", "--model", "haiku; rm -rf /", "$(id)"],
-      user: "agent",
+      user: "501:20",
       workdir: "/home/agent/workspace",
-      env: ["CLAUDE_CONFIG_DIR=/home/agent/workspace/.claude-config", "OPEN_FACTORY_URL=http://x"],
+      env: [
+        "CLAUDE_CONFIG_DIR=/home/agent/workspace/.claude-config",
+        "OPEN_FACTORY_URL=http://x",
+        ...IDENTITY_ENV,
+      ],
     },
   ]);
   expect(t.pid).toBeUndefined();

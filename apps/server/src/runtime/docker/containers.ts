@@ -111,6 +111,16 @@ export class ContainerManager {
     this.gid = d.gid ?? process.getgid?.();
   }
 
+  /**
+   * The numeric `uid:gid` every Docker exec runs as. Numeric on purpose: `docker exec -u agent` resolves the name to the
+   * build-time uid under sysbox-runc, not the id the entrypoint remapped agent to.
+   */
+  execUser(): string {
+    if (this.uid === undefined || this.gid === undefined)
+      throw new Error("The factory's host uid and gid are unknown.");
+    return `${this.uid}:${this.gid}`;
+  }
+
   /** Pulls only when the image is missing locally, never to update a present tag (spec §11.2). */
   async ensureImage(ref: string, signal: AbortSignal): Promise<void> {
     if ((await this.docker.imageId(ref)) !== undefined) return;

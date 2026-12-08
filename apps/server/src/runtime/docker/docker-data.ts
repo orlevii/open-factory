@@ -58,10 +58,17 @@ export class DockerData {
   async usage(ref: string): Promise<DockerDataUsage> {
     const dir = dockerDataDir(this.d.factoryHome, ref);
     if (!(await isRealDir(dir))) return null;
-    const r = await this.run(
-      { entrypoint: "du", args: ["-sb", "/d"], binds: [`${dir}:/d:ro`] },
-      USAGE_BUDGET_MS,
-    );
+    let r: HelperResult;
+    try {
+      r = await this.run(
+        { entrypoint: "du", args: ["-sb", "/d"], binds: [`${dir}:/d:ro`] },
+        USAGE_BUDGET_MS,
+      );
+    } catch (err) {
+      // A failed image pull or run reads as "not measured", never an error to the caller.
+      this.d.log.warn({ ref, err }, "measuring the Docker data folder failed");
+      return { bytes: null };
+    }
     if (r === "timeout") return { bytes: null };
     const size = /^(\d+)\s/.exec(r.stdout);
     if (r.code !== 0 || !size) {
@@ -109,7 +116,15 @@ export class DockerData {
       Image: this.d.image,
       Entrypoint: [job.entrypoint],
       Cmd: job.args,
-      HostConfig: { Binds: job.binds, NetworkMode: "none" },
+      // Root with only the file-access capabilities `du` and `find -delete` need: the image's own USER may be non-root.
+      User: "0:0",
+      HostConfig: {
+        Binds: job.binds,
+        NetworkMode: "none",
+        CapDrop: ["ALL"],
+        CapAdd: ["DAC_OVERRIDE", "DAC_READ_SEARCH", "FOWNER"],
+        SecurityOpt: ["no-new-privileges"],
+      },
     };
     try {
       await this.d.containers.ensureImage(this.d.image, ac.signal);

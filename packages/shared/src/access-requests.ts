@@ -43,14 +43,37 @@ const UNSUPPORTED_BECAUSE = {
 export const accessOutcomeSchema = z.enum(["approved", "already_on"]);
 export type AccessOutcome = z.infer<typeof accessOutcomeSchema>;
 
-/** "the Browser" / "Docker inside": the name in "Asked for …", "asked for …" and "Needs …". */
-export function accessAsked(c: AccessCapability): string {
+/** "the Browser" / "Docker inside": the name in "Asked for …", "asked for …" and "Needs …" and in the resolved entries. */
+export function capabilityName(c: AccessCapability): string {
   return c === "browser" ? "the Browser" : "Docker inside";
 }
 
-/** The name the card and the resolved entries use: "the Browser" / "Docker inside". */
-export function capabilityName(c: AccessCapability): string {
-  return c === "browser" ? "the Browser" : "Docker inside";
+/** The same name, as "Asked for …" reads it. */
+export const accessAsked: (c: AccessCapability) => string = capabilityName;
+
+/** A form request's states once it is no longer open (every state but `open`). */
+export type ResolvedFormState = "answered" | "provided" | "declined" | "expired" | "withdrawn";
+
+const RESOLVED_WORD = {
+  answered: "Answered",
+  provided: "Provided",
+  declined: "Declined",
+  expired: "Expired",
+  withdrawn: "Withdrawn",
+} as const satisfies Record<ResolvedFormState, string>;
+
+/** The word a resolved form request wears (the Inbox row, the polite announcement): "Answered", "Provided", … */
+export function formStateWord(state: ResolvedFormState): string {
+  return RESOLVED_WORD[state];
+}
+
+/** An access request's word once resolved: "Approved" or "Already on" when answered, else its state's own word. */
+export function accessOutcomeWord(
+  state: ResolvedFormState,
+  outcome: AccessOutcome | null | undefined,
+): string {
+  if (state !== "answered") return RESOLVED_WORD[state];
+  return outcome === "already_on" ? "Already on" : "Approved";
 }
 
 /** The card's heading: "Browser" / "Docker inside". */

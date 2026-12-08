@@ -37,6 +37,26 @@ RUN install -d -m 0755 /etc/apt/keyrings \
  && apt-get update && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/*
 
+# 3b. Docker Engine from Docker's apt repository (signed key), pinned by apt version
+ARG DOCKER_VERSION
+RUN <<'EOF'
+set -euo pipefail
+if [ -z "${DOCKER_VERSION:-}" ]; then
+  echo "build-arg DOCKER_VERSION is required (see images/base/docker-version)" >&2
+  exit 1
+fi
+install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" \
+  > /etc/apt/sources.list.d/docker.list
+apt-get update
+apt-get install -y --no-install-recommends "docker-ce=${DOCKER_VERSION}" "docker-ce-cli=${DOCKER_VERSION}" \
+  containerd.io docker-buildx-plugin docker-compose-plugin iptables
+getent group docker >/dev/null || groupadd --system docker
+rm -rf /var/lib/apt/lists/*
+EOF
+
 # 4. yq (mikefarah), checksum-verified
 ARG YQ_VERSION=v4.54.3
 RUN <<'EOF'
@@ -65,6 +85,7 @@ userdel --remove ubuntu
 if getent group ubuntu >/dev/null; then groupdel ubuntu; fi
 groupadd --gid 1000 agent
 useradd --uid 1000 --gid 1000 --create-home --home-dir /home/agent --shell /usr/bin/zsh agent
+usermod -aG docker agent
 for f in /etc/passwd /etc/group; do
   line="$(grep '^agent:' "$f")"
   { grep '^root:' "$f"; echo "$line"; grep -v -e '^root:' -e '^agent:' "$f"; } > "$f.new"
@@ -159,8 +180,9 @@ rm -rf /root/.npm /root/.cache
 chmod -R a+rwX "$NVM_DIR" "$COREPACK_HOME"
 EOF
 
-# 10. entrypoint
+# 10. entrypoint, and the docker stand-in (shadows /usr/bin/docker on PATH; see docker-standin.sh)
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/open-factory-entrypoint
+COPY --chmod=0755 docker-standin.sh /opt/factory/bin/docker
 
 # 11. Claude Code: exact pinned binary, verified against the release manifest's sha256
 ARG CLAUDE_CODE_VERSION
@@ -252,11 +274,12 @@ EOF2
 
 # 14. metadata
 LABEL org.opencontainers.image.source="https://github.com/orlevii/open-factory" \
-      org.opencontainers.image.description="Open Factory agent base image: Ubuntu 24.04, developer toolchain, Claude Code, Codex and agent-browser" \
+      org.opencontainers.image.description="Open Factory agent base image: Ubuntu 24.04, developer toolchain, Docker Engine, Claude Code, Codex and agent-browser" \
       org.opencontainers.image.licenses="MIT" \
       io.open-factory.claude.version="${CLAUDE_CODE_VERSION}" \
       io.open-factory.codex.version="${CODEX_VERSION}" \
-      io.open-factory.agent-browser.version="${AGENT_BROWSER_VERSION}"
+      io.open-factory.agent-browser.version="${AGENT_BROWSER_VERSION}" \
+      io.open-factory.docker-engine="${DOCKER_VERSION}"
 
 USER root
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/open-factory-entrypoint"]

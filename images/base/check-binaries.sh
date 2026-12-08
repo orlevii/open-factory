@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # Usage: check-binaries.sh <image>
 # Runs `claude --version` and `codex --version` inside the image and compares them with
-# the pins in claude-code-version and codex-version.
+# the pins in claude-code-version and codex-version. Also checks the Docker Engine pin
+# (docker-version) and its parts (dockerd, compose, buildx). No daemon is started.
 set -euo pipefail
 image="${1:?usage: check-binaries.sh <image>}"
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 want_claude="$(tr -d '\n' < "$dir/claude-code-version")"
 want_codex="$(tr -d '\n' < "$dir/codex-version")"
+want_docker_apt="$(tr -d '\n' < "$dir/docker-version")"
+# 5:29.10.1-1~ubuntu.24.04~noble -> 29.10.1 (the upstream version `docker --version` prints)
+docker_upstream="${want_docker_apt#5:}"
+docker_upstream="${docker_upstream%%-1~*}"
 fail=0
 check() {
   local bin="$1" want="$2" got
@@ -18,6 +23,25 @@ check() {
     fail=1
   fi
 }
+# expect <label> <wanted substring> <entrypoint> <args...>: runs a command in the image and
+# checks that its first output line contains the wanted substring.
+expect() {
+  local label="$1" want="$2" ep="$3" got first
+  shift 3
+  if got="$(docker run --rm --entrypoint "$ep" "$image" "$@" 2>&1)" && [[ "$got" == *"$want"* ]]; then
+    first="$(head -n 1 <<< "$got")"
+    echo "ok: $label: $first"
+  else
+    first="$(head -n 1 <<< "${got:-}")"
+    echo "FAIL: $label reports '${first:-no output}', expected it to contain '$want'" >&2
+    fail=1
+  fi
+}
 check claude "$want_claude"
 check codex "$want_codex"
+# The stand-in shadows docker on PATH, so the real CLI is called by its full path.
+expect "docker $docker_upstream" "Docker version $docker_upstream," /usr/bin/docker --version
+expect "dockerd $docker_upstream" "Docker version $docker_upstream," dockerd --version
+expect "docker compose" "Docker Compose version" /usr/bin/docker compose version
+expect "docker buildx" "buildx" /usr/bin/docker buildx version
 exit "$fail"

@@ -77,12 +77,13 @@ fi
 # failure, leave a marker for the docker stand-in and continue, so the agent still starts.
 # A socket or pid file left by an earlier start (the container filesystem survives a stop) must never pass for a live daemon.
 rm -f "$READY_DIR/docker-failed" /var/run/docker.sock /var/run/docker.pid
+rm -rf /var/run/docker /run/containerd # stale containerd pid and state from an unclean stop
 if [ "${DOCKER_INSIDE:-}" = 1 ]; then
   dockerd --group docker >/var/log/dockerd.log 2>&1 &
   dockerd_pid=$!
   dockerd_up=0
   for _ in $(seq 1 90); do
-    if /usr/bin/docker info >/dev/null 2>&1; then
+    if env -u DOCKER_HOST -u DOCKER_CONTEXT /usr/bin/docker -H unix:///var/run/docker.sock info >/dev/null 2>&1; then
       dockerd_up=1
       break
     fi
@@ -95,7 +96,8 @@ if [ "${DOCKER_INSIDE:-}" = 1 ]; then
     log "dockerd is up"
   else
     touch "$READY_DIR/docker-failed" || true
-    kill "$dockerd_pid" 2>/dev/null || true # a hung dockerd must not come up after we said it failed
+    kill -9 "$dockerd_pid" 2>/dev/null || true # a hung dockerd must not come up after we said it failed
+    wait "$dockerd_pid" 2>/dev/null || true
     rm -f /var/run/docker.sock # dockerd may have bound it before it died; the stand-in trusts the socket
     log "dockerd did not start; last lines of /var/log/dockerd.log:"
     tail -n 20 /var/log/dockerd.log >&2 || true

@@ -233,6 +233,7 @@ check_docker() {
   expect_standin "unavailable:unknown" \
     "Docker inside is on for this agent, but this host can't run it right now (Docker couldn't be checked). A human has to look at the host." \
     -e DOCKER_INSIDE=unavailable:unknown
+  # Needs the default runtime to be runc (true on CI runners): under a Sysbox default, dockerd starts and this fails.
 
   step "docker: dockerd failure path (runc, no privileged: dockerd cannot start and must say so)"
   c1="docker-inside-p2-smoke-$$"

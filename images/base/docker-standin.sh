@@ -3,6 +3,11 @@
 # With a working daemon it runs the real CLI; otherwise it says why Docker is not available.
 set -u
 
+if [ -e /run/open-factory/docker-failed ]; then
+  echo "Docker inside didn't start; see /var/log/dockerd.log." >&2
+  exit 1
+fi
+
 if [ -S /var/run/docker.sock ]; then
   exec /usr/bin/docker "$@"
 fi
@@ -17,8 +22,8 @@ if [ "${DOCKER_INSIDE:-}" = unavailable:unknown ]; then
   exit 1
 fi
 
-if [ -e /run/open-factory/docker-failed ]; then
-  echo "Docker inside didn't start; see /var/log/dockerd.log." >&2
+if [ "${DOCKER_INSIDE:-}" = 1 ]; then
+  echo "Docker inside is on for this agent, but its daemon isn't running; see /var/log/dockerd.log." >&2
   exit 1
 fi
 

@@ -133,6 +133,9 @@ jobs:
           esac
           curl -fsSL -o "$RUNNER_TEMP/$deb" "https://github.com/nestybox/sysbox/releases/download/v0.7.2/$deb"
           echo "$sha  $RUNNER_TEMP/$deb" | sha256sum -c -
+          # The Sysbox installer refuses to run while any container exists (buildx's builder is one).
+          docker buildx rm --all-inactive --force || true
+          docker ps -aq | xargs -r docker rm -f
           sudo apt-get update -qq
           sudo apt-get install -y jq "$RUNNER_TEMP/$deb"
           uname -r

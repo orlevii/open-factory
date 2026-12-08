@@ -100,7 +100,12 @@ single() {
   # 1. The hardening we keep
   [ "$(ax $a 'id -u')" = "$HOST_UID" ] && pass "harness user is agent with HOST_UID" || fail "agent uid"
   ax $a 'grep NoNewPrivs /proc/self/status' | grep -q '1$' && pass "no-new-privileges holds" || fail "NoNewPrivs"
-  ax $a 'sudo -n true' >/dev/null 2>&1 && fail "sudo works (should not under no-new-privileges)" || pass "sudo refused"
+  # The agent process the entrypoint starts (not an exec): sudo must be refused under no-new-privileges.
+  sudo_out="$(T docker run --rm --runtime=sysbox-runc --security-opt no-new-privileges:true --tmpfs /run/open-factory \
+    -e HOST_UID="$HOST_UID" -e HOST_GID="$HOST_GID" "$IMG" bash -c 'grep NoNewPrivs /proc/self/status; id -u; sudo -n true && echo SUDO_OK || echo SUDO_REFUSED' 2>&1 | tr -d '\000' | tr '\n' '|')"
+  info "entrypoint-started agent: $sudo_out"
+  case "$sudo_out" in *SUDO_REFUSED*) pass "sudo refused for the entrypoint-started agent";; *) fail "sudo works for the entrypoint-started agent (should not under no-new-privileges)";; esac
+  info "exec-path sudo (root exec + setpriv, not the harness path): $(ax $a 'sudo -n true && echo SUDO_OK || echo SUDO_REFUSED' | tr '\n' '|')"
   ax $a 'cat /proc/self/uid_map' | awk '{exit !($1==0 && $2!=0)}' && pass "container root is not host root (userns)" ||
     fail "no user namespace"
 
@@ -115,6 +120,10 @@ single() {
   ax $a "docker info -f '{{.Driver}}'" | grep -q overlay && pass "inner overlay storage" || fail "inner storage is not overlay (vfs is slow and huge)"
   info "data folder on host: $(stat -c '%U:%G %a' "$ROOT/state/agents/$a/docker")"
 
+  # Pull inner images up front, 3 tries each: shared runner IPs hit Docker Hub rate limits. Only pulls are retried.
+  for img in postgres:18 alpine; do
+    for try in 1 2 3; do ax $a "docker pull -q $img" >/dev/null && break; sleep $((try * 5)); done
+  done
   # 4. Postgres on localhost:5432 inside, while the host's own :5432 stays untouched
   ax $a 'docker run -d --name pg -e POSTGRES_PASSWORD=x -p 5432:5432 postgres:18' >/dev/null
   # shellcheck disable=SC2016 # the loop runs inside the container
@@ -128,6 +137,7 @@ single() {
   # 5. Own-file mounts: read, write as inner root, setuid, read-only
   ax $a 'mkdir -p fixtures && echo data > fixtures/hello.txt' >/dev/null
   ax $a 'docker run --rm -v ./fixtures:/data alpine cat /data/hello.txt' | grep -q '^data$' && pass "-v ./fixtures:/data reads" || fail "-v read"
+  info "setuid probe source (host view, before): fixtures $(stat -c '%u:%g %a' "$ws/fixtures"), workspace $(stat -c '%u:%g %a' "$ws")"
   ax $a 'docker run --rm -v ./fixtures:/data alpine sh -c "echo w > /data/by-inner-root; cp /bin/busybox /data/suid; chmod 4755 /data/suid"' >/dev/null
   info "inner-root file on host: $(stat -c '%u:%g %a' "$ws/fixtures/by-inner-root" 2>&1)"
   info "inner-root setuid file on host: $(stat -c '%u:%g %a' "$ws/fixtures/suid" 2>&1)"

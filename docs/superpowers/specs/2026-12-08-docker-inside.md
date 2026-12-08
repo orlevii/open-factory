@@ -61,7 +61,7 @@ PR 2 (the image) is based on main: it doesn't depend on `request_access`, so it 
 ## 3. The Sysbox must-pass check (before any Stack B code)
 
 - **The kit:** the tech-lead's `sysbox-check/` (README, `Dockerfile.check`, `check-entrypoint.sh`, `run-check.sh`). After the check, it moves into the repo at `images/base/test/sysbox-check/` in PR 2.
-- **Where it runs:** a separate VM with the factory host's AMI and kernel (Ubuntu 24.04, 7.0.0-1014-aws), never the factory host. A #1018 hang wedges every Sysbox container and then `systemctl restart docker`. Or decides the VM.
+- **Where it runs:** a separate VM with the factory host's AMI, architecture and kernel (Ubuntu 24.04, **arm64**, 7.0.0-1014-aws, so Graviton: m7g.2xlarge for N=20, m7g.xlarge for the reduced run), never the factory host. A #1018 hang wedges every Sysbox container and then `systemctl restart docker`. Or decides the VM.
 - **Sysbox CE v0.7.2** (2026-11-23). Kernel 7.0 is not mentioned upstream, so the check is what establishes it.
 - **`single`:**
   - our container spec under `sysbox-runc`;
@@ -79,7 +79,7 @@ PR 2 (the image) is based on main: it doesn't depend on `request_access`, so it 
   - no leftover mounts;
   - **a setuid-root probe**: an inner root writing a setuid file into the workspace must not produce a setuid-root file on the host.
 - **`parallel`:**
-  - **runs:** N agents with inner churn (build, `run --rm -v`, `pg_isready`) for M minutes. N=20 needs about 8 vCPU / 32 GB; the reduced run is N=6 for 60 minutes (at least 2000 inner container cycles; #1018 depends on churn, not on the number of agents);
+  - **runs:** N agents with inner churn (build, `run --rm -v`, `pg_isready`) for M minutes. N=20 needs about 8 vCPU / 32 GB (m7g.2xlarge); the reduced run is N=6 for 60 minutes (at least 2000 inner container cycles; #1018 depends on churn, not on the number of agents);
   - **watches:** D-state processes, the FUSE `waiting` counters, kernel hung-task lines, sysbox-fs and sysbox-mgr errors, memory, and the stop time.
 - **If the check fails once Sysbox is installed,** Stack B is held unmerged, and the CTO reports on T-11. A failed setuid probe is a must-fix in the design (§6.6), not a skip.
 
@@ -101,7 +101,7 @@ Each Stack B PR adds to this list whatever it couldn't verify. Every row is open
 | V5 | Postgres on the sandbox's localhost:5432, with nothing published on the host | Inner networking | spec |
 | V6 | `-v ./fixtures:/data`, `docker build`, buildx (#973), compose with service and alias DNS (#1063) | Inner daemon | spec |
 | V7 | Testcontainers with Ryuk reaping | Inner daemon | spec |
-| V8 | Hibernate with a 5 s stop: inner containers stop, the cache is kept, the wake works; the stop time decides the stop timeout (§6.7) | Inner dockerd shutdown | spec |
+| V8 | Hibernate with a 5 s stop: inner containers stop, the cache is kept, the wake works; the stop time decides the stop timeout (§6.7). PR 2 sets `TINI_KILL_PROCESS_GROUP=1`, so the outer SIGTERM reaches dockerd (before, the kernel killed dockerd when tini's child exited). Whether the inner containers stop cleanly within 5 s is still open | Inner dockerd shutdown | spec, PR 2 |
 | V9 | Re-create over the kept data folder (#1021) | Persisted inner `/var/lib/docker` | spec |
 | V10 | The data folder can be measured and deleted by the factory user, or by the helper container (§6.6) | Inner-root file ownership | spec |
 | V11 | Parallel churn (N=20 on 8 vCPU / 32 GB, or N=6 for 60 min) with no #1018 hang; watch D-state, FUSE `waiting`, hung tasks | sysbox-fs | spec |
@@ -285,7 +285,7 @@ An **access request** is a variant of the Form request (DESIGN.md amendment A). 
 - **A custom image without Docker Engine** (decision 7): the entrypoint is the image's own, so dockerd never starts. PR 3 detects the missing engine at start (no `docker` binary in the image, from an `exec` probe or an image label `io.open-factory.docker-engine`) and shows the CPO's notice "Docker inside is on, but this image has no Docker Engine". The agent still starts.
 
 ### 6.4 CI (PR 2)
-- `base-image-build.yml` (`:96–111`) gains a step that installs Sysbox CE v0.7.2, sha256-pinned, on the amd64 runner. GitHub's runners are VMs, so the daemon restart is safe there.
+- `base-image-build.yml` (`:96–111`) gains a step that installs Sysbox CE v0.7.2, sha256-pinned per arch, on both the amd64 and arm64 runners (v0.7.2 ships both .debs). GitHub's runners are VMs, so the daemon restart is safe there.
 - It then runs a short form of the check against the built image: dockerd starts, `docker run -p` reaches localhost, `-v` works, the setuid probe.
 - arm64 runs it only if Sysbox has an arm64 .deb for v0.7.2. Otherwise it is skipped with a note (to be verified at PR 2).
 

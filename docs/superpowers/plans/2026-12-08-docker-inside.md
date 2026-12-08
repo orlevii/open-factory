@@ -386,10 +386,10 @@ Apply `react-best-practices` and `composition-patterns`.
 
 **Files:**
 - Create: `images/base/test/sysbox-check/`: `run-check.sh`, `Dockerfile.check` and `README.md`, copied from the tech lead's kit (`/home/ubuntu/open-factory/agents/3d2wsq84/workspace/sysbox-check/`). Point `Dockerfile.check` at the built image, so its own Docker install step is dropped now that `base` has Engine, and `check-entrypoint.sh` goes (the real entrypoint does it).
-- Modify: `.github/workflows/base-image-build.yml`: after Smoke test (`:96-111`), amd64 only, a step "Sysbox smoke":
-  - download `sysbox-ce_0.7.2.linux_amd64.deb`;
-  - `sha256sum -c` against `50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9`;
-  - `sudo apt-get install -y jq ./sysbox-ce_0.7.2.linux_amd64.deb`;
+- Modify: `.github/workflows/base-image-build.yml`: after Smoke test (`:96-111`), on both arches (see the PR 2 slice on `feat/docker-inside-2`), a step "Sysbox smoke":
+  - download `sysbox-ce_0.7.2.linux_<arch>.deb`;
+  - `sha256sum -c` against that arch's digest: amd64 `50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9`, arm64 `b565c1ae4fbd4df4892e771edf121e4308db5b4699402b45768d00cda52ea2e9`;
+  - `sudo apt-get install -y jq ./sysbox-ce_0.7.2.linux_<arch>.deb`;
   - run `run-check.sh single` with `BASE` = the built ref.
 
   The runner is a throwaway VM, so this does not touch our host. arm64: skip with a log line unless an arm64 .deb exists for v0.7.2 (check the release assets while writing the step).
@@ -400,7 +400,7 @@ Apply `react-best-practices` and `composition-patterns`.
 - **Not verified:** V15 itself until the PR's CI runs. Record its result in the PR body.
 
 - [ ] **Step 1:** Write the step and the kit; `bash -n` every script; shellcheck them in a container.
-- [ ] **Step 2: Commit:** `ci(image): Sysbox smoke on the amd64 runner`.
+- [ ] **Step 2: Commit:** `ci(image): Sysbox smoke on the runners`.
 - [ ] **Step 3:** After pushing (Task 2.4), read the step's log. Record each PASS or FAIL in spec §3.1 as "CI evidence (runner kernel <uname -r>)" in one commit: `docs(spec): Sysbox CI evidence`.
 
 ### Task 2.4: PR 2 wrap-up

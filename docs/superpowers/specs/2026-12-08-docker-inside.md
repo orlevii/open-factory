@@ -248,7 +248,7 @@ An **access request** is a variant of the Form request (DESIGN.md amendment A). 
 
 **The Session line of an approved grant** (`config_changed` with `requestedBy`): system tier, 13px muted, "Turned on Browser · by Dana, requested by @dev", with `@dev` as a Mention chip.
 
-**Capability grants aren't risk acknowledgements** (amendment H, CPO to confirm). The card's list and the setting's note disclose what is granted. There is no checkbox acknowledgement, as for the Browser today.
+**Capability grants aren't risk acknowledgements** (amendment H, CPO confirmed in the copy batch, item 7). The card's list and the setting's note disclose what is granted. There is no checkbox acknowledgement, as for the Browser today.
 
 ## 6. Docker inside (Stack B)
 
@@ -443,7 +443,7 @@ The docs say so in the setting's section. They tell humans to grant Docker-insid
 - **E** (PR 4). Agent details: the Docker inside row.
 - **F** (PR 4). The Chief of Staff's built-in lines: "Docker inside · Off".
 - **G** (PR 1). Notifications sheet and the Form request push rule: "Needs the Browser" / "Needs Docker inside".
-- **H** (PR 1). Risk acknowledgements: capability grants (Browser, Docker inside) are disclosed by the request card's list and the setting's note, and are not risk acknowledgements (CPO to confirm).
+- **H** (PR 1). Risk acknowledgements: capability grants (Browser, Docker inside) are disclosed by the request card's list and the setting's note, and are not risk acknowledgements (CPO confirmed).
 
 ## 10. Tech-lead rulings
 - **T1.** An access request's outcome is `answered` with `answers.outcome`, not a new state (Q3's shape).

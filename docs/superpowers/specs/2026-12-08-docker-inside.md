@@ -47,8 +47,11 @@ Docker-runtime agents exist for isolation, so they have no Docker. They can't ru
 | 3 | `feat/docker-inside-3` | PR 2 | Server: the setting, the policy, Sysbox detection, the container spec, the data folder, lifecycle, `request_access("docker")` (§6.1, §6.5–6.8, §7) |
 | 4 | `feat/docker-inside-4` | PR 3 | Web: the Docker inside section on agents and profiles, disk use, action rows, card copy for docker; docs (§8) |
 
-- **Stack A (PR 1) starts now.** It doesn't depend on Sysbox.
-- **Stack B (PRs 2–4) starts only after the Sysbox must-pass check passes** (§3). Each Stack B PR gets its slice refreshed against the tip below it before its dev starts.
+- **Both stacks start now** (Or, 2026-12-08, through the CTO). Or installs Sysbox properly later.
+  - Stack B is built and tested **without Sysbox**: everything that doesn't need a real `sysbox-runc` (§3.1).
+  - On this host, detection reports `absent`, so the fallback paths run for real.
+  - Each Stack B PR still gets its slice refreshed against the tip below it before its dev starts.
+- **No host installs, no Docker daemon or runtime changes, and no privileged fallback**, not even for testing.
 - PR 2's image must be published (merged to main) before a real end-to-end run of PRs 3–4. Until then, PR 3's tests use a fake Docker client, and its manual check uses a locally built image.
 - **Every commit** is authored and committed by Or Levi, with no Co-Authored-By trailer: `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL git commit …`.
 
@@ -75,7 +78,28 @@ Docker-runtime agents exist for isolation, so they have no Docker. They can't ru
 - **`parallel`:**
   - **runs:** N agents with inner churn (build, `run --rm -v`, `pg_isready`) for M minutes. N=20 needs about 8 vCPU / 32 GB; the reduced run is N=6 for 60 minutes (at least 2000 inner container cycles; #1018 depends on churn, not on the number of agents);
   - **watches:** D-state processes, the FUSE `waiting` counters, kernel hung-task lines, sysbox-fs and sysbox-mgr errors, memory, and the stop time.
-- **If the check fails, Stack B stops,** and the CTO reports on T-11. A failed setuid probe is a must-fix in the design (§6.6), not a skip.
+- **If the check fails once Sysbox is installed,** Stack B is held unmerged, and the CTO reports on T-11. A failed setuid probe is a must-fix in the design (§6.6), not a skip.
+
+### 3.1 Needs Sysbox to verify (Or reviews this list on landing)
+Each Stack B PR adds to this list whatever it couldn't verify. Every row is open until it is run on a Sysbox host.
+
+| # | What | Why it needs Sysbox | Added by |
+|---|---|---|---|
+| V1 | The agent container starts under `sysbox-runc` with our spec (`no-new-privileges`, the agent user, tmpfs, extra host) | The runtime itself | spec |
+| V2 | The inner dockerd starts from the entrypoint within the ready timeout, and `docker info` works as the agent | dockerd needs Sysbox's user namespace and procfs; under runc it fails | spec |
+| V3 | Workspace ownership in both directions (ID-mapped mounts) | ID mapping happens only under Sysbox | spec |
+| V4 | **Setuid probe:** an inner root can't plant a setuid-root file on the host | The ID-mapped mount semantics | spec |
+| V5 | Postgres on the sandbox's localhost:5432, with nothing published on the host | Inner networking | spec |
+| V6 | `-v ./fixtures:/data`, `docker build`, buildx (#973), compose with service and alias DNS (#1063) | Inner daemon | spec |
+| V7 | Testcontainers with Ryuk reaping | Inner daemon | spec |
+| V8 | Hibernate with a 5 s stop: inner containers stop, the cache is kept, the wake works; the stop time decides the stop timeout (§6.7) | Inner dockerd shutdown | spec |
+| V9 | Re-create over the kept data folder (#1021) | Persisted inner `/var/lib/docker` | spec |
+| V10 | The data folder can be measured and deleted by the factory user, or by the helper container (§6.6) | Inner-root file ownership | spec |
+| V11 | Parallel churn (N=20 on 8 vCPU / 32 GB, or N=6 for 60 min) with no #1018 hang; watch D-state, FUSE `waiting`, hung tasks | sysbox-fs | spec |
+| V12 | Kernel 7.0.0-1014-aws works at all, and `apparmor_restrict_unprivileged_userns` (#1035) | Untested upstream | spec |
+| V13 | Detection reports `present`, the section's enabled states, and the `request_access("docker")` happy path end to end | Needs the runtime registered | spec |
+| V14 | Done 2: a real agent runs a Postgres-in-Docker suite | All of it | spec |
+| V15 | The CI Sysbox smoke step (§6.4) passes on a GitHub runner | Only CI can install it | spec |
 
 ## 4. `request_access` (MCP, every agent)
 

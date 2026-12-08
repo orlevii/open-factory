@@ -46,6 +46,8 @@ export type DockerNote = {
   text: string;
   /** A held checkbox's reason links to the docs page. */
   link?: "docs";
+  /** The note names the Run settings section in an inline link. */
+  inlineLink?: "run";
 };
 
 export type DockerSectionState = {
@@ -110,5 +112,8 @@ function fallbackWarning(i: DockerSectionInput): DockerNote | null {
           : i.issue === "failed"
             ? COPY.didntStart
             : null;
-  return text === null ? null : { tone: "warning", text };
+  if (text === null) return null;
+  return text === COPY.noEngine
+    ? { tone: "warning", text, inlineLink: "run" }
+    : { tone: "warning", text };
 }

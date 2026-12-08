@@ -1,5 +1,6 @@
 import type { AgentConfigResponse, SysboxSupport } from "@open-factory/shared";
 import { AGENT_CONFIG_FILES, type AgentConfigFile } from "@open-factory/shared";
+import { QueryClient } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -59,7 +60,7 @@ test.each<{ name: string; props: HarnessProps; held: boolean; note: string }>([
     name: "Docker with no Sysbox, off: a held checkbox that says why",
     props: { sysbox: "absent" },
     held: true,
-    note: "Needs Sysbox on the host",
+    note: "Needs Sysbox on the host. How to install Sysbox",
   },
   {
     name: "Docker with no Sysbox, on: an enabled checkbox with the warning",
@@ -112,7 +113,9 @@ test("a held checkbox ignores click and Space, stays focusable, and is described
   show({ sysbox: "absent", onYaml });
   await section();
   const box = checkbox();
-  expect(box).toHaveAccessibleDescription(described("Needs Sysbox on the host"));
+  expect(box).toHaveAccessibleDescription(
+    described("Needs Sysbox on the host. How to install Sysbox"),
+  );
   expect(screen.getByRole("link", { name: /^How to install Sysbox/ })).toHaveAttribute(
     "href",
     "https://orlevii.github.io/open-factory/self-hosting/docker-inside/",
@@ -330,6 +333,15 @@ test.each([
   );
 });
 
+test("the no-Docker-Engine warning links Run settings → Image to the run section", async () => {
+  openAgent("", { yaml: "runtime: docker\ndocker:\n  enabled: true\n", dockerInside: "no_engine" });
+  const link = await screen.findByRole("link", { name: "Run settings → Image" });
+  expect(link).toHaveAttribute("href", `/agents/${ANA}/config?section=run-settings`);
+  expect(link.closest("p")).toHaveTextContent(
+    "The image has no Docker Engine, so the last start ran without Docker inside. Change the image in Run settings → Image.",
+  );
+});
+
 test("a last start that failed says so under the checkbox, pointing at the session", async () => {
   openAgent("", { yaml: "runtime: docker\ndocker:\n  enabled: true\n", dockerInside: "failed" });
   await screen.findByRole("heading", { level: 2, name: "Identity" });
@@ -391,6 +403,16 @@ test("while the size is measured, the line shows with its value slot empty, and 
   await waitFor(() => expect(dataLine()).not.toBeNull());
   expect(dataLine()).toHaveTextContent(/^Docker data ·$/);
   expect(notMeasured()).toBeNull();
+});
+
+test("a failed measure shows the dash on its first failure, with no retry", async () => {
+  api.on(usageUrl(), () => json({ error: { code: "server_error", message: "x" } }, 500));
+  // The app's own client: the harness default turns retries off, which would hide the very thing under test.
+  showAgent({ yaml: DOCKER_ON, client: new QueryClient() });
+  await waitFor(() => expect(notMeasured()).toHaveAttribute("title", "Not measured"), {
+    timeout: 500,
+  });
+  expect(api.calls.filter((c) => c.url.includes("/docker-usage"))).toHaveLength(1);
 });
 
 describe("with fake timers", () => {

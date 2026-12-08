@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import {
   type FocusEvent,
   type ReactNode,
@@ -7,7 +8,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { FieldNote, type HelpLink, noteDescribedBy } from "@/components/field-note";
+import {
+  FieldNote,
+  type HelpLink,
+  type InlineLink,
+  noteDescribedBy,
+} from "@/components/field-note";
 import { ReadOnlyLine } from "@/components/read-only-line";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StaticValue } from "@/features/agents/identity";
@@ -207,7 +213,28 @@ function DockerForm() {
   const focus = useFocusToHeadingWhenControlGoes(state.control);
   if (d.bad) return <WrongType field="dockerEnabled" label={COPY.label} />;
   const slots = noteSlots(state.note);
-  const noteProps = { ...slots, helpLink: state.note?.link === "docs" ? DOCS_LINK : undefined };
+  const agentRef = s.identity?.agentRef;
+  const warningLink: InlineLink | undefined =
+    state.note?.inlineLink === "run" && agentRef !== undefined
+      ? {
+          label: COPY.noEngineLink,
+          render: (label) => (
+            <Link
+              to="/agents/$ref/config"
+              params={{ ref: agentRef }}
+              search={{ section: "run-settings" }}
+              className="text-foreground underline decoration-foreground/40 underline-offset-2 hover:decoration-signal"
+            >
+              {label}
+            </Link>
+          ),
+        }
+      : undefined;
+  const noteProps = {
+    ...slots,
+    helpLink: state.note?.link === "docs" ? DOCS_LINK : undefined,
+    warningLink,
+  };
   const id = "field-dockerEnabled";
   const { readOnly } = s.meta;
   if (state.control === "readonly")

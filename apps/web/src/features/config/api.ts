@@ -35,6 +35,8 @@ export const dockerUsageQueryOptions = (ref: string) =>
         schema: dockerUsageSchema,
       }),
     staleTime: 0,
+    // A failed measure shows its dash on the first failure, not after retries.
+    retry: false,
   });
 
 export const profileConfigQueryOptions = (name: string) =>

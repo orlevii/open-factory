@@ -317,11 +317,13 @@ export const DOCKER_SETTING_COPY = {
   anyAgent: "the agent",
   localOff: "Local agents use this machine's Docker",
   localOn: "Ignored while Local",
-  heldReason: "Needs Sysbox on the host",
+  heldReason: "Needs Sysbox on the host.",
   noSysbox: "This host has no Sysbox; it starts without Docker inside.",
   couldntCheck: "This host's Docker couldn't be checked; it starts without Docker inside.",
   noEngine:
     "The image has no Docker Engine, so the last start ran without Docker inside. Change the image in Run settings → Image.",
+  /** The part of `noEngine` that links to the Run settings section. */
+  noEngineLink: "Run settings → Image",
   didntStart: "Docker inside didn't start last time; see the agent's session.",
   docsLink: "How to install Sysbox",
   docsUrl: "https://orlevii.github.io/open-factory/self-hosting/docker-inside/",

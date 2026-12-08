@@ -1,5 +1,5 @@
 import { CircleAlert, ExternalLink, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { CodeText } from "@/components/code-text";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +13,21 @@ export function noteDescribedBy(id: string, n: Note): string | undefined {
   return n.help ? `${id}-help` : undefined;
 }
 
+/** A phrase inside the warning that is an in-app link: `render` makes the link from the phrase. */
+export type InlineLink = { label: string; render: (label: string) => ReactNode };
+
+function WarningText({ text, inline }: { text: string; inline?: InlineLink | undefined }) {
+  const at = inline ? text.indexOf(inline.label) : -1;
+  if (!inline || at < 0) return <CodeText text={text} />;
+  return (
+    <>
+      <CodeText text={text.slice(0, at)} />
+      {inline.render(inline.label)}
+      <CodeText text={text.slice(at + inline.label.length)} />
+    </>
+  );
+}
+
 /** One reserved note line (spec §5.1): help and error stacked in one cell, swapped by opacity. */
 export function FieldNote({
   id,
@@ -20,7 +35,8 @@ export function FieldNote({
   error,
   warning,
   helpLink,
-}: { id: string; helpLink?: HelpLink } & Note) {
+  warningLink,
+}: { id: string; helpLink?: HelpLink; warningLink?: InlineLink } & Note) {
   const message = error ?? warning;
   const tone = error ? "error" : "warning";
   // The hidden layer keeps the last message, so a fixed two-line error keeps the slot's height (D2).
@@ -67,7 +83,10 @@ export function FieldNote({
           />
         ) : null}
         <span className="min-w-0 [overflow-wrap:anywhere]">
-          <CodeText text={last.text} />
+          <WarningText
+            text={last.text}
+            inline={last.tone === "warning" ? warningLink : undefined}
+          />
         </span>
       </p>
     </div>

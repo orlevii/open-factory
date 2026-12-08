@@ -185,10 +185,10 @@ export class ConfigService {
   }
 
   /** T-11 spec §4: a warning on `docker.enabled` while the setting is on and this host has no Sysbox (it starts without Docker inside). */
-  private async dockerSupportIssue(doc: ConfigDoc): Promise<ProfileIssue | null> {
+  private dockerSupportIssue(doc: ConfigDoc, sysbox: SysboxSupport): ProfileIssue | null {
     const d = doc.yaml.docker;
     const on = d !== null && typeof d === "object" && (d as { enabled?: unknown }).enabled === true;
-    if (!on || (await this.d.sysbox()) !== "absent") return null;
+    if (!on || sysbox !== "absent") return null;
     return {
       severity: "warning",
       file: "agent.yaml",
@@ -295,6 +295,8 @@ export class ConfigService {
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
     });
     const current = await this.effectiveOrNull(row);
+    // One read of the host's Sysbox for the whole response (the warning and `host`).
+    const sysbox = await this.d.sysbox();
     // What the agent's harness can't run in the effective config (Codex's MCP headers): errors, like the start's.
     const harnessIssues = current
       ? (this.d.harnesses?.get(current.config.harness).configIssues?.({
@@ -304,7 +306,7 @@ export class ConfigService {
     // A secret rotated to a value the proxy can't take since the save: the next browser start fails (spec §10).
     const proxyIssue = await this.proxyPasswordIssue(parsed.doc, PROXY_PASSWORD_REFUSED);
     const supportIssue = await this.browserSupportIssue(parsed.doc);
-    const dockerIssue = await this.dockerSupportIssue(parsed.doc);
+    const dockerIssue = this.dockerSupportIssue(parsed.doc, sysbox);
     const config: AgentConfigResponse = {
       files,
       issues: [
@@ -332,7 +334,7 @@ export class ConfigService {
       capabilities: await this.view(row),
       identity,
       spawnedFrom,
-      host: { sysbox: await this.d.sysbox() },
+      host: { sysbox },
     };
     return { config, secrets: current?.config.secrets ?? {} };
   }

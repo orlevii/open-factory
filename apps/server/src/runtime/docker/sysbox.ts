@@ -12,7 +12,7 @@ const cache = new WeakMap<object, { at: number; value: SysboxSupport }>();
 
 /**
  * Whether this host's Docker daemon lists the Sysbox runtime (spec §4, §6). `unknown` when the daemon can't be asked.
- * A reading is cached for 60 s; `fresh` skips the cache (a start decides on a fresh reading). `now` is the clock.
+ * A present or absent reading is cached for 60 s (`unknown` never is); `fresh` skips the cache (a start decides on a fresh reading). `now` is the clock.
  */
 export async function sysboxSupport(
   d: { docker: Pick<DockerClient, "info"> },
@@ -25,6 +25,7 @@ export async function sysboxSupport(
     (info) => (info.runtimes.includes(DOCKER_INSIDE_RUNTIME) ? "present" : "absent"),
     () => "unknown",
   );
-  cache.set(d.docker, { at: now(), value });
+  // Only a daemon's answer is cached: an `unknown` (the daemon couldn't be asked) is asked again on the next read.
+  if (value !== "unknown") cache.set(d.docker, { at: now(), value });
   return value;
 }

@@ -41,4 +41,13 @@ describe("sysboxSupport", () => {
     docker.runtimes = ["runc", "sysbox-runc"];
     expect(await sysboxSupport({ docker }, { ...o, fresh: true })).toBe("present");
   });
+
+  test("an unknown answer is never cached: the next read asks the daemon again", async () => {
+    const docker = daemon(["runc", "sysbox-runc"]);
+    const o = { now: () => 0 };
+    docker.down = new Error("connect ENOENT /var/run/docker.sock");
+    expect(await sysboxSupport({ docker }, o)).toBe("unknown");
+    docker.down = undefined;
+    expect(await sysboxSupport({ docker }, o)).toBe("present");
+  });
 });

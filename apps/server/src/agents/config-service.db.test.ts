@@ -57,6 +57,7 @@ const secretValues = new Map<string, string>();
 /** Whether this factory can run the browser (browser spec §4.5), as ConfigService asks it. */
 let support: { ok: true } | { ok: false; reason: "rootless" | "remote" | "root" } = { ok: true };
 let sysbox: "present" | "absent" | "unknown" = "present";
+let sysboxReads = 0;
 
 const library = {
   resolveSkill: async () => ({ ok: false as const, reason: "not_added" as const }),
@@ -173,7 +174,10 @@ beforeAll(async () => {
     log: { error: () => {} },
     secretValue: async (key: string) => secretValues.get(key),
     browserSupport: async () => support,
-    sysbox: async () => sysbox,
+    sysbox: async () => {
+      sysboxReads += 1;
+      return sysbox;
+    },
   };
   cfg = new ConfigService(svcDeps);
   await store.create(ref, { "agent.yaml": YAML, "AGENTS.md": "You review UI.\n" });
@@ -959,6 +963,17 @@ describe("the Docker setting on a host without Sysbox (T-11 spec §4)", () => {
     expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
     sysbox = "present";
     expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
+    await saveYaml(YAML, human);
+  });
+
+  test("getConfig reads Sysbox once, for the warning and the host facts alike", async () => {
+    await saveYaml(`${YAML}docker:\n  enabled: true\n`, human);
+    sysbox = "absent";
+    sysboxReads = 0;
+    const c = await cfg.getConfig(ref, SYSTEM);
+    expect(c.host).toEqual({ sysbox: "absent" });
+    expect(c.issues).toHaveLength(1);
+    expect(sysboxReads).toBe(1);
     await saveYaml(YAML, human);
   });
 });

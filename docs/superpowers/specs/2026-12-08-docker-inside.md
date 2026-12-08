@@ -4,7 +4,7 @@ Task T-11. A Docker-runtime agent can get **its own Docker** (an isolated docker
 
 Sources:
 - **Or's decisions 1–9** in the brief (`docker-inside-task.md`, the CPO's handoff). They win on behaviour.
-- **The CPO's Clarifications 1–6** on T-11 (setting section, spawned agents, no cooldown, Chief of Staff, disk use, agent.yaml only).
+- **The CPO's Clarifications 1–6** on T-11 (setting section, spawned agents, no cooldown, Chief of Staff, disk use, agent.yaml only) and **7–10** (the copy batch).
 - **Or's answers through the owner proxy** (Q1–Q8, 2026-12-08). The ones rated 3/5 or lower are listed in §11, and the full record is in the decision issue.
 - **The tech-lead's rulings** (T1–T6, §10).
 - **Form requests**, whose rails this reuses: [`2026-12-06-chief-of-staff.md`](2026-12-06-chief-of-staff.md) §9.
@@ -187,7 +187,7 @@ The requester gets no extra notice: the passive `config_changed` notice already 
 - **Expiry:** unchanged (`expireDue`, `form-service.ts:395`), `form_expired` notice: "Your request for the Browser expired after 24 hours with no answer. You can ask again."
 
 ### 5.6 Web (PR 1)
-An **access request** is a variant of the Form request (DESIGN.md amendment A). `FormRequest` (`apps/web/src/features/forms/form-request.tsx:83`) branches on `kind`. The `AccessRequest` card shares the shell: `OpenUntil` :581, `DeclineRow` :619, `NotOpenLine` :159, `ResolvedEntry` :1127, `RestartLine` :1251, and the motion and mobile rules of spec §9.8. Every string marked (CPO) is in the copy batch, and the words below are placeholders until the CPO answers.
+An **access request** is a variant of the Form request (DESIGN.md amendment A). `FormRequest` (`apps/web/src/features/forms/form-request.tsx:83`) branches on `kind`. The `AccessRequest` card shares the shell: `OpenUntil` :581, `DeclineRow` :619, `NotOpenLine` :159, `ResolvedEntry` :1127, `RestartLine` :1251, and the motion and mobile rules of spec §9.8. The copy is settled by the CPO's Clarifications 7–10 on T-11 (the copy batch, 2026-12-08). "(CPO)" marks those strings.
 
 **The open card:**
 - **Speaker line:** in the past tense, the same shape as forms (`form-entry.tsx:32`): "@dev asked for the Browser" ("… for Docker inside").
@@ -200,7 +200,7 @@ An **access request** is a variant of the Form request (DESIGN.md amendment A). 
   - Browser items: its own browser that people can watch and take over; a profile kept next to its workspace; a restart when it's idle.
   - Docker items: its own isolated Docker; disk use in a folder next to its workspace, with no size limit; a restart when it's idle. (CPO)
 - **Buttons:**
-  - **Approve** (primary; the CPO may name the effect instead, for example "Turn on Browser", and it must fit stacked at 390px) and **Decline** (the optional note, as forms).
+  - **Approve** (primary; it stays "Approve" to pair with Decline as forms do, and the list names the effect) and **Decline** (the optional note, as forms).
   - At 390px the card breaks out of the column (`-mx-8`, as forms), and the buttons stack full-width: Approve, Decline, then "Open until". Decline expands in place.
 - **Focus:**
   - Approve is **never** the default focus, and Approve has no ⌘/Ctrl+Enter shortcut.
@@ -209,7 +209,11 @@ An **access request** is a variant of the Form request (DESIGN.md amendment A). 
 - **Pending:** copies Submit's (`form-request.tsx:474–500`): "Approving…" with a spinner, the button keeps its width, `aria-busy` and `aria-disabled`, and Decline is held.
 - **A blocker, checked first:**
   - The open view carries `blocker: null | "spawned" | "browser_unsupported" | "no_sysbox" | "local"`, computed by `GET /api/form-requests/:id`.
-  - With a blocker, the form's failure line (`role=alert`, crimson CircleAlert) shows on render with a **human-facing** sentence (CPO; never the agent-facing §4 text). Approve is held (`aria-disabled`, focusable, `aria-describedby` the line).
+  - With a blocker, the form's failure line (`role=alert`, crimson CircleAlert) shows on render with a **human-facing** sentence, never the agent-facing §4 text (CPO):
+    - spawned: "@dev is a spawned agent, so its settings can't change.";
+    - browser unsupported: "This factory can't run browsers because its Docker runs rootless." (worded per reason: remote Docker, a factory running as root);
+    - no Sysbox: "This host has no Sysbox, so Docker inside can't run.";
+    - local: "@dev runs on this machine and already has Docker." Approve is held (`aria-disabled`, focusable, `aria-describedby` the line).
   - The server re-checks on click. A 409 `cannot_approve` shows the same line and sends focus back to Approve.
   - An Approve whose response is `already_on` shows that resolved entry, never an error.
 - **Resolved while on screen** (another tab, §5.4): the card collapses instantly, as today. If focus was inside it, focus moves to the resolved entry, which is announced through the existing polite region.
@@ -229,7 +233,7 @@ An **access request** is a variant of the Form request (DESIGN.md amendment A). 
 
 **Inbox and push:**
 - **The Inbox row:** first line "Asked for the Browser" / "Asked for Docker inside" (`secretsAsked`'s place, `packages/shared/src/form-requests.ts:23`). The second line is the agent's reason, one line, as untrusted prose.
-- **Push body** (`packages/shared/src/notification-copy.ts:218`): "Needs the Browser" / "Needs Docker inside" (amendment G).
+- **Push body** (`packages/shared/src/notification-copy.ts:218`): "Needs the Browser" / "Needs Docker inside" (amendment G). The title is already the requester's handle (`aboutTitle`, `notification-copy.ts:214`), so the push reads "@dev · Needs the Browser" (CPO: the agent's name must show).
 - The push groups with the agent's form requests under `form:<agentRef>` (`notification-copy.ts:147`), so "N requests" counts both kinds.
 - The Inbox pane uses the same component (`apps/web/src/features/inbox/inbox-pane.tsx:441`, `PaneBody`).
 
@@ -337,6 +341,11 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 | Local | n/a | off | a read-only line "Docker inside · Off" with the muted note "Local agents use this machine's Docker" (CPO; DESIGN Forms, one-value collapse) |
 | Local | n/a | on | an enabled checkbox with the muted note "Ignored while Local" (CPO) |
 
+- **Draft vs saved (designer #28):** the read-only line and the held checkbox apply only while the setting is off in **both** the draft and the saved config.
+  - While the saved value is on, the enabled checkbox stays for the whole edit, so an uncheck can be undone by re-checking, with the turning-off note in the slot.
+  - After Save, or after Discard back to off, the next render may collapse or hold it.
+  - Focus is never moved by this swap. If the control under focus changes after a save, focus goes to the section heading.
+  - Web test: saved on + Local, uncheck, then re-check.
 - **One note slot, by priority:** error > warning (no Sysbox while on; no Docker Engine at the last start) > held reason > turning-off note > help.
   - The turning-off note (CPO) says that its inner containers stop, that its Docker data is kept, and how to get the space back.
   - Notes swap with the 150/100 ms opacity fade.
@@ -351,7 +360,7 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
   - The size comes from `GET /api/agents/:ref/docker-usage`, measured as §6.6 allows.
 - **The "no Docker Engine" warning** is known only from a start. It comes from the last start's record, says that it is about the last start, and points at Run settings → Image. Only one fallback warning shows; "no Sysbox" wins.
 - **A Chief of Staff's own Config:** the section is wrapped in `<Locked>` and shows the read-only line "Docker inside · Off" (amendment F). A read-only page shows a `StaticValue`.
-- **The save bar:** turning it on or off re-creates the container (§6.5). Anything outside the workspace, the mounts and the Docker data is lost, as on today's image change. The save bar's consequence line says so (CPO copy, for example "Recreates @dev's container when idle.").
+- **The save bar:** turning it on or off re-creates the container (§6.5). Anything outside the workspace, the mounts and the Docker data is lost, as on today's image change. The save bar's consequence line (CPO): "Recreates @dev's container when idle. Its Docker data is kept."
 
 ### 8.2 Agent details (amendment E)
 - Agent details → Runtime gets a "Docker inside" row like the Browser row: text only, no dot and no orange.

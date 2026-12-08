@@ -4,12 +4,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ev, FakeDriver } from "../../agents/testing/fake-driver.ts";
 import { sendAs } from "../../agents/testing/runtime-harness.ts";
-import {
-  CHIEF_BROWSER_BUILT_IN,
-  NO_HUMAN_UP,
-  SPAWNED_ACCESS,
-  TOO_MANY_OPEN,
-} from "../../forms/form-service.ts";
+import { NO_HUMAN_UP, SPAWNED_ACCESS, TOO_MANY_OPEN } from "../../forms/form-service.ts";
 import { FakeDockerClient } from "../../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp, runtimeOf, signUp, TEST_ORIGIN } from "../../test/helpers.ts";
 import { agentConfigDir } from "../../workspace/paths.ts";
@@ -126,7 +121,7 @@ test.each([
   {
     name: "a Chief of Staff, whose Browser is built in",
     who: "chief",
-    text: CHIEF_BROWSER_BUILT_IN,
+    text: "Your Browser setting is built in to a Chief of Staff and can't change.",
   },
   {
     name: "no human up the reporting line",

@@ -70,7 +70,7 @@ export const alreadyOn = (c: AccessCapability, pendingRestart: boolean) =>
   `${c === "browser" ? "Your browser" : "Docker inside"} is already on.${pendingRestart ? " It applies at your next restart, when you're idle." : ""}`;
 /** A Chief of Staff's Browser setting is built in (config-service's `assertChiefUnlocked`), so approving could never succeed. */
 export const CHIEF_BROWSER_BUILT_IN =
-  "Your Browser setting is built in and can't change. Ask your owner to change it.";
+  "Your Browser setting is built in to a Chief of Staff and can't change.";
 /** Spec §4 (exact): an open request for the capability exists. */
 export const alreadyAsked = (c: AccessCapability, id: string) =>
   `You already asked for ${c === "browser" ? "the Browser" : "Docker inside"}; wait for the answer (request ${id}).`;
@@ -460,7 +460,6 @@ export class FormService {
         agentRef: principals.ref,
         handle: principals.handle,
         agentKind: agentRows.kind,
-        chiefOfStaff: agentRows.chiefOfStaff,
       })
       .from(formRequests)
       .innerJoin(principals, eq(principals.id, formRequests.agentId))
@@ -476,7 +475,6 @@ export class FormService {
         ? await blockerOf(access, {
             capability: view.capability,
             agentKind: row.agentKind,
-            chiefOfStaff: row.chiefOfStaff,
             ref: row.agentRef,
             handle: row.handle,
           })
@@ -529,7 +527,14 @@ export class FormService {
             "cannot_approve",
             blockerLine(refused.blocker, `@${row.handle}`, refused.unsupported),
           );
-        const turnedOn = await set(tx, { actor: user.actor, requestedBy: row.agentRef });
+        const turnedOn = await set(tx, { actor: user.actor, requestedBy: row.agentRef }).catch(
+          (err) => {
+            // A Chief of Staff's Browser is built in: the request stays open, with the config's own words.
+            throw err instanceof ApiError && err.status === 409 && err.code === "built_in"
+              ? new ApiError(409, "cannot_approve", err.message)
+              : err;
+          },
+        );
         await tx
           .update(formRequests)
           .set({
@@ -945,7 +950,6 @@ async function lockOpen(tx: Exec, userId: string, id: string) {
       agentRef: principals.ref,
       handle: principals.handle,
       agentKind: agentRows.kind,
-      chiefOfStaff: agentRows.chiefOfStaff,
     })
     .from(formRequests)
     .innerJoin(principals, eq(principals.id, formRequests.agentId))
@@ -972,7 +976,6 @@ async function blockerOf(
   r: {
     capability: AccessCapability;
     agentKind: string;
-    chiefOfStaff: boolean;
     ref: string;
     handle: string;
   },
@@ -981,7 +984,6 @@ async function blockerOf(
   if (r.agentKind === "ephemeral") return { blocker: "spawned" };
   if (settingOn) return null;
   if (r.capability === "browser") {
-    if (r.chiefOfStaff) return { blocker: "built_in" };
     const support = await access.browserSupport();
     return support.ok ? null : { blocker: "browser_unsupported", unsupported: support.reason };
   }

@@ -92,23 +92,24 @@ Each Stack B PR adds to this list whatever it couldn't verify. Every row is open
 - V4 (setuid) and V3 (ownership) depend on the kernel's ID-mapped mount behaviour, so they are re-run on our kernel too.
 - V13 and V14 need the factory itself on a Sysbox host.
 
-| # | What | Why it needs Sysbox | Added by |
-|---|---|---|---|
-| V1 | The agent container starts under `sysbox-runc` with our spec (`no-new-privileges`, the agent user, tmpfs, extra host) | The runtime itself | spec |
-| V2 | The inner dockerd starts from the entrypoint within the ready timeout, and `docker info` works as the agent | dockerd needs Sysbox's user namespace and procfs; under runc it fails | spec |
-| V3 | Workspace ownership in both directions (ID-mapped mounts) | ID mapping happens only under Sysbox | spec |
-| V4 | **Setuid probe:** an inner root can't plant a setuid-root file on the host | The ID-mapped mount semantics | spec |
-| V5 | Postgres on the sandbox's localhost:5432, with nothing published on the host | Inner networking | spec |
-| V6 | `-v ./fixtures:/data`, `docker build`, buildx (#973), compose with service and alias DNS (#1063) | Inner daemon | spec |
-| V7 | Testcontainers with Ryuk reaping | Inner daemon | spec |
-| V8 | Hibernate with a 5 s stop: inner containers stop, the cache is kept, the wake works; the stop time decides the stop timeout (§6.7). PR 2 sets `TINI_KILL_PROCESS_GROUP=1`, so the outer SIGTERM reaches dockerd (before, the kernel killed dockerd when tini's child exited). Whether the inner containers stop cleanly within 5 s is still open | Inner dockerd shutdown | spec, PR 2 |
-| V9 | Re-create over the kept data folder (#1021) | Persisted inner `/var/lib/docker` | spec |
-| V10 | The data folder can be measured and deleted by the factory user, or by the helper container (§6.6) | Inner-root file ownership | spec |
-| V11 | Parallel churn (N=20 on 8 vCPU / 32 GB, or N=6 for 60 min) with no #1018 hang; watch D-state, FUSE `waiting`, hung tasks | sysbox-fs | spec |
-| V12 | Kernel 7.0.0-1014-aws works at all, and `apparmor_restrict_unprivileged_userns` (#1035) | Untested upstream | spec |
-| V13 | Detection reports `present`, the section's enabled states, and the `request_access("docker")` happy path end to end | Needs the runtime registered | spec |
-| V14 | Done 2: a real agent runs a Postgres-in-Docker suite | All of it | spec |
-| V15 | The CI Sysbox smoke step (§6.4) passes on a GitHub runner | Only CI can install it | spec |
+| # | What | Why it needs Sysbox | Added by | CI evidence (runner kernel 7.0.0-1020-azure, amd64+arm64; runs 48069367520, 48070575098, 48098826743) |
+|---|---|---|---|---|
+| V1 | The agent container starts under `sysbox-runc` with our spec (`no-new-privileges`, the agent user, tmpfs, extra host) | The runtime itself | spec | PASS |
+| V2 | The inner dockerd starts from the entrypoint within the ready timeout, and `docker info` works as the agent | dockerd needs Sysbox's user namespace and procfs; under runc it fails | spec | PASS |
+| V3 | Workspace ownership in both directions (ID-mapped mounts) | ID mapping happens only under Sysbox | spec | PASS |
+| V4 | **Setuid probe:** an inner root can't plant a setuid-root file on the host | The ID-mapped mount semantics | spec | **FAIL**: `0:0 4755` on the host (§6.6) |
+| V5 | Postgres on the sandbox's localhost:5432, with nothing published on the host | Inner networking | spec | PASS |
+| V6 | `-v ./fixtures:/data`, `docker build`, buildx (#973), compose with service and alias DNS (#1063) | Inner daemon | spec | PASS |
+| V7 | Testcontainers with Ryuk reaping | Inner daemon | spec | PASS |
+| V8 | Hibernate with a 5 s stop: inner containers stop, the cache is kept, the wake works; the stop time decides the stop timeout (§6.7). PR 2 sets `TINI_KILL_PROCESS_GROUP=1`, so the outer SIGTERM reaches dockerd (before, the kernel killed dockerd when tini's child exited). Whether the inner containers stop cleanly within 5 s is still open | Inner dockerd shutdown | spec, PR 2 | PASS for the functional parts (cache kept, inner containers stopped, restartable); a clean dockerd shutdown is not shown |
+| V9 | Re-create over the kept data folder (#1021) | Persisted inner `/var/lib/docker` | spec | PASS |
+| V10 | The data folder can be measured and deleted by the factory user, or by the helper container (§6.6) | Inner-root file ownership | spec | PASS |
+| V11 | Parallel churn (N=20 on 8 vCPU / 32 GB, or N=6 for 60 min) with no #1018 hang; watch D-state, FUSE `waiting`, hung tasks | sysbox-fs | spec | not covered |
+| V12 | Kernel 7.0.0-1014-aws works at all, and `apparmor_restrict_unprivileged_userns` (#1035) | Untested upstream | spec | not covered |
+| V13 | Detection reports `present`, the section's enabled states, and the `request_access("docker")` happy path end to end | Needs the runtime registered | spec | not covered |
+| V14 | Done 2: a real agent runs a Postgres-in-Docker suite | All of it | spec | not covered |
+| V15 | The CI Sysbox smoke step (§6.4) passes on a GitHub runner | Only CI can install it | spec | PASS |
+| V16 | Under sysbox-runc the harness exec runs as HOST_UID with HOME=/home/agent and reaches the socket through its primary group (numeric exec, no supplementary groups) | Exec user resolution under Sysbox | PR 3 | PASS |
 
 ## 4. `request_access` (MCP, every agent)
 

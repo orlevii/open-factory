@@ -263,11 +263,10 @@ export const InboxRow = memo(function InboxRow({
         {hasPreview && (
           <span
             id={previewId}
+            dir="auto"
             className={`truncate text-[0.8125rem] leading-[1.125rem] ${item.read ? "text-muted-foreground" : "text-foreground"}`}
           >
-            <bdi dir="auto" className="[unicode-bidi:isolate]">
-              {preview}
-            </bdi>
+            {preview}
           </span>
         )}
       </span>

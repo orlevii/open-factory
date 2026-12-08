@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { sysboxSupport } from "./sysbox.ts";
 import { FakeDockerClient } from "./testing/fake-docker.ts";
 
@@ -49,5 +49,20 @@ describe("sysboxSupport", () => {
     expect(await sysboxSupport({ docker }, o)).toBe("unknown");
     docker.down = undefined;
     expect(await sysboxSupport({ docker }, o)).toBe("present");
+  });
+
+  test("a daemon that never answers reads unknown within 3 s, and is not cached", async () => {
+    vi.useFakeTimers();
+    try {
+      const docker = daemon(["runc", "sysbox-runc"]);
+      docker.info = () => new Promise(() => {});
+      const pending = sysboxSupport({ docker }, { now: () => 0 });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(await pending).toBe("unknown");
+      docker.info = FakeDockerClient.prototype.info.bind(docker);
+      expect(await sysboxSupport({ docker }, { now: () => 0 })).toBe("present");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

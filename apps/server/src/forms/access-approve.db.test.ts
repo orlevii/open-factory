@@ -149,14 +149,14 @@ test("approve on an agent with a live process adopts access_approved without wak
   });
 });
 
-test("with Sysbox present, approve turns docker.enabled on with requestedBy and adopts the notice", async () => {
+test("with Sysbox present, approve turns docker.enabled on with requestedBy and requests a waking restart", async () => {
   docker.runtimes = SYSBOX_PRESENT;
   const id = await askAccess("dlive", "docker");
   const rt = await runtimeOf(h.app, "dlive");
   if (!rt) throw new Error("no runtime");
-  // A Docker-runtime process needs a container and an image; the approve path only asks whether one runs.
+  // The restart is only requested for a running process, and a Docker-runtime process needs a container and an image
+  // in the fake; so the approve path is asked to see one running, and nothing more of the process is exercised here.
   vi.spyOn(rt, "hasProcess").mockReturnValue(true);
-  const adopt = vi.spyOn(h.app.runtimes, "adoptNotice").mockResolvedValue(undefined);
 
   const r = await approve(id);
   expect(r.statusCode).toBe(200);
@@ -181,8 +181,39 @@ test("with Sysbox present, approve turns docker.enabled on with requestedBy and 
     body: `<@${samRef}> approved your request: Docker inside is on.`,
     state: "pending",
   });
-  expect(adopt).toHaveBeenCalledWith(ids.dlive, n?.id);
 });
+
+// Spec §5.6: approve's blockers are the request's refusals, checked again when a human approves. Each row is inserted
+// directly, so the agent's runtime and the host's Sysbox are the only things that differ from a request that succeeded.
+test.each([
+  {
+    name: "Docker inside on a Docker agent when this host has no Sysbox",
+    who: "dock",
+    sysbox: undefined,
+    line: "This host has no Sysbox, so Docker inside can't run.",
+  },
+  {
+    name: "Docker inside on an agent that runs on this machine",
+    who: "dev",
+    sysbox: SYSBOX_PRESENT,
+    line: "@dev runs on this machine and already has Docker.",
+  },
+])(
+  "approve refuses $name with 409 cannot_approve; the request stays open and agent.yaml is unchanged",
+  async ({ who, sysbox, line }) => {
+    if (sysbox) docker.runtimes = sysbox;
+    const id = randomUUID();
+    await h.sql`insert into form_requests (id, agent_id, user_id, kind, capability, reason, fields, created_at)
+    values (${id}, ${ids[who] as string}, ${sam.user.id}, 'access', 'docker', 'Run tests', '[]'::jsonb, now())`;
+    const before = readFileSync(yamlFile(who), "utf8");
+    const r = await approve(id);
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toMatchObject({ code: "cannot_approve", message: line });
+    expect((await rowOf(id))?.state).toBe("open");
+    expect(readFileSync(yamlFile(who), "utf8")).toBe(before);
+    expect(await changedEvents(who)).toEqual([]);
+  },
+);
 
 test("approving docker writes config_changed with the docker line and requestedBy", async () => {
   docker.runtimes = SYSBOX_PRESENT;

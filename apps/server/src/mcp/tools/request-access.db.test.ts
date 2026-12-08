@@ -61,10 +61,15 @@ beforeEach(async () => {
   await seed("spawned", ids.lead as string);
   await seed("orphan", sam.user.id);
   await seed("chief", sam.user.id);
+  // A Chief of Staff whose two settings are already on: the built-in line still comes first (spec §4 order).
+  await seed("chiefon", ids.lead as string, {
+    browser: { enabled: true },
+    docker: { enabled: true },
+  });
   // Seeded agents run locally by default; these two run in Docker.
   await seed("dock", ids.lead as string, { runtime: "docker" });
   await seed("dockon", ids.lead as string, { runtime: "docker", docker: { enabled: true } });
-  await h.sql`update agents set chief_of_staff = true where id = ${ids.chief as string}`;
+  await h.sql`update agents set chief_of_staff = true where id in (${ids.chief as string}, ${ids.chiefon as string})`;
   await h.db
     .update(schema.agents)
     .set({ kind: "ephemeral" })
@@ -204,6 +209,23 @@ test.each([
     before?.();
     expect(await ask(who, undefined, capability ?? "browser")).toEqual({ err: true, text });
     expect(await rows(who)).toEqual([]);
+  },
+);
+
+test.each([
+  {
+    capability: "browser" as const,
+    text: "Your Browser setting is built in to a Chief of Staff and can't change.",
+  },
+  {
+    capability: "docker" as const,
+    text: "Your Docker inside setting is built in to a Chief of Staff and can't change.",
+  },
+])(
+  "a Chief of Staff with $capability already on is told it's built in, not already on, and stores nothing",
+  async ({ capability, text }) => {
+    expect(await ask("chiefon", undefined, capability)).toEqual({ err: true, text });
+    expect(await rows("chiefon")).toEqual([]);
   },
 );
 

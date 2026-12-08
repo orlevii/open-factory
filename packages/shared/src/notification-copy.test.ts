@@ -452,6 +452,8 @@ const formItem = (
     link: { kind: "session", agentRef: refFor("dev") },
     form: {
       id: `f-${seq + 1}`,
+      kind: "form",
+      capability: null,
       state: "open",
       title: FORM_TITLE,
       fieldCount: 2,

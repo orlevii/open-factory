@@ -281,6 +281,9 @@ LABEL org.opencontainers.image.source="https://github.com/orlevii/open-factory" 
       io.open-factory.agent-browser.version="${AGENT_BROWSER_VERSION}" \
       io.open-factory.docker-engine="${DOCKER_VERSION}"
 
+# tini signals the whole process group on stop (dockerd, started by the entrypoint, shares the agent process's group), so dockerd gets SIGTERM too.
+ENV TINI_KILL_PROCESS_GROUP=1
+
 USER root
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/open-factory-entrypoint"]
 CMD ["sleep", "infinity"]

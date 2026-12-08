@@ -38,13 +38,16 @@ Docker-runtime agents exist for isolation, so they have no Docker. They can't ru
 - An agent turning a capability on for itself. It can only ask, and only a human answers.
 - A setuid-root file, or any file the factory can't delete, left on the host by an inner container (§6.6).
 
-## 2. Delivery: two stacks, four PRs
+## 2. Delivery: four PRs
+
+PR 2 (the image) is based on main: it doesn't depend on `request_access`, so it can land as soon as it is green (proxy D2). PR 1 → PR 3 → PR 4 stack. PR 3 needs PR 2 only for the published image and its label, so Or merges PR 2 before PR 3.
+
 
 | PR | Branch | Base | Scope |
 |---|---|---|---|
 | 1 | `feat/docker-inside` | main | `request_access` (server + web) for `browser`; the access-request kind on form requests (§4, §5) |
-| 2 | `feat/docker-inside-2` | PR 1 | Base image: Docker Engine, the entrypoint's dockerd start, the `docker` stand-in, Sysbox smoke test in CI (§6.2–6.4) |
-| 3 | `feat/docker-inside-3` | PR 2 | Server: the setting, the policy, Sysbox detection, the container spec, the data folder, lifecycle, `request_access("docker")` (§6.1, §6.5–6.8, §7) |
+| 2 | `feat/docker-inside-2` | main | Base image: Docker Engine, the entrypoint's dockerd start, the `docker` stand-in, Sysbox smoke test in CI (§6.2–6.4) |
+| 3 | `feat/docker-inside-3` | PR 1 (merges after PR 2) | Server: the setting, the policy, Sysbox detection, the container spec, the data folder, lifecycle, `request_access("docker")` (§6.1, §6.5–6.8, §7) |
 | 4 | `feat/docker-inside-4` | PR 3 | Web: the Docker inside section on agents and profiles, disk use, action rows, card copy for docker; docs (§8) |
 
 - **Both stacks start now** (Or, 2026-12-08, through the CTO). Or installs Sysbox properly later.
@@ -145,7 +148,7 @@ On `form_requests` (`packages/db/src/schema/agents.ts:356–396`):
 - **Per kind CHECK:**
   - `kind='form'`: `capability IS NULL`;
   - `kind='access'`: `capability IS NOT NULL`, `fields = '[]'::jsonb`, and `state IN ('open','answered','declined','expired','withdrawn')` (never `provided`).
-- **`title`** stays NOT NULL. An access request stores the fixed title "Browser" or "Docker inside", and the UI never shows the stored title for this kind.
+- **`title`** becomes nullable: NOT NULL for `kind='form'` and NULL for `kind='access'`, in the per-kind CHECK. The heading is derived from `capability` (proxy B2).
 - **One open access request per agent and capability:** a partial unique index on `(agent_id, capability) WHERE kind='access' AND state='open'`. The tool's refusal is a check inside the insert's transaction, and the index backs it under races.
 - **The outcome:** an approved access request is `state='answered'`, `answers = { "outcome": "approved" }`, and `resolved_by` = the approving human. One resolved because the setting was turned on another way (§5.4) is `state='answered'`, `answers = { "outcome": "already_on" }`, and `resolved_by` = whoever turned it on (a human, or a Chief of Staff's principal). No new state (T1).
 - **Shared module:** `packages/shared/src/form-requests.ts` gains `ACCESS_CAPABILITIES`, `requestAccessArgsSchema`, the access view's fields (`kind`, `capability`, `outcome`), and the copy table per capability (§5.6).
@@ -163,7 +166,7 @@ The Inbox item, the chat merge (`apps/server/src/agents/chat-store.ts:334–346`
 `POST /api/form-requests/:id/approve`, addressee only: anyone else gets a 404, and a request that isn't open gets a 409 `not_open`, both as today (spec §9.4). It is a 400 on a `kind='form'` request (and `answer` is a 400 on an access request).
 1. Under the request's row lock (`lockOpen`, `form-service.ts:560`), re-check the §4 refusals that can change after a request is stored:
    - a spawned requester (it can't become one, but a guard);
-   - the setting already on (→ resolve as `already_on`, §5.4, and return the resolved view);
+   - the setting already on (→ resolve as `already_on` with `resolved_by` = null, "by the factory", because the approver didn't turn it on (proxy A2); return the resolved view);
    - for the Browser, the factory still able to run browsers;
    - for Docker, Sysbox present and the agent still Docker-runtime.
 
@@ -270,11 +273,13 @@ An **access request** is a variant of the Form request (DESIGN.md amendment A). 
 - **Start dockerd in the entrypoint.**
   - `images/base/entrypoint.sh` runs as root and drops to the agent user with `setpriv` at `:78`.
   - `no-new-privileges` (`spec-hash.ts:6`) blocks `sudo`, so dockerd can only start there, before the drop.
-  - When `DOCKER_INSIDE=1` and the entrypoint runs as root, it starts `dockerd --group docker` in the background (log to `/var/log/dockerd.log`), waits up to 30 s for `docker info`, and fails the start with exit 70 and the log's last lines if it doesn't answer.
-  - The readiness marker (`/run/open-factory/ready`, `:74`) is written only after dockerd answers, so `ensure`'s ready wait (`containers.ts:22–23`) covers it. `READY_TIMEOUT_MS` (30 s) would race dockerd's own 30 s wait, so a Docker-inside container's ready wait is 60 s (PR 3). V2 measures the real start time.
+  - When `DOCKER_INSIDE=1` and the entrypoint runs as root, it starts `dockerd --group docker` in the background (log to `/var/log/dockerd.log`) and waits up to 45 s for `docker info`. **If dockerd doesn't answer, the start goes on** (proxy C1, the Q7 rule): it writes `/run/open-factory/docker-failed`, and the factory reports state `failed` (§6.7).
+  - The readiness marker (`/run/open-factory/ready`, `:74`) is written only after dockerd answers, so `ensure`'s ready wait (`containers.ts:22–23`) covers it. `READY_TIMEOUT_MS` (30 s) is below dockerd's 45 s wait, so a Docker-inside container's ready wait is 60 s (PR 3). V2 measures the real start time.
 - **The stand-in.** `/opt/factory/bin/docker` is first on PATH (`Dockerfile:13`). When `/var/run/docker.sock` doesn't exist, it prints the Q8 message to stderr and exits 1; otherwise it `exec`s `/usr/bin/docker "$@"`. Two fixed messages (Q8; final copy is the CPO's):
   - **Setting off:** "Docker isn't enabled for this agent. Ask for it with the request_access tool (capability docker); a human can approve it."
-  - **Setting on, but this start fell back (§6.7, Q7):** the factory passes `DOCKER_INSIDE=unavailable` instead of `1`. "Docker inside is on for this agent, but this host can't run it (no Sysbox). A human has to fix the host." It never points to `request_access`, which would refuse with "already on".
+  - **Setting on, but this start fell back (§6.7, Q7):** the factory passes `DOCKER_INSIDE=unavailable:no_sysbox` or `unavailable:unknown` instead of `1`. The messages are "Docker inside is on for this agent, but this host can't run it (no Sysbox). A human has to fix the host." / "… can't run it right now (Docker couldn't be checked). A human has to look at the host." (proxy A1: `unknown` never claims "no Sysbox").
+  - **dockerd failed:** "Docker inside didn't start; see /var/log/dockerd.log." (proxy C1).
+  - None of these point to `request_access`, which would refuse with "already on".
 
   The stand-in prints only these two messages. The reason for a refusal stays with the tool.
 - **A custom image without Docker Engine** (decision 7): the entrypoint is the image's own, so dockerd never starts. PR 3 detects the missing engine at start (no `docker` binary in the image, from an `exec` probe or an image label `io.open-factory.docker-engine`) and shows the CPO's notice "Docker inside is on, but this image has no Docker Engine". The agent still starts.
@@ -296,8 +301,8 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 
 ### 6.6 Ownership, deletion and the setuid risk (PR 3; from the check)
 - **The data folder** is written by the inner (user-namespaced) root, so the factory's non-root user may not be able to read or delete it. The check (`single` step 10) shows which.
-  - The plan, if it can't: measure and delete it through a short-lived container (`docker run --rm -v <state>/agents/<ref>:/s <base> …`), run by the factory as it runs any container.
-  - Deletion happens with the workspace on terminate, and on the Q5 Delete.
+  - Measuring and deleting **always** go through a short-lived helper container (`docker run --rm --network none -v <state>/agents/<ref>:/s <default image> …`, runc, unprivileged), run by the factory as it runs any container. There is one path, not a plain call with a fallback (proxy B4 ⚠). If V10 shows the factory user can do it directly, the helper is swapped out.
+  - Deletion happens with the workspace on terminate.
 - **Inner containers writing to the workspace:** ID-mapped mounts keep host ids. A file the inner root writes may be owned by host root. If the setuid probe fails, PR 3 must close it before anything ships. Candidate fixes, chosen after the check:
   - mount the workspace `nosuid` (the Docker API's `BindOptions` has no `nosuid`, so this may need the mount made through `Binds` or Sysbox config);
   - a Sysbox option that maps the inner root to an unprivileged host id for bind mounts.
@@ -309,11 +314,11 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 - **Setting turned off (Q5):** the data folder stays until the workspace is deleted. The agent page keeps showing its size. There is no Delete button (Clarification 5). To get the disk back, turn the setting on and let the agent prune, or an operator deletes the folder.
 - **Runtime local with the setting on (Q6):** saving is allowed. The setting is ignored while the agent runs local, and the section shows a muted note (CPO copy).
 - **One rule for "Docker inside can't run here" (Q7 ⚠, decision 7):** when the setting is on but the host has no Sysbox, the agent **still starts**:
-  - it uses the default runtime, with no data mount and `DOCKER_INSIDE=unavailable`, and its spec hash changes as for any spec change;
+  - it uses the default runtime, with no data mount and `DOCKER_INSIDE=unavailable:<no_sysbox|unknown>`, and its spec hash changes as for any spec change;
   - it gets a `docker_inside_unavailable` notice **only when the state changes** (the last start ran with Docker inside, or this is the first start since the setting was turned on), never on every wake. After an Approve it follows `access_approved`, so the agent reads "Docker inside is on" and then why it isn't running.
   - Agent details shows it actively (§8.2). Whether the approver also gets an Inbox notice is a CPO question;
   - its page shows "Docker inside is on, but this host has no Sysbox".
-  - A custom image with no Docker Engine follows the same rule, with its own line.
+  - A custom image with no Docker Engine, and a dockerd that fails to start (proxy C1), follow the same rule, each with its own line. The page and the notice word an `unknown` host as "can't run it right now", never "no Sysbox" (proxy A1).
   - The fallback **never** makes the container privileged and never mounts the host socket (decision 1). It fails closed.
   - When Sysbox is back, the next start uses it.
 
@@ -369,7 +374,7 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 - **The save bar:** turning it on or off re-creates the container (§6.5). Anything outside the workspace, the mounts and the Docker data is lost, as on today's image change. The save bar's consequence line (CPO): "Recreates @dev's container when idle. Its Docker data is kept."
 
 ### 8.2 Agent details (amendment E)
-- **Data source:** the agent summary gains `dockerInside: null | "on" | "off" | "no_sysbox" | "local" | "no_engine"`, computed by the server (PR 3; the last start's record for `no_engine`).
+- **Data source:** the agent summary gains `dockerInside: null | "on" | "off" | "no_sysbox" | "unknown" | "local" | "no_engine" | "failed"`, computed by the server (PR 3; the last start's record for `no_engine`).
 - Agent details → Runtime gets a "Docker inside" row like the Browser row: text only, no dot and no orange.
 - Values (CPO): On / Off / "On · no Sysbox" / "On · not used (Local)".
 - For humans, Off links to `?section=docker`. The data line stays in Config.
@@ -413,6 +418,10 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 |---|---|---|
 | Q3 | Exact state shape for "turned on another way" (ruled T1: `answered` + `outcome: already_on`) | 3 |
 | Q7 | With Sysbox gone, the agent starts without Docker inside (notice + page warning) instead of failing the start | 3 |
+| P-A2 | An Approve that finds the setting already on records "by the factory", not the approver | 3 |
+| P-B4 | Docker data is always measured and deleted through a helper container (one path) | 3 |
+| P-C1 | A dockerd that fails to start doesn't fail the agent's start (the Q7 rule) | 3 |
+| P-D2 | PR 2 (the image) is based on main, not on PR 1 | 3 |
 
 ## 12. Testing
 - **PR 1:**

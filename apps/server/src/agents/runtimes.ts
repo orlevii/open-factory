@@ -16,6 +16,7 @@ import type { AgentRecord } from "../principals/principal-store.ts";
 import type { Viewer } from "../principals/viewer.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts";
+import type { SysboxPort } from "../runtime/docker/sysbox.ts";
 import type { ProcessJournal } from "../runtime/local/journal.ts";
 import type { WakeReason } from "../supervisor/slots.ts";
 import { Supervisor } from "../supervisor/supervisor.ts";
@@ -42,6 +43,8 @@ export interface RuntimesDeps {
   handoffs?: HandoffPort;
   /** The built-in browser's hooks (browser spec §4), passed to every runtime. */
   browser?: BrowserPort;
+  /** T-11 ruling §3: the host's Sysbox reading, passed to every runtime (a Docker agent's Docker inside state before a start). */
+  sysbox?: SysboxPort;
   /**
    * The runtime of record (agent.yaml's `runtime`), read when a runtime loads and for the next start's checks; and the
    * Browser setting, read when a runtime loads and for an unloaded agent's `live.browser` (unknown without it).
@@ -266,8 +269,9 @@ export class AgentRuntimes {
       const pending: Promise<AgentRuntime> = Promise.all([
         this.d.configs.runtimeOf(row.ref),
         this.browserOn(row.ref),
+        this.dockerOn(row.ref),
       ])
-        .then(([recorded, browserOn]) => this.create(row, recorded, browserOn))
+        .then(([recorded, browserOn, dockerOn]) => this.create(row, recorded, browserOn, dockerOn))
         .then((runtime) => {
           if (this.inits.get(row.id) === pending) this.loaded.set(row.id, runtime);
           return runtime;
@@ -299,19 +303,27 @@ export class AgentRuntimes {
     return this.d.configs.browserOf ? (await this.d.configs.browserOf(ref)).enabled : undefined;
   }
 
+  /** The Docker inside setting (agent.yaml's `docker.enabled`); unknown without a config store that reads it. */
+  private async dockerOn(ref: string): Promise<boolean | undefined> {
+    return this.d.configs.dockerOf ? (await this.d.configs.dockerOf(ref)).enabled : undefined;
+  }
+
   /**
-   * Constructs and initialises a runtime, with the runtime of record and the Browser setting read at load
-   * (`RuntimeDeps.runtime`, `RuntimeDeps.browserOn`).
+   * Constructs and initialises a runtime, with the runtime of record and the Browser and Docker inside settings read at
+   * load (`RuntimeDeps.runtime`, `RuntimeDeps.browserOn`, `RuntimeDeps.dockerOn`).
    */
   private async create(
     row: AgentRecord,
     recorded: RuntimeOfRecord,
     browserOn: boolean | undefined,
+    dockerOn: boolean | undefined,
   ): Promise<AgentRuntime> {
     const runtime = new AgentRuntime({
       agent: row,
       runtime: recorded,
       ...(browserOn !== undefined ? { browserOn } : {}),
+      ...(dockerOn !== undefined ? { dockerOn } : {}),
+      ...(this.d.sysbox ? { sysbox: this.d.sysbox } : {}),
       store: this.d.store,
       ...(this.d.handoffs ? { handoffs: this.d.handoffs } : {}),
       ...(this.d.browser ? { browser: this.d.browser } : {}),

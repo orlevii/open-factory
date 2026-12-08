@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { sysboxSupport } from "./sysbox.ts";
+import { peekSysbox, refreshSysbox, sysboxSupport } from "./sysbox.ts";
 import { FakeDockerClient } from "./testing/fake-docker.ts";
 
 const daemon = (runtimes: string[]) => {
@@ -64,5 +64,43 @@ describe("sysboxSupport", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("peekSysbox", () => {
+  test("reads undefined before any reading", () => {
+    expect(peekSysbox(daemon(["runc"]))).toBeUndefined();
+  });
+
+  test("returns the last reading after its 60 s TTL, without asking the daemon", async () => {
+    const docker = daemon(["runc", "sysbox-runc"]);
+    await sysboxSupport({ docker }, { now: () => 0 });
+    docker.runtimes = ["runc"];
+    const asked = docker.ops().length;
+    expect(peekSysbox(docker)).toBe("present");
+    expect(docker.ops()).toHaveLength(asked);
+  });
+
+  test("returns unknown when the daemon could not be asked on the last read", async () => {
+    const docker = daemon(["runc", "sysbox-runc"]);
+    docker.down = new Error("connect ENOENT /var/run/docker.sock");
+    await sysboxSupport({ docker });
+    expect(peekSysbox(docker)).toBe("unknown");
+  });
+});
+
+describe("refreshSysbox", () => {
+  test("concurrent refreshes share one ask of the daemon", async () => {
+    const docker = daemon(["runc", "sysbox-runc"]);
+    const [a, b] = [refreshSysbox({ docker }), refreshSysbox({ docker })];
+    expect(await Promise.all([a, b])).toEqual(["present", "present"]);
+    expect(docker.ops().filter((op) => op === "info")).toHaveLength(1);
+  });
+
+  test("a refresh records its reading for peek, even when it is unknown", async () => {
+    const docker = daemon(["runc"]);
+    docker.down = new Error("connect ENOENT /var/run/docker.sock");
+    expect(await refreshSysbox({ docker })).toBe("unknown");
+    expect(peekSysbox(docker)).toBe("unknown");
   });
 });

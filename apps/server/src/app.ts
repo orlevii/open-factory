@@ -117,7 +117,7 @@ import { type DockerClient, dockerodeClient } from "./runtime/docker/client.ts";
 import { ContainerManager } from "./runtime/docker/containers.ts";
 import { DockerData } from "./runtime/docker/docker-data.ts";
 import { dockerTransport } from "./runtime/docker/exec-transport.ts";
-import { sysboxSupport } from "./runtime/docker/sysbox.ts";
+import { refreshSysbox, sysboxPort, sysboxSupport } from "./runtime/docker/sysbox.ts";
 import { ProcessJournal } from "./runtime/local/journal.ts";
 import { ScheduleService } from "./scheduling/schedule-service.ts";
 import { ScheduleStore } from "./scheduling/schedule-store.ts";
@@ -332,6 +332,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   // dockerode connects lazily: constructing these makes no Docker call.
   const docker = deps.docker ?? dockerodeClient();
+  // T-11 ruling §3: the Sysbox reading is warmed once, so an agent's Docker inside state is known before its first start.
+  void refreshSysbox({ docker }).then(
+    (reading) => app.log.info({ sysbox: reading }, "Docker inside: Sysbox read at start"),
+    (err: unknown) => app.log.warn({ err }, "Docker inside: reading Sysbox at start failed"),
+  );
   // The registry below needs the Docker transport, which needs this manager: the adapters are read when used.
   const containers = new ContainerManager({
     docker,
@@ -514,6 +519,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     handoffs,
     browser: browsers,
     configs: configStore,
+    sysbox: sysboxPort({ docker }),
     bus,
     prepareStart,
     tokens,

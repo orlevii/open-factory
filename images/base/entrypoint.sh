@@ -1,7 +1,12 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # open-factory base image entrypoint (spec §5.2):
 # remap `agent` to HOST_UID/HOST_GID, write the ready marker, then run the command as agent.
 set -euo pipefail
+
+# Root looks commands up in system folders only. The image's PATH starts with tool folders the agent can write;
+# the agent's command gets that PATH back at the drop.
+readonly AGENT_PATH="${PATH:-/usr/local/bin:/usr/bin:/bin}"
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly AGENT=agent
 readonly AGENT_HOME=/home/agent
@@ -21,6 +26,7 @@ if [ "$(id -u)" -ne 0 ]; then
     die 'must start as root to remap agent to HOST_UID/HOST_GID; do not end your user image with "USER agent"'
   fi
   log "not running as root; skipping the UID/GID remap"
+  export PATH="$AGENT_PATH"
   exec "$@"
 fi
 
@@ -75,5 +81,5 @@ touch "$READY"
 
 # 8. Drop privileges. Explicit IDs and group list: --init-groups would look the name up by UID.
 groups="$(id -G "$AGENT" | tr ' ' ',')"
-exec setpriv --reuid="$uid" --regid="$gid" --groups="$groups" \
-  env HOME="$AGENT_HOME" USER="$AGENT" LOGNAME="$AGENT" SHELL=/usr/bin/zsh "$@"
+exec /usr/bin/setpriv --reuid="$uid" --regid="$gid" --groups="$groups" \
+  /usr/bin/env PATH="$AGENT_PATH" HOME="$AGENT_HOME" USER="$AGENT" LOGNAME="$AGENT" SHELL=/usr/bin/zsh "$@"

@@ -22,6 +22,17 @@ export const STOP_BOUND_MS = STOP_T_SECONDS * 1000 + 10_000;
 export const READY_POLL_MS = 200;
 export const READY_TIMEOUT_MS = 30_000;
 export const READY_MARKER = "/run/open-factory/ready";
+/**
+ * Every exec the factory runs as root names its binary by absolute path and brings its own PATH. The image's PATH
+ * starts with tool folders the agent can write, so a name looked up there could be the agent's file.
+ */
+export const ROOT_EXEC_ENV = ["PATH=/usr/sbin:/usr/bin:/sbin:/bin"];
+/** The ready check (spec §11.1), as root. */
+export const READY_CHECK = {
+  cmd: ["/usr/bin/test", "-f", READY_MARKER],
+  user: "root",
+  env: ROOT_EXEC_ENV,
+};
 const LOG_TAIL_LINES = 50;
 const LOGS_BOUND_MS = 5_000;
 const LIST_BOUND_MS = 10_000;
@@ -307,7 +318,7 @@ export class ContainerManager {
       try {
         // Each call is bounded by the time left, so one exec the daemon never answers can't outlast the deadline.
         const r = await withTimeout(
-          this.docker.execRun(id, { cmd: ["test", "-f", READY_MARKER], user: "root" }),
+          this.docker.execRun(id, READY_CHECK),
           left(),
           "ready check timed out",
         );

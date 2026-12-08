@@ -131,4 +131,11 @@ describe("refreshSysbox", () => {
     expect(await refreshSysbox({ docker })).toBe("unknown");
     expect(peekSysbox(docker)).toBe("unknown");
   });
+
+  test("a refresh doesn't feed the answer a start reads: a daemon that changes right after is asked again", async () => {
+    const docker = daemon(["runc"]);
+    expect(await refreshSysbox({ docker })).toBe("absent");
+    docker.runtimes = ["runc", "sysbox-runc"];
+    expect(await sysboxSupport({ docker })).toBe("present");
+  });
 });

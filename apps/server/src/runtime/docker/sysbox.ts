@@ -11,26 +11,19 @@ const INFO_TIMEOUT_MS = 3000;
 /** How long a present or absent reading holds before the daemon is asked again. */
 export const TTL_MS = 60_000;
 
+/** The answer `sysboxSupport` holds for TTL_MS per daemon client, so each app (and each test's fake) keeps its own. */
+const cache = new WeakMap<object, { at: number; value: SysboxSupport }>();
 /**
- * The last reading per daemon client, so each app (and each test's fake) keeps its own. `unknown` is kept too, for
- * `peekSysbox`; `sysboxSupport` never answers from an `unknown` reading.
+ * What `peekSysbox` shows per daemon client: the last reading of either path, `unknown` included. It is a separate store
+ * so a background refresh (the boot warm-up) never feeds the answer a start or an Approve reads.
  */
 const readings = new WeakMap<object, { at: number; value: SysboxSupport }>();
 /** The ask under way per daemon client: a refresh while one runs shares its answer. */
 const inflight = new WeakMap<object, Promise<SysboxSupport>>();
 
-/**
- * Whether this host's Docker daemon lists the Sysbox runtime (spec §4, §6). `unknown` when the daemon can't be asked.
- * A present or absent reading is cached for 60 s (`unknown` never is); `fresh` skips the cache (a start decides on a fresh reading). `now` is the clock.
- */
-export async function sysboxSupport(
-  d: { docker: Pick<DockerClient, "info"> },
-  o: { fresh?: boolean; now?: () => number } = {},
-): Promise<SysboxSupport> {
-  const now = o.now ?? Date.now;
-  const hit = readings.get(d.docker);
-  if (!o.fresh && hit && hit.value !== "unknown" && now() - hit.at < TTL_MS) return hit.value;
-  const value: SysboxSupport = await withTimeout(
+/** Asks the daemon once; `unknown` when it can't answer. */
+async function ask(d: { docker: Pick<DockerClient, "info"> }): Promise<SysboxSupport> {
+  return withTimeout(
     Promise.resolve().then(() => d.docker.info()),
     INFO_TIMEOUT_MS,
     `Docker didn't answer info() within ${INFO_TIMEOUT_MS / 1000} s.`,
@@ -38,10 +31,29 @@ export async function sysboxSupport(
     (info) => (info.runtimes.includes(DOCKER_INSIDE_RUNTIME) ? "present" : "absent"),
     () => "unknown",
   );
-  // A transient `unknown` must not wipe out what the daemon last said: the peek keeps a present or absent reading.
-  const last = readings.get(d.docker);
+}
+
+/** A transient `unknown` must not wipe out what the daemon last said: the peek keeps a present or absent reading. */
+function record(docker: object, value: SysboxSupport, at: number): void {
+  const last = readings.get(docker);
   if (value !== "unknown" || last === undefined || last.value === "unknown")
-    readings.set(d.docker, { at: now(), value });
+    readings.set(docker, { at, value });
+}
+
+/**
+ * Whether this host's Docker daemon lists the Sysbox runtime (spec §4, §6). `unknown` when the daemon can't be asked.
+ * Only a daemon's answer is held for TTL_MS: an `unknown` is asked again on the next read.
+ */
+export async function sysboxSupport(
+  d: { docker: Pick<DockerClient, "info"> },
+  o: { fresh?: boolean; now?: () => number } = {},
+): Promise<SysboxSupport> {
+  const now = o.now ?? Date.now;
+  const hit = cache.get(d.docker);
+  if (!o.fresh && hit && now() - hit.at < TTL_MS) return hit.value;
+  const value = await ask(d);
+  if (value !== "unknown") cache.set(d.docker, { at: now(), value });
+  record(d.docker, value, now());
   return value;
 }
 
@@ -65,9 +77,14 @@ export function peekedAt(docker: object): number | undefined {
 export function refreshSysbox(d: { docker: Pick<DockerClient, "info"> }): Promise<SysboxSupport> {
   const running = inflight.get(d.docker);
   if (running) return running;
-  const ask = sysboxSupport(d, { fresh: true }).finally(() => inflight.delete(d.docker));
-  inflight.set(d.docker, ask);
-  return ask;
+  const asked = ask(d)
+    .then((value) => {
+      record(d.docker, value, Date.now());
+      return value;
+    })
+    .finally(() => inflight.delete(d.docker));
+  inflight.set(d.docker, asked);
+  return asked;
 }
 
 /** What an agent runtime reads of the host's Sysbox: the last reading, and a refresh of it (ruling §3). */

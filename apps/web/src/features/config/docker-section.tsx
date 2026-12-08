@@ -1,11 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useState } from "react";
 import { FieldNote, type HelpLink, noteDescribedBy } from "@/components/field-note";
 import { ReadOnlyLine } from "@/components/read-only-line";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StaticValue } from "@/features/agents/identity";
+import { formatSize } from "@/features/files/format";
 import { agentDetailQueryOptions } from "@/features/session/api";
 import { useViewerIsHuman } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { dockerUsageQueryOptions } from "./api";
 import { useBuiltIn } from "./chief-lock";
 import { type DockerIssue, type DockerNote, dockerSectionState } from "./docker-section-state";
 import { FIELD_PATHS } from "./fields";
@@ -16,6 +19,8 @@ import { isRec, readAt, readString } from "./tolerant";
 
 const DOCKER = ["yaml", "docker"] as const;
 const DOCS_LINK: HelpLink = { href: COPY.docsUrl, label: COPY.docsLink };
+/** How long a Docker data size may be measured before its line shows a dash (spec §8.1). */
+const MEASURE_BUDGET_MS = 1000;
 
 /**
  * The Docker inside setting (T-11 spec §8.1): a checkbox "Docker inside" with its one note, humans only. A Chief of
@@ -78,6 +83,53 @@ function noteSlots(n: DockerNote | null) {
   return { help: n?.text };
 }
 
+/** Whether `ms` has passed since mount. */
+function useOverBudget(ms: number): boolean {
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setOver(true), ms);
+    return () => clearTimeout(timer);
+  }, [ms]);
+  return over;
+}
+
+/**
+ * The Docker data line (spec §8.1): the agent's Docker data folder, read-only under the note. Agents only: a profile has
+ * no agent to measure. Its value slot holds its place while measuring, with no spinner. A size still out after a second,
+ * or a failed read, shows a dash that a late size replaces. No folder, no line. With the setting saved off, the data kept
+ * gets a muted line that says how to get the space back.
+ */
+function DockerDataLine({ agentRef, savedOn }: { agentRef: string | undefined; savedOn: boolean }) {
+  if (agentRef === undefined) return null;
+  return <DockerDataMeasure agentRef={agentRef} savedOn={savedOn} />;
+}
+
+function DockerDataMeasure({ agentRef, savedOn }: { agentRef: string; savedOn: boolean }) {
+  const { data, isError } = useQuery(dockerUsageQueryOptions(agentRef));
+  const overBudget = useOverBudget(MEASURE_BUDGET_MS);
+  // The server's answer when there is no folder: no line at all.
+  if (data && !("bytes" in data)) return null;
+  // `bytes: null` is the server's "not measured in time".
+  const bytes = data?.bytes;
+  const unmeasured = isError || bytes === null || (bytes === undefined && overBudget);
+  let value: ReactNode = null;
+  if (unmeasured)
+    value = (
+      <span role="img" aria-label={COPY.notMeasured} title={COPY.notMeasured}>
+        —
+      </span>
+    );
+  else if (bytes !== undefined) value = formatSize(bytes);
+  // The folder is known only once answered: then the data is kept, and a saved-off setting says how to reclaim it.
+  const kept = data !== undefined;
+  return (
+    <ReadOnlyLine label={COPY.dataLabel}>
+      <span className="inline-block min-w-[5ch] tabular-nums">{value}</span>
+      {kept && !savedOn ? `. ${COPY.reclaim}` : null}
+    </ReadOnlyLine>
+  );
+}
+
 function DockerForm() {
   const s = useConfigScope();
   const d = useDockerDraft();
@@ -104,6 +156,7 @@ function DockerForm() {
           {COPY.off}
         </ReadOnlyLine>
         <FieldNote id={id} {...noteProps} />
+        <DockerDataLine agentRef={s.identity?.agentRef} savedOn={d.savedOn} />
       </div>
     );
   const held = state.control === "held";
@@ -134,6 +187,7 @@ function DockerForm() {
         </label>
       </div>
       <FieldNote id={id} {...noteProps} />
+      <DockerDataLine agentRef={s.identity?.agentRef} savedOn={d.savedOn} />
     </div>
   );
 }

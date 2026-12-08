@@ -312,6 +312,27 @@ test("before saving, the outcome line names the saved handle and the running rep
   );
 });
 
+test.each([
+  { name: "on", yaml: "runtime: docker\n" },
+  { name: "off", yaml: "runtime: docker\ndocker:\n  enabled: true\n" },
+])(
+  "turning Docker inside $name, before saving, says the container is recreated and its data kept",
+  async ({ yaml }) => {
+    config = cfg({
+      files: { ...cfg().files, "agent.yaml": file(yaml, "h-yaml") },
+    });
+    await open();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Docker inside" }));
+    await waitFor(() =>
+      expect(
+        within(footer()).getByText(
+          "Recreates @ana's container when idle. Its Docker data is kept.",
+        ),
+      ).toBeInTheDocument(),
+    );
+  },
+);
+
 test("colour only: Saves without a restart.", async () => {
   await open();
   const swatches = within(screen.getByRole("radiogroup")).getAllByRole("radio");

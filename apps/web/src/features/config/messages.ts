@@ -160,6 +160,11 @@ export const restartingWithReports = (handle: string, reports: number) =>
 /** The outcome line when the change also restarts the agent's running direct reports (spec §13.3a). */
 export const restartsWithReports = (handle: string, reports: number) =>
   `Restarts @${handle} and ${reports} running ${reports === 1 ? "report" : "reports"} when idle.`;
+/** The save bar's line when the save turns Docker inside on or off (spec §8.1): the container is recreated, not restarted. */
+export const recreatesWhenIdle = (handle: string) =>
+  `Recreates @${handle}'s container when idle. Its Docker data is kept.`;
+export const recreatingWhenIdle = (handle: string) =>
+  `Recreating @${handle}'s container when idle. Its Docker data is kept.`;
 /** The status region after a save that renamed the agent (spec §13.3a), before its Undo. */
 export const renamedLine = (from: string, to: string) => `@${from} is now @${to}`;
 /** The rename line's Undo, named by the rename it undoes (DA7). */
@@ -319,4 +324,7 @@ export const DOCKER_SETTING_COPY = {
   docsUrl: "https://orlevii.github.io/open-factory/self-hosting/docker-inside/",
   on: "On",
   off: "Off",
+  dataLabel: "Docker data",
+  reclaim: "Delete the agent to free the space.",
+  notMeasured: "Not measured",
 } as const;

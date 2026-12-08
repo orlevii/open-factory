@@ -1,5 +1,17 @@
 import type { SysboxSupport } from "@open-factory/shared";
 import { DOCKER_SETTING_COPY as COPY } from "./messages";
+import { isRec } from "./tolerant";
+import { readYamlRecord } from "./yaml-record";
+
+/** Whether an agent.yaml text turns Docker inside on (`docker.enabled: true`). */
+export function dockerEnabledIn(yaml: string | undefined): boolean {
+  const docker = readYamlRecord(yaml ?? "")?.docker;
+  return isRec(docker) && docker.enabled === true;
+}
+
+/** Whether a save turns Docker inside on or off: the saved and drafted agent.yaml differ on it. */
+export const dockerEnabledChanged = (saved: string | undefined, draft: string | undefined) =>
+  dockerEnabledIn(saved) !== dockerEnabledIn(draft);
 
 /**
  * The agent's last start, when it left a Docker-inside problem behind (its summary's `dockerInside`). `no_sysbox` and

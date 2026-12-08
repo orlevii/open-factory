@@ -1,8 +1,8 @@
 import type { AgentConfigResponse, SysboxSupport } from "@open-factory/shared";
 import { AGENT_CONFIG_FILES, type AgentConfigFile } from "@open-factory/shared";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { installInputModality } from "@/lib/input-modality";
 import { type HarnessProps, QueryWrap, ScopeHarness } from "@/test/config-harness";
 import { json, type MockApi, mockApi } from "@/test/mock-api";
@@ -10,6 +10,7 @@ import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 import { agentSummary, detail } from "@/test/session-fixtures";
 import { DockerSection } from "./docker-section";
+import type { IdentityDraft } from "./identity";
 import { SectionNav } from "./section-nav";
 import { sectionMarks } from "./sections";
 
@@ -322,4 +323,142 @@ test("a last start that failed says so under the checkbox, pointing at the sessi
       "Docker inside didn't start last time; see the agent's session.",
     ),
   );
+});
+
+// --- The data line: the agent's Docker data folder, measured by the server (agents only).
+
+const GIB = 1024 ** 3;
+const usageUrl = () => `GET /api/agents/${ANA}/docker-usage`;
+const agentIdentity: IdentityDraft = {
+  agentRef: ANA,
+  values: {
+    displayName: "Ana",
+    handle: "ana",
+    description: "Reviews code.",
+    reportsTo: refFor("or"),
+    color: null,
+  },
+  saved: {
+    displayName: "Ana",
+    handle: "ana",
+    description: "Reviews code.",
+    reportsTo: refFor("or"),
+    color: null,
+  },
+  set() {},
+  changed: [],
+  refused: null,
+};
+
+/** The section for an agent's own form: the identity is what makes it an agent's, not a profile's. */
+function showAgent(props: HarnessProps = {}) {
+  return render(
+    <ScopeHarness yaml={{ runtime: "docker" }} identity={agentIdentity} {...props}>
+      <DockerSection />
+    </ScopeHarness>,
+  );
+}
+
+/** The data line: its own text starts with its label, and its value sits in a span beside it. */
+const dataLine = () => screen.queryByText(/^Docker data/);
+const notMeasured = () => screen.queryByRole("img", { name: "Not measured" });
+
+test("a measured size reads as Docker data in the file browser's units", async () => {
+  api.on(usageUrl(), () => json({ bytes: Math.round(3.2 * GIB) }));
+  showAgent({ yaml: DOCKER_ON });
+  await waitFor(() => expect(dataLine()).toHaveTextContent(/^Docker data · 3\.2 GB$/));
+});
+
+test("while the size is measured, the line shows with its value slot empty, and no dash", async () => {
+  api.on(usageUrl(), () => new Promise<Response>(() => {}));
+  showAgent({ yaml: DOCKER_ON });
+  await waitFor(() => expect(dataLine()).not.toBeNull());
+  expect(dataLine()).toHaveTextContent(/^Docker data ·$/);
+  expect(notMeasured()).toBeNull();
+});
+
+describe("with fake timers", () => {
+  // Only the timeouts are faked: a response body is read through real I/O, which a faked setImmediate would stall.
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+  afterEach(() => vi.useRealTimers());
+  // Lets queued fetches, body reads and zero-delay timers run, without moving the fake clock.
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+        await new Promise((r) => setImmediate(r));
+      });
+    }
+  };
+
+  test("a size still out after 1 s shows a dash named Not measured", async () => {
+    api.on(usageUrl(), () => new Promise<Response>(() => {}));
+    showAgent({ yaml: DOCKER_ON });
+    await flush();
+    expect(dataLine()).not.toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(999));
+    expect(notMeasured()).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(notMeasured()).toHaveAttribute("title", "Not measured");
+  });
+
+  test("a failed measure shows the dash at once", async () => {
+    let answer: (r: Response) => void = () => {};
+    api.on(usageUrl(), () => new Promise<Response>((r) => (answer = r)));
+    showAgent({ yaml: DOCKER_ON });
+    await flush();
+    await act(async () => answer(json({ error: { code: "server_error", message: "x" } }, 500)));
+    await flush();
+    expect(notMeasured()).toHaveAttribute("title", "Not measured");
+  });
+
+  test("a late size replaces the dash", async () => {
+    let answer: (r: Response) => void = () => {};
+    api.on(usageUrl(), () => new Promise<Response>((r) => (answer = r)));
+    showAgent({ yaml: DOCKER_ON });
+    await flush();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(notMeasured()).not.toBeNull();
+    await act(async () => answer(json({ bytes: Math.round(3.2 * GIB) })));
+    await flush();
+    expect(notMeasured()).toBeNull();
+    expect(dataLine()).toHaveTextContent(/^Docker data · 3\.2 GB$/);
+  });
+
+  test("a folder that doesn't exist has no Docker data line", async () => {
+    let answer: (r: Response) => void = () => {};
+    api.on(usageUrl(), () => new Promise<Response>((r) => (answer = r)));
+    showAgent({ yaml: DOCKER_ON });
+    await flush();
+    expect(api.calls.some((c) => c.url.includes("/docker-usage"))).toBe(true);
+    await act(async () => answer(json({ folder: false })));
+    await flush();
+    expect(dataLine()).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Docker inside" })).toBeInTheDocument();
+  });
+});
+
+test("with the setting off and its data kept, a muted line says how to get the space back", async () => {
+  api.on(usageUrl(), () => json({ bytes: Math.round(3.2 * GIB) }));
+  showAgent({ yaml: { runtime: "docker" } });
+  await waitFor(() =>
+    expect(dataLine()).toHaveTextContent(
+      /^Docker data · 3\.2 GB\. Delete the agent to free the space\.$/,
+    ),
+  );
+});
+
+test("a profile's form never asks for Docker data", async () => {
+  show({ yaml: DOCKER_ON });
+  await section();
+  expect(api.calls.some((c) => c.url.includes("/docker-usage"))).toBe(false);
+  expect(dataLine()).toBeNull();
+});
+
+test("an agent viewer never asks for Docker data", async () => {
+  api.on("GET /api/me", () => json({ error: { code: "unauthorized", message: "x" } }, 401));
+  showAgent({ yaml: DOCKER_ON });
+  await waitFor(() => expect(api.calls.some((c) => c.url === "/api/me")).toBe(true));
+  expect(api.calls.some((c) => c.url.includes("/docker-usage"))).toBe(false);
+  expect(dataLine()).toBeNull();
 });

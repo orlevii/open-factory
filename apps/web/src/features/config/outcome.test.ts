@@ -8,6 +8,7 @@ const line = (
     changedIdentity: IdentityKey[];
     filesChanged: boolean;
     runningReports: number;
+    dockerChanged: boolean;
     tense: "before" | "after";
   }>,
 ) =>
@@ -75,4 +76,33 @@ test.each([
   [{ changedIdentity: ["color"] as IdentityKey[] }, undefined],
 ])("once saved, the line says what the save is doing (%o)", (over, expected) => {
   expect(line({ ...over, tense: "after" })).toBe(expected);
+});
+
+test("Docker inside turned on or off recreates the agent's container, and its Docker data is kept", () => {
+  expect(line({ filesChanged: true, dockerChanged: true })).toBe(
+    "Recreates @dev's container when idle. Its Docker data is kept.",
+  );
+});
+
+test("Docker inside with a display name seen by running reports restarts the reports, not a recreate", () => {
+  expect(
+    line({
+      changedIdentity: ["displayName"],
+      filesChanged: true,
+      dockerChanged: true,
+      runningReports: 2,
+    }),
+  ).toBe("Restarts @dev and 2 running reports when idle.");
+});
+
+test("Docker inside on a stopped agent applies at its next start", () => {
+  expect(line({ running: false, filesChanged: true, dockerChanged: true })).toBe(
+    "Applies at next start.",
+  );
+});
+
+test("after the save, the Docker inside line says the container is being recreated", () => {
+  expect(line({ filesChanged: true, dockerChanged: true, tense: "after" })).toBe(
+    "Recreating @dev's container when idle. Its Docker data is kept.",
+  );
 });

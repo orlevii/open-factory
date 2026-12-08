@@ -6,6 +6,7 @@ import {
   type ConfigureAgentBody,
   type ConfigureAgentResponse,
   configureAgentResponseSchema,
+  dockerUsageSchema,
   type PutProfileConfigBody,
   profileConfigResponseSchema,
   putProfileConfigResponseSchema,
@@ -22,6 +23,17 @@ export const agentConfigQueryOptions = (ref: string) =>
   queryOptions({
     queryKey: ["agent-config", ref],
     queryFn: () => apiFetch(agentPath(ref), { schema: agentConfigResponseSchema }),
+    staleTime: 0,
+  });
+
+/** `GET /api/agents/:ref/docker-usage` (spec §6.6): the agent's Docker data folder, measured by the server. */
+export const dockerUsageQueryOptions = (ref: string) =>
+  queryOptions({
+    queryKey: ["agent-docker-usage", ref],
+    queryFn: () =>
+      apiFetch(`/api/agents/${encodeURIComponent(ref)}/docker-usage`, {
+        schema: dockerUsageSchema,
+      }),
     staleTime: 0,
   });
 

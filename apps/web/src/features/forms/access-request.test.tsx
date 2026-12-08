@@ -195,6 +195,31 @@ test("approving shows 'Approving…' while it's pending, with Decline held, then
   expect(screen.getByRole("status")).toHaveTextContent("Approved");
 });
 
+test("a 409 config_needs_repair shows the server's message, and the request stays open to retry", async () => {
+  const user = setup(access(), {
+    routes: {
+      "POST /api/form-requests/fr1/approve": () =>
+        json(
+          {
+            error: {
+              code: "config_needs_repair",
+              message: "dev's agent.yaml doesn't parse. Fix it, then approve.",
+            },
+          },
+          409,
+        ),
+    },
+  });
+  const btn = await approve();
+  await user.click(btn);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "dev's agent.yaml doesn't parse. Fix it, then approve.",
+  );
+  await waitFor(() => expect(btn).toHaveFocus());
+  expect(btn).not.toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
+});
+
 test("a 409 cannot_approve shows the server's line and focus returns to Approve", async () => {
   const user = setup(access(), {
     routes: {

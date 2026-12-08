@@ -198,9 +198,11 @@ function OpenAccess({
         const n = notOpenOf(err);
         if (n) return onNotOpen(n, true);
         refocusApprove.current = true;
-        // A blocker the server found: its human line (spec §5.6); anything else, the card's own send failure.
+        // A blocker the server found: its human line (spec §5.6); another 409 or 400 (a config to repair, stale, built in): the server's own message; else the card's send failure.
         if (err instanceof ApiError && err.status === 409 && err.code === "cannot_approve")
           setRefused(err.message);
+        else if (err instanceof ApiError && (err.status === 409 || err.status === 400))
+          setFailed(err.message);
         else setFailed(MSG.sendFailed);
       },
     });

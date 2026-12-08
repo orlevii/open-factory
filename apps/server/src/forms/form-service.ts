@@ -26,7 +26,6 @@ import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec } from "../agents/event-store.ts";
 import { notices } from "../agents/notices.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
-import { pgCode } from "../db-errors.ts";
 import { ApiError } from "../errors.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
 import { resolveAgentArg } from "../principals/principal-args.ts";
@@ -69,6 +68,9 @@ export const SPAWNED_ACCESS =
 /** Spec §4: the capability's setting is on in the saved config; the running process may not have it yet. */
 export const alreadyOn = (c: AccessCapability, pendingRestart: boolean) =>
   `${c === "browser" ? "Your browser" : "Docker inside"} is already on.${pendingRestart ? " It applies at your next restart, when you're idle." : ""}`;
+/** A Chief of Staff's Browser setting is built in (config-service's `assertChiefUnlocked`), so approving could never succeed. */
+export const CHIEF_BROWSER_BUILT_IN =
+  "Your Browser setting is built in and can't change. Ask your owner to change it.";
 /** Spec §4 (exact): an open request for the capability exists. */
 export const alreadyAsked = (c: AccessCapability, id: string) =>
   `You already asked for ${c === "browser" ? "the Browser" : "Docker inside"}; wait for the answer (request ${id}).`;
@@ -232,6 +234,7 @@ export class FormService {
     if (caller.archivedAt || caller.terminatedAt) throw new FormRefusedError(ACCESS_ENDED);
     if (await access.settingOn(caller.ref, c))
       throw new FormRefusedError(alreadyOn(c, access.startedWith(caller.id, c) === false));
+    if (caller.chiefOfStaff && c === "browser") throw new FormRefusedError(CHIEF_BROWSER_BUILT_IN);
     const id = randomUUID();
     try {
       const addressee = await this.d.db.transaction(async (tx) => {
@@ -301,7 +304,7 @@ export class FormService {
       return { id, addressee };
     } catch (err) {
       // The unique index saw an open request for this capability that the read above missed (a race).
-      if (!pgCode(err, "23505")) throw err;
+      if (!isOpenAccessRace(err)) throw err;
       const [open] = await this.d.db
         .select({ id: formRequests.id })
         .from(formRequests)
@@ -313,7 +316,9 @@ export class FormService {
             eq(formRequests.state, "open"),
           ),
         );
-      throw new FormRefusedError(alreadyAsked(c, open?.id ?? id));
+      // The winner may have been answered already; then there is no open request to name, so the error stands.
+      if (!open) throw err;
+      throw new FormRefusedError(alreadyAsked(c, open.id));
     }
   }
 
@@ -455,6 +460,7 @@ export class FormService {
         agentRef: principals.ref,
         handle: principals.handle,
         agentKind: agentRows.kind,
+        chiefOfStaff: agentRows.chiefOfStaff,
       })
       .from(formRequests)
       .innerJoin(principals, eq(principals.id, formRequests.agentId))
@@ -470,6 +476,7 @@ export class FormService {
         ? await blockerOf(access, {
             capability: view.capability,
             agentKind: row.agentKind,
+            chiefOfStaff: row.chiefOfStaff,
             ref: row.agentRef,
             handle: row.handle,
           })
@@ -938,6 +945,7 @@ async function lockOpen(tx: Exec, userId: string, id: string) {
       agentRef: principals.ref,
       handle: principals.handle,
       agentKind: agentRows.kind,
+      chiefOfStaff: agentRows.chiefOfStaff,
     })
     .from(formRequests)
     .innerJoin(principals, eq(principals.id, formRequests.agentId))
@@ -949,15 +957,31 @@ async function lockOpen(tx: Exec, userId: string, id: string) {
   return row;
 }
 
+/** A 23505 on the one-open-access-request-per-capability index (not any other unique violation). */
+function isOpenAccessRace(e: unknown): boolean {
+  for (let x = e as { code?: string; constraint_name?: string; cause?: unknown } | undefined; x; ) {
+    if (x.code === "23505" && x.constraint_name === "form_requests_open_access_idx") return true;
+    x = x.cause as typeof x;
+  }
+  return false;
+}
+
 /** Why a human can't approve an access request right now (spec §5.3 step 1, §5.6), with the browser's reason; null when none. */
 async function blockerOf(
   access: AccessDeps,
-  r: { capability: AccessCapability; agentKind: string; ref: string; handle: string },
+  r: {
+    capability: AccessCapability;
+    agentKind: string;
+    chiefOfStaff: boolean;
+    ref: string;
+    handle: string;
+  },
   settingOn = false,
 ): Promise<{ blocker: AccessBlocker; unsupported?: UnsupportedReason } | null> {
   if (r.agentKind === "ephemeral") return { blocker: "spawned" };
   if (settingOn) return null;
   if (r.capability === "browser") {
+    if (r.chiefOfStaff) return { blocker: "built_in" };
     const support = await access.browserSupport();
     return support.ok ? null : { blocker: "browser_unsupported", unsupported: support.reason };
   }

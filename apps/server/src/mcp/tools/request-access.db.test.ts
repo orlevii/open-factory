@@ -4,7 +4,12 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ev, FakeDriver } from "../../agents/testing/fake-driver.ts";
 import { sendAs } from "../../agents/testing/runtime-harness.ts";
-import { NO_HUMAN_UP, SPAWNED_ACCESS } from "../../forms/form-service.ts";
+import {
+  CHIEF_BROWSER_BUILT_IN,
+  NO_HUMAN_UP,
+  SPAWNED_ACCESS,
+  TOO_MANY_OPEN,
+} from "../../forms/form-service.ts";
 import { FakeDockerClient } from "../../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp, runtimeOf, signUp, TEST_ORIGIN } from "../../test/helpers.ts";
 import { agentConfigDir } from "../../workspace/paths.ts";
@@ -48,6 +53,8 @@ beforeEach(async () => {
   await seed("late", ids.lead as string);
   await seed("spawned", ids.lead as string);
   await seed("orphan", sam.user.id);
+  await seed("chief", sam.user.id);
+  await h.sql`update agents set chief_of_staff = true where id = ${ids.chief as string}`;
   await h.db
     .update(schema.agents)
     .set({ kind: "ephemeral" })
@@ -117,6 +124,11 @@ test.each([
     text: ROOTLESS,
   },
   {
+    name: "a Chief of Staff, whose Browser is built in",
+    who: "chief",
+    text: CHIEF_BROWSER_BUILT_IN,
+  },
+  {
     name: "no human up the reporting line",
     who: "orphan",
     before: () => disableSam(),
@@ -172,6 +184,26 @@ test("after a decline the agent may ask again at once", async () => {
   expect(again.err).toBe(false);
   expect(again.text).toMatch(/^Asked Sam to turn on the Browser for you \(request /);
   expect(await rows()).toHaveLength(2);
+});
+
+test("the eleventh open request is refused with the cap sentence", async () => {
+  await h.sql`insert into form_requests (id, agent_id, user_id, kind, title, reason, fields, created_at)
+    select gen_random_uuid(), ${ids.a as string}, ${sam.user.id}, 'form', 'f' || n, 'r', '[]'::jsonb, now()
+    from generate_series(1, 10) n`;
+  expect(await ask()).toEqual({ err: true, text: TOO_MANY_OPEN });
+  expect(await rows()).toHaveLength(10);
+});
+
+test("two asks at once: one is stored, the other is told it already asked, naming the stored request", async () => {
+  const [x, y] = await Promise.all([ask(), ask()]);
+  const stored = await rows();
+  expect(stored).toHaveLength(1);
+  const [won, lost] = x.err ? [y, x] : [x, y];
+  expect(won.err).toBe(false);
+  expect(lost).toEqual({
+    err: true,
+    text: `You already asked for the Browser; wait for the answer (request ${stored[0]?.id as string}).`,
+  });
 });
 
 async function disableSam() {

@@ -238,12 +238,25 @@ test("a browser start that failed on the proxy queues browser_start_failed: pass
   );
 });
 
-test.each(["browser_tool_missing", "browser_unsupported", "browser_start_failed"] as const)(
-  "a queued %s never wakes the agent at boot",
-  async (notice) => {
-    await store.createNotice({ toAgentId: id, notice, body: "x" });
-    await rt.init();
-    expect(rt.hasDeliverable()).toBe(false);
-    expect((await store.bootWakes()).map((w) => w.id)).not.toContain(id);
-  },
-);
+test("a docker_inside_unavailable notice wakes nothing by itself: passive, and it rides along with the next message", async () => {
+  await make();
+  await rt.addNotice("docker_inside_unavailable", notices.dockerInsideUnavailable("no_sysbox"));
+  await rt.settled();
+  expect(rt.hasDeliverable()).toBe(false); // wakes nothing by itself
+  expect(driver.starts).toHaveLength(0);
+  await send("hello");
+  const sent = (driver.last.sent[0] ?? []).filter((m) => m.kind === "system");
+  expect(sent.map((m) => m.body)).toEqual([notices.dockerInsideUnavailable("no_sysbox")]);
+});
+
+test.each([
+  "browser_tool_missing",
+  "browser_unsupported",
+  "browser_start_failed",
+  "docker_inside_unavailable",
+] as const)("a queued %s never wakes the agent at boot", async (notice) => {
+  await store.createNotice({ toAgentId: id, notice, body: "x" });
+  await rt.init();
+  expect(rt.hasDeliverable()).toBe(false);
+  expect((await store.bootWakes()).map((w) => w.id)).not.toContain(id);
+});

@@ -314,3 +314,22 @@ test("a dockerd that didn't start reads failed, the container is still ready, an
     notices.dockerInsideUnavailable("failed"),
   ]);
 });
+
+test("a pending access_approved queues ahead of the fallback notice on the first start", async () => {
+  const w = await setup({ yaml: DOCKER_ON, sysbox: "absent", engine: false });
+  // The Approve that turned the setting on writes this row before the agent's first start.
+  await store.insertNotice(
+    {
+      toAgentId: w.agent.id,
+      notice: "access_approved",
+      body: notices.accessApproved({ by: "Or", capability: "docker" }),
+    },
+    t.db,
+  );
+
+  await runTurn(w);
+
+  const rows = await t.sql<{ notice: string }[]>`select notice from messages
+    where to_id = ${w.agent.id} and kind = 'system' order by created_at, id`;
+  expect(rows.map((r) => r.notice)).toEqual(["access_approved", "docker_inside_unavailable"]);
+});

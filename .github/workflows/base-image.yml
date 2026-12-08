@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: shellcheck
-        run: shellcheck images/base/entrypoint.sh images/base/test/smoke.sh images/base/check-binaries.sh
+        run: shellcheck images/base/entrypoint.sh images/base/docker-standin.sh images/base/test/smoke.sh images/base/check-binaries.sh images/base/test/sysbox-check/run-check.sh
 
   resolve:
     runs-on: ubuntu-24.04
@@ -48,6 +48,7 @@ jobs:
       claude_version: ${{ steps.claude.outputs.version }}
       codex_version: ${{ steps.codex.outputs.version }}
       agent_browser_version: ${{ steps.agent_browser.outputs.version }}
+      docker_version: ${{ steps.docker.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Read the pinned Claude Code version
@@ -80,6 +81,16 @@ jobs:
           fi
           echo "agent-browser $v"
           echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Read the pinned Docker Engine version
+        id: docker
+        run: |
+          v="$(tr -d '\n' < images/base/docker-version)"
+          if [[ ! "$v" =~ ^5:[0-9]+\.[0-9]+\.[0-9]+-1~ubuntu\.24\.04~noble$ ]]; then
+            echo "::error::images/base/docker-version must be one apt version like 5:29.10.1-1~ubuntu.24.04~noble, got: '$v'"
+            exit 1
+          fi
+          echo "Docker Engine $v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
   build-test:
     if: ${{ !(github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/base-v'))) }}
@@ -92,6 +103,7 @@ jobs:
       claude_version: ${{ needs.resolve.outputs.claude_version }}
       codex_version: ${{ needs.resolve.outputs.codex_version }}
       agent_browser_version: ${{ needs.resolve.outputs.agent_browser_version }}
+      docker_version: ${{ needs.resolve.outputs.docker_version }}
       write_cache: false
       no_cache: false
 
@@ -109,6 +121,7 @@ jobs:
       claude_version: ${{ needs.resolve.outputs.claude_version }}
       codex_version: ${{ needs.resolve.outputs.codex_version }}
       agent_browser_version: ${{ needs.resolve.outputs.agent_browser_version }}
+      docker_version: ${{ needs.resolve.outputs.docker_version }}
       write_cache: ${{ github.ref == 'refs/heads/main' }}
       no_cache: ${{ github.event_name == 'schedule' }}
 

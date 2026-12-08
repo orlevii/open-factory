@@ -726,3 +726,28 @@ test("an expired request reads as expired, read, with no expiry", async () => {
   expect(item.handoff.expiresAt).toBeUndefined();
   expect(item.handoff.resolvedBy).toBeUndefined();
 });
+
+// Spec §5.6: an access request's Inbox item carries its kind and capability, so the row and the push can read them.
+test("the Inbox item carries kind and capability", async () => {
+  const adaId = (await agentRowOf(h.app, "ada"))?.id as string;
+  await h.sql`insert into form_requests (id, agent_id, user_id, kind, capability, title, reason, fields, created_at)
+    values ('fr-access', ${adaId}, ${orId}, 'access', 'browser', null, 'Log in', '[]'::jsonb, now())`;
+  await h.app.inbox.createHumanMessage({
+    kind: "system",
+    notice: "form_requested",
+    fromAgentId: adaId,
+    subjectAgentId: adaId,
+    formRequestId: "fr-access",
+    to: { userId: orId },
+    body: "asked",
+    urgent: false,
+  });
+  const page = (await get("/api/inbox")).json();
+  const item = page.items.find((i: { notice?: string }) => i.notice === "form_requested");
+  expect(item.form).toMatchObject({
+    id: "fr-access",
+    kind: "access",
+    capability: "browser",
+    title: null,
+  });
+});

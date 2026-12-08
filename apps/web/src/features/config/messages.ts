@@ -315,8 +315,8 @@ export const DOCKER_SETTING_COPY = {
     `Its inner containers stop. Its Docker data is kept; turn this on again and ask ${who} to prune, or delete the folder on the host.`,
   /** The profile editor has no agent to name. */
   anyAgent: "the agent",
-  localOff: "Local agents use this machine's Docker",
-  localOn: "Ignored while Local",
+  localOff: "Local agents use this machine's Docker.",
+  localOn: "Ignored while Local.",
   heldReason: "Needs Sysbox on the host.",
   noSysbox: "This host has no Sysbox; it starts without Docker inside.",
   couldntCheck: "This host's Docker couldn't be checked; it starts without Docker inside.",

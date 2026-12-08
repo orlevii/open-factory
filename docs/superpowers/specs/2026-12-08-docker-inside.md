@@ -393,8 +393,8 @@ The docs say so in the setting's section. They tell humans to grant Docker-insid
 | Docker | present or unknown | any | an enabled checkbox |
 | Docker | absent | off | a **held** checkbox (amendment D): it keeps its shape, the label is muted, it is `aria-disabled` and focusable, it ignores click and Space, and its `aria-describedby` points at the note "Needs Sysbox on the host" with a docs link. No opacity fade. |
 | Docker | absent | on | **an enabled checkbox** (a capability is never trapped on), with the warning-tone note "This host has no Sysbox; it starts without Docker inside" (CPO) |
-| Local | n/a | off | a read-only line "Docker inside · Off" with the muted note "Local agents use this machine's Docker" (CPO; DESIGN Forms, one-value collapse) |
-| Local | n/a | on | an enabled checkbox with the muted note "Ignored while Local" (CPO) |
+| Local | n/a | off | a read-only line "Docker inside · Off" with the muted note "Local agents use this machine's Docker." (CPO; DESIGN Forms, one-value collapse) |
+| Local | n/a | on | an enabled checkbox with the muted note "Ignored while Local." (CPO) |
 
 - **Draft vs saved (designer #28):** the read-only line and the held checkbox apply only while the setting is off in **both** the draft and the saved config.
   - While the saved value is on, the enabled checkbox stays for the whole edit, so an uncheck can be undone by re-checking, with the turning-off note in the slot.

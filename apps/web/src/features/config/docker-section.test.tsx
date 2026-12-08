@@ -90,7 +90,7 @@ test.each<{ name: string; props: HarnessProps; held: boolean; note: string }>([
     name: "Local, on: enabled, ignored while Local",
     props: { yaml: LOCAL_ON },
     held: false,
-    note: "Ignored while Local",
+    note: "Ignored while Local.",
   },
 ])("$name", async ({ props, held, note }) => {
   show(props);
@@ -105,7 +105,7 @@ test("Local with the setting off is a read-only line with no checkbox, its note 
   const region = await section();
   expect(screen.queryByRole("checkbox")).toBeNull();
   const line = within(region).getByText("Docker inside · Off");
-  expect(line).toHaveAccessibleDescription("Local agents use this machine's Docker");
+  expect(line).toHaveAccessibleDescription("Local agents use this machine's Docker.");
 });
 
 test("a held checkbox ignores click and Space, stays focusable, and is described by its reason and docs link", async () => {
@@ -175,7 +175,7 @@ test("a saved-on setting under Local stays an enabled checkbox while it is unche
   expect(onYaml).toHaveBeenLastCalledWith({ runtime: "local", docker: { enabled: true } });
   expect(checkbox()).toBe(box);
   expect(box).toHaveFocus();
-  expect(checkbox()).toHaveAccessibleDescription(described("Ignored while Local"));
+  expect(checkbox()).toHaveAccessibleDescription(described("Ignored while Local."));
 });
 
 test("a read-only page shows the setting as text, with no controls", async () => {

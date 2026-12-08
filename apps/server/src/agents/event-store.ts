@@ -542,7 +542,7 @@ export class EventStore {
   }
   /** Pending rows that wake an agent at boot; member updates don't: their runtime's debounce timer does (I9 §4.8). */
   private deliverableWhere() {
-    return sql`(${messages.kind} in ('message', 'task_assigned', 'task_comment', 'task_update', 'scheduled') or (${messages.kind} = 'system' and ${messages.notice} not in ('crons_stopped', 'config_changed', 'report_config_changed', 'viewport_tasks_stopped', 'browser_tool_missing', 'browser_unsupported', 'browser_start_failed', 'handoff_expired')))`;
+    return sql`(${messages.kind} in ('message', 'task_assigned', 'task_comment', 'task_update', 'scheduled') or (${messages.kind} = 'system' and ${messages.notice} not in ('crons_stopped', 'config_changed', 'report_config_changed', 'viewport_tasks_stopped', 'browser_tool_missing', 'browser_unsupported', 'browser_start_failed', 'handoff_expired', 'docker_inside_unavailable')))`;
   }
   /** Live (not archived, not terminated), non-errored agents with at least one pending member update. */
   async agentsWithPendingUpdates(): Promise<string[]> {

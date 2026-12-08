@@ -25,6 +25,10 @@ export const READY_TIMEOUT_MS = 30_000;
 /** An `on` container's ready wait (T-11 spec §6.3): dockerd's own wait is 45 s, and a failed dockerd still becomes ready. */
 export const DOCKER_INSIDE_READY_TIMEOUT_MS = 60_000;
 export const READY_MARKER = "/run/open-factory/ready";
+/** The image label of an image that carries Docker Engine (T-11 spec §6.7; PR 2 writes it). */
+export const DOCKER_ENGINE_LABEL = "io.open-factory.docker-engine";
+/** Written by the entrypoint when dockerd doesn't come up; the container is ready all the same (T-11 proxy C1). */
+export const DOCKER_FAILED_MARKER = "/run/open-factory/docker-failed";
 const LOG_TAIL_LINES = 50;
 const LOGS_BOUND_MS = 5_000;
 const LIST_BOUND_MS = 10_000;
@@ -82,6 +86,11 @@ export interface EnsureResult {
   imageId: string;
   /** Each harness's version from its adapter's `imageLabel`; absent when the image doesn't carry the label. */
   harnessVersions: Partial<Record<HarnessId, string>>;
+  /**
+   * An `on` start only: whether the image carries the Docker Engine label, and whether dockerd failed to start (the
+   * entrypoint's marker, read once the container is ready).
+   */
+  dockerInside?: { engine: boolean; failed: boolean };
 }
 
 /** One container per agent, found by name and labels (no DB column). Spec §11.1–11.3. */
@@ -228,7 +237,33 @@ export class ContainerManager {
       const version = await this.docker.imageLabel(imageId, label);
       if (version) harnessVersions[harness] = version;
     }
-    return { containerId: id, action, imageId, harnessVersions };
+    const dockerInsideProbe =
+      dockerInside === "on" ? await this.dockerInsideProbe(imageId, id) : undefined;
+    return {
+      containerId: id,
+      action,
+      imageId,
+      harnessVersions,
+      ...(dockerInsideProbe ? { dockerInside: dockerInsideProbe } : {}),
+    };
+  }
+
+  /**
+   * T-11 §6.7: an `on` container's Docker state after it is ready. The engine label says the image can run dockerd; only
+   * then can the entrypoint's failed marker exist (one exec as root, bounded like the ready check).
+   */
+  private async dockerInsideProbe(
+    imageId: string,
+    id: string,
+  ): Promise<{ engine: boolean; failed: boolean }> {
+    const engine = Boolean(await this.docker.imageLabel(imageId, DOCKER_ENGINE_LABEL));
+    if (!engine) return { engine, failed: false };
+    const r = await withTimeout(
+      this.docker.execRun(id, { cmd: ["test", "-f", DOCKER_FAILED_MARKER], user: "root" }),
+      READY_TIMEOUT_MS,
+      "the Docker inside check timed out",
+    );
+    return { engine, failed: r.code === 0 };
   }
 
   /** Stops (never removes: unarchive must keep working) the agent's container. A missing or stopped one is fine. */

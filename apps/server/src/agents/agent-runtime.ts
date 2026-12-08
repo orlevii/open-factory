@@ -20,6 +20,7 @@ import {
   type ConfigDoc,
   type ConfigSnapshot,
   CREDENTIAL_CHANGED,
+  type DockerInsideState,
   describeChanges,
   type Envelope,
   type ErrorKind,
@@ -63,6 +64,7 @@ import {
   ImageMissingError,
 } from "../runtime/docker/containers.ts";
 import { dockerStartError } from "../runtime/docker/errors.ts";
+import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
 import type { SlotPort, WakeReason } from "../supervisor/slots.ts";
 import type { HandoffPort, OpenHandoff } from "../viewports/handoffs.ts";
 import { WorkspaceError } from "../workspace/links.ts";
@@ -733,6 +735,11 @@ export class AgentRuntime {
    * restart that applies it, or at once when no process runs (`ConfigChanges` asks for that even then).
    */
   private browserLastOn: boolean | undefined;
+  /**
+   * T-11 §6.7: the Docker inside state of the last start that launched (undefined before any). The fallback notice is
+   * sent only when a start's state differs from it, and the summary reads it.
+   */
+  private dockerInsideState: DockerInsideState | undefined;
   /**
    * I2 §6.2: the config the current process started with (`PreparedSpec.effective`), set at the launch and cleared at
    * its exit; undefined while nothing runs. Whatever describes the running process reads it. Holds env values: never log
@@ -3051,6 +3058,7 @@ export class AgentRuntime {
     compacting?: boolean;
     takeover?: TakeoverLive;
     browser?: { state: Exclude<BrowserState, "off"> } | null;
+    dockerInside: DockerInsideState | null;
     handoff?: HandoffLive;
   } {
     const pause = this.slots.pauseOf(this.agent.id);
@@ -3069,6 +3077,7 @@ export class AgentRuntime {
           }
         : {}),
       ...this.browserLive(),
+      dockerInside: this.terminated || this.archived ? null : (this.dockerInsideState ?? null),
       ...(this.openHandoff
         ? {
             handoff: {
@@ -3814,6 +3823,24 @@ export class AgentRuntime {
       await this.addNotice(browserNotice.type, browserNotice.text).catch((err) =>
         this.d.log.error({ err, agent: this.agent.handle }, "queuing the browser notice failed"),
       );
+    // T-11 §6.7 (Q7): a fallback is told once, when its state first appears. `addNotice` appends after the pending
+    // notices, so a pending access_approved (written by the Approve that turned the setting on) stays ahead of it.
+    const dockerState = startDockerInside(spec.runtime, {
+      localSettingOn: dockerSettingOn(effective.doc),
+      mode: dockerLaunch?.dockerInside,
+      probe: container?.dockerInside,
+    });
+    const dockerFallback = dockerFallbackOf(dockerState);
+    if (dockerFallback && dockerState !== this.dockerInsideState)
+      await this.addNotice(
+        "docker_inside_unavailable",
+        notices.dockerInsideUnavailable(dockerFallback),
+      ).catch((err) =>
+        this.d.log.error(
+          { err, agent: this.agent.handle },
+          "queuing the Docker inside notice failed",
+        ),
+      );
     const proc = this.d.harnesses
       .get(spec.harness.id)
       .driver.start(spec, resumeSessionId ? { resumeSessionId } : {});
@@ -3823,6 +3850,7 @@ export class AgentRuntime {
     this.procHarness = spec.harness.id;
     this.started = effective;
     this.browserLastOn = browserOn(effective.doc);
+    this.dockerInsideState = dockerState ?? undefined;
     this.runningImage = container?.image;
     this.procStartedAt = procStartedAt;
     // This process runs on the config the changes describe.
@@ -5750,4 +5778,44 @@ export function liveBrowser(
 function browserOn(doc: ConfigDoc): boolean {
   const b = (doc.yaml as { browser?: unknown }).browser;
   return !!b && typeof b === "object" && (b as { enabled?: unknown }).enabled === true;
+}
+
+/** Whether a config has the Docker inside setting on (T-11 §5): `docker.enabled` as written. */
+function dockerSettingOn(doc: ConfigDoc): boolean {
+  const d = (doc.yaml as { docker?: unknown }).docker;
+  return !!d && typeof d === "object" && (d as { enabled?: unknown }).enabled === true;
+}
+
+/**
+ * T-11 §6.7: the Docker inside state a start ends in. A local start ignores the setting: `local` while it is on, else
+ * none. A Docker start is its mode, and an `on` container's probe says whether the engine is there and dockerd started.
+ */
+function startDockerInside(
+  runtime: "local" | "docker",
+  o: {
+    localSettingOn: boolean;
+    mode?: DockerInsideMode;
+    probe?: { engine: boolean; failed: boolean };
+  },
+): DockerInsideState | null {
+  if (runtime === "local") return o.localSettingOn ? "local" : null;
+  switch (o.mode ?? "off") {
+    case "off":
+      return "off";
+    case "unavailable:no_sysbox":
+      return "no_sysbox";
+    case "unavailable:unknown":
+      return "unknown";
+    case "on":
+      return !o.probe?.engine ? "no_engine" : o.probe.failed ? "failed" : "on";
+  }
+}
+
+/** The fallback reasons of a Docker inside state (the ones the notice names); none for the rest. */
+function dockerFallbackOf(
+  s: DockerInsideState | null,
+): "no_sysbox" | "unknown" | "no_engine" | "failed" | undefined {
+  return s === "no_sysbox" || s === "unknown" || s === "no_engine" || s === "failed"
+    ? s
+    : undefined;
 }

@@ -2,6 +2,7 @@ import {
   type AgentStatus,
   backgroundCounts,
   type ConfigSnapshot,
+  type DockerInsideState,
   errorKindSchema,
   type QueueItem,
 } from "@open-factory/shared";
@@ -45,7 +46,8 @@ export interface RuntimesDeps {
    * The runtime of record (agent.yaml's `runtime`), read when a runtime loads and for the next start's checks; and the
    * Browser setting, read when a runtime loads and for an unloaded agent's `live.browser` (unknown without it).
    */
-  configs: Pick<AgentConfigStore, "runtimeOf"> & Partial<Pick<AgentConfigStore, "browserOf">>;
+  configs: Pick<AgentConfigStore, "runtimeOf"> &
+    Partial<Pick<AgentConfigStore, "browserOf" | "dockerOf">>;
   bus: EventBus;
   harnesses: HarnessRegistry;
   prepareStart: PrepareStart;
@@ -675,8 +677,25 @@ export class AgentRuntimes {
       stopCronsPending: false,
       // Browser spec §4.1: the manager's state, as a loaded runtime shows it, with the setting read from agent.yaml.
       ...(await this.unloadedBrowser(agentId, row)),
+      dockerInside: await this.unloadedDockerInside(row),
       ...stuck,
     };
+  }
+
+  /**
+   * T-11 §8.2: an unloaded agent has no start to read, so its Docker inside state follows the setting alone: `off` for a
+   * Docker agent with it off, `local` for a local one with it on. Null otherwise (the last start's state is in memory).
+   */
+  private async unloadedDockerInside(row: {
+    ref: string;
+    runtime?: string;
+    terminatedAt?: Date | null;
+    archivedAt?: Date | null;
+  }): Promise<DockerInsideState | null> {
+    if (row.terminatedAt || row.archivedAt || !this.d.configs.dockerOf) return null;
+    const on = (await this.d.configs.dockerOf(row.ref)).enabled;
+    if (row.runtime === "local") return on ? "local" : null;
+    return on ? null : "off";
   }
 
   /**

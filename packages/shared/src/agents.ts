@@ -82,6 +82,21 @@ export type HandoffLive = z.infer<typeof handoffLiveSchema>;
  */
 export const HANDOFF_TTL_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * T-11 §8.2: an agent's Docker inside state, from its last start (`no_sysbox`, `unknown`, `no_engine` and `failed` are the
+ * fallbacks): `off` (the setting is off), `local` (the setting is on, but the runtime is local, which ignores it).
+ */
+export const dockerInsideSchema = z.enum([
+  "off",
+  "on",
+  "no_sysbox",
+  "unknown",
+  "no_engine",
+  "failed",
+  "local",
+]);
+export type DockerInsideState = z.infer<typeof dockerInsideSchema>;
+
 /** Live fields shared by the agent summary and the `agent_status` frame. */
 export const agentLiveShape = {
   rateLimitedUntil: z.string().optional(),
@@ -103,6 +118,8 @@ export const agentLiveShape = {
   handoff: handoffLiveSchema.nullable().optional(),
   /** The agent's built-in browser (null or absent when none); the port stays server-side. */
   browser: z.object({ state: browserStateSchema }).nullable().optional(),
+  /** T-11 §8.2: the Docker inside state (null when none applies: a local agent with the setting off, or no start yet). */
+  dockerInside: dockerInsideSchema.nullable().optional(),
 };
 
 /** I9 §4.5: who an agent reports to; never null. A persistent agent's manager is an agent or a human, an ephemeral agent's its spawner. `handle` is bare. */

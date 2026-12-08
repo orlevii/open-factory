@@ -23,6 +23,8 @@ export type NoticeType =
   | "browser_unsupported"
   | "browser_start_failed"
   | "handoff_expired"
+  // T-11 §6.7: a start that fell back to running without Docker inside, once per change of state.
+  | "docker_inside_unavailable"
   // Chief of Staff spec §9: a form request's Inbox item, and the requester's notices when it resolves. A withdrawal
   // (its requester archived or terminated) sends none: the requester is gone.
   | "form_requested"
@@ -193,6 +195,20 @@ export const notices = {
   /** Spec §5.3: a human approved the agent's access request. `by` is the approver's mention. */
   accessApproved: (i: { by: string; capability: AccessCapability }) =>
     `${i.by} approved your request: ${i.capability === "browser" ? "your browser" : "Docker inside"} is on.`,
+  /**
+   * T-11 §6.7 (Q7): passive; a start that runs without Docker inside although the setting is on, and why. `unknown` never
+   * claims "no Sysbox" (proxy A1).
+   */
+  dockerInsideUnavailable: (reason: "no_sysbox" | "unknown" | "no_engine" | "failed"): string =>
+    ({
+      no_sysbox: "Docker inside is on, but this host has no Sysbox, so this start runs without it.",
+      unknown:
+        "Docker inside is on, but this host can't run it right now (Docker couldn't be checked), so this start runs without it.",
+      no_engine:
+        "Docker inside is on, but this image has no Docker Engine, so this start runs without it.",
+      failed:
+        "Docker inside is on, but Docker inside didn't start; see /var/log/dockerd.log in the sandbox.",
+    })[reason],
   /** Browser spec §4.5: passive; the setup can't run the built-in browser. */
   browserUnsupported: () =>
     "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",

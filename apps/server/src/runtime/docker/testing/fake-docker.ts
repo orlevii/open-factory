@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import type { ContainerCreateOptions, ContainerInfo, DockerClient, ExecStream } from "../client.ts";
+import { DOCKER_FAILED_MARKER } from "../containers.ts";
 import { HARNESS_PID_FILE } from "../exec-transport.ts";
 
 export type Call = { op: string; args: unknown[] };
@@ -40,6 +41,8 @@ export class FakeDockerClient implements DockerClient {
   execError: Error | undefined;
   /** What `test -f /run/open-factory/ready` answers. */
   ready: (c: FakeContainer) => boolean = () => true;
+  /** Whether the entrypoint's failed-dockerd marker exists in a container (`test -f`, T-11 proxy C1). */
+  dockerFailed: (c: FakeContainer) => boolean = () => false;
   /** Overrides what `cat <pid file>` answers (the agent can write anything there). */
   pidFile: string | undefined;
   logs = "";
@@ -172,6 +175,8 @@ export class FakeDockerClient implements DockerClient {
     const c = this.byId(id);
     if (!c.running) throw Object.assign(new Error("container is not running"), { statusCode: 409 });
     const [bin, arg, arg2] = o.cmd;
+    if (bin === "test" && arg === "-f" && arg2 === DOCKER_FAILED_MARKER)
+      return { code: this.dockerFailed(c) ? 0 : 1, stdout: "" };
     const claude = this.live(id)[0];
     if (bin === "cat" && arg === HARNESS_PID_FILE)
       return { code: 0, stdout: this.pidFile ?? `${claude?.pid ?? ""}\n` };

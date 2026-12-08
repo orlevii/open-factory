@@ -1,8 +1,18 @@
-import type { AnyEvent, SessionEvent } from "@open-factory/shared";
+import { type AnyEvent, BROWSER_TURNED_ON, type SessionEvent } from "@open-factory/shared";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { createQueryClient } from "@/lib/query-client";
 import { longPress } from "@/test/long-press";
+import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { envelope, resetSeq, se, toolCallEv } from "@/test/session-fixtures";
 import { ConfigChangedLine } from "./config-changed-line";
@@ -897,4 +907,56 @@ test("timeline: the config_changed row keeps the roving tab stop it is given", (
     <ConfigChangedLine by="@or" changes={["image: a → b"]} rowProps={{ tabIndex: 0 }} />,
   );
   expect(container.firstElementChild).toHaveAttribute("tabindex", "0");
+});
+
+test("timeline: config_changed with requestedBy reads 'Turned on Browser · by Dana, requested by @dev'", async () => {
+  vi.useRealTimers();
+  const dev = {
+    id: "p-dev",
+    ref: refFor("dev"),
+    kind: "agent",
+    handle: "dev",
+    name: "Dev Agent",
+    state: "live",
+    avatar: null,
+  };
+  mockApi({
+    "GET /api/principals": () => json({ principals: [dev] }),
+    "GET /api/principals?": () => json({ principals: [dev] }),
+  });
+  const { rows } = buildRows([
+    se({
+      type: "config_changed",
+      by: "Dana",
+      changes: [BROWSER_TURNED_ON],
+      requestedBy: refFor("dev"),
+    }),
+  ]);
+  const qc = createQueryClient({ queries: { retry: false } });
+  const root = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={qc}>
+        <TooltipProvider>
+          <TimelineRow
+            agentRef={refFor("dev")}
+            spawned={false}
+            row={rows[0] as Row}
+            expanded={new Set()}
+            toggle={() => {}}
+            rowProps={() => ({})}
+            failedIds={new Set()}
+            interruptedEnds={new Set()}
+          />
+        </TooltipProvider>
+      </QueryClientProvider>
+    ),
+  });
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const { container } = render(<RouterProvider router={router} />);
+  await waitFor(() =>
+    expect(container.textContent).toMatch(/^Turned on Browser · by Dana, requested by @dev/),
+  );
 });

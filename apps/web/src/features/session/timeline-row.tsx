@@ -694,7 +694,14 @@ export function TimelineRow(props: TimelineRowProps) {
       return <CommandOutput command={row.command} text={row.text} rowProps={rp} />;
     case "quiet":
       if (row.event.type === "config_changed")
-        return <ConfigChangedLine by={row.event.by} changes={row.event.changes} rowProps={rp} />;
+        return (
+          <ConfigChangedLine
+            by={row.event.by}
+            changes={row.event.changes}
+            requestedBy={row.event.requestedBy}
+            rowProps={rp}
+          />
+        );
       return (
         <QuietLine rowProps={rp} icon={quietIcon(row.event)} detail={quietDetail(row.event)}>
           {quietText(row.event, interruptedEnds.has(row.seq))}

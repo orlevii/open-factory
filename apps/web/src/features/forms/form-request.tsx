@@ -3,6 +3,7 @@ import {
   ANSWER_VALUE_MAX,
   type AnswerBody,
   ApiError,
+  capabilityHeading,
   FORM_TTL_HOURS,
   type FormPickerFeed,
   type FormRequestView,
@@ -139,6 +140,10 @@ export function FormRequest({
     </section>
   );
 }
+
+/** A request's heading: its title, or for an access request (no title) its capability's name. */
+const headingOf = (r: FormRequestView) =>
+  r.title ?? (r.capability ? capabilityHeading(r.capability) : "");
 
 /** What the polite region announces once the card resolves by this person's hand. */
 const STATE_WORD: Record<FormRequestView["state"], string> = {
@@ -370,7 +375,7 @@ function OpenCard({
     >
       <div className="grid min-w-0 gap-1">
         <h3 id={`${uid}-title`} className="text-sm font-medium [overflow-wrap:anywhere]">
-          <UntrustedReason text={request.title} />
+          <UntrustedReason text={headingOf(request)} />
         </h3>
         <Clamped
           text={`“${request.reason}”`}
@@ -1140,7 +1145,7 @@ function ResolvedEntry({
     if (focusOnMount) ref.current?.focus();
   }, []);
   const when = at(view.resolvedAt);
-  const title = <UntrustedReason text={view.title} />;
+  const title = <UntrustedReason text={headingOf(view)} />;
   let head: ReactNode;
   switch (view.state) {
     case "answered":

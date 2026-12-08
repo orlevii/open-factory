@@ -160,7 +160,8 @@ export const formRequestViewSchema = z.object({
   id: z.string(),
   /** `access` for a request_access ask (spec §5.6); its fields are empty and its title and reason are the agent's. */
   kind: z.enum(FORM_REQUEST_KINDS),
-  title: z.string(),
+  /** A form's heading; null for an access request, whose heading comes from its capability. */
+  title: z.string().nullable(),
   reason: z.string(),
   fields: z.array(formFieldViewSchema),
   state: z.enum(FORM_REQUEST_STATES),

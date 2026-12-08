@@ -44,7 +44,8 @@ export class HandoffRefusedError extends Error {
 }
 
 /** Browser spec §11 (P5): only an agent with the Browser setting on has a browser to hand over. */
-export const BROWSER_OFF = "Turn on the Browser setting first: a human can do it in your settings.";
+export const BROWSER_OFF =
+  "Your Browser setting is off. Ask for it with request_access (capability browser); a human approves it.";
 const LEAVE_OUT = "or leave `to` out for the first person up your reporting line";
 const NO_HUMAN =
   "There's no person up your reporting line to ask. Name one with `to`; list_peers lists them.";

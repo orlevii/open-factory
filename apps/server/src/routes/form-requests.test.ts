@@ -91,6 +91,10 @@ describe("GET /api/form-requests/:id", () => {
       request: {
         id: requestId,
         agentRef: leadRef,
+        kind: "form",
+        capability: null,
+        outcome: null,
+        blocker: null,
         title: "Set up deploys",
         reason: "I need these to deploy.",
         fields: [

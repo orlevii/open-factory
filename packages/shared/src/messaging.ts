@@ -149,7 +149,7 @@ export const formInfoSchema = z.object({
   kind: z.enum(FORM_REQUEST_KINDS),
   capability: z.enum(ACCESS_CAPABILITIES).nullable(),
   state: z.enum(FORM_REQUEST_STATES),
-  title: z.string(),
+  title: z.string().nullable(),
   fieldCount: z.number().int(),
   secretFieldCount: z.number().int(),
   resolvedAt: z.string().nullable(),

@@ -53,15 +53,17 @@ start_agent() { # start_agent NAME
       return 1
     fi
     docker exec "sbxchk-$n" test -f /run/open-factory/ready 2>/dev/null &&
-      docker exec -u "$HOST_UID:$HOST_GID" "sbxchk-$n" docker info >/dev/null 2>&1 && return 0
+      docker exec -u 0 "sbxchk-$n" "${DROP[@]}" docker info >/dev/null 2>&1 && return 0
     sleep 0.5
   done
   docker logs --tail 50 "sbxchk-$n" 2>&1 | tr -d '\000'
   return 1
 }
-# Numeric ids, not the name: under sysbox-runc `docker exec -u agent` resolved to uid 1000 (the build-time id)
-# although the entrypoint had remapped agent to HOST_UID. See the PR 2 notes: PR 3 must exec by id too.
-ax() { local n="$1"; shift; T docker exec -u "$HOST_UID:$HOST_GID" -w "$ROOT/agents/$n/workspace" "sbxchk-$n" bash -lc "$*" 2>&1 | tr -d '\000'; }
+# Under sysbox-runc, `docker exec -u agent` resolved the name to uid 1000 (the build-time id) although the entrypoint
+# had remapped agent to HOST_UID, and `-u UID:GID` loses the docker group. So exec as root and drop the way the
+# entrypoint does. PR 3's harness exec has to solve the same thing (see the PR 2 notes).
+DROP=(setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --init-groups env HOME=/home/agent USER=agent LOGNAME=agent SHELL=/usr/bin/zsh)
+ax() { local n="$1"; shift; T docker exec -u 0 -w "$ROOT/agents/$n/workspace" "sbxchk-$n" "${DROP[@]}" bash -lc "$*" 2>&1 | tr -d '\000'; }
 
 preflight() {
   mkdir -p "$ROOT"; : >"$LOG"

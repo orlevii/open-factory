@@ -76,7 +76,7 @@ type FormInfo = {
   outcome: "approved" | "already_on" | null;
   reason: string | null;
   state: "open" | "answered" | "provided" | "declined" | "expired" | "withdrawn";
-  title: string;
+  title: string | null;
   fieldCount: number;
   secretFieldCount: number;
   resolvedAt: string | null;
@@ -175,4 +175,14 @@ test.each([
 ])("%s", async (_n, form, line, muted) => {
   const r = await formRow(form, true);
   expect(within(r).getByText(line).classList.contains("text-muted-foreground")).toBe(muted);
+});
+
+test("an access request row's reason line follows its own text direction", async () => {
+  const r = await formRow({
+    kind: "access",
+    capability: "browser",
+    title: null,
+    reason: "نحتاج إلى تسجيل الدخول",
+  });
+  expect(within(r).getByText("نحتاج إلى تسجيل الدخول")).toHaveAttribute("dir", "auto");
 });

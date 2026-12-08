@@ -126,6 +126,22 @@ test("a held checkbox ignores click and Space, stays focusable, and is described
   expect(onYaml).not.toHaveBeenCalled();
 });
 
+test("a held checkbox that Sysbox appearing enables is the same element and keeps focus", async () => {
+  const view = show({ sysbox: "absent" });
+  await section();
+  const box = checkbox();
+  box.focus();
+  expect(box).toHaveAttribute("aria-disabled", "true");
+  view.rerender(
+    <ScopeHarness yaml={{ runtime: "docker" }} sysbox="present">
+      <DockerSection />
+    </ScopeHarness>,
+  );
+  expect(checkbox()).toBe(box);
+  expect(box).not.toHaveAttribute("aria-disabled");
+  expect(box).toHaveFocus();
+});
+
 test("checking an enabled Docker box writes docker.enabled, and unchecking removes the key", async () => {
   const onYaml = vi.fn();
   show({ sysbox: "present", onYaml });

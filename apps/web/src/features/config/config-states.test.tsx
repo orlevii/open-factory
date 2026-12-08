@@ -3,7 +3,7 @@ import type {
   AgentSummary,
   ConfigureAgentResponse,
 } from "@open-factory/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
@@ -332,6 +332,32 @@ test.each([
     );
   },
 );
+
+test("saving Docker inside off on a Local agent replaces the focused checkbox with its read-only line, and focus goes to the section heading", async () => {
+  const withYaml = (yaml: string) =>
+    cfg({ files: { ...cfg().files, "agent.yaml": file(yaml, "h-yaml") } });
+  config = withYaml("runtime: local\ndocker:\n  enabled: true\n");
+  put = () => {
+    config = withYaml("runtime: local\n");
+    return json({
+      agent: agentSummary({ ...agent, ref: ANA }),
+      identity: config.identity,
+      saved: { identity: false, files: true },
+      restart: { self: true, reports: 0 },
+    } satisfies ConfigureAgentResponse);
+  };
+  await open();
+  const box = screen.getByRole("checkbox", { name: "Docker inside" });
+  box.focus();
+  await userEvent.click(box);
+  expect(box).toHaveFocus();
+  // A script's click, as a pointer click would move focus to the Save button: the checkbox keeps focus until it goes.
+  await act(async () => save().click());
+  await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Docker inside" })).toBeNull());
+  const region = screen.getByRole("region", { name: "Docker inside" });
+  expect(within(region).getByText("Docker inside · Off")).toBeInTheDocument();
+  expect(within(region).getByRole("heading", { name: "Docker inside" })).toHaveFocus();
+});
 
 test("colour only: Saves without a restart.", async () => {
   await open();

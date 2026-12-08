@@ -1,5 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import {
+  type FocusEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { FieldNote, type HelpLink, noteDescribedBy } from "@/components/field-note";
 import { ReadOnlyLine } from "@/components/read-only-line";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -10,7 +17,12 @@ import { useViewerIsHuman } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { dockerUsageQueryOptions } from "./api";
 import { useBuiltIn } from "./chief-lock";
-import { type DockerIssue, type DockerNote, dockerSectionState } from "./docker-section-state";
+import {
+  type DockerIssue,
+  type DockerNote,
+  type DockerSectionState,
+  dockerSectionState,
+} from "./docker-section-state";
 import { FIELD_PATHS } from "./fields";
 import { DOCKER_SETTING_COPY as COPY } from "./messages";
 import { useConfigScope, useFieldNote } from "./scope";
@@ -150,12 +162,38 @@ function DockerDataMeasure({
   );
 }
 
+/**
+ * Focus is never moved by the control swaps (spec §8.1). The one swap that unmounts the focused control, the checkbox
+ * becoming the read-only line after a save or a discard, sends focus to the section's heading instead of the page.
+ * Held and enabled are the same element, so they keep focus themselves.
+ */
+function useFocusToHeadingWhenControlGoes(control: DockerSectionState["control"]) {
+  const box = useRef<HTMLDivElement>(null);
+  const focused = useRef(false);
+  const before = useRef(control);
+  useLayoutEffect(() => {
+    if (before.current !== "readonly" && control === "readonly" && focused.current)
+      box.current?.closest("section")?.querySelector("h2")?.focus();
+    if (control === "readonly") focused.current = false;
+    before.current = control;
+  }, [control]);
+  return {
+    ref: box,
+    onFocus: () => {
+      focused.current = true;
+    },
+    onBlur: (e: FocusEvent) => {
+      // A removed element may blur on its way out; only a blur that leaves a live control is the user moving on.
+      if (e.target.isConnected) focused.current = false;
+    },
+  };
+}
+
 function DockerForm() {
   const s = useConfigScope();
   const d = useDockerDraft();
   const issue = useLastStartIssue();
   const note = useFieldNote("dockerEnabled");
-  if (d.bad) return <WrongType field="dockerEnabled" label={COPY.label} />;
   const state = dockerSectionState({
     draftRuntime: d.draftRuntime,
     savedOn: d.savedOn,
@@ -166,13 +204,15 @@ function DockerForm() {
     warning: note.warning,
     handle: s.identity?.saved.handle,
   });
+  const focus = useFocusToHeadingWhenControlGoes(state.control);
+  if (d.bad) return <WrongType field="dockerEnabled" label={COPY.label} />;
   const slots = noteSlots(state.note);
   const noteProps = { ...slots, helpLink: state.note?.link === "docs" ? DOCS_LINK : undefined };
   const id = "field-dockerEnabled";
   const { readOnly } = s.meta;
   if (state.control === "readonly")
     return (
-      <div data-field="" className="grid min-w-0 gap-1.5">
+      <div data-field="" className="grid min-w-0 gap-1.5" {...focus}>
         <ReadOnlyLine label={COPY.label} describedBy={noteDescribedBy(id, slots)}>
           {COPY.off}
         </ReadOnlyLine>
@@ -186,7 +226,7 @@ function DockerForm() {
     );
   const held = state.control === "held";
   return (
-    <div data-field="" className="grid min-w-0 gap-1.5">
+    <div data-field="" className="grid min-w-0 gap-1.5" {...focus}>
       <div className="flex min-h-7 items-center gap-2">
         <Checkbox
           id={id}

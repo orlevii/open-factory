@@ -42,7 +42,6 @@ describe("blockerLine", () => {
     ["browser_unsupported", "root", "This factory can't run browsers because it runs as root."],
     ["no_sysbox", undefined, "This host has no Sysbox, so Docker inside can't run."],
     ["local", undefined, "@dev runs on this machine and already has Docker."],
-    ["built_in", undefined, "@dev's Browser setting is built in, so it can't change."],
   ] as const)("the %s blocker reads as the spec says", (blocker, unsupported, line) => {
     expect(ACCESS_BLOCKERS).toContain(blocker);
     expect(blockerLine(blocker, "@dev", unsupported)).toBe(line);

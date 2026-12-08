@@ -11,7 +11,7 @@ import type { ProfileFile, ProfileIssue } from "./profiles.ts";
  * but its value must be canonical-JSON-equal before and after (rule 1).
  */
 export const AGENT_EDITABLE = {
-  /** `profile.yaml`. Frozen: `runtime`, `image`, `permission_mode`; `browser` is on no list, so it is human-only too. */
+  /** `profile.yaml`. Frozen: `runtime`, `image`, `permission_mode`; `browser` and `docker` are on no list, so they are human-only too. */
   profileYaml: [
     "display_name",
     "description",
@@ -80,6 +80,8 @@ export function touchesLocalRuntime(i: {
 
 /** An agent actor's refusal of any change under `browser:` (it is on no editable list). */
 export const BROWSER_HUMANS_ONLY = "The Browser setting is for humans.";
+/** The same for `docker:`. */
+export const DOCKER_HUMANS_ONLY = "The Docker inside setting is for humans.";
 
 export const LOCAL_RUNTIME_REFUSAL =
   "Local-runtime agents and profiles can only be changed by a human.";
@@ -194,7 +196,9 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
       [part, ...path],
       part === "yaml" && path[0] === "browser"
         ? BROWSER_HUMANS_ONLY
-        : `${[label(part), ...path].join(".")} can only be changed by a human.`,
+        : part === "yaml" && path[0] === "docker"
+          ? DOCKER_HUMANS_ONLY
+          : `${[label(part), ...path].join(".")} can only be changed by a human.`,
     );
   };
   walk("yaml", yamlPatterns, withoutFrozen(before.yaml), withoutFrozen(after.yaml), []);

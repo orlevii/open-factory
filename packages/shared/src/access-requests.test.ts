@@ -7,9 +7,9 @@ import {
 } from "./access-requests.ts";
 
 describe("request_access args", () => {
-  it("request_access args refuse docker in PR 1", () => {
+  it("request_access args accept docker", () => {
     expect(requestAccessArgsSchema.safeParse({ capability: "docker", reason: "x" }).success).toBe(
-      false,
+      true,
     );
   });
 

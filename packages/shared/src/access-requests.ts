@@ -8,9 +8,6 @@ import { z } from "zod";
 export const ACCESS_CAPABILITIES = ["browser", "docker"] as const;
 export type AccessCapability = (typeof ACCESS_CAPABILITIES)[number];
 
-/** The capabilities `request_access` accepts now. PR 3 adds `"docker"`. */
-export const OFFERED_CAPABILITIES: readonly AccessCapability[] = ["browser"];
-
 export const FORM_REQUEST_KINDS = ["form", "access"] as const;
 
 /** The reason's collapse: whitespace runs become one space, trimmed, 1 to 500 characters (spec §4). */
@@ -19,10 +16,10 @@ export const collapsed = z
   .transform((s) => s.replace(/\s+/g, " ").trim())
   .pipe(z.string().min(1).max(500));
 
-/** `request_access` args (spec §4). Only the offered capabilities; anything else is refused. */
+/** `request_access` args (spec §4). Only the known capabilities; anything else is refused. */
 export const requestAccessArgsSchema = z
   .object({
-    capability: z.enum(OFFERED_CAPABILITIES as [AccessCapability, ...AccessCapability[]]),
+    capability: z.enum(ACCESS_CAPABILITIES),
     reason: collapsed,
   })
   .strict();

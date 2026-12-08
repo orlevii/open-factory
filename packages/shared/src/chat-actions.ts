@@ -37,6 +37,8 @@ export const ACTION_VERBS = [
   "task_status",
   "browser_on",
   "browser_off",
+  "docker_on",
+  "docker_off",
   "unsandboxed",
   "permissions_loosened",
 ] as const;
@@ -61,6 +63,8 @@ export type ActionSubjectKind = (typeof ACTION_SUBJECT_KINDS)[number];
 export const SENSITIVE_CHANGES = [
   "browser_on",
   "browser_off",
+  "docker_on",
+  "docker_off",
   "unsandboxed",
   "secret_granted",
   "secret_revoked",

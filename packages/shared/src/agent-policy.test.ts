@@ -488,6 +488,11 @@ describe("an agent acting for a human", () => {
       "The Browser setting is for humans.",
     ],
     [
+      "docker",
+      edited((d) => (d.yaml.docker = { enabled: true })),
+      "The Docker inside setting is for humans.",
+    ],
+    [
       "a frozen permission mode",
       edited((d) => (d.yaml.permission_mode = "bypass")),
       "permission_mode",

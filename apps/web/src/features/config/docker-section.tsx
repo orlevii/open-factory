@@ -223,7 +223,7 @@ function DockerForm() {
               to="/agents/$ref/config"
               params={{ ref: agentRef }}
               search={{ section: "run-settings" }}
-              className="text-foreground underline decoration-foreground/40 underline-offset-2 hover:decoration-signal"
+              className="text-foreground underline decoration-foreground/40 underline-offset-2 hover:decoration-signal pointer-coarse:inline-block pointer-coarse:min-h-6"
             >
               {label}
             </Link>

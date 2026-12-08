@@ -994,6 +994,13 @@ test("a Chief of Staff's built-in sections are read-only lines with no Change: B
   expect(within(persona).queryByText("None")).toBeNull();
 });
 
+test("a Chief of Staff's Docker inside is a read-only line with no checkbox", async () => {
+  await openChief();
+  const section = screen.getByRole("region", { name: "Docker inside" });
+  expect(within(section).getByText("Docker inside · Off")).toBeInTheDocument();
+  expect(within(section).queryByRole("checkbox")).toBeNull();
+});
+
 test.each([
   { runtime: "local", change: true },
   { runtime: "docker", change: false },

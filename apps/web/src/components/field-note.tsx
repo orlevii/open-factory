@@ -1,9 +1,11 @@
-import { CircleAlert, TriangleAlert } from "lucide-react";
+import { CircleAlert, ExternalLink, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { CodeText } from "@/components/code-text";
 import { cn } from "@/lib/utils";
 
 type Note = { help?: string; error?: string; warning?: string };
+/** A link at the end of the help line: a page outside the app opens in a new tab, with the external glyph. */
+export type HelpLink = { href: string; label: string };
 
 /** The id a control's aria-describedby names: the visible note, or nothing for an empty line. */
 export function noteDescribedBy(id: string, n: Note): string | undefined {
@@ -12,7 +14,13 @@ export function noteDescribedBy(id: string, n: Note): string | undefined {
 }
 
 /** One reserved note line (spec §5.1): help and error stacked in one cell, swapped by opacity. */
-export function FieldNote({ id, help, error, warning }: { id: string } & Note) {
+export function FieldNote({
+  id,
+  help,
+  error,
+  warning,
+  helpLink,
+}: { id: string; helpLink?: HelpLink } & Note) {
   const message = error ?? warning;
   const tone = error ? "error" : "warning";
   // The hidden layer keeps the last message, so a fixed two-line error keeps the slot's height (D2).
@@ -27,6 +35,21 @@ export function FieldNote({ id, help, error, warning }: { id: string } & Note) {
         className="text-muted-foreground"
       >
         {help ? <CodeText text={help} /> : null}
+        {help && helpLink ? (
+          <>
+            {" "}
+            <a
+              href={helpLink.href}
+              target="_blank"
+              rel="noreferrer"
+              className="text-foreground underline decoration-foreground/40 underline-offset-2 hover:decoration-signal pointer-coarse:inline-block pointer-coarse:min-h-6"
+            >
+              {helpLink.label}
+              <ExternalLink aria-hidden="true" className="ml-0.5 inline size-3" />
+              <span className="sr-only">(opens in new tab)</span>
+            </a>
+          </>
+        ) : null}
       </p>
       <p
         id={`${id}-error`}

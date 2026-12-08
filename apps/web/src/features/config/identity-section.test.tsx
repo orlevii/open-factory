@@ -130,6 +130,7 @@ test("the sections carry the jump ids, in order", async () => {
     "skills",
     "projects",
     "browser",
+    "docker",
     "permissions",
     "persona",
     "spawning",

@@ -299,3 +299,24 @@ export const BROWSER_SETTING_COPY = {
   on: "On",
   off: "Off",
 } as const;
+
+/** The Docker inside setting's section (T-11 spec §8.1, CPO copy). Drafted strings are marked in the PR. */
+export const DOCKER_SETTING_COPY = {
+  title: "Docker inside",
+  label: "Docker inside",
+  note: "Its own Docker for tests and builds.",
+  turningOff:
+    "Its inner containers stop. Its Docker data is kept; delete the agent to free the space.",
+  localOff: "Local agents use this machine's Docker",
+  localOn: "Ignored while Local",
+  heldReason: "Needs Sysbox on the host",
+  noSysbox: "This host has no Sysbox; it starts without Docker inside",
+  couldntCheck: "This host's Docker couldn't be checked; it starts without Docker inside.",
+  noEngine:
+    "The image has no Docker Engine, so the last start ran without Docker inside. Change the image in Run settings → Image.",
+  didntStart: "Docker inside didn't start last time; see the agent's session.",
+  docsLink: "Learn more",
+  docsUrl: "https://orlevii.github.io/open-factory/self-hosting/docker-inside/",
+  on: "On",
+  off: "Off",
+} as const;

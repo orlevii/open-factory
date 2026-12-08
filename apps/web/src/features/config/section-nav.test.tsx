@@ -74,13 +74,13 @@ async function open(search = "") {
 const nav = () => screen.getByRole("navigation", { name: "Sections" });
 const heading = (name: string) => screen.getByRole("heading", { level: 2, name });
 
-test("the nav lists the eleven sections in order; a click scrolls to one and focuses its heading", async () => {
+test("the nav lists the twelve sections in order; a click scrolls to one and focuses its heading", async () => {
   await open();
   const names = within(nav())
     .getAllByRole("button")
     .map((b) => b.textContent);
   expect(names).toEqual(CONFIG_SECTIONS.map((s) => ("nav" in s ? s.nav : s.title)));
-  expect(names).toHaveLength(11);
+  expect(names).toHaveLength(12);
   // The nav says "Permissions"; the section heading keeps its full title.
   expect(names).toContain("Permissions");
   expect(heading("Permissions and harness settings")).toBeInTheDocument();
@@ -137,7 +137,8 @@ test("below 40rem the nav is a lighter Select, Go to section, showing the curren
   expect(options.map((o) => o.textContent)).toEqual(
     CONFIG_SECTIONS.map((s) => ("nav" in s ? s.nav : s.title)),
   );
-  await userEvent.click(options[9] as HTMLElement);
+  // Persona, after Docker inside.
+  await userEvent.click(options[10] as HTMLElement);
   await waitFor(() => expect(heading("Persona")).toHaveFocus());
 });
 

@@ -3974,6 +3974,8 @@ export class AgentRuntime {
         image: launch.image,
         mounts: spec.mounts,
         mountCheck: launch.mountCheck,
+        dockerInside: launch.dockerInside,
+        dockerDataDir: launch.dockerDataDir,
       });
       return { ...r, image: launch.image };
     } catch (err) {

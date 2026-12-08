@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { type Db, schema } from "@open-factory/db";
 import type { AgentRuntimeSpec } from "@open-factory/harness";
+import type { SysboxSupport } from "@open-factory/shared";
 import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
 import { asc, eq, inArray } from "drizzle-orm";
 import {
@@ -24,6 +25,7 @@ import { mentionLookupFor } from "../principals/principal-text.ts";
 import { SYSTEM, viewerOfAgent } from "../principals/viewer.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts";
+import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
 import { MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "../scheduling/limits.ts";
 import { type Inherited, inheritFrom, spawnerHolds } from "../spawning/inherit.ts";
 import { maySpawn } from "../spawning/may-spawn.ts";
@@ -31,7 +33,7 @@ import type { ManagerRef, Mentioned } from "../workspace/instructions.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
-import { agentWorkdir } from "../workspace/paths.ts";
+import { agentWorkdir, dockerDataDir } from "../workspace/paths.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import {
   type ConfigResolver,
@@ -51,6 +53,29 @@ import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
 export interface DockerLaunch {
   image: string;
   mountCheck: MountCheckContext;
+  /** The Docker inside mode of this start (T-11 §6.7); absent is `off`. */
+  dockerInside?: DockerInsideMode;
+  /** The data folder of an `on` start (`dockerInside` is `on` only). */
+  dockerDataDir?: string;
+}
+
+/**
+ * T-11 §6.7 (Q6, Q7): a Docker start's Docker inside mode. The setting is read from agent.yaml and Sysbox fresh, so a
+ * start never runs on a stale reading; `unknown` is never taken for present. A local runtime is `off` (the caller).
+ */
+async function dockerInsideMode(
+  d: {
+    dockerSetting?: (ref: string) => Promise<boolean>;
+    sysbox?: (o: { fresh: true }) => Promise<SysboxSupport>;
+  },
+  ref: string,
+): Promise<DockerInsideMode> {
+  if (!(await d.dockerSetting?.(ref))) return "off";
+  const sysbox: SysboxSupport = (await d.sysbox?.({ fresh: true })) ?? "unknown";
+  if (sysbox === "absent") return "unavailable:no_sysbox";
+  if (sysbox === "unknown") return "unavailable:unknown";
+  // T-11 §6.6 A (pending Or): the nosuid,nodev host-mount check goes here.
+  return "on";
 }
 
 /**
@@ -212,6 +237,10 @@ export function createPrepareStart(d: {
   agentBrowserPin?: string;
   /** Whether this setup can run the built-in browser (browser spec §4.5); absent: supported. A throw counts as supported. */
   browserSupported?: () => Promise<{ ok: boolean }>;
+  /** The agent's Docker inside setting as its agent.yaml has it (T-11 §6.7); absent: off. */
+  dockerSetting?: (ref: string) => Promise<boolean>;
+  /** The host's Sysbox reading (T-11 §4); a start asks with `fresh: true`. Absent: unknown. */
+  sysbox?: (o: { fresh: true }) => Promise<SysboxSupport>;
 }): PrepareStart {
   const serverEnv = d.serverEnv ?? process.env;
   return async (stale, { agentToken, loaded }) => {
@@ -468,6 +497,7 @@ export function createPrepareStart(d: {
       // which re-checks them right before the container create or start.
       if (docker && !prepared.mountCheck)
         throw new Error("prepare returned no mount check context for a Docker agent");
+      const dockerInside: DockerInsideMode = docker ? await dockerInsideMode(d, ref) : "off";
 
       // Run state (spec §5): the credential this process starts on, recorded before it is spawned. The rate-limit
       // pause and the TTL sweep read it; what the agent *should* use stays its agent.yaml.
@@ -522,6 +552,10 @@ export function createPrepareStart(d: {
             launch: {
               image: config.image,
               mountCheck: prepared.mountCheck,
+              dockerInside,
+              ...(dockerInside === "on"
+                ? { dockerDataDir: dockerDataDir(d.config.factoryHome, ref) }
+                : {}),
             },
           }
         : {

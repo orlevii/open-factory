@@ -411,6 +411,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     memberUpdateDebounceMs: settings.memberUpdateDebounceMs,
     browserSupported: () =>
       browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
+    // T-11 §6.7: the agent's Docker inside setting as its agent.yaml has it, and Sysbox read fresh at each start.
+    dockerSetting: async (ref) => (await configStore.dockerOf(ref)).enabled,
+    sysbox: (o) => sysboxSupport({ docker }, o),
   });
   // Browser spec §9: an agent's Browser setting as written in its agent.yaml (false for an agent the factory doesn't know).
   const browserOn = async (id: string) => {

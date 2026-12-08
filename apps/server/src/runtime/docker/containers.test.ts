@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   realpathSync,
   renameSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -541,4 +542,118 @@ test("fake ensureNetwork never recreates, wait resolves on stop or times out, in
   await docker.stop(id, 1);
   expect(await w).toBe("exited");
   expect(await docker.info()).toEqual({ rootless: false, runtimes: ["runc"] });
+});
+
+// ---------- Docker inside (T-11 spec §6.5, §6.7): the start mode in the container spec ----------
+
+test("turning the setting on re-creates the container (hash differs)", async () => {
+  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  const first = await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+  });
+  await mgr.stop(AGENT, "p3dh8vcn");
+  docker.calls = [];
+  const on = await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    dockerInside: "on",
+    dockerDataDir: dataDir,
+  });
+  expect(on).toMatchObject({ containerId: "c2", action: "recreated" });
+  expect(docker.ops().indexOf("remove")).toBeLessThan(docker.ops().indexOf("create"));
+  const create = docker.calls.find((c) => c.op === "create")?.args[0] as ContainerCreateOptions;
+  expect(create.HostConfig?.Runtime).toBe("sysbox-runc");
+  expect(create.Env).toContain("DOCKER_INSIDE=1");
+  expect(create.HostConfig?.Mounts).toContainEqual({
+    Type: "bind",
+    Source: dataDir,
+    Target: "/var/lib/docker",
+    ReadOnly: false,
+  });
+  expect(first.containerId).toBe("c1");
+
+  // Turning it off again re-creates it without the runtime or the bind.
+  docker.calls = [];
+  const off = await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+  });
+  expect(off.action).toBe("recreated");
+  const plain = docker.calls.find((c) => c.op === "create")?.args[0] as ContainerCreateOptions;
+  expect(plain.HostConfig?.Runtime).toBeUndefined();
+  expect(plain.HostConfig?.Mounts?.map((m) => m.Target)).not.toContain("/var/lib/docker");
+});
+
+test("on: the data folder is created 0700 before the create", async () => {
+  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  let modeAtCreate: number | undefined;
+  const create = docker.create.bind(docker);
+  docker.create = async (opts) => {
+    modeAtCreate = statSync(dataDir).mode & 0o777;
+    return create(opts);
+  };
+  await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    dockerInside: "on",
+    dockerDataDir: dataDir,
+  });
+  expect(modeAtCreate).toBe(0o700);
+});
+
+test("unavailable:unknown: no runtime, no data bind, DOCKER_INSIDE=unavailable:unknown, never Privileged", async () => {
+  await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    dockerInside: "unavailable:unknown",
+  });
+  const create = docker.calls.find((c) => c.op === "create")?.args[0] as ContainerCreateOptions;
+  expect(create.Env).toContain("DOCKER_INSIDE=unavailable:unknown");
+  expect(create.HostConfig?.Runtime).toBeUndefined();
+  expect(create.HostConfig?.Mounts?.map((m) => m.Target)).not.toContain("/var/lib/docker");
+  expect(create.HostConfig?.Privileged).toBeUndefined();
+});
+
+const readyWaitCase = async (dockerInside: boolean, seconds: number) => {
+  fakeClock();
+  docker.ready = () => false;
+  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  const p = mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    ...(dockerInside ? { dockerInside: "on" as const, dockerDataDir: dataDir } : {}),
+  });
+  const caught = p.catch((e: unknown) => e);
+  await until(() => docker.ops().includes("execRun"));
+  await vi.advanceTimersByTimeAsync((seconds - 1) * 1000);
+  expect(docker.ops()).not.toContain("logsTail");
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(((await caught) as Error).message).toMatch(`wasn't ready within ${seconds} s`);
+};
+
+test("an on container's ready wait is 60 s", async () => {
+  await readyWaitCase(true, 60);
+});
+
+test("every other container's ready wait is 30 s", async () => {
+  await readyWaitCase(false, 30);
 });

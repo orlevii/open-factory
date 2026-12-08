@@ -83,6 +83,12 @@ Docker-runtime agents exist for isolation, so they have no Docker. They can't ru
 ### 3.1 Needs Sysbox to verify (Or reviews this list on landing)
 Each Stack B PR adds to this list whatever it couldn't verify. Every row is open until it is run on a Sysbox host.
 
+**CI evidence (PR 2):** GitHub's runners are throwaway VMs, so PR 2's CI installs Sysbox v0.7.2 and runs the `single` check there (§6.4).
+- A green run counts as **functional** evidence for V1–V10 and V15, on the runner's kernel.
+- It does **not** close V11 (parallel churn) or V12 (our kernel 7.0).
+- V4 (setuid) and V3 (ownership) depend on the kernel's ID-mapped mount behaviour, so they are re-run on our kernel too.
+- V13 and V14 need the factory itself on a Sysbox host.
+
 | # | What | Why it needs Sysbox | Added by |
 |---|---|---|---|
 | V1 | The agent container starts under `sysbox-runc` with our spec (`no-new-privileges`, the agent user, tmpfs, extra host) | The runtime itself | spec |
@@ -126,7 +132,7 @@ Each Stack B PR adds to this list whatever it couldn't verify. Every row is open
 - After a decline or an expiry, the agent may ask again at once (Clarification 3).
 
 **Where the agent is told to ask:**
-- `request_handoff` refused because the Browser setting is off: `BROWSER_OFF` (`apps/server/src/viewports/handoffs.ts:47`) becomes "Your Browser setting is off. Ask for it with request_access (capability browser); a human approves it."
+- `request_handoff` refused because the Browser setting is off: `BROWSER_OFF` (`apps/server/src/viewports/handoffs.ts:47`; its text is also in `apps/server/src/mcp/tools/request-handoff.db.test.ts:24`) becomes "Your Browser setting is off. Ask for it with request_access (capability browser); a human approves it."
 - In a Docker-runtime agent with the setting off, `docker …` prints the stand-in message (§6.3).
 - The tool's description names both capabilities only once PR 3 lands; PR 1's description names the Browser only.
 
@@ -190,7 +196,7 @@ The requester gets no extra notice: the passive `config_changed` notice already 
 An **access request** is a variant of the Form request (DESIGN.md amendment A). `FormRequest` (`apps/web/src/features/forms/form-request.tsx:83`) branches on `kind`. The `AccessRequest` card shares the shell: `OpenUntil` :581, `DeclineRow` :619, `NotOpenLine` :159, `ResolvedEntry` :1127, `RestartLine` :1251, and the motion and mobile rules of spec §9.8. The copy is settled by the CPO's Clarifications 7–10 on T-11 (the copy batch, 2026-12-08). "(CPO)" marks those strings.
 
 **The open card:**
-- **Speaker line:** in the past tense, the same shape as forms (`form-entry.tsx:32`): "@dev asked for the Browser" ("… for Docker inside").
+- **Speaker line:** in the past tense, the same shape as forms (`apps/web/src/features/chat/form-entry.tsx:32`): "@dev asked for the Browser" ("… for Docker inside").
 - **Heading:** the card keeps an `h3` heading that names the capability (CPO). It is the card's accessible name (`aria-labelledby`), as the form's title is.
 - **The agent's reason:** untrusted text, curly-quoted, clamped to 2 lines with Show all below `md`, as today.
 - **"Approving gives @dev":**
@@ -246,7 +252,7 @@ An **access request** is a variant of the Form request (DESIGN.md amendment A). 
 ### 6.1 Sysbox detection (PR 3, T3)
 - The factory reads `docker info`'s `Runtimes`, the way `browser/support.ts:17` reads `rootless` through `client.ts:275`. It caches the result for 60 s.
 - Present when `sysbox-runc` is a registered runtime. There is no env flag: it is a fact about the host.
-- The result is `present | absent | unknown`. `unknown` (`docker info` failed) never refuses anything and never claims Sysbox is missing.
+- The result is `present | absent | unknown`. `unknown` (`docker info` failed) never refuses a request or holds Approve, and never claims Sysbox is missing. **At start**, `unknown` is treated like `absent`: the agent starts without Docker inside (§6.7), because a runtime Docker can't confirm is never used.
 - The runtime name is a constant (`DOCKER_INSIDE_RUNTIME = "sysbox-runc"`) so a later runtime class can replace it.
 - Where it is used:
   - the setting's disabled state and note (§8);
@@ -265,7 +271,7 @@ An **access request** is a variant of the Form request (DESIGN.md amendment A). 
   - `images/base/entrypoint.sh` runs as root and drops to the agent user with `setpriv` at `:78`.
   - `no-new-privileges` (`spec-hash.ts:6`) blocks `sudo`, so dockerd can only start there, before the drop.
   - When `DOCKER_INSIDE=1` and the entrypoint runs as root, it starts `dockerd --group docker` in the background (log to `/var/log/dockerd.log`), waits up to 30 s for `docker info`, and fails the start with exit 70 and the log's last lines if it doesn't answer.
-  - The readiness marker (`/run/open-factory/ready`, `:74`) is written only after dockerd answers, so `ensure`'s ready wait (`containers.ts:22–23`, 30 s) covers it. The ready timeout may need raising; the check measures the start time.
+  - The readiness marker (`/run/open-factory/ready`, `:74`) is written only after dockerd answers, so `ensure`'s ready wait (`containers.ts:22–23`) covers it. `READY_TIMEOUT_MS` (30 s) would race dockerd's own 30 s wait, so a Docker-inside container's ready wait is 60 s (PR 3). V2 measures the real start time.
 - **The stand-in.** `/opt/factory/bin/docker` is first on PATH (`Dockerfile:13`). When `/var/run/docker.sock` doesn't exist, it prints the Q8 message to stderr and exits 1; otherwise it `exec`s `/usr/bin/docker "$@"`. Two fixed messages (Q8; final copy is the CPO's):
   - **Setting off:** "Docker isn't enabled for this agent. Ask for it with the request_access tool (capability docker); a human can approve it."
   - **Setting on, but this start fell back (§6.7, Q7):** the factory passes `DOCKER_INSIDE=unavailable` instead of `1`. "Docker inside is on for this agent, but this host can't run it (no Sysbox). A human has to fix the host." It never points to `request_access`, which would refuse with "already on".
@@ -299,7 +305,7 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 ### 6.7 Lifecycle (PR 3)
 - **Hibernate:** the container stops with `STOP_T_SECONDS = 5` (`containers.ts:19`). That SIGTERMs the inner dockerd, which stops its containers. If the check shows 5 s is too short to stop cleanly, the Docker-inside stop timeout is raised (for example to 20 s) for these containers only.
 - **Wake:** the image cache and volumes are kept. Inner containers are stopped, and the docs say so (decision 3).
-- **Terminate:** the container is removed (`containers.ts:231–242`), then the data folder (§6.6).
+- **Terminate:** the container is removed (`containers.ts:231–242`). Then the Docker data folder is removed in its own step (§6.6, through the helper container when the factory user can't), **before** `deleteWorkspace` removes the whole state folder (`apps/server/src/workspace/workspace.ts:203–204`). A plain `rm` there would fail on files the inner root owns.
 - **Setting turned off (Q5):** the data folder stays until the workspace is deleted. The agent page keeps showing its size. There is no Delete button (Clarification 5). To get the disk back, turn the setting on and let the agent prune, or an operator deletes the folder.
 - **Runtime local with the setting on (Q6):** saving is allowed. The setting is ignored while the agent runs local, and the section shows a muted note (CPO copy).
 - **One rule for "Docker inside can't run here" (Q7 ⚠, decision 7):** when the setting is on but the host has no Sysbox, the agent **still starts**:
@@ -357,12 +363,13 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
   - Not measured within about 1 s, or an error: "—", whose accessible name and title are "Not measured". A late value replaces it.
   - While the setting is off and data is kept (Q5), a muted line says how to get the space back (CPO).
   - It shows on agents only, never on the profile editor, and never for agent viewers.
-  - The size comes from `GET /api/agents/:ref/docker-usage`, measured as §6.6 allows.
+  - The size comes from `GET /api/agents/:ref/docker-usage` (server side in PR 3, used in PR 4), measured as §6.6 allows.
 - **The "no Docker Engine" warning** is known only from a start. It comes from the last start's record, says that it is about the last start, and points at Run settings → Image. Only one fallback warning shows; "no Sysbox" wins.
 - **A Chief of Staff's own Config:** the section is wrapped in `<Locked>` and shows the read-only line "Docker inside · Off" (amendment F). A read-only page shows a `StaticValue`.
 - **The save bar:** turning it on or off re-creates the container (§6.5). Anything outside the workspace, the mounts and the Docker data is lost, as on today's image change. The save bar's consequence line (CPO): "Recreates @dev's container when idle. Its Docker data is kept."
 
 ### 8.2 Agent details (amendment E)
+- **Data source:** the agent summary gains `dockerInside: null | "on" | "off" | "no_sysbox" | "local" | "no_engine"`, computed by the server (PR 3; the last start's record for `no_engine`).
 - Agent details → Runtime gets a "Docker inside" row like the Browser row: text only, no dot and no orange.
 - Values (CPO): On / Off / "On · no Sysbox" / "On · not used (Local)".
 - For humans, Off links to `?section=docker`. The data line stays in Config.

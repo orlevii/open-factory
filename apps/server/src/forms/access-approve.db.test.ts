@@ -48,6 +48,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   await h.close();
 });
 
@@ -223,4 +224,28 @@ test("a rootless setup at approve: 409 cannot_approve with the human line; GET s
     headers: { cookie: sam.cookie, origin: TEST_ORIGIN },
   });
   expect(g.json().request).toMatchObject({ state: "open", blocker: "browser_unsupported" });
+});
+
+test.each([
+  {
+    name: "a remote Docker",
+    setup: () => vi.stubEnv("DOCKER_HOST", "tcp://10.0.0.5:2375"),
+    reason: "remote",
+  },
+  {
+    name: "a rootless Docker",
+    setup: () => {
+      docker.rootless = true;
+    },
+    reason: "rootless",
+  },
+])("GET names why the browser can't run on $name", async ({ setup, reason }) => {
+  const id = await askAccess();
+  setup();
+  const g = await h.app.inject({
+    method: "GET",
+    url: `/api/form-requests/${id}`,
+    headers: { cookie: sam.cookie, origin: TEST_ORIGIN },
+  });
+  expect(g.json().request).toMatchObject({ blocker: "browser_unsupported", unsupported: reason });
 });

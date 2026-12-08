@@ -179,7 +179,7 @@ export const formRequestViewSchema = z.object({
   /** The reason a browser can't run, with a `browser_unsupported` blocker. */
   unsupported: z.enum(UNSUPPORTED_REASONS).optional(),
   /** Who turned the setting on for an `already_on` access request: a principal, or null for the factory (a file edit). */
-  resolvedBy: z.object({ ref: z.string(), handle: z.string() }).nullable().optional(),
+  resolvedBy: z.object({ ref: z.string(), handle: z.string() }).nullable(),
 });
 export type FormRequestView = z.infer<typeof formRequestViewSchema>;
 

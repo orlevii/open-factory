@@ -459,6 +459,8 @@ const formItem = (
       fieldCount: 2,
       secretFieldCount: 1,
       resolvedAt: null,
+      outcome: null,
+      reason: null,
       ...form,
     },
     ...itemOver,

@@ -222,3 +222,30 @@ test("a request past its 24 hours that the sweep hasn't reached doesn't block as
   // The sweep has nothing left to expire, so the agent isn't told twice.
   expect(await h.app.forms.expireDue()).toBe(0);
 });
+
+const viewOf = async (id: string) =>
+  (
+    await h.app.inject({
+      method: "GET",
+      url: `/api/form-requests/${id}`,
+      headers: { cookie: sam.cookie, origin: TEST_ORIGIN },
+    })
+  ).json().request;
+
+// Spec §5.6: who turned the setting on, named on the resolved entry; a Chief of Staff's write names its owner.
+test("an already_on request names who turned it on: the human, the factory as null, a Chief of Staff as its owner", async () => {
+  const byHuman = await askAccess("dev");
+  expect((await configureBrowserOn("dev")).statusCode).toBe(200);
+  expect((await viewOf(byHuman)).resolvedBy).toEqual({ ref: samRef, handle: "sam" });
+
+  const byFactory = await askAccess("dev2");
+  await h.app.forms.resolveAlreadyOn(ids.dev2 as string, "browser", null);
+  expect((await viewOf(byFactory)).resolvedBy).toBeNull();
+
+  const cos = await h.seedAgent({ handle: "cos", reportsTo: sam.user.id });
+  await h.sql`update agents set chief_of_staff = true where id = ${cos.id}`;
+  const byCos = await askAccess("gone");
+  await h.sql`update form_requests set state = 'answered', answers = '{"outcome":"already_on"}'::jsonb,
+    resolved_at = now(), resolved_by = ${cos.id} where id = ${byCos}`;
+  expect((await viewOf(byCos)).resolvedBy).toEqual({ ref: samRef, handle: "sam" });
+});

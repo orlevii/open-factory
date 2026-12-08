@@ -749,5 +749,26 @@ test("the Inbox item carries kind and capability", async () => {
     kind: "access",
     capability: "browser",
     title: null,
+    outcome: null,
+    reason: "Log in",
   });
+});
+
+test("a resolved access request's Inbox item carries its outcome", async () => {
+  const adaId = (await agentRowOf(h.app, "ada"))?.id as string;
+  await h.sql`insert into form_requests (id, agent_id, user_id, kind, capability, title, reason, fields, state, answers, resolved_at, created_at)
+    values ('fr-done', ${adaId}, ${orId}, 'access', 'browser', null, 'Log in', '[]'::jsonb, 'answered', '{"outcome":"already_on"}'::jsonb, now(), now())`;
+  await h.app.inbox.createHumanMessage({
+    kind: "system",
+    notice: "form_requested",
+    fromAgentId: adaId,
+    subjectAgentId: adaId,
+    formRequestId: "fr-done",
+    to: { userId: orId },
+    body: "asked",
+    urgent: false,
+  });
+  const page = (await get("/api/inbox")).json();
+  const item = page.items.find((i: { notice?: string }) => i.notice === "form_requested");
+  expect(item.form).toMatchObject({ state: "answered", outcome: "already_on", reason: "Log in" });
 });

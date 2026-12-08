@@ -154,8 +154,8 @@ export const formInfoSchema = z.object({
   secretFieldCount: z.number().int(),
   resolvedAt: z.string().nullable(),
   /** An access request's outcome and the agent's reason, for the row (spec §5.6). */
-  outcome: accessOutcomeSchema.nullable().optional(),
-  reason: z.string().optional(),
+  outcome: accessOutcomeSchema.nullable(),
+  reason: z.string().nullable(),
 });
 
 export const inboxItemSchema = z.object({

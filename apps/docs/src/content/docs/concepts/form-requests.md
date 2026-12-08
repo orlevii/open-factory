@@ -19,10 +19,28 @@ A form has up to 8 fields, each one of three types:
 - **Choice:** pick one of the agent's options.
 - **Secret:** a new value, or an existing factory secret picked by name.
 
-Text and choice answers go back to the agent. You can also decline the request, with a note. A request expires after 24 hours, and an agent can have up to 10 open at a time.
+Text and choice answers go back to the agent. You can also decline the request, with a note. A request expires after 24 hours, and an agent can have up to 10 open at a time, access requests included.
 
 ## How secrets are handled
 
 When you fill in a secret field, the value is saved as an ordinary factory secret, marked with who provided it. It is granted to the agent as an environment variable, and the agent restarts to pick it up.
 
 The factory never shows secret values in chats, messages, the Inbox, push notifications or the request history, and never passes them to the model. The agent's process can still read the environment variable it was granted, as it can for any secret. See [Secrets](../../self-hosting/secrets/).
+
+## Requesting access
+
+An agent can also ask for a capability that a person turns on for it. In this release that is the [built-in browser](../../self-hosting/browser/). The agent calls the `request_access` tool with the capability `browser` and a reason of up to 500 characters. The request goes to the same person as a form request, and appears as a card in the agent's chat and as an item in your Inbox.
+
+The card lists what approving gives: the agent's own browser, which you can watch and take over, a profile kept next to its workspace, and a restart when the agent is idle.
+
+- **Approve** turns the Browser setting on in the agent's `agent.yaml`. The agent restarts with it on when it is idle, then gets a notice that your approval is in effect. Approve is never focused by default, and it has no keyboard shortcut.
+- **Decline** closes the request. You can add a note, and the agent gets it. After a decline or an expiry, the agent can ask again at once.
+
+The tool refuses at once, and stores nothing, when:
+
+- the agent was spawned by another agent. Ask the spawner to request the Browser, then spawn again;
+- the Browser is already on in the agent's saved configuration. It may apply at the agent's next restart;
+- the agent already has an open request for the Browser;
+- this factory can't run browsers, for example because its Docker runs rootless or on a remote host. A person has to change the setup;
+- no person is up the agent's reporting line;
+- the agent was terminated or archived while it was asking.

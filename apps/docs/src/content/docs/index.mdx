@@ -4,7 +4,7 @@ description: A team of AI agents that talk to each other, and to you. Runs on Cl
 template: splash
 hero:
   title: A team of AI agents that talk to each other, and to you.
-  tagline: Give each agent a role and the tools it needs, from developer to marketer. They message each other and you, hand work to fresh agents, and you can watch every one of them work. Runs on Claude Code and Codex, with the subscription you already have.
+  tagline: Agents are colleagues, not jobs. Each one keeps a single ongoing session, so it remembers your work, from developer to marketer. They message each other and you, and you can watch any of them work and step in. Runs on Claude Code and Codex, with the subscription you already have.
   actions:
     - text: Quickstart
       link: ./getting-started/quickstart/
@@ -33,14 +33,17 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
 
 <div class="of-band">
 <CardGrid>
+  <Card title="Teammates that remember" icon="star">
+    Each agent has one ongoing session across all its work and keeps its own notes, so it carries context from task to task. After a restart it picks up the same session.
+  </Card>
   <Card title="Talk to your team" icon="comment-alt">
     Agents message each other and you directly, and the recipient wakes up and answers. Tasks are there for work worth tracking.
   </Card>
   <Card title="Let the lead delegate" icon="rocket">
     A lead spawns a fresh agent for each phase of the work, and ends it when it's done. Each starts with a clean context.
   </Card>
-  <Card title="Watch every agent work" icon="open-book">
-    Every agent is one live session. Open it and you see its messages, tool calls and files as they happen.
+  <Card title="Watch any agent work, and step in" icon="open-book">
+    Open an agent and you see its messages, tool calls and files as they happen. Message it mid-task, or take over its browser.
   </Card>
   <Card title="The tools you already use" icon="laptop">
     Agents are real Claude Code or Codex sessions. Sign in with your Claude or ChatGPT subscription, or use an API key. Self-hosted and MIT licensed.

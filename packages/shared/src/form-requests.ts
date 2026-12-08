@@ -4,6 +4,14 @@
  * preselects a picker option, and the answer body.
  */
 import { z } from "zod";
+import {
+  ACCESS_BLOCKERS,
+  ACCESS_CAPABILITIES,
+  accessOutcomeSchema,
+  collapsed,
+  FORM_REQUEST_KINDS,
+  UNSUPPORTED_REASONS,
+} from "./access-requests.ts";
 import { ENV_NAME, isReservedEnvName } from "./env-names.ts";
 import { secretKeySchema } from "./names.ts";
 
@@ -150,6 +158,8 @@ export const formAnswerViewSchema = z.union([
  */
 export const formRequestViewSchema = z.object({
   id: z.string(),
+  /** `access` for a request_access ask (spec §5.6); its fields are empty and its title and reason are the agent's. */
+  kind: z.enum(FORM_REQUEST_KINDS),
   title: z.string(),
   reason: z.string(),
   fields: z.array(formFieldViewSchema),
@@ -159,6 +169,14 @@ export const formRequestViewSchema = z.object({
   declineNote: z.string().nullable(),
   createdAt: z.string(),
   resolvedAt: z.string().nullable(),
+  /** The capability an access request asks for; null on a form. */
+  capability: z.enum(ACCESS_CAPABILITIES).nullable(),
+  /** How an access request was resolved: `already_on` when the setting was turned on another way (spec §5.4). */
+  outcome: accessOutcomeSchema.nullable(),
+  /** Why an open access request can't be approved (spec §5.6); null when it can. */
+  blocker: z.enum(ACCESS_BLOCKERS).nullable(),
+  /** The reason a browser can't run, with a `browser_unsupported` blocker. */
+  unsupported: z.enum(UNSUPPORTED_REASONS).optional(),
 });
 export type FormRequestView = z.infer<typeof formRequestViewSchema>;
 
@@ -198,11 +216,6 @@ export const formNotOpenSchema = z.object({
   state: z.enum(FORM_REQUEST_STATES),
   resolvedAt: z.string(),
 });
-
-const collapsed = z
-  .string()
-  .transform((s) => s.replace(/\s+/g, " ").trim())
-  .pipe(z.string().min(1).max(500));
 
 /**
  * `request_form` args (spec §9.1). Duplicate field names are refused here; that also covers a duplicate secret

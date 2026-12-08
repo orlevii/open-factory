@@ -311,7 +311,7 @@ test("a dockerd that didn't start reads failed, the container is still ready, an
   expect(w.rt.live().dockerInside).toBe("failed");
   expect(container(w)?.running).toBe(true);
   expect((await dockerNotices(w)).map((r) => r.body)).toEqual([
-    notices.dockerInsideUnavailable("failed"),
+    "Docker inside is on, but its daemon didn't start this time; see /var/log/dockerd.log in the sandbox.",
   ]);
 });
 

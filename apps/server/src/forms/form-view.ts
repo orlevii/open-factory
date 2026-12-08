@@ -1,5 +1,9 @@
 import { type Db, schema } from "@open-factory/db";
-import type { FormRequestState, FormRequestView } from "@open-factory/shared";
+import {
+  accessOutcomeSchema,
+  type FormRequestState,
+  type FormRequestView,
+} from "@open-factory/shared";
 import { type AnyColumn, inArray, type SQL, sql } from "drizzle-orm";
 
 const { secrets, formRequests } = schema;
@@ -38,6 +42,9 @@ export const formViewColumns = {
   resolved: effective.resolvedAt,
 };
 
+/** An access request's answers hold its outcome (spec §5.4), not field answers: only a form has field answers. */
+const fieldAnswersOf = (r: FormRequestRow) => (r.kind === "form" ? r.answers : null);
+
 /**
  * Stored requests as their addressee reads them (spec §9.3, §9.4), selected with `formViewColumns`: the effective
  * state and resolution time, `created_at` as an ISO string. A secret answer is only "provided", with the picked
@@ -51,7 +58,7 @@ export async function formViews(
   const picked = [
     ...new Set(
       rows.flatMap(({ r }) =>
-        Object.values(r.answers ?? {}).flatMap((a) =>
+        Object.values(fieldAnswersOf(r) ?? {}).flatMap((a) =>
           a && "mode" in a && a.mode === "existing" ? [a.secretKey] : [],
         ),
       ),
@@ -67,23 +74,31 @@ export async function formViews(
         ).map((x) => [x.key, x.name] as const)
       : [],
   );
-  return rows.map(({ r, at, state, resolved }) => ({
-    id: r.id,
-    title: r.title,
-    reason: r.reason,
-    fields: r.fields,
-    state,
-    answers: r.answers
-      ? Object.fromEntries(
-          Object.entries(r.answers).map(([field, a]) => {
-            if (a === null || "value" in a) return [field, a];
-            const name = a.mode === "existing" ? names.get(a.secretKey) : undefined;
-            return [field, { provided: true as const, ...(name ? { secretName: name } : {}) }];
-          }),
-        )
-      : null,
-    declineNote: r.declineNote,
-    createdAt: at,
-    resolvedAt: resolved,
-  }));
+  return rows.map(({ r, at, state, resolved }) => {
+    const answers = fieldAnswersOf(r);
+    return {
+      id: r.id,
+      kind: r.kind,
+      title: r.title,
+      reason: r.reason,
+      fields: r.fields,
+      state,
+      answers: answers
+        ? Object.fromEntries(
+            Object.entries(answers).map(([field, a]) => {
+              if (a === null || "value" in a) return [field, a];
+              const name = a.mode === "existing" ? names.get(a.secretKey) : undefined;
+              return [field, { provided: true as const, ...(name ? { secretName: name } : {}) }];
+            }),
+          )
+        : null,
+      declineNote: r.declineNote,
+      createdAt: at,
+      resolvedAt: resolved,
+      capability: r.capability,
+      outcome: accessOutcomeSchema.safeParse(r.answers?.outcome).data ?? null,
+      // The blocker is what approving would hit now (spec §5.6); the approve path that checks it comes later.
+      blocker: null,
+    };
+  });
 }

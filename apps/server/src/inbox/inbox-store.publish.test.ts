@@ -255,6 +255,8 @@ test("a form request makes one unread item for the addressee and no unread chat,
       false,
       {
         id: "fr1",
+        kind: "form",
+        capability: null,
         state: "open",
         title: "Deploy keys",
         fieldCount: 2,

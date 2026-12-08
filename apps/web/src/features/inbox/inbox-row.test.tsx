@@ -71,6 +71,8 @@ test("a hold row says Held, then Resumed once inbox_changed brings resumedAt", a
 
 type FormInfo = {
   id: string;
+  kind: "form" | "access";
+  capability: "browser" | "docker" | null;
   state: "open" | "answered" | "provided" | "declined" | "expired" | "withdrawn";
   title: string;
   fieldCount: number;
@@ -97,6 +99,8 @@ const formItem = (form: Partial<FormInfo> = {}, read = (form.state ?? "open") !=
   notice: "form_requested",
   form: {
     id: "fr1",
+    kind: "form",
+    capability: null,
     state: "open",
     title: "Release setup",
     fieldCount: 3,

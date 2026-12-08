@@ -67,7 +67,11 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
    * holds it. Open, it is the card; resolved, it is the request's only history entry. The title, reason and labels are
    * the agent's own text (plain text only). `answers` (null until answered) never holds a secret's value or key.
    */
-  formRequestViewSchema.extend({ kind: z.literal("form_request") }),
+  formRequestViewSchema.omit({ kind: true }).extend({
+    kind: z.literal("form_request"),
+    /** The view's own kind: a `form` or an `access` request (spec §5.6). */
+    requestKind: formRequestViewSchema.shape.kind,
+  }),
 ]);
 export type ChatEntry = z.infer<typeof chatEntrySchema>;
 

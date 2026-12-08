@@ -71,6 +71,7 @@ test("a late entry is placed by time", () => {
 test("a form request arriving late sits at its own time, under its own key, even with a message's id", () => {
   const form: ChatEntry = {
     kind: "form_request",
+    requestKind: "form",
     id: "m2",
     title: "Release setup",
     reason: "To ship.",
@@ -80,6 +81,9 @@ test("a form request arriving late sits at its own time, under its own key, even
     declineNote: null,
     createdAt: at(2),
     resolvedAt: null,
+    capability: null,
+    outcome: null,
+    blocker: null,
   };
   const next = unionEntries([msg(1), msg(2), msg(3)], [form]);
   expect(next.map(entryKey)).toEqual(["m1", "m2", "form:m2", "m3"]);

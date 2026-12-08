@@ -51,7 +51,12 @@ export const FormEntry = memo(function FormEntry({
       {/* design §10.6: form cards break out of the speaker column at 390px (the chat column's full width inside its
           16px gutters); do not align them with message text there. The resolved entry, unboxed, keeps the column. */}
       <div className="pl-8 max-sm:[&_[data-form-card]]:-mx-8">
-        <FormRequest request={entry} agentRef={agentRef} place="chat" live={live} />
+        <FormRequest
+          request={{ ...entry, kind: entry.requestKind }}
+          agentRef={agentRef}
+          place="chat"
+          live={live}
+        />
       </div>
     </div>
   );

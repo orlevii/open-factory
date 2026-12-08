@@ -496,6 +496,8 @@ export class InboxStore {
     const rows = await this.d.db
       .select({
         id: formRequests.id,
+        kind: formRequests.kind,
+        capability: formRequests.capability,
         state: effective.state,
         title: formRequests.title,
         fields: formRequests.fields,
@@ -506,6 +508,8 @@ export class InboxStore {
     for (const r of rows)
       out.set(r.id, {
         id: r.id,
+        kind: r.kind,
+        capability: r.capability,
         state: r.state,
         title: r.title,
         fieldCount: r.fields.length,

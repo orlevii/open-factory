@@ -1424,6 +1424,7 @@ describe("a form request in the chat", () => {
   type FormEntry = Extract<ChatEntry, { kind: "form_request" }>;
   const form = (o: Partial<FormEntry> = {}): FormEntry => ({
     kind: "form_request",
+    requestKind: "form",
     id: "fr1",
     title: "Release setup",
     reason: "To prepare the v2 release",
@@ -1433,6 +1434,9 @@ describe("a form request in the chat", () => {
     declineNote: null,
     createdAt: "2026-11-23T09:00:02.000Z",
     resolvedAt: null,
+    capability: null,
+    outcome: null,
+    blocker: null,
     ...o,
   });
   const formApi = (current: () => FormEntry) =>

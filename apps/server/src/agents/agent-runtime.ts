@@ -1203,9 +1203,14 @@ export class AgentRuntime {
    * I2 §7.3: the `config_changed` event, appended as a job so it is published in seq order with this runtime's other
    * events (an open Session shows it live). `changes` are `describeChanges` lines only: never a config value.
    */
-  appendConfigChanged(by: string, changes: string[]): Promise<void> {
+  appendConfigChanged(by: string, changes: string[], requestedBy?: string): Promise<void> {
     return this.run(async () => {
-      await this.append(null, { type: "config_changed", by, changes });
+      await this.append(null, {
+        type: "config_changed",
+        by,
+        changes,
+        ...(requestedBy ? { requestedBy } : {}),
+      });
     });
   }
 

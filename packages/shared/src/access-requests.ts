@@ -48,9 +48,6 @@ export function capabilityName(c: AccessCapability): string {
   return c === "browser" ? "the Browser" : "Docker inside";
 }
 
-/** The same name, as "Asked for …" reads it. */
-export const accessAsked: (c: AccessCapability) => string = capabilityName;
-
 /** A form request's states once it is no longer open (every state but `open`). */
 export type ResolvedFormState = "answered" | "provided" | "declined" | "expired" | "withdrawn";
 

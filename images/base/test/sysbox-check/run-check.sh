@@ -85,6 +85,12 @@ single() {
   start_agent $a && pass "agent container up under sysbox-runc with inner dockerd ($(( $(date +%s) - t0 )) s)" ||
     { fail "agent container start"; return; }
 
+  # Diagnostics: what the agent sees, so a FAIL below can be read from the log alone.
+  info "host HOST_UID=$HOST_UID HOST_GID=$HOST_GID; workspace on host: $(stat -c '%u:%g %a' "$ws")"
+  # shellcheck disable=SC2016 # $PWD expands inside the container
+  info "inside: $(ax $a 'id; cat /proc/self/uid_map | tr -s " " | tr "\n" ";"; stat -c "ws=%u:%g:%a" .; grep " $PWD " /proc/self/mountinfo | cut -c1-160' | tr '\n' '|')"
+  info "inside docker: $(ax $a 'command -v docker; docker version -f "{{.Client.Version}}/{{.Server.Version}}" 2>&1 | head -2' | tr '\n' '|')"
+  info "inside mkdir: $(ax $a 'mkdir -p fixtures && echo data > fixtures/hello.txt && echo ok' | tr '\n' '|')"
   # 1. The hardening we keep
   [ "$(ax $a 'id -u')" = "$HOST_UID" ] && pass "harness user is agent with HOST_UID" || fail "agent uid"
   ax $a 'grep NoNewPrivs /proc/self/status' | grep -q '1$' && pass "no-new-privileges holds" || fail "NoNewPrivs"

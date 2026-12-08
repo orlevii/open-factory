@@ -39,6 +39,20 @@ test.each([
     form({ state: "withdrawn", capability: "docker", resolvedAt: at }),
     "Withdrawn · Docker inside · 11:53",
   ],
+  [
+    "approved on another day",
+    form({
+      state: "answered",
+      outcome: "approved",
+      resolvedAt: new Date(2026, 11, 7, 13, 17).toISOString(),
+    }),
+    "Approved · Browser · 7 Dec, 13:17",
+  ],
+  [
+    "expired on another day",
+    form({ state: "expired", resolvedAt: new Date(2026, 11, 7, 13, 17).toISOString() }),
+    "Expired · Browser · 7 Dec, 13:17",
+  ],
 ])("an access request row, %s", (_, f, line) => {
   expect(formLine(f, now)).toBe(line);
 });

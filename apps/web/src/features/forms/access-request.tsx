@@ -266,7 +266,8 @@ function OpenAccess({
           {capabilityHeading(request.capability)}
         </h3>
         <Clamped
-          text={`“${request.reason}”`}
+          text={request.reason}
+          quoted
           className="text-sm text-muted-foreground"
           clampClassName="max-md:line-clamp-2"
           buttonClassName="md:hidden"
@@ -334,7 +335,7 @@ function OpenAccess({
         </div>
       )}
       {declining ? (
-        <div className="flex justify-end max-sm:justify-start">
+        <div className="flex justify-end max-sm:mt-1 max-sm:justify-start">
           <OpenUntil at={expires} />
         </div>
       ) : null}

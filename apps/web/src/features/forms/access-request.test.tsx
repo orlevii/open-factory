@@ -125,7 +125,7 @@ test("the open card names the Browser in its heading, lists the three gives and 
     "a profile kept next to its workspace",
     "a restart when it's idle",
   ]);
-  expect(screen.getByText("“To check the staging deploy”")).toBeInTheDocument();
+  expect(screen.getByText("To check the staging deploy")).toBeInTheDocument();
   expect(screen.queryByText(/Your answers go to/)).toBeNull();
 });
 
@@ -340,6 +340,30 @@ test.each([
   expect(entry.querySelector("p")?.textContent).toBe(head);
   if (line) await waitFor(() => expect(entry).toHaveTextContent(line));
   else expect(entry.querySelectorAll("p")).toHaveLength(1);
+});
+
+test("a held Decline reads 'Declining…' and keeps 'Decline' hidden in the button", async () => {
+  const user = setup(access(), {
+    routes: { "POST /api/form-requests/fr1/decline": () => new Promise<Response>(() => {}) },
+  });
+  await user.click(await screen.findByRole("button", { name: "Decline" }));
+  await user.click(screen.getAllByRole("button", { name: "Decline" })[0] as HTMLElement);
+  const busy = await screen.findByRole("button", { name: "Declining…" });
+  expect(busy).toHaveAttribute("aria-busy", "true");
+  expect(within(busy).getByText("Decline")).toHaveAttribute("aria-hidden", "true");
+});
+
+test("a resolved entry from another day shows its date with the time", async () => {
+  setup(access({ state: "declined", resolvedAt: new Date(2020, 11, 7, 13, 17).toISOString() }));
+  const entry = await screen.findByRole("group");
+  expect(entry.querySelector("p")?.textContent).toBe("Declined · Browser · 7 Dec 2020, 13:17");
+});
+
+test("the reason is shown in quotes with its own direction", async () => {
+  setup(access({ reason: "مرحبا" }));
+  const reason = await screen.findByText("مرحبا");
+  expect(reason).toHaveAttribute("dir", "auto");
+  expect(reason.parentElement).toHaveTextContent("“مرحبا”");
 });
 
 test("the restart line shows only while the requester is restarting, within 10 minutes", async () => {

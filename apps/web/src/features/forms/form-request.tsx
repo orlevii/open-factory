@@ -217,7 +217,7 @@ export function SwapLabel({
 }) {
   const hide = (off: boolean) =>
     cn(
-      "col-start-1 row-start-1 inline-flex items-center justify-center gap-[inherit]",
+      "col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5",
       off && "invisible",
     );
   return (
@@ -431,7 +431,8 @@ function OpenCard({
           <UntrustedReason text={headingOf(request)} />
         </h3>
         <Clamped
-          text={`“${request.reason}”`}
+          text={request.reason}
+          quoted
           className="text-sm text-muted-foreground"
           clampClassName="max-md:line-clamp-2"
           buttonClassName="md:hidden"
@@ -557,7 +558,7 @@ function OpenCard({
         </div>
       )}
       {declining ? (
-        <div className="flex justify-end max-sm:justify-start">
+        <div className="flex justify-end max-sm:mt-1 max-sm:justify-start">
           <OpenUntil at={expires} />
         </div>
       ) : null}
@@ -696,7 +697,7 @@ export function DeclineRow({
         e.preventDefault();
         onCancel();
       }}
-      className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1 max-sm:flex-col max-sm:items-stretch"
+      className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1 max-sm:flex-col max-sm:items-stretch"
     >
       <div className="min-w-0 flex-1">
         <FieldShell
@@ -739,8 +740,7 @@ export function DeclineRow({
           aria-busy={sending || undefined}
           onClick={onDecline}
         >
-          {sending ? <Spinner /> : null}
-          Decline
+          <SwapLabel busy={sending} idle="Decline" pending="Declining…" />
         </Button>
         <Button
           type="button"
@@ -1097,11 +1097,14 @@ function SecretNoteText({ note }: { note: SecretNote }) {
 /** Text clamped by `className`'s line clamp, with "Show all" once it overflows. */
 export function Clamped({
   text,
+  quoted = false,
   className,
   clampClassName,
   buttonClassName,
 }: {
   text: string;
+  /** Wrap the text in curly quotes that stay outside its own direction, so an RTL reason keeps its start. */
+  quoted?: boolean;
   /** Always applied (the text's own style). */
   className: string;
   /** The line clamp, dropped by "Show all". */
@@ -1132,7 +1135,9 @@ export function Clamped({
           all ? undefined : clampClassName,
         )}
       >
+        {quoted ? "“" : null}
         <UntrustedReason text={text} />
+        {quoted ? "”" : null}
       </p>
       {overflows && !all ? (
         <button

@@ -89,6 +89,8 @@ single() {
   info "host HOST_UID=$HOST_UID HOST_GID=$HOST_GID; workspace on host: $(stat -c '%u:%g %a' "$ws")"
   # shellcheck disable=SC2016 # $PWD expands inside the container
   info "inside: $(ax $a 'id; cat /proc/self/uid_map | tr -s " " | tr "\n" ";"; stat -c "ws=%u:%g:%a" .; grep " $PWD " /proc/self/mountinfo | cut -c1-160' | tr '\n' '|')"
+  info "entrypoint log: $(docker logs "sbxchk-$a" 2>&1 | tr -d '\000' | grep -v '^time=' | head -8 | cut -c1-200 | tr '\n' '|')"
+  info "agent entry: $(ax $a 'getent passwd agent; printenv HOST_UID HOST_GID DOCKER_INSIDE; sed -n 1,3p /etc/passwd' | tr '\n' '|')"
   info "inside docker: $(ax $a 'command -v docker; docker version -f "{{.Client.Version}}/{{.Server.Version}}" 2>&1 | head -2' | tr '\n' '|')"
   info "inside mkdir: $(ax $a 'mkdir -p fixtures && echo data > fixtures/hello.txt && echo ok' | tr '\n' '|')"
   # 1. The hardening we keep

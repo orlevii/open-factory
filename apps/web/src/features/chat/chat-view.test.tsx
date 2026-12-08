@@ -1422,6 +1422,13 @@ describe("the Chief of Staff's first run", () => {
 // speaker line while open, its resolved entry after; the Inbox and the chat read the same server state.
 describe("a form request in the chat", () => {
   type FormEntry = Extract<ChatEntry, { kind: "form_request" }>;
+  // 09:00 local on `daysAgo` days back.
+  const nineAm = (daysAgo = 0) => {
+    const d = new Date();
+    d.setDate(d.getDate() - daysAgo);
+    d.setHours(9, 0, 2, 0);
+    return d.toISOString();
+  };
   const form = (o: Partial<FormEntry> = {}): FormEntry => ({
     kind: "form_request",
     requestKind: "form",
@@ -1432,7 +1439,7 @@ describe("a form request in the chat", () => {
     state: "open",
     answers: null,
     declineNote: null,
-    createdAt: "2026-11-23T09:00:02.000Z",
+    createdAt: nineAm(),
     resolvedAt: null,
     capability: null,
     outcome: null,
@@ -1513,6 +1520,30 @@ describe("a form request in the chat", () => {
     const row = heading.closest("[data-form-entry]") as HTMLElement;
     expect(within(row).getByText("asked for the Browser")).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Approve" })).toBeInTheDocument();
+  });
+
+  test("the speaker line shows the date when the request was made on another day", async () => {
+    const created = nineAm(3);
+    const day = new Date(created);
+    formApi(() => form({ createdAt: created }));
+    renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    const card = (await screen.findByText("Release setup")).closest("[data-form-request]");
+    const speaker = card?.closest("[data-form-entry]")?.querySelector("[data-speaker-line]");
+    const months = [
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec",
+    ];
+    expect(speaker).toHaveTextContent(`${day.getDate()} ${months[day.getMonth()]}, 09:00`);
   });
 
   test("answering in the Inbox turns the chat card into its answered entry", async () => {

@@ -25,14 +25,20 @@ test.each([
   [
     "approved",
     form({ state: "answered", outcome: "approved", resolvedAt: at }),
-    "Approved · 11:53",
+    "Approved · Browser · 11:53",
   ],
   [
     "already on",
     form({ state: "answered", outcome: "already_on", resolvedAt: at }),
-    "Already on · 11:53",
+    "Already on · Browser · 11:53",
   ],
-  ["declined", form({ state: "declined", resolvedAt: at }), "Declined · 11:53"],
+  ["declined", form({ state: "declined", resolvedAt: at }), "Declined · Browser · 11:53"],
+  ["expired", form({ state: "expired", resolvedAt: at }), "Expired · Browser · 11:53"],
+  [
+    "withdrawn, Docker inside",
+    form({ state: "withdrawn", capability: "docker", resolvedAt: at }),
+    "Withdrawn · Docker inside · 11:53",
+  ],
 ])("an access request row, %s", (_, f, line) => {
   expect(formLine(f, now)).toBe(line);
 });

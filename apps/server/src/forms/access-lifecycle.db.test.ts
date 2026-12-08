@@ -236,7 +236,7 @@ const viewOf = async (id: string) =>
 test("an already_on request names who turned it on: the human, the factory as null, a Chief of Staff as its owner", async () => {
   const byHuman = await askAccess("dev");
   expect((await configureBrowserOn("dev")).statusCode).toBe(200);
-  expect((await viewOf(byHuman)).resolvedBy).toEqual({ ref: samRef, handle: "sam" });
+  expect((await viewOf(byHuman)).resolvedBy).toEqual({ ref: samRef, handle: "sam", name: "Sam" });
 
   const byFactory = await askAccess("dev2");
   await h.app.forms.resolveAlreadyOn(ids.dev2 as string, "browser", null);
@@ -247,5 +247,5 @@ test("an already_on request names who turned it on: the human, the factory as nu
   const byCos = await askAccess("gone");
   await h.sql`update form_requests set state = 'answered', answers = '{"outcome":"already_on"}'::jsonb,
     resolved_at = now(), resolved_by = ${cos.id} where id = ${byCos}`;
-  expect((await viewOf(byCos)).resolvedBy).toEqual({ ref: samRef, handle: "sam" });
+  expect((await viewOf(byCos)).resolvedBy).toEqual({ ref: samRef, handle: "sam", name: "Sam" });
 });

@@ -2,7 +2,7 @@ import { accessAsked, type ChatEntry, secretsAsked } from "@open-factory/shared"
 import { memo } from "react";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { FormRequest } from "@/features/forms/form-request";
-import { formatTime } from "@/features/session/format";
+import { formatClockTime } from "@/features/session/format";
 import { SpeakerLine } from "@/features/session/speaker-line";
 import { ROW_GUTTER } from "@/features/session/timeline-item";
 
@@ -46,7 +46,7 @@ export const FormEntry = memo(function FormEntry({
             title={new Date(entry.createdAt).toLocaleString()}
             className="shrink-0 text-muted-foreground tabular-nums"
           >
-            {formatTime(entry.createdAt)}
+            {formatClockTime(entry.createdAt, new Date())}
           </time>
         }
       >

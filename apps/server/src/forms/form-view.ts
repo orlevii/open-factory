@@ -7,7 +7,7 @@ import {
 import { type AnyColumn, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
-const { secrets, formRequests, principals, agents } = schema;
+const { secrets, formRequests, principals, agents, users } = schema;
 type FormRequestRow = typeof schema.formRequests.$inferSelect;
 
 /** A timestamp as an ISO string (UTC, microseconds), in SQL; null stays null. */
@@ -47,13 +47,15 @@ export const formViewColumns = {
 const fieldAnswersOf = (r: FormRequestRow) => (r.kind === "form" ? r.answers : null);
 
 /**
- * Spec §5.6: who resolved each of `ids` (principals), by principal id, as `{ ref, handle }`. A Chief of Staff's write
+ * Spec §5.6: who resolved each of `ids` (principals), by principal id, as `{ ref, handle, name }` (`name`: the
+ * person's or agent's display name). A Chief of Staff's write
  * names its owner (the human it reports to), never the Chief of Staff itself.
  */
 async function resolvers(db: Db, ids: string[]) {
-  const out = new Map<string, { ref: string; handle: string }>();
+  const out = new Map<string, { ref: string; handle: string; name: string }>();
   if (!ids.length) return out;
   const owner = alias(principals, "owner");
+  const ownerUser = alias(users, "owner_user");
   const rows = await db
     .select({
       id: principals.id,
@@ -62,17 +64,21 @@ async function resolvers(db: Db, ids: string[]) {
       cos: agents.chiefOfStaff,
       ownerRef: owner.ref,
       ownerHandle: owner.handle,
+      ownerName: ownerUser.name,
+      name: sql<string | null>`coalesce(${users.name}, ${agents.displayName})`,
     })
     .from(principals)
     .leftJoin(agents, eq(agents.id, principals.id))
     .leftJoin(owner, eq(owner.id, agents.reportsTo))
+    .leftJoin(users, eq(users.id, principals.id))
+    .leftJoin(ownerUser, eq(ownerUser.id, owner.id))
     .where(inArray(principals.id, ids));
   for (const r of rows)
     out.set(
       r.id,
       r.cos && r.ownerRef && r.ownerHandle
-        ? { ref: r.ownerRef, handle: r.ownerHandle }
-        : { ref: r.ref, handle: r.handle },
+        ? { ref: r.ownerRef, handle: r.ownerHandle, name: r.ownerName ?? r.ownerHandle }
+        : { ref: r.ref, handle: r.handle, name: r.name ?? r.handle },
     );
   return out;
 }

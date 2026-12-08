@@ -909,7 +909,7 @@ test("timeline: the config_changed row keeps the roving tab stop it is given", (
   expect(container.firstElementChild).toHaveAttribute("tabindex", "0");
 });
 
-test("timeline: config_changed with requestedBy reads 'Turned on Browser · by Dana, requested by @dev'", async () => {
+test("timeline: config_changed with requestedBy reads 'Turned on Browser · by Dana Lee, requested by @dev', the person by display name", async () => {
   vi.useRealTimers();
   const dev = {
     id: "p-dev",
@@ -920,14 +920,22 @@ test("timeline: config_changed with requestedBy reads 'Turned on Browser · by D
     state: "live",
     avatar: null,
   };
+  const dana = {
+    ...dev,
+    id: "p-dana",
+    ref: refFor("dana"),
+    kind: "human",
+    handle: "dana",
+    name: "Dana Lee",
+  };
   mockApi({
-    "GET /api/principals": () => json({ principals: [dev] }),
-    "GET /api/principals?": () => json({ principals: [dev] }),
+    "GET /api/principals": () => json({ principals: [dev, dana] }),
+    "GET /api/principals?": () => json({ principals: [dev, dana] }),
   });
   const { rows } = buildRows([
     se({
       type: "config_changed",
-      by: "Dana",
+      by: `<@${refFor("dana")}>`,
       changes: [BROWSER_TURNED_ON],
       requestedBy: refFor("dev"),
     }),
@@ -957,6 +965,6 @@ test("timeline: config_changed with requestedBy reads 'Turned on Browser · by D
   });
   const { container } = render(<RouterProvider router={router} />);
   await waitFor(() =>
-    expect(container.textContent).toMatch(/^Turned on Browser · by Dana, requested by @dev/),
+    expect(container.textContent).toMatch(/^Turned on Browser · by Dana Lee, requested by @dev/),
   );
 });

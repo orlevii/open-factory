@@ -3,10 +3,25 @@ import { SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { InlineMentions } from "@/components/mention/inline-mentions";
 import { Mention } from "@/components/mention/mention";
+import { usePrincipal } from "@/features/principals/use-principal";
+import { useSelfRef } from "@/lib/session";
+import { formatBy } from "./format-by";
 import { ShowAll } from "./message-block";
 
 /** More lines than this get a Show all: the clamp itself is CSS, so nothing is measured in JS. */
 const SHOWN = 2;
+
+/** Who turned it on, as plain text: a person's display name ("you" for the viewer, "the factory" for no one), never a
+ *  chip or a handle. What names no principal, or one not known yet, reads as it does elsewhere. */
+function ByName({ by }: { by: string }) {
+  const b = formatBy(by);
+  const found = usePrincipal(b.kind === "mention" ? b.ref : "");
+  const self = useSelfRef();
+  if (b.kind === "ttl") return "the factory";
+  if (b.kind === "mention" && b.ref === self) return "you";
+  if (b.kind === "mention" && found.status === "found") return found.principal.name;
+  return <InlineMentions text={by} />;
+}
 
 /**
  * "Configuration changed by @orlevi · 3 changes" (I2 §7.3): the change lines are the secret-safe ones the server wrote
@@ -14,7 +29,7 @@ const SHOWN = 2;
  * width, and breaks anywhere so one long name can't widen the row. Only the clamp class toggles.
  *
  * An approved access request (`requestedBy`, spec §5.6) that turned the Browser on reads on one line: "Turned on Browser ·
- * by Dana, requested by @dev", with the requester as a Mention.
+ * by Dana Lee, requested by @dev": the person by display name in plain text, the requester as a Mention.
  */
 export function ConfigChangedLine({
   by,
@@ -36,7 +51,7 @@ export function ConfigChangedLine({
         <p className="flex items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:shrink-0">
           <SlidersHorizontal aria-hidden="true" />
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            Turned on Browser · by <InlineMentions text={by} />, requested by{" "}
+            Turned on Browser · by <ByName by={by} />, requested by{" "}
             <Mention principalRef={requestedBy} />
           </span>
         </p>

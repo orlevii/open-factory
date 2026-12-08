@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -153,22 +153,25 @@ test("Enter on the heading, and Ctrl+Enter anywhere, don't approve", async () =>
   expect(posts("/approve")).toHaveLength(0);
 });
 
-test("a blocker from the GET view shows its human line and Approve does nothing on click", async () => {
+test("a blocker from the GET view shows its human line as a status, not an alert, and Approve does nothing on click", async () => {
   const user = setup(access(), { got: access({ blocker: "spawned" }) });
-  const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("@dev is a spawned agent, so its settings can't change.");
+  const alert = await screen.findByText("@dev is a spawned agent, so its settings can't change.");
+  expect(screen.queryByRole("alert")).toBeNull();
+  const line = alert.closest("p") as HTMLElement;
+  expect(line).toHaveAttribute("role", "status");
   const btn = await approve();
   expect(btn).toHaveAttribute("aria-disabled", "true");
-  expect(btn.getAttribute("aria-describedby")).toBe(alert.id);
+  expect(btn.getAttribute("aria-describedby")).toBe(line.id);
   await user.click(btn);
   expect(posts("/approve")).toHaveLength(0);
 });
 
 test("the browser blocker is worded by the reason the GET view carries", async () => {
   setup(access(), { got: access({ blocker: "browser_unsupported", unsupported: "remote" }) });
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "This factory can't run browsers because its Docker is remote.",
-  );
+  expect(
+    await screen.findByText("This factory can't run browsers because its Docker is remote."),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("approving shows 'Approving…' while it's pending, with Decline held, then the resolved entry", async () => {
@@ -184,6 +187,9 @@ test("approving shows 'Approving…' while it's pending, with Decline held, then
   await user.click(await approve());
   const busy = await screen.findByRole("button", { name: "Approving…" });
   expect(busy).toHaveAttribute("aria-busy", "true");
+  // Both labels stay in the button, so it keeps its width and Decline doesn't move: the one not shown is hidden.
+  expect(busy).toHaveTextContent("ApproveApproving…");
+  expect(within(busy).getByText("Approve")).toHaveAttribute("aria-hidden", "true");
   expect(busy).toHaveAttribute("aria-disabled", "true");
   const decline = screen.getByRole("button", { name: "Decline" });
   expect(decline).toHaveAttribute("aria-disabled", "true");
@@ -242,6 +248,7 @@ test("a 409 cannot_approve shows the server's line and focus returns to Approve"
   );
   await waitFor(() => expect(btn).toHaveFocus());
   expect(btn).toHaveAttribute("aria-disabled", "true");
+  expect(btn.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
 });
 
 test("an approve answered already_on shows that resolved entry, never an error", async () => {
@@ -288,7 +295,7 @@ test.each([
     resolvedAs({
       outcome: "already_on",
       resolvedAt: today(11, 52),
-      resolvedBy: { ref: ME_REF, handle: "me" },
+      resolvedBy: { ref: ME_REF, handle: "me", name: "Me" },
     }),
     "Already on · Browser · 11:52",
     "Turned on by you",
@@ -298,10 +305,10 @@ test.each([
     resolvedAs({
       outcome: "already_on",
       resolvedAt: today(11, 52),
-      resolvedBy: { ref: DANA_REF, handle: "dana" },
+      resolvedBy: { ref: DANA_REF, handle: "dana", name: "Dana Scully" },
     }),
     "Already on · Browser · 11:52",
-    "Turned on by dana",
+    "Turned on by Dana Scully",
   ],
   [
     "already on, by the factory",

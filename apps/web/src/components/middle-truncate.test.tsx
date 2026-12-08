@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { MiddleTruncate } from "./middle-truncate";
 
@@ -53,4 +53,19 @@ test("headMin: once the name overflows it splits, keeping a few characters of th
   );
   sw.mockRestore();
   cw.mockRestore();
+});
+
+test("keep: the kept range stays whole; what is before it cuts from its start and what is after it from its end", () => {
+  const text = "/src/acme-platform-engineering/shared-skills";
+  const at = text.indexOf("platform");
+  const { container } = render(<MiddleTruncate text={text} keep={[at, at + 8]} />);
+  const parts = [...container.querySelectorAll<HTMLElement>("[aria-hidden=true]")];
+  expect(parts.map((p) => p.textContent)).toEqual([
+    "/src/acme-",
+    "platform",
+    "-engineering/shared-skills",
+  ]);
+  expect(parts[0]).toHaveAttribute("dir", "rtl");
+  expect(parts[1]?.className).toContain("shrink-0");
+  expect(screen.getByText(text)).toHaveClass("sr-only");
 });

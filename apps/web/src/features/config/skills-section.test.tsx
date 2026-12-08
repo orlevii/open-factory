@@ -120,6 +120,17 @@ const open = async () => {
   await userEvent.click(addButton());
   return screen.findByRole("listbox", { name: "Add skill" });
 };
+const groupRow = (name: string) =>
+  within(screen.getByRole("group", { name })).getAllByRole("option")[0] as HTMLElement;
+const box = (row: HTMLElement) => row.querySelector('[data-slot="group-check"]') as HTMLElement;
+/** Opens the picker with every group opened by hand (groups start collapsed). */
+const openAll = async () => {
+  const list = await open();
+  for (const row of within(list).getAllByRole("option"))
+    if (row.getAttribute("data-expanded") === "false") await userEvent.click(row);
+  return list;
+};
+const said = (text: string) => screen.getAllByRole("status").some((s) => s.textContent === text);
 
 test("one This agent group, counting the bundled skills; the ghost Add skill sits on its row", () => {
   useLibrary();
@@ -130,107 +141,112 @@ test("one This agent group, counting the bundled skills; the ghost Add skill sit
   expect(within(skillsGroup()).queryByText(/From profile/)).toBeNull();
 });
 
-test("options are grouped by source, each group opening with a row that adds all of it", async () => {
+test("options are grouped by source, each group one collapsed row with its count", async () => {
   useLibrary();
   render(<Form />);
   await open();
-  const host = screen.getByRole("group", { name: "Host" });
+  expect(groupRow("Host")).toHaveAttribute("data-expanded", "false");
+  expect(groupRow("Host")).toHaveTextContent("0 of 2");
+  expect(groupRow("acme/x")).toHaveTextContent("0 of 1");
+  expect(groupRow("Host")).toHaveAccessibleName("Host, 2 skills, none added, collapsed");
+  expect(screen.queryByRole("option", { name: /tdd/ })).toBeNull();
+  await userEvent.click(groupRow("Host"));
   expect(
-    within(host)
+    within(screen.getByRole("group", { name: "Host" }))
       .getAllByRole("option")
+      .slice(1)
       .map((o) => o.textContent),
-  ).toEqual([
-    expect.stringContaining("Add all 2"),
-    expect.stringContaining("tdd"),
-    expect.stringContaining("review"),
-  ]);
-  const gh = screen.getByRole("group", { name: "acme/x" });
-  expect(
-    within(gh)
-      .getAllByRole("option")
-      .map((o) => o.textContent),
-  ).toEqual([expect.stringContaining("Add 1"), expect.stringContaining("from-github")]);
+  ).toEqual([expect.stringContaining("tdd"), expect.stringContaining("review")]);
 });
 
-const hostRow = () =>
-  within(screen.getByRole("group", { name: "Host" })).getAllByRole("option")[0] as HTMLElement;
+const hostRow = () => groupRow("Host");
 
-test("a group's row adds every skill of it in one pick, stays open and announces the count", async () => {
+test("a group's box adds every skill of it in one pick, stays open and announces the count", async () => {
   useLibrary();
   const onValue = vi.fn();
   render(<Form onValue={onValue} />);
   const list = await open();
-  await userEvent.click(hostRow());
+  await userEvent.click(box(hostRow()));
   expect(last(onValue)).toEqual({ skills: ["tdd", "review"] });
   expect(list).toBeInTheDocument();
-  expect(hostRow()).toHaveTextContent("All added");
-  for (const name of [/tdd/, /review/])
-    expect(screen.getByRole("option", { name })).toHaveTextContent("Added");
-  expect(screen.getByRole("option", { name: /from-github/ })).not.toHaveTextContent("Added");
-  expect(screen.getAllByRole("status").some((s) => s.textContent === "Added 2 from Host")).toBe(
-    true,
-  );
+  expect(hostRow()).toHaveTextContent("2 of 2");
+  expect(hostRow()).toHaveAttribute("data-expanded", "false");
+  expect(said("Added 2 skills")).toBe(true);
 });
 
 test("picking an added skill again removes it from the list and announces it; the popover stays open", async () => {
   useLibrary();
   const onValue = vi.fn();
   render(<Form onValue={onValue} />);
-  const list = await open();
+  const list = await openAll();
   await userEvent.click(screen.getByRole("option", { name: /tdd/ }));
   await userEvent.click(screen.getByRole("option", { name: /review/ }));
   await userEvent.click(screen.getByRole("option", { name: /tdd/ }));
   expect(last(onValue)).toEqual({ skills: ["review"] });
   expect(list).toBeInTheDocument();
   expect(screen.getByRole("option", { name: /tdd/ })).not.toHaveTextContent("Added");
-  expect(screen.getAllByRole("status").some((s) => s.textContent === "Removed tdd")).toBe(true);
+  expect(said("Removed tdd")).toBe(true);
 });
 
-test("a fully added group's row removes the group's skills again, and only them", async () => {
+test("a fully added group's box removes the group's skills again, and only them", async () => {
   useLibrary();
   const onValue = vi.fn();
   render(<Form onValue={onValue} />);
-  await open();
+  await openAll();
   await userEvent.click(screen.getByRole("option", { name: /from-github/ }));
-  await userEvent.click(hostRow());
+  await userEvent.click(box(hostRow()));
   expect(last(onValue)).toEqual({ skills: ["from-github", "tdd", "review"] });
-  await userEvent.click(hostRow());
+  await userEvent.click(box(hostRow()));
   expect(last(onValue)).toEqual({ skills: ["from-github"] });
-  expect(hostRow()).toHaveTextContent("Add all 2");
-  expect(screen.getAllByRole("status").some((s) => s.textContent === "Removed 2 from Host")).toBe(
-    true,
-  );
+  expect(hostRow()).toHaveTextContent("0 of 2");
+  expect(said("Removed 2 skills")).toBe(true);
 });
 
-test("after a single pick, a group's row adds only what is left of the group", async () => {
+test("after a single pick, the box is mixed and adds what is left of the group", async () => {
   useLibrary();
   const onValue = vi.fn();
   render(<Form onValue={onValue} />);
-  await open();
+  await openAll();
   await userEvent.click(screen.getByRole("option", { name: /tdd/ }));
-  expect(hostRow()).toHaveTextContent("Add 1");
-  await userEvent.click(hostRow());
+  expect(hostRow()).toHaveTextContent("1 of 2");
+  expect(box(hostRow()).querySelector("[data-mixed]")).not.toBeNull();
+  await userEvent.click(box(hostRow()));
   expect(last(onValue)).toEqual({ skills: ["tdd", "review"] });
 });
 
-test("while filtering, a group's row adds only the group's skills that match", async () => {
+test("while filtering, a group's box adds the whole group, the skills the filter hides too", async () => {
   useLibrary();
   const onValue = vi.fn();
   render(<Form onValue={onValue} />);
   await open();
   await userEvent.keyboard("PR");
-  await waitFor(() => expect(hostRow()).toHaveTextContent("Add 1"));
-  await userEvent.click(hostRow());
-  expect(last(onValue)).toEqual({ skills: ["review"] });
+  await waitFor(() => expect(screen.getByRole("option", { name: /review/ })).toBeInTheDocument());
+  expect(screen.queryByRole("option", { name: /tdd/ })).toBeNull();
+  expect(hostRow()).toHaveTextContent("0 of 2");
+  await userEvent.click(box(hostRow()));
+  expect(last(onValue)).toEqual({ skills: ["tdd", "review"] });
+  expect(said("Added 2 skills")).toBe(true);
 });
 
-test("on opening, Enter adds the first skill, not the first group", async () => {
+test("a filter matching a group's name lists all of its skills", async () => {
+  useLibrary();
+  render(<Form />);
+  await open();
+  await userEvent.keyboard("acme");
+  await waitFor(() =>
+    expect(screen.getByRole("option", { name: /from-github/ })).toBeInTheDocument(),
+  );
+  expect(screen.queryByRole("group", { name: "Host" })).toBeNull();
+});
+
+test("on opening, Enter opens the first group and adds nothing", async () => {
   useLibrary();
   const onValue = vi.fn();
   render(<Form onValue={onValue} />);
   await open();
   await userEvent.keyboard("{Enter}");
-  expect(last(onValue)).toEqual({ skills: ["tdd"] });
+  expect(hostRow()).toHaveAttribute("data-expanded", "true");
+  expect(onValue).not.toHaveBeenCalled();
 });
 
 test("while filtering, Enter adds the best match, not its whole group", async () => {
@@ -240,7 +256,7 @@ test("while filtering, Enter adds the best match, not its whole group", async ()
   await open();
   // "e" is in review's name and in tdd's description: both are in Host, review ranks first.
   await userEvent.keyboard("e");
-  await waitFor(() => expect(hostRow()).toHaveTextContent("Add all 2"));
+  await waitFor(() => expect(screen.getByRole("option", { name: /tdd/ })).toBeInTheDocument());
   await userEvent.keyboard("{Enter}");
   expect(last(onValue)).toEqual({ skills: ["review"] });
 });
@@ -284,7 +300,7 @@ test("picking keeps the popover open, marks Added, writes the draft and announce
   useLibrary();
   const onValue = vi.fn();
   render(<Form onValue={onValue} />);
-  const list = await open();
+  const list = await openAll();
   await userEvent.click(screen.getByRole("option", { name: /tdd/ }));
   expect(last(onValue)).toEqual({ skills: ["tdd"] });
   expect(list).toBeInTheDocument();
@@ -301,7 +317,7 @@ test("picking keeps the popover open, marks Added, writes the draft and announce
 test("the page does not scroll while picking; the last added row scrolls into view on close", async () => {
   useLibrary();
   render(<Form />);
-  await open();
+  await openAll();
   const into = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
   await userEvent.click(screen.getByRole("option", { name: /tdd/ }));
   await userEvent.click(screen.getByRole("option", { name: /review/ }));
@@ -314,11 +330,11 @@ test("the page does not scroll while picking; the last added row scrolls into vi
 test("a reopened popover leaves out what was picked", async () => {
   useLibrary();
   render(<Form />);
-  await open();
+  await openAll();
   await userEvent.click(screen.getByRole("option", { name: /tdd/ }));
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-  await open();
+  await openAll();
   expect(screen.queryByRole("option", { name: /tdd/ })).toBeNull();
   expect(screen.getByRole("option", { name: /review/ })).toBeInTheDocument();
 });
@@ -360,7 +376,7 @@ test("an untrusted description shows its bidi controls as tokens", async () => {
     groups: [{ group: "host", kind: "host", skills: [ok("sneaky", "safe‮evil")] }],
   });
   render(<Form bundled={[]} />);
-  await open();
+  await openAll();
   expect(screen.getByRole("option", { name: /sneaky/ })).toHaveTextContent("safe⟨U+202E⟩evil");
 });
 
@@ -394,7 +410,7 @@ test("the picker does not fetch on mount: the Library list is already cached", a
   client.setQueryData(libraryQueryOptions.queryKey, LIBRARY);
   render(<Form client={client} />);
   expect(screen.getByRole("button", { name: "Add skill" })).toBeInTheDocument();
-  await open();
+  await openAll();
   expect(screen.getByRole("option", { name: /tdd/ })).toBeInTheDocument();
   expect(api.calls.filter((c) => c.url === "/api/library/skills")).toHaveLength(0);
 });
@@ -421,7 +437,7 @@ test("a window focus refetches the Library list, so a skill added on disk shows 
   };
   focusManager.setFocused(false);
   focusManager.setFocused(true);
-  await open();
+  await openAll();
   expect(await screen.findByRole("option", { name: /fresh/ })).toBeInTheDocument();
   expect(api.calls.filter((c) => c.url === "/api/library/skills")).toHaveLength(1);
 });

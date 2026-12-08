@@ -46,7 +46,10 @@ const renderSkill = (o: ComboOption) => (
 );
 
 /** A group's heading: a source's path or repo is long, so it truncates in the middle. */
-const renderGroup = (group: string) => <MiddleTruncate text={group} />;
+// A source's last segment is what tells sources apart: the head goes first, then the segment cuts from its start; a
+// filter's match in the name stays in view whatever is cut around it.
+const renderGroup = (group: string, match?: [number, number]) =>
+  match ? <MiddleTruncate text={group} keep={match} /> : <MiddleTruncate text={group} keepEnd />;
 
 const NO_SKILLS: readonly string[] = [];
 
@@ -299,6 +302,7 @@ const SkillRowText = memo(function SkillRowText({
 });
 
 const NO_OPTIONS: ComboOption[] = [];
+const SKILL_NOUN = { one: "skill", many: "skills" };
 
 /**
  * The skills a start can use and this agent doesn't bundle: hidden, unusable and missing ones are left out.
@@ -363,6 +367,7 @@ function SkillPicker({
       renderOption={renderSkill}
       renderGroup={renderGroup}
       groupRows
+      noun={SKILL_NOUN}
       picked={picked}
       footer={
         leftOut > 0 ? (

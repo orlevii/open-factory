@@ -20,6 +20,7 @@ export function PickAddMany({
   renderOption,
   renderGroup,
   groupRows,
+  noun,
   footer,
   picked,
   trigger,
@@ -32,9 +33,11 @@ export function PickAddMany({
   options: ComboOption[];
   emptyText: string;
   renderOption?: (o: ComboOption) => ReactNode;
-  renderGroup?: (group: string) => ReactNode;
-  /** Each group opens with a row that adds all of it in one pick; options show checkboxes. */
+  renderGroup?: (group: string, match?: [number, number]) => ReactNode;
+  /** Each group is a row, collapsed on opening, whose box adds or removes all of it; options show checkboxes. */
   groupRows?: boolean;
+  /** What the options are, for a group's counts and announcements ("Added 12 skills"). */
+  noun?: { one: string; many: string };
   footer?: ReactNode;
   /** Every name already in the list (this agent's and the profile's). */
   picked: readonly string[];
@@ -58,26 +61,50 @@ export function PickAddMany({
   const [refusedValue, setRefusedValue] = useState("");
   // With group rows the boxes untick: picking an added skill again removes it from the list.
   const remove = groupRows ? slot.remove : undefined;
-  const multiple = useMemo(
-    () => ({ added, announce: setSaid, groupRows, remove }),
-    [added, groupRows, remove],
-  );
   const last = useRef<string>(undefined);
+  // One pick or a group's tick: each value passes `onPick` on its own; the first refusal stays shown (a later value
+  // that passes doesn't clear it) and is announced in place of the combobox's "Added …", after what did get added.
+  const add = (values: readonly string[]) => {
+    let why: string | undefined;
+    let whyValue = "";
+    const done: string[] = [];
+    for (const v of values) {
+      const no = onPick?.(v);
+      if (no) {
+        if (why === undefined) {
+          why = no;
+          whyValue = v;
+        }
+        continue;
+      }
+      last.current = v;
+      slot.add(v, { scroll: false });
+      done.push(v);
+    }
+    setRefused(why ?? "");
+    setRefusedValue(why ? whyValue : "");
+    if (!why) return;
+    const many = done.length === 1 ? done[0] : `${done.length} ${noun?.many ?? "items"}`;
+    setSaid(done.length > 0 ? `Added ${many}. ${why}` : why);
+  };
+  const addRef = useRef(add);
+  addRef.current = add;
+  const multiple = useMemo(
+    () => ({
+      added,
+      announce: setSaid,
+      groupRows,
+      noun,
+      remove,
+      addMany: (values: string[]) => addRef.current(values),
+    }),
+    [added, groupRows, noun, remove],
+  );
   return (
     <>
       <Combobox
         value=""
-        onValueChange={(v) => {
-          const why = onPick?.(v);
-          setRefused(why ?? "");
-          setRefusedValue(why ? v : "");
-          if (why) {
-            setSaid(why);
-            return;
-          }
-          last.current = v;
-          slot.add(v, { scroll: false });
-        }}
+        onValueChange={(v) => add([v])}
         options={options}
         emptyText={emptyText}
         aria-label={label}

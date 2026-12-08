@@ -1,7 +1,7 @@
 import * as React from "react"
 import { cn } from "cn"
 import { Command as CommandPrimitive, defaultFilter } from "cmdk"
-import { CheckIcon, ChevronDownIcon, MinusIcon, SearchIcon } from "lucide-react"
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, MinusIcon, SearchIcon } from "lucide-react"
 import { FORM_MSG } from "@/lib/form-messages"
 import { lastInputModality } from "@/lib/input-modality"
 import { Popover, PopoverContent, PopoverTrigger } from "./popover"
@@ -49,6 +49,31 @@ function filter(value: string, search: string, keywords?: string[]) {
   const fuzzy = defaultFilter(label, q, [])
   if (fuzzy > 0) return fuzzy * 0.5
   return rest.some((k) => k.toLowerCase().includes(q)) ? 0.4 : 0
+}
+
+const score = (o: ComboOption, search: string) => filter(itemKey(o), search, [o.label, ...(o.keywords ?? [])])
+/** The query as the filter reads it: "" when there is nothing to filter by. */
+const query = (search: string) => search.trim().replace(/^@/, "").toLowerCase()
+
+/** A group's name matches a query that starts the name or one of its words: no fuzzy match and no word's middle,
+ *  so a short query doesn't open every group. The matched range of the name, if any. */
+function groupMatch(group: string, search: string): [number, number] | undefined {
+  const q = query(search)
+  if (!q) return undefined
+  const name = group.toLowerCase()
+  // Lower-casing can change a string's length; then the range can't map back to the name, so there is none.
+  if (name.length !== group.length) return undefined
+  for (let i = name.indexOf(q); i !== -1; i = name.indexOf(q, i + 1))
+    if (i === 0 || !/[\p{L}\p{N}]/u.test(name[i - 1] ?? "")) return [i, i + q.length]
+  return undefined
+}
+
+const NONE: ReadonlySet<string> = new Set()
+const toggled = (set: ReadonlySet<string>, key: string, on: boolean) => {
+  const next = new Set(set)
+  if (on) next.add(key)
+  else next.delete(key)
+  return next
 }
 
 /** Fixed options first, then the current value, then the rest in their order. Grouped options keep
@@ -124,10 +149,12 @@ function ComboItem({
         disabled={option.disabled || (added && !onUncommit)}
         aria-describedby={option.describedBy}
         onSelect={() => (added && onUncommit ? onUncommit(option.value) : onCommit(option.value))}
-        className={cn(itemClass, "pr-2")}
+        // Indented past the group row's chevron, so the boxes line up under the group's box.
+        // On touch, under the group's box column (40px past the chevron's).
+        className={cn(itemClass, "pr-2 pl-8 pointer-coarse:pl-13")}
       >
         <CheckMark state={added} disabled={added && !onUncommit} />
-        <span className="min-w-0 flex-1 truncate">{renderOption ? renderOption(option) : option.label}</span>
+        <span data-slot="option-label" className="min-w-0 flex-1 truncate">{renderOption ? renderOption(option) : option.label}</span>
         {added ? <span className="sr-only">, Added</span> : null}
       </CommandPrimitive.Item>
     )
@@ -152,47 +179,96 @@ function ComboItem({
 }
 
 /**
- * A multi-pick group's first row: picking it adds every option of the group that is still addable and matches the
- * filter. Its box is checked once all of them are added and mixed while only some are.
+ * A multi-pick group's row: a chevron, the box, the group's name and how much of it is added. Picking the row (a
+ * click on the chevron or the name, Enter) opens or closes the group; the box (a click, or Space) ticks the WHOLE
+ * group, whatever the filter shows: checked once all of it is added, mixed while only some is.
  */
 function GroupRow({
   group,
   heading,
+  open,
+  total,
+  addedCount,
+  done,
+  locked,
   toAdd,
   toRemove,
-  someAdded,
-  onCommit,
-  onUncommit,
+  noun,
+  onToggle,
+  onTick,
 }: {
   group: string
   heading: React.ReactNode
-  /** The group's options this row would add now. */
-  toAdd: string[]
-  /** Once nothing is left to add: the group's added options (that match the filter) this row would remove. */
-  toRemove: string[]
-  someAdded: boolean
-  onCommit: (group: string, values: string[]) => void
-  onUncommit?: ((group: string, values: string[]) => void) | undefined
+  open: boolean
+  total: number
+  /** How many the box adds now, or (once nothing is left to add) removes: the row's description says so. */
+  toAdd: number
+  toRemove: number
+  addedCount: number
+  /** Nothing of the group is left to add. */
+  done: boolean
+  /** Done and nothing can be removed: the box is muted. */
+  locked: boolean
+  noun: Noun
+  onToggle: () => void
+  onTick: () => void
 }) {
-  const done = toAdd.length === 0
-  const canRemove = done && !!onUncommit && toRemove.length > 0
+  const state = done && addedCount > 0 ? true : addedCount > 0 ? "mixed" : false
+  const said = addedCount === 0 ? "none added" : addedCount === total ? "all added" : `${addedCount} added`
+  const hintId = React.useId()
+  const hint = toAdd > 0 ? `Space adds ${plural(toAdd, noun)}` : !locked && toRemove > 0 ? `Space removes ${plural(toRemove, noun)}` : ""
   return (
     <CommandPrimitive.Item
       value={groupKey(group)}
-      disabled={done && !canRemove}
-      onSelect={() => (canRemove ? onUncommit?.(group, toRemove) : onCommit(group, toAdd))}
-      className={cn(itemClass, "pr-2 font-medium")}
+      onSelect={onToggle}
+      // ARIA has no aria-expanded on an option: the visible row is a chevron, a box and "3 of 12", and the name says
+      // all of it in words. The description says what Space does.
+      aria-label={`${group}, ${plural(total, noun)}, ${said}, ${open ? "expanded" : "collapsed"}`}
+      aria-describedby={hint ? hintId : undefined}
+      data-expanded={open}
+      // The whole name on hover, where the row cuts it.
+      title={group}
+      // Opening, closing or ticking a group keeps the focus (and the caret) in the filter field.
+      onMouseDown={(e) => e.preventDefault()}
+      // On touch the chevron and the box each take their own 40px column, the row's full height (DESIGN.md → Multi-pick).
+      className={cn(itemClass, "pr-2 font-medium pointer-coarse:min-h-10 pointer-coarse:gap-0 pointer-coarse:py-0 pointer-coarse:pl-0")}
     >
-      <CheckMark state={done ? true : someAdded ? "mixed" : false} disabled={done && !canRemove} />
-      <span className="flex min-w-0 flex-1">{heading}</span>
-      <span className="shrink-0 text-xs font-normal text-muted-foreground">
-        {done ? "All added" : `Add ${toAdd.length === 1 ? "1" : `all ${toAdd.length}`}`}
+      <span
+        data-slot="group-toggle"
+        className="flex size-4 shrink-0 items-center justify-center self-center text-muted-foreground pointer-coarse:h-auto pointer-coarse:w-10 pointer-coarse:self-stretch"
+      >
+        {open ? <ChevronDownIcon aria-hidden="true" className="size-4" /> : <ChevronRightIcon aria-hidden="true" className="size-4" />}
       </span>
+      {/* The box is its own click target; the row's own pick (open or close) never runs for it. */}
+      <span
+        data-slot="group-check"
+        className="-m-1 flex shrink-0 items-center justify-center p-1 pointer-coarse:m-0 pointer-coarse:w-10 pointer-coarse:self-stretch pointer-coarse:p-0"
+        onClick={(e) => {
+          e.stopPropagation()
+          onTick()
+        }}
+      >
+        <CheckMark state={state} disabled={locked} />
+      </span>
+      <span className="flex min-w-0 flex-1">{heading}</span>
+      <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums pointer-coarse:pl-2">
+        {addedCount} of {total}
+      </span>
+      {hint ? (
+        <span id={hintId} className="sr-only">
+          {hint}
+        </span>
+      ) : null}
     </CommandPrimitive.Item>
   )
 }
 
-/** Mounted only while open, so the arranging runs per opening, not on every parent render. */
+type Noun = { one: string; many: string }
+const ITEMS: Noun = { one: "item", many: "items" }
+const plural = (n: number, noun: Noun) => `${n} ${n === 1 ? noun.one : noun.many}`
+
+/** Mounted only while open, so the arranging runs per opening, not on every parent render (and every opening starts
+ *  with its groups collapsed). */
 function ComboList({
   label,
   options,
@@ -200,6 +276,7 @@ function ComboList({
   emptyText,
   added,
   groupRows,
+  noun = ITEMS,
   onCommit,
   onCommitGroup,
   onUncommit,
@@ -217,16 +294,18 @@ function ComboList({
   emptyText?: string
   /** Multi-pick mode: the values picked so far. */
   added?: Set<string> | undefined
-  /** Multi-pick mode: each group opens with a row that adds the whole group (and options show checkboxes). */
-  groupRows?: boolean
+  /** Multi-pick mode: each group is a row that opens, closes and ticks the whole group (and options show checkboxes). */
+  groupRows?: boolean | undefined
+  /** What a group's options are, for its row's name ("12 skills"). */
+  noun?: Noun | undefined
   onCommit: (value: string) => void
-  onCommitGroup?: (group: string, values: string[]) => void
+  onCommitGroup?: (values: string[]) => void
   /** Multi-pick that can untick: removes an option added in this opening (the highlight stays). */
   onUncommit?: ((value: string) => void) | undefined
-  onUncommitGroup?: ((group: string, values: string[]) => void) | undefined
+  onUncommitGroup?: ((values: string[]) => void) | undefined
   onSearch: () => void
   renderOption?: ((option: ComboOption) => React.ReactNode) | undefined
-  renderGroup?: ((group: string) => React.ReactNode) | undefined
+  renderGroup?: ((group: string, match?: [number, number]) => React.ReactNode) | undefined
   footer?: React.ReactNode
   /** The option the highlight is on, as the user or cmdk moved it ("" for none or a pick: the caller's note falls back). */
   onHighlight?: ((value: string) => void) | undefined
@@ -234,27 +313,72 @@ function ComboList({
   const { loose, groups } = React.useMemo(() => arrange(options, value), [options, value])
   const current = options.find((o) => o.value === value)
   const [search, setSearch] = React.useState("")
-  // With group rows, the first highlight is the first option, never a group's row: Enter at once adds one skill.
-  const firstOption = groupRows ? groups[0]?.[1][0] : undefined
+  const filtering = query(search) !== ""
+  // Group rows: the groups opened by hand (they stay open while the popover is), and the ones closed by hand while
+  // filtering (a filter opens every group it matches; a new keystroke opens them again).
+  const [openByHand, setOpenByHand] = React.useState(NONE)
+  const [closedInFilter, setClosedInFilter] = React.useState(NONE)
+  // With group rows, the first highlight is the first row, which with no filter is a (collapsed) group's.
   const [highlight, setHighlight] = React.useState(
-    current ? itemKey(current) : firstOption ? itemKey(firstOption) : "",
+    current ? itemKey(current) : groupRows ? (loose[0] ? itemKey(loose[0]) : groups[0] ? groupKey(groups[0][0]) : "") : "",
   )
+  // Group rows filter here, not in cmdk: what shows depends on a group being open and on its name matching. A skill
+  // match shows its group open with only the matching options (best first); a group-name match shows all of them.
+  const tree = React.useMemo(() => {
+    if (!groupRows) return undefined
+    const ranked = (list: ComboOption[]) =>
+      list
+        .map((o, i) => ({ o, s: score(o, search), i }))
+        .sort((a, b) => b.s - a.s || a.i - b.i)
+    const looseShown = filtering ? ranked(loose).filter((x) => x.s > 0).map((x) => x.o) : loose
+    const shown = groups.flatMap(([group, members]) => {
+      if (!filtering) {
+        const open = openByHand.has(group)
+        return [{ group, members, open, shown: open ? members : [], match: undefined }]
+      }
+      const match = groupMatch(group, search)
+      const byName = !!match
+      const hits = ranked(members).filter((x) => x.s > 0 || byName)
+      if (hits.length === 0) return []
+      const open = !closedInFilter.has(group)
+      return [{ group, members, open, shown: open ? hits.map((x) => x.o) : [], match }]
+    })
+    return { loose: looseShown, groups: shown, options: [...looseShown, ...shown.flatMap((g) => g.shown)] }
+  }, [groupRows, loose, groups, search, filtering, openByHand, closedInFilter])
   // Fixed options stay on top while filtering (score 1), so cmdk's "highlight the first row" would pick
   // "None" and Enter would commit it. While the highlight is cmdk's own (no arrow or pointer move since the
-  // last keystroke), a fixed row is swapped for the best real match.
+  // last keystroke), a fixed row (or a group's row) is swapped for the best real match.
   const moved = React.useRef(false)
+  // Group rows: the highlight reached a group's row by an arrow key, so Space and Left/Right act on the row even
+  // while filtering (otherwise they type a space and move the caret).
+  const arrowed = React.useRef(false)
   // Two steps (the fixed key lands in state first, then the swap) so cmdk, which only follows a changed
   // `value` prop, is told again each time it re-highlights the fixed row.
   React.useEffect(() => {
-    if (moved.current || !search || !pinned(highlight)) return
+    if (moved.current || !filtering || !pinned(highlight)) return
     let best: { key: string; score: number } | undefined
-    for (const o of options) {
+    for (const o of tree ? tree.options : options) {
       if (o.fixed || o.disabled) continue
-      const score = filter(itemKey(o), search, [o.label, ...(o.keywords ?? [])])
-      if (score > 0 && (!best || score > best.score)) best = { key: itemKey(o), score }
+      const s = score(o, search)
+      // A group-name match lists options that don't match themselves (score 0): they still beat the group's row.
+      if ((s > 0 || tree) && (!best || s > best.score)) best = { key: itemKey(o), score: s }
     }
     if (best) setHighlight(best.key)
-  }, [highlight, search, options])
+  }, [highlight, search, filtering, options, tree])
+  // Group rows: the highlight follows the keyboard or the filter (not the pointer), so it is scrolled to. cmdk scrolls
+  // on its own arrow moves only, never for the filter's best match (a controlled `value`), and never brings a group's
+  // row into view, so a highlight on a group's first option would leave its row scrolled out. Here the row comes into
+  // view, then the option (just below it). A pointer's highlight never scrolls the list under it.
+  const follow = React.useRef(false)
+  const listRef = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    if (!tree || !follow.current) return
+    const items = listRef.current?.querySelectorAll<HTMLElement>("[cmdk-item]") ?? []
+    const el = [...items].find((i) => i.getAttribute("data-value") === highlight)
+    const above = el?.previousElementSibling
+    if (above instanceof HTMLElement && above.hasAttribute("data-expanded")) above.scrollIntoView?.({ block: "nearest" })
+    el?.scrollIntoView?.({ block: "nearest" })
+  }, [highlight, tree])
   // A pick in multi mode keeps the popover open, so the highlight (on the row just disabled) moves on
   // to the next enabled row that still matches the filter.
   // Unmounting (the popover closed) leaves no highlight.
@@ -264,7 +388,7 @@ function ComboList({
   const commit = (picked: string) => {
     if (added) {
       onHighlight?.("")
-      const flat = [...loose, ...groups.flatMap(([, members]) => members)]
+      const flat = tree ? tree.options : [...loose, ...groups.flatMap(([, members]) => members)]
       const from = flat.findIndex((o) => o.value === picked)
       const next = flat
         .slice(from + 1)
@@ -272,7 +396,7 @@ function ComboList({
           (o) =>
             !o.disabled &&
             !added.has(o.value) &&
-            (!search || o.fixed || filter(itemKey(o), search, [o.label, ...(o.keywords ?? [])]) > 0),
+            (!search || !!tree || o.fixed || score(o, search) > 0),
         )
       if (next) setHighlight(itemKey(next))
     }
@@ -290,29 +414,51 @@ function ComboList({
       renderOption={renderOption}
     />
   )
-  const matches = (o: ComboOption) =>
-    !search || filter(itemKey(o), search, [o.label, ...(o.keywords ?? [])]) > 0
-  // A group's pick moves the highlight to the first option after the group that can still be added.
-  const commitGroup = (group: string, values: string[]) => {
-    const at = groups.findIndex(([g]) => g === group)
-    const next = groups
-      .slice(at + 1)
-      .flatMap(([, members]) => members)
-      .find((o) => !o.disabled && !added?.has(o.value) && matches(o))
-    if (next) setHighlight(itemKey(next))
-    onCommitGroup?.(group, values)
+  const toggle = (group: string, open: boolean) => {
+    if (filtering) setClosedInFilter((s) => toggled(s, group, !open))
+    else setOpenByHand((s) => toggled(s, group, open))
+  }
+  // A tick acts on the whole group, filter or not: it adds all that is left, or once nothing is, removes what was
+  // added. The highlight stays on the group's row.
+  const tick = (members: ComboOption[], group: string) => {
+    const toAdd = members.filter((o) => !o.disabled && !added?.has(o.value)).map((o) => o.value)
+    const toRemove = members.filter((o) => added?.has(o.value)).map((o) => o.value)
+    if (toAdd.length === 0 && (!onUncommitGroup || toRemove.length === 0)) return
+    setHighlight(groupKey(group))
+    onHighlight?.("")
+    if (toAdd.length > 0) onCommitGroup?.(toAdd)
+    else onUncommitGroup?.(toRemove)
+  }
+  const onGroupKey = (e: React.KeyboardEvent) => {
+    if (!tree || !highlight.startsWith(GROUP) || e.nativeEvent.isComposing) return
+    if (filtering && !arrowed.current) return
+    const g = tree.groups.find((x) => groupKey(x.group) === highlight)
+    if (!g) return
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault()
+      toggle(g.group, e.key === "ArrowRight")
+    } else if (e.key === " ") {
+      e.preventDefault()
+      tick(g.members, g.group)
+    }
   }
   return (
     <CommandPrimitive
       label="Search"
       filter={filter}
+      shouldFilter={!groupRows}
       value={highlight}
       onValueChange={(key) => {
         setHighlight(key)
         onHighlight?.(pinned(key) ? "" : key.slice(2))
       }}
       onKeyDown={(e) => {
-        if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") moved.current = true
+        if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+          moved.current = true
+          arrowed.current = true
+        }
+        follow.current = true
+        onGroupKey(e)
       }}
       className="flex min-h-0 flex-col"
     >
@@ -322,51 +468,71 @@ function ComboList({
           placeholder="Search…"
           onValueChange={(s) => {
             moved.current = false
+            arrowed.current = false
+            follow.current = true
             setSearch(s)
+            setClosedInFilter(NONE)
             onSearch()
           }}
           className={inputClass}
         />
       </div>
       {/* A fixed height: the popover doesn't resize as the filter narrows, and nothing animates it. */}
-      <CommandPrimitive.List label={label} onPointerMove={() => (moved.current = true)} className="h-72 min-h-0 overflow-y-auto overscroll-contain scroll-py-1 p-1">
+      <CommandPrimitive.List
+        ref={listRef}
+        label={label}
+        onPointerMove={() => {
+          moved.current = true
+          arrowed.current = false
+          follow.current = false
+        }}
+        className="h-72 min-h-0 overflow-y-auto overscroll-contain scroll-py-1 p-1"
+      >
         <CommandPrimitive.Empty className="py-6 text-center text-sm text-muted-foreground">
           {emptyText}
         </CommandPrimitive.Empty>
         {/* Ungrouped options sit in a heading-less group: cmdk's re-sort appends loose items after
             every group, which would push fixed options below a group while filtering. */}
-        <CommandPrimitive.Group>{loose.map(item)}</CommandPrimitive.Group>
-        {groups.map(([group, members]) => {
-          const heading = renderGroup ? renderGroup(group) : group
-          if (!groupRows)
-            return (
-              <CommandPrimitive.Group key={group} heading={heading} className={groupClass}>
+        <CommandPrimitive.Group>{(tree ? tree.loose : loose).map(item)}</CommandPrimitive.Group>
+        {tree
+          ? tree.groups.map(({ group, members, open, shown, match }) => {
+              const addable = members.filter((o) => !o.disabled)
+              const addedCount = members.filter((o) => added?.has(o.value)).length
+              const done = addable.every((o) => added?.has(o.value))
+              return (
+                // The heading still names the group for assistive tech; the group's row shows it.
+                <CommandPrimitive.Group
+                  key={group}
+                  heading={group}
+                  className="not-first:mt-1 not-first:border-t not-first:border-border not-first:pt-1 [&_[cmdk-group-heading]]:sr-only"
+                >
+                  <GroupRow
+                    group={group}
+                    heading={renderGroup ? renderGroup(group, match) : group}
+                    open={open}
+                    total={members.length}
+                    toAdd={addable.filter((o) => !added?.has(o.value)).length}
+                    toRemove={addedCount}
+                    addedCount={addedCount}
+                    done={done}
+                    locked={done && (!onUncommitGroup || addedCount === 0)}
+                    noun={noun}
+                    onToggle={() => toggle(group, !open)}
+                    onTick={() => tick(members, group)}
+                  />
+                  {shown.map(item)}
+                </CommandPrimitive.Group>
+              )
+            })
+          : groups.map(([group, members]) => (
+              <CommandPrimitive.Group
+                key={group}
+                heading={renderGroup ? renderGroup(group) : group}
+                className={groupClass}
+              >
                 {members.map(item)}
               </CommandPrimitive.Group>
-            )
-          const shown = members.filter(matches)
-          return (
-            // The heading still names the group for assistive tech; the group's row shows it.
-            <CommandPrimitive.Group
-              key={group}
-              heading={group}
-              className="not-first:mt-1 not-first:border-t not-first:border-border not-first:pt-1 [&_[cmdk-group-heading]]:sr-only"
-            >
-              {shown.length > 0 ? (
-                <GroupRow
-                  group={group}
-                  heading={heading}
-                  toAdd={shown.filter((o) => !o.disabled && !added?.has(o.value)).map((o) => o.value)}
-                  toRemove={shown.filter((o) => added?.has(o.value)).map((o) => o.value)}
-                  someAdded={members.some((o) => added?.has(o.value))}
-                  onCommit={commitGroup}
-                  onUncommit={onUncommitGroup}
-                />
-              ) : null}
-              {members.map(item)}
-            </CommandPrimitive.Group>
-          )
-        })}
+            ))}
       </CommandPrimitive.List>
       {footer}
     </CommandPrimitive>
@@ -427,16 +593,21 @@ function Combobox({
   multiple?: {
     added: Set<string>
     announce: (label: string) => void
-    /** Each group opens with a row that adds all of its options (that match the filter) in one pick, and
-     *  options show a checkbox. `onValueChange` is called once per added value. */
-    groupRows?: boolean
+    /** Each group is a row, collapsed on opening, that opens to list its options (each with a checkbox) and whose box
+     *  adds or removes the whole group in one pick, whatever the filter. A filter also matches group names. */
+    groupRows?: boolean | undefined
+    /** With group rows: what the options are, for counts ("12 skills", "Added 12 skills"). */
+    noun?: Noun | undefined
+    /** With group rows: a group's tick adds its values in one call (or, without it, one `onValueChange` per value). */
+    addMany?: ((values: string[]) => void) | undefined
     /** With group rows: picking an added option (or a fully added group's row) again removes it. */
-    remove?: (value: string) => void
+    remove?: ((value: string) => void) | undefined
   }
   /** A caller-supplied trigger (one element) in place of the default Select-shaped button. */
   trigger?: React.ReactElement
-  /** A heading per group, in place of its name (a stable function): a long path that truncates in the middle. */
-  renderGroup?: (group: string) => React.ReactNode
+  /** A heading per group, in place of its name (a stable function): a long path that truncates in the middle. With
+   *  group rows, a filter that matches the name passes the matched range, to keep it in view. */
+  renderGroup?: (group: string, match?: [number, number]) => React.ReactNode
   /** A muted line under the list (what was left out and why). */
   footer?: React.ReactNode
   /** The option under the highlight while open (hover or arrow keys), "" when none or just after a pick. */
@@ -507,15 +678,18 @@ function Combobox({
     onValueChange(next)
   }
 
-  const commitGroup = (group: string, values: string[]) => {
-    if (!multiple || values.length === 0) return
-    lockPlacement()
-    multiple.announce(`Added ${values.length === 1 ? (options.find((o) => o.value === values[0])?.label ?? values[0]) : `${values.length} from ${group}`}`)
-    for (const v of values) onValueChange(v)
-  }
-
   const remove = multiple?.remove
   const label = (v: string) => options.find((o) => o.value === v)?.label ?? v
+  // A group's tick is announced by its size, never as a list of names.
+  const many = (values: string[]) => (values.length === 1 ? label(values[0] ?? "") : plural(values.length, multiple?.noun ?? ITEMS))
+  const commitGroup = (values: string[]) => {
+    if (!multiple || values.length === 0) return
+    lockPlacement()
+    multiple.announce(`Added ${many(values)}`)
+    if (multiple.addMany) multiple.addMany(values)
+    else for (const v of values) onValueChange(v)
+  }
+
   const uncommit = remove
     ? (v: string) => {
         lockPlacement()
@@ -524,9 +698,9 @@ function Combobox({
       }
     : undefined
   const uncommitGroup = remove
-    ? (group: string, values: string[]) => {
+    ? (values: string[]) => {
         lockPlacement()
-        multiple.announce(`Removed ${values.length === 1 ? label(values[0] ?? "") : `${values.length} from ${group}`}`)
+        multiple.announce(`Removed ${many(values)}`)
         for (const v of values) remove(v)
       }
     : undefined
@@ -588,6 +762,7 @@ function Combobox({
           emptyText={isMulti && listed.length > 0 ? FORM_MSG.noMatches : emptyText}
           added={multiple?.added}
           groupRows={multiple?.groupRows}
+          noun={multiple?.noun}
           onCommit={commit}
           onCommitGroup={commitGroup}
           onUncommit={uncommit}

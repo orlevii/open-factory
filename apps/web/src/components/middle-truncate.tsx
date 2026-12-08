@@ -9,12 +9,31 @@ type Props = {
    *  first below that (a chip's file name). Only while the name overflows: one that fits renders
    *  whole, with no gap between its parts. */
   headMin?: boolean;
+  /** A range [start, end) that must stay in view (a search match): it never truncates; what is before it cuts from
+   *  its start and what is after it from its end. */
+  keep?: readonly [number, number] | undefined;
 };
 
 /** Long paths: the head shrinks with an ellipsis, then the last segment (only when it alone is too
  *  wide). Text with no inner "/" (a handle) splits at its middle, so "@marketing-team" reads
  *  "@ma…ng-team": its head and tail both stay. */
-export function MiddleTruncate({ text, keepEnd = false, headMin = false }: Props) {
+export function MiddleTruncate({ text, keepEnd = false, headMin = false, keep }: Props) {
+  if (keep)
+    return (
+      <span className="flex min-w-0">
+        {/* A right-to-left box puts the ellipsis at the start; the text inside stays left-to-right. */}
+        <span aria-hidden="true" dir="rtl" className="min-w-0 truncate text-left">
+          <span dir="ltr">{text.slice(0, keep[0])}</span>
+        </span>
+        <span aria-hidden="true" className="max-w-full shrink-0 truncate">
+          {text.slice(keep[0], keep[1])}
+        </span>
+        <span aria-hidden="true" className="min-w-0 truncate">
+          {text.slice(keep[1])}
+        </span>
+        <span className="sr-only">{text}</span>
+      </span>
+    );
   if (headMin) return <FittedMiddleTruncate text={text} keepEnd={keepEnd} />;
   return (
     <span className="flex min-w-0">
@@ -24,7 +43,7 @@ export function MiddleTruncate({ text, keepEnd = false, headMin = false }: Props
   );
 }
 
-function Split({ text, keepEnd, headMin }: Required<Props>) {
+function Split({ text, keepEnd, headMin }: Required<Omit<Props, "keep">>) {
   const slash = text.lastIndexOf("/");
   const i = slash > 0 ? slash : Math.ceil(text.length / 2);
   const head = text.slice(0, i);

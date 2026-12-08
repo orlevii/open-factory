@@ -358,3 +358,290 @@ test("filter ranks the exact name, then a prefix, then a substring; a descriptio
     expect(optionNames()).toEqual(["tdd", "tdd-guard", "my-tdd-helper", "test-driven-deploy", "write-docs"]),
   );
 });
+
+test("without group rows, the group name is not matched: a single-select keeps today's filter", async () => {
+  const { trigger } = setup();
+  await userEvent.click(trigger);
+  await screen.findByRole("listbox");
+  await userEvent.keyboard("ended");
+  await vi.waitFor(() => expect(optionNames()).toEqual(["None"]));
+});
+
+describe("group rows", () => {
+  const LONG = "acme/a-very-long-source-name-that-keeps-going";
+  const OPTIONS_G: ComboOption[] = [
+    { value: "tdd", label: "tdd", keywords: ["Write the test first"], group: "Host" },
+    { value: "review", label: "review", keywords: ["Ask for a review"], group: "Host" },
+    ...Array.from({ length: 25 }, (_, i) => ({
+      value: `s${i}`,
+      label: `skill-${i}`,
+      keywords: [i === 3 ? "Deploys previews" : "Does a thing"],
+      group: LONG,
+    })),
+    { value: "lint", label: "lint", group: "tools" },
+  ];
+
+  function groups(onRefuse?: (v: string) => boolean) {
+    const announce = vi.fn();
+    const onValueChange = vi.fn();
+    let setNames: React.Dispatch<React.SetStateAction<string[]>> = () => {};
+    function Wrap() {
+      const [names, set] = React.useState<string[]>([]);
+      setNames = set;
+      const added = React.useMemo(() => new Set(names), [names]);
+      return (
+        <Combobox
+          value=""
+          onValueChange={(v) => {
+            onValueChange(v);
+            if (!onRefuse?.(v)) setNames((n) => [...n, v]);
+          }}
+          options={OPTIONS_G}
+          aria-label="Skills"
+          multiple={{
+            added,
+            announce,
+            groupRows: true,
+            noun: { one: "skill", many: "skills" },
+            remove: (v) => setNames((n) => n.filter((x) => x !== v)),
+          }}
+          trigger={<button type="button">Add skill</button>}
+        />
+      );
+    }
+    render(<Wrap />);
+    return { announce, onValueChange, set: (n: string[]) => setNames(n) };
+  }
+  const openIt = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Add skill" }));
+    return screen.findByRole("listbox");
+  };
+  const rowOf = (group: string) =>
+    within(screen.getByRole("group", { name: group })).getAllByRole("option")[0] as HTMLElement;
+  const skillsIn = (group: string) =>
+    within(screen.getByRole("group", { name: group }))
+      .getAllByRole("option")
+      .slice(1)
+      .map((o) => o.querySelector("[data-slot=option-label]")?.textContent);
+  const checkOf = (row: HTMLElement) => row.querySelector<HTMLElement>("[data-slot=group-check]") as HTMLElement;
+  const chevronOf = (row: HTMLElement) => row.querySelector<HTMLElement>("[data-slot=group-toggle]") as HTMLElement;
+  const search = () => screen.getByRole("combobox", { name: "Search" });
+
+  test("opens with every group collapsed: one row each, with its count; the first group row is highlighted", async () => {
+    groups();
+    await openIt();
+    expect(screen.getAllByRole("option")).toHaveLength(3);
+    for (const g of ["Host", LONG, "tools"]) expect(rowOf(g)).toHaveAttribute("data-expanded", "false");
+    expect(rowOf("Host")).toHaveTextContent("0 of 2");
+    expect(rowOf(LONG)).toHaveTextContent("0 of 25");
+    expect(highlighted()).toBe(rowOf("Host"));
+  });
+
+  test("a click on the chevron or the name opens and closes a group without ticking it", async () => {
+    const { onValueChange } = groups();
+    await openIt();
+    await userEvent.click(chevronOf(rowOf("Host")));
+    expect(rowOf("Host")).toHaveAttribute("data-expanded", "true");
+    expect(skillsIn("Host")).toEqual(["tdd", "review"]);
+    await userEvent.click(within(rowOf("Host")).getByText("Host"));
+    expect(rowOf("Host")).toHaveAttribute("data-expanded", "false");
+    expect(skillsIn("Host")).toEqual([]);
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  test("Right and Left open and close the highlighted group, Enter toggles it; none of them ticks", async () => {
+    const { onValueChange } = groups();
+    await openIt();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(rowOf("Host")).toHaveAttribute("data-expanded", "true");
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(rowOf("Host")).toHaveAttribute("data-expanded", "false");
+    await userEvent.keyboard("{Enter}");
+    expect(rowOf("Host")).toHaveAttribute("data-expanded", "true");
+    expect(highlighted()).toBe(rowOf("Host"));
+    await userEvent.keyboard("{Enter}");
+    expect(rowOf("Host")).toHaveAttribute("data-expanded", "false");
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(search()).toHaveValue("");
+  });
+
+  test("Up and Down move over visible rows only; Enter on a skill adds it", async () => {
+    const { onValueChange } = groups();
+    await openIt();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(highlighted()).toBe(rowOf(LONG));
+    await userEvent.keyboard("{ArrowUp}{ArrowRight}{ArrowDown}");
+    expect(highlighted()).toHaveTextContent("tdd");
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    expect(highlighted()).toBe(rowOf(LONG));
+    await userEvent.keyboard("{ArrowUp}{Enter}");
+    expect(onValueChange).toHaveBeenCalledWith("review");
+  });
+
+  test("groups opened by hand stay open while it is open; every opening starts collapsed", async () => {
+    groups();
+    await openIt();
+    await userEvent.click(chevronOf(rowOf("tools")));
+    await userEvent.keyboard("tdd");
+    await vi.waitFor(() => expect(screen.queryByRole("group", { name: "tools" })).toBeNull());
+    await userEvent.clear(search());
+    await vi.waitFor(() => expect(rowOf("tools")).toHaveAttribute("data-expanded", "true"));
+    expect(rowOf("Host")).toHaveAttribute("data-expanded", "false");
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(content()).toBeNull());
+    await openIt();
+    expect(rowOf("tools")).toHaveAttribute("data-expanded", "false");
+  });
+
+  test("a skill match opens its group with only the matching skills; other groups are hidden", async () => {
+    groups();
+    await openIt();
+    await userEvent.keyboard("preview");
+    await vi.waitFor(() => expect(rowOf(LONG)).toHaveAttribute("data-expanded", "true"));
+    expect(skillsIn(LONG)).toEqual(["skill-3"]);
+    expect(screen.queryByRole("group", { name: "Host" })).toBeNull();
+    expect(highlighted()).toHaveTextContent("skill-3");
+  });
+
+  test("a group-name match opens the group with all of its skills; a word's middle doesn't match", async () => {
+    groups();
+    await openIt();
+    await userEvent.keyboard("host");
+    await vi.waitFor(() => expect(rowOf("Host")).toHaveAttribute("data-expanded", "true"));
+    expect(skillsIn("Host")).toEqual(["tdd", "review"]);
+    // The highlight is a skill, never the group's row, so Enter adds one skill.
+    expect(highlighted()).toHaveTextContent("tdd");
+    await userEvent.clear(search());
+    await userEvent.keyboard("source");
+    await vi.waitFor(() => expect(skillsIn(LONG)).toHaveLength(25));
+    await userEvent.clear(search());
+    await userEvent.keyboard("ools");
+    await vi.waitFor(() => expect(screen.queryByRole("group", { name: "tools" })).toBeNull());
+  });
+
+  test("clearing the filter collapses the groups it opened", async () => {
+    groups();
+    await openIt();
+    await userEvent.keyboard("tdd");
+    await vi.waitFor(() => expect(rowOf("Host")).toHaveAttribute("data-expanded", "true"));
+    await userEvent.clear(search());
+    await vi.waitFor(() => expect(rowOf("Host")).toHaveAttribute("data-expanded", "false"));
+    expect(screen.getAllByRole("option")).toHaveLength(3);
+  });
+
+  test("while filtering, the group's box ticks the whole group, hidden skills too, and says how many", async () => {
+    const { announce, onValueChange } = groups();
+    await openIt();
+    await userEvent.keyboard("preview");
+    await vi.waitFor(() => expect(rowOf(LONG)).toHaveTextContent("0 of 25"));
+    await userEvent.click(checkOf(rowOf(LONG)));
+    expect(onValueChange).toHaveBeenCalledTimes(25);
+    expect(announce).toHaveBeenLastCalledWith("Added 25 skills");
+    expect(rowOf(LONG)).toHaveTextContent("25 of 25");
+    expect(highlighted()).toBe(rowOf(LONG));
+    expect(rowOf(LONG)).toHaveAttribute("data-expanded", "true");
+    await userEvent.click(checkOf(rowOf(LONG)));
+    expect(announce).toHaveBeenLastCalledWith("Removed 25 skills");
+    expect(rowOf(LONG)).toHaveTextContent("0 of 25");
+  });
+
+  test("the box is mixed while some of the group is added, and a tick adds the rest", async () => {
+    const { onValueChange } = groups();
+    await openIt();
+    await userEvent.keyboard("review");
+    await vi.waitFor(() => expect(highlighted()).toHaveTextContent("review"));
+    await userEvent.keyboard("{Enter}");
+    expect(rowOf("Host")).toHaveTextContent("1 of 2");
+    expect(checkOf(rowOf("Host")).querySelector("[data-mixed]")).not.toBeNull();
+    await userEvent.click(checkOf(rowOf("Host")));
+    expect(onValueChange).toHaveBeenLastCalledWith("tdd");
+    expect(checkOf(rowOf("Host")).querySelector("[data-checked]")).not.toBeNull();
+  });
+
+  test("Space ticks the highlighted group; while typing a filter it is just a space", async () => {
+    const { announce } = groups();
+    await openIt();
+    await userEvent.keyboard(" ");
+    expect(announce).toHaveBeenLastCalledWith("Added 2 skills");
+    expect(highlighted()).toBe(rowOf("Host"));
+    expect(search()).toHaveValue("");
+    announce.mockClear();
+    await userEvent.keyboard("skill ");
+    expect(search()).toHaveValue("skill ");
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  test("a group's state is in its row's accessible name", async () => {
+    groups();
+    await openIt();
+    expect(rowOf("Host")).toHaveAccessibleName("Host, 2 skills, none added, collapsed");
+    // ARIA has no aria-expanded on an option: the state is in the name.
+    expect(rowOf("Host")).not.toHaveAttribute("aria-expanded");
+    expect(rowOf("Host")).toHaveAccessibleDescription("Space adds 2 skills");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(rowOf("Host")).toHaveAccessibleName("Host, 2 skills, none added, expanded");
+    await userEvent.keyboard(" ");
+    expect(rowOf("Host")).toHaveAccessibleName("Host, 2 skills, all added, expanded");
+    expect(rowOf("Host")).toHaveAccessibleDescription("Space removes 2 skills");
+  });
+
+  test("a group-name match hands renderGroup the matched range, so the match can stay in view", async () => {
+    const renderGroup = vi.fn((g: string, match?: [number, number]) => (
+      <span data-testid="heading">{match ? `${g.slice(0, match[0])}[${g.slice(...match)}]${g.slice(match[1])}` : g}</span>
+    ));
+    function Wrap() {
+      const [names] = React.useState<string[]>([]);
+      return (
+        <Combobox
+          value=""
+          onValueChange={() => {}}
+          options={OPTIONS_G}
+          aria-label="Skills"
+          renderGroup={renderGroup}
+          multiple={{ added: new Set(names), announce: () => {}, groupRows: true }}
+          trigger={<button type="button">Add skill</button>}
+        />
+      );
+    }
+    render(<Wrap />);
+    await openIt();
+    await userEvent.keyboard("Source");
+    await vi.waitFor(() =>
+      expect(within(rowOf(LONG)).getByTestId("heading")).toHaveTextContent(
+        "acme/a-very-long-[source]-name-that-keeps-going",
+      ),
+    );
+    expect(rowOf(LONG)).toHaveAttribute("title", LONG);
+  });
+
+  test("a highlight on a group's first skill keeps the group's row in view", async () => {
+    groups();
+    await openIt();
+    const into = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    await userEvent.keyboard("host");
+    await vi.waitFor(() => expect(highlighted()).toHaveTextContent("tdd"));
+    await vi.waitFor(() => expect(into.mock.contexts).toContain(rowOf("Host")));
+    into.mockRestore();
+  });
+
+  test("hovering a group's first skill never scrolls the list; a filter's best match below the fold is scrolled to", async () => {
+    groups();
+    await openIt();
+    await userEvent.click(chevronOf(rowOf("Host")));
+    const into = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    await userEvent.hover(screen.getByRole("option", { name: /^tdd/ }));
+    await userEvent.hover(screen.getByRole("option", { name: /^review/ }));
+    expect(into).not.toHaveBeenCalled();
+    await userEvent.type(search(), "skill-20");
+    await vi.waitFor(() => expect(highlighted()).toHaveTextContent("skill-20"));
+    await vi.waitFor(() => expect(into.mock.contexts).toContain(highlighted()));
+    into.mockRestore();
+  });
+
+  test("no results says so", async () => {
+    groups();
+    await openIt();
+    await userEvent.keyboard("zzzz");
+    expect(await screen.findByText("No matches.")).toBeInTheDocument();
+  });
+});

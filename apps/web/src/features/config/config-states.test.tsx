@@ -359,6 +359,19 @@ test("saving Docker inside off on a Local agent replaces the focused checkbox wi
   expect(within(region).getByRole("heading", { name: "Docker inside" })).toHaveFocus();
 });
 
+test("turning Docker inside off on a Local agent doesn't say a container is recreated", async () => {
+  config = cfg({
+    files: {
+      ...cfg().files,
+      "agent.yaml": file("runtime: local\ndocker:\n  enabled: true\n", "h-yaml"),
+    },
+  });
+  await open();
+  await userEvent.click(screen.getByRole("checkbox", { name: "Docker inside" }));
+  await waitFor(() => expect(footer()).toHaveTextContent("Restarts @ana when idle."));
+  expect(footer()).not.toHaveTextContent("Recreates");
+});
+
 test("colour only: Saves without a restart.", async () => {
   await open();
   const swatches = within(screen.getByRole("radiogroup")).getAllByRole("radio");

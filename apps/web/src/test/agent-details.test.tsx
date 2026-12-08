@@ -845,7 +845,8 @@ test.each([
     const link = rt.getByRole("link", { name: word });
     expect(link).toHaveAttribute("href", `/agents/${refFor("ana")}/browser`);
     // Text only: no dot, no colour.
-    expect(link.closest("dd")?.querySelector("[data-dot], svg")).toBeNull();
+    expect(link.closest("dd")?.children).toHaveLength(1);
+    expect(link.childElementCount).toBe(0);
   },
 );
 
@@ -910,7 +911,7 @@ test.each([
     expect(rt.getByText("Docker inside").tagName).toBe("DT");
     const value = rt.getByText(word);
     expect(value.tagName).toBe("DD");
-    expect(value.querySelector("[data-dot], svg")).toBeNull();
+    expect(value.childElementCount).toBe(0);
     expect(rt.queryByRole("link", { name: word })).toBeNull();
   },
 );

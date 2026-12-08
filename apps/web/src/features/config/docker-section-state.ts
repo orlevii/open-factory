@@ -14,6 +14,13 @@ export const dockerEnabledChanged = (saved: string | undefined, draft: string | 
   dockerEnabledIn(saved) !== dockerEnabledIn(draft);
 
 /**
+ * Whether saving this draft recreates the agent's container for Docker inside: the setting changes, and the draft isn't
+ * Local (a Local agent ignores the setting and has no container).
+ */
+export const dockerSaveRecreates = (saved: string | undefined, draft: string | undefined) =>
+  dockerEnabledChanged(saved, draft) && readYamlRecord(draft ?? "")?.runtime !== "local";
+
+/**
  * The agent's last start, when it left a Docker-inside problem behind (its summary's `dockerInside`). `no_sysbox` and
  * `unknown` are not here: the host's Sysbox is read live (`sysbox`), so a stale start never warns after it is installed.
  */

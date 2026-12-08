@@ -94,6 +94,9 @@ if [ "${DOCKER_INSIDE:-}" = 1 ]; then
   done
   if [ "$dockerd_up" -eq 1 ]; then
     log "dockerd is up"
+    # The harness execs by numeric HOST_UID:HOST_GID, which carries no supplementary groups (under Sysbox the name
+    # `agent` resolves to the build-time uid), so the socket belongs to the agent's primary group.
+    chgrp "$gid" /var/run/docker.sock && chmod 0660 /var/run/docker.sock
   else
     touch "$READY_DIR/docker-failed" || true
     kill -9 "$dockerd_pid" 2>/dev/null || true # a hung dockerd must not come up after we said it failed

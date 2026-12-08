@@ -116,6 +116,11 @@ single() {
   [ "$(stat -c %u "$ws/from-agent")" = "$HOST_UID" ] && pass "agent file is host user's on host" || fail "inside->host owner"
 
   # 3. Inner daemon shape
+  # V16: the harness execs by numeric HOST_UID:HOST_GID (no supplementary groups), so the socket is the primary group's.
+  T docker exec -u "$HOST_UID:$HOST_GID" "sbxchk-$a" docker info >/dev/null 2>&1 &&
+    pass "V16: docker info works for a numeric uid:gid exec (no supplementary groups)" || fail "V16: docker info for a numeric uid:gid exec"
+  [ "$(T docker exec "sbxchk-$a" stat -c %g /var/run/docker.sock 2>/dev/null)" = "$HOST_GID" ] &&
+    pass "V16: the docker socket's group is HOST_GID" || fail "V16: socket group is not HOST_GID"
   info "inner storage driver: $(ax $a "docker info -f '{{.Driver}}'")"
   ax $a "docker info -f '{{.Driver}}'" | grep -q overlay && pass "inner overlay storage" || fail "inner storage is not overlay (vfs is slow and huge)"
   info "data folder on host: $(stat -c '%U:%G %a' "$ROOT/state/agents/$a/docker")"

@@ -1437,6 +1437,7 @@ describe("a form request in the chat", () => {
     capability: null,
     outcome: null,
     blocker: null,
+    resolvedBy: null,
     ...o,
   });
   const formApi = (current: () => FormEntry) =>

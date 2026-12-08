@@ -12,6 +12,8 @@ const form = (o: Partial<Form>): Form => ({
   fieldCount: 0,
   secretFieldCount: 0,
   resolvedAt: null,
+  outcome: null,
+  reason: null,
   ...o,
 });
 const now = new Date(2026, 11, 8, 12, 30);

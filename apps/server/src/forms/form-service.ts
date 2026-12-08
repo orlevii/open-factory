@@ -465,18 +465,21 @@ export class FormService {
     if (!view) throw notFound();
     // What approving would hit now (spec §5.6): only an open access request has one.
     const access = this.d.access?.();
-    const blocker =
+    const refused =
       access && view.kind === "access" && view.state === "open" && view.capability
-        ? ((
-            await blockerOf(access, {
-              capability: view.capability,
-              agentKind: row.agentKind,
-              ref: row.agentRef,
-              handle: row.handle,
-            })
-          )?.blocker ?? null)
+        ? await blockerOf(access, {
+            capability: view.capability,
+            agentKind: row.agentKind,
+            ref: row.agentRef,
+            handle: row.handle,
+          })
         : null;
-    return { ...view, blocker, agentRef: row.agentRef };
+    return {
+      ...view,
+      blocker: refused?.blocker ?? null,
+      ...(refused?.unsupported ? { unsupported: refused.unsupported } : {}),
+      agentRef: row.agentRef,
+    };
   }
 
   /**

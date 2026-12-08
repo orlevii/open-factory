@@ -4,9 +4,10 @@ import {
   type FormRequestState,
   type FormRequestView,
 } from "@open-factory/shared";
-import { type AnyColumn, inArray, type SQL, sql } from "drizzle-orm";
+import { type AnyColumn, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
-const { secrets, formRequests } = schema;
+const { secrets, formRequests, principals, agents } = schema;
 type FormRequestRow = typeof schema.formRequests.$inferSelect;
 
 /** A timestamp as an ISO string (UTC, microseconds), in SQL; null stays null. */
@@ -46,6 +47,37 @@ export const formViewColumns = {
 const fieldAnswersOf = (r: FormRequestRow) => (r.kind === "form" ? r.answers : null);
 
 /**
+ * Spec §5.6: who resolved each of `ids` (principals), by principal id, as `{ ref, handle }`. A Chief of Staff's write
+ * names its owner (the human it reports to), never the Chief of Staff itself.
+ */
+async function resolvers(db: Db, ids: string[]) {
+  const out = new Map<string, { ref: string; handle: string }>();
+  if (!ids.length) return out;
+  const owner = alias(principals, "owner");
+  const rows = await db
+    .select({
+      id: principals.id,
+      ref: principals.ref,
+      handle: principals.handle,
+      cos: agents.chiefOfStaff,
+      ownerRef: owner.ref,
+      ownerHandle: owner.handle,
+    })
+    .from(principals)
+    .leftJoin(agents, eq(agents.id, principals.id))
+    .leftJoin(owner, eq(owner.id, agents.reportsTo))
+    .where(inArray(principals.id, ids));
+  for (const r of rows)
+    out.set(
+      r.id,
+      r.cos && r.ownerRef && r.ownerHandle
+        ? { ref: r.ownerRef, handle: r.ownerHandle }
+        : { ref: r.ref, handle: r.handle },
+    );
+  return out;
+}
+
+/**
  * Stored requests as their addressee reads them (spec §9.3, §9.4), selected with `formViewColumns`: the effective
  * state and resolution time, `created_at` as an ISO string. A secret answer is only "provided", with the picked
  * secret's display name: never its key, mode or value.
@@ -74,6 +106,11 @@ export async function formViews(
         ).map((x) => [x.key, x.name] as const)
       : [],
   );
+  const by = await resolvers(db, [
+    ...new Set(
+      rows.flatMap(({ r }) => (r.kind === "access" && r.resolvedBy ? [r.resolvedBy] : [])),
+    ),
+  ]);
   return rows.map(({ r, at, state, resolved }) => {
     const answers = fieldAnswersOf(r);
     return {
@@ -99,6 +136,8 @@ export async function formViews(
       outcome: accessOutcomeSchema.safeParse(r.answers?.outcome).data ?? null,
       // The blocker is what approving would hit now (spec §5.6): `FormService.forAddressee` computes it for the open card.
       blocker: null,
+      // Spec §5.6: an access request's resolver; null when the factory resolved it (or it is not resolved yet).
+      resolvedBy: (r.kind === "access" && r.resolvedBy && by.get(r.resolvedBy)) || null,
     };
   });
 }

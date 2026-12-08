@@ -78,6 +78,7 @@ const request = (fields: Field[], o: Partial<FormRequestView> = {}): FormRequest
   declineNote: null,
   createdAt: today(11, 51),
   resolvedAt: null,
+  resolvedBy: null,
   ...o,
 });
 

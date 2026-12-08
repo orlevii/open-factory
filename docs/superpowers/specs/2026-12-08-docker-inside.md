@@ -5,8 +5,8 @@ Task T-11. A Docker-runtime agent can get **its own Docker** (an isolated docker
 Sources:
 - **Or's decisions 1–9** in the brief (`docker-inside-task.md`, the CPO's handoff). They win on behaviour.
 - **The CPO's Clarifications 1–6** on T-11 (setting section, spawned agents, no cooldown, Chief of Staff, disk use, agent.yaml only).
-- **Or's answers through the owner proxy** (Q1–Q8, 2026-12-08). The ones rated 3/5 or lower are listed in §10, and the full record is in the decision issue.
-- **The tech-lead's rulings** (T1–T6, §9).
+- **Or's answers through the owner proxy** (Q1–Q8, 2026-12-08). The ones rated 3/5 or lower are listed in §11, and the full record is in the decision issue.
+- **The tech-lead's rulings** (T1–T6, §10).
 - **Form requests**, whose rails this reuses: [`2026-12-06-chief-of-staff.md`](2026-12-06-chief-of-staff.md) §9.
 
 Pre-release: no backward compatibility and no data migrations. Schema changes ship as generated Drizzle migrations only.
@@ -145,6 +145,7 @@ The Inbox item, the chat merge (`apps/server/src/agents/chat-store.ts:334–346`
 4. Resolve: `state='answered'`, `answers={outcome:"approved"}`, `resolved_at=now()`, `resolved_by`; resolve the Inbox item; publish.
 5. **The agent's notice** (Q4): one `access_approved` notice, "Dana approved your request: your browser is on." ("… Docker inside is on."). It is delivered **after** the restart:
    - **Agent with a process:** the notice is adopted without waking (`Runtimes.adoptNotice`, `apps/server/src/agents/runtimes.ts:600`), and the restart is requested **with wake**. This is the same as an agent's own config write, which is woken by the restart it asked for (`apps/server/src/agents/config-changes.ts:543`). The restart waits until idle as today, and the resumed session reads the notice first.
+     - **The wake is explicit.** Today `apply` derives `wake` only from an agent editing itself (`config-changes.ts:543`), so a human's write never wakes the agent. `settingCapability` passes `requestedBy`, and `apply` treats `requestedBy === agent.ref` as a waking restart: the same `wake` option of `requestRestart`, with no new mechanism.
    - **Agent without a process** (hibernated): the notice is delivered normally. That wakes the agent, and it starts with the new config.
 
    No notice goes out before the restart (Q4: it would start a turn and delay the restart).
@@ -162,37 +163,62 @@ The requester gets no extra notice: the passive `config_changed` notice already 
 - **Expiry:** unchanged (`expireDue`, `form-service.ts:395`), `form_expired` notice: "Your request for the Browser expired after 24 hours with no answer. You can ask again."
 
 ### 5.6 Web (PR 1)
-`FormRequest` (`apps/web/src/features/forms/form-request.tsx:83`) branches on `kind`. An `AccessRequest` component shares the shell (header, `OpenUntil` :581, `DeclineRow` :619, `NotOpenLine` :159, `ResolvedEntry` :1127, motion and mobile rules of spec §9.8).
+An **access request** is a variant of the Form request (DESIGN.md amendment A). `FormRequest` (`apps/web/src/features/forms/form-request.tsx:83`) branches on `kind`. The `AccessRequest` card shares the shell: `OpenUntil` :581, `DeclineRow` :619, `NotOpenLine` :159, `ResolvedEntry` :1127, `RestartLine` :1251, and the motion and mobile rules of spec §9.8. Every string marked (CPO) is in the copy batch, and the words below are placeholders until the CPO answers.
 
 **The open card:**
-- **Speaker line:** "@dev asks for the Browser" ("… for Docker inside").
-- **The agent's reason:** untrusted agent text, clamped as the form's reason.
+- **Speaker line:** in the past tense, the same shape as forms (`form-entry.tsx:32`): "@dev asked for the Browser" ("… for Docker inside").
+- **Heading:** the card keeps an `h3` heading that names the capability (CPO). It is the card's accessible name (`aria-labelledby`), as the form's title is.
+- **The agent's reason:** untrusted text, curly-quoted, clamped to 2 lines with Show all below `md`, as today.
 - **"Approving gives @dev":**
-  - Browser: "its own browser that people can watch and take over", "a browser profile kept next to its workspace", "a restart when it's idle".
-  - Docker: "its own isolated Docker", "disk use in a folder next to its workspace (no size limit)", "a restart when it's idle".
-- **Buttons:** **Approve** (primary) and **Decline** (with the optional note, as forms).
-- **A 409 `cannot_approve`:** the message shows inline above the buttons, and the card stays open.
+  - a 13px muted lead-in, then a real `<ul>` at 14/22 in ink, where the fields go;
+  - no icons and no colour; it wraps and never truncates; `@dev` is a Mention chip;
+  - the form's Summary line ("Your answers go to…") is **not** shown.
+  - Browser items: its own browser that people can watch and take over; a profile kept next to its workspace; a restart when it's idle.
+  - Docker items: its own isolated Docker; disk use in a folder next to its workspace, with no size limit; a restart when it's idle. (CPO)
+- **Buttons:**
+  - **Approve** (primary; the CPO may name the effect instead, for example "Turn on Browser", and it must fit stacked at 390px) and **Decline** (the optional note, as forms).
+  - At 390px the card breaks out of the column (`-mx-8`, as forms), and the buttons stack full-width: Approve, Decline, then "Open until". Decline expands in place.
+- **Focus:**
+  - Approve is **never** the default focus, and Approve has no ⌘/Ctrl+Enter shortcut.
+  - In the Inbox pane on fine pointers, focus goes to the heading (`tabIndex=-1`). In chat nothing autofocuses.
+  - Tab order: Approve, Decline.
+- **Pending:** copies Submit's (`form-request.tsx:474–500`): "Approving…" with a spinner, the button keeps its width, `aria-busy` and `aria-disabled`, and Decline is held.
+- **A blocker, checked first:**
+  - The open view carries `blocker: null | "spawned" | "browser_unsupported" | "no_sysbox" | "local"`, computed by `GET /api/form-requests/:id`.
+  - With a blocker, the form's failure line (`role=alert`, crimson CircleAlert) shows on render with a **human-facing** sentence (CPO; never the agent-facing §4 text). Approve is held (`aria-disabled`, focusable, `aria-describedby` the line).
+  - The server re-checks on click. A 409 `cannot_approve` shows the same line and sends focus back to Approve.
+  - An Approve whose response is `already_on` shows that resolved entry, never an error.
+- **Resolved while on screen** (another tab, §5.4): the card collapses instantly, as today. If focus was inside it, focus moves to the resolved entry, which is announced through the existing polite region.
 
-**Resolved entries:**
-- "Approved by you at 11:53 · @dev is restarting to use it" (the restart line rule of spec §9.8, with the requester as the only receiver);
-- "Already on: turned on by Dana at 11:52";
-- "Declined at 11:54" with the note;
-- "Expired at 11:51";
-- "@dev no longer needs this."
+**Resolved entries** keep the form shape "<State> · <capability> · <time>", with a glyph:
+
+| Outcome | Glyph | Head |
+|---|---|---|
+| approved | Check | "Approved · Browser · 11:53" |
+| already_on | SlidersHorizontal (amendment B) | "Already on · Browser · 11:52", then the muted line "Turned on by Dana" / "by you" / "by the factory" (`resolved_by` null). A Chief of Staff's write names its owner. |
+| declined | X | "Declined · Browser · 11:54", with the note as today |
+| expired | Clock | "Expired · Browser · 11:51" |
+| withdrawn | Undo2 | "Withdrawn · Browser · 11:50" |
+
+- **The restart line** stays on its own muted line under the head, by today's rule: only while the requester has `restartPending` or is `queued`, and within 10 minutes (`form-request.tsx:1251`).
+- **The outcome's own words** are used everywhere, not "Answered": the polite announcement (`STATE_WORD`, `form-request.tsx:144`) and the Inbox row's resolved word (`RESOLVED_WORD`, `apps/web/src/features/inbox/form-row.ts:7`). Both map `kind='access'` through `outcome` (Approved / Already on).
 
 **Inbox and push:**
-- **Inbox row line** (`secretsAsked`'s place, `packages/shared/src/form-requests.ts:23`): "Asked for the Browser" / "Asked for Docker inside".
-- **Push body** (`packages/shared/src/notification-copy.ts:218`): "Needs the Browser" / "Needs Docker inside".
+- **The Inbox row:** first line "Asked for the Browser" / "Asked for Docker inside" (`secretsAsked`'s place, `packages/shared/src/form-requests.ts:23`). The second line is the agent's reason, one line, as untrusted prose.
+- **Push body** (`packages/shared/src/notification-copy.ts:218`): "Needs the Browser" / "Needs Docker inside" (amendment G).
 - The push groups with the agent's form requests under `form:<agentRef>` (`notification-copy.ts:147`), so "N requests" counts both kinds.
 - The Inbox pane uses the same component (`apps/web/src/features/inbox/inbox-pane.tsx:441`, `PaneBody`).
 
-The designer reviews the card, the resolved entries and the copy against `DESIGN.md` before PR 1's build (§11).
+**The Session line of an approved grant** (`config_changed` with `requestedBy`): system tier, 13px muted, "Turned on Browser · by Dana, requested by @dev", with `@dev` as a Mention chip.
+
+**Capability grants aren't risk acknowledgements** (amendment H, CPO to confirm). The card's list and the setting's note disclose what is granted. There is no checkbox acknowledgement, as for the Browser today.
 
 ## 6. Docker inside (Stack B)
 
 ### 6.1 Sysbox detection (PR 3, T3)
 - The factory reads `docker info`'s `Runtimes`, the way `browser/support.ts:17` reads `rootless` through `client.ts:275`. It caches the result for 60 s.
 - Present when `sysbox-runc` is a registered runtime. There is no env flag: it is a fact about the host.
+- The result is `present | absent | unknown`. `unknown` (`docker info` failed) never refuses anything and never claims Sysbox is missing.
 - The runtime name is a constant (`DOCKER_INSIDE_RUNTIME = "sysbox-runc"`) so a later runtime class can replace it.
 - Where it is used:
   - the setting's disabled state and note (§8);
@@ -250,7 +276,8 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 - **Runtime local with the setting on (Q6):** saving is allowed. The setting is ignored while the agent runs local, and the section shows a muted note (CPO copy).
 - **One rule for "Docker inside can't run here" (Q7 ⚠, decision 7):** when the setting is on but the host has no Sysbox, the agent **still starts**:
   - it uses the default runtime, with no data mount and `DOCKER_INSIDE=unavailable`, and its spec hash changes as for any spec change;
-  - it gets a `docker_inside_unavailable` notice;
+  - it gets a `docker_inside_unavailable` notice **only when the state changes** (the last start ran with Docker inside, or this is the first start since the setting was turned on), never on every wake. After an Approve it follows `access_approved`, so the agent reads "Docker inside is on" and then why it isn't running.
+  - Agent details shows it actively (§8.2). Whether the approver also gets an Inbox notice is a CPO question;
   - its page shows "Docker inside is on, but this host has no Sysbox".
   - A custom image with no Docker Engine follows the same rule, with its own line.
   - The fallback **never** makes the container privileged and never mounts the host socket (decision 1). It fails closed.
@@ -271,28 +298,69 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 - The tool description is updated (§4).
 
 ## 8. Web and docs (PR 4)
-**The Docker inside section** (Clarifications 1, 4, 5):
-- **Placement:** its own Config section after Browser (`apps/web/src/features/config/config-form.tsx:84`, `section-nav.tsx:17,94`), on agents and on profiles (`apps/web/src/features/profiles/profile-config-tab.tsx:76,101`).
-- **Who sees it:** humans only. An agent viewer has no nav entry, as for Browser.
-- **Label and description:** label "Docker inside"; description "Its own Docker for tests and builds. Needs Sysbox on the host."
-- **Disabled** (`aria-disabled`, focusable, with a note), when:
-  - the host has no Sysbox: "Needs Sysbox on the host" and a docs link;
-  - the runtime is local: a muted note that local agents use this machine's Docker (Q6; CPO copy). Saving stays allowed.
-- **Disk use:** "Docker data: 3.2 GB", read when the page opens, never live. If it isn't read within about 1 s, the line shows "—". No prune button, and none while the setting is off either (Q5).
-- **The fallback warnings:** "Docker inside is on, but this image has no Docker Engine" (decision 7) and "Docker inside is on, but this host has no Sysbox" (Q7).
+### 8.1 The Docker inside section (Clarifications 1, 4, 5; amendments C, D)
+- **Placement:** its own Config section after Browser (`apps/web/src/features/config/config-form.tsx:84`), on agents and on profiles (`apps/web/src/features/profiles/profile-config-tab.tsx:76,101`). The section id is `docker`; it is both the `?section=` value and the Review key.
+- **Who sees it:** humans only. `HUMANS_ONLY` in `section-nav.tsx:17` gains `docker`, so an agent viewer has no nav entry.
+- **Label and description:** "Docker inside" / "Its own Docker for tests and builds." (CPO). "Needs Sysbox on the host" isn't repeated in the description; it shows in the note when it applies.
+- **Sysbox presence** comes with the config payload as `present | absent | unknown` (`unknown`: `docker info` failed). The first paint is final, so an enabled box never flips to held. `unknown` makes no claim and leaves the box enabled.
+- **States, keyed off the draft runtime** (Run settings' Change is in the same form, so Local→Docker swaps the section in place without a save; on a profile, the profile's runtime):
 
-**Elsewhere:**
-- **Action rows:** `docker_on` and `docker_off` copy in `apps/web/src/features/chat/action-copy.ts:67,83` and `action-row.tsx:212`.
-- **The request card:** the Docker copy from §5.6.
+| Runtime | Sysbox | Setting | Shows |
+|---|---|---|---|
+| Docker | present or unknown | any | an enabled checkbox |
+| Docker | absent | off | a **held** checkbox (amendment D): it keeps its shape, the label is muted, it is `aria-disabled` and focusable, it ignores click and Space, and its `aria-describedby` points at the note "Needs Sysbox on the host" with a docs link. No opacity fade. |
+| Docker | absent | on | **an enabled checkbox** (a capability is never trapped on), with the warning-tone note "This host has no Sysbox; it starts without Docker inside" (CPO) |
+| Local | n/a | off | a read-only line "Docker inside · Off" with the muted note "Local agents use this machine's Docker" (CPO; DESIGN Forms, one-value collapse) |
+| Local | n/a | on | an enabled checkbox with the muted note "Ignored while Local" (CPO) |
 
-**Docs:**
+- **One note slot, by priority:** error > warning (no Sysbox while on; no Docker Engine at the last start) > held reason > turning-off note > help.
+  - The turning-off note (CPO) says that its inner containers stop, that its Docker data is kept, and how to get the space back.
+  - Notes swap with the 150/100 ms opacity fade.
+- **The docs link** goes to the docs page that PR 4 adds (`docs/` site, "Docker inside"). It is an inline link with the resting underline, a target at least 24px tall on touch, and when it is external, a new tab with the external glyph and sr-only "(opens in new tab)".
+- **The data line:** "Docker data · 3.2 GB", a read-only line under the field's note, outside any left rule.
+  - No folder: no line.
+  - Measuring: the line shows with its value slot reserved, and no spinner.
+  - Measured: tabular numerals and the file browser's byte formatter.
+  - Not measured within about 1 s, or an error: "—", whose accessible name and title are "Not measured". A late value replaces it.
+  - While the setting is off and data is kept (Q5), a muted line says how to get the space back (CPO).
+  - It shows on agents only, never on the profile editor, and never for agent viewers.
+  - The size comes from `GET /api/agents/:ref/docker-usage`, measured as §6.6 allows.
+- **The "no Docker Engine" warning** is known only from a start. It comes from the last start's record, says that it is about the last start, and points at Run settings → Image. Only one fallback warning shows; "no Sysbox" wins.
+- **A Chief of Staff's own Config:** the section is wrapped in `<Locked>` and shows the read-only line "Docker inside · Off" (amendment F). A read-only page shows a `StaticValue`.
+- **The save bar:** turning it on or off re-creates the container (§6.5). Anything outside the workspace, the mounts and the Docker data is lost, as on today's image change. The save bar's consequence line says so (CPO copy, for example "Recreates @dev's container when idle.").
+
+### 8.2 Agent details (amendment E)
+- Agent details → Runtime gets a "Docker inside" row like the Browser row: text only, no dot and no orange.
+- Values (CPO): On / Off / "On · no Sysbox" / "On · not used (Local)".
+- For humans, Off links to `?section=docker`. The data line stays in Config.
+
+### 8.3 Action rows
+- `docker_on`:
+  - the SlidersHorizontal glyph and "Turned on Docker inside for @dev", with a Mention chip;
+  - a ghost Review to `?section=docker`, added to `REVIEWED` and `REVIEW_SECTION` (`apps/web/src/features/chat/action-copy.ts:82,91`).
+- `docker_off`: no Review.
+- Both never fold, and a refused write gets the crimson glyph and its reason.
+- The row states the outcome only; the Config section carries any Sysbox or Local warning.
+- Review's arrival centres and tints the section, which exists in every state (§8.1).
+
+### 8.4 Docs
 - installing Sysbox, including the host-network note (the installer may add `bip` and `default-address-pools` and restart dockerd);
 - the setting;
 - inner containers stop on hibernate;
 - `docker login` with a Docker Hub token as a secret (decision 6);
 - known limits: Sysbox shares the host kernel, #1018, alias DNS to outer containers (#1063), no macOS.
 
-## 9. Tech-lead rulings
+## 9. DESIGN.md amendments (each lands in the PR that builds it)
+- **A** (PR 1). Form request: an "Access request" variant paragraph. It covers the past-tense speaker line, the heading, the "Approving gives" list, Approve and Decline, the blocker line, no autofocus on Approve, the resolved words, the Inbox row and the push.
+- **B** (PR 1). Resolved glyphs: "Only Answered, Provided and Approved carry a check". Already on uses SlidersHorizontal, the settings glyph of action rows.
+- **C** (PR 4). Forms: a "Docker inside section" paragraph after the Browser section. It covers the held-while-off state, the never-trap-on rule, the Local read-only line, the note priority and the Docker data line.
+- **D** (PR 4). Form controls: the held checkbox (shape kept, muted label, `aria-disabled`, focusable, inert to click and Space, described by its note, no fade).
+- **E** (PR 4). Agent details: the Docker inside row.
+- **F** (PR 4). The Chief of Staff's built-in lines: "Docker inside · Off".
+- **G** (PR 1). Notifications sheet and the Form request push rule: "Needs the Browser" / "Needs Docker inside".
+- **H** (PR 1). Risk acknowledgements: capability grants (Browser, Docker inside) are disclosed by the request card's list and the setting's note, and are not risk acknowledgements (CPO to confirm).
+
+## 10. Tech-lead rulings
 - **T1.** An access request's outcome is `answered` with `answers.outcome`, not a new state (Q3's shape).
 - **T2.** The Docker data folder is `<FACTORY_HOME>/state/agents/<ref>/docker`, the browser-profile precedent.
 - **T3.** Sysbox is detected from `docker info` Runtimes; there is no env flag.
@@ -300,13 +368,13 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 - **T5.** PR 1's tool enum has `browser` only; `docker` arrives with its server support in PR 3.
 - **T6.** One open access request per agent and capability is enforced by a partial unique index as well as the check.
 
-## 10. Decisions rated 3/5 or lower (for Or's end review)
+## 11. Decisions rated 3/5 or lower (for Or's end review)
 | # | Decision | Rating |
 |---|---|---|
 | Q3 | Exact state shape for "turned on another way" (ruled T1: `answered` + `outcome: already_on`) | 3 |
 | Q7 | With Sysbox gone, the agent starts without Docker inside (notice + page warning) instead of failing the start | 3 |
 
-## 11. Testing
+## 12. Testing
 - **PR 1:**
   - db tests for the CHECKs and the unique index;
   - service tests for every §4 refusal, approve with `already_on`, the §5.4 auto-resolve from a human Config write, decline and expiry copy, and withdrawal;

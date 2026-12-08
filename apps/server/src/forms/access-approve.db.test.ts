@@ -44,6 +44,17 @@ beforeEach(async () => {
     refs[handle] = r.ref;
     tok[handle] = h.app.agentTokens.mint(r.id).token;
   }
+  // Docker inside needs a Docker-runtime agent (seeded agents run locally).
+  for (const handle of ["dock", "dlive"] as const) {
+    const r = await h.seedAgent({
+      handle,
+      reportsTo: ids.lead as string,
+      yaml: { runtime: "docker" },
+    });
+    ids[handle] = r.id;
+    refs[handle] = r.ref;
+    tok[handle] = h.app.agentTokens.mint(r.id).token;
+  }
   deliver = vi.spyOn(h.app.runtimes, "deliver").mockResolvedValue(undefined);
   restart = vi.spyOn(h.app.runtimes, "requestRestart").mockResolvedValue(undefined);
 });
@@ -54,9 +65,10 @@ afterEach(async () => {
 });
 
 const url = () => `http://127.0.0.1:${h.app.agentListener.port}`;
-const askAccess = async (who = "dev") => {
+const SYSBOX_PRESENT = ["runc", "sysbox-runc"];
+const askAccess = async (who = "dev", capability: "browser" | "docker" = "browser") => {
   const r = await callTool(url(), tok[who] as string, "request_access", {
-    capability: "browser",
+    capability,
     reason: "Log in to the dashboard",
   });
   expect(r.isError).not.toBe(true);
@@ -134,6 +146,54 @@ test("approve on an agent with a live process adopts access_approved without wak
   expect(n).toMatchObject({
     body: `<@${samRef}> approved your request: your browser is on.`,
     state: "pending",
+  });
+});
+
+test("with Sysbox present, approve turns docker.enabled on with requestedBy and adopts the notice", async () => {
+  docker.runtimes = SYSBOX_PRESENT;
+  const id = await askAccess("dlive", "docker");
+  const rt = await runtimeOf(h.app, "dlive");
+  if (!rt) throw new Error("no runtime");
+  // A Docker-runtime process needs a container and an image; the approve path only asks whether one runs.
+  vi.spyOn(rt, "hasProcess").mockReturnValue(true);
+  const adopt = vi.spyOn(h.app.runtimes, "adoptNotice").mockResolvedValue(undefined);
+
+  const r = await approve(id);
+  expect(r.statusCode).toBe(200);
+  expect(r.json().request).toMatchObject({
+    id,
+    capability: "docker",
+    state: "answered",
+    outcome: "approved",
+    blocker: null,
+  });
+  expect(parse(readFileSync(yamlFile("dlive"), "utf8")).docker).toMatchObject({ enabled: true });
+  expect(await rowOf(id)).toMatchObject({
+    state: "answered",
+    answers: { outcome: "approved" },
+    resolved_by: sam.user.id,
+  });
+  expect(restart).toHaveBeenCalledWith(ids.dlive, expect.objectContaining({ wake: true }));
+  expect(deliver).not.toHaveBeenCalled();
+  const [n, ...more] = await approvedNotices("dlive");
+  expect(more).toEqual([]);
+  expect(n).toMatchObject({
+    body: `<@${samRef}> approved your request: Docker inside is on.`,
+    state: "pending",
+  });
+  expect(adopt).toHaveBeenCalledWith(ids.dlive, n?.id);
+});
+
+test("approving docker writes config_changed with the docker line and requestedBy", async () => {
+  docker.runtimes = SYSBOX_PRESENT;
+  const id = await askAccess("dock", "docker");
+  expect((await approve(id)).statusCode).toBe(200);
+  const [ev1, ...more] = await changedEvents("dock");
+  expect(more).toEqual([]);
+  expect(ev1?.payload).toMatchObject({
+    by: `<@${samRef}>`,
+    changes: ["docker inside: off → on"],
+    requestedBy: refs.dock,
   });
 });
 
@@ -267,4 +327,27 @@ test("a Chief of Staff's open request: approve is 409 cannot_approve with the co
   });
   expect((await rowOf(id))?.state).toBe("open");
   expect(existsSync(file) ? readFileSync(file, "utf8") : null).toBe(before);
+});
+
+test("approve on Docker inside when the Chief of Staff's write is built in: 409 cannot_approve with the config's message; the request stays open", async () => {
+  docker.runtimes = SYSBOX_PRESENT;
+  const cos = await h.seedAgent({
+    handle: "cos",
+    reportsTo: sam.user.id,
+    yaml: { runtime: "docker" },
+  });
+  await h.sql`update agents set chief_of_staff = true where id = ${cos.id}`;
+  const id = randomUUID();
+  await h.sql`insert into form_requests (id, agent_id, user_id, kind, capability, reason, fields, created_at)
+    values (${id}, ${cos.id}, ${sam.user.id}, 'access', 'docker', 'Run tests', '[]'::jsonb, now())`;
+  const file = `${agentConfigDir(h.app.config.factoryHome, cos.ref)}/agent.yaml`;
+  const before = readFileSync(file, "utf8");
+  const r = await approve(id);
+  expect(r.statusCode).toBe(409);
+  expect(r.json().error).toMatchObject({
+    code: "cannot_approve",
+    message: "A Chief of Staff's docker is built in.",
+  });
+  expect((await rowOf(id))?.state).toBe("open");
+  expect(readFileSync(file, "utf8")).toBe(before);
 });

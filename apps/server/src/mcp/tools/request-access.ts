@@ -31,7 +31,7 @@ export function requestAccessTool(d: RequestAccessDeps): ToolRegistration {
         "request_access",
         {
           description:
-            "Ask the first person up your reporting line to turn on the Browser for you, when a task needs a browser you don't have. They approve it from chat or the Inbox; if they do, you restart with it on and get a notice, and you can keep working meanwhile.",
+            "Ask the first person up your reporting line to turn on a capability for you: the Browser (capability browser), when a task needs a browser you don't have, or Docker inside (capability docker), when a task needs Docker of its own, such as a test that starts a database container. They approve it from chat or the Inbox; if they do, you restart with it on and get a notice, and you can keep working meanwhile.",
           inputSchema: requestAccessArgsSchema,
         },
         async (args: RequestAccessArgs, tctx: ToolContext) => {

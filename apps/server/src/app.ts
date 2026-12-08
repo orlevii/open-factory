@@ -454,10 +454,16 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     answering: () => ({ secrets: app.secrets, configs, store, runtimes }),
     // Built further down; read when an agent asks for access (spec §4).
     access: () => ({
-      settingOn: async (ref, c) => c === "browser" && (await configStore.browserOf(ref)).enabled,
+      settingOn: async (ref, c) =>
+        c === "browser"
+          ? (await configStore.browserOf(ref)).enabled
+          : (await configStore.dockerOf(ref)).enabled,
       startedWith: (id, c) => {
         const started = runtimes.startedOf(id)?.config;
-        return started && c === "browser" ? started.browser?.enabled === true : undefined;
+        if (!started) return undefined;
+        return c === "browser"
+          ? started.browser?.enabled === true
+          : started.docker?.enabled === true;
       },
       browserSupport: () =>
         browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),

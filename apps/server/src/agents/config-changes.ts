@@ -1,5 +1,6 @@
 import { type Db, schema } from "@open-factory/db";
 import {
+  type AccessCapability,
   type Actor,
   actorMention,
   BROWSER_TURNED_OFF,
@@ -169,6 +170,15 @@ export class ConfigChanges {
       >;
       bus: Pick<EventBus, "publishAll" | "publishToUser">;
       log: Pick<RuntimeLog, "error">;
+      /**
+       * A capability was turned on for an agent (Docker inside spec §5.4): wired to the form service's
+       * `resolveAlreadyOn` in `app.ts`, so this never imports it. `actor` is null for a file or kit change.
+       */
+      onCapabilityOn?: (
+        agentId: string,
+        capability: AccessCapability,
+        actor: Actor | null,
+      ) => Promise<void>;
       /** A kit's lock and its lock-free layer read, for `kitSaved`. */
       kits: Pick<KitIndex, "withLock" | "peekLayer"> & Partial<Pick<KitIndex, "peekDoc">>;
       /** What the Library resolves a merged doc to (spec §8.1), for both sides of a comparison. */
@@ -574,6 +584,17 @@ export class ConfigChanges {
     }
     if (before && !changes.length && !inherited.length)
       return { changes, restartChecked: false, done: Promise.resolve() };
+    // Spec §5.4: whatever turned the Browser on, an open request for it is answered (a failure leaves it to the
+    // human's Approve, which resolves it the same way).
+    if (changes.includes(BROWSER_TURNED_ON))
+      await this.d
+        .onCapabilityOn?.(agent.id, "browser", actor)
+        .catch((err: unknown) =>
+          this.d.log.error(
+            { ...errorClass(err) },
+            "resolving an access request after the setting turned on failed",
+          ),
+        );
     const work: Promise<unknown>[] = [];
     const rt = await runtimes.get(agent.id);
     if (changes.length) {

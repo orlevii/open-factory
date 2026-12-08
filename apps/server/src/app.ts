@@ -549,6 +549,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     actions: orgActions,
     secretNames: dbSecretNames(deps.db),
     hiddenCarriers: dbHiddenCarriers(deps.db),
+    // Docker inside spec §5.4: a capability turned on resolves the agent's open request for it.
+    onCapabilityOn: (agentId, capability, actor) =>
+      forms.resolveAlreadyOn(agentId, capability, actor),
   });
   // S9: schedules (a `next_run_at` column and one in-process timer), started after boot reconciliation, stopped first.
   const clock = deps.clock ?? (() => new Date());

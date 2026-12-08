@@ -94,9 +94,8 @@ export type AccessDeps = {
   runtimeOf(ref: string): Promise<"docker" | "local" | undefined>;
 };
 
-/** The heading an access request's text uses when it has no title (spec §5.6): its capability's name. */
-const headingOf = (r: { title: string | null; capability: AccessCapability | null }) =>
-  r.title ?? (r.capability ? capabilityName(r.capability) : "");
+/** A form's title; an access request has none (its notices word the capability themselves, spec §5.5). */
+const headingOf = (r: { title: string | null }) => r.title ?? "";
 
 type FormDeps = {
   db: Db;
@@ -242,6 +241,9 @@ export class FormService {
           .where(eq(agentRows.id, caller.id))
           .for("share");
         if (!me || me.archivedAt || me.terminatedAt) throw new FormRefusedError(ACCESS_ENDED);
+        // Past its 24 hours the earlier request is `expired` to its addressee (spec §9.7): asking again works at once
+        // (spec §4), so it is resolved as the sweep would (no notice: the agent is asking right now) before the check.
+        await this.expireOverdueAccess(tx, caller.id, c);
         const [open] = await tx
           .select({ id: formRequests.id })
           .from(formRequests)
@@ -313,6 +315,96 @@ export class FormService {
         );
       throw new FormRefusedError(alreadyAsked(c, open?.id ?? id));
     }
+  }
+
+  /** In `tx`: the agent's overdue open requests for `c` (the sweep hasn't reached them) become `expired`, as the sweep stores them. */
+  private async expireOverdueAccess(tx: Exec, agentId: string, c: AccessCapability): Promise<void> {
+    const rows = await tx
+      .select({
+        id: formRequests.id,
+        userId: formRequests.userId,
+        messageId: formRequests.messageId,
+        agentRef: principals.ref,
+      })
+      .from(formRequests)
+      .innerJoin(principals, eq(principals.id, formRequests.agentId))
+      .where(
+        and(
+          eq(formRequests.agentId, agentId),
+          eq(formRequests.kind, "access"),
+          eq(formRequests.capability, c),
+          overdue,
+        ),
+      )
+      .orderBy(asc(formRequests.id))
+      .for("update", { of: formRequests });
+    if (!rows.length) return;
+    await tx
+      .update(formRequests)
+      .set({ state: "expired", resolvedAt: dueAt, resolvedBy: null })
+      .where(
+        inArray(
+          formRequests.id,
+          rows.map((r) => r.id),
+        ),
+      );
+    const now = this.d.clock();
+    for (const row of rows) await this.resolved(tx, row, now);
+  }
+
+  /**
+   * Spec §5.4: the capability `c` of agent `agentId` was just turned on (any path through `ConfigChanges.apply`):
+   * its open request for it, if any, becomes `answered` with `{ outcome: "already_on" }`, resolved now by `by`'s
+   * principal (null for a file or kit change: the factory), its Inbox item resolved. The agent gets no notice: the
+   * `config_changed` one tells it. One already past its 24 hours is the sweep's. Nothing open: nothing written.
+   */
+  async resolveAlreadyOn(agentId: string, c: AccessCapability, by: Actor | null): Promise<void> {
+    const resolvedBy = by
+      ? by.kind === "agent"
+        ? by.id
+        : ((
+            await this.d.db
+              .select({ id: principals.id })
+              .from(principals)
+              .where(eq(principals.ref, by.ref))
+          )[0]?.id ?? null)
+      : null;
+    await this.d.db.transaction(async (tx) => {
+      const rows = await tx
+        .select({
+          id: formRequests.id,
+          userId: formRequests.userId,
+          messageId: formRequests.messageId,
+          agentRef: principals.ref,
+        })
+        .from(formRequests)
+        .innerJoin(principals, eq(principals.id, formRequests.agentId))
+        .where(
+          and(
+            eq(formRequests.agentId, agentId),
+            eq(formRequests.kind, "access"),
+            eq(formRequests.capability, c),
+            eq(formRequests.state, "open"),
+            sql`not ${overdue}`,
+          ),
+        )
+        .for("update", { of: formRequests });
+      const now = this.d.clock();
+      for (const row of rows) {
+        await tx
+          .update(formRequests)
+          .set({
+            state: "answered",
+            answers: {
+              outcome: "already_on",
+            } as unknown as typeof formRequests.$inferInsert.answers,
+            resolvedAt: sql`now()`,
+            resolvedBy,
+          })
+          .where(eq(formRequests.id, row.id));
+        await this.resolved(tx, row, now);
+      }
+    });
   }
 
   /**
@@ -640,6 +732,7 @@ export class FormService {
             title: headingOf(row),
             requestId: id,
             note,
+            ...(row.capability ? { capability: row.capability } : {}),
           }),
         },
         tx,
@@ -701,7 +794,12 @@ export class FormService {
             {
               toAgentId: row.agentId,
               notice: "form_expired",
-              body: notices.formExpired({ name: row.name, title: headingOf(row), requestId: id }),
+              body: notices.formExpired({
+                name: row.name,
+                title: headingOf(row),
+                requestId: id,
+                ...(row.capability ? { capability: row.capability } : {}),
+              }),
             },
             tx,
           );

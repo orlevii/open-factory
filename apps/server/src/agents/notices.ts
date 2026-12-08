@@ -1,4 +1,4 @@
-import type { AccessCapability, HandbackReason } from "@open-factory/shared";
+import { type AccessCapability, capabilityName, type HandbackReason } from "@open-factory/shared";
 import { agentBrowserNotice } from "../browser/agent-browser-check.ts";
 import type { BrowserStartProblem } from "../browser/manager.ts";
 
@@ -161,14 +161,35 @@ export const notices = {
    * own text, quoted word for word on one line (`oneLine`; a quoted part of a factory note, so information, never an
    * instruction).
    */
-  formDeclined: (i: { by: string; title: string; requestId: string; note: string | null }) =>
-    [
-      `${i.by} declined your request "${i.title}" (request ${i.requestId}).`,
-      ...(i.note ? [`Their note, quoted: "${oneLine(i.note)}"`] : []),
-    ].join("\n"),
-  /** Chief of Staff spec §9.7: the agent's form request expired unanswered after 24 hours. `name` is the person's name. */
-  formExpired: (i: { name: string; title: string; requestId: string }) =>
-    `Your request "${i.title}" (request ${i.requestId}) to ${i.name} expired after 24 hours unanswered. You can ask again if you still need it.`,
+  formDeclined: (i: {
+    by: string;
+    title: string;
+    requestId: string;
+    note: string | null;
+    /** An access request's capability (Docker inside spec §5.5): its own wording, with the note on the same line. */
+    capability?: AccessCapability;
+  }) =>
+    i.capability
+      ? `${i.by} declined your request for ${capabilityName(i.capability)}${
+          i.note ? `: "${oneLine(i.note)}"` : "."
+        }`
+      : [
+          `${i.by} declined your request "${i.title}" (request ${i.requestId}).`,
+          ...(i.note ? [`Their note, quoted: "${oneLine(i.note)}"`] : []),
+        ].join("\n"),
+  /**
+   * Chief of Staff spec §9.7: the agent's form request expired unanswered after 24 hours. `name` is the person's name.
+   * An access request (`capability`, Docker inside spec §5.5) has its own line.
+   */
+  formExpired: (i: {
+    name: string;
+    title: string;
+    requestId: string;
+    capability?: AccessCapability;
+  }) =>
+    i.capability
+      ? `Your request for ${capabilityName(i.capability)} expired after 24 hours with no answer. You can ask again.`
+      : `Your request "${i.title}" (request ${i.requestId}) to ${i.name} expired after 24 hours unanswered. You can ask again if you still need it.`,
   /** Spec §5.3: a human approved the agent's access request. `by` is the approver's mention. */
   accessApproved: (i: { by: string; capability: AccessCapability }) =>
     `${i.by} approved your request: ${i.capability === "browser" ? "your browser" : "Docker inside"} is on.`,

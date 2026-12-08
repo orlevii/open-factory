@@ -185,10 +185,15 @@ export class ConfigService {
   }
 
   /** T-11 spec §4: a warning on `docker.enabled` while the setting is on and this host has no Sysbox (it starts without Docker inside). */
-  private dockerSupportIssue(doc: ConfigDoc, sysbox: SysboxSupport): ProfileIssue | null {
+  private dockerSupportIssue(
+    doc: ConfigDoc,
+    sysbox: SysboxSupport,
+    runtime: string | undefined,
+  ): ProfileIssue | null {
     const d = doc.yaml.docker;
     const on = d !== null && typeof d === "object" && (d as { enabled?: unknown }).enabled === true;
-    if (!on || sysbox !== "absent") return null;
+    // Q6: a local agent ignores the setting (it runs on this machine); only a Docker agent has a Sysbox problem.
+    if (!on || sysbox !== "absent" || runtime === "local") return null;
     return {
       severity: "warning",
       file: "agent.yaml",
@@ -306,7 +311,11 @@ export class ConfigService {
     // A secret rotated to a value the proxy can't take since the save: the next browser start fails (spec §10).
     const proxyIssue = await this.proxyPasswordIssue(parsed.doc, PROXY_PASSWORD_REFUSED);
     const supportIssue = await this.browserSupportIssue(parsed.doc);
-    const dockerIssue = this.dockerSupportIssue(parsed.doc, sysbox);
+    const dockerIssue = this.dockerSupportIssue(
+      parsed.doc,
+      sysbox,
+      current?.config.runtime ?? (parsed.doc.yaml.runtime as string | undefined),
+    );
     const config: AgentConfigResponse = {
       files,
       issues: [

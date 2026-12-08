@@ -955,6 +955,13 @@ describe("the Docker setting on a host without Sysbox (T-11 spec §4)", () => {
     await saveYaml(YAML, human);
   });
 
+  test("a local agent with the setting on and no Sysbox gets no warning (spec Q6: it runs on this machine)", async () => {
+    await saveYaml(`${LOCAL_YAML}docker:\n  enabled: true\n`, human);
+    sysbox = "absent";
+    expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
+    await saveYaml(YAML, human);
+  });
+
   test("with the setting off, or with Sysbox present or unknown, there is no issue", async () => {
     sysbox = "absent";
     expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);

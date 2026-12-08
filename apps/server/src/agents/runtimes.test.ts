@@ -29,6 +29,7 @@ test("get never creates a runtime; byRef caches one per agent; liveFields has de
     cronZone: expect.any(String),
     stopCronsPending: false,
     browser: null,
+    dockerInside: "off",
   });
   expect((await t.app.runtimes.liveFields(id, { ref, status: "errored" })).status).toBe("errored");
   await t.app.runtimes.refresh(id); // no-op without a runtime

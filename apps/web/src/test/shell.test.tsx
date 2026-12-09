@@ -8,7 +8,7 @@ import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
-import { agentSummary } from "@/test/session-fixtures";
+import { agentSummary, detail } from "@/test/session-fixtures";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
 const ws = vi.hoisted(() => ({
@@ -202,6 +202,58 @@ test("mobile nav is a left drawer: click opens, Escape closes, \u2318B opens ins
     c = content();
     expect(c).not.toBeNull();
     expect(c).not.toHaveAttribute("data-instant");
+  } finally {
+    off();
+    window.matchMedia = original;
+  }
+});
+
+// #354: once closed, the phone nav drawer leaves the tab order; Tab from the top reaches the Chat's composer
+// without ever landing in it.
+test("at phone width Tab from the top never lands in the closed nav drawer", async () => {
+  const original = window.matchMedia;
+  const off = installInputModality();
+  fakeMatchMedia.install(true);
+  mockApi({
+    "GET /api/agents?": () =>
+      json({
+        agents: [agentSummary({ handle: "dev", displayName: "Dev agent" })],
+        running: { count: 0 },
+      }),
+    [`GET /api/agents/${refFor("dev")}`]: () => json(detail()),
+    [`GET /api/agents/${refFor("dev")}/chat?`]: () =>
+      json({ entries: [], nextCursor: null, newerCursor: null, working: null }),
+    [`GET /api/agents/${refFor("dev")}/events?`]: () =>
+      json({ events: [], hasMore: { before: false, after: false } }),
+  });
+  try {
+    renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    const box = await screen.findByRole("combobox", { name: "Message to Dev agent" });
+    const node = () => document.querySelector<HTMLElement>("[data-slot=drawer-content]");
+    // Open it and close it again, so a drawer that only hides would still be in the page.
+    await userEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
+    await vi.waitFor(() => expect(node()).toHaveAttribute("data-state", "open"));
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(node()).not.toHaveAttribute("data-state", "open"));
+    // jsdom never fires animationend, so Radix Presence would keep the closed node mounted: end it by hand.
+    const n = node();
+    if (n) {
+      const e = new Event("animationend", { bubbles: true });
+      Object.assign(e, { animationName: getComputedStyle(n).animationName });
+      fireEvent(n, e);
+    }
+    await vi.waitFor(() => expect(node()).toBeNull());
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    const visited: Element[] = [];
+    for (let i = 0; i < 80 && document.activeElement !== box; i++) {
+      await userEvent.tab();
+      const at = document.activeElement as Element;
+      visited.push(at);
+      expect(at.closest("[data-slot=drawer-content], [data-mobile=true]")).toBeNull();
+    }
+    expect(document.activeElement).toBe(box);
+    expect(visited.some((el) => el.closest("main"))).toBe(true);
   } finally {
     off();
     window.matchMedia = original;

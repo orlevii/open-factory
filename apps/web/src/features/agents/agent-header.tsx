@@ -194,6 +194,7 @@ export const AgentHeader = memo(function AgentHeader({
             fact={fact}
             holder={browserFirst(agent, fact) ? holder : undefined}
             pausing={agent.takeover?.phase === "pausing"}
+            threeViews={threeViews}
           />
           <BackgroundTasks
             key={agent.ref}
@@ -388,6 +389,7 @@ function HeaderLiveLine({
   fact,
   holder,
   pausing,
+  threeViews,
 }: {
   agentRef: string;
   view: AgentView;
@@ -395,6 +397,7 @@ function HeaderLiveLine({
   holder: Holder | undefined;
   /** The takeover hasn't paused the agent yet. */
   pausing: boolean;
+  threeViews: boolean;
 }) {
   const vp = useViewportOptional();
   const own = vp?.state.you === "driver";
@@ -417,5 +420,11 @@ function HeaderLiveLine({
       />
     );
   }
-  return <LiveLine fact={fact} sessionOf={view === "chat" ? agentRef : undefined} />;
+  return (
+    <LiveLine
+      fact={fact}
+      sessionOf={view === "chat" ? agentRef : undefined}
+      threeViews={threeViews}
+    />
+  );
 }

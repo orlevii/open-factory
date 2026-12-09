@@ -64,6 +64,8 @@ export interface PrepareInput {
   memberUpdateSeconds: number;
   /** The Browser setting is on: the instructions carry the browser lines (browser spec §13). */
   browser?: boolean;
+  /** The agent runs in a Docker container: the instructions carry the tools line (T-12). */
+  dockerRuntime?: boolean;
   /** Set for a Chief of Staff: the human it works for (its built-in instructions, spec §3.4). */
   chiefOfStaff: { ownerName: string } | null;
   /** What the adapter wrote for the credential (Codex: its key file): mounted into a Docker agent, linked for a local one. */
@@ -302,6 +304,7 @@ export class Workspace {
           descriptionWrittenBy: i.descriptionWrittenBy,
           memberUpdateSeconds: i.memberUpdateSeconds,
           browser: i.browser === true,
+          dockerRuntime: i.dockerRuntime === true,
           chiefOfStaff: i.chiefOfStaff,
         },
         { label: adapter.label, caps: adapter.harnessCapabilities, ...adapter.instructions },

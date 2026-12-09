@@ -590,6 +590,13 @@ test("with the browser off, none of the browser lines appear", () => {
   expect(text).not.toContain("request_handoff");
 });
 
+test("a Docker agent's instructions carry the mise line; a local agent's don't", () => {
+  const line =
+    "- Need a tool or a different version? `mise use <tool>@<version>`; never apt or sudo.";
+  expect(build({ ...input, dockerRuntime: true }).split("\n")).toContain(line);
+  expect(build(input)).not.toContain("mise use");
+});
+
 test("only a Chief of Staff gets the Chief of Staff section; nobody gets a Managing-the-org section", () => {
   const chief = build({ ...input, chiefOfStaff: { ownerName: "Or Levi" } });
   expect(chief).toContain("## Chief of Staff");

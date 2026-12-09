@@ -113,6 +113,8 @@ export interface InstructionsInput {
   memberUpdateSeconds: number;
   /** The Browser setting is on (browser spec §13): the browser lines. */
   browser?: boolean;
+  /** The agent runs in a Docker container (T-12): the tools line. */
+  dockerRuntime?: boolean;
   /** Set for a Chief of Staff (spec §3.4): the human it works for. It gets the Chief of Staff section. */
   chiefOfStaff: { ownerName: string } | null;
 }
@@ -126,6 +128,10 @@ const BROWSER_LINES = [
   "- If it says 502 Bad Gateway, your browser couldn't start: a notice tells you why. Tell your human; don't retry in a loop.",
   "- When you need a human at the browser (a sign-in, 2FA, a checkbox that won't take your click), call `request_handoff` and end your turn.",
 ];
+
+/** T-12: how a Docker agent gets a tool or another version. Local agents have no tools folder and no line. */
+const TOOLS_LINE =
+  "- Need a tool or a different version? `mise use <tool>@<version>`; never apt or sudo.";
 
 /** How a manager reads a report's `re` and `re_from`: whose request a forwarded text answers. */
 const REPLY_PROVENANCE =
@@ -355,6 +361,7 @@ export function buildInstructions(
     "- To change code in a project, create your own git worktree under `<repo>/.worktrees/<ref>-<branch>` instead of editing the main checkout, so you never disturb the humans' or other agents' work.",
     // Browser spec §13: the browser lines, `request_handoff`'s with them, only with the Browser setting on.
     ...(i.browser ? BROWSER_LINES : []),
+    ...(i.dockerRuntime ? [TOOLS_LINE] : []),
     ...(secretNames.length
       ? [
           `- Environment variables provided to you: ${secretNames.join(", ")}. Use them; never print their values.`,

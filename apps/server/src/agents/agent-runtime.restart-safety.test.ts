@@ -1,3 +1,4 @@
+import { tmpdir } from "node:os";
 // Spec §8.3 and the PR 1 done-when: a config-change restart never interrupts a turn or background work, and the agent
 // resumes its session. Ambient tasks don't keep the agent busy; a crash mid-turn recovers on the same session.
 // Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn by itself, so every stop that cut
@@ -137,7 +138,11 @@ test("a runtime change (local → docker) waits for idle; the old process is cle
             ...okSpec(a),
             runtime: "docker",
             effective: testEffective({ runtime: "docker", image: "img:1" }),
-            launch: { image: "img:1", mountCheck: {} as MountCheckContext },
+            launch: {
+              image: "img:1",
+              mountCheck: {} as MountCheckContext,
+              toolsDir: `${tmpdir()}/of-t12-tools`,
+            },
           }
         : {
             ...okSpec(a),

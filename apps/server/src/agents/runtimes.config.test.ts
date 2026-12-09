@@ -1,3 +1,4 @@
+import { tmpdir } from "node:os";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { SysboxPort } from "../runtime/docker/sysbox.ts";
 import { testRef } from "../test/principals.ts";
@@ -76,7 +77,11 @@ function world(
         ...okSpec(a),
         runtime: "docker",
         effective,
-        launch: { image, mountCheck: {} as MountCheckContext },
+        launch: {
+          image,
+          mountCheck: {} as MountCheckContext,
+          toolsDir: `${tmpdir()}/of-t12-tools`,
+        },
       };
     }
     const spec = okSpec(a, { model: `model-of-${a.id}` });

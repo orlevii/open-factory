@@ -217,6 +217,10 @@ export class ContainerManager {
       action = "recreated";
     }
 
+    // The tools folder is factory-owned: private to the agent's state, 0700. Made before every start, a reused container
+    // included: a bind source that is missing would be created by Docker as root.
+    await mkdir(i.toolsDir, { recursive: true, mode: 0o700 });
+
     let id: string;
     let running: boolean;
     if (existing) {
@@ -224,8 +228,6 @@ export class ContainerManager {
       running = existing.running;
     } else {
       const mounts = await recheck();
-      // The tools folder is factory-owned too: private to the agent's state, 0700.
-      await mkdir(i.toolsDir, { recursive: true, mode: 0o700 });
       // The data folder is factory-owned and private to the agent's state: 0700, before the inner root can write to it.
       if (dockerInside === "on" && i.dockerDataDir)
         await mkdir(i.dockerDataDir, { recursive: true, mode: 0o700 });

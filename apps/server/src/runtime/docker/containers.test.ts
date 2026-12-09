@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -794,6 +795,21 @@ test("a created container has the tools folder, created 0700 and kept when the c
       ReadOnly: false,
     });
   expect(statSync(path.join(tools(), "node")).isFile()).toBe(true);
+});
+
+test("a reused container's start recreates a tools folder that went missing", async () => {
+  const base = {
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    toolsDir: tools(),
+  };
+  await mgr.ensure(base);
+  rmSync(tools(), { recursive: true });
+  expect((await mgr.ensure(base)).action).toBe("started");
+  expect(statSync(tools()).mode & 0o777).toBe(0o700);
 });
 
 test("unavailable:unknown: no runtime, no data bind, DOCKER_INSIDE=unavailable:unknown, never Privileged", async () => {

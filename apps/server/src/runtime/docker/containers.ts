@@ -240,8 +240,7 @@ export class ContainerManager {
     } else {
       const mounts = await recheck();
       // The data folder is factory-owned and private to the agent's state: 0700, before the inner root can write to it.
-      if (dockerInside === "on" && i.dockerDataDir)
-        await this.privateDir(i.dockerDataDir);
+      if (dockerInside === "on" && i.dockerDataDir) await this.privateDir(i.dockerDataDir);
       id = await this.docker.create(
         createOptions({
           name,

@@ -3914,22 +3914,22 @@ export class AgentRuntime {
       probe: container?.dockerInside,
     });
     const dockerFallback = dockerFallbackOf(dockerState) ?? null;
-    await (
-      dockerFallback
-        ? dockerFallback !== dockerNotified
-          ? this.addNotice(
-              "docker_inside_unavailable",
-              notices.dockerInsideUnavailable(dockerFallback),
-            )
-          : Promise.resolve()
-        : this.d.store
-            .dropPendingNotice(this.agent.id, "docker_inside_unavailable")
-            .then((ids) => {
-              for (const id of ids) this.dropQueued(id);
-              if (ids.length) this.publishQueue();
-            })
+    await (dockerFallback
+      ? dockerFallback !== dockerNotified
+        ? this.addNotice(
+            "docker_inside_unavailable",
+            notices.dockerInsideUnavailable(dockerFallback),
+          )
+        : Promise.resolve()
+      : this.d.store.dropPendingNotice(this.agent.id, "docker_inside_unavailable").then((ids) => {
+          for (const id of ids) this.dropQueued(id);
+          if (ids.length) this.publishQueue();
+        })
     ).catch((err) =>
-      this.d.log.error({ err, agent: this.agent.handle }, "queuing the Docker inside notice failed"),
+      this.d.log.error(
+        { err, agent: this.agent.handle },
+        "queuing the Docker inside notice failed",
+      ),
     );
     // T-12: a re-create onto another tag of the factory's default image is told once; a custom image never is.
     const movedTo =

@@ -8,8 +8,8 @@ import {
   type ErrorKind,
   formatKey,
   type MessageAttachment,
-  mergeChangeLines,
   type MessageKind,
+  mergeChangeLines,
   parseCommands,
   type RequestRef,
   type SessionEvent,
@@ -760,10 +760,7 @@ export class EventStore {
   }
   /** T-11 §6.7: the Docker inside fallback the agent was last told of; null after a start that wasn't one. */
   async setDockerInsideNotified(agentId: string, state: string | null) {
-    await this.db
-      .update(agents)
-      .set({ dockerInsideNotified: state })
-      .where(eq(agents.id, agentId));
+    await this.db.update(agents).set({ dockerInsideNotified: state }).where(eq(agents.id, agentId));
   }
   /** Deletes the agent's pending notice of `notice` (never one in `inFlightIds`); the ids deleted. */
   async dropPendingNotice(
@@ -1412,7 +1409,10 @@ export class EventStore {
           .limit(1)
           .for("update");
         if (pending) {
-          const lines = mergeChangeLines(parseConfigNotice(pending.body), parseConfigNotice(m.body));
+          const lines = mergeChangeLines(
+            parseConfigNotice(pending.body),
+            parseConfigNotice(m.body),
+          );
           // Flips that cancel out leave nothing to tell: the pending notice goes, and none is sent (#360).
           if (!lines.length) {
             await tx.delete(messages).where(eq(messages.id, pending.id));

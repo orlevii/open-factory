@@ -160,7 +160,7 @@ test("approve hands access_approved to a live runtime before it asks for the res
     .at(-1)
     ?.emit(...ev.fullTurn("sess-1"));
   await rt.settled();
-  let queuedAtRestart: string[] | undefined;
+  let queuedAtRestart: (string | undefined)[] | undefined;
   // The restart is a runtime job queued at this call: what the runtime holds now is what the restarted process reads.
   restart.mockImplementation(async () => {
     queuedAtRestart = rt.queueItems().map((i) => i.body);

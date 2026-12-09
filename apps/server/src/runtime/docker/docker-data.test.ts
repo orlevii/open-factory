@@ -184,7 +184,10 @@ describe("leftover helpers", () => {
   test("removeLeftovers removes every labelled helper and leaves other containers", async () => {
     const { docker, data } = setup();
     const helper = await docker.create({ Image: IMAGE, Labels: { [LABEL_HELPER]: "docker-data" } });
-    const agent = await docker.create({ Image: IMAGE, Labels: { "io.open-factory.agent-id": "a1" } });
+    const agent = await docker.create({
+      Image: IMAGE,
+      Labels: { "io.open-factory.agent-id": "a1" },
+    });
     await docker.start(helper);
     await data.removeLeftovers();
     const ids = [...docker.containers.values()].map((c) => c.id);

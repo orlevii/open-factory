@@ -476,7 +476,6 @@ export class ConfigService {
         for (const w of [...written].reverse()) await this.restoreGrant(w);
         throw err;
       }
-      await committed?.(out);
       for (const w of written) await this.grantSaved(w);
       return out;
     };

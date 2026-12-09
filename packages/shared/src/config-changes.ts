@@ -324,7 +324,10 @@ const withoutUnit = (v: string): string => {
  * changes of one value compose ("a → b" then "b → c" is "a → c") and drop when they land back where they started; an
  * addition followed by its removal drops. A removal followed by an addition stays, since what came back may differ.
  */
-export function mergeChangeLines(pending: readonly string[], incoming: readonly string[]): string[] {
+export function mergeChangeLines(
+  pending: readonly string[],
+  incoming: readonly string[],
+): string[] {
   const out = [...pending];
   for (const line of incoming) {
     const arrow = arrowOf(line);

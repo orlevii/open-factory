@@ -487,8 +487,16 @@ describe("mergeChangeLines", () => {
   it.each([
     ["a setting turned on and off again", [DOCKER_TURNED_ON], [DOCKER_TURNED_OFF]],
     ["an image changed and changed back", ["image: a → b"], ["image: b → a"]],
-    ["a unit-suffixed value changed back", ["warm window: 5 → 10 min"], ["warm window: 10 → 5 min"]],
-    ["a skill updated and updated back", ["skill x updated a1b2c3d → e4f5a6b"], ["skill x updated e4f5a6b → a1b2c3d"]],
+    [
+      "a unit-suffixed value changed back",
+      ["warm window: 5 → 10 min"],
+      ["warm window: 10 → 5 min"],
+    ],
+    [
+      "a skill updated and updated back",
+      ["skill x updated a1b2c3d → e4f5a6b"],
+      ["skill x updated e4f5a6b → a1b2c3d"],
+    ],
     ["a skill added then removed", ["added skill x"], ["removed skill x"]],
     ["an env added then removed", ["env K added"], ["env K removed"]],
     ["a proxy added then removed", ["browser proxy added"], ["browser proxy removed"]],

@@ -127,7 +127,10 @@ export class DockerData {
         await this.d.docker
           .remove(c.id, { force: true })
           .catch((err: unknown) =>
-            this.d.log.warn({ err, container: c.id }, "removing a leftover helper container failed"),
+            this.d.log.warn(
+              { err, container: c.id },
+              "removing a leftover helper container failed",
+            ),
           );
     } catch (err) {
       this.d.log.warn({ err }, "listing leftover helper containers failed");
@@ -159,10 +162,14 @@ export class DockerData {
     };
     try {
       await this.d.containers.ensureImage(this.d.image, ac.signal);
-      return await this.d.docker.runToExit(options, Math.max(0, budgetMs - (Date.now() - started)), {
-        // The run's result stands; the labelled container is removed at the next boot (`removeLeftovers`).
-        onRemoveError: (err) => this.d.log.warn({ err }, "removing a helper container failed"),
-      });
+      return await this.d.docker.runToExit(
+        options,
+        Math.max(0, budgetMs - (Date.now() - started)),
+        {
+          // The run's result stands; the labelled container is removed at the next boot (`removeLeftovers`).
+          onRemoveError: (err) => this.d.log.warn({ err }, "removing a helper container failed"),
+        },
+      );
     } catch (err) {
       if (ac.signal.aborted) return "timeout";
       throw err;

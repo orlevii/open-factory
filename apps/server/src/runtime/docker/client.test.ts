@@ -68,11 +68,9 @@ function helperStub(o: { code: number; out: string; removeStatus: number }) {
 
 test("runToExit keeps the helper's result when removing it fails, and reports the failure", async () => {
   const errors: unknown[] = [];
-  const r = await dockerodeClient(helperStub({ code: 0, out: "42\t/d\n", removeStatus: 500 })).runToExit(
-    { Image: "i" },
-    1000,
-    { onRemoveError: (err) => errors.push(err) },
-  );
+  const r = await dockerodeClient(
+    helperStub({ code: 0, out: "42\t/d\n", removeStatus: 500 }),
+  ).runToExit({ Image: "i" }, 1000, { onRemoveError: (err) => errors.push(err) });
   expect(r).toEqual({ code: 0, stdout: "42\t/d\n" });
   expect(errors).toHaveLength(1);
 });

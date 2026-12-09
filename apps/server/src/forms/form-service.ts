@@ -537,52 +537,55 @@ export class FormService {
         this.d.log.error({ err, message: noticeId }, "handing over access_approved failed");
       }
     };
-    await answering.configs.settingCapability(request.agentRef, c, (set) =>
-      this.d.db.transaction(async (tx) => {
-        const row = await lockOpen(tx, user.id, id);
-        agentId = row.agentId;
-        // Already on (a file edit): nothing to refuse, whatever the host can run now (spec §5.3 step 1).
-        const on = await access.settingOn(row.agentRef, c);
-        const refused = await blockerOf(access, { ...row, capability: c, ref: row.agentRef }, on);
-        if (refused)
-          throw new ApiError(
-            409,
-            "cannot_approve",
-            blockerLine(refused.blocker, `@${row.handle}`, refused.unsupported),
+    await answering.configs.settingCapability(
+      request.agentRef,
+      c,
+      (set) =>
+        this.d.db.transaction(async (tx) => {
+          const row = await lockOpen(tx, user.id, id);
+          agentId = row.agentId;
+          // Already on (a file edit): nothing to refuse, whatever the host can run now (spec §5.3 step 1).
+          const on = await access.settingOn(row.agentRef, c);
+          const refused = await blockerOf(access, { ...row, capability: c, ref: row.agentRef }, on);
+          if (refused)
+            throw new ApiError(
+              409,
+              "cannot_approve",
+              blockerLine(refused.blocker, `@${row.handle}`, refused.unsupported),
+            );
+          const turnedOn = await set(tx, { actor: user.actor, requestedBy: row.agentRef }).catch(
+            (err) => {
+              // A Chief of Staff's setting is built in: the request stays open, with the config's own words.
+              throw err instanceof ApiError && err.status === 409 && err.code === "built_in"
+                ? new ApiError(409, "cannot_approve", err.message)
+                : err;
+            },
           );
-        const turnedOn = await set(tx, { actor: user.actor, requestedBy: row.agentRef }).catch(
-          (err) => {
-            // A Chief of Staff's setting is built in: the request stays open, with the config's own words.
-            throw err instanceof ApiError && err.status === 409 && err.code === "built_in"
-              ? new ApiError(409, "cannot_approve", err.message)
-              : err;
-          },
-        );
-        await tx
-          .update(formRequests)
-          .set({
-            state: "answered",
-            // An access request's answers hold its outcome (spec §5.4), not field answers; the column's type is a form's.
-            answers: {
-              outcome: turnedOn ? "approved" : "already_on",
-            } as unknown as typeof formRequests.$inferInsert.answers,
-            resolvedAt: sql`now()`,
-            resolvedBy: turnedOn ? user.id : null,
-          })
-          .where(eq(formRequests.id, id));
-        await this.resolved(tx, row, this.d.clock());
-        if (turnedOn)
-          noticeId = (
-            await answering.store.insertNotice(
-              {
-                toAgentId: row.agentId,
-                notice: "access_approved",
-                body: notices.accessApproved({ by: mentionOf(user.actor.ref), capability: c }),
-              },
-              tx,
-            )
-          ).id;
-      }),
+          await tx
+            .update(formRequests)
+            .set({
+              state: "answered",
+              // An access request's answers hold its outcome (spec §5.4), not field answers; the column's type is a form's.
+              answers: {
+                outcome: turnedOn ? "approved" : "already_on",
+              } as unknown as typeof formRequests.$inferInsert.answers,
+              resolvedAt: sql`now()`,
+              resolvedBy: turnedOn ? user.id : null,
+            })
+            .where(eq(formRequests.id, id));
+          await this.resolved(tx, row, this.d.clock());
+          if (turnedOn)
+            noticeId = (
+              await answering.store.insertNotice(
+                {
+                  toAgentId: row.agentId,
+                  notice: "access_approved",
+                  body: notices.accessApproved({ by: mentionOf(user.actor.ref), capability: c }),
+                },
+                tx,
+              )
+            ).id;
+        }),
       adopt,
     );
     // One that is asleep is woken by the notice itself.

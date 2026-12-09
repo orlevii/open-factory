@@ -15,6 +15,11 @@ on:
       no_cache:
         type: boolean
         required: true
+      # The git ref to build (the release tag); empty builds the triggering ref.
+      ref:
+        type: string
+        required: false
+        default: ""
 
 # No permissions block: a reusable workflow can only downgrade the caller's token, and an
 # explicit block would set packages to none and break the GHCR push. The caller's per-job
@@ -39,6 +44,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
 
       # The smoke test drives Chromium over CDP with node 24 (images/browser/test/cdp.mjs).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

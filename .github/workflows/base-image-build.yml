@@ -27,6 +27,11 @@ on:
       no_cache:
         type: boolean
         required: true
+      # The git ref to build (the release tag); empty builds the triggering ref.
+      ref:
+        type: string
+        required: false
+        default: ""
 
 # No permissions block: a reusable workflow can only downgrade the caller's token, and an
 # explicit block would set packages to none and break the GHCR push. The caller's per-job
@@ -51,6 +56,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
 
       # The CLI is built from source and copied into the image as the named build context `cli`.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6

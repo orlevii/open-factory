@@ -1,0 +1,289 @@
+name: Release
+
+# One manual run makes a release: bump the root package.json to 0.0.N, tag v0.0.N, build or retag both images as
+# :0.0.N, then create the GitHub Release. Everything happens in this run, because a tag pushed with GITHUB_TOKEN
+# does not start other workflows.
+#
+# A pull request that changes the release or image workflows runs a dry run: the same plan, and the images built
+# without pushing. It has no write token and pushes, tags and publishes nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: Build both images even if nothing in them changed since the last release
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/base-image*.yml
+      - .github/workflows/browser-image*.yml
+      - scripts/release-prepare.sh
+
+permissions:
+  contents: read
+
+# Releases queue one after another and are never cancelled. A dry run has its own group, so it can never
+# replace a queued release.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('release-dry-run-{0}', github.ref) || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BASE_IMAGE: ghcr.io/orlevii/open-factory/base
+  BROWSER_IMAGE: ghcr.io/orlevii/open-factory/browser
+
+jobs:
+  # Read-only, for releases and dry runs alike: computes the version and what changed on a local release commit.
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      prev: ${{ steps.plan.outputs.prev }}
+      base_changed: ${{ steps.plan.outputs.base_changed }}
+      browser_changed: ${{ steps.plan.outputs.browser_changed }}
+    steps:
+      - name: Releases run from main only
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::run the release from main, not ${GITHUB_REF}"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Plan
+        id: plan
+        env:
+          FORCE: ${{ inputs.force_rebuild || false }}
+        run: scripts/release-prepare.sh dry "$FORCE"
+
+  # The release commit and tag: the only job that writes to the repository, and never on a pull request.
+  # The same script runs on the same commit as plan; the atomic push is rejected if main has moved since.
+  tag:
+    needs: [plan]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Commit, tag and push
+        env:
+          FORCE: ${{ inputs.force_rebuild || false }}
+          WANT: ${{ needs.plan.outputs.tag }}
+        run: |
+          scripts/release-prepare.sh push "$FORCE" | tee /tmp/prepare.log
+          grep -q "^release $WANT," /tmp/prepare.log || { echo "::error::planned $WANT, tagged something else"; exit 1; }
+
+  # The pinned tool versions, read from the files at the release commit (only package.json differs from the tag).
+  resolve:
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    outputs:
+      claude_version: ${{ steps.read.outputs.claude_version }}
+      codex_version: ${{ steps.read.outputs.codex_version }}
+      agent_browser_version: ${{ steps.read.outputs.agent_browser_version }}
+      docker_version: ${{ steps.read.outputs.docker_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the pinned versions
+        id: read
+        run: |
+          semver='^[0-9]+\.[0-9]+\.[0-9]+$'
+          docker_re='^5:[0-9]+\.[0-9]+\.[0-9]+-1~ubuntu\.24\.04~noble$'
+          for pair in claude:claude-code-version codex:codex-version agent_browser:agent-browser-version docker:docker-version; do
+            key="${pair%%:*}"
+            file="images/base/${pair#*:}"
+            v="$(tr -d '\n' < "$file")"
+            re="$semver"
+            [ "$key" = docker ] && re="$docker_re"
+            [[ "$v" =~ $re ]] || { echo "::error::$file has an invalid version '$v'"; exit 1; }
+            echo "${key}_version=$v" >> "$GITHUB_OUTPUT"
+          done
+
+  # For each image: build it if it changed (or the previous release's image is missing), else retag the previous one.
+  # Read-only and also run in a dry run, so the decision shows on the pull request.
+  check:
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      base: ${{ steps.decide.outputs.base }}
+      browser: ${{ steps.decide.outputs.browser }}
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Decide build or retag
+        id: decide
+        env:
+          PREV: ${{ needs.plan.outputs.prev }}
+          BASE_CHANGED: ${{ needs.plan.outputs.base_changed }}
+          BROWSER_CHANGED: ${{ needs.plan.outputs.browser_changed }}
+        run: |
+          decide() {
+            local name="$1" image="$2" changed="$3"
+            if [ "$changed" = true ]; then
+              echo "$name: changed since ${PREV:-the start}: build" >&2
+              echo build
+            elif docker buildx imagetools inspect "${image}:${PREV}" >/dev/null 2>&1; then
+              echo "$name: unchanged, ${image}:${PREV} exists: retag to the new version" >&2
+              echo retag
+            else
+              echo "$name: unchanged, but ${image}:${PREV} is missing: build" >&2
+              echo build
+            fi
+          }
+          base="$(decide base "$BASE_IMAGE" "$BASE_CHANGED")"
+          browser="$(decide browser "$BROWSER_IMAGE" "$BROWSER_CHANGED")"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "browser=$browser" >> "$GITHUB_OUTPUT"
+          {
+            echo "- base image: \`$base\`"
+            echo "- browser image: \`$browser\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Dry run: build and test without pushing, from the pull request's own code.
+  base-build-dry:
+    name: build (base, dry run)
+    needs: [plan, resolve, check]
+    if: ${{ github.event_name == 'pull_request' && needs.check.outputs.base == 'build' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/base-image-build.yml
+    with:
+      push: false
+      claude_version: ${{ needs.resolve.outputs.claude_version }}
+      codex_version: ${{ needs.resolve.outputs.codex_version }}
+      agent_browser_version: ${{ needs.resolve.outputs.agent_browser_version }}
+      docker_version: ${{ needs.resolve.outputs.docker_version }}
+      write_cache: false
+      no_cache: false
+
+  browser-build-dry:
+    name: build (browser, dry run)
+    needs: [plan, check]
+    if: ${{ github.event_name == 'pull_request' && needs.check.outputs.browser == 'build' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/browser-image-build.yml
+    with:
+      push: false
+      write_cache: false
+      no_cache: false
+
+  # Release: build from the release tag, which the tag job has pushed.
+  base-build:
+    name: build (base)
+    needs: [plan, resolve, check, tag]
+    if: ${{ github.event_name == 'workflow_dispatch' && needs.check.outputs.base == 'build' }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/base-image-build.yml
+    with:
+      push: true
+      ref: ${{ needs.plan.outputs.tag }}
+      claude_version: ${{ needs.resolve.outputs.claude_version }}
+      codex_version: ${{ needs.resolve.outputs.codex_version }}
+      agent_browser_version: ${{ needs.resolve.outputs.agent_browser_version }}
+      docker_version: ${{ needs.resolve.outputs.docker_version }}
+      write_cache: false
+      no_cache: false
+
+  base-merge:
+    name: merge (base)
+    needs: [plan, base-build]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/base-image-merge.yml
+    with:
+      target: base
+      tags: ${{ needs.plan.outputs.version }}
+
+  browser-build:
+    name: build (browser)
+    needs: [plan, check, tag]
+    if: ${{ github.event_name == 'workflow_dispatch' && needs.check.outputs.browser == 'build' }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/browser-image-build.yml
+    with:
+      push: true
+      ref: ${{ needs.plan.outputs.tag }}
+      write_cache: false
+      no_cache: false
+
+  browser-merge:
+    name: merge (browser)
+    needs: [plan, browser-build]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/base-image-merge.yml
+    with:
+      target: browser
+      image: ghcr.io/orlevii/open-factory/browser
+      tags: ${{ needs.plan.outputs.version }}
+
+  # Unchanged images: the new version is a second name for the previous release's manifest list.
+  retag:
+    name: retag (${{ matrix.image }})
+    needs: [plan, check, tag]
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [base, browser]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # Each matrix leg acts only when the check decided to retag its image (a build is its own job above).
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: ${{ needs.check.outputs[matrix.image] == 'retag' }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: ${{ needs.check.outputs[matrix.image] == 'retag' }}
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Retag the previous release
+        if: ${{ needs.check.outputs[matrix.image] == 'retag' }}
+        env:
+          IMAGE: ghcr.io/orlevii/open-factory/${{ matrix.image }}
+          PREV: ${{ needs.plan.outputs.prev }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          docker buildx imagetools create -t "${IMAGE}:${VERSION}" "${IMAGE}:${PREV}"
+          docker buildx imagetools inspect "${IMAGE}:${VERSION}"
+
+  # Last, and only when both images are published under the new version.
+  release:
+    needs: [plan, tag, base-merge, base-build, browser-merge, browser-build, retag]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.tag.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.base-merge.result == 'success' || needs.retag.result == 'success') && (needs.browser-merge.result == 'success' || needs.retag.result == 'success') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

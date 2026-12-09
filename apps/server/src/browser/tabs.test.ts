@@ -70,6 +70,9 @@ describe("Tabs", () => {
     cdp.attachTarget({ type: "iframe", url: "https://frame.example/" });
     cdp.attachTarget({ type: "service_worker", url: "https://example.com/sw.js" });
     await until(() => expect(sessions.pageSession(pair.targetId)).toBeDefined());
+    // Every targetCreated broadcast above has arrived before Tabs subscribes: a late one would land ahead of the
+    // ordered announcement setDiscoverTargets sends, and the list keeps arrival order.
+    await flush();
 
     const w = watching();
     await until(() => expect(w.last()?.tabs).toHaveLength(50));

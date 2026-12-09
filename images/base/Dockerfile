@@ -10,18 +10,27 @@ FROM ubuntu:24.04 AS base
 ARG DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-ENV PATH=/opt/factory/bin:/opt/uv/bin:/opt/nvm/current/bin:/opt/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    NVM_DIR=/opt/nvm RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo \
-    UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_PYTHON_BIN_DIR=/opt/uv/bin \
-    UV_TOOL_DIR=/opt/uv/tools UV_TOOL_BIN_DIR=/opt/uv/bin \
-    COREPACK_HOME=/opt/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+# Agent-writable folders live only under /opt/factory/tools: the per-agent tools folder the factory mounts there.
+# Everything else the image ships is root-owned and read-only. The image's defaults (Node, Python, pnpm) are mise
+# system installs under /usr/local/share/mise; a repo that pins another version gets it installed into the tools folder.
+ENV PATH=/opt/factory/bin:/opt/factory/tools/mise/shims:/usr/local/share/mise/shims:/opt/factory/tools/bin:/opt/factory/tools/npm/bin:/opt/factory/tools/pnpm:/opt/factory/tools/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    MISE_DATA_DIR=/opt/factory/tools/mise MISE_CACHE_DIR=/opt/factory/tools/cache/mise \
+    MISE_STATE_DIR=/opt/factory/tools/state/mise MISE_YES=1 \
+    UV_CACHE_DIR=/opt/factory/tools/cache/uv UV_TOOL_DIR=/opt/factory/tools/uv/tools \
+    UV_TOOL_BIN_DIR=/opt/factory/tools/bin UV_PYTHON_INSTALL_DIR=/opt/factory/tools/uv/python \
+    PIP_CACHE_DIR=/opt/factory/tools/cache/pip POETRY_CACHE_DIR=/opt/factory/tools/cache/poetry \
+    npm_config_cache=/opt/factory/tools/cache/npm npm_config_prefix=/opt/factory/tools/npm \
+    npm_config_store_dir=/opt/factory/tools/cache/pnpm-store PNPM_HOME=/opt/factory/tools/pnpm \
+    COREPACK_HOME=/opt/factory/tools/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    CARGO_HOME=/opt/factory/tools/cargo RUSTUP_HOME=/opt/factory/tools/rustup GOPATH=/opt/factory/tools/go \
     DISABLE_AUTOUPDATER=1 LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 
 # 2. apt packages, locale, timezone
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      build-essential ca-certificates curl wget git ripgrep fd-find jq unzip zip less vim htop \
-      openssh-client gnupg tmux locales tzdata sudo zsh tini xz-utils \
+      build-essential pkg-config libssl-dev libffi-dev libyaml-dev zlib1g-dev \
+      ca-certificates curl wget git ripgrep fd-find jq unzip zip less vim htop \
+      openssh-client gnupg tmux locales tzdata sudo tini xz-utils \
  && ln -s /usr/bin/fdfind /usr/local/bin/fd \
  && locale-gen en_US.UTF-8 \
  && ln -sf /usr/share/zoneinfo/Etc/UTC /etc/localtime && echo Etc/UTC > /etc/timezone \
@@ -84,7 +93,7 @@ set -euo pipefail
 userdel --remove ubuntu
 if getent group ubuntu >/dev/null; then groupdel ubuntu; fi
 groupadd --gid 1000 agent
-useradd --uid 1000 --gid 1000 --create-home --home-dir /home/agent --shell /usr/bin/zsh agent
+useradd --uid 1000 --gid 1000 --create-home --home-dir /home/agent --shell /bin/bash agent
 usermod -aG docker agent
 for f in /etc/passwd /etc/group; do
   line="$(grep '^agent:' "$f")"
@@ -96,88 +105,64 @@ done
 echo 'agent ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/agent
 chmod 0440 /etc/sudoers.d/agent
 visudo -cf /etc/sudoers.d/agent
-install -d -m 0755 /opt/factory/bin /run/open-factory
+# /opt/factory/tools is the tools folder's mount point; the entrypoint hands it to the agent when nothing is mounted.
+install -d -m 0755 /opt/factory/bin /opt/factory/tools /run/open-factory
 EOF
 
-# 6. oh-my-zsh at a pinned commit (fetch by SHA: a shallow clone can't check out an older commit)
-ARG OHMYZSH_COMMIT=6010fb6260f359e71d99ba25f05f9215809b3ed2
-RUN <<'EOF'
-set -euo pipefail
-git init -q /home/agent/.oh-my-zsh
-cd /home/agent/.oh-my-zsh
-git remote add origin https://github.com/ohmyzsh/ohmyzsh.git
-git fetch -q --depth 1 origin "$OHMYZSH_COMMIT"
-git checkout -q FETCH_HEAD
-cp templates/zshrc.zsh-template /home/agent/.zshrc
-# No self-update from inside agent containers; the image is rebuilt instead.
-sed -i "s/^# zstyle ':omz:update' mode disabled/zstyle ':omz:update' mode disabled/" /home/agent/.zshrc
-grep -q "^zstyle ':omz:update' mode disabled" /home/agent/.zshrc
-cat >> /home/agent/.zshrc <<'ZSHRC'
-
-# nvm command for interactive shells (node itself is on PATH via the image ENV)
-[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
-ZSHRC
-chown -R agent:agent /home/agent
-EOF
-
-# 7. Rust: rustup-init verified by sha256, minimal profile + rustfmt + clippy
-ARG RUSTUP_VERSION=1.29.3
+# 6. mise, checksum-verified against the committed mise.sha256
+ARG MISE_VERSION=2026.12.5
+COPY mise.sha256 /tmp/
 RUN <<'EOF'
 set -euo pipefail
 case "$(uname -m)" in
-  x86_64) target=x86_64-unknown-linux-gnu ;;
-  aarch64) target=aarch64-unknown-linux-gnu ;;
+  x86_64) arch=x64 ;;
+  aarch64) arch=arm64 ;;
   *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
 esac
-base="https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${target}"
+want="$(awk -v a="$(uname -m)" '$2 == a { print $1 }' /tmp/mise.sha256)"
+[[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "no sha256 for $(uname -m) in mise.sha256" >&2; exit 1; }
 tmp="$(mktemp -d)"
-cd "$tmp"
-# The .sha256 file reads "<hash> *./rustup-init", so the binary must be ./rustup-init in the cwd.
-curl -fsSL "$base/rustup-init" -o rustup-init
-curl -fsSL "$base/rustup-init.sha256" -o rustup-init.sha256
-sha256sum -c rustup-init.sha256
-chmod +x rustup-init
-./rustup-init -y --no-modify-path --profile minimal --default-toolchain stable
-rustup component add rustfmt clippy
-cd /
-rm -rf "$tmp" "$RUSTUP_HOME/downloads" "$RUSTUP_HOME/tmp"
-chmod -R a+rwX "$RUSTUP_HOME" "$CARGO_HOME"
+curl -fsSL "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-${arch}" -o "$tmp/mise"
+echo "${want}  $tmp/mise" | sha256sum -c -
+install -m 0755 "$tmp/mise" /usr/local/bin/mise
+rm -rf "$tmp" /tmp/mise.sha256
+[ "$(mise --version | cut -d' ' -f1)" = "$MISE_VERSION" ]
 EOF
 
-# 8. Python: uv-managed 3.12 as python/python3/python3.12, poetry via uv tool
+# 7. The image's default tools: mise system installs (root-owned, under /usr/local/share/mise), selected by the system
+# config with exact versions, so a shim outside a pinned repo runs them without a download. Node 24 and Python 3.12
+# take the latest patch at build time; pnpm is pinned. Repos pick other versions with mise.toml, .tool-versions,
+# .nvmrc, .node-version or .python-version, installed on first use into the tools folder (MISE_DATA_DIR).
 COPY --from=uv /uv /uvx /usr/local/bin/
-RUN <<'EOF'
-set -euo pipefail
-uv python install 3.12 --default
-uv tool install poetry
-uv cache clean
-rm -rf /root/.cache/uv
-for b in python python3 python3.12 poetry; do test -x "/opt/uv/bin/$b"; done
-chmod -R a+rwX /opt/uv
-EOF
-
-# 9. Node: nvm + Node 24 (latest 24.x), /opt/nvm/current, pnpm pinned via corepack with sha512
-ARG NVM_VERSION=v0.41.0
 ARG PNPM_VERSION=12.19.0
-ARG PNPM_SHA512=87327b6619853205834e4be59ba3a231e303d9f5e435912ede3312b7539b79af890942f6513b05a4690745666888045c09b33fc420c2cd2d3bd95c01ba21dbeb
-RUN <<'EOF'
+RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN <<'EOF'
 set -euo pipefail
-git clone -q --depth 1 --branch "$NVM_VERSION" https://github.com/nvm-sh/nvm.git "$NVM_DIR"
-# nvm.sh may return non-zero when no default exists yet; check for the function instead.
-. "$NVM_DIR/nvm.sh" || true
-command -v nvm >/dev/null
-nvm install 24
-nvm alias default 24
-ln -s "$(dirname "$(dirname "$(nvm which default)")")" "$NVM_DIR/current"
-corepack enable pnpm
-corepack install -g "pnpm@${PNPM_VERSION}+sha512.${PNPM_SHA512}"
-# pnpm 12 fetches its native binary into COREPACK_HOME on first run; pre-warm it so agents work offline.
-# The native binary is trusted through the pinned pnpm package's own integrity, not covered by PNPM_SHA512.
-pnpm -v
-nvm cache clear
-npm cache clean --force
-rm -rf /root/.npm /root/.cache
-chmod -R a+rwX "$NVM_DIR" "$COREPACK_HOME"
+export MISE_DATA_DIR=/usr/local/share/mise MISE_CACHE_DIR=/tmp/mise-cache MISE_STATE_DIR=/tmp/mise-state
+export PATH="/usr/local/share/mise/shims:$PATH"
+install -d -m 0755 /etc/mise
+mise install --system node@24 python@3.12 "pnpm@${PNPM_VERSION}"
+node="$(mise latest --installed node@24)"
+python="$(mise latest --installed python@3.12)"
+[[ "$node" =~ ^24\.[0-9]+\.[0-9]+$ ]] || { echo "unexpected node version '$node'" >&2; exit 1; }
+[[ "$python" =~ ^3\.12\.[0-9]+$ ]] || { echo "unexpected python version '$python'" >&2; exit 1; }
+cat > /etc/mise/config.toml <<TOML
+# The image's default tools (open-factory base). A repo's own version files take precedence.
+[tools]
+node = "${node}"
+python = "${python}"
+pnpm = "${PNPM_VERSION}"
+
+[settings]
+# The agent runs a repo's code anyway; mise must not stop at a trust prompt for its mise.toml.
+trusted_config_paths = ["/"]
+idiomatic_version_file_enable_tools = ["node", "python"]
+TOML
+mise reshim
+# poetry, as a root-owned uv tool on the default Python
+UV_TOOL_DIR=/usr/local/share/uv/tools UV_TOOL_BIN_DIR=/usr/local/bin UV_CACHE_DIR=/tmp/uv-cache \
+  uv tool install --python "$(mise where python)/bin/python3" poetry
+node -v; python3 -V; pnpm -v; poetry --version
+rm -rf /tmp/mise-cache /tmp/mise-state /tmp/uv-cache /root/.cache /root/.npm
 EOF
 
 # 10. entrypoint, and the docker stand-in (shadows /usr/bin/docker on PATH; see docker-standin.sh)
@@ -248,6 +233,7 @@ EOF
 # so that every image has the CLI; it drives the factory's browser container (AGENT_BROWSER_CDP).
 ARG AGENT_BROWSER_VERSION
 RUN <<'EOF2'
+export MISE_DATA_DIR=/usr/local/share/mise MISE_CACHE_DIR=/tmp/mise-cache MISE_STATE_DIR=/tmp/mise-state
 set -euo pipefail
 if [[ ! "${AGENT_BROWSER_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "build-arg AGENT_BROWSER_VERSION is required (see images/base/agent-browser-version), got '${AGENT_BROWSER_VERSION:-}'" >&2
@@ -256,8 +242,8 @@ fi
 # --ignore-scripts: agent-browser's postinstall falls back to an unverified GitHub download when
 # its platform package is missing. The native binary must come from the platform package instead;
 # the launcher links it on the first run.
-npm i -g --ignore-scripts "agent-browser@${AGENT_BROWSER_VERSION}"
-root="$(npm root -g)"
+npm i -g --prefix /usr/local --cache /tmp/npm-cache --ignore-scripts "agent-browser@${AGENT_BROWSER_VERSION}"
+root=/usr/local/lib/node_modules
 case "$(uname -m)" in
   x86_64) pkg=cli-linux-x64-gnu ;;
   aarch64) pkg=cli-linux-arm64-gnu ;;
@@ -266,20 +252,18 @@ esac
 test -x "$root/agent-browser/node_modules/@agent-browser/$pkg/bin/agent-browser" \
   || { echo "agent-browser platform package @agent-browser/$pkg is missing" >&2; exit 1; }
 [ "$(agent-browser --version)" = "agent-browser ${AGENT_BROWSER_VERSION}" ]
-npm cache clean --force
-rm -rf /root/.npm /root/.cache
-# Like the toolchains above: agent can upgrade agent-browser.
-chmod -R a+rwX "$root/agent-browser"
+rm -rf /tmp/npm-cache /root/.npm /root/.cache
 EOF2
 
 # 14. metadata
 LABEL org.opencontainers.image.source="https://github.com/orlevii/open-factory" \
-      org.opencontainers.image.description="Open Factory agent base image: Ubuntu 24.04, developer toolchain, Docker Engine, Claude Code, Codex and agent-browser" \
+      org.opencontainers.image.description="Open Factory agent base image: Ubuntu 24.04, developer toolchain with mise, Docker Engine, Claude Code, Codex and agent-browser" \
       org.opencontainers.image.licenses="MIT" \
       io.open-factory.claude.version="${CLAUDE_CODE_VERSION}" \
       io.open-factory.codex.version="${CODEX_VERSION}" \
       io.open-factory.agent-browser.version="${AGENT_BROWSER_VERSION}" \
-      io.open-factory.docker-engine="${DOCKER_VERSION}"
+      io.open-factory.docker-engine="${DOCKER_VERSION}" \
+      io.open-factory.mise.version="${MISE_VERSION}"
 
 # tini signals the whole process group on stop (dockerd, started by the entrypoint, shares the agent process's group), so dockerd gets SIGTERM too.
 ENV TINI_KILL_PROCESS_GROUP=1

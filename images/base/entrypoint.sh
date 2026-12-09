@@ -1,6 +1,6 @@
 #!/bin/bash
 # open-factory base image entrypoint (spec §5.2):
-# remap `agent` to HOST_UID/HOST_GID, start dockerd when DOCKER_INSIDE=1, write the ready marker,
+# remap `agent` to HOST_UID/HOST_GID, hand an unmounted tools folder to the agent, start dockerd when DOCKER_INSIDE=1, write the ready marker,
 # then run the command as agent.
 set -euo pipefail
 
@@ -11,6 +11,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly AGENT=agent
 readonly AGENT_HOME=/home/agent
+readonly TOOLS_DIR=/opt/factory/tools
 readonly READY_DIR=/run/open-factory
 readonly READY="$READY_DIR/ready"
 readonly MAX_ID=2147483647
@@ -79,7 +80,14 @@ fi
 
 # 7. Remap done.
 
-# 7a. dockerd, only when DOCKER_INSIDE=1 (the factory sets it on a Sysbox host). Never fatal: on
+# 7a. The tools folder (mise installs, package caches). The factory mounts the agent's own folder here; without a
+# mount, the image's empty mount point becomes the agent's. Only the folder itself is chowned, never its contents, and
+# its parent /opt/factory is root-owned, so the agent can't have put a link in its place.
+if ! /usr/bin/mountpoint -q "$TOOLS_DIR"; then
+  chown "$uid:$gid" "$TOOLS_DIR"
+fi
+
+# 7b. dockerd, only when DOCKER_INSIDE=1 (the factory sets it on a Sysbox host). Never fatal: on
 # failure, leave a marker for the docker stand-in and continue, so the agent still starts.
 # A socket or pid file left by an earlier start (the container filesystem survives a stop) must never pass for a live daemon.
 rm -f "$READY_DIR/docker-failed" /var/run/docker.sock /var/run/docker.pid
@@ -119,4 +127,4 @@ touch "$READY"
 # DOCKER_INSIDE is not cleared here: env below inherits it, and the docker stand-in reads it.
 groups="$(id -G "$AGENT" | tr ' ' ',')"
 exec /usr/bin/setpriv --reuid="$uid" --regid="$gid" --groups="$groups" \
-  /usr/bin/env PATH="$AGENT_PATH" HOME="$AGENT_HOME" USER="$AGENT" LOGNAME="$AGENT" SHELL=/usr/bin/zsh "$@"
+  /usr/bin/env PATH="$AGENT_PATH" HOME="$AGENT_HOME" USER="$AGENT" LOGNAME="$AGENT" SHELL=/bin/bash "$@"

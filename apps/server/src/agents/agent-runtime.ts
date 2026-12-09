@@ -3278,9 +3278,12 @@ export class AgentRuntime {
    * Browser view closes on null). Absent without a browser port.
    */
   private browserLive(): { browser?: { state: Exclude<BrowserState, "off"> } | null } {
+    // The setting turned off waits for the restart that removes the browser (spec §4.6): until then the browser still
+    // runs, so live.browser keeps its state and Agent details says it goes off after the turn (#358).
+    const offPending = this.restartPending && this.configChanges.includes(BROWSER_TURNED_OFF);
     return liveBrowser(this.d.browser?.state?.(this.agent.id), {
       ended: this.terminated || this.archived,
-      on: this.browserLastOn,
+      on: this.browserLastOn || offPending,
     });
   }
 

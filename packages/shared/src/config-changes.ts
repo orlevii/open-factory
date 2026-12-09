@@ -290,6 +290,65 @@ export function describeChanges(a: ConfigSnapshot, b: ConfigSnapshot): string[] 
   ].sort();
 }
 
+/** An arrow line split at its one " → ": `key` is the left side up to its value ("model:" or "skill x updated"). */
+function arrowOf(line: string): { key: string; from: string; to: string } | undefined {
+  const parts = line.split(" → ");
+  if (parts.length !== 2) return undefined;
+  const [left = "", to = ""] = parts;
+  const colon = left.indexOf(": ");
+  const cut = colon >= 0 ? colon + 1 : left.lastIndexOf(" ");
+  if (cut <= 0) return undefined;
+  return { key: left.slice(0, cut), from: left.slice(cut).trimStart(), to };
+}
+
+/** The line an addition was, for a removal line ("removed x" → "added x"); undefined for any other line. */
+function additionOf(line: string): string | undefined {
+  let m = /^removed (.+)$/.exec(line);
+  if (m) return `added ${m[1]}`;
+  m = /^(.+): removed(.*)$/.exec(line);
+  if (m) return `${m[1]}: added${m[2]}`;
+  m = /^(.+) removed$/.exec(line);
+  if (m) return `${m[1]} added`;
+  return undefined;
+}
+
+/** The units a scalar's new value carries after it (" min"): a change back compares the values without it. */
+const UNITS = [...new Set(SCALARS.flatMap(([, , unit]) => (unit ? [unit] : [])))];
+const withoutUnit = (v: string): string => {
+  const unit = UNITS.find((u) => v.endsWith(u));
+  return unit ? v.slice(0, -unit.length) : v;
+};
+
+/**
+ * The change lines of a pending notice and a newer one, merged into their net change (#360), sorted, each once. Two
+ * changes of one value compose ("a → b" then "b → c" is "a → c") and drop when they land back where they started; an
+ * addition followed by its removal drops. A removal followed by an addition stays, since what came back may differ.
+ */
+export function mergeChangeLines(pending: readonly string[], incoming: readonly string[]): string[] {
+  const out = [...pending];
+  for (const line of incoming) {
+    const arrow = arrowOf(line);
+    if (arrow) {
+      const i = out.findIndex((l) => arrowOf(l)?.key === arrow.key);
+      const before = i >= 0 ? arrowOf(out[i] ?? "") : undefined;
+      if (before) {
+        out.splice(i, 1);
+        if (withoutUnit(arrow.to) !== withoutUnit(before.from))
+          out.push(`${arrow.key} ${before.from} → ${arrow.to}`);
+        continue;
+      }
+    }
+    const added = additionOf(line);
+    const j = added === undefined ? -1 : out.indexOf(added);
+    if (j >= 0) {
+      out.splice(j, 1);
+      continue;
+    }
+    out.push(line);
+  }
+  return [...new Set(out)].sort();
+}
+
 type Kind = { test: RegExp; label: string; plural?: string };
 /** Collections show a count ("2 rules"); scalars show only their name. */
 const KINDS: readonly Kind[] = [

@@ -1162,8 +1162,14 @@ export class AgentRuntime {
       },
       { inFlightIds: this.inFlight.flat().map((e) => e.row.id) },
     );
-    this.placeNotice(row, o.first);
+    if ("dropped" in row) this.dropQueued(row.id);
+    else this.placeNotice(row, o.first);
     this.publishQueue();
+  }
+
+  /** A queued notice whose row is gone (a config notice whose flips cancelled out, #360) leaves the queue. */
+  private dropQueued(id: string) {
+    this.queue = this.queue.filter((e) => !(e.kind === "message" && e.row.id === id));
   }
 
   /**
@@ -1251,7 +1257,14 @@ export class AgentRuntime {
       const queued = this.queue.some((e) => e.kind === "message" && e.row.id === id);
       if (this.seen.has(id) && !queued) return; // written (or rejected) meanwhile
       const row = await this.d.store.pendingJoined(id);
-      if (!row) return;
+      if (!row) {
+        // Merged away meanwhile (#360): a queued copy is stale.
+        if (queued) {
+          this.dropQueued(id);
+          this.publishQueue();
+        }
+        return;
+      }
       this.placeNotice(entryOf(row).row);
       this.publishQueue();
     });

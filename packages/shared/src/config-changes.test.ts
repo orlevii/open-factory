@@ -6,6 +6,7 @@ import {
   DOCKER_TURNED_ON,
   describeChanges,
   describeDocChanges,
+  mergeChangeLines,
   summarizeChanges,
 } from "./config-changes.ts";
 
@@ -479,5 +480,45 @@ describe("the Docker inside change line", () => {
     );
     expect(lines).toEqual([line]);
     expect(summarizeChanges(lines)).toBe("docker inside");
+  });
+});
+
+describe("mergeChangeLines", () => {
+  it.each([
+    ["a setting turned on and off again", [DOCKER_TURNED_ON], [DOCKER_TURNED_OFF]],
+    ["an image changed and changed back", ["image: a → b"], ["image: b → a"]],
+    ["a unit-suffixed value changed back", ["warm window: 5 → 10 min"], ["warm window: 10 → 5 min"]],
+    ["a skill updated and updated back", ["skill x updated a1b2c3d → e4f5a6b"], ["skill x updated e4f5a6b → a1b2c3d"]],
+    ["a skill added then removed", ["added skill x"], ["removed skill x"]],
+    ["an env added then removed", ["env K added"], ["env K removed"]],
+    ["a proxy added then removed", ["browser proxy added"], ["browser proxy removed"]],
+    ["a may-spawn entry added then removed", ["may spawn: added dev"], ["may spawn: removed dev"]],
+  ])("drops %s, leaving nothing", (_, pending, incoming) => {
+    expect(mergeChangeLines(pending, incoming)).toEqual([]);
+  });
+
+  it("composes two changes of one setting into its net change", () => {
+    expect(mergeChangeLines(["model: a → b"], ["model: b → c"])).toEqual(["model: a → c"]);
+  });
+
+  it("keeps the other lines when one flip cancels out", () => {
+    expect(
+      mergeChangeLines([DOCKER_TURNED_ON, "added skill x"], [DOCKER_TURNED_OFF, "env K changed"]),
+    ).toEqual(["added skill x", "env K changed"]);
+  });
+
+  it("keeps a removal followed by an addition, whose value may differ", () => {
+    expect(mergeChangeLines(["removed skill x"], ["added skill x"])).toEqual([
+      "added skill x",
+      "removed skill x",
+    ]);
+  });
+
+  it("unites lines that don't cancel, once each, sorted", () => {
+    expect(mergeChangeLines(["b change", "a change"], ["c change", "a change"])).toEqual([
+      "a change",
+      "b change",
+      "c change",
+    ]);
   });
 });

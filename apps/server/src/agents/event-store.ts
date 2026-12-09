@@ -8,6 +8,7 @@ import {
   type ErrorKind,
   formatKey,
   type MessageAttachment,
+  mergeChangeLines,
   type MessageKind,
   parseCommands,
   type RequestRef,
@@ -92,6 +93,14 @@ const { agents, credentials, sessionEvents, turns, messages, tasks, schedules, u
   schema;
 
 type MessageRow = typeof messages.$inferSelect;
+/** A pending config notice a merge left empty (#360): deleted, so nothing is sent; `id` was its row's. */
+export type DroppedNotice = { id: string; dropped: true };
+type ConfigNoticeType = "config_changed" | "report_config_changed";
+type NoticeInput = { toAgentId: string; notice: NoticeType; body: string; subjectAgentId?: string };
+type NoticeOptions = {
+  /** Ids written to a process but not yet marked delivered: never replaced or merged into. */
+  inFlightIds?: string[];
+};
 /** The sender when it is a human (a chat_changed goes to people only); null for an agent, the factory or a schedule. */
 const humanSender = sql<string | null>`(select u.id from users u where u.id = ${messages.fromId})`;
 /** The one joined row shape the queue and the runtime use (spec §7.3): the row plus who sent it and what it is about. */
@@ -1332,7 +1341,8 @@ export class EventStore {
    * A system notice from `@factory`. One pending notice of each type per agent: a second one replaces the pending
    * one's body (same row); a written (delivered) one, or one in `inFlightIds`, is never touched.
    *
-   * `config_changed` (I2 §7.3) and `report_config_changed` (I7 §8.2) merge instead: the pending body's lines and the new body's are united, sorted, instead
+   * `config_changed` (I2 §7.3) and `report_config_changed` (I7 §8.2) merge instead: the pending body's lines and the new body's are merged into their
+   * net change (`mergeChangeLines`: flips that cancel out drop; when nothing is left the pending row is deleted and `{ id, dropped }` names it), sorted, instead
    * of replaced (no other type's body has lines to unite), and the row's `createdAt` moves to now, because it now holds a change newer than any process already
    * running (the runtime holds such rows for the next process). Serialised per agent and type (and subject, for
    * `report_config_changed`: one row per manager and report), so two concurrent merges never create two rows. The
@@ -1343,13 +1353,12 @@ export class EventStore {
    * Stop and take over's (§5.2), whose row bounds what a later boot lists, so its stopped tasks and skips must reach the
    * agent. Rows are read in `createdAt` order, so two of them reach the agent in the order they happened.
    */
-  async createNotice(
-    m: { toAgentId: string; notice: NoticeType; body: string; subjectAgentId?: string },
-    o: {
-      /** Ids written to a process but not yet marked delivered: never replaced or merged into. */
-      inFlightIds?: string[];
-    } = {},
-  ): Promise<MessageRow> {
+  createNotice(
+    m: NoticeInput & { notice: Exclude<NoticeType, ConfigNoticeType> },
+    o?: NoticeOptions,
+  ): Promise<MessageRow>;
+  createNotice(m: NoticeInput, o?: NoticeOptions): Promise<MessageRow | DroppedNotice>;
+  async createNotice(m: NoticeInput, o: NoticeOptions = {}): Promise<MessageRow | DroppedNotice> {
     if (m.notice === "viewport_handback" || m.notice === "viewport_tasks_stopped")
       return this.insertNotice(m, this.db);
     const inFlightIds = o.inFlightIds ?? [];
@@ -1376,10 +1385,13 @@ export class EventStore {
           .limit(1)
           .for("update");
         if (pending) {
-          const body = renderConfigNotice(
-            [...parseConfigNotice(pending.body), ...parseConfigNotice(m.body)],
-            m.body.split("\n", 1)[0],
-          );
+          const lines = mergeChangeLines(parseConfigNotice(pending.body), parseConfigNotice(m.body));
+          // Flips that cancel out leave nothing to tell: the pending notice goes, and none is sent (#360).
+          if (!lines.length) {
+            await tx.delete(messages).where(eq(messages.id, pending.id));
+            return { id: pending.id, dropped: true as const };
+          }
+          const body = renderConfigNotice(lines, m.body.split("\n", 1)[0]);
           const [row] = await tx
             .update(messages)
             .set({ body, createdAt: this.clock() })

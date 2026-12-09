@@ -26,6 +26,7 @@ export const CONFIG_FIELDS = [
   "proxyServer",
   "proxyUsername",
   "proxyPassword",
+  "dockerEnabled",
 ] as const;
 export type ConfigField = (typeof CONFIG_FIELDS)[number];
 
@@ -52,6 +53,7 @@ export const FIELD_PATHS: Readonly<Record<ConfigField, readonly string[]>> = {
   proxyServer: ["yaml", "browser", "proxy", "server"],
   proxyUsername: ["yaml", "browser", "proxy", "username"],
   proxyPassword: ["yaml", "browser", "proxy", "password"],
+  dockerEnabled: ["yaml", "docker", "enabled"],
 };
 
 const BY_PATH = new Map<string, ConfigField>(

@@ -17,7 +17,7 @@ export function ReadOnlyLine({
   return (
     <p
       aria-describedby={describedBy}
-      className="min-h-7 text-sm leading-7 text-muted-foreground [overflow-wrap:anywhere]"
+      className="min-h-7 py-1 text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]"
     >
       {label} · {children}
     </p>

@@ -4,6 +4,8 @@ import path from "node:path";
 import { schema } from "@open-factory/db";
 import { createClaudeDriver, localTransport } from "@open-factory/harness";
 import { createFakeClaude } from "@open-factory/harness/testing";
+import type { ServerMessage } from "@open-factory/shared";
+import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
 import { Vault } from "../crypto/vault.ts";
@@ -19,7 +21,7 @@ import {
   DOCKER_ENGINE_LABEL,
 } from "../runtime/docker/containers.ts";
 import { dockerTransport } from "../runtime/docker/exec-transport.ts";
-import { sysboxSupport } from "../runtime/docker/sysbox.ts";
+import { sysboxPort, sysboxSupport } from "../runtime/docker/sysbox.ts";
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary } from "../test/library.ts";
@@ -72,6 +74,7 @@ const LOCAL_ON = "harness: claude\nruntime: local\ncredential: work\ndocker:\n  
 
 interface World {
   docker: FakeDockerClient;
+  bus: EventBus;
   runtimes: AgentRuntimes;
   rt: AgentRuntime;
   agent: AgentRecord;
@@ -97,6 +100,10 @@ async function setup(o: {
   engine?: boolean;
   dockerFailed?: boolean;
   env?: Record<string, string>;
+  /** The agent is archived or terminated before its runtime loads. */
+  ended?: "archived" | "terminated";
+  /** The bus the runtime publishes on (a test subscribes before the runtime loads). */
+  bus?: EventBus;
 }): Promise<World> {
   seq += 1;
   await t.sql`delete from agents`;
@@ -114,7 +121,7 @@ async function setup(o: {
     valueEnc: vault.seal("tok-1", "credentials:c1"),
   });
   const { ref } = await seedTestPrincipal(t.db, "agent", handle, `0123abcd-${seq}`);
-  const [agent] = await t.db
+  const [seeded] = await t.db
     .insert(schema.agents)
     .values({
       id: `0123abcd-${seq}`,
@@ -122,7 +129,18 @@ async function setup(o: {
       reportsTo: await testManagerUserId(t.db),
     })
     .returning();
-  if (!agent) throw new Error("seed failed");
+  if (!seeded) throw new Error("seed failed");
+  const agent = seeded;
+  if (o.ended) {
+    await t.db
+      .update(schema.agents)
+      .set(
+        o.ended === "archived"
+          ? { archivedAt: new Date() }
+          : { kind: "ephemeral", terminatedAt: new Date() },
+      )
+      .where(eq(schema.agents.id, agent.id));
+  }
   const lock = new KeyedMutex();
   const fake = createFakeClaude({ scenario: "reply" });
   const library = hostOnlyLibrary(hs, home);
@@ -200,12 +218,14 @@ async function setup(o: {
     sysbox: (s) => sysboxSupport({ docker }, s),
     serverEnv: {},
   });
+  const bus = o.bus ?? new EventBus();
   const runtimes = new AgentRuntimes({
     configs,
     tokens: noopTokens,
     forward: noForward,
     store,
-    bus: new EventBus(),
+    bus,
+    sysbox: sysboxPort({ docker }),
     harnesses,
     prepareStart,
     log: silentLog,
@@ -215,6 +235,7 @@ async function setup(o: {
   if (!rt) throw new Error("no runtime");
   world = {
     docker,
+    bus,
     runtimes,
     rt,
     agent: { ...agent, handle, ref: testRef(agent.id) },
@@ -292,6 +313,15 @@ test.each([
     { yaml: "harness: claude\nruntime: docker\ncredential: work\n", sysbox: "present" as const },
     "off",
   ],
+  [
+    "off for a local agent with the setting off, started",
+    {
+      yaml: "harness: claude\nruntime: local\ncredential: work\n",
+      sysbox: "present" as const,
+      env: { FACTORY_ALLOW_LOCAL_RUNTIME: "true" },
+    },
+    "off",
+  ],
 ] as const)(
   "the summary reads %s for an agent in that Docker inside state",
   async (_name, o, state) => {
@@ -311,7 +341,7 @@ test("a dockerd that didn't start reads failed, the container is still ready, an
   expect(w.rt.live().dockerInside).toBe("failed");
   expect(container(w)?.running).toBe(true);
   expect((await dockerNotices(w)).map((r) => r.body)).toEqual([
-    notices.dockerInsideUnavailable("failed"),
+    "Docker inside is on, but its daemon didn't start this time; see /var/log/dockerd.log in the sandbox.",
   ]);
 });
 
@@ -333,3 +363,128 @@ test("a pending access_approved queues ahead of the fallback notice on the first
     where to_id = ${w.agent.id} and kind = 'system' order by created_at, id`;
   expect(rows.map((r) => r.notice)).toEqual(["access_approved", "docker_inside_unavailable"]);
 });
+
+/** The Sysbox reading the daemon gives for this agent's host, cached as a start's read would cache it. */
+const readSysbox = (w: World) => sysboxSupport({ docker: w.docker });
+
+test.each([
+  ["present", "present" as const, "on"],
+  ["absent", "absent" as const, "no_sysbox"],
+  ["unknown", "unknown" as const, "unknown"],
+])(
+  "a Docker agent with the setting on and no start yet reads the Sysbox reading it has (%s) as %s",
+  async (_name, reading, state) => {
+    const w = await setup({
+      yaml: DOCKER_ON,
+      sysbox: reading === "present" ? "present" : "absent",
+    });
+    if (reading === "unknown") w.docker.down = new Error("connect ENOENT /var/run/docker.sock");
+    await readSysbox(w);
+    w.docker.down = undefined;
+
+    expect(w.rt.live().dockerInside).toBe(state);
+  },
+);
+
+test("a cold Sysbox reading reads null, asks the daemon once, then sends the agent's status with the state", async () => {
+  const bus = new EventBus();
+  const frames: ServerMessage[] = [];
+  bus.subscribeAll((m) => frames.push(m));
+  const w = await setup({ yaml: DOCKER_ON, sysbox: "present", bus });
+
+  expect(w.rt.live().dockerInside).toBeNull();
+  expect(w.rt.live().dockerInside).toBeNull();
+
+  await until(() =>
+    expect(frames.some((m) => m.type === "agent_status" && m.dockerInside === "on")).toBe(true),
+  );
+  expect(w.docker.ops().filter((op) => op === "info")).toHaveLength(1);
+});
+
+test("an unknown Sysbox reading is asked again once it is a minute old, not before and not in a loop", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+  try {
+    const w = await setup({ yaml: DOCKER_ON, sysbox: "present" });
+    const info = vi.spyOn(w.docker, "info");
+    const infos = () => info.mock.calls.length;
+    w.docker.down = new Error("connect ENOENT /var/run/docker.sock");
+
+    // The cold read asks once and lands as unknown (the daemon was still coming up).
+    expect(w.rt.live().dockerInside).toBeNull();
+    await until(() => expect(w.rt.live().dockerInside).toBe("unknown"));
+    const asked = infos();
+    w.docker.down = undefined;
+
+    // Reading it again inside the minute doesn't ask again, however often it is read.
+    vi.setSystemTime(1_000_000 + 59_000);
+    expect(w.rt.live().dockerInside).toBe("unknown");
+    expect(w.rt.live().dockerInside).toBe("unknown");
+    expect(infos()).toBe(asked);
+
+    // A little over a minute on, the next read asks (once, though read twice) and the answer replaces it.
+    vi.setSystemTime(1_000_000 + 61_000);
+    expect(w.rt.live().dockerInside).toBe("unknown");
+    expect(w.rt.live().dockerInside).toBe("unknown");
+    await until(() => expect(w.rt.live().dockerInside).toBe("on"));
+    expect(infos()).toBe(asked + 1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("an unknown reading that is still unknown a minute later waits another minute before the next ask", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: 2_000_000 });
+  try {
+    const w = await setup({ yaml: DOCKER_ON, sysbox: "present" });
+    const info = vi.spyOn(w.docker, "info");
+    const infos = () => info.mock.calls.length;
+    w.docker.down = new Error("connect ENOENT /var/run/docker.sock");
+    w.rt.live();
+    await until(() => expect(w.rt.live().dockerInside).toBe("unknown"));
+
+    vi.setSystemTime(2_000_000 + 61_000);
+    w.rt.live();
+    await until(() => expect(infos()).toBe(2));
+    // Let that refresh settle, then read again straight away: it was just refreshed, so no ask.
+    await new Promise((r) => setTimeout(r, 50));
+    w.rt.live();
+    w.rt.live();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(infos()).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([
+  ["a local agent with the setting on", LOCAL_ON, "local"],
+  [
+    "a local agent with the setting off",
+    "harness: claude\nruntime: local\ncredential: work\n",
+    "off",
+  ],
+  [
+    "a Docker agent with the setting off",
+    "harness: claude\nruntime: docker\ncredential: work\n",
+    "off",
+  ],
+])("%s reads %s with no start, without asking the Sysbox daemon", async (_name, yaml, state) => {
+  const w = await setup({
+    yaml,
+    sysbox: "present",
+    env: { FACTORY_ALLOW_LOCAL_RUNTIME: "true" },
+  });
+
+  expect(w.rt.live().dockerInside).toBe(state);
+  expect(w.docker.ops()).not.toContain("info");
+});
+
+test.each(["archived", "terminated"] as const)(
+  "a %s Docker agent reads null for Docker inside, whatever the Sysbox reading",
+  async (ended) => {
+    const w = await setup({ yaml: DOCKER_ON, sysbox: "present", ended });
+    await readSysbox(w);
+
+    expect(w.rt.live().dockerInside).toBeNull();
+  },
+);

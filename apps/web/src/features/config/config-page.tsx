@@ -47,6 +47,7 @@ import { AgentConfigForm } from "./config-form";
 import { HeaderMenu, SaveAsProfileButton, ViewLinks } from "./config-header-actions";
 import { ConfigStatusLine, type RenameStatus, SpawnedNote, TerminatedNote } from "./config-states";
 import { setConfigDirty } from "./dirty-store";
+import { dockerSaveRecreates } from "./docker-section-state";
 import type { IdentityDraft } from "./identity";
 import { CONFIG_COPY, CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, IDENTITY_COPY } from "./messages";
 import { outcomeLine } from "./outcome";
@@ -392,6 +393,7 @@ function AgentConfigEditor({
         changedIdentity: draft.identity.changed,
         filesChanged: state.dirty.size > 0,
         runningReports,
+        dockerChanged: dockerSaveRecreates(state.saved?.["agent.yaml"], files["agent.yaml"]),
         tense: "after",
       });
     setRestored(null);
@@ -492,6 +494,7 @@ function AgentConfigEditor({
           changedIdentity: draft.identity.changed,
           filesChanged: state.dirty.size > 0,
           runningReports,
+          dockerChanged: dockerSaveRecreates(state.saved?.["agent.yaml"], files["agent.yaml"]),
         }),
         reorder,
       )

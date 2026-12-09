@@ -40,6 +40,7 @@ import {
   type QueueItem,
   REQUEST_KINDS,
   type RequestRef,
+  type SysboxSupport,
   statusOf,
   type TakeoverLive,
   taskKey,
@@ -65,6 +66,7 @@ import {
 } from "../runtime/docker/containers.ts";
 import { dockerStartError } from "../runtime/docker/errors.ts";
 import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
+import { TTL_MS as SYSBOX_TTL_MS, type SysboxPort } from "../runtime/docker/sysbox.ts";
 import type { SlotPort, WakeReason } from "../supervisor/slots.ts";
 import type { HandoffPort, OpenHandoff } from "../viewports/handoffs.ts";
 import { WorkspaceError } from "../workspace/links.ts";
@@ -121,6 +123,16 @@ export interface RuntimeDeps {
    * follows until a start or a config change says otherwise. Unknown when absent.
    */
   browserOn?: boolean;
+  /**
+   * The Docker inside setting (agent.yaml's `docker.enabled`), read at load (`AgentConfigStore.dockerOf`): what the
+   * status shows until a start. Unknown when absent.
+   */
+  dockerOn?: boolean;
+  /**
+   * T-11 ruling §3: the host's Sysbox reading, for a Docker agent with no start yet. Absent: such an agent reads null
+   * until a start.
+   */
+  sysbox?: SysboxPort;
   store: EventStore;
   /**
    * Viewport spec §6 (D38): the open handoff request, read when the runtime loads (the row is the one truth), and
@@ -736,11 +748,15 @@ export class AgentRuntime {
    * restart that applies it, or at once when no process runs (`ConfigChanges` asks for that even then).
    */
   private browserLastOn: boolean | undefined;
+  /** The Docker inside setting as this runtime last saw it (read at load, a start's config, or a config change). */
+  private dockerOn: boolean | undefined;
+  /** A Sysbox refresh for this runtime's summary is under way: one at a time per runtime. */
+  private sysboxRefreshing = false;
   /**
-   * T-11 §6.7: the Docker inside state of the last start that launched (undefined before any). The fallback notice is
-   * sent only when a start's state differs from it, and the summary reads it.
+   * T-11 §6.7: the Docker inside state of the last start that launched (undefined before any; null when it launched
+   * with none). The fallback notice is sent only when a start's state differs from it, and the summary reads it.
    */
-  private dockerInsideState: DockerInsideState | undefined;
+  private dockerInsideState: DockerInsideState | null | undefined;
   /**
    * I2 §6.2: the config the current process started with (`PreparedSpec.effective`), set at the launch and cleared at
    * its exit; undefined while nothing runs. Whatever describes the running process reads it. Holds env values: never log
@@ -839,6 +855,7 @@ export class AgentRuntime {
     this.agent = d.agent;
     this.runtime = d.runtime ?? "unknown";
     this.browserLastOn = d.browserOn;
+    this.dockerOn = d.dockerOn;
     this.errored = d.agent.status === "errored";
     this.erroredForwarded = d.agent.erroredReported;
     this.lastError = d.agent.lastError ?? undefined;
@@ -2179,6 +2196,7 @@ export class AgentRuntime {
       const now = opts.current ? await opts.current() : undefined;
       const browserWasOn = this.browserLastOn;
       if (now) this.browserLastOn = browserOn(now.doc);
+      if (now) this.dockerOn = dockerSettingOn(now.doc);
       // The setting on (again): an `off` its last remove left reads sleeping, so the Browser view opens and Take over
       // starts it.
       if (now && this.browserLastOn && !this.terminated)
@@ -3078,7 +3096,7 @@ export class AgentRuntime {
           }
         : {}),
       ...this.browserLive(),
-      dockerInside: this.terminated || this.archived ? null : (this.dockerInsideState ?? null),
+      dockerInside: this.dockerInsideLive(),
       ...(this.openHandoff
         ? {
             handoff: {
@@ -3206,6 +3224,51 @@ export class AgentRuntime {
       !this.attempting &&
       (!this.hasDeliverable() || this.credentialPaused())
     );
+  }
+
+  /**
+   * T-11 §6.7 and ruling §3: an ended agent has none. A start's state holds. With no start, the state follows the setting
+   * and the host's Sysbox reading (`peek`, never a daemon call). A cold reading is null and starts one refresh; the
+   * status is published again when it lands.
+   */
+  private dockerInsideLive(): DockerInsideState | null {
+    if (this.terminated || this.archived) return null;
+    // A start's state is kept only when it is one: a local start with the setting off has none (null), and reads as no start.
+    if (this.dockerInsideState) return this.dockerInsideState;
+    if (this.dockerOn === undefined || this.runtime === "unknown") return null;
+    if (this.runtime === "local") return this.dockerOn ? "local" : "off";
+    if (!this.dockerOn) return "off";
+    const reading = this.sysboxReading();
+    return reading === undefined ? null : sysboxDockerInside(reading);
+  }
+
+  /**
+   * The host's Sysbox reading as the port has it. A cold one starts the refresh that publishes it; so does an `unknown`
+   * one older than a minute (the daemon may have been coming up). One refresh at a time, and one a minute at most while
+   * it stays unknown.
+   */
+  private sysboxReading(): SysboxSupport | undefined {
+    const port = this.d.sysbox;
+    if (!port) return undefined;
+    const reading = port.peek();
+    const stale = reading === "unknown" && Date.now() - (port.peekedAt() ?? 0) >= SYSBOX_TTL_MS;
+    if ((reading === undefined || stale) && !this.sysboxRefreshing) {
+      this.sysboxRefreshing = true;
+      port.refresh().then(
+        () => {
+          this.sysboxRefreshing = false;
+          this.publishStatus();
+        },
+        (err: unknown) => {
+          this.sysboxRefreshing = false;
+          this.d.log.error(
+            { err, agent: this.agent.handle },
+            "reading Sysbox for Docker inside failed",
+          );
+        },
+      );
+    }
+    return reading;
   }
 
   /**
@@ -3851,7 +3914,8 @@ export class AgentRuntime {
     this.procHarness = spec.harness.id;
     this.started = effective;
     this.browserLastOn = browserOn(effective.doc);
-    this.dockerInsideState = dockerState ?? undefined;
+    this.dockerInsideState = dockerState;
+    this.dockerOn = dockerSettingOn(effective.doc);
     this.runningImage = container?.image;
     this.procStartedAt = procStartedAt;
     // This process runs on the config the changes describe.
@@ -5810,6 +5874,14 @@ function startDockerInside(
     case "on":
       return !o.probe?.engine ? "no_engine" : o.probe.failed ? "failed" : "on";
   }
+}
+
+/**
+ * T-11 ruling §3: the state of a Docker agent whose setting is on, from the host's Sysbox reading, before any start. The
+ * start's own mapping (`startDockerInside`) gives the same states for the same reading.
+ */
+export function sysboxDockerInside(reading: SysboxSupport): DockerInsideState {
+  return reading === "present" ? "on" : reading === "absent" ? "no_sysbox" : "unknown";
 }
 
 /** The fallback reasons of a Docker inside state (the ones the notice names); none for the rest. */

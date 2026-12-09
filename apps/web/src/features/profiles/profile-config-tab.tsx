@@ -19,6 +19,7 @@ import {
   ConfigFormShell,
   type RawTarget,
 } from "@/features/config/config-form";
+import { DockerSection } from "@/features/config/docker-section";
 import { EnvironmentSection } from "@/features/config/environment-section";
 import type { ConfigField } from "@/features/config/fields";
 import { KitsSection } from "@/features/config/kits-section";
@@ -77,6 +78,7 @@ const PROFILE_FIELDS: ReadonlySet<ConfigField> = new Set([
   "proxyServer",
   "proxyUsername",
   "proxyPassword",
+  "dockerEnabled",
 ]);
 
 /**
@@ -99,6 +101,7 @@ export function ProfileConfigForm({
       <McpSection />
       <SkillsSection />
       <BrowserSection />
+      <DockerSection />
       <PermissionsSection harness={harness} />
     </ConfigFormShell>
   );

@@ -220,6 +220,7 @@ export function useProfileConfigDraft(
   );
   const issues = refused ?? data?.issues ?? NO_ISSUES;
   const bundledSkills = data?.bundledSkills ?? NO_NAMES;
+  const host = data?.host;
   const state = useMemo(
     () => ({
       files,
@@ -231,8 +232,9 @@ export function useProfileConfigDraft(
       changes: NO_NAMES as string[],
       bundledSkills: bundledSkills as string[],
       capabilities,
+      host,
     }),
-    [files, loaded, dirty, issues, bundledSkills, capabilities],
+    [files, loaded, dirty, issues, bundledSkills, capabilities, host],
   );
   const meta = useMemo(() => ({ saving: isPending, stale }), [isPending, stale]);
   return useMemo(() => ({ state, actions, meta }), [state, actions, meta]);

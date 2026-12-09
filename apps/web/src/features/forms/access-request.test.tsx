@@ -174,6 +174,36 @@ test("the browser blocker is worded by the reason the GET view carries", async (
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("the open Docker inside card names it in its heading and lists its three gives", async () => {
+  setup(access({ capability: "docker" }));
+  const heading = await screen.findByRole("heading", { level: 3, name: "Docker inside" });
+  expect(screen.getByRole("form", { name: "Docker inside" })).toContainElement(heading);
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "its own isolated Docker",
+    "disk use in a folder next to its workspace, with no size limit",
+    "a restart when it's idle",
+  ]);
+});
+
+test.each([
+  ["no_sysbox", "This host has no Sysbox, so Docker inside can't run."],
+  ["local", "@dev runs on this machine and already has Docker."],
+] as const)(
+  "a Docker inside blocker (%s) shows its line as a status, and holds Approve",
+  async (blocker, line) => {
+    const user = setup(access({ capability: "docker" }), {
+      got: access({ capability: "docker", blocker }),
+    });
+    const text = await screen.findByText(line);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(text.closest("p")).toHaveAttribute("role", "status");
+    const btn = await approve();
+    expect(btn).toHaveAttribute("aria-disabled", "true");
+    await user.click(btn);
+    expect(posts("/approve")).toHaveLength(0);
+  },
+);
+
 test("approving shows 'Approving…' while it's pending, with Decline held, then the resolved entry", async () => {
   let release: (r: Response) => void = () => {};
   const user = setup(access(), {

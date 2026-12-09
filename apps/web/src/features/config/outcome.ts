@@ -1,6 +1,8 @@
 import type { IdentityKey } from "./identity";
 import {
   CONFIG_PAGE_MSG,
+  recreatesWhenIdle,
+  recreatingWhenIdle,
   restartingWhenIdle,
   restartingWithReports,
   restartsWhenIdle,
@@ -27,6 +29,8 @@ export function outcomeLine(i: {
   changedIdentity: readonly IdentityKey[];
   filesChanged: boolean;
   runningReports: number;
+  /** The save turns Docker inside on or off (`docker.enabled`): the container is recreated (spec §8.1). */
+  dockerChanged?: boolean;
   /** "after": the line under Saved. Then `handle` is the handle the save left. */
   tense?: "before" | "after";
 }): string | undefined {
@@ -40,5 +44,6 @@ export function outcomeLine(i: {
   const reportsSee = i.changedIdentity.some((k) => SEEN_BY_REPORTS.includes(k));
   if (reportsSee && i.runningReports > 0)
     return (after ? restartingWithReports : restartsWithReports)(i.handle, i.runningReports);
+  if (i.dockerChanged) return (after ? recreatingWhenIdle : recreatesWhenIdle)(i.handle);
   return (after ? restartingWhenIdle : restartsWhenIdle)(i.handle);
 }

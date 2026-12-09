@@ -1039,6 +1039,7 @@ test.each([
     "run-settings",
   ],
   ["permissions_loosened", "Loosened permissions for @qa", null, "permissions", "permissions"],
+  ["docker_on", "Turned on Docker inside for @qa", null, "docker", "docker"],
 ] as const)(
   "a loosening or granting row (%s) reads from its parts, the agent as its chip, and ends with Review",
   async (verb, effect, object, detail, section) => {
@@ -1056,6 +1057,14 @@ test.each([
     expect(review).toHaveAttribute("href", `/agents/${QA_REF}/config?section=${section}`);
   },
 );
+
+test("a docker_off row reads 'Turned off Docker inside for @qa' with no Review", async () => {
+  await renderActions([
+    sensitive("a", "docker_off", "Turned off Docker inside for @qa", { detail: "docker" }),
+  ]);
+  await waitFor(() => expect(actionLines()).toEqual(["Turned off Docker inside for @qa"]));
+  expect(screen.queryByRole("link", { name: /^Review/ })).toBeNull();
+});
 
 test("Review's dot is bound to the end of the sentence, so a wrap starts the next line with Review, never the dot", async () => {
   await renderActions([sensitive("a", "unsandboxed", "Unsandboxed @qa", { detail: "runtime" })]);

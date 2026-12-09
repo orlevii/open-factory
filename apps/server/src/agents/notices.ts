@@ -207,7 +207,7 @@ export const notices = {
       no_engine:
         "Docker inside is on, but this image has no Docker Engine, so this start runs without it.",
       failed:
-        "Docker inside is on, but Docker inside didn't start; see /var/log/dockerd.log in the sandbox.",
+        "Docker inside is on, but its daemon didn't start this time; see /var/log/dockerd.log in the sandbox.",
     })[reason],
   /** Browser spec §4.5: passive; the setup can't run the built-in browser. */
   browserUnsupported: () =>

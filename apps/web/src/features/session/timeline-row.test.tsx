@@ -1,4 +1,9 @@
-import { type AnyEvent, BROWSER_TURNED_ON, type SessionEvent } from "@open-factory/shared";
+import {
+  type AnyEvent,
+  BROWSER_TURNED_ON,
+  DOCKER_TURNED_ON,
+  type SessionEvent,
+} from "@open-factory/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -909,7 +914,8 @@ test("timeline: the config_changed row keeps the roving tab stop it is given", (
   expect(container.firstElementChild).toHaveAttribute("tabindex", "0");
 });
 
-test("timeline: config_changed with requestedBy reads 'Turned on Browser · by Dana Lee, requested by @dev', the person by display name", async () => {
+/** Renders one config_changed row from the timeline, as the session shows it. */
+async function renderConfigRow(changes: string[], requestedBy?: string) {
   vi.useRealTimers();
   const dev = {
     id: "p-dev",
@@ -936,8 +942,8 @@ test("timeline: config_changed with requestedBy reads 'Turned on Browser · by D
     se({
       type: "config_changed",
       by: `<@${refFor("dana")}>`,
-      changes: [BROWSER_TURNED_ON],
-      requestedBy: refFor("dev"),
+      changes,
+      requestedBy,
     }),
   ]);
   const qc = createQueryClient({ queries: { retry: false } });
@@ -963,8 +969,24 @@ test("timeline: config_changed with requestedBy reads 'Turned on Browser · by D
     routeTree: root,
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  const { container } = render(<RouterProvider router={router} />);
-  await waitFor(() =>
-    expect(container.textContent).toMatch(/^Turned on Browser · by Dana Lee, requested by @dev/),
-  );
+  return render(<RouterProvider router={router} />);
+}
+
+test.each([
+  [BROWSER_TURNED_ON, "Turned on Browser · by Dana Lee, requested by @dev"],
+  [DOCKER_TURNED_ON, "Turned on Docker inside · by Dana Lee, requested by @dev"],
+] as const)(
+  "timeline: a grant (%s) with requestedBy reads on one line, the person by display name",
+  async (change, line) => {
+    const { container } = await renderConfigRow([change], refFor("dev"));
+    await waitFor(() => expect(container.textContent).toMatch(new RegExp(`^${line}`)));
+    expect(container.querySelector("[data-changes]")).toBeNull();
+  },
+);
+
+test("timeline: a docker grant without requestedBy is the normal change list", async () => {
+  const { container } = await renderConfigRow([DOCKER_TURNED_ON]);
+  await waitFor(() => expect(container.textContent).toContain("Configuration changed by"));
+  expect(container.querySelector("[data-changes]")).toHaveTextContent(DOCKER_TURNED_ON);
+  expect(container.textContent).not.toContain("Turned on Docker inside");
 });

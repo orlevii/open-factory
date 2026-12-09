@@ -26,6 +26,8 @@ export const FORM_OWNED_KEYS = [
   "permission_mode",
   // The Browser setting (browser spec §8.7): the profile editor's Configuration tab has its section.
   "browser",
+  // The Docker inside setting: the same section shape and off-means-absent rule as the Browser.
+  "docker",
 ] as const;
 
 /**

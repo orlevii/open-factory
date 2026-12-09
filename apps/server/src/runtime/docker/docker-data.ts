@@ -11,7 +11,8 @@ export const DELETE_BUDGET_MS = 5 * 60_000;
 export type DockerDataUsage = { bytes: number } | { bytes: null } | null;
 
 interface HelperJob {
-  /** The binary the helper runs (the image's entrypoint is replaced, so no entrypoint script runs). */
+  /** The binary the helper runs, by absolute path (the image's entrypoint is replaced, so no entrypoint script runs, and
+   *  the image's PATH starts with folders the agent can write). */
   entrypoint: string;
   args: string[];
   /** Bind mounts, `source:target[:ro]`: only folders the agent owns. */
@@ -69,7 +70,7 @@ export class DockerData {
     let r: HelperResult;
     try {
       r = await this.run(
-        { entrypoint: "du", args: ["-sb", "/d"], binds: [`${dir}:/d:ro`] },
+        { entrypoint: "/usr/bin/du", args: ["-sb", "/d"], binds: [`${dir}:/d:ro`] },
         USAGE_BUDGET_MS,
       );
     } catch (err) {
@@ -102,7 +103,7 @@ export class DockerData {
     if (mounts.length === 0) return;
     const r = await this.run(
       {
-        entrypoint: "find",
+        entrypoint: "/usr/bin/find",
         args: [...mounts.map((m) => m.target), "-mindepth", "1", "-delete"],
         binds: mounts.map((m) => `${m.source}:${m.target}`),
       },

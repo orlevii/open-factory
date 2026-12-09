@@ -21,7 +21,7 @@ const AGENT_IDENTITY_ENV = {
   HOME: AGENT_HOME,
   USER: "agent",
   LOGNAME: "agent",
-  SHELL: "/usr/bin/zsh",
+  SHELL: "/bin/bash",
 } as const;
 /** Empties each `$HOME/<path>` (argv entries, never interpolated) as the agent, before the harness starts. */
 export const HOME_SCRUB = 'for p in "$@"; do rm -rf -- "$HOME/$p"; done';

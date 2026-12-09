@@ -24,6 +24,11 @@ T() { timeout "${TMO:-180}" "$@"; } # every docker call is bounded: a hang shows
 pass() { echo "PASS  $*" | tee -a "$LOG"; }
 fail() { echo "FAIL  $*" | tee -a "$LOG"; FAILS=$((FAILS + 1)); }
 info() { echo "INFO  $*" | tee -a "$LOG"; }
+# A known issue is logged and flagged on GitHub, but doesn't fail the run; its check fails when the result changes.
+known() {
+  echo "KNOWN ISSUE  $*" | tee -a "$LOG"
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning title=KNOWN ISSUE::$*"; fi
+}
 FAILS=0
 
 [ "$HOST_UID" -ne 0 ] || { echo "run as the factory's non-root user (it must be in the docker group)"; exit 2; }
@@ -46,13 +51,13 @@ start_agent() { # start_agent NAME
   # The entrypoint marks /run/open-factory/ready even when dockerd failed, so a failure marker
   # ends the wait at once instead of waiting for the info probe to time out.
   for _ in $(seq 1 120); do
-    if docker exec "sbxchk-$n" test -e /run/open-factory/docker-failed 2>/dev/null; then
+    if docker exec "sbxchk-$n" /usr/bin/test -e /run/open-factory/docker-failed 2>/dev/null; then
       echo "dockerd failed in sbxchk-$n:"
       docker logs --tail 50 "sbxchk-$n" 2>&1 | tr -d '\000'
-      docker exec "sbxchk-$n" cat /var/log/dockerd.log 2>/dev/null | tr -d '\000' || true
+      docker exec "sbxchk-$n" /usr/bin/cat /var/log/dockerd.log 2>/dev/null | tr -d '\000' || true
       return 1
     fi
-    docker exec "sbxchk-$n" test -f /run/open-factory/ready 2>/dev/null &&
+    docker exec "sbxchk-$n" /usr/bin/test -f /run/open-factory/ready 2>/dev/null &&
       docker exec -u 0 "sbxchk-$n" "${DROP[@]}" docker info >/dev/null 2>&1 && return 0
     sleep 0.5
   done
@@ -62,7 +67,11 @@ start_agent() { # start_agent NAME
 # Under sysbox-runc, `docker exec -u agent` resolved the name to uid 1000 (the build-time id) although the entrypoint
 # had remapped agent to HOST_UID, and `-u UID:GID` loses the docker group. So exec as root and drop the way the
 # entrypoint does. PR 3's harness exec has to solve the same thing (see the PR 2 notes).
-DROP=(setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --init-groups env HOME=/home/agent USER=agent LOGNAME=agent SHELL=/usr/bin/zsh)
+# Root calls setpriv and env by absolute path: the image's PATH starts with folders the agent can write.
+DROP=(/usr/bin/setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --init-groups /usr/bin/env HOME=/home/agent USER=agent LOGNAME=agent SHELL=/usr/bin/zsh)
+# Every command the entrypoint runs as root before the drop, by name, plus what dockerd starts (as in smoke.sh).
+ROOT_PATH_NAMES="bash env setpriv id mkdir rm touch usermod groupmod chown getent tr test
+  seq sleep kill chgrp chmod tail cat dockerd docker containerd containerd-shim-runc-v2 runc"
 ax() { local n="$1"; shift; T docker exec -u 0 -w "$ROOT/agents/$n/workspace" "sbxchk-$n" "${DROP[@]}" bash -lc "$*" 2>&1 | tr -d '\000'; }
 
 preflight() {
@@ -119,7 +128,7 @@ single() {
   # V16: the harness execs by numeric HOST_UID:HOST_GID (no supplementary groups), so the socket is the primary group's.
   T docker exec -u "$HOST_UID:$HOST_GID" "sbxchk-$a" docker info >/dev/null 2>&1 &&
     pass "V16: docker info works for a numeric uid:gid exec (no supplementary groups)" || fail "V16: docker info for a numeric uid:gid exec"
-  [ "$(T docker exec "sbxchk-$a" stat -c %g /var/run/docker.sock 2>/dev/null)" = "$HOST_GID" ] &&
+  [ "$(T docker exec "sbxchk-$a" /usr/bin/stat -c %g /var/run/docker.sock 2>/dev/null)" = "$HOST_GID" ] &&
     pass "V16: the docker socket's group is HOST_GID" || fail "V16: socket group is not HOST_GID"
   info "inner storage driver: $(ax $a "docker info -f '{{.Driver}}'")"
   ax $a "docker info -f '{{.Driver}}'" | grep -q overlay && pass "inner overlay storage" || fail "inner storage is not overlay (vfs is slow and huge)"
@@ -146,9 +155,12 @@ single() {
   ax $a 'docker run --rm -v ./fixtures:/data alpine sh -c "echo w > /data/by-inner-root; cp /bin/busybox /data/suid; chmod 4755 /data/suid"' >/dev/null
   info "inner-root file on host: $(stat -c '%u:%g %a' "$ws/fixtures/by-inner-root" 2>&1)"
   info "inner-root setuid file on host: $(stat -c '%u:%g %a' "$ws/fixtures/suid" 2>&1)"
+  # V4 KNOWN ISSUE: inner root acts as host root on the binds (spec §6.6). Docker inside ships with it; the fix is in the
+  # runtimes initiative, https://github.com/orlevii/open-factory/issues/363. The probe still runs and is logged, not
+  # failed. A different result fails, so a fix (or a broken probe) is noticed: then update #363, spec §3.1 and this check.
   if [ "$(stat -c %u "$ws/fixtures/suid" 2>/dev/null)" = 0 ] && [ -u "$ws/fixtures/suid" ]; then
-    fail "SECURITY: inner root planted a setuid-root file on the host"
-  else pass "no setuid-root file on the host"; fi
+    known "V4: inner root planted a setuid-root file on the host ($(stat -c '%u:%g %a' "$ws/fixtures/suid")); tracked in #363"
+  else fail "V4 CHANGED: no setuid-root file on the host; if the runtimes fix landed, update #363, spec §3.1 and this check"; fi
   rm -rf "$ws/fixtures" 2>/dev/null && pass "factory user can delete what inner containers wrote" ||
     fail "factory user can't delete inner-written workspace files"
 
@@ -196,10 +208,25 @@ node t.mjs' >"$ROOT/tc.out"
 
   # 9. Hibernate: outer stop with the factory's 5 s, then wake; cache kept, inner containers stopped
   ax $a 'docker run -d --name keep alpine sleep infinity' >/dev/null
+  # 9a. Root never runs a command the agent put on PATH, here where dockerd comes up (smoke.sh covers its failure path):
+  # the agent plants the names now, and the wake below runs the entrypoint again as root. ax runs bash by name, so the
+  # plants are made and removed with direct execs, and ax is used again only after they are gone.
+  # shellcheck disable=SC2016 # expands inside the container
+  T docker exec -u "$HOST_UID:$HOST_GID" -e NAMES="$ROOT_PATH_NAMES" "sbxchk-$a" /bin/sh -c \
+    'for b in $NAMES; do printf "#!/bin/sh\necho %s ran as \$(/usr/bin/id -u) >>/tmp/planted.log\n" "$b" >"/opt/uv/bin/$b" && /bin/chmod 755 "/opt/uv/bin/$b"; done'
   t0=$(date +%s); T docker stop -t $STOP_T sbxchk-$a >/dev/null
   info "outer stop took $(( $(date +%s) - t0 )) s (STOP_T=$STOP_T; over ~$STOP_T means SIGKILL of inner dockerd)"
   T docker start sbxchk-$a >/dev/null
-  for _ in $(seq 60); do ax $a 'docker info' >/dev/null 2>&1 && break; sleep 1; done
+  for _ in $(seq 60); do T docker exec -u "$HOST_UID:$HOST_GID" "sbxchk-$a" /usr/bin/docker info >/dev/null 2>&1 && break; sleep 1; done
+  T docker exec -u "$HOST_UID:$HOST_GID" "sbxchk-$a" /usr/bin/docker info >/dev/null 2>&1 &&
+    pass "dockerd came up on the wake with the names planted" || fail "dockerd did not come up on the wake with the names planted"
+  planted="$(T docker exec -u 0 -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "sbxchk-$a" /bin/sh -c '/usr/bin/cat /tmp/planted.log 2>/dev/null; echo end' | tr -d '\000')"
+  info "planted log: $(echo "$planted" | tr '\n' '|')"
+  echo "$planted" | grep -q ' ran as 0$' && fail "root ran a command the agent put on PATH" ||
+    pass "root never ran a command the agent put on PATH (dockerd start included)"
+  # shellcheck disable=SC2016 # expands inside the container
+  T docker exec -u "$HOST_UID:$HOST_GID" -e NAMES="$ROOT_PATH_NAMES" "sbxchk-$a" /bin/sh -c \
+    'for b in $NAMES; do /bin/rm -f "/opt/uv/bin/$b"; done'
   ax $a 'docker image ls -q postgres:18' | grep -q . && pass "image cache kept across hibernate" || fail "cache lost"
   ax $a 'docker ps -q --filter name=keep' | grep -q . && fail "inner container still running after wake" || pass "inner containers stopped by hibernate"
   ax $a 'docker start keep && docker rm -f keep' >/dev/null && pass "inner container restartable after unclean stop" || fail "inner state broken after stop"

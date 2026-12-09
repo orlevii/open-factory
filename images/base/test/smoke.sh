@@ -171,19 +171,27 @@ check_entrypoint() {
 
 # Root (the entrypoint at every start, the factory's ready check) must never run a file the agent put on the image's
 # PATH: its tool folders are writable by the agent and come before the system folders.
+# Every command the entrypoint runs as root before the drop, by name, plus what dockerd starts (containerd, runc).
+ROOT_PATH_NAMES="bash env setpriv id mkdir rm touch usermod groupmod chown getent tr test
+  seq sleep kill chgrp chmod tail cat dockerd docker containerd containerd-shim-runc-v2 runc"
 check_root_path() {
   step "root never runs a command the agent put on PATH"
   local c="open-factory-smoke-path-$$" b out
   containers+=("$c")
-  docker run -d --name "$c" -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" "$image" >/dev/null
-  wait_ready "$c"
-  for b in bash env setpriv id mkdir rm touch usermod groupmod chown getent tr test; do
+  # DOCKER_INSIDE=1 sends the entrypoint through the dockerd start; under runc dockerd can't start, so this covers its
+  # failure path. The Sysbox check (sysbox-check/run-check.sh) covers the path where dockerd comes up.
+  docker run -d --name "$c" --tmpfs /run/open-factory -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" -e DOCKER_INSIDE=1 \
+    "$image" >/dev/null
+  wait_ready "$c" 120
+  for b in $ROOT_PATH_NAMES; do
     docker exec -u "$host_uid:$host_gid" "$c" /bin/sh -c \
-      'printf "#!/bin/sh\necho %s ran as \$(/usr/bin/id -u) >>/tmp/planted.log\n" "$1" >"/opt/uv/bin/$1" && chmod 755 "/opt/uv/bin/$1"' \
+      'printf "#!/bin/sh\necho %s ran as \$(/usr/bin/id -u) >>/tmp/planted.log\n" "$1" >"/opt/uv/bin/$1" && /bin/chmod 755 "/opt/uv/bin/$1"' \
       sh "$b"
   done
   docker restart -t 2 "$c" >/dev/null # the entrypoint runs again as root
-  wait_ready "$c"
+  wait_ready "$c" 120
+  docker exec -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/test -f /run/open-factory/docker-failed ||
+    fail "$c: the entrypoint did not reach the dockerd start (no docker-failed marker)"
   out="$(docker exec -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /bin/sh -c '/usr/bin/cat /tmp/planted.log 2>/dev/null; echo end')"
   echo "$out"
   reject "a planted command ran as root" ' ran as 0$' "$out"

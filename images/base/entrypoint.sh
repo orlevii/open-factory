@@ -85,7 +85,7 @@ fi
 rm -f "$READY_DIR/docker-failed" /var/run/docker.sock /var/run/docker.pid
 rm -rf /var/run/docker /run/containerd # stale containerd pid and state from an unclean stop
 if [ "${DOCKER_INSIDE:-}" = 1 ]; then
-  dockerd --group docker >/var/log/dockerd.log 2>&1 &
+  /usr/bin/dockerd --group docker >/var/log/dockerd.log 2>&1 &
   dockerd_pid=$!
   dockerd_up=0
   for _ in $(seq 1 90); do

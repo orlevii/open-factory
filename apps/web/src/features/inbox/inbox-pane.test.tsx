@@ -242,6 +242,32 @@ test("it opens at the first unread message, marked New, when the unread are tall
   expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
 });
 
+// #352 §2.3: when the first unread message starts a day, its day divider comes first, "New" 4px under it, and the pane
+// opens at the day divider so the first unread message never shows without its date.
+test("a day divider over New: day first, 4px apart, and the pane opens at the day divider", async () => {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1000);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(400);
+  // All three unread: "New" sits on the first message, which the top day divider also dates.
+  chats = [row("dev", "Dev agent", 3), row("ops", "Ops agent", 1)];
+  unread = { count: 4, byAgent: { [refFor("dev")]: 3, [refFor("ops")]: 1 } };
+  await visit(`/inbox?item=chat:${refFor("dev")}`);
+  const fresh = await waitFor(() => {
+    const el = pane().querySelector<HTMLElement>("[data-new-divider]");
+    expect(el).not.toBeNull();
+    return el as HTMLElement;
+  });
+  const day = fresh.previousElementSibling as HTMLElement;
+  expect(day).toHaveAttribute("data-day-divider");
+  expect(day).toHaveAttribute("role", "separator");
+  expect(fresh).toHaveAttribute("aria-label", "New messages");
+  expect(day).toHaveClass("mb-1");
+  expect(fresh).toHaveClass("mt-0");
+  const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts;
+  expect(scrolled).toContain(day);
+  expect(scrolled).not.toContain(fresh);
+});
+
 test("when the unread are shorter than the pane it stays pinned at the bottom", async () => {
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1000);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);

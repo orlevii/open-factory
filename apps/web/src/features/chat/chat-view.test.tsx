@@ -1576,3 +1576,107 @@ describe("a form request in the chat", () => {
     expect(document.querySelectorAll("[data-form-request]")).toHaveLength(1);
   });
 });
+
+// #352: day dividers. Times are local and relative to the real today, as the Chat reads them.
+describe("day dividers", () => {
+  const dayAt = (daysAgo: number, h: number, m = 0) => {
+    const n = new Date();
+    return new Date(n.getFullYear(), n.getMonth(), n.getDate() - daysAgo, h, m).toISOString();
+  };
+  const separators = () => [...document.querySelectorAll<HTMLElement>("[data-day-divider]")];
+
+  test("a separator labels the top and each new day, before the row it dates; never a row", async () => {
+    const lastYear = new Date(new Date().getFullYear() - 1, 11, 2, 9).toISOString();
+    stubChatApi({
+      chat: () =>
+        page([
+          mine(1, { createdAt: lastYear }),
+          mine(2, { createdAt: dayAt(1, 9) }),
+          mine(3, { createdAt: dayAt(1, 18) }),
+          mine(4, { createdAt: dayAt(0, 0, 1) }),
+        ]),
+    });
+    renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    await waitFor(() => expect(row("m4")).not.toBeNull());
+    const seps = separators();
+    expect(seps.map((s) => s.getAttribute("aria-label"))).toEqual([
+      `2 Dec ${new Date().getFullYear() - 1}`,
+      "Yesterday",
+      "Today",
+    ]);
+    for (const s of seps) {
+      expect(s).toHaveAttribute("role", "separator");
+      expect(s).toHaveTextContent(s.getAttribute("aria-label") as string);
+      expect(s).not.toHaveAttribute("data-row");
+      expect(s).not.toHaveAttribute("tabindex");
+    }
+    expect(seps[1]?.nextElementSibling?.contains(row("m2"))).toBe(true);
+    expect(seps[2]?.nextElementSibling?.contains(row("m4"))).toBe(true);
+    expect(screen.getAllByRole("separator", { name: "Yesterday" })).toHaveLength(1);
+  });
+
+  test("an all-today thread has one Today at the top", async () => {
+    stubChatApi({
+      chat: () =>
+        page([mine(1, { createdAt: dayAt(0, 0, 1) }), chatMsg(2, { createdAt: dayAt(0, 0, 2) })]),
+    });
+    renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    await waitFor(() => expect(row("m2")).not.toBeNull());
+    expect(separators().map((s) => s.textContent)).toEqual(["Today"]);
+  });
+
+  test("a day divider breaks a speaker run, even within five minutes", async () => {
+    stubChatApi({
+      chat: () =>
+        page([mine(1, { createdAt: dayAt(1, 23, 58) }), mine(2, { createdAt: dayAt(0, 0, 1) })]),
+    });
+    renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    await waitFor(() => expect(row("m2")).not.toBeNull());
+    expect(speakerLines()).toBe(2);
+  });
+
+  test("the first live message of a new day brings its divider with the row's fade; loaded dividers never fade", async () => {
+    let thread: ChatEntry[] = [chatMsg(1, { createdAt: dayAt(1, 9) })];
+    stubChatApi({ chat: () => page(thread) });
+    const { queryClient } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    await waitFor(() => expect(row("m1")).not.toBeNull());
+    expect(separators()[0]).not.toHaveAttribute("data-live");
+    thread = [...thread, chatMsg(2, { createdAt: dayAt(0, 9) })];
+    act(() => onChatChanged(queryClient, { type: "chat_changed", agent: refFor("dev") }));
+    await waitFor(() => expect(row("m2")).not.toBeNull());
+    const [top, fresh] = separators();
+    expect(fresh).toHaveTextContent("Today");
+    expect(fresh).toHaveAttribute("data-live");
+    expect(top).not.toHaveAttribute("data-live");
+  });
+
+  test("Load earlier on the same day moves the top label up, never repeats it", async () => {
+    stubChatApi({
+      chat: (url) =>
+        url.includes("before=c")
+          ? page([chatMsg(1, { createdAt: dayAt(1, 8) })])
+          : page([chatMsg(3, { createdAt: dayAt(1, 9) })], { nextCursor: "c" }),
+    });
+    renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    await waitFor(() => expect(row("m3")).not.toBeNull());
+    expect(separators()[0]?.nextElementSibling?.contains(row("m3"))).toBe(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Load earlier" }));
+    await waitFor(() => expect(row("m1")).not.toBeNull());
+    const seps = separators();
+    expect(seps).toHaveLength(1);
+    expect(seps[0]).toHaveTextContent("Yesterday");
+    expect(seps[0]?.nextElementSibling?.contains(row("m1"))).toBe(true);
+  });
+
+  test("the arrow keys move between rows and skip the dividers", async () => {
+    stubChatApi({
+      chat: () =>
+        page([mine(1, { createdAt: dayAt(1, 9) }), chatMsg(2, { createdAt: dayAt(0, 9) })]),
+    });
+    renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    await waitFor(() => expect(row("m2")).not.toBeNull());
+    (row("m1") as HTMLElement).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(row("m2")).toHaveFocus();
+  });
+});

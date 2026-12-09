@@ -57,11 +57,13 @@ export interface DockerClient {
   wait(containerId: string, timeoutMs: number): Promise<"exited" | "timeout">;
   /**
    * Runs a short-lived container to its exit and reads its stdout, then removes it (T-11 §6.6 helper containers). The
-   * image must be present. "timeout" when it runs past `timeoutMs`; the container is removed either way.
+   * image must be present. "timeout" when it runs past `timeoutMs`; the container is removed either way. A failed
+   * removal never replaces the run's result or error: it goes to `onRemoveError` (a container already gone is removed).
    */
   runToExit(
     opts: ContainerCreateOptions,
     timeoutMs: number,
+    o?: { onRemoveError?: (err: unknown) => void },
   ): Promise<{ code: number | null; stdout: string } | "timeout">;
 }
 
@@ -291,7 +293,7 @@ export function dockerodeClient(docker: Docker = new Docker()): DockerClient {
       };
     },
 
-    async runToExit(opts, timeoutMs) {
+    async runToExit(opts, timeoutMs, o) {
       const container = await docker.createContainer(opts);
       let timer: NodeJS.Timeout | undefined;
       try {
@@ -309,7 +311,7 @@ export function dockerodeClient(docker: Docker = new Docker()): DockerClient {
       } finally {
         clearTimeout(timer);
         await container.remove({ force: true }).catch((err: unknown) => {
-          if (statusOf(err) !== 404) throw err; // already gone
+          if (statusOf(err) !== 404) o?.onRemoveError?.(err); // 404: already gone
         });
       }
     },

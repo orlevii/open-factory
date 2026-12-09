@@ -237,6 +237,19 @@ test("a loaded agent gets the notice through its runtime, merged in its queue", 
   expect(await configRows(id)).toHaveLength(1);
 });
 
+test("a loaded agent's flips that cancel out leave its queue and the store without the notice", async () => {
+  const w = world();
+  const id = await agent();
+  const rt = await w.runtimes.load(id);
+  await w.runtimes.recordConfigNotice(id, ["docker inside: off → on"]);
+  await w.runtimes.recordConfigNotice(id, ["docker inside: on → off"]);
+  expect(rt?.queueItems()).toEqual([]);
+  expect(await configRows(id)).toEqual([]);
+  // The next start sends only the message.
+  await w.send(id, "hi");
+  expect(w.driver.last.sent[0]?.map((m) => m.body)).toEqual(["hi"]);
+});
+
 test("a runtime whose load began during the store write adopts the row", async () => {
   const w = world();
   const id = await agent();

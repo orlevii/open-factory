@@ -1048,6 +1048,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // Boot reconciliation (spec §5.7): after the migrations, before the server listens. Leftovers of the previous run
   // are reaped (with the real journal whatever the driver: it only ever signals a pid whose start time matches).
   try {
+    // T-11 §6.6: helper containers a crash left behind, before any helper runs. Never throws.
+    await dockerData.removeLeftovers();
     await reconcile({
       store,
       journal,

@@ -1668,6 +1668,30 @@ describe("day dividers", () => {
     expect(seps[0]?.nextElementSibling?.contains(row("m1"))).toBe(true);
   });
 
+  test("at the next day, Today relabels to Yesterday in place: the same node, no fade, nothing inserted", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      stubChatApi({ chat: () => page([chatMsg(1, { createdAt: dayAt(0, 0, 1) })]) });
+      renderApp(`/agents/${refFor("dev")}/chat`, alice);
+      await waitFor(() => expect(row("m1")).not.toBeNull());
+      const [label] = separators();
+      expect(label).toHaveTextContent("Today");
+      const n = new Date();
+      vi.setSystemTime(new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 8));
+      // The tab returns (or the midnight timer fires): the day is re-read.
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      act(() => document.dispatchEvent(new Event("visibilitychange")));
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+      act(() => document.dispatchEvent(new Event("visibilitychange")));
+      await waitFor(() => expect(label).toHaveTextContent("Yesterday"));
+      expect(separators()).toEqual([label]);
+      expect(label).not.toHaveAttribute("data-live");
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+      vi.useRealTimers();
+    }
+  });
+
   test("the arrow keys move between rows and skip the dividers", async () => {
     stubChatApi({
       chat: () =>

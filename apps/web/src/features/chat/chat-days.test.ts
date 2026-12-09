@@ -105,16 +105,29 @@ test("Load earlier on the same day moves the top label up, never repeats it", ()
   expect(labels([msg("a", local(2026, 11, 8, 8)), ...later])).toEqual(["a:Yesterday"]);
 });
 
-test("days are local: a change at local midnight, across a DST change", () => {
-  process.env.TZ = "Europe/London";
-  // 29 Mar 2026: the clocks go forward at 01:00 GMT.
-  const day = new Date(2026, 2, 29).getTime();
-  expect(dayLabel(new Date(2026, 2, 28, 23, 30).getTime(), day)).toBe("Yesterday");
-  expect(dayLabel(new Date(2026, 2, 29, 0, 30).getTime(), day)).toBe("Today");
-  expect(dayLabel(new Date(2026, 2, 30, 0, 30).getTime(), new Date(2026, 2, 30).getTime())).toBe(
+test("days are local, across a DST change where local midnight doesn't exist (Santiago, 6 Sep 2026)", () => {
+  process.env.TZ = "America/Santiago";
+  // The clocks go from 00:00 to 01:00 on 6 Sep 2026, so that day is 23 hours long and starts at 01:00.
+  const sep7 = new Date(2026, 8, 7).getTime();
+  expect(dayLabel(new Date(2026, 8, 6, 10).getTime(), sep7)).toBe("Yesterday");
+  expect(dayLabel(new Date(2026, 8, 5, 23, 30).getTime(), sep7)).toBe("5 Sep");
+  expect(dayLabel(new Date(2026, 8, 6, 1, 0).getTime(), new Date(2026, 8, 6).getTime())).toBe(
     "Today",
   );
-  expect(dayLabel(new Date(2026, 2, 29, 23, 30).getTime(), new Date(2026, 2, 30).getTime())).toBe(
-    "Yesterday",
-  );
+});
+
+test("the top always has a label, even when the loaded window starts mid-turn", () => {
+  const entries = [
+    act("x1", local(2026, 11, 8, 23, 59)),
+    outcome("t1", local(2026, 11, 9, 0, 2)),
+    msg("b", local(2026, 11, 9, 9)),
+  ];
+  expect([...dayBreaks(entries, today)]).toEqual([
+    [0, "Yesterday"],
+    [2, "Today"],
+  ]);
+  // Same day: the message under it gets no second label.
+  expect([
+    ...dayBreaks([act("x1", local(2026, 11, 9, 8)), msg("b", local(2026, 11, 9, 9))], today),
+  ]).toEqual([[0, "Today"]]);
 });

@@ -45,3 +45,19 @@ test("useLocalDay rereads the day when the tab becomes visible (a sleeping lapto
   act(() => setHidden(false));
   expect(result.current).toBe(new Date(2026, 11, 10).getTime());
 });
+
+test("useLocalDay moves on at a local midnight that doesn't exist (a 23-hour day)", () => {
+  const tz = process.env.TZ;
+  process.env.TZ = "America/Santiago";
+  try {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(new Date(2026, 8, 5, 23, 0));
+    const { result } = renderHook(() => useLocalDay());
+    act(() => vi.advanceTimersByTime(3600_000 + 1000)); // past 6 Sep 01:00, the day's first moment
+    expect(result.current).toBe(new Date(2026, 8, 6).getTime());
+    act(() => vi.advanceTimersByTime(23 * 3600_000)); // the 23-hour day ends
+    expect(result.current).toBe(new Date(2026, 8, 7).getTime());
+  } finally {
+    process.env.TZ = tz;
+  }
+});

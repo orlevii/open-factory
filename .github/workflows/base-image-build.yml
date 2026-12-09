@@ -86,6 +86,8 @@ jobs:
             DOCKER_VERSION=${{ inputs.docker_version }}
           load: true
           tags: open-factory-base:test
+          # mise lists GitHub releases while it installs the default tools; unauthenticated, shared runner IPs hit the rate limit.
+          secrets: github_token=${{ github.token }}
           provenance: false
           sbom: false
           no-cache: ${{ inputs.no_cache }}
@@ -106,6 +108,8 @@ jobs:
             AGENT_BROWSER_VERSION=${{ inputs.agent_browser_version }}
             DOCKER_VERSION=${{ inputs.docker_version }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          # mise lists GitHub releases while it installs the default tools; unauthenticated, shared runner IPs hit the rate limit.
+          secrets: github_token=${{ github.token }}
           provenance: false
           sbom: false
           no-cache: ${{ inputs.no_cache }}

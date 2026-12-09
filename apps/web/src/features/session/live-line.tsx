@@ -187,9 +187,9 @@ export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf
           params={{ ref: sessionOf }}
           className={cn(
             "hidden shrink-0 text-[0.8125rem] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline sm:block",
-            // Beside an errored agent's Restart (#351), below this header width the link would push the header's last
-            // controls out: it gives way, and the view switch in the ⋯ menu and Agent details' Now still lead there.
-            fact.kind === "errored" && "@max-[36rem]:hidden",
+            // An errored agent's line gives way as one unit with its text (#351): below this header width it would
+            // sit beside the view switch's Session, which leads to the same place (so does Agent details' Now).
+            fact.kind === "errored" && "@max-[48rem]:hidden",
           )}
         >
           Open session

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDocumentVisible } from "@/hooks/use-document-visible";
 
 /** Whole seconds as m:ss, for an elapsed time and the idle countdown: "0:42", "1:05". */
 export function minSec(seconds: number): string {
@@ -22,6 +23,36 @@ export function useNow(every: number | null): number {
     return () => clearInterval(id);
   }, [every]);
   return now;
+}
+
+/** The local midnight that starts the day holding `ms`. */
+export function startOfLocalDay(ms: number): number {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+/**
+ * Today, as the start of the local day: it changes at local midnight (one timeout, re-armed) and is re-read when the tab
+ * becomes visible again, since a sleeping laptop's timer drifts. Within a day it never changes, so nothing re-renders.
+ * For labels relative to today (Chat day dividers, #352), which must never go stale.
+ */
+export function useLocalDay(): number {
+  const visible = useDocumentVisible();
+  const [day, setDay] = useState(() => startOfLocalDay(Date.now()));
+  useEffect(() => {
+    if (!visible) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      const today = startOfLocalDay(Date.now());
+      setDay(today);
+      const d = new Date(today);
+      const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+      timer = setTimeout(arm, next - Date.now());
+    };
+    arm();
+    return () => clearTimeout(timer);
+  }, [visible]);
+  return day;
 }
 
 /** Whether `ms` has passed since the caller mounted: each mount starts its own wait. */

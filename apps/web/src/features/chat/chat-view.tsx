@@ -29,11 +29,14 @@ import { SpeakerProvider } from "@/features/session/speaker-line";
 import { holderOf, waitsForHandback } from "@/features/session/status-badge";
 import { useStickToBottom } from "@/features/session/stick-to-bottom";
 import { useReadFrom } from "@/features/session/use-read-from";
+import { useLocalDay } from "@/features/viewport/clock";
 import { sessionQueryOptions } from "@/lib/session";
 import { INBOX_DWELL_MS } from "@/lib/timing";
 import { arrive, useArrivalTint } from "@/lib/use-arrival";
+import { cn } from "@/lib/utils";
 import { ActionRow, MoreActions } from "./action-row";
 import { ChatComposer } from "./chat-composer";
+import { dayBreaks } from "./chat-days";
 import { type CancelNote, ChatRow, rowGap } from "./chat-row";
 import {
   type ActionPlace,
@@ -254,7 +257,10 @@ function Thread({
     if (unreadKey && !unreadDone.current && loaded) {
       unreadDone.current = true;
       restored.current = true;
-      const divider = el.querySelector<HTMLElement>("[data-new-divider]");
+      const newDivider = el.querySelector<HTMLElement>("[data-new-divider]");
+      // A day divider directly above "New" goes with it, so the first unread message never opens without its date.
+      const above = newDivider?.previousElementSibling;
+      const divider = above?.hasAttribute("data-day-divider") ? (above as HTMLElement) : newDivider;
       if (divider && el.scrollHeight - divider.offsetTop > el.clientHeight) {
         stick.unpin();
         divider.scrollIntoView?.({ block: "start" });
@@ -336,13 +342,29 @@ function Thread({
   // expanded (by its first row's key); its sensitive and failed rows always show.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(NO_KEYS);
   const groups = useMemo(() => actionGroups(entries), [entries]);
+  // #352: day dividers, relabelled at local midnight and when the tab returns, never stored.
+  const today = useLocalDay();
+  const days = useMemo(() => dayBreaks(entries, today), [entries, today]);
   const rowEls = useMemo(
     () =>
       entries.flatMap((e, i) => {
         const key = entryKey(e);
         // Chief of Staff spec §9.8: a form request is its card (open) or its history entry, never a message.
+        const dayLabel = days.get(i);
+        const day =
+          dayLabel === undefined ? null : (
+            <Divider
+              key={`day:${key}`}
+              day
+              label={dayLabel}
+              live={live.has(key)}
+              // Directly above "New": one muted block, 4px apart (spec §2.3).
+              className={key === unreadKey ? "mt-3 mb-1" : undefined}
+            />
+          );
         if (e.kind === "form_request")
           return [
+            ...(day ? [day] : []),
             <FormEntry
               key={key}
               entry={e}
@@ -371,11 +393,19 @@ function Thread({
               : []),
           ];
         }
-        const divider = key === unreadKey ? <NewDivider key="new-divider" /> : null;
+        const divider =
+          key === unreadKey ? (
+            <Divider
+              key="new-divider"
+              label="New"
+              aria="New messages"
+              className={day ? "mt-0 mb-3" : undefined}
+            />
+          ) : null;
         // One speaker line for a run of messages: a divider, an outcome or a cancelled message breaks it.
         const before = entries[i - 1];
         const cancelled = before?.kind === "message" && notes.get(before.id)?.rolledBack === false;
-        const grouped = !divider && !cancelled && continuesGroup(before, e);
+        const grouped = !day && !divider && !cancelled && continuesGroup(before, e);
         const el =
           e.kind === "turn_outcome" ? (
             <TurnLine
@@ -409,11 +439,12 @@ function Thread({
               onArrivedEnd={onArrivedEnd}
             />
           );
-        return divider ? [divider, el] : [el];
+        return [...(day ? [day] : []), ...(divider ? [divider] : []), el];
       }),
     [
       entries,
       groups,
+      days,
       expanded,
       unreadKey,
       live,
@@ -585,13 +616,38 @@ function Thread({
 }
 
 /** Where the unread messages begin, when the pane opened on them. */
-function NewDivider() {
+/**
+ * A divider in the log (#352 spec §3): a label then a 1px hairline, never a row (no `data-row`, so the arrow keys skip
+ * it), a `separator` named by its label. "New" (medium) marks the first unread message; a day divider (regular) the
+ * first row of a day. A day divider that arrives with a live row fades in with it, never on load or a relabel.
+ */
+function Divider({
+  label,
+  aria = label,
+  day = false,
+  live = false,
+  className,
+}: {
+  label: string;
+  aria?: string;
+  day?: boolean;
+  live?: boolean;
+  className?: string;
+}) {
   return (
+    // biome-ignore lint/a11y/useSemanticElements: a labelled divider; an <hr> can't hold its visible label
     <div
-      data-new-divider
-      className="my-3 flex items-center gap-2 text-xs font-medium text-muted-foreground"
+      role="separator"
+      aria-label={aria}
+      {...(day ? { "data-day-divider": "" } : { "data-new-divider": "" })}
+      {...(live ? { "data-live": "" } : {})}
+      className={cn(
+        "flex items-center gap-2 text-xs text-muted-foreground",
+        day ? "font-normal" : "font-medium",
+        className ?? "my-3",
+      )}
     >
-      <span>New</span>
+      <span>{label}</span>
       <span aria-hidden="true" className="h-px flex-1 bg-border" />
     </div>
   );

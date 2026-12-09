@@ -604,9 +604,9 @@ function BrowserRow({ agent }: { agent: AgentSummary }) {
 
 /** T-12: the Tools row's label and its tooltip (what the folder holds and how long it lives). */
 export const TOOLS_COPY = {
-  label: "Tools",
-  about: "About Tools",
-  tip: "Installed tool versions and package caches. Kept across restarts and upgrades.",
+  label: "Tools folder",
+  about: "About the tools folder",
+  tip: "Tools it installed, and package caches. Kept across restarts and upgrades.",
 } as const;
 
 /**

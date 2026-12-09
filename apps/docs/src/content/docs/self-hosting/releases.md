@@ -20,7 +20,7 @@ git checkout v0.0.N
 pnpm install && pnpm build
 ```
 
-Then restart the server. A build made at a release tag uses `base:0.0.N` and `browser:0.0.N` by default; any other build (a branch, `main`, or `pnpm dev`) uses `:main`, and at startup pulls the newest `:main` images in the background. `FACTORY_DEFAULT_IMAGE` and `FACTORY_BROWSER_IMAGE` still override either (see [Configuration](../configuration/)).
+Then restart the server. A build made at a release tag uses `base:0.0.N` and `browser:0.0.N` by default; any other build (a branch, `main`, or `pnpm dev`) uses `:main`, and at startup pulls the newest `:main` images in the background. Set `FACTORY_IMAGE_TAG=main` to track `:main` on a release build. `FACTORY_DEFAULT_IMAGE` and `FACTORY_BROWSER_IMAGE` still override either image (see [Configuration](../configuration/)).
 
 To roll back, deploy the previous tag the same way.
 

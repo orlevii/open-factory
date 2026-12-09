@@ -1,8 +1,6 @@
 import {
   type AgentSummary,
   type AgentsUsage,
-  BROWSER_TURNED_OFF,
-  BROWSER_TURNED_ON,
   type BrowserState,
   CREDENTIAL_CHANGED,
   DOCKER_TURNED_OFF,
@@ -577,7 +575,7 @@ const BROWSER_WORD: Record<BrowserState, string> = {
  * to the configuration's Browser section for a human viewer (plain text for an agent, and for a Chief of Staff, whose
  * Browser is built in: CoS spec §8). Not in the header (P8).
  */
-function BrowserRow({ agent, pending }: { agent: AgentSummary; pending: TurningTo }) {
+function BrowserRow({ agent }: { agent: AgentSummary }) {
   const human = useViewerIsHuman();
   return (
     <>
@@ -601,16 +599,15 @@ function BrowserRow({ agent, pending }: { agent: AgentSummary; pending: TurningT
             Off
           </Link>
         )}
-        <TurningHint to={pending} />
       </dd>
     </>
   );
 }
 
-/** Where a pending restart takes a Browser or Docker inside setting; undefined when none touches it. */
+/** Where a pending restart takes the Docker inside setting; undefined when none touches it. */
 type TurningTo = "on" | "off" | undefined;
 
-/** The muted "· on after this turn" after a setting's running state (#358): plain text, outside the value's link. */
+/** The muted "· on after this turn" after Docker inside's running state (#358): plain text, outside the value's link. */
 function TurningHint({ to }: { to: TurningTo }) {
   if (!to) return null;
   return <span className="text-muted-foreground">{` · ${to} after this turn`}</span>;
@@ -731,12 +728,13 @@ function Runtime({ agent }: { agent: AgentSummary }) {
   // The restart that is pending applies these lines ("model: sonnet → opus"); a row says so only for its own.
   const pendingFor = (field: "model" | "effort") =>
     agent.restartPending && agent.restartChanges.some((l) => l.startsWith(field));
-  // A Browser or Docker inside change waiting for the restart (#358): the row keeps the running state and says where
-  // it goes after the turn.
-  const turning = (on: string, off: string): TurningTo => {
-    if (!agent.restartPending) return undefined;
-    if (agent.restartChanges.includes(on)) return "on";
-    if (agent.restartChanges.includes(off)) return "off";
+  // A Docker inside change waiting for the restart (#358): the row keeps the running sandbox's state and says where it
+  // goes after the turn. Not for Local, which has no Docker inside either way. The Browser row needs none: it follows
+  // the setting as soon as it is saved.
+  const dockerTurning = (state: DockerInsideState): TurningTo => {
+    if (!agent.restartPending || state === "local") return undefined;
+    if (agent.restartChanges.includes(DOCKER_TURNED_ON)) return "on";
+    if (agent.restartChanges.includes(DOCKER_TURNED_OFF)) return "off";
     return undefined;
   };
   return (
@@ -808,14 +806,12 @@ function Runtime({ agent }: { agent: AgentSummary }) {
           </>
         )}
         {agent.runtime === "docker" && !isTerminated(agent) && <ToolsRow agentRef={agent.ref} />}
-        {!isTerminated(agent) && (
-          <BrowserRow agent={agent} pending={turning(BROWSER_TURNED_ON, BROWSER_TURNED_OFF)} />
-        )}
+        {!isTerminated(agent) && <BrowserRow agent={agent} />}
         {agent.dockerInside != null && (
           <DockerInsideRow
             agent={agent}
             state={agent.dockerInside}
-            pending={turning(DOCKER_TURNED_ON, DOCKER_TURNED_OFF)}
+            pending={dockerTurning(agent.dockerInside)}
           />
         )}
         {agent.projects.length > 0 && (

@@ -48,8 +48,8 @@ function grantOf(changes: string[]): AccessCapability | null {
 }
 
 /**
- * "Configuration changed by Dana Lee · 3 changes" (I2 §7.3; a person by name, an agent as a chip, #357): the change lines are the secret-safe ones the server wrote
- * (names and kinds, never an env, MCP or header value). The list is two muted lines until Show all, whatever the
+ * "Configuration changed by Dana Lee · 3 changes" (I2 §7.3; a person by name, an agent as a chip, #357): the change
+ * lines are the secret-safe ones the server wrote (names and kinds, never an env, MCP or header value). The list is two muted lines until Show all, whatever the
  * width, and breaks anywhere so one long name can't widen the row. Only the clamp class toggles.
  *
  * An approved access request (`requestedBy`, spec §5.6) that turned the Browser or Docker inside on reads on one line:

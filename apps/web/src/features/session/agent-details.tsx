@@ -602,11 +602,11 @@ function BrowserRow({ agent }: { agent: AgentSummary }) {
   );
 }
 
-/** The Docker inside state as Agent details words it (T-11 §8.2, CPO copy): text only, no dot, no orange. */
 /** T-12: the Tools row's label and its tooltip (what the folder holds and how long it lives). */
 export const TOOLS_COPY = {
-  label: "Tools",
-  tip: "Installed tool versions and package caches. Kept across restarts and upgrades.",
+  label: "Tools folder",
+  about: "About the tools folder",
+  tip: "Tools it installed, and package caches. Kept across restarts and upgrades.",
 } as const;
 
 /**
@@ -636,13 +636,13 @@ function ToolsRow({ agentRef }: { agentRef: string }) {
   else if (bytes !== undefined) value = formatSize(bytes);
   return (
     <>
-      <dt className="flex items-center gap-1 text-muted-foreground">
+      <dt className="flex items-center gap-1.5 text-muted-foreground">
         {TOOLS_COPY.label}
         <Tooltip open={tipOpen} onOpenChange={setTipOpen}>
           <TooltipTrigger asChild>
             <button
               type="button"
-              aria-label={TOOLS_COPY.tip}
+              aria-label={TOOLS_COPY.about}
               className="hit-40 relative inline-flex size-3 items-center justify-center rounded-sm text-muted-foreground"
               // A tap on touch opens the tip; Radix would close it on the trigger's own click.
               onClick={(e) => {
@@ -653,7 +653,7 @@ function ToolsRow({ agentRef }: { agentRef: string }) {
               <Info aria-hidden="true" className="size-3" />
             </button>
           </TooltipTrigger>
-          <TooltipContent>{TOOLS_COPY.tip}</TooltipContent>
+          <TooltipContent collisionPadding={16}>{TOOLS_COPY.tip}</TooltipContent>
         </Tooltip>
       </dt>
       <dd className="min-w-0">
@@ -663,6 +663,7 @@ function ToolsRow({ agentRef }: { agentRef: string }) {
   );
 }
 
+/** The Docker inside state as Agent details words it (T-11 §8.2, CPO copy): text only, no dot, no orange. */
 const DOCKER_WORD: Record<DockerInsideState, string> = {
   off: "Off",
   on: "On",

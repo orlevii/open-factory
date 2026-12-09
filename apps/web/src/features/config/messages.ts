@@ -221,14 +221,13 @@ export const RUN_SETTINGS_COPY = {
   codexDefault: "Codex default",
   modelDefault: "Model default",
   /** An image the agent doesn't set, before the server's image is known. */
-  serverImage: "Server image",
   none: "None",
   minutes: "minutes",
   credentialPlaceholder: "Pick a credential",
   /** The Credential select's placeholder when agent.yaml can't be read: nothing to pick, nothing known. */
   credentialNote: "Applies at the next start. Same restart as other run settings.",
   imageNote:
-    "Empty uses the factory's image for this version; it updates with each release. Set your own to pin a custom image.",
+    "Empty uses the factory's image, which updates with each release. Enter one to pin your own.",
   /** agent.yaml doesn't parse (a hand edit): the rows show what applies, and the file tab is where it gets fixed. */
   fixYaml: "Fix agent.yaml to change these.",
   fixProfileYaml: "Fix profile.yaml to change these.",

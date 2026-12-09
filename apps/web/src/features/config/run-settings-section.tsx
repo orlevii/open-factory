@@ -246,12 +246,8 @@ function RunSettings({
       case "image":
         return (
           // What this scope would run with the field empty: an agent's resolved image, else the server's default (a
-          // profile has no effective config); "Server image" only before either is known.
-          <ImageField
-            placeholder={
-              effective?.values.image ?? s.state.host?.defaultImage ?? RUN_SETTINGS_COPY.serverImage
-            }
-          />
+          // profile has no effective config); nothing until either is known, never prose drawn as a reference.
+          <ImageField placeholder={effective?.values.image ?? s.state.host?.defaultImage} />
         );
       default:
         return warmSet ? (
@@ -483,7 +479,7 @@ function CredentialField({ harness }: { harness: HarnessId | null }) {
 }
 
 /** The agent's own image: a Docker reference, checked when the field is left. Empty removes the key. */
-function ImageField({ placeholder }: { placeholder: string }) {
+function ImageField({ placeholder }: { placeholder: string | undefined }) {
   const { scope, own, set } = useScalar("image");
   const note = useFieldNote("image");
   const r = readString(own);
@@ -531,13 +527,13 @@ function ImageField({ placeholder }: { placeholder: string }) {
             }}
             onBlur={(e) => fieldErrors.blur("image", e)}
           />
-          {r.value === undefined && (
+          {r.value === undefined && placeholder !== undefined && (
             <span
               aria-hidden="true"
               data-image-placeholder=""
-              className="pointer-events-none absolute inset-y-0 right-2.5 left-2.5 flex items-center font-mono text-sm text-muted-foreground pointer-coarse:text-base"
+              className="pointer-events-none absolute inset-y-0 inset-x-[calc(0.625rem+1px)] flex items-center font-mono text-sm text-muted-foreground pointer-coarse:text-base forced-colors:hidden"
             >
-              <MiddleTruncate text={placeholder} />
+              <MiddleTruncate text={placeholder} keepEnd />
             </span>
           )}
         </div>

@@ -68,6 +68,8 @@ export type HarnessProps = {
   bundledSkills?: string[];
   /** The factory host's Sysbox support (the config payload's `host`). */
   sysbox?: SysboxSupport;
+  /** No `host` yet (the payload hasn't loaded). */
+  noHost?: boolean;
   /** The saved effective view (the kits in layer order, entries with sources). */
   capabilities?: AgentConfigResponse["capabilities"];
   /** The query client (a test that seeds the cache); a fresh one otherwise. */
@@ -88,6 +90,7 @@ function useLocalDraft({
   bundledSkills = [],
   capabilities = null,
   sysbox = "present",
+  noHost = false,
   onYaml,
   onFiles,
 }: HarnessProps): ConfigDraft {
@@ -121,7 +124,9 @@ function useLocalDraft({
       changes: [],
       bundledSkills,
       capabilities,
-      host: { sysbox, defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
+      ...(noHost
+        ? {}
+        : { host: { sysbox, defaultImage: "ghcr.io/orlevii/open-factory/base:main" } }),
     },
     actions: {
       setFile,

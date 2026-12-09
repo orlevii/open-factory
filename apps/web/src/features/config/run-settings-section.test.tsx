@@ -135,13 +135,33 @@ test("the image is always an input: the server's image is its placeholder, and c
   expect(onYaml).toHaveBeenLastCalledWith({ runtime: "docker" });
 });
 
-test("with no effective image the placeholder reads Server image", async () => {
+test("an empty image shows the resolved reference middle-truncated over the field, full in its tooltip", async () => {
+  show({ yaml: { runtime: "docker" } });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  const image = screen.getByRole("textbox", { name: "Image" });
+  expect(image).toHaveAttribute("title", "ghcr.io/acme/base:latest");
+  const shown = document.querySelector("[data-image-placeholder]");
+  expect(shown).toHaveAttribute("aria-hidden", "true");
+  expect(shown?.textContent).toContain("base:latest");
+  expect(screen.getByText(RUN_SETTINGS_COPY.imageNote)).toBeInTheDocument();
+  await userEvent.type(image, "x");
+  expect(document.querySelector("[data-image-placeholder]")).toBeNull();
+});
+
+test("with no effective config (a profile) the placeholder is the server's default image", async () => {
   show({ effective: null });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   expect(screen.getByRole("textbox", { name: "Image" })).toHaveAttribute(
     "placeholder",
-    RUN_SETTINGS_COPY.serverImage,
+    "ghcr.io/orlevii/open-factory/base:main",
   );
+});
+
+test("before any image is known the field shows no placeholder, not prose drawn as a reference", async () => {
+  show({ effective: null, noHost: true });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  expect(screen.getByRole("textbox", { name: "Image" })).not.toHaveAttribute("placeholder");
+  expect(document.querySelector("[data-image-placeholder]")).toBeNull();
 });
 
 test("the credential is always its picker", async () => {

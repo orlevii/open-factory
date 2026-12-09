@@ -7,11 +7,11 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { AgentDetails } from "@/features/session/agent-details";
+import { AgentDetails, TOOLS_COPY } from "@/features/session/agent-details";
 import { type StopCrons, useStopCrons } from "@/features/session/stop-crons";
 import { harnessesQueryOptions } from "@/features/settings/api";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
@@ -517,6 +517,52 @@ test("Runtime: credential and projects; Unsandboxed only for a local agent", asy
   const docker = within(await section("Runtime"));
   expect(docker.getByText("node:22")).toBeInTheDocument();
   expect(docker.queryByText("Unsandboxed")).toBeNull();
+});
+
+const GIB = 1024 ** 3;
+const toolsUrl = (ref: string) => `GET /api/agents/${ref}/tools-usage`;
+const dockerAgent = () =>
+  agentSummary({ runtime: "docker", image: { running: "node:22", next: "node:22" } });
+/** The Tools row's value: the `dd` after the label. */
+const toolsValue = async () => {
+  const label = await screen.findByText(TOOLS_COPY.label);
+  return label.closest("dt")?.nextElementSibling as HTMLElement;
+};
+
+test("Runtime: a Docker agent's Tools row shows its tools folder's size, with its tooltip on the info glyph", async () => {
+  const a = dockerAgent();
+  mockApi({ [toolsUrl(a.ref)]: () => json({ bytes: Math.round(1.2 * GIB) }) });
+  setup({ agent: a });
+  await waitFor(async () => expect(await toolsValue()).toHaveTextContent(/^1\.2 GB$/));
+  const tip = screen.getByRole("button", { name: TOOLS_COPY.about });
+  await userEvent.hover(tip);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(TOOLS_COPY.tip);
+});
+
+test("Runtime: a tools folder not measured in time reads as a dash", async () => {
+  const a = dockerAgent();
+  mockApi({ [toolsUrl(a.ref)]: () => json({ bytes: null }) });
+  setup({ agent: a });
+  expect(await screen.findByRole("img", { name: "Not measured" })).toHaveTextContent("—");
+});
+
+test("Runtime: no Tools row without a tools folder, for a local agent, or for a terminated one", async () => {
+  const a = dockerAgent();
+  const api = mockApi({ [toolsUrl(a.ref)]: () => json({ folder: false }) });
+  const first = setup({ agent: a });
+  await waitFor(() => expect(api.calls.some((c) => c.url.includes("/tools-usage"))).toBe(true));
+  await section("Runtime");
+  await waitFor(() => expect(screen.queryByText(TOOLS_COPY.label)).toBeNull());
+  first.unmount();
+  const second = setup({ agent: agentSummary({ runtime: "local" }) });
+  await section("Runtime");
+  expect(screen.queryByText(TOOLS_COPY.label)).toBeNull();
+  second.unmount();
+  const calls = api.calls.length;
+  setup({ agent: { ...dockerAgent(), terminatedAt: NOW.toISOString() } as AgentSummary });
+  await section("Runtime");
+  expect(screen.queryByText(TOOLS_COPY.label)).toBeNull();
+  expect(api.calls.slice(calls).some((c) => c.url.includes("/tools-usage"))).toBe(false);
 });
 
 test("Runtime: a local agent's Unsandboxed line is labelled by a Sandbox row", async () => {

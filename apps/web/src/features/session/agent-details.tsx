@@ -9,7 +9,7 @@ import {
 } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Copy, RotateCw, X } from "lucide-react";
+import { Copy, Info, RotateCw, X } from "lucide-react";
 import {
   type ReactNode,
   type RefObject,
@@ -28,7 +28,15 @@ import { MiddleTruncate } from "@/components/middle-truncate";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { closeInstantly, Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { CONFIG_PAGE_COPY, RUN_SETTINGS_COPY } from "@/features/config/messages";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { toolsUsageQueryOptions } from "@/features/config/api";
+import { MEASURE_BUDGET_MS, useOverBudget } from "@/features/config/measure";
+import {
+  CONFIG_PAGE_COPY,
+  DOCKER_SETTING_COPY,
+  RUN_SETTINGS_COPY,
+} from "@/features/config/messages";
+import { formatSize } from "@/features/files/format";
 import { schedulesListOptions } from "@/features/schedules/api";
 import { ScheduleTime } from "@/features/schedules/schedule-time";
 import { harnessesQueryOptions, usersQueryOptions } from "@/features/settings/api";
@@ -594,6 +602,67 @@ function BrowserRow({ agent }: { agent: AgentSummary }) {
   );
 }
 
+/** T-12: the Tools row's label and its tooltip (what the folder holds and how long it lives). */
+export const TOOLS_COPY = {
+  label: "Tools folder",
+  about: "About the tools folder",
+  tip: "Tools it installed, and package caches. Kept across restarts and upgrades.",
+} as const;
+
+/**
+ * The Tools row (T-12): the size of a Docker agent's tools folder, read when the details open. The value slot holds its
+ * place while measuring; a size still out after a second, or a failed read, shows a dash that a late size replaces. No
+ * folder yet (an agent that never started), no row. The label's info glyph carries the tooltip: hover or focus on fine
+ * pointers, a tap on touch.
+ */
+function ToolsRow({ agentRef }: { agentRef: string }) {
+  const { data, isError } = useQuery(toolsUsageQueryOptions(agentRef));
+  const overBudget = useOverBudget(MEASURE_BUDGET_MS);
+  const [tipOpen, setTipOpen] = useState(false);
+  if (data && !("bytes" in data)) return null;
+  const bytes = data?.bytes;
+  const unmeasured = isError || bytes === null || (bytes === undefined && overBudget);
+  let value: ReactNode = null;
+  if (unmeasured)
+    value = (
+      <span
+        role="img"
+        aria-label={DOCKER_SETTING_COPY.notMeasured}
+        title={DOCKER_SETTING_COPY.notMeasured}
+      >
+        —
+      </span>
+    );
+  else if (bytes !== undefined) value = formatSize(bytes);
+  return (
+    <>
+      <dt className="flex items-center gap-1.5 text-muted-foreground">
+        {TOOLS_COPY.label}
+        <Tooltip open={tipOpen} onOpenChange={setTipOpen}>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={TOOLS_COPY.about}
+              className="hit-40 relative inline-flex size-3 items-center justify-center rounded-sm text-muted-foreground"
+              // A tap on touch opens the tip; Radix would close it on the trigger's own click.
+              onClick={(e) => {
+                e.preventDefault();
+                setTipOpen(true);
+              }}
+            >
+              <Info aria-hidden="true" className="size-3" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent collisionPadding={16}>{TOOLS_COPY.tip}</TooltipContent>
+        </Tooltip>
+      </dt>
+      <dd className="min-w-0">
+        <span className="inline-block min-w-[5ch] tabular-nums">{value}</span>
+      </dd>
+    </>
+  );
+}
+
 /** The Docker inside state as Agent details words it (T-11 §8.2, CPO copy): text only, no dot, no orange. */
 const DOCKER_WORD: Record<DockerInsideState, string> = {
   off: "Off",
@@ -707,6 +776,7 @@ function Runtime({ agent }: { agent: AgentSummary }) {
             </dd>
           </>
         )}
+        {agent.runtime === "docker" && !isTerminated(agent) && <ToolsRow agentRef={agent.ref} />}
         {!isTerminated(agent) && <BrowserRow agent={agent} />}
         {agent.dockerInside != null && <DockerInsideRow agent={agent} state={agent.dockerInside} />}
         {agent.projects.length > 0 && (

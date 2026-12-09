@@ -17,9 +17,11 @@
 
 - mise's installs, shims, cache and state (`MISE_DATA_DIR`, `MISE_CACHE_DIR`, `MISE_STATE_DIR`);
 - the uv, pip, poetry and npm caches, and the pnpm store (`$PNPM_HOME/store`);
-- global installs: `npm i -g` (`npm_config_prefix`), `uv tool install` (`UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`), `pnpm add -g` (`PNPM_HOME`), `cargo install` (`CARGO_HOME`), plus `RUSTUP_HOME`, `GOPATH` and `COREPACK_HOME`.
+- global installs: `npm i -g` (`npm_config_prefix`), `uv tool install` (`UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`), `pnpm add -g` (`PNPM_HOME`), `cargo install` (`CARGO_HOME`), `go install` (`GOPATH`), plus `RUSTUP_HOME` and `COREPACK_HOME`. Their `bin` folders are on `PATH`.
 
-mise's shims come first on the agent's `PATH`, with auto-install on. A repo's `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version` or `.python-version` picks the version on first use, and mise installs it into the tools folder; outside a pinned repo the image's defaults run. `mise use <tool>@<version>` adds a tool. Every mise config is trusted (`trusted_config_paths = ["/"]`): the agent runs the repo's code anyway.
+uv copies instead of hardlinking (`UV_LINK_MODE=copy`): its cache and the projects are on different mounts.
+
+mise's shims come first on the agent's `PATH`, with auto-install on. A repo's `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version` or `.python-version` picks the version of a tool that has a shim (the image's defaults, or anything installed before) on first use, and mise installs it into the tools folder; outside a pinned repo the image's defaults run. A tool the image doesn't have yet (Go, Rust…) has no shim until it is installed: `mise use <tool>@<version>` adds it, and `mise install` installs everything a repo's config asks for. Every mise config is trusted (`trusted_config_paths = ["/"]`): the agent runs the repo's code anyway.
 
 The folders on `PATH` that the agent can write (the tools folder's shims and bin folders) are on the agent's `PATH` only: the entrypoint runs as root with a system-only `PATH`, and the smoke test checks that no command planted there ever runs as root.
 
@@ -45,19 +47,45 @@ docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) ghcr.io/orlevii/op
 
 ## Extending
 
-The image's `USER` is root, so `apt-get` works directly. Leave `USER` as root at the end.
+Build custom images `FROM ghcr.io/orlevii/open-factory/base:<version>` (the version of the factory that runs them) and rebuild them after each factory upgrade. The image's `USER` is root, so `apt-get` works directly. Leave `USER` as root at the end.
 
 ```dockerfile
-FROM ghcr.io/orlevii/open-factory/base:latest
+FROM ghcr.io/orlevii/open-factory/base:<version>
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client \
  && rm -rf /var/lib/apt/lists/*
 ```
 
+The image's environment points every tool's installs and caches at the tools folder, and the factory mounts each agent's own folder over it. Anything a `RUN` step leaves in `/opt/factory/tools` is hidden at runtime, and without a mount it leaves root-owned files the agent can't write. Install system-wide instead, and keep caches out of the image:
+
 ```dockerfile
-FROM ghcr.io/orlevii/open-factory/base:latest
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
-RUN npx -y playwright install --with-deps chromium
+FROM ghcr.io/orlevii/open-factory/base:<version>
+# A mise tool for every agent: a system install, then select it in the system config.
+RUN export MISE_DATA_DIR=/usr/local/share/mise MISE_CACHE_DIR=/tmp/mise-cache MISE_STATE_DIR=/tmp/mise-state \
+ && mise install --system go@1.25 && mise reshim \
+ && mkdir -p /etc/mise/conf.d \
+ && printf '[tools]\ngo = "%s"\n' "$(mise latest --installed go@1.25)" > /etc/mise/conf.d/go.toml \
+ && rm -rf /tmp/mise-cache /tmp/mise-state
+# A global npm CLI and a uv tool, root-owned under /usr/local.
+RUN npm i -g --prefix /usr/local --cache /tmp/npm-cache some-cli && rm -rf /tmp/npm-cache
+RUN UV_TOOL_DIR=/usr/local/share/uv/tools UV_TOOL_BIN_DIR=/usr/local/bin UV_CACHE_DIR=/tmp/uv-cache \
+      uv tool install ruff && rm -rf /tmp/uv-cache
 ```
+
+mise reads every `/etc/mise/conf.d/*.toml` after `/etc/mise/config.toml`. A Playwright browser goes to a root-owned folder:
+
+```dockerfile
+FROM ghcr.io/orlevii/open-factory/base:<version>
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+RUN npm_config_cache=/tmp/npm-cache npx -y playwright install --with-deps chromium && rm -rf /tmp/npm-cache
+```
+
+A `RUN` step that runs `node`, `npm`, `python` or `pnpm` goes through mise's shims, and mise keeps its own state in the tools folder. End the Dockerfile by emptying it:
+
+```dockerfile
+RUN find /opt/factory/tools -mindepth 1 -delete
+```
+
+Check with `docker run --rm --entrypoint ls <image> -A /opt/factory/tools`, which should print nothing.
 
 ## agent-browser
 

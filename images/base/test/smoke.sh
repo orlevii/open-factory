@@ -46,7 +46,8 @@ run_agent() {
 wait_ready() {
   local c="$1" _
   for _ in $(seq 1 60); do
-    if docker exec "$c" test -f /run/open-factory/ready 2>/dev/null; then return 0; fi
+    # The factory's own ready check: an absolute binary and a system-only PATH (see check_root_path).
+    if docker exec -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/test -f /run/open-factory/ready 2>/dev/null; then return 0; fi
     if [ "$(docker inspect -f '{{.State.Running}}' "$c")" != true ]; then
       docker logs "$c" >&2 || true
       fail "$c exited before the ready marker appeared"
@@ -158,6 +159,32 @@ check_entrypoint() {
   expect_refusal "non-numeric" -e HOST_UID=abc -e HOST_GID=1000
   expect_refusal "too large" -e HOST_UID=99999999999 -e HOST_GID=1000
   expect_refusal "--user with IDs" --user 1000:1000 -e HOST_UID=1000 -e HOST_GID=1000
+
+  check_root_path
+}
+
+# Root (the entrypoint at every start, the factory's ready check) must never run a file the agent put on the image's
+# PATH: its tool folders are writable by the agent and come before the system folders.
+check_root_path() {
+  step "root never runs a command the agent put on PATH"
+  local c="open-factory-smoke-path-$$" b out
+  containers+=("$c")
+  docker run -d --name "$c" -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" "$image" >/dev/null
+  wait_ready "$c"
+  for b in bash env setpriv id mkdir rm touch usermod groupmod chown getent tr test; do
+    docker exec -u "$host_uid:$host_gid" "$c" /bin/sh -c \
+      'printf "#!/bin/sh\necho %s ran as \$(/usr/bin/id -u) >>/tmp/planted.log\n" "$1" >"/opt/uv/bin/$1" && chmod 755 "/opt/uv/bin/$1"' \
+      sh "$b"
+  done
+  docker restart -t 2 "$c" >/dev/null # the entrypoint runs again as root
+  wait_ready "$c"
+  out="$(docker exec -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /bin/sh -c '/usr/bin/cat /tmp/planted.log 2>/dev/null; echo end')"
+  echo "$out"
+  reject "a planted command ran as root" ' ran as 0$' "$out"
+  # The command the entrypoint starts as agent gets the image's PATH back.
+  # shellcheck disable=SC2016 # $PATH expands inside the container
+  out="$(run_agent 'echo "path=$PATH"' 2>/dev/null)"
+  want "the agent keeps the image PATH" '^path=/opt/factory/bin:/opt/uv/bin:' "$out"
 }
 
 check_ownership() {

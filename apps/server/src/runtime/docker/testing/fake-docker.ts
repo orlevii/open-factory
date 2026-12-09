@@ -181,7 +181,7 @@ export class FakeDockerClient implements DockerClient {
     const c = this.byId(id);
     if (!c.running) throw Object.assign(new Error("container is not running"), { statusCode: 409 });
     const [bin, arg, arg2] = o.cmd;
-    if (bin === "test" && arg === "-f" && arg2 === DOCKER_FAILED_MARKER)
+    if (bin === "/usr/bin/test" && arg === "-f" && arg2 === DOCKER_FAILED_MARKER)
       return { code: this.dockerFailed(c) ? 0 : 1, stdout: "" };
     const claude = this.live(id)[0];
     if (bin === "cat" && arg === HARNESS_PID_FILE)

@@ -18,7 +18,14 @@ import {
   MountRefusedError,
 } from "../../workspace/mounts.ts";
 import type { ContainerCreateOptions } from "./client.ts";
-import { ContainerManager, containerName, createOptions, specHash } from "./containers.ts";
+import {
+  ContainerManager,
+  containerName,
+  createOptions,
+  DOCKER_ENGINE_LABEL,
+  DOCKER_FAILED_MARKER,
+  specHash,
+} from "./containers.ts";
 import { FakeDockerClient, testImageLabels } from "./testing/fake-docker.ts";
 
 const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
@@ -187,8 +194,48 @@ test("first ensure creates with the checked mounts, starts and waits for the rea
   expect(ops.indexOf("create")).toBeLessThan(ops.indexOf("start"));
   expect(ops.indexOf("start")).toBeLessThan(ops.indexOf("execRun"));
   expect(docker.calls.find((c) => c.op === "execRun")?.args[1]).toEqual({
-    cmd: ["test", "-f", "/run/open-factory/ready"],
+    cmd: ["/usr/bin/test", "-f", "/run/open-factory/ready"],
     user: "root",
+    env: ["PATH=/usr/sbin:/usr/bin:/sbin:/bin"],
+  });
+});
+
+test("every root exec names its binary by absolute path and brings a system-only PATH", async () => {
+  await mgr.ensure({ agentId: AGENT, ref: "p3dh8vcn", image: IMAGE, mounts, mountCheck: ctx });
+  const rootExecs = docker.calls.filter(
+    (c) => c.op === "execRun" && (c.args[1] as { user: string }).user === "root",
+  );
+  expect(rootExecs.length).toBeGreaterThan(0);
+  for (const c of rootExecs) {
+    const o = c.args[1] as { cmd: string[]; env?: string[] };
+    expect(o.cmd[0]).toMatch(/^\/usr\/(s)?bin\//);
+    expect(o.env).toEqual(["PATH=/usr/sbin:/usr/bin:/sbin:/bin"]);
+  }
+});
+
+test("the Docker inside probe is a root exec with an absolute binary and a system-only PATH", async () => {
+  docker.images.set(IMAGE, {
+    id: "sha256:img1",
+    labels: { "io.open-factory.claude.version": "2.1.327", [DOCKER_ENGINE_LABEL]: "27.0.1" },
+  });
+  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    dockerInside: "on",
+    dockerDataDir: dataDir,
+  });
+  const probe = docker.calls.find(
+    (c) =>
+      c.op === "execRun" && (c.args[1] as { cmd: string[] }).cmd.includes(DOCKER_FAILED_MARKER),
+  );
+  expect(probe?.args[1]).toEqual({
+    cmd: ["/usr/bin/test", "-f", DOCKER_FAILED_MARKER],
+    user: "root",
+    env: ["PATH=/usr/sbin:/usr/bin:/sbin:/bin"],
   });
 });
 

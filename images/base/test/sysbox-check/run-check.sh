@@ -47,7 +47,7 @@ start_agent() { # start_agent NAME
     --mount "type=bind,src=$ws,dst=$ws" \
     --mount "type=bind,src=$dd,dst=/var/lib/docker" \
     --label io.open-factory.check=sbxchk \
-    "$IMG" >/dev/null || return 1
+    "$IMG" /usr/bin/sleep infinity >/dev/null || return 1 # the image's CMD, by path: step 9a plants a sleep on PATH
   # The entrypoint marks /run/open-factory/ready even when dockerd failed, so a failure marker
   # ends the wait at once instead of waiting for the info probe to time out.
   for _ in $(seq 1 120); do

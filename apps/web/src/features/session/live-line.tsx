@@ -162,10 +162,20 @@ export function TasksLineText({ fact }: { fact: LiveFact }) {
 /** The fact as a truncating line (hidden below 640px; Agent details' Now carries it there). With
  *  no fact it is an empty, hidden region that takes no room. The tasks fact is not drawn here: it
  *  lives inside the trigger button (`TasksLineText`); only its quiet status region stays. */
-export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf?: string }) {
+export function LiveLine({
+  fact,
+  sessionOf,
+  threeViews = false,
+}: {
+  fact: LiveFact | null;
+  sessionOf?: string;
+  /** The header shows the three views: it is fuller, so a repeated fact gives way below a 60rem header. */
+  threeViews?: boolean;
+}) {
   if (!fact) return <span role="status" className="hidden" />;
   // Beside the button, never around it. Count changes don't announce (spec §5.4).
   if (fact.kind === "tasks") return <span role="status" className="sr-only" />;
+  const giveWay = threeViews ? "@max-[60rem]:hidden" : "@max-[48rem]:hidden";
   return (
     <>
       <span
@@ -175,7 +185,7 @@ export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf
           "hidden min-w-0 grow basis-0 truncate text-[0.8125rem] text-muted-foreground sm:block",
           // The pending restart is also in the details and the timeline, an error in the details' Now: below this
           // header width the line would be cut to a letter or two beside the status badge, so it gives way entirely.
-          (fact.kind === "restart" || fact.kind === "errored") && "@max-[48rem]:hidden",
+          (fact.kind === "restart" || fact.kind === "errored") && giveWay,
         )}
       >
         {fact.text}
@@ -189,7 +199,7 @@ export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf
             "hidden shrink-0 text-[0.8125rem] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline sm:block",
             // An errored agent's line gives way as one unit with its text (#351): below this header width it would
             // sit beside the view switch's Session, which leads to the same place (so does Agent details' Now).
-            fact.kind === "errored" && "@max-[48rem]:hidden",
+            fact.kind === "errored" && giveWay,
           )}
         >
           Open session

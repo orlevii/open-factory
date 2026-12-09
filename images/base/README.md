@@ -1,6 +1,6 @@
 # Open Factory base image
 
-`ghcr.io/orlevii/open-factory/base` — Ubuntu 24.04 with a full developer toolchain, Claude Code and Codex, for linux/amd64 and linux/arm64. It contains **no factory code**: the factory bind-mounts the `open-factory` CLI and reaches its MCP server over HTTP, so factory updates never need a rebuild. Upgrading Claude Code or Codex means rebuilding the image.
+`ghcr.io/orlevii/open-factory/base` — Ubuntu 24.04 with a full developer toolchain, Claude Code and Codex, for linux/amd64 and linux/arm64. It holds only the `open-factory` CLI (a root-owned copy in `/usr/local/bin`); the factory bind-mounts its own CLI at `/opt/factory/bin/open-factory`, which comes first on `PATH`, and reaches its MCP server over HTTP. Upgrading Claude Code or Codex means rebuilding the image.
 
 ## Contents
 
@@ -42,7 +42,7 @@ The folders on `PATH` that the agent can write (the tools folder's shims and bin
 Interactive use:
 
 ```
-docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) ghcr.io/orlevii/open-factory/base:latest bash
+docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) ghcr.io/orlevii/open-factory/base:main bash
 ```
 
 ## Extending
@@ -93,9 +93,10 @@ Every base image has the `agent-browser` CLI, pinned by `agent-browser-version`.
 
 ## Tags
 
-- `latest`: the newest build of `main` that passed the smoke tests on both arches (also rebuilt weekly)
-- `sha-<short>`: the build of that `main` commit; never overwritten
-- `X.Y.Z`, `X.Y`: from `base-vX.Y.Z` git tags (these never move `latest`)
+- `0.0.N`: release `v0.0.N`, published by the Release workflow (an unchanged image is the previous release retagged); a factory built at that tag runs it by default
+- `main`: the newest build of `main` that passed the smoke tests on both arches (also rebuilt weekly)
+
+There is no `latest`.
 
 Every tag is a manifest list for linux/amd64 and linux/arm64. Pin a digest for full reproducibility.
 
@@ -103,7 +104,8 @@ Every tag is a manifest list for linux/amd64 and linux/arm64. Pin a digest for f
 
 ```
 v=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest)
-docker build -t open-factory-base:test --build-arg CLAUDE_CODE_VERSION=$v --build-arg DOCKER_VERSION=$(cat images/base/docker-version) --build-arg CODEX_VERSION=$(cat images/base/codex-version) --build-arg AGENT_BROWSER_VERSION=$(cat images/base/agent-browser-version) images/base
+pnpm install --frozen-lockfile && pnpm --filter @open-factory/cli build   # the image copies the built CLI
+docker build -t open-factory-base:test --build-context cli=apps/cli/dist --build-arg CLAUDE_CODE_VERSION=$v --build-arg DOCKER_VERSION=$(cat images/base/docker-version) --build-arg CODEX_VERSION=$(cat images/base/codex-version) --build-arg AGENT_BROWSER_VERSION=$(cat images/base/agent-browser-version) images/base
 images/base/test/smoke.sh open-factory-base:test $v   # on macOS add SMOKE_SKIP_OWNERSHIP=1
 ```
 

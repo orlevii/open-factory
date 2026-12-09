@@ -10,8 +10,11 @@ on:
       target:
         type: string
         required: true
-      # The image repository to tag. Its git tags are <name>-vX.Y.Z (base-v..., browser-v...),
-      # where <name> is the last path segment, and give :X.Y.Z and :X.Y.
+      # The tags to push, one per line (for example main, or 0.0.N for a release).
+      tags:
+        type: string
+        required: true
+      # The image repository to tag.
       image:
         type: string
         required: false
@@ -73,24 +76,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # The git tag prefix is the image's own name (base-v1.2.3 for .../base, browser-v1.2.3 for
-      # .../browser), so one image's tags never produce another's version tags.
-      - name: Image name
-        id: name
-        run: echo "name=${IMAGE##*/}" >> "$GITHUB_OUTPUT"
-
-      - name: Compute tags
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.IMAGE }}
-          flavor: latest=false
-          tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-            type=sha,prefix=sha-,format=short,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-            type=match,pattern=${{ steps.name.outputs.name }}-v(\d+\.\d+\.\d+),group=1
-            type=match,pattern=${{ steps.name.outputs.name }}-v(\d+\.\d+)\.\d+,group=1
-
       # The manifest list is read back from the first tag and must hold exactly the two tested
       # digests; its digest is this merge's output.
       - name: Create and push the manifest list
@@ -98,10 +83,17 @@ jobs:
         env:
           TARGET: ${{ inputs.target }}
           REFS: ${{ steps.digests.outputs.refs }}
-          FIRST_TAG: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+          TAGS: ${{ inputs.tags }}
         run: |
-          tags="$(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON")"
-          [ -n "$tags" ] || { echo "::error::no tags computed for $GITHUB_REF"; exit 1; }
+          tags=""
+          FIRST_TAG=""
+          while IFS= read -r t; do
+            [ -n "$t" ] || continue
+            [[ "$t" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "::error::bad tag '$t'"; exit 1; }
+            FIRST_TAG="${FIRST_TAG:-${IMAGE}:$t}"
+            tags="$tags -t ${IMAGE}:$t"
+          done <<< "$TAGS"
+          [ -n "$tags" ] || { echo "::error::no tags given"; exit 1; }
           # shellcheck disable=SC2086 # word splitting is intended for the tag and digest lists
           docker buildx imagetools create $tags $REFS
           manifest="$(docker buildx imagetools inspect "$FIRST_TAG" --format '{{json .Manifest}}')"
@@ -118,5 +110,5 @@ jobs:
 
       - name: Inspect
         env:
-          FIRST_TAG: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
-        run: docker buildx imagetools inspect "$FIRST_TAG"
+          TAGS: ${{ inputs.tags }}
+        run: docker buildx imagetools inspect "${IMAGE}:$(head -n 1 <<< "$TAGS")"

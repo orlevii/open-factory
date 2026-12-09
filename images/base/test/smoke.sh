@@ -18,6 +18,7 @@ cname() {
   echo "${name_prefix}-$1-$$-${name_seq}"
 }
 agent_browser_version="$(tr -d '\n' <"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/agent-browser-version")"
+cli_version="$(jq -r .version "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/package.json")"
 
 # Never let a Claude credential reach a container: CI must not talk to a live model.
 unset ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
@@ -85,6 +86,7 @@ check_tools() {
     mise --version
     claude --dangerously-skip-permissions --version
     agent-browser --version
+    echo "open-factory=$(open-factory --version) at $(command -v open-factory)"
     test -x /usr/local/bin/codex-code-mode-host && echo codex-code-mode-host=ok
     gh --version; git --version; rg --version; fd --version; jq --version; yq --version
     tmux -V; setpriv --version
@@ -107,6 +109,7 @@ check_tools() {
   want "python3.12" '^Python 3\.12\.' "$out"
   want "claude version" "$claude_version" "$out"
   want "agent-browser version" "^agent-browser ${agent_browser_version//./\\.}\$" "$out"
+  want "the open-factory CLI is the repo's version, in /usr/local/bin" "^open-factory=${cli_version//./\\.} at /usr/local/bin/open-factory\$" "$out"
   want "codex code-mode host next to codex" '^codex-code-mode-host=ok$' "$out"
   want "yq is mikefarah's" 'mikefarah' "$out"
   want "runs as host uid" "^uid=${host_uid}\$" "$out"

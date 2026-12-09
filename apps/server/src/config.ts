@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { factoryZoneDefault, type HarnessId, zoneSchema } from "@open-factory/shared";
 import { z } from "zod";
 import { expandHome } from "./host-path.ts";
+import { FACTORY_IMAGE_TAG } from "./version.ts";
 
 export const PLACEHOLDER_SECRET = "change-me-to-a-random-string-of-32-chars-or-more";
 
@@ -82,8 +83,14 @@ const envSchema = z.object({
     }, "must not contain a username or password")
     .default("https://github.com"),
   FACTORY_ALLOW_LOCAL_RUNTIME: z.enum(["true", "false"]).default("false"),
-  FACTORY_DEFAULT_IMAGE: z.string().min(1).default("ghcr.io/orlevii/open-factory/base:latest"),
-  FACTORY_BROWSER_IMAGE: z.string().min(1).default("ghcr.io/orlevii/open-factory/browser:latest"),
+  FACTORY_DEFAULT_IMAGE: z
+    .string()
+    .min(1)
+    .default(`ghcr.io/orlevii/open-factory/base:${FACTORY_IMAGE_TAG}`),
+  FACTORY_BROWSER_IMAGE: z
+    .string()
+    .min(1)
+    .default(`ghcr.io/orlevii/open-factory/browser:${FACTORY_IMAGE_TAG}`),
   FACTORY_DOCKER_CLAUDE_BIN: z.string().min(1).default("claude"),
   FACTORY_DOCKER_CODEX_BIN: z.string().min(1).default("codex"),
   FACTORY_CLI_BUNDLE: z.string().min(1).default(DEFAULT_CLI_BUNDLE),

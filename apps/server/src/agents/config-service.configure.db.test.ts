@@ -123,6 +123,7 @@ beforeAll(async () => {
     agents: h.svc,
     log: { error: () => {} },
     sysbox: async () => "unknown" as const,
+    defaultImage: "img:1",
   });
   await create("dev");
   await create("boss");

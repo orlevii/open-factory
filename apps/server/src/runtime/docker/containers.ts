@@ -96,6 +96,8 @@ export interface EnsureResult {
   containerId: string;
   action: "created" | "recreated" | "started";
   imageId: string;
+  /** A re-create only: the image reference the replaced container was created from (its `LABEL_IMAGE`), when it had one. */
+  previousImage?: string;
   /** Each harness's version from its adapter's `imageLabel`; absent when the image doesn't carry the label. */
   harnessVersions: Partial<Record<HarnessId, string>>;
   /**
@@ -146,6 +148,11 @@ export class ContainerManager {
   async ensureImage(ref: string, signal: AbortSignal): Promise<void> {
     if ((await this.docker.imageId(ref)) !== undefined) return;
     this.log.info({ image: ref }, "pulling image");
+    await this.docker.pull(ref, signal);
+  }
+
+  /** Pulls `ref` whether or not it is present: how a moving tag (`:main`) is brought up to date. */
+  async pullLatest(ref: string, signal: AbortSignal): Promise<void> {
     await this.docker.pull(ref, signal);
   }
 
@@ -200,13 +207,19 @@ export class ContainerManager {
     const name = containerName(i.ref);
     let existing = await this.ours(i.agentId, i.ref);
     let action: EnsureResult["action"] = "started";
+    let previousImage: string | undefined;
     if (existing && existing.labels[LABEL_SPEC_HASH] !== hash) {
       this.log.info({ container: existing.id, ref: i.ref }, "re-creating container (spec changed)");
+      previousImage = existing.labels[LABEL_IMAGE];
       await this.boundedStop(existing.id);
       await this.docker.remove(existing.id);
       existing = undefined;
       action = "recreated";
     }
+
+    // The tools folder is factory-owned: private to the agent's state, 0700. Made before every start, a reused container
+    // included: a bind source that is missing would be created by Docker as root.
+    await mkdir(i.toolsDir, { recursive: true, mode: 0o700 });
 
     let id: string;
     let running: boolean;
@@ -215,8 +228,6 @@ export class ContainerManager {
       running = existing.running;
     } else {
       const mounts = await recheck();
-      // The tools folder is factory-owned too: private to the agent's state, 0700.
-      await mkdir(i.toolsDir, { recursive: true, mode: 0o700 });
       // The data folder is factory-owned and private to the agent's state: 0700, before the inner root can write to it.
       if (dockerInside === "on" && i.dockerDataDir)
         await mkdir(i.dockerDataDir, { recursive: true, mode: 0o700 });
@@ -259,6 +270,7 @@ export class ContainerManager {
       containerId: id,
       action,
       imageId,
+      ...(action === "recreated" && previousImage ? { previousImage } : {}),
       harnessVersions,
       ...(dockerInsideProbe ? { dockerInside: dockerInsideProbe } : {}),
     };

@@ -13,14 +13,14 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Agent-writable folders live only under /opt/factory/tools: the per-agent tools folder the factory mounts there.
 # Everything else the image ships is root-owned and read-only. The image's defaults (Node, Python, pnpm) are mise
 # system installs under /usr/local/share/mise; a repo that pins another version gets it installed into the tools folder.
-ENV PATH=/opt/factory/bin:/opt/factory/tools/mise/shims:/usr/local/share/mise/shims:/opt/factory/tools/bin:/opt/factory/tools/npm/bin:/opt/factory/tools/pnpm:/opt/factory/tools/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+ENV PATH=/opt/factory/bin:/opt/factory/tools/mise/shims:/usr/local/share/mise/shims:/opt/factory/tools/bin:/opt/factory/tools/npm/bin:/opt/factory/tools/pnpm:/opt/factory/tools/cargo/bin:/opt/factory/tools/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     MISE_DATA_DIR=/opt/factory/tools/mise MISE_CACHE_DIR=/opt/factory/tools/cache/mise \
     MISE_STATE_DIR=/opt/factory/tools/state/mise MISE_YES=1 \
     UV_CACHE_DIR=/opt/factory/tools/cache/uv UV_TOOL_DIR=/opt/factory/tools/uv/tools \
-    UV_TOOL_BIN_DIR=/opt/factory/tools/bin UV_PYTHON_INSTALL_DIR=/opt/factory/tools/uv/python \
+    UV_TOOL_BIN_DIR=/opt/factory/tools/bin UV_PYTHON_INSTALL_DIR=/opt/factory/tools/uv/python UV_LINK_MODE=copy \
     PIP_CACHE_DIR=/opt/factory/tools/cache/pip POETRY_CACHE_DIR=/opt/factory/tools/cache/poetry \
     npm_config_cache=/opt/factory/tools/cache/npm npm_config_prefix=/opt/factory/tools/npm \
-    npm_config_store_dir=/opt/factory/tools/cache/pnpm-store PNPM_HOME=/opt/factory/tools/pnpm \
+    PNPM_HOME=/opt/factory/tools/pnpm \
     COREPACK_HOME=/opt/factory/tools/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     CARGO_HOME=/opt/factory/tools/cargo RUSTUP_HOME=/opt/factory/tools/rustup GOPATH=/opt/factory/tools/go \
     DISABLE_AUTOUPDATER=1 LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
@@ -126,7 +126,8 @@ curl -fsSL "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-
 echo "${want}  $tmp/mise" | sha256sum -c -
 install -m 0755 "$tmp/mise" /usr/local/bin/mise
 rm -rf "$tmp" /tmp/mise.sha256
-[ "$(mise --version | cut -d' ' -f1)" = "$MISE_VERSION" ]
+[ "$(MISE_CACHE_DIR=/tmp/mise-cache MISE_STATE_DIR=/tmp/mise-state mise --version | cut -d' ' -f1)" = "$MISE_VERSION" ]
+rm -rf /tmp/mise-cache /tmp/mise-state
 EOF
 
 # 7. The image's default tools: mise system installs (root-owned, under /usr/local/share/mise), selected by the system
@@ -161,6 +162,7 @@ mise reshim
 # poetry, as a root-owned uv tool on the default Python
 UV_TOOL_DIR=/usr/local/share/uv/tools UV_TOOL_BIN_DIR=/usr/local/bin UV_CACHE_DIR=/tmp/uv-cache \
   uv tool install --python "$(mise where python)/bin/python3" poetry
+rm -f /usr/local/share/uv/tools/.lock # uv leaves its lock world-writable
 node -v; python3 -V; pnpm -v; poetry --version
 rm -rf /tmp/mise-cache /tmp/mise-state /tmp/uv-cache /root/.cache /root/.npm
 EOF
@@ -233,8 +235,8 @@ EOF
 # so that every image has the CLI; it drives the factory's browser container (AGENT_BROWSER_CDP).
 ARG AGENT_BROWSER_VERSION
 RUN <<'EOF2'
-export MISE_DATA_DIR=/usr/local/share/mise MISE_CACHE_DIR=/tmp/mise-cache MISE_STATE_DIR=/tmp/mise-state
 set -euo pipefail
+export MISE_DATA_DIR=/usr/local/share/mise MISE_CACHE_DIR=/tmp/mise-cache MISE_STATE_DIR=/tmp/mise-state
 if [[ ! "${AGENT_BROWSER_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "build-arg AGENT_BROWSER_VERSION is required (see images/base/agent-browser-version), got '${AGENT_BROWSER_VERSION:-}'" >&2
   exit 1
@@ -254,6 +256,10 @@ test -x "$root/agent-browser/node_modules/@agent-browser/$pkg/bin/agent-browser"
 [ "$(agent-browser --version)" = "agent-browser ${AGENT_BROWSER_VERSION}" ]
 rm -rf /tmp/npm-cache /root/.npm /root/.cache
 EOF2
+
+# The build must leave the tools folder's mount point empty: anything in it would be root-owned under the agent's
+# own folder when nothing is mounted.
+RUN [ -z "$(ls -A /opt/factory/tools)" ] || { ls -laR /opt/factory/tools >&2; exit 1; }
 
 # 14. metadata
 LABEL org.opencontainers.image.source="https://github.com/orlevii/open-factory" \

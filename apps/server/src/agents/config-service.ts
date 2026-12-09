@@ -163,6 +163,8 @@ export class ConfigService {
       browserSupport?: () => Promise<{ ok: true } | { ok: false; reason: BrowserUnsupported }>;
       /** Whether this host's Docker lists Sysbox (spec §4): a warning on `docker.enabled` when absent, and `host` in the config. */
       sysbox: () => Promise<SysboxSupport>;
+      /** The server's default image (`config.defaultImage`), the `host` fact Configure shows as the image placeholder. */
+      defaultImage: string;
     },
   ) {}
 
@@ -280,7 +282,7 @@ export class ConfigService {
           capabilities: null,
           identity,
           spawnedFrom,
-          host: { sysbox: await this.d.sysbox() },
+          host: { sysbox: await this.d.sysbox(), defaultImage: this.d.defaultImage },
         },
         secrets: {},
       };
@@ -343,7 +345,7 @@ export class ConfigService {
       capabilities: await this.view(row),
       identity,
       spawnedFrom,
-      host: { sysbox },
+      host: { sysbox, defaultImage: this.d.defaultImage },
     };
     return { config, secrets: current?.config.secrets ?? {} };
   }

@@ -91,6 +91,7 @@ import {
 } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { EventStore, PendingRow, Tx } from "./event-store.ts";
+import { movedDefaultTag } from "./image-tag.ts";
 import { liveCredentialId } from "./live-credential.ts";
 import { type LiveFrameBody, LiveState } from "./live-state.ts";
 import {
@@ -362,6 +363,7 @@ const isPassive = (e: Entry): boolean =>
         e.row.notice === "browser_unsupported" ||
         e.row.notice === "browser_start_failed" ||
         e.row.notice === "docker_inside_unavailable" ||
+        e.row.notice === "image_updated" ||
         e.row.notice === "handoff_expired")));
 const kindOf = (row: MessageRow): MessageKind => row.kind as MessageKind;
 const byCreated = (a: MessageEntry, b: MessageEntry) =>
@@ -3904,6 +3906,15 @@ export class AgentRuntime {
           { err, agent: this.agent.handle },
           "queuing the Docker inside notice failed",
         ),
+      );
+    // T-12: a re-create onto another tag of the factory's default image is told once; a custom image never is.
+    const movedTo =
+      container?.previousImage && effective.sources.image === "factory"
+        ? movedDefaultTag(container.previousImage, container.image)
+        : undefined;
+    if (movedTo)
+      await this.addNotice("image_updated", notices.imageUpdated(movedTo)).catch((err) =>
+        this.d.log.error({ err, agent: this.agent.handle }, "queuing the image notice failed"),
       );
     const proc = this.d.harnesses
       .get(spec.harness.id)

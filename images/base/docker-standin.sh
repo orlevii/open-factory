@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # docker stand-in, installed as /opt/factory/bin/docker (shadows /usr/bin/docker on PATH).
 # With a working daemon it runs the real CLI; otherwise it says why Docker is not available.
 set -u

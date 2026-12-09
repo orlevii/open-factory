@@ -96,6 +96,7 @@ beforeEach(async () => {
       config,
       sources: {
         warmWindowMinutes: "factory",
+        image: "factory",
       },
       persona: "# Lead\n",
       library: { skills: {} },

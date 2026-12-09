@@ -174,6 +174,7 @@ beforeAll(async () => {
     log: { error: () => {} },
     secretValue: async (key: string) => secretValues.get(key),
     browserSupport: async () => support,
+    defaultImage: "img:1",
     sysbox: async () => {
       sysboxReads += 1;
       return sysbox;
@@ -483,7 +484,7 @@ test("getConfig resolves the run settings with their sources", async () => {
   expect(c.issues).toEqual([]);
   expect(c.effective).toEqual({
     values: { image: "img:1", warmWindowMinutes: 70, credential: "work", runtime: "docker" },
-    sources: { warmWindowMinutes: "factory" },
+    sources: { warmWindowMinutes: "factory", image: "factory" },
   });
 });
 
@@ -978,7 +979,7 @@ describe("the Docker setting on a host without Sysbox (T-11 spec §4)", () => {
     sysbox = "absent";
     sysboxReads = 0;
     const c = await cfg.getConfig(ref, SYSTEM);
-    expect(c.host).toEqual({ sysbox: "absent" });
+    expect(c.host).toEqual({ sysbox: "absent", defaultImage: "img:1" });
     expect(c.issues).toHaveLength(1);
     expect(sysboxReads).toBe(1);
     await saveYaml(YAML, human);

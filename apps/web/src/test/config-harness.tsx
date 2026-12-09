@@ -121,7 +121,7 @@ function useLocalDraft({
       changes: [],
       bundledSkills,
       capabilities,
-      host: { sysbox },
+      host: { sysbox, defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
     },
     actions: {
       setFile,

@@ -28,7 +28,7 @@ import { DockerData } from "../runtime/docker/docker-data.ts";
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { KeyedMutex } from "./lock.ts";
-import { agentStateDir, agentWorkdir, dockerDataDir } from "./paths.ts";
+import { agentStateDir, agentWorkdir, dockerDataDir, toolsDir } from "./paths.ts";
 import { Workspace } from "./workspace.ts";
 
 function setup(fakeEnv: Record<string, string> = {}) {
@@ -636,5 +636,43 @@ test.skipIf(process.getuid?.() === 0)(
     expect(existsSync(wd)).toBe(false);
     expect(existsSync(state)).toBe(false);
     expect(marked).toEqual(["leftover"]);
+  },
+);
+
+test.skipIf(process.getuid?.() === 0)(
+  "a terminated agent's tools folder goes with its state, root-owned installs included",
+  async () => {
+    const { ws, docker, agent } = deletionSetup();
+    const { wd, state } = agent("tooled", false);
+    const tools = toolsDir(path.dirname(path.dirname(path.dirname(state))), "tooled");
+    const installs = path.join(tools, "installs", "node");
+    mkdirSync(installs, { recursive: true });
+    writeFileSync(path.join(installs, "node"), "x");
+    // What a Sysbox-mapped install leaves: a subfolder the factory user can't empty.
+    chmodSync(installs, 0o500);
+    docker.helperRun = (opts) => {
+      for (const bind of opts.HostConfig?.Binds ?? []) {
+        const source = bind.split(":")[0] as string;
+        if (existsSync(installs)) chmodSync(installs, 0o700);
+        for (const entry of readdirSync(source))
+          rmSync(path.join(source, entry), { recursive: true });
+      }
+      return {};
+    };
+    const marked: string[] = [];
+
+    expect(
+      await ws.deleteWorkspace(
+        "tooled",
+        async () => true,
+        async () => {
+          marked.push("tooled");
+        },
+      ),
+    ).toBe(true);
+
+    expect(existsSync(tools)).toBe(false);
+    expect(existsSync(wd)).toBe(false);
+    expect(marked).toEqual(["tooled"]);
   },
 );

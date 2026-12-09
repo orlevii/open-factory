@@ -1,5 +1,5 @@
 import { lstat } from "node:fs/promises";
-import { agentStateDir, agentWorkdir, dockerDataDir } from "../../workspace/paths.ts";
+import { agentStateDir, agentWorkdir, dockerDataDir, toolsDir } from "../../workspace/paths.ts";
 import type { ContainerCreateOptions, DockerClient } from "./client.ts";
 import type { ContainerManager } from "./containers.ts";
 
@@ -56,7 +56,15 @@ export class DockerData {
    * folder; `bytes: null` when it wasn't measured in time or the helper failed.
    */
   async usage(ref: string): Promise<DockerDataUsage> {
-    const dir = dockerDataDir(this.d.factoryHome, ref);
+    return this.measure(ref, dockerDataDir(this.d.factoryHome, ref), "the Docker data folder");
+  }
+
+  /** The bytes of the agent's tools folder (T-12), measured like the Docker data folder. */
+  async toolsUsage(ref: string): Promise<DockerDataUsage> {
+    return this.measure(ref, toolsDir(this.d.factoryHome, ref), "the tools folder");
+  }
+
+  private async measure(ref: string, dir: string, what: string): Promise<DockerDataUsage> {
     if (!(await isRealDir(dir))) return null;
     let r: HelperResult;
     try {
@@ -66,13 +74,13 @@ export class DockerData {
       );
     } catch (err) {
       // A failed image pull or run reads as "not measured", never an error to the caller.
-      this.d.log.warn({ ref, err }, "measuring the Docker data folder failed");
+      this.d.log.warn({ ref, err }, `measuring ${what} failed`);
       return { bytes: null };
     }
     if (r === "timeout") return { bytes: null };
     const size = /^(\d+)\s/.exec(r.stdout);
     if (r.code !== 0 || !size) {
-      this.d.log.warn({ ref, code: r.code }, "measuring the Docker data folder failed");
+      this.d.log.warn({ ref, code: r.code }, `measuring ${what} failed`);
       return { bytes: null };
     }
     return { bytes: Number(size[1]) };

@@ -1,3 +1,4 @@
+import { tmpdir } from "node:os";
 import type { FastifyBaseLogger } from "fastify";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { testInbox } from "../inbox/testing.ts";
@@ -92,7 +93,11 @@ async function dockerRuntime(
     spec: (a) => ({
       ...okSpec(a),
       runtime: "docker",
-      launch: { image: "open-factory-base:dev", mountCheck: {} as MountCheckContext },
+      launch: {
+        image: "open-factory-base:dev",
+        mountCheck: {} as MountCheckContext,
+        toolsDir: `${tmpdir()}/of-t12-tools`,
+      },
     }),
   });
   return { c, slots };
@@ -531,7 +536,11 @@ async function world(o: { memberUpdateDebounceMs?: number } = {}) {
     gates.startError = undefined;
     if (err) throw err;
     return a.id === id
-      ? { ...okSpec(a), runtime: "docker", launch: { image: IMAGE, mountCheck: MOUNT_CHECK } }
+      ? {
+          ...okSpec(a),
+          runtime: "docker",
+          launch: { image: IMAGE, mountCheck: MOUNT_CHECK, toolsDir: `${tmpdir()}/of-t12-tools` },
+        }
       : okSpec(a);
   };
   const bus = new EventBus();

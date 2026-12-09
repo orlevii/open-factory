@@ -25,7 +25,7 @@ import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { seedTestPrincipal, testManagerUserId, testRef } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
-import { agentConfigDir, claudeConfigDir, dockerDataDir } from "../workspace/paths.ts";
+import { agentConfigDir, claudeConfigDir, dockerDataDir, toolsDir } from "../workspace/paths.ts";
 import { Workspace } from "../workspace/workspace.ts";
 import { ConfigReadModel } from "./config-read-model.ts";
 import { ConfigResolver, type Effective, effectiveHashInput } from "./config-resolver.ts";
@@ -316,6 +316,18 @@ test("a Docker agent's image is the server's image when unset, its own otherwise
   expect((await prepareDockerStart(a, { agentToken: "tok" })).launch?.image).toBe("img:default");
   writeConfig(a, "agent.yaml", "harness: claude\nruntime: docker\nimage: img:mine\n");
   expect((await prepareDockerStart(a, { agentToken: "tok" })).launch?.image).toBe("img:mine");
+});
+
+test("a Docker start launches with the agent's tools folder and the mise line; a local start has neither", async () => {
+  const a = await seedAgent({ yaml: "harness: claude\nruntime: docker\n" });
+  const spec = await prepareDockerStart(a, { agentToken: "tok" });
+  expect(spec.launch?.toolsDir).toBe(toolsDir(home, testRef(a.id)));
+  expect(md(a)).toContain("`mise use <tool>@<version>`; never apt or sudo.");
+
+  const local = await seedAgent({ yaml: "harness: claude\nruntime: local\n" });
+  const localSpec = await prepareStart(local, { agentToken: "tok" });
+  expect(localSpec.launch).toBeUndefined();
+  expect(md(local)).not.toContain("mise use");
 });
 
 test("prepare writes the agent's own settings.json and mcp.json, beside the factory's", async () => {
@@ -1311,6 +1323,7 @@ test.each([
   if (yaml.includes("runtime: local")) {
     expect(spec.launch).toBeUndefined();
   } else {
+    expect(spec.launch?.toolsDir).toBe(toolsDir(home, ref));
     expect(spec.launch?.dockerInside).toBe(mode);
     expect(spec.launch?.dockerDataDir).toBe(mode === "on" ? dockerDataDir(home, ref) : undefined);
   }

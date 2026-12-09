@@ -4067,6 +4067,7 @@ export class AgentRuntime {
         image: launch.image,
         mounts: spec.mounts,
         mountCheck: launch.mountCheck,
+        toolsDir: launch.toolsDir,
         dockerInside: launch.dockerInside,
         dockerDataDir: launch.dockerDataDir,
       });

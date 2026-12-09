@@ -1,3 +1,4 @@
+import { tmpdir } from "node:os";
 import { CREDENTIAL_CHANGED } from "@open-factory/shared";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { MountCheckContext } from "../workspace/mounts.ts";
@@ -666,7 +667,7 @@ test("a start that resolves an image other than nextImage updates it and goes ba
       ...okSpec(a),
       runtime: "docker",
       effective: testEffective({ runtime: "docker", image }),
-      launch: { image, mountCheck: {} as MountCheckContext },
+      launch: { image, mountCheck: {} as MountCheckContext, toolsDir: `${tmpdir()}/of-t12-tools` },
     }),
   });
   ({ driver, rt, agentId } = h);

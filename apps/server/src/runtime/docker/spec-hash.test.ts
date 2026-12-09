@@ -8,16 +8,30 @@ const mounts: Mount[] = [
   { source: "/w", target: "/w", readOnly: false },
   { source: "/b", target: CLI_BUNDLE_TARGET, readOnly: true },
 ];
-const base = { imageId: "sha256:img1", mounts, uid: 501, gid: 20 };
+const base = { imageId: "sha256:img1", mounts, uid: 501, gid: 20, toolsDir: "/t" };
 
 test("off: the create options equal today's (hash unchanged for an agent without docker)", () => {
   expect(containerSpec({ ...base, dockerInside: "off" })).toEqual(containerSpec(base));
   expect(specHash({ ...base, dockerInside: "off" })).toBe(specHash(base));
   // The pin from containers.test.ts: an agent without Docker inside keeps its hash.
   expect(specHash({ ...base, dockerInside: "off" })).toBe(
-    "0ca5e3f735eb9bf718ba7cfd20b42e777d3dda4c8ded177333a9cd6e2e5103c1",
+    "0d4d4d68db2c92f7f3d6790fa76401d168804507ec3f1d79f0fe5db4a6c9415d",
   );
 });
+
+test.each(["off", "on", "unavailable:no_sysbox", "unavailable:unknown"] as const)(
+  "%s: the tools folder is bound read-write on /opt/factory/tools and is part of the hash",
+  (dockerInside) => {
+    const inputs = { ...base, dockerInside, dockerDataDir: DATA };
+    expect(containerSpec(inputs).HostConfig?.Mounts).toContainEqual({
+      Type: "bind",
+      Source: "/t",
+      Target: "/opt/factory/tools",
+      ReadOnly: false,
+    });
+    expect(specHash({ ...inputs, toolsDir: "/t2" })).not.toBe(specHash(inputs));
+  },
+);
 
 test("on: Runtime sysbox-runc, the data bind on /var/lib/docker, DOCKER_INSIDE=1", () => {
   const spec = containerSpec({ ...base, dockerInside: "on", dockerDataDir: DATA });
@@ -30,7 +44,7 @@ test("on: Runtime sysbox-runc, the data bind on /var/lib/docker, DOCKER_INSIDE=1
     ReadOnly: false,
   });
   // The agent's own mounts are still there, the data bind is the only addition.
-  expect(spec.HostConfig?.Mounts).toHaveLength(3);
+  expect(spec.HostConfig?.Mounts).toHaveLength(4);
   expect(spec.HostConfig?.Privileged).toBeUndefined();
 });
 
@@ -51,7 +65,7 @@ const unavailableCase = (reason: "no_sysbox" | "unknown") => {
   expect(spec.HostConfig?.Runtime).toBeUndefined();
   expect(spec.Env).toEqual(["HOST_UID=501", "HOST_GID=20", `DOCKER_INSIDE=unavailable:${reason}`]);
   expect(spec.HostConfig?.Mounts?.map((m) => m.Target)).not.toContain("/var/lib/docker");
-  expect(spec.HostConfig?.Mounts).toHaveLength(2);
+  expect(spec.HostConfig?.Mounts).toHaveLength(3);
   expect(spec.HostConfig?.Privileged).toBeUndefined();
   expect(JSON.stringify(spec)).not.toContain("docker.sock");
 };

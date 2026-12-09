@@ -76,6 +76,7 @@ export function createOptions(i: {
   gid: number;
   agentId: string;
   specHash: string;
+  toolsDir: string;
   dockerInside?: DockerInsideMode;
   dockerDataDir?: string;
 }): ContainerCreateOptions {
@@ -169,6 +170,8 @@ export class ContainerManager {
     image: string;
     mounts: Mount[];
     mountCheck: MountCheckContext;
+    /** The agent's factory-owned tools folder, created 0700 before a create and bound read-write. */
+    toolsDir: string;
     dockerInside?: DockerInsideMode;
     dockerDataDir?: string;
   }): Promise<EnsureResult> {
@@ -182,7 +185,7 @@ export class ContainerManager {
     if (imageId === undefined) throw new ImageMissingError(i.image);
 
     const checked = await checkMounts(i.mounts, i.mountCheck);
-    const inside = { dockerInside, dockerDataDir: i.dockerDataDir };
+    const inside = { toolsDir: i.toolsDir, dockerInside, dockerDataDir: i.dockerDataDir };
     const hash = specHash({ imageId, mounts: checked, uid, gid, ...inside });
     /** Re-runs `checkMounts` right before a create or start and refuses a spec that changed meanwhile. */
     const recheck = async (): Promise<typeof checked> => {
@@ -212,6 +215,8 @@ export class ContainerManager {
       running = existing.running;
     } else {
       const mounts = await recheck();
+      // The tools folder is factory-owned too: private to the agent's state, 0700.
+      await mkdir(i.toolsDir, { recursive: true, mode: 0o700 });
       // The data folder is factory-owned and private to the agent's state: 0700, before the inner root can write to it.
       if (dockerInside === "on" && i.dockerDataDir)
         await mkdir(i.dockerDataDir, { recursive: true, mode: 0o700 });

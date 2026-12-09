@@ -33,7 +33,7 @@ import type { ManagerRef, Mentioned } from "../workspace/instructions.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
-import { agentWorkdir, dockerDataDir } from "../workspace/paths.ts";
+import { agentWorkdir, dockerDataDir, toolsDir } from "../workspace/paths.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import {
   type ConfigResolver,
@@ -53,6 +53,8 @@ import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
 export interface DockerLaunch {
   image: string;
   mountCheck: MountCheckContext;
+  /** The agent's tools folder, bound read-write at `/opt/factory/tools` in every Docker start. */
+  toolsDir: string;
   /** The Docker inside mode of this start (T-11 §6.7); absent is `off`. */
   dockerInside?: DockerInsideMode;
   /** The data folder of an `on` start (`dockerInside` is `on` only). */
@@ -478,6 +480,7 @@ export function createPrepareStart(d: {
           descriptionWrittenBy: writtenBy(agent) ?? null,
           memberUpdateSeconds: Math.round(d.memberUpdateDebounceMs() / 1000),
           browser: browserOn,
+          dockerRuntime: config.runtime === "docker",
           chiefOfStaff:
             agent.chiefOfStaff && manager.kind === "human" ? { ownerName: manager.name } : null,
           mcpUrl:
@@ -552,6 +555,7 @@ export function createPrepareStart(d: {
             launch: {
               image: config.image,
               mountCheck: prepared.mountCheck,
+              toolsDir: toolsDir(d.config.factoryHome, ref),
               dockerInside,
               ...(dockerInside === "on"
                 ? { dockerDataDir: dockerDataDir(d.config.factoryHome, ref) }

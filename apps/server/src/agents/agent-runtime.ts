@@ -3881,9 +3881,11 @@ export class AgentRuntime {
       };
     }
     let resumeSessionId: string | undefined;
+    let dockerNotified: string | null = null;
     try {
       const row = await this.d.store.agentByIdSystem(this.agent.id);
       resumeSessionId = row?.sessionId ?? undefined;
+      dockerNotified = row?.dockerInsideNotified ?? null;
       if (spec.runtime === "local") await this.reapBeforeLocalStart(row?.runtimeJournal ?? null);
       // Right before the launch: a stop(), archive or the closing latch that arrived during prepare must not be outrun.
       this.refuseBeforeLaunch();
@@ -3902,24 +3904,33 @@ export class AgentRuntime {
       await this.addNotice(browserNotice.type, browserNotice.text).catch((err) =>
         this.d.log.error({ err, agent: this.agent.handle }, "queuing the browser notice failed"),
       );
-    // T-11 §6.7 (Q7): a fallback is told once, when its state first appears. `addNotice` appends after the pending
-    // notices, so a pending access_approved (written by the Approve that turned the setting on) stays ahead of it.
+    // T-11 §6.7 (Q7): a fallback is told once, when its state first appears: the last one told is stored, so a factory
+    // restart doesn't tell it again. `addNotice` appends after the pending notices, so a pending access_approved
+    // (written by the Approve that turned the setting on) stays ahead of it. A start that isn't a fallback drops a
+    // pending one an earlier start queued but never launched: it is no longer true.
     const dockerState = startDockerInside(spec.runtime, {
       localSettingOn: dockerSettingOn(effective.doc),
       mode: dockerLaunch?.dockerInside,
       probe: container?.dockerInside,
     });
-    const dockerFallback = dockerFallbackOf(dockerState);
-    if (dockerFallback && dockerState !== this.dockerInsideState)
-      await this.addNotice(
-        "docker_inside_unavailable",
-        notices.dockerInsideUnavailable(dockerFallback),
-      ).catch((err) =>
-        this.d.log.error(
-          { err, agent: this.agent.handle },
-          "queuing the Docker inside notice failed",
-        ),
-      );
+    const dockerFallback = dockerFallbackOf(dockerState) ?? null;
+    await (
+      dockerFallback
+        ? dockerFallback !== dockerNotified
+          ? this.addNotice(
+              "docker_inside_unavailable",
+              notices.dockerInsideUnavailable(dockerFallback),
+            )
+          : Promise.resolve()
+        : this.d.store
+            .dropPendingNotice(this.agent.id, "docker_inside_unavailable")
+            .then((ids) => {
+              for (const id of ids) this.dropQueued(id);
+              if (ids.length) this.publishQueue();
+            })
+    ).catch((err) =>
+      this.d.log.error({ err, agent: this.agent.handle }, "queuing the Docker inside notice failed"),
+    );
     // T-12: a re-create onto another tag of the factory's default image is told once; a custom image never is.
     const movedTo =
       container?.previousImage && effective.sources.image === "factory"
@@ -3940,6 +3951,17 @@ export class AgentRuntime {
     this.browserLastOn = browserOn(effective.doc);
     this.dockerInsideState = dockerState;
     this.dockerOn = dockerSettingOn(effective.doc);
+    // Recorded once the launch went ahead: a start that threw before it leaves its notice pending and the next start
+    // decides again (the same fallback refreshes that row; another state replaces or drops it).
+    if (dockerFallback !== dockerNotified)
+      await this.d.store
+        .setDockerInsideNotified(this.agent.id, dockerFallback)
+        .catch((err) =>
+          this.d.log.error(
+            { err, agent: this.agent.handle },
+            "recording the Docker inside notice failed",
+          ),
+        );
     this.runningImage = container?.image;
     this.procStartedAt = procStartedAt;
     // This process runs on the config the changes describe.

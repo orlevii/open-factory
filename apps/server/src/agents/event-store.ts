@@ -758,6 +758,33 @@ export class EventStore {
         ),
       );
   }
+  /** T-11 §6.7: the Docker inside fallback the agent was last told of; null after a start that wasn't one. */
+  async setDockerInsideNotified(agentId: string, state: string | null) {
+    await this.db
+      .update(agents)
+      .set({ dockerInsideNotified: state })
+      .where(eq(agents.id, agentId));
+  }
+  /** Deletes the agent's pending notice of `notice` (never one in `inFlightIds`); the ids deleted. */
+  async dropPendingNotice(
+    agentId: string,
+    notice: NoticeType,
+    inFlightIds: string[] = [],
+  ): Promise<string[]> {
+    const rows = await this.db
+      .delete(messages)
+      .where(
+        and(
+          eq(messages.toId, agentId),
+          eq(messages.kind, "system"),
+          eq(messages.notice, notice),
+          eq(messages.state, "pending"),
+          ...(inFlightIds.length ? [notInArray(messages.id, inFlightIds)] : []),
+        ),
+      )
+      .returning({ id: messages.id });
+    return rows.map((r) => r.id);
+  }
   /** The cut-off agent is owed one continue notice at the reset (spec §7.3). */
   async setNoticeOwed(agentId: string, owed: boolean) {
     await this.db.update(agents).set({ rateLimitNoticeOwed: owed }).where(eq(agents.id, agentId));

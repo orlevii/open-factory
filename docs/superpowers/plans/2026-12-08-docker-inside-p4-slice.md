@@ -6,7 +6,6 @@ Refreshed by the tech lead on 2026-12-08 against `origin/feat/docker-inside-3` a
 - `feat/docker-inside-4` stacks on `feat/docker-inside-3` (PR 3 → PR 1). The draft PR is based on `feat/docker-inside-3`.
 - The merge order goes in the PR body: **#350 (PR 2) → #348 (PR 1) → #355 (PR 3) → this PR**.
 - This is the last PR of T-11, so its body says **"Closes #349"**. The other three say "Part of #349"; don't change them.
-- **Out, as in PR 3:** the V4 hardening (spec §6.6 A, `host_not_hardened`). Add no UI state, copy or enum value for it. If Or picks A, its copy and UI come as a separate change.
 - **No image build**, local or otherwise. Nothing in PR 4 needs one.
 
 ## Ports and the local server
@@ -101,7 +100,6 @@ Without the first, a profile's Configuration save silently drops `docker`. The s
 - DESIGN.md amendments C–F as spec §9. Each one cites the component that builds it.
 - The docs page `apps/docs/src/content/docs/self-hosting/docker-inside.md`, with the §8.4 list. Add these, which came after the spec:
   - the host's architecture: Sysbox ships separate amd64 and arm64 packages;
-  - V4: an inner container's root acts as root inside the agent's own mounts. Tell humans to grant Docker-inside agents only projects they would let the agent rewrite, and give the repair command `sudo chown -R <user>: <path>`. Leave a `<!-- T-11 §6.6 A pending -->` marker where the host step goes if Or picks A. Write no host step now;
   - inner containers stop on hibernate, and the data is kept until the agent is terminated.
 - The section's "Needs Sysbox on the host" docs link points at this page.
 

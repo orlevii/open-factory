@@ -149,6 +149,43 @@ test("approve on an agent with a live process adopts access_approved without wak
   });
 });
 
+test("approve hands access_approved to a live runtime before it asks for the restart, so the restarted process reads it first", async () => {
+  const id = await askAccess("live");
+  const rt = await runtimeOf(h.app, "live");
+  if (!rt) throw new Error("no runtime");
+  await sendAs(h.app.store, rt, { fromUserId: sam.user.id, body: "hi", urgent: false });
+  await rt.settled();
+  driver.starts
+    .filter((s) => s.spec.agentId === ids.live)
+    .at(-1)
+    ?.emit(...ev.fullTurn("sess-1"));
+  await rt.settled();
+  let queuedAtRestart: (string | undefined)[] | undefined;
+  // The restart is a runtime job queued at this call: what the runtime holds now is what the restarted process reads.
+  restart.mockImplementation(async () => {
+    queuedAtRestart = rt.queueItems().map((i) => i.body);
+  });
+
+  expect((await approve(id)).statusCode).toBe(200);
+  expect(queuedAtRestart).toContain(`<@${samRef}> approved your request: your browser is on.`);
+});
+
+test("approve never waits on the runtime's queue: a job ahead of the adoption (a start waiting on the config lock) can't wedge it", async () => {
+  const id = await askAccess("live");
+  const rt = await runtimeOf(h.app, "live");
+  if (!rt) throw new Error("no runtime");
+  // A start counts as a process; its prepare waits on the agent's config lock, which Approve holds.
+  vi.spyOn(rt, "hasProcess").mockReturnValue(true);
+  vi.spyOn(rt, "adoptNotice").mockReturnValue(new Promise<void>(() => {}));
+
+  const r = await Promise.race([
+    approve(id),
+    new Promise<"wedged">((resolve) => setTimeout(() => resolve("wedged"), 5000)),
+  ]);
+  expect(r === "wedged" ? r : r.statusCode).toBe(200);
+  expect(deliver).not.toHaveBeenCalled();
+});
+
 test("with Sysbox present, approve turns docker.enabled on with requestedBy and requests a waking restart", async () => {
   docker.runtimes = SYSBOX_PRESENT;
   const id = await askAccess("dlive", "docker");

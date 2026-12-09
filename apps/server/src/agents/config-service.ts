@@ -499,6 +499,8 @@ export class ConfigService {
     fn: (
       set: (tx: Exec, o: { actor: HumanActor; requestedBy: string }) => Promise<boolean>,
     ) => Promise<T>,
+    /** Runs once `fn` succeeded, before the change is applied (its event, notice and restart). Must not throw. */
+    committed?: (out: T) => Promise<void>,
   ): Promise<T> {
     const written: WrittenGrant[] = [];
     const set = async (tx: Exec, o: { actor: HumanActor; requestedBy: string }) => {
@@ -514,6 +516,7 @@ export class ConfigService {
         for (const w of [...written].reverse()) await this.restoreGrant(w);
         throw err;
       }
+      await committed?.(out);
       for (const w of written) await this.grantSaved(w);
       return out;
     });

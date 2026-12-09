@@ -83,6 +83,11 @@ export const agents = pgTable(
     erroredReported: boolean("errored_reported").notNull().default(false),
     runtimeJournal: jsonb("runtime_journal").$type<RuntimeJournal>(),
     rateLimitNoticeOwed: boolean("rate_limit_notice_owed").notNull().default(false),
+    /**
+     * T-11 §6.7 (Q7): the Docker inside fallback the agent was last told of ("no_sysbox", "unknown", "no_engine" or
+     * "failed"); null after a start that wasn't one. Read at each start, so a factory restart never tells it twice.
+     */
+    dockerInsideNotified: text("docker_inside_notified"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     terminatedAt: timestamp("terminated_at", { withTimezone: true }),
     /** Who ended it: the spawner or a human; null when the factory did (the idle TTL). */

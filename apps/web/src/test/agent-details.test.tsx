@@ -1,6 +1,7 @@
 import {
   type AgentSummary,
   type AgentUsageRow,
+  BROWSER_TURNED_OFF,
   BROWSER_TURNED_ON,
   DOCKER_TURNED_OFF,
   DOCKER_TURNED_ON,
@@ -1068,13 +1069,39 @@ test.each([
     "On · not used (Local)",
   ],
 ] as const)("Runtime: %s leaves the Docker inside row without a hint", async (_, over, text) => {
-  setup({ agent: agentSummary({ handle: "ana", browser: null, ...over }), seed: person });
+  setup({
+    agent: agentSummary({
+      handle: "ana",
+      browser: null,
+      ...over,
+      restartChanges: [...over.restartChanges],
+    }),
+    seed: person,
+  });
   expect(await rowOf("Docker inside")).toHaveTextContent(
     new RegExp(`^${text.replace(/[()]/g, "\\$&")}$`),
   );
 });
 
-test("Runtime: the Browser row follows the setting as saved, so it never carries the hint", async () => {
+test("Runtime: the Browser setting turned off keeps the running state until the restart, with the hint", async () => {
+  setup({
+    agent: agentSummary({
+      handle: "ana",
+      browser: { state: "sleeping" },
+      restartPending: true,
+      restartChanges: [BROWSER_TURNED_OFF],
+    }),
+    seed: person,
+  });
+  const row = await rowOf("Browser");
+  expect(row).toHaveTextContent(/^Sleeping · off after this turn$/);
+  expect(within(row).getByRole("link")).toHaveTextContent(/^Sleeping$/);
+  const hint = within(row).getByText("· off after this turn");
+  expect(hint).toHaveClass("text-muted-foreground");
+  expect(hint.closest("a")).toBeNull();
+});
+
+test("Runtime: the Browser setting turned on is already true on the row: no hint", async () => {
   setup({
     agent: agentSummary({
       handle: "ana",

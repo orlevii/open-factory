@@ -118,6 +118,11 @@ export const agentLiveShape = {
   handoff: handoffLiveSchema.nullable().optional(),
   /** The agent's built-in browser (null or absent when none); the port stays server-side. */
   browser: z.object({ state: browserStateSchema }).nullable().optional(),
+  /**
+   * #358: the browser still running while the restart that turns its setting off waits for the turn (absent otherwise).
+   * `browser` is already null then: the setting is off for the view, viewers and takeovers; this is for Agent details.
+   */
+  browserUntilRestart: z.object({ state: browserStateSchema }).optional(),
   /** T-11 §8.2: the Docker inside state (null when none applies: a local agent with the setting off, or no start yet). */
   dockerInside: dockerInsideSchema.nullable().optional(),
 };

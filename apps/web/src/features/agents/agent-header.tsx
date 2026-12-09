@@ -304,8 +304,17 @@ function AgentActions({
   const threeViews = hasThreeViews(agent, view);
   // Beside the name (its 12ch floor), the badge and ⋯, the view switch, Configure and Agent details need about 28rem
   // of header on touch, the three-view group about 34rem: below 30rem (36rem with the group) they give way and the ⋯
-  // menu carries them, so the row never pushes a 390px phone sideways. A literal per case, for Tailwind.
-  const giveWay = threeViews ? "@max-[36rem]:hidden" : "@max-[30rem]:hidden";
+  // menu carries them, so the row never pushes a 390px phone sideways. An errored agent's header also holds the live
+  // line ("Open session") and Restart, about 11rem more: everything gives way that much earlier, and Configure drops its
+  // label earlier too. A literal per case, for Tailwind.
+  const errored = live && agent.status === "errored";
+  const giveWay = threeViews
+    ? errored
+      ? "@max-[47rem]:hidden"
+      : "@max-[36rem]:hidden"
+    : errored
+      ? "@max-[41rem]:hidden"
+      : "@max-[30rem]:hidden";
   return (
     <>
       {agent.status === "terminated" && canPin(agent) && (
@@ -317,7 +326,9 @@ function AgentActions({
       ) : (
         <ViewSwitch agentRef={agent.ref} view={view} inMenu />
       )}
-      {!isTerminated(agent) && <ConfigureButton agent={agent} giveWay={giveWay} />}
+      {!isTerminated(agent) && (
+        <ConfigureButton agent={agent} giveWay={giveWay} iconOnlyEarly={errored} />
+      )}
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
@@ -346,7 +357,16 @@ function AgentActions({
  * `giveWay` it leaves and the ⋯ menu carries Configure. Spawned and archived agents open it read-only; a terminated
  * agent has none.
  */
-function ConfigureButton({ agent, giveWay }: { agent: AgentSummary; giveWay: string }) {
+function ConfigureButton({
+  agent,
+  giveWay,
+  iconOnlyEarly,
+}: {
+  agent: AgentSummary;
+  giveWay: string;
+  /** Below a 47rem header instead of 36rem: an errored agent's header holds Restart and the live line too. */
+  iconOnlyEarly: boolean;
+}) {
   const name = `${CONFIG_PAGE_COPY.configure} @${agent.handle}`;
   return (
     <Tooltip>
@@ -355,7 +375,12 @@ function ConfigureButton({ agent, giveWay }: { agent: AgentSummary; giveWay: str
           asChild
           variant="ghost"
           size="default"
-          className={cn("@max-[36rem]:px-0 @max-[36rem]:w-8", giveWay)}
+          className={cn(
+            iconOnlyEarly
+              ? "@max-[47rem]:px-0 @max-[47rem]:w-8"
+              : "@max-[36rem]:px-0 @max-[36rem]:w-8",
+            giveWay,
+          )}
         >
           <Link
             data-configure
@@ -364,7 +389,9 @@ function ConfigureButton({ agent, giveWay }: { agent: AgentSummary; giveWay: str
             aria-label={name}
           >
             <SlidersHorizontal aria-hidden="true" />
-            <span className="@max-[36rem]:sr-only">{CONFIG_PAGE_COPY.configure}</span>
+            <span className={iconOnlyEarly ? "@max-[47rem]:sr-only" : "@max-[36rem]:sr-only"}>
+              {CONFIG_PAGE_COPY.configure}
+            </span>
           </Link>
         </Button>
       </TooltipTrigger>

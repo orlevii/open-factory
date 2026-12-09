@@ -173,9 +173,9 @@ export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf
         title={fact.title}
         className={cn(
           "hidden min-w-0 grow basis-0 truncate text-[0.8125rem] text-muted-foreground sm:block",
-          // The pending restart is also in the details and the timeline: below this header width the line
-          // would be cut to a letter or two beside the status badge, so it gives way entirely.
-          fact.kind === "restart" && "@max-[48rem]:hidden",
+          // The pending restart is also in the details and the timeline, an error in the details' Now: below this
+          // header width the line would be cut to a letter or two beside the status badge, so it gives way entirely.
+          (fact.kind === "restart" || fact.kind === "errored") && "@max-[48rem]:hidden",
         )}
       >
         {fact.text}
@@ -185,7 +185,12 @@ export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf
         <Link
           to="/agents/$ref/session"
           params={{ ref: sessionOf }}
-          className="hidden shrink-0 text-[0.8125rem] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline sm:block"
+          className={cn(
+            "hidden shrink-0 text-[0.8125rem] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline sm:block",
+            // Beside an errored agent's Restart (#351), below this header width the link would push the header's last
+            // controls out: it gives way, and the view switch in the ⋯ menu and Agent details' Now still lead there.
+            fact.kind === "errored" && "@max-[36rem]:hidden",
+          )}
         >
           Open session
         </Link>

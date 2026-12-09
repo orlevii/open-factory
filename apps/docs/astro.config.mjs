@@ -96,6 +96,7 @@ export default defineConfig({
             "browser",
             "docker-inside",
             "running-on-a-server",
+            "releases",
             "cli",
             "limitations",
           ]),

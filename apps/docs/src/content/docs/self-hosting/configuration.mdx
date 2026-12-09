@@ -20,7 +20,8 @@ Environment variables (`npm start` loads `.env` if present):
 | `FACTORY_CLAUDE_BIN` | no       | `claude`                   | path to the `claude` executable agents run                                                                                                   |
 | `FACTORY_HOST_CLAUDE_DIR` | no | `~/.claude` | the Claude folder on this machine; host skills are read from its `skills/` subfolder (named in an agent's `skills:` list), and a leading `~` is expanded |
 | `FACTORY_ALLOW_LOCAL_RUNTIME` | no | `false` | `true` lets agents with `runtime: local` start; see "Local runtime" |
-| `FACTORY_DEFAULT_IMAGE` | no | `ghcr.io/orlevii/open-factory/base:latest` | image for Docker agents that set no `image:` |
+| `FACTORY_DEFAULT_IMAGE` | no | `ghcr.io/orlevii/open-factory/base:<version>` | image for Docker agents that set no `image:`. `<version>` is the factory's version when it was built at that release tag, else `main`; see "Releases and upgrades" |
+| `FACTORY_BROWSER_IMAGE` | no | `ghcr.io/orlevii/open-factory/browser:<version>` | image of the agents' browser containers, with the same `<version>`; see "Built-in browser" |
 | `FACTORY_DOCKER_CLAUDE_BIN` | no | `claude` | path to Claude Code inside the container image |
 | `FACTORY_CODEX_BIN` | no | `codex` | path to the `codex` executable on this machine; see "Codex" |
 | `FACTORY_DOCKER_CODEX_BIN` | no | `codex` | path to Codex inside the container image |

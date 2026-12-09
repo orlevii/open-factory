@@ -133,7 +133,7 @@ export function InboxList({
   );
   const index = selectedId ? rows.findIndex((r) => r.id === selectedId) : -1;
   // A selection the list didn't make (`/inbox?item=`, Back) may sit below the fold: its row scrolls to the middle
-  // once, when it first shows, so it is found with its neighbours around it. A click, Space or `j`/`k` selects a
+  // once, when it first shows, so it is found with its neighbours around it. A click, Enter, Space, `r` or `j`/`k` selects a
   // row already in view, so "nearest" leaves the list where it is.
   const scrolledFor = useRef<string>(undefined);
   const selectedHere = useRef<string>(undefined);
@@ -148,6 +148,7 @@ export function InboxList({
     if (!selectedId || index < 0 || scrolledFor.current === selectedId) return;
     scrolledFor.current = selectedId;
     const block = selectedHere.current === selectedId ? "nearest" : "center";
+    selectedHere.current = undefined; // a later Back or Forward to the same row is not the list's
     const links = list.current?.querySelectorAll<HTMLElement>("a[data-inbox-id]") ?? [];
     [...links].find((a) => a.dataset.inboxId === selectedId)?.scrollIntoView?.({ block });
   }, [selectedId, index]);

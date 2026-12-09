@@ -136,6 +136,18 @@ test("a row the list selects (a click) only scrolls as far as it must", async ()
   await waitFor(() => expect(scrollsOf(listRow("ops"))).toEqual([[{ block: "nearest" }]]));
 });
 
+test("Forward back to a row the list once selected centres it: that arrival is not the list's", async () => {
+  const app = await visit(`/inbox?item=chat:${refFor("dev")}`);
+  await userEvent.click(listRow("ops") as HTMLElement);
+  await waitFor(() => expect(scrollsOf(listRow("ops"))).toEqual([[{ block: "nearest" }]]));
+  await act(async () => app.router.history.back());
+  await waitFor(() => expect(scrollsOf(listRow("dev"))).toHaveLength(2));
+  await act(async () => app.router.history.forward());
+  await waitFor(() =>
+    expect(scrollsOf(listRow("ops"))).toEqual([[{ block: "nearest" }], [{ block: "center" }]]),
+  );
+});
+
 test("the pane shows the Chat under a compact strip, with no ⋯, Agent details or ]", async () => {
   await visit(`/inbox?item=chat:${refFor("dev")}`);
   const p = pane();

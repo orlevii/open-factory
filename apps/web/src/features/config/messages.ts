@@ -220,7 +220,6 @@ export const RUN_SETTINGS_COPY = {
   claudeDefault: "Claude Code default",
   codexDefault: "Codex default",
   modelDefault: "Model default",
-  /** An image the agent doesn't set, before the server's image is known. */
   none: "None",
   minutes: "minutes",
   credentialPlaceholder: "Pick a credential",

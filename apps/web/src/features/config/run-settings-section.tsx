@@ -245,7 +245,13 @@ function RunSettings({
         return <CredentialField harness={harness} />;
       case "image":
         return (
-          <ImageField placeholder={effective?.values.image ?? RUN_SETTINGS_COPY.serverImage} />
+          // What this scope would run with the field empty: an agent's resolved image, else the server's default (a
+          // profile has no effective config); "Server image" only before either is known.
+          <ImageField
+            placeholder={
+              effective?.values.image ?? s.state.host?.defaultImage ?? RUN_SETTINGS_COPY.serverImage
+            }
+          />
         );
       default:
         return warmSet ? (

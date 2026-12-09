@@ -178,11 +178,11 @@ check_contract() {
   want "exec user name" '^user=agent$' "$out"
   want "passwordless sudo" '^sudo=ok$' "$out"
   want "claude --version as agent" "$claude_version" "$out"
-  [ "$(docker exec "$c" cat /proc/1/comm)" = tini ] || fail "PID 1 is not tini"
+  [ "$(docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/cat /proc/1/comm)" = tini ] || fail "PID 1 is not tini"
 
   step "non-root proof (Claude's own root check)"
   agent_out="$(timeout 120 docker exec -u agent "$c" claude --dangerously-skip-permissions -p x 2>&1 || true)"
-  root_out="$(timeout 120 docker exec -u 0 "$c" claude --dangerously-skip-permissions -p x 2>&1 || true)"
+  root_out="$(timeout 120 docker exec -u 0 -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/local/bin/claude --dangerously-skip-permissions -p x 2>&1 || true)"
   echo "agent: $agent_out"
   echo "root:  $root_out"
   reject "agent is not refused as root (Claude Code output may have changed wording; check the root-refusal text)" 'cannot be used with root' "$agent_out"
@@ -190,11 +190,11 @@ check_contract() {
   want "root is refused, so the probe is real (Claude Code output may have changed wording; check the root-refusal text)" 'cannot be used with root' "$root_out"
 
   step "restart clears and recreates the ready marker"
-  before="$(docker exec "$c" date -r /run/open-factory/ready +%s%N)"
+  before="$(docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/date -r /run/open-factory/ready +%s%N)"
   docker stop -t 2 "$c" >/dev/null
   docker start "$c" >/dev/null
   wait_ready "$c"
-  after="$(docker exec "$c" date -r /run/open-factory/ready +%s%N)"
+  after="$(docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/date -r /run/open-factory/ready +%s%N)"
   [ "$after" -gt "$before" ] || fail "marker not recreated on restart ($before -> $after)"
 }
 
@@ -234,7 +234,7 @@ ROOT_PATH_NAMES="bash env setpriv id mkdir rm touch usermod groupmod chown geten
   seq sleep kill chgrp chmod tail cat mountpoint dockerd docker containerd containerd-shim-runc-v2 runc"
 # Every folder on the image's PATH the agent can write: the tools folder's mise shims and tool bin folders.
 AGENT_PATH_DIRS="/opt/factory/tools/mise/shims /opt/factory/tools/bin /opt/factory/tools/npm/bin /opt/factory/tools/pnpm
-  /opt/factory/tools/cargo/bin"
+  /opt/factory/tools/cargo/bin /opt/factory/tools/go/bin"
 check_root_path() {
   step "root never runs a command the agent put on PATH"
   local c b d out
@@ -342,12 +342,12 @@ check_docker() {
     -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" -e DOCKER_INSIDE=1 "$image" >/dev/null
   containers+=("$c1")
   wait_ready "$c1" 120
-  docker exec "$c1" test -f /run/open-factory/docker-failed || fail "$c1: no docker-failed marker"
+  docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c1" /usr/bin/test -f /run/open-factory/docker-failed || fail "$c1: no docker-failed marker"
   out="$(docker exec -u agent "$c1" docker ps 2>&1 | tr -d '\000')" || rc=$?
   echo "$out"
   [ "$rc" -eq 1 ] || fail "docker ps after a failed dockerd: expected exit 1, got $rc"
   want_fixed "docker ps after a failed dockerd" "Docker inside didn't start; see /var/log/dockerd.log." "$out"
-  docker exec "$c1" test -s /var/log/dockerd.log || fail "$c1: /var/log/dockerd.log is missing or empty"
+  docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c1" /usr/bin/test -s /var/log/dockerd.log || fail "$c1: /var/log/dockerd.log is missing or empty"
 
   step "docker: stand-in does not hijack a live socket (python3 serves a fake /var/run/docker.sock)"
   c2="$(cname sock)"
@@ -355,7 +355,8 @@ check_docker() {
     -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" "$image" >/dev/null
   containers+=("$c2")
   wait_ready "$c2"
-  docker exec -d -u 0 "$c2" python3 -c '
+  # Root runs the image's Python by its absolute path, never through the mise shim on the agent's PATH.
+  docker exec -d -u 0 -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c2" /bin/sh -c 'exec /usr/local/share/mise/installs/python/3.12.*/bin/python3 -c "$0"' '
 import os, socket
 p = "/var/run/docker.sock"
 if os.path.exists(p):
@@ -368,10 +369,10 @@ while True:
     conn.close()
 '
   for _ in $(seq 1 20); do
-    if docker exec "$c2" test -S /var/run/docker.sock 2>/dev/null; then break; fi
+    if docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c2" /usr/bin/test -S /var/run/docker.sock 2>/dev/null; then break; fi
     sleep 0.5
   done
-  docker exec "$c2" test -S /var/run/docker.sock || fail "$c2: fake docker socket did not appear"
+  docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c2" /usr/bin/test -S /var/run/docker.sock || fail "$c2: fake docker socket did not appear"
   rc=0
   out="$(docker exec -u agent "$c2" docker version --format x 2>&1 | tr -d '\000')" || rc=$?
   echo "exit=$rc: $out"

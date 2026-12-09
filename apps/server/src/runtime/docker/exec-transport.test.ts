@@ -97,7 +97,7 @@ const spec: AgentRuntimeSpec = {
 };
 
 /** The entrypoint's privilege-drop env (images/base/entrypoint.sh), set on every Docker exec explicitly. */
-const IDENTITY_ENV = ["HOME=/home/agent", "USER=agent", "LOGNAME=agent", "SHELL=/usr/bin/zsh"];
+const IDENTITY_ENV = ["HOME=/home/agent", "USER=agent", "LOGNAME=agent", "SHELL=/bin/bash"];
 const ALL_AGENT_ENV = [
   "CLAUDE_CONFIG_DIR=/home/agent/workspace/.claude-config",
   "OPEN_FACTORY_URL=http://x",
@@ -256,7 +256,7 @@ test("the explicit identity env wins over a spec env with the same keys", async 
     (d.streams[0]?.env ?? []).map((kv) => kv.split(/=(.*)/s).slice(0, 2)),
   );
   expect(env.HOME).toBe("/home/agent");
-  expect(env.SHELL).toBe("/usr/bin/zsh");
+  expect(env.SHELL).toBe("/bin/bash");
   d.s.finish(0);
   await t.exit;
 });

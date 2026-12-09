@@ -4,6 +4,9 @@ name: Release
 # :0.0.N, then create the GitHub Release. Everything happens in this run, because a tag pushed with GITHUB_TOKEN
 # does not start other workflows.
 #
+# A failed release is resumed with "Re-run failed jobs", never "Re-run all jobs": a full re-run repeats the atomic
+# push of a tag that exists and fails there.
+#
 # A pull request that changes the release or image workflows runs a dry run: the same plan, and the images built
 # without pushing. It has no write token and pushes, tags and publishes nothing.
 on:

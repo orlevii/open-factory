@@ -11,6 +11,13 @@ force="${2:?usage: release-prepare.sh <dry|push> <force_rebuild>}"
 case "$mode" in dry | push) ;; *) echo "mode must be dry or push, got '$mode'" >&2; exit 1 ;; esac
 case "$force" in true | false) ;; *) echo "force_rebuild must be true or false, got '$force'" >&2; exit 1 ;; esac
 
+# Refuse a second release of the same commit: it would be an empty, retag-only release.
+released="$(git tag --points-at HEAD 'v*' | head -n 1)"
+if [ -n "$released" ]; then
+  echo "::error::main is already released as $released; merge something first" >&2
+  exit 1
+fi
+
 # The highest v* tag is the previous release.
 prev="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
 if [ -n "$prev" ]; then

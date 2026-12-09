@@ -238,15 +238,13 @@ test("a browser start that failed on the proxy queues browser_start_failed: pass
   );
 });
 
-test("a docker_inside_unavailable notice wakes nothing by itself: passive, and it rides along with the next message", async () => {
+// It rides along only with a start that is still that fallback (docker-inside.db.test.ts); any other start drops it.
+test("a docker_inside_unavailable notice wakes nothing by itself: passive", async () => {
   await make();
   await rt.addNotice("docker_inside_unavailable", notices.dockerInsideUnavailable("no_sysbox"));
   await rt.settled();
   expect(rt.hasDeliverable()).toBe(false); // wakes nothing by itself
   expect(driver.starts).toHaveLength(0);
-  await send("hello");
-  const sent = (driver.last.sent[0] ?? []).filter((m) => m.kind === "system");
-  expect(sent.map((m) => m.body)).toEqual([notices.dockerInsideUnavailable("no_sysbox")]);
 });
 
 test.each([

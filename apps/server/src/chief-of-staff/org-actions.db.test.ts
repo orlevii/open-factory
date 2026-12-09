@@ -631,6 +631,7 @@ const RECORDS_NO_ROW: Record<string, string> = {
   send_command: "speech: a command is a message to an agent's session",
   request_handoff: "speech: a message to the human",
   request_form: "speech: a question to its owner, answered in the Inbox",
+  request_access: "speech: a question to its owner, answered in the Inbox",
   comment_task: "speech: a comment on a task's thread",
 };
 

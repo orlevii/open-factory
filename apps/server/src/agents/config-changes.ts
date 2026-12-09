@@ -1,5 +1,6 @@
 import { type Db, schema } from "@open-factory/db";
 import {
+  type AccessCapability,
   type Actor,
   actorMention,
   BROWSER_TURNED_OFF,
@@ -169,6 +170,15 @@ export class ConfigChanges {
       >;
       bus: Pick<EventBus, "publishAll" | "publishToUser">;
       log: Pick<RuntimeLog, "error">;
+      /**
+       * A capability was turned on for an agent (Docker inside spec §5.4): wired to the form service's
+       * `resolveAlreadyOn` in `app.ts`, so this never imports it. `actor` is null for a file or kit change.
+       */
+      onCapabilityOn?: (
+        agentId: string,
+        capability: AccessCapability,
+        actor: Actor | null,
+      ) => Promise<void>;
       /** A kit's lock and its lock-free layer read, for `kitSaved`. */
       kits: Pick<KitIndex, "withLock" | "peekLayer"> & Partial<Pick<KitIndex, "peekDoc">>;
       /** What the Library resolves a merged doc to (spec §8.1), for both sides of a comparison. */
@@ -204,10 +214,20 @@ export class ConfigChanges {
       deferRestart?: boolean;
       /** The files as parsed, before and after (null: they don't parse): compared when a side doesn't resolve. */
       docs?: { before: ConfigDoc | null; after: ConfigDoc | null };
+      /** The ref of the agent whose access request this save approves (spec §5.3): the event names it, and when it is the agent itself, its restart wakes it. */
+      requestedBy?: string;
     } = {},
   ): Promise<{ changes: string[]; restartChecked: boolean }> {
     const { changes, restartChecked } = after
-      ? await this.apply(agent, actorMention(actor), before, after, actor, opts.deferRestart)
+      ? await this.apply(
+          agent,
+          actorMention(actor),
+          before,
+          after,
+          actor,
+          opts.deferRestart,
+          opts.requestedBy,
+        )
       : { changes: [], restartChecked: false };
     const sides: [ConfigSide, ConfigSide] | null =
       before && after
@@ -537,10 +557,15 @@ export class ConfigChanges {
     actor: Actor | null,
     /** Skip the agent's own restart check (the caller schedules it); children and the notice stay. */
     deferRestart = false,
+    /** The requester's ref when a human approved its access request (spec §5.3). */
+    requestedBy?: string,
   ): Promise<Applied> {
     const { runtimes } = this.d;
-    // An agent that edits its own configuration is woken by the restart it asked for (spec §9.5).
-    const wake = actor?.kind === "agent" && actor.id === agent.id;
+    // An agent that edits its own configuration is woken by the restart it asked for (spec §9.5); so is one whose
+    // access request a human approved (spec §5.3).
+    const wake =
+      (actor?.kind === "agent" && actor.id === agent.id) ||
+      (requestedBy !== undefined && requestedBy === agent.ref);
     const changes = before ? describeChanges(before, after) : [];
     // What a spawner's children inherit, against the previous config or what its process started with. A kit edit can
     // change it while the spawner's own files (and so `changes`) stay the same.
@@ -559,12 +584,29 @@ export class ConfigChanges {
     }
     if (before && !changes.length && !inherited.length)
       return { changes, restartChecked: false, done: Promise.resolve() };
+    // Spec §5.4: whatever turned the Browser on, an open request for it is answered (a failure leaves it to the
+    // human's Approve, which resolves it the same way).
+    if (changes.includes(BROWSER_TURNED_ON))
+      await this.d
+        .onCapabilityOn?.(agent.id, "browser", actor)
+        .catch((err: unknown) =>
+          this.d.log.error(
+            { ...errorClass(err) },
+            "resolving an access request after the setting turned on failed",
+          ),
+        );
     const work: Promise<unknown>[] = [];
     const rt = await runtimes.get(agent.id);
     if (changes.length) {
       // Through the runtime when loaded, so it publishes in seq order; else straight to the store.
-      if (rt) work.push(rt.appendConfigChanged(by, changes));
-      else await this.d.store.append(agent.id, null, { type: "config_changed", by, changes });
+      if (rt) work.push(rt.appendConfigChanged(by, changes, requestedBy));
+      else
+        await this.d.store.append(agent.id, null, {
+          type: "config_changed",
+          by,
+          changes,
+          ...(requestedBy ? { requestedBy } : {}),
+        });
       // The agent frame goes with an event only. A restart-check-only change (`before: null`) shows up through the
       // agent's own status frame (`restartPending`, `restartChanges`), which the runtime publishes.
       const frame = {

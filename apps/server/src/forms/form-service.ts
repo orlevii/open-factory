@@ -1,20 +1,27 @@
 import { randomUUID } from "node:crypto";
 import { type Db, onCommit, schema } from "@open-factory/db";
 import {
+  type AccessBlocker,
+  type AccessCapability,
   type Actor,
   type AnswerBody,
+  blockerLine,
+  browserUnsupportedMessage,
+  capabilityName,
   type DeclineBody,
   type FormField,
   type FormRequestState,
   type FormRequestView,
   looksSecret,
+  type RequestAccessArgs,
   type RequestFormArgs,
   secretDisplayNameSchema,
   secretKeyFor,
+  type UnsupportedReason,
 } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
-import type { ConfigService } from "../agents/config-service.ts";
+import type { ConfigService, HumanActor } from "../agents/config-service.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec } from "../agents/event-store.ts";
 import { notices } from "../agents/notices.ts";
@@ -55,6 +62,43 @@ export const REQUESTER_ENDED = "You can't request forms: you were terminated.";
 /** `request_form` refused: the message is the tool error the agent reads. */
 export class FormRefusedError extends Error {}
 
+/** Spec §4 (exact): a spawned caller can't get a capability; it asks its spawner. */
+export const SPAWNED_ACCESS =
+  "Spawned agents can't get Docker inside or the Browser; ask your spawner to request it, then spawn again.";
+/** Spec §4: the capability's setting is on in the saved config; the running process may not have it yet. */
+export const alreadyOn = (c: AccessCapability, pendingRestart: boolean) =>
+  `${c === "browser" ? "Your browser" : "Docker inside"} is already on.${pendingRestart ? " It applies at your next restart, when you're idle." : ""}`;
+/** A Chief of Staff's Browser setting is built in (config-service's `assertChiefUnlocked`), so approving could never succeed. */
+export const CHIEF_BROWSER_BUILT_IN =
+  "Your Browser setting is built in to a Chief of Staff and can't change.";
+/** Spec §4 (exact): an open request for the capability exists. */
+export const alreadyAsked = (c: AccessCapability, id: string) =>
+  `You already asked for ${c === "browser" ? "the Browser" : "Docker inside"}; wait for the answer (request ${id}).`;
+/** Spec §4 (Docker, PR 3): the caller already runs on this machine, so Docker is there already. */
+export const LOCAL_HAS_DOCKER = "You already have Docker: you run on this machine.";
+/** Spec §4 (Docker, PR 3): no Sysbox on the host. */
+export const NO_SYSBOX =
+  "This factory can't run Docker inside agents: Sysbox isn't installed. Ask a human to install it.";
+/** Spec §4: an archived or terminated requester asking for access, in the words of `REQUESTER_ENDED`. */
+export const ACCESS_ENDED = "You can't request access: you were terminated.";
+
+/**
+ * What `request_access` checks about the factory and the agent (spec §4), built after this service, so read when used.
+ */
+export type AccessDeps = {
+  /** Whether the capability's setting is on in the agent's saved config (agent.yaml), by its ref. */
+  settingOn(ref: string, c: AccessCapability): Promise<boolean>;
+  /** Whether the running process started with the capability on; undefined when there is no running process. */
+  startedWith(agentId: string, c: AccessCapability): boolean | undefined;
+  /** Whether this factory can run the built-in browser here (spec §4.5, Q2). */
+  browserSupport(): Promise<{ ok: true } | { ok: false; reason: UnsupportedReason }>;
+  /** The runtime of record, which decides Docker inside (PR 3). */
+  runtimeOf(ref: string): Promise<"docker" | "local" | undefined>;
+};
+
+/** A form's title; an access request has none (its notices word the capability themselves, spec §5.5). */
+const headingOf = (r: { title: string | null }) => r.title ?? "";
+
 type FormDeps = {
   db: Db;
   tasks: Pick<TaskStore, "firstHumanUp" | "managerChain">;
@@ -71,10 +115,12 @@ type FormDeps = {
    */
   answering?: () => {
     secrets: Pick<SecretService, "createProvided" | "replaceProvided">;
-    configs: Pick<ConfigService, "grantingSecrets">;
+    configs: Pick<ConfigService, "grantingSecrets" | "settingCapability">;
     store: Pick<EventStore, "insertNotice" | "pendingRow">;
-    runtimes: Pick<AgentRuntimes, "deliver">;
+    runtimes: Pick<AgentRuntimes, "deliver" | "get" | "adoptNotice">;
   };
+  /** What `request_access` checks (spec §4); built after this service, so read when used. */
+  access?: () => AccessDeps;
 };
 
 /** The guard line (spec §9.5) for a text field whose name or label reads like a secret. It never blocks. */
@@ -145,7 +191,6 @@ export class FormService {
           ),
         );
       if ((open?.n ?? 0) >= OPEN_CAP) throw new FormRefusedError(TOO_MANY_OPEN);
-      const now = this.d.clock();
       await tx.insert(formRequests).values({
         id,
         agentId: caller.id,
@@ -156,33 +201,250 @@ export class FormService {
         // The database's clock, the one that decides its 24 hours (spec §9.7), not the app's.
         createdAt: sql`now()`,
       });
-      const { row } = await this.d.inbox.createHumanMessage(
-        {
-          kind: "system",
-          fromAgentId: caller.id,
-          subjectAgentId: caller.id,
-          notice: "form_requested",
-          formRequestId: id,
-          to: { userId },
-          body: `${mentionOf(caller.ref)} asked you for some details.`,
-          urgent: false,
-          createdAt: now,
-        },
+      await this.notifyAddressee(
         tx,
+        caller,
+        userId,
+        id,
+        `${mentionOf(caller.ref)} asked you for some details.`,
       );
-      await tx.update(formRequests).set({ messageId: row.id }).where(eq(formRequests.id, id));
-      onCommit(tx, `chat_changed:${userId}:${caller.ref}`, () => {
-        try {
-          this.d.bus.publishToUser(userId, { type: "chat_changed", agent: caller.ref });
-        } catch (err) {
-          this.d.log.error({ err }, "publishing chat_changed failed");
-        }
-      });
     });
     const warnings = args.fields
       .filter((f) => f.type === "text" && (looksSecret(f.name) || looksSecret(f.label)))
       .map((f) => guardWarning(f.name));
     return { id, addressee: human.name, warnings };
+  }
+
+  /**
+   * `request_access` (spec §4, §5.2): stores one open access request for `args.capability`, addressed to
+   * `firstHumanUp(caller)` (for a Chief of Staff, its owner), with its Inbox item as `request` does. The refusals of
+   * spec §4 come in order: a spawned caller; an ended one; the setting already on (in the saved config, and a note when
+   * the running process started without it); then in the transaction, an open request for the capability (the unique
+   * index backs it under a race), the browser can't run here, no human up, and the open cap. Nothing is stored on a
+   * refusal.
+   */
+  async requestAccess(
+    caller: AgentRecord,
+    args: RequestAccessArgs,
+  ): Promise<{ id: string; addressee: string }> {
+    const access = this.d.access?.();
+    if (!access) throw new Error("FormService.requestAccess: access checks aren't wired");
+    const c = args.capability;
+    if (caller.kind === "ephemeral") throw new FormRefusedError(SPAWNED_ACCESS);
+    if (caller.archivedAt || caller.terminatedAt) throw new FormRefusedError(ACCESS_ENDED);
+    if (await access.settingOn(caller.ref, c))
+      throw new FormRefusedError(alreadyOn(c, access.startedWith(caller.id, c) === false));
+    if (caller.chiefOfStaff && c === "browser") throw new FormRefusedError(CHIEF_BROWSER_BUILT_IN);
+    const id = randomUUID();
+    try {
+      const addressee = await this.d.db.transaction(async (tx) => {
+        const [me] = await tx
+          .select({ archivedAt: agentRows.archivedAt, terminatedAt: agentRows.terminatedAt })
+          .from(agentRows)
+          .where(eq(agentRows.id, caller.id))
+          .for("share");
+        if (!me || me.archivedAt || me.terminatedAt) throw new FormRefusedError(ACCESS_ENDED);
+        // Past its 24 hours the earlier request is `expired` to its addressee (spec §9.7): asking again works at once
+        // (spec §4), so it is resolved as the sweep would (no notice: the agent is asking right now) before the check.
+        await this.expireOverdueAccess(tx, caller.id, c);
+        const [open] = await tx
+          .select({ id: formRequests.id })
+          .from(formRequests)
+          .where(
+            and(
+              eq(formRequests.agentId, caller.id),
+              eq(formRequests.kind, "access"),
+              eq(formRequests.capability, c),
+              eq(formRequests.state, "open"),
+            ),
+          );
+        if (open) throw new FormRefusedError(alreadyAsked(c, open.id));
+        if (c === "browser") {
+          const support = await access.browserSupport();
+          if (!support.ok)
+            throw new FormRefusedError(`${browserUnsupportedMessage(support.reason)} Ask a human.`);
+        }
+        const userId = await this.d.tasks.firstHumanUp(tx, caller.id);
+        const [human] = userId
+          ? await tx.select({ name: users.name }).from(users).where(eq(users.id, userId))
+          : [];
+        if (!userId || !human) throw new FormRefusedError(NO_HUMAN_UP);
+        // The same cap as a form's: access requests count toward it (spec §4).
+        const [n] = await tx
+          .select({ n: count() })
+          .from(formRequests)
+          .where(
+            and(
+              eq(formRequests.agentId, caller.id),
+              eq(formRequests.state, "open"),
+              sql`not ${overdue}`,
+            ),
+          );
+        if ((n?.n ?? 0) >= OPEN_CAP) throw new FormRefusedError(TOO_MANY_OPEN);
+        await tx.insert(formRequests).values({
+          id,
+          agentId: caller.id,
+          userId,
+          kind: "access",
+          capability: c,
+          title: null,
+          reason: args.reason,
+          fields: [],
+          createdAt: sql`now()`,
+        });
+        await this.notifyAddressee(
+          tx,
+          caller,
+          userId,
+          id,
+          `${mentionOf(caller.ref)} asked you for ${capabilityName(c)}.`,
+        );
+        return human.name;
+      });
+      return { id, addressee };
+    } catch (err) {
+      // The unique index saw an open request for this capability that the read above missed (a race).
+      if (!isOpenAccessRace(err)) throw err;
+      const [open] = await this.d.db
+        .select({ id: formRequests.id })
+        .from(formRequests)
+        .where(
+          and(
+            eq(formRequests.agentId, caller.id),
+            eq(formRequests.kind, "access"),
+            eq(formRequests.capability, c),
+            eq(formRequests.state, "open"),
+          ),
+        );
+      // The winner may have been answered already; then there is no open request to name, so the error stands.
+      if (!open) throw err;
+      throw new FormRefusedError(alreadyAsked(c, open.id));
+    }
+  }
+
+  /** In `tx`: the agent's overdue open requests for `c` (the sweep hasn't reached them) become `expired`, as the sweep stores them. */
+  private async expireOverdueAccess(tx: Exec, agentId: string, c: AccessCapability): Promise<void> {
+    const rows = await tx
+      .select({
+        id: formRequests.id,
+        userId: formRequests.userId,
+        messageId: formRequests.messageId,
+        agentRef: principals.ref,
+      })
+      .from(formRequests)
+      .innerJoin(principals, eq(principals.id, formRequests.agentId))
+      .where(
+        and(
+          eq(formRequests.agentId, agentId),
+          eq(formRequests.kind, "access"),
+          eq(formRequests.capability, c),
+          overdue,
+        ),
+      )
+      .orderBy(asc(formRequests.id))
+      .for("update", { of: formRequests });
+    if (!rows.length) return;
+    await tx
+      .update(formRequests)
+      .set({ state: "expired", resolvedAt: dueAt, resolvedBy: null })
+      .where(
+        inArray(
+          formRequests.id,
+          rows.map((r) => r.id),
+        ),
+      );
+    const now = this.d.clock();
+    for (const row of rows) await this.resolved(tx, row, now);
+  }
+
+  /**
+   * Spec §5.4: the capability `c` of agent `agentId` was just turned on (any path through `ConfigChanges.apply`):
+   * its open request for it, if any, becomes `answered` with `{ outcome: "already_on" }`, resolved now by `by`'s
+   * principal (null for a file or kit change: the factory), its Inbox item resolved. The agent gets no notice: the
+   * `config_changed` one tells it. One already past its 24 hours is the sweep's. Nothing open: nothing written.
+   */
+  async resolveAlreadyOn(agentId: string, c: AccessCapability, by: Actor | null): Promise<void> {
+    const resolvedBy = by
+      ? by.kind === "agent"
+        ? by.id
+        : ((
+            await this.d.db
+              .select({ id: principals.id })
+              .from(principals)
+              .where(eq(principals.ref, by.ref))
+          )[0]?.id ?? null)
+      : null;
+    await this.d.db.transaction(async (tx) => {
+      const rows = await tx
+        .select({
+          id: formRequests.id,
+          userId: formRequests.userId,
+          messageId: formRequests.messageId,
+          agentRef: principals.ref,
+        })
+        .from(formRequests)
+        .innerJoin(principals, eq(principals.id, formRequests.agentId))
+        .where(
+          and(
+            eq(formRequests.agentId, agentId),
+            eq(formRequests.kind, "access"),
+            eq(formRequests.capability, c),
+            eq(formRequests.state, "open"),
+            sql`not ${overdue}`,
+          ),
+        )
+        .for("update", { of: formRequests });
+      const now = this.d.clock();
+      for (const row of rows) {
+        await tx
+          .update(formRequests)
+          .set({
+            state: "answered",
+            answers: {
+              outcome: "already_on",
+            } as unknown as typeof formRequests.$inferInsert.answers,
+            resolvedAt: sql`now()`,
+            resolvedBy,
+          })
+          .where(eq(formRequests.id, row.id));
+        await this.resolved(tx, row, now);
+      }
+    });
+  }
+
+  /**
+   * Spec §9.3: in `tx`, the `form_requested` notice from `caller` to the addressee `userId` (their Inbox item, not a
+   * chat message), its id written back as request `id`'s `message_id`; the addressee's chat is told after the commit.
+   */
+  private async notifyAddressee(
+    tx: Exec,
+    caller: AgentRecord,
+    userId: string,
+    id: string,
+    body: string,
+  ): Promise<void> {
+    const { row } = await this.d.inbox.createHumanMessage(
+      {
+        kind: "system",
+        fromAgentId: caller.id,
+        subjectAgentId: caller.id,
+        notice: "form_requested",
+        formRequestId: id,
+        to: { userId },
+        body,
+        urgent: false,
+        createdAt: this.d.clock(),
+      },
+      tx,
+    );
+    await tx.update(formRequests).set({ messageId: row.id }).where(eq(formRequests.id, id));
+    onCommit(tx, `chat_changed:${userId}:${caller.ref}`, () => {
+      try {
+        this.d.bus.publishToUser(userId, { type: "chat_changed", agent: caller.ref });
+      } catch (err) {
+        this.d.log.error({ err }, "publishing chat_changed failed");
+      }
+    });
   }
 
   /**
@@ -193,14 +455,124 @@ export class FormService {
    */
   async forAddressee(userId: string, id: string): Promise<FormRequestView & { agentRef: string }> {
     const [row] = await this.d.db
-      .select({ ...formViewColumns, agentRef: principals.ref })
+      .select({
+        ...formViewColumns,
+        agentRef: principals.ref,
+        handle: principals.handle,
+        agentKind: agentRows.kind,
+      })
       .from(formRequests)
       .innerJoin(principals, eq(principals.id, formRequests.agentId))
+      .innerJoin(agentRows, eq(agentRows.id, formRequests.agentId))
       .where(and(eq(formRequests.id, id), eq(formRequests.userId, userId)));
     if (!row) throw notFound();
     const [view] = await formViews(this.d.db, [row]);
     if (!view) throw notFound();
-    return { ...view, agentRef: row.agentRef };
+    // What approving would hit now (spec §5.6): only an open access request has one.
+    const access = this.d.access?.();
+    const refused =
+      access && view.kind === "access" && view.state === "open" && view.capability
+        ? await blockerOf(access, {
+            capability: view.capability,
+            agentKind: row.agentKind,
+            ref: row.agentRef,
+            handle: row.handle,
+          })
+        : null;
+    return {
+      ...view,
+      blocker: refused?.blocker ?? null,
+      ...(refused?.unsupported ? { unsupported: refused.unsupported } : {}),
+      agentRef: row.agentRef,
+    };
+  }
+
+  /**
+   * `POST /api/form-requests/:id/approve` (spec §5.3) by the addressee `user` (a 404 for anyone else, as for a missing
+   * id; a 400 on a form). Under the agent's config lock and the request's row lock (so of two approves at once exactly
+   * one wins and the other is a 409 `not_open`):
+   * 1. a blocker is a 409 `cannot_approve` with its human line, and the request stays open;
+   * 2. the setting turned on already (a file edit §5.4 missed) resolves it `already_on`, `resolved_by` null: the
+   *    approver turned nothing on, and who did is unknown; nothing is written and the agent gets no notice;
+   * 3. else the capability is turned on in agent.yaml as the addressee (put back if the commit fails; an agent.yaml
+   *    that doesn't parse is a 409 `config_needs_repair`, the request still open), and the request is `answered` with
+   *    `{ outcome: "approved" }` and its Inbox item resolved.
+   * After the commit the requester's `access_approved` notice: adopted without waking when it has a process (the
+   * restart `configSaved` asked for, with wake, delivers it), else delivered.
+   */
+  async approve(
+    user: { id: string; actor: HumanActor },
+    id: string,
+  ): Promise<FormRequestView & { agentRef: string }> {
+    const answering = this.d.answering?.();
+    const access = this.d.access?.();
+    if (!answering || !access) throw new Error("FormService.approve: access checks aren't wired");
+    const request = await this.forAddressee(user.id, id);
+    if (request.kind !== "access" || !request.capability)
+      throw new ApiError(400, "not_an_access_request", NOT_ACCESS);
+    if (request.state !== "open") throw notOpen(request.state, request.resolvedAt ?? "");
+    const c = request.capability;
+    let noticeId: string | undefined;
+    let agentId = "";
+    await answering.configs.settingCapability(request.agentRef, c, (set) =>
+      this.d.db.transaction(async (tx) => {
+        const row = await lockOpen(tx, user.id, id);
+        agentId = row.agentId;
+        // Already on (a file edit): nothing to refuse, whatever the host can run now (spec §5.3 step 1).
+        const on = await access.settingOn(row.agentRef, c);
+        const refused = await blockerOf(access, { ...row, capability: c, ref: row.agentRef }, on);
+        if (refused)
+          throw new ApiError(
+            409,
+            "cannot_approve",
+            blockerLine(refused.blocker, `@${row.handle}`, refused.unsupported),
+          );
+        const turnedOn = await set(tx, { actor: user.actor, requestedBy: row.agentRef }).catch(
+          (err) => {
+            // A Chief of Staff's Browser is built in: the request stays open, with the config's own words.
+            throw err instanceof ApiError && err.status === 409 && err.code === "built_in"
+              ? new ApiError(409, "cannot_approve", err.message)
+              : err;
+          },
+        );
+        await tx
+          .update(formRequests)
+          .set({
+            state: "answered",
+            // An access request's answers hold its outcome (spec §5.4), not field answers; the column's type is a form's.
+            answers: {
+              outcome: turnedOn ? "approved" : "already_on",
+            } as unknown as typeof formRequests.$inferInsert.answers,
+            resolvedAt: sql`now()`,
+            resolvedBy: turnedOn ? user.id : null,
+          })
+          .where(eq(formRequests.id, id));
+        await this.resolved(tx, row, this.d.clock());
+        if (turnedOn)
+          noticeId = (
+            await answering.store.insertNotice(
+              {
+                toAgentId: row.agentId,
+                notice: "access_approved",
+                body: notices.accessApproved({ by: mentionOf(user.actor.ref), capability: c }),
+              },
+              tx,
+            )
+          ).id;
+      }),
+    );
+    if (noticeId) {
+      try {
+        // A running process restarts into the new setting (that restart wakes it and reads the notice first); one that
+        // is asleep is woken by the notice itself.
+        if ((await answering.runtimes.get(agentId))?.hasProcess())
+          await answering.runtimes.adoptNotice(agentId, noticeId);
+        else await this.deliver(answering, noticeId, "access_approved");
+      } catch (err) {
+        this.d.log.error({ err, message: noticeId }, "handing over access_approved failed");
+      }
+    }
+    return this.forAddressee(user.id, id);
   }
 
   /**
@@ -221,13 +593,14 @@ export class FormService {
    * A secret value goes only into the vault: never a row, notice, log line, error or response.
    */
   async answer(
-    user: { id: string; actor: Extract<Actor, { kind: "human" }> },
+    user: { id: string; actor: HumanActor },
     id: string,
     body: AnswerBody,
   ): Promise<FormRequestView & { agentRef: string }> {
     const answering = this.d.answering?.();
     if (!answering) throw new Error("FormService.answer: answering isn't wired");
     const request = await this.forAddressee(user.id, id);
+    if (request.kind === "access") throw new ApiError(400, "not_a_form", NOT_FORM);
     if (request.state !== "open") throw notOpen(request.state, request.resolvedAt ?? "");
     const checked = checkAnswers(request.fields, body.answers, request.agentRef);
     const given = checked.filter(
@@ -317,7 +690,7 @@ export class FormService {
               notice: "form_answered",
               body: answeredNotice({
                 by: mentionOf(user.actor.ref),
-                title: request.title,
+                title: headingOf(request),
                 requestId: id,
                 requesterRef: request.agentRef,
                 answers: checked,
@@ -371,9 +744,10 @@ export class FormService {
           notice: "form_declined",
           body: notices.formDeclined({
             by: mentionOf(user.actor.ref),
-            title: row.title,
+            title: headingOf(row),
             requestId: id,
             note,
+            ...(row.capability ? { capability: row.capability } : {}),
           }),
         },
         tx,
@@ -412,6 +786,7 @@ export class FormService {
               userId: formRequests.userId,
               messageId: formRequests.messageId,
               title: formRequests.title,
+              capability: formRequests.capability,
               agentRef: principals.ref,
               name: users.name,
             })
@@ -434,7 +809,12 @@ export class FormService {
             {
               toAgentId: row.agentId,
               notice: "form_expired",
-              body: notices.formExpired({ name: row.name, title: row.title, requestId: id }),
+              body: notices.formExpired({
+                name: row.name,
+                title: headingOf(row),
+                requestId: id,
+                ...(row.capability ? { capability: row.capability } : {}),
+              }),
             },
             tx,
           );
@@ -566,16 +946,54 @@ async function lockOpen(tx: Exec, userId: string, id: string) {
       userId: formRequests.userId,
       messageId: formRequests.messageId,
       title: formRequests.title,
+      capability: formRequests.capability,
       agentRef: principals.ref,
+      handle: principals.handle,
+      agentKind: agentRows.kind,
     })
     .from(formRequests)
     .innerJoin(principals, eq(principals.id, formRequests.agentId))
+    .innerJoin(agentRows, eq(agentRows.id, formRequests.agentId))
     .where(and(eq(formRequests.id, id), eq(formRequests.userId, userId)))
     .for("update", { of: formRequests });
   if (!row) throw notFound();
   if (row.state !== "open") throw notOpen(row.state, row.resolved ?? "");
   return row;
 }
+
+/** A 23505 on the one-open-access-request-per-capability index (not any other unique violation). */
+function isOpenAccessRace(e: unknown): boolean {
+  for (let x = e as { code?: string; constraint_name?: string; cause?: unknown } | undefined; x; ) {
+    if (x.code === "23505" && x.constraint_name === "form_requests_open_access_idx") return true;
+    x = x.cause as typeof x;
+  }
+  return false;
+}
+
+/** Why a human can't approve an access request right now (spec §5.3 step 1, §5.6), with the browser's reason; null when none. */
+async function blockerOf(
+  access: AccessDeps,
+  r: {
+    capability: AccessCapability;
+    agentKind: string;
+    ref: string;
+    handle: string;
+  },
+  settingOn = false,
+): Promise<{ blocker: AccessBlocker; unsupported?: UnsupportedReason } | null> {
+  if (r.agentKind === "ephemeral") return { blocker: "spawned" };
+  if (settingOn) return null;
+  if (r.capability === "browser") {
+    const support = await access.browserSupport();
+    return support.ok ? null : { blocker: "browser_unsupported", unsupported: support.reason };
+  }
+  // Docker (PR 3) adds Sysbox here.
+  return (await access.runtimeOf(r.ref)) === "local" ? { blocker: "local" } : null;
+}
+
+/** Answering an access request, or approving a form: the card never offers it; only a direct call gets here. */
+const NOT_FORM = "This is an access request: approve it or decline it.";
+const NOT_ACCESS = "This is a form: answer it.";
 
 const notReport = (label: string) => `${label} isn't you or one of your reports.`;
 

@@ -66,6 +66,10 @@ const choice = (name: string, label: string, options: string[], o: Partial<Field
 
 const request = (fields: Field[], o: Partial<FormRequestView> = {}): FormRequestView => ({
   id: "fr1",
+  kind: "form",
+  capability: null,
+  outcome: null,
+  blocker: null,
   title: "Release setup",
   reason: "To prepare the v2 release",
   fields,
@@ -74,6 +78,7 @@ const request = (fields: Field[], o: Partial<FormRequestView> = {}): FormRequest
   declineNote: null,
   createdAt: today(11, 51),
   resolvedAt: null,
+  resolvedBy: null,
   ...o,
 });
 

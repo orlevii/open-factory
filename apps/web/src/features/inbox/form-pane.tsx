@@ -37,7 +37,7 @@ export function FormPane({
   const handle = typeof item.about === "string" ? item.about : undefined;
   return (
     <div data-pane-body className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6">
-      <div className="grid max-w-[52rem] gap-3">
+      <div className="grid max-w-[52rem] grid-cols-[minmax(0,1fr)] gap-3">
         {query.data ? (
           <FormRequest
             request={query.data}
@@ -57,9 +57,9 @@ export function FormPane({
         {requester && requester.ownerLabel === undefined && handle && (
           // A ghost pulled back by its own padding, so its label keeps the card's edge.
           <div>
-            <Button asChild variant="ghost" className="-ml-2.5">
+            <Button asChild variant="ghost" className="-ml-2.5 max-w-full">
               <Link to="/agents/$ref/chat" params={{ ref: requester.ref }}>
-                Open chat with @{handle}
+                <span className="min-w-0 truncate">Open chat with @{handle}</span>
               </Link>
             </Button>
           </div>

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ACCESS_CAPABILITIES, accessOutcomeSchema, FORM_REQUEST_KINDS } from "./access-requests.ts";
 import { FORM_REQUEST_STATES } from "./form-requests.ts";
 
 export const MESSAGE_KINDS = [
@@ -145,11 +146,16 @@ export const handoffInfoSchema = z.object({
  */
 export const formInfoSchema = z.object({
   id: z.string(),
+  kind: z.enum(FORM_REQUEST_KINDS),
+  capability: z.enum(ACCESS_CAPABILITIES).nullable(),
   state: z.enum(FORM_REQUEST_STATES),
-  title: z.string(),
+  title: z.string().nullable(),
   fieldCount: z.number().int(),
   secretFieldCount: z.number().int(),
   resolvedAt: z.string().nullable(),
+  /** An access request's outcome and the agent's reason, for the row (spec §5.6). */
+  outcome: accessOutcomeSchema.nullable(),
+  reason: z.string().nullable(),
 });
 
 export const inboxItemSchema = z.object({

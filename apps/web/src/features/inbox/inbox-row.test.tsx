@@ -71,8 +71,12 @@ test("a hold row says Held, then Resumed once inbox_changed brings resumedAt", a
 
 type FormInfo = {
   id: string;
+  kind: "form" | "access";
+  capability: "browser" | "docker" | null;
+  outcome: "approved" | "already_on" | null;
+  reason: string | null;
   state: "open" | "answered" | "provided" | "declined" | "expired" | "withdrawn";
-  title: string;
+  title: string | null;
   fieldCount: number;
   secretFieldCount: number;
   resolvedAt: string | null;
@@ -97,6 +101,10 @@ const formItem = (form: Partial<FormInfo> = {}, read = (form.state ?? "open") !=
   notice: "form_requested",
   form: {
     id: "fr1",
+    kind: "form",
+    capability: null,
+    outcome: null,
+    reason: null,
     state: "open",
     title: "Release setup",
     fieldCount: 3,
@@ -167,4 +175,14 @@ test.each([
 ])("%s", async (_n, form, line, muted) => {
   const r = await formRow(form, true);
   expect(within(r).getByText(line).classList.contains("text-muted-foreground")).toBe(muted);
+});
+
+test("an access request row's reason line follows its own text direction", async () => {
+  const r = await formRow({
+    kind: "access",
+    capability: "browser",
+    title: null,
+    reason: "نحتاج إلى تسجيل الدخول",
+  });
+  expect(within(r).getByText("نحتاج إلى تسجيل الدخول")).toHaveAttribute("dir", "auto");
 });

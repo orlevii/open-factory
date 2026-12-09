@@ -428,6 +428,13 @@
       "when": 1796624796485,
       "tag": "0060_slimy_lady_ursula",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796734132680,
+      "tag": "0061_pale_gunslinger",
+      "breakpoints": true
     }
   ]
 }

@@ -343,7 +343,11 @@ export class ChatStore {
           end ? sql`${formRequests.createdAt} < ${end}::timestamptz` : undefined,
         ),
       );
-    return (await formViews(this.db, rows)).map((v) => ({ kind: "form_request" as const, ...v }));
+    return (await formViews(this.db, rows)).map(({ kind, ...v }) => ({
+      kind: "form_request" as const,
+      requestKind: kind,
+      ...v,
+    }));
   }
 
   /**

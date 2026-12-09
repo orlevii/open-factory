@@ -61,6 +61,7 @@ import { AgentTokens } from "./mcp/tokens.ts";
 import { listPeersTool } from "./mcp/tools/list-peers.ts";
 import { type OrgToolDeps, orgTools } from "./mcp/tools/org-tools.ts";
 import { replyTool } from "./mcp/tools/reply.ts";
+import { requestAccessTool } from "./mcp/tools/request-access.ts";
 import { requestFormTool } from "./mcp/tools/request-form.ts";
 import { requestHandoffTool } from "./mcp/tools/request-handoff.ts";
 import { restartAgentTool } from "./mcp/tools/restart-agent.ts";
@@ -434,6 +435,20 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     clock: () => store.clock(),
     // Built further down; read when an answer arrives.
     answering: () => ({ secrets: app.secrets, configs, store, runtimes }),
+    // Built further down; read when an agent asks for access (spec §4).
+    access: () => ({
+      settingOn: async (ref, c) => c === "browser" && (await configStore.browserOf(ref)).enabled,
+      startedWith: (id, c) => {
+        const started = runtimes.startedOf(id)?.config;
+        return started && c === "browser" ? started.browser?.enabled === true : undefined;
+      },
+      browserSupport: () =>
+        browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
+      runtimeOf: async (ref) => {
+        const r = await configStore.runtimeOf(ref);
+        return r === "unknown" ? undefined : r;
+      },
+    }),
   });
   app.decorate("forms", forms);
   // Browser spec §4.1: one manager for every agent's browser container. Its holds read the runtimes live (built below;
@@ -534,6 +549,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     actions: orgActions,
     secretNames: dbSecretNames(deps.db),
     hiddenCarriers: dbHiddenCarriers(deps.db),
+    // Docker inside spec §5.4: a capability turned on resolves the agent's open request for it.
+    onCapabilityOn: (agentId, capability, actor) =>
+      forms.resolveAlreadyOn(agentId, capability, actor),
   });
   // S9: schedules (a `next_run_at` column and one in-process timer), started after boot reconciliation, stopped first.
   const clock = deps.clock ?? (() => new Date());
@@ -1143,6 +1161,7 @@ async function listenForAgents(
           : []),
         requestHandoffTool({ caller, handoffs: d.handoffs }),
         requestFormTool({ caller, viewer, forms: d.forms }),
+        requestAccessTool({ caller, forms: d.forms }),
         listPeersTool({
           neighborhood: d.neighborhood,
           viewer,

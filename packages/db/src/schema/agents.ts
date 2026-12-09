@@ -1,6 +1,8 @@
 import type {
+  AccessCapability,
   ChatAction,
   Command,
+  FORM_REQUEST_KINDS,
   FormField,
   FormRequestState,
   MessageAttachment,
@@ -365,7 +367,12 @@ export const formRequests = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    title: text("title").notNull(),
+    /** `form` asks for details; `access` asks a human to turn a capability on (`request_access`). */
+    kind: text("kind").$type<(typeof FORM_REQUEST_KINDS)[number]>().notNull().default("form"),
+    /** The capability an access request asks for; null for a form. */
+    capability: text("capability").$type<AccessCapability>(),
+    /** A form's heading; null for an access request, whose heading comes from its capability. */
+    title: text("title"),
     reason: text("reason").notNull(),
     fields: jsonb("fields").$type<FormField[]>().notNull(),
     state: text("state").$type<FormRequestState>().notNull().default("open"),
@@ -383,6 +390,21 @@ export const formRequests = pgTable(
   (t) => [
     // The expiry sweep, withdrawal and the push's oldest open request per agent read open rows only.
     index("form_requests_open_idx").on(t.agentId, t.createdAt).where(sql`${t.state} = 'open'`),
+    // One open access request per agent and capability: the tool refuses a second one; this backs it under races.
+    uniqueIndex("form_requests_open_access_idx")
+      .on(t.agentId, t.capability)
+      .where(sql`${t.kind} = 'access' AND ${t.state} = 'open'`),
+    check("form_requests_kind", sql`${t.kind} IN ('form','access')`),
+    check(
+      "form_requests_capability",
+      sql`${t.capability} IS NULL OR ${t.capability} IN ('browser','docker')`,
+    ),
+    check(
+      "form_requests_kind_shape",
+      sql`(${t.kind} = 'form' AND ${t.capability} IS NULL AND ${t.title} IS NOT NULL)
+        OR (${t.kind} = 'access' AND ${t.capability} IS NOT NULL AND ${t.title} IS NULL
+          AND ${t.fields} = '[]'::jsonb AND ${t.state} <> 'provided')`,
+    ),
     check(
       "form_requests_state",
       sql`${t.state} IN ('open','answered','provided','declined','expired','withdrawn')`,

@@ -122,7 +122,7 @@ type FormDeps = {
     secrets: Pick<SecretService, "createProvided" | "replaceProvided">;
     configs: Pick<ConfigService, "grantingSecrets" | "settingCapability">;
     store: Pick<EventStore, "insertNotice" | "pendingRow">;
-    runtimes: Pick<AgentRuntimes, "deliver" | "get" | "adoptNotice">;
+    runtimes: Pick<AgentRuntimes, "deliver" | "get">;
   };
   /** What `request_access` checks (spec §4); built after this service, so read when used. */
   access?: () => AccessDeps;
@@ -526,15 +526,22 @@ export class FormService {
     let adopted = false;
     // A running process restarts into the new setting (that restart wakes it and reads the notice first), so its
     // runtime takes the notice before the restart is asked for: else the restart could start the new process first.
+    // Enqueued, never awaited: this runs under the agent's config lock, and a start job ahead of it waits on that lock.
+    // The runtime's jobs run in order, so the adoption still lands before the restart `grantSaved` enqueues next.
     const adopt = async () => {
       if (!noticeId) return;
+      const id = noticeId;
       try {
-        if ((await answering.runtimes.get(agentId))?.hasProcess()) {
-          await answering.runtimes.adoptNotice(agentId, noticeId);
-          adopted = true;
-        }
+        const rt = await answering.runtimes.get(agentId);
+        if (!rt?.hasProcess()) return;
+        void rt
+          .adoptNotice(id)
+          .catch((err: unknown) =>
+            this.d.log.error({ err, message: id }, "handing over access_approved failed"),
+          );
+        adopted = true;
       } catch (err) {
-        this.d.log.error({ err, message: noticeId }, "handing over access_approved failed");
+        this.d.log.error({ err, message: id }, "handing over access_approved failed");
       }
     };
     await answering.configs.settingCapability(

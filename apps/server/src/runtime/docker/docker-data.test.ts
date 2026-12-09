@@ -178,12 +178,13 @@ describe("leftover helpers", () => {
     const { home, data, helperCalls, folder } = setup();
     folder(dockerDataDir(home, REF));
     await data.usage(REF);
-    expect(helperCalls()[0]?.Labels).toEqual({ [LABEL_HELPER]: "docker-data" });
+    expect(helperCalls()[0]?.Labels).toEqual({ [LABEL_HELPER]: home });
   });
 
-  test("removeLeftovers removes every labelled helper and leaves other containers", async () => {
-    const { docker, data } = setup();
-    const helper = await docker.create({ Image: IMAGE, Labels: { [LABEL_HELPER]: "docker-data" } });
+  test("removeLeftovers removes this factory's helpers and leaves another factory's and other containers", async () => {
+    const { home, docker, data } = setup();
+    const helper = await docker.create({ Image: IMAGE, Labels: { [LABEL_HELPER]: home } });
+    const other = await docker.create({ Image: IMAGE, Labels: { [LABEL_HELPER]: "/srv/other" } });
     const agent = await docker.create({
       Image: IMAGE,
       Labels: { "io.open-factory.agent-id": "a1" },
@@ -191,7 +192,7 @@ describe("leftover helpers", () => {
     await docker.start(helper);
     await data.removeLeftovers();
     const ids = [...docker.containers.values()].map((c) => c.id);
-    expect(ids).toEqual([agent]);
+    expect(ids).toEqual([other, agent]);
   });
 
   test("removeLeftovers never throws: an unreachable daemon is logged", async () => {

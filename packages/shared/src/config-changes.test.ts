@@ -505,6 +505,38 @@ describe("mergeChangeLines", () => {
     expect(mergeChangeLines(pending, incoming)).toEqual([]);
   });
 
+  it.each([
+    ["an env added, changed, then removed", ["env K added"], ["env K changed", "env K removed"]],
+    [
+      "a secret added, re-keyed, then removed",
+      ["added secret K"],
+      ["secret K now uses another key", "removed secret K"],
+    ],
+    [
+      "a skill added, updated, then removed",
+      ["added skill x"],
+      ["skill x now from GitHub", "removed skill x"],
+    ],
+  ])("drops %s, with the lines about it in between", (_, pending, incoming) => {
+    expect(mergeChangeLines(pending, incoming)).toEqual([]);
+  });
+
+  it.each([
+    ["trust notes, which name no note", ["added trust note"], ["removed trust note"]],
+    ["deny rules, which name no list", ["added deny rule `x`"], ["removed deny rule `x`"]],
+  ])("never cancels %s", (_, pending, incoming) => {
+    expect(mergeChangeLines(pending, incoming)).toEqual([...pending, ...incoming].sort());
+  });
+
+  it("composes only lines of a known setting: other arrows unite as they are", () => {
+    const lines = ["settings key a → b changed", "settings key c → d changed"];
+    expect(mergeChangeLines([lines[0] ?? ""], [lines[1] ?? ""])).toEqual(lines);
+  });
+
+  it("compares a unit only on the setting that has it", () => {
+    expect(mergeChangeLines(["model: x → y"], ["model: y → x min"])).toEqual(["model: x → x min"]);
+  });
+
   it("composes two changes of one setting into its net change", () => {
     expect(mergeChangeLines(["model: a → b"], ["model: b → c"])).toEqual(["model: a → c"]);
   });

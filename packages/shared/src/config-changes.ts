@@ -290,34 +290,57 @@ export function describeChanges(a: ConfigSnapshot, b: ConfigSnapshot): string[] 
   ].sort();
 }
 
-/** An arrow line split at its one " → ": `key` is the left side up to its value ("model:" or "skill x updated"). */
+/** The settings whose lines read "<label>: <from> → <to>", by that "<label>:" key, with the unit the new value carries. */
+const ARROW_UNITS = new Map<string, string>([
+  ...SCALARS.map(([, label, unit = ""]) => [`${label}:`, unit] as const),
+  ["browser:", ""],
+  ["docker inside:", ""],
+]);
+
+/**
+ * A known setting's arrow line, split at its one " → ": `key` names the setting ("model:" or "skill x updated"). Any
+ * other line, or one whose value holds an arrow, is undefined, so it is never composed.
+ */
 function arrowOf(line: string): { key: string; from: string; to: string } | undefined {
   const parts = line.split(" → ");
   if (parts.length !== 2) return undefined;
   const [left = "", to = ""] = parts;
+  const skill = /^(skill .+ updated) (\S+)$/.exec(left);
+  if (skill && /^\S+$/.test(to)) return { key: skill[1] ?? "", from: skill[2] ?? "", to };
   const colon = left.indexOf(": ");
-  const cut = colon >= 0 ? colon + 1 : left.lastIndexOf(" ");
-  if (cut <= 0) return undefined;
-  return { key: left.slice(0, cut), from: left.slice(cut).trimStart(), to };
+  const key = colon >= 0 ? left.slice(0, colon + 1) : "";
+  if (!ARROW_UNITS.has(key)) return undefined;
+  return { key, from: left.slice(colon + 2), to };
 }
 
-/** The line an addition was, for a removal line ("removed x" → "added x"); undefined for any other line. */
-function additionOf(line: string): string | undefined {
+/** A value as written, without the unit its setting puts after a new value (" min"), so a change back compares. */
+const withoutUnit = (key: string, v: string): string => {
+  const unit = ARROW_UNITS.get(key);
+  return unit && v.endsWith(unit) ? v.slice(0, -unit.length) : v;
+};
+
+/**
+ * For a removal line, the addition it undoes and whether a line is about the same thing ("env K changed" between
+ * "env K added" and "env K removed"). Undefined for any other line, and for lines that name no single thing: a trust
+ * note names no note, and "deny rule" labels three lists.
+ */
+function undoing(line: string): { addition: string; about: (l: string) => boolean } | undefined {
+  if (/^removed (trust note|deny rule)\b/.test(line)) return undefined;
   let m = /^removed (.+)$/.exec(line);
-  if (m) return `added ${m[1]}`;
+  if (m) {
+    const what = m[1] ?? "";
+    // "removed secret K" ↔ "secret K now uses another key"; "removed skill x" ↔ "skill x now from …", "… updated …".
+    return { addition: `added ${what}`, about: (l) => l.startsWith(`${what} `) };
+  }
   m = /^(.+): removed(.*)$/.exec(line);
-  if (m) return `${m[1]}: added${m[2]}`;
+  if (m) return { addition: `${m[1]}: added${m[2]}`, about: () => false };
   m = /^(.+) removed$/.exec(line);
-  if (m) return `${m[1]} added`;
+  if (m) {
+    const what = m[1] ?? "";
+    return { addition: `${what} added`, about: (l) => l === `${what} changed` };
+  }
   return undefined;
 }
-
-/** The units a scalar's new value carries after it (" min"): a change back compares the values without it. */
-const UNITS = [...new Set(SCALARS.flatMap(([, , unit]) => (unit ? [unit] : [])))];
-const withoutUnit = (v: string): string => {
-  const unit = UNITS.find((u) => v.endsWith(u));
-  return unit ? v.slice(0, -unit.length) : v;
-};
 
 /**
  * The change lines of a pending notice and a newer one, merged into their net change (#360), sorted, each once. Two
@@ -328,7 +351,7 @@ export function mergeChangeLines(
   pending: readonly string[],
   incoming: readonly string[],
 ): string[] {
-  const out = [...pending];
+  let out = [...pending];
   for (const line of incoming) {
     const arrow = arrowOf(line);
     if (arrow) {
@@ -336,15 +359,14 @@ export function mergeChangeLines(
       const before = i >= 0 ? arrowOf(out[i] ?? "") : undefined;
       if (before) {
         out.splice(i, 1);
-        if (withoutUnit(arrow.to) !== withoutUnit(before.from))
+        if (withoutUnit(arrow.key, arrow.to) !== withoutUnit(arrow.key, before.from))
           out.push(`${arrow.key} ${before.from} → ${arrow.to}`);
         continue;
       }
     }
-    const added = additionOf(line);
-    const j = added === undefined ? -1 : out.indexOf(added);
-    if (j >= 0) {
-      out.splice(j, 1);
+    const undo = undoing(line);
+    if (undo && out.includes(undo.addition)) {
+      out = out.filter((l) => l !== undo.addition && !undo.about(l));
       continue;
     }
     out.push(line);

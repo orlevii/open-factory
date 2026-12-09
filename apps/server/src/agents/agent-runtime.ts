@@ -3914,6 +3914,8 @@ export class AgentRuntime {
       probe: container?.dockerInside,
     });
     const dockerFallback = dockerFallbackOf(dockerState) ?? null;
+    // What to record once the launch went ahead: the fallback told (or none), unless its notice couldn't be queued.
+    let dockerRecord: string | null | undefined = dockerFallback;
     await (dockerFallback
       ? dockerFallback !== dockerNotified
         ? this.addNotice(
@@ -3925,12 +3927,13 @@ export class AgentRuntime {
           for (const id of ids) this.dropQueued(id);
           if (ids.length) this.publishQueue();
         })
-    ).catch((err) =>
+    ).catch((err) => {
+      dockerRecord = undefined; // not told: the next start tries again
       this.d.log.error(
         { err, agent: this.agent.handle },
         "queuing the Docker inside notice failed",
-      ),
-    );
+      );
+    });
     // T-12: a re-create onto another tag of the factory's default image is told once; a custom image never is.
     const movedTo =
       container?.previousImage && effective.sources.image === "factory"
@@ -3951,17 +3954,6 @@ export class AgentRuntime {
     this.browserLastOn = browserOn(effective.doc);
     this.dockerInsideState = dockerState;
     this.dockerOn = dockerSettingOn(effective.doc);
-    // Recorded once the launch went ahead: a start that threw before it leaves its notice pending and the next start
-    // decides again (the same fallback refreshes that row; another state replaces or drops it).
-    if (dockerFallback !== dockerNotified)
-      await this.d.store
-        .setDockerInsideNotified(this.agent.id, dockerFallback)
-        .catch((err) =>
-          this.d.log.error(
-            { err, agent: this.agent.handle },
-            "recording the Docker inside notice failed",
-          ),
-        );
     this.runningImage = container?.image;
     this.procStartedAt = procStartedAt;
     // This process runs on the config the changes describe.
@@ -4006,6 +3998,17 @@ export class AgentRuntime {
     this.persistActivity(); // after the event committed (S7 §10.2)
     this.journalProc = undefined; // a new process: its own journaled tree starts empty
     await this.persistJournal(); // the runtime it started with, before anything can need to clean it up
+    // Recorded once the launch went ahead: a start that threw before it leaves its notice pending and the next start
+    // decides again (the same fallback refreshes that row; another state replaces or drops it).
+    if (dockerRecord !== undefined && dockerRecord !== dockerNotified)
+      await this.d.store
+        .setDockerInsideNotified(this.agent.id, dockerRecord)
+        .catch((err) =>
+          this.d.log.error(
+            { err, agent: this.agent.handle },
+            "recording the Docker inside notice failed",
+          ),
+        );
     await this.snapshotJournal(proc);
     this.publishStatus();
     return true;

@@ -13,11 +13,11 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Agent-writable folders live only under /opt/factory/tools: the per-agent tools folder the factory mounts there.
 # Everything else the image ships is root-owned and read-only. The image's defaults (Node, Python, pnpm) are mise
 # system installs under /usr/local/share/mise; a repo that pins another version gets it installed into the tools folder.
-ENV PATH=/opt/factory/bin:/opt/factory/tools/mise/shims:/usr/local/share/mise/shims:/opt/factory/tools/bin:/opt/factory/tools/npm/bin:/opt/factory/tools/pnpm:/opt/factory/tools/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+ENV PATH=/opt/factory/bin:/opt/factory/tools/mise/shims:/usr/local/share/mise/shims:/opt/factory/tools/bin:/opt/factory/tools/npm/bin:/opt/factory/tools/pnpm:/opt/factory/tools/cargo/bin:/opt/factory/tools/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     MISE_DATA_DIR=/opt/factory/tools/mise MISE_CACHE_DIR=/opt/factory/tools/cache/mise \
     MISE_STATE_DIR=/opt/factory/tools/state/mise MISE_YES=1 \
     UV_CACHE_DIR=/opt/factory/tools/cache/uv UV_TOOL_DIR=/opt/factory/tools/uv/tools \
-    UV_TOOL_BIN_DIR=/opt/factory/tools/bin UV_PYTHON_INSTALL_DIR=/opt/factory/tools/uv/python \
+    UV_TOOL_BIN_DIR=/opt/factory/tools/bin UV_PYTHON_INSTALL_DIR=/opt/factory/tools/uv/python UV_LINK_MODE=copy \
     PIP_CACHE_DIR=/opt/factory/tools/cache/pip POETRY_CACHE_DIR=/opt/factory/tools/cache/poetry \
     npm_config_cache=/opt/factory/tools/cache/npm npm_config_prefix=/opt/factory/tools/npm \
     PNPM_HOME=/opt/factory/tools/pnpm \
@@ -235,8 +235,8 @@ EOF
 # so that every image has the CLI; it drives the factory's browser container (AGENT_BROWSER_CDP).
 ARG AGENT_BROWSER_VERSION
 RUN <<'EOF2'
-export MISE_DATA_DIR=/usr/local/share/mise MISE_CACHE_DIR=/tmp/mise-cache MISE_STATE_DIR=/tmp/mise-state
 set -euo pipefail
+export MISE_DATA_DIR=/usr/local/share/mise MISE_CACHE_DIR=/tmp/mise-cache MISE_STATE_DIR=/tmp/mise-state
 if [[ ! "${AGENT_BROWSER_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "build-arg AGENT_BROWSER_VERSION is required (see images/base/agent-browser-version), got '${AGENT_BROWSER_VERSION:-}'" >&2
   exit 1

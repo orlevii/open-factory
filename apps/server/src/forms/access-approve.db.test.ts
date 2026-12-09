@@ -149,6 +149,27 @@ test("approve on an agent with a live process adopts access_approved without wak
   });
 });
 
+test("approve hands access_approved to a live runtime before it asks for the restart, so the restarted process reads it first", async () => {
+  const id = await askAccess("live");
+  const rt = await runtimeOf(h.app, "live");
+  if (!rt) throw new Error("no runtime");
+  await sendAs(h.app.store, rt, { fromUserId: sam.user.id, body: "hi", urgent: false });
+  await rt.settled();
+  driver.starts
+    .filter((s) => s.spec.agentId === ids.live)
+    .at(-1)
+    ?.emit(...ev.fullTurn("sess-1"));
+  await rt.settled();
+  let queuedAtRestart: string[] | undefined;
+  // The restart is a runtime job queued at this call: what the runtime holds now is what the restarted process reads.
+  restart.mockImplementation(async () => {
+    queuedAtRestart = rt.queueItems().map((i) => i.body);
+  });
+
+  expect((await approve(id)).statusCode).toBe(200);
+  expect(queuedAtRestart).toContain(`<@${samRef}> approved your request: your browser is on.`);
+});
+
 test("with Sysbox present, approve turns docker.enabled on with requestedBy and requests a waking restart", async () => {
   docker.runtimes = SYSBOX_PRESENT;
   const id = await askAccess("dlive", "docker");

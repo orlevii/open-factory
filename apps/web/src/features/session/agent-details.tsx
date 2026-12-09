@@ -3,6 +3,7 @@ import {
   type AgentsUsage,
   type BrowserState,
   CREDENTIAL_CHANGED,
+  type DockerInsideState,
   summarizeChanges,
   type UserAdminItem,
 } from "@open-factory/shared";
@@ -593,6 +594,46 @@ function BrowserRow({ agent }: { agent: AgentSummary }) {
   );
 }
 
+/** The Docker inside state as Agent details words it (T-11 §8.2, CPO copy): text only, no dot, no orange. */
+const DOCKER_WORD: Record<DockerInsideState, string> = {
+  off: "Off",
+  on: "On",
+  no_sysbox: "On · no Sysbox",
+  unknown: "On · couldn't check",
+  failed: "On · didn't start",
+  local: "On · not used (Local)",
+  no_engine: "On · no Docker Engine",
+};
+
+/**
+ * The Docker inside row (T-11 §8.2), beside the Browser row: "Off" links a person to the configuration's Docker inside
+ * section; an agent viewer, and a Chief of Staff (whose settings are built in), get plain text.
+ */
+function DockerInsideRow({ agent, state }: { agent: AgentSummary; state: DockerInsideState }) {
+  const human = useViewerIsHuman();
+  return (
+    <>
+      <dt className="text-muted-foreground">Docker inside</dt>
+      <dd className="min-w-0">
+        {state !== "off" ? (
+          DOCKER_WORD[state]
+        ) : !human || agent.chiefOfStaff ? (
+          "Off"
+        ) : (
+          <Link
+            to="/agents/$ref/config"
+            params={{ ref: agent.ref }}
+            search={{ section: "docker" }}
+            className={LINK_CLASS}
+          >
+            Off
+          </Link>
+        )}
+      </dd>
+    </>
+  );
+}
+
 function Runtime({ agent }: { agent: AgentSummary }) {
   const riskLabel = useLocalRiskLabel(agent.harness, agent.runtime);
   // The restart that is pending applies these lines ("model: sonnet → opus"); a row says so only for its own.
@@ -667,6 +708,7 @@ function Runtime({ agent }: { agent: AgentSummary }) {
           </>
         )}
         {!isTerminated(agent) && <BrowserRow agent={agent} />}
+        {agent.dockerInside != null && <DockerInsideRow agent={agent} state={agent.dockerInside} />}
         {agent.projects.length > 0 && (
           <>
             <dt className="text-muted-foreground">Projects</dt>

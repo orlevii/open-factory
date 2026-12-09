@@ -94,6 +94,7 @@ export default defineConfig({
             "agent-configuration",
             "spawning",
             "browser",
+            "docker-inside",
             "running-on-a-server",
             "cli",
             "limitations",

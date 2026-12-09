@@ -160,6 +160,11 @@ export const restartingWithReports = (handle: string, reports: number) =>
 /** The outcome line when the change also restarts the agent's running direct reports (spec §13.3a). */
 export const restartsWithReports = (handle: string, reports: number) =>
   `Restarts @${handle} and ${reports} running ${reports === 1 ? "report" : "reports"} when idle.`;
+/** The save bar's line when the save turns Docker inside on or off (spec §8.1): the container is recreated, not restarted. */
+export const recreatesWhenIdle = (handle: string) =>
+  `Recreates @${handle}'s container when idle. Its Docker data is kept.`;
+export const recreatingWhenIdle = (handle: string) =>
+  `Recreating @${handle}'s container when idle. Its Docker data is kept.`;
 /** The status region after a save that renamed the agent (spec §13.3a), before its Undo. */
 export const renamedLine = (from: string, to: string) => `@${from} is now @${to}`;
 /** The rename line's Undo, named by the rename it undoes (DA7). */
@@ -298,4 +303,34 @@ export const BROWSER_SETTING_COPY = {
   none: "None",
   on: "On",
   off: "Off",
+} as const;
+
+/** The Docker inside setting's section (T-11 spec §8.1, CPO copy). Drafted strings are marked in the PR. */
+export const DOCKER_SETTING_COPY = {
+  title: "Docker inside",
+  label: "Docker inside",
+  note: "Its own Docker for tests and builds.",
+  /** `who` is "@handle" on an agent's page, "the agent" on a profile's. */
+  turningOff: (who: string) =>
+    `Its inner containers stop. Its Docker data is kept; turn this on again and ask ${who} to prune, or delete the folder on the host.`,
+  /** The profile editor has no agent to name. */
+  anyAgent: "the agent",
+  localOff: "Local agents use this machine's Docker.",
+  localOn: "Ignored while Local.",
+  heldReason: "Needs Sysbox on the host.",
+  noSysbox: "This host has no Sysbox; it starts without Docker inside.",
+  couldntCheck: "This host's Docker couldn't be checked; it starts without Docker inside.",
+  noEngine:
+    "The image has no Docker Engine, so the last start ran without Docker inside. Change the image in Run settings → Image.",
+  /** The part of `noEngine` that links to the Run settings section. */
+  noEngineLink: "Run settings → Image",
+  didntStart: "Docker inside didn't start last time; see the agent's session.",
+  docsLink: "How to install Sysbox",
+  docsUrl: "https://orlevii.github.io/open-factory/self-hosting/docker-inside/",
+  on: "On",
+  off: "Off",
+  dataLabel: "Docker data",
+  /** Under the size, when the setting is saved off and the data is kept. */
+  reclaim: (who: string) => `To free it, turn Docker inside on again and ask ${who} to prune.`,
+  notMeasured: "Not measured",
 } as const;

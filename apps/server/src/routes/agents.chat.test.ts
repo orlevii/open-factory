@@ -753,7 +753,11 @@ describe("I1 §6.3: the chat thread", () => {
       ]);
       expect(p.entries[1]).toEqual({
         kind: "form_request",
+        requestKind: "form",
         id,
+        capability: null,
+        outcome: null,
+        blocker: null,
         title: "Release setup",
         reason: "To ship.",
         fields: FIELDS,
@@ -761,6 +765,7 @@ describe("I1 §6.3: the chat thread", () => {
         state: "expired",
         answers: null,
         declineNote: null,
+        resolvedBy: null,
         createdAt: at(2).replace("Z", "000Z"),
         resolvedAt: new Date(Date.parse(at(2)) + 24 * 60 * 60 * 1000)
           .toISOString()

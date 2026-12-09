@@ -14,7 +14,7 @@ import { CONFIG_PAGE_COPY } from "./messages";
 import { CONFIG_SECTIONS, type SectionId, type SectionMarks } from "./sections";
 
 /** The sections an agent viewer never sees. */
-const HUMANS_ONLY: ReadonlySet<SectionId> = new Set(["browser"]);
+const HUMANS_ONLY: ReadonlySet<SectionId> = new Set(["browser", "docker"]);
 
 /** A section's name in the jump nav: its short `nav` name, else its title. */
 const navName = (s: (typeof CONFIG_SECTIONS)[number]) => ("nav" in s ? s.nav : s.title);
@@ -91,7 +91,7 @@ export function SectionNav({
   selected: SectionId | null;
   onJump: (id: SectionId) => void;
 }) {
-  // The Browser section is for humans (browser spec §8.7): an agent viewer has no entry for it.
+  // The Browser and Docker inside sections are for humans (browser spec §8.7, T-11 §8.1): an agent viewer has no entry.
   const human = useViewerIsHuman();
   const sections = human ? CONFIG_SECTIONS : CONFIG_SECTIONS.filter((s) => !HUMANS_ONLY.has(s.id));
   return (

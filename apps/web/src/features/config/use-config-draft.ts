@@ -69,6 +69,8 @@ export type ConfigDraft<R = unknown> = {
      * and what it overrides. Null where there is none (a kit's own form, files that don't parse).
      */
     capabilities: CapabilityView | null;
+    /** The factory host's facts (Sysbox, for the Docker inside setting); absent where a form has none. */
+    host?: AgentConfigResponse["host"];
   };
   actions: {
     setFile: (file: AgentConfigFile, next: (prev: string) => string) => void;
@@ -304,6 +306,7 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
       changes: data.changes,
       bundledSkills: data.bundledSkills,
       capabilities: data.capabilities,
+      host: data.host,
     },
     actions,
     meta: { saving: isPending, stale },

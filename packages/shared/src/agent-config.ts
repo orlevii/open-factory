@@ -7,6 +7,7 @@ import {
   isRecord,
   strict,
 } from "./config-base.ts";
+import { toDockerConfig } from "./docker-config.ts";
 import {
   HARNESS_CONFIG_FILES,
   HARNESSES,
@@ -65,6 +66,7 @@ export const agentYamlSchema = strict(
     env: envMapSchema.default({}),
     secrets: profileYamlShape.secrets.default({}),
     browser: profileYamlShape.browser,
+    docker: profileYamlShape.docker,
   },
   isForeignYamlKey,
 )
@@ -85,6 +87,7 @@ export const agentYamlSchema = strict(
     env: y.env,
     secrets: y.secrets,
     ...(y.browser ? { browser: toBrowserConfig(y.browser) } : {}),
+    ...(y.docker ? { docker: toDockerConfig(y.docker) } : {}),
   }));
 export type AgentYaml = z.output<typeof agentYamlSchema>;
 

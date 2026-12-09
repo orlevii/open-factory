@@ -213,6 +213,10 @@ function EffectSentence({ entry, change }: { entry: ActionEntry; change: Sensiti
       return <>Turned on Browser for {to}</>;
     case "browser_off":
       return <>Turned off Browser for {to}</>;
+    case "docker_on":
+      return <>Turned on Docker inside for {to}</>;
+    case "docker_off":
+      return <>Turned off Docker inside for {to}</>;
     case "unsandboxed":
       return <>Unsandboxed {to}</>;
     case "secret_granted":

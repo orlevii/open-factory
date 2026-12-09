@@ -21,7 +21,8 @@ const RESULT = (name: string) =>
   `Requested: ${name} got an Inbox item. End your turn now. A human will take over your browser; you'll be woken with their hand-back note. Don't use the browser until then.`;
 const NO_HUMAN =
   "There's no person up your reporting line to ask. Name one with `to`; list_peers lists them.";
-const BROWSER_OFF = "Turn on the Browser setting first: a human can do it in your settings.";
+const BROWSER_OFF =
+  "Your Browser setting is off. Ask for it with request_access (capability browser); a human approves it.";
 
 async function setup(o: { warmWindowMinutes?: number } = {}) {
   driver = new FakeDriver();

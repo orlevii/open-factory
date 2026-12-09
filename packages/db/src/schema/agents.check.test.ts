@@ -133,3 +133,62 @@ test("only a system form_requested notice links a form request", async () => {
     },
   );
 });
+
+type FormRequestRowInput = {
+  kind?: string;
+  capability?: string | null;
+  title?: string | null;
+  fields?: unknown[];
+  state?: string;
+  resolved?: boolean;
+};
+const formRequestRow = (id: string, row: FormRequestRowInput = {}) =>
+  sql`insert into form_requests (id, agent_id, user_id, title, reason, fields, state, created_at, resolved_at, kind, capability)
+      values (${id}, 'lead', 'u1', ${row.title === undefined ? "T" : row.title}, 'R', ${sql.json(row.fields ?? [])},
+              ${row.state ?? "open"}, now(), ${row.resolved ? new Date() : null},
+              ${row.kind ?? "form"}, ${row.capability ?? null})`;
+
+test.each([
+  [
+    "an access request with no capability",
+    { kind: "access", title: null },
+    "form_requests_kind_shape",
+  ],
+  ["a form request with a capability", { capability: "browser" }, "form_requests_kind_shape"],
+  [
+    "an access request with fields",
+    { kind: "access", capability: "browser", title: null, fields: [{ name: "x" }] },
+    "form_requests_kind_shape",
+  ],
+  [
+    "an access request in state provided",
+    { kind: "access", capability: "browser", title: null, state: "provided", resolved: true },
+    "form_requests_kind_shape",
+  ],
+  [
+    "an access request with a title",
+    { kind: "access", capability: "browser" },
+    "form_requests_kind_shape",
+  ],
+  ["a form request without a title", { title: null }, "form_requests_kind_shape"],
+])("%s is refused", async (_case, row, constraint) => {
+  await expect(formRequestRow(`bad-${constraint}-${_case.length}`, row)).rejects.toMatchObject({
+    code: "23514",
+    constraint_name: constraint,
+  });
+});
+
+test("a second open access request for the same agent and capability is refused", async () => {
+  await formRequestRow("open-docker-1", { kind: "access", capability: "docker", title: null });
+  await expect(
+    formRequestRow("open-docker-2", { kind: "access", capability: "docker", title: null }),
+  ).rejects.toMatchObject({ code: "23505", constraint_name: "form_requests_open_access_idx" });
+});
+
+test("a declined access request doesn't block a new open one for the same capability", async () => {
+  await formRequestRow("open-browser-1", { kind: "access", capability: "browser", title: null });
+  await sql`update form_requests set state = 'declined', resolved_at = now() where id = 'open-browser-1'`;
+  await expect(
+    formRequestRow("open-browser-2", { kind: "access", capability: "browser", title: null }),
+  ).resolves.toBeDefined();
+});

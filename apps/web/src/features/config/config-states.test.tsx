@@ -3,7 +3,7 @@ import type {
   AgentSummary,
   ConfigureAgentResponse,
 } from "@open-factory/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
@@ -45,6 +45,7 @@ const identity = (handle: string, version: string): AgentConfigResponse["identit
   version,
 });
 const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
+  host: { sysbox: "present" },
   files: {
     "agent.yaml": file("runtime: docker\nmodel: sonnet\n", "h-yaml"),
     "AGENTS.md": file("You review.\n", "h-md"),
@@ -309,6 +310,66 @@ test("before saving, the outcome line names the saved handle and the running rep
       within(footer()).getByText("Restarts @ana and 2 running reports when idle."),
     ).toBeInTheDocument(),
   );
+});
+
+test.each([
+  { name: "on", yaml: "runtime: docker\n" },
+  { name: "off", yaml: "runtime: docker\ndocker:\n  enabled: true\n" },
+])(
+  "turning Docker inside $name, before saving, says the container is recreated and its data kept",
+  async ({ yaml }) => {
+    config = cfg({
+      files: { ...cfg().files, "agent.yaml": file(yaml, "h-yaml") },
+    });
+    await open();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Docker inside" }));
+    await waitFor(() =>
+      expect(
+        within(footer()).getByText(
+          "Recreates @ana's container when idle. Its Docker data is kept.",
+        ),
+      ).toBeInTheDocument(),
+    );
+  },
+);
+
+test("saving Docker inside off on a Local agent replaces the focused checkbox with its read-only line, and focus goes to the section heading", async () => {
+  const withYaml = (yaml: string) =>
+    cfg({ files: { ...cfg().files, "agent.yaml": file(yaml, "h-yaml") } });
+  config = withYaml("runtime: local\ndocker:\n  enabled: true\n");
+  put = () => {
+    config = withYaml("runtime: local\n");
+    return json({
+      agent: agentSummary({ ...agent, ref: ANA }),
+      identity: config.identity,
+      saved: { identity: false, files: true },
+      restart: { self: true, reports: 0 },
+    } satisfies ConfigureAgentResponse);
+  };
+  await open();
+  const box = screen.getByRole("checkbox", { name: "Docker inside" });
+  box.focus();
+  await userEvent.click(box);
+  expect(box).toHaveFocus();
+  // A script's click, as a pointer click would move focus to the Save button: the checkbox keeps focus until it goes.
+  await act(async () => save().click());
+  await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Docker inside" })).toBeNull());
+  const region = screen.getByRole("region", { name: "Docker inside" });
+  expect(within(region).getByText("Docker inside · Off")).toBeInTheDocument();
+  expect(within(region).getByRole("heading", { name: "Docker inside" })).toHaveFocus();
+});
+
+test("turning Docker inside off on a Local agent doesn't say a container is recreated", async () => {
+  config = cfg({
+    files: {
+      ...cfg().files,
+      "agent.yaml": file("runtime: local\ndocker:\n  enabled: true\n", "h-yaml"),
+    },
+  });
+  await open();
+  await userEvent.click(screen.getByRole("checkbox", { name: "Docker inside" }));
+  await waitFor(() => expect(footer()).toHaveTextContent("Restarts @ana when idle."));
+  expect(footer()).not.toHaveTextContent("Recreates");
 });
 
 test("colour only: Saves without a restart.", async () => {

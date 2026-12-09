@@ -328,6 +328,11 @@ describe("a form request", () => {
   };
   const request = (o: Record<string, unknown> = {}) => ({
     id: "fr1",
+    kind: "form",
+    capability: null,
+    outcome: null,
+    blocker: null,
+    resolvedBy: null,
     title: "Release setup",
     reason: "To prepare the v2 release",
     fields: [{ name: "branch", label: "Release branch", type: "text", required: true }],
@@ -353,6 +358,10 @@ describe("a form request", () => {
     notice: "form_requested",
     form: {
       id: "fr1",
+      kind: "form",
+      capability: null,
+      outcome: null,
+      reason: null,
       state: "open",
       title: "Release setup",
       fieldCount: 1,

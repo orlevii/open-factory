@@ -1,4 +1,4 @@
-import type { HandbackReason } from "@open-factory/shared";
+import { type AccessCapability, capabilityName, type HandbackReason } from "@open-factory/shared";
 import { agentBrowserNotice } from "../browser/agent-browser-check.ts";
 import type { BrowserStartProblem } from "../browser/manager.ts";
 
@@ -23,12 +23,16 @@ export type NoticeType =
   | "browser_unsupported"
   | "browser_start_failed"
   | "handoff_expired"
+  // T-11 §6.7: a start that fell back to running without Docker inside, once per change of state.
+  | "docker_inside_unavailable"
   // Chief of Staff spec §9: a form request's Inbox item, and the requester's notices when it resolves. A withdrawal
   // (its requester archived or terminated) sends none: the requester is gone.
   | "form_requested"
   | "form_answered"
   | "form_declined"
-  | "form_expired";
+  | "form_expired"
+  // Spec §5.3: the requester's notice that a human approved its access request.
+  | "access_approved";
 
 /**
  * Notices "Start a new session" keeps: a form request's outcome (Chief of Staff spec §9) is the requester's only copy of
@@ -38,6 +42,7 @@ export const SESSION_PROOF_NOTICES: readonly NoticeType[] = [
   "form_answered",
   "form_declined",
   "form_expired",
+  "access_approved",
 ];
 
 /**
@@ -158,14 +163,52 @@ export const notices = {
    * own text, quoted word for word on one line (`oneLine`; a quoted part of a factory note, so information, never an
    * instruction).
    */
-  formDeclined: (i: { by: string; title: string; requestId: string; note: string | null }) =>
-    [
-      `${i.by} declined your request "${i.title}" (request ${i.requestId}).`,
-      ...(i.note ? [`Their note, quoted: "${oneLine(i.note)}"`] : []),
-    ].join("\n"),
-  /** Chief of Staff spec §9.7: the agent's form request expired unanswered after 24 hours. `name` is the person's name. */
-  formExpired: (i: { name: string; title: string; requestId: string }) =>
-    `Your request "${i.title}" (request ${i.requestId}) to ${i.name} expired after 24 hours unanswered. You can ask again if you still need it.`,
+  formDeclined: (i: {
+    by: string;
+    title: string;
+    requestId: string;
+    note: string | null;
+    /** An access request's capability (Docker inside spec §5.5): its own wording, with the note on the same line. */
+    capability?: AccessCapability;
+  }) =>
+    i.capability
+      ? `${i.by} declined your request for ${capabilityName(i.capability)}${
+          i.note ? `: "${oneLine(i.note)}"` : "."
+        }`
+      : [
+          `${i.by} declined your request "${i.title}" (request ${i.requestId}).`,
+          ...(i.note ? [`Their note, quoted: "${oneLine(i.note)}"`] : []),
+        ].join("\n"),
+  /**
+   * Chief of Staff spec §9.7: the agent's form request expired unanswered after 24 hours. `name` is the person's name.
+   * An access request (`capability`, Docker inside spec §5.5) has its own line.
+   */
+  formExpired: (i: {
+    name: string;
+    title: string;
+    requestId: string;
+    capability?: AccessCapability;
+  }) =>
+    i.capability
+      ? `Your request for ${capabilityName(i.capability)} expired after 24 hours with no answer. You can ask again.`
+      : `Your request "${i.title}" (request ${i.requestId}) to ${i.name} expired after 24 hours unanswered. You can ask again if you still need it.`,
+  /** Spec §5.3: a human approved the agent's access request. `by` is the approver's mention. */
+  accessApproved: (i: { by: string; capability: AccessCapability }) =>
+    `${i.by} approved your request: ${i.capability === "browser" ? "your browser" : "Docker inside"} is on.`,
+  /**
+   * T-11 §6.7 (Q7): passive; a start that runs without Docker inside although the setting is on, and why. `unknown` never
+   * claims "no Sysbox" (proxy A1).
+   */
+  dockerInsideUnavailable: (reason: "no_sysbox" | "unknown" | "no_engine" | "failed"): string =>
+    ({
+      no_sysbox: "Docker inside is on, but this host has no Sysbox, so this start runs without it.",
+      unknown:
+        "Docker inside is on, but this host can't run it right now (Docker couldn't be checked), so this start runs without it.",
+      no_engine:
+        "Docker inside is on, but this image has no Docker Engine, so this start runs without it.",
+      failed:
+        "Docker inside is on, but its daemon didn't start this time; see /var/log/dockerd.log in the sandbox.",
+    })[reason],
   /** Browser spec §4.5: passive; the setup can't run the built-in browser. */
   browserUnsupported: () =>
     "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",

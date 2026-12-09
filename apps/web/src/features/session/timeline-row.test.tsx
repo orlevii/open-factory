@@ -1,8 +1,23 @@
-import type { AnyEvent, SessionEvent } from "@open-factory/shared";
+import {
+  type AnyEvent,
+  BROWSER_TURNED_ON,
+  DOCKER_TURNED_ON,
+  type SessionEvent,
+} from "@open-factory/shared";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { createQueryClient } from "@/lib/query-client";
 import { longPress } from "@/test/long-press";
+import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { envelope, resetSeq, se, toolCallEv } from "@/test/session-fixtures";
 import { ConfigChangedLine } from "./config-changed-line";
@@ -897,4 +912,81 @@ test("timeline: the config_changed row keeps the roving tab stop it is given", (
     <ConfigChangedLine by="@or" changes={["image: a → b"]} rowProps={{ tabIndex: 0 }} />,
   );
   expect(container.firstElementChild).toHaveAttribute("tabindex", "0");
+});
+
+/** Renders one config_changed row from the timeline, as the session shows it. */
+async function renderConfigRow(changes: string[], requestedBy?: string) {
+  vi.useRealTimers();
+  const dev = {
+    id: "p-dev",
+    ref: refFor("dev"),
+    kind: "agent",
+    handle: "dev",
+    name: "Dev Agent",
+    state: "live",
+    avatar: null,
+  };
+  const dana = {
+    ...dev,
+    id: "p-dana",
+    ref: refFor("dana"),
+    kind: "human",
+    handle: "dana",
+    name: "Dana Lee",
+  };
+  mockApi({
+    "GET /api/principals": () => json({ principals: [dev, dana] }),
+    "GET /api/principals?": () => json({ principals: [dev, dana] }),
+  });
+  const { rows } = buildRows([
+    se({
+      type: "config_changed",
+      by: `<@${refFor("dana")}>`,
+      changes,
+      requestedBy,
+    }),
+  ]);
+  const qc = createQueryClient({ queries: { retry: false } });
+  const root = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={qc}>
+        <TooltipProvider>
+          <TimelineRow
+            agentRef={refFor("dev")}
+            spawned={false}
+            row={rows[0] as Row}
+            expanded={new Set()}
+            toggle={() => {}}
+            rowProps={() => ({})}
+            failedIds={new Set()}
+            interruptedEnds={new Set()}
+          />
+        </TooltipProvider>
+      </QueryClientProvider>
+    ),
+  });
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return render(<RouterProvider router={router} />);
+}
+
+test.each([
+  [BROWSER_TURNED_ON, "Turned on Browser · by Dana Lee, requested by @dev"],
+  [DOCKER_TURNED_ON, "Turned on Docker inside · by Dana Lee, requested by @dev"],
+] as const)(
+  "timeline: a grant (%s) with requestedBy reads on one line, the person by display name",
+  async (change, line) => {
+    const { container } = await renderConfigRow([change], refFor("dev"));
+    await waitFor(() => expect(container.textContent).toMatch(new RegExp(`^${line}`)));
+    expect(container.querySelector("[data-changes]")).toBeNull();
+  },
+);
+
+test("timeline: a docker grant without requestedBy is the normal change list", async () => {
+  const { container } = await renderConfigRow([DOCKER_TURNED_ON]);
+  await waitFor(() => expect(container.textContent).toContain("Configuration changed by"));
+  expect(container.querySelector("[data-changes]")).toHaveTextContent(DOCKER_TURNED_ON);
+  expect(container.textContent).not.toContain("Turned on Docker inside");
 });

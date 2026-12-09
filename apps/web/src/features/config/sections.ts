@@ -8,6 +8,7 @@ import type { IdentityKey } from "./identity";
 import {
   BROWSER_SETTING_COPY,
   CONFIG_COPY,
+  DOCKER_SETTING_COPY,
   IDENTITY_COPY,
   KITS_COPY,
   RUN_SETTINGS_COPY,
@@ -27,6 +28,7 @@ export const CONFIG_SECTIONS = [
   { id: "skills", title: "Skills" },
   { id: "projects", title: "Projects" },
   { id: "browser", title: BROWSER_SETTING_COPY.title },
+  { id: "docker", title: DOCKER_SETTING_COPY.title },
   { id: "permissions", title: CONFIG_COPY.permissionsTitle, nav: CONFIG_COPY.permissionsNav },
   { id: "persona", title: "Persona" },
   { id: "spawning", title: "Spawning" },
@@ -42,6 +44,7 @@ export type SectionMarks = Readonly<Record<SectionId, SectionMark>>;
 const YAML_KEYS: Partial<Record<SectionId, readonly string[]>> = {
   "run-settings": ["runtime", "image", "model", "effort", "warm_window_minutes", "credential"],
   browser: ["browser"],
+  docker: ["docker"],
   kits: ["kits"],
   env: ["env", "secrets"],
   skills: ["skills"],

@@ -122,6 +122,7 @@ beforeAll(async () => {
     configChanges,
     agents: h.svc,
     log: { error: () => {} },
+    sysbox: async () => "unknown" as const,
   });
   await create("dev");
   await create("boss");

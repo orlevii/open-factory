@@ -136,6 +136,10 @@ function skillLines(a: Record<string, string>, b: Record<string, string>): strin
 export const BROWSER_TURNED_OFF = "browser: on → off";
 /** The line of the Browser setting turned on: an `off` the last remove left reads sleeping again (spec §4.1). */
 export const BROWSER_TURNED_ON = "browser: off → on";
+/** The line of the Docker inside setting turned off. */
+export const DOCKER_TURNED_OFF = "docker inside: on → off";
+/** The line of the Docker inside setting turned on. */
+export const DOCKER_TURNED_ON = "docker inside: off → on";
 
 /** A proxy line (added, removed, changed): the config restart that applies it sleeps the browser (spec §9). */
 export const isBrowserProxyChange = (line: string): boolean => line.startsWith("browser proxy ");
@@ -153,6 +157,13 @@ function browserLines(a: Rec, b: Rec): string[] {
   return out;
 }
 
+/** The Docker inside setting on/off by value: only the switch shows, never the data folder or the request. */
+function dockerLines(a: Rec, b: Rec): string[] {
+  const on = (r: Rec) => r.enabled === true;
+  if (on(a) === on(b)) return [];
+  return [on(b) ? DOCKER_TURNED_ON : DOCKER_TURNED_OFF];
+}
+
 /**
  * The doc-only part of `describeChanges`: what two merged docs differ in. The web's pre-save summary uses it, since
  * the browser has no Library. One line per change, sorted.
@@ -167,6 +178,7 @@ export function describeDocChanges(a: ConfigDoc, b: ConfigDoc): string[] {
       out.push(`${label}: ${shown(ta[key])} → ${shown(tb[key])}${unit}`);
 
   out.push(...browserLines(rec(ta.browser), rec(tb.browser)));
+  out.push(...dockerLines(rec(ta.docker), rec(tb.docker)));
   out.push(...listLines(ta.skills, tb.skills, "skill"));
   out.push(...secretLines(rec(ta.secrets), rec(tb.secrets)));
   out.push(...listLines(ta.projects, tb.projects, "project"));
@@ -298,6 +310,7 @@ const KINDS: readonly Kind[] = [
   { test: /^MCP server /, label: "MCP server", plural: "MCP servers" },
   { test: /^settings key /, label: "settings key", plural: "settings keys" },
   { test: /^browser proxy /, label: "browser proxy" },
+  { test: /^docker inside: /, label: "docker inside" },
 ];
 
 /** The pending-restart line a credential replace adds: the agent restarts to run on the new value. */

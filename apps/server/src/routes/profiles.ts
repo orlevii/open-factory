@@ -136,7 +136,10 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     "/api/profiles/:name/config",
     { schema: { params, response: { 200: profileConfigResponseSchema } } },
-    async (req) => app.profiles.readConfig(req.params.name),
+    async (req) => ({
+      ...(await app.profiles.readConfig(req.params.name)),
+      host: { sysbox: await app.sysbox() },
+    }),
   );
 
   app.put(

@@ -452,11 +452,15 @@ const formItem = (
     link: { kind: "session", agentRef: refFor("dev") },
     form: {
       id: `f-${seq + 1}`,
+      kind: "form",
+      capability: null,
       state: "open",
       title: FORM_TITLE,
       fieldCount: 2,
       secretFieldCount: 1,
       resolvedAt: null,
+      outcome: null,
+      reason: null,
       ...form,
     },
     ...itemOver,
@@ -494,6 +498,44 @@ describe("form request bursts", () => {
         resolved: false,
         shownOn: { kind: "form", agent: refFor("dev"), item: items.at(-1)?.id },
       },
+    ]);
+  });
+
+  test.each([
+    ["the Browser", "Needs the Browser", "browser"],
+    ["Docker inside", "Needs Docker inside", "docker"],
+  ])("an open access item for %s pushes '%s' titled with the requester", (_, body, capability) => {
+    const [b] = burstsOf({
+      chats: [],
+      items: [
+        formItem({
+          kind: "access",
+          capability: capability as "browser" | "docker",
+          title: null,
+          fieldCount: 0,
+          secretFieldCount: 0,
+        }),
+      ],
+    });
+    expect(b).toMatchObject({ key: `form:${refFor("dev")}`, title: "@dev", body });
+  });
+
+  test("an access request and a form from one agent group as '2 requests'", () => {
+    const bursts = burstsOf({
+      chats: [],
+      items: [
+        formItem({
+          kind: "access",
+          capability: "browser",
+          title: null,
+          fieldCount: 0,
+          secretFieldCount: 0,
+        }),
+        formItem(),
+      ],
+    });
+    expect(bursts.map((b) => [b.key, b.title, b.body])).toEqual([
+      [`form:${refFor("dev")}`, "@dev", "2 requests"],
     ]);
   });
 

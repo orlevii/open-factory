@@ -316,6 +316,8 @@ export const receiverOf = (f: SecretField, requesterRef: string): string => f.fo
  * secret fields. Only they restart for it; other agents using a replaced value are not this request's (design 13.8).
  */
 export function secretReceivers(view: FormRequestView, requesterRef: string): string[] {
+  // An approved access request restarts its requester (spec §5.6); no secrets are involved.
+  if (view.kind === "access") return view.outcome === "approved" ? [requesterRef] : [];
   if (view.state !== "answered" && view.state !== "provided") return [];
   const out: string[] = [];
   for (const f of view.fields) {

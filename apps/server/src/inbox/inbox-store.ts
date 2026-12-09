@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { type Db, onCommit, schema } from "@open-factory/db";
-import { HANDOFF_TTL_MS, type InboxItem, plainPreview, taskKey } from "@open-factory/shared";
+import {
+  accessOutcomeSchema,
+  HANDOFF_TTL_MS,
+  type InboxItem,
+  plainPreview,
+  taskKey,
+} from "@open-factory/shared";
 import { and, asc, count, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { InvalidCursorError } from "../agents/errors.ts";
@@ -496,9 +502,13 @@ export class InboxStore {
     const rows = await this.d.db
       .select({
         id: formRequests.id,
+        kind: formRequests.kind,
+        capability: formRequests.capability,
         state: effective.state,
         title: formRequests.title,
         fields: formRequests.fields,
+        reason: formRequests.reason,
+        answers: formRequests.answers,
         resolvedAt: effective.resolvedAt,
       })
       .from(formRequests)
@@ -506,11 +516,19 @@ export class InboxStore {
     for (const r of rows)
       out.set(r.id, {
         id: r.id,
+        kind: r.kind,
+        capability: r.capability,
         state: r.state,
         title: r.title,
         fieldCount: r.fields.length,
         secretFieldCount: r.fields.filter((f) => f.type === "secret").length,
         resolvedAt: r.resolvedAt,
+        // Spec §5.6: an access request's outcome and the agent's reason, for the row.
+        outcome:
+          r.kind === "access"
+            ? (accessOutcomeSchema.safeParse(r.answers?.outcome).data ?? null)
+            : null,
+        reason: r.kind === "access" ? r.reason : null,
       });
     return out;
   }

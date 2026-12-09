@@ -1,16 +1,15 @@
 import {
-  type AgentSummary,
   ANSWER_VALUE_MAX,
   type AnswerBody,
   ApiError,
-  FORM_TTL_HOURS,
+  capabilityHeading,
   type FormPickerFeed,
   type FormRequestView,
   looksSecret,
 } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, CircleAlert, Clock, Lock, type LucideIcon, Undo2, X } from "lucide-react";
+import { Check, CircleAlert, Clock, Lock, Undo2, X } from "lucide-react";
 import {
   type FocusEvent,
   type FormEvent,
@@ -41,20 +40,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Spinner } from "@/components/ui/spinner";
 import { UntrustedReason, visibleControls } from "@/components/untrusted-text";
-import { agentIndex } from "@/features/agents/use-agent-index";
 import { principalsQueryOptions } from "@/features/principals/api";
-import { useHandleText, usePrincipalLookup } from "@/features/principals/use-principal";
-import { agentsListQueryOptions } from "@/features/session/api";
-import { formatClockTime } from "@/features/session/format";
+import { useHandleText } from "@/features/principals/use-principal";
 import { isCoarsePointer, isSendKey } from "@/lib/send-key";
 import { cn } from "@/lib/utils";
+import { AccessRequest } from "./access-request";
 import { notOpenOf, useAnswerForm, useDeclineForm, useFormRequest, usePickerFeed } from "./api";
 import {
   allSecret,
   answerBody,
-  type CardState,
   declineNote,
   type Field,
   initialState,
@@ -69,24 +64,29 @@ import {
   type SecretValue,
   secretModeOf,
   secretNote,
-  secretReceivers,
   summaryKind,
   validate,
   withNotOpen,
 } from "./form-request-state";
+import {
+  at,
+  Clamped,
+  CONTROL,
+  DeclineRow,
+  expiryOf,
+  Glyph,
+  LINE,
+  NOTE,
+  NotOpenLine,
+  OpenUntil,
+  RestartLine,
+  SCROLL_MARGIN,
+  Stamp,
+  SwapLabel,
+  stateWord,
+} from "./request-shell";
 
-/**
- * One form request (design §10, spec §9.8): the card while it's open, and in its place its resolved entry, in the
- * chat and in the Inbox pane alike. Values live only in the open card's own state: never a query cache, URL, draft
- * store or log; a secret's value is gone from state (and so from the DOM) on submit and on a failed submit.
- */
-export function FormRequest({
-  request,
-  agentRef,
-  place,
-  autoFocus = true,
-  live,
-}: {
+type FormRequestProps = {
   /** The request as the chat entry or `GET /api/form-requests/:id` carries it. */
   request: FormRequestView;
   /** The requester. */
@@ -97,7 +97,28 @@ export function FormRequest({
   autoFocus?: boolean;
   /** Arrived by a live frame: fades in once (never on load). */
   live?: boolean;
-}) {
+};
+
+/** An access request (spec §5.6): a sibling card, `AccessRequest`, shares this file's shell pieces. */
+const isAccess = (r: FormRequestView): r is FormRequestView & { kind: "access" } =>
+  r.kind === "access";
+
+/** One request: a form's card or an access request's, by `kind`. */
+export function FormRequest(props: FormRequestProps) {
+  const { request, ...rest } = props;
+  return isAccess(request) ? (
+    <AccessRequest request={request} {...rest} />
+  ) : (
+    <FormCard request={request} {...rest} />
+  );
+}
+
+/**
+ * One form request (design §10, spec §9.8): the card while it's open, and in its place its resolved entry, in the
+ * chat and in the Inbox pane alike. Values live only in the open card's own state: never a query cache, URL, draft
+ * store or log; a secret's value is gone from state (and so from the DOM) on submit and on a failed submit.
+ */
+function FormCard({ request, agentRef, place, autoFocus = true, live }: FormRequestProps) {
   // `byUs`: this person's own answer or decline resolved it (or learned it was resolved), so focus follows to the entry.
   const [local, setLocal] = useState<{ view?: FormRequestView; notOpen?: NotOpen; byUs?: boolean }>(
     {},
@@ -121,7 +142,7 @@ export function FormRequest({
             <NotOpenLine n={local.notOpen} agentRef={agentRef} />
           </p>
         ) : local.view ? (
-          <span className="sr-only">{STATE_WORD[local.view.state]}</span>
+          <span className="sr-only">{stateWord(local.view)}</span>
         ) : null}
       </div>
       {view.state === "open" ? (
@@ -140,45 +161,9 @@ export function FormRequest({
   );
 }
 
-/** What the polite region announces once the card resolves by this person's hand. */
-const STATE_WORD: Record<FormRequestView["state"], string> = {
-  open: "",
-  answered: "Answered",
-  provided: "Provided",
-  declined: "Declined",
-  expired: "Expired",
-  withdrawn: "Withdrawn",
-};
-
-const at = (iso: string | null | undefined) => (iso ? formatClockTime(iso, new Date()) : "");
-/** When a request stops being open: 24 hours after it was made (spec §9.7); an expired one resolved then. */
-const expiryOf = (createdAt: string) =>
-  new Date(new Date(createdAt).getTime() + FORM_TTL_HOURS * 3_600_000).toISOString();
-
-/** Spec §9.4: the line a 409 `not_open` shows. */
-function NotOpenLine({ n, agentRef }: { n: NotOpen; agentRef: string }) {
-  const when = at(n.resolvedAt);
-  switch (n.state) {
-    case "answered":
-    case "provided":
-      return when ? `Already answered at ${when}.` : "Already answered.";
-    case "declined":
-      return when ? `Already declined at ${when}.` : "Already declined.";
-    case "expired":
-      return when ? `This request expired at ${when}.` : "This request expired.";
-    case "withdrawn":
-      return (
-        <>
-          <Mention principalRef={agentRef} /> no longer needs this.
-        </>
-      );
-  }
-}
-
-const NOTE = "text-[0.8125rem] text-muted-foreground";
-/** A focused field in a tall card stays above the docked composer (and the phone keyboard over it). */
-const SCROLL_MARGIN = "scroll-mb-[calc(var(--composer-h,0px)+1rem)]";
-const CONTROL = "pointer-coarse:h-10";
+/** A request's heading: its title, or for an access request (no title) its capability's name. */
+const headingOf = (r: FormRequestView) =>
+  r.title ?? (r.capability ? capabilityHeading(r.capability) : "");
 
 function LabelText({ f }: { f: Field }) {
   return (
@@ -370,10 +355,11 @@ function OpenCard({
     >
       <div className="grid min-w-0 gap-1">
         <h3 id={`${uid}-title`} className="text-sm font-medium [overflow-wrap:anywhere]">
-          <UntrustedReason text={request.title} />
+          <UntrustedReason text={headingOf(request)} />
         </h3>
         <Clamped
-          text={`“${request.reason}”`}
+          text={request.reason}
+          quoted
           className="text-sm text-muted-foreground"
           clampClassName="max-md:line-clamp-2"
           buttonClassName="md:hidden"
@@ -479,16 +465,11 @@ function OpenCard({
             aria-disabled={submitting || undefined}
             aria-busy={submitting || undefined}
           >
-            {submitting ? (
-              <>
-                <Spinner />
-                Sending…
-              </>
-            ) : allSecret(fields) ? (
-              "Provide"
-            ) : (
-              "Submit"
-            )}
+            <SwapLabel
+              busy={submitting}
+              idle={allSecret(fields) ? "Provide" : "Submit"}
+              pending="Sending…"
+            />
           </Button>
           <Button
             ref={declineRef}
@@ -504,7 +485,7 @@ function OpenCard({
         </div>
       )}
       {declining ? (
-        <div className="flex justify-end max-sm:justify-start">
+        <div className="flex justify-end max-sm:mt-1 max-sm:justify-start">
           <OpenUntil at={expires} />
         </div>
       ) : null}
@@ -578,14 +559,6 @@ function failure(
   return { type: "failed", message: MSG.sendFailed };
 }
 
-function OpenUntil({ at: iso }: { at: string }) {
-  return (
-    <span className={cn(NOTE, "ml-auto tabular-nums max-sm:ml-0")}>
-      Open until <time dateTime={iso}>{at(iso)}</time>
-    </span>
-  );
-}
-
 /** Design §10.1's summary line; the Inbox pane isn't the chat, so there it says "the chat" (call 9). */
 function Summary({
   kind,
@@ -614,93 +587,6 @@ function Summary({
     case "secrets":
       return <>Secrets are stored encrypted and never appear in {chat}.</>;
   }
-}
-
-function DeclineRow({
-  id,
-  handle,
-  state,
-  onNote,
-  onDecline,
-  onCancel,
-}: {
-  id: string;
-  handle: string;
-  state: CardState;
-  onNote(v: string): void;
-  onDecline(): void;
-  onCancel(): void;
-}) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => ref.current?.focus(), []);
-  const sending = state.phase === "declineSubmitting";
-  return (
-    // Esc cancels from the note and from its buttons alike.
-    // biome-ignore lint/a11y/noStaticElementInteractions: a key handler for the controls inside, not a control
-    <div
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
-        e.preventDefault();
-        onCancel();
-      }}
-      className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1 max-sm:flex-col max-sm:items-stretch"
-    >
-      <div className="min-w-0 flex-1">
-        <FieldShell
-          name={id}
-          label={
-            <>
-              Tell @{handle} why{" "}
-              <span className="ml-1 font-normal text-muted-foreground">Optional</span>
-            </>
-          }
-          help={`@${handle} will see this.`}
-          error={state.noteError ?? (typeof state.failure === "string" ? state.failure : undefined)}
-        >
-          {(a) => (
-            <Input
-              ref={ref}
-              id={a.id}
-              aria-describedby={a.describedBy}
-              aria-invalid={a.invalid || undefined}
-              value={state.note}
-              readOnly={sending}
-              enterKeyHint="send"
-              onChange={(e) => onNote(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-                e.preventDefault();
-                onDecline();
-              }}
-              className={cn(CONTROL, SCROLL_MARGIN)}
-            />
-          )}
-        </FieldShell>
-      </div>
-      <div className="flex shrink-0 gap-2 pt-[1.375rem] max-sm:flex-col max-sm:pt-0">
-        <Button
-          type="button"
-          variant="outline"
-          inForm
-          aria-disabled={sending || undefined}
-          aria-busy={sending || undefined}
-          onClick={onDecline}
-        >
-          {sending ? <Spinner /> : null}
-          Decline
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          inForm
-          aria-disabled={sending || undefined}
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
-      </div>
-    </div>
-  );
 }
 
 function ChoiceField({
@@ -1041,84 +927,6 @@ function SecretNoteText({ note }: { note: SecretNote }) {
   );
 }
 
-/** Text clamped by `className`'s line clamp, with "Show all" once it overflows. */
-function Clamped({
-  text,
-  className,
-  clampClassName,
-  buttonClassName,
-}: {
-  text: string;
-  /** Always applied (the text's own style). */
-  className: string;
-  /** The line clamp, dropped by "Show all". */
-  clampClassName: string;
-  buttonClassName?: string;
-}) {
-  const [all, setAll] = useState(false);
-  const [overflows, setOverflows] = useState(false);
-  const ref = useRef<HTMLParagraphElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `text` changes what fits, so it re-measures
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || all) return;
-    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const o = new ResizeObserver(measure);
-    o.observe(el);
-    return () => o.disconnect();
-  }, [all, text]);
-  return (
-    <div className="min-w-0">
-      <p
-        ref={ref}
-        className={cn(
-          "whitespace-pre-wrap [overflow-wrap:anywhere]",
-          className,
-          all ? undefined : clampClassName,
-        )}
-      >
-        <UntrustedReason text={text} />
-      </p>
-      {overflows && !all ? (
-        <button
-          type="button"
-          onClick={() => setAll(true)}
-          className={cn(
-            "mt-1 text-xs text-muted-foreground underline-offset-2 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-10 pointer-coarse:items-center",
-            buttonClassName,
-          )}
-        >
-          Show all
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-const LINE = "flex min-w-0 items-start text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
-function Glyph({ Icon }: { Icon: LucideIcon }) {
-  return (
-    <span aria-hidden="true" className="mr-2 inline-flex h-[1.125rem] shrink-0 items-center">
-      <Icon className="size-3" />
-    </span>
-  );
-}
-
-/** A resolved line's " · time": the separator and the time never break apart (N13). The space before it stays a
- *  plain one (a screen reader's name keeps it); the line's `text-pretty` then wraps the word ahead of it too, so
- *  "· time" isn't left alone on the next line either. */
-function Stamp({ when }: { when: string | null | undefined }) {
-  if (!when) return null;
-  return (
-    <>
-      {" "}
-      <span className="whitespace-nowrap">· {when}</span>
-    </>
-  );
-}
-
 /**
  * The request's only history entry once resolved (design §10.2): the Chat's action-row style, unboxed, with a time on
  * every state (call 2: an expired one's is when it expired). A secret reads "Provided" after a lock (with the picked
@@ -1140,7 +948,7 @@ function ResolvedEntry({
     if (focusOnMount) ref.current?.focus();
   }, []);
   const when = at(view.resolvedAt);
-  const title = <UntrustedReason text={view.title} />;
+  const title = <UntrustedReason text={headingOf(view)} />;
   let head: ReactNode;
   switch (view.state) {
     case "answered":
@@ -1223,89 +1031,6 @@ function ResolvedEntry({
     </div>
   );
 }
-
-/** How long after an answer its restart line may show (design §10.2): a restart still pending later isn't this one's. */
-const RESTART_LINE_MS = 10 * 60_000;
-
-/** Whether the clock is still before `at` (ms); re-renders once when it passes, by a timeout rather than a poll. */
-function useBefore(at: number): boolean {
-  const [, passed] = useReducer((n: number) => n + 1, 0);
-  const before = Date.now() < at;
-  useEffect(() => {
-    if (!before) return;
-    const t = setTimeout(passed, at - Date.now());
-    return () => clearTimeout(t);
-  }, [at, before]);
-  return before;
-}
-
-/** A receiver restarts while its restart is pending and until its new process is up (`queued` is starting). */
-const restartingNow = (a: AgentSummary | undefined) =>
-  a !== undefined && (a.restartPending || a.status === "queued");
-
-/**
- * "@dev is restarting to use it" (design §10.2, 13.8) under an answered entry with a secret: the receivers of this
- * request's secrets that the viewer can see and that are restarting now, within 10 minutes of the answer. Each leaves
- * the line once it runs again; the line goes with the last. Live statuses come from the agents list the sidebar reads.
- */
-function RestartLine({ view, agentRef }: { view: FormRequestView; agentRef: string }) {
-  const resolvedMs = view.resolvedAt ? Date.parse(view.resolvedAt) : Number.NaN;
-  const recent = useBefore(Number.isNaN(resolvedMs) ? 0 : resolvedMs + RESTART_LINE_MS);
-  const key = recent ? secretReceivers(view, agentRef).join(" ") : "";
-  const select = useCallback(
-    (l: AgentSummary[]) => {
-      const ix = agentIndex(l);
-      return key === "" ? [] : key.split(" ").filter((r) => restartingNow(ix.get(r)));
-    },
-    [key],
-  );
-  const restarting = useQuery({
-    ...agentsListQueryOptions("exclude"),
-    refetchOnMount: false,
-    select,
-    enabled: key !== "",
-  }).data;
-  // A receiver the viewer can't see is left out, never named.
-  const visible = usePrincipalLookup();
-  const shown = key === "" ? [] : (restarting ?? []).filter((r) => visible(r) !== undefined);
-  const [first, second] = shown;
-  if (!first) return null;
-  // N4: the pronoun follows how many secrets were provided, not how many receivers restart.
-  const them = providedCount(view) > 1 ? "them" : "it";
-  let line: ReactNode;
-  if (!second)
-    line = (
-      <>
-        <Mention principalRef={first} /> is restarting to use {them}
-      </>
-    );
-  else if (shown.length === 2)
-    line = (
-      <>
-        <Mention principalRef={first} /> and <Mention principalRef={second} /> are restarting to use
-        them
-      </>
-    );
-  else
-    line = (
-      <>
-        <Mention principalRef={first} />, <Mention principalRef={second} /> and {shown.length - 2}{" "}
-        more are restarting to use them
-      </>
-    );
-  return (
-    <p role="status" aria-live="polite" className={cn(LINE, "block pl-5")}>
-      {line}
-    </p>
-  );
-}
-
-/** How many secret fields this request's answer provided (not skipped). */
-const providedCount = (view: FormRequestView) =>
-  view.fields.filter((f) => {
-    const a = view.answers?.[f.name];
-    return f.type === "secret" && a && "provided" in a;
-  }).length;
 
 function ProvidedText({ view, agentRef }: { view: FormRequestView; agentRef: string }) {
   const secrets = view.fields.filter((f): f is SecretField => f.type === "secret");

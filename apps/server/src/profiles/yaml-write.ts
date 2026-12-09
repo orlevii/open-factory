@@ -26,6 +26,8 @@ export const FORM_OWNED_KEYS = [
   "permission_mode",
   // The Browser setting (browser spec §8.7): the profile editor's Configuration tab has its section.
   "browser",
+  // The Docker inside setting: the same section shape and off-means-absent rule as the Browser.
+  "docker",
 ] as const;
 
 /**
@@ -128,7 +130,7 @@ export function agentYamlToProfile(
   text: string,
   displayName: string,
   description: string,
-  /** More keys to leave behind: an agent actor's copy drops `browser` (the Browser setting is for humans). */
+  /** More keys to leave behind: an agent actor's copy drops `browser` and `docker` (those settings are for humans). */
   drop: readonly string[] = [],
 ): string {
   const doc = parseDocument(text) as unknown as Document;

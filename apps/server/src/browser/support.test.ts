@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { browserSupport } from "./support.ts";
 
-const docker = (rootless: boolean) => ({ info: vi.fn(async () => ({ rootless })) });
+const docker = (rootless: boolean) => ({ info: vi.fn(async () => ({ rootless, runtimes: [] })) });
 
 describe("browserSupport", () => {
   test.each([

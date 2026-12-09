@@ -1,4 +1,9 @@
-import type { AgentConfigFile, AgentConfigResponse, ProfileIssue } from "@open-factory/shared";
+import type {
+  AgentConfigFile,
+  AgentConfigResponse,
+  ProfileIssue,
+  SysboxSupport,
+} from "@open-factory/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -61,6 +66,8 @@ export type HarnessProps = {
   stale?: boolean;
   /** The bundled skills' names (`config/skills/`). */
   bundledSkills?: string[];
+  /** The factory host's Sysbox support (the config payload's `host`). */
+  sysbox?: SysboxSupport;
   /** The saved effective view (the kits in layer order, entries with sources). */
   capabilities?: AgentConfigResponse["capabilities"];
   /** The query client (a test that seeds the cache); a fresh one otherwise. */
@@ -80,6 +87,7 @@ function useLocalDraft({
   stale = false,
   bundledSkills = [],
   capabilities = null,
+  sysbox = "present",
   onYaml,
   onFiles,
 }: HarnessProps): ConfigDraft {
@@ -113,6 +121,7 @@ function useLocalDraft({
       changes: [],
       bundledSkills,
       capabilities,
+      host: { sysbox },
     },
     actions: {
       setFile,

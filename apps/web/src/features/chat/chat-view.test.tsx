@@ -1039,6 +1039,7 @@ test.each([
     "run-settings",
   ],
   ["permissions_loosened", "Loosened permissions for @qa", null, "permissions", "permissions"],
+  ["docker_on", "Turned on Docker inside for @qa", null, "docker", "docker"],
 ] as const)(
   "a loosening or granting row (%s) reads from its parts, the agent as its chip, and ends with Review",
   async (verb, effect, object, detail, section) => {
@@ -1056,6 +1057,14 @@ test.each([
     expect(review).toHaveAttribute("href", `/agents/${QA_REF}/config?section=${section}`);
   },
 );
+
+test("a docker_off row reads 'Turned off Docker inside for @qa' with no Review", async () => {
+  await renderActions([
+    sensitive("a", "docker_off", "Turned off Docker inside for @qa", { detail: "docker" }),
+  ]);
+  await waitFor(() => expect(actionLines()).toEqual(["Turned off Docker inside for @qa"]));
+  expect(screen.queryByRole("link", { name: /^Review/ })).toBeNull();
+});
 
 test("Review's dot is bound to the end of the sentence, so a wrap starts the next line with Review, never the dot", async () => {
   await renderActions([sensitive("a", "unsandboxed", "Unsandboxed @qa", { detail: "runtime" })]);
@@ -1422,8 +1431,16 @@ describe("the Chief of Staff's first run", () => {
 // speaker line while open, its resolved entry after; the Inbox and the chat read the same server state.
 describe("a form request in the chat", () => {
   type FormEntry = Extract<ChatEntry, { kind: "form_request" }>;
+  // 09:00 local on `daysAgo` days back.
+  const nineAm = (daysAgo = 0) => {
+    const d = new Date();
+    d.setDate(d.getDate() - daysAgo);
+    d.setHours(9, 0, 2, 0);
+    return d.toISOString();
+  };
   const form = (o: Partial<FormEntry> = {}): FormEntry => ({
     kind: "form_request",
+    requestKind: "form",
     id: "fr1",
     title: "Release setup",
     reason: "To prepare the v2 release",
@@ -1431,8 +1448,12 @@ describe("a form request in the chat", () => {
     state: "open",
     answers: null,
     declineNote: null,
-    createdAt: "2026-11-23T09:00:02.000Z",
+    createdAt: nineAm(),
     resolvedAt: null,
+    capability: null,
+    outcome: null,
+    blocker: null,
+    resolvedBy: null,
     ...o,
   });
   const formApi = (current: () => FormEntry) =>
@@ -1487,6 +1508,52 @@ describe("a form request in the chat", () => {
       expect(card.contains(document.activeElement)).toBe(false);
     },
   );
+
+  test("an access request is the Browser card under 'asked for the Browser'", async () => {
+    const entry = form({
+      requestKind: "access",
+      capability: "browser",
+      title: null,
+      fields: [],
+      reason: "To check the staging deploy",
+    });
+    stubChatApi({
+      chat: () => page([mine(1), entry]),
+      other: (url) =>
+        url === "/api/form-requests/fr1"
+          ? json({ request: { ...entry, kind: "access", agentRef: DEV_REF } })
+          : undefined,
+    });
+    renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    const heading = await screen.findByRole("heading", { name: "Browser" });
+    const row = heading.closest("[data-form-entry]") as HTMLElement;
+    expect(within(row).getByText("asked for the Browser")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Approve" })).toBeInTheDocument();
+  });
+
+  test("the speaker line shows the date when the request was made on another day", async () => {
+    const created = nineAm(3);
+    const day = new Date(created);
+    formApi(() => form({ createdAt: created }));
+    renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    const card = (await screen.findByText("Release setup")).closest("[data-form-request]");
+    const speaker = card?.closest("[data-form-entry]")?.querySelector("[data-speaker-line]");
+    const months = [
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec",
+    ];
+    expect(speaker).toHaveTextContent(`${day.getDate()} ${months[day.getMonth()]}, 09:00`);
+  });
 
   test("answering in the Inbox turns the chat card into its answered entry", async () => {
     let current = form();

@@ -27,6 +27,7 @@ const ANA = refFor("ana");
 const YAML = "runtime: docker\nmodel: sonnet\n";
 const file = (content: string | null, hash: string | null) => ({ content, hash });
 const cfg = (): AgentConfigResponse => ({
+  host: { sysbox: "present" },
   files: {
     "agent.yaml": file(YAML, "h-yaml"),
     "AGENTS.md": file("You review.\n", "h-md"),
@@ -129,6 +130,7 @@ test("the sections carry the jump ids, in order", async () => {
     "skills",
     "projects",
     "browser",
+    "docker",
     "permissions",
     "persona",
     "spawning",

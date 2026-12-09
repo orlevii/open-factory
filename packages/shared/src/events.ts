@@ -262,7 +262,13 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
    * I2 §7.3: the agent's configuration changed (a save or a hand edit of its config files). `changes` are `describeChanges`
    * lines, which never carry a secret value.
    */
-  z.object({ type: z.literal("config_changed"), by: z.string(), changes: z.array(z.string()) }),
+  z.object({
+    type: z.literal("config_changed"),
+    by: z.string(),
+    changes: z.array(z.string()),
+    /** An approved access request (spec §5.3): the requester's ref, when a human turned a capability on at its ask. */
+    requestedBy: z.string().optional(),
+  }),
   z.object({ type: z.literal("spawned"), by: z.string(), profile: z.string() }),
   z.object({ type: z.literal("terminated"), by: z.string() }),
   z.object({

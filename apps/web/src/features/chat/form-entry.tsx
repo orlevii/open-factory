@@ -1,8 +1,8 @@
-import { type ChatEntry, secretsAsked } from "@open-factory/shared";
+import { type ChatEntry, capabilityName, secretsAsked } from "@open-factory/shared";
 import { memo } from "react";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { FormRequest } from "@/features/forms/form-request";
-import { formatTime } from "@/features/session/format";
+import { formatClockTime } from "@/features/session/format";
 import { SpeakerLine } from "@/features/session/speaker-line";
 import { ROW_GUTTER } from "@/features/session/timeline-item";
 
@@ -29,7 +29,11 @@ export const FormEntry = memo(function FormEntry({
   const handle = useHandle(agentRef);
   // The Inbox row's and the push's rule (design §10.4, call 5): every field a secret is counted, else "some details".
   const secrets = entry.fields.filter((f) => f.type === "secret").length;
-  const asked = `asked for ${secretsAsked(entry.fields.length, secrets) ?? "some details"}`;
+  const asked = `asked for ${
+    entry.requestKind === "access" && entry.capability
+      ? capabilityName(entry.capability)
+      : (secretsAsked(entry.fields.length, secrets) ?? "some details")
+  }`;
   return (
     <div data-form-entry className={`min-w-0 ${ROW_GUTTER} ${gap}`}>
       <SpeakerLine
@@ -42,7 +46,7 @@ export const FormEntry = memo(function FormEntry({
             title={new Date(entry.createdAt).toLocaleString()}
             className="shrink-0 text-muted-foreground tabular-nums"
           >
-            {formatTime(entry.createdAt)}
+            {formatClockTime(entry.createdAt, new Date())}
           </time>
         }
       >
@@ -51,7 +55,12 @@ export const FormEntry = memo(function FormEntry({
       {/* design §10.6: form cards break out of the speaker column at 390px (the chat column's full width inside its
           16px gutters); do not align them with message text there. The resolved entry, unboxed, keeps the column. */}
       <div className="pl-8 max-sm:[&_[data-form-card]]:-mx-8">
-        <FormRequest request={entry} agentRef={agentRef} place="chat" live={live} />
+        <FormRequest
+          request={{ ...entry, kind: entry.requestKind }}
+          agentRef={agentRef}
+          place="chat"
+          live={live}
+        />
       </div>
     </div>
   );

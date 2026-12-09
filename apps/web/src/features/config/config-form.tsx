@@ -5,6 +5,7 @@ import { CodeText } from "@/components/code-text";
 import { Button } from "@/components/ui/button";
 import { BrowserSection } from "./browser-section";
 import { BuiltIn, type ChiefLock, ChiefLockContext } from "./chief-lock";
+import { DockerSection } from "./docker-section";
 import { EnvironmentSection } from "./environment-section";
 import { IdentitySection } from "./identity-section";
 import { KitsSection } from "./kits-section";
@@ -82,6 +83,9 @@ export function AgentConfigForm({
         </Locked>
         <Locked>
           <BrowserSection />
+        </Locked>
+        <Locked>
+          <DockerSection />
         </Locked>
         <Locked>
           <PermissionsSection harness={harness} />

@@ -33,6 +33,7 @@ afterEach(() => {
 const YAML = "runtime: docker\nmodel: sonnet\n";
 const file = (content: string | null, hash: string | null) => ({ content, hash });
 const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
+  host: { sysbox: "present" },
   files: {
     "agent.yaml": file(YAML, "h-yaml"),
     "AGENTS.md": file("You review.\n", "h-md"),
@@ -991,6 +992,13 @@ test("a Chief of Staff's built-in sections are read-only lines with no Change: B
     within(persona).getByText("Its role is built in and updates with the factory."),
   ).toBeInTheDocument();
   expect(within(persona).queryByText("None")).toBeNull();
+});
+
+test("a Chief of Staff's Docker inside is a read-only line with no checkbox", async () => {
+  await openChief();
+  const section = screen.getByRole("region", { name: "Docker inside" });
+  expect(within(section).getByText("Docker inside · Off")).toBeInTheDocument();
+  expect(within(section).queryByRole("checkbox")).toBeNull();
 });
 
 test.each([

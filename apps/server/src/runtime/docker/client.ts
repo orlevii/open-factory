@@ -38,7 +38,7 @@ export interface DockerClient {
   remove(id: string, opts?: { force?: boolean }): Promise<void>;
   execRun(
     id: string,
-    o: { cmd: string[]; user: string },
+    o: { cmd: string[]; user: string; env?: string[] },
   ): Promise<{ code: number; stdout: string }>;
   execStream(
     id: string,
@@ -51,10 +51,18 @@ export interface DockerClient {
   ensureNetwork(name: string, opts: { iccOff: true }): Promise<void>;
   /** The host port published for a container port (from inspect `NetworkSettings.Ports`), read after each start. */
   hostPort(containerId: string, containerPort: "9410/tcp"): Promise<number | undefined>;
-  /** Whether the daemon is rootless (`SecurityOptions` contains `name=rootless`). */
-  info(): Promise<{ rootless: boolean }>;
+  /** Whether the daemon is rootless (`SecurityOptions` contains `name=rootless`), and the runtimes it lists (`Runtimes`). */
+  info(): Promise<{ rootless: boolean; runtimes: string[] }>;
   /** Waits for the container to exit, or gives up after `timeoutMs`. */
   wait(containerId: string, timeoutMs: number): Promise<"exited" | "timeout">;
+  /**
+   * Runs a short-lived container to its exit and reads its stdout, then removes it (T-11 §6.6 helper containers). The
+   * image must be present. "timeout" when it runs past `timeoutMs`; the container is removed either way.
+   */
+  runToExit(
+    opts: ContainerCreateOptions,
+    timeoutMs: number,
+  ): Promise<{ code: number | null; stdout: string } | "timeout">;
 }
 
 const statusOf = (err: unknown) => (err as { statusCode?: number } | null)?.statusCode;
@@ -180,6 +188,7 @@ export function dockerodeClient(docker: Docker = new Docker()): DockerClient {
       const exec = await docker.getContainer(id).exec({
         Cmd: o.cmd,
         User: o.user,
+        Env: o.env,
         AttachStdout: true,
         AttachStderr: true,
       });
@@ -272,8 +281,37 @@ export function dockerodeClient(docker: Docker = new Docker()): DockerClient {
     },
 
     async info() {
-      const info = (await docker.info()) as { SecurityOptions?: string[] };
-      return { rootless: (info.SecurityOptions ?? []).includes("name=rootless") };
+      const info = (await docker.info()) as {
+        SecurityOptions?: string[];
+        Runtimes?: Record<string, unknown>;
+      };
+      return {
+        rootless: (info.SecurityOptions ?? []).includes("name=rootless"),
+        runtimes: Object.keys(info.Runtimes ?? {}),
+      };
+    },
+
+    async runToExit(opts, timeoutMs) {
+      const container = await docker.createContainer(opts);
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await container.start();
+        const timeout = new Promise<"timeout">((resolve) => {
+          timer = setTimeout(() => resolve("timeout"), timeoutMs);
+        });
+        const exited = await Promise.race([
+          container.wait().then((r: { StatusCode: number }) => r.StatusCode),
+          timeout,
+        ]);
+        if (exited === "timeout") return "timeout";
+        const logs = await container.logs({ stdout: true, stderr: false });
+        return { code: exited, stdout: demuxBuffer(Buffer.from(logs)).stdout };
+      } finally {
+        clearTimeout(timer);
+        await container.remove({ force: true }).catch((err: unknown) => {
+          if (statusOf(err) !== 404) throw err; // already gone
+        });
+      }
     },
 
     async wait(containerId, timeoutMs) {

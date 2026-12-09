@@ -159,3 +159,23 @@ test("copyIdentityToYaml sets description, sets display_name when given and drop
     effort: "high",
   });
 });
+
+const FORM = { ...id, model: "opus", skills: ["tdd"], secrets: ["GH_TOKEN"], runtime: "docker" };
+
+test("a profile Configuration save writes docker.enabled: true", () => {
+  const out = applyConfigToYaml(SRC, { ...FORM, docker: { enabled: true } });
+  expect(parse(out)).toMatchObject({ docker: { enabled: true }, custom_key: "keep me" });
+});
+
+test("a later save that doesn't change the docker section keeps docker.enabled", () => {
+  const first = applyConfigToYaml(SRC, { ...FORM, docker: { enabled: true } });
+  const second = applyConfigToYaml(first, { ...FORM, model: "sonnet", docker: { enabled: true } });
+  expect(parse(second)).toMatchObject({ model: "sonnet", docker: { enabled: true } });
+});
+
+test("turning docker off in the form removes the docker key, as it does for the browser", () => {
+  const on = applyConfigToYaml(SRC, { ...FORM, docker: { enabled: true } });
+  const off = applyConfigToYaml(on, FORM);
+  expect(parse(off)).not.toHaveProperty("docker");
+  expect(parse(off)).toMatchObject({ custom_key: "keep me" });
+});

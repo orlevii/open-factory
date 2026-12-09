@@ -1,16 +1,30 @@
 import { createHash } from "node:crypto";
 import type { Mount } from "@open-factory/harness";
 import type { ContainerCreateOptions } from "./client.ts";
+import { DOCKER_INSIDE_RUNTIME } from "./sysbox.ts";
 
 export const EXTRA_HOSTS = ["host.docker.internal:host-gateway"];
 export const SECURITY_OPT = ["no-new-privileges:true"];
 export const TMPFS: Record<string, string> = { "/run/open-factory": "" };
+/** Where the inner Docker keeps its state (T-11 spec §6.5); the data folder is mounted here when Docker inside is on. */
+export const DOCKER_DATA_TARGET = "/var/lib/docker";
+
+/**
+ * A container's Docker inside mode (T-11 spec §6.7): `on` runs under Sysbox with the data folder; `unavailable:*` runs
+ * the default runtime with no data folder, and says why in `DOCKER_INSIDE`; `off` is an agent without Docker inside
+ * (today's spec, today's hash).
+ */
+export type DockerInsideMode = "off" | "on" | "unavailable:no_sysbox" | "unavailable:unknown";
 
 export interface SpecInputs {
   imageId: string;
   mounts: Mount[];
   uid: number;
   gid: number;
+  /** Absent is `off`. */
+  dockerInside?: DockerInsideMode;
+  /** The factory-owned data folder; required by `on` and bound read-write at `DOCKER_DATA_TARGET`. */
+  dockerDataDir?: string;
 }
 
 /**
@@ -20,19 +34,39 @@ export interface SpecInputs {
  * whenever any option a container runs with changes.
  */
 export function containerSpec(i: SpecInputs): ContainerCreateOptions {
-  const mounts = [...i.mounts].sort((a, b) =>
-    a.target !== b.target ? (a.target < b.target ? -1 : 1) : a.source < b.source ? -1 : 1,
+  const mode = i.dockerInside ?? "off";
+  if (mode === "on" && !i.dockerDataDir)
+    throw new Error("Docker inside is on without its data folder");
+  const mounts = [
+    ...i.mounts.map((m) => ({
+      Type: "bind" as const,
+      Source: m.source,
+      Target: m.target,
+      ReadOnly: m.readOnly,
+    })),
+    ...(mode === "on"
+      ? [
+          {
+            Type: "bind" as const,
+            Source: i.dockerDataDir as string,
+            Target: DOCKER_DATA_TARGET,
+            ReadOnly: false,
+          },
+        ]
+      : []),
+  ].sort((a, b) =>
+    a.Target !== b.Target ? (a.Target < b.Target ? -1 : 1) : a.Source < b.Source ? -1 : 1,
   );
   return {
     Image: i.imageId,
-    Env: [`HOST_UID=${i.uid}`, `HOST_GID=${i.gid}`],
+    Env: [
+      `HOST_UID=${i.uid}`,
+      `HOST_GID=${i.gid}`,
+      ...(mode === "on" ? ["DOCKER_INSIDE=1"] : mode === "off" ? [] : [`DOCKER_INSIDE=${mode}`]),
+    ],
     HostConfig: {
-      Mounts: mounts.map((m) => ({
-        Type: "bind" as const,
-        Source: m.source,
-        Target: m.target,
-        ReadOnly: m.readOnly,
-      })),
+      ...(mode === "on" ? { Runtime: DOCKER_INSIDE_RUNTIME } : {}),
+      Mounts: mounts,
       Tmpfs: { ...TMPFS },
       ExtraHosts: [...EXTRA_HOSTS],
       SecurityOpt: [...SECURITY_OPT],
@@ -59,6 +93,6 @@ export function stableJson(v: unknown): string {
  * nothing else a caller passes (secrets, the credential, a handle) can re-create a container.
  */
 export function specHash(i: SpecInputs): string {
-  const spec = containerSpec({ imageId: i.imageId, mounts: i.mounts, uid: i.uid, gid: i.gid });
+  const spec = containerSpec(i);
   return createHash("sha256").update(stableJson(spec)).digest("hex");
 }

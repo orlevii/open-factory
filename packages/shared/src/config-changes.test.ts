@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { type Layer, resolveCapabilities } from "./capabilities.ts";
 import type { ConfigDoc } from "./config.ts";
-import { describeChanges, describeDocChanges, summarizeChanges } from "./config-changes.ts";
+import {
+  DOCKER_TURNED_OFF,
+  DOCKER_TURNED_ON,
+  describeChanges,
+  describeDocChanges,
+  summarizeChanges,
+} from "./config-changes.ts";
 
 const doc = (
   p: {
@@ -210,6 +216,15 @@ describe("describeDocChanges", () => {
     ).toEqual(["browser: on → off"]);
     expect(diff({ yaml: { browser: { enabled: true } } }, {})).toEqual(["browser: on → off"]);
     expect(diff({}, { yaml: { browser: { enabled: false } } })).toEqual([]);
+  });
+
+  it("shows the Docker inside setting turned on or off", () => {
+    expect(diff({}, { yaml: { docker: { enabled: true } } })).toEqual(["docker inside: off → on"]);
+    expect(
+      diff({ yaml: { docker: { enabled: true } } }, { yaml: { docker: { enabled: false } } }),
+    ).toEqual(["docker inside: on → off"]);
+    expect(diff({ yaml: { docker: { enabled: true } } }, {})).toEqual(["docker inside: on → off"]);
+    expect(diff({}, { yaml: { docker: { enabled: false } } })).toEqual([]);
   });
 
   it("names a browser proxy change without its server, username or secret", () => {
@@ -450,5 +465,19 @@ describe("describeChanges with capabilities (what kits add)", () => {
     const b = side(kit({ env: { X: "a" } }));
     expect(describeChanges(a, b)).toEqual([]);
     expect(describeChanges({ doc: doc(), library: { skills: {} } }, b)).toEqual([]);
+  });
+});
+
+describe("the Docker inside change line", () => {
+  it.each([
+    ["on", { enabled: false }, { enabled: true }, DOCKER_TURNED_ON],
+    ["off", { enabled: true }, { enabled: false }, DOCKER_TURNED_OFF],
+  ])("turning it %s is summarised under the label docker inside", (_name, from, to, line) => {
+    const lines = describeDocChanges(
+      doc({ yaml: { docker: from } }),
+      doc({ yaml: { docker: to } }),
+    );
+    expect(lines).toEqual([line]);
+    expect(summarizeChanges(lines)).toBe("docker inside");
   });
 });

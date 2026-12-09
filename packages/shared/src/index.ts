@@ -1,3 +1,4 @@
+export * from "./access-requests.ts";
 export * from "./actor.ts";
 export * from "./agent-config.ts";
 export * from "./agent-policy.ts";
@@ -20,6 +21,7 @@ export * from "./config-base.ts";
 export * from "./config-changes.ts";
 export * from "./config-merge.ts";
 export * from "./cron.ts";
+export * from "./docker-config.ts";
 export * from "./env-names.ts";
 export * from "./events.ts";
 export * from "./files.ts";

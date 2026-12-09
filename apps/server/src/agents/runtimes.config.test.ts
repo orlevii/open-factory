@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
+import type { SysboxPort } from "../runtime/docker/sysbox.ts";
 import { testRef } from "../test/principals.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
 import type { Effective } from "./config-resolver.ts";
@@ -34,6 +35,8 @@ const dockerIds = new Set<string>();
 /** The agents whose runtime of record is `unknown` at load (agent.yaml broken then). */
 const unknownIds = new Set<string>();
 const runtimeOfId = (id: string) => (dockerIds.has(id) ? "docker" : "local");
+/** The agents whose agent.yaml has `docker.enabled: true` (the Docker inside setting). */
+const dockerOnIds = new Set<string>();
 async function agent(o: { docker?: boolean } = {}) {
   n += 1;
   const id = `rc${n}`;
@@ -47,6 +50,8 @@ function world(
   o: {
     /** The image each Docker agent's config resolves to at load; a throw is a config invalid at load. */
     imageAtLoad?: (agentId: string) => string;
+    /** The host's Sysbox port, as the runtimes get it (T-11 ruling §3). */
+    sysbox?: SysboxPort;
   } = {},
 ) {
   const driver = new FakeDriver();
@@ -92,7 +97,11 @@ function world(
         for (const id of dockerIds) if (testRef(id) === ref) return "docker";
         return "local";
       },
+      dockerOf: async (ref) => ({
+        enabled: [...dockerOnIds].some((id) => testRef(id) === ref),
+      }),
     },
+    ...(o.sysbox ? { sysbox: o.sysbox } : {}),
     docker: {
       containers: {
         ensure: async () => ({
@@ -160,6 +169,37 @@ test("every start gets `loaded`: a running agent's started config, undefined onc
   expect(seen(lead)).toBeUndefined();
   expect(w.runtimes.startedOf(lead)).toBeUndefined();
 });
+
+test.each([
+  ["a local agent with the setting on", "local", true, undefined, "local"],
+  ["a local agent with the setting off", "local", false, undefined, "off"],
+  ["a Docker agent with the setting off", "docker", false, "present", "off"],
+  ["a Docker agent, setting on, Sysbox present", "docker", true, "present", "on"],
+  ["a Docker agent, setting on, Sysbox absent", "docker", true, "absent", "no_sysbox"],
+  ["a Docker agent, setting on, Sysbox unknown", "docker", true, "unknown", "unknown"],
+  ["a Docker agent, setting on, no Sysbox reading yet", "docker", true, undefined, null],
+] as const)(
+  "an unloaded summary reads Docker inside for %s as %s, from the setting and the peeked reading",
+  async (_name, runtime, on, reading, state) => {
+    const w = world({
+      sysbox: {
+        peek: () => reading,
+        peekedAt: () => undefined,
+        refresh: async () => reading ?? "unknown",
+      },
+    });
+    const id = await agent({ docker: runtime === "docker" });
+    if (on) dockerOnIds.add(id);
+    const summary = await w.runtimes.liveFields(id, {
+      ref: testRef(id),
+      status: "hibernated",
+      runtime,
+    });
+
+    expect(summary.dockerInside).toBe(state);
+    expect(await w.runtimes.get(id)).toBeUndefined();
+  },
+);
 
 test("an unloaded agent gets the notice through the store, merged, and is never loaded for it", async () => {
   const w = world();

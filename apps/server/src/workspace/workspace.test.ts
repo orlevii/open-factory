@@ -87,6 +87,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
     config,
     sources: {
       warmWindowMinutes: "factory",
+      image: "factory",
     },
     persona: "# Lead\n",
     library: { skills: {} },

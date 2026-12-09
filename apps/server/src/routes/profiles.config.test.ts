@@ -89,7 +89,10 @@ test("GET returns the doc without the derived key, hashes and bundled skills", a
 
 test("GET carries the host's Sysbox support, read from the daemon", async () => {
   await reset();
-  expect((await call("GET")).json().host).toEqual({ sysbox: "present" });
+  expect((await call("GET")).json().host).toEqual({
+    sysbox: "present",
+    defaultImage: expect.stringMatching(/^ghcr\.io\/orlevii\/open-factory\/base:/),
+  });
 });
 
 test("malformed files never echo their text in the issues", async () => {

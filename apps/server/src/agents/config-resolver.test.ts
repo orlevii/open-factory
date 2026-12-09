@@ -58,6 +58,7 @@ describe("ConfigResolver.effective", () => {
     const e = await resolver().effective(rec("ana"));
     expect(e.config.image).toBe("img:1");
     expect(e.doc.yaml).toMatchObject({ image: "img:1" });
+    expect(e.sources.image).toBe("factory");
   });
 
   test("an unset warm window follows the factory setting live", async () => {

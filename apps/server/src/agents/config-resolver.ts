@@ -72,7 +72,7 @@ export type AgentRunConfig = AgentYaml & {
 export type Effective = {
   doc: ConfigDoc;
   config: AgentRunConfig;
-  sources: { warmWindowMinutes: "agent" | "factory" };
+  sources: { warmWindowMinutes: "agent" | "factory"; image: "agent" | "factory" };
   persona: string | null;
   /**
    * What the Library resolved the effective Library skills to (spec §8.1): the `capabilities.skills` winners of kind
@@ -268,6 +268,7 @@ export class ConfigResolver {
     const warmWindowMinutes = yaml.warmWindowMinutes ?? this.d.warmWindowMinutes();
     const sources: Effective["sources"] = {
       warmWindowMinutes: yaml.warmWindowMinutes === undefined ? "factory" : "agent",
+      image: yaml.image === undefined ? "factory" : "agent",
     };
     let credential = yaml.credential;
     let projects = yaml.projects;

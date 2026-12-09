@@ -30,7 +30,7 @@ test("config queries are keyed per agent and profile and never served stale", ()
 });
 
 const before = (): AgentConfigResponse => ({
-  host: { sysbox: "present" },
+  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
   files: {
     "agent.yaml": { content: "runtime: docker\n", hash: "h1" },
     "AGENTS.md": absent,

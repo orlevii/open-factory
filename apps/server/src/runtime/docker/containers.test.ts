@@ -295,6 +295,7 @@ test("re-creates on hash change, starts on match", async () => {
     containerId: "c2",
     action: "recreated",
     imageId: "sha256:img2",
+    previousImage: IMAGE,
     harnessVersions: {},
   });
   const ops = docker.ops();

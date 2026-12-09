@@ -167,6 +167,8 @@ declare module "fastify" {
     vault: Vault;
     workspace: Workspace;
     dockerData: DockerData;
+    /** The agents' containers: `index.ts` refreshes the `:main` images through it at boot. */
+    containers: ContainerManager;
     /** Named workspaceLock because `lock` is a Fastify (websocket plugin) route method. */
     workspaceLock: KeyedMutex;
     profiles: ProfileIndex;
@@ -662,6 +664,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     browserSupport: () =>
       browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
     sysbox: () => sysboxSupport({ docker }),
+    defaultImage: config.defaultImage,
   });
   app.decorate("configs", configs);
   app.decorate("sysbox", () => sysboxSupport({ docker }));
@@ -784,6 +787,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("workspaceLock", lock);
   app.decorate("workspace", workspace);
   app.decorate("dockerData", dockerData);
+  app.decorate("containers", containers);
   app.decorate("store", store);
   app.decorate("inbox", inbox);
   app.decorate("chat", new ChatStore(deps.db));

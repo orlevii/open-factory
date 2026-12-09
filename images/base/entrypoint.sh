@@ -1,6 +1,7 @@
 #!/bin/bash
 # open-factory base image entrypoint (spec §5.2):
-# remap `agent` to HOST_UID/HOST_GID, write the ready marker, then run the command as agent.
+# remap `agent` to HOST_UID/HOST_GID, start dockerd when DOCKER_INSIDE=1, write the ready marker,
+# then run the command as agent.
 set -euo pipefail
 
 # Root looks commands up in system folders only. The image's PATH starts with tool folders the agent can write;
@@ -77,9 +78,45 @@ else
 fi
 
 # 7. Remap done.
+
+# 7a. dockerd, only when DOCKER_INSIDE=1 (the factory sets it on a Sysbox host). Never fatal: on
+# failure, leave a marker for the docker stand-in and continue, so the agent still starts.
+# A socket or pid file left by an earlier start (the container filesystem survives a stop) must never pass for a live daemon.
+rm -f "$READY_DIR/docker-failed" /var/run/docker.sock /var/run/docker.pid
+rm -rf /var/run/docker /run/containerd # stale containerd pid and state from an unclean stop
+if [ "${DOCKER_INSIDE:-}" = 1 ]; then
+  /usr/bin/dockerd --group docker >/var/log/dockerd.log 2>&1 &
+  dockerd_pid=$!
+  dockerd_up=0
+  for _ in $(seq 1 90); do
+    if env -u DOCKER_HOST -u DOCKER_CONTEXT /usr/bin/docker -H unix:///var/run/docker.sock info >/dev/null 2>&1; then
+      dockerd_up=1
+      break
+    fi
+    if ! kill -0 "$dockerd_pid" 2>/dev/null; then
+      break
+    fi
+    sleep 0.5
+  done
+  if [ "$dockerd_up" -eq 1 ]; then
+    log "dockerd is up"
+    # The harness execs by numeric HOST_UID:HOST_GID, which carries no supplementary groups (under Sysbox the name
+    # `agent` resolves to the build-time uid), so the socket belongs to the agent's primary group.
+    chgrp "$gid" /var/run/docker.sock && chmod 0660 /var/run/docker.sock
+  else
+    touch "$READY_DIR/docker-failed" || true
+    kill -9 "$dockerd_pid" 2>/dev/null || true # a hung dockerd must not come up after we said it failed
+    wait "$dockerd_pid" 2>/dev/null || true
+    rm -f /var/run/docker.sock # dockerd may have bound it before it died; the stand-in trusts the socket
+    log "dockerd did not start; last lines of /var/log/dockerd.log:"
+    tail -n 20 /var/log/dockerd.log >&2 || true
+  fi
+fi
+
 touch "$READY"
 
 # 8. Drop privileges. Explicit IDs and group list: --init-groups would look the name up by UID.
+# DOCKER_INSIDE is not cleared here: env below inherits it, and the docker stand-in reads it.
 groups="$(id -G "$AGENT" | tr ' ' ',')"
 exec /usr/bin/setpriv --reuid="$uid" --regid="$gid" --groups="$groups" \
   /usr/bin/env PATH="$AGENT_PATH" HOME="$AGENT_HOME" USER="$AGENT" LOGNAME="$AGENT" SHELL=/usr/bin/zsh "$@"

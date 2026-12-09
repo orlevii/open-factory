@@ -3,12 +3,12 @@
 # Usage: smoke.sh IMAGE_REF CLAUDE_VERSION
 #   IMAGE_REF            local tag, or repo@sha256:... (pulled first)
 #   SMOKE_SKIP_OWNERSHIP=1   skip host-side bind-mount ownership checks (macOS Docker Desktop)
-#   SMOKE_SECTIONS="..."     subset of: tools contract entrypoint ownership (default: all)
+#   SMOKE_SECTIONS="..."     subset of: tools contract entrypoint ownership docker (default: all)
 set -euo pipefail
 
 image="${1:?usage: smoke.sh IMAGE_REF CLAUDE_VERSION}"
 claude_version="${2:?usage: smoke.sh IMAGE_REF CLAUDE_VERSION}"
-sections="${SMOKE_SECTIONS:-tools contract entrypoint ownership}"
+sections="${SMOKE_SECTIONS:-tools contract entrypoint ownership docker}"
 agent_browser_version="$(tr -d '\n' <"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/agent-browser-version")"
 
 # Never let a Claude credential reach a container: CI must not talk to a live model.
@@ -37,15 +37,21 @@ want() { # want LABEL PATTERN TEXT  -> TEXT has a line matching extended regex P
 reject() { # reject LABEL PATTERN TEXT -> TEXT has no line matching PATTERN
   if grep -Eq -- "$2" <<<"$3"; then fail "$1: unexpected /$2/ in output:"$'\n'"$3"; fi
 }
+want_fixed() { # want_fixed LABEL TEXT OUTPUT -> OUTPUT contains TEXT literally
+  grep -Fq -- "$2" <<<"$3" || fail "$1: expected '$2' in output:"$'\n'"$3"
+}
+reject_fixed() { # reject_fixed LABEL TEXT OUTPUT -> OUTPUT does not contain TEXT literally
+  if grep -Fq -- "$2" <<<"$3"; then fail "$1: unexpected '$2' in output:"$'\n'"$3"; fi
+}
 
 # Run a bash snippet as agent through the entrypoint, with the host's IDs.
 run_agent() {
   docker run --rm -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" "$image" bash -c "$1"
 }
 
-wait_ready() {
-  local c="$1" _
-  for _ in $(seq 1 60); do
+wait_ready() { # wait_ready CONTAINER [ITERATIONS=60]  (0.5s each)
+  local c="$1" n="${2:-60}" _
+  for _ in $(seq 1 "$n"); do
     # The factory's own ready check: an absolute binary and a system-only PATH (see check_root_path).
     if docker exec -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/test -f /run/open-factory/ready 2>/dev/null; then return 0; fi
     if [ "$(docker inspect -f '{{.State.Running}}' "$c")" != true ]; then
@@ -55,7 +61,7 @@ wait_ready() {
     sleep 0.5
   done
   docker logs "$c" >&2 || true
-  fail "$c: no ready marker after 30s"
+  fail "$c: no ready marker after $((n / 2))s"
 }
 
 check_tools() {
@@ -165,19 +171,27 @@ check_entrypoint() {
 
 # Root (the entrypoint at every start, the factory's ready check) must never run a file the agent put on the image's
 # PATH: its tool folders are writable by the agent and come before the system folders.
+# Every command the entrypoint runs as root before the drop, by name, plus what dockerd starts (containerd, runc).
+ROOT_PATH_NAMES="bash env setpriv id mkdir rm touch usermod groupmod chown getent tr test
+  seq sleep kill chgrp chmod tail cat dockerd docker containerd containerd-shim-runc-v2 runc"
 check_root_path() {
   step "root never runs a command the agent put on PATH"
   local c="open-factory-smoke-path-$$" b out
   containers+=("$c")
-  docker run -d --name "$c" -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" "$image" >/dev/null
-  wait_ready "$c"
-  for b in bash env setpriv id mkdir rm touch usermod groupmod chown getent tr test; do
+  # DOCKER_INSIDE=1 sends the entrypoint through the dockerd start; under runc dockerd can't start, so this covers its
+  # failure path. The Sysbox check (sysbox-check/run-check.sh) covers the path where dockerd comes up.
+  docker run -d --name "$c" --tmpfs /run/open-factory -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" -e DOCKER_INSIDE=1 \
+    "$image" /usr/bin/sleep infinity >/dev/null # by path: the agent's own command would run a planted sleep
+  wait_ready "$c" 120
+  for b in $ROOT_PATH_NAMES; do
     docker exec -u "$host_uid:$host_gid" "$c" /bin/sh -c \
-      'printf "#!/bin/sh\necho %s ran as \$(/usr/bin/id -u) >>/tmp/planted.log\n" "$1" >"/opt/uv/bin/$1" && chmod 755 "/opt/uv/bin/$1"' \
+      'printf "#!/bin/sh\necho %s ran as \$(/usr/bin/id -u) >>/tmp/planted.log\n" "$1" >"/opt/uv/bin/$1" && /bin/chmod 755 "/opt/uv/bin/$1"' \
       sh "$b"
   done
   docker restart -t 2 "$c" >/dev/null # the entrypoint runs again as root
-  wait_ready "$c"
+  wait_ready "$c" 120
+  docker exec -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/test -f /run/open-factory/docker-failed ||
+    fail "$c: the entrypoint did not reach the dockerd start (no docker-failed marker)"
   out="$(docker exec -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /bin/sh -c '/usr/bin/cat /tmp/planted.log 2>/dev/null; echo end')"
   echo "$out"
   reject "a planted command ran as root" ' ran as 0$' "$out"
@@ -207,6 +221,100 @@ check_ownership() {
   done
 }
 
+expect_standin() { # expect_standin DESC MESSAGE [docker-run-args...] -> docker ps exits 1 with MESSAGE
+  local desc="$1" msg="$2" out rc=0
+  shift 2
+  out="$(docker run --rm -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" "$@" "$image" bash -c 'docker ps' 2>&1)" || rc=$?
+  [ "$rc" -eq 1 ] || fail "$desc: expected exit 1 from docker ps, got $rc: $out"
+  want_fixed "$desc message" "$msg" "$out"
+  echo "$desc: $out"
+}
+
+check_docker() {
+  local base_dir pinned docker_v label out rc=0 c1 c2 _
+  base_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  pinned="$(tr -d '\n' <"$base_dir/docker-version")"
+  docker_v="${pinned#5:}"
+  docker_v="${docker_v%%-1~*}"
+
+  step "docker: pinned tools (docker, compose, buildx, dockerd)"
+  out="$(docker run --rm --entrypoint /usr/bin/docker "$image" --version 2>&1)" || fail "docker --version failed: $out"
+  echo "$out"
+  want_fixed "docker version is the pinned upstream" "$docker_v" "$out"
+  out="$(docker run --rm --entrypoint /usr/bin/docker "$image" compose version 2>&1)" || fail "docker compose version failed: $out"
+  echo "$out"
+  out="$(docker run --rm --entrypoint /usr/bin/docker "$image" buildx version 2>&1)" || fail "docker buildx version failed: $out"
+  echo "$out"
+  out="$(docker run --rm --entrypoint dockerd "$image" --version 2>&1)" || fail "dockerd --version failed: $out"
+  echo "$out"
+  want_fixed "dockerd version is the pinned upstream" "$docker_v" "$out"
+  label="$(docker image inspect -f '{{index .Config.Labels "io.open-factory.docker-engine"}}' "$image")" ||
+    fail "cannot inspect $image"
+  [ "$label" = "$pinned" ] || fail "label io.open-factory.docker-engine is '$label', want '$pinned'"
+
+  step "docker: agent is in the docker group; primary group is HOST_GID"
+  # shellcheck disable=SC2016 # the snippet must expand inside the container, not on the host
+  out="$(run_agent 'echo "groups=$(id -nG)"; echo "gid=$(id -g)"')"
+  echo "$out"
+  want "agent is in the docker group" '^groups=([^ ]+ )*docker( |$)' "$out"
+  want "primary group is HOST_GID" "^gid=${host_gid}\$" "$out"
+
+  step "docker: stand-in messages (DOCKER_INSIDE unset, unavailable:no_sysbox, unavailable:unknown)"
+  expect_standin "DOCKER_INSIDE unset" \
+    "Docker isn't enabled for this agent. Ask for it with the request_access tool (capability docker); a human can approve it."
+  expect_standin "unavailable:no_sysbox" \
+    "Docker inside is on for this agent, but this host can't run it (no Sysbox). A human has to fix the host." \
+    -e DOCKER_INSIDE=unavailable:no_sysbox
+  expect_standin "unavailable:unknown" \
+    "Docker inside is on for this agent, but this host can't run it right now (Docker couldn't be checked). A human has to look at the host." \
+    -e DOCKER_INSIDE=unavailable:unknown
+  # Needs the default runtime to be runc (true on CI runners): under a Sysbox default, dockerd starts and this fails.
+
+  step "docker: dockerd failure path (runc, no privileged: dockerd cannot start and must say so)"
+  c1="docker-inside-p2-smoke-$$"
+  docker run -d --name "$c1" --tmpfs /run/open-factory \
+    -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" -e DOCKER_INSIDE=1 "$image" >/dev/null
+  containers+=("$c1")
+  wait_ready "$c1" 120
+  docker exec "$c1" test -f /run/open-factory/docker-failed || fail "$c1: no docker-failed marker"
+  out="$(docker exec -u agent "$c1" docker ps 2>&1 | tr -d '\000')" || rc=$?
+  echo "$out"
+  [ "$rc" -eq 1 ] || fail "docker ps after a failed dockerd: expected exit 1, got $rc"
+  want_fixed "docker ps after a failed dockerd" "Docker inside didn't start; see /var/log/dockerd.log." "$out"
+  docker exec "$c1" test -s /var/log/dockerd.log || fail "$c1: /var/log/dockerd.log is missing or empty"
+
+  step "docker: stand-in does not hijack a live socket (python3 serves a fake /var/run/docker.sock)"
+  c2="docker-inside-p2-sock-$$"
+  docker run -d --name "$c2" --tmpfs /run/open-factory \
+    -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" "$image" >/dev/null
+  containers+=("$c2")
+  wait_ready "$c2"
+  docker exec -d -u 0 "$c2" python3 -c '
+import os, socket
+p = "/var/run/docker.sock"
+if os.path.exists(p):
+    os.unlink(p)
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind(p)
+s.listen(16)
+while True:
+    conn, _ = s.accept()
+    conn.close()
+'
+  for _ in $(seq 1 20); do
+    if docker exec "$c2" test -S /var/run/docker.sock 2>/dev/null; then break; fi
+    sleep 0.5
+  done
+  docker exec "$c2" test -S /var/run/docker.sock || fail "$c2: fake docker socket did not appear"
+  rc=0
+  out="$(docker exec -u agent "$c2" docker version --format x 2>&1 | tr -d '\000')" || rc=$?
+  echo "exit=$rc: $out"
+  reject_fixed "stand-in is bypassed when a socket exists" "isn't enabled" "$out"
+  reject_fixed "stand-in is bypassed when a socket exists" "Docker inside" "$out"
+  grep -Eiq 'docker|Cannot connect|error|EOF|permission' <<<"$out" ||
+    fail "docker version against the fake socket: no connection error in output:"$'\n'"$out"
+}
+
 if [[ "$image" == *@sha256:* ]]; then
   step "pull $image"
   docker pull "$image"
@@ -218,6 +326,7 @@ for s in $sections; do
   contract) check_contract ;;
   entrypoint) check_entrypoint ;;
   ownership) check_ownership ;;
+  docker) check_docker ;;
   *) fail "unknown section: $s" ;;
   esac
 done

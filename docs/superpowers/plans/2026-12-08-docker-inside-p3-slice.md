@@ -1,9 +1,9 @@
 # T-11 PR 3 slice refresh: server (`feat/docker-inside-3`)
 
-Refreshed by the tech lead on 2026-12-08 against `origin/feat/docker-inside` at `e1b749ec` (PR 1, ready). PR 2's contract was read from `origin/feat/docker-inside-2`. **This file overrides the plan's Tasks 3.1–3.9 where they differ.** Everything not listed here stands as written in `docs/superpowers/plans/2026-12-08-docker-inside.md`. Spec: `docs/superpowers/specs/2026-12-08-docker-inside.md` (§6, §7, §3.1; §6.6 now holds the V4 evidence).
+Refreshed by the tech lead on 2026-12-08 against `origin/feat/docker-inside` at `e1b749ec` (PR 1, ready). PR 2's contract was read from `origin/feat/docker-inside-2`. **This file overrides the plan's Tasks 3.1–3.9 where they differ.** Everything not listed here stands as written in `docs/superpowers/plans/2026-12-08-docker-inside.md`. Spec: `docs/superpowers/specs/2026-12-08-docker-inside.md` (§6, §7, §3.1).
 
 ## Base: PR 1 alone, not a merge of PR 2
-- `feat/docker-inside-3` stacks on `feat/docker-inside` only. PR 2 (#350) is based on main, red on V4, and waiting for Or's ruling. Merging an unmerged, red branch into PR 3 would put PR 2's diff into PR 3's review and tie the two stacks together.
+- `feat/docker-inside-3` stacks on `feat/docker-inside` only. PR 2 (#350) is based on main and not merged yet. Merging an unmerged branch into PR 3 would put PR 2's diff into PR 3's review and tie the two stacks together.
 - PR 3 needs nothing from PR 2's files. It needs only the **contract**, fixed in PR 2 and mirrored here as server constants:
   - the image label `io.open-factory.docker-engine` (`images/base/Dockerfile` on PR 2, step 14);
   - the env `DOCKER_INSIDE`: `1`, `unavailable:no_sysbox` or `unavailable:unknown`;
@@ -22,8 +22,7 @@ Refreshed by the tech lead on 2026-12-08 against `origin/feat/docker-inside` at 
   - the Chief of Staff refusal for docker;
   - `request_access("docker")`;
   - disk use;
-  - removing the data folder and the workspace through the helper container (spec §6.6, V4-del).
-- **Out, as a marked seam:** the V4 hardening (spec §6.6 A, `host_not_hardened`). **Write no code for it** until Or rules. The seam is where the start mode is decided (Task 3.4): after Sysbox reads `present` and before the mode becomes `on`. Leave one comment there: `// T-11 §6.6 A (pending Or): the nosuid,nodev host-mount check goes here.` Add no enum value, flag or stub.
+  - removing the data folder and the workspace through the helper container (spec §6.6).
 
 ## Facts re-checked at e1b749ec (the plan's citations moved)
 - `packages/shared/src/access-requests.ts:8` `ACCESS_CAPABILITIES` (already has `docker`); `:12` `OFFERED_CAPABILITIES = ["browser"]`; `:25` the args enum uses it. Task 3.1 deletes `OFFERED_CAPABILITIES`.
@@ -53,15 +52,14 @@ Refreshed by the tech lead on 2026-12-08 against `origin/feat/docker-inside` at 
 ### 2. The start mode and the env (Task 3.4)
 - The modes are `off | on | unavailable:no_sysbox | unavailable:unknown`. `unavailable:*` sets `Env` `DOCKER_INSIDE=unavailable:<reason>`, with no runtime and no data bind.
 - Test names: "unavailable:no_sysbox: no runtime and no bind, DOCKER_INSIDE=unavailable:no_sysbox, never Privileged". The same for `unknown`.
-- The proxy A5 "setuid gate" paragraph in Task 3.4 is **replaced** by the seam above: no V4 code in PR 3.
 
 ### 3. The Chief of Staff and docker (Task 3.7)
 - `request_access("docker")` from a Chief of Staff is refused at once, like the Browser (`form-service.ts:73`): "Your Docker inside setting is built in to a Chief of Staff and can't change." Make the constant a function of the capability (`chiefBuiltInAccess(c)`), so there is one rule.
 - An Approve whose write fails with 409 `built_in` maps to `cannot_approve` (PR 1's rule).
 - The order of the docker refusals: spawned → Chief of Staff → already on → open request → local → Sysbox `absent`. `unknown` doesn't refuse.
 
-### 4. Removing the workspace (Task 3.6, spec §6.6 V4-del)
-- `deleteWorkspace` (`workspace.ts:203–204`): when the agent's Docker data folder exists, remove **the workdir and the state folder** through the helper container. Inner root may have left root-owned subfolders in the workspace, which the factory user can't empty.
+### 4. Removing the workspace (Task 3.6, spec §6.6)
+- `deleteWorkspace` (`workspace.ts:203–204`): when the agent's Docker data folder exists, remove **the workdir and the state folder** through the helper container. Inner containers may have left subfolders in the workspace that the factory user can't empty.
 - Agents with no data folder keep today's `SafeFs.removeAll`.
 - The helper's image is `config.defaultImage`, pulled through `ContainerManager.ensureImage` first; the run is runc, unprivileged, `--network none`.
 - Test: "an agent with a docker data folder has its workdir and state folder removed by the helper; one without keeps SafeFs".

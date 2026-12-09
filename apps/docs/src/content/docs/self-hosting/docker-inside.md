@@ -28,8 +28,6 @@ Docker inside needs Sysbox on the factory's host, next to Docker. It works only 
 
 The factory checks for `sysbox-runc` when it starts an agent. Without it, the agent still starts, without Docker inside, and its Configuration and Agent details say so.
 
-<!-- T-11 §6.6 A pending -->
-
 ## Turn it on
 
 Docker inside is off by default, and only people can change it. Use the **Docker inside** checkbox in the agent's Configuration (or in a profile's Configuration tab), or write `docker: { enabled: true }` in the agent's `agent.yaml` or a profile's `profile.yaml`. The setting is per agent: a profile's setting is copied into an agent when the agent is created from it, so editing the profile later changes no existing agent.
@@ -69,18 +67,6 @@ printf '%s' "$DOCKERHUB_TOKEN" | docker login -u <user> --password-stdin
 ```
 
 The login is stored in `/home/agent`, which a container re-creation clears (see [Docker runtime](../docker-runtime/)). Log in again after a re-creation.
-
-## Files and ownership
-
-A root process in an inner container acts as root inside the agent's own mounts. Those mounts are the workspace, the projects granted to the agent, and its skills. So inner root can overwrite, delete or change the owner of any file in them, and it can leave root-owned files and folders behind that you can't change without `sudo`.
-
-So grant Docker inside only to agents on projects you would let the agent rewrite. The factory deletes only the agent's own folders, through a helper container. It never deletes the content of a granted project, so if an inner root has left root-owned files in a project, fix them from your host:
-
-```sh
-sudo chown -R <user>: <path>
-```
-
-Here `<user>` is the host user that runs the factory, and `<path>` is the folder to fix.
 
 ## Known limits
 

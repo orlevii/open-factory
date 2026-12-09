@@ -76,7 +76,6 @@ async function dockerInsideMode(
   const sysbox: SysboxSupport = (await d.sysbox?.({ fresh: true })) ?? "unknown";
   if (sysbox === "absent") return "unavailable:no_sysbox";
   if (sysbox === "unknown") return "unavailable:unknown";
-  // T-11 §6.6 A (pending Or): the nosuid,nodev host-mount check goes here.
   return "on";
 }
 

@@ -497,7 +497,6 @@ Apply `react-best-practices` and `composition-patterns`.
 
 **What is verified here, and what isn't:**
 - **Verified:** the hash changes and the create options for each mode (fake docker); `off` keeps today's hash byte-equal; the fallback mode on this host.
-- **Setuid gate (proxy A5):** if PR 2's CI shows V4 failing (an inner root plants a setuid-root file on the host), the fix is part of this task, before anything else in PR 3: a `nosuid` workspace mount, or a Sysbox ID-mapping option. The tech lead picks which from the CI evidence.
 - **Not verified:** V1, V3, V5 and V8 (a real `sysbox-runc` container; the 5 s stop with an inner dockerd). The stop timeout stays `STOP_T_SECONDS = 5` (`containers.ts:19`), and V8 decides whether it changes.
 
 - [ ] **Step 1: Failing tests:**
@@ -535,7 +534,7 @@ Apply `react-best-practices` and `composition-patterns`.
 
 **Files:**
 - Create: `apps/server/src/runtime/docker/docker-data.ts`:
-  - `dockerDataUsage(ref): Promise<{ bytes: number } | { bytes: null } | null>`: null when there is no folder; `{ bytes: null }` when it isn't measured within 1000 ms. **Always** through a helper container `docker run --rm --network none -v <dir>:/d:ro <defaultImage> du -sb /d` (runc, unprivileged). One path (proxy B4): under Sysbox the inner root owns the files. If V10 later shows the factory user can do it directly, swap it to the plain call and drop the helper. Don't keep both;
+  - `dockerDataUsage(ref): Promise<{ bytes: number } | { bytes: null } | null>`: null when there is no folder; `{ bytes: null }` when it isn't measured within 1000 ms. **Always** through a helper container `docker run --rm --network none -v <dir>:/d:ro <defaultImage> du -sb /d` (runc, unprivileged). One path (proxy B4): under Sysbox the inner containers own the files. If V10 later shows the factory user can do it directly, swap it to the plain call and drop the helper. Don't keep both;
   - `removeDockerData(ref)`: **always** the helper container `rm -rf /s/docker` with `-v <stateDir>:/s` (same rule).
 - Modify: `apps/server/src/workspace/workspace.ts:203-204`: `deleteWorkspace` calls `removeDockerData` before removing the state folder.
 - Modify: `apps/server/src/routes/agents.ts`: `GET /api/agents/:ref/docker-usage` → `{ bytes: number | null } | { folder: false }`. Humans only; an agent token gets 404, as `?section=browser` paths do.
@@ -543,7 +542,7 @@ Apply `react-best-practices` and `composition-patterns`.
 
 **What is verified here, and what isn't:**
 - **Verified:** with the factory user's own files (this host): the usage, the timeout giving null, the deletion, and the helper path through a fake docker that receives the right command.
-- **Not verified:** V10 (inner-root-owned files).
+- **Not verified:** V10 (files the inner containers own).
 
 - [ ] **Step 1: Failing tests:**
   - "usage of a folder with a 1 MB file is ≥ 1 MB";

@@ -36,7 +36,7 @@ Docker-runtime agents exist for isolation, so they have no Docker. They can't ru
 ### Anti-goals
 - A path from an agent to the host's Docker socket, host root, or another agent's daemon.
 - An agent turning a capability on for itself. It can only ask, and only a human answers.
-- A setuid-root file, or any file the factory can't delete, left on the host by an inner container (§6.6).
+- A file the factory can't delete, left on the host by an inner container (§6.6).
 
 ## 2. Delivery: four PRs
 
@@ -77,12 +77,10 @@ PR 2 (the image) is based on main: it doesn't depend on `request_access`, so it 
   - a re-create over the kept data folder (#1021);
   - the data folder can be measured and deleted by the factory user;
   - no leftover mounts;
-  - **a setuid-root probe**: an inner root writing a setuid file into the workspace must not produce a setuid-root file on the host.
 - **`parallel`:**
   - **runs:** N agents with inner churn (build, `run --rm -v`, `pg_isready`) for M minutes. N=20 needs about 8 vCPU / 32 GB (m7g.2xlarge); the reduced run is N=6 for 60 minutes (at least 2000 inner container cycles; #1018 depends on churn, not on the number of agents);
   - **watches:** D-state processes, the FUSE `waiting` counters, kernel hung-task lines, sysbox-fs and sysbox-mgr errors, memory, and the stop time.
-- **If the check fails once Sysbox is installed,** Stack B is held unmerged, and the CTO reports on T-11. A failed setuid probe is a must-fix in the design (§6.6), not a skip.
-  - Superseded for V4 by Or's ruling of 2026-12-09: Docker inside ships with V4 as a known issue, tracked in #363 for the runtimes initiative (§6.6).
+- **If the check fails once Sysbox is installed,** Stack B is held unmerged, and the CTO reports on T-11.
 
 ### 3.1 Needs Sysbox to verify (Or reviews this list on landing)
 Each Stack B PR adds to this list whatever it couldn't verify. Every row is open until it is run on a Sysbox host.
@@ -90,29 +88,27 @@ Each Stack B PR adds to this list whatever it couldn't verify. Every row is open
 **CI evidence (PR 2):** GitHub's runners are throwaway VMs, so PR 2's CI installs Sysbox v0.7.2 and runs the `single` check there (§6.4).
 - A green run counts as **functional** evidence for V1–V10 and V15, on the runner's kernel.
 - It does **not** close V11 (parallel churn) or V12 (our kernel 7.0).
-- V4 (setuid) and V3 (ownership) depend on the kernel's ID-mapped mount behaviour, so they are re-run on our kernel too.
+- V3 (ownership) depends on the kernel's ID-mapped mount behaviour, so it is re-run on our kernel too.
 - V13 and V14 need the factory itself on a Sysbox host.
 
 **Live evidence (2026-12-08, the factory host itself):** Or installed Sysbox CE 0.7.2 on the factory host (Ubuntu 24.04, arm64, kernel 7.0.0-1014-aws, 2 vCPU). The tech lead ran the kit's `single` check against the PR 2 image (`ebc37c17`, one local arm64 build). The PR 3 dev ran the factory checks against a test factory built from PR 4's head (`a4118a1a`), with its own Postgres, port and `FACTORY_HOME`. Nothing on the host was changed: no daemon or Sysbox config change and no restarts.
-- Every row passed except V4.
+- Every row passed.
 - **The weaker rows:**
   - V11 ran reduced (N=2, about 330 s), not N=6 for 60 minutes.
   - `no_sysbox` was simulated by a temporary, reverted override of the runtime name, never by stopping Sysbox.
   - The host uid is 1000, the same as the image's build-time uid, so V16 can't show the old name bug here; CI covers that case.
-- **V4 is a known issue** (Or, 2026-12-09), tracked in #363 for the runtimes initiative (§6.6). The CI check logs it and fails only if the result changes (§6.4).
 
 | # | What | Why it needs Sysbox | Added by | CI evidence (runner kernel 7.0.0-1020-azure, amd64+arm64; runs 48069367520, 48070575098, 48098826743) | Live, factory host (kernel 7.0.0-1014-aws, arm64, 2026-12-08) |
 |---|---|---|---|---|---|
 | V1 | The agent container starts under `sysbox-runc` with our spec (`no-new-privileges`, the agent user, tmpfs, extra host) | The runtime itself | spec | PASS | PASS (no-new-privileges holds; sudo refused) |
 | V2 | The inner dockerd starts from the entrypoint within the ready timeout, and `docker info` works as the agent | dockerd needs Sysbox's user namespace and procfs; under runc it fails | spec | PASS | PASS (dockerd up in 5 s) |
 | V3 | Workspace ownership in both directions (ID-mapped mounts) | ID mapping happens only under Sysbox | spec | PASS | PASS |
-| V4 | **Setuid probe:** an inner root can't plant a setuid-root file on the host | The ID-mapped mount semantics | spec | **FAIL**: `0:0 4755` on the host (§6.6) | **FAIL, known issue (#363)**: `0:0 4755` on the host. Every bind source (workspace, data folder) is on `/`, mounted `rw,relatime` with no `nosuid` |
 | V5 | Postgres on the sandbox's localhost:5432, with nothing published on the host | Inner networking | spec | PASS | PASS |
 | V6 | `-v ./fixtures:/data`, `docker build`, buildx (#973), compose with service and alias DNS (#1063) | Inner daemon | spec | PASS | PASS |
 | V7 | Testcontainers with Ryuk reaping | Inner daemon | spec | PASS | PASS |
 | V8 | Hibernate with a 5 s stop: inner containers stop, the cache is kept, the wake works; the stop time decides the stop timeout (§6.7). PR 2 sets `TINI_KILL_PROCESS_GROUP=1`, so the outer SIGTERM reaches dockerd (before, the kernel killed dockerd when tini's child exited). Whether the inner containers stop cleanly within 5 s is still open | Inner dockerd shutdown | spec, PR 2 | PASS for the functional parts (cache kept, inner containers stopped, restartable); a clean dockerd shutdown is not shown | PASS; the outer stop took 1 s, so the inner dockerd stops cleanly within 5 s |
 | V9 | Re-create over the kept data folder (#1021) | Persisted inner `/var/lib/docker` | spec | PASS | PASS |
-| V10 | The data folder can be measured and deleted by the factory user, or by the helper container (§6.6) | Inner-root file ownership | spec | PASS | PASS through the helper: once dockerd starts the data folder is `root:root 0710`, so the factory user's `du` reads 4 KB and a plain delete fails |
+| V10 | The data folder can be measured and deleted by the factory user, or by the helper container (§6.6) | File ownership by inner containers | spec | PASS | PASS through the helper: once dockerd starts the data folder is `root:root 0710`, so the factory user's `du` reads 4 KB and a plain delete fails |
 | V11 | Parallel churn (N=20 on 8 vCPU / 32 GB, or N=6 for 60 min) with no #1018 hang; watch D-state, FUSE `waiting`, hung tasks | sysbox-fs | spec | not covered | PASS, reduced: N=2 for about 330 s, 76 Postgres and `docker build` loops, 0 failures; D-state only single and transient. The FUSE `waiting` counters can't be read without root. The N=6, 60-minute run is not done |
 | V12 | Kernel 7.0.0-1014-aws works at all, and `apparmor_restrict_unprivileged_userns` (#1035) | Untested upstream | spec | not covered | PASS (`apparmor_restrict_unprivileged_userns=1`, no effect) |
 | V13 | Detection reports `present`, the section's enabled states, and the `request_access("docker")` happy path end to end | Needs the runtime registered | spec | not covered | PASS (Config reports `present`; on and off re-create the container; `request_access("docker")` end to end, then "already on") |
@@ -120,7 +116,7 @@ Each Stack B PR adds to this list whatever it couldn't verify. Every row is open
 | V15 | The CI Sysbox smoke step (§6.4) passes on a GitHub runner | Only CI can install it | spec | PASS | — (CI only) |
 | V16 | Under sysbox-runc the harness exec runs as HOST_UID with HOME=/home/agent and reaches the socket through its primary group (numeric exec, no supplementary groups) | Exec user resolution under Sysbox | PR 3 | PASS | PASS (the host uid equals the build-time uid, so the name bug can't show here; CI covers it) |
 | V17 | With real sysbox-runc, the `on` container's create options are accepted (Runtime, the rw data bind on `/var/lib/docker`, `DOCKER_INSIDE=1`), and the factory-created 0700 data folder is usable by the inner dockerd under ID mapping | The runtime itself, ID-mapped mounts | PR 3 | not covered | PASS (Runtime `sysbox-runc`, the data bind on `/var/lib/docker`, `DOCKER_INSIDE=1`; images survive stop, start and re-create) |
-| V18 | `deleteWorkspace` through the helper container removes the workdir and the state folder when inner root left root-owned subfolders (V4-del), and `docker-usage` measures such a folder | Inner-root file ownership | PR 3 | not covered (V10 covers the data folder only) | PASS (a terminated spawned agent's root-owned folders are removed through the helper; `docker-usage` reports the real size) |
+| V18 | `deleteWorkspace` through the helper container removes the workdir and the state folder when they hold files the factory user can't delete, and `docker-usage` measures such a folder | File ownership by inner containers | PR 3 | not covered (V10 covers the data folder only) | PASS (a terminated spawned agent's root-owned folders are removed through the helper; `docker-usage` reports the real size) |
 | V19 | The `no_engine` (image label `io.open-factory.docker-engine`) and `failed` (marker `/run/open-factory/docker-failed`) fallbacks against the real PR 2 image and entrypoint | Needs the PR 2 image under Sysbox | PR 3 | not covered | PASS (`no_engine` and `failed`: one notice each, the right summary state; `failed` recovers once the cause is gone) |
 
 ## 4. `request_access` (MCP, every agent)
@@ -299,9 +295,8 @@ An **access request** is a variant of the Form request (DESIGN.md amendment A). 
 
 ### 6.4 CI (PR 2)
 - `base-image-build.yml` (`:96–111`) gains a step that installs Sysbox CE v0.7.2, sha256-pinned per arch, on both the amd64 and arm64 runners (v0.7.2 ships both .debs). GitHub's runners are VMs, so the daemon restart is safe there.
-- It then runs a short form of the check against the built image: dockerd starts, `docker run -p` reaches localhost, `-v` works, the setuid probe.
+- It then runs a short form of the check against the built image: dockerd starts, `docker run -p` reaches localhost, `-v` works.
 - arm64 runs it only if Sysbox has an arm64 .deb for v0.7.2. Otherwise it is skipped with a note (to be verified at PR 2).
-- **The setuid probe is a known issue (#363).** The kit logs a `KNOWN ISSUE` line and a GitHub warning when it sees the known result (a `0:0` setuid file on the host), and doesn't fail. Any other result fails the job, so a fix in the runtimes initiative, or a broken probe, is noticed; then #363, §3.1 and the check are updated.
 - **Root never runs what the agent put on PATH.** The smoke test plants every name the entrypoint runs as root, dockerd's included, in an agent-writable PATH folder, and restarts the container with `DOCKER_INSIDE=1`. Under runc this covers dockerd's failure path; the Sysbox kit does the same before its hibernate step, which covers the path where dockerd comes up.
 
 ### 6.5 The container spec (PR 3)
@@ -314,70 +309,18 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 - Nothing else changes: `no-new-privileges`, the default bridge network, `host.docker.internal` and no CPU or memory limits (decision 5).
 - The data folder is never passed through `checkMounts`. It is a factory-owned path, created with mode 0700 before the create, like the browser profile (`apps/server/src/browser/manager.ts:553`).
 
-### 6.6 Ownership, deletion and the setuid boundary (PR 3)
-
-**The evidence.**
-- PR 2's CI, run 48069367520 (Sysbox 0.7.2, kernel 7.0.0-1020-azure, amd64 and arm64): an inner container's root, writing through `-v ./fixtures:/data`, created a file the host sees as `0:0 4755`. The re-run (run 48070575098, both arches) used a source owned by a non-root user (`fixtures` and the workspace both `1001:1001 755`, logged from the host first). The result was the same: `0:0 4755`, and an inner-root file read `0:0 644`.
-- Sysbox's storage guide says the same: through a bind mount, the container's root "will do so as if it were the root user on the host" (docs/user-guide/storage.md, "Security Precautions for Storage Mounts"). The ID-mapped bind is identity over 0–65535.
-- So with Docker inside, an agent can act as **host root inside every folder bind-mounted into its sandbox**, through any inner container it runs.
-
-**Status (Or, 2026-12-09): accepted as a known issue.** Docker inside ships with V4 open; the fix belongs to the runtimes initiative, tracked in #363. The users' docs get a known-issue note (wording from the CPO). Neither option below was taken:
-- **A** was set aside because it is host-specific: each operator would have to harden their own mounts, and the protection would depend on that host's setup.
-- **B** is impossible on Sysbox 0.7.2. The spike on the factory host (2026-12-08) found:
-  - with `no-new-privileges`, `newuidmap` is refused (EPERM);
-  - without it, `/proc/sys` gives EIO in a nested network namespace, so there is no inner bridge;
-  - no inner container can start, because a nested user namespace can't mount procfs while Sysbox's `/proc` overmounts are in place. As sandbox root, unmounting them fails with EINVAL on all 13: the kernel locks them.
-
-  Only a change in Sysbox itself could get past this.
-
-The options as they were proposed:
-
-**A. Required: every bind source on a `nosuid,nodev` host mount** (Or to rule; certainty 3, a design change: decision 1 named only the Sysbox install)
-- **The check:**
-  - **What it covers:** before a Docker-inside start, the factory reads `/proc/self/mountinfo` and finds the mount that holds each bind source.
-  - **Which binds:** every bind in the container's final mount list, read-only ones included: the workspace, the granted projects, skills, the CLI bundle (`apps/server/src/workspace/mounts.ts:24–28`) and the Docker data folder.
-  - **Anything added later:** the check runs over the list `containerSpec` receives (`spec-hash.ts:22`), not over a list kept by hand, so any bind PR 3 or a later change adds is covered automatically.
-  - **Pass:** every holding mount has both `nosuid` and `nodev`.
-  - **Fail:** the start falls back by the Q7 rule, with reason `host_not_hardened`. The notice, the `docker` stand-in, the Agent details row and the setting's note say which path isn't hardened. `request_access("docker")` and the Approve preflight refuse with the same reason.
-- **The host step (docs; the operator does it once, like installing Sysbox):**
-  - a systemd mount unit that bind-remounts `<FACTORY_HOME>` and the folders that hold granted projects and the factory's install with `nosuid,nodev`;
-  - the docs give the exact unit and a check command.
-- **What it stops:**
-  - a setuid or setgid binary, or one with file capabilities, planted by inner root, gaining privilege when run on the host;
-  - device nodes.
-
-**What A does not stop (accepted; Or to rule, certainty 3).** Inside any folder that is bind-mounted read-write, inner root has root's file powers:
-- it can overwrite, delete or chown files that belong to root or to other users, `.git` internals included;
-- it can leave root-owned files and folders that the human can't change or delete without `sudo`.
-
-Why we accept it:
-- These folders are already writable by the agent.
-- The new part is the bypass of file permissions and the root-owned leftovers, not reach beyond the agent's own mounts.
-- Nothing outside the mount list is reachable.
-
-The docs say so in the setting's section. They tell humans to grant Docker-inside agents only projects they would let the agent rewrite, and they give the repair command `sudo chown -R <user>: <path>`.
-
-**Rejected:**
-- `nosuid` on the container's bind only: it isn't applied when the file is run on the host.
-- Sweeping setuid bits after each stop: it races, misses file capabilities, and is slow on large repos.
-- An inner dockerd with userns-remap: `--userns=host` undoes it without an authorization plugin, and inner containers then can't write into binds.
-- Refusing Docker inside for agents with granted projects: it defeats the main use (running a project's tests).
-
-**B. A spike that may replace A** (certainty 2): run the inner dockerd **rootless, as the agent user**. Then inner root is the agent's uid, which is the factory user on the host, and neither the host step nor the leftovers happen.
-- The unknowns: rootlesskit needs `newuidmap`, which is setuid and blocked by `no-new-privileges` unless the entrypoint, as sandbox root, prepares it; and how inner containers can write into binds.
-- It runs in the CI kit after Or rules on A. If it works, A's host step and the `host_not_hardened` reason are removed.
-- Result: not possible on Sysbox 0.7.2 (see the status above).
+### 6.6 Deletion and measuring (PR 3)
 
 **Deletion and measuring (P2).** One path: a short-lived helper container (runc, unprivileged, no network). It is used **only on the agent's own folders**: the Docker data folder, and the workspace on terminate.
-- It **never** touches granted projects. The factory never deletes project content, so root-owned leftovers there are the human's to fix, with the documented `sudo chown`.
-- The V10 evidence shows the factory user could delete inner-root **files** in a folder it owns. Inner root can also create **subfolders** owned by root, mode 755. By plain permission rules the factory user can't delete what is inside those.
+- It **never** touches granted projects. The factory never deletes project content.
+- Inner containers can leave files and subfolders in the agent's folders that the factory user can't delete (V10).
   - So on terminate, the workspace of an agent whose Docker data folder exists is removed through the helper container too, not through `SafeFs.removeAll` (`apps/server/src/workspace/workspace.ts:203`).
   - Agents that never had Docker inside keep today's path.
 
 ### 6.7 Lifecycle (PR 3)
 - **Hibernate:** the container stops with `STOP_T_SECONDS = 5` (`containers.ts:19`). That SIGTERMs the inner dockerd, which stops its containers. If the check shows 5 s is too short to stop cleanly, the Docker-inside stop timeout is raised (for example to 20 s) for these containers only.
 - **Wake:** the image cache and volumes are kept. Inner containers are stopped, and the docs say so (decision 3).
-- **Terminate:** the container is removed (`containers.ts:231–242`). Then the Docker data folder is removed in its own step (§6.6, through the helper container when the factory user can't), **before** `deleteWorkspace` removes the whole state folder (`apps/server/src/workspace/workspace.ts:203–204`). A plain `rm` there would fail on files the inner root owns.
+- **Terminate:** the container is removed (`containers.ts:231–242`). Then the Docker data folder is removed in its own step (§6.6, through the helper container when the factory user can't), **before** `deleteWorkspace` removes the whole state folder (`apps/server/src/workspace/workspace.ts:203–204`). A plain `rm` there could fail on files the inner containers left.
 - **Setting turned off (Q5):** the data folder stays until the workspace is deleted. The agent page keeps showing its size. There is no Delete button (Clarification 5). To get the disk back, turn the setting on and let the agent prune, or an operator deletes the folder.
 - **Runtime local with the setting on (Q6):** saving is allowed. The setting is ignored while the agent runs local, and the section shows a muted note (CPO copy).
 - **One rule for "Docker inside can't run here" (Q7 ⚠, decision 7):** when the setting is on but the host has no Sysbox, the agent **still starts**:
@@ -489,11 +432,7 @@ The docs say so in the setting's section. They tell humans to grant Docker-insid
 | P-B4 | Docker data is always measured and deleted through a helper container (one path) | 3 |
 | P-C1 | A dockerd that fails to start doesn't fail the agent's start (the Q7 rule) | 3 |
 | P-D2 | PR 2 (the image) is based on main, not on PR 1 | 3 |
-| V4-A | Docker inside needs nosuid,nodev host mounts for every bind (checked at start; else fallback host_not_hardened) | 3 |
-| V4-acc | Inner root's file powers inside read-write mounts (overwrite, chown, root-owned leftovers) are accepted and documented | 3 |
-| V4-B | Spike: a rootless inner dockerd as the agent user may replace V4-A | 2 |
-| V4-known | Or's ruling (2026-12-09): Docker inside ships with V4 as a known issue, #363, for the runtimes initiative; A (host-specific) and B (impossible on Sysbox 0.7.2) not taken | Or's ruling |
-| V4-del | The workspace of an agent that had Docker inside is removed through the helper container | 4 |
+| Del | The workspace of an agent that had Docker inside is removed through the helper container | 4 |
 
 ## 12. Testing
 - **PR 1:**

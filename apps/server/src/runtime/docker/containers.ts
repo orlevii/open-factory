@@ -29,6 +29,17 @@ export const READY_MARKER = "/run/open-factory/ready";
 export const DOCKER_ENGINE_LABEL = "io.open-factory.docker-engine";
 /** Written by the entrypoint when dockerd doesn't come up; the container is ready all the same (T-11 proxy C1). */
 export const DOCKER_FAILED_MARKER = "/run/open-factory/docker-failed";
+/**
+ * Every exec the factory runs as root names its binary by absolute path and brings its own PATH. The image's PATH
+ * starts with tool folders the agent can write, so a name looked up there could be the agent's file.
+ */
+export const ROOT_EXEC_ENV = ["PATH=/usr/sbin:/usr/bin:/sbin:/bin"];
+/** The ready check (spec §11.1), as root. */
+export const READY_CHECK = {
+  cmd: ["/usr/bin/test", "-f", READY_MARKER],
+  user: "root",
+  env: ROOT_EXEC_ENV,
+};
 const LOG_TAIL_LINES = 50;
 const LOGS_BOUND_MS = 5_000;
 const LIST_BOUND_MS = 10_000;
@@ -259,7 +270,11 @@ export class ContainerManager {
     const engine = Boolean(await this.docker.imageLabel(imageId, DOCKER_ENGINE_LABEL));
     if (!engine) return { engine, failed: false };
     const r = await withTimeout(
-      this.docker.execRun(id, { cmd: ["test", "-f", DOCKER_FAILED_MARKER], user: "root" }),
+      this.docker.execRun(id, {
+        cmd: ["/usr/bin/test", "-f", DOCKER_FAILED_MARKER],
+        user: "root",
+        env: ROOT_EXEC_ENV,
+      }),
       READY_TIMEOUT_MS,
       "the Docker inside check timed out",
     );
@@ -370,7 +385,7 @@ export class ContainerManager {
       try {
         // Each call is bounded by the time left, so one exec the daemon never answers can't outlast the deadline.
         const r = await withTimeout(
-          this.docker.execRun(id, { cmd: ["test", "-f", READY_MARKER], user: "root" }),
+          this.docker.execRun(id, READY_CHECK),
           left(),
           "ready check timed out",
         );

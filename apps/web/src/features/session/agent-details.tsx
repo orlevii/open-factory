@@ -617,7 +617,10 @@ type TurningTo = "on" | "off" | undefined;
 /** The muted "· on after this turn" after a setting's running state (#358): plain text, outside the value's link. */
 function TurningHint({ to }: { to: TurningTo }) {
   if (!to) return null;
-  return <span className="text-muted-foreground">{` · ${to} after this turn`}</span>;
+  // One unit: a narrow column wraps it after the state, never mid-hint.
+  return (
+    <span className="whitespace-nowrap text-muted-foreground">{` · ${to} after this turn`}</span>
+  );
 }
 
 /** T-12: the Tools row's label and its tooltip (what the folder holds and how long it lives). */

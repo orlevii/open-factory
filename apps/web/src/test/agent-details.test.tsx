@@ -1031,7 +1031,8 @@ test.each([
     expect(row).toHaveTextContent(new RegExp(`^${text}$`));
     // The hint is muted plain text after the value, never inside its link.
     const hint = within(row).getByText(text.slice(text.lastIndexOf("· ")));
-    expect(hint).toHaveClass("text-muted-foreground");
+    // Muted, and one unit: a narrow column wraps it after the state, never mid-hint.
+    expect(hint).toHaveClass("text-muted-foreground", "whitespace-nowrap");
     expect(hint.closest("a")).toBeNull();
     if (dockerInside === "off") expect(within(row).getByRole("link")).toHaveTextContent(/^Off$/);
   },

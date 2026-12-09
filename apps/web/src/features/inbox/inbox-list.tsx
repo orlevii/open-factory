@@ -132,6 +132,17 @@ export function InboxList({
     [qc],
   );
   const index = selectedId ? rows.findIndex((r) => r.id === selectedId) : -1;
+  // A selection the list didn't make (`/inbox?item=`, Back) may sit below the fold: its row scrolls into view once,
+  // when it first shows. A click or `j`/`k` selects a row already in view, so "nearest" leaves the list where it is.
+  const scrolledFor = useRef<string>(undefined);
+  useEffect(() => {
+    if (!selectedId || index < 0 || scrolledFor.current === selectedId) return;
+    scrolledFor.current = selectedId;
+    const links = list.current?.querySelectorAll<HTMLElement>("a[data-inbox-id]") ?? [];
+    [...links]
+      .find((a) => a.dataset.inboxId === selectedId)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [selectedId, index]);
   const prevId = index > 0 ? rows[index - 1]?.id : undefined;
   const nextId = index >= 0 ? rows[index + 1]?.id : undefined;
   useEffect(() => {

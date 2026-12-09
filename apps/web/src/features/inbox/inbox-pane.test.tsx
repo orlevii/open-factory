@@ -119,6 +119,16 @@ async function visit(path: string) {
   return app;
 }
 
+test("opening /inbox?item= scrolls the selected row into view in the list", async () => {
+  await visit(`/inbox?item=chat:${refFor("ops")}`);
+  const scroll = vi.mocked(Element.prototype.scrollIntoView);
+  await waitFor(() => {
+    const i = scroll.mock.contexts.indexOf(listRow("ops"));
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(scroll.mock.calls[i]).toEqual([{ block: "nearest" }]);
+  });
+});
+
 test("the pane shows the Chat under a compact strip, with no ⋯, Agent details or ]", async () => {
   await visit(`/inbox?item=chat:${refFor("dev")}`);
   const p = pane();
@@ -248,7 +258,9 @@ test("when the unread are shorter than the pane it stays pinned at the bottom", 
   vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(900);
   await visit(`/inbox?item=chat:${refFor("dev")}`);
   await waitFor(() => expect(pane().querySelector("[data-new-divider]")).not.toBeNull());
-  expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  // Nothing in the pane scrolled (the list's selected row may).
+  const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts as Element[];
+  expect(scrolled.filter((el) => pane().contains(el))).toEqual([]);
 });
 
 test("the pane reads the chat after the dwell, and a selection that moves cancels it", async () => {

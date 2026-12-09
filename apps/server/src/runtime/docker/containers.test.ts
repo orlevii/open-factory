@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -764,6 +765,27 @@ test("on: the data folder is created 0700 before the create", async () => {
     dockerDataDir: dataDir,
   });
   expect(modeAtCreate).toBe(0o700);
+});
+
+test.each([
+  ["the data folder", "docker"],
+  ["the tools folder", "tools"],
+])("on: %s that already exists with a looser mode is tightened to 0700", async (_, which) => {
+  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  const dir = which === "docker" ? dataDir : tools();
+  mkdirSync(dir, { recursive: true, mode: 0o755 });
+  chmodSync(dir, 0o755);
+  await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    toolsDir: tools(),
+    dockerInside: "on",
+    dockerDataDir: dataDir,
+  });
+  expect(statSync(dir).mode & 0o777).toBe(0o700);
 });
 
 test("a created container has the tools folder, created 0700 and kept when the container is recreated", async () => {

@@ -6,6 +6,7 @@ import {
   DOCKER_TURNED_ON,
   describeChanges,
   describeDocChanges,
+  mergeChangeLines,
   summarizeChanges,
 } from "./config-changes.ts";
 
@@ -479,5 +480,85 @@ describe("the Docker inside change line", () => {
     );
     expect(lines).toEqual([line]);
     expect(summarizeChanges(lines)).toBe("docker inside");
+  });
+});
+
+describe("mergeChangeLines", () => {
+  it.each([
+    ["a setting turned on and off again", [DOCKER_TURNED_ON], [DOCKER_TURNED_OFF]],
+    ["an image changed and changed back", ["image: a → b"], ["image: b → a"]],
+    [
+      "a unit-suffixed value changed back",
+      ["warm window: 5 → 10 min"],
+      ["warm window: 10 → 5 min"],
+    ],
+    [
+      "a skill updated and updated back",
+      ["skill x updated a1b2c3d → e4f5a6b"],
+      ["skill x updated e4f5a6b → a1b2c3d"],
+    ],
+    ["a skill added then removed", ["added skill x"], ["removed skill x"]],
+    ["an env added then removed", ["env K added"], ["env K removed"]],
+    ["a proxy added then removed", ["browser proxy added"], ["browser proxy removed"]],
+    ["a may-spawn entry added then removed", ["may spawn: added dev"], ["may spawn: removed dev"]],
+  ])("drops %s, leaving nothing", (_, pending, incoming) => {
+    expect(mergeChangeLines(pending, incoming)).toEqual([]);
+  });
+
+  it.each([
+    ["an env added, changed, then removed", ["env K added"], ["env K changed", "env K removed"]],
+    [
+      "a secret added, re-keyed, then removed",
+      ["added secret K"],
+      ["secret K now uses another key", "removed secret K"],
+    ],
+    [
+      "a skill added, updated, then removed",
+      ["added skill x"],
+      ["skill x now from GitHub", "removed skill x"],
+    ],
+  ])("drops %s, with the lines about it in between", (_, pending, incoming) => {
+    expect(mergeChangeLines(pending, incoming)).toEqual([]);
+  });
+
+  it.each([
+    ["trust notes, which name no note", ["added trust note"], ["removed trust note"]],
+    ["deny rules, which name no list", ["added deny rule `x`"], ["removed deny rule `x`"]],
+  ])("never cancels %s", (_, pending, incoming) => {
+    expect(mergeChangeLines(pending, incoming)).toEqual([...pending, ...incoming].sort());
+  });
+
+  it("composes only lines of a known setting: other arrows unite as they are", () => {
+    const lines = ["settings key a → b changed", "settings key c → d changed"];
+    expect(mergeChangeLines([lines[0] ?? ""], [lines[1] ?? ""])).toEqual(lines);
+  });
+
+  it("compares a unit only on the setting that has it", () => {
+    expect(mergeChangeLines(["model: x → y"], ["model: y → x min"])).toEqual(["model: x → x min"]);
+  });
+
+  it("composes two changes of one setting into its net change", () => {
+    expect(mergeChangeLines(["model: a → b"], ["model: b → c"])).toEqual(["model: a → c"]);
+  });
+
+  it("keeps the other lines when one flip cancels out", () => {
+    expect(
+      mergeChangeLines([DOCKER_TURNED_ON, "added skill x"], [DOCKER_TURNED_OFF, "env K changed"]),
+    ).toEqual(["added skill x", "env K changed"]);
+  });
+
+  it("keeps a removal followed by an addition, whose value may differ", () => {
+    expect(mergeChangeLines(["removed skill x"], ["added skill x"])).toEqual([
+      "added skill x",
+      "removed skill x",
+    ]);
+  });
+
+  it("unites lines that don't cancel, once each, sorted", () => {
+    expect(mergeChangeLines(["b change", "a change"], ["c change", "a change"])).toEqual([
+      "a change",
+      "b change",
+      "c change",
+    ]);
   });
 });

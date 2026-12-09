@@ -435,6 +435,13 @@
       "when": 1796734132680,
       "tag": "0061_pale_gunslinger",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796848779427,
+      "tag": "0062_pale_korvac",
+      "breakpoints": true
     }
   ]
 }

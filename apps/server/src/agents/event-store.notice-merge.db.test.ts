@@ -32,6 +32,17 @@ const report = (
     body: notices.reportConfigChanged({ by, report: r, lines }),
     subjectAgentId,
   });
+/** A merge that kept a row (the dropped marker has no body). */
+const kept = <R extends { id: string }>(r: R | { id: string; dropped: true }): R => {
+  if ("dropped" in r) throw new Error(`notice ${r.id} was dropped`);
+  return r;
+};
+const config = (toAgentId: string, lines: string[]) =>
+  store.createNotice({ toAgentId, notice: "config_changed", body: notices.configChanged(lines) });
+const pendingConfig = (toAgentId: string) =>
+  t.sql<{ id: string; body: string }[]>`
+    select id, body from messages
+    where to_id = ${toAgentId} and notice = 'config_changed' and state = 'pending'`;
 const pendingReports = (toAgentId: string) =>
   t.sql<{ id: string; body: string; subject_agent_id: string | null }[]>`
     select id, body, subject_agent_id from messages
@@ -86,7 +97,7 @@ test("a delivered notice is never merged into: the next one is a new row", async
   await t.sql`update messages set state = 'delivered' where id = ${first.id}`;
   const second = await report("x1", "r1", "@hr", ["two"]);
   expect(second.id).not.toBe(first.id);
-  expect(parseConfigNotice(second.body)).toEqual(["two"]);
+  expect(parseConfigNotice(kept(second).body)).toEqual(["two"]);
 });
 
 test("config_changed still merges per agent, whatever the subject", async () => {
@@ -101,7 +112,7 @@ test("config_changed still merges per agent, whatever the subject", async () => 
     body: notices.configChanged(["a"]),
   });
   expect(b.id).toBe(a.id);
-  expect(b.body).toBe("Your configuration changed:\n- a\n- b");
+  expect(kept(b).body).toBe("Your configuration changed:\n- a\n- b");
 });
 
 test("hand-back and tasks-stopped notices always insert: a pending one keeps its body", async () => {
@@ -114,4 +125,25 @@ test("hand-back and tasks-stopped notices always insert: a pending one keeps its
       where to_id = 'm1' and notice = ${notice} and state = 'pending' order by created_at, id`;
     expect(rows.map((r) => r.body).sort()).toEqual([`${notice} one`, `${notice} two`]);
   }
+});
+
+test("a setting turned on and off again before delivery leaves no pending notice", async () => {
+  const on = await config("m1", ["docker inside: off → on"]);
+  const off = await config("m1", ["docker inside: on → off"]);
+  expect(off).toEqual({ id: on.id, dropped: true });
+  expect(await pendingConfig("m1")).toEqual([]);
+});
+
+test("a flip that cancels out leaves the pending notice's other lines", async () => {
+  await config("m1", ["image: a → b", "added skill x"]);
+  await config("m1", ["image: b → a"]);
+  const rows = await pendingConfig("m1");
+  expect(rows.map((r) => parseConfigNotice(r.body))).toEqual([["added skill x"]]);
+});
+
+test("a report's flips that cancel out leave its manager no pending notice", async () => {
+  await report("m1", "x1", "@hr", ["browser: off → on"], "hr");
+  const r = await report("m1", "x1", "@hr", ["browser: on → off"], "hr");
+  expect("dropped" in r).toBe(true);
+  expect((await pendingReports("m1")).filter((x) => x.subject_agent_id === "x1")).toEqual([]);
 });

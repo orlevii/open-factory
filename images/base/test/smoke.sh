@@ -245,10 +245,12 @@ check_root_path() {
   docker run -d --name "$c" --tmpfs /run/open-factory -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" -e DOCKER_INSIDE=1 \
     "$image" >/dev/null
   wait_ready "$c" 120
+  # Each planted command logs who ran it, then runs the real one: the agent's own commands (its `sleep infinity`)
+  # find the planted ones first on its PATH and must keep working.
   for d in $AGENT_PATH_DIRS; do
     for b in $ROOT_PATH_NAMES; do
       docker exec -u "$host_uid:$host_gid" "$c" /bin/sh -c \
-        '/bin/mkdir -p "$2" && printf "#!/bin/sh\necho %s ran as \$(/usr/bin/id -u) from %s >>/tmp/planted.log\n" "$1" "$2" >"$2/$1" && /bin/chmod 755 "$2/$1"' \
+        '/bin/mkdir -p "$2" && printf "#!/bin/sh\necho %s ran as \$(/usr/bin/id -u) from %s >>/tmp/planted.log\nPATH=/usr/sbin:/usr/bin:/sbin:/bin exec %s \"\$@\"\n" "$1" "$2" "$1" >"$2/$1" && /bin/chmod 755 "$2/$1"' \
         sh "$b" "$d"
     done
   done

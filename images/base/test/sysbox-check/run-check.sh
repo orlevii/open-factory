@@ -221,6 +221,7 @@ node t.mjs' >"$ROOT/tc.out"
     'set -e; for d in $DIRS; do /bin/mkdir -p "$d"; for b in $NAMES; do
        printf "#!/bin/sh\necho %s ran as \$(/usr/bin/id -u) from %s >>/tmp/planted.log\nPATH=/usr/sbin:/usr/bin:/sbin:/bin exec %s \"\$@\"\n" "$b" "$d" "$b" >"$d/$b"
        /bin/chmod 755 "$d/$b"; done; done' || fail "could not plant the names on the agent's PATH"
+  # shellcheck disable=SC2016 # expands inside the container
   n_planted="$(T docker exec -u 0 -e PATH=/usr/sbin:/usr/bin:/sbin:/bin -e NAMES="$ROOT_PATH_NAMES" -e DIRS="$AGENT_PATH_DIRS" "sbxchk-$a" \
     /bin/sh -c 'n=0; for d in $DIRS; do for b in $NAMES; do [ -x "$d/$b" ] && n=$((n + 1)); done; done; echo $n' | tr -d '\000')"
   n_want=$(( $(echo "$ROOT_PATH_NAMES" | wc -w) * $(echo "$AGENT_PATH_DIRS" | wc -w) ))

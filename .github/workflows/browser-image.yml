@@ -8,10 +8,6 @@ on:
       - .github/workflows/browser-image.yml
       - .github/workflows/browser-image-build.yml
       - .github/workflows/base-image-merge.yml
-    # Only semver image tags; a non-matching browser-v* tag never starts a publish with no tags.
-    # (Path filters are not evaluated for tag pushes.)
-    tags:
-      - "browser-v[0-9]+.[0-9]+.[0-9]+"
   pull_request:
     paths:
       - images/browser/**
@@ -30,12 +26,10 @@ concurrency:
   group: browser-image-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Publish condition:
-#   github.event_name != 'pull_request' &&
-#   (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/browser-v'))
+# Publish condition: not a pull request, and on main (pushes and the weekly schedule).
 jobs:
   build-test:
-    if: ${{ !(github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/browser-v'))) }}
+    if: ${{ !(github.event_name != 'pull_request' && github.ref == 'refs/heads/main') }}
     permissions:
       contents: read
     uses: ./.github/workflows/browser-image-build.yml
@@ -46,7 +40,7 @@ jobs:
 
   build-publish:
     name: build-publish
-    if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/browser-v')) }}
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       packages: write
@@ -56,7 +50,7 @@ jobs:
       write_cache: ${{ github.ref == 'refs/heads/main' }}
       no_cache: ${{ github.event_name == 'schedule' }}
 
-  # browser: latest, sha-<short>, X.Y.Z, X.Y.
+  # browser: main and latest (the weekly rebuild publishes the same tags as a push to main).
   merge:
     name: merge
     needs: [build-publish]
@@ -66,4 +60,7 @@ jobs:
     uses: ./.github/workflows/base-image-merge.yml
     with:
       target: browser
+      tags: |
+        main
+        latest
       image: ghcr.io/orlevii/open-factory/browser

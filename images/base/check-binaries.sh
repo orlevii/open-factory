@@ -12,6 +12,7 @@ want_docker_apt="$(tr -d '\n' < "$dir/docker-version")"
 # 5:29.10.1-1~ubuntu.24.04~noble -> 29.10.1 (the upstream version `docker --version` prints)
 docker_upstream="${want_docker_apt#5:}"
 docker_upstream="${docker_upstream%%-1~*}"
+want_cli="$(jq -r .version "$dir/../../package.json")"
 fail=0
 check() {
   local bin="$1" want="$2" got
@@ -39,6 +40,7 @@ expect() {
 }
 check claude "$want_claude"
 check codex "$want_codex"
+check open-factory "$want_cli"
 # The stand-in shadows docker on PATH, so the real CLI is called by its full path.
 expect "docker $docker_upstream" "Docker version $docker_upstream," /usr/bin/docker --version
 expect "dockerd $docker_upstream" "Docker version $docker_upstream," dockerd --version

@@ -157,6 +157,13 @@ test("with no effective config (a profile) the placeholder is the server's defau
   );
 });
 
+test("before any image is known the field shows no placeholder, not prose drawn as a reference", async () => {
+  show({ effective: null, noHost: true });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  expect(screen.getByRole("textbox", { name: "Image" })).not.toHaveAttribute("placeholder");
+  expect(document.querySelector("[data-image-placeholder]")).toBeNull();
+});
+
 test("the credential is always its picker", async () => {
   const onYaml = vi.fn();
   show({ onYaml });

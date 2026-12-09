@@ -3277,14 +3277,20 @@ export class AgentRuntime {
    * Browser spec §4.1: `live.browser` is the manager's state, or null with the setting off and for an ended agent (the
    * Browser view closes on null). Absent without a browser port.
    */
-  private browserLive(): { browser?: { state: Exclude<BrowserState, "off"> } | null } {
-    // The setting turned off waits for the restart that removes the browser (spec §4.6): until then the browser still
-    // runs, so live.browser keeps its state and Agent details says it goes off after the turn (#358).
-    const offPending = this.restartPending && this.configChanges.includes(BROWSER_TURNED_OFF);
-    return liveBrowser(this.d.browser?.state?.(this.agent.id), {
+  private browserLive(): {
+    browser?: { state: Exclude<BrowserState, "off"> } | null;
+    browserUntilRestart?: { state: Exclude<BrowserState, "off"> };
+  } {
+    const state = this.d.browser?.state?.(this.agent.id);
+    const live = liveBrowser(state, {
       ended: this.terminated || this.archived,
-      on: this.browserLastOn || offPending,
+      on: this.browserLastOn,
     });
+    // #358: the setting turned off waits for the restart that removes the browser (spec §4.6). `browser` is null at once
+    // (the setting off wins for the view and a takeover), but the browser still runs: Agent details says so until then.
+    const offPending = this.restartPending && this.configChanges.includes(BROWSER_TURNED_OFF);
+    if (!offPending || state === undefined || state === "off") return live;
+    return { ...live, browserUntilRestart: { state } };
   }
 
   statusFrame(): AgentStatusFrame {

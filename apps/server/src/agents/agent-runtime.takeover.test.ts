@@ -2273,32 +2273,37 @@ test("turning the Browser setting off removes the container at the config restar
   expect(b.calls).toContainEqual(["remove", h.agentId, "setting_off"]);
 });
 
-// #358: Agent details' Browser row reads live.browser. The browser runs until the restart that removes it, so until then
-// the row keeps its running state (and the web adds "· off after this turn"), never Off early.
-test("while the restart turning the Browser setting off waits for the turn, live.browser keeps the running state", async () => {
+// #358: the browser runs until the restart that removes it, so until then Agent details keeps its running state (and the
+// web adds "· off after this turn"), never Off early, while live.browser is null for everything else.
+test("while the restart turning the Browser setting off waits for the turn, browserUntilRestart carries the running state", async () => {
   await browserOnRuntime({ state: "awake" });
   await openTurn();
+  expect(h.rt.statusFrame()).not.toHaveProperty("browserUntilRestart");
   await h.rt.requestRestart({ current: async () => browserDoc(false) });
   await h.rt.settled();
   expect(h.rt.statusFrame()).toMatchObject({
     restartPending: true,
     restartChanges: [BROWSER_TURNED_OFF],
-    browser: { state: "awake" },
+    // The setting off wins at once for the view and a takeover; the running browser is a separate field.
+    browser: null,
+    browserUntilRestart: { state: "awake" },
   });
 
   h.driver.last.emit(ev.usage(), ev.end());
   await h.rt.settled();
   expect(h.rt.hasProcess()).toBe(false);
   expect(h.rt.statusFrame().browser).toBeNull();
+  expect(h.rt.statusFrame()).not.toHaveProperty("browserUntilRestart");
 });
 
-test("the setting turned off and on again before the restart reads the running state throughout", async () => {
+test("the setting turned off and on again before the restart reads the browser as on, with no pending off", async () => {
   await browserOnRuntime({ state: "awake" });
   await openTurn();
   await h.rt.requestRestart({ current: async () => browserDoc(false) });
   await h.rt.requestRestart({ current: async () => browserDoc(true) });
   await h.rt.settled();
   expect(h.rt.statusFrame().browser).toEqual({ state: "awake" });
+  expect(h.rt.statusFrame()).not.toHaveProperty("browserUntilRestart");
 });
 
 test("a proxy change, or the setting turned off and on again, removes nothing", async () => {

@@ -1,7 +1,6 @@
 import {
   type AgentSummary,
   type AgentsUsage,
-  BROWSER_TURNED_OFF,
   type BrowserState,
   CREDENTIAL_CHANGED,
   DOCKER_TURNED_OFF,
@@ -576,18 +575,22 @@ const BROWSER_WORD: Record<BrowserState, string> = {
  * to the configuration's Browser section for a human viewer (plain text for an agent, and for a Chief of Staff, whose
  * Browser is built in: CoS spec §8). Not in the header (P8).
  */
-function BrowserRow({ agent, offPending }: { agent: AgentSummary; offPending: boolean }) {
+function BrowserRow({ agent }: { agent: AgentSummary }) {
   const human = useViewerIsHuman();
   return (
     <>
       <dt className="text-muted-foreground">Browser</dt>
       <dd className="min-w-0">
         {agent.browser ? (
+          <Link to="/agents/$ref/browser" params={{ ref: agent.ref }} className={LINK_CLASS}>
+            {BROWSER_WORD[agent.browser.state]}
+          </Link>
+        ) : agent.browserUntilRestart ? (
+          // The setting is off (the view and a takeover already say so), but the browser runs until the restart that
+          // removes it: its state as plain text, and where it goes (#358).
           <>
-            <Link to="/agents/$ref/browser" params={{ ref: agent.ref }} className={LINK_CLASS}>
-              {BROWSER_WORD[agent.browser.state]}
-            </Link>
-            <TurningHint to={offPending ? "off" : undefined} />
+            {BROWSER_WORD[agent.browserUntilRestart.state]}
+            <TurningHint to="off" />
           </>
         ) : !human || agent.chiefOfStaff ? (
           // The setting is for humans (browser spec §8.7): an agent viewer gets no way to it, nor does a Chief of Staff's
@@ -811,12 +814,7 @@ function Runtime({ agent }: { agent: AgentSummary }) {
           </>
         )}
         {agent.runtime === "docker" && !isTerminated(agent) && <ToolsRow agentRef={agent.ref} />}
-        {!isTerminated(agent) && (
-          <BrowserRow
-            agent={agent}
-            offPending={agent.restartPending && agent.restartChanges.includes(BROWSER_TURNED_OFF)}
-          />
-        )}
+        {!isTerminated(agent) && <BrowserRow agent={agent} />}
         {agent.dockerInside != null && (
           <DockerInsideRow
             agent={agent}

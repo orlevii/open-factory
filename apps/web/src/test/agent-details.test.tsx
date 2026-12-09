@@ -1087,7 +1087,9 @@ test("Runtime: the Browser setting turned off keeps the running state until the 
   setup({
     agent: agentSummary({
       handle: "ana",
-      browser: { state: "sleeping" },
+      // The setting is off for the view and a takeover; the browser still runs until the restart.
+      browser: null,
+      browserUntilRestart: { state: "sleeping" },
       restartPending: true,
       restartChanges: [BROWSER_TURNED_OFF],
     }),
@@ -1095,10 +1097,9 @@ test("Runtime: the Browser setting turned off keeps the running state until the 
   });
   const row = await rowOf("Browser");
   expect(row).toHaveTextContent(/^Sleeping · off after this turn$/);
-  expect(within(row).getByRole("link")).toHaveTextContent(/^Sleeping$/);
-  const hint = within(row).getByText("· off after this turn");
-  expect(hint).toHaveClass("text-muted-foreground");
-  expect(hint.closest("a")).toBeNull();
+  // Not a way into the Browser view (it says the setting is off), nor to the configuration's Off.
+  expect(within(row).queryByRole("link")).toBeNull();
+  expect(within(row).getByText("· off after this turn")).toHaveClass("text-muted-foreground");
 });
 
 test("Runtime: the Browser setting turned on is already true on the row: no hint", async () => {

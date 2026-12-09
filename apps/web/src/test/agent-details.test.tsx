@@ -534,7 +534,7 @@ test("Runtime: a Docker agent's Tools row shows its tools folder's size, with it
   mockApi({ [toolsUrl(a.ref)]: () => json({ bytes: Math.round(1.2 * GIB) }) });
   setup({ agent: a });
   await waitFor(async () => expect(await toolsValue()).toHaveTextContent(/^1\.2 GB$/));
-  const tip = screen.getByRole("button", { name: TOOLS_COPY.tip });
+  const tip = screen.getByRole("button", { name: TOOLS_COPY.about });
   await userEvent.hover(tip);
   expect(await screen.findByRole("tooltip")).toHaveTextContent(TOOLS_COPY.tip);
 });

@@ -1,13 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import {
-  type FocusEvent,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type FocusEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import {
   FieldNote,
   type HelpLink,
@@ -30,6 +23,7 @@ import {
   dockerSectionState,
 } from "./docker-section-state";
 import { FIELD_PATHS } from "./fields";
+import { MEASURE_BUDGET_MS, useOverBudget } from "./measure";
 import { DOCKER_SETTING_COPY as COPY } from "./messages";
 import { useConfigScope, useFieldNote } from "./scope";
 import { Section, WrongType } from "./section";
@@ -37,8 +31,6 @@ import { isRec, readAt, readString } from "./tolerant";
 
 const DOCKER = ["yaml", "docker"] as const;
 const DOCS_LINK: HelpLink = { href: COPY.docsUrl, label: COPY.docsLink };
-/** How long a Docker data size may be measured before its line shows a dash (spec §8.1). */
-const MEASURE_BUDGET_MS = 1000;
 
 /**
  * The Docker inside setting (T-11 spec §8.1): a checkbox "Docker inside" with its one note, humans only. A Chief of
@@ -99,16 +91,6 @@ function noteSlots(n: DockerNote | null) {
   if (n?.tone === "error") return { error: n.text };
   if (n?.tone === "warning") return { warning: n.text };
   return { help: n?.text };
-}
-
-/** Whether `ms` has passed since mount. */
-function useOverBudget(ms: number): boolean {
-  const [over, setOver] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setOver(true), ms);
-    return () => clearTimeout(timer);
-  }, [ms]);
-  return over;
 }
 
 /**

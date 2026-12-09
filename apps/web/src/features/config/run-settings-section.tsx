@@ -6,6 +6,7 @@ import { useState } from "react";
 import { flushSync } from "react-dom";
 import { FieldNote } from "@/components/field-note";
 import { FieldShell } from "@/components/field-shell";
+import { MiddleTruncate } from "@/components/middle-truncate";
 import { ReadOnlyLine } from "@/components/read-only-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -504,22 +505,36 @@ function ImageField({ placeholder }: { placeholder: string }) {
       help={RUN_SETTINGS_COPY.imageNote}
     >
       {({ id, describedBy, invalid }) => (
-        <Input
-          id={id}
-          value={r.value ?? ""}
-          placeholder={placeholder}
-          readOnly={readOnly}
-          autoComplete="off"
-          spellCheck={false}
-          className="font-mono"
-          aria-describedby={describedBy}
-          aria-invalid={invalid || undefined}
-          onChange={(e) => {
-            fieldErrors.change("image");
-            set(e.target.value === "" ? undefined : e.target.value);
-          }}
-          onBlur={(e) => fieldErrors.blur("image", e)}
-        />
+        // An empty field shows what this scope would run. A native placeholder can only cut its end, so it stays for
+        // assistive tech but is drawn transparent, and the reference shows middle-truncated over it, full in the tooltip.
+        <div className="relative min-w-0">
+          <Input
+            id={id}
+            value={r.value ?? ""}
+            placeholder={placeholder}
+            title={r.value === undefined ? placeholder : undefined}
+            readOnly={readOnly}
+            autoComplete="off"
+            spellCheck={false}
+            className="font-mono placeholder:text-transparent"
+            aria-describedby={describedBy}
+            aria-invalid={invalid || undefined}
+            onChange={(e) => {
+              fieldErrors.change("image");
+              set(e.target.value === "" ? undefined : e.target.value);
+            }}
+            onBlur={(e) => fieldErrors.blur("image", e)}
+          />
+          {r.value === undefined && (
+            <span
+              aria-hidden="true"
+              data-image-placeholder=""
+              className="pointer-events-none absolute inset-y-0 right-2.5 left-2.5 flex items-center font-mono text-sm text-muted-foreground pointer-coarse:text-base"
+            >
+              <MiddleTruncate text={placeholder} />
+            </span>
+          )}
+        </div>
       )}
     </FieldShell>
   );

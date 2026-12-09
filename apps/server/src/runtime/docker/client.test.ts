@@ -45,3 +45,45 @@ test("ensureNetwork leaves an existing network alone and treats a concurrent cre
     undefined,
   );
 });
+
+/** A dockerode stand-in for `runToExit`: a container that exits with `code` and prints `out`, whose removal fails. */
+function helperStub(o: { code: number; out: string; removeStatus: number }) {
+  const frame = (s: string) => {
+    const body = Buffer.from(s);
+    const head = Buffer.alloc(8);
+    head[0] = 1;
+    head.writeUInt32BE(body.length, 4);
+    return Buffer.concat([head, body]);
+  };
+  const container = {
+    start: async () => {},
+    wait: async () => ({ StatusCode: o.code }),
+    logs: async () => frame(o.out),
+    remove: async () => {
+      throw Object.assign(new Error("remove failed"), { statusCode: o.removeStatus });
+    },
+  };
+  return { createContainer: async () => container } as unknown as Docker;
+}
+
+test("runToExit keeps the helper's result when removing it fails, and reports the failure", async () => {
+  const errors: unknown[] = [];
+  const r = await dockerodeClient(helperStub({ code: 0, out: "42\t/d\n", removeStatus: 500 })).runToExit(
+    { Image: "i" },
+    1000,
+    { onRemoveError: (err) => errors.push(err) },
+  );
+  expect(r).toEqual({ code: 0, stdout: "42\t/d\n" });
+  expect(errors).toHaveLength(1);
+});
+
+test("runToExit treats a helper already gone (404) as removed", async () => {
+  const errors: unknown[] = [];
+  const r = await dockerodeClient(helperStub({ code: 0, out: "", removeStatus: 404 })).runToExit(
+    { Image: "i" },
+    1000,
+    { onRemoveError: (err) => errors.push(err) },
+  );
+  expect(r).toEqual({ code: 0, stdout: "" });
+  expect(errors).toEqual([]);
+});

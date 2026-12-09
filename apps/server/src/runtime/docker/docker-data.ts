@@ -8,6 +8,9 @@ export const USAGE_BUDGET_MS = 1000;
 /** A deletion runs to its end, bounded so a stuck daemon can't hold the agent's lock forever. */
 export const DELETE_BUDGET_MS = 5 * 60_000;
 
+/** Every helper container carries this label (value "docker-data"), so one a crash left behind is found and removed. */
+export const LABEL_HELPER = "io.open-factory.helper";
+
 export type DockerDataUsage = { bytes: number } | { bytes: null } | null;
 
 interface HelperJob {
@@ -114,6 +117,24 @@ export class DockerData {
   }
 
   /**
+   * Removes the helper containers a crash or a failed removal left behind (each run's own cleanup is in `run`). Called
+   * at boot, before any helper runs. Never throws: an unreachable daemon or a failed removal is logged.
+   */
+  async removeLeftovers(): Promise<void> {
+    try {
+      const left = await this.d.docker.listByLabel(LABEL_HELPER);
+      for (const c of left)
+        await this.d.docker
+          .remove(c.id, { force: true })
+          .catch((err: unknown) =>
+            this.d.log.warn({ err, container: c.id }, "removing a leftover helper container failed"),
+          );
+    } catch (err) {
+      this.d.log.warn({ err }, "listing leftover helper containers failed");
+    }
+  }
+
+  /**
    * One helper run: the image is pulled when missing, then the container runs to its exit. The budget covers the pull
    * and the run; past it, "timeout" (the pull is aborted, and the container is removed).
    */
@@ -123,6 +144,7 @@ export class DockerData {
     const timer = setTimeout(() => ac.abort(), budgetMs);
     const options: ContainerCreateOptions = {
       Image: this.d.image,
+      Labels: { [LABEL_HELPER]: "docker-data" },
       Entrypoint: [job.entrypoint],
       Cmd: job.args,
       // Root with only the file-access capabilities `du` and `find -delete` need: the image's own USER may be non-root.
@@ -137,7 +159,10 @@ export class DockerData {
     };
     try {
       await this.d.containers.ensureImage(this.d.image, ac.signal);
-      return await this.d.docker.runToExit(options, Math.max(0, budgetMs - (Date.now() - started)));
+      return await this.d.docker.runToExit(options, Math.max(0, budgetMs - (Date.now() - started)), {
+        // The run's result stands; the labelled container is removed at the next boot (`removeLeftovers`).
+        onRemoveError: (err) => this.d.log.warn({ err }, "removing a helper container failed"),
+      });
     } catch (err) {
       if (ac.signal.aborted) return "timeout";
       throw err;

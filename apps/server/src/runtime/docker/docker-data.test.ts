@@ -12,7 +12,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { agentStateDir, agentWorkdir, dockerDataDir } from "../../workspace/paths.ts";
 import type { ContainerCreateOptions } from "./client.ts";
 import { ContainerManager } from "./containers.ts";
-import { DockerData } from "./docker-data.ts";
+import { DockerData, LABEL_HELPER } from "./docker-data.ts";
 import { FakeDockerClient, type HelperRun, testImageLabels } from "./testing/fake-docker.ts";
 
 const REF = "p3dh8vcn";
@@ -170,5 +170,30 @@ describe("emptying the agent's folders", () => {
     docker.helperRun = () => ({ code: 1 });
 
     await expect(data.emptyAgentFolders(REF)).rejects.toThrow(/failed/);
+  });
+});
+
+describe("leftover helpers", () => {
+  test("every helper run carries the helper label, so a leftover can be found", async () => {
+    const { home, data, helperCalls, folder } = setup();
+    folder(dockerDataDir(home, REF));
+    await data.usage(REF);
+    expect(helperCalls()[0]?.Labels).toEqual({ [LABEL_HELPER]: "docker-data" });
+  });
+
+  test("removeLeftovers removes every labelled helper and leaves other containers", async () => {
+    const { docker, data } = setup();
+    const helper = await docker.create({ Image: IMAGE, Labels: { [LABEL_HELPER]: "docker-data" } });
+    const agent = await docker.create({ Image: IMAGE, Labels: { "io.open-factory.agent-id": "a1" } });
+    await docker.start(helper);
+    await data.removeLeftovers();
+    const ids = [...docker.containers.values()].map((c) => c.id);
+    expect(ids).toEqual([agent]);
+  });
+
+  test("removeLeftovers never throws: an unreachable daemon is logged", async () => {
+    const { docker, data } = setup();
+    docker.down = new Error("connect ENOENT");
+    await expect(data.removeLeftovers()).resolves.toBeUndefined();
   });
 });

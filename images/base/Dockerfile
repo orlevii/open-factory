@@ -171,6 +171,10 @@ EOF
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/open-factory-entrypoint
 COPY --chmod=0755 docker-standin.sh /opt/factory/bin/docker
 
+# 10b. The open-factory CLI, a root-owned copy from the named build context `cli` (apps/cli/dist; see README). The server's
+# read-only bind mount at /opt/factory/bin/open-factory comes first on PATH and takes precedence.
+COPY --from=cli --chmod=0755 open-factory.js /usr/local/bin/open-factory
+
 # 11. Claude Code: exact pinned binary, verified against the release manifest's sha256
 ARG CLAUDE_CODE_VERSION
 RUN <<'EOF'

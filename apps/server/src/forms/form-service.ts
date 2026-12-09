@@ -15,6 +15,7 @@ import {
   looksSecret,
   type RequestAccessArgs,
   type RequestFormArgs,
+  type SysboxSupport,
   secretDisplayNameSchema,
   secretKeyFor,
   type UnsupportedReason,
@@ -68,9 +69,11 @@ export const SPAWNED_ACCESS =
 /** Spec §4: the capability's setting is on in the saved config; the running process may not have it yet. */
 export const alreadyOn = (c: AccessCapability, pendingRestart: boolean) =>
   `${c === "browser" ? "Your browser" : "Docker inside"} is already on.${pendingRestart ? " It applies at your next restart, when you're idle." : ""}`;
-/** A Chief of Staff's Browser setting is built in (config-service's `assertChiefUnlocked`), so approving could never succeed. */
-export const CHIEF_BROWSER_BUILT_IN =
-  "Your Browser setting is built in to a Chief of Staff and can't change.";
+/** A Chief of Staff's setting for `c` is built in (config-service's `assertChiefUnlocked`), so approving could never succeed. */
+export const chiefBuiltInAccess = (c: AccessCapability): string =>
+  c === "browser"
+    ? "Your Browser setting is built in to a Chief of Staff and can't change."
+    : "Your Docker inside setting is built in to a Chief of Staff and can't change.";
 /** Spec §4 (exact): an open request for the capability exists. */
 export const alreadyAsked = (c: AccessCapability, id: string) =>
   `You already asked for ${c === "browser" ? "the Browser" : "Docker inside"}; wait for the answer (request ${id}).`;
@@ -92,6 +95,8 @@ export type AccessDeps = {
   startedWith(agentId: string, c: AccessCapability): boolean | undefined;
   /** Whether this factory can run the built-in browser here (spec §4.5, Q2). */
   browserSupport(): Promise<{ ok: true } | { ok: false; reason: UnsupportedReason }>;
+  /** Whether this host's Docker lists Sysbox (spec §4, PR 3): Docker inside needs it present. */
+  sysbox(): Promise<SysboxSupport>;
   /** The runtime of record, which decides Docker inside (PR 3). */
   runtimeOf(ref: string): Promise<"docker" | "local" | undefined>;
 };
@@ -232,9 +237,9 @@ export class FormService {
     const c = args.capability;
     if (caller.kind === "ephemeral") throw new FormRefusedError(SPAWNED_ACCESS);
     if (caller.archivedAt || caller.terminatedAt) throw new FormRefusedError(ACCESS_ENDED);
+    if (caller.chiefOfStaff) throw new FormRefusedError(chiefBuiltInAccess(c));
     if (await access.settingOn(caller.ref, c))
       throw new FormRefusedError(alreadyOn(c, access.startedWith(caller.id, c) === false));
-    if (caller.chiefOfStaff && c === "browser") throw new FormRefusedError(CHIEF_BROWSER_BUILT_IN);
     const id = randomUUID();
     try {
       const addressee = await this.d.db.transaction(async (tx) => {
@@ -263,6 +268,10 @@ export class FormService {
           const support = await access.browserSupport();
           if (!support.ok)
             throw new FormRefusedError(`${browserUnsupportedMessage(support.reason)} Ask a human.`);
+        } else {
+          const refused = await dockerBlocker(access, caller.ref);
+          if (refused === "local") throw new FormRefusedError(LOCAL_HAS_DOCKER);
+          if (refused === "no_sysbox") throw new FormRefusedError(NO_SYSBOX);
         }
         const userId = await this.d.tasks.firstHumanUp(tx, caller.id);
         const [human] = userId
@@ -529,7 +538,7 @@ export class FormService {
           );
         const turnedOn = await set(tx, { actor: user.actor, requestedBy: row.agentRef }).catch(
           (err) => {
-            // A Chief of Staff's Browser is built in: the request stays open, with the config's own words.
+            // A Chief of Staff's setting is built in: the request stays open, with the config's own words.
             throw err instanceof ApiError && err.status === 409 && err.code === "built_in"
               ? new ApiError(409, "cannot_approve", err.message)
               : err;
@@ -970,6 +979,18 @@ function isOpenAccessRace(e: unknown): boolean {
   return false;
 }
 
+/**
+ * Why Docker inside can't be given to agent `ref` on this host (spec §4, §5.3): the agent already runs on this machine
+ * (`local`), or the host lists no Sysbox (`no_sysbox`, only for `absent`: an `unknown` reading never refuses). Null when none.
+ */
+async function dockerBlocker(
+  access: AccessDeps,
+  ref: string,
+): Promise<"local" | "no_sysbox" | null> {
+  if ((await access.runtimeOf(ref)) === "local") return "local";
+  return (await access.sysbox()) === "absent" ? "no_sysbox" : null;
+}
+
 /** Why a human can't approve an access request right now (spec §5.3 step 1, §5.6), with the browser's reason; null when none. */
 async function blockerOf(
   access: AccessDeps,
@@ -987,8 +1008,8 @@ async function blockerOf(
     const support = await access.browserSupport();
     return support.ok ? null : { blocker: "browser_unsupported", unsupported: support.reason };
   }
-  // Docker (PR 3) adds Sysbox here.
-  return (await access.runtimeOf(r.ref)) === "local" ? { blocker: "local" } : null;
+  const refused = await dockerBlocker(access, r.ref);
+  return refused ? { blocker: refused } : null;
 }
 
 /** Answering an access request, or approving a form: the card never offers it; only a direct call gets here. */

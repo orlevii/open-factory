@@ -12,11 +12,12 @@ import { PolicyInputs } from "../agents/policy-inputs.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
+import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { principalSql, seedTestUser, UNKNOWN_REF } from "../test/principals.ts";
 import { png, zip } from "../uploads/fixtures.ts";
-import { agentConfigDir } from "../workspace/paths.ts";
+import { agentConfigDir, dockerDataDir } from "../workspace/paths.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
@@ -1439,5 +1440,57 @@ describe("U3 §13.5: attachments on POST /messages", () => {
       attachments: Array.from({ length: 11 }, (_, i) => `u${i}`),
     });
     expect(res.statusCode).toBe(400);
+  });
+});
+
+describe("GET /api/agents/:ref/docker-usage (T-11 spec §6.6)", () => {
+  let d: Awaited<ReturnType<typeof makeTestApp>>;
+  let dockerCookie: string;
+  let dockerClient: FakeDockerClient;
+  beforeAll(async () => {
+    dockerClient = new FakeDockerClient();
+    d = await makeTestApp({ docker: dockerClient });
+    await d.seedAgent();
+    dockerCookie = (await d.signUpUser({ handle: "or" })).cookie;
+  });
+  afterAll(() => d.close());
+
+  const usage = (ref: string, headers: Record<string, string> = { cookie: dockerCookie }) =>
+    d.app.inject({ method: "GET", url: `/api/agents/${ref}/docker-usage`, headers });
+
+  test("an agent without a Docker data folder is {folder: false}", async () => {
+    const res = await usage(d.seededRef("dev"));
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ folder: false });
+  });
+
+  test("an agent with a Docker data folder gets the bytes the helper measured", async () => {
+    const ref = d.seededRef("dev");
+    const dir = dockerDataDir(d.factoryHome, ref);
+    mkdirSync(dir, { recursive: true });
+    dockerClient.helperRun = () => ({ stdout: "4096\t/d\n" });
+
+    const res = await usage(ref);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ bytes: 4096 });
+  });
+
+  test("an agent that isn't there is 404", async () => {
+    const res = await usage(UNKNOWN_REF);
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error.code).toBe("agent_not_found");
+  });
+
+  test("an agent token is refused like any unsigned request, and nothing is measured", async () => {
+    const ref = d.seededRef("dev");
+    const row = await d.seedAgent({ handle: "tokened" });
+    const { token } = d.app.agentTokens.mint(row.id);
+    const before = dockerClient.calls.length;
+
+    const res = await usage(ref, { authorization: `Bearer ${token}` });
+
+    expect(res.statusCode).toBe(401);
+    expect(dockerClient.calls.length).toBe(before);
   });
 });

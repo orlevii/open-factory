@@ -8,6 +8,7 @@ import {
   type ConfigDoc,
   type ConfigSnapshot,
   capabilityChanges,
+  DOCKER_TURNED_ON,
   describeChanges,
   describeDocChanges,
   isBrowserProxyChange,
@@ -584,11 +585,15 @@ export class ConfigChanges {
     }
     if (before && !changes.length && !inherited.length)
       return { changes, restartChecked: false, done: Promise.resolve() };
-    // Spec §5.4: whatever turned the Browser on, an open request for it is answered (a failure leaves it to the
-    // human's Approve, which resolves it the same way).
-    if (changes.includes(BROWSER_TURNED_ON))
+    // Spec §5.4: whatever turned the Browser or Docker inside on, an open request for it is answered (a failure leaves
+    // it to the human's Approve, which resolves it the same way).
+    const turnedOn: AccessCapability[] = [
+      ...(changes.includes(BROWSER_TURNED_ON) ? (["browser"] as const) : []),
+      ...(changes.includes(DOCKER_TURNED_ON) ? (["docker"] as const) : []),
+    ];
+    for (const c of turnedOn)
       await this.d
-        .onCapabilityOn?.(agent.id, "browser", actor)
+        .onCapabilityOn?.(agent.id, c, actor)
         .catch((err: unknown) =>
           this.d.log.error(
             { ...errorClass(err) },

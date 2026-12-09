@@ -21,6 +21,9 @@ export const browserProfileDir = (factoryHome: string, ref: string) =>
 /** The browser's token and proxy.conf, mounted read-only into its container. */
 export const browserRunDir = (factoryHome: string, ref: string) =>
   path.join(agentStateDir(factoryHome, ref), "browser-run");
+/** The inner Docker's data folder (`/var/lib/docker`) of a Docker inside agent. Under state, never in the workdir. */
+export const dockerDataDir = (factoryHome: string, ref: string) =>
+  path.join(agentStateDir(factoryHome, ref), "docker");
 
 /** `<home>/kits`: every kit's folder (spec §5.1). Never mounted. */
 export const kitsDir = (factoryHome: string) => path.join(factoryHome, "kits");

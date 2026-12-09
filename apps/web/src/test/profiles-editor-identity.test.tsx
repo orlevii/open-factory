@@ -42,6 +42,7 @@ const detail = () => ({
   },
 });
 const config = (): ProfileConfigResponse => ({
+  host: { sysbox: "present" },
   doc: {
     yaml: { harness: "claude", display_name: "Designer", description: "Reviews designs." },
     settings: {},

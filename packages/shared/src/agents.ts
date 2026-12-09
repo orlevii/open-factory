@@ -5,6 +5,7 @@ import { backgroundSchema } from "./background.ts";
 import { capabilityViewSchema } from "./capabilities.ts";
 import { chiefDisplayNameSchema } from "./chief-of-staff.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
+import { hostFactsSchema } from "./docker-config.ts";
 import { sessionEventSchema } from "./events.ts";
 import { handleSchema } from "./handle.ts";
 import { harnessCapabilitiesSchema } from "./harnesses/api.ts";
@@ -81,6 +82,21 @@ export type HandoffLive = z.infer<typeof handoffLiveSchema>;
  */
 export const HANDOFF_TTL_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * T-11 §8.2: an agent's Docker inside state, from its last start (`no_sysbox`, `unknown`, `no_engine` and `failed` are the
+ * fallbacks): `off` (the setting is off), `local` (the setting is on, but the runtime is local, which ignores it).
+ */
+export const dockerInsideSchema = z.enum([
+  "off",
+  "on",
+  "no_sysbox",
+  "unknown",
+  "no_engine",
+  "failed",
+  "local",
+]);
+export type DockerInsideState = z.infer<typeof dockerInsideSchema>;
+
 /** Live fields shared by the agent summary and the `agent_status` frame. */
 export const agentLiveShape = {
   rateLimitedUntil: z.string().optional(),
@@ -102,6 +118,8 @@ export const agentLiveShape = {
   handoff: handoffLiveSchema.nullable().optional(),
   /** The agent's built-in browser (null or absent when none); the port stays server-side. */
   browser: z.object({ state: browserStateSchema }).nullable().optional(),
+  /** T-11 §8.2: the Docker inside state (null when none applies: a local agent with the setting off, or no start yet). */
+  dockerInside: dockerInsideSchema.nullable().optional(),
 };
 
 /** I9 §4.5: who an agent reports to; never null. A persistent agent's manager is an agent or a human, an ephemeral agent's its spawner. `handle` is bare. */
@@ -203,6 +221,16 @@ export const agentListSchema = z.object({
   more: z.boolean().default(false),
   running: z.object({ count: z.number().int().nonnegative() }),
 });
+/**
+ * `GET /api/agents/:ref/docker-usage` (T-11 spec §6.6): the bytes of the agent's Docker data folder, `bytes: null` when
+ * it wasn't measured in time, or `folder: false` when the agent has no such folder.
+ */
+export const dockerUsageSchema = z.union([
+  z.object({ bytes: z.number().int().nonnegative().nullable() }),
+  z.object({ folder: z.literal(false) }),
+]);
+export type DockerUsage = z.infer<typeof dockerUsageSchema>;
+
 export const agentDetailSchema = z.object({
   agent: agentSummarySchema,
   queue: z.array(queueItemSchema),
@@ -396,6 +424,8 @@ export const agentConfigResponseSchema = z.object({
       sources: z.object({ warmWindowMinutes: z.enum(["agent", "factory"]) }),
     })
     .nullable(),
+  /** The factory host's facts (Sysbox, for the Docker inside setting). */
+  host: hostFactsSchema,
   status: z.enum(["restarting", "next_start"]).nullable(),
   /** The secret-safe change lines behind the status ("What changed"); empty when there is no status. */
   changes: z.array(z.string()),

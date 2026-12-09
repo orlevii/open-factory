@@ -764,7 +764,7 @@ export class ProfileIndex {
    * I2 §12.1 `GET /api/profiles/:name/config`. `doc` is the parsed configuration while the profile has no errors;
    * `bundledSkills` is its `skills/` folder names.
    */
-  async readConfig(name: string): Promise<ProfileConfigResponse> {
+  async readConfig(name: string): Promise<Omit<ProfileConfigResponse, "host">> {
     const dir = this.folder(name);
     // Existence, hashes and parse under one lock hold: a save can't land between them, and a read started during
     // `create` waits for the finished profile instead of reporting a 404.
@@ -1293,7 +1293,7 @@ export class ProfileIndex {
       yamlText,
       b.displayName ?? agentRow.displayName,
       description,
-      !actsAsHuman(actor) ? ["browser"] : [],
+      !actsAsHuman(actor) ? ["browser", "docker"] : [],
     );
     const srcDir = agentConfigDir(this.serverConfig.factoryHome, b.agentRef);
     const files = (await this.planCopy(srcDir)).filter((f) => f !== "profile.yaml");

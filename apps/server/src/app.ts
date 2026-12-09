@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import websocket from "@fastify/websocket";
 import type { Db } from "@open-factory/db";
-import type { HarnessId } from "@open-factory/shared";
+import type { HarnessId, SysboxSupport } from "@open-factory/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
   serializerCompiler,
@@ -115,7 +115,9 @@ import { usageRoutes } from "./routes/usage.ts";
 import { signUpStateRoutes, usersRoutes } from "./routes/users.ts";
 import { type DockerClient, dockerodeClient } from "./runtime/docker/client.ts";
 import { ContainerManager } from "./runtime/docker/containers.ts";
+import { DockerData } from "./runtime/docker/docker-data.ts";
 import { dockerTransport } from "./runtime/docker/exec-transport.ts";
+import { sysboxSupport } from "./runtime/docker/sysbox.ts";
 import { ProcessJournal } from "./runtime/local/journal.ts";
 import { ScheduleService } from "./scheduling/schedule-service.ts";
 import { ScheduleStore } from "./scheduling/schedule-store.ts";
@@ -164,6 +166,7 @@ declare module "fastify" {
     chat: ChatStore;
     vault: Vault;
     workspace: Workspace;
+    dockerData: DockerData;
     /** Named workspaceLock because `lock` is a Fastify (websocket plugin) route method. */
     workspaceLock: KeyedMutex;
     profiles: ProfileIndex;
@@ -176,6 +179,8 @@ declare module "fastify" {
     agents: AgentService;
     chiefOfStaff: ChiefOfStaffService;
     configs: ConfigService;
+    /** Whether this host's Docker lists Sysbox (spec §4), read through a 60 s cache. */
+    sysbox: () => Promise<SysboxSupport>;
     /** The agents' config folders on disk (`agents/<ref>/config/`). */
     configStore: AgentConfigStore;
     credentials: CredentialService;
@@ -337,6 +342,14 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         string
       >,
   });
+  // T-11 spec §6.6: an agent's Docker data folder is measured and emptied by a helper container, never by the factory.
+  const dockerData = new DockerData({
+    docker,
+    containers,
+    factoryHome: config.factoryHome,
+    image: config.defaultImage,
+    log: app.log,
+  });
   const journal = new ProcessJournal();
   const tokens = new AgentTokens();
   const neighborhood = new Neighborhood(deps.db);
@@ -392,6 +405,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     library,
     harnesses,
     cliBundle: config.cliBundle,
+    dockerData,
     lock,
     log: app.log,
   });
@@ -408,6 +422,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     memberUpdateDebounceMs: settings.memberUpdateDebounceMs,
     browserSupported: () =>
       browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
+    // T-11 §6.7: the agent's Docker inside setting as its agent.yaml has it, and Sysbox read fresh at each start.
+    dockerSetting: async (ref) => (await configStore.dockerOf(ref)).enabled,
+    sysbox: (o) => sysboxSupport({ docker }, o),
   });
   // Browser spec §9: an agent's Browser setting as written in its agent.yaml (false for an agent the factory doesn't know).
   const browserOn = async (id: string) => {
@@ -437,13 +454,20 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     answering: () => ({ secrets: app.secrets, configs, store, runtimes }),
     // Built further down; read when an agent asks for access (spec §4).
     access: () => ({
-      settingOn: async (ref, c) => c === "browser" && (await configStore.browserOf(ref)).enabled,
+      settingOn: async (ref, c) =>
+        c === "browser"
+          ? (await configStore.browserOf(ref)).enabled
+          : (await configStore.dockerOf(ref)).enabled,
       startedWith: (id, c) => {
         const started = runtimes.startedOf(id)?.config;
-        return started && c === "browser" ? started.browser?.enabled === true : undefined;
+        if (!started) return undefined;
+        return c === "browser"
+          ? started.browser?.enabled === true
+          : started.docker?.enabled === true;
       },
       browserSupport: () =>
         browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
+      sysbox: () => sysboxSupport({ docker }),
       runtimeOf: async (ref) => {
         const r = await configStore.runtimeOf(ref);
         return r === "unknown" ? undefined : r;
@@ -631,8 +655,10 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     secretValue: (key) => secretValue(deps.db, vault, key),
     browserSupport: () =>
       browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
+    sysbox: () => sysboxSupport({ docker }),
   });
   app.decorate("configs", configs);
+  app.decorate("sysbox", () => sysboxSupport({ docker }));
   app.decorate("configStore", configStore);
   const credentials = new CredentialService({
     db: deps.db,
@@ -751,6 +777,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   );
   app.decorate("workspaceLock", lock);
   app.decorate("workspace", workspace);
+  app.decorate("dockerData", dockerData);
   app.decorate("store", store);
   app.decorate("inbox", inbox);
   app.decorate("chat", new ChatStore(deps.db));

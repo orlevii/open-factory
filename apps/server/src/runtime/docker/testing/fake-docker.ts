@@ -1,8 +1,15 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import type { ContainerCreateOptions, ContainerInfo, DockerClient, ExecStream } from "../client.ts";
+import { DOCKER_FAILED_MARKER } from "../containers.ts";
 import { HARNESS_PID_FILE } from "../exec-transport.ts";
 
 export type Call = { op: string; args: unknown[] };
+
+export interface HelperRun {
+  delayMs?: number;
+  code?: number;
+  stdout?: string;
+}
 
 export interface FakeContainer {
   id: string;
@@ -40,6 +47,8 @@ export class FakeDockerClient implements DockerClient {
   execError: Error | undefined;
   /** What `test -f /run/open-factory/ready` answers. */
   ready: (c: FakeContainer) => boolean = () => true;
+  /** Whether the entrypoint's failed-dockerd marker exists in a container (`test -f`, T-11 proxy C1). */
+  dockerFailed: (c: FakeContainer) => boolean = () => false;
   /** Overrides what `cat <pid file>` answers (the agent can write anything there). */
   pidFile: string | undefined;
   logs = "";
@@ -47,6 +56,8 @@ export class FakeDockerClient implements DockerClient {
   networks = new Map<string, { iccOff: boolean }>();
   /** What `info` answers. */
   rootless = false;
+  /** The runtimes `info` lists (`Runtimes` keys): a stock daemon has runc. */
+  runtimes = ["runc"];
   /** When set, `start` publishes this host port for every bound port instead of a random one (a fake CDP's port). */
   portFor: ((c: FakeContainer) => number | undefined) | undefined;
   private waiters = new Map<string, Set<() => void>>();
@@ -170,6 +181,8 @@ export class FakeDockerClient implements DockerClient {
     const c = this.byId(id);
     if (!c.running) throw Object.assign(new Error("container is not running"), { statusCode: 409 });
     const [bin, arg, arg2] = o.cmd;
+    if (bin === "/usr/bin/test" && arg === "-f" && arg2 === DOCKER_FAILED_MARKER)
+      return { code: this.dockerFailed(c) ? 0 : 1, stdout: "" };
     const claude = this.live(id)[0];
     if (bin === "cat" && arg === HARNESS_PID_FILE)
       return { code: 0, stdout: this.pidFile ?? `${claude?.pid ?? ""}\n` };
@@ -224,7 +237,7 @@ export class FakeDockerClient implements DockerClient {
   }
   async info() {
     this.rec("info");
-    return { rootless: this.rootless };
+    return { rootless: this.rootless, runtimes: this.runtimes };
   }
   async wait(containerId: string, timeoutMs: number): Promise<"exited" | "timeout"> {
     this.rec("wait", containerId, timeoutMs);
@@ -243,6 +256,20 @@ export class FakeDockerClient implements DockerClient {
       }, timeoutMs);
       set.add(done);
     });
+  }
+
+  /**
+   * What a short-lived helper container (`runToExit`) does, by its create options: how long it runs, its exit code and
+   * its stdout. Unset: it exits 0 at once with no output.
+   */
+  helperRun: ((opts: ContainerCreateOptions) => HelperRun | undefined) | undefined;
+  async runToExit(opts: ContainerCreateOptions, timeoutMs: number) {
+    this.rec("runToExit", opts, timeoutMs);
+    const run = this.helperRun?.(opts) ?? {};
+    const delayMs = run.delayMs ?? 0;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(delayMs, timeoutMs)));
+    if (delayMs > timeoutMs) return "timeout" as const;
+    return { code: run.code ?? 0, stdout: run.stdout ?? "" };
   }
 
   bridge: { gateway?: string; subnet?: string } = {};

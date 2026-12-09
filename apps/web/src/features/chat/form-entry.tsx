@@ -1,4 +1,4 @@
-import { accessAsked, type ChatEntry, secretsAsked } from "@open-factory/shared";
+import { type ChatEntry, capabilityName, secretsAsked } from "@open-factory/shared";
 import { memo } from "react";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { FormRequest } from "@/features/forms/form-request";
@@ -31,7 +31,7 @@ export const FormEntry = memo(function FormEntry({
   const secrets = entry.fields.filter((f) => f.type === "secret").length;
   const asked = `asked for ${
     entry.requestKind === "access" && entry.capability
-      ? accessAsked(entry.capability)
+      ? capabilityName(entry.capability)
       : (secretsAsked(entry.fields.length, secrets) ?? "some details")
   }`;
   return (

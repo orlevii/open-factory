@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { canonicalJson } from "@open-factory/shared";
+import { canonicalJson, type SysboxSupport } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { type Config, loadConfig } from "../config.ts";
@@ -25,7 +25,7 @@ import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { seedTestPrincipal, testManagerUserId, testRef } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
-import { agentConfigDir, claudeConfigDir } from "../workspace/paths.ts";
+import { agentConfigDir, claudeConfigDir, dockerDataDir } from "../workspace/paths.ts";
 import { Workspace } from "../workspace/workspace.ts";
 import { ConfigReadModel } from "./config-read-model.ts";
 import { ConfigResolver, type Effective, effectiveHashInput } from "./config-resolver.ts";
@@ -1252,4 +1252,68 @@ test("a supported setup with browser off never probes support", async () => {
     return { ok: false };
   })(agent);
   expect(probes).toBe(0);
+});
+
+// ---------- Docker inside: the start mode (T-11 spec §6.7, Q6, Q7) ----------
+
+/** A Docker-capable preparer whose host Sysbox read is the test's; the setting is read from the agent's agent.yaml. */
+function insidePrepare(sysbox: (o: { fresh: true }) => Promise<SysboxSupport>) {
+  return createPrepareStart({
+    db: t.db,
+    config: factoryConfig,
+    harnesses: testHarnesses(new FakeDriver()),
+    vault,
+    workspace,
+    resolver,
+    lock,
+    containers: { stopIfRunning: async () => true, remove: async () => true },
+    neighborhood: new Neighborhood(t.db),
+    memberUpdateDebounceMs: () => 30_000,
+    dockerSetting: async (ref) => (await configs.dockerOf(ref)).enabled,
+    sysbox,
+    serverEnv: {},
+  });
+}
+
+const DOCKER_ON = "harness: claude\nruntime: docker\ndocker:\n  enabled: true\n";
+
+test.each([
+  [
+    "off: the setting is off, and Sysbox is never asked",
+    "harness: claude\nruntime: docker\n",
+    "present",
+    "off",
+  ],
+  [
+    "off: a local runtime with the setting on (Q6), no launch and Sysbox never asked",
+    DOCKER_ON.replace("runtime: docker", "runtime: local"),
+    "present",
+    "off",
+  ],
+  ["on: the setting on and Sysbox present", DOCKER_ON, "present", "on"],
+  [
+    "unavailable:no_sysbox: the setting on and Sysbox absent",
+    DOCKER_ON,
+    "absent",
+    "unavailable:no_sysbox",
+  ],
+  [
+    "unavailable:unknown: the setting on and Sysbox unknown",
+    DOCKER_ON,
+    "unknown",
+    "unavailable:unknown",
+  ],
+] as const)("start mode, %s", async (_name, yaml, sysbox, mode) => {
+  const a = await seedAgent({ yaml });
+  const ref = testRef(a.id);
+  const probe = vi.fn(async () => sysbox);
+  const spec = await insidePrepare(probe)(a, { agentToken: "tok", loaded: () => undefined });
+  if (yaml.includes("runtime: local")) {
+    expect(spec.launch).toBeUndefined();
+  } else {
+    expect(spec.launch?.dockerInside).toBe(mode);
+    expect(spec.launch?.dockerDataDir).toBe(mode === "on" ? dockerDataDir(home, ref) : undefined);
+  }
+  if (mode === "off") expect(probe).not.toHaveBeenCalled();
+  else expect(probe).toHaveBeenCalledWith({ fresh: true });
 });

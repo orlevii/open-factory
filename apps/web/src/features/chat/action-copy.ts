@@ -66,6 +66,8 @@ export const ACTION_COPY: Readonly<Record<ActionVerb, ActionCopy>> = {
   task_status: copy(Check, "Moved", "move"),
   browser_on: copy(SlidersHorizontal, "Turned on Browser for", "turn on Browser for"),
   browser_off: copy(SlidersHorizontal, "Turned off Browser for", "turn off Browser for"),
+  docker_on: copy(SlidersHorizontal, "Turned on Docker inside for", "turn on Docker inside for"),
+  docker_off: copy(SlidersHorizontal, "Turned off Docker inside for", "turn off Docker inside for"),
   unsandboxed: copy(SlidersHorizontal, "Unsandboxed", "unsandbox"),
   permissions_loosened: copy(
     SlidersHorizontal,

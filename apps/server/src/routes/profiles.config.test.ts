@@ -3,6 +3,7 @@ import path from "node:path";
 import type { ServerMessage } from "@open-factory/shared";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { fileHash } from "../profiles/profile-index.ts";
+import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp } from "../test/helpers.ts";
 
 const SECRET = "sk-ant-oat01-SECRETSHAPED0123456789";
@@ -22,7 +23,9 @@ const read = (f: string) => readFileSync(file(f), "utf8");
 const frames: ServerMessage[] = [];
 
 beforeAll(async () => {
-  h = await makeTestApp();
+  const docker = new FakeDockerClient();
+  docker.runtimes = ["runc", "sysbox-runc"];
+  h = await makeTestApp({ docker });
   cookie = (await h.signUpUser({ handle: "or" })).cookie;
   h.app.bus.subscribeAll((m) => void frames.push(m));
 });
@@ -82,6 +85,11 @@ test("GET returns the doc without the derived key, hashes and bundled skills", a
   expect(c.hashes).toMatchObject({ "mcp.json": null });
   expect(c.hashes["profile.yaml"]).toMatch(/^[0-9a-f]{64}$/);
   expect(c.hashes["settings.json"]).toBeNull();
+});
+
+test("GET carries the host's Sysbox support, read from the daemon", async () => {
+  await reset();
+  expect((await call("GET")).json().host).toEqual({ sysbox: "present" });
 });
 
 test("malformed files never echo their text in the issues", async () => {

@@ -10,6 +10,7 @@ import { agentConfigDir } from "../workspace/paths.ts";
 // human up (through lead).
 type App = Awaited<ReturnType<typeof makeTestApp>>;
 let h: App;
+let docker: FakeDockerClient;
 let sam: Awaited<ReturnType<typeof signUp>>;
 let samRef: string;
 const ids: Record<string, string> = {};
@@ -18,7 +19,8 @@ const tok: Record<string, string> = {};
 let deliver: ReturnType<typeof vi.spyOn>;
 
 beforeEach(async () => {
-  h = await makeTestApp({ docker: new FakeDockerClient() });
+  docker = new FakeDockerClient();
+  h = await makeTestApp({ docker });
   sam = await signUp(h.app, { handle: "sam", name: "Sam" });
   samRef = (await h.refOf("sam")) as string;
   for (const [handle, reportsTo] of [
@@ -35,6 +37,15 @@ beforeEach(async () => {
     refs[handle] = r.ref;
     tok[handle] = h.app.agentTokens.mint(r.id).token;
   }
+  // Docker inside needs a Docker-runtime agent (seeded agents run locally).
+  const dock = await h.seedAgent({
+    handle: "dock",
+    reportsTo: ids.lead as string,
+    yaml: { runtime: "docker" },
+  });
+  ids.dock = dock.id;
+  refs.dock = dock.ref;
+  tok.dock = h.app.agentTokens.mint(dock.id).token;
   deliver = vi.spyOn(h.app.runtimes, "deliver").mockResolvedValue(undefined);
   vi.spyOn(h.app.runtimes, "requestRestart").mockResolvedValue(undefined);
 });
@@ -44,9 +55,9 @@ afterEach(async () => {
 });
 
 const url = () => `http://127.0.0.1:${h.app.agentListener.port}`;
-const askAccess = async (who = "dev") => {
+const askAccess = async (who = "dev", capability: "browser" | "docker" = "browser") => {
   const r = await callTool(url(), tok[who] as string, "request_access", {
-    capability: "browser",
+    capability,
     reason: "Log in to the dashboard",
   });
   expect(r.isError).not.toBe(true);
@@ -89,8 +100,8 @@ const noticeBodies = async (who: string, notice: string) =>
 const requestCount = async () =>
   Number((await h.sql<{ n: number }[]>`select count(*)::int as n from form_requests`)[0]?.n);
 
-/** A human's Configure save turning the Browser on, the way the Config page sends it. */
-const configureBrowserOn = async (who: string) => {
+/** A human's Configure save turning a capability's setting on, the way the Config page sends it. */
+const configureOn = async (who: string, key: "browser" | "docker") => {
   const read = (
     await h.app.inject({
       method: "GET",
@@ -102,7 +113,7 @@ const configureBrowserOn = async (who: string) => {
   return as("PUT", `/api/agents/${refs[who]}/configure`, {
     files: {
       "agent.yaml": {
-        content: stringify({ ...doc, browser: { enabled: true } }),
+        content: stringify({ ...doc, [key]: { enabled: true } }),
         baseHash: read.hash,
       },
     },
@@ -112,7 +123,7 @@ const configureBrowserOn = async (who: string) => {
 test("a human turning the Browser on in Config resolves the open request as already_on with resolved_by", async () => {
   const id = await askAccess();
   const before = await noticesTo("dev");
-  const r = await configureBrowserOn("dev");
+  const r = await configureOn("dev", "browser");
   expect(r.statusCode).toBe(200);
   expect(await rowOf(id)).toMatchObject({
     state: "answered",
@@ -126,6 +137,20 @@ test("a human turning the Browser on in Config resolves the open request as alre
   );
   expect((await noticesTo("dev")).filter((n) => n.notice.startsWith("form_"))).toEqual([]);
   expect((await noticesTo("dev")).filter((n) => n.notice === "access_approved")).toEqual([]);
+});
+
+test("a human turning Docker inside on in Config resolves the open docker request as already_on", async () => {
+  docker.runtimes = ["runc", "sysbox-runc"];
+  const id = await askAccess("dock", "docker");
+  const r = await configureOn("dock", "docker");
+  expect(r.statusCode).toBe(200);
+  expect(await rowOf(id)).toMatchObject({
+    state: "answered",
+    answers: { outcome: "already_on" },
+    resolved_by: sam.user.id,
+    read: true,
+  });
+  expect((await noticesTo("dock")).filter((n) => n.notice === "access_approved")).toEqual([]);
 });
 
 test("a write that turns it on for two agents resolves each agent's request, and only theirs", async () => {
@@ -157,7 +182,7 @@ test("a write that turns it on for two agents resolves each agent's request, and
 });
 
 test("turning it on with no open request writes nothing", async () => {
-  expect((await configureBrowserOn("dev")).statusCode).toBe(200);
+  expect((await configureOn("dev", "browser")).statusCode).toBe(200);
   expect(await requestCount()).toBe(0);
   expect(await noticesTo("dev")).not.toEqual(
     expect.arrayContaining([expect.objectContaining({ notice: "access_approved" })]),
@@ -235,7 +260,7 @@ const viewOf = async (id: string) =>
 // Spec §5.6: who turned the setting on, named on the resolved entry; a Chief of Staff's write names its owner.
 test("an already_on request names who turned it on: the human, the factory as null, a Chief of Staff as its owner", async () => {
   const byHuman = await askAccess("dev");
-  expect((await configureBrowserOn("dev")).statusCode).toBe(200);
+  expect((await configureOn("dev", "browser")).statusCode).toBe(200);
   expect((await viewOf(byHuman)).resolvedBy).toEqual({ ref: samRef, handle: "sam", name: "Sam" });
 
   const byFactory = await askAccess("dev2");

@@ -43,6 +43,7 @@ const DOC: ConfigDoc = {
   mcp: { mcpServers: {} },
 };
 const tcfg = (over: Partial<ProfileConfigResponse> = {}): ProfileConfigResponse => ({
+  host: { sysbox: "present" },
   doc: DOC,
   hashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "codex.toml": null, "mcp.json": null },
   issues: [],

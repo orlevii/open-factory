@@ -1,3 +1,4 @@
+import { mkdir } from "node:fs/promises";
 import type { Mount } from "@open-factory/harness";
 import type { HarnessId } from "@open-factory/shared";
 import type { RuntimeLog } from "../../agents/agent-runtime.ts";
@@ -5,7 +6,7 @@ import { AgentStartError } from "../../agents/errors.ts";
 import { withTimeout } from "../../with-timeout.ts";
 import { checkMounts, type MountCheckContext } from "../../workspace/mounts.ts";
 import type { ContainerCreateOptions, ContainerInfo, DockerClient } from "./client.ts";
-import { containerSpec, specHash } from "./spec-hash.ts";
+import { containerSpec, type DockerInsideMode, specHash } from "./spec-hash.ts";
 
 export { specHash };
 
@@ -21,7 +22,13 @@ export const STOP_T_SECONDS = 5;
 export const STOP_BOUND_MS = STOP_T_SECONDS * 1000 + 10_000;
 export const READY_POLL_MS = 200;
 export const READY_TIMEOUT_MS = 30_000;
+/** An `on` container's ready wait (T-11 spec §6.3): dockerd's own wait is 45 s, and a failed dockerd still becomes ready. */
+export const DOCKER_INSIDE_READY_TIMEOUT_MS = 60_000;
 export const READY_MARKER = "/run/open-factory/ready";
+/** The image label of an image that carries Docker Engine (T-11 spec §6.7; PR 2 writes it). */
+export const DOCKER_ENGINE_LABEL = "io.open-factory.docker-engine";
+/** Written by the entrypoint when dockerd doesn't come up; the container is ready all the same (T-11 proxy C1). */
+export const DOCKER_FAILED_MARKER = "/run/open-factory/docker-failed";
 /**
  * Every exec the factory runs as root names its binary by absolute path and brings its own PATH. The image's PATH
  * starts with tool folders the agent can write, so a name looked up there could be the agent's file.
@@ -69,10 +76,12 @@ export function createOptions(i: {
   gid: number;
   agentId: string;
   specHash: string;
+  dockerInside?: DockerInsideMode;
+  dockerDataDir?: string;
 }): ContainerCreateOptions {
   return {
     name: i.name,
-    ...containerSpec({ imageId: i.imageId, mounts: i.mounts, uid: i.uid, gid: i.gid }),
+    ...containerSpec(i),
     Labels: {
       [LABEL_AGENT_ID]: i.agentId,
       [LABEL_SPEC_HASH]: i.specHash,
@@ -88,6 +97,11 @@ export interface EnsureResult {
   imageId: string;
   /** Each harness's version from its adapter's `imageLabel`; absent when the image doesn't carry the label. */
   harnessVersions: Partial<Record<HarnessId, string>>;
+  /**
+   * An `on` start only: whether the image carries the Docker Engine label, and whether dockerd failed to start (the
+   * entrypoint's marker, read once the container is ready).
+   */
+  dockerInside?: { engine: boolean; failed: boolean };
 }
 
 /** One container per agent, found by name and labels (no DB column). Spec §11.1–11.3. */
@@ -117,6 +131,16 @@ export class ContainerManager {
     this.gid = d.gid ?? process.getgid?.();
   }
 
+  /**
+   * The numeric `uid:gid` every Docker exec runs as. Numeric on purpose: `docker exec -u agent` resolves the name to the
+   * build-time uid under sysbox-runc, not the id the entrypoint remapped agent to.
+   */
+  execUser(): string {
+    if (this.uid === undefined || this.gid === undefined)
+      throw new Error("The factory's host uid and gid are unknown.");
+    return `${this.uid}:${this.gid}`;
+  }
+
   /** Pulls only when the image is missing locally, never to update a present tag (spec §11.2). */
   async ensureImage(ref: string, signal: AbortSignal): Promise<void> {
     if ((await this.docker.imageId(ref)) !== undefined) return;
@@ -136,7 +160,8 @@ export class ContainerManager {
    * Makes the agent's container exist with the current spec, running and ready. `mounts` are always re-checked here
    * with `checkMounts` (the only source of the container's mounts): once to compute the spec hash and again
    * immediately before the create and before the start, including when a stopped container is reused, because bind
-   * sources resolve again at every container start.
+   * sources resolve again at every container start. The Docker inside mode (absent: `off`) and its data folder are
+   * not mounts: they are factory-owned, so they never pass `checkMounts`.
    */
   async ensure(i: {
     agentId: string;
@@ -144,7 +169,10 @@ export class ContainerManager {
     image: string;
     mounts: Mount[];
     mountCheck: MountCheckContext;
+    dockerInside?: DockerInsideMode;
+    dockerDataDir?: string;
   }): Promise<EnsureResult> {
+    const dockerInside = i.dockerInside ?? "off";
     const { uid, gid } = this;
     // The server's own ids too, so an injected non-root id never hides a factory running as root (spec §11.1).
     const root = [uid, gid, process.getuid?.(), process.getgid?.()].includes(0);
@@ -154,11 +182,12 @@ export class ContainerManager {
     if (imageId === undefined) throw new ImageMissingError(i.image);
 
     const checked = await checkMounts(i.mounts, i.mountCheck);
-    const hash = specHash({ imageId, mounts: checked, uid, gid });
+    const inside = { dockerInside, dockerDataDir: i.dockerDataDir };
+    const hash = specHash({ imageId, mounts: checked, uid, gid, ...inside });
     /** Re-runs `checkMounts` right before a create or start and refuses a spec that changed meanwhile. */
     const recheck = async (): Promise<typeof checked> => {
       const again = await checkMounts(i.mounts, i.mountCheck);
-      if (specHash({ imageId, mounts: again, uid, gid }) !== hash)
+      if (specHash({ imageId, mounts: again, uid, gid, ...inside }) !== hash)
         throw new AgentStartError(
           "The agent's mounts changed while its container was being prepared. Try again.",
         );
@@ -183,6 +212,9 @@ export class ContainerManager {
       running = existing.running;
     } else {
       const mounts = await recheck();
+      // The data folder is factory-owned and private to the agent's state: 0700, before the inner root can write to it.
+      if (dockerInside === "on" && i.dockerDataDir)
+        await mkdir(i.dockerDataDir, { recursive: true, mode: 0o700 });
       id = await this.docker.create(
         createOptions({
           name,
@@ -193,6 +225,7 @@ export class ContainerManager {
           gid,
           agentId: i.agentId,
           specHash: hash,
+          ...inside,
         }),
       );
       running = false;
@@ -204,14 +237,48 @@ export class ContainerManager {
       await recheck();
       await this.docker.start(id);
     }
-    await this.waitReady(id, name);
+    await this.waitReady(
+      id,
+      name,
+      dockerInside === "on" ? DOCKER_INSIDE_READY_TIMEOUT_MS : READY_TIMEOUT_MS,
+    );
 
     const harnessVersions: Partial<Record<HarnessId, string>> = {};
     for (const [harness, label] of Object.entries(this.imageLabels()) as [HarnessId, string][]) {
       const version = await this.docker.imageLabel(imageId, label);
       if (version) harnessVersions[harness] = version;
     }
-    return { containerId: id, action, imageId, harnessVersions };
+    const dockerInsideProbe =
+      dockerInside === "on" ? await this.dockerInsideProbe(imageId, id) : undefined;
+    return {
+      containerId: id,
+      action,
+      imageId,
+      harnessVersions,
+      ...(dockerInsideProbe ? { dockerInside: dockerInsideProbe } : {}),
+    };
+  }
+
+  /**
+   * T-11 §6.7: an `on` container's Docker state after it is ready. The engine label says the image can run dockerd; only
+   * then can the entrypoint's failed marker exist (one exec as root, bounded like the ready check).
+   */
+  private async dockerInsideProbe(
+    imageId: string,
+    id: string,
+  ): Promise<{ engine: boolean; failed: boolean }> {
+    const engine = Boolean(await this.docker.imageLabel(imageId, DOCKER_ENGINE_LABEL));
+    if (!engine) return { engine, failed: false };
+    const r = await withTimeout(
+      this.docker.execRun(id, {
+        cmd: ["/usr/bin/test", "-f", DOCKER_FAILED_MARKER],
+        user: "root",
+        env: ROOT_EXEC_ENV,
+      }),
+      READY_TIMEOUT_MS,
+      "the Docker inside check timed out",
+    );
+    return { engine, failed: r.code === 0 };
   }
 
   /** Stops (never removes: unarchive must keep working) the agent's container. A missing or stopped one is fine. */
@@ -311,8 +378,8 @@ export class ContainerManager {
   }
 
   /** Polls for the ready marker as root (spec §11.1); fails with the last 50 log lines on timeout or exit. */
-  private async waitReady(id: string, name: string): Promise<void> {
-    const deadline = Date.now() + READY_TIMEOUT_MS;
+  private async waitReady(id: string, name: string, timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
     for (;;) {
       const left = () => Math.max(0, deadline - Date.now());
       try {
@@ -339,7 +406,7 @@ export class ContainerManager {
       if (Date.now() >= deadline)
         return this.failStart(
           id,
-          `The agent's container wasn't ready within ${READY_TIMEOUT_MS / 1000} s.`,
+          `The agent's container wasn't ready within ${timeoutMs / 1000} s.`,
         );
       await sleep(READY_POLL_MS);
     }

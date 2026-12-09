@@ -1,0 +1,139 @@
+import { lstat } from "node:fs/promises";
+import { agentStateDir, agentWorkdir, dockerDataDir } from "../../workspace/paths.ts";
+import type { ContainerCreateOptions, DockerClient } from "./client.ts";
+import type { ContainerManager } from "./containers.ts";
+
+/** A measure that takes longer than this is reported as not measured (T-11 spec §6.6). */
+export const USAGE_BUDGET_MS = 1000;
+/** A deletion runs to its end, bounded so a stuck daemon can't hold the agent's lock forever. */
+export const DELETE_BUDGET_MS = 5 * 60_000;
+
+export type DockerDataUsage = { bytes: number } | { bytes: null } | null;
+
+interface HelperJob {
+  /** The binary the helper runs (the image's entrypoint is replaced, so no entrypoint script runs). */
+  entrypoint: string;
+  args: string[];
+  /** Bind mounts, `source:target[:ro]`: only folders the agent owns. */
+  binds: string[];
+}
+
+type HelperResult = { code: number | null; stdout: string } | "timeout";
+
+/** Whether `p` is a real folder (a symlink in its place doesn't count: a bind would follow it). */
+async function isRealDir(p: string): Promise<boolean> {
+  try {
+    return (await lstat(p)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * An agent's Docker data folder (T-11 spec §6.6, V10): inner root owns the files in it, so the factory user may not be
+ * able to measure or delete it. Every read and deletion goes through a short-lived helper container: runc, no
+ * privilege, no network, and only the agent's own folders bound.
+ */
+export class DockerData {
+  constructor(
+    private readonly d: {
+      docker: DockerClient;
+      containers: Pick<ContainerManager, "ensureImage">;
+      factoryHome: string;
+      /** The helper's image: `config.defaultImage`, which carries `du` and `find`. */
+      image: string;
+      log: { warn: (o: object, msg: string) => void };
+    },
+  ) {}
+
+  /** The agent has a Docker data folder (a Docker inside start creates it; an agent without Docker inside has none). */
+  async hasFolder(ref: string): Promise<boolean> {
+    return isRealDir(dockerDataDir(this.d.factoryHome, ref));
+  }
+
+  /**
+   * The bytes of the agent's Docker data folder, measured by the helper within `USAGE_BUDGET_MS`. Null when there is no
+   * folder; `bytes: null` when it wasn't measured in time or the helper failed.
+   */
+  async usage(ref: string): Promise<DockerDataUsage> {
+    const dir = dockerDataDir(this.d.factoryHome, ref);
+    if (!(await isRealDir(dir))) return null;
+    let r: HelperResult;
+    try {
+      r = await this.run(
+        { entrypoint: "du", args: ["-sb", "/d"], binds: [`${dir}:/d:ro`] },
+        USAGE_BUDGET_MS,
+      );
+    } catch (err) {
+      // A failed image pull or run reads as "not measured", never an error to the caller.
+      this.d.log.warn({ ref, err }, "measuring the Docker data folder failed");
+      return { bytes: null };
+    }
+    if (r === "timeout") return { bytes: null };
+    const size = /^(\d+)\s/.exec(r.stdout);
+    if (r.code !== 0 || !size) {
+      this.d.log.warn({ ref, code: r.code }, "measuring the Docker data folder failed");
+      return { bytes: null };
+    }
+    return { bytes: Number(size[1]) };
+  }
+
+  /**
+   * Empties the agent's workdir and state folder through the helper (T-11 spec §6.6): inner root may have left
+   * root-owned subfolders that the factory user can't delete. Only those two folders are bound, and a missing one is
+   * skipped (a bind would create it as root). The caller removes the emptied folders. Throws when the helper fails.
+   */
+  async emptyAgentFolders(ref: string): Promise<void> {
+    const mounts: { target: string; source: string }[] = [];
+    for (const [target, source] of [
+      ["/w", agentWorkdir(this.d.factoryHome, ref)],
+      ["/s", agentStateDir(this.d.factoryHome, ref)],
+    ] as const) {
+      if (await isRealDir(source)) mounts.push({ target, source });
+    }
+    if (mounts.length === 0) return;
+    const r = await this.run(
+      {
+        entrypoint: "find",
+        args: [...mounts.map((m) => m.target), "-mindepth", "1", "-delete"],
+        binds: mounts.map((m) => `${m.source}:${m.target}`),
+      },
+      DELETE_BUDGET_MS,
+    );
+    if (r === "timeout" || r.code !== 0)
+      throw new Error(`Emptying the agent's folders through the helper container failed (${ref}).`);
+  }
+
+  /**
+   * One helper run: the image is pulled when missing, then the container runs to its exit. The budget covers the pull
+   * and the run; past it, "timeout" (the pull is aborted, and the container is removed).
+   */
+  private async run(job: HelperJob, budgetMs: number): Promise<HelperResult> {
+    const ac = new AbortController();
+    const started = Date.now();
+    const timer = setTimeout(() => ac.abort(), budgetMs);
+    const options: ContainerCreateOptions = {
+      Image: this.d.image,
+      Entrypoint: [job.entrypoint],
+      Cmd: job.args,
+      // Root with only the file-access capabilities `du` and `find -delete` need: the image's own USER may be non-root.
+      User: "0:0",
+      HostConfig: {
+        Binds: job.binds,
+        NetworkMode: "none",
+        CapDrop: ["ALL"],
+        CapAdd: ["DAC_OVERRIDE", "DAC_READ_SEARCH", "FOWNER"],
+        SecurityOpt: ["no-new-privileges"],
+      },
+    };
+    try {
+      await this.d.containers.ensureImage(this.d.image, ac.signal);
+      return await this.d.docker.runToExit(options, Math.max(0, budgetMs - (Date.now() - started)));
+    } catch (err) {
+      if (ac.signal.aborted) return "timeout";
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}

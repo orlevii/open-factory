@@ -212,6 +212,15 @@ describe("describeDocChanges", () => {
     expect(diff({}, { yaml: { browser: { enabled: false } } })).toEqual([]);
   });
 
+  it("shows the Docker inside setting turned on or off", () => {
+    expect(diff({}, { yaml: { docker: { enabled: true } } })).toEqual(["docker inside: off → on"]);
+    expect(
+      diff({ yaml: { docker: { enabled: true } } }, { yaml: { docker: { enabled: false } } }),
+    ).toEqual(["docker inside: on → off"]);
+    expect(diff({ yaml: { docker: { enabled: true } } }, {})).toEqual(["docker inside: on → off"]);
+    expect(diff({}, { yaml: { docker: { enabled: false } } })).toEqual([]);
+  });
+
   it("names a browser proxy change without its server, username or secret", () => {
     const proxy = { server: "socks5://10.0.0.1:1080", username: "bob", password: "PW" };
     const on = (p?: Record<string, unknown>) => ({

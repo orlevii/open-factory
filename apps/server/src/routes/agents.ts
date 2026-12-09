@@ -15,6 +15,7 @@ import {
   configureAgentBodySchema,
   configureAgentResponseSchema,
   createAgentBodySchema,
+  dockerUsageSchema,
   eventsPageSchema,
   eventsQuerySchema,
   inputBodySchema,
@@ -86,6 +87,17 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       const u = await app.usage.agent(req.params.ref, parseDays(req.query));
       if (!u) return notFound(reply);
       return u;
+    },
+  );
+
+  // T-11 spec §6.6: the agent's Docker data folder, measured by a helper container. Signed-in humans only: an agent token
+  // is refused by the session check, like every route here.
+  app.get(
+    "/api/agents/:ref/docker-usage",
+    { schema: { params: refParams, response: { 200: dockerUsageSchema } } },
+    async (req, reply) => {
+      if (!(await app.store.agentByRef(req.params.ref, req.viewer))) return notFound(reply);
+      return (await app.dockerData.usage(req.params.ref)) ?? { folder: false as const };
     },
   );
 

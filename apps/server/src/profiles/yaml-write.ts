@@ -128,7 +128,7 @@ export function agentYamlToProfile(
   text: string,
   displayName: string,
   description: string,
-  /** More keys to leave behind: an agent actor's copy drops `browser` (the Browser setting is for humans). */
+  /** More keys to leave behind: an agent actor's copy drops `browser` and `docker` (those settings are for humans). */
   drop: readonly string[] = [],
 ): string {
   const doc = parseDocument(text) as unknown as Document;

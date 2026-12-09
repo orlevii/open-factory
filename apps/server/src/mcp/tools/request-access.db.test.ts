@@ -4,7 +4,14 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ev, FakeDriver } from "../../agents/testing/fake-driver.ts";
 import { sendAs } from "../../agents/testing/runtime-harness.ts";
-import { NO_HUMAN_UP, SPAWNED_ACCESS, TOO_MANY_OPEN } from "../../forms/form-service.ts";
+import {
+  chiefBuiltInAccess,
+  LOCAL_HAS_DOCKER,
+  NO_HUMAN_UP,
+  NO_SYSBOX,
+  SPAWNED_ACCESS,
+  TOO_MANY_OPEN,
+} from "../../forms/form-service.ts";
 import { FakeDockerClient } from "../../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp, runtimeOf, signUp, TEST_ORIGIN } from "../../test/helpers.ts";
 import { agentConfigDir } from "../../workspace/paths.ts";
@@ -27,6 +34,11 @@ const ASKED = (id: string) =>
 const ALREADY_ON = "Your browser is already on.";
 const LATE_ON = `${ALREADY_ON} It applies at your next restart, when you're idle.`;
 const ROOTLESS = "This factory can't run browsers: Docker is rootless Ask a human.";
+const ASKED_DOCKER = (id: string) =>
+  `Asked Sam to turn on Docker inside for you (request ${id}). If they approve, you restart with it on and get a notice; you can keep working.`;
+const DOCKER_ON = "Docker inside is already on.";
+/** Sysbox listed by the daemon: the runtime `sysbox-runc` among the stock `runc`. */
+const SYSBOX_PRESENT = ["runc", "sysbox-runc"];
 
 beforeEach(async () => {
   driver = new FakeDriver();
@@ -49,7 +61,15 @@ beforeEach(async () => {
   await seed("spawned", ids.lead as string);
   await seed("orphan", sam.user.id);
   await seed("chief", sam.user.id);
-  await h.sql`update agents set chief_of_staff = true where id = ${ids.chief as string}`;
+  // A Chief of Staff whose two settings are already on: the built-in line still comes first (spec §4 order).
+  await seed("chiefon", ids.lead as string, {
+    browser: { enabled: true },
+    docker: { enabled: true },
+  });
+  // Seeded agents run locally by default; these two run in Docker.
+  await seed("dock", ids.lead as string, { runtime: "docker" });
+  await seed("dockon", ids.lead as string, { runtime: "docker", docker: { enabled: true } });
+  await h.sql`update agents set chief_of_staff = true where id in (${ids.chief as string}, ${ids.chiefon as string})`;
   await h.db
     .update(schema.agents)
     .set({ kind: "ephemeral" })
@@ -57,9 +77,13 @@ beforeEach(async () => {
 });
 afterEach(async () => h.close());
 
-const ask = async (who = "a", reason = "Log in   to the   dashboard") => {
+const ask = async (
+  who = "a",
+  reason = "Log in   to the   dashboard",
+  capability: "browser" | "docker" = "browser",
+) => {
   const r = await callTool(url, tok[who] as string, "request_access", {
-    capability: "browser",
+    capability,
     reason,
   });
   return { err: r.isError === true, text: r.content[0]?.text ?? "" };
@@ -107,6 +131,20 @@ test("stores one open access request addressed to the first human up, and its In
   });
 });
 
+test("docker: stores one open access request for Docker inside, addressed to the first human up", async () => {
+  docker.runtimes = SYSBOX_PRESENT;
+  const r = await ask("dock", "Run the Postgres suite", "docker");
+  const [row, ...more] = await rows("dock");
+  expect(more).toEqual([]);
+  expect(r).toEqual({ err: false, text: ASKED_DOCKER(row?.id as string) });
+  expect(row).toMatchObject({
+    user_id: sam.user.id,
+    kind: "access",
+    capability: "docker",
+    state: "open",
+  });
+});
+
 test.each([
   { name: "a spawned agent", who: "spawned", text: SPAWNED_ACCESS },
   { name: "the Browser already on in the saved config", who: "on", text: ALREADY_ON },
@@ -129,12 +167,65 @@ test.each([
     before: () => disableSam(),
     text: NO_HUMAN_UP,
   },
+  {
+    name: "Docker inside from a local agent",
+    who: "a",
+    capability: "docker" as const,
+    before: () => {
+      docker.runtimes = SYSBOX_PRESENT;
+    },
+    text: LOCAL_HAS_DOCKER,
+  },
+  {
+    name: "Docker inside with Sysbox absent on this host",
+    who: "dock",
+    capability: "docker" as const,
+    text: NO_SYSBOX,
+  },
+  {
+    name: "Docker inside already on in the saved config",
+    who: "dockon",
+    capability: "docker" as const,
+    before: () => {
+      docker.runtimes = SYSBOX_PRESENT;
+    },
+    text: DOCKER_ON,
+  },
+  {
+    name: "a spawned agent asking for Docker inside",
+    who: "spawned",
+    capability: "docker" as const,
+    text: SPAWNED_ACCESS,
+  },
+  {
+    name: "a Chief of Staff, whose Docker inside is built in",
+    who: "chief",
+    capability: "docker" as const,
+    text: chiefBuiltInAccess("docker"),
+  },
 ])(
   "a request from $name is refused as a tool error, and stores nothing",
-  async ({ who, before, text }) => {
+  async ({ who, before, text, capability }) => {
     before?.();
-    expect(await ask(who)).toEqual({ err: true, text });
+    expect(await ask(who, undefined, capability ?? "browser")).toEqual({ err: true, text });
     expect(await rows(who)).toEqual([]);
+  },
+);
+
+test.each([
+  {
+    capability: "browser" as const,
+    text: "Your Browser setting is built in to a Chief of Staff and can't change.",
+  },
+  {
+    capability: "docker" as const,
+    text: "Your Docker inside setting is built in to a Chief of Staff and can't change.",
+  },
+])(
+  "a Chief of Staff with $capability already on is told it's built in, not already on, and stores nothing",
+  async ({ capability, text }) => {
+    expect(await ask("chiefon", undefined, capability)).toEqual({ err: true, text });
+    expect(await rows("chiefon")).toEqual([]);
   },
 );
 

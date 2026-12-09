@@ -1,4 +1,4 @@
-import { accessAsked } from "./access-requests.ts";
+import { capabilityName } from "./access-requests.ts";
 import { secretsAsked } from "./form-requests.ts";
 import type { ChatRow } from "./inbox.ts";
 import type { InboxItem } from "./messaging.ts";
@@ -217,7 +217,7 @@ function itemBurst(
           sorted.length > 1
             ? `${NUM.format(sorted.length)} requests`
             : form.kind === "access" && form.capability
-              ? `Needs ${accessAsked(form.capability)}`
+              ? `Needs ${capabilityName(form.capability)}`
               : `Needs ${secretsAsked(form.fieldCount, form.secretFieldCount) ?? "your input"}`,
         newestId: newest.id,
         itemIds,

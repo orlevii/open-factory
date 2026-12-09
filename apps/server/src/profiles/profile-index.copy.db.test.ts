@@ -326,6 +326,19 @@ test("rule 7: an agent can't save a local-runtime agent as a profile; a human ca
   expect(read("saved-local-h", "profile.yaml").toString("utf8")).toMatch(/^runtime: local$/m);
 });
 
+test("an agent's save drops the Browser and Docker inside settings (for humans); a human's keeps them", async () => {
+  const a = await sourceAgent(
+    "settled",
+    `${AGENT_YAML}browser:\n  enabled: true\ndocker:\n  enabled: true\n`,
+  );
+  await idx.fromAgent({ name: "saved-by-agent-set", description: "D.", agentRef: a.ref }, hr);
+  const byAgent = read("saved-by-agent-set", "profile.yaml").toString("utf8");
+  expect(byAgent).not.toMatch(/^(browser|docker):/m);
+  await idx.fromAgent({ name: "saved-by-human-set", description: "D.", agentRef: a.ref }, human);
+  const byHuman = read("saved-by-human-set", "profile.yaml").toString("utf8");
+  expect(byHuman).toMatch(/^docker:$/m);
+});
+
 test("an agent saves a docker agent as a profile", async () => {
   const a = await sourceAgent("dockery");
   const { issues } = await idx.fromAgent(

@@ -302,15 +302,16 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   const [exec] = execs(w);
   const o = exec?.args[1] as { cmd: string[]; user: string; workdir: string; env: string[] };
   expect(exec?.args[0]).toBe(container(w)?.id);
-  expect(o.user).toBe("agent");
+  expect(o.user).toBe("501:20");
   expect(o.workdir).toBe(w.workdir);
   expect(o.cmd.slice(0, 4)).toEqual(["sh", "-c", HARNESS_WRAPPER, w.fakeBin]);
   const env = Object.fromEntries(o.env.map((kv) => kv.split(/=(.*)/s).slice(0, 2)));
   expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-1");
   expect(env.CLAUDE_CONFIG_DIR).toBe(path.join(w.workdir, ".claude-config"));
   expect(env.OPEN_FACTORY_URL).toMatch(/^http:\/\/host\.docker\.internal:/);
-  for (const k of ["PATH", "HOME", "DATABASE_URL", "FACTORY_SECRET_KEY"])
-    expect(env).not.toHaveProperty(k);
+  // HOME is the explicit identity value, never the server's own.
+  expect(env.HOME).toBe("/home/agent");
+  for (const k of ["PATH", "DATABASE_URL", "FACTORY_SECRET_KEY"]) expect(env).not.toHaveProperty(k);
 
   // Only checkMounts' mounts reach the container.
   const mounts = (container(w)?.opts.HostConfig?.Mounts ?? []).map((m) => m.Source);

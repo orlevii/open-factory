@@ -21,6 +21,7 @@ export * from "./config-base.ts";
 export * from "./config-changes.ts";
 export * from "./config-merge.ts";
 export * from "./cron.ts";
+export * from "./docker-config.ts";
 export * from "./env-names.ts";
 export * from "./events.ts";
 export * from "./files.ts";

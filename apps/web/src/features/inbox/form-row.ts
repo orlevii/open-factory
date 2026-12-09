@@ -1,7 +1,7 @@
 import {
-  accessAsked,
   accessOutcomeWord,
   capabilityHeading,
+  capabilityName,
   formStateWord,
   secretsAsked,
 } from "@open-factory/shared";
@@ -16,7 +16,7 @@ type FormInfo = NonNullable<InboxItem["form"]>;
  * (`secretsAsked`), else "Asked for some details"; once resolved, "Answered · 11:53", "Provided · 11:53", "Declined · 11:54", "Withdrawn · 12:10" or "Expired · 10:22" (call 2: a time on every state); an access request's names its capability, "Approved · Browser · 11:53".
  */
 export function formLine(form: FormInfo, now: Date): string {
-  const access = form.kind === "access" && form.capability ? accessAsked(form.capability) : null;
+  const access = form.kind === "access" && form.capability ? capabilityName(form.capability) : null;
   if (form.state === "open")
     return `Asked for ${access ?? secretsAsked(form.fieldCount, form.secretFieldCount) ?? "some details"}`;
   // An access request says its outcome's own words ("Approved", "Already on"), never "Answered".

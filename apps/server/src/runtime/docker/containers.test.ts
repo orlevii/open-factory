@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   realpathSync,
   renameSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -17,7 +18,14 @@ import {
   MountRefusedError,
 } from "../../workspace/mounts.ts";
 import type { ContainerCreateOptions } from "./client.ts";
-import { ContainerManager, containerName, createOptions, specHash } from "./containers.ts";
+import {
+  ContainerManager,
+  containerName,
+  createOptions,
+  DOCKER_ENGINE_LABEL,
+  DOCKER_FAILED_MARKER,
+  specHash,
+} from "./containers.ts";
 import { FakeDockerClient, testImageLabels } from "./testing/fake-docker.ts";
 
 const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
@@ -203,6 +211,32 @@ test("every root exec names its binary by absolute path and brings a system-only
     expect(o.cmd[0]).toMatch(/^\/usr\/(s)?bin\//);
     expect(o.env).toEqual(["PATH=/usr/sbin:/usr/bin:/sbin:/bin"]);
   }
+});
+
+test("the Docker inside probe is a root exec with an absolute binary and a system-only PATH", async () => {
+  docker.images.set(IMAGE, {
+    id: "sha256:img1",
+    labels: { "io.open-factory.claude.version": "2.1.327", [DOCKER_ENGINE_LABEL]: "27.0.1" },
+  });
+  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    dockerInside: "on",
+    dockerDataDir: dataDir,
+  });
+  const probe = docker.calls.find(
+    (c) =>
+      c.op === "execRun" && (c.args[1] as { cmd: string[] }).cmd.includes(DOCKER_FAILED_MARKER),
+  );
+  expect(probe?.args[1]).toEqual({
+    cmd: ["/usr/bin/test", "-f", DOCKER_FAILED_MARKER],
+    user: "root",
+    env: ["PATH=/usr/sbin:/usr/bin:/sbin:/bin"],
+  });
 });
 
 test("re-creates on hash change, starts on match", async () => {
@@ -554,5 +588,119 @@ test("fake ensureNetwork never recreates, wait resolves on stop or times out, in
   const w = docker.wait(id, 5000);
   await docker.stop(id, 1);
   expect(await w).toBe("exited");
-  expect(await docker.info()).toEqual({ rootless: false });
+  expect(await docker.info()).toEqual({ rootless: false, runtimes: ["runc"] });
+});
+
+// ---------- Docker inside (T-11 spec §6.5, §6.7): the start mode in the container spec ----------
+
+test("turning the setting on re-creates the container (hash differs)", async () => {
+  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  const first = await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+  });
+  await mgr.stop(AGENT, "p3dh8vcn");
+  docker.calls = [];
+  const on = await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    dockerInside: "on",
+    dockerDataDir: dataDir,
+  });
+  expect(on).toMatchObject({ containerId: "c2", action: "recreated" });
+  expect(docker.ops().indexOf("remove")).toBeLessThan(docker.ops().indexOf("create"));
+  const create = docker.calls.find((c) => c.op === "create")?.args[0] as ContainerCreateOptions;
+  expect(create.HostConfig?.Runtime).toBe("sysbox-runc");
+  expect(create.Env).toContain("DOCKER_INSIDE=1");
+  expect(create.HostConfig?.Mounts).toContainEqual({
+    Type: "bind",
+    Source: dataDir,
+    Target: "/var/lib/docker",
+    ReadOnly: false,
+  });
+  expect(first.containerId).toBe("c1");
+
+  // Turning it off again re-creates it without the runtime or the bind.
+  docker.calls = [];
+  const off = await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+  });
+  expect(off.action).toBe("recreated");
+  const plain = docker.calls.find((c) => c.op === "create")?.args[0] as ContainerCreateOptions;
+  expect(plain.HostConfig?.Runtime).toBeUndefined();
+  expect(plain.HostConfig?.Mounts?.map((m) => m.Target)).not.toContain("/var/lib/docker");
+});
+
+test("on: the data folder is created 0700 before the create", async () => {
+  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  let modeAtCreate: number | undefined;
+  const create = docker.create.bind(docker);
+  docker.create = async (opts) => {
+    modeAtCreate = statSync(dataDir).mode & 0o777;
+    return create(opts);
+  };
+  await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    dockerInside: "on",
+    dockerDataDir: dataDir,
+  });
+  expect(modeAtCreate).toBe(0o700);
+});
+
+test("unavailable:unknown: no runtime, no data bind, DOCKER_INSIDE=unavailable:unknown, never Privileged", async () => {
+  await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    dockerInside: "unavailable:unknown",
+  });
+  const create = docker.calls.find((c) => c.op === "create")?.args[0] as ContainerCreateOptions;
+  expect(create.Env).toContain("DOCKER_INSIDE=unavailable:unknown");
+  expect(create.HostConfig?.Runtime).toBeUndefined();
+  expect(create.HostConfig?.Mounts?.map((m) => m.Target)).not.toContain("/var/lib/docker");
+  expect(create.HostConfig?.Privileged).toBeUndefined();
+});
+
+const readyWaitCase = async (dockerInside: boolean, seconds: number) => {
+  fakeClock();
+  docker.ready = () => false;
+  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  const p = mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    ...(dockerInside ? { dockerInside: "on" as const, dockerDataDir: dataDir } : {}),
+  });
+  const caught = p.catch((e: unknown) => e);
+  await until(() => docker.ops().includes("execRun"));
+  await vi.advanceTimersByTimeAsync((seconds - 1) * 1000);
+  expect(docker.ops()).not.toContain("logsTail");
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(((await caught) as Error).message).toMatch(`wasn't ready within ${seconds} s`);
+};
+
+test("an on container's ready wait is 60 s", async () => {
+  await readyWaitCase(true, 60);
+});
+
+test("every other container's ready wait is 30 s", async () => {
+  await readyWaitCase(false, 30);
 });

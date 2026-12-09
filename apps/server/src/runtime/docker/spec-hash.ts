@@ -8,6 +8,8 @@ export const SECURITY_OPT = ["no-new-privileges:true"];
 export const TMPFS: Record<string, string> = { "/run/open-factory": "" };
 /** Where the inner Docker keeps its state (T-11 spec §6.5); the data folder is mounted here when Docker inside is on. */
 export const DOCKER_DATA_TARGET = "/var/lib/docker";
+/** Where the agent's tools folder is mounted (T-12): mise keeps its installs and caches here. */
+export const TOOLS_TARGET = "/opt/factory/tools";
 
 /**
  * A container's Docker inside mode (T-11 spec §6.7): `on` runs under Sysbox with the data folder; `unavailable:*` runs
@@ -21,6 +23,8 @@ export interface SpecInputs {
   mounts: Mount[];
   uid: number;
   gid: number;
+  /** The factory-owned tools folder, bound read-write at `TOOLS_TARGET` in every mode. */
+  toolsDir: string;
   /** Absent is `off`. */
   dockerInside?: DockerInsideMode;
   /** The factory-owned data folder; required by `on` and bound read-write at `DOCKER_DATA_TARGET`. */
@@ -44,6 +48,7 @@ export function containerSpec(i: SpecInputs): ContainerCreateOptions {
       Target: m.target,
       ReadOnly: m.readOnly,
     })),
+    { Type: "bind" as const, Source: i.toolsDir, Target: TOOLS_TARGET, ReadOnly: false },
     ...(mode === "on"
       ? [
           {

@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -34,6 +35,7 @@ const tmp = (p: string) => realpathSync(mkdtempSync(path.join(os.tmpdir(), p)));
 const AGENT = "0123456789abcdef-agent";
 const IMAGE = "open-factory-base:dev";
 let ctx: MountCheckContext;
+const tools = () => path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "tools");
 let mounts: Mount[];
 let docker: FakeDockerClient;
 let mgr: ContainerManager;
@@ -90,6 +92,7 @@ const inputs = {
   gid: 20,
   agentId: AGENT,
   specHash: "abc123",
+  toolsDir: "/t",
 };
 
 test("a container is named open-factory-<ref>", () => {
@@ -110,6 +113,7 @@ test("pinned create options and spec hash (changed? check the hardening, then up
     HostConfig: {
       Mounts: [
         { Type: "bind", Source: "/b", Target: CLI_BUNDLE_TARGET, ReadOnly: true },
+        { Type: "bind", Source: "/t", Target: "/opt/factory/tools", ReadOnly: false },
         { Type: "bind", Source: "/w", Target: "/w", ReadOnly: false },
       ],
       Tmpfs: { "/run/open-factory": "" },
@@ -118,13 +122,13 @@ test("pinned create options and spec hash (changed? check the hardening, then up
     },
   });
   // The hash is taken over the options themselves: any change to what a container runs with changes it.
-  expect(specHash({ imageId: "sha256:img1", mounts: inputs.mounts, uid: 501, gid: 20 })).toBe(
-    "0ca5e3f735eb9bf718ba7cfd20b42e777d3dda4c8ded177333a9cd6e2e5103c1",
-  );
+  expect(
+    specHash({ imageId: "sha256:img1", mounts: inputs.mounts, uid: 501, gid: 20, toolsDir: "/t" }),
+  ).toBe("0d4d4d68db2c92f7f3d6790fa76401d168804507ec3f1d79f0fe5db4a6c9415d");
 });
 
 test("spec hash changes on image id, mounts and uid; not on anything else passed", () => {
-  const base = { imageId: "sha256:a", mounts: inputs.mounts, uid: 501, gid: 20 };
+  const base = { imageId: "sha256:a", mounts: inputs.mounts, uid: 501, gid: 20, toolsDir: "/t" };
   const h = specHash(base);
   expect(h).toMatch(/^[0-9a-f]{64}$/);
   expect(specHash({ ...base })).toBe(h);
@@ -165,6 +169,7 @@ test("a container reports the harness version from the image label", async () =>
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   expect(r.harnessVersions).toEqual({ claude: "2.1.327" });
 });
@@ -176,6 +181,7 @@ test("first ensure creates with the checked mounts, starts and waits for the rea
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   expect(r).toEqual({
     containerId: "c1",
@@ -187,7 +193,10 @@ test("first ensure creates with the checked mounts, starts and waits for the rea
   expect(create.name).toBe("open-factory-p3dh8vcn");
   expect(create.Image).toBe("sha256:img1");
   expect(create.HostConfig?.Mounts?.map((m) => [m.Source, m.Target, m.ReadOnly]).sort()).toEqual(
-    mounts.map((m) => [m.source, m.target, m.readOnly]).sort(),
+    [
+      ...mounts.map((m) => [m.source, m.target, m.readOnly]),
+      [tools(), "/opt/factory/tools", false],
+    ].sort(),
   );
   expect(docker.calls.find((c) => c.op === "imageLabel")?.args[0]).toBe("sha256:img1");
   const ops = docker.ops();
@@ -201,7 +210,14 @@ test("first ensure creates with the checked mounts, starts and waits for the rea
 });
 
 test("every root exec names its binary by absolute path and brings a system-only PATH", async () => {
-  await mgr.ensure({ agentId: AGENT, ref: "p3dh8vcn", image: IMAGE, mounts, mountCheck: ctx });
+  await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    toolsDir: tools(),
+  });
   const rootExecs = docker.calls.filter(
     (c) => c.op === "execRun" && (c.args[1] as { user: string }).user === "root",
   );
@@ -225,6 +241,7 @@ test("the Docker inside probe is a root exec with an absolute binary and a syste
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
     dockerInside: "on",
     dockerDataDir: dataDir,
   });
@@ -246,6 +263,7 @@ test("re-creates on hash change, starts on match", async () => {
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   await mgr.stop(AGENT, "p3dh8vcn");
 
@@ -257,6 +275,7 @@ test("re-creates on hash change, starts on match", async () => {
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   expect(again).toMatchObject({ containerId: first.containerId, action: "started" });
   expect(docker.ops()).not.toContain("create");
@@ -271,6 +290,7 @@ test("re-creates on hash change, starts on match", async () => {
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   expect(re).toEqual({
     containerId: "c2",
@@ -292,12 +312,20 @@ test("re-creates on hash change, starts on match", async () => {
     image: IMAGE,
     mounts: [...mounts, { source: proj, target: proj, readOnly: false }],
     mountCheck: grantCtx,
+    toolsDir: tools(),
   });
   expect(r3.action).toBe("recreated");
 });
 
 test("checkMounts runs on every ensure, including reuse of a stopped container", async () => {
-  await mgr.ensure({ agentId: AGENT, ref: "p3dh8vcn", image: IMAGE, mounts, mountCheck: ctx });
+  await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    toolsDir: tools(),
+  });
   await mgr.stop(AGENT, "p3dh8vcn");
   docker.calls = [];
   // The same inputs, but the workdir was swapped for a link to the host home after prepare: the reuse of the
@@ -305,7 +333,14 @@ test("checkMounts runs on every ensure, including reuse of a stopped container",
   renameSync(ctx.workdir, `${ctx.workdir}.moved`);
   symlinkSync(ctx.home, ctx.workdir);
   await expect(
-    mgr.ensure({ agentId: AGENT, ref: "p3dh8vcn", image: IMAGE, mounts, mountCheck: ctx }),
+    mgr.ensure({
+      agentId: AGENT,
+      ref: "p3dh8vcn",
+      image: IMAGE,
+      mounts,
+      mountCheck: ctx,
+      toolsDir: tools(),
+    }),
   ).rejects.toThrow(MountRefusedError);
   expect(docker.ops()).not.toContain("start");
   expect(docker.ops()).not.toContain("create");
@@ -320,6 +355,7 @@ test("a mount that isn't allowed never reaches create", async () => {
       image: IMAGE,
       mounts: [...mounts, { source: home, target: home, readOnly: false }],
       mountCheck: ctx,
+      toolsDir: tools(),
     }),
   ).rejects.toBeInstanceOf(MountRefusedError);
   expect(docker.ops()).not.toContain("create");
@@ -332,6 +368,7 @@ test("a running container with the same spec is reused without a start", async (
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   docker.calls = [];
   const r = await mgr.ensure({
@@ -340,6 +377,7 @@ test("a running container with the same spec is reused without a start", async (
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   expect(r).toMatchObject({ containerId: first.containerId, action: "started" });
   expect(docker.ops()).not.toContain("create");
@@ -350,7 +388,14 @@ test("ready timeout surfaces the container logs", async () => {
   fakeClock();
   docker.ready = () => false;
   docker.logs = "entrypoint: usermod failed\n";
-  const p = mgr.ensure({ agentId: AGENT, ref: "p3dh8vcn", image: IMAGE, mounts, mountCheck: ctx });
+  const p = mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    toolsDir: tools(),
+  });
   const caught = p.catch((e: unknown) => e);
   await until(() => docker.ops().includes("execRun"));
   await vi.advanceTimersByTimeAsync(29_000);
@@ -373,7 +418,14 @@ test("a container that exits before it is ready fails the start with its logs", 
     return false;
   };
   docker.logs = "tini: exec failed\n";
-  const p = mgr.ensure({ agentId: AGENT, ref: "p3dh8vcn", image: IMAGE, mounts, mountCheck: ctx });
+  const p = mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    toolsDir: tools(),
+  });
   const caught = p.catch((e: unknown) => e);
   await until(() => docker.ops().includes("execRun"));
   await vi.advanceTimersByTimeAsync(1_000);
@@ -388,7 +440,14 @@ test("root host user is refused, even when non-root ids are injected", async () 
     try {
       // `mgr` was built with injected non-root ids (501/20): they don't hide the server's own root id.
       await expect(
-        mgr.ensure({ agentId: AGENT, ref: "p3dh8vcn", image: IMAGE, mounts, mountCheck: ctx }),
+        mgr.ensure({
+          agentId: AGENT,
+          ref: "p3dh8vcn",
+          image: IMAGE,
+          mounts,
+          mountCheck: ctx,
+          toolsDir: tools(),
+        }),
       ).rejects.toThrow("The factory runs as root; Docker agents need a non-root host user.");
       await expect(
         new ContainerManager({ docker, log, imageLabels: testImageLabels }).ensure({
@@ -397,6 +456,7 @@ test("root host user is refused, even when non-root ids are injected", async () 
           image: IMAGE,
           mounts,
           mountCheck: ctx,
+          toolsDir: tools(),
         }),
       ).rejects.toThrow("The factory runs as root; Docker agents need a non-root host user.");
     } finally {
@@ -409,7 +469,14 @@ test("root host user is refused, even when non-root ids are injected", async () 
 
 test("a missing image fails the start (the pull runs before, outside ensure)", async () => {
   await expect(
-    mgr.ensure({ agentId: AGENT, ref: "p3dh8vcn", image: "nope:1", mounts, mountCheck: ctx }),
+    mgr.ensure({
+      agentId: AGENT,
+      ref: "p3dh8vcn",
+      image: "nope:1",
+      mounts,
+      mountCheck: ctx,
+      toolsDir: tools(),
+    }),
   ).rejects.toBeInstanceOf(AgentStartError);
   expect(docker.ops()).not.toContain("pull");
 });
@@ -423,6 +490,7 @@ test("stop, stopIfRunning, isRunning and listOurs", async () => {
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   expect(await mgr.isRunning(AGENT, "p3dh8vcn")).toBe(true);
   expect(await mgr.listOurs()).toEqual([{ id: containerId, agentId: AGENT, running: true }]);
@@ -437,7 +505,14 @@ test("stop, stopIfRunning, isRunning and listOurs", async () => {
 });
 
 test("a container stop that never answers is bounded", async () => {
-  await mgr.ensure({ agentId: AGENT, ref: "p3dh8vcn", image: IMAGE, mounts, mountCheck: ctx });
+  await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    toolsDir: tools(),
+  });
   docker.stop = () => new Promise<void>(() => {});
   fakeClock();
   const caught = mgr.stop(AGENT, "p3dh8vcn").catch((e: unknown) => e);
@@ -452,7 +527,14 @@ test("a ready check the daemon never answers can't outlast the 30 s deadline", a
   docker.execRun = () => new Promise(() => {});
   docker.logs = "still booting\n";
   const caught = mgr
-    .ensure({ agentId: AGENT, ref: "p3dh8vcn", image: IMAGE, mounts, mountCheck: ctx })
+    .ensure({
+      agentId: AGENT,
+      ref: "p3dh8vcn",
+      image: IMAGE,
+      mounts,
+      mountCheck: ctx,
+      toolsDir: tools(),
+    })
     .catch((e: unknown) => e);
   await until(() => docker.ops().includes("start"));
   await vi.advanceTimersByTimeAsync(31_000);
@@ -476,7 +558,14 @@ test("a container with the agent's name that the factory didn't create is never 
     docker.calls = [];
     const msg = `A container named ${name} exists that the factory didn't create.`;
     await expect(
-      mgr.ensure({ agentId: AGENT, ref: "p3dh8vcn", image: IMAGE, mounts, mountCheck: ctx }),
+      mgr.ensure({
+        agentId: AGENT,
+        ref: "p3dh8vcn",
+        image: IMAGE,
+        mounts,
+        mountCheck: ctx,
+        toolsDir: tools(),
+      }),
     ).rejects.toThrow(msg);
     await expect(mgr.stopIfRunning(AGENT, "p3dh8vcn")).rejects.toThrow(msg);
     await expect(mgr.stop(AGENT, "p3dh8vcn")).rejects.toThrow(msg);
@@ -496,6 +585,7 @@ test("forceRemove removes the agent's running container with force; a missing on
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   expect(await mgr.forceRemove(AGENT, "p3dh8vcn")).toBe(true);
   expect(docker.calls.at(-1)).toEqual({ op: "remove", args: [containerId, { force: true }] });
@@ -510,6 +600,7 @@ test("remove (termination) stops a running container, then removes it; a missing
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   docker.calls = [];
   expect(await mgr.remove(AGENT, "p3dh8vcn")).toBe(true);
@@ -527,6 +618,7 @@ test("remove of a stopped container skips the stop; removeListed removes by id w
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   await mgr.stop(AGENT, "p3dh8vcn");
   docker.calls = [];
@@ -539,6 +631,7 @@ test("remove of a stopped container skips the stop; removeListed removes by id w
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   expect(again.containerId).not.toBe(containerId);
   docker.calls = [];
@@ -548,7 +641,14 @@ test("remove of a stopped container skips the stop; removeListed removes by id w
 });
 
 test("a removal that never answers is bounded", async () => {
-  await mgr.ensure({ agentId: AGENT, ref: "p3dh8vcn", image: IMAGE, mounts, mountCheck: ctx });
+  await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    toolsDir: tools(),
+  });
   await mgr.stop(AGENT, "p3dh8vcn");
   docker.remove = () => new Promise<void>(() => {});
   fakeClock();
@@ -601,6 +701,7 @@ test("turning the setting on re-creates the container (hash differs)", async () 
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   await mgr.stop(AGENT, "p3dh8vcn");
   docker.calls = [];
@@ -610,6 +711,7 @@ test("turning the setting on re-creates the container (hash differs)", async () 
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
     dockerInside: "on",
     dockerDataDir: dataDir,
   });
@@ -634,6 +736,7 @@ test("turning the setting on re-creates the container (hash differs)", async () 
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
   });
   expect(off.action).toBe("recreated");
   const plain = docker.calls.find((c) => c.op === "create")?.args[0] as ContainerCreateOptions;
@@ -655,10 +758,57 @@ test("on: the data folder is created 0700 before the create", async () => {
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
     dockerInside: "on",
     dockerDataDir: dataDir,
   });
   expect(modeAtCreate).toBe(0o700);
+});
+
+test("a created container has the tools folder, created 0700 and kept when the container is recreated", async () => {
+  let modeAtCreate: number | undefined;
+  const create = docker.create.bind(docker);
+  docker.create = async (opts) => {
+    modeAtCreate = statSync(tools()).mode & 0o777;
+    return create(opts);
+  };
+  const base = {
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    toolsDir: tools(),
+  };
+  await mgr.ensure(base);
+  expect(modeAtCreate).toBe(0o700);
+  writeFileSync(path.join(tools(), "node"), "x");
+  docker.images.set(IMAGE, { id: "sha256:img2", labels: {} });
+  expect((await mgr.ensure(base)).action).toBe("recreated");
+  const creates = docker.calls.filter((c) => c.op === "create");
+  for (const c of creates)
+    expect((c.args[0] as ContainerCreateOptions).HostConfig?.Mounts).toContainEqual({
+      Type: "bind",
+      Source: tools(),
+      Target: "/opt/factory/tools",
+      ReadOnly: false,
+    });
+  expect(statSync(path.join(tools(), "node")).isFile()).toBe(true);
+});
+
+test("a reused container's start recreates a tools folder that went missing", async () => {
+  const base = {
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    toolsDir: tools(),
+  };
+  await mgr.ensure(base);
+  rmSync(tools(), { recursive: true });
+  expect((await mgr.ensure(base)).action).toBe("started");
+  expect(statSync(tools()).mode & 0o777).toBe(0o700);
 });
 
 test("unavailable:unknown: no runtime, no data bind, DOCKER_INSIDE=unavailable:unknown, never Privileged", async () => {
@@ -668,6 +818,7 @@ test("unavailable:unknown: no runtime, no data bind, DOCKER_INSIDE=unavailable:u
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
     dockerInside: "unavailable:unknown",
   });
   const create = docker.calls.find((c) => c.op === "create")?.args[0] as ContainerCreateOptions;
@@ -687,6 +838,7 @@ const readyWaitCase = async (dockerInside: boolean, seconds: number) => {
     image: IMAGE,
     mounts,
     mountCheck: ctx,
+    toolsDir: tools(),
     ...(dockerInside ? { dockerInside: "on" as const, dockerDataDir: dataDir } : {}),
   });
   const caught = p.catch((e: unknown) => e);

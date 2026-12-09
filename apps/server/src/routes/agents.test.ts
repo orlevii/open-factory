@@ -17,7 +17,7 @@ import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { principalSql, seedTestUser, UNKNOWN_REF } from "../test/principals.ts";
 import { png, zip } from "../uploads/fixtures.ts";
-import { agentConfigDir, dockerDataDir } from "../workspace/paths.ts";
+import { agentConfigDir, dockerDataDir, toolsDir } from "../workspace/paths.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
@@ -1480,6 +1480,26 @@ describe("GET /api/agents/:ref/docker-usage (T-11 spec §6.6)", () => {
     const res = await usage(UNKNOWN_REF);
     expect(res.statusCode).toBe(404);
     expect(res.json().error.code).toBe("agent_not_found");
+  });
+
+  test("tools-usage: no tools folder is {folder: false}, a folder gets the measured bytes, an unknown agent is 404", async () => {
+    const ref = d.seededRef("dev");
+    const tools = (r: string, headers: Record<string, string> = { cookie: dockerCookie }) =>
+      d.app.inject({ method: "GET", url: `/api/agents/${r}/tools-usage`, headers });
+    expect((await tools(ref)).json()).toEqual({ folder: false });
+
+    mkdirSync(toolsDir(d.factoryHome, ref), { recursive: true });
+    dockerClient.helperRun = (opts) => {
+      expect(opts.HostConfig?.Binds).toEqual([`${toolsDir(d.factoryHome, ref)}:/d:ro`]);
+      expect(opts.HostConfig?.NetworkMode).toBe("none");
+      return { stdout: "2048\t/d\n" };
+    };
+    expect((await tools(ref)).json()).toEqual({ bytes: 2048 });
+
+    expect((await tools(UNKNOWN_REF)).statusCode).toBe(404);
+    const row = await d.seedAgent({ handle: "tooltoken" });
+    const { token } = d.app.agentTokens.mint(row.id);
+    expect((await tools(ref, { authorization: `Bearer ${token}` })).statusCode).toBe(401);
   });
 
   test("an agent token is refused like any unsigned request, and nothing is measured", async () => {

@@ -313,11 +313,12 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   expect(env.HOME).toBe("/home/agent");
   for (const k of ["PATH", "DATABASE_URL", "FACTORY_SECRET_KEY"]) expect(env).not.toHaveProperty(k);
 
-  // Only checkMounts' mounts reach the container.
+  // Only checkMounts' mounts, and the factory-owned tools folder, reach the container.
   const mounts = (container(w)?.opts.HostConfig?.Mounts ?? []).map((m) => m.Source);
   expect(mounts).toContain(w.workdir);
   expect(mounts).toContain(w.cliBundle);
-  expect(mounts).toHaveLength(2); // workdir, CLI bundle
+  expect(mounts).toContain(path.join(w.home, "state", "agents", w.ref, "tools"));
+  expect(mounts).toHaveLength(3); // workdir, CLI bundle, tools
 });
 
 test("an agent.yaml hand-edited from Docker to local: its next start removes the old container and runs Claude on the host", async () => {

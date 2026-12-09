@@ -101,6 +101,16 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     },
   );
 
+  // T-12: the agent's tools folder, measured the same way and open to the same viewers as `docker-usage`.
+  app.get(
+    "/api/agents/:ref/tools-usage",
+    { schema: { params: refParams, response: { 200: dockerUsageSchema } } },
+    async (req, reply) => {
+      if (!(await app.store.agentByRef(req.params.ref, req.viewer))) return notFound(reply);
+      return (await app.dockerData.toolsUsage(req.params.ref)) ?? { folder: false as const };
+    },
+  );
+
   // I1 §6.3: this human's thread with the agent, with turn outcomes and the runtime's `working` fact.
   app.get(
     "/api/agents/:ref/chat",

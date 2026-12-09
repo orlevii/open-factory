@@ -48,8 +48,9 @@ afterEach(() => {
 /** Renders the rows the events produce; returns each top-level row's text. */
 function lines(events: AnyEvent[], spawned = false) {
   const { rows } = buildRows(events.map((e) => se(e, null)));
+  const qc = createQueryClient({ queries: { retry: false } });
   const { container } = render(
-    <div>
+    <QueryClientProvider client={qc}>
       {rows.map((row) => (
         <div key={row.key} data-row>
           <TimelineRow
@@ -64,7 +65,7 @@ function lines(events: AnyEvent[], spawned = false) {
           />
         </div>
       ))}
-    </div>,
+    </QueryClientProvider>,
   );
   const els = [...container.querySelectorAll<HTMLElement>("[data-row]")];
   // A row with a detail shows only its summary until expanded.
@@ -909,13 +910,19 @@ test("timeline: config_changed reads 'Configuration changed by x · N changes'; 
 
 test("timeline: the config_changed row keeps the roving tab stop it is given", () => {
   const { container } = render(
-    <ConfigChangedLine by="@or" changes={["image: a → b"]} rowProps={{ tabIndex: 0 }} />,
+    <QueryClientProvider client={createQueryClient({ queries: { retry: false } })}>
+      <ConfigChangedLine by="@or" changes={["image: a → b"]} rowProps={{ tabIndex: 0 }} />
+    </QueryClientProvider>,
   );
   expect(container.firstElementChild).toHaveAttribute("tabindex", "0");
 });
 
 /** Renders one config_changed row from the timeline, as the session shows it. */
-async function renderConfigRow(changes: string[], requestedBy?: string) {
+async function renderConfigRow(
+  changes: string[],
+  requestedBy?: string,
+  o: { by?: string; selfRef?: string } = {},
+) {
   vi.useRealTimers();
   const dev = {
     id: "p-dev",
@@ -941,12 +948,13 @@ async function renderConfigRow(changes: string[], requestedBy?: string) {
   const { rows } = buildRows([
     se({
       type: "config_changed",
-      by: `<@${refFor("dana")}>`,
+      by: o.by ?? `<@${refFor("dana")}>`,
       changes,
       requestedBy,
     }),
   ]);
   const qc = createQueryClient({ queries: { retry: false } });
+  if (o.selfRef) qc.setQueryData(["session"], { user: { ref: o.selfRef, handle: "dana" } });
   const root = createRootRoute({
     component: () => (
       <QueryClientProvider client={qc}>
@@ -989,4 +997,22 @@ test("timeline: a docker grant without requestedBy is the normal change list", a
   await waitFor(() => expect(container.textContent).toContain("Configuration changed by"));
   expect(container.querySelector("[data-changes]")).toHaveTextContent(DOCKER_TURNED_ON);
   expect(container.textContent).not.toContain("Turned on Docker inside");
+});
+
+test.each([
+  ["a person, by display name in plain text", `<@${refFor("dana")}>`, undefined, "Dana Lee"],
+  ["the viewer, as you", `<@${refFor("dana")}>`, refFor("dana"), "you"],
+  ["an agent, as its Mention chip", `<@${refFor("dev")}>`, undefined, "@dev"],
+])("timeline: 'Configuration changed by' names %s", async (_, by, selfRef, name) => {
+  const { container } = await renderConfigRow(["model: sonnet → opus"], undefined, { by, selfRef });
+  await waitFor(() =>
+    // A chip also says its name to assistive tech ("@dev, Dev Agent").
+    expect(container.textContent).toMatch(
+      new RegExp(`^Configuration changed by ${name}(, [^·]+)? · 1 change`),
+    ),
+  );
+  // A person is never a chip with a handle (DESIGN.md: people by name, chips for agents).
+  if (name === "@dev")
+    expect(container.querySelector(`[data-of-mention="${refFor("dev")}"]`)).not.toBeNull();
+  else expect(container.textContent).not.toContain("@dana");
 });

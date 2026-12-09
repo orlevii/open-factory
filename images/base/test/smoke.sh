@@ -246,7 +246,7 @@ check_root_path() {
   # DOCKER_INSIDE=1 sends the entrypoint through the dockerd start; under runc dockerd can't start, so this covers its
   # failure path. The Sysbox check (sysbox-check/run-check.sh) covers the path where dockerd comes up.
   docker run -d --name "$c" --tmpfs /run/open-factory -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" -e DOCKER_INSIDE=1 \
-    "$image" >/dev/null
+    "$image" /usr/bin/sleep infinity >/dev/null # by path: the agent's own command would run a planted sleep
   wait_ready "$c" 120
   # Each planted command logs who ran it, then runs the real one: the agent's own commands (its `sleep infinity`)
   # find the planted ones first on its PATH and must keep working.

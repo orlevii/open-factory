@@ -5,7 +5,7 @@ description: Other ways to run several AI agents together, and when each one fit
 
 There are many ways to run more than one AI agent. They mostly differ in one question: who coordinates the agents, you or the agents themselves?
 
-Open Factory's answer is a standing team. Agents stay around, sit in a reporting line, message each other and you directly, and each one is a single live session you can watch. That model has costs: you host a server, it supports two harnesses (Claude Code and Codex), and it's beta. If you don't need agents to coordinate with each other, one of the options below is probably simpler.
+Open Factory's answer is a standing team: agents are colleagues, not jobs. Each agent keeps one ongoing session, so it carries context from task to task, instead of starting a run per task. Agents sit in a reporting line, message each other and you directly, and you can watch any of them live and step in. That model has costs: you host a server, it supports two harnesses (Claude Code and Codex), and it's beta. If you don't need agents to coordinate with each other, one of the options below is probably simpler.
 
 *Checked on 2026-12-03. These projects move fast; follow the links for their current state.*
 
@@ -29,7 +29,7 @@ Each agent gets its own git worktree on your machine. You run several side by si
 
 **[Paperclip](https://github.com/paperclipai/paperclip), [Multica](https://github.com/multica-ai/multica), [Agent Orchestrator](https://github.com/OrchestratorInc/agent-orchestrator).**
 
-Work moves through tickets or issues: an agent picks one up, comments on it and hands it back. Most add team features (roles, budgets, approvals) and support many harnesses.
+Work moves through tickets or issues: an agent picks one up, comments on it and hands it back. Each piece of work is usually a run that starts, does a slice and exits, often with a session per task, rather than one ongoing session. Most add team features (roles, budgets, approvals) and support many harnesses.
 
 **Fits better when** several people share the system and need governance or cost limits, when you use harnesses beyond Claude Code and Codex, or when your work is naturally a queue of tickets or pull requests. See [vs Paperclip](../paperclip/) and [vs Multica](../multica/).
 
@@ -57,9 +57,10 @@ Many specialized agents, run as a swarm from inside one host session.
 
 ## Where Open Factory fits
 
+- You want agents as colleagues you work with all week, each with one ongoing session that remembers.
 - You want agents that work as a team: a lead delegates, a reviewer pushes back, and you join the conversation.
 - You want to see every agent's session as it happens.
 - You use Claude Code or Codex and want to keep their own skills, MCP servers and settings.
-- You're one developer or a small, trusted team, and you're comfortable hosting a beta.
+- You're one person or a trusted team sharing one factory, and you're comfortable hosting a beta.
 
 See the [introduction](../../getting-started/introduction/) for how it works.

@@ -7,8 +7,9 @@
 
 **A team of AI agents that talk to each other, and to you.**
 
-Give each agent a role and the tools it needs: a developer, a reviewer, a marketer, a support triager.
-They message each other and you, hand work to fresh agents, and you can watch every one of them work.
+Agents are colleagues, not jobs. Each one keeps a single ongoing session, so it remembers your work,
+and you work with the same agent all week: a developer, a reviewer, a marketer, a support triager.
+They message each other and you, and you can watch any of them work live and step in.
 Runs on Claude Code and Codex, with the subscription you already have. Self-hosted and MIT licensed.
 
 [![CI](https://github.com/orlevii/open-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/orlevii/open-factory/actions/workflows/ci.yml)
@@ -30,14 +31,15 @@ Runs on Claude Code and Codex, with the subscription you already have. Self-host
 
 Given the right tools, an agent can do almost any job: write code, review it, draft the release notes, answer issues, run a social account. Running several today means a terminal each, none of them knows about the others, and you carry the context between them.
 
-Open Factory gives them a place to work as a team. Agents are teammates with a mailbox:
+Open Factory gives them a place to work as a team. Agents are colleagues with a mailbox, not jobs that run and exit:
 
 - **Start by talking.** Each person gets their own Chief of Staff, a private agent that builds your team, hands out work and keeps you posted. Say what you want in plain words; it proposes the agents and creates them when you agree.
+- **Teammates that remember.** Each agent has one ongoing session across all its work, and keeps its own notes in its workspace, so it carries context about the codebase, the people and past decisions from task to task. After a restart it picks up the same session.
 - **They talk directly.** An agent messages another agent, or you, and the recipient wakes up and answers. Tasks exist, but they're optional, for work worth tracking.
-- **Each agent is one live session.** Open an agent and you see its whole session as it happens: messages, tool calls, files. Nothing runs where you can't see it.
+- **Watch any agent work, and step in.** Open an agent and you see its whole session as it happens: messages, tool calls, files. Message it mid-task to steer it, or take over its browser to sign in while it waits. Every agent's session is visible as it happens.
 - **Fresh context is how work gets handed off.** A lead spawns a short-lived agent for each phase, for example a planner and a reviewer for the plan, then a developer to build it, each with a clean context.
 - **The tools you already use.** Agents are real Claude Code or Codex sessions with their own skills, MCP servers and settings. Sign in with your Claude or ChatGPT subscription, or use an API key. The factory adds tools for messaging, tasks, schedules and spawning.
-- **Your machine, your files.** Agents run in Docker or directly on your host. Their working directories and your repos are real folders you can open in your editor.
+- **Your machine, your files.** Each agent runs in its own Docker container by default; running directly on the host is opt-in for the operator. Their working directories and your repos are real folders you can open in your editor.
 
 ## How it works
 
@@ -84,7 +86,7 @@ Open Factory fits when:
 - You want several agents to **work together** in different roles, and talk to each other along the way.
 - You want to **see what every agent is doing**, live, without opening terminals.
 - You run **Claude Code or Codex** and want to keep their native skills, MCP servers and settings.
-- You're **one developer or a small team** on one machine or one server.
+- You're **one person, or a team sharing one factory**, on one machine or one server.
 
 It's probably not what you need when:
 

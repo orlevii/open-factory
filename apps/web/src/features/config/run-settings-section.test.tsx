@@ -148,12 +148,12 @@ test("an empty image shows the resolved reference middle-truncated over the fiel
   expect(document.querySelector("[data-image-placeholder]")).toBeNull();
 });
 
-test("with no effective image the placeholder reads Server image", async () => {
+test("with no effective config (a profile) the placeholder is the server's default image", async () => {
   show({ effective: null });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   expect(screen.getByRole("textbox", { name: "Image" })).toHaveAttribute(
     "placeholder",
-    RUN_SETTINGS_COPY.serverImage,
+    "ghcr.io/orlevii/open-factory/base:main",
   );
 });
 

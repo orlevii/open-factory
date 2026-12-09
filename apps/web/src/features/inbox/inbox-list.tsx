@@ -132,16 +132,24 @@ export function InboxList({
     [qc],
   );
   const index = selectedId ? rows.findIndex((r) => r.id === selectedId) : -1;
-  // A selection the list didn't make (`/inbox?item=`, Back) may sit below the fold: its row scrolls into view once,
-  // when it first shows. A click or `j`/`k` selects a row already in view, so "nearest" leaves the list where it is.
+  // A selection the list didn't make (`/inbox?item=`, Back) may sit below the fold: its row scrolls to the middle
+  // once, when it first shows, so it is found with its neighbours around it. A click, Space or `j`/`k` selects a
+  // row already in view, so "nearest" leaves the list where it is.
   const scrolledFor = useRef<string>(undefined);
+  const selectedHere = useRef<string>(undefined);
+  const select = useCallback(
+    (id: string, replace: boolean) => {
+      selectedHere.current = id;
+      onSelect?.(id, replace);
+    },
+    [onSelect],
+  );
   useEffect(() => {
     if (!selectedId || index < 0 || scrolledFor.current === selectedId) return;
     scrolledFor.current = selectedId;
+    const block = selectedHere.current === selectedId ? "nearest" : "center";
     const links = list.current?.querySelectorAll<HTMLElement>("a[data-inbox-id]") ?? [];
-    [...links]
-      .find((a) => a.dataset.inboxId === selectedId)
-      ?.scrollIntoView?.({ block: "nearest" });
+    [...links].find((a) => a.dataset.inboxId === selectedId)?.scrollIntoView?.({ block });
   }, [selectedId, index]);
   const prevId = index > 0 ? rows[index - 1]?.id : undefined;
   const nextId = index >= 0 ? rows[index + 1]?.id : undefined;
@@ -165,21 +173,21 @@ export function InboxList({
     (item: InboxItem, e: MouseEvent) => {
       if (onSelect && plainClick(e)) {
         e.preventDefault();
-        onSelect(item.id, false);
+        select(item.id, false);
       }
       open(item);
     },
-    [onSelect, open],
+    [onSelect, open, select],
   );
 
   const onOpenChat = useCallback(
     (agentRef: string, e: MouseEvent) => {
       if (onSelect && plainClick(e)) {
         e.preventDefault();
-        onSelect(chatRowId(agentRef), false);
+        select(chatRowId(agentRef), false);
       }
     },
-    [onSelect],
+    [onSelect, select],
   );
 
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
@@ -189,7 +197,7 @@ export function InboxList({
     if (row && (e.key === "j" || e.key === "k")) {
       const id = row.dataset.inboxId;
       if (!id || id === selectedId) return;
-      runInstantOn(el, () => onSelect(id, true));
+      runInstantOn(el, () => select(id, true));
       return;
     }
     if (!(e.target instanceof HTMLAnchorElement) || shouldIgnore(e.nativeEvent)) return;
@@ -200,13 +208,13 @@ export function InboxList({
       requestComposerFocus(target.chat.agent.ref);
       if (e.key === "Enter") return; // the link's own click selects it
       e.preventDefault();
-      runInstantOn(el, () => onSelect(target.id, false));
+      runInstantOn(el, () => select(target.id, false));
       return;
     }
     // Space selects the focused row, as Enter does (the shortcuts sheet's "Select or peek row").
     if (e.key === " ") {
       e.preventDefault();
-      runInstantOn(el, () => onSelect(target.id, false));
+      runInstantOn(el, () => select(target.id, false));
       if (target.kind === "item") open(target.item);
     }
   };

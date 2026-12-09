@@ -119,14 +119,21 @@ async function visit(path: string) {
   return app;
 }
 
-test("opening /inbox?item= scrolls the selected row into view in the list", async () => {
-  await visit(`/inbox?item=chat:${refFor("ops")}`);
+/** The arguments of each scrollIntoView call made on the given list row. */
+const scrollsOf = (row: Element | null) => {
   const scroll = vi.mocked(Element.prototype.scrollIntoView);
-  await waitFor(() => {
-    const i = scroll.mock.contexts.indexOf(listRow("ops"));
-    expect(i).toBeGreaterThanOrEqual(0);
-    expect(scroll.mock.calls[i]).toEqual([{ block: "nearest" }]);
-  });
+  return scroll.mock.contexts.flatMap((el, i) => (el === row ? [scroll.mock.calls[i]] : []));
+};
+
+test("opening /inbox?item= scrolls the selected row to the middle of the list", async () => {
+  await visit(`/inbox?item=chat:${refFor("ops")}`);
+  await waitFor(() => expect(scrollsOf(listRow("ops"))).toEqual([[{ block: "center" }]]));
+});
+
+test("a row the list selects (a click) only scrolls as far as it must", async () => {
+  await visit("/inbox");
+  await userEvent.click(listRow("ops") as HTMLElement);
+  await waitFor(() => expect(scrollsOf(listRow("ops"))).toEqual([[{ block: "nearest" }]]));
 });
 
 test("the pane shows the Chat under a compact strip, with no ⋯, Agent details or ]", async () => {

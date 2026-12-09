@@ -24,6 +24,11 @@ export interface Config {
   /** `FACTORY_GITHUB_URL`: the GitHub base for Library adds; tests and the evidence pass point it at a fixture. */
   githubUrl: string;
   allowLocalRuntime: boolean;
+  /**
+   * The tag of the factory's own images in effect: `FACTORY_IMAGE_TAG` when set, else the build's (`version.ts`). It
+   * makes both default images, and `main` turns on the startup refresh of the moving `:main` images.
+   */
+  imageTag: string;
   defaultImage: string;
   /** The built-in browser's image (FACTORY_BROWSER_IMAGE). */
   browserImage: string;
@@ -83,14 +88,14 @@ const envSchema = z.object({
     }, "must not contain a username or password")
     .default("https://github.com"),
   FACTORY_ALLOW_LOCAL_RUNTIME: z.enum(["true", "false"]).default("false"),
-  FACTORY_DEFAULT_IMAGE: z
+  // A Docker tag: up to 128 word characters, dots and dashes, not starting with a dot or dash.
+  FACTORY_IMAGE_TAG: z
     .string()
-    .min(1)
-    .default(`ghcr.io/orlevii/open-factory/base:${FACTORY_IMAGE_TAG}`),
-  FACTORY_BROWSER_IMAGE: z
-    .string()
-    .min(1)
-    .default(`ghcr.io/orlevii/open-factory/browser:${FACTORY_IMAGE_TAG}`),
+    .regex(/^[\w][\w.-]{0,127}$/, "must be a Docker image tag (for example main or 0.0.3)")
+    .optional(),
+  // Both default to the factory's own image at the tag in effect (FACTORY_IMAGE_TAG, else the build's).
+  FACTORY_DEFAULT_IMAGE: z.string().min(1).optional(),
+  FACTORY_BROWSER_IMAGE: z.string().min(1).optional(),
   FACTORY_DOCKER_CLAUDE_BIN: z.string().min(1).default("claude"),
   FACTORY_DOCKER_CODEX_BIN: z.string().min(1).default("codex"),
   FACTORY_CLI_BUNDLE: z.string().min(1).default(DEFAULT_CLI_BUNDLE),
@@ -142,6 +147,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     }
   }
   if (issues.length) throw new ConfigError(issues);
+  const imageTag = e.FACTORY_IMAGE_TAG ?? FACTORY_IMAGE_TAG;
   return {
     databaseUrl: e.DATABASE_URL,
     secretKey: e.FACTORY_SECRET_KEY,
@@ -156,8 +162,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     hostClaudeDir: path.resolve(expandHome(e.FACTORY_HOST_CLAUDE_DIR)),
     githubUrl: e.FACTORY_GITHUB_URL.replace(/\/$/, ""),
     allowLocalRuntime: e.FACTORY_ALLOW_LOCAL_RUNTIME === "true",
-    defaultImage: e.FACTORY_DEFAULT_IMAGE,
-    browserImage: e.FACTORY_BROWSER_IMAGE,
+    imageTag,
+    defaultImage: e.FACTORY_DEFAULT_IMAGE ?? `ghcr.io/orlevii/open-factory/base:${imageTag}`,
+    browserImage: e.FACTORY_BROWSER_IMAGE ?? `ghcr.io/orlevii/open-factory/browser:${imageTag}`,
     harnessBins: {
       claude: { host: e.FACTORY_CLAUDE_BIN, docker: e.FACTORY_DOCKER_CLAUDE_BIN },
       codex: { host: e.FACTORY_CODEX_BIN, docker: e.FACTORY_DOCKER_CODEX_BIN },

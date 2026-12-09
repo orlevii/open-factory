@@ -122,7 +122,7 @@ type FormDeps = {
     secrets: Pick<SecretService, "createProvided" | "replaceProvided">;
     configs: Pick<ConfigService, "grantingSecrets" | "settingCapability">;
     store: Pick<EventStore, "insertNotice" | "pendingRow">;
-    runtimes: Pick<AgentRuntimes, "deliver" | "get" | "adoptNotice">;
+    runtimes: Pick<AgentRuntimes, "deliver" | "get">;
   };
   /** What `request_access` checks (spec §4); built after this service, so read when used. */
   access?: () => AccessDeps;
@@ -523,60 +523,82 @@ export class FormService {
     const c = request.capability;
     let noticeId: string | undefined;
     let agentId = "";
-    await answering.configs.settingCapability(request.agentRef, c, (set) =>
-      this.d.db.transaction(async (tx) => {
-        const row = await lockOpen(tx, user.id, id);
-        agentId = row.agentId;
-        // Already on (a file edit): nothing to refuse, whatever the host can run now (spec §5.3 step 1).
-        const on = await access.settingOn(row.agentRef, c);
-        const refused = await blockerOf(access, { ...row, capability: c, ref: row.agentRef }, on);
-        if (refused)
-          throw new ApiError(
-            409,
-            "cannot_approve",
-            blockerLine(refused.blocker, `@${row.handle}`, refused.unsupported),
-          );
-        const turnedOn = await set(tx, { actor: user.actor, requestedBy: row.agentRef }).catch(
-          (err) => {
-            // A Chief of Staff's setting is built in: the request stays open, with the config's own words.
-            throw err instanceof ApiError && err.status === 409 && err.code === "built_in"
-              ? new ApiError(409, "cannot_approve", err.message)
-              : err;
-          },
-        );
-        await tx
-          .update(formRequests)
-          .set({
-            state: "answered",
-            // An access request's answers hold its outcome (spec §5.4), not field answers; the column's type is a form's.
-            answers: {
-              outcome: turnedOn ? "approved" : "already_on",
-            } as unknown as typeof formRequests.$inferInsert.answers,
-            resolvedAt: sql`now()`,
-            resolvedBy: turnedOn ? user.id : null,
-          })
-          .where(eq(formRequests.id, id));
-        await this.resolved(tx, row, this.d.clock());
-        if (turnedOn)
-          noticeId = (
-            await answering.store.insertNotice(
-              {
-                toAgentId: row.agentId,
-                notice: "access_approved",
-                body: notices.accessApproved({ by: mentionOf(user.actor.ref), capability: c }),
-              },
-              tx,
-            )
-          ).id;
-      }),
-    );
-    if (noticeId) {
+    let adopted = false;
+    // A running process restarts into the new setting (that restart wakes it and reads the notice first), so its
+    // runtime takes the notice before the restart is asked for: else the restart could start the new process first.
+    // Enqueued, never awaited: this runs under the agent's config lock, and a start job ahead of it waits on that lock.
+    // The runtime's jobs run in order, so the adoption still lands before the restart `grantSaved` enqueues next.
+    const adopt = async () => {
+      if (!noticeId) return;
+      const id = noticeId;
       try {
-        // A running process restarts into the new setting (that restart wakes it and reads the notice first); one that
-        // is asleep is woken by the notice itself.
-        if ((await answering.runtimes.get(agentId))?.hasProcess())
-          await answering.runtimes.adoptNotice(agentId, noticeId);
-        else await this.deliver(answering, noticeId, "access_approved");
+        const rt = await answering.runtimes.get(agentId);
+        if (!rt?.hasProcess()) return;
+        void rt
+          .adoptNotice(id)
+          .catch((err: unknown) =>
+            this.d.log.error({ err, message: id }, "handing over access_approved failed"),
+          );
+        adopted = true;
+      } catch (err) {
+        this.d.log.error({ err, message: id }, "handing over access_approved failed");
+      }
+    };
+    await answering.configs.settingCapability(
+      request.agentRef,
+      c,
+      (set) =>
+        this.d.db.transaction(async (tx) => {
+          const row = await lockOpen(tx, user.id, id);
+          agentId = row.agentId;
+          // Already on (a file edit): nothing to refuse, whatever the host can run now (spec §5.3 step 1).
+          const on = await access.settingOn(row.agentRef, c);
+          const refused = await blockerOf(access, { ...row, capability: c, ref: row.agentRef }, on);
+          if (refused)
+            throw new ApiError(
+              409,
+              "cannot_approve",
+              blockerLine(refused.blocker, `@${row.handle}`, refused.unsupported),
+            );
+          const turnedOn = await set(tx, { actor: user.actor, requestedBy: row.agentRef }).catch(
+            (err) => {
+              // A Chief of Staff's setting is built in: the request stays open, with the config's own words.
+              throw err instanceof ApiError && err.status === 409 && err.code === "built_in"
+                ? new ApiError(409, "cannot_approve", err.message)
+                : err;
+            },
+          );
+          await tx
+            .update(formRequests)
+            .set({
+              state: "answered",
+              // An access request's answers hold its outcome (spec §5.4), not field answers; the column's type is a form's.
+              answers: {
+                outcome: turnedOn ? "approved" : "already_on",
+              } as unknown as typeof formRequests.$inferInsert.answers,
+              resolvedAt: sql`now()`,
+              resolvedBy: turnedOn ? user.id : null,
+            })
+            .where(eq(formRequests.id, id));
+          await this.resolved(tx, row, this.d.clock());
+          if (turnedOn)
+            noticeId = (
+              await answering.store.insertNotice(
+                {
+                  toAgentId: row.agentId,
+                  notice: "access_approved",
+                  body: notices.accessApproved({ by: mentionOf(user.actor.ref), capability: c }),
+                },
+                tx,
+              )
+            ).id;
+        }),
+      adopt,
+    );
+    // One that is asleep is woken by the notice itself.
+    if (noticeId && !adopted) {
+      try {
+        await this.deliver(answering, noticeId, "access_approved");
       } catch (err) {
         this.d.log.error({ err, message: noticeId }, "handing over access_approved failed");
       }

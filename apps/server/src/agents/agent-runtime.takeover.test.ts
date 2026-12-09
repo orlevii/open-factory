@@ -3,8 +3,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { localTransport } from "@open-factory/harness";
 import { createFakeCodex } from "@open-factory/harness/testing";
-import type { ConfigSnapshot, QueueItem, ServerMessage } from "@open-factory/shared";
+import {
+  BROWSER_TURNED_OFF,
+  type ConfigSnapshot,
+  type QueueItem,
+  type ServerMessage,
+} from "@open-factory/shared";
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
+import type { BrowserState } from "../browser/manager.ts";
 import { createCodexAdapter } from "../harnesses/codex/adapter.ts";
 import { createHarnessRegistry } from "../harnesses/registry.ts";
 import type { TakeoverState } from "./takeover.ts";
@@ -1978,11 +1984,13 @@ test("terminating resolves the open request as agent_ended", async () => {
 // ---------- Built-in browser, Task 2.6: the runtime's browser hooks (browser spec §4.2, §4.6, §6.5) ----------
 
 /** A browser port recording each hook call, in order. */
-function browserPort(o: { failReevaluate?: boolean } = {}) {
+function browserPort(o: { failReevaluate?: boolean; state?: BrowserState } = {}) {
   const calls: unknown[][] = [];
+  const state = o.state;
   return {
     calls,
     port: {
+      ...(state ? { state: () => state } : {}),
       reevaluate: async (id: string) => {
         calls.push(["reevaluate", id]);
         if (o.failReevaluate)
@@ -2238,8 +2246,8 @@ const browserDoc = (enabled: boolean, proxy?: Record<string, unknown>): ConfigSn
 });
 
 /** A runtime whose process starts with the Browser setting on. */
-async function browserOnRuntime() {
-  const b = browserPort();
+async function browserOnRuntime(o: { state?: BrowserState } = {}) {
+  const b = browserPort(o);
   await h.makeRuntime({
     browser: b.port,
     spec: (a) => {
@@ -2263,6 +2271,39 @@ test("turning the Browser setting off removes the container at the config restar
 
   expect(h.rt.hasProcess()).toBe(false);
   expect(b.calls).toContainEqual(["remove", h.agentId, "setting_off"]);
+});
+
+// #358: the browser runs until the restart that removes it, so until then Agent details keeps its running state (and the
+// web adds "· off after this turn"), never Off early, while live.browser is null for everything else.
+test("while the restart turning the Browser setting off waits for the turn, browserUntilRestart carries the running state", async () => {
+  await browserOnRuntime({ state: "awake" });
+  await openTurn();
+  expect(h.rt.statusFrame()).not.toHaveProperty("browserUntilRestart");
+  await h.rt.requestRestart({ current: async () => browserDoc(false) });
+  await h.rt.settled();
+  expect(h.rt.statusFrame()).toMatchObject({
+    restartPending: true,
+    restartChanges: [BROWSER_TURNED_OFF],
+    // The setting off wins at once for the view and a takeover; the running browser is a separate field.
+    browser: null,
+    browserUntilRestart: { state: "awake" },
+  });
+
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(h.rt.hasProcess()).toBe(false);
+  expect(h.rt.statusFrame().browser).toBeNull();
+  expect(h.rt.statusFrame()).not.toHaveProperty("browserUntilRestart");
+});
+
+test("the setting turned off and on again before the restart reads the browser as on, with no pending off", async () => {
+  await browserOnRuntime({ state: "awake" });
+  await openTurn();
+  await h.rt.requestRestart({ current: async () => browserDoc(false) });
+  await h.rt.requestRestart({ current: async () => browserDoc(true) });
+  await h.rt.settled();
+  expect(h.rt.statusFrame().browser).toEqual({ state: "awake" });
+  expect(h.rt.statusFrame()).not.toHaveProperty("browserUntilRestart");
 });
 
 test("a proxy change, or the setting turned off and on again, removes nothing", async () => {

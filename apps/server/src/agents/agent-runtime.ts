@@ -1162,8 +1162,14 @@ export class AgentRuntime {
       },
       { inFlightIds: this.inFlight.flat().map((e) => e.row.id) },
     );
-    this.placeNotice(row, o.first);
+    if ("dropped" in row) this.dropQueued(row.id);
+    else this.placeNotice(row, o.first);
     this.publishQueue();
+  }
+
+  /** A queued notice whose row is gone (a config notice whose flips cancelled out, #360) leaves the queue. */
+  private dropQueued(id: string) {
+    this.queue = this.queue.filter((e) => !(e.kind === "message" && e.row.id === id));
   }
 
   /**
@@ -1251,7 +1257,14 @@ export class AgentRuntime {
       const queued = this.queue.some((e) => e.kind === "message" && e.row.id === id);
       if (this.seen.has(id) && !queued) return; // written (or rejected) meanwhile
       const row = await this.d.store.pendingJoined(id);
-      if (!row) return;
+      if (!row) {
+        // Merged away meanwhile (#360): a queued copy is stale.
+        if (queued) {
+          this.dropQueued(id);
+          this.publishQueue();
+        }
+        return;
+      }
       this.placeNotice(entryOf(row).row);
       this.publishQueue();
     });
@@ -3277,11 +3290,20 @@ export class AgentRuntime {
    * Browser spec §4.1: `live.browser` is the manager's state, or null with the setting off and for an ended agent (the
    * Browser view closes on null). Absent without a browser port.
    */
-  private browserLive(): { browser?: { state: Exclude<BrowserState, "off"> } | null } {
-    return liveBrowser(this.d.browser?.state?.(this.agent.id), {
+  private browserLive(): {
+    browser?: { state: Exclude<BrowserState, "off"> } | null;
+    browserUntilRestart?: { state: Exclude<BrowserState, "off"> };
+  } {
+    const state = this.d.browser?.state?.(this.agent.id);
+    const live = liveBrowser(state, {
       ended: this.terminated || this.archived,
       on: this.browserLastOn,
     });
+    // #358: the setting turned off waits for the restart that removes the browser (spec §4.6). `browser` is null at once
+    // (the setting off wins for the view and a takeover), but the browser still runs: Agent details says so until then.
+    const offPending = this.restartPending && this.configChanges.includes(BROWSER_TURNED_OFF);
+    if (!offPending || state === undefined || state === "off") return live;
+    return { ...live, browserUntilRestart: { state } };
   }
 
   statusFrame(): AgentStatusFrame {
@@ -3868,9 +3890,11 @@ export class AgentRuntime {
       };
     }
     let resumeSessionId: string | undefined;
+    let dockerNotified: string | null = null;
     try {
       const row = await this.d.store.agentByIdSystem(this.agent.id);
       resumeSessionId = row?.sessionId ?? undefined;
+      dockerNotified = row?.dockerInsideNotified ?? null;
       if (spec.runtime === "local") await this.reapBeforeLocalStart(row?.runtimeJournal ?? null);
       // Right before the launch: a stop(), archive or the closing latch that arrived during prepare must not be outrun.
       this.refuseBeforeLaunch();
@@ -3889,24 +3913,36 @@ export class AgentRuntime {
       await this.addNotice(browserNotice.type, browserNotice.text).catch((err) =>
         this.d.log.error({ err, agent: this.agent.handle }, "queuing the browser notice failed"),
       );
-    // T-11 §6.7 (Q7): a fallback is told once, when its state first appears. `addNotice` appends after the pending
-    // notices, so a pending access_approved (written by the Approve that turned the setting on) stays ahead of it.
+    // T-11 §6.7 (Q7): a fallback is told once, when its state first appears: the last one told is stored, so a factory
+    // restart doesn't tell it again. `addNotice` appends after the pending notices, so a pending access_approved
+    // (written by the Approve that turned the setting on) stays ahead of it. A start that isn't a fallback drops a
+    // pending one an earlier start queued but never launched: it is no longer true.
     const dockerState = startDockerInside(spec.runtime, {
       localSettingOn: dockerSettingOn(effective.doc),
       mode: dockerLaunch?.dockerInside,
       probe: container?.dockerInside,
     });
-    const dockerFallback = dockerFallbackOf(dockerState);
-    if (dockerFallback && dockerState !== this.dockerInsideState)
-      await this.addNotice(
-        "docker_inside_unavailable",
-        notices.dockerInsideUnavailable(dockerFallback),
-      ).catch((err) =>
-        this.d.log.error(
-          { err, agent: this.agent.handle },
-          "queuing the Docker inside notice failed",
-        ),
+    const dockerFallback = dockerFallbackOf(dockerState) ?? null;
+    // What to record once the launch went ahead: the fallback told (or none), unless its notice couldn't be queued.
+    let dockerRecord: string | null | undefined = dockerFallback;
+    await (dockerFallback
+      ? dockerFallback !== dockerNotified
+        ? this.addNotice(
+            "docker_inside_unavailable",
+            notices.dockerInsideUnavailable(dockerFallback),
+          )
+        : Promise.resolve()
+      : this.d.store.dropPendingNotice(this.agent.id, "docker_inside_unavailable").then((ids) => {
+          for (const id of ids) this.dropQueued(id);
+          if (ids.length) this.publishQueue();
+        })
+    ).catch((err) => {
+      dockerRecord = undefined; // not told: the next start tries again
+      this.d.log.error(
+        { err, agent: this.agent.handle },
+        "queuing the Docker inside notice failed",
       );
+    });
     // T-12: a re-create onto another tag of the factory's default image is told once; a custom image never is.
     const movedTo =
       container?.previousImage && effective.sources.image === "factory"
@@ -3971,6 +4007,17 @@ export class AgentRuntime {
     this.persistActivity(); // after the event committed (S7 §10.2)
     this.journalProc = undefined; // a new process: its own journaled tree starts empty
     await this.persistJournal(); // the runtime it started with, before anything can need to clean it up
+    // Recorded once the launch went ahead: a start that threw before it leaves its notice pending and the next start
+    // decides again (the same fallback refreshes that row; another state replaces or drops it).
+    if (dockerRecord !== undefined && dockerRecord !== dockerNotified)
+      await this.d.store
+        .setDockerInsideNotified(this.agent.id, dockerRecord)
+        .catch((err) =>
+          this.d.log.error(
+            { err, agent: this.agent.handle },
+            "recording the Docker inside notice failed",
+          ),
+        );
     await this.snapshotJournal(proc);
     this.publishStatus();
     return true;

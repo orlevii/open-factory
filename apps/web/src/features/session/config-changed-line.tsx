@@ -16,15 +16,21 @@ import { ShowAll } from "./message-block";
 /** More lines than this get a Show all: the clamp itself is CSS, so nothing is measured in JS. */
 const SHOWN = 2;
 
-/** Who turned it on, as plain text: a person's display name ("you" for the viewer, "the factory" for no one), never a
- *  chip or a handle. What names no principal, or one not known yet, reads as it does elsewhere. */
+/** Who made the change, as the access-request card's resolver line names them: a person by display name in plain text
+ *  ("you" for the viewer, "the factory" for no one), never a chip or a handle; an agent as its Mention chip. What names
+ *  no principal, or one not known yet, reads as it does elsewhere. */
 function ByName({ by }: { by: string }) {
   const b = formatBy(by);
   const found = usePrincipal(b.kind === "mention" ? b.ref : "");
   const self = useSelfRef();
   if (b.kind === "ttl") return "the factory";
   if (b.kind === "mention" && b.ref === self) return "you";
-  if (b.kind === "mention" && found.status === "found") return found.principal.name;
+  if (b.kind === "mention" && found.status === "found")
+    return found.principal.kind === "agent" ? (
+      <Mention principalRef={b.ref} />
+    ) : (
+      found.principal.name
+    );
   return <InlineMentions text={by} />;
 }
 
@@ -42,8 +48,8 @@ function grantOf(changes: string[]): AccessCapability | null {
 }
 
 /**
- * "Configuration changed by @orlevi · 3 changes" (I2 §7.3): the change lines are the secret-safe ones the server wrote
- * (names and kinds, never an env, MCP or header value). The list is two muted lines until Show all, whatever the
+ * "Configuration changed by Dana Lee · 3 changes" (I2 §7.3; a person by name, an agent as a chip, #357): the change
+ * lines are the secret-safe ones the server wrote (names and kinds, never an env, MCP or header value). The list is two muted lines until Show all, whatever the
  * width, and breaks anywhere so one long name can't widen the row. Only the clamp class toggles.
  *
  * An approved access request (`requestedBy`, spec §5.6) that turned the Browser or Docker inside on reads on one line:
@@ -82,8 +88,7 @@ export function ConfigChangedLine({
       <p className="flex items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:shrink-0">
         <SlidersHorizontal aria-hidden="true" />
         <span className="min-w-0 [overflow-wrap:anywhere]">
-          Configuration changed by <InlineMentions text={by} /> · {n}{" "}
-          {n === 1 ? "change" : "changes"}
+          Configuration changed by <ByName by={by} /> · {n} {n === 1 ? "change" : "changes"}
         </span>
       </p>
       {n > 0 && (

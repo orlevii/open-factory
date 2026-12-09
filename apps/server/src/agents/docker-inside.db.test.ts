@@ -79,6 +79,7 @@ interface World {
   rt: AgentRuntime;
   agent: AgentRecord;
   ref: string;
+  reboot(): Promise<void>;
 }
 let world: World | undefined;
 
@@ -219,29 +220,39 @@ async function setup(o: {
     serverEnv: {},
   });
   const bus = o.bus ?? new EventBus();
-  const runtimes = new AgentRuntimes({
-    configs,
-    tokens: noopTokens,
-    forward: noForward,
-    store,
-    bus,
-    sysbox: sysboxPort({ docker }),
-    harnesses,
-    prepareStart,
-    log: silentLog,
-    docker: { containers, resolver },
-  });
-  const rt = await runtimes.byRef(await refOfHandle(t.db, handle), SYSTEM);
-  if (!rt) throw new Error("no runtime");
-  world = {
+  const load = async () => {
+    const runtimes = new AgentRuntimes({
+      configs,
+      tokens: noopTokens,
+      forward: noForward,
+      store,
+      bus,
+      sysbox: sysboxPort({ docker }),
+      harnesses,
+      prepareStart,
+      log: silentLog,
+      docker: { containers, resolver },
+    });
+    const rt = await runtimes.byRef(await refOfHandle(t.db, handle), SYSTEM);
+    if (!rt) throw new Error("no runtime");
+    return { runtimes, rt };
+  };
+  const loaded = await load();
+  const w: World = {
     docker,
     bus,
-    runtimes,
-    rt,
+    ...loaded,
     agent: { ...agent, handle, ref: testRef(agent.id) },
     ref,
+    // A factory restart: the old runtimes close and new ones load the agent from the database.
+    reboot: async () => {
+      w.runtimes.supervisor.close();
+      await w.rt.settled();
+      Object.assign(w, await load());
+    },
   };
-  return world;
+  world = w;
+  return w;
 }
 
 const send = (w: World, body = "hi") =>
@@ -287,6 +298,55 @@ test("a second start in the same state sends no second notice", async () => {
 
   expect(execStarts(w)).toBeGreaterThan(starts); // a real second start ran
   expect(await dockerNotices(w)).toHaveLength(1);
+});
+
+test("a factory restart in the same state sends no second notice", async () => {
+  const w = await setup({ yaml: DOCKER_ON, sysbox: "absent" });
+  await runTurn(w);
+  expect(await w.rt.hibernate("warm_window")).toBe(true);
+  await until(() => expect(w.rt.live().status).toBe("hibernated"));
+
+  await w.reboot();
+  const starts = execStarts(w);
+  await runTurn(w);
+
+  expect(execStarts(w)).toBeGreaterThan(starts);
+  expect(await dockerNotices(w)).toHaveLength(1);
+});
+
+test("a state that changes and comes back is told again", async () => {
+  const w = await setup({ yaml: DOCKER_ON, sysbox: "present", dockerFailed: true });
+  const restart = async () => {
+    expect(await w.rt.hibernate("warm_window")).toBe(true);
+    await until(() => expect(w.rt.live().status).toBe("hibernated"));
+    await runTurn(w);
+  };
+  await runTurn(w);
+  expect(w.rt.live().dockerInside).toBe("failed");
+
+  w.docker.dockerFailed = () => false;
+  await restart();
+  expect(w.rt.live().dockerInside).toBe("on");
+  expect(await dockerNotices(w)).toHaveLength(1);
+
+  w.docker.dockerFailed = () => true;
+  await restart();
+  expect(w.rt.live().dockerInside).toBe("failed");
+  expect(await dockerNotices(w)).toHaveLength(2);
+});
+
+test("a fallback notice left pending by a start that never launched is dropped once Docker inside runs", async () => {
+  const w = await setup({ yaml: DOCKER_ON, sysbox: "present" });
+  await store.createNotice({
+    toAgentId: w.agent.id,
+    notice: "docker_inside_unavailable",
+    body: notices.dockerInsideUnavailable("failed"),
+  });
+
+  await runTurn(w);
+
+  expect(w.rt.live().dockerInside).toBe("on");
+  expect(await dockerNotices(w)).toEqual([]);
 });
 
 test("an image without the engine label gives no_engine", async () => {

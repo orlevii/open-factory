@@ -116,6 +116,26 @@ test("the live fact's Open session link is in the Chat and hidden in the Session
   expect(within(await banner()).queryByRole("link", { name: "Open session" })).toBeNull();
 });
 
+test("an errored line and its Open session link give way together below a 48rem header (#351)", async () => {
+  agent = { status: "errored", lastError: "boom" };
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const bar = await banner();
+  const open = await within(bar).findByRole("link", { name: "Open session" });
+  expect(within(bar).getByText("boom")).toHaveClass("@max-[48rem]:hidden");
+  expect(open).toHaveClass("@max-[48rem]:hidden");
+});
+
+test("with three views the errored line and its link give way below a 60rem header instead (#351)", async () => {
+  agent = { status: "errored", lastError: "boom", browser: { state: "sleeping" } };
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const bar = await banner();
+  const open = await within(bar).findByRole("link", { name: "Open session" });
+  for (const el of [within(bar).getByText("boom"), open]) {
+    expect(el).toHaveClass("@max-[60rem]:hidden");
+    expect(el).not.toHaveClass("@max-[48rem]:hidden");
+  }
+});
+
 test("a pending restart's Restart now is a sibling of the status line, never inside it", async () => {
   agent = { status: "idle", restartPending: true };
   renderApp(`/agents/${refFor("dev")}/session`, alice);

@@ -119,6 +119,35 @@ async function visit(path: string) {
   return app;
 }
 
+/** The arguments of each scrollIntoView call made on the given list row. */
+const scrollsOf = (row: Element | null) => {
+  const scroll = vi.mocked(Element.prototype.scrollIntoView);
+  return scroll.mock.contexts.flatMap((el, i) => (el === row ? [scroll.mock.calls[i]] : []));
+};
+
+test("opening /inbox?item= scrolls the selected row to the middle of the list", async () => {
+  await visit(`/inbox?item=chat:${refFor("ops")}`);
+  await waitFor(() => expect(scrollsOf(listRow("ops"))).toEqual([[{ block: "center" }]]));
+});
+
+test("a row the list selects (a click) only scrolls as far as it must", async () => {
+  await visit("/inbox");
+  await userEvent.click(listRow("ops") as HTMLElement);
+  await waitFor(() => expect(scrollsOf(listRow("ops"))).toEqual([[{ block: "nearest" }]]));
+});
+
+test("Forward back to a row the list once selected centres it: that arrival is not the list's", async () => {
+  const app = await visit(`/inbox?item=chat:${refFor("dev")}`);
+  await userEvent.click(listRow("ops") as HTMLElement);
+  await waitFor(() => expect(scrollsOf(listRow("ops"))).toEqual([[{ block: "nearest" }]]));
+  await act(async () => app.router.history.back());
+  await waitFor(() => expect(scrollsOf(listRow("dev"))).toHaveLength(2));
+  await act(async () => app.router.history.forward());
+  await waitFor(() =>
+    expect(scrollsOf(listRow("ops"))).toEqual([[{ block: "nearest" }], [{ block: "center" }]]),
+  );
+});
+
 test("the pane shows the Chat under a compact strip, with no ⋯, Agent details or ]", async () => {
   await visit(`/inbox?item=chat:${refFor("dev")}`);
   const p = pane();
@@ -274,7 +303,9 @@ test("when the unread are shorter than the pane it stays pinned at the bottom", 
   vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(900);
   await visit(`/inbox?item=chat:${refFor("dev")}`);
   await waitFor(() => expect(pane().querySelector("[data-new-divider]")).not.toBeNull());
-  expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  // Nothing in the pane scrolled (the list's selected row may).
+  const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts as Element[];
+  expect(scrolled.filter((el) => pane().contains(el))).toEqual([]);
 });
 
 test("the pane reads the chat after the dwell, and a selection that moves cancels it", async () => {

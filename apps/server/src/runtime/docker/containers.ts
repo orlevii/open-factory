@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { chmod, mkdir } from "node:fs/promises";
 import type { Mount } from "@open-factory/harness";
 import type { HarnessId } from "@open-factory/shared";
 import type { RuntimeLog } from "../../agents/agent-runtime.ts";
@@ -165,6 +165,17 @@ export class ContainerManager {
   }
 
   /**
+   * A factory-owned folder private to the agent's state: made 0700 when missing, and an existing one is set to 0700 too
+   * (`mkdir`'s mode applies only to a folder it creates). Best effort: a failed chmod is logged and the start goes on.
+   */
+  private async privateDir(dir: string): Promise<void> {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await chmod(dir, 0o700).catch((err: unknown) =>
+      this.log.warn({ err, dir }, "setting a folder's mode to 0700 failed"),
+    );
+  }
+
+  /**
    * Makes the agent's container exist with the current spec, running and ready. `mounts` are always re-checked here
    * with `checkMounts` (the only source of the container's mounts): once to compute the spec hash and again
    * immediately before the create and before the start, including when a stopped container is reused, because bind
@@ -219,7 +230,7 @@ export class ContainerManager {
 
     // The tools folder is factory-owned: private to the agent's state, 0700. Made before every start, a reused container
     // included: a bind source that is missing would be created by Docker as root.
-    await mkdir(i.toolsDir, { recursive: true, mode: 0o700 });
+    await this.privateDir(i.toolsDir);
 
     let id: string;
     let running: boolean;
@@ -229,8 +240,7 @@ export class ContainerManager {
     } else {
       const mounts = await recheck();
       // The data folder is factory-owned and private to the agent's state: 0700, before the inner root can write to it.
-      if (dockerInside === "on" && i.dockerDataDir)
-        await mkdir(i.dockerDataDir, { recursive: true, mode: 0o700 });
+      if (dockerInside === "on" && i.dockerDataDir) await this.privateDir(i.dockerDataDir);
       id = await this.docker.create(
         createOptions({
           name,

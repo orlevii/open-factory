@@ -3,6 +3,8 @@ import {
   type AgentsUsage,
   type BrowserState,
   CREDENTIAL_CHANGED,
+  DOCKER_TURNED_OFF,
+  DOCKER_TURNED_ON,
   type DockerInsideState,
   summarizeChanges,
   type UserAdminItem,
@@ -583,6 +585,13 @@ function BrowserRow({ agent }: { agent: AgentSummary }) {
           <Link to="/agents/$ref/browser" params={{ ref: agent.ref }} className={LINK_CLASS}>
             {BROWSER_WORD[agent.browser.state]}
           </Link>
+        ) : agent.browserUntilRestart ? (
+          // The setting is off (the view and a takeover already say so), but the browser runs until the restart that
+          // removes it: its state as plain text, and where it goes (#358).
+          <>
+            {BROWSER_WORD[agent.browserUntilRestart.state]}
+            <TurningHint to="off" />
+          </>
         ) : !human || agent.chiefOfStaff ? (
           // The setting is for humans (browser spec §8.7): an agent viewer gets no way to it, nor does a Chief of Staff's
           // page, where it is built in.
@@ -599,6 +608,18 @@ function BrowserRow({ agent }: { agent: AgentSummary }) {
         )}
       </dd>
     </>
+  );
+}
+
+/** Where a pending restart takes a setting; undefined when none touches it. */
+type TurningTo = "on" | "off" | undefined;
+
+/** The muted "· on after this turn" after a setting's running state (#358): plain text, outside the value's link. */
+function TurningHint({ to }: { to: TurningTo }) {
+  if (!to) return null;
+  // One unit: a narrow column wraps it after the state, never mid-hint.
+  return (
+    <span className="whitespace-nowrap text-muted-foreground">{` · ${to} after this turn`}</span>
   );
 }
 
@@ -678,7 +699,15 @@ const DOCKER_WORD: Record<DockerInsideState, string> = {
  * The Docker inside row (T-11 §8.2), beside the Browser row: "Off" links a person to the configuration's Docker inside
  * section; an agent viewer, and a Chief of Staff (whose settings are built in), get plain text.
  */
-function DockerInsideRow({ agent, state }: { agent: AgentSummary; state: DockerInsideState }) {
+function DockerInsideRow({
+  agent,
+  state,
+  pending,
+}: {
+  agent: AgentSummary;
+  state: DockerInsideState;
+  pending: TurningTo;
+}) {
   const human = useViewerIsHuman();
   return (
     <>
@@ -698,6 +727,7 @@ function DockerInsideRow({ agent, state }: { agent: AgentSummary; state: DockerI
             Off
           </Link>
         )}
+        <TurningHint to={pending} />
       </dd>
     </>
   );
@@ -708,6 +738,16 @@ function Runtime({ agent }: { agent: AgentSummary }) {
   // The restart that is pending applies these lines ("model: sonnet → opus"); a row says so only for its own.
   const pendingFor = (field: "model" | "effort") =>
     agent.restartPending && agent.restartChanges.some((l) => l.startsWith(field));
+  // A Docker inside change waiting for the restart (#358): the row keeps the running sandbox's state and says where it
+  // goes after the turn. Not for Local, which has no Docker inside either way. The Browser row follows the setting as
+  // soon as it is saved, except turned off: the browser runs until the restart removes it, so its state stays and says
+  // so. Turned on, it is already true (it can be opened and taken over at once): no hint, as the restart line says it.
+  const dockerTurning = (state: DockerInsideState): TurningTo => {
+    if (!agent.restartPending || state === "local") return undefined;
+    if (agent.restartChanges.includes(DOCKER_TURNED_ON)) return "on";
+    if (agent.restartChanges.includes(DOCKER_TURNED_OFF)) return "off";
+    return undefined;
+  };
   return (
     <Section title="Runtime">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -778,7 +818,13 @@ function Runtime({ agent }: { agent: AgentSummary }) {
         )}
         {agent.runtime === "docker" && !isTerminated(agent) && <ToolsRow agentRef={agent.ref} />}
         {!isTerminated(agent) && <BrowserRow agent={agent} />}
-        {agent.dockerInside != null && <DockerInsideRow agent={agent} state={agent.dockerInside} />}
+        {agent.dockerInside != null && (
+          <DockerInsideRow
+            agent={agent}
+            state={agent.dockerInside}
+            pending={dockerTurning(agent.dockerInside)}
+          />
+        )}
         {agent.projects.length > 0 && (
           <>
             <dt className="text-muted-foreground">Projects</dt>

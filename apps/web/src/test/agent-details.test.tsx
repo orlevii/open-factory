@@ -1,4 +1,12 @@
-import { type AgentSummary, type AgentUsageRow, taskListQuerySchema } from "@open-factory/shared";
+import {
+  type AgentSummary,
+  type AgentUsageRow,
+  BROWSER_TURNED_OFF,
+  BROWSER_TURNED_ON,
+  DOCKER_TURNED_OFF,
+  DOCKER_TURNED_ON,
+  taskListQuerySchema,
+} from "@open-factory/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -994,4 +1002,116 @@ test("Runtime: a terminated agent (no Docker inside state) has no Docker inside 
   });
   const rt = within(await section("Runtime"));
   expect(rt.queryByText("Docker inside")).toBeNull();
+});
+
+// #358: a Docker inside change waiting for the restart says so on its row, after the running state the row reports.
+const person = (qc: QueryClient) =>
+  qc.setQueryData(sessionQueryOptions.queryKey, { user: { ref: "h_or" } } as never);
+const rowOf = async (label: string) =>
+  within(await section("Runtime")).getByText(label).nextElementSibling as HTMLElement;
+
+test.each([
+  ["off", DOCKER_TURNED_ON, "Off · on after this turn"],
+  ["on", DOCKER_TURNED_OFF, "On · off after this turn"],
+  ["no_sysbox", DOCKER_TURNED_OFF, "On · no Sysbox · off after this turn"],
+] as const)(
+  "Runtime: with a restart pending, Docker inside %s and %s reads %s",
+  async (dockerInside, line, text) => {
+    setup({
+      agent: agentSummary({
+        handle: "ana",
+        browser: null,
+        dockerInside,
+        restartPending: true,
+        restartChanges: [line],
+      }),
+      seed: person,
+    });
+    const row = await rowOf("Docker inside");
+    expect(row).toHaveTextContent(new RegExp(`^${text}$`));
+    // The hint is muted plain text after the value, never inside its link.
+    const hint = within(row).getByText(text.slice(text.lastIndexOf("· ")));
+    // Muted, and one unit: a narrow column wraps it after the state, never mid-hint.
+    expect(hint).toHaveClass("text-muted-foreground", "whitespace-nowrap");
+    expect(hint.closest("a")).toBeNull();
+    if (dockerInside === "off") expect(within(row).getByRole("link")).toHaveTextContent(/^Off$/);
+  },
+);
+
+test("Runtime: an agent viewer sees the hint after a plain Off", async () => {
+  setup({
+    agent: agentSummary({
+      handle: "ana",
+      browser: null,
+      dockerInside: "off",
+      restartPending: true,
+      restartChanges: [DOCKER_TURNED_ON],
+    }),
+  });
+  const row = await rowOf("Docker inside");
+  expect(row).toHaveTextContent(/^Off · on after this turn$/);
+  expect(within(row).queryByRole("link")).toBeNull();
+});
+
+test.each([
+  [
+    "no restart pending",
+    { dockerInside: "off", restartPending: false, restartChanges: [DOCKER_TURNED_ON] },
+    "Off",
+  ],
+  [
+    "another setting's change",
+    { dockerInside: "off", restartPending: true, restartChanges: [BROWSER_TURNED_ON] },
+    "Off",
+  ],
+  [
+    "a Local agent",
+    { dockerInside: "local", restartPending: true, restartChanges: [DOCKER_TURNED_ON] },
+    "On · not used (Local)",
+  ],
+] as const)("Runtime: %s leaves the Docker inside row without a hint", async (_, over, text) => {
+  setup({
+    agent: agentSummary({
+      handle: "ana",
+      browser: null,
+      ...over,
+      restartChanges: [...over.restartChanges],
+    }),
+    seed: person,
+  });
+  expect(await rowOf("Docker inside")).toHaveTextContent(
+    new RegExp(`^${text.replace(/[()]/g, "\\$&")}$`),
+  );
+});
+
+test("Runtime: the Browser setting turned off keeps the running state until the restart, with the hint", async () => {
+  setup({
+    agent: agentSummary({
+      handle: "ana",
+      // The setting is off for the view and a takeover; the browser still runs until the restart.
+      browser: null,
+      browserUntilRestart: { state: "sleeping" },
+      restartPending: true,
+      restartChanges: [BROWSER_TURNED_OFF],
+    }),
+    seed: person,
+  });
+  const row = await rowOf("Browser");
+  expect(row).toHaveTextContent(/^Sleeping · off after this turn$/);
+  // Not a way into the Browser view (it says the setting is off), nor to the configuration's Off.
+  expect(within(row).queryByRole("link")).toBeNull();
+  expect(within(row).getByText("· off after this turn")).toHaveClass("text-muted-foreground");
+});
+
+test("Runtime: the Browser setting turned on is already true on the row: no hint", async () => {
+  setup({
+    agent: agentSummary({
+      handle: "ana",
+      browser: { state: "sleeping" },
+      restartPending: true,
+      restartChanges: [BROWSER_TURNED_ON],
+    }),
+    seed: person,
+  });
+  expect(await rowOf("Browser")).toHaveTextContent(/^Sleeping$/);
 });

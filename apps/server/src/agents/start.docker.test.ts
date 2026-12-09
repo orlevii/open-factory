@@ -471,6 +471,52 @@ test("the closing latch aborts an in-flight pull; nothing starts", async () => {
   expect(w.docker.ops()).not.toContain("prepare");
 });
 
+/** What `docker pull` and an upgrade leave: a container created from an older tag of the factory's default image. */
+async function leaveContainerFrom(w: World, image: string) {
+  await w.docker.create({
+    name: containerName(w.ref),
+    Labels: { [LABEL_AGENT_ID]: w.agent.id, "io.open-factory.image": image },
+  });
+}
+const imageNotices = (w: World) =>
+  t.sql<{ body: string }[]>`select body from messages
+    where to_id = ${w.agent.id} and notice = 'image_updated' order by created_at, id`;
+
+test("after the default image moved to a new tag, a default-image agent pulls it, is recreated and is told once", async () => {
+  const w = await setup();
+  await leaveContainerFrom(w, "open-factory-base:0.0.3");
+  w.docker.images.delete(IMAGE); // the new tag isn't local yet
+  await idleAgent(w);
+  expect(w.docker.calls.filter((c) => c.op === "pull").map((c) => c.args[0])).toEqual([IMAGE]);
+  expect(w.docker.ops()).toContain("remove");
+  expect((await imageNotices(w)).map((n) => n.body)).toEqual([
+    "Your image was updated to dev; your workspace and tools are kept.",
+  ]);
+
+  // The next wake finds the container on the new image: no second notice.
+  expect(await w.rt.hibernate("warm_window")).toBe(true);
+  await until(() => expect(w.rt.live().status).toBe("hibernated"));
+  await send(w, "again");
+  await until(() => expect(w.rt.live().status).toBe("idle"));
+  expect(await imageNotices(w)).toHaveLength(1);
+});
+
+test("an agent on a custom image gets no update notice when its container is recreated", async () => {
+  const w = await setup("reply", "open-factory-base:custom");
+  await leaveContainerFrom(w, "open-factory-base:0.0.3");
+  await idleAgent(w);
+  expect(w.docker.ops()).toContain("remove");
+  expect(await imageNotices(w)).toEqual([]);
+});
+
+test("a recreate for another reason (same image reference) sends no update notice", async () => {
+  const w = await setup();
+  await leaveContainerFrom(w, IMAGE);
+  await idleAgent(w);
+  expect(w.docker.ops()).toContain("remove");
+  expect(await imageNotices(w)).toEqual([]);
+});
+
 test("an image removed after it was seen fails that start, and the next wake pulls it again", async () => {
   const w = await setup();
   await idleAgent(w);

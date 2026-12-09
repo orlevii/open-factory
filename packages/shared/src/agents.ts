@@ -421,7 +421,11 @@ export const agentConfigResponseSchema = z.object({
         credential: z.string(),
         runtime: z.enum(["docker", "local"]),
       }),
-      sources: z.object({ warmWindowMinutes: z.enum(["agent", "factory"]) }),
+      sources: z.object({
+        warmWindowMinutes: z.enum(["agent", "factory"]),
+        /** Whether the image is the agent's own or the server's default (what a start without one runs). */
+        image: z.enum(["agent", "factory"]),
+      }),
     })
     .nullable(),
   /** The factory host's facts (Sysbox, for the Docker inside setting). */

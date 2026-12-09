@@ -215,7 +215,7 @@ function openAgent(
   },
 ) {
   config = {
-    host: { sysbox },
+    host: { sysbox, defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
     files: {
       "agent.yaml": file(yaml, "h-yaml"),
       "AGENTS.md": file("You review.\n", "h-md"),

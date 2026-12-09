@@ -110,6 +110,7 @@ beforeAll(async () => {
     agents: h.svc,
     log: { error: () => {} },
     sysbox: async () => "unknown" as const,
+    defaultImage: "img:1",
   });
   await h.svc.create({ profile: "tpl", handle: "ada", reportsTo: "or", credential: "work" }, human);
 });

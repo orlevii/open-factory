@@ -66,7 +66,7 @@ const EFFECTIVE: NonNullable<AgentConfigResponse["effective"]> = {
     credential: "team-max",
     runtime: "docker",
   },
-  sources: { warmWindowMinutes: "factory" },
+  sources: { warmWindowMinutes: "factory", image: "factory" },
 };
 
 function show(

@@ -68,10 +68,13 @@ start_agent() { # start_agent NAME
 # had remapped agent to HOST_UID, and `-u UID:GID` loses the docker group. So exec as root and drop the way the
 # entrypoint does. PR 3's harness exec has to solve the same thing (see the PR 2 notes).
 # Root calls setpriv and env by absolute path: the image's PATH starts with folders the agent can write.
-DROP=(/usr/bin/setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --init-groups /usr/bin/env HOME=/home/agent USER=agent LOGNAME=agent SHELL=/usr/bin/zsh)
+DROP=(/usr/bin/setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --init-groups /usr/bin/env HOME=/home/agent USER=agent LOGNAME=agent SHELL=/bin/bash)
 # Every command the entrypoint runs as root before the drop, by name, plus what dockerd starts (as in smoke.sh).
 ROOT_PATH_NAMES="bash env setpriv id mkdir rm touch usermod groupmod chown getent tr test
-  seq sleep kill chgrp chmod tail cat dockerd docker containerd containerd-shim-runc-v2 runc"
+  seq sleep kill chgrp chmod tail cat mountpoint dockerd docker containerd containerd-shim-runc-v2 runc"
+# Every folder on the image's PATH the agent can write (as in smoke.sh): the tools folder's shims and bin folders.
+AGENT_PATH_DIRS="/opt/factory/tools/mise/shims /opt/factory/tools/bin /opt/factory/tools/npm/bin /opt/factory/tools/pnpm
+  /opt/factory/tools/cargo/bin /opt/factory/tools/go/bin"
 ax() { local n="$1"; shift; T docker exec -u 0 -w "$ROOT/agents/$n/workspace" "sbxchk-$n" "${DROP[@]}" bash -lc "$*" 2>&1 | tr -d '\000'; }
 
 preflight() {
@@ -211,9 +214,19 @@ node t.mjs' >"$ROOT/tc.out"
   # 9a. Root never runs a command the agent put on PATH, here where dockerd comes up (smoke.sh covers its failure path):
   # the agent plants the names now, and the wake below runs the entrypoint again as root. ax runs bash by name, so the
   # plants are made and removed with direct execs, and ax is used again only after they are gone.
+  # Each plant logs who ran it, then runs the real command, so the agent's own commands keep working. A plant that
+  # can't be written fails the step: a check that plants nothing would pass without testing anything.
   # shellcheck disable=SC2016 # expands inside the container
-  T docker exec -u "$HOST_UID:$HOST_GID" -e NAMES="$ROOT_PATH_NAMES" "sbxchk-$a" /bin/sh -c \
-    'for b in $NAMES; do printf "#!/bin/sh\necho %s ran as \$(/usr/bin/id -u) >>/tmp/planted.log\n" "$b" >"/opt/uv/bin/$b" && /bin/chmod 755 "/opt/uv/bin/$b"; done'
+  T docker exec -u "$HOST_UID:$HOST_GID" -e NAMES="$ROOT_PATH_NAMES" -e DIRS="$AGENT_PATH_DIRS" "sbxchk-$a" /bin/sh -c \
+    'set -e; for d in $DIRS; do /bin/mkdir -p "$d"; for b in $NAMES; do
+       printf "#!/bin/sh\necho %s ran as \$(/usr/bin/id -u) from %s >>/tmp/planted.log\nPATH=/usr/sbin:/usr/bin:/sbin:/bin exec %s \"\$@\"\n" "$b" "$d" "$b" >"$d/$b"
+       /bin/chmod 755 "$d/$b"; done; done' || fail "could not plant the names on the agent's PATH"
+  # shellcheck disable=SC2016 # expands inside the container
+  n_planted="$(T docker exec -u 0 -e PATH=/usr/sbin:/usr/bin:/sbin:/bin -e NAMES="$ROOT_PATH_NAMES" -e DIRS="$AGENT_PATH_DIRS" "sbxchk-$a" \
+    /bin/sh -c 'n=0; for d in $DIRS; do for b in $NAMES; do [ -x "$d/$b" ] && n=$((n + 1)); done; done; echo $n' | tr -d '\000')"
+  n_want=$(( $(echo "$ROOT_PATH_NAMES" | wc -w) * $(echo "$AGENT_PATH_DIRS" | wc -w) ))
+  [ "$n_planted" = "$n_want" ] && pass "planted $n_planted names on the agent's PATH" ||
+    fail "planted $n_planted of $n_want names on the agent's PATH"
   t0=$(date +%s); T docker stop -t $STOP_T sbxchk-$a >/dev/null
   info "outer stop took $(( $(date +%s) - t0 )) s (STOP_T=$STOP_T; over ~$STOP_T means SIGKILL of inner dockerd)"
   T docker start sbxchk-$a >/dev/null
@@ -222,11 +235,11 @@ node t.mjs' >"$ROOT/tc.out"
     pass "dockerd came up on the wake with the names planted" || fail "dockerd did not come up on the wake with the names planted"
   planted="$(T docker exec -u 0 -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "sbxchk-$a" /bin/sh -c '/usr/bin/cat /tmp/planted.log 2>/dev/null; echo end' | tr -d '\000')"
   info "planted log: $(echo "$planted" | tr '\n' '|')"
-  echo "$planted" | grep -q ' ran as 0$' && fail "root ran a command the agent put on PATH" ||
+  echo "$planted" | grep -q ' ran as 0 ' && fail "root ran a command the agent put on PATH" ||
     pass "root never ran a command the agent put on PATH (dockerd start included)"
   # shellcheck disable=SC2016 # expands inside the container
-  T docker exec -u "$HOST_UID:$HOST_GID" -e NAMES="$ROOT_PATH_NAMES" "sbxchk-$a" /bin/sh -c \
-    'for b in $NAMES; do /bin/rm -f "/opt/uv/bin/$b"; done'
+  T docker exec -u "$HOST_UID:$HOST_GID" -e NAMES="$ROOT_PATH_NAMES" -e DIRS="$AGENT_PATH_DIRS" "sbxchk-$a" /bin/sh -c \
+    'for d in $DIRS; do for b in $NAMES; do /bin/rm -f "$d/$b"; done; done'
   ax $a 'docker image ls -q postgres:18' | grep -q . && pass "image cache kept across hibernate" || fail "cache lost"
   ax $a 'docker ps -q --filter name=keep' | grep -q . && fail "inner container still running after wake" || pass "inner containers stopped by hibernate"
   ax $a 'docker start keep && docker rm -f keep' >/dev/null && pass "inner container restartable after unclean stop" || fail "inner state broken after stop"

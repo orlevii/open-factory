@@ -86,7 +86,7 @@ describe("measuring the Docker data folder", () => {
     await data.usage(REF);
 
     const [opts] = helperCalls();
-    expect(opts?.Entrypoint).toEqual(["du"]);
+    expect(opts?.Entrypoint).toEqual(["/usr/bin/du"]);
     expect(opts?.Cmd).toEqual(["-sb", "/d"]);
     expect(opts?.Image).toBe(IMAGE);
     expect(opts?.HostConfig).toMatchObject({
@@ -153,7 +153,7 @@ describe("emptying the agent's folders", () => {
     await data.emptyAgentFolders(REF);
 
     const [opts] = helperCalls();
-    expect(opts?.Entrypoint).toEqual(["find"]);
+    expect(opts?.Entrypoint).toEqual(["/usr/bin/find"]);
     expect(opts?.Cmd).toEqual(["/w", "/s", "-mindepth", "1", "-delete"]);
     expect(opts?.HostConfig?.Binds).toEqual([`${workdir}:/w`, `${state}:/s`]);
     expect(opts?.HostConfig?.Privileged).toBeFalsy();

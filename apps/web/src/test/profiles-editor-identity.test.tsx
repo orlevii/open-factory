@@ -42,7 +42,7 @@ const detail = () => ({
   },
 });
 const config = (): ProfileConfigResponse => ({
-  host: { sysbox: "present" },
+  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
   doc: {
     yaml: { harness: "claude", display_name: "Designer", description: "Reviews designs." },
     settings: {},

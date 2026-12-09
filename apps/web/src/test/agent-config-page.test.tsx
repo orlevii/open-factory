@@ -33,7 +33,7 @@ afterEach(() => {
 const YAML = "runtime: docker\nmodel: sonnet\n";
 const file = (content: string | null, hash: string | null) => ({ content, hash });
 const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
-  host: { sysbox: "present" },
+  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
   files: {
     "agent.yaml": file(YAML, "h-yaml"),
     "AGENTS.md": file("You review.\n", "h-md"),
@@ -60,7 +60,7 @@ const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
       credential: "work",
       runtime: "docker",
     },
-    sources: { warmWindowMinutes: "factory" },
+    sources: { warmWindowMinutes: "factory", image: "factory" },
   },
   status: null,
   changes: [],
@@ -756,7 +756,7 @@ function codexPage(yaml = CODEX_YAML, toml: string | null = 'web_search = "live"
         credential: "key",
         runtime: yaml.includes("local") ? "local" : "docker",
       },
-      sources: { warmWindowMinutes: "factory" },
+      sources: { warmWindowMinutes: "factory", image: "factory" },
     },
   });
   api.on("GET /api/harnesses", () => json(harnessesBothBody));

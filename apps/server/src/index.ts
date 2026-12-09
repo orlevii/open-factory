@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { createDb, MIGRATIONS_DIR, migrate } from "@open-factory/db";
 import { buildApp } from "./app.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
+import { refreshMainImages } from "./runtime/docker/refresh-main.ts";
 import { createShutdown, listenOrClose } from "./shutdown.ts";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -44,6 +45,10 @@ async function main() {
     },
     (message) => console.error(message),
   );
+  // A factory on the `main` tag (a build off a release tag, or FACTORY_IMAGE_TAG=main) tracks the moving `:main` images;
+  // refresh them in the background, never blocking.
+  if (config.imageTag === "main")
+    void refreshMainImages(app.containers, [config.defaultImage, config.browserImage], app.log);
 }
 
 main().catch((err) => {

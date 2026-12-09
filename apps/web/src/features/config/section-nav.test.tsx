@@ -22,7 +22,7 @@ let config: AgentConfigResponse;
 
 beforeEach(() => {
   config = {
-    host: { sysbox: "present" },
+    host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
     files: {
       "agent.yaml": file("runtime: docker\nmodel: sonnet\n", "h-yaml"),
       "AGENTS.md": file("You review.\n", "h-md"),

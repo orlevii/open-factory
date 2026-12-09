@@ -24,4 +24,8 @@ export const sysboxSupportSchema = z.enum(["present", "absent", "unknown"]);
 export type SysboxSupport = z.infer<typeof sysboxSupportSchema>;
 
 /** The factory host's facts the config responses carry (`host`). */
-export const hostFactsSchema = z.object({ sysbox: sysboxSupportSchema });
+export const hostFactsSchema = z.object({
+  sysbox: sysboxSupportSchema,
+  /** The image an agent or profile that names none runs: the server's default (`base:<tag>` or the operator's override). */
+  defaultImage: z.string(),
+});

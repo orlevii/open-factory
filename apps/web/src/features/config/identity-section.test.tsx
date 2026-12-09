@@ -27,7 +27,7 @@ const ANA = refFor("ana");
 const YAML = "runtime: docker\nmodel: sonnet\n";
 const file = (content: string | null, hash: string | null) => ({ content, hash });
 const cfg = (): AgentConfigResponse => ({
-  host: { sysbox: "present" },
+  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
   files: {
     "agent.yaml": file(YAML, "h-yaml"),
     "AGENTS.md": file("You review.\n", "h-md"),

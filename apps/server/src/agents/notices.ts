@@ -25,6 +25,8 @@ export type NoticeType =
   | "handoff_expired"
   // T-11 §6.7: a start that fell back to running without Docker inside, once per change of state.
   | "docker_inside_unavailable"
+  // T-12: a re-create onto a new default image of the factory, told once.
+  | "image_updated"
   // Chief of Staff spec §9: a form request's Inbox item, and the requester's notices when it resolves. A withdrawal
   // (its requester archived or terminated) sends none: the requester is gone.
   | "form_requested"
@@ -209,6 +211,9 @@ export const notices = {
       failed:
         "Docker inside is on, but its daemon didn't start this time; see /var/log/dockerd.log in the sandbox.",
     })[reason],
+  /** T-12: the default image moved to a new tag (`tag` as in `0.0.5` or `main`); the workspace and tools folder are kept. */
+  imageUpdated: (tag: string): string =>
+    `Your image was updated to ${/^\d/.test(tag) ? `v${tag}` : tag}; your workspace and tools are kept.`,
   /** Browser spec §4.5: passive; the setup can't run the built-in browser. */
   browserUnsupported: () =>
     "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",

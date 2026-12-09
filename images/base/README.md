@@ -42,7 +42,7 @@ The folders on `PATH` that the agent can write (the tools folder's shims and bin
 Interactive use:
 
 ```
-docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) ghcr.io/orlevii/open-factory/base:latest bash
+docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) ghcr.io/orlevii/open-factory/base:main bash
 ```
 
 ## Extending
@@ -93,7 +93,10 @@ Every base image has the `agent-browser` CLI, pinned by `agent-browser-version`.
 
 ## Tags
 
-- `main`, `latest`: the newest build of `main` that passed the smoke tests on both arches (also rebuilt weekly)
+- `0.0.N`: release `v0.0.N`, published by the Release workflow (an unchanged image is the previous release retagged); a factory built at that tag runs it by default
+- `main`: the newest build of `main` that passed the smoke tests on both arches (also rebuilt weekly)
+
+There is no `latest`.
 
 Every tag is a manifest list for linux/amd64 and linux/arm64. Pin a digest for full reproducibility.
 

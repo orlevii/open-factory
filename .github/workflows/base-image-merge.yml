@@ -10,7 +10,7 @@ on:
       target:
         type: string
         required: true
-      # The tags to push, one per line (for example main and latest).
+      # The tags to push, one per line (for example main, or 0.0.N for a release).
       tags:
         type: string
         required: true

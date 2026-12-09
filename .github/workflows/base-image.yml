@@ -127,7 +127,8 @@ jobs:
       write_cache: ${{ github.ref == 'refs/heads/main' }}
       no_cache: ${{ github.event_name == 'schedule' }}
 
-  # base: main and latest (the weekly rebuild publishes the same tags as a push to main).
+  # base: main only, never latest; releases publish 0.0.N (release.yml). The weekly rebuild publishes the same tag
+  # as a push to main.
   merge-base:
     name: merge (base)
     needs: [build-publish-base]
@@ -139,4 +140,3 @@ jobs:
       target: base
       tags: |
         main
-        latest

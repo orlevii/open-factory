@@ -50,7 +50,8 @@ jobs:
       write_cache: ${{ github.ref == 'refs/heads/main' }}
       no_cache: ${{ github.event_name == 'schedule' }}
 
-  # browser: main and latest (the weekly rebuild publishes the same tags as a push to main).
+  # browser: main only, never latest; releases publish 0.0.N (release.yml). The weekly rebuild publishes the same tag
+  # as a push to main.
   merge:
     name: merge
     needs: [build-publish]
@@ -62,5 +63,4 @@ jobs:
       target: browser
       tags: |
         main
-        latest
       image: ghcr.io/orlevii/open-factory/browser

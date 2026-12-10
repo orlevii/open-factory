@@ -69,15 +69,14 @@ export function listPeersTool(d: {
               if (!seen.has(a.id)) rows.push(["other", a]);
             }
           }
-          // Humans have no status, so a status filter leaves them out.
-          const withHumans =
-            (args.relation === undefined || args.relation === "all") && !args.status;
+          // Humans have no status, so a status filter never drops them.
+          const withHumans = args.relation === undefined || args.relation === "all";
+          // Without a status filter the rows are already live agents (archived ones are read only when asked).
           const matches = (a: AgentRecord): boolean =>
-            !args.status
-              ? a.archivedAt === null
-              : a.archivedAt !== null
-                ? args.status?.includes("archived") === true
-                : args.status.includes(d.statusOf(a));
+            !args.status ||
+            (a.archivedAt !== null
+              ? args.status.includes("archived")
+              : args.status.includes(d.statusOf(a)));
           const kept = rows.filter(([, a]) => matches(a));
           const principals = await d.neighborhood.principalsOf(
             kept.map(([, a]) => a.id),

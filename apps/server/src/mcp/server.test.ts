@@ -403,4 +403,17 @@ describe("list_peers filters", () => {
     const peers = await callOf(tools(), "list_peers", { relation: "peers" }, "a");
     expect(peers.peers.every((p: { kind: string }) => p.kind === "agent")).toBe(true);
   });
+
+  test("list_peers keeps the humans under a status filter with no relation or relation all", async () => {
+    const humansOf = async (args: unknown) =>
+      (await callOf(tools(), "list_peers", args, "a")).peers
+        .filter((p: { kind: string }) => p.kind === "human")
+        .map((p: { handle: string }) => p.handle);
+    const humans = await humansOf({ relation: "all" });
+    expect(humans).toHaveLength(2);
+    expect(await humansOf({ status: ["errored"] })).toEqual(humans);
+    expect(await humansOf({})).toEqual(humans);
+    expect(await humansOf({ relation: "all", status: ["errored"] })).toEqual(humans);
+    expect(await humansOf({ relation: "peers", status: ["errored"] })).toEqual([]);
+  });
 });

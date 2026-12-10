@@ -259,6 +259,8 @@ export const messages = pgTable(
     // The recipient principal; an agent for the agent-only kinds, a human or an agent for messages.
     toId: text("to_id").references(() => principals.id, { onDelete: "cascade" }),
     toAllHumans: boolean("to_all_humans").notNull().default(false),
+    // B3 §8.3: the archived branch this row was meant for, delivered to its parent (`to_id`) instead. Null otherwise.
+    redirectedFrom: text("redirected_from").references((): AnyPgColumn => agents.id),
     fromToolUseId: text("from_tool_use_id"),
     deliveredEventSeq: integer("delivered_event_seq"),
     // I1: the full recipient list of a `kind='message'` row, as principal ids (a fan-out writes one row per recipient).

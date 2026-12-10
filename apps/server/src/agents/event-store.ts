@@ -123,6 +123,8 @@ export type PendingRow = MessageRow & {
   scheduleZone: string | null;
   authorMention: string | null;
   authorKind: "human" | "agent" | null;
+  /** B3 §8.3: the archived branch a redirected row was meant for, as a `<@ref>` mention (the envelope's `for`). */
+  redirectedFromMention: string | null;
 };
 export interface MessageLookup {
   id: string;
@@ -1169,7 +1171,8 @@ export class EventStore {
    * The end-of-loop outcome of an agent's loop since `since`. `told`: it sent a message or a task comment in the loop.
    * `owed`: the distinct principals whose rows were delivered to it in the loop and still wait for its answer, in
    * first-delivered order. Owed (spec §4.5, the CPO's rule): a human's message, a task assigned to the agent, and a
-   * task comment that mentions it (stored text holds `<@ref>` or `<@ref|handle>`). Never owed: an agent's message (a
+   * task comment that mentions it (stored text holds `<@ref>` or `<@ref|handle>`). A row redirected from an archived
+   * branch (B3 §8.3, Q62) counts by the same rules, and its comment also when it mentions that branch. Never owed: an agent's message (a
    * report's update doesn't make its manager owe a reply), a comment that reached it only as the assignee, factory and
    * scheduled rows. A message is answered by a message from the agent to that sender; a task row by that or by a
    * comment of the agent on that task.
@@ -1182,7 +1185,7 @@ export class EventStore {
     // latest `created`/`assignee` event at or before the row.
     const owed = await this.db.execute<{ sender: string }>(sql`
       with rows as (
-        select m.kind, m.task_id, m.delivered_at, m.body,
+        select m.kind, m.task_id, m.delivered_at, m.body, m.redirected_from,
           case when m.kind = 'task_assigned' then (
             select e.actor_id from task_events e
             where e.task_id = m.task_id and e.type in ('created', 'assignee') and e.at <= m.created_at
@@ -1196,12 +1199,14 @@ export class EventStore {
       from rows r
       join principals sp on sp.id = r.sender
       join principals me on me.id = ${agentId}
+      left join principals rf on rf.id = r.redirected_from
       where r.sender <> ${agentId}
         and (
           (r.kind = 'message' and sp.kind = 'human')
           or r.kind = 'task_assigned'
           or (r.kind = 'task_comment'
-            and (strpos(r.body, '<@' || me.ref || '>') > 0 or strpos(r.body, '<@' || me.ref || '|') > 0))
+            and (strpos(r.body, '<@' || me.ref || '>') > 0 or strpos(r.body, '<@' || me.ref || '|') > 0
+              or strpos(r.body, '<@' || rf.ref || '>') > 0 or strpos(r.body, '<@' || rf.ref || '|') > 0))
         )
         and not exists (
           select 1 from messages a
@@ -1269,6 +1274,8 @@ export class EventStore {
       /** `loop_held` parks the row under an open loop hold (I8 §6.3); it is never handed over. */
       state?: "pending" | "loop_held";
       loopHoldId?: string | null;
+      /** B3 §8.3: the archived branch this row was meant for (`toAgentId` is its parent). */
+      redirectedFrom?: string | null;
     },
     tx: Exec = this.db,
   ): Promise<PendingRow> {
@@ -1277,6 +1284,7 @@ export class EventStore {
       id,
       kind: "message",
       ...(m.state ? { state: m.state } : {}),
+      redirectedFrom: m.redirectedFrom ?? null,
       loopHoldId: m.loopHoldId ?? null,
       clientMessageId: m.clientMessageId ?? null,
       attachments: m.attachments?.length ? m.attachments : null,
@@ -1304,6 +1312,8 @@ export class EventStore {
       urgent: boolean;
       clientMessageId: string;
       attachments?: MessageAttachment[] | null;
+      /** B3 §8.3: the archived branch this row was meant for (`toAgentId` is its parent). */
+      redirectedFrom?: string | null;
     },
     tx: Exec = this.db,
   ): Promise<{ row: PendingRow; created: boolean }> {
@@ -1313,6 +1323,7 @@ export class EventStore {
       .values({
         id,
         kind: "message",
+        redirectedFrom: m.redirectedFrom ?? null,
         clientMessageId: m.clientMessageId,
         attachments: m.attachments?.length ? m.attachments : null,
         fromId: m.fromUserId,
@@ -1393,6 +1404,8 @@ export class EventStore {
       /** `loop_held` parks the row under an open loop hold (I8 §6.3); it is never handed over. */
       state?: "pending" | "loop_held";
       loopHoldId?: string | null;
+      /** B3 §8.3: the archived branch this row was meant for (`toAgentId` is its parent). */
+      redirectedFrom?: string;
     },
   ): Promise<PendingRow> {
     const id = randomUUID();
@@ -1400,6 +1413,7 @@ export class EventStore {
       id,
       kind: m.kind,
       taskId: m.taskId,
+      redirectedFrom: m.redirectedFrom ?? null,
       commentId: m.commentId ?? null,
       notice: m.notice ?? null,
       fromId: m.from ? ("userId" in m.from ? m.from.userId : m.from.agentId) : null,
@@ -1449,6 +1463,7 @@ export class EventStore {
     const au = alias(principals, "au");
     const fp = alias(principals, "fp");
     const sp = alias(principals, "sp");
+    const rp = alias(principals, "rp");
     const q = tx
       .select({
         m: messages,
@@ -1464,6 +1479,7 @@ export class EventStore {
         scheduleZone: schedules.timezone,
         authorRef: au.ref,
         authorKind: au.kind,
+        redirectedFromRef: rp.ref,
       })
       .from(messages)
       .leftJoin(fp, eq(fp.id, messages.fromId))
@@ -1471,7 +1487,8 @@ export class EventStore {
       .leftJoin(sp, eq(sp.id, messages.subjectAgentId))
       .leftJoin(tasks, eq(tasks.id, messages.taskId))
       .leftJoin(schedules, eq(schedules.id, messages.scheduleId))
-      .leftJoin(au, eq(au.id, messages.authorId));
+      .leftJoin(au, eq(au.id, messages.authorId))
+      .leftJoin(rp, eq(rp.id, messages.redirectedFrom));
     return {
       where: async (w: SQL | undefined, order: SQL[] = []): Promise<PendingRow[]> => {
         const rows = await q.where(w).orderBy(...order);
@@ -1482,7 +1499,7 @@ export class EventStore {
           rows.flatMap((r) => r.m.recipientIds ?? []),
           SYSTEM,
         );
-        return rows.map(({ m, scheduleNumber, authorRef, ...rest }) => ({
+        return rows.map(({ m, scheduleNumber, authorRef, redirectedFromRef, ...rest }) => ({
           ...m,
           ...rest,
           recipientMentions:
@@ -1493,6 +1510,7 @@ export class EventStore {
             }) ?? null,
           scheduleKey: scheduleNumber === null ? null : formatKey("S", scheduleNumber),
           authorMention: authorRef ? mentionOf(authorRef) : null,
+          redirectedFromMention: redirectedFromRef ? mentionOf(redirectedFromRef) : null,
         }));
       },
     };

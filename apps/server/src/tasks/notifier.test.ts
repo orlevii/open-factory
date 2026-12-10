@@ -175,3 +175,40 @@ test("14 an ended assignee gets nothing", () => {
     ),
   ).toEqual([]);
 });
+
+// B3 §8.3: `br` is an archived branch of `dev`, which is live.
+const redirects = new Map([["br", "dev"]]);
+const marked = (rows: PlannedRow[]) =>
+  rows.map((r) => [r.kind, r.to.kind === "agent" ? r.to.id : `u:${r.to.id}`, r.redirectedFrom]);
+test("a comment reaching the parent itself and through its archived branch is one row, marked with the branch", () => {
+  const rows = plan(
+    input({
+      actor: or,
+      redirects,
+      comment: { id: "k1", body: "@br", mentionedAgentIds: ["br"], mentionedUserIds: [] },
+    }),
+  );
+  expect(marked(rows)).toEqual([["task_comment", "dev", "br"]]);
+});
+test("a row meant for an archived branch is dropped when its parent is the actor", () => {
+  const rows = plan(
+    input({
+      actor: agent("dev"),
+      redirects,
+      after: snap({ status: "done" }),
+      task: { ...input({ actor: or }).task, creator: { kind: "agent", id: "br" } },
+    }),
+  );
+  expect(rows).toEqual([]);
+  // Done by someone else, the creator's notice reaches the parent, marked.
+  const other = plan(
+    input({
+      actor: agent("qa"),
+      redirects,
+      before: snap({ assigneeId: "qa" }),
+      after: snap({ assigneeId: "qa", status: "done" }),
+      task: { ...input({ actor: or }).task, creator: { kind: "agent", id: "br" } },
+    }),
+  );
+  expect(marked(other)).toEqual([["task_update", "dev", "br"]]);
+});

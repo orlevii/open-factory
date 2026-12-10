@@ -324,11 +324,20 @@ export class ScheduleStore {
    */
   async upsertFiring(
     tx: Exec,
-    f: { schedule: ScheduleRow; due: Date; missed: number; late: boolean; now: Date },
+    f: {
+      schedule: ScheduleRow;
+      due: Date;
+      missed: number;
+      late: boolean;
+      now: Date;
+      /** B3 §8.3: the target is an archived branch: the row goes to its parent (`toId`), marked with the branch. */
+      redirect?: { toId: string; from: string };
+    },
     /** Runs only on the insert path (no open row), before the insert; `{ holdId }` inserts the row `loop_held`. */
     beforeInsert?: () => Promise<{ holdId: string } | undefined>,
   ): Promise<string | undefined> {
     const s = f.schedule;
+    const toId = f.redirect?.toId ?? s.targetAgentId;
     const [pending] = await tx
       .select({
         id: messages.id,
@@ -340,7 +349,7 @@ export class ScheduleStore {
       .where(
         and(
           eq(messages.scheduleId, s.id),
-          eq(messages.toId, s.targetAgentId),
+          eq(messages.toId, toId),
           inArray(messages.state, ["pending", "loop_held"]),
         ),
       )
@@ -365,7 +374,8 @@ export class ScheduleStore {
     await tx.insert(messages).values({
       id,
       kind: "scheduled",
-      toId: s.targetAgentId,
+      toId,
+      redirectedFrom: f.redirect?.from ?? null,
       scheduleId: s.id,
       authorId: s.bodyAuthorId,
       dueAt: f.due,

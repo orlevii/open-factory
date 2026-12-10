@@ -107,6 +107,11 @@ export const envelopeSchema = z.object({
   clientMessageId: z.string().optional(),
   /** UI-only (U3 §13.5): the message's confirmed uploads. Never rendered into the model's text. */
   attachments: z.array(messageAttachmentSchema).optional(),
+  /**
+   * B3 §8.3: the archived branch this was meant for, delivered to its parent instead, as a mention. The model reads it
+   * as the envelope's `for` and the body's "(for <@branch>, archived)" note; the UI shows its own mark.
+   */
+  redirectedFrom: z.string().optional(),
 });
 export type Envelope = z.infer<typeof envelopeSchema>;
 

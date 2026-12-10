@@ -13,6 +13,7 @@ import { AgentStartError } from "../agents/errors.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec, PendingRow, Tx } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
+import { deliveryTarget } from "../branching/redirect.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
 import { HUMANS_SEND_REFUSAL, resolveArgs } from "../principals/principal-args.ts";
 import {
@@ -46,10 +47,15 @@ const viewerOfSender = (db: Db, from: Sender): Promise<Viewer> =>
     ? Promise.resolve({ kind: "human", userId: from.userId })
     : viewerOfAgent(db, from.agentId);
 
+/**
+ * B3 §8.3: a row meant for an archived branch went to its parent. `to` stays the branch; `delivered_to` names the parent
+ * and `note` says so ("<@branch> is archived; delivered to <@parent>.").
+ */
+type Redirected = { delivered_to?: string[] };
 /** One recipient's outcome (spec §4.4): each succeeds or fails alone. */
 export type RecipientResult =
   | { to: string; kind: "human"; status: "inbox"; id: string }
-  | {
+  | ({
       to: string;
       kind: "agent";
       status: "queued";
@@ -57,11 +63,28 @@ export type RecipientResult =
       recipient_background?: string;
       id: string;
       item?: QueueItem;
-    }
-  | { to: string; kind: "agent"; status: "pending"; id: string; note: string }
-  | { to: string; kind: "agent"; status: "start_failed"; id: string; note: string }
-  | { to: string; kind: "agent"; status: "held"; id: string; note: string }
+      note?: string;
+    } & Redirected)
+  | ({ to: string; kind: "agent"; status: "pending"; id: string; note: string } & Redirected)
+  | ({ to: string; kind: "agent"; status: "start_failed"; id: string; note: string } & Redirected)
+  | ({ to: string; kind: "agent"; status: "held"; id: string; note: string } & Redirected)
   | { to: string; status: "refused"; reason: string; code: RefusalCode };
+
+/** B3 §8.3: the sender's note for a message to an archived branch that went to its parent. */
+export const redirectNote = (branch: string, parent: string) =>
+  `${branch} is archived; delivered to ${parent}.`;
+
+/** A redirected recipient's result: the branch as `to`, the parent as `delivered_to`, the note ahead of any other. */
+function asRedirected(r: RecipientResult, branch: string, parent: string): RecipientResult {
+  if (r.status === "refused" || r.kind !== "agent") return r;
+  const note = redirectNote(branch, parent);
+  return {
+    ...r,
+    to: branch,
+    delivered_to: [parent],
+    note: "note" in r && r.note ? `${note} ${r.note}` : note,
+  } as RecipientResult;
+}
 
 /**
  * What happened to the subject of a peer event (S6 spec §10.2, S7 §9.1). `spawned` is a join. `by` (I7 §8.2) is the
@@ -105,6 +128,8 @@ type Target = {
   user?: { userId: string; handle: string };
   /** The plain-mention warning, when the recipient was named without a mention. */
   warning?: string;
+  /** B3 §8.3: the archived branch `to` names, whose parent (`agent`) gets the row instead. */
+  redirectedFrom?: string;
 };
 
 /**
@@ -402,6 +427,7 @@ export class Router {
                     urgent,
                     clientMessageId,
                     attachments,
+                    redirectedFrom: target.redirectedFrom ?? null,
                   },
                   tx,
                 )
@@ -414,6 +440,7 @@ export class Router {
                       body: fullBody,
                       urgent,
                       attachments,
+                      redirectedFrom: target.redirectedFrom ?? null,
                     },
                     tx,
                   ),
@@ -437,6 +464,7 @@ export class Router {
                 urgent,
                 fromToolUseId: from.callId ?? null,
                 ...(verdict.held ? { state: "loop_held", loopHoldId: verdict.holdId } : {}),
+                redirectedFrom: target.redirectedFrom ?? null,
               },
               tx,
             );
@@ -528,7 +556,19 @@ export class Router {
         }),
       );
     }
-    return { results: targets.map((t) => t.refused ?? (outcome.get(t) as RecipientResult)) };
+    const parentMention = new Map<string, string>();
+    for (const t of accepted)
+      if (t.redirectedFrom && t.agent && !parentMention.has(t.agent.id))
+        parentMention.set(t.agent.id, await this.d.store.agentMention(t.agent.id));
+    return {
+      results: targets.map((t) => {
+        if (t.refused) return t.refused;
+        const r = outcome.get(t) as RecipientResult;
+        return t.redirectedFrom && t.agent
+          ? asRedirected(r, t.to, parentMention.get(t.agent.id) as string)
+          : r;
+      }),
+    };
   }
 
   /** Resolves every target in input order; a repeat of one principal (`bob`, `@bob`, its mention) is dropped. */
@@ -606,7 +646,17 @@ export class Router {
           const u = userById.get(r.p.id);
           const label = agentMentionOf(r.p);
           const at = `@${r.p.handle}`; // the sentences stay `@handle`
-          if (a) {
+          // B3 §8.3: an archived branch whose parent is live is delivered to the parent, keyed by it (a send naming
+          // both writes the parent one row). Its parent itself is refused as for any archived agent.
+          const redirect =
+            a?.archivedAt && !a.terminatedAt ? await deliveryTarget(this.d.db, a.id) : undefined;
+          const parent =
+            redirect?.redirectedFrom && !("agentId" in from && from.agentId === redirect.toId)
+              ? await this.d.store.agentByIdSystem(redirect.toId)
+              : undefined;
+          if (a && parent) {
+            t = { to: label, key: `agent:${parent.id}`, agent: parent, redirectedFrom: a.id };
+          } else if (a) {
             t = { to: label, key: `agent:${a.id}`, agent: a };
             if ("agentId" in from && a.id === from.agentId)
               t.refused = refusal(label, "self", "You can't message yourself.");
@@ -730,8 +780,9 @@ export class Router {
     const agent = row.toId ? await this.d.store.agentByIdSystem(row.toId) : undefined;
     if (!agent) throw new Error(`message ${row.id} has no agent recipient`);
     const rt = await this.d.runtimes.load(agent.id);
-    return {
-      to: await this.d.store.agentMention(agent.id),
+    const to = await this.d.store.agentMention(agent.id);
+    const r: RecipientResult = {
+      to,
       kind: "agent",
       status: "queued",
       recipient_status: this.d.runtimes.statusOf(agent),
@@ -739,6 +790,9 @@ export class Router {
       id: row.id,
       ...(rt ? { item: rt.itemFor(row) } : {}),
     };
+    return row.redirectedFrom
+      ? asRedirected(r, await this.d.store.agentMention(row.redirectedFrom), to)
+      : r;
   }
 
   /**

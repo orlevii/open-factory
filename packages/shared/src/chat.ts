@@ -20,6 +20,8 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     rejectReason: z.string().optional(),
     attachments: z.array(messageAttachmentSchema).optional(),
     clientMessageId: z.string().optional(),
+    /** B3 §8.3: the archived branch this message was meant for, delivered to its parent (this thread's agent). */
+    redirectedFrom: z.object({ ref: z.string() }).optional(),
   }),
   z.object({
     kind: z.literal("turn_outcome"),

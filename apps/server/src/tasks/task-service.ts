@@ -15,6 +15,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec, PendingRow, Tx } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
+import { parentsOfBranches, redirectsOf } from "../branching/redirect.ts";
 import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { withDeadlockRetry } from "../db-errors.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
@@ -313,6 +314,8 @@ export class TaskService {
     const involved = new Set<string>(candidates.map((c) => c.id));
     if (actor.kind === "agent") involved.add(actor.id);
     if (task.assigneeAgentId) involved.add(task.assigneeAgentId);
+    // B3 §8.3: a branch's parent is locked with it, in the one statement, for its redirect.
+    for (const id of await parentsOfBranches(tx, [...involved])) involved.add(id);
     const locked = await T.lockAgents(tx, [...involved]);
     const ended = new Map<string, "archived" | "terminated">();
     for (const a of locked) {
@@ -323,13 +326,17 @@ export class TaskService {
       const e = ended.get(actor.id);
       if (e) throw new TaskError("ended", `You can't work on tasks: you were ${e}.`, 409);
     }
+    const redirects = await redirectsOf(
+      tx,
+      [...ended].flatMap(([id, e]) => (e === "archived" ? [id] : [])),
+    );
     const mentionedAgentIds: string[] = [];
     for (const c of candidates) {
-      const e = ended.get(c.id);
+      const e = redirects.has(c.id) ? undefined : ended.get(c.id);
       if (e) notReached.push({ name: c.handle, reason: e });
       else mentionedAgentIds.push(c.id);
     }
-    if (task.assigneeAgentId) {
+    if (task.assigneeAgentId && !redirects.has(task.assigneeAgentId)) {
       const e = ended.get(task.assigneeAgentId);
       if (e && !isAuthorAgent(task.assigneeAgentId)) {
         const a = await this.shownAgent(task.assigneeAgentId, viewer, tx);
@@ -350,6 +357,7 @@ export class TaskService {
     const planned = await this.notify(tx, {
       actor,
       live,
+      redirects,
       row: task,
       next: {
         title: task.title,
@@ -657,6 +665,8 @@ export class TaskService {
       ...unblockedCandidates.map((x) => x.assigneeAgentId),
     ])
       if (id) involved.add(id);
+    // B3 §8.3: a branch's parent is locked with it, in the one statement, for its redirect.
+    for (const id of await parentsOfBranches(tx, [...involved])) involved.add(id);
     const lockedAgents = await T.lockAgents(tx, [...involved]);
     const ended = new Map<string, "archived" | "terminated">();
     for (const a of lockedAgents) {
@@ -679,6 +689,10 @@ export class TaskService {
       }
     }
     const live = new Set(lockedAgents.filter((a) => !ended.has(a.id)).map((a) => a.id));
+    const redirects = await redirectsOf(
+      tx,
+      [...ended].flatMap(([id, e]) => (e === "archived" ? [id] : [])),
+    );
 
     // 6. Writes. Cycle check first (the graph lock is held).
     if (before && newDeps) {
@@ -778,6 +792,7 @@ export class TaskService {
         ? await this.notify(tx, {
             actor,
             live,
+            redirects,
             row,
             next,
             before: before
@@ -856,6 +871,7 @@ export class TaskService {
     i: {
       actor: Actor;
       live: ReadonlySet<string>;
+      redirects: ReadonlyMap<string, string>;
       row: TaskRow;
       next: { title: string; body: string; status: TaskStatus; assigneeAgentId: string | null };
       before: { status: TaskStatus; assigneeId: string | null; title: string; body: string } | null;
@@ -898,6 +914,7 @@ export class TaskService {
       actor: i.actor,
       actorLabel: mentionOf(i.actor.ref),
       live: i.live,
+      redirects: i.redirects,
       task: {
         id: i.row.id,
         key: taskKey(i.row.number),
@@ -967,6 +984,7 @@ export class TaskService {
           toAgentId: p.to.id,
           body: p.body,
           ...(verdict?.held ? { state: "loop_held", loopHoldId: verdict.holdId } : {}),
+          ...(p.redirectedFrom ? { redirectedFrom: p.redirectedFrom } : {}),
         });
         if (verdict?.held) loopHeld.push({ toAgentId: p.to.id, verdict });
         else agentRows.push({ row, wake: p.wake });

@@ -295,6 +295,8 @@ type MessageEntry = {
   /** The subject agent's `<@ref>` mention (the envelope's `about`). */
   about?: string;
   subject?: Subject;
+  /** B3 §8.3: the archived branch a redirected row was meant for, as a `<@ref>` mention (the envelope's `for`). */
+  redirectedFrom?: string;
 };
 /**
  * I1 §6.3 (D3): a written batch, kept until the turn that consumes it closes. `workingFor` answers from these, so a page
@@ -418,6 +420,7 @@ function entryOf(r: PendingRow): MessageEntry {
     subjectHandle,
     subjectRef,
     subjectDisplayName,
+    redirectedFromMention,
     ...row
   } = r;
   let from: string;
@@ -438,6 +441,7 @@ function entryOf(r: PendingRow): MessageEntry {
     ...(fromRef && senderKind ? { fromMention: mentionOf(fromRef) } : {}),
     ...(recipientMentions ? { recipientMentions } : {}),
     ...(subjectRef ? { about: mentionOf(subjectRef) } : {}),
+    ...(redirectedFromMention ? { redirectedFrom: redirectedFromMention } : {}),
   };
   if ((row.kind === "peer_joined" || row.kind === "peer_left") && subjectHandle) {
     const left = row.kind === "peer_left" ? peerLeftOf(row.body) : undefined;
@@ -500,6 +504,8 @@ const toBatchRow = (e: MessageEntry): BatchRow => ({
   body: e.row.body,
   createdAt: e.row.createdAt,
   ...(e.about ? { about: e.about } : {}),
+  // B3 §8.3: delivered to the parent of the archived branch it was meant for.
+  ...(e.redirectedFrom ? { redirectedFrom: e.redirectedFrom } : {}),
   // A report's fact (spec §9.1) carries its fact code: the envelope's `fact`, with `about` naming the report.
   ...(isFactRow(e.row) && e.row.notice ? { fact: e.row.notice } : {}),
   ...(e.subject ? { subject: e.subject } : {}),
@@ -586,6 +592,7 @@ async function toEnvelopes(
     ...(r.to ?? []),
     ...(r.about ? [r.about] : []),
     ...(r.by ? [r.by] : []),
+    ...(r.redirectedFrom ? [r.redirectedFrom] : []),
   ]);
   const lookup = await mentionLookup(texts);
   const show = (t: string) => renderMentions(t, lookup, "agent");
@@ -597,6 +604,7 @@ async function toEnvelopes(
       ...(r.to ? { to: r.to.map(show) } : {}),
       ...(r.about ? { about: show(r.about) } : {}),
       ...(r.by ? { by: show(r.by) } : {}),
+      ...(r.redirectedFrom ? { redirectedFrom: show(r.redirectedFrom) } : {}),
     })),
   );
   // Viewport spec §5.4: the hand-back notices lead their batch ("anything that arrived meanwhile follows"), ahead of

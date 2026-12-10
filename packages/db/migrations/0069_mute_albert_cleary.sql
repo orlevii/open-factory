@@ -1,0 +1,2 @@
+ALTER TABLE "messages" ADD COLUMN "redirected_from" text;--> statement-breakpoint
+ALTER TABLE "messages" ADD CONSTRAINT "messages_redirected_from_agents_id_fk" FOREIGN KEY ("redirected_from") REFERENCES "public"."agents"("id") ON DELETE no action ON UPDATE no action;

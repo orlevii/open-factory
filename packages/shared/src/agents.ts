@@ -318,6 +318,12 @@ export const sendMessagesResultSchema = z.object({
   reason: z.string().optional(),
   /** Set when `status` is `refused`. */
   code: z.enum(REFUSAL_CODES).optional(),
+  /**
+   * B3 §8.3: `to` is an archived branch and the message went to its parent: the parent's mention, and the note
+   * "<@branch> is archived; delivered to <@parent>."
+   */
+  deliveredTo: z.array(z.string()).optional(),
+  note: z.string().optional(),
 });
 export const sendMessagesResponseSchema = z.object({ results: z.array(sendMessagesResultSchema) });
 export type SendMessagesResponse = z.infer<typeof sendMessagesResponseSchema>;

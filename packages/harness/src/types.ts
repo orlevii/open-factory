@@ -62,6 +62,8 @@ export interface FactoryMessage {
   clientMessageId?: string;
   /** U3 §13.5: the message's confirmed uploads, for the UI only; the model reads the body's `[attached: …]` lines. */
   attachments?: Envelope["attachments"];
+  /** B3 §8.3: the archived branch this was meant for, as a mention: the envelope's `for` and its body note. */
+  redirectedFrom?: string;
 }
 
 export interface ExitInfo {

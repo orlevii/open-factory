@@ -1,7 +1,9 @@
 import path from "node:path";
+import { type FactoryMessage, renderEnvelopes } from "@open-factory/harness";
 import type { Actor } from "@open-factory/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
+import { notices } from "../agents/notices.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
 import { callTool, mcpCall } from "../mcp/testing/mcp-client.ts";
@@ -399,3 +401,211 @@ test("archive_agent and unarchive_agent are listed for a branch and a parent tha
     "list_org_resources",
   ]);
 });
+
+// B3 §8.3: what is meant for an archived branch goes to its live parent, marked; with the parent archived too, nothing
+// is redirected (Q74).
+/** A branch of cpo, archived by Or (its parent stays live). */
+async function archivedBranch(name = "pricing") {
+  const started = await startBranch(name);
+  await t.app.agents.archive(started.branch.ref, human());
+  return started;
+}
+/** The parent's newest process once it has been handed a message matching `pred`, and that message. */
+async function parentGot(pred: (m: FactoryMessage) => boolean) {
+  return vi.waitFor(() => {
+    for (const p of [...driver.startsOf("cpo")].reverse()) {
+      const m = p.sent.flat().find(pred);
+      if (m) return { p, m };
+    }
+    throw new Error("the parent wasn't handed it");
+  });
+}
+const mentionOfAgent = (a: { ref: string; handle: string }) => `<@${a.ref}|${a.handle}>`;
+const redirectedRows = () =>
+  t.sql<{ kind: string; to_id: string; redirected_from: string }[]>`
+    select kind, to_id, redirected_from from messages where redirected_from is not null order by created_at`;
+
+test("a message to an archived branch is delivered to its parent, marked, and the sender is told", async () => {
+  const { branch } = await archivedBranch();
+  const res = await t.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [branch.ref], body: "Is the price final?", urgent: false },
+  });
+  expect(res.statusCode).toBe(202);
+  const b = mentionOfAgent(branch);
+  const p = mentionOfAgent(cpo);
+  expect(res.json().results).toEqual([
+    expect.objectContaining({
+      to: b,
+      status: "queued",
+      deliveredTo: [p],
+      note: `${b} is archived; delivered to ${p}.`,
+    }),
+  ]);
+  expect(await redirectedRows()).toEqual([
+    { kind: "message", to_id: cpo.id, redirected_from: branch.id },
+  ]);
+  const { m } = await parentGot((x) => x.kind === "message" && x.redirectedFrom !== undefined);
+  expect(m.redirectedFrom).toBe(b);
+  const text = renderEnvelopes([m]);
+  expect(text).toContain(` for="${b}"`);
+  expect(text).toContain(`\n(for ${b}, archived) Is the price final?\n`);
+  // An agent sender is told the same.
+  await t.seedAgent({ handle: "dev" });
+  const dev = (await agentRowOf(t.app, "dev")) as AgentRecord;
+  const sent = await t.app.router.send(
+    { agentId: dev.id },
+    [`<@${branch.ref}>`],
+    "Numbers attached.",
+    false,
+  );
+  expect(sent.results).toEqual([
+    expect.objectContaining({
+      to: b,
+      delivered_to: [p],
+      note: `${b} is archived; delivered to ${p}.`,
+    }),
+  ]);
+});
+
+test("the archived branch isn't woken", async () => {
+  const { branch } = await archivedBranch();
+  const starts = driver.startsOf(branch.handle).length;
+  await t.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [branch.ref], body: "Still there?", urgent: false },
+  });
+  await parentGot((x) => x.parts.some((part) => part.body === "Still there?"));
+  await (await runtimeOf(t.app, branch.handle))?.settled();
+  expect(driver.startsOf(branch.handle)).toHaveLength(starts);
+  const [n] = await t.sql<{ n: number }[]>`
+    select count(*)::int as n from messages where to_id = ${branch.id} and body = 'Still there?'`;
+  expect(n?.n).toBe(0);
+});
+
+test("a human's message redirected to the parent, unanswered at loop end, earns the parent a reminder naming that human; an agent's doesn't", async () => {
+  const { branch } = await archivedBranch();
+  const reminders = (since: Date) =>
+    t.sql<{ body: string }[]>`select body from messages where to_id = ${cpo.id}
+      and notice = 'reminder' and created_at >= ${since.toISOString()}::timestamptz`;
+  // An agent's redirected message: the parent's loop ends with no reply, and no reminder.
+  await t.seedAgent({ handle: "dev" });
+  const dev = (await agentRowOf(t.app, "dev")) as AgentRecord;
+  const before = new Date();
+  await t.app.router.send({ agentId: dev.id }, [`<@${branch.ref}>`], "FYI: numbers in.", false);
+  const first = await parentGot((x) => x.parts.some((part) => part.body === "FYI: numbers in."));
+  first.p.emit(ev.turn(), ev.usage(), ev.end());
+  await (await runtimeOf(t.app, "cpo"))?.settled();
+  expect(await reminders(before)).toEqual([]);
+  // A human's: the reminder names Or.
+  const since = new Date();
+  await t.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [branch.ref], body: "Is the price final?", urgent: false },
+  });
+  const second = await parentGot((x) =>
+    x.parts.some((part) => part.body === "Is the price final?"),
+  );
+  second.p.emit(ev.turn(), ev.usage(), ev.end());
+  await (await runtimeOf(t.app, "cpo"))?.settled();
+  await vi.waitFor(async () =>
+    expect((await reminders(since)).map((r) => r.body)).toEqual([
+      notices.reminderText({ untold: false, owed: [await t.app.store.principalMention(or.id)] }),
+    ]),
+  );
+});
+
+test("a comment mentioning the archived branch on its task reaches the parent, marked, and is owed", async () => {
+  const { branch } = await startBranch("pricing");
+  const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
+  const made = await t.app.tasks.create(await agentActor(t.app.db, branch.id), {
+    title: "Check the price",
+  });
+  await t.app.agents.archive(branch.ref, human());
+  const since = new Date();
+  const r = await t.app.tasks.comment(asOr, made.task.key, `<@${branch.ref}> did you check it?`);
+  expect(r.notReached).toEqual([]);
+  expect(r.deliveredTo.map((d) => d.ref)).toEqual([cpo.ref]);
+  expect(await redirectedRows()).toEqual([
+    { kind: "task_comment", to_id: cpo.id, redirected_from: branch.id },
+  ]);
+  const { m } = await parentGot((x) => x.kind === "task_comment");
+  expect(m.redirectedFrom).toBe(mentionOfAgent(branch));
+  // Delivered in the parent's loop, it is owed to Or (it mentions the branch, not the parent).
+  expect((await t.app.store.loopOutcome(cpo.id, since)).owed).toEqual([or.id]);
+});
+
+test("a task the archived branch created: its done notice reaches the parent, marked", async () => {
+  const { branch } = await startBranch("pricing");
+  const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
+  const made = await t.app.tasks.create(await agentActor(t.app.db, branch.id), {
+    title: "Check the price",
+  });
+  await t.app.agents.archive(branch.ref, human());
+  await t.app.tasks.update(asOr, made.task.key, { status: "done" });
+  expect(await redirectedRows()).toEqual([
+    { kind: "task_update", to_id: cpo.id, redirected_from: branch.id },
+  ]);
+});
+
+test("a schedule aimed at an archived branch fires to the parent, marked", async () => {
+  const { branch } = await startBranch("pricing");
+  const { item } = await t.app.schedules.create(
+    { kind: "human", id: or.id },
+    { target: branch.ref, cron: "0 9 * * *", timezone: "UTC", body: "Daily price check." },
+  );
+  await t.app.agents.archive(branch.ref, human());
+  await t.sql`update schedules set next_run_at = now() - interval '1 minute'
+    where number = ${Number(item.key.slice(2))}`;
+  await t.app.scheduler.tick();
+  await t.app.scheduler.idle();
+  expect(await redirectedRows()).toEqual([
+    { kind: "scheduled", to_id: cpo.id, redirected_from: branch.id },
+  ]);
+  const { m } = await parentGot((x) => x.kind === "scheduled");
+  expect(m).toMatchObject({ scheduleKey: item.key, redirectedFrom: mentionOfAgent(branch) });
+});
+
+test("when the parent is archived too, a message to the branch is refused as archived and nothing is redirected", async () => {
+  const { branch } = await startBranch("pricing");
+  const made = await t.app.tasks.create(await agentActor(t.app.db, branch.id), {
+    title: "Check the price",
+  });
+  const { item } = await t.app.schedules.create(
+    { kind: "human", id: or.id },
+    { target: branch.ref, cron: "0 9 * * *", timezone: "UTC", body: "Daily price check." },
+  );
+  await t.app.agents.archive(cpo.ref, human(), { confirm: true });
+  const res = await t.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [branch.ref], body: "Is the price final?", urgent: false },
+  });
+  expect(res.json().results).toEqual([
+    expect.objectContaining({
+      status: "refused",
+      code: "archived",
+      reason: "@cpo-pricing is archived and can't receive messages.",
+    }),
+  ]);
+  const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
+  const r = await t.app.tasks.comment(asOr, made.task.key, `<@${branch.ref}> did you check it?`);
+  expect(r.notReached).toEqual([{ name: "cpo-pricing", reason: "archived" }]);
+  await t.sql`update schedules set next_run_at = now() - interval '1 minute'
+    where number = ${Number(item.key.slice(2))}`;
+  await t.app.scheduler.tick();
+  await t.app.scheduler.idle();
+  expect(await redirectedRows()).toEqual([]);
+  const [n] = await t.sql<{ n: number }[]>`
+    select count(*)::int as n from messages where kind = 'scheduled'`;
+  expect(n?.n).toBe(0);
+});
+
+test.todo("after unarchive, messages reach the branch again");

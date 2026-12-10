@@ -27,6 +27,33 @@ test("renders one envelope", () => {
   );
 });
 
+test("a row redirected from an archived branch names it in `for` and notes it ahead of the body; the UI gets the field and the raw body", () => {
+  const redirected = msg({
+    to: ["<@p3dh8vcn|cpo>"],
+    redirectedFrom: "<@b7rr4kq2|cpo-pricing>",
+    body: "Is the price final?",
+  });
+  expect(render([redirected])).toBe(
+    '<factory-message from="@or" from_kind="human" kind="message" to="<@p3dh8vcn|cpo>" for="<@b7rr4kq2|cpo-pricing>" urgent="false" id="m1">\n(for <@b7rr4kq2|cpo-pricing>, archived) Is the price final?\n</factory-message>',
+  );
+  const [e] = groupEnvelopes([redirected]);
+  expect(e).toMatchObject({ redirectedFrom: "<@b7rr4kq2|cpo-pricing>" });
+  expect(e?.parts[0]?.body).toBe("Is the price final?");
+  // A task row (no `to`) is marked the same way.
+  expect(
+    render([
+      row({
+        id: "t1",
+        kind: "task_comment",
+        from: "@or",
+        redirectedFrom: "<@b7rr4kq2|cpo-pricing>",
+      }),
+    ]),
+  ).toContain(
+    'kind="task_comment" for="<@b7rr4kq2|cpo-pricing>" urgent="false" id="t1">\n(for <@b7rr4kq2|cpo-pricing>, archived) t1\n',
+  );
+});
+
 test("a fact's source event seq reaches the structured envelope, never the model's text", () => {
   const fact = row({
     id: "f1",

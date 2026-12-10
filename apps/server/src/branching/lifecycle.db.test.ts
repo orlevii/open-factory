@@ -719,6 +719,23 @@ test("unarchive resumes the same session and its first input says how long it wa
   ]);
 });
 
+test("the restore notice leads its batch, ahead of an older notice left pending at archive time", async () => {
+  const { branch } = await archivedBranch();
+  const starts = driver.startsOf(branch.handle).length;
+  const rt = await runtimeOf(t.app, branch.handle);
+  await rt?.postNotice("crash", "Left over from before the archive.");
+  await t.sql`update messages set created_at = now() - interval '1 hour'
+    where to_id = ${branch.id} and notice = 'crash'`;
+  await t.app.agents.unarchive(branch.ref, human());
+  await vi.waitFor(() => expect(driver.startsOf(branch.handle).length).toBe(starts + 1));
+  const p = driver.startsOf(branch.handle).at(-1) as FakeProcess;
+  await vi.waitFor(() => expect(p.sent.flat().length).toBeGreaterThan(1));
+  expect(p.sent.flat().map((m) => m.body)).toEqual([
+    expect.stringMatching(/^You were archived for/),
+    "Left over from before the archive.",
+  ]);
+});
+
 test("restoring an errored branch doesn't wake it; the notice waits and rides ahead of a human's next message", async () => {
   const { branch } = await archivedBranch();
   const starts = driver.startsOf(branch.handle).length;

@@ -609,7 +609,10 @@ async function toEnvelopes(
   );
   // Viewport spec §5.4: the hand-back notices lead their batch ("anything that arrived meanwhile follows"), ahead of
   // notices older than them, which groupEnvelopes orders by time; among themselves, in queue order (as they happened).
-  const lead = batch.filter((e) => e.row.notice === "viewport_handback").map((e) => e.row.id);
+  // B3 §8.2: so does a restored branch's `branch_restored`, ahead of rows left pending at its archive.
+  const lead = batch
+    .filter((e) => e.row.notice === "viewport_handback" || e.row.notice === "branch_restored")
+    .map((e) => e.row.id);
   if (!lead.length) return out;
   const leads = lead.flatMap((id) => out.filter((m) => m.id === id));
   return [...leads, ...out.filter((m) => !lead.includes(m.id))];
@@ -1273,7 +1276,8 @@ export class AgentRuntime {
   restored(body: string): Promise<void> {
     return this.run(async () => {
       if (this.terminated || this.archived) return;
-      await this.addNotice("branch_restored", body);
+      // First in the queue (after any hand-back), so its batch opens with it (`toEnvelopes`).
+      await this.addNotice("branch_restored", body, undefined, { first: true });
       if (this.proc) await this.flushOrStop("flush after a restore failed");
       else await this.wakeToDeliver("unarchived", { attempts: false, inline: false });
       this.publishStatus();

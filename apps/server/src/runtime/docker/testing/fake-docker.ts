@@ -63,6 +63,8 @@ export class FakeDockerClient implements DockerClient {
   private nextPort = 40000;
   /** Processes running "in" each container, by container id. */
   readonly procs = new Map<string, Set<ChildProcess>>();
+  /** The process group of each process (by child), as `setsid` would have made it: a harness leads its own. */
+  private readonly groups = new Map<ChildProcess, number>();
   /** Each harness exec's own pid file (`<container>\0<path>`), as the wrapper would have written it. */
   private readonly pidFiles = new Map<string, ChildProcess>();
   private seq = 0;
@@ -87,8 +89,12 @@ export class FakeDockerClient implements DockerClient {
     return { id: c.id, running: c.running, labels: c.labels };
   }
 
-  /** A process that runs inside the container (a background `sleep` an agent left). */
-  track(containerId: string, child: ChildProcess) {
+  /**
+   * A process that runs inside the container (a background `sleep` an agent left), in process group `group` when
+   * given (a harness's shell shares the group its harness leads).
+   */
+  track(containerId: string, child: ChildProcess, group?: number) {
+    if (group !== undefined) this.groups.set(child, group);
     let set = this.procs.get(containerId);
     if (!set) {
       set = new Set();
@@ -189,15 +195,19 @@ export class FakeDockerClient implements DockerClient {
       const live = claude && this.live(id).includes(claude) ? claude : undefined;
       return { code: 0, stdout: this.pidFile ?? `${live?.pid ?? ""}\n` };
     }
+    if (bin === "/bin/rm" && arg === "-f" && arg2 === "--") {
+      this.pidFiles.delete(`${id}\0${o.cmd[3]}`);
+      return { code: 0, stdout: "" };
+    }
     if (bin === "/bin/cat" && arg?.startsWith("/proc/")) {
       const pid = Number(arg.split("/")[2]);
       return { code: 0, stdout: this.live(id).some((p) => p.pid === pid) ? "claude\n" : "sh\n" };
     }
-    // ["/bin/kill", "-TERM" | "-KILL", "--", "-<pid>"]: the group the harness leads.
+    // ["/bin/kill", "-TERM" | "-KILL", "--", "-<pgid>"]: every live member of the group (ESRCH, 1, when empty).
     if (bin === "/bin/kill" && (arg === "-TERM" || arg === "-KILL") && arg2 === "--") {
-      const target = this.live(id).find((p) => `-${p.pid}` === o.cmd[3]);
-      if (!target) return { code: 1, stdout: "" };
-      target.kill(arg === "-KILL" ? "SIGKILL" : "SIGTERM");
+      const members = this.live(id).filter((p) => `-${this.groups.get(p)}` === o.cmd[3]);
+      if (!members.length) return { code: 1, stdout: "" };
+      for (const p of members) p.kill(arg === "-KILL" ? "SIGKILL" : "SIGTERM");
       return { code: 0, stdout: "" };
     }
     return { code: this.ready(c) ? 0 : 1, stdout: "" };
@@ -217,7 +227,7 @@ export class FakeDockerClient implements DockerClient {
     const [bin, ...args] = o.cmd.slice(3);
     if (!bin) throw new Error("no claude path in the exec");
     const child = spawn(bin, args, { cwd: o.workdir, env, stdio: ["pipe", "pipe", "pipe"] });
-    this.track(id, child);
+    this.track(id, child, child.pid);
     const pidFile = /echo \$\$ > (\S+);/.exec(o.cmd[2] ?? "")?.[1];
     if (pidFile) this.pidFiles.set(`${id}\0${pidFile}`, child);
     const { stdin, stdout, stderr } = child;

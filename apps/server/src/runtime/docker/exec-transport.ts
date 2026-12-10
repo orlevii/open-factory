@@ -46,6 +46,9 @@ export const HOME_SCRUB = 'for p in "$@"; do rm -rf -- "$HOME/$p"; done';
 const SCRUB_FAILED = "Could not clear the harness's user folders in the container.";
 /** terminate never hangs a stop on a daemon that doesn't answer: past this it reports failure. */
 export const TERMINATE_BOUND_MS = 5_000;
+/** The start's verification reads the pid file and comm up to this many times, this far apart (within the bound). */
+const VERIFY_TRIES = 20;
+const VERIFY_RETRY_MS = 100;
 
 /**
  * A pid above 1 of at most 10 digits, nothing else (fails closed on anything the agent could have written). Never 1:
@@ -128,9 +131,33 @@ export function dockerTransport(d: {
       });
       if (r.code !== 0) throw new Error(SCRUB_FAILED);
     };
+    /**
+     * The process group this process leads, recorded once its start is verified (see `verify`). Only with `hosts`: a
+     * workspace without siblings never kills a group at exit.
+     */
+    let pgid: number | undefined;
+    /** The exec's own exit was observed (before `settle`): verification stops. */
+    let exited = false;
+    /** Whether the pid file was removed before the exec, so a pid read from it after the exec is this process's own. */
+    let fresh = false;
+    const removeStalePidFile = async (id: string) => {
+      if (!d.hosts || !pidFile) return;
+      // Fails closed: a pid file that may be stale is never read for verification.
+      fresh = await d.docker
+        .execRun(id, {
+          cmd: ["/bin/rm", "-f", "--", pidFile],
+          user: d.containers.execUser(),
+          env: [...ROOT_EXEC_ENV, ...identityEnv()],
+        })
+        .then(
+          (r) => r.code === 0,
+          () => false,
+        );
+    };
     const started: Promise<ExecStream | undefined> =
       container && pidFile
         ? scrubbed(container.containerId)
+            .then(() => removeStalePidFile(container.containerId))
             .then(() =>
               d.docker.execStream(container.containerId, {
                 cmd: ["/bin/sh", "-c", HARNESS_WRAPPER(pidFile), container.bin, ...args],
@@ -142,10 +169,21 @@ export function dockerTransport(d: {
             .then(
               (s) => {
                 s.stdin.on("error", () => {});
+                const verifying = verify();
+                // On a clean exit (hibernate closes stdin) nothing else signals the group, and while a sibling keeps
+                // the container up the exited harness's shells would survive: its own group is killed first.
+                const groupGone = s.exit.then(async () => {
+                  exited = true;
+                  await verifying;
+                  await killExitedGroup();
+                });
                 // Every line is queued before `exit` resolves (readline closes on the demuxed stream's end).
-                void Promise.all([lines(s.stdout, stdout), lines(s.stderr, stderr), s.exit]).then(
-                  ([, , code]) => settle({ code, signal: null }),
-                );
+                void Promise.all([
+                  lines(s.stdout, stdout),
+                  lines(s.stderr, stderr),
+                  s.exit,
+                  groupGone,
+                ]).then(([, , code]) => settle({ code, signal: null }));
                 return s;
               },
               (err: unknown) => {
@@ -200,6 +238,22 @@ export function dockerTransport(d: {
     };
 
     /**
+     * This process's own pid file, parsed strictly, if comm is the harness binary: the group the harness leads.
+     * Undefined on anything else (fails closed). `live()` turns false once the bound has passed.
+     */
+    const harnessLeader = async (live: () => boolean): Promise<number | undefined> => {
+      if (!pidFile || !live()) return undefined;
+      const pid = parsePid((await run(["/bin/cat", pidFile])).stdout);
+      // parsePid never returns 1; checked again here since `kill -- -1` reaches every process of the uid.
+      if (!pid || pid <= 1 || !live()) return undefined;
+      const comm = (await run(["/bin/cat", `/proc/${pid}/comm`])).stdout.trim();
+      const expected = d.commOf(spec.harness.id);
+      // Fail closed: an empty read or an empty expected name never matches.
+      if (!comm || comm !== expected || !live()) return undefined;
+      return pid;
+    };
+
+    /**
      * cat this process's own pid file, parse it strictly, require comm == the harness binary, then signal the process
      * group it leads (the harness and its shells, never the container) as agent. Argv only.
      * Trust boundary: the pid file and comm are agent-controlled. A forged value can only make the factory signal a
@@ -209,15 +263,45 @@ export function dockerTransport(d: {
      */
     const signalHarness = async (sig: "-TERM" | "-KILL", live: () => boolean): Promise<boolean> => {
       const s = await started;
-      if (!s || !pidFile || settled || !live()) return false;
-      const pid = parsePid((await run(["/bin/cat", pidFile])).stdout);
-      // parsePid never returns 1; checked again here since `kill -- -1` reaches every process of the uid.
-      if (!pid || pid <= 1 || !live()) return false;
-      const comm = (await run(["/bin/cat", `/proc/${pid}/comm`])).stdout.trim();
-      const expected = d.commOf(spec.harness.id);
-      // Fail closed: an empty read or an empty expected name never matches.
-      if (!comm || comm !== expected || !live()) return false;
+      if (!s || settled || !live()) return false;
+      const pid = await harnessLeader(live);
+      if (!pid) return false;
       return (await run(["/bin/kill", sig, "--", `-${pid}`])).code === 0;
+    };
+
+    /**
+     * Records the group the harness leads once its start is verified: the pid file (removed before the exec, so not a
+     * previous process's) names a live leader whose comm is the harness. The wrapper writes the file and then execs
+     * the harness, so an empty file or a `sh` comm is retried briefly. Bounded; records nothing if it can't verify.
+     * Never runs at exit: once the leader is gone the comm check can't run.
+     */
+    const verify = async (): Promise<void> => {
+      if (!d.hosts || !fresh) return;
+      await bounded(async (live) => {
+        for (let i = 0; i < VERIFY_TRIES && !exited && live(); i++) {
+          const pid = await harnessLeader(() => live() && !exited);
+          if (pid) {
+            pgid = pid;
+            return true;
+          }
+          await new Promise((r) => setTimeout(r, VERIFY_RETRY_MS));
+        }
+        return false;
+      });
+    };
+
+    /**
+     * The process exited by itself while another process of the workspace keeps the container up: SIGKILL the group
+     * it led, as the agent (never root), with the fixed PATH. Without a sibling the container stop ends the shells, so
+     * nothing is killed twice.
+     * The group id was verified at start: after the leader exits the comm check can't run. While the group has
+     * members Linux won't reuse its id, and an empty group gives ESRCH (harmless). A pid reused by a new session
+     * leader within that moment is the one residual risk, bounded by the uid limit (agent-owned processes only).
+     */
+    const killExitedGroup = async () => {
+      if (!pgid || !d.hosts?.othersLive(owner.id, spec.agentId)) return;
+      const group = pgid;
+      await bounded(async () => (await run(["/bin/kill", "-KILL", "--", `-${group}`])).code === 0);
     };
 
     return {

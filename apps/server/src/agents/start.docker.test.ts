@@ -936,3 +936,33 @@ test("a branch's failed start or termination doesn't stop or remove the owner's 
   expect(await w.rt.hibernate("warm_window")).toBe(true);
   await until(() => expect(container(w)).toMatchObject({ running: false }));
 });
+
+test("a clean exit while a sibling is live kills the exited process's group; the sibling's group and the container stay", async () => {
+  const w = await setup();
+  await idleAgent(w);
+  const cid = container(w)?.id ?? "";
+  const [own] = w.docker.live(cid);
+  const b = await secondProcess(w);
+  await sendAs(store, b.rt, { fromUserId: "u1", fromHandle: "or", body: "hi", urgent: false });
+  await until(() => expect(b.rt.live().status).toBe("idle"));
+  const sibling = w.docker.live(cid).find((p) => p !== own);
+  // A background shell in each harness's group.
+  const shell = spawn("sleep", ["60"]);
+  const siblingShell = spawn("sleep", ["60"]);
+  extra.push(shell, siblingShell);
+  w.docker.track(cid, shell, own?.pid);
+  w.docker.track(cid, siblingShell, sibling?.pid);
+  // Both starts were verified (their pid files were read after the exec) before the hibernate.
+  await until(() => expect(execRuns(w)).toContainEqual(["/bin/cat", `/proc/${sibling?.pid}/comm`]));
+
+  // Hibernate closes stdin: the harness exits by itself, and nothing else signals its group.
+  expect(await w.rt.hibernate("warm_window")).toBe(true);
+  await until(() => expect(w.rt.live().status).toBe("hibernated"));
+  await until(() => expect(shell.signalCode).toBe("SIGKILL"));
+  expect(execRuns(w)).toContainEqual(["/bin/kill", "-KILL", "--", `-${own?.pid}`]);
+  expect(siblingShell.exitCode).toBeNull();
+  expect(siblingShell.signalCode).toBeNull();
+  expect(sibling && w.docker.live(cid).includes(sibling)).toBe(true);
+  expect(container(w)).toMatchObject({ id: cid, running: true });
+  expect(b.rt.live().status).toBe("idle");
+});

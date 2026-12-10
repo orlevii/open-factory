@@ -57,6 +57,7 @@ function fakeDocker(o: {
   killCode?: number;
   execError?: Error;
   scrubCode?: number;
+  rmCode?: number;
 }) {
   const execs: Exec[] = [];
   const streams: StreamCall[] = [];
@@ -72,6 +73,7 @@ function fakeDocker(o: {
         return { code: 0, stdout: o.comm ?? "" };
       if (e.cmd[0] === "/bin/kill") return { code: o.killCode ?? 0, stdout: "" };
       if (e.cmd[0] === "/bin/sh") return { code: o.scrubCode ?? 0, stdout: "" };
+      if (e.cmd[0] === "/bin/rm") return { code: o.rmCode ?? 0, stdout: "" };
       return { code: 1, stdout: "" };
     },
     async execStream(id, e) {
@@ -296,8 +298,11 @@ test("the home scrub runs only for a process that was the first live one of its 
   const second = start("a2");
   await vi.waitFor(() => expect(first.d.streams).toHaveLength(1));
   await vi.waitFor(() => expect(second.d.streams).toHaveLength(1));
-  expect(first.d.execs.map((e) => e.cmd[0])).toEqual(["/bin/sh"]);
-  expect(second.d.execs).toEqual([]); // the home is shared with a running process: left as it is
+  // The scrub runs before anything else of the start; the rest is the pid file's removal and the start's verification.
+  const scrubs = (x: typeof first) => x.d.execs.filter((e) => e.cmd[0] === "/bin/sh");
+  expect(first.d.execs[0]?.cmd[0]).toBe("/bin/sh");
+  expect(scrubs(first)).toHaveLength(1);
+  expect(scrubs(second)).toEqual([]); // the home is shared with a running process: left as it is
   first.d.s.finish(0);
   second.d.s.finish(0);
   await Promise.all([first.t.exit, second.t.exit]);
@@ -404,9 +409,11 @@ test("forceKill doesn't stop the container while another process of the workspac
     ownerOf: () => ({ id: "owner", ref: "own" }),
     hosts,
   })(spec, ["-p"]);
+  await verified(d);
+  const before = d.execs.length;
   await t.forceKill();
   // Its own process group is killed; the container (and the other process in it) is left running.
-  expect(d.execs.map((e) => e.cmd)).toEqual([
+  expect(d.execs.slice(before).map((e) => e.cmd)).toEqual([
     ["/bin/cat", "/tmp/open-factory-harness-dev.pid"],
     ["/bin/cat", "/proc/42/comm"],
     ["/bin/kill", "-KILL", "--", "-42"],
@@ -616,4 +623,80 @@ test("forceKill stops the agent's container (t: 5 via ContainerManager); not aft
   await t.exit;
   await t.forceKill();
   expect(d.stops).toHaveLength(1);
+});
+
+/** A transport in a workspace whose live processes `hosts` tracks (the owner is "owner"). */
+const sharedTransport = (d: ReturnType<typeof fakeDocker>, hosts: WorkspaceHosts) =>
+  dockerTransport({
+    docker: d.client,
+    containers: d.containers,
+    commOf: () => "claude",
+    ownerOf: () => ({ id: "owner", ref: "own" }),
+    hosts,
+  })(spec, ["-p"]);
+const twoLive = () => {
+  const hosts = new WorkspaceHosts();
+  hosts.acquire("owner", "a1");
+  hosts.acquire("owner", "a2");
+  return hosts;
+};
+const verified = (d: ReturnType<typeof fakeDocker>) =>
+  vi.waitFor(() => expect(d.execs.map((e) => e.cmd)).toContainEqual(["/bin/cat", "/proc/42/comm"]));
+
+test("a clean exit while a sibling is live kills the exited process's group; the sibling's group and the container stay", async () => {
+  const d = fakeDocker({ pidFile: "42\n", comm: "claude\n" });
+  const t = sharedTransport(d, twoLive());
+  let exited = false;
+  void t.exit.then(() => {
+    exited = true;
+  });
+  const kill = d.client.execRun.bind(d.client);
+  const killedBeforeExit: boolean[] = [];
+  d.client.execRun = async (id, e) => {
+    if (e.cmd[0] === "/bin/kill") killedBeforeExit.push(!exited);
+    return kill(id, e);
+  };
+  await verified(d);
+  // The stale pid file was removed before the exec, so the pid read after it is this process's own.
+  expect(d.execs[0]?.cmd).toEqual(["/bin/rm", "-f", "--", "/tmp/open-factory-harness-dev.pid"]);
+  const before = d.execs.length;
+  d.s.finish(0); // stdin closed on hibernate: the harness exits by itself
+  expect(await t.exit).toEqual({ code: 0, signal: null });
+  // Only its own group, as the agent with the fixed PATH, before the exit is reported; the pid file isn't read again.
+  expect(d.execs.slice(before)).toEqual([
+    { cmd: ["/bin/kill", "-KILL", "--", "-42"], user: "501:20", env: RUN_ENV },
+  ]);
+  expect(killedBeforeExit).toEqual([true]);
+  expect(d.stops).toEqual([]);
+});
+
+test("a clean exit with no sibling live kills nothing: the container stop ends the shells", async () => {
+  const hosts = new WorkspaceHosts();
+  hosts.acquire("owner", "a1");
+  const d = fakeDocker({ pidFile: "42\n", comm: "claude\n" });
+  const t = sharedTransport(d, hosts);
+  await verified(d);
+  d.s.finish(0);
+  await t.exit;
+  expect(d.execs.some((e) => e.cmd[0] === "/bin/kill")).toBe(false);
+});
+
+test("a start that was never verified kills nothing at exit, even while a sibling is live", async () => {
+  // comm isn't the harness: nothing is recorded (fails closed).
+  const d = fakeDocker({ pidFile: "42\n", comm: "sh\n" });
+  const t = sharedTransport(d, twoLive());
+  await vi.waitFor(() =>
+    expect(d.execs.map((e) => e.cmd)).toContainEqual(["/bin/cat", "/proc/42/comm"]),
+  );
+  d.s.finish(0);
+  await t.exit;
+  expect(d.execs.some((e) => e.cmd[0] === "/bin/kill")).toBe(false);
+
+  // A stale pid file that couldn't be removed: no verification at all.
+  const e = fakeDocker({ pidFile: "42\n", comm: "claude\n", rmCode: 1 });
+  const u = sharedTransport(e, twoLive());
+  await vi.waitFor(() => expect(e.streams).toHaveLength(1));
+  e.s.finish(0);
+  await u.exit;
+  expect(e.execs.map((x) => x.cmd[0])).toEqual(["/bin/rm"]);
 });

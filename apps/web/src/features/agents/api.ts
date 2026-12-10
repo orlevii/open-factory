@@ -4,10 +4,10 @@ import { agentResponseSchema, apiFetch, type CreateAgentBody } from "@open-facto
 export { agentsListQueryOptions } from "@/features/session/api";
 
 const path = (ref: string) => `/api/agents/${encodeURIComponent(ref)}`;
-const post = (ref: string, action: string) =>
+const post = (ref: string, action: string, body: object = {}) =>
   apiFetch(`${path(ref)}/${action}`, {
     method: "POST",
-    body: {},
+    body,
     schema: agentResponseSchema,
   }).then((r) => r.agent);
 
@@ -16,5 +16,5 @@ export const createAgent = (body: CreateAgentBody) =>
     (r) => r.agent,
   );
 
-export const archiveAgent = (ref: string) => post(ref, "archive");
+export const archiveAgent = (ref: string, body?: { confirm: true }) => post(ref, "archive", body);
 export const unarchiveAgent = (ref: string) => post(ref, "unarchive");

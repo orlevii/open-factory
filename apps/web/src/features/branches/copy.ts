@@ -118,3 +118,25 @@ export const BRANCH_CONFIG = {
   heading: (parentHandle: string) => `A branch uses @${parentHandle}'s settings`,
   link: (parentHandle: string) => `Configure @${parentHandle}`,
 } as const;
+
+/** The End and Archive-parent confirms (design §5.3; Q6 copy). `n` is a count the caller has already made. */
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const MAX_CHIPS = 5;
+export const endConfirm = {
+  title: (name: string) => `End ${name}?`,
+  workingLead: (n: number) =>
+    `${plural(n, "agent", "agents")} it started ${n === 1 ? "is" : "are"} still working:`,
+  workingTail: "Ending the branch ends them too, and their work is lost.",
+  action: (n: number) => `End branch and ${plural(n, "agent", "agents")}`,
+} as const;
+export const archiveParentConfirm = {
+  title: (name: string) => `Archive ${name}?`,
+  branchesLead: (n: number) =>
+    `Its ${plural(n, "branch", "branches")} ${n === 1 ? "is" : "are"} archived with it:`,
+  workingLead: (n: number) =>
+    `${plural(n, "agent", "agents")} they started ${n === 1 ? "is" : "are"} still working:`,
+  workingTail: "Their work is lost.",
+  action: (name: string, n: number) => `Archive ${name} and ${plural(n, "branch", "branches")}`,
+} as const;
+export const chipsMore = (n: number) => `and ${n} more`;
+export const endedToast = (name: string) => `Ended ${name}`;

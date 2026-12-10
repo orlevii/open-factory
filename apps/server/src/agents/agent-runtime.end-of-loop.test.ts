@@ -241,3 +241,39 @@ test("a pending apply-restart wins over a due reminder: the restart is not held 
   expect(await reminders()).toHaveLength(0);
   expect(h.rt.live().restartPending).toBe(false);
 });
+
+test("a terminate or archive while the outcome is gated leaves no reminder", async () => {
+  for (const end of ["terminate", "archive"] as const) {
+    await fresh();
+    await begin("owed");
+    const g = gate();
+    const entered = gate();
+    const real = h.store.loopOutcome.bind(h.store);
+    vi.spyOn(h.store, "loopOutcome").mockImplementation(async (...a) => {
+      entered.release();
+      await g.open;
+      return real(...a);
+    });
+    h.driver.last.emit(ev.usage(), ev.end());
+    await entered.open;
+    if (end === "terminate") h.rt.markTerminated({ committed: false });
+    else h.rt.markArchived();
+    g.release();
+    await h.rt.settled();
+    expect(await reminders()).toHaveLength(0);
+    vi.restoreAllMocks();
+    await h.t.sql`delete from messages where to_id = ${h.agentId}`;
+  }
+});
+
+test("a reminder queued when the process exits wakes a hint loop: no second reminder", async () => {
+  await begin("owed");
+  h.driver.last.emit(ev.usage(), ev.end());
+  h.driver.last.exit(0);
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(1);
+  expect(h.driver.starts).toHaveLength(2);
+  h.driver.last.emit(ev.session("sess-2"), ev.turn(), ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(1);
+});

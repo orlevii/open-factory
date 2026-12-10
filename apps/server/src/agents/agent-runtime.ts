@@ -332,6 +332,7 @@ const RAW_RETRIES_KEPT = 200;
 type Subject = NonNullable<Envelope["subject"]>;
 
 const isNotice = (e: Entry): e is MessageEntry => e.kind === "message" && e.row.kind === "system";
+const isReminder = (e: Entry) => e.kind === "message" && e.row.notice === "reminder";
 const isPeer = (e: MessageEntry) => e.row.kind === "peer_joined" || e.row.kind === "peer_left";
 /**
  * S9 §10.3, I2 §7.3, I9 §4.8: a queued item that never makes an agent wake, stay up or be kept alive by itself
@@ -3315,6 +3316,8 @@ export class AgentRuntime {
     if (status === "idle") {
       const loop = this.loop;
       this.loop = undefined;
+      // No hint is possible: drop the loop at once (no loopEnding, no job: no working/idle flicker).
+      if (loop.byHint || loop.endedBadly || this.archived || this.terminated) return;
       this.loopEnding = true; // set before the job is queued: no idle shows meanwhile
       void this.run(async () => {
         await this.endLoop(loop);
@@ -3352,12 +3355,23 @@ export class AgentRuntime {
     try {
       await this.maybeHint(loop);
     } catch (err) {
-      this.nextLoopByHint = false;
+      // After a notice was queued the hint stays: the queued reminder still wakes a hint loop.
+      if (!this.queue.some(isReminder)) this.nextLoopByHint = false;
       this.d.log.error({ err, agent: this.agent.handle }, "the end-of-loop hint failed");
     } finally {
       this.loopEnding = false;
       // The reminder was dropped or never delivered (nothing queued, nothing starting): the next loop is a normal one.
       if (this.nextLoopByHint && this.status() === "idle") this.nextLoopByHint = false;
+    }
+  }
+
+  private statusWithoutLoopEnding(): AgentStatus {
+    const was = this.loopEnding;
+    this.loopEnding = false;
+    try {
+      return this.status();
+    } finally {
+      this.loopEnding = was;
     }
   }
 
@@ -3369,7 +3383,9 @@ export class AgentRuntime {
       this.stopsInProgress > 0 ||
       this.restartPending ||
       Boolean(this.restartNowPending) ||
-      this.slots.closing()
+      this.slots.closing() ||
+      this.archived ||
+      this.terminated
     );
   }
 
@@ -3377,6 +3393,8 @@ export class AgentRuntime {
   private async maybeHint(loop: NonNullable<AgentRuntime["loop"]>) {
     if (loop.byHint || loop.endedBadly || this.archived || this.terminated) return;
     if (this.reminderBlocked()) return;
+    // A new loop started in the gap (the fallback path): it is not the one that ended, so no hint.
+    if (this.statusWithoutLoopEnding() !== "idle") return;
     const { told, owed } = await this.d.store.loopOutcome(this.agent.id, loop.startedAt);
     const untold = loop.didWork && !told;
     if (!untold && !owed.length) return;
@@ -4606,11 +4624,14 @@ export class AgentRuntime {
           this.stopFailing(proc);
         }
         break;
-      case "exited":
+      case "exited": {
         // A process's end ends its loop with no hint; a recovery or restart starts a fresh loop with the new process.
-        if (proc === this.proc) this.loop = undefined;
+        const wasCurrent = proc === this.proc;
+        if (wasCurrent) this.loop = undefined;
         try {
           await this.onExited(proc, e);
+          // A reminder still queued wakes the agent (delivered like a message), but the woken loop is a hint loop.
+          if (wasCurrent && this.queue.some(isReminder)) this.nextLoopByHint = true;
         } finally {
           // A crash restart inside onExited already started the next process, which cleared the live state.
           if (!this.proc || this.proc === proc) {
@@ -4624,6 +4645,7 @@ export class AgentRuntime {
         }
         this.maybeRestart();
         break;
+      }
       default:
         await this.append(this.openTurnId, e);
     }

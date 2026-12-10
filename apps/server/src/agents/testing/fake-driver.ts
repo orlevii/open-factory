@@ -89,7 +89,9 @@ export class FakeProcess implements HarnessProcess {
     // Opt out (`autoEndReminder = false`) in a test that drives that turn itself.
     if (
       this.autoEndReminder &&
-      messages.some((m) => m.kind === "system" && m.body.startsWith(REMINDER_PREFIX))
+      messages.some(
+        (m) => m.kind === "system" && m.parts.some((p) => p.body.startsWith(REMINDER_PREFIX)),
+      )
     )
       queueMicrotask(() => {
         if (!this.done) this.emit(ev.turn(), ev.end());

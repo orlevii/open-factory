@@ -12,7 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { DeleteConfirmHost, showDeleteConfirm } from "@/features/branches/delete-confirm";
 import { agentsListQueryOptions } from "@/features/session/api";
-import { json, mockApi } from "@/test/mock-api";
+import { mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { agentSummary } from "@/test/session-fixtures";
 

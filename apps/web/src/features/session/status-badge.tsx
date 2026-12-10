@@ -132,7 +132,10 @@ export function ArchivedBadge({ labelClassName }: { labelClassName?: string }) {
       data-archived-badge
       className="inline-flex shrink-0 items-center gap-1.5 text-[0.8125rem] leading-[1.125rem] whitespace-nowrap"
     >
-      <span aria-hidden="true" className="size-3" />
+      {/* The live badges' slot, its dot left out: built the same way, so it sits on the same baseline in the header. */}
+      <span aria-hidden="true" className="inline-flex size-3 items-center justify-center">
+        <span className="size-1.5" />
+      </span>
       {labelClassName ? <span className={labelClassName}>{ARCHIVED_LABEL}</span> : ARCHIVED_LABEL}
     </span>
   );

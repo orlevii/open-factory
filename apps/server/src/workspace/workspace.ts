@@ -28,12 +28,17 @@ import {
 } from "./links.ts";
 import type { KeyedMutex } from "./lock.ts";
 import { buildMounts, checkMounts, dockerSocketPaths, type MountCheckContext } from "./mounts.ts";
-import { agentConfigDir, agentStateDir, agentWorkdir, claudeConfigDir, kitsDir } from "./paths.ts";
+import { agentConfigDir, agentStateDir, agentWorkdir, kitsDir } from "./paths.ts";
 import { SafeFs } from "./safe-fs.ts";
 
 export interface PrepareInput {
-  /** The directory key: the workdir, the state dir and the lock are named by it, so a rename keeps them. */
+  /** The directory key: the workdir, the state dir and the lock are named by it, so a rename keeps them. The workspace owner's ref. */
   ref: string;
+  /**
+   * This process's own folder in the workdir (its config dir or `CODEX_HOME`): the instruction file is written in it.
+   * Absent: the owner's (`.claude-config`, `.codex-home`), what every start is until branches.
+   */
+  processDir?: string;
   /** The agent's handle at this start (the system prompt and the git identity name it). */
   handle: string;
   /** The agent as CLAUDE.md names it: a mention with its current handle. */
@@ -74,6 +79,7 @@ export interface PrepareInput {
 export type SeedCheck = Omit<
   PrepareInput,
   | "ref"
+  | "processDir"
   | "credentialFiles"
   | "effective"
   | "self"
@@ -153,7 +159,9 @@ export class Workspace {
       }
       throw err;
     }
-    const configDir = claudeConfigDir(workdir);
+    const adapter = this.d.harnesses.get(check.config.harness);
+    // A new workspace is its owner's: the owner's process dir (`ref` is the owner's ref).
+    const processDir = adapter.processDir(workdir, ref, true);
     const safe = new SafeFs(workdir);
     // The profile's AGENTS.md is the persona, copied into config/; `files/` can't hold an AGENTS.md (profile
     // validation refuses it), so the notes file is always a new, empty one.
@@ -165,14 +173,15 @@ export class Workspace {
       );
     }
     await safe.writeFile("AGENTS.md", "");
-    await safe.mkdirp(path.relative(workdir, configDir));
+    await safe.mkdirp(path.relative(workdir, processDir));
     // The agent's own skills; its kits' are resolved and linked at each start (spec §7.2).
     const skills = await resolveSkills(this.d.library, check.config.skills);
     const agentConfig = agentConfigDir(this.d.factoryHome, ref);
     const bundled = await scanBundledSkills(agentConfig);
     refuseOwnClash(check.config.skills, bundled);
-    await this.d.harnesses.get(check.config.harness).prepareWorkspace({
+    await adapter.prepareWorkspace({
       workdir,
+      processDir,
       safe,
       skills,
       bundled,
@@ -265,8 +274,10 @@ export class Workspace {
     // follow it (they used to sit between the checks and the settings: a start that fails either way writes nothing
     // the next start doesn't rewrite).
     const adapter = this.d.harnesses.get(config.harness);
+    const processDir = i.processDir ?? adapter.processDir(workdir, i.ref, true);
     const prepared = await adapter.prepareWorkspace({
       workdir,
+      processDir,
       safe,
       skills,
       bundled,
@@ -280,7 +291,7 @@ export class Workspace {
     await linkProjects(workdir, i.grants);
     const grantedPaths = i.grants.map((g) => g.hostPath);
     await safe.writeFile(
-      path.relative(workdir, adapter.contextFile(workdir)),
+      path.relative(workdir, adapter.contextFile(processDir)),
       buildInstructions(
         {
           self: i.self,

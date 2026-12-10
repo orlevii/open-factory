@@ -50,6 +50,7 @@ function ctx(
 ): WorkspaceContext {
   const base = {
     workdir,
+    processDir: path.join(workdir, ".codex-home"),
     safe: new SafeFs(workdir),
     skills: [{ name: "review", dir: skillDir }],
     bundled: [],

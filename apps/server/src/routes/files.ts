@@ -6,6 +6,7 @@ import {
 } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
+import { ownerRef } from "../agents/workspace-owner.ts";
 import { ApiError } from "../errors.ts";
 import { parseWalkedPath } from "../files/walked-path.ts";
 import { WorkspaceFiles } from "../files/workspace-files.ts";
@@ -25,7 +26,8 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
   const agentRef = async (ref: string, viewer: Viewer): Promise<string> => {
     const agent = await app.store.agentByRef(ref, viewer);
     if (!agent) throw new ApiError(404, "agent_not_found", NO_AGENT_AT_REF);
-    return ref;
+    // The files are the workspace's: a branch shows its owner's folder.
+    return ownerRef(app.db, agent);
   };
 
   app.get(

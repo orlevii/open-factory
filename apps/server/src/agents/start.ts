@@ -45,6 +45,7 @@ import { credentialHarnessIssue } from "./config-validate.ts";
 import { AgentArchivedError, AgentStartError, secretStartError } from "./errors.ts";
 import { notices } from "./notices.ts";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
+import { ownerRef, workspaceOwner } from "./workspace-owner.ts";
 
 /**
  * What a Docker start still has to do outside the workspace lock (spec §10 step 4): `ContainerManager.ensure` with the
@@ -243,10 +244,11 @@ export function createPrepareStart(d: {
 }): PrepareStart {
   const serverEnv = d.serverEnv ?? process.env;
   return async (stale, { agentToken, loaded }) => {
-    // The lock is named by the ref, which `principals` holds and a rename never changes.
-    const lockPrincipal = await principalById(d.db, stale.id);
-    if (!lockPrincipal) throw new AgentStartError(`Agent @${stale.handle} no longer exists.`);
-    const lockRef = lockPrincipal.ref;
+    // The lock is named by the workspace owner's ref, which `principals` holds and a rename never changes: every
+    // process of one workspace takes the same lock.
+    if (!(await principalById(d.db, stale.id)))
+      throw new AgentStartError(`Agent @${stale.handle} no longer exists.`);
+    const lockRef = await ownerRef(d.db, stale);
     return d.lock.run(lockRef, async () => {
       const [agent] = await agentRecords(d.db, SYSTEM, eq(schema.agents.id, stale.id));
       if (!agent) throw new AgentStartError(`Agent @${stale.handle} no longer exists.`);
@@ -366,7 +368,13 @@ export function createPrepareStart(d: {
         return { ref: p.ref, handle: p.handle };
       };
       const self = mentioned(agent.id);
+      // `ref` names this process (its key file, its container exec); `workRef` the workspace it runs in: workdir,
+      // config, state, tools (the same for every process of the workspace, so the container spec never differs).
       const ref = self.ref;
+      const workRef = lockRef;
+      const workdir = agentWorkdir(d.config.factoryHome, workRef);
+      // This process's own files (config dir or Codex home, instruction file): the owner's keep their bare names.
+      const processDir = adapter.processDir(workdir, ref, workspaceOwner(agent) === agent.id);
       let manager: ManagerRef | undefined;
       const [m] = await d.db
         .select({ displayName: schema.agents.displayName })
@@ -445,13 +453,14 @@ export function createPrepareStart(d: {
       // links them (spec §8.1). Env-only adapters (Claude Code) return none.
       const credential = adapter.deliverCredential(
         { kind: cred.kind, value: credentialValue, accountKey: cred.accountKey ?? undefined },
-        { ref, workdir: agentWorkdir(d.config.factoryHome, ref) },
+        { ref, workdir, processDir },
       );
       let prepared: Awaited<ReturnType<Workspace["prepare"]>>;
       try {
         prepared = await d.workspace.prepare({
           credentialFiles: credential.files,
-          ref,
+          ref: workRef,
+          processDir,
           handle: self.handle,
           displayName: agent.displayName,
           description: show(agent.description),
@@ -496,7 +505,7 @@ export function createPrepareStart(d: {
       // which re-checks them right before the container create or start.
       if (docker && !prepared.mountCheck)
         throw new Error("prepare returned no mount check context for a Docker agent");
-      const dockerInside: DockerInsideMode = docker ? await dockerInsideMode(d, ref) : "off";
+      const dockerInside: DockerInsideMode = docker ? await dockerInsideMode(d, workRef) : "off";
 
       // Run state (spec §5): the credential this process starts on, recorded before it is spawned. The rate-limit
       // pause and the TTL sweep read it; what the agent *should* use stays its agent.yaml.
@@ -551,10 +560,10 @@ export function createPrepareStart(d: {
             launch: {
               image: config.image,
               mountCheck: prepared.mountCheck,
-              toolsDir: toolsDir(d.config.factoryHome, ref),
+              toolsDir: toolsDir(d.config.factoryHome, workRef),
               dockerInside,
               ...(dockerInside === "on"
-                ? { dockerDataDir: dockerDataDir(d.config.factoryHome, ref) }
+                ? { dockerDataDir: dockerDataDir(d.config.factoryHome, workRef) }
                 : {}),
             },
           }

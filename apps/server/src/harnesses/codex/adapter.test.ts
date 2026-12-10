@@ -13,7 +13,7 @@ import { codexContextFile } from "./workspace.ts";
 
 describe("codex adapter pieces", () => {
   it("puts the instructions in CODEX_HOME/AGENTS.md", () => {
-    expect(codexContextFile("/w")).toBe("/w/.codex-home/AGENTS.md");
+    expect(codexContextFile("/w/.codex-home")).toBe("/w/.codex-home/AGENTS.md");
   });
 
   it("adds the policy and request_user_input lines, and no CronCreate", () => {
@@ -93,7 +93,11 @@ describe("codex credential hooks (spec §8)", () => {
     const hooks = codexCredentialHooks({ stateDir: state });
     const d = hooks.deliverCredential(
       { kind: "api_key", value: "sk-test-FAKE-hooks" },
-      { ref: "r9", workdir: "/fh/agents/r9/workspace" },
+      {
+        ref: "r9",
+        workdir: "/fh/agents/r9/workspace",
+        processDir: "/fh/agents/r9/workspace/.codex-home",
+      },
     );
     const file = path.join(state, "agents", "r9", "codex-auth.json");
     expect(d.files).toEqual([
@@ -109,7 +113,10 @@ describe("codex credential hooks (spec §8)", () => {
     await hooks.releaseCredential?.({ ref: "r9", how: "remove" });
     expect(existsSync(file)).toBe(false);
     expect(() =>
-      hooks.deliverCredential({ kind: "oauth_token", value: "x" }, { ref: "r9", workdir: "/w" }),
+      hooks.deliverCredential(
+        { kind: "oauth_token", value: "x" },
+        { ref: "r9", workdir: "/w", processDir: "/w/.codex-home" },
+      ),
     ).toThrow();
     rmSync(state, { recursive: true, force: true });
   });

@@ -25,6 +25,7 @@ import { EventStore } from "./agents/event-store.ts";
 import { PolicyInputs } from "./agents/policy-inputs.ts";
 import { AgentRuntimes } from "./agents/runtimes.ts";
 import { createPrepareStart } from "./agents/start.ts";
+import { ownerRef } from "./agents/workspace-owner.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
 import type { PasswordHasher } from "./auth/options.ts";
 import { authScope } from "./auth/scope.ts";
@@ -500,7 +501,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       if (!a) return undefined;
       return {
         ref: a.ref,
-        workdir: agentWorkdir(config.factoryHome, a.ref),
+        workdir: agentWorkdir(config.factoryHome, await ownerRef(deps.db, a)),
         browser: await configStore.browserOf(a.ref),
       };
     },

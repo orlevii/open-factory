@@ -6,7 +6,8 @@ import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import { type ConfigResolver, effectiveProjects } from "../agents/config-resolver.ts";
 import type { AgentConfigStore } from "../agents/config-store.ts";
 import { activeSpawnerOf, projectsNamed } from "../agents/start.ts";
-import { type AgentRecord, agentRecords, principalById } from "../principals/principal-store.ts";
+import { ownerRef } from "../agents/workspace-owner.ts";
+import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
@@ -88,11 +89,18 @@ export class UploadService {
   private now(): Date {
     return this.d.now?.() ?? new Date();
   }
-  /** The ref the agent's workdir and workspace lock are named by (spec §4.4). */
+  /** The ref the agent's workdir and workspace lock are named by (spec §4.4): its workspace owner's. */
   private async ref(agentId: string) {
-    const p = await principalById(this.d.db, agentId);
-    if (!p) throw new Error(`No principal ${agentId}`);
-    return p.ref;
+    const [a] = await this.d.db
+      .select({
+        id: schema.agents.id,
+        kind: schema.agents.kind,
+        reportsTo: schema.agents.reportsTo,
+      })
+      .from(schema.agents)
+      .where(eq(schema.agents.id, agentId));
+    if (!a) throw new Error(`No principal ${agentId}`);
+    return ownerRef(this.d.db, a);
   }
   private async workdir(agentId: string) {
     return agentWorkdir(this.d.factoryHome, await this.ref(agentId));

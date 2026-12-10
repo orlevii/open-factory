@@ -2,6 +2,7 @@ import path from "node:path";
 import type { HarnessDriver } from "@open-factory/harness";
 import { CLAUDE_BUILTINS, HARNESSES } from "@open-factory/shared";
 import { FIELD_MSG } from "../../field-messages.ts";
+import { claudeConfigDirOf } from "../../workspace/paths.ts";
 import type { HarnessAdapter } from "../types.ts";
 import { deliverClaudeCredential } from "./credentials.ts";
 import { verifyCredential } from "./verify.ts";
@@ -99,7 +100,8 @@ export function createClaudeAdapter(o: {
       ),
     driver: o.driver,
     prepareWorkspace: prepareClaudeWorkspace,
-    contextFile: (workdir) => path.join(workdir, ".claude-config", "CLAUDE.md"),
+    processDir: claudeConfigDirOf,
+    contextFile: (processDir) => path.join(processDir, "CLAUDE.md"),
     instructions: { workdirNote: "A CLAUDE.md you create there is not loaded." },
     isResumeUnrecoverable,
   };

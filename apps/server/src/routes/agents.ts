@@ -48,6 +48,7 @@ import {
   NotSenderError,
 } from "../agents/message-cancel.ts";
 import { restartChanges, restartRuntimeAllowed } from "../agents/restart-changes.ts";
+import { ownerRef } from "../agents/workspace-owner.ts";
 import { signedInUser } from "../auth/scope.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
@@ -288,7 +289,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       const ref = req.params.ref;
       const found = await app.store.agentByRef(ref, req.viewer);
       if (!found) return notFound(reply);
-      const outcome = await app.workspace.lock.run(ref, async () => {
+      const outcome = await app.workspace.lock.run(await ownerRef(app.db, found), async () => {
         const row = await app.store.agentByIdSystem(found.id);
         if (!row) return "not_found" as const;
         if (!row.terminatedAt) return "not_terminated" as const;

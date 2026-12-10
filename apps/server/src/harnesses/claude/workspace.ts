@@ -6,7 +6,6 @@ import {
 } from "../../workspace/agent-folders.ts";
 import { linkSkills } from "../../workspace/links.ts";
 import { buildMcpJson } from "../../workspace/mcp.ts";
-import { claudeConfigDir } from "../../workspace/paths.ts";
 import { buildSettings } from "../../workspace/settings.ts";
 import type { PreparedWorkspace, WorkspaceContext } from "../types.ts";
 
@@ -20,7 +19,7 @@ import type { PreparedWorkspace, WorkspaceContext } from "../types.ts";
  */
 export async function prepareClaudeWorkspace(ctx: WorkspaceContext): Promise<PreparedWorkspace> {
   const { workdir, safe } = ctx;
-  const configDir = claudeConfigDir(workdir);
+  const configDir = ctx.processDir;
   const configRel = path.relative(workdir, configDir);
   const env = { CLAUDE_CONFIG_DIR: configDir, DISABLE_AUTOUPDATER: "1" };
   const prepared = { env, skillsDir: path.join(workdir, ".claude", "skills"), configDir };
@@ -34,7 +33,7 @@ export async function prepareClaudeWorkspace(ctx: WorkspaceContext): Promise<Pre
   }
   // Spec 7.3 step 3, in this order: link the skills, then check and scrub the agent's own folders.
   await linkSkills(workdir, linked, { prefixes: ctx.skillPrefixes });
-  await scrubAgentFolders(workdir);
+  await scrubAgentFolders(workdir, configRel);
   await checkProjectSettings(workdir);
   await checkAgentFrontmatter(workdir, new Set([...ctx.skills, ...ctx.bundled].map((s) => s.name)));
   const { config, doc } = ctx.effective;
@@ -47,7 +46,8 @@ export async function prepareClaudeWorkspace(ctx: WorkspaceContext): Promise<Pre
     mcpUrl: ctx.mcpUrl,
   });
   await safe.writeFile(path.join(configRel, "settings.json"), JSON.stringify(settings, null, 2));
-  await safe.writeFile(
+  // Only when it differs: a second process of the workspace must not rewrite what the first one has loaded.
+  await safe.writeFileIfChanged(
     ".mcp.json",
     // The effective MCP servers (spec §7.2): the default kit's, the kits', the agent's own; the last wins per name.
     JSON.stringify(

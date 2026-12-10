@@ -556,6 +556,7 @@ describe("a Docker Codex agent's key and the file browser", () => {
     });
     await prepareCodexWorkspace({
       workdir,
+      processDir: home,
       safe: new SafeFs(workdir),
       skills: [],
       bundled: [],

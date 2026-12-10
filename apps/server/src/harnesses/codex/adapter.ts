@@ -7,12 +7,13 @@ import {
   type TransportFactory,
 } from "@open-factory/harness";
 import { CODEX } from "@open-factory/shared";
+import { codexHomeOf } from "../../workspace/paths.ts";
 import type { HarnessAdapter } from "../types.ts";
 import { deliverCodexAccount, deliverCodexKey, releaseCodexKey } from "./credential.ts";
 import { toCodexMcp } from "./mcp.ts";
 import { codexEffortsOf, codexModels } from "./models.ts";
 import { verifyCodexKey } from "./verify.ts";
-import { codexContextFile, codexHome, prepareCodexWorkspace } from "./workspace.ts";
+import { codexContextFile, prepareCodexWorkspace } from "./workspace.ts";
 
 /** What a Codex agent's instructions add to "Your workspace" (spec §15, §12.6). */
 export const codexInstructionNotes: readonly string[] = [
@@ -69,7 +70,7 @@ export function codexCredentialHooks(o: {
       if (c.kind === "chatgpt" && c.accountKey !== undefined)
         return deliverCodexAccount({
           stateDir: o.stateDir,
-          codexHome: codexHome(where.workdir),
+          codexHome: where.processDir,
           accountKey: c.accountKey,
         });
       if (c.kind !== "api_key" || c.value === undefined)
@@ -77,7 +78,7 @@ export function codexCredentialHooks(o: {
       return deliverCodexKey({
         stateDir: o.stateDir,
         ref: where.ref,
-        codexHome: codexHome(where.workdir),
+        codexHome: where.processDir,
         key: c.value,
       });
     },
@@ -152,6 +153,7 @@ export function createCodexAdapter(o: {
             message: i.message,
           }));
     },
+    processDir: codexHomeOf,
     contextFile: codexContextFile,
     instructions: { notes: codexInstructionNotes },
     // Codex's user-scope skills: the container's writable layer outlives a process (spec §13.2).

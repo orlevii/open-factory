@@ -53,6 +53,7 @@ import { type ConfigWrite, harnessChangeIssue, validateConfigWrite } from "./con
 import { AgentStartError } from "./errors.ts";
 import type { Exec } from "./event-store.ts";
 import type { PolicyInputs } from "./policy-inputs.ts";
+import { ownerRef } from "./workspace-owner.ts";
 
 export type ConfigChangesInput = Partial<
   Record<AgentConfigFile, { content: string; baseHash: string | null }>
@@ -444,7 +445,8 @@ export class ConfigService {
     const row = await this.rowByRef(ref, await viewerOfActor(this.d.db, actor));
     this.assertConfigurable(row);
     // A Chief of Staff's `secrets:` stays built in here: only a form's answer (`grantingSecrets`) grants it one.
-    return this.d.lock.run(ref, async () =>
+    // The workspace lock is the owner's (a config write only ever sees an owner, so this is `ref`).
+    return this.d.lock.run(await ownerRef(this.d.db, row), async () =>
       this.writeFiles(await this.checkFiles(row, changes, actor, opts.acknowledgedRisk), actor),
     );
   }
@@ -685,8 +687,9 @@ export class ConfigService {
     acknowledgedRisk?: string,
   ): Promise<ConfigureAgentResponse> {
     const viewer = await viewerOfActor(this.d.db, actor);
-    this.assertConfigurable(await this.rowByRef(ref, viewer));
-    const done = await this.d.lock.run(ref, async () => {
+    const stale = await this.rowByRef(ref, viewer);
+    this.assertConfigurable(stale);
+    const done = await this.d.lock.run(await ownerRef(this.d.db, stale), async () => {
       // Read under the lock: the version is checked against the row as it is now.
       const row = await this.rowByRef(ref, viewer);
       this.assertConfigurable(row);

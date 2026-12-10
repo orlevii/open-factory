@@ -8,16 +8,12 @@ import { renderConfigToml } from "./config-toml.ts";
 import { toCodexMcp } from "./mcp.ts";
 import { renderRules } from "./rules.ts";
 
-const HOME = ".codex-home";
 const SKILLS = path.join(".agents", "skills");
 /** What a workspace's `.codex/` may not hold: Codex would load it over the factory's config (spec §13.2). */
 const PROJECT_CONFIG = ["config.toml", "hooks.json", "rules"];
 
-/** `<workdir>/.codex-home`: `CODEX_HOME`. */
-export const codexHome = (workdir: string) => path.join(workdir, HOME);
-
-/** `<workdir>/.codex-home/AGENTS.md`: Codex's global instruction file, the analogue of `.claude-config/CLAUDE.md`. */
-export const codexContextFile = (workdir: string) => path.join(workdir, HOME, "AGENTS.md");
+/** `<processDir>/AGENTS.md`: Codex's global instruction file, the analogue of Claude's `CLAUDE.md` in its config dir. */
+export const codexContextFile = (processDir: string) => path.join(processDir, "AGENTS.md");
 
 async function checkProjectConfig(ctx: WorkspaceContext): Promise<void> {
   for (const name of PROJECT_CONFIG) {
@@ -59,7 +55,7 @@ async function placeCredentialFiles(
 }
 
 /**
- * Codex's part of a workspace (spec §13.2), run at every start: `.codex-home/` (mode 0700) with a generated
+ * Codex's part of a workspace (spec §13.2), run at every start: the process's `CODEX_HOME` (`.codex-home/`, mode 0700) with a generated
  * `config.toml` and `rules/factory.rules`, its skills linked at `.agents/skills` (and `.codex-home/skills` emptied
  * but for `.system`), and a refusal of a workspace `.codex/` that would override them. The instructions file is
  * written by `Workspace` at `contextFile`. With `checkOnly` (a create's check) it only checks the skill links.
@@ -67,7 +63,9 @@ async function placeCredentialFiles(
  */
 export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<PreparedWorkspace> {
   const { workdir, safe } = ctx;
-  const home = path.join(workdir, HOME);
+  // This process's own `CODEX_HOME`: the owner's `.codex-home`, a branch's `.codex-home-<ref>`.
+  const home = ctx.processDir;
+  const homeRel = path.relative(workdir, home);
   const prepared = {
     env: { CODEX_HOME: home },
     skillsDir: path.join(workdir, SKILLS),
@@ -88,19 +86,19 @@ export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<Prep
   const mcp = toCodexMcp(capabilities.mcpServers, { url: ctx.mcpUrl });
   if (!mcp.ok) throw new WorkspaceError(mcp.issues.map((i) => i.message).join(" "), "config");
   const perms = codexPermissions.read(doc);
-  await safe.mkdirp(HOME);
+  await safe.mkdirp(homeRel);
   await chmod(home, 0o700);
   // Skills are scrubbed and relinked every start, so an agent can't plant one the factory never sees.
-  await safe.emptyDir(path.join(HOME, "skills"), { keep: [".system"] });
+  await safe.emptyDir(path.join(homeRel, "skills"), { keep: [".system"] });
   // Nor can it plant a rule or a hook Codex would load beside the factory's own.
-  await safe.emptyDir(path.join(HOME, "rules"), { keep: ["factory.rules"] });
+  await safe.emptyDir(path.join(homeRel, "rules"), { keep: ["factory.rules"] });
   await rm(path.join(home, "hooks.json"), { recursive: true, force: true });
   await linkSkills(workdir, linked, opts);
   await safe.writeFile(
-    path.join(HOME, "config.toml"),
+    path.join(homeRel, "config.toml"),
     renderConfigToml({ webSearch: perms.webSearch, mcp: mcp.tables }),
   );
-  await safe.writeFile(path.join(HOME, "rules", "factory.rules"), renderRules(perms.forbidden));
+  await safe.writeFile(path.join(homeRel, "rules", "factory.rules"), renderRules(perms.forbidden));
   await placeCredentialFiles(ctx, ctx.effective.config.runtime === "local");
   return prepared;
 }

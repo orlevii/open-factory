@@ -3904,7 +3904,7 @@ export class AgentRuntime {
     generation: number,
     onLaunched: () => void,
   ): Promise<boolean> {
-    // prepareStart takes the agent's ref lock (KeyedMutex is not re-entrant). The runtime never holds that
+    // prepareStart takes the workspace owner's ref lock (KeyedMutex is not re-entrant). The runtime never holds that
     // lock: it has no handle to it, and its own serialization is the job queue.
     // I2 §7.3: stamped before the prepare reads the config, so a change landing during the prepare is held for the next
     // process (the start may have read the config before it).

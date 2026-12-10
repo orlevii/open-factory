@@ -53,6 +53,8 @@ export type ModelInfo = {
 /** What a harness needs to write its part of a workspace; the neutral steps have already run or run after. */
 export type WorkspaceContext = {
   workdir: string;
+  /** This process's own folder in the workdir (Claude: its config dir; Codex: its `CODEX_HOME`): the instruction file sits in it. */
+  processDir: string;
   /** The workdir's SafeFs: every write goes through it. */
   safe: SafeFs;
   /** The effective skills, resolved through the Library (`name`, `dir`) and the bundled ones, re-checked. */
@@ -118,7 +120,7 @@ export interface HarnessAdapter {
   /** `where` is what a file-delivering harness needs (Codex writes `state/agents/<ref>/…`); env-only adapters ignore it. */
   deliverCredential(
     c: ResolvedCredential,
-    where: { ref: string; workdir: string },
+    where: { ref: string; workdir: string; processDir: string },
   ): CredentialDelivery;
   /** Takes back what `deliverCredential` wrote: `stop` empties it, `remove` (terminate, archive) deletes it. */
   releaseCredential?(i: { ref: string; how: "stop" | "remove" }): Promise<void>;
@@ -140,8 +142,10 @@ export interface HarnessAdapter {
    * it can't express). Undefined: nothing to add. The start refuses the same things.
    */
   configIssues?(effective: { mcpServers: Capabilities["mcpServers"] }): ProfileIssue[];
-  /** Where the generated instructions go. */
-  contextFile(workdir: string): string;
+  /** This process's own folder in the owner's workdir: `owner` keeps the bare name, a branch's is suffixed with its ref. */
+  processDir(workdir: string, ref: string, owner: boolean): string;
+  /** Where the generated instructions go: in the process's own folder. */
+  contextFile(processDir: string): string;
   /**
    * Folders under the container user's home the harness reads by itself, emptied before each Docker start (Codex's
    * user-scope `.agents/skills`, spec §13.2). The host user's home (local runtime) is never touched.

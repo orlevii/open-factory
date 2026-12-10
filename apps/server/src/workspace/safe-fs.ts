@@ -7,6 +7,7 @@ import {
   mkdir,
   open,
   readdir,
+  readlink,
   rename,
   rm,
   symlink,
@@ -166,13 +167,24 @@ export class SafeFs {
     }
   }
 
-  /** Create/replace a factory-made symlink; an existing non-symlink entry fails. */
+  /**
+   * `writeFile`, but a regular file that already holds exactly `data` is left alone (no write, no new inode): a second
+   * process starting in a workspace must not rewrite a file the first one's harness has read.
+   */
+  async writeFileIfChanged(rel: string, data: string, mode?: number): Promise<void> {
+    const current = await this.readIfRegular(rel);
+    if (current !== undefined && current.toString("utf8") === data) return;
+    await this.writeFile(rel, data, mode);
+  }
+
+  /** Create/replace a factory-made symlink (one already at `target` is left alone); an existing non-symlink entry fails. */
   async link(rel: string, target: string): Promise<void> {
     const abs = await this.ensureParent(rel);
     const st = await lstatOrNull(abs);
     if (st && !st.isSymbolicLink()) {
       throw new WorkspaceError(`${abs} exists and isn't a link; move it away.`);
     }
+    if (st && (await readlink(abs).catch(() => undefined)) === target) return;
     const tmp = `${abs}.tmp-${randomUUID()}`;
     try {
       await symlink(target, tmp);

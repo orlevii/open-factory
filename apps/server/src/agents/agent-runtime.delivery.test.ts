@@ -13,7 +13,13 @@ import { liveCredentialId } from "./live-credential.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
-import { noForward, noopTokens, sendAs, testEffective } from "./testing/runtime-harness.ts";
+import {
+  noForward,
+  noopTokens,
+  replyAsAgent,
+  sendAs,
+  testEffective,
+} from "./testing/runtime-harness.ts";
 import { RecordingSlots } from "./testing/slots.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -122,7 +128,10 @@ const fakeHoldTimer = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTime
 
 async function startedIdle() {
   await send("boot");
-  driver.last.emit(ev.session(), ev.turn(), ev.usage(), ev.end());
+  driver.last.emit(ev.session(), ev.turn()); // the batch is written once the session starts
+  await rt.settled();
+  await replyAsAgent(store, agentId); // answered: no end-of-loop reminder is owed
+  driver.last.emit(ev.usage(), ev.end());
   await rt.settled();
 }
 
@@ -565,7 +574,8 @@ test("after a rename, a new delivery shows the new handle in from and in a body 
   await t.sql`update principals set handle = 'rn-new' where id = 'rn-human'`;
   await t.sql`update principals set handle = 'rn-peer-new' where id = 'rn-peer'`;
   await sendAs(store, rt, { fromUserId: "rn-human", body, urgent: false });
-  expect(driver.last.sent[1]?.[0]).toMatchObject({
+  // sent[1] is the end-of-loop reminder for the unanswered first message
+  expect(driver.last.sent[2]?.[0]).toMatchObject({
     from: `${human}|rn-new>`,
     body: `ask ${peer}|rn-peer-new> about it`,
   });

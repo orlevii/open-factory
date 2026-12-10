@@ -43,8 +43,7 @@ async function saveChange(): Promise<string[]> {
 /** A started, idle process on session sess-1. */
 async function idle() {
   await h.send("hi");
-  h.driver.last.emit(...ev.fullTurn("sess-1"));
-  await h.rt.settled();
+  await h.answeredTurn("sess-1");
 }
 
 /** The next message starts a new process: it resumes sess-1 and its first input leads with the change notice. */

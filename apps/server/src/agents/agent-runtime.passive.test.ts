@@ -10,7 +10,13 @@ import type { PreparedSpec } from "./start.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
-import { noForward, noopTokens, sendAs, testEffective } from "./testing/runtime-harness.ts";
+import {
+  noForward,
+  noopTokens,
+  replyAsAgent,
+  sendAs,
+  testEffective,
+} from "./testing/runtime-harness.ts";
 import { RecordingSlots } from "./testing/slots.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -108,15 +114,7 @@ async function runIdle() {
   await send("boot");
   driver.last.emit(ev.session(), ev.turn()); // the batch is written once the session starts
   await rt.settled();
-  // Answered, so no end-of-loop reminder follows the turn.
-  await new Promise((r) => setTimeout(r, 5));
-  await store.createMessage({
-    from: { agentId: id },
-    toAgentId: "u1",
-    recipientIds: ["u1"],
-    body: "reply",
-    urgent: false,
-  });
+  await replyAsAgent(store, id); // answered: no end-of-loop reminder is owed
   driver.last.emit(ev.usage(), ev.end());
   await rt.settled();
 }

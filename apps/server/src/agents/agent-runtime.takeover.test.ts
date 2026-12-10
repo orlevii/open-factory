@@ -41,8 +41,7 @@ const phaseAtTake = async () => {
 /** Started and idle: one whole turn done. */
 async function idle() {
   await h.send("boot");
-  h.driver.last.emit(...ev.fullTurn());
-  await h.rt.settled();
+  await h.answeredTurn();
 }
 /** Started and mid-turn. */
 async function openTurn() {

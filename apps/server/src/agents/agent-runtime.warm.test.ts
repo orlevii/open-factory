@@ -19,11 +19,7 @@ const types = async () => (await h.store.after(h.agentId, 0, 1000)).map((e) => e
 /** A started, idle process on session sess-1. */
 async function idle() {
   await h.send("hi");
-  h.driver.last.emit(ev.session("sess-1"), ev.turn()); // the batch is written once the session starts
-  await h.rt.settled();
-  await h.reply(() => vi.advanceTimersByTimeAsync(2)); // answered, so no end-of-loop reminder follows the turn
-  h.driver.last.emit(ev.usage(), ev.end());
-  await h.rt.settled();
+  await h.answeredTurn("sess-1");
 }
 
 test("hibernates after the warm window when fully idle, not a second before", async () => {
@@ -242,10 +238,7 @@ test("a message arriving resets the warm window", async () => {
   await idle();
   await vi.advanceTimersByTimeAsync(50_000);
   await h.send("again");
-  h.driver.last.emit(ev.turn());
-  await h.rt.settled();
-  await h.reply(() => vi.advanceTimersByTimeAsync(2)); // answered, so no end-of-loop reminder
-  h.driver.last.emit(ev.end());
+  h.driver.last.emit(ev.turn(), ev.end());
   await h.rt.settled();
   await vi.advanceTimersByTimeAsync(50_000);
   await h.rt.settled();

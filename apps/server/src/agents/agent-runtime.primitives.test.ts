@@ -19,8 +19,7 @@ const startReasons = async () =>
 /** A started, idle process on session sess-1. */
 async function idle() {
   await h.send("hi");
-  h.driver.last.emit(...ev.fullTurn("sess-1"));
-  await h.rt.settled();
+  await h.answeredTurn("sess-1");
 }
 
 test("a start failure before launch releases the slot", async () => {

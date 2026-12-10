@@ -37,8 +37,7 @@ const startReasons = async () =>
 /** A started, idle process on session sess-1. */
 async function idle() {
   await send("hi");
-  driver.last.emit(...ev.fullTurn("sess-1"));
-  await rt.settled();
+  await h.answeredTurn("sess-1");
 }
 
 test("not running: no-op", async () => {
@@ -354,7 +353,8 @@ test("requestRestart on a fresh process after an idle crash still applies", asyn
 
 test("an unexpected exit clears restartPending; only the crash recovery starts again", async () => {
   await send("hi");
-  driver.last.emit(...ev.fullTurn("sess-1"), ev.turn());
+  await h.answeredTurn("sess-1");
+  driver.last.emit(ev.turn());
   await rt.settled();
   await rt.requestRestart();
   await rt.settled();
@@ -542,8 +542,7 @@ test("a change landing while the start is in prepare is held for the next proces
   await adopted;
   await rt.settled();
   expect(rt.queueItems().map((i) => i.kind)).toEqual(["notice"]);
-  driver.last.emit(...ev.fullTurn("sess-1"));
-  await rt.settled();
+  await h.answeredTurn("sess-1"); // the agent answers "hi", so no reminder joins the next batch
   await send("next"); // stamped before the prepare: the row is newer than this process
   expect(batches(driver.last)).toEqual([["hi"], ["next"]]);
   expect((await configRows()).map((r) => r.state)).toEqual(["pending"]);
@@ -625,7 +624,8 @@ test("restartChanges shows while the restart is pending and clears on the exit",
   expect(rt.live()).toMatchObject({ restartPending: false, restartChanges: [] });
   // A restart for another reason (credential, grants, manager) carries no lines.
   await send("again");
-  driver.last.emit(...ev.fullTurn("sess-1"), ev.turn());
+  await h.answeredTurn("sess-1");
+  driver.last.emit(ev.turn());
   await rt.settled();
   await rt.requestRestart();
   expect(rt.live()).toMatchObject({ restartPending: true, restartChanges: [] });

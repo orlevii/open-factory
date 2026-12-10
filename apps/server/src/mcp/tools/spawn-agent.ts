@@ -79,7 +79,7 @@ export function spawnAgentTool(d: {
         "spawn_agent",
         {
           description:
-            "Spawn a fresh agent from one of your profiles for one phase of work. Its handle ends in a random 5-character suffix, so use the returned mention. Returns at once: the agent reports to you, its text reaches you as updates, and you can message it. Its first message is your prompt, so make the brief complete and name, by mention, the collaborators it will work with.\n\n" +
+            "Spawn a fresh agent from one of your profiles for one phase of work. Its handle ends in a random 5-character suffix, so use the returned mention. Returns at once: the agent tells you with `send_message` (its text output is not forwarded), and you can message it or read its session with `read_session`. Its first message is your prompt, so make the brief complete and name, by mention, the collaborators it will work with.\n\n" +
             spawnProfilesBlock(d.profiles),
           inputSchema: spawnAgentToolSchema(names),
         },

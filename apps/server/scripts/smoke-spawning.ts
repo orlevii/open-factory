@@ -7,11 +7,11 @@
 // Uses a throwaway database and a temp FACTORY_HOME; the human server and the agent listener listen on loopback.
 // Model: haiku.
 // git repo `app`).
-// Part 1 (Task 10): one spawn (`helper-one-<random>`), the brief, the child's text as a member_update, one terminate.
+// Part 1 (Task 10): one spawn (`helper-one-<random>`), the brief, the child's `send_message` to the spawner, one terminate.
 // Spawned handles end in 5 random characters, so every later brief uses the handle read back from the database.
 // Part 2 (Task 21): spec §17.3 with real models. The lead spawns a proxy-reviewer (suffix r1) and then a tech-lead
 // (suffix t1; its brief names the reviewer by the handle the spawn returned); the tech lead writes plan.md into the repo and asks the reviewer, who replies; the lead hears both
-// as member_update groups, terminates both and spawns a developer (d1) with the plan's path; the developer commits on a
+// by `send_message`, terminates both and spawns a developer (d1) with the plan's path; the developer commits on a
 // branch in its own worktree under `.worktrees/`. Every prompt names the exact tool and text, since models vary.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";

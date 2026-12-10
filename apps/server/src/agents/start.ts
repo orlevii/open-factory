@@ -494,7 +494,7 @@ export function createPrepareStart(d: {
           peers: hood.peers.map(entry),
           reports: hood.reports.map(entry),
           humans,
-          kind: spawned ? "ephemeral" : "persistent",
+          kind: spawned ? "ephemeral" : agent.kind === "branch" ? "branch" : "persistent",
           spawner: spawned ? mentioned(spawned.spawner.id) : null,
           spawning: maySpawn(agent, config),
           // S9 §10.5: only persistent agents hold the schedule tools.

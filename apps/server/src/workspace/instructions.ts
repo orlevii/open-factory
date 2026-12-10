@@ -97,7 +97,7 @@ export interface InstructionsInput {
   reports: OrgEntry[];
   /** The enabled users, by name then handle. */
   humans: OrgHuman[];
-  kind: "persistent" | "ephemeral";
+  kind: "persistent" | "ephemeral" | "branch";
   /** A spawned agent's spawner (S7 §11.2); null for a persistent agent. */
   spawner: Mentioned | null;
   /** Set only for an agent that holds the spawn tools (S7 §11.3). */
@@ -161,6 +161,34 @@ function lifecycleSection(spawnerP: Mentioned): string[] {
     `- ${spawner} (or a human) terminates you when the work is done, and idle agents are terminated after 3 days; terminating ends this session for good.`,
     "- Put durable results in a granted project or send them in a message: your working directory is deleted 3 days after you are terminated.",
     "- You can't spawn agents.",
+    "",
+  ];
+}
+
+/** Spec §7.6 (exact copy): a branch's topic; its parent is its manager. */
+function topicSection(parentP: Mentioned): string[] {
+  const parent = mention(parentP);
+  return [
+    "## Your topic",
+    "- You own this topic: talk to the people, create the tasks and get the replies yourself. Nothing is routed to you; people write to the agent that owns the topic.",
+    `- Files are the truth. Re-read them before you decide: ${parent} and other branches work in the same files.`,
+    `- You have ${parent}'s authority on this topic. Tell ${parent} only about a block, a decision above ${parent}'s own authority, a decision that changes another topic, and the result.`,
+    "- A decision made with a human in the conversation is yours; don't send it up.",
+    `- When the topic is done, write the result to files, tell ${parent} the result with \`send_message\` (and the human who asked, if one did), then archive yourself with \`mcp__factory__archive_agent\`.`,
+    `- You can start a branch for a sub-topic with \`start_branch\`; it will report to ${parent}, like you.`,
+    '- Use "agent branch" wherever git branches are also in play.',
+    "",
+  ];
+}
+
+/** Spec §7.6 (exact copy): for a parent that may branch. */
+function branchesSection(): string[] {
+  return [
+    "## Branches",
+    "- Start an agent branch for a topic that will take its own conversation: `mcp__factory__start_branch(name, brief)`. It starts knowing everything you knew before this turn, so the brief can be short: say what the topic is and what you want back.",
+    "- A branch tells you only blocks, decisions above your authority and its result. Message it or read its session to check on it.",
+    '- When someone raises a topic a branch owns, point them to it ("I\'m on X. Talk to <@branch>").',
+    "- End a branch with `mcp__factory__archive_agent`, restore one with `mcp__factory__unarchive_agent`.",
     "",
   ];
 }
@@ -291,13 +319,16 @@ export function buildInstructions(
   const secretNames = i.secretNames.filter(isStrictEnvDisplayName);
   const spawner = i.kind === "ephemeral" ? i.spawner : null;
   const persona = i.persona?.trim() ? i.persona.trimEnd() : null;
+  const branch = i.kind === "branch";
   const role = persona ? ' Your role and working style are under "Your role" below.' : "";
   const lines = [
     "# Open Factory",
     "",
     spawner
       ? `You are a spawned agent: ${mention(spawner)} spawned you for one piece of work.${role}`
-      : `You are ${mention(i.self)} (${inline(i.displayName)}), a persistent agent in an Open Factory: a team of AI agents and the humans who run them.${role}`,
+      : branch
+        ? `You are ${mention(i.self)}, an agent branch of ${mention(i.manager)} that owns one topic. Your brief is your first message.${role}`
+        : `You are ${mention(i.self)} (${inline(i.displayName)}), a persistent agent in an Open Factory: a team of AI agents and the humans who run them.${role}`,
     "",
     "## Who you are",
     ...(spawner
@@ -305,17 +336,22 @@ export function buildInstructions(
           `- You are ${mention(i.self)} (${inline(i.displayName)}), in an Open Factory: a team of AI agents and the humans who run them.`,
           `- Your description, written by ${mention(spawner)}: ${quoteDescription(i.description)}`,
         ]
-      : [
-          i.descriptionWrittenBy
-            ? `- Description, written by ${writer(i.descriptionWrittenBy)}: ${quoteDescription(i.description)}`
-            : `- Description: ${inline(i.description)}`,
-        ]),
+      : branch
+        ? [
+            `- You are ${mention(i.self)} (${inline(i.displayName)}), in an Open Factory: a team of AI agents and the humans who run them.`,
+          ]
+        : [
+            i.descriptionWrittenBy
+              ? `- Description, written by ${writer(i.descriptionWrittenBy)}: ${quoteDescription(i.description)}`
+              : `- Description: ${inline(i.description)}`,
+          ]),
     i.manager.kind === "agent"
       ? `- Manager: ${mention(i.manager)} (${inline(i.manager.displayName)})`
       : `- Manager: ${mention(i.manager)} (${inline(i.manager.name)}, a human)`,
     "",
     ...roleSection(persona),
     ...(spawner ? lifecycleSection(spawner) : []),
+    ...(branch ? topicSection(i.manager) : []),
     "## How messages reach you",
     "Every message arrives in an envelope, for example:",
     "```",
@@ -339,7 +375,8 @@ export function buildInstructions(
     ...tasksSection(),
     ...schedulingSection(i.scheduling, h.caps),
     ...(i.spawning && !spawner ? spawningSection() : []),
-    ...(i.kind === "persistent" && i.reports.length ? restartingReportsSection(h.caps) : []),
+    ...(i.kind === "persistent" && !i.chiefOfStaff && h.caps.branches ? branchesSection() : []),
+    ...(i.kind !== "ephemeral" && i.reports.length ? restartingReportsSection(h.caps) : []),
     ...(i.chiefOfStaff ? chiefOfStaffSection(i.chiefOfStaff.ownerName, h.caps) : []),
     "## Your workspace",
     `- Your working directory is ${i.workdir}. It is yours; files you create there persist. ${NOTES_LINE}${h.workdirNote ? ` ${h.workdirNote}` : ""}`,

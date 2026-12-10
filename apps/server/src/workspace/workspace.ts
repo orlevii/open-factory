@@ -54,7 +54,7 @@ export interface PrepareInput {
   humans: OrgHuman[];
   /** The agent listener's MCP endpoint as this agent reaches it (local loopback, or the Docker agentUrl). */
   mcpUrl: string;
-  kind: "persistent" | "ephemeral";
+  kind: "persistent" | "ephemeral" | "branch";
   /** A spawned agent's spawner; null for a persistent agent. */
   spawner: Mentioned | null;
   /** Set for an agent that holds the spawn tools (S7 §11.3). */

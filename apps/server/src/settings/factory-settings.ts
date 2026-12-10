@@ -86,8 +86,6 @@ export class FactorySettings {
   }
 
   readonly warmWindowMinutes = (): number => this.current.warmWindowMinutes;
-  /** The setting is stored in seconds; every consumer reads milliseconds. */
-  readonly memberUpdateDebounceMs = (): number => this.current.memberUpdateDebounceSeconds * 1000;
 
   /** Loop guard (I8 §6.1): the per-direction message count that trips a hold. */
   readonly loopGuardMessages = (): number => this.current.loopGuardMessages;

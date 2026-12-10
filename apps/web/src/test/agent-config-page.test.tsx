@@ -100,7 +100,6 @@ beforeEach(() => {
     "GET /api/settings/factory": () =>
       json({
         warmWindowMinutes: 70,
-        memberUpdateDebounceSeconds: 30,
         loopGuardMessages: 10,
         loopGuardWindowMinutes: 10,
         allowLocalRuntime: true,

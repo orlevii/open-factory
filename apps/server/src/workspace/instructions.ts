@@ -109,8 +109,6 @@ export interface InstructionsInput {
   scheduling: { zone: string; maxSchedules: number; minGapMinutes: number } | null;
   /** The agent that last wrote this agent's own description, or null when a human wrote it (I7 §10). */
   descriptionWrittenBy: Writer | null;
-  /** The member-update debounce in seconds (the factory setting at this start, I9 §4.8). */
-  memberUpdateSeconds: number;
   /** The Browser setting is on (browser spec §13): the browser lines. */
   browser?: boolean;
   /** The agent runs in a Docker container (T-12): the tools line. */
@@ -140,12 +138,6 @@ const REPLY_PROVENANCE =
 /** Every agent learns how to answer a Chief of Staff: `send_message` can't reach one (visibility spec §6.1). */
 const REPLY_LINE =
   "- A message from someone's Chief of Staff arrives as from=\"<name>'s Chief of Staff\". Answer it with `mcp__factory__reply` and its id; `send_message` can't reach it.";
-
-/** I9 §4.8: how reports' updates reach a manager. */
-const updatesCadence = (s: number) =>
-  s === 0
-    ? "delivered as they come; they may arrive mid-turn"
-    : `batched every ${s} second${s === 1 ? "" : "s"}; they may arrive mid-turn`;
 
 function orgSection(i: InstructionsInput): string[] {
   const peers = orgList("Peers (same manager)", i.peers);
@@ -230,7 +222,7 @@ function messagingSection(i: InstructionsInput): string[] {
     "- Send with `mcp__factory__send_message` to one or more recipients (up to 10); every recipient sees the full list. `list_peers` lists the agents and the humans with their mentions.",
     ...(i.reports.length
       ? [
-          `- Your reports' text arrives as \`member_update\` envelopes, ${updatesCadence(i.memberUpdateSeconds)}. \`peer_joined\`/\`peer_left\` notes tell you when your neighborhood changes.`,
+          `- Your reports' text arrives as \`member_update\` envelopes. \`peer_joined\`/\`peer_left\` notes tell you when your neighborhood changes.`,
           REPLY_PROVENANCE,
         ]
       : []),

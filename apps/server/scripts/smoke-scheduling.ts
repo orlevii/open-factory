@@ -380,18 +380,6 @@ async function signUp(handle: string, name: string, inviter?: { cookie: string }
   return { cookie, userId: me.id, ref: me.ref };
 }
 
-/** S10: the debounce is a factory setting, set through the API after sign-up. */
-async function patchFactorySettings(cookie: string, body: Record<string, number>) {
-  const res = await app.inject({
-    method: "PATCH",
-    url: "/api/settings/factory",
-    headers: { cookie },
-    payload: body,
-  });
-  if (res.statusCode !== 200)
-    throw new Error(`PATCH /api/settings/factory failed ${res.statusCode}: ${brief(res.body)}`);
-}
-
 /** The three schedule tools a persistent agent gets (spec §9). */
 const SCHEDULE_TOOLS = ["schedule_message", "list_schedules", "cancel_schedule"].map(
   (n) => `mcp__factory__${n}`,
@@ -423,7 +411,7 @@ async function finalChecks() {
 
 const hasFiring = (m: Envelope) => m.kind === "scheduled";
 
-/** Config for the run's (fixed) ports; the debounce is a factory setting (patched after sign-up). */
+/** Config for the run's (fixed) ports. */
 function makeConfig(ports: { port: number; agentPort: number }) {
   if (!tdb) throw new Error("no database");
   return loadConfig({
@@ -480,9 +468,6 @@ try {
   });
   orCookie = users.or.cookie;
   orRef = users.or.ref;
-  await step("1. factory settings: member update debounce 180 s", () =>
-    patchFactorySettings(users.or.cookie, { memberUpdateDebounceSeconds: 180 }),
-  );
   await step("1. credential created (live verification turn passed)", () =>
     app.credentials.create(
       {

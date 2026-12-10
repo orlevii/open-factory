@@ -95,7 +95,6 @@ const instructionsFor = (a: HarnessAdapter) =>
       chiefOfStaff: null,
       scheduling: null,
       descriptionWrittenBy: null,
-      memberUpdateSeconds: 60,
     },
     { label: a.label, caps: a.harnessCapabilities, ...a.instructions },
   );

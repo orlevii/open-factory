@@ -60,8 +60,6 @@ export interface PrepareInput {
   secretNames: string[];
   /** The agent that last wrote this agent's own description, or null (I7 §10). */
   descriptionWrittenBy: Writer | null;
-  /** The member-update debounce in seconds at this start (I9 §4.8). */
-  memberUpdateSeconds: number;
   /** The Browser setting is on: the instructions carry the browser lines (browser spec §13). */
   browser?: boolean;
   /** The agent runs in a Docker container: the instructions carry the tools line (T-12). */
@@ -89,7 +87,6 @@ export type SeedCheck = Omit<
   | "scheduling"
   | "secretNames"
   | "descriptionWrittenBy"
-  | "memberUpdateSeconds"
   | "browser"
   | "chiefOfStaff"
 > & { config: Pick<ProfileConfig, "harness" | "skills"> };
@@ -302,7 +299,6 @@ export class Workspace {
           spawning: i.spawning,
           scheduling: i.scheduling ?? null,
           descriptionWrittenBy: i.descriptionWrittenBy,
-          memberUpdateSeconds: i.memberUpdateSeconds,
           browser: i.browser === true,
           dockerRuntime: i.dockerRuntime === true,
           chiefOfStaff: i.chiefOfStaff,

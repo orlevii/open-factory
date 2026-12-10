@@ -6,8 +6,7 @@
 // credential and is never printed: everything this script prints goes through `redact`.
 // Uses a throwaway database and a temp FACTORY_HOME; the human server and the agent listener listen on loopback
 // (Docker Desktop reaches loopback at host.docker.internal; on plain Linux the listener adds the bridge gateway).
-// Model: haiku. A member update debounce of 20 s (factory settings): long enough for a short report turn to land in one
-// batch, short enough to reach a manager in the middle of a 60 s Bash call.
+// Model: haiku.
 // Org: `lead` (top) with reports `ada` and `bob`; humans `or` and `sam`.
 import { randomBytes } from "node:crypto";
 import {
@@ -487,18 +486,6 @@ async function signUp(handle: string, name: string, inviter?: { cookie: string }
   return { cookie, userId: me.id, ref: me.ref };
 }
 
-/** S10: the debounce is a factory setting, set through the API after sign-up. */
-async function patchFactorySettings(cookie: string, body: Record<string, number>) {
-  const res = await app.inject({
-    method: "PATCH",
-    url: "/api/settings/factory",
-    headers: { cookie },
-    payload: body,
-  });
-  if (res.statusCode !== 200)
-    throw new Error(`PATCH /api/settings/factory failed ${res.statusCode}: ${brief(res.body)}`);
-}
-
 try {
   // 0. Setup (inside the try so a failure here still cleans up).
   const port = await freePort();
@@ -519,7 +506,7 @@ try {
     NODE_ENV: "development",
   });
   say(
-    `mode: ${LOCAL ? "local agents (FACTORY_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku; debounce 20 s`,
+    `mode: ${LOCAL ? "local agents (FACTORY_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku`,
   );
   await step("0. setup: prerequisites", async () => {
     mkdirSync(hostSkillsDir, { recursive: true });
@@ -549,9 +536,6 @@ try {
     return { or, sam: await signUp("sam", "Sam", or) };
   });
   orUser = { userId: users.or.userId, ref: users.or.ref, handle: "or" };
-  await step("1. factory settings: member update debounce 20 s", () =>
-    patchFactorySettings(users.or.cookie, { memberUpdateDebounceSeconds: 20 }),
-  );
   await step("1. credential created (live verification turn passed)", () =>
     app.credentials.create(
       {

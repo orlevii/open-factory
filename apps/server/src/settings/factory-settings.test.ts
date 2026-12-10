@@ -14,7 +14,6 @@ afterEach(() => db.close());
 
 const BASE = {
   warmWindowMinutes: 70,
-  memberUpdateDebounceSeconds: 30,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,
 };
@@ -23,7 +22,6 @@ test("load reads the seeded row", async () => {
   const s = await FactorySettings.load(db.db);
   expect(s.get()).toEqual({ ...BASE, updatedAt: null, updatedBy: null });
   expect(s.warmWindowMinutes()).toBe(70);
-  expect(s.memberUpdateDebounceMs()).toBe(30_000);
   expect(s.loopGuardMessages()).toBe(10);
   expect(s.loopGuardWindowMs()).toBe(600_000);
 });
@@ -32,14 +30,13 @@ test("update persists, swaps the copy and tells the listeners", async () => {
   const s = await FactorySettings.load(db.db);
   const seen: unknown[] = [];
   s.onChange((prev, next) => seen.push({ prev, next }));
-  await s.update({ memberUpdateDebounceSeconds: 0 }, userId, A_HUMAN);
-  expect(s.memberUpdateDebounceMs()).toBe(0);
-  expect(s.warmWindowMinutes()).toBe(70);
+  await s.update({ warmWindowMinutes: 90 }, userId, A_HUMAN);
+  expect(s.warmWindowMinutes()).toBe(90);
   expect(s.get()).toMatchObject({ updatedBy: userId });
   expect(s.get().updatedAt).toBeInstanceOf(Date);
-  expect(seen).toEqual([{ prev: BASE, next: { ...BASE, memberUpdateDebounceSeconds: 0 } }]);
+  expect(seen).toEqual([{ prev: BASE, next: { ...BASE, warmWindowMinutes: 90 } }]);
   const reloaded = await FactorySettings.load(db.db);
-  expect(reloaded.get()).toMatchObject({ memberUpdateDebounceSeconds: 0, updatedBy: userId });
+  expect(reloaded.get()).toMatchObject({ warmWindowMinutes: 90, updatedBy: userId });
 });
 
 test("a listener that throws is logged; the update still completes and later listeners still run", async () => {

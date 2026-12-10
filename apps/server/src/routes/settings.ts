@@ -62,7 +62,6 @@ async function dto(app: FastifyInstance, db: Db, viewer: Viewer): Promise<Factor
       : undefined;
   return {
     warmWindowMinutes: s.warmWindowMinutes,
-    memberUpdateDebounceSeconds: s.memberUpdateDebounceSeconds,
     loopGuardMessages: s.loopGuardMessages,
     loopGuardWindowMinutes: s.loopGuardWindowMinutes,
     allowLocalRuntime: app.config.allowLocalRuntime,

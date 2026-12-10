@@ -119,7 +119,6 @@ beforeEach(async () => {
     chiefOfStaff: null,
     secretNames: Object.keys(config.secrets),
     descriptionWrittenBy: null,
-    memberUpdateSeconds: 30,
   };
   await ws.seedWorkspace("p3dh8vcn", tpl, { ...prep, config: tplConfig });
   workdir = ws.workdir("p3dh8vcn");

@@ -5,8 +5,8 @@ import { sendAs } from "../agents/testing/runtime-harness.ts";
 import { makeTestApp, signUp } from "../test/helpers.ts";
 
 /**
- * S10 §8.2, AC4: a PATCH of the default warm window or the member-update debounce reaches the loaded runtimes over
- * the assembled app (the `settings.onChange` comparison in app.ts and the `AgentRuntimes.settingsChanged` fan-out).
+ * S10 §8.2, AC4: a PATCH of the default warm window reaches the loaded runtimes over the assembled app (the
+ * `settings.onChange` comparison in app.ts and the `AgentRuntimes.settingsChanged` fan-out).
  */
 type T = Awaited<ReturnType<typeof makeTestApp>>;
 let t: T | undefined;
@@ -18,10 +18,7 @@ afterEach(async () => {
 
 const MIN = 60_000;
 
-async function setup(factorySettings: {
-  warmWindowMinutes?: number;
-  memberUpdateDebounceSeconds?: number;
-}) {
+async function setup(factorySettings: { warmWindowMinutes?: number }) {
   const driver = new FakeDriver();
   t = await makeTestApp({ harnesses: { claude: { driver } }, factorySettings });
   const app = t;
@@ -73,23 +70,4 @@ test("lowering the default warm window over PATCH hibernates an idle agent alrea
 
   expect(proc.stopped).toBe(true);
   expect((await s.events()).at(-1)).toMatchObject({ type: "hibernated", reason: "warm_window" });
-});
-
-test("a debounce of 0 over PATCH delivers a pending member update at once", async () => {
-  const s = await setup({ memberUpdateDebounceSeconds: 30 });
-  const proc = await s.idle();
-  const row = await s.app.app.store.createOrgRow({
-    kind: "member_update",
-    toAgentId: s.lead.id,
-    fromAgentId: s.dev.id,
-    body: "progress",
-  });
-  await s.rt.receive(row);
-  await s.tick(1_000);
-  const written = () => proc.sent.flat().some((m) => m.body === "progress");
-  expect(written()).toBe(false);
-
-  await s.patch({ memberUpdateDebounceSeconds: 0 });
-
-  expect(written()).toBe(true);
 });

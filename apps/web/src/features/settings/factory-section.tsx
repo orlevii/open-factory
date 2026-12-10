@@ -18,19 +18,13 @@ import { FORM_MSG } from "@/lib/form-messages.ts";
 import { factorySettingsQueryOptions, patchFactorySettings } from "./api";
 import { SettingsSection, smallClass } from "./shared";
 
-const FIELDS = [
-  "warmWindowMinutes",
-  "memberUpdateDebounceSeconds",
-  "loopGuardMessages",
-  "loopGuardWindowMinutes",
-] as const;
+const FIELDS = ["warmWindowMinutes", "loopGuardMessages", "loopGuardWindowMinutes"] as const;
 type Field = (typeof FIELDS)[number];
 
 type Values = Record<Field, string>;
 
 const valuesOf = (s: FactorySettingsDto): Values => ({
   warmWindowMinutes: String(s.warmWindowMinutes),
-  memberUpdateDebounceSeconds: String(s.memberUpdateDebounceSeconds),
   loopGuardMessages: String(s.loopGuardMessages),
   loopGuardWindowMinutes: String(s.loopGuardWindowMinutes),
 });
@@ -50,8 +44,6 @@ function patchOf(body: PatchFactorySettings, k: Field, raw: string) {
 const HINTS: Record<Field, string> = {
   warmWindowMinutes:
     "How long an idle agent stays running before it hibernates (1–1440 min). Agents and profiles can set their own with `warm_window_minutes`.",
-  memberUpdateDebounceSeconds:
-    "How long to collect status changes from an agent's reports before telling it (0–86400 seconds). 0 delivers each update at once.",
   loopGuardMessages:
     "Two agents that each send the other more than this many messages within the window, with no human in between, are held until someone resumes them in the Inbox (2–1000).",
   loopGuardWindowMinutes:
@@ -59,7 +51,6 @@ const HINTS: Record<Field, string> = {
 };
 const LABELS: Record<Field, string> = {
   warmWindowMinutes: "Warm window",
-  memberUpdateDebounceSeconds: "Member-update debounce",
   loopGuardMessages: "Loop guard limit",
   loopGuardWindowMinutes: "Loop guard window",
 };
@@ -95,8 +86,6 @@ function FactoryForm({ server }: { server: FactorySettingsDto }) {
     fields: FIELDS,
     checks: {
       warmWindowMinutes: () => check("warmWindowMinutes", v.warmWindowMinutes),
-      memberUpdateDebounceSeconds: () =>
-        check("memberUpdateDebounceSeconds", v.memberUpdateDebounceSeconds),
       loopGuardMessages: () => check("loopGuardMessages", v.loopGuardMessages),
       loopGuardWindowMinutes: () => check("loopGuardWindowMinutes", v.loopGuardWindowMinutes),
     },
@@ -216,7 +205,6 @@ function FactoryForm({ server }: { server: FactorySettingsDto }) {
       ) : null}
       <fieldset disabled={pending} className="field-stack">
         {numberField("warmWindowMinutes", "min")}
-        {numberField("memberUpdateDebounceSeconds", "seconds")}
         {numberField("loopGuardMessages", "messages")}
         {numberField("loopGuardWindowMinutes", "min")}
         <div className="grid gap-0.5">

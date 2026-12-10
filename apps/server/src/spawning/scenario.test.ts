@@ -61,8 +61,6 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   const driver = new FakeDriver();
   t = await makeTestApp({
     harnesses: { claude: { driver } },
-    // A debounce of 0: member updates go out at once, without waiting on a clock.
-    factorySettings: { memberUpdateDebounceSeconds: 0 },
   });
   const h = t;
   await seedTestUser(h.db, "or");
@@ -550,7 +548,6 @@ async function crossSetup(
     harnesses: { claude: { driver: drivers.claude }, codex: { driver: drivers.codex } },
     // A Docker child must not reach the host's daemon.
     docker,
-    factorySettings: { memberUpdateDebounceSeconds: 0 },
   });
   const h = t;
   await seedTestUser(h.db, "or");

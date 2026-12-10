@@ -5,8 +5,7 @@
 // (FACTORY_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a factory
 // credential and is never printed: everything this script prints goes through `redact`.
 // Uses a throwaway database and a temp FACTORY_HOME; the human server and the agent listener listen on loopback.
-// Model: haiku. A member update debounce of 10 s (factory settings) so the spawner hears from its child quickly.
-// Org: `lead` (top, may_spawn: [helper, tech-lead, proxy-reviewer, developer], granted the temp
+// Model: haiku.
 // git repo `app`).
 // Part 1 (Task 10): one spawn (`helper-one-<random>`), the brief, the child's text as a member_update, one terminate.
 // Spawned handles end in 5 random characters, so every later brief uses the handle read back from the database.
@@ -401,18 +400,6 @@ async function signUp(handle: string, name: string) {
   return { cookie, userId: me.id };
 }
 
-/** S10: the debounce is a factory setting, set through the API after sign-up. */
-async function patchFactorySettings(cookie: string, body: Record<string, number>) {
-  const res = await app.inject({
-    method: "PATCH",
-    url: "/api/settings/factory",
-    headers: { cookie },
-    payload: body,
-  });
-  if (res.statusCode !== 200)
-    throw new Error(`PATCH /api/settings/factory failed ${res.statusCode}: ${brief(res.body)}`);
-}
-
 const childRow = () => agentRow(CHILD);
 /** The handle of the agent spawned from `profile` with `suffix` (`<profile>-<suffix>-<5 random>`), if it exists. */
 async function spawnedHandle(profile: string, suffix: string): Promise<string | undefined> {
@@ -443,7 +430,7 @@ try {
   });
   const runtime = LOCAL ? "local" : "docker";
   say(
-    `mode: ${LOCAL ? "local agents (FACTORY_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku; debounce 10 s`,
+    `mode: ${LOCAL ? "local agents (FACTORY_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku`,
   );
   await step("0. setup: prerequisites", async () => {
     mkdirSync(hostSkillsDir, { recursive: true });
@@ -471,9 +458,6 @@ try {
 
   const or = await step("0. user @or signed up through the app", () => signUp("or", "Or"));
   orUser = { userId: or.userId, handle: "or" };
-  await step("0. factory settings: member update debounce 10 s", () =>
-    patchFactorySettings(or.cookie, { memberUpdateDebounceSeconds: 10 }),
-  );
   await step("0. credential created (live verification turn passed)", () =>
     app.credentials.create(
       {

@@ -401,3 +401,68 @@ it("⌘+Enter in the brief submits; Enter adds a line", async () => {
   fireEvent.keyDown(briefBox(d), { key: "Enter", metaKey: true });
   await waitFor(() => expect(start).toHaveBeenCalledWith("A-cpo", { brief: "one\ntwo" }));
 });
+
+it("a still-shown conflict blocks submit", async () => {
+  check.mockResolvedValue({
+    handle: "of-cpo-pricing",
+    nameLimit: 24,
+    conflict: { state: "live", ref: "A-p" },
+  });
+  const d = await open();
+  const u = user();
+  await u.type(briefBox(d), "Look");
+  await u.type(nameBox(d), "pricing");
+  await leave(u, d);
+  await within(d).findByText("There's already a branch called pricing. Pick another name.");
+  await u.click(primary(d));
+  expect(start).not.toHaveBeenCalled();
+  expect(d).toHaveTextContent("There's already a branch called pricing. Pick another name.");
+});
+
+it("a name edited while its check is in flight is not given the old name's conflict", async () => {
+  let release!: (v: Awaited<ReturnType<typeof checkBranchHandle>>) => void;
+  check.mockReturnValueOnce(new Promise((r) => (release = r)));
+  const d = await open();
+  const u = user();
+  await u.type(nameBox(d), "pricing");
+  await leave(u, d);
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+  await u.type(nameBox(d), "-two");
+  await act(async () =>
+    release({ handle: "of-cpo-pricing", nameLimit: 24, conflict: { state: "live", ref: "A-p" } }),
+  );
+  expect(d).not.toHaveTextContent("There's already a branch");
+  expect(d).toHaveTextContent("Handle @of-cpo-pricing-two");
+});
+
+it("the limit counts the trimmed name, as the server does", async () => {
+  const d = await open();
+  const u = user();
+  await u.click(nameBox(d));
+  await u.paste(`  ${"a".repeat(24)}  `);
+  expect(d).toHaveTextContent("0 left");
+  expect(d).not.toHaveTextContent("−");
+  await leave(u, d);
+  expect(d).not.toHaveTextContent("Use 24 characters or fewer.");
+});
+
+it("a nameLimit of 6 still shows the counter from 0 characters", async () => {
+  check.mockResolvedValue({ handle: "of-cpo-aaaaaaaa", nameLimit: 6 });
+  const d = await open();
+  const u = user();
+  await u.type(nameBox(d), "a");
+  await leave(u, d);
+  await waitFor(() => expect(check).toHaveBeenCalled());
+  expect(d).toHaveTextContent("5 left");
+});
+
+it("a branching_unavailable failure shows the server's message", async () => {
+  start.mockRejectedValue(
+    new ApiError(409, "branching_unavailable", "@cpo has ended, so it can't have branches."),
+  );
+  const d = await open();
+  const u = user();
+  await u.type(briefBox(d), "Look");
+  await u.click(primary(d));
+  expect(await within(d).findByText("@cpo has ended, so it can't have branches.")).toBeVisible();
+});

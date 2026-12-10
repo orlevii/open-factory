@@ -8,6 +8,7 @@ import { FieldShell } from "@/components/field-shell";
 import { useOutcome } from "@/components/forms/form-outcome";
 import { skippedLeave, useFieldErrors } from "@/components/forms/use-field-errors";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { SheetBody } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -77,6 +78,7 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
   const checkSeq = useRef(0);
   const o = useOutcome();
   const form = useRef<HTMLFormElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
   useFocusOnOpen(form);
 
   const update = (patch: Partial<Values>) => {
@@ -97,7 +99,7 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
     brief: () => (brief.trim() === "" ? NEW_BRANCH.brief.empty : undefined),
     name: () => {
       if (trimmed === "") return undefined;
-      if (name.length > limit) return nameTooLong(limit, spec.parentHandle);
+      if (trimmed.length > limit) return nameTooLong(limit, spec.parentHandle);
       if (!usable) return NEW_BRANCH.name.unusable;
       return undefined;
     },
@@ -158,7 +160,7 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
         const code = err instanceof ApiError ? err.code : undefined;
         if (code === "handle_taken") {
           o.fail(handleTaken(handle));
-          document.getElementById("field-name")?.focus();
+          nameInput.current?.focus();
         } else if (code === "name_too_long") {
           const real = Number((err as ApiError).body.nameLimit);
           if (Number.isFinite(real)) setServerLimit(real);
@@ -173,6 +175,7 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
         } else if (code === "name_unusable")
           f.set("name", NEW_BRANCH.name.unusable, { focus: true });
         else if (code === "no_completed_turn") o.fail(noCompletedTurn(spec.sourceHandle));
+        else if (code === "branching_unavailable") o.fail((err as ApiError).message);
         else o.fail(NEW_BRANCH.failed);
       }
     } finally {
@@ -188,15 +191,17 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
     }
   }
 
-  const over = name.length - limit;
+  const over = trimmed.length - limit;
   const counter =
-    limit - COUNTER_FROM > 0 && name.length >= limit - COUNTER_FROM ? (
+    limit - COUNTER_FROM >= 0 && trimmed.length >= limit - COUNTER_FROM ? (
       over > 0 ? (
         <span className="inline-flex items-center gap-1 text-[0.8125rem] text-destructive">
           <CircleAlert aria-hidden="true" className="size-3.5" />−{over}
         </span>
       ) : (
-        <span className="text-[0.8125rem] text-muted-foreground">{limit - name.length} left</span>
+        <span className="text-[0.8125rem] text-muted-foreground">
+          {limit - trimmed.length} left
+        </span>
       )
     ) : null;
   const archivedHolder =
@@ -271,13 +276,13 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
             action={nameAction}
           >
             {(a) => (
-              <input
+              <Input
+                ref={nameInput}
                 id={a.id}
                 name="name"
                 value={name}
                 autoComplete="off"
                 placeholder={NEW_BRANCH.name.placeholder}
-                className="h-9 w-full rounded-lg border border-input bg-card px-2.5 text-sm pointer-coarse:text-base field-edge-transition placeholder:text-muted-foreground aria-invalid:border-destructive"
                 aria-invalid={a.invalid || undefined}
                 aria-describedby={a.describedBy}
                 onChange={(e) => {

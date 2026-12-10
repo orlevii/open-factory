@@ -1,8 +1,16 @@
 import type { AgentSummary } from "@open-factory/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { archiveAgent } from "@/features/agents/lifecycle";
 import { ArchiveConfirmHost } from "@/features/branches/archive-confirm";
 import { endBranch } from "@/features/branches/lifecycle";
@@ -76,7 +84,7 @@ test("End with two working workers opens End pricing? naming them, with End bran
   await endBranch(branch, qc);
   const dialog = await screen.findByRole("alertdialog", { name: "End pricing?" });
   expect(dialog).toHaveTextContent(
-    "2 agents it started are still working: @kid-1@kid-2. Ending the branch ends them too, and their work is lost.",
+    "2 agents it started are still working: @kid-1, @kid-2. Ending the branch ends them too, and their work is lost.",
   );
   expect(within(dialog).getByRole("button", { name: "End branch and 2 agents" })).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
@@ -95,7 +103,9 @@ test("seven workers list five and and 2 more", async () => {
   await endBranch(branch, qc);
   const dialog = await screen.findByRole("alertdialog");
   expect(within(dialog).getAllByText(/^@kid-/)).toHaveLength(5);
-  expect(dialog).toHaveTextContent("and 2 more");
+  expect(dialog).toHaveTextContent(
+    "still working: @kid-1, @kid-2, @kid-3, @kid-4, @kid-5 and 2 more. Ending the branch",
+  );
   expect(dialog).toHaveTextContent("End branch and 7 agents");
 });
 
@@ -151,7 +161,7 @@ test("Archive on a parent with live branches opens Archive Factory CPO? with Its
   const qc = setup();
   await archiveAgent(cpo, qc);
   const dialog = await screen.findByRole("alertdialog", { name: "Archive Factory CPO?" });
-  expect(dialog).toHaveTextContent("Its 3 branches are archived with it: @cpo-a@cpo-b@cpo-c.");
+  expect(dialog).toHaveTextContent("Its 3 branches are archived with it: @cpo-a, @cpo-b, @cpo-c.");
   expect(dialog).not.toHaveTextContent("still working");
   expect(
     within(dialog).getByRole("button", { name: "Archive Factory CPO and 3 branches" }),
@@ -159,7 +169,7 @@ test("Archive on a parent with live branches opens Archive Factory CPO? with Its
   expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
 });
 
-test("with working spawned agents, the parent confirm adds 2 agents they started are still working: … Their work is lost.", async () => {
+test("workers whose branch the cache can't tell fall back to the count of branches: 3 branches read they", async () => {
   mockApi({
     [archiveUrl(cpo)]: () => confirmRequired(["cpo-a", "cpo-b", "cpo-c"], ["kid-1", "kid-2"]),
   });
@@ -167,7 +177,7 @@ test("with working spawned agents, the parent confirm adds 2 agents they started
   await archiveAgent(cpo, qc);
   const dialog = await screen.findByRole("alertdialog", { name: "Archive Factory CPO?" });
   expect(dialog).toHaveTextContent(
-    "2 agents they started are still working: @kid-1@kid-2. Their work is lost.",
+    "2 agents they started are still working: @kid-1, @kid-2. Their work is lost.",
   );
 });
 
@@ -293,13 +303,129 @@ test("one branch and one working agent read in the singular in the Archive confi
   ).toBeTruthy();
 });
 
-test("two or more branches and one working agent: the agent is one they started", async () => {
+const workerOf = (handle: string, branch: string) =>
+  agentSummary({
+    handle,
+    kind: "ephemeral",
+    status: "working",
+    reportsTo: { kind: "agent", ref: refFor(branch), handle: branch },
+  });
+
+test("D13: one working agent is always one it started, whatever the count of branches", async () => {
   mockApi({ [archiveUrl(cpo)]: () => confirmRequired(["cpo-a", "cpo-b"], ["kid-1"]) });
-  const qc = setup(workers(1));
+  const qc = setup([workerOf("kid-1", "cpo-b")]);
   await archiveAgent(cpo, qc);
   const dialog = await screen.findByRole("alertdialog", { name: "Archive Factory CPO?" });
   expect(dialog).toHaveTextContent(
-    "Its 2 branches are archived with it: @cpo-a@cpo-b. An agent they started is still working: @kid-1. Its work is lost.",
+    "Its 2 branches are archived with it: @cpo-a, @cpo-b. An agent it started is still working: @kid-1. Its work is lost.",
   );
-  expect(dialog).not.toHaveTextContent("An agent it started");
+});
+
+test("D13: two working agents of one branch (of two) are agents it started", async () => {
+  mockApi({ [archiveUrl(cpo)]: () => confirmRequired(["cpo-a", "cpo-b"], ["kid-1", "kid-2"]) });
+  const qc = setup([workerOf("kid-1", "cpo-a"), workerOf("kid-2", "cpo-a")]);
+  await archiveAgent(cpo, qc);
+  const dialog = await screen.findByRole("alertdialog", { name: "Archive Factory CPO?" });
+  expect(dialog).toHaveTextContent(
+    "2 agents it started are still working: @kid-1, @kid-2. Their work is lost.",
+  );
+});
+
+test("D13: working agents of several branches are agents they started", async () => {
+  mockApi({ [archiveUrl(cpo)]: () => confirmRequired(["cpo-a", "cpo-b"], ["kid-1", "kid-2"]) });
+  const qc = setup([workerOf("kid-1", "cpo-a"), workerOf("kid-2", "cpo-b")]);
+  await archiveAgent(cpo, qc);
+  const dialog = await screen.findByRole("alertdialog", { name: "Archive Factory CPO?" });
+  expect(dialog).toHaveTextContent(
+    "2 agents they started are still working: @kid-1, @kid-2. Their work is lost.",
+  );
+});
+
+test("D13: a worker's worker belongs to the branch above it", async () => {
+  mockApi({ [archiveUrl(cpo)]: () => confirmRequired(["cpo-a", "cpo-b"], ["kid-1", "kid-2"]) });
+  const qc = setup([workerOf("kid-1", "cpo-a"), workerOf("kid-2", "kid-1")]);
+  await archiveAgent(cpo, qc);
+  const dialog = await screen.findByRole("alertdialog", { name: "Archive Factory CPO?" });
+  expect(dialog).toHaveTextContent("2 agents it started are still working:");
+});
+
+test("D13: unknown workers under one branch fall back to it", async () => {
+  mockApi({ [archiveUrl(cpo)]: () => confirmRequired(["cpo-a"], ["kid-1", "kid-2"]) });
+  const qc = setup(workers(2));
+  await archiveAgent(cpo, qc);
+  const dialog = await screen.findByRole("alertdialog", { name: "Archive Factory CPO?" });
+  expect(dialog).toHaveTextContent(
+    "Its branch @cpo-a is archived with it. 2 agents it started are still working: @kid-1, @kid-2. Their work is lost.",
+  );
+});
+
+test("branches past five read @a, @b, @c, @d, @e and 2 more.", async () => {
+  const many = ["cpo-a", "cpo-b", "cpo-c", "cpo-d", "cpo-e", "cpo-f", "cpo-g"];
+  mockApi({ [archiveUrl(cpo)]: () => confirmRequired(many, []) });
+  const qc = setup();
+  await archiveAgent(cpo, qc);
+  const dialog = await screen.findByRole("alertdialog", { name: "Archive Factory CPO?" });
+  expect(dialog).toHaveTextContent(
+    "Its 7 branches are archived with it: @cpo-a, @cpo-b, @cpo-c, @cpo-d, @cpo-e and 2 more.",
+  );
+});
+
+test("a known agent's chip is its Mention (avatar, link to its Chat); following it closes the dialog", async () => {
+  const kid = workerOf("kid-1", "cpo-pricing");
+  mockApi({ [archiveUrl(branch)]: () => confirmRequired([], ["kid-1", "kid-9"]) });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(
+    ["agents", "exclude"],
+    [kid, agentSummary({ handle: "kid-9", status: "working" })],
+  );
+  qc.setQueryData(["principals"], {
+    byRef: new Map([
+      [
+        kid.ref,
+        {
+          id: `id-${kid.ref}`,
+          ref: kid.ref,
+          handle: "kid-1",
+          kind: "agent",
+          name: "Kid One",
+          state: "live",
+          avatar: { avatarVersion: null, color: null },
+        },
+      ],
+    ]),
+    unknown: new Set(),
+  });
+  const root = createRootRoute({
+    component: () => (
+      <TooltipProvider>
+        <ArchiveConfirmHost />
+      </TooltipProvider>
+    ),
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
+      createRoute({ getParentRoute: () => root, path: "/agents/$ref/chat", component: () => null }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  render(
+    <QueryClientProvider client={qc}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  await act(() => router.load());
+  await endBranch(branch, qc);
+  const dialog = await screen.findByRole("alertdialog", { name: "End pricing?" });
+  const chip = within(dialog).getByRole("link", { name: /@kid-1/ });
+  expect(chip).toHaveAttribute("href", `/agents/${kid.ref}/chat`);
+  expect(chip.querySelector("[data-agent-avatar]")).not.toBeNull();
+  expect(chip).not.toHaveClass("font-mono");
+  // kid-9 isn't in the principals cache: the chip's look with its handle, never "@…".
+  const plain = dialog.querySelector('[data-handle="kid-9"]');
+  expect(plain).toHaveTextContent("@kid-9");
+  expect(dialog).not.toHaveTextContent("@…");
+  await userEvent.click(chip);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(router.state.location.pathname).toBe(`/agents/${kid.ref}/chat`);
 });

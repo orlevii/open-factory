@@ -1,9 +1,16 @@
 import type { AgentSummary } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useMemo, useSyncExternalStore } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { HandleMention } from "@/components/mention/mention";
 import { agentsListQueryOptions } from "@/features/agents/api";
-import { archiveParentConfirm, chipsMore, endConfirm, MAX_CHIPS } from "@/features/branches/copy";
+import {
+  archiveParentConfirm,
+  chipsMore,
+  endConfirm,
+  MAX_CHIPS,
+  workerBranches,
+} from "@/features/branches/copy";
 import { hasRestoreClaim } from "@/features/branches/restore-focus";
 
 /**
@@ -49,36 +56,58 @@ export function showArchiveConfirm(o: Open): void {
   set({ open: true, shown: o, returnTo: at instanceof HTMLElement ? at : null });
 }
 
-/** Handles as chips: up to five, then "and N more". */
-function Chips({ handles }: { handles: string[] }) {
-  const more = handles.length - MAX_CHIPS;
+/** What the confirm's chips need from the cached agent list: a handle's ref (for its chip) and whom it reports to. */
+type Lookup = {
+  refOf(handle: string): string | undefined;
+  reportsTo(handle: string): string | undefined;
+};
+
+/**
+ * Handles as Mention chips, comma-separated: up to five, then " and N more" (design §5.3). Following a chip's link
+ * closes the dialog, so the page it opens isn't left under it.
+ */
+function Chips({
+  handles,
+  lookup,
+  onFollow,
+}: {
+  handles: string[];
+  lookup: Lookup;
+  onFollow(): void;
+}) {
+  const shown = handles.slice(0, MAX_CHIPS);
+  const more = handles.length - shown.length;
   return (
-    <>
-      {handles.slice(0, MAX_CHIPS).map((h) => (
-        <span
-          key={h}
-          className="mx-0.5 inline-block rounded-sm bg-muted px-1.5 font-mono text-[0.8125rem] text-foreground"
-        >
-          @{h}
-        </span>
+    // A link's own click (mouse or Enter): the dialog closes as the route changes.
+    <span
+      data-confirm-chips
+      onClickCapture={(e) => {
+        if (e.target instanceof Element && e.target.closest("a[href]")) onFollow();
+      }}
+    >
+      {shown.map((h, i) => (
+        <Fragment key={h}>
+          {i > 0 && ", "}
+          <HandleMention principalRef={lookup.refOf(h)} handle={h} />
+        </Fragment>
       ))}
-      {more > 0 && <span className="mx-0.5 text-muted-foreground">{chipsMore(more)}</span>}
-    </>
+      {more > 0 && ` ${chipsMore(more)}`}
+    </span>
   );
 }
 
-function EndBranchConfirm({
-  shown,
-  working,
-  ...dialog
-}: DialogProps & { shown: Open; working: string[] }) {
+type BodyProps = DialogProps & { shown: Open; working: string[]; lookup: Lookup };
+
+function EndBranchConfirm({ shown, working, lookup, ...dialog }: BodyProps) {
+  const follow = () => dialog.onOpenChange(false);
   return (
     <ConfirmDialog
       {...dialog}
       title={endConfirm.title(shown.name)}
       body={
         <>
-          {endConfirm.workingLead(working.length)} <Chips handles={working} />.{" "}
+          {endConfirm.workingLead(working.length)}{" "}
+          <Chips handles={working} lookup={lookup} onFollow={follow} />.{" "}
           {endConfirm.workingTail(working.length)}
         </>
       }
@@ -89,25 +118,25 @@ function EndBranchConfirm({
   );
 }
 
-function ArchiveParentConfirm({
-  shown,
-  working,
-  ...dialog
-}: DialogProps & { shown: Open; working: string[] }) {
+function ArchiveParentConfirm({ shown, working, lookup, ...dialog }: BodyProps) {
   const { branches } = shown;
+  const follow = () => dialog.onOpenChange(false);
+  const owners = workerBranches(working, branches, lookup.reportsTo);
   return (
     <ConfirmDialog
       {...dialog}
       title={archiveParentConfirm.title(shown.name)}
       body={
         <>
-          {archiveParentConfirm.branchesLead(branches.length)} <Chips handles={branches} />
+          {archiveParentConfirm.branchesLead(branches.length)}{" "}
+          <Chips handles={branches} lookup={lookup} onFollow={follow} />
           {archiveParentConfirm.branchesTail(branches.length)}
           {working.length > 0 && (
             <>
               {" "}
-              {archiveParentConfirm.workingLead(working.length, branches.length)}{" "}
-              <Chips handles={working} />. {archiveParentConfirm.workingTail(working.length)}
+              {archiveParentConfirm.workingLead(working.length, owners)}{" "}
+              <Chips handles={working} lookup={lookup} onFollow={follow} />.{" "}
+              {archiveParentConfirm.workingTail(working.length)}
             </>
           )}
         </>
@@ -139,6 +168,13 @@ export function ArchiveConfirmHost() {
   // Read only while a confirm is open; the list is kept current by the socket's status frames.
   const { data: agents } = useQuery({ ...agentsListQueryOptions(), enabled: open && !!shown });
   const working = shown ? (shown.fresh ? shown.working : stillWorking(shown.working, agents)) : [];
+  const lookup = useMemo<Lookup>(() => {
+    const byHandle = new Map((agents ?? []).map((a) => [a.handle, a]));
+    return {
+      refOf: (h) => byHandle.get(h)?.ref,
+      reportsTo: (h) => byHandle.get(h)?.reportsTo.handle,
+    };
+  }, [agents]);
   const done = open && shown?.kind === "branch" && working.length === 0;
   useEffect(() => {
     // Nothing is left to lose: close and run the plain End.
@@ -160,8 +196,8 @@ export function ArchiveConfirmHost() {
     },
   };
   return shown.kind === "branch" ? (
-    <EndBranchConfirm shown={shown} working={working} {...dialog} />
+    <EndBranchConfirm shown={shown} working={working} lookup={lookup} {...dialog} />
   ) : (
-    <ArchiveParentConfirm shown={shown} working={working} {...dialog} />
+    <ArchiveParentConfirm shown={shown} working={working} lookup={lookup} {...dialog} />
   );
 }

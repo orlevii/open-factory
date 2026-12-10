@@ -135,15 +135,40 @@ export const archiveParentConfirm = {
   /** One branch reads "Its branch <chip> is archived with it."; more read "Its N branches are archived with it: <chips>." */
   branchesLead: (n: number) => (n === 1 ? "Its branch" : `Its ${n} branches are archived with it:`),
   branchesTail: (n: number) => (n === 1 ? " is archived with it." : "."),
-  /** Who started the workers is the branches: "it" for one branch, "they" for more (CPO, 2026-12-10). */
-  workingLead: (n: number, branches: number) =>
+  /**
+   * Who started the workers is their branches (D13): "it" when every working agent belongs to one branch (one agent
+   * always does), "they" when they belong to several. `owners` is that count of branches (`workerBranches`).
+   */
+  workingLead: (n: number, owners: number) =>
     n === 1
-      ? `An agent ${branches === 1 ? "it" : "they"} started is still working:`
-      : `${n} agents they started are still working:`,
+      ? "An agent it started is still working:"
+      : `${n} agents ${owners === 1 ? "it" : "they"} started are still working:`,
   workingTail: (n: number) => (n === 1 ? "Its work is lost." : "Their work is lost."),
   action: (name: string, n: number) => `Archive ${name} and ${plural(n, "branch", "branches")}`,
 } as const;
 export const chipsMore = (n: number) => `and ${n} more`;
+
+/**
+ * How many of `branches` started the `working` agents (D13): each worker's owning branch is found by following its
+ * `reportsTo` handles up from the worker (a worker a worker spawned belongs to the same branch). When any worker's
+ * branch can't be found, the count of branches stands in.
+ */
+export function workerBranches(
+  working: readonly string[],
+  branches: readonly string[],
+  reportsTo: (handle: string) => string | undefined,
+): number {
+  const listed = new Set(branches);
+  const owners = new Set<string>();
+  for (const w of working) {
+    let at = reportsTo(w);
+    // A chain is a few hops; the cap only guards against a cycle in a stale cache.
+    for (let hops = 0; at !== undefined && !listed.has(at) && hops < 16; hops++) at = reportsTo(at);
+    if (at === undefined || !listed.has(at)) return branches.length;
+    owners.add(at);
+  }
+  return owners.size;
+}
 export const endedToast = (name: string) => `Ended ${name}`;
 
 /** The ended branch's notice (design §5.4, M5). `endedHow` is the server's reason; the date is "3 Dec, 14:02". */

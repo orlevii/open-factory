@@ -135,6 +135,26 @@ export function Mention({
   );
 }
 
+/**
+ * An agent a server list names by handle: its Mention chip once the principals cache knows `principalRef`, and until
+ * then (or with no ref at all) the same chip's look with the handle alone, never "@…".
+ */
+export function HandleMention({
+  principalRef,
+  handle,
+}: {
+  principalRef: string | undefined;
+  handle: string;
+}) {
+  const found = usePrincipal(principalRef ?? "").status === "found";
+  if (principalRef && found) return <Mention principalRef={principalRef} />;
+  return (
+    <span className={CHIP} data-handle={handle}>
+      @{handle}
+    </span>
+  );
+}
+
 /** What `Markdown` renders for an `of-mention` element. */
 export function MarkdownMention({ principalRef }: { principalRef?: string }) {
   const inside = use(InsideLinkContext);

@@ -229,6 +229,34 @@ function startTurn(threadId, steps, clientId) {
   return turnId;
 }
 
+// What a real agent does with the end-of-loop reminder: it ends the turn with no text and no tool calls.
+const REMINDER_PREFIX = "Before you go idle:";
+function startReminderTurn(threadId, params) {
+  const turnId = randomUUID();
+  const run = newRun();
+  active = { threadId, turnId, run };
+  const text = params.input?.map((i) => i.text ?? "").join("") ?? "";
+  const userItem = {
+    type: "userMessage",
+    id: randomUUID(),
+    clientId: params.clientUserMessageId ?? null,
+    content: [{ type: "text", text, text_elements: [] }],
+    startedAtMs: null,
+    completedAtMs: null,
+  };
+  setImmediate(() => {
+    if (run.aborted) return;
+    notify("thread/status/changed", { threadId, status: { type: "active", activeFlags: [] } });
+    notify("turn/started", { threadId, turn: turnObject(turnId, "inProgress") });
+    notify("item/started", { item: userItem, threadId, turnId });
+    notify("item/completed", { item: userItem, threadId, turnId });
+    notify("thread/status/changed", { threadId, status: { type: "idle" } });
+    notify("turn/completed", { threadId, turn: turnObject(turnId, "completed") });
+    endTurn(turnId);
+  });
+  return turnId;
+}
+
 // ---- requests ----------------------------------------------------------------
 function handle(msg) {
   const { id, method, params = {} } = msg;
@@ -300,7 +328,10 @@ function handle(msg) {
         return fail(id, -32600, `thread not found: ${params.threadId}`);
       persist(params.threadId);
       if (active) return respond(id, { turn: turnObject(active.turnId, "inProgress") }); // adds input to the active turn
-      const turnId = startTurn(params.threadId, scenario.onTurn, params.clientUserMessageId);
+      const isReminder = params.input?.some((i) => String(i.text ?? "").includes(REMINDER_PREFIX));
+      const turnId = isReminder
+        ? startReminderTurn(params.threadId, params)
+        : startTurn(params.threadId, scenario.onTurn, params.clientUserMessageId);
       return respond(id, { turn: turnObject(turnId, "inProgress") });
     }
     case "turn/steer": {

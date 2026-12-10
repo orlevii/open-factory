@@ -7,7 +7,6 @@ import { flushSync } from "react-dom";
 import { FieldShell } from "@/components/field-shell";
 import { useOutcome } from "@/components/forms/form-outcome";
 import { skippedLeave, useFieldErrors } from "@/components/forms/use-field-errors";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SheetBody } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -222,26 +221,17 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
     answer?.conflict?.state === "archived" && f.errors.name === archivedConflict(trimmed)
       ? answer.conflict.ref
       : undefined;
-  const nameAction =
-    counter || archivedHolder ? (
-      <span className="inline-flex items-center gap-2">
-        {archivedHolder ? (
-          <Button
-            asChild
-            variant="ghost"
-            size="sm"
-            inForm
-            className="-mr-1 px-1"
-            data-skip-validate
-          >
-            <Link to="/agents/$ref/chat" params={{ ref: archivedHolder }}>
-              {NEW_BRANCH.restoreIt}
-            </Link>
-          </Button>
-        ) : null}
-        {counter}
-      </span>
-    ) : undefined;
+  // After the archived-conflict line, on it: a ghost link like the Chat's "Open session" (design §2.5).
+  const restoreIt = archivedHolder ? (
+    <Link
+      to="/agents/$ref/chat"
+      params={{ ref: archivedHolder }}
+      data-skip-validate
+      className="whitespace-nowrap text-foreground underline decoration-muted-foreground underline-offset-4 hover:decoration-ring"
+    >
+      {NEW_BRANCH.restoreIt}
+    </Link>
+  ) : undefined;
   const handleLine = named
     ? `Handle @${handle}`
     : `Handle @${branchHandlePreview(spec.parentHandle, "")} · ${NEW_BRANCH.handleShortCode}`;
@@ -263,7 +253,8 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
                 rows={5}
                 value={brief}
                 placeholder={NEW_BRANCH.brief.placeholder}
-                className="max-h-[40svh] min-h-[7.5rem]"
+                // It grows with its text up to 40svh, then scrolls: no resize handle (N1).
+                className="max-h-[40svh] min-h-[7.5rem] resize-none"
                 aria-invalid={a.invalid || undefined}
                 aria-describedby={a.describedBy}
                 onChange={(e) => {
@@ -287,7 +278,8 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
             }
             error={f.errors.name}
             help={handleLine}
-            action={nameAction}
+            action={counter}
+            noteAction={restoreIt}
           >
             {(a) => (
               <Input

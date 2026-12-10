@@ -252,9 +252,19 @@ it("blur on a name taken by an archived branch shows its line with Restore it, l
   const u = user();
   await u.type(nameBox(d), "pricing");
   await leave(u, d);
-  expect(await within(d).findByText("There's an archived branch called pricing.")).toBeVisible();
-  const link = within(d).getByRole("link", { name: "Restore it" });
+  const link = await within(d).findByRole("link", { name: "Restore it" });
   expect(link).toHaveAttribute("href", "/agents/A-arch/chat");
+  // Inline at the end of the note line, right after the message; not in the label row.
+  const line = link.closest("p");
+  expect(line?.id).toBe("field-name-error");
+  expect(line).toHaveTextContent(/^There's an archived branch called pricing\. Restore it$/);
+  expect(link).toHaveClass("underline");
+  expect(link.closest(".justify-between")).toBeNull();
+});
+
+it("the brief grows by itself and has no resize handle", async () => {
+  const d = await open();
+  expect(within(d).getByRole("textbox", { name: "Brief" })).toHaveClass("resize-none");
 });
 
 it("submit with an empty brief shows Write a brief to start the branch. and sends nothing", async () => {

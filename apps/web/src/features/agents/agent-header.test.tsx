@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { getSheetState } from "@/features/sheets/sheet-store";
+import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 import { conversation, detail } from "@/test/session-fixtures";
@@ -218,10 +218,10 @@ test("a persistent agent's header shows Branch left of Configure, with the give-
   const configure = h.getByRole("link", { name: "Configure @dev" });
   expect(branch).toHaveAttribute("data-variant", "ghost");
   expect(branch.nextElementSibling).toBe(configure);
-  // Branch adds about 6rem to the 28rem budget: 36rem (42rem with three views), as Configure's.
-  expect(branch).toHaveClass("@max-[36rem]:hidden");
-  expect(configure).toHaveClass("@max-[36rem]:hidden");
-  expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[36rem]:hidden");
+  // Branch adds about 6rem to the 28rem budget, plus 1rem of slack: 37rem (43rem with three views), as Configure's.
+  expect(branch).toHaveClass("@max-[37rem]:hidden");
+  expect(configure).toHaveClass("@max-[37rem]:hidden");
+  expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[37rem]:hidden");
 });
 
 test("an agent with no Branch offered keeps the 30rem give-way", async () => {
@@ -231,11 +231,14 @@ test("an agent with no Branch offered keeps the 30rem give-way", async () => {
   expect(await h.findByRole("link", { name: "Configure @dev" })).toHaveClass("@max-[30rem]:hidden");
 });
 
+// The server owns who can branch (it leaves `branching` off a Chief of Staff and a spawned agent), so those two carry
+// none here. The client's own rule is the archived one: it draws no Branch on an archived agent even when `branching`
+// says "offered".
 test("a Chief of Staff, a spawned agent and an archived agent have no Branch in the header", async () => {
   for (const over of [
     { chiefOfStaff: true },
     { kind: "ephemeral" as const },
-    { archivedAt: "2026-12-01T00:00:00.000Z" },
+    { archivedAt: "2026-12-01T00:00:00.000Z", branching: "offered" as const },
   ]) {
     agent = over;
     const { unmount } = renderApp(`/agents/${refFor("dev")}/session`, alice);
@@ -259,19 +262,61 @@ test("a Codex agent's Branch is disabled with Branching isn't available for Code
   );
 });
 
+test.each(["hover", "focus"] as const)(
+  "a Codex agent's Branch shows the reason on %s",
+  async (how) => {
+    agent = { branching: "unavailable", harness: "codex" };
+    renderApp(`/agents/${refFor("dev")}/chat`, alice);
+    const button = await (await inBanner()).findByRole("button", { name: "Branch" });
+    if (how === "hover") await userEvent.hover(button);
+    else act(() => button.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Branching isn't available for Codex agents yet.",
+    );
+  },
+);
+
 test("a live branch's header has Branch, then End in Configure's slot, and no Configure", async () => {
   agent = branchOf();
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
   const branch = await h.findByRole("button", { name: "Branch" });
-  const end = h.getByRole("button", { name: "End branch" });
+  const end = h.getByRole("button", { name: "End" });
   expect(h.queryByRole("link", { name: /^Configure/ })).toBeNull();
   expect(branch.nextElementSibling).toBe(end);
   expect(end.nextElementSibling).toBe(h.getByRole("button", { name: "Agent details" }));
   // Branch plus End where Configure was: 37rem (43rem with three views).
   expect(branch).toHaveClass("@max-[37rem]:hidden");
   expect(end).toHaveClass("@max-[37rem]:hidden");
+  expect(h.queryByRole("button", { name: "End branch" })).toBeNull();
+});
+
+test("a branch page's Branch starts a sibling: the sheet's parent is the branch's own parent", async () => {
+  agent = branchOf();
+  others = [parent()];
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await userEvent.click(await (await inBanner()).findByRole("button", { name: "Branch" }));
+  expect(getSheetState().parent).toMatchObject({
+    kind: "new-branch",
+    sourceRef: refFor("dev"),
+    parentRef: refFor("of-cpo"),
+    parentHandle: "of-cpo",
+  });
+  act(() => closeSheet());
+});
+
+test("End on a live branch archives it", async () => {
+  agent = branchOf();
+  others = [parent()];
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await userEvent.click(await (await inBanner()).findByRole("button", { name: "End" }));
+  await waitFor(() =>
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+      `/api/agents/${refFor("dev")}/archive`,
+      expect.objectContaining({ method: "POST" }),
+    ),
+  );
 });
 
 test("an ended branch's header has neither Branch nor End", async () => {
@@ -281,7 +326,7 @@ test("an ended branch's header has neither Branch nor End", async () => {
   await screen.findByRole("img", { name: "Branch of Factory CPO" });
   const h = await inBanner();
   expect(h.queryByRole("button", { name: "Branch" })).toBeNull();
-  expect(h.queryByRole("button", { name: "End branch" })).toBeNull();
+  expect(h.queryByRole("button", { name: "End" })).toBeNull();
 });
 
 test("the header glyph on a branch page is an image named Branch of Factory CPO", async () => {

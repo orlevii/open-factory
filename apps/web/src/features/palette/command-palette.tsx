@@ -231,16 +231,23 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
     : undefined;
   // A branch has no Configure of its own: the action is its parent's (N8), named for it.
   const parentRef = pageAgent?.branch?.parentRef;
+  // The live list, else the ended one (an archived parent), as BranchTag does.
   const parentAgent = parentRef
-    ? qc
+    ? (qc
         .getQueryData<AgentSummary[]>(agentsListQueryOptions("exclude").queryKey)
-        ?.find((a) => a.ref === parentRef)
+        ?.find((a) => a.ref === parentRef) ??
+      qc
+        .getQueryData<AgentSummary[]>(agentsListQueryOptions("only").queryKey)
+        ?.find((a) => a.ref === parentRef))
     : undefined;
   const configurable =
     pageAgent !== undefined &&
     !isTerminated(pageAgent) &&
     (pageAgent.kind !== "branch" || parentAgent !== undefined);
-  const brancheable = pageAgent?.branching === "offered";
+  const brancheable =
+    pageAgent?.branching === "offered" &&
+    pageAgent.archivedAt === null &&
+    (pageAgent.kind !== "branch" || parentAgent !== undefined);
   // A Chief of Staff's role is built in: it can't be saved as a profile (the server refuses it with 409).
   const savable = configurable && !pageAgent.chiefOfStaff && pageAgent.kind !== "branch";
   const labelOf = (a: ActionItem) =>

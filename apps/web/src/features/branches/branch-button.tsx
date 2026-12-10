@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useHandle } from "@/features/agents/use-agent-index";
-import { BRANCH_LABEL, BRANCHING_UNAVAILABLE, END_BRANCH_LABEL } from "@/features/branches/copy";
+import { BRANCH_LABEL, BRANCHING_UNAVAILABLE, END_LABEL } from "@/features/branches/copy";
 import { endBranch } from "@/features/branches/lifecycle";
 import { openSheet } from "@/features/sheets/sheet-store";
 import { cn } from "@/lib/utils";
@@ -85,7 +85,7 @@ export function EndButton({
       onClick={() => void endBranch(agent, qc, { onChanged })}
     >
       <Square aria-hidden="true" />
-      {END_BRANCH_LABEL}
+      {END_LABEL}
     </Button>
   );
 }

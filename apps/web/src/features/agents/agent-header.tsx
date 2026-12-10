@@ -335,16 +335,17 @@ function LocalRiskSubtitle({ agent }: { agent: AgentSummary }) {
  * The width budget (T-13 S1). Beside the name (its 12ch floor), the badge and ⋯, the view switch, Configure and Agent
  * details need about 28rem of header on touch, the three-view group about 34rem. The Branch button adds a labelled
  * ghost of about 6rem (a 2.5rem pad pair, a 1rem glyph, a 0.375rem gap and "Branch" in 0.875rem Geist, about 3rem,
- * plus the row's 0.25rem gap); a branch page has Branch plus End branch where Configure was (End branch is about
- * 0.5rem wider than "Configure"). So: `plain` (no Branch drawn: Chief of Staff, spawned, archived) keeps 30rem
- * (36rem with the group); `withBranch` needs 36rem (42rem); `branch` page needs 37rem (43rem). Below them the
- * controls give way and the ⋯ menu carries them, so the row never pushes a 390px phone sideways. A literal per case,
- * for Tailwind. Computed from the Tailwind sizes, not yet measured in a browser (the screenshot task checks the 12ch
- * name floor at 480px, 576px and 1280px with Agent details open).
+ * plus the row's 0.25rem gap). A branch page has Branch plus End ("End" is shorter than "Configure", whose slot it
+ * takes, so about 1rem less than `withBranch`; rounded up to the same literal). Each threshold keeps about 1rem of
+ * slack over that arithmetic. So: `plain` (no Branch drawn: Chief of Staff, spawned, archived) keeps 30rem (36rem with
+ * the group); `withBranch` and `branch` need 37rem (43rem). Below them the controls give way and the ⋯ menu carries
+ * them, so the row never pushes a 390px phone sideways. A literal per case, for Tailwind. Computed from the Tailwind
+ * sizes, not yet measured in a browser (the screenshot task checks the 12ch name floor at 480px, 576px and 1280px with
+ * Agent details open).
  */
 const GIVE_WAY = {
   plain: { two: "@max-[30rem]:hidden", three: "@max-[36rem]:hidden" },
-  withBranch: { two: "@max-[36rem]:hidden", three: "@max-[42rem]:hidden" },
+  withBranch: { two: "@max-[37rem]:hidden", three: "@max-[43rem]:hidden" },
   branch: { two: "@max-[37rem]:hidden", three: "@max-[43rem]:hidden" },
 } as const;
 const giveWayOf = (threeViews: boolean, kind: keyof typeof GIVE_WAY) =>
@@ -372,7 +373,7 @@ function AgentActions({
   // terminated agent's session is read-only for good.
   const live = !archived && agent.status !== "terminated";
   const threeViews = hasThreeViews(agent, view);
-  const giveWay = giveWayOf(threeViews, agent.branching ? "withBranch" : "plain");
+  const giveWay = giveWayOf(threeViews, live && agent.branching ? "withBranch" : "plain");
   return (
     <>
       {agent.status === "terminated" && canPin(agent) && (
@@ -384,7 +385,7 @@ function AgentActions({
       ) : (
         <ViewSwitch agentRef={agent.ref} view={view} inMenu />
       )}
-      {agent.branching && <BranchButton agent={agent} giveWay={giveWay} />}
+      {live && agent.branching && <BranchButton agent={agent} giveWay={giveWay} />}
       {!isTerminated(agent) && <ConfigureButton agent={agent} giveWay={giveWay} />}
       <DetailsToggle panel={panel} giveWay={giveWay} />
       {actionsMenu}

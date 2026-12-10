@@ -26,7 +26,7 @@ import type { StopCrons } from "../session/stop-crons";
 import { TerminateButton } from "../session/terminate-button";
 import { isTerminated } from "./is-terminated";
 import { useRestartHold } from "./restart-hold";
-import { isRunning, useAgent } from "./use-agent-index";
+import { isRunning, useAgent, useEndedAgent } from "./use-agent-index";
 
 const newTaskIntent = sheetIntent("new-task");
 const newScheduleIntent = sheetIntent("new-schedule");
@@ -90,7 +90,9 @@ export function AgentMenu({
   const qc = useQueryClient();
   // A store read, no request: the menu is on every list row.
   const parent = useAgent(agent.branch?.parentRef ?? agentRef);
-  const parentHandle = parent?.handle ?? agent.handle;
+  const endedParent = useEndedAgent(agent.branch?.parentRef ?? agentRef);
+  // Never the branch's own handle: a parent in neither list leaves a branch with no sibling action.
+  const parentHandle = agent.kind === "branch" ? (parent ?? endedParent)?.handle : agent.handle;
   const session = context === "session";
   const archived = agent.archivedAt !== null;
   const terminated = isTerminated(agent);
@@ -129,7 +131,7 @@ export function AgentMenu({
 
   const create: ReactElement[] = live
     ? [
-        ...(agent.branching
+        ...(agent.branching && parentHandle !== undefined
           ? [
               <AdaptiveMenuItem
                 key="new-branch"

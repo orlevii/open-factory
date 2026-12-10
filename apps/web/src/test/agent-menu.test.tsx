@@ -13,6 +13,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { AgentMenu } from "@/features/agents/agent-menu";
 import { resetRestartLatch, restoreAgent } from "@/features/agents/lifecycle";
 import { RestartConfirmHost } from "@/features/agents/restart-confirm";
+import { agentsListQueryOptions } from "@/features/session/api";
 import { CronsStopLayer, useStopCrons } from "@/features/session/stop-crons";
 import { getSheetState, resetSheets } from "@/features/sheets/sheet-store";
 import { type Session, sessionQueryOptions } from "@/lib/session";
@@ -73,7 +74,11 @@ function Harness({
   );
 }
 
-function setup(props: Parameters<typeof Harness>[0], selfRef?: string) {
+function setup(
+  props: Parameters<typeof Harness>[0],
+  selfRef?: string,
+  cached?: { live?: AgentSummary[]; ended?: AgentSummary[] },
+) {
   const root = createRootRoute({ component: () => <Harness {...props} /> });
   const stub = (path: string) =>
     createRoute({ getParentRoute: () => root, path, component: () => null });
@@ -82,6 +87,8 @@ function setup(props: Parameters<typeof Harness>[0], selfRef?: string) {
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (cached?.live) qc.setQueryData(agentsListQueryOptions("exclude").queryKey, cached.live);
+  if (cached?.ended) qc.setQueryData(agentsListQueryOptions("only").queryKey, cached.ended);
   if (selfRef)
     qc.setQueryData(sessionQueryOptions.queryKey, { user: { ref: selfRef } } as unknown as Session);
   return render(
@@ -880,6 +887,42 @@ const branchSummary = (over: Partial<AgentSummary> = {}) =>
     ...over,
   });
 
+const cpo = () =>
+  agentSummary({ ref: refFor("of-cpo"), handle: "of-cpo", displayName: "Factory CPO" });
+
+test("a branch's New branch… is a sibling: the parent is the branch's own, named by the live or the ended list", async () => {
+  for (const cached of [{ live: [cpo()] }, { ended: [cpo()] }]) {
+    setup({ agent: branchSummary(), context: "session" }, undefined, cached);
+    const u = userEvent.setup();
+    await u.click(within(await openMenu(u)).getByRole("menuitem", { name: /New branch…/ }));
+    await waitFor(() =>
+      expect(getSheetState().parent).toMatchObject({
+        kind: "new-branch",
+        sourceRef: refFor("dev"),
+        parentRef: refFor("of-cpo"),
+        parentHandle: "of-cpo",
+      }),
+    );
+    act(() => resetSheets());
+    cleanup();
+  }
+});
+
+test("a branch whose parent is in neither list has no New branch… (never the branch's own handle)", async () => {
+  setup({ agent: branchSummary(), context: "session" });
+  const menu = await openMenu(userEvent.setup());
+  expect(itemNames(menu)).not.toContain("New branch…");
+  expect(itemNames(menu)).toContain("End branch");
+});
+
+test("an archived agent's menu has no New branch… even when branching says offered", async () => {
+  setup({
+    agent: agentSummary({ branching: "offered", archivedAt: "2026-12-10T11:00:00.000Z" }),
+    context: "session",
+  });
+  expect(itemNames(await openMenu(userEvent.setup()))).not.toContain("New branch…");
+});
+
 test("a persistent agent's menu leads the create group with New branch…; unavailable shows it disabled with the reason", async () => {
   setup({ agent: agentSummary({ branching: "offered" }), context: "session" });
   const u = userEvent.setup();
@@ -904,7 +947,7 @@ test("an unavailable Branch is a disabled New branch… item naming the reason",
 });
 
 test("a branch's menu has New branch… and End branch, and no Configure, Archive… or New report", async () => {
-  setup({ agent: branchSummary(), context: "session" });
+  setup({ agent: branchSummary(), context: "session" }, undefined, { live: [cpo()] });
   const menu = await openMenu(userEvent.setup());
   const names = itemNames(menu);
   expect(names[0]).toBe("New branch…");

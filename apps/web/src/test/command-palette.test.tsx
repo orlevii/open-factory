@@ -320,6 +320,8 @@ test("the palette offers Branch @dev… on the open agent, which opens the New b
   act(() => closeSheet());
 });
 
+// The server owns who can branch (no `branching` on a Chief of Staff or a spawned agent); the client draws only
+// what it is given, so these carry none. An archived page has no composer here to open the palette on; the header and menu tests cover the archived rule.
 test.each([
   ["a Chief of Staff", { chiefOfStaff: true, branching: undefined }],
   ["a spawned agent", { kind: "ephemeral" as const, branching: undefined }],
@@ -344,6 +346,21 @@ test("the palette's Configure on a branch reads Configure @of-cpo and opens @of-
   await userEvent.click(within(actions).getByRole("option", { name: "Configure @of-cpo" }));
   await waitFor(() =>
     expect(router.state.location.pathname).toBe(`/agents/${refFor("of-cpo")}/config`),
+  );
+});
+
+test("the palette's Configure on a branch falls back to the ended list for an archived parent", async () => {
+  const a = branchSummary();
+  api.on("GET /api/agents?ended=exclude", () =>
+    json({ agents: [agentSummary(a)], running: { count: 0 } }),
+  );
+  api.on("GET /api/agents?ended=only", () =>
+    json({ agents: [parentSummary()], more: false, running: { count: 0 } }),
+  );
+  api.on(`GET /api/agents/${refFor("dev")}`, () => json(detail(a)));
+  const { actions } = await openOn(`/agents/${refFor("dev")}/chat`, "Message to Dev agent");
+  await waitFor(() =>
+    expect(within(actions).getByRole("option", { name: "Configure @of-cpo" })).toBeInTheDocument(),
   );
 });
 

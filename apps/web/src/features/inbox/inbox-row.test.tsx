@@ -231,7 +231,7 @@ test("an Inbox row for a deleted branch has parentRef and opens the parent's Cha
   const r = await deletedRow(deletedItem({ parentRef: refFor("cpo") }));
   expect(r.tagName).toBe("A");
   expect(r).toHaveAttribute("href", `/agents/${refFor("cpo")}/chat`);
-  expect(within(r).getByText("Factory CPO · pricing (deleted)")).toHaveClass(
+  expect(within(r).getByTitle("Factory CPO · pricing (deleted)")).toHaveClass(
     "text-muted-foreground",
   );
   expect(r).not.toHaveTextContent("@Factory");
@@ -243,13 +243,13 @@ test("an Inbox row for a deleted branch without parentRef has no link", async ()
   expect(r.tagName).not.toBe("A");
   expect(r).not.toHaveAttribute("href");
   expect(screen.queryByRole("link", { name: /Factory CPO · pricing/ })).toBeNull();
-  expect(within(r).getByText("Factory CPO · pricing (deleted)")).toBeInTheDocument();
+  expect(within(r).getByTitle("Factory CPO · pricing (deleted)")).toBeInTheDocument();
   expect(r).toHaveTextContent("Prices are in.");
 });
 
 test("a deleted branch's mention still opens its task, its sender marked", async () => {
   const r = await deletedRow(deletedItem({ kind: "mention", parentRef: refFor("cpo") }));
   expect(r).toHaveAttribute("href", "/tasks/T-1?comment=c1");
-  expect(within(r).getByText("Factory CPO · pricing (deleted)")).toBeInTheDocument();
+  expect(within(r).getByTitle("Factory CPO · pricing (deleted)")).toBeInTheDocument();
   expect(r).toHaveAccessibleName(/^Unread, Factory CPO · pricing \(deleted\) mentioned you/);
 });

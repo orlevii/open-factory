@@ -365,6 +365,6 @@ test("a deleted assignee reads 'name (deleted)' with no @, in the row and its na
   const row = await screen.findByRole("link", {
     name: "T-40, Task 40, Open, assigned to Factory CPO · pricing (deleted)",
   });
-  expect(within(row).getByText("Factory CPO · pricing (deleted)")).toBeInTheDocument();
+  expect(within(row).getByTitle("Factory CPO · pricing (deleted)")).toBeInTheDocument();
   expect(row.textContent).not.toContain("@Factory");
 });

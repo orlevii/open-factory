@@ -134,7 +134,7 @@ test("a deleted branch's mention reads 'Factory CPO · pricing (deleted)', muted
   });
   setup([GONE]);
   const { container } = await renderMd(<Markdown source={`From <@${GONE.ref}> today`} />);
-  const name = await screen.findByText("Factory CPO · pricing (deleted)");
+  const name = await screen.findByTitle("Factory CPO · pricing (deleted)");
   expect(name).toHaveClass("text-muted-foreground");
   expect(screen.queryByRole("link")).toBeNull();
   expect(container).not.toHaveTextContent("@");

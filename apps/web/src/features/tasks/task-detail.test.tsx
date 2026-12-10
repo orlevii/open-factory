@@ -1366,7 +1366,7 @@ test("a deleted assignee is muted above 'Choose an agent…', the history marks 
     await screen.findByRole("combobox", { name: "Assignee: Choose an agent…" }),
   ).toBeInTheDocument();
   // The side panel and the history line both say it, never with an "@".
-  expect(screen.getAllByText("Factory CPO · pricing (deleted)")).toHaveLength(2);
+  expect(screen.getAllByTitle("Factory CPO · pricing (deleted)")).toHaveLength(2);
   expect(screen.queryByText(/@Factory CPO/)).toBeNull();
   expect(screen.queryByText(/^Goes to @/)).toBeNull();
 });
@@ -1388,8 +1388,8 @@ test("a deleted agent link reads as its marked name, with no @ and no link", asy
     }),
   );
   renderApp("/tasks/T-42", alice);
-  const name = await screen.findByText("Factory CPO · pricing (deleted)", {
-    selector: "ul[aria-label='Links'] span",
-  });
+  const name = await within(await screen.findByRole("list", { name: "Links" })).findByTitle(
+    "Factory CPO · pricing (deleted)",
+  );
   expect(name.closest("a")).toBeNull();
 });

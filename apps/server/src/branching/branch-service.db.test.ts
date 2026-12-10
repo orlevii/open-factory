@@ -84,12 +84,19 @@ const procOf = async (handle: string): Promise<FakeProcess> => {
 const rows = (sql: typeof t.sql, toId: string) =>
   sql<{ kind: string; notice: string | null; body: string; subject_agent_id: string | null }[]>`
     select kind, notice, body, subject_agent_id from messages where to_id = ${toId} order by created_at`;
-/** Every file under `dir`, by relative path, with its bytes. */
+/** Every entry under `dir`, by relative path: a file's bytes, a folder, or a link and its target (never followed). */
 function tree(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const name of readdirSync(dir, { recursive: true }) as string[]) {
     const abs = path.join(dir, name);
-    if (statSync(abs).isFile()) out[name] = readFileSync(abs, "base64");
+    const st = lstatSync(abs);
+    out[name] = st.isFile()
+      ? readFileSync(abs, "base64")
+      : st.isDirectory()
+        ? "<dir>"
+        : st.isSymbolicLink()
+          ? `<link ${readlinkSync(abs)}>`
+          : "<other>";
   }
   return out;
 }
@@ -205,7 +212,10 @@ test("the parent's instruction file and config dirs are unchanged by a branch st
   const p = await procOf("cpo-pricing");
   p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
   await (await runtimeOf(t.app, "cpo-pricing"))?.settled();
-  expect(tree(cfgOf())).toEqual(own);
+  // The one addition: the shared memory folder the branch links to, created (empty) in the parent's project folder.
+  const memory = path.relative(cfgOf(), path.join(claudeProjectDir(cfgOf(), workdir), "memory"));
+  expect(own).not.toHaveProperty(memory);
+  expect(tree(cfgOf())).toEqual({ ...own, [memory]: "<dir>" });
   expect(tree(agentConfigDir(t.factoryHome, t.seededRef("cpo")))).toEqual(config);
 });
 

@@ -840,3 +840,21 @@ test("one branch's failing archive doesn't stop the next", async () => {
   expect((await archivedBy(s, a))?.archived_at).toBeNull();
   expect((await archivedBy(s, b))?.archived_at).not.toBeNull();
 });
+
+test("the reaper never deletes a workspace because of a branch", async () => {
+  const s = await setup();
+  // Branches long ended: one archived, one deleted (its tombstone), both idle and archived 10 days before the clock.
+  const archived = await idleBranch(s, "archived", 10 * day);
+  const deleted = await idleBranch(s, "deleted", 10 * day);
+  await s.t.sql`update agents set archived_at = ${new Date(now - 10 * day).toISOString()}
+    where id in (${archived}, ${deleted})`;
+  await s.t
+    .sql`update agents set deleted_at = ${new Date(now - 9 * day).toISOString()} where id = ${deleted}`;
+  const workdir = s.t.app.workspace.workdir(await refOfId(s, s.lead.id));
+  writeFileSync(path.join(workdir, "notes.md"), "shared work");
+  await s.reaper.run();
+  expect(existsSync(path.join(workdir, "notes.md"))).toBe(true);
+  const rows = await s.t.sql<{ terminated_at: Date | null; workspace_deleted_at: Date | null }[]>`
+    select terminated_at, workspace_deleted_at from agents where id in (${archived}, ${deleted}, ${s.lead.id})`;
+  expect(rows).toEqual(Array(3).fill({ terminated_at: null, workspace_deleted_at: null }));
+});

@@ -43,6 +43,7 @@ import {
   principalById,
   principalsByIds,
   redactedByRefs,
+  shownHandle,
   terminatorMention,
 } from "../principals/principal-store.ts";
 import { type AgentFacing, agentFacing, mentionLookupFor } from "../principals/principal-text.ts";
@@ -1512,10 +1513,10 @@ export class EventStore {
     const q = tx
       .select({
         m: messages,
-        fromHandle: fp.handle,
+        fromHandle: shownHandle(fp),
         fromRef: fp.ref,
         fromKind: fp.kind,
-        subjectHandle: sp.handle,
+        subjectHandle: shownHandle(sp),
         subjectRef: sp.ref,
         subjectDisplayName: sa.displayName,
         taskNumber: tasks.number,
@@ -1767,10 +1768,10 @@ export class EventStore {
     const [r] = await this.db
       .select({
         m: messages,
-        fromHandle: fp.handle,
+        fromHandle: shownHandle(fp),
         fromRef: fp.ref,
         fromKind: fp.kind,
-        toHandle: tp.handle,
+        toHandle: shownHandle(tp),
         toRef: tp.ref,
         toKind: tp.kind,
         scheduleNumber: schedules.number,

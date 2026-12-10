@@ -9,6 +9,7 @@ import {
   principalsByIds,
   type RedactedPrincipal,
   redactedByRefs,
+  shownHandle,
 } from "../principals/principal-store.ts";
 import { actorViewer, type Viewer } from "../principals/viewer.ts";
 import { blockedBy, isBlocked } from "./blocked.ts";
@@ -148,13 +149,13 @@ export class TaskReads {
       .select({
         t: tasks,
         aRef: ap.ref,
-        aHandle: ap.handle,
+        aHandle: shownHandle(ap),
         aName: aa.displayName,
         aArchived: aa.archivedAt,
         aTerminated: aa.terminatedAt,
         cKind: cp.kind,
         cRef: cp.ref,
-        cHandle: cp.handle,
+        cHandle: shownHandle(cp),
       })
       .from(tasks)
       .leftJoin(aa, eq(aa.id, tasks.assigneeAgentId))
@@ -286,7 +287,7 @@ export class TaskReads {
       createdAt: taskComments.createdAt,
       kind: ap.kind,
       ref: ap.ref,
-      handle: ap.handle,
+      handle: shownHandle(ap),
     };
     const commentRows = async (extra?: SQL, newestFirstLimit?: number) => {
       const q = db
@@ -394,7 +395,7 @@ export class TaskReads {
         at: taskEvents.at,
         kind: ap.kind,
         ref: ap.ref,
-        handle: ap.handle,
+        handle: shownHandle(ap),
       })
       .from(taskEvents)
       .innerJoin(ap, eq(ap.id, taskEvents.actorId))

@@ -210,6 +210,18 @@ export class SafeFs {
   }
 
   /**
+   * Removes the entry at `rel` after checking its parents: a link is unlinked (never followed), a folder is removed with
+   * its contents (`rm` never follows links inside it), a file is unlinked. Missing is fine.
+   */
+  async remove(rel: string): Promise<void> {
+    const st = await this.entry(rel);
+    if (!st) return;
+    const abs = this.abs(rel);
+    if (st.isDirectory()) await rm(abs, { recursive: true, force: true });
+    else await unlink(abs);
+  }
+
+  /**
    * Empties the folder at `rel`: a link in its place is removed as a link, every link inside is unlinked (never followed)
    * and every real entry is removed with its contents (`rm` never follows links). Missing is fine; a file there fails. Names in `keep` stay.
    */

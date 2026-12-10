@@ -106,6 +106,11 @@ export const agents = pgTable(
     archivedBy: text("archived_by").references(() => principals.id),
     /** B3 Q75: a branch archived by its parent's archive (the cascade). Cleared on unarchive. */
     archivedWithParent: boolean("archived_with_parent").notNull().default(false),
+    /**
+     * B3 §8.5 (Q112): a deleted branch, kept as a tombstone (archived, its handle `~<ref>`) so what others hold still
+     * names it. Set by `DELETE /api/agents/:ref` only.
+     */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     terminatedAt: timestamp("terminated_at", { withTimezone: true }),
     /** Who ended it: the spawner or a human; null when the factory did (the idle TTL). */
     terminatedBy: text("terminated_by").references(() => principals.id),
@@ -144,10 +149,12 @@ export const agents = pgTable(
     // One Chief of Staff per human: the owner is `reports_to`, and the partial index refuses a second.
     uniqueIndex("agents_chief_of_staff_owner_unique").on(t.reportsTo).where(sql`${t.chiefOfStaff}`),
     index("agents_spawned_idx").on(t.reportsTo, t.createdAt).where(sql`${t.kind} = 'ephemeral'`),
-    // The Ended list (Task 16): newest end first, limit 200.
+    // The Ended list (Task 16): newest end first, limit 200. Branches have their own list (B3 §8.5).
     index("agents_ended_idx")
       .on(sql`coalesce(${t.terminatedAt}, ${t.archivedAt}) desc`)
-      .where(sql`${t.terminatedAt} is not null or ${t.archivedAt} is not null`),
+      .where(
+        sql`${t.kind} <> 'branch' and (${t.terminatedAt} is not null or ${t.archivedAt} is not null)`,
+      ),
   ],
 );
 

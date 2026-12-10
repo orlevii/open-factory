@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { type FactoryMessage, renderEnvelopes } from "@open-factory/harness";
 import type { Actor } from "@open-factory/shared";
@@ -11,6 +12,7 @@ import { agentActor } from "../principals/agent-actor.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
+import { workspaceKeysDir } from "../workspace/paths.ts";
 import { claudeProjectDir, claudeSession, completeTurn, writeFile } from "./testing.ts";
 
 // B3 §8.1: ending a branch (archive), the confirm protocol and the parent cascade, against real Postgres and the
@@ -859,4 +861,203 @@ test("after unarchive, messages reach the branch again", async () => {
       .some((m) => m.parts.some((part) => part.body === "Back on it?"));
     if (!got) throw new Error("the branch wasn't handed it");
   });
+});
+
+// B3 §8.5 (Q112): only a human deletes an archived branch; its own data goes, the tombstone stays, the workspace stays.
+const del = (ref: string, headers: Record<string, string> = { cookie }) =>
+  t.app.inject({ method: "DELETE", url: `/api/agents/${ref}`, headers });
+const tombstoneOf = async (id: string) => {
+  const [r] = await t.sql<
+    { handle: string; ref: string; deleted: boolean; archived: boolean }[]
+  >`select p.handle, p.ref, a.deleted_at is not null as deleted, a.archived_at is not null as archived
+    from principals p join agents a on a.id = p.id where p.id = ${id}`;
+  return r;
+};
+/** cpo renamed "Factory CPO" first, so its branch's stored display name is "Factory CPO · <name>" (Q64). */
+async function renamedParent() {
+  await t.sql`update agents set display_name = 'Factory CPO' where id = ${cpo.id}`;
+  cpo = (await agentRowOf(t.app, "cpo")) as AgentRecord;
+}
+
+test("a human deletes an archived branch: its own data and config dir go, every workspace file stays, and the tasks and messages it wrote still show it as 'Factory CPO · pricing (deleted)'", async () => {
+  await renamedParent();
+  const { branch } = await startBranch("pricing");
+  const label = "Factory CPO · pricing (deleted)";
+  const asBranch = await agentActor(t.app.db, branch.id);
+  // What others hold: a message it sent to Or, a task it created and a comment it wrote.
+  await t.app.router.send({ agentId: branch.id }, [`<@${or.ref}>`], "Prices are in.", false);
+  const made = await t.app.tasks.create(asBranch, { title: "Check the price" });
+  await t.app.tasks.comment(asBranch, made.task.key, `Started on it, <@${or.ref}>.`);
+  // Its own: a loop hold with its parent, and a key file next to the owner's.
+  const [lo, hi] = [branch.id, cpo.id].sort();
+  await t.sql`insert into loop_holds (id, agent_a, agent_b, opened_at) values ('hold-1', ${lo ?? ""}, ${hi ?? ""}, now())`;
+  const keys = workspaceKeysDir(t.factoryHome, cpo.ref);
+  writeFile(path.join(keys, `${branch.ref}.json`), "{}");
+  writeFile(path.join(keys, `${cpo.ref}.json`), "{}");
+  const workdir = t.seededWorkdir("cpo");
+  writeFile(path.join(workdir, "notes.md"), "shared work");
+  const branchCfg = path.join(workdir, `.claude-config-${branch.ref}`);
+  const ownerSession = path.join(
+    claudeProjectDir(path.join(workdir, ".claude-config"), workdir),
+    "sess-p.jsonl",
+  );
+  expect(existsSync(branchCfg)).toBe(true); // its snapshot lives there
+  const counts = async () => {
+    const [c] = await t.sql<
+      { turns: number; events: number; to_it: number; holds: number; from_it: number }[]
+    >`select
+        (select count(*)::int from turns where agent_id = ${branch.id}) as turns,
+        (select count(*)::int from session_events where agent_id = ${branch.id}) as events,
+        (select count(*)::int from messages where to_id = ${branch.id}) as to_it,
+        (select count(*)::int from loop_holds where agent_a = ${branch.id} or agent_b = ${branch.id}) as holds,
+        (select count(*)::int from messages where from_id = ${branch.id}) as from_it`;
+    return c;
+  };
+  const before = await counts();
+  expect(before).toMatchObject({
+    turns: expect.any(Number),
+    to_it: expect.any(Number),
+    holds: 1,
+  });
+  expect(before?.turns).toBeGreaterThan(0);
+  expect(before?.events).toBeGreaterThan(0);
+  expect(before?.to_it).toBeGreaterThan(0);
+  await t.app.agents.archive(branch.ref, human());
+  const inboxOf = () => t.app.inject({ method: "GET", url: "/api/inbox", headers: { cookie } });
+  expect((await inboxOf()).json().chats).toEqual([
+    expect.objectContaining({ agent: expect.objectContaining({ ref: branch.ref }) }),
+  ]);
+
+  const res = await del(branch.ref);
+  expect(res.statusCode).toBe(204);
+  expect(await counts()).toEqual({
+    turns: 0,
+    events: 0,
+    to_it: 0,
+    holds: 0,
+    from_it: before?.from_it,
+  });
+  expect(existsSync(branchCfg)).toBe(false);
+  expect(existsSync(path.join(keys, `${branch.ref}.json`))).toBe(false);
+  expect(existsSync(path.join(keys, `${cpo.ref}.json`))).toBe(true);
+  expect(readFileSync(path.join(workdir, "notes.md"), "utf8")).toBe("shared work");
+  expect(readFileSync(ownerSession, "utf8")).toBe(claudeSession("a-1"));
+  // The owner's memory folder, which the branch's project linked to, is untouched.
+  expect(existsSync(path.join(path.dirname(ownerSession), "memory"))).toBe(true);
+  expect(await tombstoneOf(branch.id)).toEqual({
+    handle: `~${branch.ref}`,
+    ref: branch.ref,
+    deleted: true,
+    archived: true,
+  });
+  // The Chat (and Session) name a sender through the principals list: the stored name, marked.
+  const principals = await t.app.inject({
+    method: "GET",
+    url: `/api/principals?refs=${branch.ref}`,
+    headers: { cookie },
+  });
+  expect(principals.json().principals).toEqual([
+    expect.objectContaining({ ref: branch.ref, handle: label, name: label }),
+  ]);
+  // The task thread: its creator and its comment's author.
+  const task = await t.app.inject({
+    method: "GET",
+    url: `/api/tasks/${made.task.key}`,
+    headers: { cookie },
+  });
+  expect(task.json().createdBy).toEqual({ kind: "agent", ref: branch.ref, handle: label });
+  const shown = { kind: "agent", ref: branch.ref, handle: label };
+  expect(
+    task
+      .json()
+      .activity.map((a: { type: string; author?: unknown; actor?: unknown }) => [
+        a.type,
+        a.author ?? a.actor,
+      ]),
+  ).toEqual([
+    ["event", shown],
+    ["comment", shown],
+  ]);
+  // Or's Inbox: the comment's mention of Or is still from it; its chat with Or is gone, so no chat row opens nothing.
+  const inbox = await inboxOf();
+  expect(inbox.statusCode).toBe(200);
+  expect(inbox.json().items).toContainEqual(
+    expect.objectContaining({ kind: "mention", from: shown }),
+  );
+  expect(inbox.json().chats).toEqual([]);
+  // Gone from every reader of the agent itself.
+  expect(
+    (await t.app.inject({ method: "GET", url: `/api/agents/${branch.ref}`, headers: { cookie } }))
+      .statusCode,
+  ).toBe(404);
+  expect(
+    (
+      await t.app.inject({
+        method: "POST",
+        url: `/api/agents/${branch.ref}/unarchive`,
+        headers: { cookie },
+      })
+    ).statusCode,
+  ).toBe(404);
+  expect((await del(branch.ref)).statusCode).toBe(404);
+});
+
+test("after delete, a new branch can take the same name, and the old mentions still resolve to the deleted one", async () => {
+  await renamedParent();
+  const { branch: old } = await archivedBranch("pricing");
+  expect((await del(old.ref)).statusCode).toBe(204);
+  const { branch: fresh } = await startBranch("pricing");
+  expect(fresh.handle).toBe(old.handle);
+  expect(fresh.ref).not.toBe(old.ref);
+  const facing = await t.app.store.facing(
+    { texts: [`<@${old.ref}> and <@${fresh.ref}>`] },
+    await t.app.store.viewerOfAgent(cpo.id),
+  );
+  // An agent reads the deleted one by its stored name, bare (never `~<ref>`), and the new one as a mention.
+  expect(facing.render(`<@${old.ref}> and <@${fresh.ref}>`)).toBe(
+    `Factory CPO · pricing (deleted) and <@${fresh.ref}|${fresh.handle}>`,
+  );
+});
+
+test("an agent can't delete a branch", async () => {
+  const { branch, p } = await archivedBranch();
+  // The REST API never reads an agent's token, and the service refuses an agent actor.
+  expect((await del(branch.ref, { authorization: `Bearer ${tokenOf(p)}` })).statusCode).toBe(401);
+  expect(
+    (await del(branch.ref, { authorization: `Bearer ${tokenOf(parentProc)}` })).statusCode,
+  ).toBe(401);
+  await expect(
+    t.app.agents.deleteBranch(branch.ref, await agentActor(t.app.db, cpo.id)),
+  ).rejects.toMatchObject({ status: 409, code: "human_only" });
+  expect(await tombstoneOf(branch.id)).toMatchObject({ handle: branch.handle, deleted: false });
+});
+
+test("a live branch can't be deleted, nor an archived agent that isn't a branch", async () => {
+  const { branch } = await startBranch("pricing");
+  const live = await del(branch.ref);
+  expect(live.statusCode).toBe(409);
+  expect(live.json().error.code).toBe("not_archived");
+  expect(await tombstoneOf(branch.id)).toMatchObject({ handle: branch.handle, deleted: false });
+  await t.seedAgent({ handle: "solo" });
+  const solo = (await agentRowOf(t.app, "solo")) as AgentRecord;
+  await t.app.agents.archive(solo.ref, human());
+  const other = await del(solo.ref);
+  expect(other.statusCode).toBe(409);
+  expect(other.json().error.code).toBe("not_a_branch");
+  expect(await tombstoneOf(solo.id)).toMatchObject({ handle: "solo", deleted: false });
+});
+
+test("the Ended list has no branches; ended=branches lists the archived ones, not deleted or live", async () => {
+  const { branch: kept } = await archivedBranch("pricing");
+  const { branch: gone } = await archivedBranch("legal");
+  await startBranch("live");
+  await t.seedAgent({ handle: "solo" });
+  await t.app.agents.archive(t.seededRef("solo"), human());
+  expect((await del(gone.ref)).statusCode).toBe(204);
+  const list = async (ended: string) =>
+    (await t.app.inject({ method: "GET", url: `/api/agents?ended=${ended}`, headers: { cookie } }))
+      .json()
+      .agents.map((a: { ref: string }) => a.ref);
+  expect(await list("only")).toEqual([t.seededRef("solo")]);
+  expect(await list("branches")).toEqual([kept.ref]);
 });

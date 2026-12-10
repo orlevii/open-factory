@@ -362,6 +362,12 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     async (req) => ({ agent: await app.agents.unarchive(req.params.ref, human(req)) }),
   );
 
+  // B3 §8.5: a human deletes an archived branch (409 for a live branch or any other agent); the workspace stays.
+  app.delete("/api/agents/:ref", { schema: { params: refParams } }, async (req, reply) => {
+    await app.agents.deleteBranch(req.params.ref, human(req));
+    return reply.code(204).send();
+  });
+
   /** S7 §8: the one termination path, with the human as `by`. Idempotent: a terminated agent stays as it is. */
   app.post(
     "/api/agents/:ref/terminate",

@@ -2,7 +2,17 @@ import { randomUUID } from "node:crypto";
 import { type AgentRow, type Db, schema } from "@open-factory/db";
 import { refOf } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
-import { and, eq, getTableColumns, inArray, not, type SQL } from "drizzle-orm";
+import {
+  type AnyColumn,
+  and,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  not,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { ownerLabel } from "./owner-label.ts";
 import { type Viewer, visibleAgents, visiblePrincipals } from "./viewer.ts";
 
@@ -27,11 +37,27 @@ export const agentRecords = (tx: Tx, viewer: Viewer, where?: SQL) =>
     .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
     .where(and(visibleAgents(viewer), where));
 
+/**
+ * B3 §8.5 (Q112): the handle a reader shows for a principal (`principals` or an alias of it). A deleted branch's handle
+ * is `~<ref>`, freed for a new branch and never shown: it reads as its stored display name with " (deleted)".
+ */
+export const shownHandle = (p: { id: AnyColumn; handle: AnyColumn }) =>
+  sql<string>`case when left(${p.handle}, 1) = '~' then coalesce((select d.display_name || ' (deleted)' from agents d where d.id = ${p.id} and d.deleted_at is not null), ${p.handle}) else ${p.handle} end`;
+/** Whether the principal is a deleted branch's tombstone (its `~<ref>` handle). */
+const isDeleted = (p: { handle: AnyColumn }) => sql<boolean>`left(${p.handle}, 1) = '~'`;
+
 /** A database or a transaction on it. */
 export type Tx = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 export type PrincipalKind = "agent" | "human";
-export type Principal = { id: string; ref: string; kind: PrincipalKind; handle: string };
+/** `deleted`: a deleted branch, whose `handle` is then its shown label (`shownHandle`), never a mention's handle. */
+export type Principal = {
+  id: string;
+  ref: string;
+  kind: PrincipalKind;
+  handle: string;
+  deleted?: true;
+};
 /**
  * Vis §5: a Chief of Staff the viewer can't see, as a by-ref lookup for display gives it: the ref and the owner label,
  * never its id, handle or name.
@@ -88,12 +114,15 @@ export async function createPrincipal(
 }
 
 const toPrincipal = (
-  r: Pick<typeof schema.principals.$inferSelect, keyof Principal>,
+  r: Pick<typeof schema.principals.$inferSelect, "id" | "ref" | "kind" | "handle"> & {
+    deleted?: boolean;
+  },
 ): Principal => ({
   id: r.id,
   ref: r.ref,
   kind: r.kind,
   handle: r.handle,
+  ...(r.deleted ? { deleted: true as const } : {}),
 });
 
 /** The mention of the principal `id`, read from `principals`; a missing principal is an error. */
@@ -170,7 +199,8 @@ function visiblePrincipalRows(tx: Tx, viewer: Viewer, where: SQL) {
       id: schema.principals.id,
       ref: schema.principals.ref,
       kind: schema.principals.kind,
-      handle: schema.principals.handle,
+      handle: shownHandle(schema.principals),
+      deleted: isDeleted(schema.principals),
     })
     .from(schema.principals)
     .leftJoin(schema.agents, eq(schema.agents.id, schema.principals.id))
@@ -236,13 +266,20 @@ export async function principalsByRefs(
   return found;
 }
 
-/** The agent row whose principal has this ref (already normalised), if `viewer` may see it; else undefined. */
+/**
+ * The agent row whose principal has this ref (already normalised), if `viewer` may see it; else undefined. A deleted
+ * branch is none (B3 §8.5): every route by ref is 404 for it.
+ */
 export async function agentRowByRef(
   tx: Tx,
   ref: string,
   viewer: Viewer,
 ): Promise<AgentRecord | undefined> {
-  const [found] = await agentRecords(tx, viewer, eq(schema.principals.ref, ref));
+  const [found] = await agentRecords(
+    tx,
+    viewer,
+    and(eq(schema.principals.ref, ref), isNull(schema.agents.deletedAt)),
+  );
   return found;
 }
 

@@ -26,7 +26,7 @@ import {
   treeOrder,
 } from "@open-factory/shared";
 import { agentMentionOf, unknownRefError } from "@open-factory/shared/mentions";
-import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { briefLine } from "../branching/brief-line.ts";
 import { branchDisplayName } from "../branching/handle.ts";
 import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
@@ -71,6 +71,7 @@ import { notices } from "./notices.ts";
 import { type PolicyInputs, resolveProfileRuntime } from "./policy-inputs.ts";
 import { agentYamlText, copyFiles, NO_PROFILE_COPY, readProfileCopy } from "./profile-copy.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
+import { ownerRef } from "./workspace-owner.ts";
 
 /**
  * What `planUpdate` validated: `write` runs in the caller's transaction (which holds the row lock, see `writePlan`),
@@ -202,8 +203,9 @@ function reportsMessage(handles: string[]): string {
 export const ENDED_LIST_LIMIT = 200;
 
 /**
- * The ended agents (archived or terminated), newest end first. Its WHERE and ORDER BY are `agents_ended_idx`'s
- * predicate and expression, so it is served by that index whatever the spawn history.
+ * The ended agents (archived or terminated), newest end first; never a branch (B3 §8.5: `endedBranchesQuery`). Its
+ * WHERE and ORDER BY are `agents_ended_idx`'s predicate and expression, so it is served by that index whatever the
+ * spawn history.
  */
 export function endedAgentsQuery(db: Exec, viewer: Viewer) {
   const endedAt = sql`coalesce(${schema.agents.terminatedAt}, ${schema.agents.archivedAt})`;
@@ -212,11 +214,29 @@ export function endedAgentsQuery(db: Exec, viewer: Viewer) {
     .from(schema.agents)
     .where(
       and(
+        sql`${schema.agents.kind} <> 'branch'`,
         or(isNotNull(schema.agents.terminatedAt), isNotNull(schema.agents.archivedAt)),
         visibleAgents(viewer),
       ),
     )
     .orderBy(desc(endedAt))
+    .limit(ENDED_LIST_LIMIT + 1);
+}
+
+/** B3 §8.5: the archived branches `viewer` can see (the palette), deleted ones left out; newest archive first. */
+function endedBranchesQuery(db: Exec, viewer: Viewer) {
+  return db
+    .select()
+    .from(schema.agents)
+    .where(
+      and(
+        eq(schema.agents.kind, "branch"),
+        isNotNull(schema.agents.archivedAt),
+        isNull(schema.agents.deletedAt),
+        visibleAgents(viewer),
+      ),
+    )
+    .orderBy(desc(schema.agents.archivedAt), asc(schema.agents.id))
     .limit(ENDED_LIST_LIMIT + 1);
 }
 
@@ -238,6 +258,71 @@ function terminationFields(r: AgentRow, m: Managers) {
           ).toISOString(),
         }),
   };
+}
+
+const notArchived = () =>
+  new ApiError(409, "not_archived", "Only an archived branch can be deleted. Archive it first.");
+
+/**
+ * B3 §8.5: a deleted branch's own rows, in the caller's transaction. The rows others hold (messages it sent, its tasks,
+ * comments, schedules, its ended spawned agents) stay; a kept message's link to a deleted hold or request is cleared.
+ */
+async function deleteBranchRows(tx: Tx, id: string): Promise<void> {
+  const { messages, loopHolds, handoffRequests, formRequests, sessionEvents, turns, inboxItems } =
+    schema;
+  await tx.delete(messages).where(eq(messages.toId, id));
+  // Its chat messages to people stay, but their Chat with it is gone: unread, they would be an Inbox chat row (and a
+  // count) that opens nothing, so they are read.
+  await tx
+    .update(inboxItems)
+    .set({ readAt: new Date() })
+    .where(
+      and(
+        isNull(inboxItems.readAt),
+        eq(inboxItems.kind, "message"),
+        inArray(
+          inboxItems.messageId,
+          tx
+            .select({ id: messages.id })
+            .from(messages)
+            .where(and(eq(messages.fromId, id), eq(messages.kind, "message"))),
+        ),
+      ),
+    );
+  const holds = (
+    await tx
+      .select({ id: loopHolds.id })
+      .from(loopHolds)
+      .where(or(eq(loopHolds.agentA, id), eq(loopHolds.agentB, id)))
+  ).map((h) => h.id);
+  if (holds.length) {
+    // Still held, they never reached anyone.
+    await tx
+      .delete(messages)
+      .where(and(inArray(messages.loopHoldId, holds), eq(messages.state, "loop_held")));
+    await tx.update(messages).set({ loopHoldId: null }).where(inArray(messages.loopHoldId, holds));
+    await tx.delete(loopHolds).where(inArray(loopHolds.id, holds));
+  }
+  const handoffs = tx
+    .select({ id: handoffRequests.id })
+    .from(handoffRequests)
+    .where(eq(handoffRequests.agentId, id));
+  await tx
+    .update(messages)
+    .set({ handoffRequestId: null })
+    .where(inArray(messages.handoffRequestId, handoffs));
+  await tx.delete(handoffRequests).where(eq(handoffRequests.agentId, id));
+  const forms = tx
+    .select({ id: formRequests.id })
+    .from(formRequests)
+    .where(eq(formRequests.agentId, id));
+  await tx
+    .update(messages)
+    .set({ formRequestId: null })
+    .where(inArray(messages.formRequestId, forms));
+  await tx.delete(formRequests).where(eq(formRequests.agentId, id));
+  await tx.delete(sessionEvents).where(eq(sessionEvents.agentId, id));
+  await tx.delete(turns).where(eq(turns.agentId, id));
 }
 
 export class AgentService {
@@ -330,15 +415,18 @@ export class AgentService {
 
   /**
    * `exclude`: the live agents (neither archived nor terminated), in tree order. `only`: the ended ones (archived or
-   * terminated), flat, newest end first, at most `ENDED_LIST_LIMIT` (`more` says whether older ones exist), so the cost
+   * terminated) but branches, flat, and `branches` the archived branches (B3 §8.5) the same way: newest end first, at most `ENDED_LIST_LIMIT` (`more` says whether older ones exist), so the cost
    * stays flat as spawn history grows (S7 §14).
    */
   async list(
-    ended: "exclude" | "only",
+    ended: "exclude" | "only" | "branches",
     viewer: Viewer,
   ): Promise<{ agents: AgentSummary[]; more: boolean }> {
     if (ended === "exclude") return { agents: await this.listLive(viewer), more: false };
-    const rows = await endedAgentsQuery(this.d.db, viewer);
+    const rows = await (ended === "only" ? endedAgentsQuery : endedBranchesQuery)(
+      this.d.db,
+      viewer,
+    );
     const more = rows.length > ENDED_LIST_LIMIT;
     const shown = rows.slice(0, ENDED_LIST_LIMIT);
     return {
@@ -1703,10 +1791,13 @@ export class AgentService {
           archivedAt: schema.agents.archivedAt,
           reportsTo: schema.agents.reportsTo,
           chiefOfStaff: schema.agents.chiefOfStaff,
+          deletedAt: schema.agents.deletedAt,
         })
         .from(schema.agents)
         .where(eq(schema.agents.id, row.id))
         .for("no key update");
+      // B3 §8.5: deleted since the read above, it is gone.
+      if (locked?.deletedAt) throw this.notFound();
       if (!locked?.archivedAt) return false;
       archivedAt = locked.archivedAt;
       // A human may have made it a Chief of Staff since the read above.
@@ -1761,5 +1852,56 @@ export class AgentService {
     if (isBranch && by)
       await this.d.ending?.recordRestored(row.id, row.reportsTo, { kind: actor.kind, id: by });
     return this.summary(ref, viewer);
+  }
+
+  /**
+   * B3 §8.5 (Q112): a human deletes an archived branch. Its own data goes: its turns, session events, the messages
+   * addressed to it (its chat messages to people are marked read), its loop holds (with the rows still held in them, which reached nobody), handoff and form requests,
+   * and its files (`Workspace.removeBranchFiles`: its per-process dir with its snapshot, its key file). Every row others
+   * hold stays, attributed to it. Its `agents` and `principals` rows stay as a tombstone: `deleted_at` set and the handle
+   * `~<ref>` (freed for a new branch; the ref stays, so old mentions resolve) in one transaction, under the owner's
+   * workspace lock. The shared workspace is never touched.
+   */
+  async deleteBranch(ref: string, actor: Actor): Promise<void> {
+    const { db } = this.d;
+    if (actor.kind !== "human")
+      throw new ApiError(409, "human_only", "Only a person can delete a branch.");
+    const row = await this.rowByRef(ref, await viewerOfActor(db, actor));
+    if (row.kind !== "branch")
+      throw new ApiError(409, "not_a_branch", "Only a branch can be deleted.");
+    if (!row.archivedAt) throw notArchived();
+    const owner = await ownerRef(db, row);
+    await this.d.workspace.lock.run(owner, async () => {
+      const outcome = await db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ archivedAt: schema.agents.archivedAt, deletedAt: schema.agents.deletedAt })
+          .from(schema.agents)
+          .where(eq(schema.agents.id, row.id))
+          .for("no key update");
+        if (!locked || locked.deletedAt) return "gone" as const;
+        // Restored since the read above.
+        if (!locked.archivedAt) return "live" as const;
+        await deleteBranchRows(tx, row.id);
+        await tx
+          .update(schema.agents)
+          .set({ deletedAt: new Date() })
+          .where(eq(schema.agents.id, row.id));
+        await tx
+          .update(schema.principals)
+          .set({ handle: `~${ref}` })
+          .where(eq(schema.principals.id, row.id));
+        return "deleted" as const;
+      });
+      if (outcome === "gone") throw this.notFound();
+      if (outcome === "live") throw notArchived();
+      // After the commit: the branch is gone for every reader, so a file that can't go is logged, never a failed delete.
+      try {
+        await this.d.workspace.removeBranchFiles(owner, ref);
+      } catch (err) {
+        this.d.log.error({ err, agent: row.id }, "Removing a deleted branch's files failed");
+      }
+    });
+    await this.d.runtimes.refresh(row.id);
+    await this.d.publishPrincipal(row.id);
   }
 }

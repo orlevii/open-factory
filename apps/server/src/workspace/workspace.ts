@@ -28,7 +28,15 @@ import {
 } from "./links.ts";
 import type { KeyedMutex } from "./lock.ts";
 import { buildMounts, checkMounts, dockerSocketPaths, type MountCheckContext } from "./mounts.ts";
-import { agentConfigDir, agentStateDir, agentWorkdir, kitsDir, workspaceKeysDir } from "./paths.ts";
+import {
+  agentConfigDir,
+  agentStateDir,
+  agentWorkdir,
+  claudeConfigDirOf,
+  codexHomeOf,
+  kitsDir,
+  workspaceKeysDir,
+} from "./paths.ts";
 import { SafeFs } from "./safe-fs.ts";
 
 export interface PrepareInput {
@@ -237,6 +245,22 @@ export class Workspace {
       await markDeleted();
       return true;
     });
+  }
+
+  /**
+   * B3 §8.5: a deleted branch's own files in its owner's workspace, each by its absolute path through `SafeFs`: its
+   * per-process dirs (Claude's holds its snapshot, Codex's its copied rollout; a link inside, such as the shared memory
+   * link, is removed, never followed) and its key file. Nothing else of the workspace. Callers hold `lock.run(ownerRef)`.
+   */
+  async removeBranchFiles(ownerRef: string, branchRef: string): Promise<void> {
+    const workdir = this.workdir(ownerRef);
+    const safe = new SafeFs(workdir);
+    for (const dir of [
+      claudeConfigDirOf(workdir, branchRef, false),
+      codexHomeOf(workdir, branchRef, false),
+    ])
+      await safe.remove(path.relative(workdir, dir));
+    await new SafeFs(workspaceKeysDir(this.d.factoryHome, ownerRef)).remove(`${branchRef}.json`);
   }
 
   /**

@@ -381,8 +381,9 @@ export const restartAgentResponseSchema = z.object({ status: restartStatusSchema
 export type RestartStatus = z.infer<typeof restartStatusSchema>;
 
 // Strict: `?archived=` was renamed to `?ended=` in S7, and an old caller must get a 400, not a silently changed list.
+// `branches` (B3 §8.5): the archived branches the viewer can see, for the palette; `only` never lists a branch.
 export const agentListQuerySchema = z.strictObject({
-  ended: z.enum(["exclude", "only"]).default("exclude"),
+  ended: z.enum(["exclude", "only", "branches"]).default("exclude"),
 });
 export const SPAWN_SUFFIX_PATTERN = /^[a-z0-9-]+$/;
 export const spawnAgentToolSchema = (profiles: [string, ...string[]]) =>

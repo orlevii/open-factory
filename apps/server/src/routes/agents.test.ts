@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { MAX_FOCUS_CHARS } from "@open-factory/shared";
+import { HARNESSES, MAX_FOCUS_CHARS } from "@open-factory/shared";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { AgentService, endedAgentsQuery } from "../agents/agent-service.ts";
@@ -11,6 +11,7 @@ import { AgentEndedError } from "../agents/message-cancel.ts";
 import { PolicyInputs } from "../agents/policy-inputs.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
+import { claudeProjectDir, claudeSession, completeTurn, writeFile } from "../branching/testing.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
@@ -165,6 +166,97 @@ describe("GET /api/agents/:ref/branches/handle", () => {
       handle: `${"p".repeat(30)}-x`,
       nameLimit: 9,
     });
+  });
+});
+
+describe("POST /api/agents/:ref/branches and GET /api/agents/:ref/branch-info", () => {
+  let leadRef: string;
+  beforeAll(async () => {
+    await t.seedAgent({ handle: "lead-b" });
+    leadRef = await t.refOf("lead-b");
+    await completeTurn(t, driver, {
+      handle: "lead-b",
+      ref: leadRef,
+      cookie,
+      sessionId: "sess-lead",
+      endEntryId: "a-1",
+    });
+    const workdir = t.seededWorkdir("lead-b");
+    writeFile(
+      path.join(claudeProjectDir(path.join(workdir, ".claude-config"), workdir), "sess-lead.jsonl"),
+      claudeSession("a-1"),
+    );
+  });
+  const branch = (ref: string, payload: Record<string, unknown>) =>
+    req("POST", `/api/agents/${ref}/branches`, payload);
+
+  test("starts a branch from the parent's session and returns its summary; the brief is the human's message", async () => {
+    const res = await branch(leadRef, { name: "pricing", brief: "Price it.\nAll of it." });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().agent).toMatchObject({
+      handle: "lead-b-pricing",
+      kind: "branch",
+      branch: { name: "pricing", briefLine: "Price it.", parentRef: leadRef },
+    });
+    await vi.waitFor(() => expect(driver.startsOf("lead-b-pricing").length).toBe(1));
+    const p = driver.startsOf("lead-b-pricing")[0];
+    p?.emit(ev.session("sess-lb"));
+    await vi.waitFor(() => expect(p?.sent.length).toBe(1));
+    expect(p?.sent[0]?.[0]).toMatchObject({
+      fromKind: "human",
+      from: expect.stringMatching(/\|or>$/),
+    });
+    const me = (await req("GET", "/api/me")).json();
+    const info = await req("GET", `/api/agents/${res.json().agent.ref}/branch-info`);
+    expect(info.statusCode).toBe(200);
+    expect(info.json()).toEqual({
+      brief: "Price it.\nAll of it.",
+      startedBy: { kind: "human", name: me.name },
+      startedAt: res.json().agent.branch.startedAt,
+      firstMessageId: p?.sent[0]?.[0]?.id,
+    });
+    // Asked of an agent that isn't a branch.
+    expect((await req("GET", `/api/agents/${leadRef}/branch-info`)).statusCode).toBe(409);
+  });
+
+  test("an unnamed branch gets the parent's handle and a suffix", async () => {
+    const res = await branch(leadRef, { brief: "Look into it." });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().agent.handle).toMatch(/^lead-b-[a-z0-9]{5}$/);
+    expect(res.json().agent.branch.name).toBeNull();
+  });
+
+  test("the error contract: handle_taken, name_too_long, name_unusable, no_completed_turn, branching_unavailable", async () => {
+    await vi.waitFor(async () =>
+      expect((await branch(leadRef, { name: "pricing", brief: "Again." })).statusCode).toBe(409),
+    );
+    const taken = await branch(leadRef, { name: "pricing", brief: "Again." });
+    expect(taken.json().error).toMatchObject({
+      code: "handle_taken",
+      state: "live",
+      ref: await t.refOf("lead-b-pricing"),
+    });
+    const long = await branch(leadRef, { name: "n".repeat(25), brief: "x" });
+    expect(long.statusCode).toBe(422);
+    expect(long.json().error).toMatchObject({ code: "name_too_long", nameLimit: 24 });
+    const bad = await branch(leadRef, { name: "!!", brief: "x" });
+    expect(bad.statusCode).toBe(422);
+    expect(bad.json().error.code).toBe("name_unusable");
+    expect((await branch(leadRef, { brief: "" })).statusCode).toBe(400);
+    await t.seedAgent({ handle: "fresh-b" });
+    const fresh = await branch(await t.refOf("fresh-b"), { brief: "x" });
+    expect(fresh.statusCode).toBe(409);
+    expect(fresh.json().error).toMatchObject({
+      code: "no_completed_turn",
+      message: "@fresh-b can branch once it finishes a turn.",
+    });
+    // Or's own Chief of Staff (another human's would be hidden from Or: 404).
+    const me = (await req("GET", "/api/me")).json();
+    await t.sql`update agents set chief_of_staff = true, reports_to = ${me.id} where id = (select id from principals where handle = 'fresh-b')`;
+    const chief = await branch(await t.refOf("fresh-b"), { brief: "x" });
+    expect(chief.statusCode).toBe(409);
+    expect(chief.json().error.code).toBe("branching_unavailable");
+    expect((await branch(UNKNOWN_REF, { brief: "x" })).statusCode).toBe(404);
   });
 });
 
@@ -928,7 +1020,11 @@ describe("S7: the ended list is bounded", () => {
       bus: s.app.bus,
       configs: s.app.configStore,
       localRuntimeAllowed: () => true,
-      harnesses: { get: () => ({ label: "Claude Code" }) as never, installed: () => true },
+      harnesses: {
+        get: () =>
+          ({ label: "Claude Code", harnessCapabilities: HARNESSES.claude.capabilities }) as never,
+        installed: () => true,
+      },
       policy: new PolicyInputs({ db }),
       publishPrincipal: s.app.publishPrincipal,
     });

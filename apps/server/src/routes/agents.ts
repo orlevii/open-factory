@@ -1,3 +1,4 @@
+import { schema } from "@open-factory/db";
 import { neutraliseEnvelopeTags } from "@open-factory/harness";
 import {
   type Actor,
@@ -9,6 +10,7 @@ import {
   agentResponseSchema,
   agentUsageSchema,
   branchHandleCheckSchema,
+  branchInfoSchema,
   chatPageSchema,
   chatQuerySchema,
   classifyInput,
@@ -25,9 +27,11 @@ import {
   queueItemResponseSchema,
   restartAgentBodySchema,
   restartAgentResponseSchema,
+  startBranchBodySchema,
   stopCronsResponseSchema,
 } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
+import { eq } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
@@ -270,6 +274,66 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       const owner = await principalById(app.db, workspaceOwner(row));
       if (!owner) return notFound(reply);
       return previewBranchHandle(owner.handle, req.query.name, handleHolderOf(app.db));
+    },
+  );
+
+  /**
+   * B2 §7.2: a human's Branch request. The parent must be visible to them; asked of a branch, the new one is its sibling
+   * (forked from that branch's session, reporting to its parent). The brief becomes the human's message to the branch.
+   */
+  app.post(
+    "/api/agents/:ref/branches",
+    {
+      schema: {
+        params: refParams,
+        body: startBranchBodySchema,
+        response: { 201: agentResponseSchema },
+      },
+    },
+    async (req, reply) => {
+      const source = await app.store.agentByRef(req.params.ref, req.viewer);
+      if (!source) return notFound(reply);
+      const parent =
+        source.kind === "branch" ? await app.store.agentByIdSystem(source.reportsTo) : source;
+      if (!parent) return notFound(reply);
+      const { branch } = await app.branches.start({
+        parent,
+        source,
+        starter: { kind: "human", id: signedInUser(req).id },
+        ...(req.body.name !== undefined ? { name: req.body.name } : {}),
+        brief: req.body.brief,
+      });
+      return reply.code(201).send({ agent: await app.agents.summary(branch.ref, req.viewer) });
+    },
+  );
+
+  // B2 §10: a branch's brief, who started it (the sender of its first message, the brief) and when.
+  app.get(
+    "/api/agents/:ref/branch-info",
+    { schema: { params: refParams, response: { 200: branchInfoSchema } } },
+    async (req, reply) => {
+      const row = await app.store.agentByRef(req.params.ref, req.viewer);
+      if (!row) return notFound(reply);
+      if (row.kind !== "branch")
+        return err(reply, 409, "not_a_branch", "This agent isn't a branch.");
+      const first = await app.store.firstMessageTo(row.id);
+      let startedBy: z.infer<typeof branchInfoSchema>["startedBy"] = null;
+      if (first?.fromKind === "human") {
+        const [u] = await app.db
+          .select({ name: schema.users.name })
+          .from(schema.users)
+          .where(eq(schema.users.id, first.fromId));
+        startedBy = { kind: "human", name: u?.name ?? "" };
+      } else if (first) {
+        const p = await principalById(app.db, first.fromId);
+        if (p) startedBy = { kind: "agent", ref: p.ref, handle: p.handle };
+      }
+      return {
+        brief: row.brief ?? "",
+        startedBy,
+        startedAt: row.createdAt.toISOString(),
+        firstMessageId: first?.id ?? null,
+      };
     },
   );
 

@@ -2770,8 +2770,12 @@ export class AgentRuntime {
         if (!this.d.docker) throw new Error("the Docker runtime isn't configured");
         // B1: the workspace owner's container, removed only once no other process of the workspace runs in it.
         if (this.leaveWorkspace() === 0) {
+          const docker = this.d.docker;
           const owner = await this.owner();
-          const removed = await this.d.docker.containers.remove(owner.id, owner.ref);
+          // Q72: skipped (undefined) if a sibling acquired before the remove ran.
+          const removed = await this.hosts().containerStop(owner.id, this.agent.id, () =>
+            docker.containers.remove(owner.id, owner.ref),
+          );
           if (removed) done = { ...done, container: "removed" };
         }
       }
@@ -4210,18 +4214,22 @@ export class AgentRuntime {
     if (!launch) throw new Error("a Docker start was prepared without its launch");
     try {
       const owner = await this.owner();
-      const r = await docker.containers.ensure({
-        agentId: owner.id,
-        ref: owner.ref,
-        // Tech-lead ruling Q66: a spec change waits while another process of the workspace runs in the container.
-        othersLive: this.hosts().othersLive(owner.id, this.agent.id),
-        image: launch.image,
-        mounts: spec.mounts,
-        mountCheck: launch.mountCheck,
-        toolsDir: launch.toolsDir,
-        dockerInside: launch.dockerInside,
-        dockerDataDir: launch.dockerDataDir,
-      });
+      const hosts = this.hosts();
+      // Q72: in the owner's container chain, so no stop or remove of the workspace's container runs beside it.
+      const r = await hosts.containerOp(owner.id, () =>
+        docker.containers.ensure({
+          agentId: owner.id,
+          ref: owner.ref,
+          // Tech-lead ruling Q66: a spec change waits while another process of the workspace runs in the container.
+          othersLive: hosts.othersLive(owner.id, this.agent.id),
+          image: launch.image,
+          mounts: spec.mounts,
+          mountCheck: launch.mountCheck,
+          toolsDir: launch.toolsDir,
+          dockerInside: launch.dockerInside,
+          dockerDataDir: launch.dockerDataDir,
+        }),
+      );
       return { ...r, image: r.image ?? launch.image };
     } catch (err) {
       // Removed after the pull check (spec §11.2): the start fails, and the image is forgotten so the next wake
@@ -4250,8 +4258,13 @@ export class AgentRuntime {
   private async stopUnlaunchedContainer(): Promise<boolean> {
     try {
       if (this.leaveWorkspace() > 0) return true;
+      const docker = this.d.docker;
+      if (!docker) return true;
       const owner = await this.owner();
-      await this.d.docker?.containers.stopIfRunning(owner.id, owner.ref);
+      // Q72: skipped if a sibling acquired before the stop ran.
+      await this.hosts().containerStop(owner.id, this.agent.id, () =>
+        docker.containers.stopIfRunning(owner.id, owner.ref),
+      );
       return true;
     } catch (err) {
       this.d.log.error(
@@ -4283,10 +4296,20 @@ export class AgentRuntime {
       );
       return false;
     }
+    const docker = this.d.docker;
     try {
       const owner = await this.owner();
-      await this.d.docker.containers.forceRemove(owner.id, owner.ref);
-      return true;
+      // Q72: a sibling that acquired before the remove ran keeps the container.
+      const removed = await this.hosts().containerStop(owner.id, this.agent.id, async () => {
+        await docker.containers.forceRemove(owner.id, owner.ref);
+        return true;
+      });
+      if (removed) return true;
+      this.d.log.error(
+        { agent: this.agent.handle },
+        "the container wasn't removed: another process of the workspace runs in it",
+      );
+      return false;
     } catch (err) {
       this.d.log.error({ err, agent: this.agent.handle }, "removing the container failed");
       return false;

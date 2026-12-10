@@ -122,21 +122,24 @@ export function localCleanup(
  * The Docker cleanup (spec §9.2 step 1, §9.6, §11.3): the agent's process leaves its workspace's count, and the last
  * one out stops the workspace owner's container (bounded `stop({t: 5})`, never removed), which kills everything in it,
  * background shells included. While another process of the workspace runs, the container is left running and nothing
- * is stopped here (undefined). A Docker error throws: the caller makes the agent `stop_failed`, keeping its slot.
+ * is stopped here (undefined); the stop runs in the owner's container chain and is skipped if a sibling acquired
+ * between the release and the stop (Q72). A Docker error throws: the caller makes the agent `stop_failed`, keeping its slot.
  * Local agents have nothing here; an unknown runtime stops it (idempotent).
  */
 export function dockerCleanup(
   containers: Pick<ContainerManager, "stopIfRunning">,
   store: Pick<EventStore, "refOfAgent">,
-  hosts: Pick<WorkspaceHosts, "release">,
+  hosts: Pick<WorkspaceHosts, "release" | "containerStop">,
 ): (agent: CleanupTarget) => Promise<CleanupResult | undefined> {
   return async (agent) => {
     if (agent.runtime === "local") return undefined;
     const owner = workspaceOwner(agent);
     if (hosts.release(owner, agent.id) > 0) return undefined;
-    return (await containers.stopIfRunning(owner, await store.refOfAgent(owner)))
-      ? { container: "stopped" }
-      : undefined;
+    // Outside the workspace lock: the stop re-checks the count when it runs, so a sibling's start in between keeps it.
+    const stopped = await hosts.containerStop(owner, agent.id, async () =>
+      containers.stopIfRunning(owner, await store.refOfAgent(owner)),
+    );
+    return stopped ? { container: "stopped" } : undefined;
   };
 }
 

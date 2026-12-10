@@ -234,7 +234,7 @@ export function createPrepareStart(d: {
    * The live processes of each workspace (B1), shared with the runtimes and the exec transport. A Docker start takes its
    * place here, under the workspace lock; the runtime gives it back. Absent: no process is counted (a test).
    */
-  hosts?: Pick<WorkspaceHosts, "acquire" | "release" | "othersLive">;
+  hosts?: Pick<WorkspaceHosts, "acquire" | "release" | "othersLive" | "containerStop">;
   neighborhood: Neighborhood;
   serverEnv?: NodeJS.ProcessEnv;
   /** Runs `agent-browser --version` for a local agent's check (a test injects it). */
@@ -454,9 +454,14 @@ export function createPrepareStart(d: {
       // and no stale container stays. An unreachable daemon runs nothing. B1: the container is the workspace owner's,
       // and while another process of the workspace runs in it, it is neither stopped nor removed.
       if (!d.hosts?.othersLive(owner, agent.id)) {
+        const containers = d.containers;
+        const stop = async () => {
+          if (docker) await containers?.stopIfRunning(owner, workRef);
+          else await containers?.remove(owner, workRef);
+        };
         try {
-          if (docker) await d.containers?.stopIfRunning(owner, workRef);
-          else await d.containers?.remove(owner, workRef);
+          // Q72: in the owner's container chain (it never waits on this lock), re-checked when it runs.
+          await (d.hosts ? d.hosts.containerStop(owner, agent.id, stop) : stop());
         } catch (err) {
           if (docker || !dockerUnreachable(err)) throw dockerStartError(err);
         }

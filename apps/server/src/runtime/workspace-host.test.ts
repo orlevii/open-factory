@@ -77,3 +77,80 @@ test("release returns the processes left; the container stop runs only at zero",
   expect(stops).toHaveLength(2);
   owners.clear();
 });
+
+test("a release-then-acquire race leaves the sibling's container running", async () => {
+  owners.set("b", "o");
+  let running = true;
+  const stops: string[] = [];
+  let openRef!: () => void;
+  const refRead = new Promise<void>((r) => {
+    openRef = r;
+  });
+  const hosts = new WorkspaceHosts();
+  const cleanup = dockerCleanup(
+    {
+      stopIfRunning: async (id) => {
+        stops.push(id);
+        const was = running;
+        running = false;
+        return was;
+      },
+    },
+    // The owner's ref is read after the release: the window a sibling's start can land in.
+    {
+      refOfAgent: async (id) => {
+        await refRead;
+        return `ref-${id}`;
+      },
+    },
+    hosts,
+  );
+  hosts.acquire("o", "o");
+
+  // The last process leaves: its count goes, and its container stop is under way.
+  const stopping = cleanup({ id: "o", runtime: "docker" } as CleanupTarget);
+  // Meanwhile a sibling's start takes its place and ensures the container.
+  hosts.acquire("o", "b");
+  const ensured = hosts.containerOp("o", async () => {
+    running = true;
+  });
+  openRef();
+
+  expect(await stopping).toBeUndefined(); // the stop re-checked the count when it ran: a sibling acquired
+  await ensured;
+  expect(stops).toEqual([]);
+  expect(running).toBe(true);
+  expect(hosts.live("o")).toEqual(new Set(["b"]));
+  owners.clear();
+});
+
+test("container operations of one owner run one at a time, in order; other owners don't wait", async () => {
+  const hosts = new WorkspaceHosts();
+  const order: string[] = [];
+  let openFirst!: () => void;
+  const first = hosts.containerOp("o", async () => {
+    await new Promise<void>((r) => {
+      openFirst = r;
+    });
+    order.push("first");
+    throw new Error("the first op failed");
+  });
+  const second = hosts.containerOp("o", async () => {
+    order.push("second");
+    return 2;
+  });
+  expect(await hosts.containerOp("other", async () => "other")).toBe("other");
+  expect(order).toEqual([]);
+  openFirst();
+  await expect(first).rejects.toThrow("the first op failed");
+  expect(await second).toBe(2); // a failed op doesn't break the chain
+  expect(order).toEqual(["first", "second"]);
+});
+
+test("containerStop skips when a process other than the caller is live when it runs", async () => {
+  const hosts = new WorkspaceHosts();
+  hosts.acquire("o", "a");
+  expect(await hosts.containerStop("o", "a", async () => "stopped")).toBe("stopped");
+  hosts.acquire("o", "b");
+  expect(await hosts.containerStop("o", "a", async () => "stopped")).toBeUndefined();
+});

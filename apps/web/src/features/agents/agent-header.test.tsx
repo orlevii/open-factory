@@ -210,7 +210,7 @@ const branchOf = (over: Parameters<typeof detail>[0] = {}) => ({
 });
 const inBanner = async () => within(await banner());
 
-test("a persistent agent's header shows Branch left of Configure, with the give-way class", async () => {
+test("a persistent agent's header shows Branch left of Configure; Branch gives way first, the rest as before", async () => {
   agent = { branching: "offered" };
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
@@ -218,10 +218,22 @@ test("a persistent agent's header shows Branch left of Configure, with the give-
   const configure = h.getByRole("link", { name: "Configure @dev" });
   expect(branch).toHaveAttribute("data-variant", "ghost");
   expect(branch.nextElementSibling).toBe(configure);
-  // Branch adds about 6rem to the 28rem budget, plus 1rem of slack: 37rem (43rem with three views), as Configure's.
-  expect(branch).toHaveClass("@max-[37rem]:hidden");
-  expect(configure).toHaveClass("@max-[37rem]:hidden");
-  expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[37rem]:hidden");
+  // Measured: the row with Branch needs 664px (668 on touch) beside the name's 12ch floor: 42rem. Configure and the
+  // toggle keep their 30rem, and Configure its icon-only 36rem.
+  expect(branch).toHaveClass("@max-[42rem]:hidden");
+  expect(configure).toHaveClass("@max-[30rem]:hidden", "@max-[36rem]:px-0");
+  expect(configure).not.toHaveClass("@max-[42rem]:hidden");
+  expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[30rem]:hidden");
+});
+
+test("with three views an agent's Branch also gives way where the views' labels come in (52rem to 53rem)", async () => {
+  agent = { branching: "offered", browser: { state: "sleeping" } };
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const h = await inBanner();
+  const branch = await h.findByRole("button", { name: "Branch" });
+  expect(branch).toHaveClass("@max-[42rem]:hidden", "@min-[52rem]:@max-[53rem]:hidden");
+  expect(h.getByRole("link", { name: "Configure @dev" })).toHaveClass("@max-[36rem]:hidden");
+  expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[36rem]:hidden");
 });
 
 test("an agent with no Branch offered keeps the 30rem give-way", async () => {
@@ -286,10 +298,30 @@ test("a live branch's header has Branch, then End in Configure's slot, and no Co
   expect(h.queryByRole("link", { name: /^Configure/ })).toBeNull();
   expect(branch.nextElementSibling).toBe(end);
   expect(end.nextElementSibling).toBe(h.getByRole("button", { name: "Agent details" }));
-  // Branch plus End where Configure was: 37rem (43rem with three views).
-  expect(branch).toHaveClass("@max-[37rem]:hidden");
-  expect(end).toHaveClass("@max-[37rem]:hidden");
+  // Measured: Branch goes first (41rem), then End (35.5rem); the toggle keeps the agent's 30rem.
+  expect(branch).toHaveClass("@max-[41rem]:hidden");
+  expect(end).toHaveClass("@max-[35.5rem]:hidden");
+  expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[30rem]:hidden");
   expect(h.queryByRole("button", { name: "End branch" })).toBeNull();
+});
+
+test("with three views a live branch keeps Branch and End to the same widths; the toggle to 36rem", async () => {
+  agent = branchOf({ browser: { state: "sleeping" } });
+  others = [parent()];
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const h = await inBanner();
+  expect(await h.findByRole("button", { name: "Branch" })).toHaveClass("@max-[41rem]:hidden");
+  expect(h.getByRole("button", { name: "End" })).toHaveClass("@max-[35.5rem]:hidden");
+  expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[36rem]:hidden");
+});
+
+test("a branch whose parent no cache knows yet has no Branch (never a sheet for @…)", async () => {
+  agent = branchOf();
+  others = [];
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const h = await inBanner();
+  await h.findByRole("button", { name: "End" });
+  expect(h.queryByRole("button", { name: "Branch" })).toBeNull();
 });
 
 test("a branch page's Branch starts a sibling: the sheet's parent is the branch's own parent", async () => {
@@ -327,6 +359,8 @@ test("an ended branch's header has neither Branch nor End", async () => {
   const h = await inBanner();
   expect(h.queryByRole("button", { name: "Branch" })).toBeNull();
   expect(h.queryByRole("button", { name: "End" })).toBeNull();
+  // Only the toggle is left: an agent's thresholds, not a live branch's.
+  expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[30rem]:hidden");
 });
 
 test("the header glyph on a branch page is an image named Branch of Factory CPO", async () => {

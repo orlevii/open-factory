@@ -4,7 +4,7 @@ import { GitBranch, Square } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useHandle } from "@/features/agents/use-agent-index";
+import { useKnownHandle } from "@/features/agents/use-agent-index";
 import { BRANCH_LABEL, BRANCHING_UNAVAILABLE, END_LABEL } from "@/features/branches/copy";
 import { endBranch } from "@/features/branches/lifecycle";
 import { openSheet } from "@/features/sheets/sheet-store";
@@ -17,10 +17,13 @@ import { cn } from "@/lib/utils";
  */
 export function BranchButton({ agent, giveWay }: { agent: AgentSummary; giveWay: string }) {
   const parentRef = agent.branch?.parentRef ?? agent.ref;
-  const parentHandle = useHandle(parentRef);
+  const knownParent = useKnownHandle(parentRef);
+  // On an agent the parent is itself; on a branch its parent, once a cache knows it. Never "…": a cold cache would
+  // open the sheet with "@…-pricing" (the menu waits the same way).
+  const parentHandle = agent.branch ? knownParent : agent.handle;
   const [open, setOpen] = useState(false);
   const reasonId = useId();
-  if (!agent.branching) return null;
+  if (!agent.branching || parentHandle === undefined) return null;
   const unavailable = agent.branching === "unavailable";
   const button = (
     <Button

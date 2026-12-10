@@ -332,24 +332,36 @@ function LocalRiskSubtitle({ agent }: { agent: AgentSummary }) {
 }
 
 /**
- * The width budget (T-13 S1). Beside the name (its 12ch floor), the badge and ⋯, the view switch, Configure and Agent
- * details need about 28rem of header on touch, the three-view group about 34rem. The Branch button adds a labelled
- * ghost of about 6rem (a 2.5rem pad pair, a 1rem glyph, a 0.375rem gap and "Branch" in 0.875rem Geist, about 3rem,
- * plus the row's 0.25rem gap). A branch page has Branch plus End ("End" is shorter than "Configure", whose slot it
- * takes, so about 1rem less than `withBranch`; rounded up to the same literal). Each threshold keeps about 1rem of
- * slack over that arithmetic. So: `plain` (no Branch drawn: Chief of Staff, spawned, archived) keeps 30rem (36rem with
- * the group); `withBranch` and `branch` need 37rem (43rem). Below them the controls give way and the ⋯ menu carries
- * them, so the row never pushes a 390px phone sideways. A literal per case, for Tailwind. Computed from the Tailwind
- * sizes, not yet measured in a browser (the screenshot task checks the 12ch name floor at 480px, 576px and 1280px with
- * Agent details open).
+ * The width budget (T-13 S1), from the controls' rendered widths (Chromium, Geist, 2026-12-10). Container queries see
+ * the header's content box: the viewport less the sidebar (240px from 768px), Agent details when open (320px) and the
+ * header's padding (32px, 48px from 768px). So 1280px with details open is 672px (42rem), 768px is 480px (30rem).
+ *
+ * Measured: the leading group (sidebar button 28, avatar 24, the name at its 12ch floor 108, the short badge 83, a
+ * branch's glyph 16, 8px gaps) is 275px, 299px on a branch. Actions: the 2-view switch 97, the 3-view nav 100 as icons
+ * (below 52rem, its own) and 270 labelled, Branch 91, Configure 109 (32 as an icon, below 36rem), End 70, Agent details
+ * and ⋯ 32 and 28 (40 each on touch), with 8px gaps (4px on touch). The literals below are the smallest rem that fits
+ * the sum on both pointers:
+ * - Branch on an agent gives way first, and below it everything is as it was before Branch: 664px (668 on touch) with
+ *   the switch or the nav's icons, so 42rem. With the nav labelled (from 52rem) it needs 837px (841): it also gives way
+ *   from 52rem to 53rem, where the labels alone would push the row past its width.
+ * - Branch on a live branch: 649px (653), the icons 652 (656), the labelled nav 822 (826, under 52rem): 41rem.
+ * - End on a live branch goes next: 550px (558), with the icons 553 (561): 35.5rem.
+ * - Configure and Agent details, and the views, keep their thresholds (30rem, 36rem with three views; Configure is an
+ *   icon below 36rem), on every header: an agent's, a live branch's and an ended branch's (which has only the toggle).
+ * Below them the controls give way and the ⋯ menu carries them, so the name keeps its 12ch and the row never pushes the
+ * page sideways. A literal per case, for Tailwind.
  */
 const GIVE_WAY = {
-  plain: { two: "@max-[30rem]:hidden", three: "@max-[36rem]:hidden" },
-  withBranch: { two: "@max-[37rem]:hidden", three: "@max-[43rem]:hidden" },
-  branch: { two: "@max-[37rem]:hidden", three: "@max-[43rem]:hidden" },
+  details: { two: "@max-[30rem]:hidden", three: "@max-[36rem]:hidden" },
+  agentBranch: {
+    two: "@max-[42rem]:hidden",
+    three: "@max-[42rem]:hidden @min-[52rem]:@max-[53rem]:hidden",
+  },
+  siblingBranch: { two: "@max-[41rem]:hidden", three: "@max-[41rem]:hidden" },
+  end: { two: "@max-[35.5rem]:hidden", three: "@max-[35.5rem]:hidden" },
 } as const;
-const giveWayOf = (threeViews: boolean, kind: keyof typeof GIVE_WAY) =>
-  GIVE_WAY[kind][threeViews ? "three" : "two"];
+const giveWayOf = (threeViews: boolean, control: keyof typeof GIVE_WAY) =>
+  GIVE_WAY[control][threeViews ? "three" : "two"];
 
 function AgentActions({
   agent,
@@ -373,7 +385,7 @@ function AgentActions({
   // terminated agent's session is read-only for good.
   const live = !archived && agent.status !== "terminated";
   const threeViews = hasThreeViews(agent, view);
-  const giveWay = giveWayOf(threeViews, live && agent.branching ? "withBranch" : "plain");
+  const giveWay = giveWayOf(threeViews, "details");
   return (
     <>
       {agent.status === "terminated" && canPin(agent) && (
@@ -385,7 +397,9 @@ function AgentActions({
       ) : (
         <ViewSwitch agentRef={agent.ref} view={view} inMenu />
       )}
-      {live && agent.branching && <BranchButton agent={agent} giveWay={giveWay} />}
+      {live && agent.branching && (
+        <BranchButton agent={agent} giveWay={giveWayOf(threeViews, "agentBranch")} />
+      )}
       {!isTerminated(agent) && <ConfigureButton agent={agent} giveWay={giveWay} />}
       <DetailsToggle panel={panel} giveWay={giveWay} />
       {actionsMenu}
@@ -415,7 +429,6 @@ function BranchActions({
 }) {
   const live = !archived && agent.status !== "terminated";
   const threeViews = hasThreeViews(agent, view);
-  const giveWay = giveWayOf(threeViews, "branch");
   return (
     <>
       {live && <RecoveryActions agent={agent} />}
@@ -426,11 +439,12 @@ function BranchActions({
       )}
       {live && (
         <>
-          <BranchButton agent={agent} giveWay={giveWay} />
-          <EndButton agent={agent} giveWay={giveWay} onChanged={onLifecycle} />
+          <BranchButton agent={agent} giveWay={giveWayOf(threeViews, "siblingBranch")} />
+          <EndButton agent={agent} giveWay={giveWayOf(threeViews, "end")} onChanged={onLifecycle} />
         </>
       )}
-      <DetailsToggle panel={panel} giveWay={giveWay} />
+      {/* An ended branch has only this: the agent's thresholds, like every header's toggle. */}
+      <DetailsToggle panel={panel} giveWay={giveWayOf(threeViews, "details")} />
       {actionsMenu}
     </>
   );

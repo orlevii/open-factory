@@ -43,18 +43,6 @@ test("every valid sender/recipient shape passes (chat, member, system, task and 
     sql`insert into messages (id,kind,from_id,to_all_humans,body,state,recipient_ids) values ('3','message','a1',true,'x','delivered','{a1}') returning id`,
   );
   await ok(
-    sql`insert into messages (id,kind,from_id,to_id,body) values ('4','member_update','a1','a2','x') returning id`,
-  );
-  await ok(
-    sql`insert into messages (id,kind,subject_agent_id,notice,to_id,body) values ('5','member_update','a1','denied','a2','x') returning id`,
-  );
-  await ok(
-    sql`insert into messages (id,kind,from_id,to_id,body) values ('4u','member_update','a1','u1','x') returning id`,
-  );
-  await ok(
-    sql`insert into messages (id,kind,subject_agent_id,notice,to_id,body) values ('5u','member_update','a1','denied','u1','x') returning id`,
-  );
-  await ok(
     sql`insert into messages (id,kind,subject_agent_id,notice,to_id,body) values ('6','peer_joined','a1','peer','a2','x') returning id`,
   );
   await ok(
@@ -98,12 +86,6 @@ test("invalid combinations are rejected", async () => {
   // A message row with neither a sender nor a notice.
   await bad(
     sql`insert into messages (id,kind,to_id,body,recipient_ids) values ('b1','message','a2','x','{a2}')`,
-  );
-  await bad(
-    sql`insert into messages (id,kind,from_id,subject_agent_id,notice,to_id,body) values ('b2','member_update','a1','a1','denied','a2','x')`,
-  );
-  await bad(
-    sql`insert into messages (id,kind,from_id,to_all_humans,body) values ('b3','member_update','a1',true,'x')`,
   );
   await bad(
     sql`insert into messages (id,kind,from_id,to_id,to_all_humans,body,recipient_ids) values ('b4','message','a1','a2',true,'x','{a2}')`,

@@ -238,8 +238,8 @@ test.each([
   ["errored", "errored and needs a human"],
   ["turn_failed", ": a turn failed"],
   ["recovered", "recovered"],
-  ["crashed", "crashed"],
-  ["work_lost", "lost work"],
+  ["crashed", "crashed and is restarting"],
+  ["work_lost", "lost background work"],
 ] as const)("a %s fact reads as its sentence", async (fact, tail) => {
   await open(
     [

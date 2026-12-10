@@ -4,6 +4,7 @@ import {
   accessOutcomeSchema,
   HANDOFF_TTL_MS,
   type InboxItem,
+  MESSAGE_KINDS,
   plainPreview,
   taskKey,
 } from "@open-factory/shared";
@@ -31,6 +32,19 @@ const {
 } = schema;
 
 type MessageRow = typeof messages.$inferSelect;
+
+/**
+ * Rows of a kind since removed stay in live databases (no data migration): they are never shown or counted. An item
+ * is of a kind the schema knows (a chat `message`, or what INBOX_KINDS shows), over a message of a known kind.
+ */
+const ITEM_KINDS: (typeof inboxItems.$inferSelect.kind)[] = [
+  "message",
+  "mention",
+  "task_event",
+  "credential",
+];
+const knownRows = () =>
+  and(inArray(inboxItems.kind, ITEM_KINDS), inArray(messages.kind, [...MESSAGE_KINDS]));
 
 /** How much of a message body `plainPreview` reads: generous, so a fence or link closing late still renders. */
 const PREVIEW_PREFIX = 20_000;
@@ -282,7 +296,7 @@ export class InboxStore {
       .leftJoin(tu, eq(tu.id, messages.toId))
       .leftJoin(credentials, eq(credentials.id, messages.subjectCredentialId))
       .leftJoin(tasks, eq(tasks.id, messages.taskId))
-      .where(where);
+      .where(and(knownRows(), where));
   }
 
   /** Maps joined inbox rows to entries (sender, task, link), in order. */
@@ -852,7 +866,8 @@ export class InboxStore {
     const [r] = await this.d.db
       .select({ n: count() })
       .from(inboxItems)
-      .where(and(eq(inboxItems.userId, userId), isNull(inboxItems.readAt)));
+      .innerJoin(messages, eq(messages.id, inboxItems.messageId))
+      .where(and(knownRows(), eq(inboxItems.userId, userId), isNull(inboxItems.readAt)));
     return r?.n ?? 0;
   }
 

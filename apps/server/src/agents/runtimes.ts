@@ -446,11 +446,11 @@ export class AgentRuntimes {
     return rt;
   }
 
-  /** S6 §8: hands a committed member update or peer event to its recipient; never awaited, never throws. */
+  /** S6 §8: hands a committed system note (a fact) or peer event to its recipient; never awaited, never throws. */
   receive(row: PendingRow): void {
     const to = row.toId;
     if (!to) {
-      this.d.log.error({ message: row.id }, "a member update or peer event has no agent recipient");
+      this.d.log.error({ message: row.id }, "a system note or peer event has no agent recipient");
       return;
     }
     void this.load(to)
@@ -458,7 +458,7 @@ export class AgentRuntimes {
       .catch((err: unknown) =>
         this.d.log.error(
           { err, agentId: to, message: row.id },
-          "handing over a member update or peer event failed",
+          "handing over a system note or peer event failed",
         ),
       );
   }

@@ -41,8 +41,8 @@ export const FACT_SENTENCE: Record<FactCode, (chip: ReactNode, tool?: string) =>
   ),
   turn_failed: (chip) => <>{chip}: a turn failed</>,
   recovered: (chip) => <>{chip} recovered</>,
-  crashed: (chip) => <>{chip} crashed</>,
-  work_lost: (chip) => <>{chip} lost work</>,
+  crashed: (chip) => <>{chip} crashed and is restarting</>,
+  work_lost: (chip) => <>{chip} lost background work</>,
 };
 
 /** The denied tool's name, read from the first line of the body (`factFor`: "<tool> was denied for <report>.");

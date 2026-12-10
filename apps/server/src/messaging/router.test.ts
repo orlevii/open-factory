@@ -571,7 +571,7 @@ test("receive: a recipient that fails to load is logged, never thrown or unhandl
     await vi.waitFor(() =>
       expect(error).toHaveBeenCalledWith(
         expect.objectContaining({ agentId: "ag1", message: "m1" }),
-        "handing over a member update or peer event failed",
+        "handing over a system note or peer event failed",
       ),
     );
     await new Promise((r) => setImmediate(r));

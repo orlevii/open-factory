@@ -753,3 +753,16 @@ test("a resolved access request's Inbox item carries its outcome", async () => {
   const item = page.items.find((i: { notice?: string }) => i.notice === "form_requested");
   expect(item.form).toMatchObject({ state: "answered", outcome: "already_on", reason: "Log in" });
 });
+
+// A row of a removed kind stays in live databases (no data migration): the inbox does not show or count it.
+test("an item of a removed kind is not listed, counted or fetched", async () => {
+  const before = (await get("/api/inbox/unread-count")).json().count;
+  const [ada] = await h.sql`select id from principals where handle = 'ada'`;
+  await h.sql`insert into messages (id, kind, from_id, to_id, body) values ('old-m', 'member_update', ${ada?.id}, ${orId}, 'old')`;
+  await h.sql`insert into inbox_items (id, user_id, kind, message_id) values ('old-i', ${orId}, 'member_update', 'old-m')`;
+  const list = await get("/api/inbox");
+  expect(list.statusCode).toBe(200);
+  expect(list.json().items.map((i: { id: string }) => i.id)).not.toContain("old-i");
+  expect((await get("/api/inbox/unread-count")).json().count).toBe(before);
+  expect((await get("/api/inbox/old-i")).statusCode).toBe(404);
+});

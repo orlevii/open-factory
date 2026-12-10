@@ -416,3 +416,19 @@ test("one client id covers a fan-out: a second recipient agent is a second row, 
   expect(rows.map((r) => r.toId).sort()).toEqual(["a1", "a2"]);
   expect(rows[0]?.recipientIds).toEqual(["a1", "a2"]);
 });
+
+const oldRow = () =>
+  t.sql`insert into messages (id, kind, from_id, to_id, body) values ('old-k', 'member_update', 'a1', 'a3', 'old') on conflict do nothing`;
+
+test("a row of a removed kind is no message to look up", async () => {
+  await oldRow();
+  expect(await store.messageLookup("old-k", SYSTEM)).toBeUndefined();
+});
+
+test("a pending row of a removed kind is never queued, and wakes no one", async () => {
+  await oldRow();
+  expect((await store.pendingQueue("a3")).map((r) => r.id)).not.toContain("old-k");
+  expect((await store.bootWakes()).map((w) => w.id)).not.toContain("a3");
+  const [row] = await t.sql`select state from messages where id = 'old-k'`;
+  expect(row?.state).toBe("pending");
+});

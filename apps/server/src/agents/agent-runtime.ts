@@ -250,7 +250,7 @@ export type AfterExit =
   | { kind: "internal" }; // S3's onJobFailure stop
 
 /**
- * A pending message row (S6 §8): `from` is the envelope sender (`@factory`, `@scheduler`, else the sender's mention); `groupKey` the report a fact or a report's peer event concerns; `about` the subject of a factory row; `subject` what
+ * A pending message row (S6 §8): `from` is the envelope sender (`@factory`, `@scheduler`, else the sender's mention); `about` the subject of a factory row; `subject` what
  * the UI needs for a peer event.
  */
 type MessageEntry = {
@@ -262,7 +262,6 @@ type MessageEntry = {
   fromMention?: string;
   /** A `message` row's recipients as `<@ref>` mentions (the envelope's `to`, rendered when it is written). */
   recipientMentions?: string[];
-  groupKey?: string;
   /** The subject agent's `<@ref>` mention (the envelope's `about`). */
   about?: string;
   subject?: Subject;
@@ -400,7 +399,6 @@ function entryOf(r: PendingRow): MessageEntry {
     fromKind = senderKind;
   } else if (row.kind === "message") throw new Error(`message ${row.id} has no sender`);
   else from = "@factory";
-  const groupKey = (senderKind === "agent" ? fromRef : null) ?? subjectRef ?? undefined;
   const entry: MessageEntry = {
     kind: "message",
     row,
@@ -408,7 +406,6 @@ function entryOf(r: PendingRow): MessageEntry {
     fromKind,
     ...(fromRef && senderKind ? { fromMention: mentionOf(fromRef) } : {}),
     ...(recipientMentions ? { recipientMentions } : {}),
-    ...(groupKey ? { groupKey } : {}),
     ...(subjectRef ? { about: mentionOf(subjectRef) } : {}),
   };
   if ((row.kind === "peer_joined" || row.kind === "peer_left") && subjectHandle) {
@@ -472,7 +469,6 @@ const toBatchRow = (e: MessageEntry): BatchRow => ({
   body: e.row.body,
   createdAt: e.row.createdAt,
   ...(e.about ? { about: e.about } : {}),
-  ...(e.groupKey ? { groupKey: e.groupKey } : {}),
   // A report's fact (spec §9.1) carries its fact code: the envelope's `fact`, with `about` naming the report.
   ...(isFactRow(e.row) && e.row.notice ? { fact: e.row.notice } : {}),
   ...(e.subject ? { subject: e.subject } : {}),

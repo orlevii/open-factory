@@ -1467,7 +1467,12 @@ export class EventStore {
   /** Pending items in delivery order (system notices first, then by age), as the joined row. */
   async pendingQueue(agentId: string): Promise<PendingRow[]> {
     return this.joined(this.db).where(
-      and(eq(messages.toId, agentId), eq(messages.state, "pending")),
+      // A row of a kind since removed from MESSAGE_KINDS is never loaded (nor marked delivered): it stays pending.
+      and(
+        eq(messages.toId, agentId),
+        eq(messages.state, "pending"),
+        inArray(messages.kind, [...MESSAGE_KINDS]),
+      ),
       [sql`(${messages.kind} = 'system') desc`, asc(messages.createdAt), asc(messages.id)],
     );
   }
@@ -1559,7 +1564,7 @@ export class EventStore {
       .leftJoin(fp, eq(fp.id, messages.fromId))
       .leftJoin(tp, eq(tp.id, messages.toId))
       .leftJoin(schedules, eq(schedules.id, messages.scheduleId))
-      .where(eq(messages.id, id));
+      .where(and(eq(messages.id, id), inArray(messages.kind, [...MESSAGE_KINDS])));
     if (!r) return undefined;
     const { m } = r;
     // Spec §6.2: a Chief of Staff's action row is its owner's chat only; to anyone else it is no message. Spec §9.3:

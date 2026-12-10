@@ -787,7 +787,7 @@ export class Router {
         tx,
       );
     }
-    // A human's inbox holds only what is addressed to them: their report's text and facts stay in its session, and
+    // A human's inbox holds only what is addressed to them: their report's facts stay in its session, and
     // only an errored report, which needs a human, becomes a notice.
     if (manager?.kind !== "human" || f.fact !== "errored") return undefined;
     await this.d.inbox.createHumanMessage(

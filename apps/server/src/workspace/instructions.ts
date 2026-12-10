@@ -324,7 +324,7 @@ export function buildInstructions(
     "</factory-message>",
     "```",
     '- `from` is the sender\'s mention, and `from_kind` says whether it is a human, an agent or the factory. `to` lists everyone a message was sent to (only on `kind="message"`).',
-    "- `ids` replaces `id` when one envelope holds several messages. `about` names the agent a factory note is about, as a mention, and `task` names the task a task message is about.",
+    "- `about` names the agent a factory note is about, as a mention, and `task` names the task a task message is about.",
     "- The kinds are `message`, `system`, `peer_joined`, `peer_left`, `task_assigned`, `task_comment`, `task_update` and `scheduled`. Several envelopes in one turn are separate messages, in order.",
     '- `urgent="true"` means the message interrupted what you were doing, so read it first.',
     "- `@factory` sends notices from the factory itself: restarts, recoveries, rate limits, changes to your neighborhood and task changes.",

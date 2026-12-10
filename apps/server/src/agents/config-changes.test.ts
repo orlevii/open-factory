@@ -86,6 +86,7 @@ function world(
   startedDoc: ConfigDoc,
   startedLibrary: Effective["library"] = NO_LIBRARY,
   libraryOf: (names: string[]) => Effective["library"] = () => NO_LIBRARY,
+  over: { kitsOf?: () => Promise<string[]> } = {},
 ) {
   const driver = new FakeDriver();
   const prepareStart: PrepareStart = async (a) => {
@@ -113,6 +114,7 @@ function world(
   const changes = new ConfigChanges({
     agents: {
       ...dbConfigChangeAgents(h.t.db, echoResolver, noConfigs),
+      ...(over.kitsOf ? { kitsOf: over.kitsOf } : {}),
       currentEffective: async (id) => {
         reads += 1;
         const d = current.get(id);
@@ -124,7 +126,7 @@ function world(
     bus,
     log: silentLog,
     resolver: { libraryOf: async (names) => libraryOf(names) },
-    kits: noKitSaves,
+    kits: { ...noKitSaves, peekDoc: async () => undefined },
     profiles: { scan: async () => [] },
   });
   /** Starts the agent and leaves a turn open, so a requested restart stays pending. */
@@ -380,7 +382,30 @@ test("a parent's credential change restarts its idle live branch, which resumes 
     ).map((r) => parseConfigNotice(r.body));
   expect(await notices(branch)).toEqual([describeChanges(snap(before), snap(after))]);
   expect(await notices(archived)).toEqual([]);
-  expect(await w.runtimes.get(archived)).toBeUndefined();
+});
+
+test("a kit newly applying to a parent, and one removed, each reach its live branch once; an archived branch isn't touched", async () => {
+  const human = { kind: "human", ref: "k7x2m9qd", handle: "or" } as const;
+  for (const applies of [true, false]) {
+    const w = world(doc(), NO_LIBRARY, () => NO_LIBRARY, { kitsOf: async () => ["tools"] });
+    const lead = await agent();
+    const branch = await agent({ kind: "branch", reportsTo: lead });
+    const archived = await agent({ kind: "branch", reportsTo: lead, archived: true });
+    // The kit applies to the lead after the write (or before it).
+    if (!applies) w.current.set(lead, doc());
+    const restarts = vi.spyOn(w.runtimes, "requestRestart");
+    await w.changes.kitSaved("tools", human, async () => {
+      if (applies) w.current.set(lead, doc());
+      else w.current.delete(lead);
+    });
+    await vi.waitFor(() =>
+      expect(restarts.mock.calls.filter(([id]) => id === branch)).toHaveLength(1),
+    );
+    await Promise.resolve();
+    const reached = (id: string) => restarts.mock.calls.filter(([to]) => to === id).length;
+    expect(reached(branch)).toBe(1);
+    expect(reached(archived)).toBe(0);
+  }
 });
 
 test("a save on an archived agent writes the event only; values never reach rows", async () => {

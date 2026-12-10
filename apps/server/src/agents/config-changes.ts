@@ -548,9 +548,17 @@ export class ConfigChanges {
     );
     for (const { agent, before, after } of sides) {
       try {
-        if (!after) await this.checkRestart(agent, actor);
-        else if (!before) await this.apply(agent, by, null, after, actor);
-        else if (capabilityChanges(before.capabilities, after.capabilities).length)
+        // Branches aren't carriers (they resolve as their parent), so each arm reaches the parent's live branches once.
+        if (!after) {
+          await this.checkRestart(agent, actor);
+          this.reachBranches(agent, [], true);
+        } else if (!before) {
+          this.reachBranches(
+            agent,
+            (await this.apply(agent, by, null, after, actor)).changes,
+            true,
+          );
+        } else if (capabilityChanges(before.capabilities, after.capabilities).length)
           this.reachBranches(agent, (await this.apply(agent, by, before, after, actor)).changes);
       } catch (err) {
         this.d.log.error({ err, agent: agent.handle }, "applying a kit change failed");
@@ -718,7 +726,11 @@ export class ConfigChanges {
     await Promise.all(
       kids.map(async (id) => {
         await this.d.runtimes.recordConfigNotice(id, followers.has(id) ? changes : projectChanges);
-        await this.d.runtimes.requestRestart(id);
+        // No lines (a kit newly applying or broken): a restart check alone, as a carrier of its own would get.
+        await this.d.runtimes.requestRestart(
+          id,
+          changes.length ? {} : { current: this.currentOf(id) },
+        );
       }),
     );
   }
@@ -728,12 +740,16 @@ export class ConfigChanges {
    * the same notice, and a restart when idle (it resumes its own session, Q93). Scheduled, never awaited. A Library
    * change reaches branches as live agents of their own (`libraryChanged` compares each one's started Library).
    */
-  private reachBranches(agent: AgentRecord, changes: string[]): void {
-    if (!changes.length || agent.kind !== "persistent" || agent.archivedAt) return;
+  private reachBranches(agent: AgentRecord, changes: string[], check = false): void {
+    if ((!changes.length && !check) || agent.kind !== "persistent" || agent.archivedAt) return;
     const work = async () => {
       for (const id of await this.d.agents.liveBranches(agent.id)) {
         await this.d.runtimes.recordConfigNotice(id, changes);
-        await this.d.runtimes.requestRestart(id);
+        // No lines (a kit newly applying or broken): a restart check alone, as a carrier of its own would get.
+        await this.d.runtimes.requestRestart(
+          id,
+          changes.length ? {} : { current: this.currentOf(id) },
+        );
       }
     };
     void this.settle(agent, [work()]);

@@ -1,5 +1,6 @@
 import { type AgentStatus, listPeersToolSchema } from "@open-factory/shared";
 import { agentMentionOf, renderMentions } from "@open-factory/shared/mentions";
+import { briefLine } from "../../branching/brief-line.ts";
 import { inline } from "../../messaging/inline.ts";
 import type { Neighborhood } from "../../messaging/neighborhood.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
@@ -13,7 +14,7 @@ import {
 } from "../server.ts";
 import { statusLabel } from "./status-label.ts";
 
-type Relation = "manager" | "peer" | "report" | "below" | "other";
+type Relation = "manager" | "peer" | "report" | "below" | "other" | "branch";
 
 export function listPeersTool(d: {
   neighborhood: Neighborhood;
@@ -30,7 +31,7 @@ export function listPeersTool(d: {
         "list_peers",
         {
           description:
-            'List who you can message: agents (your manager, peers and reports) and humans, each with a handle and a mention to write them as. `relation` narrows the agents to "manager", "peers", "reports", "below" (every agent under you, at any depth) or "all" (every agent); the humans are listed only with no `relation` (or "all") and no `status`. `status` keeps only the agents in those statuses, and archived agents appear only when it includes "archived". Every agent under "below" names its manager.',
+            'List who you can message: agents (your manager, peers and reports) and humans, each with a handle and a mention to write them as. `relation` narrows the agents to "manager", "peers", "reports", "below" (every agent under you, at any depth) or "all" (every agent). An agent branch of yours is a report with relation "branch", and a branch sees its sibling branches as "peers" with relation "branch"; a branch row adds `branchName` and `briefLine` (the first line of its brief); the humans are listed only with no `relation` (or "all") and no `status`. `status` keeps only the agents in those statuses, and archived agents appear only when it includes "archived". Every agent under "below" names its manager.',
           inputSchema: listPeersToolSchema,
         },
         async (
@@ -56,7 +57,11 @@ export function listPeersTool(d: {
             : [];
           const below =
             args.relation === "below" ? await d.neighborhood.below(me, d.viewer, o) : [];
-          const rows: [Relation, AgentRecord][] =
+          // A branch is a report of its parent and a peer of its siblings, and shows as "branch" either way. The
+          // filters read the plain relation first, so "reports" keeps a parent's branches and "peers" a branch's siblings.
+          const asBranch = ([r, a]: [Relation, AgentRecord]): [Relation, AgentRecord] =>
+            a.kind === "branch" && (r === "report" || r === "peer") ? ["branch", a] : [r, a];
+          const rows: [Relation, AgentRecord][] = (
             args.relation === "manager"
               ? hood.filter(([r]) => r === "manager")
               : args.relation === "peers"
@@ -68,7 +73,8 @@ export function listPeersTool(d: {
                         a.depth === 1 ? "report" : "below",
                         a,
                       ])
-                    : hood;
+                    : hood
+          ).map(asBranch);
           if (args.relation === "all") {
             const seen = new Set([me, ...rows.map(([, a]) => a.id)]);
             for (const a of await d.neighborhood.all(d.viewer, undefined, o)) {
@@ -118,6 +124,9 @@ export function listPeersTool(d: {
                   displayName: inline(a.displayName),
                   description: inline(renderMentions(a.description, lookup, "agent")),
                   relation,
+                  ...(a.kind === "branch"
+                    ? { branchName: a.branchName, briefLine: briefLine(a.brief ?? "") }
+                    : {}),
                   ...(mgr ? { manager: agentMentionOf(mgr) } : {}),
                   status: statusLabel(d.statusOf(a)),
                   ...(background ? { background } : {}),

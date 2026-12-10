@@ -27,6 +27,7 @@ import { inboxQueryOptions } from "@/features/inbox/api";
 import { useMedia } from "@/lib/breakpoints";
 import { formatTime } from "./format";
 import { parseSendResults } from "./outgoing-message";
+import { decodeFactBody } from "./report-fact-row";
 import { factoryArgs, type Row } from "./rows";
 import { recipientSummary } from "./speaker-line";
 import { refOfWho, whoHandle, whoName } from "./who";
@@ -40,6 +41,8 @@ export type RowMenuItem =
   | { kind: "inbox"; label: string; messageId: string }
   /** The message in the recipient agent's session. */
   | { kind: "session"; label: string; to: string; handle?: string; messageId: string }
+  /** A report's session, for a report's fact (the fact is not in the report's session, so no event). */
+  | { kind: "report_session"; label: string; agentRef: string }
   /** The message in your chat with this agent. */
   | { kind: "chat"; label: string; agentRef: string; messageId: string }
   /** Everyone a send went to, in full: shown when the speaker line summarises them. */
@@ -74,6 +77,16 @@ export function rowMenuItems(row: Row, agentRef: string, selfRef?: string): RowM
   }
   if (row.kind === "peer")
     items.push({ kind: "copy", label: "Copy text", text: row.envelope.body });
+  if (row.kind === "report_fact") {
+    items.push({ kind: "copy", label: "Copy text", text: decodeFactBody(row.body) });
+    const agentRef = refOfWho(row.about);
+    if (agentRef)
+      items.push({
+        kind: "report_session",
+        label: `View in @${whoHandle(row.about)}'s session`,
+        agentRef,
+      });
+  }
   if (row.kind === "command") items.push({ kind: "copy", label: "Copy command", text: row.text });
   if (row.kind === "command_output")
     items.push({ kind: "copy", label: "Copy text", text: row.text });
@@ -142,8 +155,8 @@ export function rowMenuTitle(row: Row, handle: string): string {
       if (!who) return "Neighborhood change";
       return `@${who} ${row.envelope.subject?.left ? "left" : "joined"}`;
     }
-    case "update_group":
-      return at(`Updates about ${whoName(row.about)}`, row.at);
+    case "report_fact":
+      return at(`Notice about ${whoName(row.about)}`, row.at);
     case "outgoing": {
       const to = (factoryArgs(row.call) as { to: string[] }).to.map(whoName);
       return at(`Message to ${recipientSummary(to)}`, row.at);
@@ -452,6 +465,14 @@ function RowMenuContent({
                     item.handle ? `View this message in @${item.handle}'s session` : undefined
                   }
                 >
+                  {item.label}
+                </Link>
+              </AdaptiveMenuItem>
+            );
+          case "report_session":
+            return (
+              <AdaptiveMenuItem key={item.label} asChild>
+                <Link to="/agents/$ref/session" params={{ ref: item.agentRef }}>
                   {item.label}
                 </Link>
               </AdaptiveMenuItem>

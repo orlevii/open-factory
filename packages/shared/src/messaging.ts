@@ -75,13 +75,6 @@ export const messageAttachmentSchema = z.object({
 });
 export type MessageAttachment = z.infer<typeof messageAttachmentSchema>;
 
-/**
- * A request a report had received in its current turn when it wrote a forwarded text: the message's id and its
- * envelope sender (the sender's `<@ref>` mention, or `@scheduler` / `@factory`).
- */
-export const requestRefSchema = z.object({ id: z.string(), from: z.string() });
-export type RequestRef = z.infer<typeof requestRefSchema>;
-
 export const envelopeSchema = z.object({
   id: z.string(),
   from: z.string(),

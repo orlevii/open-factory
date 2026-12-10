@@ -14,8 +14,10 @@ import { groupOpen } from "./display-passes";
 import { formatDuration, formatDurationShort, formatLastAt, formatTokens } from "./format";
 import { MessageBlock } from "./message-block";
 import { OutgoingMessage } from "./outgoing-message";
+import { PeerLine } from "./peer-line";
 import { QuietLine } from "./quiet-line";
 import { NoticeRowView, PlanRowView, RetryingRowView, WaitingRowView } from "./quiet-rows";
+import { ReportFactRow } from "./report-fact-row";
 import { NestedRow } from "./row-chrome";
 import { isNoticeKind, type Row } from "./rows";
 import { Actor, SpawnBlock, TerminateLine, terminatedPhrase } from "./spawn-block";
@@ -23,7 +25,6 @@ import { resetPhrase } from "./status-badge";
 import { SubagentCard, SubagentOverflow } from "./subagent-card";
 import type { RowProgress } from "./timeline-item";
 import { ToolCallRow } from "./tool-call-row";
-import { PeerLine, UpdateGroup } from "./update-group";
 import { WorkGroup } from "./work-group";
 
 const Mono = ({ children }: { children: ReactNode }) => (
@@ -464,8 +465,8 @@ export function TimelineRow(props: TimelineRowProps) {
           />
         </div>
       );
-    case "update_group":
-      return <UpdateGroup row={row} rowProps={rp} />;
+    case "report_fact":
+      return <ReportFactRow row={row} rowProps={rp} />;
     case "peer":
       return <PeerLine envelope={row.envelope} rowProps={rp} />;
     case "outgoing":

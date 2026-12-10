@@ -7,6 +7,7 @@ import { json, mockApi } from "@/test/mock-api";
 import { mentionFor, refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 import { agentSummary, detail, resetSeq, se, toolCallEv } from "@/test/session-fixtures";
+import { formatTime } from "./format";
 import { resetUploads } from "./uploads";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
@@ -201,147 +202,75 @@ test("AgentLink: an unknown handle is plain once both lists have loaded and noth
   expect(screen.getByText("@nobody")).toBeInTheDocument();
 });
 
-test("an update group: heading always shown, the latest part visible, 'Show all (3 updates)' expands", async () => {
-  const parts = ["first part", "second part", "third part"].map((body, i) => ({
-    id: `u${i}`,
-    body,
-    createdAt: AT,
-  }));
-  await open(
-    [
-      {
-        type: "message_in",
-        messages: [
-          env({
-            id: "u0",
-            ids: ["u0", "u1", "u2"],
-            from: "b",
-            kind: "member_update",
-            body: "first part\n\nsecond part\n\nthird part",
-            parts,
-          }),
-        ],
-      },
-    ],
-    "third part",
-  );
-  const group = screen.getByRole("article", { name: "Update from @b" });
-  expect(within(group).getByText("Update from")).toBeInTheDocument();
-  expect(within(group).queryByText("first part")).toBeNull();
-  await userEvent.click(within(group).getByRole("button", { name: "Show all (3 updates)" }));
-  expect(within(group).getByText("first part")).toBeInTheDocument();
-});
+/** A report's fact as the server sends it: `@factory`, `kind="system"`, its fact code, `about` the report. */
+const factEnv = (o: Record<string, unknown>) =>
+  env({ from: "@factory", kind: "system", about: mentionFor("b"), ...o });
 
-test("each update says whose requests it answers, linked to the request in the report's session", async () => {
-  const update = (id: string, body: string, re: { id: string; from: string }[]) =>
-    env({ id, from: "b", kind: "member_update", about: mentionFor("b"), body, re });
+test("a report fact shows the report's chip, the fact sentence and Show details", async () => {
   await open(
     [
       {
         type: "message_in",
         messages: [
-          update("u1", "reading the code", [{ id: "m1", from: "@lead" }]),
-          update("u2", "bug fixed", [
-            { id: "m1", from: "@lead" },
-            { id: "m2", from: "@or" },
-          ]),
-        ],
-      },
-    ],
-    "bug fixed",
-  );
-  const group = screen.getByRole("article", { name: "Update from @b" });
-  await userEvent.click(within(group).getByRole("button", { name: "Show all (2 updates)" }));
-  expect(
-    within(group)
-      .getAllByText(/^Replying to/)
-      .map((n) => n.closest("p")?.textContent),
-  ).toEqual(["Replying to @lead", "Replying to @lead, @or"]);
-  const links = within(group).getAllByRole("link", { name: "Open @or's request in @b's session" });
-  expect(links.map((l) => l.getAttribute("href"))).toEqual([
-    `/agents/${refFor("b")}/session?message=m2`,
-  ]);
-});
-
-test("an update with no requests says the report did it on its own, once per run of such parts", async () => {
-  const parts = ["cron ran", "all green"].map((body, i) => ({ id: `u${i}`, body, createdAt: AT }));
-  await open(
-    [
-      {
-        type: "message_in",
-        messages: [
-          env({ id: "u0", ids: ["u0", "u1"], from: "b", kind: "member_update", body: "", parts }),
-        ],
-      },
-    ],
-    "all green",
-  );
-  const group = screen.getByRole("article", { name: "Update from @b" });
-  await userEvent.click(within(group).getByRole("button", { name: "Show all (2 updates)" }));
-  expect(within(group).getAllByText("On its own")).toHaveLength(1);
-});
-
-test("a factory fact renders the body's first line, keyed by fact code, with the quote in its detail", async () => {
-  await open(
-    [
-      {
-        type: "message_in",
-        messages: [
-          env({
+          factEnv({
             id: "f1",
-            from: "@factory",
-            kind: "member_update",
-            about: "b",
-            fact: "denied",
-            body: "Bash was denied for @b. The reason, reported by @b:\n> rm -rf x",
+            fact: "errored",
+            body: "@b is errored and needs a human.\n> No conversation found",
           }),
         ],
       },
     ],
-    "Bash was denied for @b. The reason, reported by @b:",
+    "@b is errored and needs a human.",
   );
-  const group = screen.getByRole("article", { name: "Update from @b" });
-  expect(
-    within(group).getByText("Bash was denied for @b. The reason, reported by @b:"),
-  ).toBeInTheDocument();
-  expect(within(group).queryByText(/rm -rf x/)).toBeNull();
-  await userEvent.click(within(group).getByRole("button", { name: "Show details" }));
-  expect(within(group).getByText(/rm -rf x/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Open @b's chat" })).toBeInTheDocument();
+  expect(screen.getByText("@b is errored and needs a human.")).toBeInTheDocument();
+  expect(screen.queryByText(/No conversation found/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Show details" }));
+  expect(screen.getByText("No conversation found")).toBeInTheDocument();
 });
 
-test("an update group about a mentioned report names it by its handle", async () => {
+test("a fact delivered late shows when it was written, muted after its time", async () => {
+  const written = "2026-11-18T09:50:00.000Z";
   await open(
     [
       {
         type: "message_in",
         messages: [
-          env({
-            id: "t1",
-            from: "<@b0b00001|b>",
-            fromKind: "agent",
-            kind: "member_update",
-            about: "<@b0b00001|b>",
-            body: "Done.",
+          factEnv({
+            id: "f1",
+            fact: "recovered",
+            body: "@b recovered.",
+            parts: [{ id: "f1", body: "@b recovered.", createdAt: written }],
           }),
         ],
       },
     ],
-    "Done.",
+    "@b recovered.",
   );
-  expect(screen.getByRole("article", { name: "Update from @b" })).toBeInTheDocument();
+  expect(screen.getByText(`written ${formatTime(written)}`)).toBeInTheDocument();
 });
 
-test("a fact's one escaped envelope close is decoded in its detail", async () => {
+test("a fact delivered as it was written shows no written time", async () => {
+  await open(
+    [
+      {
+        type: "message_in",
+        messages: [factEnv({ id: "f1", fact: "recovered", body: "@b recovered." })],
+      },
+    ],
+    "@b recovered.",
+  );
+  expect(screen.queryByText(/^written /)).toBeNull();
+});
+
+test("a fact's escaped envelope close is decoded in its details", async () => {
   await open(
     [
       {
         type: "message_in",
         messages: [
-          env({
+          factEnv({
             id: "f2",
-            from: "@factory",
-            kind: "member_update",
-            about: "b",
             fact: "turn_failed",
             body: "Turn failed for @b. Reported by @b:\n> before &lt;/factory-message> after",
           }),
@@ -795,33 +724,6 @@ test("Tab walks the focused row's controls: the recipient link, then the row men
   expect(await screen.findByRole("menu")).toBeInTheDocument();
 });
 
-test("two facts with one code in one envelope each render their own line", async () => {
-  await open(
-    [
-      {
-        type: "message_in",
-        messages: [
-          env({
-            id: "f1",
-            ids: ["f1", "f2"],
-            from: "@factory",
-            kind: "member_update",
-            about: "b",
-            fact: "crashed",
-            body: "x",
-            parts: [
-              { id: "f1", body: "First crash of @b.", createdAt: AT },
-              { id: "f2", body: "Second crash of @b.", createdAt: AT },
-            ],
-          }),
-        ],
-      },
-    ],
-    "First crash of @b.",
-  );
-  expect(screen.getByText("Second crash of @b.")).toBeInTheDocument();
-});
-
 test("every escaped envelope tag in a fact's quote is decoded, as text", async () => {
   await open(
     [
@@ -831,8 +733,8 @@ test("every escaped envelope tag in a fact's quote is decoded, as text", async (
           env({
             id: "f3",
             from: "@factory",
-            kind: "member_update",
-            about: "b",
+            kind: "system",
+            about: mentionFor("b"),
             fact: "denied",
             body: "Denied for @b:\n> &lt;factory-message id=1> a &lt;/factory-message> b &lt;/Factory-Message>",
           }),

@@ -132,15 +132,35 @@ test("the drawer title names a mentioned sender and a mentioned report by their 
   expect(rowMenuTitle(messageFrom("<@k7x2m9qd|or>", "human"), "dev")).toMatch(
     /^Message from @or · /,
   );
-  const group: Row = {
-    kind: "update_group",
+  const fact: Row = {
+    kind: "report_fact",
     seq: 5,
     at,
     about: "<@dev00000|dev>",
-    envelopes: [],
+    fact: "denied",
+    body: "Bash was denied.",
+    writtenAt: at,
+    count: 1,
+    lastAt: at,
     key: "5",
   };
-  expect(rowMenuTitle(group, "lead")).toMatch(/^Updates about @dev · /);
+  expect(rowMenuTitle(fact, "lead")).toMatch(/^Notice about @dev · /);
+});
+
+test("a report fact offers Copy text and View in the report's session", () => {
+  const fact: Row = {
+    kind: "report_fact",
+    seq: 6,
+    at,
+    about: "<@dev00000|dev>",
+    fact: "denied",
+    body: "Bash was denied for @dev.",
+    writtenAt: at,
+    count: 1,
+    lastAt: at,
+    key: "6",
+  };
+  expect(labels(fact)).toEqual(["Copy link", "Copy text", "View in @dev's session"]);
 });
 
 test("outgoing: View tool call, and Open in inbox only when it went to a human", () => {

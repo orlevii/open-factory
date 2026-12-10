@@ -5,7 +5,13 @@ import type { FactCode } from "@open-factory/shared";
  * One fact a report forwards to its manager (spec §9.1): a factory fact about the report, sent as `@factory` with
  * `subject_agent_id` = the report. A report's own text is not forwarded.
  */
-export type Forward = { agentId: string; fact: FactCode; body: string };
+export type Forward = {
+  agentId: string;
+  fact: FactCode;
+  body: string;
+  /** The report's own session event the fact came from (the web's deep link); absent for a fact with no source event. */
+  subjectSeq?: number;
+};
 
 export type FactDetail = {
   /** Report-controlled text, quoted (spec §9.2). */

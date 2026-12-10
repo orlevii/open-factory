@@ -1203,6 +1203,8 @@ export class EventStore {
       toAgentId: string;
       fromAgentId?: string;
       subjectAgentId?: string;
+      /** A fact's source event in the subject's session. */
+      subjectSeq?: number;
       notice?: string;
       body: string;
     },
@@ -1215,6 +1217,7 @@ export class EventStore {
       toId: m.toAgentId,
       fromId: m.fromAgentId ?? null,
       subjectAgentId: m.subjectAgentId ?? null,
+      subjectSeq: m.subjectSeq ?? null,
       notice: m.notice ?? null,
       body: m.body,
       createdAt: this.clock(),

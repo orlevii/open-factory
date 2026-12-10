@@ -419,6 +419,25 @@ test("a report's fact reaches its agent manager as a system note from @factory a
   ]);
   // A manager agent's report never reaches a human's inbox, errored or not.
   expect(await h.sql`select 1 from inbox_items`).toHaveLength(0);
+  // A fact with no source event (a boot-time crashed or work_lost) has no seq.
+  expect(await h.sql`select subject_seq from messages where to_id = ${lead.id}`).toEqual([
+    { subject_seq: null },
+  ]);
+});
+
+test("a fact forwarded from an appended event stores that event's seq, kept out of the agent-facing envelope", async () => {
+  const a = await agentRowOf(h.app, "ada");
+  const lead = await agentRowOf(h.app, "lead");
+  if (!a || !lead) throw new Error("seed");
+  await h.app.router.forward({
+    agentId: a.id,
+    fact: "denied",
+    body: "Bash was denied for @ada.",
+    subjectSeq: 42,
+  });
+  const rows = await h.sql`select id, subject_seq from messages where to_id = ${lead.id}`;
+  expect(rows).toMatchObject([{ subject_seq: 42 }]);
+  expect(await h.app.store.pendingRow(rows[0]?.id)).toMatchObject({ subjectSeq: 42 });
 });
 
 test("a human manager gets only agent_errored: its report's other facts stay out of its inbox", async () => {

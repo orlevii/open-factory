@@ -27,6 +27,21 @@ test("renders one envelope", () => {
   );
 });
 
+test("a fact's source event seq reaches the structured envelope, never the model's text", () => {
+  const fact = row({
+    id: "f1",
+    kind: "system",
+    from: "@factory",
+    fromKind: "factory",
+    about: "<@ada>",
+    fact: "denied",
+    subjectSeq: 42,
+  });
+  expect(groupEnvelopes([fact])[0]).toMatchObject({ subjectSeq: 42 });
+  expect(render([fact])).not.toContain("42");
+  expect(render([fact])).toBe(render([{ ...fact, subjectSeq: undefined }]));
+});
+
 test("a batch is envelopes joined by a blank line, in order", () => {
   const out = render([msg({ id: "a", body: "one" }), msg({ id: "b", body: "two", urgent: true })]);
   expect(out).toBe(

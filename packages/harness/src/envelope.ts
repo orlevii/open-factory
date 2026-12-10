@@ -78,6 +78,8 @@ export type BatchRow = {
   about?: string;
   fact?: string;
   subject?: NonNullable<Envelope["subject"]>;
+  /** UI-only: the report's event a fact came from; `one()` never renders it. */
+  subjectSeq?: number;
   /** S8: the task a task message is about. */
   taskKey?: string;
   taskTitle?: string;
@@ -137,6 +139,7 @@ function single(r: BatchRow): FactoryMessage {
     ...(r.about ? { about: r.about } : {}),
     ...(r.fact ? { fact: r.fact } : {}),
     ...(r.subject ? { subject: r.subject } : {}),
+    ...(r.subjectSeq !== undefined ? { subjectSeq: r.subjectSeq } : {}),
     ...taskFields(r),
     ...scheduleFields(r),
     ...(r.clientMessageId ? { clientMessageId: r.clientMessageId } : {}),

@@ -782,6 +782,7 @@ export class Router {
           subjectAgentId: f.agentId,
           notice: f.fact,
           body: f.body,
+          ...(f.subjectSeq !== undefined ? { subjectSeq: f.subjectSeq } : {}),
         },
         tx,
       );

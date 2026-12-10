@@ -476,6 +476,8 @@ const toBatchRow = (e: MessageEntry): BatchRow => ({
   // A report's fact (spec §9.1) carries its fact code: the envelope's `fact`, with `about` naming the report.
   ...(isFactRow(e.row) && e.row.notice ? { fact: e.row.notice } : {}),
   ...(e.subject ? { subject: e.subject } : {}),
+  // A report's fact from an event in its session: the UI's deep link; never part of the text the model reads.
+  ...(isFactRow(e.row) && e.row.subjectSeq !== null ? { subjectSeq: e.row.subjectSeq } : {}),
   // S8: a task message names its task; a `task_update`'s notice is its fact code (the UI keys on it, never on prose).
   ...taskFieldsOf(e.row),
   ...scheduleFieldsOf(e.row),
@@ -3415,7 +3417,7 @@ export class AgentRuntime {
       this.endSubagentLive(event, dto.seq);
       afterPublish?.();
     }
-    await this.forwardEvent(event);
+    await this.forwardEvent(event, dto.seq);
     return dto;
   }
 
@@ -3423,20 +3425,21 @@ export class AgentRuntime {
    * S6 §9.1, by event type, once the event is stored: API errors and refusals as `turn_failed`, denials as `denied`.
    * The report's text is never forwarded; it stays in its session.
    */
-  private async forwardEvent(e: AnyEvent) {
+  private async forwardEvent(e: AnyEvent, seq: number) {
     if (this.terminated) return; // S7 §8: nothing about a terminated agent is forwarded
     if (e.type === "error" && (e.source === "api" || e.source === "refusal"))
-      await this.forwardFact("turn_failed", { text: e.message });
+      await this.forwardFact("turn_failed", { text: e.message }, seq);
     else if (e.type === "permission_denied")
-      await this.forwardFact("denied", { tool: e.toolName, text: e.reason });
+      await this.forwardFact("denied", { tool: e.toolName, text: e.reason }, seq);
   }
 
-  private async forwardFact(fact: FactCode, detail?: FactDetail) {
+  private async forwardFact(fact: FactCode, detail?: FactDetail, subjectSeq?: number) {
     if (this.terminated) return; // S7 §8: the peer event (or the spawner's tool result) already said it
     await this.d.forward({
       agentId: this.agent.id,
       fact,
       body: factFor(fact, await this.d.store.principalMention(this.agent.id), detail),
+      ...(subjectSeq !== undefined ? { subjectSeq } : {}),
     });
   }
 

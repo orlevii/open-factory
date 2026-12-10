@@ -99,6 +99,8 @@ export const envelopeSchema = z.object({
   parts: z.array(z.object({ id: z.string(), body: z.string(), createdAt: z.string() })),
   fact: z.string().optional(),
   subject: subjectSchema.optional(),
+  /** UI-only: a report's fact that came from an event in the report's session: that event's seq. Never rendered into the model's text. */
+  subjectSeq: z.number().int().optional(),
   /** UI-only: the sender's optimistic-row id. Never rendered into the model's text. */
   clientMessageId: z.string().optional(),
   /** UI-only (U3 §13.5): the message's confirmed uploads. Never rendered into the model's text. */

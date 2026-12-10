@@ -64,6 +64,37 @@ test("errors and denials are factory facts about the report", async () => {
   );
 });
 
+test("a fact from an appended event carries that event's seq; one with no source event carries none", async () => {
+  await idle();
+  h.driver.last.emit(
+    ev.turn(),
+    { type: "error", source: "api", message: "overloaded" },
+    {
+      type: "permission_denied",
+      toolName: "Bash",
+      callId: "t9",
+      reasonType: "classifier",
+      reason: "risky",
+    },
+    ev.usage(),
+    ev.end({ isError: true }),
+  );
+  await h.rt.settled();
+  const seqOf = async (type: string) =>
+    (
+      await h.t
+        .sql`select seq from session_events where agent_id = ${h.rt.agent.id} and type = ${type}`
+    ).map((r) => r.seq);
+  expect(h.forwarded.map((f) => [f.fact, f.subjectSeq])).toEqual([
+    ["turn_failed", (await seqOf("error"))[0]],
+    ["denied", (await seqOf("permission_denied"))[0]],
+  ]);
+  h.forwarded.length = 0;
+  h.driver.last.exit(1);
+  await h.rt.settled();
+  for (const f of h.forwarded) expect(f.subjectSeq).toBeUndefined();
+});
+
 test("an error that echoes an API key is stored and forwarded without it", async () => {
   await idle();
   const KEY = "sk-proj-AbC123dEf456GhI789jKl";

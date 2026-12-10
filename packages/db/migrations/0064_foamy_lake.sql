@@ -1,0 +1,1 @@
+ALTER TABLE "messages" ADD COLUMN "subject_seq" integer;

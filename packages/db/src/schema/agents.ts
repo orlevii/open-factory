@@ -222,6 +222,9 @@ export const messages = pgTable(
     fromId: text("from_id").references(() => principals.id),
     notice: text("notice"),
     subjectAgentId: text("subject_agent_id").references((): AnyPgColumn => agents.id),
+    // A report's fact that came from an event in the report's own session: that event's seq (the web's deep link).
+    // Null for every other row, and for a fact with no source event (a boot-time crashed or work_lost).
+    subjectSeq: integer("subject_seq"),
     // I3: the credential a `system` notice is about; deleting the credential deletes its notices.
     subjectCredentialId: text("subject_credential_id").references(
       (): AnyPgColumn => credentials.id,

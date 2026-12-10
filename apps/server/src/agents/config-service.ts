@@ -267,6 +267,7 @@ export class ConfigService {
     viewer: Viewer,
   ): Promise<{ config: AgentConfigResponse; secrets: Record<string, string> }> {
     const row = await this.rowByRef(ref, viewer);
+    this.assertHasConfig(row);
     const files = await this.d.store.read(ref);
     const bundledSkills = await this.d.store.bundledSkills(ref);
     const identity = await this.identityOf(row);
@@ -413,11 +414,22 @@ export class ConfigService {
     return none;
   }
 
+  /** A branch has no config of its own: it runs on its parent's (spec §5), so there is nothing to read or write. */
+  private assertHasConfig(row: AgentRecord) {
+    if (row.kind === "branch")
+      throw new ApiError(
+        409,
+        "branch_config",
+        "A branch has no configuration of its own; it uses its parent's.",
+      );
+  }
+
   /**
    * A spawned agent's settings are fixed (spec §9): it is terminated, never configured. An archived agent is unarchived
    * first: every write path (Configure, `update_agent`, `write_agent_file`) passes here.
    */
   private assertConfigurable(row: AgentRecord) {
+    this.assertHasConfig(row);
     if (row.kind === "ephemeral")
       throw new ApiError(
         409,

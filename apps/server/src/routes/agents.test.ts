@@ -169,6 +169,26 @@ describe("GET /api/agents/:ref/branches/handle", () => {
   });
 });
 
+test("a branch has no config: reading it or configuring it answers 409 branch_config", async () => {
+  const dev = (await principalsByHandles(t.db, ["dev"], SYSTEM)).get("dev");
+  if (!dev) throw new Error("no dev");
+  await insertAgent(t.sql, {
+    id: "id-dev-cfg",
+    handle: "dev-cfg",
+    kind: "branch",
+    reportsTo: dev.id,
+  });
+  const ref = await t.refOf("dev-cfg");
+  for (const [m, url, payload] of [
+    ["GET", "/config", undefined],
+    ["PUT", "/configure", { identity: { description: "x", version: "v" } }],
+  ] as const) {
+    const res = await req(m, `/api/agents/${ref}${url}`, payload);
+    expect(res.statusCode, `${m} ${url}`).toBe(409);
+    expect(res.json().error.code, `${m} ${url}`).toBe("branch_config");
+  }
+});
+
 describe("POST /api/agents/:ref/branches and GET /api/agents/:ref/branch-info", () => {
   let leadRef: string;
   beforeAll(async () => {

@@ -27,7 +27,6 @@ const frame = (m: ServerMessage) => act(() => h.opts?.onMessage?.(m));
 
 const settings = (o: Partial<FactorySettingsDto> = {}): FactorySettingsDto => ({
   warmWindowMinutes: 70,
-  memberUpdateDebounceSeconds: 30,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,
   allowLocalRuntime: false,
@@ -81,21 +80,13 @@ const LIMIT_HINT =
   "Two agents that each send the other more than this many messages within the window, with no human in between, are held until someone resumes them in the Inbox (2–1000).";
 const WINDOW_HINT =
   "How far back the limit counts. A human message to either agent starts a new window (1–1440 min).";
-const DEBOUNCE_HINT =
-  "How long to collect status changes from an agent's reports before telling it (0–86400 seconds). 0 delivers each update at once.";
-
-test("the warm window, debounce and loop guard fields carry their hints and suffixes, with the loaded values", async () => {
+test("the warm window field carries its hint and suffix, with the loaded value", async () => {
   world();
   renderApp("/settings/factory", alice);
   const warm = await field("Warm window");
-  const debounce = await field("Member-update debounce");
   await waitFor(() => expect(warm).toHaveValue(70));
-  expect(debounce).toHaveValue(30);
   expect(warm).toHaveAccessibleDescription(WARM_HINT);
-  expect(debounce).toHaveAccessibleDescription(DEBOUNCE_HINT);
-  const region = await factory();
-  expect(within(region).getAllByText("min")).toHaveLength(2);
-  expect(within(region).getByText("seconds")).toBeInTheDocument();
+  expect(within(await factory()).getAllByText("min")).toHaveLength(2);
 });
 
 test("the loop guard fields carry their labels, suffixes and hints, with the loaded values", async () => {
@@ -165,13 +156,13 @@ test("Save validates first and focuses the invalid field without sending", async
   const { api } = world();
   const user = userEvent.setup();
   renderApp("/settings/factory", alice);
-  const debounce = await field("Member-update debounce");
-  await waitFor(() => expect(debounce).toHaveValue(30));
-  await user.clear(debounce);
-  await user.type(debounce, "90000");
+  const limit = await field("Loop guard limit");
+  await waitFor(() => expect(limit).toHaveValue(10));
+  await user.clear(limit);
+  await user.type(limit, "1001");
   await user.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(debounce).toHaveAccessibleDescription("Enter a whole number from 0 to 86400.");
-  expect(debounce).toHaveFocus();
+  expect(limit).toHaveAccessibleDescription("Enter a whole number from 2 to 1000.");
+  expect(limit).toHaveFocus();
   expect(api.calls.some((c) => c.method === "PATCH")).toBe(false);
 });
 
@@ -251,7 +242,7 @@ test("a settings_changed frame while dirty shows the conflict notice; Reload tak
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "100");
-  state.settings = settings({ warmWindowMinutes: 90, memberUpdateDebounceSeconds: 5 });
+  state.settings = settings({ warmWindowMinutes: 90, loopGuardMessages: 5 });
   await frame({ type: "settings_changed" });
   const region = await factory();
   expect(
@@ -261,7 +252,7 @@ test("a settings_changed frame while dirty shows the conflict notice; Reload tak
   expect(warm).toHaveValue(100);
   await user.click(within(region).getByRole("button", { name: "Reload" }));
   expect(warm).toHaveValue(90);
-  expect(await field("Member-update debounce")).toHaveValue(5);
+  expect(await field("Loop guard limit")).toHaveValue(5);
   expect(screen.queryByText("These settings were changed elsewhere.")).not.toBeInTheDocument();
 });
 

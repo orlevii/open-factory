@@ -7,6 +7,7 @@ import { json, mockApi } from "@/test/mock-api";
 import { mentionFor, refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 import { agentSummary, detail, resetSeq, se, toolCallEv } from "@/test/session-fixtures";
+import { formatTime } from "./format";
 import { resetUploads } from "./uploads";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
@@ -201,154 +202,218 @@ test("AgentLink: an unknown handle is plain once both lists have loaded and noth
   expect(screen.getByText("@nobody")).toBeInTheDocument();
 });
 
-test("an update group: heading always shown, the latest part visible, 'Show all (3 updates)' expands", async () => {
-  const parts = ["first part", "second part", "third part"].map((body, i) => ({
-    id: `u${i}`,
-    body,
-    createdAt: AT,
-  }));
-  await open(
-    [
-      {
-        type: "message_in",
-        messages: [
-          env({
-            id: "u0",
-            ids: ["u0", "u1", "u2"],
-            from: "b",
-            kind: "member_update",
-            body: "first part\n\nsecond part\n\nthird part",
-            parts,
-          }),
-        ],
-      },
-    ],
-    "third part",
-  );
-  const group = screen.getByRole("article", { name: "Update from @b" });
-  expect(within(group).getByText("Update from")).toBeInTheDocument();
-  expect(within(group).queryByText("first part")).toBeNull();
-  await userEvent.click(within(group).getByRole("button", { name: "Show all (3 updates)" }));
-  expect(within(group).getByText("first part")).toBeInTheDocument();
-});
+/** A report's fact as the server sends it: `@factory`, `kind="system"`, its fact code, `about` the report. */
+const factEnv = (o: Record<string, unknown>) =>
+  env({ from: "@factory", kind: "system", about: mentionFor("b"), ...o });
 
-test("each update says whose requests it answers, linked to the request in the report's session", async () => {
-  const update = (id: string, body: string, re: { id: string; from: string }[]) =>
-    env({ id, from: "b", kind: "member_update", about: mentionFor("b"), body, re });
+test("a report fact is its chip, the sentence from the fact code and Show details, never the server's prose", async () => {
   await open(
     [
       {
         type: "message_in",
         messages: [
-          update("u1", "reading the code", [{ id: "m1", from: "@lead" }]),
-          update("u2", "bug fixed", [
-            { id: "m1", from: "@lead" },
-            { id: "m2", from: "@or" },
-          ]),
-        ],
-      },
-    ],
-    "bug fixed",
-  );
-  const group = screen.getByRole("article", { name: "Update from @b" });
-  await userEvent.click(within(group).getByRole("button", { name: "Show all (2 updates)" }));
-  expect(
-    within(group)
-      .getAllByText(/^Replying to/)
-      .map((n) => n.closest("p")?.textContent),
-  ).toEqual(["Replying to @lead", "Replying to @lead, @or"]);
-  const links = within(group).getAllByRole("link", { name: "Open @or's request in @b's session" });
-  expect(links.map((l) => l.getAttribute("href"))).toEqual([
-    `/agents/${refFor("b")}/session?message=m2`,
-  ]);
-});
-
-test("an update with no requests says the report did it on its own, once per run of such parts", async () => {
-  const parts = ["cron ran", "all green"].map((body, i) => ({ id: `u${i}`, body, createdAt: AT }));
-  await open(
-    [
-      {
-        type: "message_in",
-        messages: [
-          env({ id: "u0", ids: ["u0", "u1"], from: "b", kind: "member_update", body: "", parts }),
-        ],
-      },
-    ],
-    "all green",
-  );
-  const group = screen.getByRole("article", { name: "Update from @b" });
-  await userEvent.click(within(group).getByRole("button", { name: "Show all (2 updates)" }));
-  expect(within(group).getAllByText("On its own")).toHaveLength(1);
-});
-
-test("a factory fact renders the body's first line, keyed by fact code, with the quote in its detail", async () => {
-  await open(
-    [
-      {
-        type: "message_in",
-        messages: [
-          env({
+          factEnv({
             id: "f1",
-            from: "@factory",
-            kind: "member_update",
-            about: "b",
+            fact: "errored",
+            body: `${mentionFor("b")} is errored and needs a human.\n> No conversation found`,
+          }),
+        ],
+      },
+    ],
+    "errored and needs a human",
+  );
+  const line = screen.getByText("errored and needs a human").closest("p");
+  expect(line).toHaveTextContent(
+    /^@b(?:, b)? errored and needs a human · \d\d:\d\d · Show details$/,
+  );
+  // The report is one chip at the start, not a bare link plus chips in the prose.
+  expect(within(line as HTMLElement).getAllByRole("link")).toHaveLength(1);
+  expect(screen.queryByText(/is errored/)).toBeNull();
+  expect(screen.queryByText(/No conversation found/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Show details" }));
+  expect(screen.getByText("No conversation found")).toBeInTheDocument();
+});
+
+test.each([
+  ["errored", "errored and needs a human"],
+  ["turn_failed", ": a turn failed"],
+  ["recovered", "recovered"],
+  ["crashed", "crashed and is restarting"],
+  ["work_lost", "lost background work"],
+] as const)("a %s fact reads as its sentence", async (fact, tail) => {
+  await open(
+    [
+      {
+        type: "message_in",
+        messages: [factEnv({ id: "f1", fact, body: `${mentionFor("b")} some server prose.` })],
+      },
+    ],
+    "@b",
+  );
+  await vi.waitFor(() =>
+    expect(document.body).toHaveTextContent(
+      new RegExp(`@b(?:, b)?${tail.startsWith(":") ? "" : " "}${tail} · \\d\\d:\\d\\d`),
+    ),
+  );
+  expect(screen.queryByText(/server prose/)).toBeNull();
+});
+
+test("a denied fact names the tool from its body, and falls back when it names none", async () => {
+  await open(
+    [
+      {
+        type: "message_in",
+        messages: [
+          factEnv({
+            id: "f1",
             fact: "denied",
-            body: "Bash was denied for @b. The reason, reported by @b:\n> rm -rf x",
+            body: `Bash was denied for ${mentionFor("b")}. The reason, reported by ${mentionFor("b")}:\n> risky`,
           }),
         ],
       },
     ],
-    "Bash was denied for @b. The reason, reported by @b:",
+    ": Bash was denied",
   );
-  const group = screen.getByRole("article", { name: "Update from @b" });
-  expect(
-    within(group).getByText("Bash was denied for @b. The reason, reported by @b:"),
-  ).toBeInTheDocument();
-  expect(within(group).queryByText(/rm -rf x/)).toBeNull();
-  await userEvent.click(within(group).getByRole("button", { name: "Show details" }));
-  expect(within(group).getByText(/rm -rf x/)).toBeInTheDocument();
+  expect(document.body).toHaveTextContent(/@b(?:, b)?: Bash was denied · \d\d:\d\d · Show details/);
+  // Wrapping can't be measured here; assert the structure that guarantees it: each " · " and its content sit in
+  // one nowrap span, with a plain breakable space before it, so a line breaks between units, never inside one.
+  const time = document.querySelector("time") as HTMLElement;
+  const unit = time.parentElement as HTMLElement;
+  expect(unit).toHaveClass("whitespace-nowrap");
+  expect(unit.textContent).toMatch(/^· \d\d:\d\d$/);
+  expect(unit.previousSibling?.textContent).toBe(" ");
+  const details = screen.getByRole("button", { name: "Show details" }).parentElement as HTMLElement;
+  expect(details).toHaveClass("whitespace-nowrap");
+  expect(details.textContent).toBe("· Show details");
+  expect(details.previousSibling?.textContent).toBe(" ");
 });
 
-test("an update group about a mentioned report names it by its handle", async () => {
+test("a denied fact with no tool name says a tool was denied", async () => {
   await open(
     [
       {
         type: "message_in",
         messages: [
-          env({
-            id: "t1",
-            from: "<@b0b00001|b>",
-            fromKind: "agent",
-            kind: "member_update",
-            about: "<@b0b00001|b>",
-            body: "Done.",
+          factEnv({
+            id: "f1",
+            fact: "denied",
+            body: `A tool was denied for ${mentionFor("b")}.`,
           }),
         ],
       },
     ],
-    "Done.",
+    ": a tool was denied",
   );
-  expect(screen.getByRole("article", { name: "Update from @b" })).toBeInTheDocument();
+  expect(document.body).toHaveTextContent(/@b(?:, b)?: a tool was denied · \d\d:\d\d/);
 });
 
-test("a fact's one escaped envelope close is decoded in its detail", async () => {
+test("repeated identical facts show their count and the last time", async () => {
+  // The session fixtures' delivery time, and "now" on that same day so the time is clock time alone.
+  const delivered = "2026-11-18T10:00:00.000Z";
+  vi.setSystemTime(new Date(delivered));
   await open(
     [
       {
         type: "message_in",
         messages: [
-          env({
+          factEnv({ id: "f1", fact: "recovered", body: `${mentionFor("b")} recovered.` }),
+          factEnv({ id: "f2", fact: "recovered", body: `${mentionFor("b")} recovered.` }),
+          factEnv({ id: "f3", fact: "recovered", body: `${mentionFor("b")} recovered.` }),
+        ],
+      },
+    ],
+    "recovered",
+  );
+  const unit = screen.getByText(`3 times · last ${formatTime(delivered)}`);
+  // One unit that never breaks mid-way, after the sentence's " · ".
+  expect(unit.parentElement).toHaveClass("whitespace-nowrap");
+  expect(unit.closest("p")).toHaveTextContent(
+    new RegExp(`@b(?:, b)? recovered · 3 times · last ${formatTime(delivered)}$`),
+  );
+});
+
+test("a merged fact shows no happened time, even when its first delivery was late", async () => {
+  await open(
+    [
+      {
+        type: "message_in",
+        messages: [
+          factEnv({
+            id: "f1",
+            fact: "recovered",
+            body: `${mentionFor("b")} recovered.`,
+            parts: [
+              {
+                id: "f1",
+                body: `${mentionFor("b")} recovered.`,
+                createdAt: "2026-11-18T09:50:00.000Z",
+              },
+            ],
+          }),
+          factEnv({ id: "f2", fact: "recovered", body: `${mentionFor("b")} recovered.` }),
+        ],
+      },
+    ],
+    "recovered",
+  );
+  expect(screen.getByText(/times · last /)).toBeInTheDocument();
+  expect(screen.queryByText(/^happened /)).toBeNull();
+});
+
+test("a fact delivered late shows when it happened, after its time, with both times in the time tooltip", async () => {
+  const written = "2026-11-18T09:50:00.000Z";
+  await open(
+    [
+      {
+        type: "message_in",
+        messages: [
+          factEnv({
+            id: "f1",
+            fact: "recovered",
+            body: `${mentionFor("b")} recovered.`,
+            parts: [{ id: "f1", body: `${mentionFor("b")} recovered.`, createdAt: written }],
+          }),
+        ],
+      },
+    ],
+    "recovered",
+  );
+  const happened = screen.getByText(`happened ${formatTime(written)}`);
+  expect(happened.closest("p")).toHaveTextContent(
+    new RegExp(`recovered · \\d\\d:\\d\\d · happened ${formatTime(written)}$`),
+  );
+  const time = screen.getByText("recovered").closest("p")?.querySelector("time");
+  expect(time?.getAttribute("title")).toMatch(/^Happened .*, delivered /);
+});
+
+test("a fact delivered as it happened shows no happened time", async () => {
+  await open(
+    [
+      {
+        type: "message_in",
+        messages: [factEnv({ id: "f1", fact: "recovered", body: `${mentionFor("b")} recovered.` })],
+      },
+    ],
+    "recovered",
+  );
+  expect(screen.queryByText(/^happened /)).toBeNull();
+});
+
+test("a fact's escaped envelope close is decoded in its details", async () => {
+  await open(
+    [
+      {
+        type: "message_in",
+        messages: [
+          factEnv({
             id: "f2",
-            from: "@factory",
-            kind: "member_update",
-            about: "b",
             fact: "turn_failed",
             body: "Turn failed for @b. Reported by @b:\n> before &lt;/factory-message> after",
           }),
         ],
       },
     ],
-    "Turn failed for @b. Reported by @b:",
+    ": a turn failed",
   );
   await userEvent.click(screen.getByRole("button", { name: "Show details" }));
   expect(screen.getByText("before </factory-message> after")).toBeInTheDocument();
@@ -795,33 +860,6 @@ test("Tab walks the focused row's controls: the recipient link, then the row men
   expect(await screen.findByRole("menu")).toBeInTheDocument();
 });
 
-test("two facts with one code in one envelope each render their own line", async () => {
-  await open(
-    [
-      {
-        type: "message_in",
-        messages: [
-          env({
-            id: "f1",
-            ids: ["f1", "f2"],
-            from: "@factory",
-            kind: "member_update",
-            about: "b",
-            fact: "crashed",
-            body: "x",
-            parts: [
-              { id: "f1", body: "First crash of @b.", createdAt: AT },
-              { id: "f2", body: "Second crash of @b.", createdAt: AT },
-            ],
-          }),
-        ],
-      },
-    ],
-    "First crash of @b.",
-  );
-  expect(screen.getByText("Second crash of @b.")).toBeInTheDocument();
-});
-
 test("every escaped envelope tag in a fact's quote is decoded, as text", async () => {
   await open(
     [
@@ -831,15 +869,15 @@ test("every escaped envelope tag in a fact's quote is decoded, as text", async (
           env({
             id: "f3",
             from: "@factory",
-            kind: "member_update",
-            about: "b",
+            kind: "system",
+            about: mentionFor("b"),
             fact: "denied",
             body: "Denied for @b:\n> &lt;factory-message id=1> a &lt;/factory-message> b &lt;/Factory-Message>",
           }),
         ],
       },
     ],
-    "Denied for @b:",
+    ": a tool was denied",
   );
   await userEvent.click(screen.getByRole("button", { name: "Show details" }));
   expect(

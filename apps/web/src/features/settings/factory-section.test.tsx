@@ -14,7 +14,6 @@ afterEach(() => {
 
 const settings = (o: Partial<FactorySettingsDto> = {}): FactorySettingsDto => ({
   warmWindowMinutes: 70,
-  memberUpdateDebounceSeconds: 30,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,
   allowLocalRuntime: false,
@@ -38,7 +37,6 @@ test("Settings → Factory shows no agent defaults", () => {
   renderSection(settings());
   expect(screen.queryByRole("group", { name: "Defaults for agents" })).toBeNull();
   expect(screen.getByRole("spinbutton", { name: "Warm window" })).toHaveValue(70);
-  expect(screen.getByRole("spinbutton", { name: "Member-update debounce" })).toHaveValue(30);
   expect(screen.getByRole("spinbutton", { name: "Loop guard limit" })).toHaveValue(10);
   expect(screen.getByRole("spinbutton", { name: "Loop guard window" })).toHaveValue(10);
   for (const name of ["Model", "Effort", "Image", "Default credential"])

@@ -588,7 +588,6 @@ function rowHasMessage(row: Row, id: string): boolean {
   const has = (e: { id: string; ids?: string[]; parts: { id: string }[] }) =>
     e.id === id || !!e.ids?.includes(id) || e.parts.some((p) => p.id === id);
   if (row.kind === "message") return has(row.message);
-  if (row.kind === "update_group") return row.envelopes.some(has);
   if (row.kind === "peer") return has(row.envelope);
   return false;
 }

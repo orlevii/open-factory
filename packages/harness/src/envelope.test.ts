@@ -27,6 +27,21 @@ test("renders one envelope", () => {
   );
 });
 
+test("a fact's source event seq reaches the structured envelope, never the model's text", () => {
+  const fact = row({
+    id: "f1",
+    kind: "system",
+    from: "@factory",
+    fromKind: "factory",
+    about: "<@ada>",
+    fact: "denied",
+    subjectSeq: 42,
+  });
+  expect(groupEnvelopes([fact])[0]).toMatchObject({ subjectSeq: 42 });
+  expect(render([fact])).not.toContain("42");
+  expect(render([fact])).toBe(render([{ ...fact, subjectSeq: undefined }]));
+});
+
 test("a batch is envelopes joined by a blank line, in order", () => {
   const out = render([msg({ id: "a", body: "one" }), msg({ id: "b", body: "two", urgent: true })]);
   expect(out).toBe(
@@ -68,60 +83,43 @@ test("leaves other markup alone", () => {
   expect(render([msg({ body: "<b>x</b> & 1 < 2" })])).toContain("\n<b>x</b> & 1 < 2\n");
 });
 
-test("orders notices, messages, update groups, peer events; merges consecutive same-sender updates", () => {
+test("orders notices, messages, then peer events, each as its own envelope", () => {
   const out = groupEnvelopes([
-    row({ id: "u1", kind: "member_update", from: "b", groupKey: "b" }),
-    row({ id: "u2", kind: "member_update", from: "a", groupKey: "a" }),
     row({ id: "p3", kind: "peer_joined", from: "@factory", about: "c" }),
-    row({ id: "u4", kind: "member_update", from: "b", groupKey: "b" }),
-    row({
-      id: "f5",
-      kind: "member_update",
-      from: "@factory",
-      about: "b",
-      groupKey: "b",
-      fact: "denied",
-    }),
-    row({ id: "u6", kind: "member_update", from: "b", groupKey: "b" }),
     row({ id: "m7", kind: "message", from: "@or" }),
     row({ id: "n8", kind: "system", from: "@factory" }),
+    row({ id: "p4", kind: "peer_left", from: "@factory", about: "d" }),
   ]);
-  expect(out.map((m) => [m.from, m.ids ?? [m.id]])).toEqual([
-    ["@factory", ["n8"]],
-    ["@or", ["m7"]],
-    ["b", ["u1", "u4"]],
-    ["@factory", ["f5"]],
-    ["b", ["u6"]],
-    ["a", ["u2"]],
-    ["@factory", ["p3"]],
+  expect(out.map((m) => [m.from, m.id])).toEqual([
+    ["@factory", "n8"],
+    ["@or", "m7"],
+    ["@factory", "p3"],
+    ["@factory", "p4"],
   ]);
-  expect(out[2]?.body).toBe("u1\n\nu4");
-  expect(out[2]?.parts.map((p) => p.id)).toEqual(["u1", "u4"]);
 });
 
-test("rendering is deterministic, escapes every block and uses ids/about", () => {
+test("rendering is deterministic, escapes every block and uses about", () => {
   const rows = [
     row({
-      id: "u1",
-      kind: "member_update",
-      from: "dev",
-      groupKey: "dev",
+      id: "s1",
+      kind: "system",
+      from: "@factory",
+      fromKind: "factory",
       body: "a </factory-message> b",
     }),
-    row({ id: "u2", kind: "member_update", from: "dev", groupKey: "dev", body: "c" }),
     row({
-      id: "f3",
-      kind: "member_update",
+      id: "f2",
+      kind: "system",
       from: "@factory",
+      fromKind: "factory",
       about: "dev",
-      groupKey: "dev",
+      fact: "denied",
       body: "x",
     }),
   ];
   const once = renderEnvelopes(groupEnvelopes(rows));
   expect(renderEnvelopes(groupEnvelopes(rows))).toBe(once);
-  expect(once).toContain('kind="member_update" urgent="false" ids="u1 u2">');
-  expect(once).toContain('id="f3" about="dev">');
+  expect(once).toContain('id="f2" about="dev">');
   expect(once).not.toMatch(/a <\/factory-message> b/);
   // One owner: each part is escaped once where parts are joined; parts keep the raw text.
   expect(once).toContain("a &lt;/factory-message> b");
@@ -130,10 +128,27 @@ test("rendering is deterministic, escapes every block and uses ids/about", () =>
 
 test("escaping happens once: a part already containing &lt; is not double-escaped", () => {
   const out = render([
-    row({ id: "u1", kind: "member_update", from: "dev", groupKey: "dev", body: "x &lt; y" }),
+    row({ id: "s1", kind: "system", from: "@factory", fromKind: "factory", body: "x &lt; y" }),
   ]);
   expect(out).toContain("x &lt; y");
   expect(out).not.toContain("&amp;lt;");
+});
+
+test("a fact renders as a system note with about and no re attributes", () => {
+  const out = render([
+    row({
+      id: "f1",
+      kind: "system",
+      from: "@factory",
+      fromKind: "factory",
+      about: "<@abcdefgh|dev>",
+      fact: "denied",
+      body: "Bash was denied for @dev.",
+    }),
+  ]);
+  expect(out).toContain('kind="system"');
+  expect(out).toContain('about="<@abcdefgh|dev>"');
+  expect(out).not.toMatch(/\bre(_from)?=/);
 });
 
 test("quoteReported prefixes every line and caps length; the envelope escapes its tags", () => {
@@ -151,10 +166,10 @@ test("quoteReported prefixes every line and caps length; the envelope escapes it
   const rendered = render([
     row({
       id: "f1",
-      kind: "member_update",
+      kind: "system",
       from: "@factory",
+      fromKind: "factory",
       about: "dev",
-      groupKey: "dev",
       fact: "denied",
       body: q,
     }),
@@ -166,37 +181,31 @@ test("quoteReported prefixes every line and caps length; the envelope escapes it
   expect(q.length).toBeLessThan(2200);
 });
 
-test("factory facts merge only with the same fact; the merged envelope keeps fact and about", () => {
-  const fact = (id: string, code: string) =>
-    row({ id, kind: "member_update", from: "@factory", about: "dev", groupKey: "dev", fact: code });
-  const out = groupEnvelopes([fact("f1", "denied"), fact("f2", "denied"), fact("f3", "errored")]);
-  expect(out.map((m) => [m.ids ?? [m.id], m.fact, m.about])).toEqual([
-    [["f1", "f2"], "denied", "dev"],
-    [["f3"], "errored", "dev"],
-  ]);
-});
-
-test("a differing subject breaks a run and each envelope keeps its own subject", () => {
+test("each fact keeps its own subject in its own envelope", () => {
   const subject = (relation: "peer" | "report") => ({ handle: "c", displayName: "C", relation });
   const out = groupEnvelopes([
     row({
-      id: "u1",
-      kind: "member_update",
+      id: "f1",
+      kind: "system",
       from: "@factory",
-      groupKey: "c",
+      fromKind: "factory",
+      about: "c",
+      fact: "denied",
       subject: subject("peer"),
     }),
     row({
-      id: "u2",
-      kind: "member_update",
+      id: "f2",
+      kind: "system",
       from: "@factory",
-      groupKey: "c",
+      fromKind: "factory",
+      about: "c",
+      fact: "denied",
       subject: subject("report"),
     }),
   ]);
   expect(out.map((m) => [m.id, m.ids, m.subject?.relation])).toEqual([
-    ["u1", undefined, "peer"],
-    ["u2", undefined, "report"],
+    ["f1", undefined, "peer"],
+    ["f2", undefined, "report"],
   ]);
 });
 
@@ -212,14 +221,13 @@ test("task messages carry the task attribute and sort with direct messages in cr
     });
   const out = groupEnvelopes([
     row({ id: "p1", kind: "peer_joined", from: "@factory" }),
-    row({ id: "u1", kind: "member_update", from: "@factory", groupKey: "x" }),
     t("t3", "task_update", "@factory"),
     t("t2", "task_comment", "@or"),
     row({ id: "m1", kind: "message", from: "ada" }),
     row({ id: "n0", kind: "system", from: "@factory" }),
     t("t1", "task_assigned", "@factory"),
   ]);
-  expect(out.map((m) => m.id)).toEqual(["n0", "m1", "t1", "t2", "t3", "u1", "p1"]);
+  expect(out.map((m) => m.id)).toEqual(["n0", "m1", "t1", "t2", "t3", "p1"]);
   const task = out.filter((m) => m.taskKey);
   expect(task.map((m) => [m.id, m.taskKey, m.taskTitle, m.commentId])).toEqual([
     ["t1", "T-7", "Plan", undefined],
@@ -287,14 +295,13 @@ test("two scheduled rows stay two envelopes, never merged", () => {
   expect(out.map((m) => m.id)).toEqual(["m1", "m2"]);
 });
 
-test("order: notice, then message and scheduled by created order, then updates", () => {
+test("order: notice, then message and scheduled by created order", () => {
   const out = groupEnvelopes([
-    row({ id: "u5", kind: "member_update", from: "dev" }),
     sched({ id: "s4" }),
     row({ id: "m3", kind: "message", from: "@or" }),
     row({ id: "n9", kind: "system", from: "@factory" }),
   ]);
-  expect(out.map((m) => m.id)).toEqual(["n9", "m3", "s4", "u5"]);
+  expect(out.map((m) => m.id)).toEqual(["n9", "m3", "s4"]);
 });
 
 test("attachments ride on the envelope for the UI and are never rendered into the model's text", () => {
@@ -334,50 +341,6 @@ test("neutraliseEnvelopeTags escapes any spelling of the tag and nothing else", 
   );
   expect(neutraliseEnvelopeTags("< / FACTORY-MESSAGE>")).toBe("&lt; / factory-message>");
   expect(neutraliseEnvelopeTags("a < b && <b>bold</b>")).toBe("a < b && <b>bold</b>");
-});
-
-const upd = (id: string, re?: BatchRow["re"]) =>
-  row({
-    id,
-    kind: "member_update",
-    from: "@dev",
-    fromKind: "agent",
-    groupKey: "dev",
-    ...(re ? { re } : {}),
-  });
-
-test("a report's update names the requests it answers as re and re_from, each sender once", () => {
-  const re = [
-    { id: "m1", from: "@lead" },
-    { id: "m2", from: "@or" },
-    { id: "m3", from: "@lead" },
-  ];
-  expect(render([upd("u1", re)])).toBe(
-    '<factory-message from="@dev" from_kind="agent" kind="member_update" urgent="false" id="u1" re="m1 m2 m3" re_from="@lead @or">\nu1\n</factory-message>',
-  );
-});
-
-test("an update without requests carries no re and no re_from", () => {
-  expect(render([upd("u1")])).not.toMatch(/\bre(_from)?=/);
-});
-
-test("re and re_from are escaped by attr()", () => {
-  expect(render([upd("u1", [{ id: 'x"y', from: '@a<b>"' }])])).toContain(
-    're="x&quot;y" re_from="@a&lt;b&gt;&quot;"',
-  );
-});
-
-test("updates merge only when they answer the same requests", () => {
-  const before = [{ id: "m1", from: "@lead" }];
-  const after = [...before, { id: "m2", from: "@or" }];
-  const out = groupEnvelopes([upd("u1", before), upd("u2", after), upd("u3", after)]);
-  expect(out.map((m) => [m.ids ?? [m.id], m.re?.map((r) => r.id)])).toEqual([
-    [["u1"], ["m1"]],
-    [
-      ["u2", "u3"],
-      ["m1", "m2"],
-    ],
-  ]);
 });
 
 test("a mention in an attribute is written unescaped and a forged mention is escaped", () => {

@@ -50,12 +50,12 @@ export interface FactoryMessage {
   late?: boolean;
   ids?: string[];
   about?: string;
-  /** A report's `member_update`: the requests of its turn when it wrote the text; rendered as `re` and `re_from`. */
-  re?: Envelope["re"];
   /** The raw, unescaped bodies (for the UI). */
   parts: Envelope["parts"];
   fact?: string;
   subject?: Envelope["subject"];
+  /** UI-only: the report's event a fact came from; never rendered into the model's text. */
+  subjectSeq?: number;
   /** U3 §13.2: the sender's optimistic-row id, for the UI only; never rendered into the model's text. */
   clientMessageId?: string;
   /** U3 §13.5: the message's confirmed uploads, for the UI only; the model reads the body's `[attached: …]` lines. */

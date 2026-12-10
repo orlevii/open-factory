@@ -442,6 +442,20 @@
       "when": 1796848779427,
       "tag": "0062_pale_korvac",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796865669667,
+      "tag": "0063_handy_paibok",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796868628755,
+      "tag": "0064_foamy_lake",
+      "breakpoints": true
     }
   ]
 }

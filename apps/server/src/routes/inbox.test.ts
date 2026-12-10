@@ -477,25 +477,6 @@ test("a human manager's report finishing a turn adds nothing to their inbox; its
   ]);
 });
 
-test("a report's member_update inbox row from before is never shown, counted or marked read", async () => {
-  const ada = await agentRowOf(h.app, "ada");
-  if (!ada) throw new Error("seed");
-  const [m] = await h.sql<{ id: string }[]>`
-    insert into messages (id, kind, from_id, to_id, body, urgent, state, created_at, delivered_at)
-    values (gen_random_uuid(), 'member_update', ${ada.id}, ${orId}, 'old update', false, 'delivered', now(), now())
-    returning id`;
-  if (!m) throw new Error("insert");
-  const [item] = await h.sql<{ id: string }[]>`
-    insert into inbox_items (id, user_id, kind, message_id, created_at)
-    values (gen_random_uuid(), ${orId}, 'member_update', ${m.id}, now()) returning id`;
-  expect((await get("/api/inbox/unread-count")).json().count).toBe(0);
-  expect((await get("/api/inbox")).json()).toMatchObject({ items: [], chats: [] });
-  expect((await get("/api/inbox?unread=true&notify=true")).json().items).toEqual([]);
-  expect((await get(`/api/inbox/${item?.id}`)).statusCode).toBe(404);
-  const all = await post("/api/inbox/read-all", { upTo: "2999-01-01T00:00:00.000000Z" });
-  expect(all.json().count).toBe(0);
-});
-
 test("read-from leaves the human manager's errored notice about that agent unread", async () => {
   await h.sql`update agents set reports_to = ${orId} where id = (select id from principals where handle = 'ada')`;
   const ada = await agentRowOf(h.app, "ada");
@@ -771,4 +752,17 @@ test("a resolved access request's Inbox item carries its outcome", async () => {
   const page = (await get("/api/inbox")).json();
   const item = page.items.find((i: { notice?: string }) => i.notice === "form_requested");
   expect(item.form).toMatchObject({ state: "answered", outcome: "already_on", reason: "Log in" });
+});
+
+// A row of a removed kind stays in live databases (no data migration): the inbox does not show or count it.
+test("an item of a removed kind is not listed, counted or fetched", async () => {
+  const before = (await get("/api/inbox/unread-count")).json().count;
+  const [ada] = await h.sql`select id from principals where handle = 'ada'`;
+  await h.sql`insert into messages (id, kind, from_id, to_id, body) values ('old-m', 'member_update', ${ada?.id}, ${orId}, 'old')`;
+  await h.sql`insert into inbox_items (id, user_id, kind, message_id) values ('old-i', ${orId}, 'member_update', 'old-m')`;
+  const list = await get("/api/inbox");
+  expect(list.statusCode).toBe(200);
+  expect(list.json().items.map((i: { id: string }) => i.id)).not.toContain("old-i");
+  expect((await get("/api/inbox/unread-count")).json().count).toBe(before);
+  expect((await get("/api/inbox/old-i")).statusCode).toBe(404);
 });

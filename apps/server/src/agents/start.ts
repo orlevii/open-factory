@@ -229,8 +229,6 @@ export function createPrepareStart(d: {
   /** The one ContainerManager (built in buildApp). Docker starts fail without it. */
   containers?: Pick<ContainerManager, "stopIfRunning" | "remove">;
   neighborhood: Neighborhood;
-  /** The member-update debounce, read live (the factory setting); CLAUDE.md states it (I9 §4.8). */
-  memberUpdateDebounceMs: () => number;
   serverEnv?: NodeJS.ProcessEnv;
   /** Runs `agent-browser --version` for a local agent's check (a test injects it). */
   agentBrowserRun?: RunBin;
@@ -477,7 +475,6 @@ export function createPrepareStart(d: {
               },
           secretNames: Object.keys(secrets),
           descriptionWrittenBy: writtenBy(agent) ?? null,
-          memberUpdateSeconds: Math.round(d.memberUpdateDebounceMs() / 1000),
           browser: browserOn,
           dockerRuntime: config.runtime === "docker",
           chiefOfStaff:

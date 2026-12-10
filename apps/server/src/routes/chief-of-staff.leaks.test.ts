@@ -57,7 +57,6 @@ beforeAll(async () => {
     recipientIds: [c.id],
     body: "answer",
     urgent: false,
-    re: [{ id: chatId, from: `<@${c.ref}|${C_HANDLE}>` }],
   });
   toChiefId = toChief.id;
   await t.sql`update messages set state = 'delivered', delivered_event_seq = 1 where id = ${toChiefId}`;

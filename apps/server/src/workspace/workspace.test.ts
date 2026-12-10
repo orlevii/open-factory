@@ -123,7 +123,6 @@ function setup(fakeEnv: Record<string, string> = {}) {
     chiefOfStaff: null,
     secretNames: Object.keys(config.secrets),
     descriptionWrittenBy: null,
-    memberUpdateSeconds: 30,
   };
   return { home, hs, claude, repo, ws, tpl, seed, prep, configDir, cliBundle };
 }

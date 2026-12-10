@@ -5,7 +5,6 @@ import { FORM_REQUEST_STATES } from "./form-requests.ts";
 export const MESSAGE_KINDS = [
   "message",
   "system",
-  "member_update",
   "peer_joined",
   "peer_left",
   "task_assigned",
@@ -23,6 +22,32 @@ export const FACT_CODES = [
   "work_lost",
 ] as const;
 export type FactCode = (typeof FACT_CODES)[number];
+
+const isFactCode = (notice: string | null | undefined): notice is FactCode =>
+  (FACT_CODES as readonly string[]).includes(notice ?? "");
+
+/**
+ * A fact row (spec §9.1): a `system` row from `@factory` whose notice is a fact code, about a subject other than its
+ * recipient. A notice about the recipient itself is not a fact.
+ */
+export function isFactRow(row: {
+  kind: string;
+  notice: string | null;
+  subjectAgentId: string | null;
+  toId: string | null;
+}): boolean {
+  return (
+    row.kind === "system" &&
+    isFactCode(row.notice) &&
+    row.subjectAgentId !== null &&
+    row.subjectAgentId !== row.toId
+  );
+}
+
+/** A fact as an envelope (`kind="system"` with `about` and a fact code): the same predicate the server applies to rows. */
+export function isFactEnvelope(env: { kind: string; fact?: string; about?: string }): boolean {
+  return env.kind === "system" && isFactCode(env.fact) && env.about !== undefined;
+}
 
 export const subjectSchema = z.object({
   handle: z.string(),
@@ -50,21 +75,6 @@ export const messageAttachmentSchema = z.object({
 });
 export type MessageAttachment = z.infer<typeof messageAttachmentSchema>;
 
-/**
- * A request a report had received in its current turn when it wrote a forwarded text: the message's id and its
- * envelope sender (the sender's `<@ref>` mention, or `@scheduler` / `@factory`). A `member_update`'s `re` lists them, so its manager can tell
- * whose request the text answers.
- */
-export const requestRefSchema = z.object({ id: z.string(), from: z.string() });
-export type RequestRef = z.infer<typeof requestRefSchema>;
-/** The kinds that ask an agent to do work; only these go into a turn's `re` (notes and updates never do). */
-export const REQUEST_KINDS: ReadonlySet<MessageKind> = new Set([
-  "message",
-  "task_assigned",
-  "task_comment",
-  "scheduled",
-]);
-
 export const envelopeSchema = z.object({
   id: z.string(),
   from: z.string(),
@@ -86,11 +96,11 @@ export const envelopeSchema = z.object({
   late: z.boolean().optional(),
   ids: z.array(z.string()).optional(),
   about: z.string().optional(),
-  /** A report's `member_update`: the requests of its turn when it wrote the text (rendered as `re` and `re_from`). */
-  re: z.array(requestRefSchema).optional(),
   parts: z.array(z.object({ id: z.string(), body: z.string(), createdAt: z.string() })),
   fact: z.string().optional(),
   subject: subjectSchema.optional(),
+  /** UI-only: a report's fact that came from an event in the report's session: that event's seq. Never rendered into the model's text. */
+  subjectSeq: z.number().int().optional(),
   /** UI-only: the sender's optimistic-row id. Never rendered into the model's text. */
   clientMessageId: z.string().optional(),
   /** UI-only (U3 §13.5): the message's confirmed uploads. Never rendered into the model's text. */

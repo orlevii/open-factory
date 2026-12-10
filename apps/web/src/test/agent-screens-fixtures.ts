@@ -137,7 +137,6 @@ export interface World {
 
 export const factorySettings = (o: Partial<FactorySettingsDto> = {}): FactorySettingsDto => ({
   warmWindowMinutes: 60,
-  memberUpdateDebounceSeconds: 30,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,
   allowLocalRuntime: false,

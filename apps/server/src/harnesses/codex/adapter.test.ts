@@ -36,7 +36,6 @@ describe("codex adapter pieces", () => {
         chiefOfStaff: null,
         scheduling: null,
         descriptionWrittenBy: null,
-        memberUpdateSeconds: 60,
       },
       { label: CODEX.label, caps: CODEX.capabilities, notes: codexInstructionNotes },
     );

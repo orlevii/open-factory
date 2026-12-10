@@ -426,7 +426,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     lock,
     containers,
     neighborhood,
-    memberUpdateDebounceMs: settings.memberUpdateDebounceMs,
     browserSupported: () =>
       browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
     // T-11 §6.7: the agent's Docker inside setting as its agent.yaml has it, and Sysbox read fresh at each start.
@@ -527,7 +526,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     tokens,
     log: app.log,
     // S10 §8.2: read live; `settingsChanged()` below re-arms the runtimes' timers on a change.
-    memberUpdateDebounceMs: settings.memberUpdateDebounceMs,
     defaultWarmWindowMinutes: settings.warmWindowMinutes,
     // S6 §9.1: reports forward through the Router (built below; runtimes are created lazily, after it exists).
     forward: (f) => router.forward(f),
@@ -544,11 +542,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // Browser spec §4.1: `live.browser` follows the manager's state on the agent's status frame.
   browsers.onChange((id) => runtimes.byId(id)?.publishStatus());
   settings.onChange((prev, next) => {
-    if (
-      prev.warmWindowMinutes !== next.warmWindowMinutes ||
-      prev.memberUpdateDebounceSeconds !== next.memberUpdateDebounceSeconds
-    )
-      void runtimes.settingsChanged();
+    if (prev.warmWindowMinutes !== next.warmWindowMinutes) void runtimes.settingsChanged();
   });
   const loopGuard = new LoopGuard({
     settings,

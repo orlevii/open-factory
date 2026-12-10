@@ -183,7 +183,6 @@ beforeEach(async () => {
     resolver,
     lock,
     neighborhood: new Neighborhood(t.db),
-    memberUpdateDebounceMs: () => 30_000,
     serverEnv: {
       PATH: "/usr/bin",
       HOME: "/home/u",
@@ -1146,7 +1145,6 @@ const browserPrepare = (
     resolver,
     lock,
     neighborhood: new Neighborhood(t.db),
-    memberUpdateDebounceMs: () => 30_000,
     agentBrowserRun: run,
     agentBrowserPin: "0.45.0",
     ...(browserSupported ? { browserSupported } : {}),
@@ -1178,7 +1176,6 @@ test("a Docker agent's browser URL uses the agentUrl host", async () => {
     lock,
     containers: { stopIfRunning: async () => true, remove: async () => true },
     neighborhood: new Neighborhood(t.db),
-    memberUpdateDebounceMs: () => 30_000,
     agentBrowserRun: async () => {
       checks += 1;
       return { code: 1, stdout: "" };
@@ -1280,7 +1277,6 @@ function insidePrepare(sysbox: (o: { fresh: true }) => Promise<SysboxSupport>) {
     lock,
     containers: { stopIfRunning: async () => true, remove: async () => true },
     neighborhood: new Neighborhood(t.db),
-    memberUpdateDebounceMs: () => 30_000,
     dockerSetting: async (ref) => (await configs.dockerOf(ref)).enabled,
     sysbox,
     serverEnv: {},

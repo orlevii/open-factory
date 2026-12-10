@@ -335,9 +335,8 @@ test("a committed latch rejects an arriving row; an arriving member update is re
   expect(await stateOf(row.id)).toBe("rejected");
   expect(h.rt.queueItems()).toEqual([]);
   const update = await h.store.createOrgRow({
-    kind: "member_update",
+    kind: "system",
     toAgentId: h.agentId,
-    subjectAgentId: h.agentId,
     notice: "errored",
     body: "x",
   });
@@ -506,7 +505,7 @@ let worldSeq = 0;
  * cap 1, and image pulls), `ContainerManager` over fake Docker, the Router and `TerminateService`, over the fake
  * driver. `prepareGate` and `docker.pullGate` are deferreds the test opens; `startError` fails the next prepare.
  */
-async function world(o: { memberUpdateDebounceMs?: number } = {}) {
+async function world() {
   worldSeq += 1;
   const leadId = `lead-${worldSeq}`;
   const id = `kid-${worldSeq}`;
@@ -557,7 +556,6 @@ async function world(o: { memberUpdateDebounceMs?: number } = {}) {
       runtimeOf: async (ref) => (ref === testRef(id) ? "docker" : "local"),
     },
     forward: (f) => (router ? router.forward(f) : Promise.resolve()),
-    memberUpdateDebounceMs: () => o.memberUpdateDebounceMs ?? 3_600_000,
     docker: {
       containers,
       resolver: { effective: async () => testEffective({ runtime: "docker", image: IMAGE }) },
@@ -644,19 +642,19 @@ async function world(o: { memberUpdateDebounceMs?: number } = {}) {
           { id: string }[]
         >`select id from messages where to_id = ${id} and state = 'pending'`
       ).map((r) => r.id),
-    /** Anything the child sent after its termination committed: member updates (forwards) included. */
+    /** Anything the child sent after its termination committed. */
     sentAfterTermination: async () =>
       (
         await h.t.sql<{ kind: string; body: string }[]>`select m.kind, m.body from messages m
           join agents a on a.id = m.from_id
           where m.from_id = ${id} and m.created_at >= a.terminated_at`
       ).map((r) => `${r.kind}: ${r.body}`),
-    /** Every member update the child sent (its forwards to the spawner). */
-    updatesFromChild: async () =>
+    /** Every fact about the child written to its spawner (its forwards). */
+    factsAboutChild: async () =>
       (
         await h.t.sql<
           { body: string }[]
-        >`select body from messages where from_id = ${id} and kind = 'member_update' order by created_at`
+        >`select body from messages where subject_agent_id = ${id} and kind = 'system' order by created_at`
       ).map((r) => r.body),
     events: async () => (await h.store.after(id, 0, 1000)).map((e) => e.event),
     /** A started, idle child (its first turn ended). */
@@ -868,7 +866,7 @@ test("a crash exit during the provisional window takes the terminate path: no cr
   const proc = w.proc();
   proc.emit(ev.turn()); // mid-turn: a plain crash here would be recovered
   await w.settled();
-  const updatesBefore = await w.updatesFromChild();
+  const factsBefore = await w.factsAboutChild();
   const hold = holdTermination();
   const terminating = w.terminate();
   await hold.entered;
@@ -881,7 +879,7 @@ test("a crash exit during the provisional window takes the terminate path: no cr
   await terminating;
   await w.settled();
   expect(w.procsOf(w.id)).toHaveLength(1); // no recovery wake
-  expect(await w.updatesFromChild()).toEqual(updatesBefore);
+  expect(await w.factsAboutChild()).toEqual(factsBefore);
   expect(await w.row()).toMatchObject({ attempting: false, error_kind: null });
   expect((await w.events()).filter((e) => e.type === "terminated")).toHaveLength(1);
 });
@@ -941,35 +939,6 @@ test("a batch write in flight and the termination both complete: no deadlock", a
   expect(w.liveProcesses()).toEqual([]);
   expect(w.docker.containersOf(w.id)).toEqual([]);
 });
-
-test("a provisional latch whose transaction fails: the debounce timer is re-armed and the update delivered", async () => {
-  const w = await world({ memberUpdateDebounceMs: 60_000 });
-  await w.idle();
-  const proc = w.proc();
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-  // A member update to the child, held in its debounce window: the held timer is armed for its end.
-  const update = await h.store.createOrgRow({
-    kind: "member_update",
-    toAgentId: w.id,
-    fromAgentId: w.leadId,
-    body: "an update",
-  });
-  await w.rt.receive(update);
-  await w.settled();
-  const hold = holdTermination({ fail: new Error("the database went away") });
-  const terminating = w.terminate();
-  await hold.entered;
-  hold.release();
-  await expect(terminating).rejects.toThrow("the database went away");
-  expect(w.rt.isTerminated()).toBe(false);
-  await w.settled();
-  expect(proc.sent.flat().map((m) => m.body)).not.toContain("an update"); // still in its window
-  vi.advanceTimersByTime(61_000);
-  await w.settled();
-  expect(proc.sent.flat().map((m) => m.body)).toContain("an update");
-});
-
-// ---------- The sweep (S7 §8 step 5, §10.2, §10.3) against a termination in progress ----------
 
 test("a sweep during a termination that is still stopping: one terminated event, one slot release, one container removal", async () => {
   const w = await world();

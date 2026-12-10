@@ -9,9 +9,25 @@ import {
   interruptedTurnEnds,
   isNoticeKind,
   type Row,
+  speechCount,
   stabilizeRows,
   stableSet,
 } from "./rows";
+
+const R1 = "<@r1aaaaaa|dev>";
+const R2 = "<@r2bbbbbb|qa>";
+/** A report's fact as an envelope: `@factory`, `kind="system"`, its fact code, `about` the report. */
+const fact = (about: string, id: string) => ({
+  id,
+  from: "@factory",
+  fromKind: "factory" as const,
+  kind: "system" as const,
+  fact: "denied",
+  about,
+  urgent: false,
+  body: "Denied.",
+  parts: [{ id, body: "Denied.", createdAt: at }],
+});
 
 let seq = 0;
 const at = "2026-11-18T10:00:00.000Z";
@@ -22,6 +38,66 @@ const e = (event: AnyEvent, turnId: string | null = "t1"): SessionEvent => ({
   turnId,
   at,
   event,
+});
+
+test("identical consecutive facts about one report merge with a count; different reports never merge", () => {
+  seq = 0;
+  const rows = rowsOf([
+    e({ type: "message_in", messages: [fact(R1, "f1"), fact(R1, "f2")] } as never, null),
+    e({ type: "message_in", messages: [fact(R1, "f3")] } as never, null),
+    e({ type: "message_in", messages: [fact(R2, "f4")] } as never, null),
+  ]);
+  expect(rows).toMatchObject([
+    { kind: "report_fact", about: R1, count: 3 },
+    { kind: "report_fact", about: R2, count: 1 },
+  ]);
+});
+
+test("a fact's source event seq reaches its row", () => {
+  const rows = rowsOf([
+    e(
+      {
+        type: "message_in",
+        messages: [{ ...fact(R1, "f1"), subjectSeq: 9 }, fact(R2, "f2")],
+      } as never,
+      null,
+    ),
+  ]);
+  expect(rows[0]).toMatchObject({ kind: "report_fact", about: R1, subjectSeq: 9 });
+  expect(rows[1]).not.toHaveProperty("subjectSeq");
+});
+
+test("two different fact codes about one report never merge, even back to back", () => {
+  seq = 0;
+  const rows = rowsOf([
+    e(
+      {
+        type: "message_in",
+        messages: [fact(R1, "f1"), { ...fact(R1, "f2"), fact: "errored" }],
+      } as never,
+      null,
+    ),
+  ]);
+  expect(rows).toMatchObject([
+    { kind: "report_fact", fact: "denied", count: 1 },
+    { kind: "report_fact", fact: "errored", count: 1 },
+  ]);
+});
+
+test("report facts are not speech: they never count toward the new-messages count", () => {
+  const message = {
+    id: "m1",
+    from: "@or",
+    fromKind: "human",
+    kind: "message",
+    urgent: false,
+    body: "hi",
+    parts: [],
+  };
+  expect(speechCount({ type: "message_in", messages: [fact(R1, "f1")] } as AnyEvent)).toBe(0);
+  expect(
+    speechCount({ type: "message_in", messages: [fact(R1, "f1"), message] } as unknown as AnyEvent),
+  ).toBe(1);
 });
 
 test("hidden types are dropped (a finished turn leaves its footer); text and messages become rows", () => {
@@ -542,23 +618,12 @@ test("appending an event reuses every previous row and adds the new one", () => 
   expect(next[2]).toMatchObject({ kind: "text", text: "c" });
 });
 
-test("an update_group whose envelopes array is rebuilt with the same elements is reused", () => {
+test("a report fact rebuilt from the same fact is reused", () => {
   seq = 0;
-  const evs = [
-    e(
-      {
-        type: "message_in",
-        messages: [
-          { id: "u1", from: "@a", kind: "member_update", urgent: false, body: "x" },
-          { id: "u2", from: "@a", kind: "member_update", urgent: false, body: "y" },
-        ],
-      } as never,
-      null,
-    ),
-  ];
+  const evs = [e({ type: "message_in", messages: [fact(R1, "f1")] } as never, null)];
   const prev = rowsOf(evs);
   const next = rowsOf(evs);
-  expect(prev[0]?.kind).toBe("update_group");
+  expect(prev[0]?.kind).toBe("report_fact");
   expect(next[0]).not.toBe(prev[0]);
   expect(stabilizeRows(prev, next)).toBe(prev);
 });
@@ -687,21 +752,13 @@ test("rows whose content really changed are never reused", () => {
   expect(stabilizeRows(running, gone)[0]).not.toBe(running[0]);
   expect(stabilizeRows(running, gone)[0]).toMatchObject({ state: "no_result" });
 
-  // An update_group gaining an envelope.
-  const env = (id: string) => ({
-    id,
-    from: "@a",
-    kind: "member_update" as const,
-    urgent: false,
-    body: id,
-  });
-  const one = e({ type: "message_in", messages: [env("u1")] } as never, null);
-  const two = { ...one, event: { ...one.event, messages: [env("u1"), env("u2")] } } as SessionEvent;
+  // A report fact gaining an identical fact: its count grows.
+  const one = e({ type: "message_in", messages: [fact(R1, "f1")] } as never, null);
   const before = rowsOf([one]);
-  const after = rowsOf([two]);
+  const after = rowsOf([one, e({ type: "message_in", messages: [fact(R1, "f2")] } as never, null)]);
   const grown = stabilizeRows(before, after)[0];
   expect(grown).not.toBe(before[0]);
-  expect(grown).toMatchObject({ envelopes: [{ id: "u1" }, { id: "u2" }] });
+  expect(grown).toMatchObject({ kind: "report_fact", count: 2 });
 });
 
 test("stableSet keeps the previous set when the contents are equal", () => {

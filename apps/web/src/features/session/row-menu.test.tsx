@@ -3,7 +3,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { principal } from "@/test/chat-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
+import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { renderInRouter } from "@/test/render-in-router";
 import { envelope, toolCallEv } from "@/test/session-fixtures";
@@ -132,15 +134,110 @@ test("the drawer title names a mentioned sender and a mentioned report by their 
   expect(rowMenuTitle(messageFrom("<@k7x2m9qd|or>", "human"), "dev")).toMatch(
     /^Message from @or · /,
   );
-  const group: Row = {
-    kind: "update_group",
+  const fact: Row = {
+    kind: "report_fact",
     seq: 5,
     at,
     about: "<@dev00000|dev>",
-    envelopes: [],
+    fact: "denied",
+    body: "Bash was denied.",
+    writtenAt: at,
+    count: 1,
+    lastAt: at,
     key: "5",
   };
-  expect(rowMenuTitle(group, "lead")).toMatch(/^Updates about @dev · /);
+  expect(rowMenuTitle(fact, "lead")).toMatch(/^Notice about @dev · /);
+});
+
+const factRow = (over: Partial<Extract<Row, { kind: "report_fact" }>> = {}): Row => ({
+  kind: "report_fact",
+  seq: 6,
+  at,
+  about: "<@dev00000|dev>",
+  fact: "denied",
+  body: "Bash was denied for @dev.",
+  writtenAt: at,
+  count: 1,
+  lastAt: at,
+  key: "6",
+  ...over,
+});
+
+test("a report fact with its event offers View in @x's session, deep-linked to that event", () => {
+  const row = factRow({ subjectSeq: 17 });
+  expect(labels(row)).toEqual(["Copy link", "Copy text", "View in @dev's session"]);
+  expect(rowMenuItems(row, "lead").find((i) => i.kind === "report_session")).toMatchObject({
+    agentRef: "dev00000",
+    seq: 17,
+  });
+});
+
+test("a report fact with no event offers Open @x's session, linked to the session", () => {
+  const row = factRow();
+  expect(labels(row)).toEqual(["Copy link", "Copy text", "Open @dev's session"]);
+  expect(rowMenuItems(row, "lead").find((i) => i.kind === "report_session")?.seq).toBeUndefined();
+});
+
+test("an unlabelled about resolves its handle from the principal cache, and shows … only while unresolved", () => {
+  const bare = factRow({ about: "<@dev00000>", subjectSeq: 17 });
+  const handleOf = (ref: string) => (ref === "dev00000" ? "dev" : "…");
+  expect(rowMenuItems(bare, "lead", undefined, handleOf).map((i) => i.label)).toContain(
+    "View in @dev's session",
+  );
+  expect(rowMenuItems(bare, "lead").map((i) => i.label)).toContain("View in @…'s session");
+  expect(
+    rowMenuItems(factRow({ about: "<@dev00000>" }), "lead", undefined, handleOf).map(
+      (i) => i.label,
+    ),
+  ).toContain("Open @dev's session");
+  expect(rowMenuTitle(bare, "lead", handleOf)).toMatch(/^Notice about @dev · /);
+});
+
+test("an open fact menu resolves a bare about's handle (items and drawer title), no seq opens the session", async () => {
+  mockApi({ "GET /api/principals": () => json({ principals: [principal("dev00000", "dev")] }) });
+  const bare = factRow({ about: "<@dev00000>", subjectSeq: 17 });
+  renderInRouter(
+    <RowMenu
+      items={(h) => rowMenuItems(bare, "lead", undefined, h)}
+      title={(h) => rowMenuTitle(bare, "lead", h)}
+      focusable
+      resolveHandles
+    />,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Row actions" }));
+  expect(
+    await screen.findByRole("menuitem", { name: "View in @dev's session" }),
+  ).toBeInTheDocument();
+});
+
+test("an open fact menu with no event offers Open @dev's session", async () => {
+  mockApi({ "GET /api/principals": () => json({ principals: [principal("dev00000", "dev")] }) });
+  const bare = factRow({ about: "<@dev00000>" });
+  renderInRouter(
+    <RowMenu
+      items={(h) => rowMenuItems(bare, "lead", undefined, h)}
+      title="@lead"
+      focusable
+      resolveHandles
+    />,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Row actions" }));
+  expect(await screen.findByRole("menuitem", { name: "Open @dev's session" })).toBeInTheDocument();
+});
+
+test("on a phone a fact's drawer title names the resolved handle", async () => {
+  fakeMatchMedia.install(true, { coarse: true });
+  mockApi({ "GET /api/principals": () => json({ principals: [principal("dev00000", "dev")] }) });
+  const bare = factRow({ about: "<@dev00000>" });
+  renderInRouter(
+    <RowMenu items={[]} title={(h) => rowMenuTitle(bare, "lead", h)} focusable resolveHandles />,
+  );
+  const trigger = await screen.findByRole("button", { name: "Row actions" });
+  touchDown(trigger);
+  fireEvent.click(trigger);
+  expect(
+    await screen.findByRole("dialog", { name: `Notice about @dev · ${formatTime(at)}` }),
+  ).toBeInTheDocument();
 });
 
 test("outgoing: View tool call, and Open in inbox only when it went to a human", () => {

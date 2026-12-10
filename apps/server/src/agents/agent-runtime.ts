@@ -33,13 +33,12 @@ import {
   type HarnessEvent,
   type HarnessId,
   isBrowserProxyChange,
+  isFactRow,
   type LiveCron as LiveCronView,
   type LiveFrame,
   type MessageKind,
   type PausingFor,
   type QueueItem,
-  REQUEST_KINDS,
-  type RequestRef,
   type SysboxSupport,
   statusOf,
   type TakeoverLive,
@@ -71,7 +70,6 @@ import type { SlotPort, WakeReason } from "../supervisor/slots.ts";
 import type { HandoffPort, OpenHandoff } from "../viewports/handoffs.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import { BackgroundTasks } from "./background-tasks.ts";
-import { capText } from "./cap.ts";
 import type { Effective } from "./config-resolver.ts";
 import type { RuntimeOfRecord } from "./config-store.ts";
 import {
@@ -173,18 +171,12 @@ export interface RuntimeDeps {
   /** The Docker launcher (spec §10 step 4, §11): the one ContainerManager and the in-container Claude path. */
   docker?: DockerDeps;
   /**
-   * S6 §8.1: how long the oldest pending member update waits while no turn is open (default 30 s; 0 = at once). Read
-   * live (S10 §8.2, the `member_update_debounce_seconds` factory setting); `settingsChanged()` re-arms on a change.
-   */
-  memberUpdateDebounceMs?: () => number;
-  /**
    * S10 §8.2: the factory default warm window in minutes, read live, for a started config that inherits `warmWindowMinutes`
    * (70 when absent); `settingsChanged()` re-arms an armed warm timer on a change.
    */
   defaultWarmWindowMinutes?: () => number;
   /**
-   * S6 §9.1: persists one forwarded item (the Router: a `member_update` to the manager, the `errored` fact to the
-   * manager). Awaited inside the report's job: a failed insert is a failed event
+   * S6 §9.1: persists one forwarded item (the Router: a report's fact to its manager). Awaited inside the report's job: a failed insert is a failed event
    * write (§16). Only the hand-off to the manager is deferred. Tests that don't look at it pass `noForward`.
    */
   forward: (f: Forward) => Promise<void>;
@@ -258,7 +250,7 @@ export type AfterExit =
   | { kind: "internal" }; // S3's onJobFailure stop
 
 /**
- * A pending message row (S6 §8): `from` is the envelope sender (`@factory`, `@scheduler`, else the sender's mention); `groupKey` the report a member update concerns; `about` the subject of a factory row; `subject` what
+ * A pending message row (S6 §8): `from` is the envelope sender (`@factory`, `@scheduler`, else the sender's mention); `about` the subject of a factory row; `subject` what
  * the UI needs for a peer event.
  */
 type MessageEntry = {
@@ -266,11 +258,10 @@ type MessageEntry = {
   row: MessageRow;
   from: string;
   fromKind: "human" | "agent" | "factory";
-  /** The sender's `<@ref>` mention, what a member update's `re` stores (absent for the factory and the scheduler). */
+  /** The sender's `<@ref>` mention (absent for the factory and the scheduler). */
   fromMention?: string;
   /** A `message` row's recipients as `<@ref>` mentions (the envelope's `to`, rendered when it is written). */
   recipientMentions?: string[];
-  groupKey?: string;
   /** The subject agent's `<@ref>` mention (the envelope's `about`). */
   about?: string;
   subject?: Subject;
@@ -354,6 +345,7 @@ const isPeer = (e: MessageEntry) => e.row.kind === "peer_joined" || e.row.kind =
 const isPassive = (e: Entry): boolean =>
   e.kind === "message" &&
   (isPeer(e) ||
+    (isFactRow(e.row) && PASSIVE_FACTS.has(e.row.notice as FactCode)) ||
     (e.row.kind === "system" &&
       (e.row.notice === "crons_stopped" ||
         e.row.notice === "config_changed" ||
@@ -368,22 +360,21 @@ const isPassive = (e: Entry): boolean =>
 const kindOf = (row: MessageRow): MessageKind => row.kind as MessageKind;
 const byCreated = (a: MessageEntry, b: MessageEntry) =>
   a.row.createdAt.getTime() - b.row.createdAt.getTime() || a.row.id.localeCompare(b.row.id);
-const DEFAULT_MEMBER_UPDATE_DEBOUNCE_MS = 30_000;
+/** The facts that never wake their manager: a denial, a failed turn and a recovery are notes that ride along. */
+const PASSIVE_FACTS: ReadonlySet<FactCode> = new Set(["denied", "turn_failed", "recovered"]);
 /** Viewport spec §5.2: how long a Stop and take over waits for its tasks to stop before it is refused `stop_failed`. */
 const STOP_TASK_WAIT_MS = 10_000;
-/** setTimeout's largest delay; anything above it fires after 1 ms. */
-const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
 /**
- * The only reasons that wake an errored agent (spec §5.2, §9.2); `message` is a human's and `member_updates` a report's
- * (I9 §4.8), each one attempt (notices never wake).
+ * The only reasons that wake an errored agent (spec §5.2, §9.2); `message` is a human's and `fact` a report's errored,
+ * crashed or lost-work fact (spec §9.1), each one attempt (notices never wake).
  */
 const ERRORED_WAKES: ReadonlySet<WakeReason> = new Set([
   "crash_recovery",
   "restart",
   "reset",
   "message",
-  "member_updates",
+  "fact",
 ]);
 
 /** The entry for a joined row (spec §7.3, §8.4); one shape for `init()`, `receive` and the deliveries. */
@@ -408,7 +399,6 @@ function entryOf(r: PendingRow): MessageEntry {
     fromKind = senderKind;
   } else if (row.kind === "message") throw new Error(`message ${row.id} has no sender`);
   else from = "@factory";
-  const groupKey = (senderKind === "agent" ? fromRef : null) ?? subjectRef ?? undefined;
   const entry: MessageEntry = {
     kind: "message",
     row,
@@ -416,7 +406,6 @@ function entryOf(r: PendingRow): MessageEntry {
     fromKind,
     ...(fromRef && senderKind ? { fromMention: mentionOf(fromRef) } : {}),
     ...(recipientMentions ? { recipientMentions } : {}),
-    ...(groupKey ? { groupKey } : {}),
     ...(subjectRef ? { about: mentionOf(subjectRef) } : {}),
   };
   if ((row.kind === "peer_joined" || row.kind === "peer_left") && subjectHandle) {
@@ -469,12 +458,6 @@ const queueScheduleOf = (row: MessageRow & { scheduleKey?: string | null }) =>
       }
     : {};
 
-/** The requests among written entries (REQUEST_KINDS), as the `re` of the updates the turn forwards. */
-const requestsOf = (entries: MessageEntry[]): RequestRef[] =>
-  entries
-    .filter((e) => REQUEST_KINDS.has(kindOf(e.row)))
-    .map((e) => ({ id: e.row.id, from: e.fromMention ?? e.from }));
-
 const toBatchRow = (e: MessageEntry): BatchRow => ({
   id: e.row.id,
   kind: kindOf(e.row),
@@ -486,13 +469,11 @@ const toBatchRow = (e: MessageEntry): BatchRow => ({
   body: e.row.body,
   createdAt: e.row.createdAt,
   ...(e.about ? { about: e.about } : {}),
-  ...(e.row.kind === "member_update" && e.row.re?.length ? { re: e.row.re } : {}),
-  ...(e.groupKey ? { groupKey: e.groupKey } : {}),
-  // A factory member update's fact code is its notice (spec §9.1).
-  ...(e.row.kind === "member_update" && e.from === "@factory" && e.row.notice
-    ? { fact: e.row.notice }
-    : {}),
+  // A report's fact (spec §9.1) carries its fact code: the envelope's `fact`, with `about` naming the report.
+  ...(isFactRow(e.row) && e.row.notice ? { fact: e.row.notice } : {}),
   ...(e.subject ? { subject: e.subject } : {}),
+  // A report's fact from an event in its session: the UI's deep link; never part of the text the model reads.
+  ...(isFactRow(e.row) && e.row.subjectSeq !== null ? { subjectSeq: e.row.subjectSeq } : {}),
   // S8: a task message names its task; a `task_update`'s notice is its fact code (the UI keys on it, never on prose).
   ...taskFieldsOf(e.row),
   ...scheduleFieldsOf(e.row),
@@ -572,7 +553,6 @@ async function toEnvelopes(
     ...(r.to ?? []),
     ...(r.about ? [r.about] : []),
     ...(r.by ? [r.by] : []),
-    ...(r.re?.map((x) => x.from) ?? []),
   ]);
   const lookup = await mentionLookup(texts);
   const show = (t: string) => renderMentions(t, lookup, "agent");
@@ -584,7 +564,6 @@ async function toEnvelopes(
       ...(r.to ? { to: r.to.map(show) } : {}),
       ...(r.about ? { about: show(r.about) } : {}),
       ...(r.by ? { by: show(r.by) } : {}),
-      ...(r.re ? { re: r.re.map((x) => ({ ...x, from: show(x.from) })) } : {}),
     })),
   );
   // Viewport spec §5.4: the hand-back notices lead their batch ("anything that arrived meanwhile follows"), ahead of
@@ -635,26 +614,10 @@ export class AgentRuntime {
   private authRestarted = false;
   private lastUsage: Extract<HarnessEvent, { type: "usage" }> | undefined;
   private queue: Entry[] = [];
-  /**
-   * I9 §4.8: member updates handed over and still inside the debounce, in (created_at, id) order. When the oldest is
-   * due they all enter `queue` as one batch and are delivered like a message; nothing else reads them.
-   */
-  private debounced: MessageEntry[] = [];
-  private debounceTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly seen = new Set<string>(); // every row id this runtime loaded or was handed (S6 §7.3)
   private inFlight: MessageEntry[][] = []; // written, waiting for session_started
   private awaiting: WrittenBatch[] = []; // written with no open turn, settled at the next turn_end
   private absorbed: WrittenBatch[] = []; // written into the open turn (already stamped with it)
-  /**
-   * The requests of the open turn, in write order: those the turn started with, then each one written into it. A
-   * forwarded text carries the first `turnRequestsSeen` of them as `re`, so the manager can tell whose request it
-   * answers. Claude reads a mid-turn write only at the next top-level tool boundary, so a request counts once a tool
-   * result follows its write. Requests still unseen when the turn ends are what Claude runs as its next turn, so they
-   * carry into it (`carriedRequests`). Empty in a self-started turn nothing reached.
-   */
-  private turnRequests: RequestRef[] = [];
-  private turnRequestsSeen = 0;
-  private carriedRequests: RequestRef[] = [];
   /** An exit's snapshot of `awaiting` and `absorbed` until its close settles, so `workingFor` never goes blank (I1 §6.3). */
   private closing: WrittenBatch[] | undefined;
   private compactInFlight = false;
@@ -883,20 +846,16 @@ export class AgentRuntime {
     }
     this.openHandoff = await this.d.handoffs?.open(this.agent.id);
     this.ownerDisabled = await this.d.store.chiefOwnerDisabled(this.agent.id);
+    // Everything pending is queued: a fact or peer event waits for the next batch, and an errored agent's ride along
+    // with its recovery (loading it never starts an attempt).
     const pending = (await this.d.store.pendingQueue(this.agent.id)).map(entryOf);
     for (const e of pending) this.seen.add(e.row.id);
-    // I9 §4.8, boot: pending member updates wait out their debounce again (the timer re-arms from the oldest, firing at
-    // once when it is past). An errored agent's ride along with its recovery instead: loading it never starts an attempt.
-    const debounce = (e: MessageEntry) => e.row.kind === "member_update" && !this.errored;
-    this.queue = pending.filter((e) => !debounce(e));
-    this.debounced = pending.filter(debounce).sort(byCreated);
-    // Not a job, so the end-of-job hook doesn't cover it.
-    this.armDebounceTimer();
+    this.queue = pending;
   }
 
   /**
-   * S6 §8, I9 §4.8: a member update or a peer event handed over after its commit, unless this runtime already has it.
-   * An update waits out the debounce (`deliverDebounced`); a peer event is a passive item that rides along with the next
+   * S6 §8, spec §9.1: a report's fact or a peer event handed over after its commit, unless this runtime already has it.
+   * It is queued; a fact that wakes is delivered by `deliver` instead, and a passive one rides along with the next
    * batch. Terminated (committed): the row is rejected. Archived: it just stays pending (spec §16's `rejected` rule is
    * about send_message, Router-side). A provisional latch keeps it unwritten (S7 §8 step 1).
    */
@@ -907,69 +866,10 @@ export class AgentRuntime {
         return;
       }
       if (this.seen.has(row.id) || this.archived) return;
-      const entry = entryOf(row);
       this.seen.add(row.id);
-      if (row.kind === "member_update") this.debounced = [...this.debounced, entry].sort(byCreated);
-      else {
-        this.insertByCreated(entry);
-        this.publishQueue();
-      }
+      this.insertByCreated(entryOf(row));
+      this.publishQueue();
     });
-  }
-
-  /**
-   * I9 §4.8: the debounce of the oldest pending update has passed. Every pending update enters the queue as one batch
-   * and is delivered as a report's message is: a wake (an errored agent makes one attempt, as for a human's message),
-   * written mid-turn at the next tool boundary like any queued message.
-   */
-  private async deliverDebounced() {
-    if (this.terminated || this.archived || !this.debounceDue()) return;
-    for (const e of this.debounced.splice(0)) this.insertByCreated(e);
-    this.publishQueue();
-    await this.wakeToDeliver("member_updates", { attempts: true, inline: false });
-    await this.flushOrStop("flush of member updates failed");
-    this.publishStatus();
-  }
-
-  /** Whether the oldest pending update's debounce has passed (0: at once, even for a row stamped ahead). */
-  private debounceDue(): boolean {
-    const oldest = this.debounced[0];
-    if (!oldest) return false;
-    const debounce = this.debounceMs();
-    return debounce === 0 || Date.now() >= oldest.row.createdAt.getTime() + debounce;
-  }
-
-  /**
-   * I9 §4.8: one timer per runtime at the oldest pending update's due time, re-evaluated at the end of every job (and
-   * by `init()`, the closing latch, archive and termination). Never throws.
-   */
-  private armDebounceTimer() {
-    if (this.debounceTimer) clearTimeout(this.debounceTimer);
-    this.debounceTimer = undefined;
-    const oldest = this.debounced[0];
-    if (!oldest || this.noStart || this.archived || this.terminated) return;
-    // 0 means at once, even for a row stamped a millisecond ahead (the store's stamps are strictly increasing).
-    const debounce = this.debounceMs();
-    const dueIn = debounce === 0 ? 0 : oldest.row.createdAt.getTime() + debounce - Date.now();
-    const timer: ReturnType<typeof setTimeout> = setTimeout(
-      () => {
-        void this.run(async () => {
-          if (this.debounceTimer !== timer) return;
-          this.debounceTimer = undefined;
-          await this.deliverDebounced();
-        }).catch((err) =>
-          this.d.log.error({ err, agent: this.agent.handle }, "delivering member updates failed"),
-        );
-      },
-      // Above setTimeout's maximum the delay overflows to 1 ms and the timer would spin: an early fire finds nothing
-      // due and the end of its job re-arms for the rest (config caps the window at a day; this is the backstop).
-      Math.min(Math.max(0, dueIn), MAX_TIMER_DELAY_MS),
-    );
-    this.debounceTimer = timer;
-  }
-
-  private debounceMs(): number {
-    return this.d.memberUpdateDebounceMs?.() ?? DEFAULT_MEMBER_UPDATE_DEBOUNCE_MS;
   }
 
   /**
@@ -988,9 +888,10 @@ export class AgentRuntime {
   /**
    * S6 §7.3: a committed `message` row handed over by the Router. Inserted in (created_at, id) order after the
    * notices unless this runtime already has it (`init()` may have loaded it); the wake, the urgent interrupt and the
-   * flush run while it is still queued, and are skipped once it has already been written. Archived meanwhile: the row becomes `rejected`. Only a human's message starts an attempt on
-   * an errored agent; another agent's wakes with `reason` (default `agent_message`; S7's brief: `spawned`), neither of
-   * which wakes an errored one nor is ever an attempt.
+   * flush run while it is still queued, and are skipped once it has already been written. Archived meanwhile: the row
+   * becomes `rejected`. A human's message, or a report's waking fact (`reason` `fact`, spec §9.1), starts one attempt
+   * on an errored agent; another agent's wakes with `reason` (default `agent_message`; S7's brief: `spawned`), which
+   * wakes no errored one and is never an attempt.
    */
   deliver(
     row: PendingRow,
@@ -1039,6 +940,9 @@ export class AgentRuntime {
       // A human's message to an errored agent is one attempt (spec §9.2); notices never wake one.
       if (o.sender === "human")
         await this.wakeToDeliver("message", { attempts: true, inline: true });
+      // A waking fact of a report (spec §9.1) is one attempt too, so it sets up the attempt's bookkeeping like a message.
+      else if (o.reason === "fact")
+        await this.wakeToDeliver("fact", { attempts: true, inline: true });
       else await this.wakeInline(o.reason ?? "agent_message");
       if (row.urgent) await this.urgentInterrupt(o.fromLabel);
       await this.flush();
@@ -2611,11 +2515,8 @@ export class AgentRuntime {
       this.provisionalLatches = 0;
       this.restartPendingAtLatch = false;
       this.pendingWakeAtLatch = false;
-      const dropped = [...this.queue, ...this.debounced].flatMap((e) =>
-        e.kind === "message" ? [e.row.id] : [],
-      );
+      const dropped = this.queue.flatMap((e) => (e.kind === "message" ? [e.row.id] : []));
       this.queue = [];
-      this.debounced = [];
       this.attempting = false;
       this.attemptReason = undefined;
       this.attemptOwedAtExit = undefined;
@@ -2631,7 +2532,6 @@ export class AgentRuntime {
     }
     this.clearOwedBound();
     this.updateWarmTimer();
-    this.armDebounceTimer();
     this.publishStatus();
   }
 
@@ -2651,7 +2551,6 @@ export class AgentRuntime {
     const wake = this.pendingWakeAtLatch;
     this.restartPendingAtLatch = false;
     this.pendingWakeAtLatch = false;
-    this.armDebounceTimer();
     this.publishStatus();
     void this.run(async () => {
       if (this.terminated) return; // latched again meanwhile
@@ -2745,12 +2644,11 @@ export class AgentRuntime {
       this.slots.isQueued(this.agent.id) ||
       this.credentialPaused() ||
       this.takeover !== undefined || // viewport spec §5.1: a human holds its browser (busy), even with no process
-      // Rows waiting for delivery to an agent that would be woken for them (a message, a notice, a compact, or a
-      // member update in its debounce, which wakes it once due): the termination would reject them, so wait for the
-      // delivery. Passive items alone (peer events) never wake an agent and don't hold it; an errored agent's rows wait
-      // for a human's Restart, and an errored agent is reaped (spec §10.3).
-      ((this.queue.some((e) => !isPassive(e)) || this.debounced.length > 0) &&
-        this.acceptsWake("queued_items"))
+      // Rows waiting for delivery to an agent that would be woken for them (a message, a notice, a compact, a report's
+      // waking fact): the termination would reject them, so wait for the delivery. Passive items alone (peer events,
+      // passive facts) never wake an agent and don't hold it; an errored agent's rows wait for a human's Restart, and an
+      // errored agent is reaped (spec §10.3).
+      (this.queue.some((e) => !isPassive(e)) && this.acceptsWake("queued_items"))
     );
   }
 
@@ -2866,7 +2764,6 @@ export class AgentRuntime {
   markArchived(by?: string): void {
     this.archived = true;
     this.archivedBy = by;
-    this.armDebounceTimer();
   }
 
   /**
@@ -2881,7 +2778,6 @@ export class AgentRuntime {
   setNoStart(): void {
     this.noStart = true;
     this.updateWarmTimer();
-    this.armDebounceTimer();
     this.clearOwedBound();
   }
 
@@ -2974,8 +2870,8 @@ export class AgentRuntime {
   }
 
   /**
-   * A wake is only granted with something to write (spec §5.2): a pending message, notice, member update past its
-   * debounce, or a queued compact. Updates still inside the debounce and passive items alone are not.
+   * A wake is only granted with something to write (spec §5.2): a pending message, notice, waking fact, or a queued
+   * compact. Passive items alone are not.
    */
   hasDeliverable(): boolean {
     return this.queue.some((e) => !isPassive(e));
@@ -3381,7 +3277,6 @@ export class AgentRuntime {
         await this.updateTakeover(); // and whether a pausing takeover is quiet now (viewport spec §5.2)
         this.updateWarmTimer(); // every input change re-evaluates the warm timer (spec §6.3)
         this.updateSnapshotTimer();
-        this.armDebounceTimer(); // and the member updates' due time (I9 §4.8)
       }
     });
   }
@@ -3518,35 +3413,29 @@ export class AgentRuntime {
       this.endSubagentLive(event, dto.seq);
       afterPublish?.();
     }
-    await this.forwardEvent(event);
+    await this.forwardEvent(event, dto.seq);
     return dto;
   }
 
   /**
-   * S6 §9.1, by event type, once the event is stored: the report's top-level text as itself, API errors and refusals
-   * as `turn_failed`, denials as `denied`. Subagent text, tool calls, blank text and everything else stay here.
+   * S6 §9.1, by event type, once the event is stored: API errors and refusals as `turn_failed`, denials as `denied`.
+   * The report's text is never forwarded; it stays in its session.
    */
-  private async forwardEvent(e: AnyEvent) {
-    // The adapter has taken the input written so far into the turn: the report has read every request up to here.
-    if (e.type === "input_accepted") this.turnRequestsSeen = this.turnRequests.length;
+  private async forwardEvent(e: AnyEvent, seq: number) {
     if (this.terminated) return; // S7 §8: nothing about a terminated agent is forwarded
-    if (e.type === "assistant_text") {
-      if (e.parentCallId || !e.text.trim()) return;
-      const seen = this.turnRequests.slice(0, this.turnRequestsSeen);
-      const re = seen.length ? { re: seen } : {};
-      await this.d.forward({ agentId: this.agent.id, body: capText(e.text), ...re });
-    } else if (e.type === "error" && (e.source === "api" || e.source === "refusal"))
-      await this.forwardFact("turn_failed", { text: e.message });
+    if (e.type === "error" && (e.source === "api" || e.source === "refusal"))
+      await this.forwardFact("turn_failed", { text: e.message }, seq);
     else if (e.type === "permission_denied")
-      await this.forwardFact("denied", { tool: e.toolName, text: e.reason });
+      await this.forwardFact("denied", { tool: e.toolName, text: e.reason }, seq);
   }
 
-  private async forwardFact(fact: FactCode, detail?: FactDetail) {
+  private async forwardFact(fact: FactCode, detail?: FactDetail, subjectSeq?: number) {
     if (this.terminated) return; // S7 §8: the peer event (or the spawner's tool result) already said it
     await this.d.forward({
       agentId: this.agent.id,
       fact,
       body: factFor(fact, await this.d.store.principalMention(this.agent.id), detail),
+      ...(subjectSeq !== undefined ? { subjectSeq } : {}),
     });
   }
 
@@ -4407,12 +4296,6 @@ export class AgentRuntime {
         this.welcomeGiven = true;
         this.lastUsage = undefined;
         this.absorbed = [];
-        this.turnRequests = [
-          ...this.carriedRequests,
-          ...requestsOf(this.awaiting.flatMap((b) => b.entries)),
-        ];
-        this.turnRequestsSeen = this.turnRequests.length;
-        this.carriedRequests = [];
         this.turnStartedAt = (await this.append(this.openTurnId, e)).at;
         this.chatChanged(sendersOf(this.awaiting));
         // Viewport spec §5.2-§5.3: no turn runs while a human drives, pausing or held. The turn of a batch (or command)
@@ -4492,9 +4375,6 @@ export class AgentRuntime {
           if (settles) this.awaiting = [];
         }
         this.absorbed = []; // the stamp and the close committed: the batch is no longer working
-        this.carriedRequests = this.turnRequests.slice(this.turnRequestsSeen);
-        this.turnRequests = [];
-        this.turnRequestsSeen = 0;
         this.chatChanged(closing);
         // The attempt's batch turn (spec §9.2): the first origin-less turn_end after its batch was written.
         if (!e.originKind && this.attempting && this.attemptBatchWritten && this.sessionStarted)
@@ -4812,9 +4692,6 @@ export class AgentRuntime {
     this.awaiting = [];
     this.absorbed = [];
     // The process is gone: unconfirmed rows are redelivered as pending, so nothing carries over.
-    this.turnRequests = [];
-    this.turnRequestsSeen = 0;
-    this.carriedRequests = [];
     if (this.proc === proc) {
       this.proc = undefined;
       this.procCredentialId = undefined;
@@ -5397,9 +5274,8 @@ export class AgentRuntime {
   }
 
   /**
-   * S10 §8.2: the default warm window or the member-update debounce changed. A started config that inherits the window
-   * re-arms its armed warm timer from when it was armed (firing at once when that is past); one that holds a window
-   * keeps it. The member-update timer re-arms from the recomputed due time at the end of the job.
+   * S10 §8.2: the default warm window changed. A started config that inherits the window re-arms its armed warm timer
+   * from when it was armed (firing at once when that is past); one that holds a window keeps it.
    */
   async settingsChanged(): Promise<void> {
     await this.run(async () => {
@@ -5867,10 +5743,7 @@ export class AgentRuntime {
     if (!this.sessionStarted) this.inFlight.push(batch);
     const written = writtenBatch(batch, new Date().toISOString());
     if (!turnAtWrite) this.awaiting.push(written);
-    else {
-      this.absorbed.push(written);
-      this.turnRequests.push(...requestsOf(batch));
-    }
+    else this.absorbed.push(written);
     this.publishQueue();
     this.chatChanged(sendersOf([written]));
     return true;

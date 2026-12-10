@@ -27,7 +27,6 @@ test("GET returns only the operating settings", async () => {
   expect(Object.keys(r.json()).sort()).toEqual(
     [
       "warmWindowMinutes",
-      "memberUpdateDebounceSeconds",
       "loopGuardMessages",
       "loopGuardWindowMinutes",
       "allowLocalRuntime",
@@ -53,8 +52,8 @@ test("PATCH saves, publishes settings_changed and names the editor by handle", a
 
 test("PATCH of one key keeps the other, and both survive a restart", async () => {
   await call("PATCH", { warmWindowMinutes: 120 });
-  await call("PATCH", { memberUpdateDebounceSeconds: 5 });
-  const expected = { warmWindowMinutes: 120, memberUpdateDebounceSeconds: 5 };
+  await call("PATCH", { loopGuardMessages: 5 });
+  const expected = { warmWindowMinutes: 120, loopGuardMessages: 5 };
   expect((await call("GET")).json()).toMatchObject(expected);
   const restarted = await h.reopen();
   expect(restarted.app.factorySettings.get()).toMatchObject(expected);
@@ -65,16 +64,16 @@ test("a stored row missing a key reads that key's default", async () => {
   const restarted = await h.reopen();
   expect(restarted.app.factorySettings.get()).toMatchObject({
     warmWindowMinutes: 90,
-    memberUpdateDebounceSeconds: 30,
+    loopGuardMessages: 10,
   });
 });
 
 test("a hand-edited invalid stored key reads its default and the app still boots", async () => {
-  await h.sql`update factory_settings set settings = '{"warmWindowMinutes": 0, "memberUpdateDebounceSeconds": 5}'::jsonb`;
+  await h.sql`update factory_settings set settings = '{"warmWindowMinutes": 0, "loopGuardMessages": 1}'::jsonb`;
   const restarted = await h.reopen();
   expect(restarted.app.factorySettings.get()).toMatchObject({
     warmWindowMinutes: 70,
-    memberUpdateDebounceSeconds: 5,
+    loopGuardMessages: 10,
   });
 });
 test("PATCH is strict: allowLocalRuntime, updatedBy or an unknown key is 400 invalid_settings", async () => {

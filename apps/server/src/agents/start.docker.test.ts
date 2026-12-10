@@ -212,7 +212,6 @@ async function setup(
     lock,
     containers,
     neighborhood: new Neighborhood(t.db),
-    memberUpdateDebounceMs: () => 30_000,
   });
   const runtimes = new AgentRuntimes({
     configs,

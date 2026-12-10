@@ -300,7 +300,7 @@ test("after close() no hand-off runs: rows committed during shutdown stay pendin
   const held = vi.spyOn(h.app.runtimes, "receive");
   const r = plain(await router.send({ agentId: a.id }, ["bob"], "during shutdown", false));
   expect(r.results).toMatchObject([{ to: "@bob", status: "queued" }]);
-  await router.forward({ agentId: a.id, body: "halfway" });
+  await router.forward({ agentId: a.id, fact: "denied", body: "Bash was denied for @ada." });
   await router.peerEvents(a.id, { kind: "joined" }, { managerId: null, peerIds: [] });
   // Let any `booted.then` hand-off run.
   await new Promise((r) => setImmediate(r));
@@ -309,7 +309,7 @@ test("after close() no hand-off runs: rows committed during shutdown stay pendin
   expect(proc("bob")).toBeUndefined();
   expect((await pendingOf("bob")).map((x) => x.state)).toEqual(["pending"]);
   expect(
-    await h.sql`select state from messages where to_id = ${lead.id} and kind = 'member_update'`,
+    await h.sql`select state from messages where to_id = ${lead.id} and kind = 'system'`,
   ).toEqual([{ state: "pending" }]);
 });
 
@@ -399,25 +399,48 @@ test("AC 4: list_peers returns relations, scope all, and the humans every time",
   expect(all.peers.find((x: { handle: string }) => x.handle === "@ada")).toBeUndefined();
 });
 
-test("Router.forward: a report's text and facts go to its manager agent as member_updates", async () => {
+test("a report's fact reaches its agent manager as a system note from @factory about the report", async () => {
   const a = await agentRowOf(h.app, "ada");
   const lead = await agentRowOf(h.app, "lead");
   if (!a || !lead) throw new Error("seed");
-  await h.app.router.forward({ agentId: a.id, body: "progress" });
   await h.app.router.forward({ agentId: a.id, fact: "denied", body: "Bash was denied for @ada." });
-  await h.app.router.forward({ agentId: a.id, fact: "errored", body: "@ada is errored." });
-  const rows =
-    await h.sql`select kind, from_id, subject_agent_id, notice, body, state from messages where to_id = ${lead.id} order by created_at`;
-  expect(rows.map((r) => [r.kind, r.from_id === a.id, r.notice, r.body, r.state])).toEqual([
-    ["member_update", true, null, "progress", "pending"],
-    ["member_update", false, "denied", "Bash was denied for @ada.", "pending"],
-    ["member_update", false, "errored", "@ada is errored.", "pending"],
+  expect(
+    await h.sql`select kind, from_id, subject_agent_id, notice, body, state, to_id from messages where to_id = ${lead.id}`,
+  ).toEqual([
+    {
+      kind: "system",
+      from_id: null,
+      subject_agent_id: a.id,
+      notice: "denied",
+      body: "Bash was denied for @ada.",
+      state: "pending",
+      to_id: lead.id,
+    },
   ]);
   // A manager agent's report never reaches a human's inbox, errored or not.
   expect(await h.sql`select 1 from inbox_items`).toHaveLength(0);
+  // A fact with no source event (a boot-time crashed or work_lost) has no seq.
+  expect(await h.sql`select subject_seq from messages where to_id = ${lead.id}`).toEqual([
+    { subject_seq: null },
+  ]);
 });
 
-test("Router.forward: a human manager gets none of their report's text or facts; an errored episode is one notice for them alone", async () => {
+test("a fact forwarded from an appended event stores that event's seq, kept out of the agent-facing envelope", async () => {
+  const a = await agentRowOf(h.app, "ada");
+  const lead = await agentRowOf(h.app, "lead");
+  if (!a || !lead) throw new Error("seed");
+  await h.app.router.forward({
+    agentId: a.id,
+    fact: "denied",
+    body: "Bash was denied for @ada.",
+    subjectSeq: 42,
+  });
+  const rows = await h.sql`select id, subject_seq from messages where to_id = ${lead.id}`;
+  expect(rows).toMatchObject([{ subject_seq: 42 }]);
+  expect(await h.app.store.pendingRow(rows[0]?.id)).toMatchObject({ subjectSeq: 42 });
+});
+
+test("a human manager gets only agent_errored: its report's other facts stay out of its inbox", async () => {
   const or = await signUp(h.app, { handle: "or" });
   const sam = await signUp(h.app, { handle: "sam" });
   const lead = await agentRowOf(h.app, "lead");
@@ -430,7 +453,6 @@ test("Router.forward: a human manager gets none of their report's text or facts;
     h.sql`select i.kind as inbox_kind, m.kind, m.notice, m.from_id, m.subject_agent_id, m.to_id, m.to_all_humans
           from inbox_items i join messages m on m.id = i.message_id where i.user_id = ${userId} order by m.created_at`;
 
-  await h.app.router.forward({ agentId: lead.id, body: "top-level text" });
   for (const fact of ["turn_failed", "denied", "crashed", "recovered", "work_lost"] as const)
     await h.app.router.forward({ agentId: lead.id, fact, body: `${fact} about @lead` });
   expect(await h.sql`select 1 from messages where to_id = ${or.user.id}`).toHaveLength(0);
@@ -523,21 +545,6 @@ test("R4 (owner): a human-managed agent's errored episode is one inbox item for 
   expect(await everyones()).toBe(2);
 });
 
-test("a report's top-level text is persisted for its manager and handed over to its runtime", async () => {
-  await startIdle("lead");
-  await startIdle("ada");
-  const handed = vi.spyOn(h.app.runtimes, "receive");
-  proc("ada")?.emit(ev.turn(), ev.text("halfway there"), ev.usage(), ev.end());
-  await settle("ada", "lead");
-  const lead = await agentRowOf(h.app, "lead");
-  const rows =
-    await h.sql`select id, from_id, body from messages where to_id = ${lead?.id ?? ""} and kind = 'member_update'`;
-  const ada = await agentRowOf(h.app, "ada");
-  expect(rows).toEqual([{ id: expect.any(String), from_id: ada?.id, body: "halfway there" }]);
-  expect(handed).toHaveBeenCalledTimes(1);
-  expect(handed.mock.calls[0]?.[0]).toMatchObject({ id: rows[0]?.id, kind: "member_update" });
-});
-
 test("a recipient whose init fails after the commit doesn't fail the sender's call; the row stays pending", async () => {
   const tokA = await startIdle("ada");
   vi.spyOn(h.app.runtimes, "load").mockRejectedValue(new Error("init failed"));
@@ -564,7 +571,7 @@ test("receive: a recipient that fails to load is logged, never thrown or unhandl
     await vi.waitFor(() =>
       expect(error).toHaveBeenCalledWith(
         expect.objectContaining({ agentId: "ag1", message: "m1" }),
-        "handing over a member update or peer event failed",
+        "handing over a system note or peer event failed",
       ),
     );
     await new Promise((r) => setImmediate(r));
@@ -590,7 +597,7 @@ test("reconcile forwards factory_restarted lost work to the manager", async () =
     env: { FACTORY_AGENT_PORT: "0" },
   });
   const rows =
-    await h.sql`select notice, subject_agent_id, body from messages where to_id = ${lead.id} and kind = 'member_update'`;
+    await h.sql`select notice, subject_agent_id, body from messages where to_id = ${lead.id} and kind = 'system'`;
   expect(rows).toEqual([
     {
       notice: "work_lost",

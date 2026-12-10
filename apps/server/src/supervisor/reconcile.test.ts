@@ -564,9 +564,15 @@ test("S7 §12: a terminated agent's leftovers are removed and reaped; it is neve
   await openTurn(id);
   await t.sql`update agents set attempting = true, rate_limit_notice_owed = true where id = ${id}`;
   await store.pauseCredential(`cred-${id}`, new Date(Date.now() - 60_000), false);
-  // Rows that raced in during the crash window: a message and a young member update.
+  // Rows that raced in during the crash window: a message and a young peer event.
   await pending(id, "raced in");
-  await store.createOrgRow({ kind: "member_update", toAgentId: id, fromAgentId: live, body: "b" });
+  await store.createOrgRow({
+    kind: "peer_joined",
+    toAgentId: id,
+    subjectAgentId: live,
+    notice: "peer",
+    body: "b",
+  });
   boot = new Boot();
   putContainer(boot, "term-running", id, true);
   putContainer(boot, "term-stopped", id, false);
@@ -602,7 +608,7 @@ test("S7 §12: a terminated agent's leftovers are removed and reaped; it is neve
     await t.sql`select kind, state from messages where to_id = ${id} order by created_at`,
   ).toEqual([
     { kind: "message", state: "rejected" },
-    { kind: "member_update", state: "rejected" },
+    { kind: "peer_joined", state: "rejected" },
   ]);
   expect(await boot.runtimes.get(id)).toBeUndefined();
   expect(boot.starts(id)).toHaveLength(0);
@@ -736,35 +742,6 @@ test("S7 §8: a runtime loaded for a terminated agent rejects rows still pending
   ]);
   await rt?.settled();
   expect(boot.starts(id)).toHaveLength(0);
-});
-
-test("I9 §4.8: boot re-arms the debounce of pending member updates: a due one is delivered at once, a young one when its window ends", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: Date.now() + 60_000 });
-  try {
-    const report = await agent();
-    const young = await agent();
-    const due = await agent();
-    const update = (to: string) =>
-      store.createOrgRow({ kind: "member_update", toAgentId: to, fromAgentId: report, body: "b" });
-    await update(due);
-    vi.setSystemTime(Date.now() + 31_000);
-    await update(young);
-    boot = new Boot();
-    await boot.run();
-    await vi.advanceTimersByTimeAsync(0);
-    await boot.settleAll([young, due]);
-    expect(boot.startOrder()).toEqual([due]);
-    expect(boot.starts(due)[0]?.sent[0]?.map((m) => m.kind)).toEqual(["member_update"]);
-    await vi.advanceTimersByTimeAsync(29_000);
-    await boot.settleAll([young]);
-    expect(boot.starts(young)).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(1_500);
-    await boot.settleAll([young]);
-    expect(boot.starts(young)).toHaveLength(1);
-    expect(boot.starts(young)[0]?.sent[0]?.map((m) => m.kind)).toEqual(["member_update"]);
-  } finally {
-    vi.useRealTimers();
-  }
 });
 
 test("boot clears write marks left on pending rows, so a firing replaces the row again; delivered rows keep theirs", async () => {

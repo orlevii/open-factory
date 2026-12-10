@@ -214,7 +214,6 @@ async function setup(o: {
     lock,
     containers,
     neighborhood: new Neighborhood(t.db),
-    memberUpdateDebounceMs: () => 30_000,
     dockerSetting: async (r) => (await configs.dockerOf(r)).enabled,
     sysbox: (s) => sysboxSupport({ docker }, s),
     serverEnv: {},

@@ -2,6 +2,7 @@ import { type InfiniteData, useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Ellipsis } from "lucide-react";
 import {
+  createContext,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -9,6 +10,7 @@ import {
   type Ref,
   type RefObject,
   useCallback,
+  useContext,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -24,9 +26,11 @@ import {
 } from "@/components/ui/adaptive-menu";
 import { Button } from "@/components/ui/button";
 import { inboxQueryOptions } from "@/features/inbox/api";
+import { useHandleText } from "@/features/principals/use-principal";
 import { useMedia } from "@/lib/breakpoints";
 import { formatTime } from "./format";
 import { parseSendResults } from "./outgoing-message";
+import { decodeFactBody } from "./report-fact-row";
 import { factoryArgs, type Row } from "./rows";
 import { recipientSummary } from "./speaker-line";
 import { refOfWho, whoHandle, whoName } from "./who";
@@ -40,12 +44,26 @@ export type RowMenuItem =
   | { kind: "inbox"; label: string; messageId: string }
   /** The message in the recipient agent's session. */
   | { kind: "session"; label: string; to: string; handle?: string; messageId: string }
+  /** A report's session, for a report's fact: at the event the fact came from, or just the session when it has none. */
+  | { kind: "report_session"; label: string; agentRef: string; seq?: number }
   /** The message in your chat with this agent. */
   | { kind: "chat"; label: string; agentRef: string; messageId: string }
   /** Everyone a send went to, in full: shown when the speaker line summarises them. */
   | { kind: "recipients"; label: string; text: string }
   /** The row's time, as a label: touch only, where the gutter time never shows. */
   | { kind: "time"; label: string };
+
+/** The handle of a ref, from the principal cache ("…" while it is pending). */
+type HandleOf = (ref: string) => string;
+const NO_HANDLES: HandleOf = () => "…";
+
+/** A report's handle: the mention's own label, else the cache's (the chip's lookup), else "…" while unresolved. */
+function aboutHandle(about: string, handleOf?: HandleOf): string {
+  const ref = refOfWho(about);
+  const labelled = whoHandle(about);
+  if (!ref || labelled !== "…") return labelled;
+  return handleOf?.(ref) ?? "…";
+}
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (iso: string) => {
@@ -57,7 +75,12 @@ const clock = (iso: string) => {
  *  bodies: the markdown source), Copy command (Bash), View tool call (outgoing, spawn), View in the
  *  recipient's session (a delivered send to an agent), Open in inbox (a send to a human, when it is
  *  in your inbox), and the time on touch. */
-export function rowMenuItems(row: Row, agentRef: string, selfRef?: string): RowMenuItem[] {
+export function rowMenuItems(
+  row: Row,
+  agentRef: string,
+  selfRef?: string,
+  handleOf?: HandleOf,
+): RowMenuItem[] {
   const items: RowMenuItem[] = [
     {
       kind: "copy",
@@ -74,6 +97,20 @@ export function rowMenuItems(row: Row, agentRef: string, selfRef?: string): RowM
   }
   if (row.kind === "peer")
     items.push({ kind: "copy", label: "Copy text", text: row.envelope.body });
+  if (row.kind === "report_fact") {
+    items.push({ kind: "copy", label: "Copy text", text: decodeFactBody(row.body) });
+    const agentRef = refOfWho(row.about);
+    if (agentRef)
+      items.push({
+        kind: "report_session",
+        label:
+          row.subjectSeq === undefined
+            ? `Open @${aboutHandle(row.about, handleOf)}'s session`
+            : `View in @${aboutHandle(row.about, handleOf)}'s session`,
+        agentRef,
+        ...(row.subjectSeq === undefined ? {} : { seq: row.subjectSeq }),
+      });
+  }
   if (row.kind === "command") items.push({ kind: "copy", label: "Copy command", text: row.text });
   if (row.kind === "command_output")
     items.push({ kind: "copy", label: "Copy text", text: row.text });
@@ -132,7 +169,7 @@ const at = (name: string, iso: string | undefined) => (iso ? `${name} · ${forma
 
 /** The row's name on the phone drawer's title line (U4 §11.1): "Message from @or · 17:55",
  *  "Bash · 17:55", the agent for its own text. */
-export function rowMenuTitle(row: Row, handle: string): string {
+export function rowMenuTitle(row: Row, handle: string, handleOf?: HandleOf): string {
   switch (row.kind) {
     case "message":
       return at(`Message from ${whoName(row.message.from)}`, row.at);
@@ -142,8 +179,8 @@ export function rowMenuTitle(row: Row, handle: string): string {
       if (!who) return "Neighborhood change";
       return `@${who} ${row.envelope.subject?.left ? "left" : "joined"}`;
     }
-    case "update_group":
-      return at(`Updates about ${whoName(row.about)}`, row.at);
+    case "report_fact":
+      return at(`Notice about @${aboutHandle(row.about, handleOf)}`, row.at);
     case "outgoing": {
       const to = (factoryArgs(row.call) as { to: string[] }).to.map(whoName);
       return at(`Message to ${recipientSummary(to)}`, row.at);
@@ -224,13 +261,15 @@ export function RowMenu({
   onToggleCall,
   nested = false,
   inCard = false,
+  resolveHandles = false,
 }: {
   ref?: Ref<RowMenuHandle>;
   /** The list, or a stable function that builds it: called only once the menu is first opened, so a
    *  long timeline does none of that work at mount. */
-  items: readonly RowMenuItem[] | (() => readonly RowMenuItem[]);
-  /** Names the row on the phone drawer; a function is called only once the menu is mounted. */
-  title: string | (() => string);
+  items: readonly RowMenuItem[] | ((handleOf: HandleOf) => readonly RowMenuItem[]);
+  /** Names the row on the phone drawer; a function is called only once the menu is mounted, with the
+   *  principal cache's handle lookup (the rows themselves hold no query). */
+  title: string | ((handleOf: HandleOf) => string);
   /** The row is the timeline's tab stop. */
   focusable: boolean;
   label?: string;
@@ -241,6 +280,8 @@ export function RowMenu({
   nested?: boolean;
   /** The row is a card: the trigger sits inside its padding. */
   inCard?: boolean;
+  /** The callbacks name handles from the principal cache (a report's fact): the opened menu loads it. */
+  resolveHandles?: boolean;
 }) {
   const { state, instant, copy } = useCopy();
   const place = PLACE[inCard ? "card" : "gutter"];
@@ -302,13 +343,14 @@ export function RowMenu({
   return (
     <>
       {menu.mounted ? (
-        <AdaptiveMenu
+        <MountedMenu
+          resolveHandles={resolveHandles}
           open={menu.open}
           onOpenChange={onOpenChange}
-          title={typeof title === "function" ? title() : title}
+          title={title}
           anchor={menu.anchor}
+          trigger={button}
         >
-          <AdaptiveMenuTrigger asChild>{button}</AdaptiveMenuTrigger>
           <RowMenuContent
             items={items}
             callShown={callShown}
@@ -317,12 +359,62 @@ export function RowMenu({
             openedByKey={openedByKey}
             trigger={trigger}
           />
-        </AdaptiveMenu>
+        </MountedMenu>
       ) : (
         button
       )}
       {state === "failed" && <CopyFailed className={`absolute ${place.failed}`} />}
     </>
+  );
+}
+
+/** The opened menu's handle lookup, for its title and item list. */
+const HandleOfContext = createContext<HandleOf>(NO_HANDLES);
+
+type MountedMenuProps = {
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  title: string | ((handleOf: HandleOf) => string);
+  anchor?: Point;
+  trigger: ReactNode;
+  children: ReactNode;
+};
+
+/** The opened menu. A menu that names handles (a report's fact) watches the principal cache, which
+ *  only a mounted menu does: a thousand rows at rest hold no query, and other menus none at all. */
+function MountedMenu({ resolveHandles, ...props }: MountedMenuProps & { resolveHandles: boolean }) {
+  return resolveHandles ? (
+    <ResolvingMenu {...props} />
+  ) : (
+    <MenuSurface {...props} handleOf={NO_HANDLES} />
+  );
+}
+
+function ResolvingMenu(props: MountedMenuProps) {
+  return <MenuSurface {...props} handleOf={useHandleText()} />;
+}
+
+function MenuSurface({
+  open,
+  onOpenChange,
+  title,
+  anchor,
+  trigger,
+  children,
+  handleOf,
+}: MountedMenuProps & { handleOf: HandleOf }) {
+  return (
+    <HandleOfContext.Provider value={handleOf}>
+      <AdaptiveMenu
+        open={open}
+        onOpenChange={onOpenChange}
+        title={typeof title === "function" ? title(handleOf) : title}
+        anchor={anchor}
+      >
+        <AdaptiveMenuTrigger asChild>{trigger}</AdaptiveMenuTrigger>
+        {children}
+      </AdaptiveMenu>
+    </HandleOfContext.Provider>
   );
 }
 
@@ -377,14 +469,18 @@ function RowMenuContent({
   openedByKey,
   trigger,
 }: {
-  items: readonly RowMenuItem[] | (() => readonly RowMenuItem[]);
+  items: readonly RowMenuItem[] | ((handleOf: HandleOf) => readonly RowMenuItem[]);
   callShown: boolean;
   onToggleCall?(): void;
   onCopy(text: string, viaKeyboard: boolean): void;
   openedByKey: RefObject<boolean>;
   trigger: RefObject<HTMLButtonElement | null>;
 }) {
-  const items = useMemo(() => (typeof source === "function" ? source() : source), [source]);
+  const handleOf = useContext(HandleOfContext);
+  const items = useMemo(
+    () => (typeof source === "function" ? source(handleOf) : source),
+    [source, handleOf],
+  );
   const touch = useMedia("(pointer: coarse)");
   // An item chosen with Enter or Space arrives as a click with detail 0: its feedback is instant.
   const viaKeyboard = useRef(false);
@@ -451,6 +547,18 @@ function RowMenuContent({
                   aria-label={
                     item.handle ? `View this message in @${item.handle}'s session` : undefined
                   }
+                >
+                  {item.label}
+                </Link>
+              </AdaptiveMenuItem>
+            );
+          case "report_session":
+            return (
+              <AdaptiveMenuItem key={item.label} asChild>
+                <Link
+                  to="/agents/$ref/session"
+                  params={{ ref: item.agentRef }}
+                  search={item.seq === undefined ? undefined : { event: item.seq }}
                 >
                   {item.label}
                 </Link>

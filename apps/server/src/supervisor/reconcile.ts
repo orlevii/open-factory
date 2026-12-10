@@ -22,7 +22,6 @@ export interface ReconcileDeps {
     | "clearRuntimeJournals"
     | "pausedCredentials"
     | "bootWakes"
-    | "agentsWithPendingUpdates"
     | "setErrored"
     | "rejectPendingToTerminated"
     | "clearStaleWriteMarks"
@@ -213,16 +212,6 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
   // Viewport spec §6 (D38): an agent with an open handoff request is loaded, so its pin and live `handoff` hold from boot
   // on; an ended one's request (its archive or termination cut short by the restart) resolves as `agent_ended`.
   await openHandoffs(d, rows, reapFailed);
-  // I9 §4.8: pending member updates never wake an agent here; its runtime is loaded so `init()` re-arms the debounce
-  // timer from the oldest, which delivers them (at once when already due).
-  for (const id of await d.store.agentsWithPendingUpdates()) {
-    if (reapFailed.has(id)) continue;
-    try {
-      await d.runtimes.load(id);
-    } catch (err) {
-      d.log.error({ err, agent: id }, "loading an agent with pending member updates failed");
-    }
-  }
 }
 
 /**

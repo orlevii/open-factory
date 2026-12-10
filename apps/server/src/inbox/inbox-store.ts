@@ -4,6 +4,7 @@ import {
   accessOutcomeSchema,
   HANDOFF_TTL_MS,
   type InboxItem,
+  MESSAGE_KINDS,
   plainPreview,
   taskKey,
 } from "@open-factory/shared";
@@ -31,6 +32,19 @@ const {
 } = schema;
 
 type MessageRow = typeof messages.$inferSelect;
+
+/**
+ * Rows of a kind since removed stay in live databases (no data migration): they are never shown or counted. An item
+ * is of a kind the schema knows (a chat `message`, or what INBOX_KINDS shows), over a message of a known kind.
+ */
+const ITEM_KINDS: (typeof inboxItems.$inferSelect.kind)[] = [
+  "message",
+  "mention",
+  "task_event",
+  "credential",
+];
+const knownRows = () =>
+  and(inArray(inboxItems.kind, ITEM_KINDS), inArray(messages.kind, [...MESSAGE_KINDS]));
 
 /** How much of a message body `plainPreview` reads: generous, so a fence or link closing late still renders. */
 const PREVIEW_PREFIX = 20_000;
@@ -78,12 +92,6 @@ export interface InboxEntry {
     | { kind: "task"; key: string; commentId?: string }
     | { kind: "credential"; name: string };
 }
-
-/**
- * The inbox items a human sees. A report's `member_update` items (from before a human's inbox held only what is
- * addressed to them) stay in the database but are never shown, counted or marked read.
- */
-const SHOWN = ne(inboxItems.kind, "member_update");
 
 /** The Inbox (spec §7.4, §11): the human messages and their per-user items, read and marked read. */
 export class InboxStore {
@@ -288,7 +296,7 @@ export class InboxStore {
       .leftJoin(tu, eq(tu.id, messages.toId))
       .leftJoin(credentials, eq(credentials.id, messages.subjectCredentialId))
       .leftJoin(tasks, eq(tasks.id, messages.taskId))
-      .where(where);
+      .where(and(knownRows(), where));
   }
 
   /** Maps joined inbox rows to entries (sender, task, link), in order. */
@@ -324,8 +332,6 @@ export class InboxStore {
     );
     const items: InboxEntry[] = [];
     for (const r of page) {
-      // Never selected (SHOWN); the check narrows the kind.
-      if (r.item.kind === "member_update") continue;
       // I3 §5.8: a credential notice is built first, so it never reaches the session link with an empty handle.
       if (r.m.subjectCredentialId && r.credName !== null) {
         items.push({
@@ -611,9 +617,7 @@ export class InboxStore {
 
   /** One item of the user's inbox, or null when it does not exist or belongs to someone else. */
   async inboxItem(userId: string, id: string): Promise<InboxEntry | null> {
-    const rows = await this.inboxRows(
-      and(eq(inboxItems.userId, userId), eq(inboxItems.id, id), SHOWN),
-    );
+    const rows = await this.inboxRows(and(eq(inboxItems.userId, userId), eq(inboxItems.id, id)));
     return (await this.toEntries(userId, rows))[0] ?? null;
   }
 
@@ -643,7 +647,6 @@ export class InboxStore {
         // Chat messages are the Chat's (I1 §6.7): they come back as `chats`, never as items. A factory notice
         // (`system`) has no chat: it is an item of kind `notice`.
         ne(messages.kind, "message"),
-        SHOWN,
         cursor,
         o.unread || o.notify ? isNull(inboxItems.readAt) : undefined,
         // What notifies (I8 §5.1): a mention, a credential, or an @factory error, held loop, handoff or form request.
@@ -750,7 +753,7 @@ export class InboxStore {
       .set({
         readAt: sql`coalesce(${inboxItems.readAt}, ${this.d.store.clock().toISOString()}::timestamptz)`,
       })
-      .where(and(eq(inboxItems.id, itemId), eq(inboxItems.userId, userId), SHOWN))
+      .where(and(eq(inboxItems.id, itemId), eq(inboxItems.userId, userId)))
       .returning({ id: inboxItems.id });
     if (rows.length) this.changed(this.d.db, [userId]);
     return rows.length > 0;
@@ -771,7 +774,6 @@ export class InboxStore {
           eq(inboxItems.userId, userId),
           isNull(inboxItems.readAt),
           sql`${inboxItems.createdAt} <= ${upTo}::timestamptz`,
-          SHOWN,
         ),
       )
       .returning({ id: inboxItems.id });
@@ -864,7 +866,8 @@ export class InboxStore {
     const [r] = await this.d.db
       .select({ n: count() })
       .from(inboxItems)
-      .where(and(eq(inboxItems.userId, userId), isNull(inboxItems.readAt), SHOWN));
+      .innerJoin(messages, eq(messages.id, inboxItems.messageId))
+      .where(and(knownRows(), eq(inboxItems.userId, userId), isNull(inboxItems.readAt)));
     return r?.n ?? 0;
   }
 

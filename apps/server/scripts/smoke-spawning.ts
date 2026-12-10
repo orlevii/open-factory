@@ -5,14 +5,13 @@
 // (FACTORY_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a factory
 // credential and is never printed: everything this script prints goes through `redact`.
 // Uses a throwaway database and a temp FACTORY_HOME; the human server and the agent listener listen on loopback.
-// Model: haiku. A member update debounce of 10 s (factory settings) so the spawner hears from its child quickly.
-// Org: `lead` (top, may_spawn: [helper, tech-lead, proxy-reviewer, developer], granted the temp
+// Model: haiku.
 // git repo `app`).
-// Part 1 (Task 10): one spawn (`helper-one-<random>`), the brief, the child's text as a member_update, one terminate.
+// Part 1 (Task 10): one spawn (`helper-one-<random>`), the brief, the child's `send_message` to the spawner, one terminate.
 // Spawned handles end in 5 random characters, so every later brief uses the handle read back from the database.
 // Part 2 (Task 21): spec §17.3 with real models. The lead spawns a proxy-reviewer (suffix r1) and then a tech-lead
 // (suffix t1; its brief names the reviewer by the handle the spawn returned); the tech lead writes plan.md into the repo and asks the reviewer, who replies; the lead hears both
-// as member_update groups, terminates both and spawns a developer (d1) with the plan's path; the developer commits on a
+// by `send_message`, terminates both and spawns a developer (d1) with the plan's path; the developer commits on a
 // branch in its own worktree under `.worktrees/`. Every prompt names the exact tool and text, since models vary.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -362,11 +361,6 @@ const sendsTo = (es: SessionEvent[], to: string) =>
   okCalls(es, SEND).filter(
     (c) => String((c.event.input as { to?: unknown }).to ?? "").replace(/^@/, "") === to,
   );
-/** Every member_update the lead has received from `from`, across its whole session. */
-const updatesFrom = async (from: string) =>
-  envelopes(await since("lead")).flatMap((b) =>
-    b.envs.filter((m) => m.kind === "member_update" && m.from === from),
-  );
 const agentRow = async (handle: string) =>
   (
     await sql<
@@ -406,18 +400,6 @@ async function signUp(handle: string, name: string) {
   return { cookie, userId: me.id };
 }
 
-/** S10: the debounce is a factory setting, set through the API after sign-up. */
-async function patchFactorySettings(cookie: string, body: Record<string, number>) {
-  const res = await app.inject({
-    method: "PATCH",
-    url: "/api/settings/factory",
-    headers: { cookie },
-    payload: body,
-  });
-  if (res.statusCode !== 200)
-    throw new Error(`PATCH /api/settings/factory failed ${res.statusCode}: ${brief(res.body)}`);
-}
-
 const childRow = () => agentRow(CHILD);
 /** The handle of the agent spawned from `profile` with `suffix` (`<profile>-<suffix>-<5 random>`), if it exists. */
 async function spawnedHandle(profile: string, suffix: string): Promise<string | undefined> {
@@ -448,7 +430,7 @@ try {
   });
   const runtime = LOCAL ? "local" : "docker";
   say(
-    `mode: ${LOCAL ? "local agents (FACTORY_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku; debounce 10 s`,
+    `mode: ${LOCAL ? "local agents (FACTORY_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku`,
   );
   await step("0. setup: prerequisites", async () => {
     mkdirSync(hostSkillsDir, { recursive: true });
@@ -476,9 +458,6 @@ try {
 
   const or = await step("0. user @or signed up through the app", () => signUp("or", "Or"));
   orUser = { userId: or.userId, handle: "or" };
-  await step("0. factory settings: member update debounce 10 s", () =>
-    patchFactorySettings(or.cookie, { memberUpdateDebounceSeconds: 10 }),
-  );
   await step("0. credential created (live verification turn passed)", () =>
     app.credentials.create(
       {
@@ -679,22 +658,15 @@ try {
     `text: ${brief(textOf(childTurn), 200)}; tools: ${toolTrace(childTurn) || "none"}`,
   );
 
-  // 6. lead receives a member_update from the helper with pineapple.
-  const update = await step(`6. lead receives a member_update from ${CHILD} with "pineapple"`, () =>
-    until(
-      `the member_update in lead's session`,
-      async () => {
-        const es = await since("lead", t1.turn.at(-1)?.seq ?? 0);
-        for (const b of envelopes(es))
-          for (const m of b.envs)
-            if (m.kind === "member_update" && m.from === CHILD && /pineapple/i.test(envText(m)))
-              return m;
-        return undefined;
-      },
-      180_000,
-    ),
-  );
-  say(`    ${envBrief(update)}`);
+  // 6. The helper's text stays in its session: lead receives nothing from it (only facts reach a manager).
+  await step(`6. lead receives no text from ${CHILD}`, async () => {
+    const es = await since("lead", t1.turn.at(-1)?.seq ?? 0);
+    const leaked = envelopes(es).flatMap((b) => b.envs.filter((m) => m.from === CHILD));
+    if (leaked.length)
+      throw new Error(
+        `lead received ${leaked.length} envelope(s) from ${CHILD}: ${leaked.map(envBrief).join(" ; ")}`,
+      );
+  });
 
   // 7. lead terminates the helper.
   await step("7. lead is quiet before the terminate", () => quiet(["lead"]));
@@ -881,18 +853,7 @@ try {
     rvIn.map(envBrief).join(" ; "),
   );
 
-  // 10. The lead hears both children as member_update groups.
-  for (const s of [TL, RV]) {
-    const u = await step(`10. lead's session has a member_update group from ${s}`, () =>
-      until(
-        `a member_update from ${s} in lead's session`,
-        async () => (await updatesFrom(s))[0],
-        240_000,
-      ),
-    );
-    say(`    ${envBrief(u)}`);
-  }
-  // Let the pair finish their turns (their last text still reaches the lead) before terminating them.
+  // Let the pair finish their turns before terminating them.
   await step(`10. ${TL}, ${RV} and lead are quiet`, () => quiet([TL, RV, "lead"]));
 
   // 11. The lead terminates both.
@@ -989,19 +950,6 @@ try {
     `    branch ${committed.branch} at ${committed.wt.replace(root, "<tmp>")}: ${git(repo, "log", "-1", "--format=%h author=%an %s", committed.branch).trim()}`,
   );
   say(`    ${DEV}: ${toolTrace(await since(DEV))}`);
-
-  // 14. The lead's session holds member_update groups from each child of the scenario.
-  const u14 = await step(`14. lead's session has a member_update group from ${DEV}`, () =>
-    until(`a member_update from ${DEV}`, async () => (await updatesFrom(DEV))[0], 240_000),
-  );
-  say(`    ${envBrief(u14)}`);
-  const heard: string[] = [];
-  for (const s of [TL, RV, DEV]) if ((await updatesFrom(s)).length) heard.push(s);
-  check(
-    "14. lead heard from each child (tech lead, reviewer, developer) as member_update groups",
-    heard.length === 3,
-    `from: ${heard.join(", ")}`,
-  );
 
   // 15. A human terminates the developer through the UI route; its container goes too.
   await step(`15. ${DEV} is quiet`, () => quiet([DEV]));

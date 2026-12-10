@@ -58,11 +58,6 @@ export interface RuntimesDeps {
   tokens: Pick<AgentTokens, "mint" | "revoke">;
   log: RuntimeLog;
   holdTimeoutMs?: number;
-  /**
-   * The member update debounce in ms (S6 §8.2), read live (the `member_update_debounce_seconds` factory setting, S10
-   * §8.2); the runtime's 30 s default when unset.
-   */
-  memberUpdateDebounceMs?: () => number;
   /** The factory default warm window in minutes, read live (S10 §8.2); the runtime's 70 when unset. */
   defaultWarmWindowMinutes?: () => number;
   /** S6 §9.1: every runtime's forwarding port (the Router's `forward`). */
@@ -336,9 +331,6 @@ export class AgentRuntimes {
       tokens: this.d.tokens,
       log: this.d.log,
       holdTimeoutMs: this.d.holdTimeoutMs,
-      ...(this.d.memberUpdateDebounceMs
-        ? { memberUpdateDebounceMs: this.d.memberUpdateDebounceMs }
-        : {}),
       ...(this.d.defaultWarmWindowMinutes
         ? { defaultWarmWindowMinutes: this.d.defaultWarmWindowMinutes }
         : {}),
@@ -454,11 +446,11 @@ export class AgentRuntimes {
     return rt;
   }
 
-  /** S6 §8: hands a committed member update or peer event to its recipient; never awaited, never throws. */
+  /** S6 §8: hands a committed system note (a fact) or peer event to its recipient; never awaited, never throws. */
   receive(row: PendingRow): void {
     const to = row.toId;
     if (!to) {
-      this.d.log.error({ message: row.id }, "a member update or peer event has no agent recipient");
+      this.d.log.error({ message: row.id }, "a system note or peer event has no agent recipient");
       return;
     }
     void this.load(to)
@@ -466,7 +458,7 @@ export class AgentRuntimes {
       .catch((err: unknown) =>
         this.d.log.error(
           { err, agentId: to, message: row.id },
-          "handing over a member update or peer event failed",
+          "handing over a system note or peer event failed",
         ),
       );
   }
@@ -533,8 +525,8 @@ export class AgentRuntimes {
   }
 
   /**
-   * S10 §8.2: the default warm window or the member-update debounce changed. Every loaded runtime re-arms its warm and
-   * member-update timers in its own job queue; a failure is logged, never thrown.
+   * S10 §8.2: the default warm window changed. Every loaded runtime re-arms its warm timer in its own job queue; a
+   * failure is logged, never thrown.
    */
   async settingsChanged(): Promise<void> {
     await Promise.all(

@@ -61,8 +61,6 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   const driver = new FakeDriver();
   t = await makeTestApp({
     harnesses: { claude: { driver } },
-    // A debounce of 0: member updates go out at once, without waiting on a clock.
-    factorySettings: { memberUpdateDebounceSeconds: 0 },
   });
   const h = t;
   await seedTestUser(h.db, "or");
@@ -218,17 +216,10 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
     tlProc.sent.flat().some((m) => m.kind === "message" && handleOf(m.from) === `@${RV}`),
   ).toBe(true);
 
-  // 3. The lead's next batches carry member updates from both children. The reviewer's came first and opened a turn;
-  // the tech lead's was held until that turn ended.
+  // 3. The lead's next turns follow the reviewer's and the tech lead's work; neither one's text reaches it.
   await settle("lead");
   await turn("lead", leadProc, "Reviewer is happy.");
   await turn("lead", leadProc, "Plan is in.");
-  const updates = (await batches("lead"))
-    .flat()
-    .filter((m) => m.kind === "member_update")
-    .map((m) => handleOf(m.from));
-  expect(updates).toContain(`@${TL}`);
-  expect(updates).toContain(`@${RV}`);
 
   // 4. The lead terminates both and spawns the developer.
   leadProc.emit(ev.turn());
@@ -277,17 +268,10 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   await settle("lead");
   await turn("lead", leadProc); // the developer's update opened a turn
 
-  // 6. The result is in git, the lead heard from all three, and its own terminations left no peer_left behind.
+  // 6. The result is in git, and the lead's own terminations left no peer_left behind.
   expect(existsSync(path.join(wt, "feature.txt"))).toBe(true);
   expect(git(repo, "log", "impl", "--oneline")).toContain("implement plan");
   await settle("lead");
-  const heard = new Set(
-    (await batches("lead"))
-      .flat()
-      .filter((m) => m.kind === "member_update")
-      .map((m) => handleOf(m.from)),
-  );
-  expect([...heard].sort()).toEqual([`@${DEV}`, `@${RV}`, `@${TL}`]);
   expect(await rows("lead", "peer_left")).toEqual([]);
   expect((await batches("lead")).flat().filter((m) => m.kind === "peer_left")).toEqual([]);
 
@@ -564,7 +548,6 @@ async function crossSetup(
     harnesses: { claude: { driver: drivers.claude }, codex: { driver: drivers.codex } },
     // A Docker child must not reach the host's daemon.
     docker,
-    factorySettings: { memberUpdateDebounceSeconds: 0 },
   });
   const h = t;
   await seedTestUser(h.db, "or");
@@ -695,11 +678,6 @@ test("a Claude Code lead spawns a Codex profile and the child runs on Codex with
   childProc.emit(ev.usage(), ev.end());
   await childRuntime?.settled();
   await (await runtimeOf(h.app, "lead"))?.settled();
-  const leadRowNow = await agentRowOf(h.app, "lead");
-  const updates = (await h.app.store.after(leadRowNow?.id ?? "", 0, 1000))
-    .flatMap((e) => (e.event.type === "message_in" ? e.event.messages : []))
-    .filter((m) => m.kind === "member_update");
-  expect(updates.map((m) => handleOf(m.from))).toContain(`@${child}`);
 });
 
 test("a Codex lead spawns a Claude Code profile in bypass and the child runs bypass", async () => {

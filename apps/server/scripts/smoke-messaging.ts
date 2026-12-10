@@ -6,8 +6,7 @@
 // credential and is never printed: everything this script prints goes through `redact`.
 // Uses a throwaway database and a temp FACTORY_HOME; the human server and the agent listener listen on loopback
 // (Docker Desktop reaches loopback at host.docker.internal; on plain Linux the listener adds the bridge gateway).
-// Model: haiku. A member update debounce of 20 s (factory settings): long enough for a short report turn to land in one
-// batch, short enough to reach a manager in the middle of a 60 s Bash call.
+// Model: haiku.
 // Org: `lead` (top) with reports `ada` and `bob`; humans `or` and `sam`.
 import { randomBytes } from "node:crypto";
 import {
@@ -487,18 +486,6 @@ async function signUp(handle: string, name: string, inviter?: { cookie: string }
   return { cookie, userId: me.id, ref: me.ref };
 }
 
-/** S10: the debounce is a factory setting, set through the API after sign-up. */
-async function patchFactorySettings(cookie: string, body: Record<string, number>) {
-  const res = await app.inject({
-    method: "PATCH",
-    url: "/api/settings/factory",
-    headers: { cookie },
-    payload: body,
-  });
-  if (res.statusCode !== 200)
-    throw new Error(`PATCH /api/settings/factory failed ${res.statusCode}: ${brief(res.body)}`);
-}
-
 try {
   // 0. Setup (inside the try so a failure here still cleans up).
   const port = await freePort();
@@ -519,7 +506,7 @@ try {
     NODE_ENV: "development",
   });
   say(
-    `mode: ${LOCAL ? "local agents (FACTORY_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku; debounce 20 s`,
+    `mode: ${LOCAL ? "local agents (FACTORY_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku`,
   );
   await step("0. setup: prerequisites", async () => {
     mkdirSync(hostSkillsDir, { recursive: true });
@@ -549,9 +536,6 @@ try {
     return { or, sam: await signUp("sam", "Sam", or) };
   });
   orUser = { userId: users.or.userId, ref: users.or.ref, handle: "or" };
-  await step("1. factory settings: member update debounce 20 s", () =>
-    patchFactorySettings(users.or.cookie, { memberUpdateDebounceSeconds: 20 }),
-  );
   await step("1. credential created (live verification turn passed)", () =>
     app.credentials.create(
       {
@@ -721,13 +705,10 @@ try {
     quiet(["ada", "bob"]),
   );
 
-  // 3. I9 AC14: lead mid-turn while ada narrates and answers → ada's updates reach lead's running turn as one batched
-  // member_update group once the debounce has passed, before that turn ends.
+  // 3. Lead mid-turn while ada narrates and answers: ada's text stays in its session (only facts reach lead).
   // Claude Code's Bash tool blocks a bare `sleep N` in the foreground, so the long command is a perl sleep.
   const lead3 = await send("lead", LONG_BASH(60));
-  const sleeping = await step("3. lead's 60 s Bash is running", () =>
-    longBash("lead", lead3.from, 60),
-  );
+  await step("3. lead's 60 s Bash is running", () => longBash("lead", lead3.from, 60));
   const ada3 = await send(
     "ada",
     "Narrate two steps of working out 6 times 7, one short sentence each (Step 1: ..., Step 2: ...), then answer with the number.",
@@ -745,26 +726,6 @@ try {
     Boolean(ada3End && leadSleepEnd && ada3End.at < leadSleepEnd.at),
     `ada turn_end ${ada3End?.at}; lead turn_end ${leadSleepEnd?.at}; ada text: ${brief(textOf(ada3Turn), 200)}`,
   );
-  const midTurn = envelopes(leadSleepTurn).slice(1);
-  const adaGroups = midTurn.flatMap((b) =>
-    b.envs.filter((m) => m.kind === "member_update" && m.from === "ada"),
-  );
-  const group = adaGroups[0];
-  check(
-    "3. AC14: one message_in written into lead's running turn, with one member_update group from ada",
-    midTurn.length === 1 && adaGroups.length === 1,
-    `${midTurn.length} message_in in the turn (sleep call at seq ${sleeping.seq}): ${midTurn.flatMap((b) => b.envs.map(envBrief)).join(" ; ")}`,
-  );
-  const partsText = (group?.parts ?? []).map((p) => p.body).join("\n");
-  check(
-    "3. AC14: the group holds ada's narration and answer (text only: no tool call, result or thinking)",
-    Boolean(group) &&
-      (group?.parts?.length ?? 0) >= 1 &&
-      /42/.test(partsText || group?.body || "") &&
-      !/tool_use|tool_result|thinking/.test(partsText),
-    `parts: ${(group?.parts ?? []).map((p) => brief(p.body, 100)).join(" | ") || brief(group?.body ?? "", 200)}`,
-  );
-  say(`    lead's turn after the updates: ${brief(textOf(leadSleepTurn), 200)}`);
 
   // 4. AC3: an urgent message from ada interrupts lead's long Bash.
   await step("3. lead is quiet before step 4", () => quiet(["lead", "ada"]));

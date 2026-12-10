@@ -131,7 +131,6 @@ beforeEach(async () => {
     }),
     lock,
     neighborhood: new Neighborhood(t.db),
-    memberUpdateDebounceMs: () => 30_000,
     serverEnv: { PATH: "/usr/bin", HOME: "/home/u" },
   });
   prepareStart = (a, extra) => prepare(a, { ...extra, loaded: () => undefined });

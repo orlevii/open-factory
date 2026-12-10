@@ -260,7 +260,7 @@ export const updateFactorySettingsToolSchema = z.strictObject({
   patch: z
     .record(z.string(), z.unknown())
     .describe(
-      "Settings to change, any of: warmWindowMinutes, memberUpdateDebounceSeconds, loopGuardMessages, loopGuardWindowMinutes (whole numbers; the sentence of a refused one names its range). Others are left alone.",
+      "Settings to change, any of: warmWindowMinutes, loopGuardMessages, loopGuardWindowMinutes (whole numbers; the sentence of a refused one names its range). Others are left alone.",
     ),
 });
 

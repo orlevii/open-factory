@@ -128,7 +128,6 @@ const prepareStart = createPrepareStart({
   }),
   lock,
   neighborhood: new Neighborhood(db),
-  memberUpdateDebounceMs: () => 30_000,
 });
 const store = new EventStore(db);
 const bus = new EventBus();

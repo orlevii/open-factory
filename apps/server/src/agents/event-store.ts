@@ -7,11 +7,11 @@ import {
   type Command,
   type ErrorKind,
   formatKey,
+  MESSAGE_KINDS,
   type MessageAttachment,
   type MessageKind,
   mergeChangeLines,
   parseCommands,
-  type RequestRef,
   type SessionEvent,
   type TaskNotice,
 } from "@open-factory/shared";
@@ -520,9 +520,8 @@ export class EventStore {
   }
   /**
    * Boot (spec §5.7 step 6, §8): the live (not archived, not terminated), non-errored agents with deliverable pending items, by their oldest
-   * such item (FIFO across the restart). Deliverable: a message, a notice or a member update (it waits only out
-   * its debounce while the agent runs; peer rows never wake anyone). `resume` when a factory-restarted notice
-   * is among them.
+   * such item (FIFO across the restart). Deliverable: a message, a notice or a report's waking fact (a passive note
+   * never wakes anyone, peer rows included). `resume` when a factory-restarted notice is among them.
    */
   async bootWakes(): Promise<{ id: string; handle: string; resume: boolean }[]> {
     const deliverable = this.deliverableWhere();
@@ -549,26 +548,12 @@ export class EventStore {
       .orderBy(sql`min(${messages.createdAt})`, asc(agents.id));
     return rows.map((r) => ({ ...r, resume: Boolean(r.resume) }));
   }
-  /** Pending rows that wake an agent at boot; member updates don't: their runtime's debounce timer does (I9 §4.8). */
+  /**
+   * Pending rows that wake an agent at boot: the same rule as `isPassive` in the runtime. Peer rows never wake; a report's
+   * fact wakes unless it is one of the passive facts (denied, turn_failed, recovered), which ride along instead.
+   */
   private deliverableWhere() {
-    return sql`(${messages.kind} in ('message', 'task_assigned', 'task_comment', 'task_update', 'scheduled') or (${messages.kind} = 'system' and ${messages.notice} not in ('crons_stopped', 'config_changed', 'report_config_changed', 'viewport_tasks_stopped', 'browser_tool_missing', 'browser_unsupported', 'browser_start_failed', 'handoff_expired', 'docker_inside_unavailable', 'image_updated')))`;
-  }
-  /** Live (not archived, not terminated), non-errored agents with at least one pending member update. */
-  async agentsWithPendingUpdates(): Promise<string[]> {
-    const rows = await this.db
-      .selectDistinct({ id: messages.toId })
-      .from(messages)
-      .innerJoin(agents, eq(agents.id, messages.toId))
-      .where(
-        and(
-          eq(messages.kind, "member_update"),
-          eq(messages.state, "pending"),
-          isNull(agents.archivedAt),
-          isNull(agents.terminatedAt),
-          sql`${agents.status} <> 'errored'`,
-        ),
-      );
-    return rows.flatMap((r) => (r.id ? [r.id] : []));
+    return sql`(${messages.kind} in ('message', 'task_assigned', 'task_comment', 'task_update', 'scheduled') or (${messages.kind} = 'system' and ${messages.notice} not in ('crons_stopped', 'config_changed', 'report_config_changed', 'viewport_tasks_stopped', 'browser_tool_missing', 'browser_unsupported', 'browser_start_failed', 'handoff_expired', 'docker_inside_unavailable', 'image_updated', 'denied', 'turn_failed', 'recovered')))`;
   }
   /**
    * Boot (S9 §5): at boot no runtime is loaded, so a pending row's write mark (`delivered_event_seq`, set when a batch
@@ -956,6 +941,15 @@ export class EventStore {
       const { truncated, ...rest } = r.payload as Record<string, unknown> & {
         truncated?: Record<string, number>;
       };
+      // Same rule for an envelope whose kind has since been removed from MESSAGE_KINDS: it is left out, and a
+      // `message_in` left with none is dropped.
+      if (r.type === "message_in") {
+        const messages = (rest.messages as { kind: string }[]).filter((m) =>
+          (MESSAGE_KINDS as readonly string[]).includes(m.kind),
+        );
+        if (!messages.length) return [];
+        rest.messages = messages;
+      }
       return {
         seq: r.seq,
         agentRef,
@@ -1060,7 +1054,7 @@ export class EventStore {
     await tx.execute(sql`
       update turns set task_id = (
         select min(task_id) from messages
-        where delivered_turn_id = ${turnId} and kind not in ('system', 'member_update', 'peer_joined', 'peer_left')
+        where delivered_turn_id = ${turnId} and kind not in ('system', 'peer_joined', 'peer_left')
         having count(*) > 0 and count(*) = count(task_id) and count(distinct task_id) = 1
       )
       where id = ${turnId}`);
@@ -1120,8 +1114,6 @@ export class EventStore {
       fromToolUseId?: string | null;
       clientMessageId?: string | null;
       attachments?: MessageAttachment[] | null;
-      /** A reply's `re`: the message it answers. */
-      re?: RequestRef[];
       /** `loop_held` parks the row under an open loop hold (I8 §6.3); it is never handed over. */
       state?: "pending" | "loop_held";
       loopHoldId?: string | null;
@@ -1136,7 +1128,6 @@ export class EventStore {
       loopHoldId: m.loopHoldId ?? null,
       clientMessageId: m.clientMessageId ?? null,
       attachments: m.attachments?.length ? m.attachments : null,
-      re: m.re?.length ? m.re : null,
       fromId: "userId" in m.from ? m.from.userId : m.from.agentId,
       toId: m.toAgentId,
       recipientIds: m.recipientIds,
@@ -1205,17 +1196,17 @@ export class EventStore {
       (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
     );
   }
-  /** A member update or peer event (the org's rows about an agent's neighbours), pending until written (spec §8). Returns the joined row. */
+  /** A report's fact or a peer event (the org's rows about an agent's neighbours), pending until written (spec §8). Returns the joined row. */
   async createOrgRow(
     m: {
-      kind: "member_update" | "peer_joined" | "peer_left";
+      kind: "system" | "peer_joined" | "peer_left";
       toAgentId: string;
       fromAgentId?: string;
       subjectAgentId?: string;
+      /** A fact's source event in the subject's session. */
+      subjectSeq?: number;
       notice?: string;
       body: string;
-      /** A report's text: the requests it answers. */
-      re?: RequestRef[];
     },
     tx: Exec = this.db,
   ): Promise<PendingRow> {
@@ -1226,8 +1217,8 @@ export class EventStore {
       toId: m.toAgentId,
       fromId: m.fromAgentId ?? null,
       subjectAgentId: m.subjectAgentId ?? null,
+      subjectSeq: m.subjectSeq ?? null,
       notice: m.notice ?? null,
-      re: m.re?.length ? m.re : null,
       body: m.body,
       createdAt: this.clock(),
     });
@@ -1476,7 +1467,12 @@ export class EventStore {
   /** Pending items in delivery order (system notices first, then by age), as the joined row. */
   async pendingQueue(agentId: string): Promise<PendingRow[]> {
     return this.joined(this.db).where(
-      and(eq(messages.toId, agentId), eq(messages.state, "pending")),
+      // A row of a kind since removed from MESSAGE_KINDS is never loaded (nor marked delivered): it stays pending.
+      and(
+        eq(messages.toId, agentId),
+        eq(messages.state, "pending"),
+        inArray(messages.kind, [...MESSAGE_KINDS]),
+      ),
       [sql`(${messages.kind} = 'system') desc`, asc(messages.createdAt), asc(messages.id)],
     );
   }
@@ -1568,7 +1564,7 @@ export class EventStore {
       .leftJoin(fp, eq(fp.id, messages.fromId))
       .leftJoin(tp, eq(tp.id, messages.toId))
       .leftJoin(schedules, eq(schedules.id, messages.scheduleId))
-      .where(eq(messages.id, id));
+      .where(and(eq(messages.id, id), inArray(messages.kind, [...MESSAGE_KINDS])));
     if (!r) return undefined;
     const { m } = r;
     // Spec §6.2: a Chief of Staff's action row is its owner's chat only; to anyone else it is no message. Spec §9.3:

@@ -102,12 +102,10 @@ const matches = (query: string | undefined, ...texts: (string | undefined)[]) =>
 };
 const settingsOf = (s: {
   warmWindowMinutes: number;
-  memberUpdateDebounceSeconds: number;
   loopGuardMessages: number;
   loopGuardWindowMinutes: number;
 }) => ({
   warmWindowMinutes: s.warmWindowMinutes,
-  memberUpdateDebounceSeconds: s.memberUpdateDebounceSeconds,
   loopGuardMessages: s.loopGuardMessages,
   loopGuardWindowMinutes: s.loopGuardWindowMinutes,
 });
@@ -745,7 +743,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "get_factory_settings",
-      "Read the factory settings: warmWindowMinutes, memberUpdateDebounceSeconds, loopGuardMessages and loopGuardWindowMinutes.",
+      "Read the factory settings: warmWindowMinutes, loopGuardMessages and loopGuardWindowMinutes.",
       noArgs,
       async () => settingsOf(d.settings.get()),
     ),

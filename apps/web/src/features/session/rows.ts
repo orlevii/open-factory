@@ -1,4 +1,10 @@
-import type { AnyEvent, Envelope, SessionEvent } from "@open-factory/shared";
+import {
+  type AnyEvent,
+  type Envelope,
+  type FactCode,
+  isFactEnvelope,
+  type SessionEvent,
+} from "@open-factory/shared";
 import { childrenOf } from "./display-passes";
 import { sameWho } from "./who";
 
@@ -38,12 +44,21 @@ export type Row =
       message: Ev<"message_in">["messages"][number];
       key: string;
     }
+  /** A report's fact (designer S1): a `system` envelope with a fact code, `about` the report. Identical
+   *  consecutive facts about one report merge (`count`, `lastAt`); `at` is when it was delivered and
+   *  `writtenAt` when the factory wrote it. */
   | {
-      kind: "update_group";
+      kind: "report_fact";
       seq: number;
       at: string;
       about: string;
-      envelopes: Envelope[];
+      fact: FactCode;
+      body: string;
+      writtenAt: string;
+      /** The report's own session event the fact came from, when it has one (the menu's deep link). */
+      subjectSeq?: number;
+      count: number;
+      lastAt: string;
       key: string;
     }
   | { kind: "peer"; seq: number; envelope: Envelope; key: string }
@@ -322,11 +337,12 @@ export function isSpeechRow(row: Row): boolean {
 export const isNoticeKind = (kind: string): boolean =>
   kind === "system" || kind === "task_assigned" || kind === "task_update";
 
-const NOT_SPEECH = new Set(["member_update", "peer_joined", "peer_left"]);
+const NOT_SPEECH = new Set(["peer_joined", "peer_left"]);
 
 /** The top-level speech rows one event becomes: a windowed view counts events, not rows. */
 export function speechCount(e: AnyEvent): number {
-  if (e.type === "message_in") return e.messages.filter((m) => !NOT_SPEECH.has(m.kind)).length;
+  if (e.type === "message_in")
+    return e.messages.filter((m) => !NOT_SPEECH.has(m.kind) && !isFactEnvelope(m)).length;
   if (e.type === "assistant_text") return e.parentCallId ? 0 : 1;
   if (e.type === "tool_call") return !e.parentCallId && isSendMessageCall(e) ? 1 : 0;
   return 0;
@@ -351,22 +367,36 @@ export type SubagentRow = Extract<Row, { kind: "subagent" }>;
 type CallRow = ToolRow | SubagentRow;
 type FactoryRow = Extract<Row, { kind: "outgoing" | "spawn" | "terminate" }>;
 
-/** Consecutive `member_update` envelopes about one agent become one group; peer events and
- *  everything else stand alone (UI design §2.2). */
-function messageRows(se: SessionEvent, messages: Envelope[]): Row[] {
-  const out: Row[] = [];
-  for (const [i, m] of messages.entries()) {
+/** One row per envelope: a report's fact, a peer event or a message. A fact identical to the row before it
+ *  (the same report and fact code, even from an earlier delivery: `prev`) merges into that row. */
+function messageRows(se: SessionEvent, messages: Envelope[], prev: Row | undefined): Row[] {
+  return messages.reduce<Row[]>((out, m, i) => {
     const key = `${se.seq}:${i}`;
-    if (m.kind === "member_update") {
-      const about = m.about ?? m.from;
-      const last = out.at(-1);
-      if (last?.kind === "update_group" && sameWho(last.about, about)) last.envelopes.push(m);
-      else out.push({ kind: "update_group", seq: se.seq, at: se.at, about, envelopes: [m], key });
+    const last = out.at(-1) ?? prev;
+    if (isFactEnvelope(m)) {
+      const about = m.about ?? "";
+      if (last?.kind === "report_fact" && last.fact === m.fact && sameWho(last.about, about)) {
+        last.count++;
+        last.lastAt = se.at;
+      } else
+        out.push({
+          kind: "report_fact",
+          seq: se.seq,
+          at: se.at,
+          about,
+          fact: m.fact as FactCode,
+          body: m.parts[0]?.body ?? m.body,
+          writtenAt: m.parts[0]?.createdAt ?? se.at,
+          ...(m.subjectSeq !== undefined ? { subjectSeq: m.subjectSeq } : {}),
+          count: 1,
+          lastAt: se.at,
+          key,
+        });
     } else if (m.kind === "peer_joined" || m.kind === "peer_left") {
       out.push({ kind: "peer", seq: se.seq, envelope: m, key });
     } else out.push({ kind: "message", seq: se.seq, at: se.at, message: m, key });
-  }
-  return out;
+    return out;
+  }, []);
 }
 
 /** The key a text block renders under (U3 §11.4): the live block and the persisted row that retires
@@ -548,7 +578,7 @@ export function buildRows(events: SessionEvent[]): {
         break;
       }
       case "message_in": {
-        const rows = messageRows(se, e.messages);
+        const rows = messageRows(se, e.messages, top.at(-1));
         if (rows.some((r) => r.kind === "message")) headPending = true;
         top.push(...rows);
         break;

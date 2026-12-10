@@ -687,24 +687,37 @@ test("a new load starts with no handoffs", () => {
   expect(s2.liveAfter).toBe(10);
 });
 
-test("a windowed view counts speech in newSpeech: messages, agent text and sends, not tools or member updates", () => {
+test("a windowed view counts speech in newSpeech: messages, agent text and sends, not tools or report facts", () => {
   const s0 = loaded({}, "window");
-  const msgIn = (kinds: string[]): SessionEvent["event"] =>
-    ({
-      type: "message_in",
-      messages: kinds.map((kind, i) => ({
-        id: `m${i}`,
-        from: "@or",
-        kind,
-        urgent: false,
-        body: "x",
-      })),
-    }) as SessionEvent["event"];
   const s = sessionReducer(
     s0,
     frames([
       sessionEvent(20, { type: "assistant_text", text: "hi" }),
-      sessionEvent(21, msgIn(["message", "member_update"])),
+      sessionEvent(21, {
+        type: "message_in",
+        messages: [
+          {
+            id: "m0",
+            from: "@or",
+            fromKind: "human",
+            kind: "message",
+            urgent: false,
+            body: "x",
+            parts: [],
+          },
+          {
+            id: "f0",
+            from: "@factory",
+            fromKind: "factory",
+            kind: "system",
+            fact: "denied",
+            about: "<@r1aaaaaa|dev>",
+            urgent: false,
+            body: "Denied.",
+            parts: [],
+          },
+        ],
+      } as SessionEvent["event"]),
       sessionEvent(
         22,
         toolCallEv({

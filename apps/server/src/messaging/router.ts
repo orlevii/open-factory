@@ -1,6 +1,7 @@
 import { type Db, schema } from "@open-factory/db";
 import {
   type AgentStatus,
+  type FactCode,
   MAX_BODY_BYTES,
   type QueueItem,
   type RefusalCode,
@@ -209,8 +210,6 @@ export class Router {
         ? seen.private.ownerLabel
         : agentMentionOf(seen)
       : "a Chief of Staff";
-    // What a recipient reads as the sender of the reply it answers is rendered per reader at delivery.
-    const storedFrom = await this.d.store.agentMention(chief.id);
     if (chief.archivedAt || chief.terminatedAt)
       return {
         status: "sent",
@@ -239,7 +238,6 @@ export class Router {
           body: mentioned.text,
           urgent: false,
           fromToolUseId: from.callId ?? null,
-          re: [{ id: messageId, from: storedFrom }],
           ...(verdict.held ? { state: "loop_held", loopHoldId: verdict.holdId } : {}),
         },
         tx,
@@ -742,11 +740,11 @@ export class Router {
   }
 
   /**
-   * Spec §9.1: one forwarded item of a report, persisted before this resolves (the report's job awaits it, §16). The
-   * manager is read from the database (a change moves future rows only). A manager agent gets a `member_update` (the
-   * report's text as itself; a fact as `@factory` about it), handed over once boot is done and never awaited; the
-   * manager's runtime delivers it after the debounce, like a message (I9 §4.8). A human manager gets only an `errored`
-   * fact, as an `agent_errored` notice to that user alone; the report's text and other facts stay in its session.
+   * Spec §9.1: one fact about a report, persisted before this resolves (the report's job awaits it, §16). The manager is
+   * read from the database (a change moves future rows only). A manager agent gets a `system` row from `@factory` about
+   * the report, with the fact code as its notice, handed over once boot is done and never awaited; the manager's runtime
+   * delivers it by the fact's wake rule. A human manager gets only an `errored` fact, as an `agent_errored` notice to
+   * that user alone; the other facts stay in its session.
    */
   async forward(f: Forward): Promise<void> {
     const agent = await this.d.store.agentByIdSystem(f.agentId);
@@ -767,7 +765,7 @@ export class Router {
       if (f.fact === "errored") await this.d.store.setErroredReported(f.agentId, tx);
       return persisted;
     });
-    if (update) this.handOff(update);
+    if (update) this.handOffFact(update, f.fact);
   }
 
   private async persistForward(
@@ -777,19 +775,19 @@ export class Router {
   ): Promise<PendingRow | undefined> {
     const manager = await principalById(tx, agent.reportsTo);
     if (manager?.kind === "agent") {
-      const update = await this.d.store.createOrgRow(
+      return this.d.store.createOrgRow(
         {
-          kind: "member_update",
+          kind: "system",
           toAgentId: manager.id,
-          ...(f.fact ? { subjectAgentId: f.agentId, notice: f.fact } : { fromAgentId: f.agentId }),
-          ...(f.re ? { re: f.re } : {}),
+          subjectAgentId: f.agentId,
+          notice: f.fact,
           body: f.body,
+          ...(f.subjectSeq !== undefined ? { subjectSeq: f.subjectSeq } : {}),
         },
         tx,
       );
-      return update;
     }
-    // A human's inbox holds only what is addressed to them: their report's text and facts stay in its session, and
+    // A human's inbox holds only what is addressed to them: their report's facts stay in its session, and
     // only an errored report, which needs a human, becomes a notice.
     if (manager?.kind !== "human" || f.fact !== "errored") return undefined;
     await this.d.inbox.createHumanMessage(
@@ -913,7 +911,7 @@ export class Router {
     return status;
   }
 
-  /** Hands committed member updates and peer events over (after the caller's commit), once boot is done; never awaited. */
+  /** Hands committed peer events and passive facts over (after the caller's commit), once boot is done; never awaited. */
   handOffRows(rows: PendingRow[]): void {
     for (const row of rows) this.handOff(row);
   }
@@ -993,11 +991,34 @@ export class Router {
     return rows;
   }
 
-  /** A member update's or peer event's hand-off, once boot is done and unless shutdown has begun (the row then waits for the next boot). */
+  /** A peer event's or a passive fact's hand-off, once boot is done and unless shutdown has begun (the row then waits for the next boot). */
   private handOff(row: PendingRow): void {
     void this.booted.then(
       () => {
         if (!this.closed) this.d.runtimes.receive(row);
+      },
+      () => {}, // shutting down before boot finished: the row is pending for the next boot
+    );
+  }
+
+  /**
+   * A report's fact (spec §9.1), handed over after its commit: an errored, crashed or lost-work fact wakes its manager
+   * (an errored one makes one attempt), the others are notes that ride along with its next batch. Once boot is done and
+   * unless shutdown has begun; the row waits for the next boot otherwise.
+   */
+  private handOffFact(row: PendingRow, fact: FactCode): void {
+    if (fact !== "errored" && fact !== "crashed" && fact !== "work_lost") {
+      this.handOff(row);
+      return;
+    }
+    void this.booted.then(
+      async () => {
+        if (this.closed) return;
+        try {
+          await this.d.runtimes.deliver(row, "agent", "fact");
+        } catch (err) {
+          this.d.log.info({ err, message: row.id }, "a report's fact stays pending");
+        }
       },
       () => {}, // shutting down before boot finished: the row is pending for the next boot
     );

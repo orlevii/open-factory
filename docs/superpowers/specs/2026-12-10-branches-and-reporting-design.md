@@ -279,9 +279,9 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 - It matches the existing `statusLabel`.
 - `archived` is new to the output: archived agents are listed only when `status` includes `archived`. Today they are left out.
 
-**Humans** are listed only when no `relation` is given, or with `all`.
+**Humans** are listed only when no `status` filter is given and either no `relation` or `all` is given. Humans have no status, so a status filter never matches them.
 
-**Output:** today's fields stay. Every agent row gets `manager` (a mention) when the relation is `below`, so a tree can be read. The `relation` values become `manager | peer | report | below | other`, with `branch` added in stack B (§7.6). A deeper agent is `below`.
+**Output:** today's fields stay. In a `relation: "below"` query, every agent row gets `manager` (a mention), depth-1 reports included, so a tree can be read without special cases. Other queries don't set it. The `relation` values become `manager | peer | report | below | other`, with `branch` added in stack B (§7.6). A deeper agent is `below`.
 
 ### 4.4 `read_session` (A2)
 
@@ -310,7 +310,7 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
   status: "working" | ...,
   entries: Array<                // newest first
     | { seq, at, type: "text", text }                          // top-level assistant_text, each capped at 4 KB
-    | { seq, at, type: "tool", callId, line, outcome: "ok" | "error" | "pending" }
+    | { seq, at, type: "tool", callId, line, outcome: "ok" | "error" | "pending" }   // outcome resolved across pages: "pending" only when no result exists yet
     | { seq, at, type: "input", line }                         // one line per delivered envelope or operator input
     | { seq, at, type: "turn", line }                          // turn start or end, with an error reason
   >,
@@ -333,6 +333,8 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 **Framing (proxy R7).** Text entries and input lines can relay injected text as much as results can, so the whole page is reported data:
 - every page starts with the `framing` line;
 - every text entry, input line and result is wrapped with `quoteReported` (from `@open-factory/harness`, as `messaging/forwarder.ts` uses it), which neutralises envelope tags.
+
+**Quoting.** Text, tool lines, input lines and results all go through `quoteReported`, which gains an optional max length (the default 2000 is unchanged). `read_session` passes its caps.
 
 **Why this shape (my calls)**
 - Text and tool lines are what a manager needs to judge progress.

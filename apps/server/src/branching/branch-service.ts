@@ -551,6 +551,47 @@ export class BranchService {
   }
 
   /**
+   * B3 §8.1: the `branch_ended` row in the parent's Chat (spec §10, Q79), with no duplicates: the human who ended it;
+   * the human who started it (its brief's sender); and when the parent ended it, every human whose message the parent
+   * received in its current loop. Nobody else, and no fallback. `by` null is the factory (the idle end). Never throws.
+   */
+  async recordEnded(
+    branchId: string,
+    parentId: string,
+    by: { kind: "human" | "agent"; id: string } | null,
+  ): Promise<void> {
+    try {
+      const humans: string[] = [];
+      if (by?.kind === "human") humans.push(by.id);
+      const brief = await this.d.store.briefOf(branchId);
+      if (brief?.fromKind === "human") humans.push(brief.fromId);
+      const parentActed = by?.kind === "agent" && by.id === parentId;
+      if (parentActed) {
+        const since = this.d.runtimes.byId(parentId)?.loopStartedAt();
+        if (since) humans.push(...(await this.d.store.humanSendersSince(parentId, since)));
+      }
+      if (!humans.length) return;
+      const [parent, branch] = await Promise.all([
+        principalById(this.d.db, parentId),
+        principalById(this.d.db, branchId),
+      ]);
+      if (!parent || !branch) return;
+      await this.d.actions.chatRows(
+        { id: parentId, ref: parent.ref },
+        humans,
+        { verb: "branch_ended", subjectKind: "agent", subject: branch.ref },
+        by === null
+          ? { actor: { kind: "factory" } }
+          : by.kind === "human"
+            ? { actor: { kind: "human", name: await this.humanName(by.id) } }
+            : { actor: { kind: "agent" }, turnOf: parentActed ? parentId : undefined },
+      );
+    } catch (err) {
+      this.d.log.error({ err, agent: branchId }, "recording a branch's end failed");
+    }
+  }
+
+  /**
    * Step 7, after the lock and `armFork`: a compaction around the brief when the context is large (§7.7), then the
    * brief as a message from the starter (a human's lands in their Chat, Q7). A failed fork's brief only queues.
    */

@@ -99,6 +99,13 @@ export const agents = pgTable(
      */
     dockerInsideNotified: text("docker_inside_notified"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /**
+     * B3 Q71, Q113: who archived it (an agent or a human); null when the factory did (a branch's idle end) and on rows
+     * archived before this column. Cleared on unarchive.
+     */
+    archivedBy: text("archived_by").references(() => principals.id),
+    /** B3 Q75: a branch archived by its parent's archive (the cascade). Cleared on unarchive. */
+    archivedWithParent: boolean("archived_with_parent").notNull().default(false),
     terminatedAt: timestamp("terminated_at", { withTimezone: true }),
     /** Who ended it: the spawner or a human; null when the factory did (the idle TTL). */
     terminatedBy: text("terminated_by").references(() => principals.id),

@@ -58,6 +58,11 @@ export type PlanInput = {
     mentionedAgentIds: string[];
     mentionedUserIds: string[];
   };
+  /**
+   * B3 Q69, Q114: an ended branch's task handed to its parent, the parent as the actor. The parent still gets its
+   * `task_assigned` (it never owes it: the assignment is its own, `loopOutcome`).
+   */
+  toActor?: true;
 };
 
 /** Highest first (spec §7.1). */
@@ -116,13 +121,17 @@ export function plan(i: PlanInput): PlannedRow[] {
   const t = { id: i.task.id, key: i.task.key, title: i.after.title };
   const { before, after } = i;
 
+  // The new assignee may be the actor only for a hand-back (`toActor`).
+  const assigneeOk = (id: string | null): id is string =>
+    agentOk(id) || (!!i.toActor && !!id && isActorAgent(id) && i.live.has(id));
+
   if (!before) {
     if (agentOk(after.assigneeId))
       entryFor({ kind: "agent", id: after.assigneeId }, t).assigned = true;
   } else {
     // Assignment.
     if (before.assigneeId !== after.assigneeId) {
-      if (agentOk(after.assigneeId))
+      if (assigneeOk(after.assigneeId))
         entryFor({ kind: "agent", id: after.assigneeId }, t).assigned = true;
       if (agentOk(before.assigneeId)) {
         const e = entryFor({ kind: "agent", id: before.assigneeId }, t);

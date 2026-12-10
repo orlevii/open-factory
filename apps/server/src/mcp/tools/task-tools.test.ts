@@ -66,7 +66,14 @@ test("a spawner lists the spawn tools only while its process runs with them", as
   expect(await names("lead")).toEqual(base);
   await asRunning(h.app, lead);
   expect(await names("lead")).toEqual(
-    [...base, "spawn_agent", "start_branch", "terminate_agent"].sort(),
+    [
+      ...base,
+      "archive_agent",
+      "spawn_agent",
+      "start_branch",
+      "terminate_agent",
+      "unarchive_agent",
+    ].sort(),
   );
 });
 

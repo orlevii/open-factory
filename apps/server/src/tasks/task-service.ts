@@ -10,7 +10,7 @@ import {
   taskKey,
 } from "@open-factory/shared";
 import { agentMentionOf, mentionOf, unknownRefError } from "@open-factory/shared/mentions";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec, PendingRow, Tx } from "../agents/event-store.ts";
@@ -20,6 +20,7 @@ import { withDeadlockRetry } from "../db-errors.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
 import { type GuardResult, type LoopGuard, loopNotes, pairOf } from "../messaging/loop-guard.ts";
 import type { Router } from "../messaging/router.ts";
+import { agentActor } from "../principals/agent-actor.ts";
 import { resolveArg } from "../principals/principal-args.ts";
 import { principalsByIds, principalsByRefs } from "../principals/principal-store.ts";
 import { resolveField } from "../principals/principal-text.ts";
@@ -434,12 +435,52 @@ export class TaskService {
   }
 
   /** Spec §13.1, in order. */
+  /**
+   * B3 §8.1 step 4 (Q69, Q114): after a branch's archive, each of its open tasks goes to its parent, the parent as the
+   * actor. The same `task_events` and `task_assigned` row as `update`, with no action row (it is no one's org write).
+   * Internal: no tool or route calls it.
+   */
+  async reassignFromEnded(branchId: string, parentId: string): Promise<void> {
+    const open = await this.d.db
+      .select({ number: schema.tasks.number })
+      .from(schema.tasks)
+      .where(
+        and(
+          eq(schema.tasks.assigneeAgentId, branchId),
+          inArray(schema.tasks.status, ["open", "in_progress"]),
+        ),
+      );
+    if (open.length === 0) return;
+    const parent = await agentActor(this.d.db, parentId);
+    const viewer = actorViewer(parent);
+    for (const { number } of open) {
+      try {
+        const out = await withDeadlockRetry(
+          () =>
+            this.d.db.transaction((tx) =>
+              this.procedure(tx, parent, taskKey(number), { assignee: "me" }, [], {
+                toActor: true,
+              }),
+            ),
+          taskConflict,
+        );
+        await this.finish(out, viewer, []);
+      } catch (err) {
+        this.d.log.error(
+          { err, task: taskKey(number) },
+          "Handing a branch's task to its parent failed",
+        );
+      }
+    }
+  }
+
   private async procedure(
     tx: Tx,
     actor: Actor,
     key: string | null,
     input: Input,
     warnings: string[],
+    o: { toActor?: true } = {},
   ): Promise<Outcome> {
     const T = this.d.tasks;
     // Spec §4.3: the mentions in the title and the body are stored as `<@ref>`; an unknown ref refuses the write.
@@ -751,6 +792,7 @@ export class TaskService {
             blocked,
             links: finalLinks,
             bodyChanged: !before || changedBody,
+            ...o,
             unblocked: [
               ...unblockedCandidates.map((u) => ({
                 taskId: u.id,
@@ -823,6 +865,7 @@ export class TaskService {
       bodyChanged: boolean;
       unblocked: Parameters<typeof plan>[0]["unblocked"];
       comment?: Parameters<typeof plan>[0]["comment"];
+      toActor?: true;
     },
   ): Promise<PlannedRow[]> {
     const authorId = i.bodyChanged
@@ -881,6 +924,7 @@ export class TaskService {
       label,
       unblocked: i.unblocked,
       ...(i.comment ? { comment: i.comment } : {}),
+      ...(i.toActor ? { toActor: true } : {}),
     });
   }
 

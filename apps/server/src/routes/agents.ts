@@ -338,10 +338,22 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     },
   );
 
+  // B3 §8.1 (Q61): without `confirm`, an archive that would end more than the agent is refused with 409
+  // `confirm_required` and what would end (`branches`, `working`); the web confirms and calls again with it.
   app.post(
     "/api/agents/:ref/archive",
-    { schema: { params: refParams, response: { 200: agentResponseSchema } } },
-    async (req) => ({ agent: await app.agents.archive(req.params.ref, human(req)) }),
+    {
+      schema: {
+        params: refParams,
+        body: z.object({ confirm: z.boolean().optional() }).nullish(),
+        response: { 200: agentResponseSchema },
+      },
+    },
+    async (req) => ({
+      agent: await app.agents.archive(req.params.ref, human(req), {
+        confirm: req.body?.confirm === true,
+      }),
+    }),
   );
 
   app.post(

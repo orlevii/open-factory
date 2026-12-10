@@ -3,7 +3,8 @@ import { z } from "zod";
 /**
  * A Chief of Staff's org writes, as its chat shows them (spec §6.2): one verb per kind of change. The sensitive ones
  * (`browser_on` … `permissions_loosened`) come from config writes and carry an effect sentence and a Review link.
- * `branch_started` is a branch's start, shown in its parent's Chat (B2 §10).
+ * `branch_started`, `branch_ended` and `branch_restored` are a branch's start, end and restore, shown in its parent's
+ * Chat (B2, B3 §10).
  */
 export const ACTION_VERBS = [
   "agent_created",
@@ -43,6 +44,8 @@ export const ACTION_VERBS = [
   "unsandboxed",
   "permissions_loosened",
   "branch_started",
+  "branch_ended",
+  "branch_restored",
 ] as const;
 export type ActionVerb = (typeof ACTION_VERBS)[number];
 

@@ -80,15 +80,17 @@ const BASE_TOOLS = [
   "update_task",
 ];
 
-/** S9 (Q12): persistent agents also list the schedule tools, and (B2 §7.1, on a harness with branches) start_branch;
- *  a spawned agent never does. */
+/** S9 (Q12): persistent agents also list the schedule tools, and (B2 §7.1, on a harness with branches) start_branch
+ *  with (B3 §8.1) archive_agent and unarchive_agent; a spawned agent never does. */
 const PERSISTENT_TOOLS = [
   ...BASE_TOOLS,
+  "archive_agent",
   "cancel_schedule",
   "list_schedules",
   "restart_agent",
   "schedule_message",
   "start_branch",
+  "unarchive_agent",
 ].sort();
 
 test("tools per caller: spawner sees two more with the enum, others the messaging and task tools (spec §7.1, S8 §9)", async () => {

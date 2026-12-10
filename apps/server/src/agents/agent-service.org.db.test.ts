@@ -22,6 +22,8 @@ let h: AgentServiceHarness;
 /** The harness's person "or": the owner of the Chief of Staff "cos-bot" (set once the harness exists). */
 let human: Actor;
 let hr: Actor;
+/** B3 §8.1: a Chief of Staff whose owner is disabled, a plain agent actor that may still archive any agent. */
+let chief: Actor;
 
 const body = (handle: string, profile = "dockertpl") => ({
   profile,
@@ -64,6 +66,7 @@ beforeAll(async () => {
   await h.sql`update agents set chief_of_staff = true where id = (select id from principals where handle = 'cos-bot')`;
   await h.sql`update agents set chief_of_staff = true, reports_to = (select id from principals where handle = 'gone') where id = (select id from principals where handle = 'cos-gone')`;
   await h.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'gone')`;
+  chief = await asAgent("cos-gone");
 });
 afterAll(() => h.close());
 beforeEach(() => {
@@ -94,9 +97,14 @@ test("an agent can't unarchive a Chief of Staff (to it, ana's is not found); its
   expect(await h.svc.unarchive(await refOf("boss"), owner)).toMatchObject({ archivedAt: null });
 });
 
-test("an agent can archive and unarchive an agent that isn't a Chief of Staff", async () => {
+test("a Chief of Staff can archive, and an agent unarchive, an agent that isn't a Chief of Staff; another agent can't archive it", async () => {
   await h.svc.create(body("plain"), human);
-  expect(await h.svc.archive(await refOf("plain"), hr)).toMatchObject({
+  await expect(h.svc.archive(await refOf("plain"), hr)).rejects.toThrow(
+    new OrgRefusedError(
+      "You can archive only yourself as a branch, or your own branches; ask a human to archive @plain.",
+    ),
+  );
+  expect(await h.svc.archive(await refOf("plain"), chief)).toMatchObject({
     archivedAt: expect.any(String),
   });
   expect(await h.svc.unarchive(await refOf("plain"), hr)).toMatchObject({ archivedAt: null });
@@ -207,7 +215,7 @@ test("an agent can't edit, archive or unarchive a local agent", async () => {
   await expect(
     updateIdentity(h.svc, await refOf("loc"), { displayName: "Other" }, hr),
   ).rejects.toThrow(refused);
-  await expect(h.svc.archive(await refOf("loc"), hr)).rejects.toThrow(refused);
+  await expect(h.svc.archive(await refOf("loc"), chief)).rejects.toThrow(refused);
   await h.svc.archive(await refOf("loc"), human);
   await expect(h.svc.unarchive(await refOf("loc"), hr)).rejects.toThrow(refused);
   await h.svc.unarchive(await refOf("loc"), human);
@@ -303,7 +311,7 @@ const orgFrames = () =>
 test("an agent's create, archive and unarchive publish one org_action each, after the commit", async () => {
   await h.svc.create(body("frame-1"), hr);
   expect(await rowOf("frame-1")).toBeDefined();
-  await h.svc.archive(await refOf("frame-1"), hr);
+  await h.svc.archive(await refOf("frame-1"), chief);
   await h.svc.unarchive(await refOf("frame-1"), hr);
   const frame1 = await refOf("frame-1");
   expect(orgFrames()).toEqual([
@@ -318,7 +326,7 @@ test("an agent's create, archive and unarchive publish one org_action each, afte
       type: "org_action",
       action: "agent_archived",
       subjectKind: "agent",
-      by: hr.ref,
+      by: chief.ref,
       subject: frame1,
     },
     {
@@ -342,7 +350,7 @@ test("an archive that changes nothing and a refused create publish no org_action
   await h.svc.create(body("frame-n"), human);
   await h.svc.archive(await refOf("frame-n"), human);
   h.bus.publishAll.mockClear();
-  await h.svc.archive(await refOf("frame-n"), hr); // already archived
+  await h.svc.archive(await refOf("frame-n"), chief); // already archived
   await expect(h.svc.create(body("loc-4", "localtpl"), hr)).rejects.toBeInstanceOf(OrgRefusedError);
   expect(orgFrames()).toEqual([]);
 });
@@ -354,14 +362,14 @@ test("an agent actor's create, move and archive name it in the peer events; a hu
   h.peerEvents.length = 0;
   await h.svc.create({ ...body("pe-pmo"), reportsTo: "pe-lead" }, hr);
   await updateIdentity(h.svc, await refOf("pe-dev"), { reportsTo: "pe-boss" }, hr);
-  await h.svc.archive(await refOf("pe-pmo"), await asAgent("pe-lead"));
+  await h.svc.archive(await refOf("pe-pmo"), chief);
   const [pmo, dev] = [(await rowOf("pe-pmo"))?.id, (await rowOf("pe-dev"))?.id];
   const by = `<@${hr.ref}>`;
   const byOf = (c: unknown) => (c as { by?: string }).by;
   expect(h.peerEvents.map((e) => ({ id: e.id, kind: e.change.kind, by: byOf(e.change) }))).toEqual([
     { id: pmo, kind: "joined", by },
     { id: dev, kind: "moved", by },
-    { id: pmo, kind: "left", by: `<@${(await asAgent("pe-lead")).ref}>` },
+    { id: pmo, kind: "left", by: `<@${chief.ref}>` },
   ]);
   h.peerEvents.length = 0;
   await h.svc.create({ ...body("hm-dev"), reportsTo: "pe-lead" }, human);

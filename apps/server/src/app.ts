@@ -62,7 +62,7 @@ import { startAgentListener } from "./mcp/listener.ts";
 import { createFactoryMcp } from "./mcp/server.ts";
 import { AgentTokens } from "./mcp/tokens.ts";
 import { listPeersTool } from "./mcp/tools/list-peers.ts";
-import { type OrgToolDeps, orgTools } from "./mcp/tools/org-tools.ts";
+import { archiveTools, type OrgToolDeps, orgTools } from "./mcp/tools/org-tools.ts";
 import { readSessionTool } from "./mcp/tools/read-session.ts";
 import { replyTool } from "./mcp/tools/reply.ts";
 import { requestAccessTool } from "./mcp/tools/request-access.ts";
@@ -668,6 +668,14 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     policy,
     scheduling: schedules,
     forms,
+    // B3 §8.1: called only from an archive, after these services exist (they are built below).
+    ending: {
+      terminate: async (id) => {
+        await terminator.terminate(id, null);
+      },
+      reassignTasks: (branchId, parentId) => tasks.reassignFromEnded(branchId, parentId),
+      recordEnded: (branchId, parentId, by) => branches.recordEnded(branchId, parentId, by),
+    },
   });
   const configs = new ConfigService({
     db: deps.db,
@@ -1194,6 +1202,12 @@ async function listenForAgents(
       // The enum is what the process started with, less the profiles that are missing or invalid now; the
       // descriptions and skills are the profiles' current ones. With none left, only terminate_agent stays.
       const spawnable = spawns ? await d.profiles.spawnable(started.maySpawn) : [];
+      const mayBranch =
+        ((caller.kind === "persistent" && !caller.chiefOfStaff) || caller.kind === "branch") &&
+        !caller.archivedAt &&
+        !caller.terminatedAt &&
+        !!started &&
+        d.harnesses.get(started.harness).harnessCapabilities.branches;
       return [
         sendMessageTool(d.router, started?.harness),
         replyTool(d.router, started?.harness),
@@ -1281,18 +1295,22 @@ async function listenForAgents(
             ]
           : []),
         // B2 §7.1: a live persistent agent that isn't a Chief of Staff, or a branch (a sibling), on a harness that
-        // branches. Its running process decides the harness, like the spawn tools.
-        ...(((caller.kind === "persistent" && !caller.chiefOfStaff) || caller.kind === "branch") &&
-        !caller.archivedAt &&
-        !caller.terminatedAt &&
-        started &&
-        d.harnesses.get(started.harness).harnessCapabilities.branches
+        // branches. Its running process decides the harness, like the spawn tools. B3 §8.1: the same agents end and
+        // restore branches with archive_agent and unarchive_agent (the Chief of Staff has them in orgTools).
+        ...(mayBranch
           ? [
               startBranchTool({
                 caller,
                 branches: d.branches,
                 store: d.store,
                 harness: started.harness,
+              }),
+              ...archiveTools({
+                viewer,
+                agents: d.org.agents,
+                loadAgent: (id) => d.store.agentByIdSystem(id),
+                agentActor: (id) => agentActor(d.db, id),
+                actions: d.org.actions,
               }),
             ]
           : []),

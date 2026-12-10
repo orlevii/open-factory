@@ -8,6 +8,7 @@ import {
   actorMention,
   actsAsHuman,
   agentPolicyIssues,
+  type BranchEndedHow,
   CHIEF_LOCKS,
   type ConfigSnapshot,
   type CreateAgentBody,
@@ -160,6 +161,26 @@ function materializeFailure(err: unknown, actor: Actor): unknown {
   );
 }
 
+/** Who archives (B3 §8.1): an actor with its principal id, or null for the factory (Q113: `archived_by` null). */
+type Archiver = { actor: Actor; principalId: string | null } | null;
+
+/** Who ended a branch, as its `branch_ended` row's audience and wording need it (spec §10, Q79). */
+export type BranchEnder = { kind: "human" | "agent"; id: string };
+
+const endedActor = (by: NonNullable<Archiver>): BranchEnder | null =>
+  by.principalId ? { kind: by.actor.kind, id: by.principalId } : null;
+
+/**
+ * B3 §8.1: what a branch's archive does beyond its own row, from services built after this one: its spawned agents
+ * terminated (the factory as the actor, §8.4), its open tasks handed to the parent (Q69, Q114) and the `branch_ended`
+ * row in the parent's Chat (Q79). `by` null is the factory.
+ */
+export type BranchEnding = {
+  terminate(agentId: string): Promise<void>;
+  reassignTasks(branchId: string, parentId: string): Promise<void>;
+  recordEnded(branchId: string, parentId: string, by: BranchEnder | null): Promise<void>;
+};
+
 /** S7 §9.3: a spawner's live spawned agents block its archive; terminate them, don't move them. */
 function spawnedMessage(spawner: string, handles: string[]): string {
   return `@${spawner} has live spawned agents: ${handles.map((h) => `@${h}`).join(", ")}. Terminate them first.`;
@@ -265,6 +286,8 @@ export class AgentService {
       };
       /** Chief of Staff spec §9.7: archiving withdraws the agent's open form requests in its transaction. */
       forms?: Pick<FormService, "withdrawFor">;
+      /** B3 §8.1: a branch's archive beyond its own row (absent in tests that build the service alone). */
+      ending?: BranchEnding;
     },
   ) {}
 
@@ -414,6 +437,87 @@ export class AgentService {
     return out;
   }
 
+  /**
+   * For each branch: whether its parent is archived, and for an archived one how it ended (spec §10): the cascade
+   * (`archived_with_parent`), else from `archived_by`: itself, its parent, a human (with the name; a Chief of Staff acts
+   * as its owner), or nobody (the factory's idle end).
+   */
+  private async branchEnds(
+    branches: AgentRow[],
+  ): Promise<
+    Map<string, { parentArchived: boolean; endedHow?: BranchEndedHow; endedByName?: string }>
+  > {
+    const out = new Map<
+      string,
+      { parentArchived: boolean; endedHow?: BranchEndedHow; endedByName?: string }
+    >();
+    if (branches.length === 0) return out;
+    const { db } = this.d;
+    const parents = new Map(
+      (
+        await db
+          .select({ id: schema.agents.id, archivedAt: schema.agents.archivedAt })
+          .from(schema.agents)
+          .where(
+            inArray(
+              schema.agents.id,
+              branches.map((b) => b.reportsTo),
+            ),
+          )
+      ).map((p) => [p.id, p.archivedAt !== null]),
+    );
+    const enders = unique(
+      branches.flatMap((b) =>
+        b.archivedAt && b.archivedBy && b.archivedBy !== b.id && b.archivedBy !== b.reportsTo
+          ? [b.archivedBy]
+          : [],
+      ),
+    );
+    // A Chief of Staff acts for its owner: its end reads as the owner's.
+    const chiefs = new Map(
+      enders.length
+        ? (
+            await db
+              .select({ id: schema.agents.id, owner: schema.agents.reportsTo })
+              .from(schema.agents)
+              .where(inArray(schema.agents.id, enders))
+          ).map((a) => [a.id, a.owner])
+        : [],
+    );
+    const userIds = unique(enders.map((id) => chiefs.get(id) ?? id));
+    const names = new Map(
+      userIds.length
+        ? (
+            await db
+              .select({ id: schema.users.id, name: schema.users.name })
+              .from(schema.users)
+              .where(inArray(schema.users.id, userIds))
+          ).map((u) => [u.id, u.name])
+        : [],
+    );
+    for (const b of branches) {
+      const parentArchived = parents.get(b.reportsTo) ?? false;
+      if (!b.archivedAt) {
+        out.set(b.id, { parentArchived });
+        continue;
+      }
+      const ended: { endedHow: BranchEndedHow; endedByName?: string } = b.archivedWithParent
+        ? { endedHow: "with_parent" }
+        : !b.archivedBy
+          ? { endedHow: "idle" }
+          : b.archivedBy === b.id
+            ? { endedHow: "handed_back" }
+            : b.archivedBy === b.reportsTo
+              ? { endedHow: "parent" }
+              : {
+                  endedHow: "human",
+                  endedByName: names.get(chiefs.get(b.archivedBy) ?? b.archivedBy) ?? "",
+                };
+      out.set(b.id, { parentArchived, ...ended });
+    }
+    return out;
+  }
+
   /** The parsed agent.yaml of each ref (null when it doesn't parse or can't be read), read once per ref. */
   private yamlReader() {
     const seen = new Map<string, Promise<AgentYaml | null>>();
@@ -500,6 +604,7 @@ export class AgentService {
       )
       .groupBy(schema.tasks.assigneeAgentId))
       if (r.agentId) openTasks.set(r.agentId, r.n);
+    const branchEnds = await this.branchEnds(rows.filter((r) => r.kind === "branch"));
     // S9: schedules targeting each shown agent that are neither deleted nor done (the strip's link).
     const scheduleCount = new Map<string, number>();
     for (const r of await db
@@ -560,6 +665,8 @@ export class AgentService {
                   briefLine: briefLine(r.brief ?? ""),
                   parentRef: managers.get(r.reportsTo)?.ref ?? "",
                   startedAt: r.createdAt.toISOString(),
+                  parentArchived: false,
+                  ...branchEnds.get(r.id),
                 },
               }
             : {}),
@@ -1292,84 +1399,269 @@ export class AgentService {
     return p.handle;
   }
 
-  async archive(ref: string, actor: Actor): Promise<AgentSummary> {
-    const { db, runtimes } = this.d;
+  /**
+   * Archives an agent (B3 §8.1). A branch may archive itself, its parent may archive it, and a human or a Chief of Staff
+   * may archive any agent but a Chief of Staff; any other agent actor is refused. `confirm` agrees to what ends with it:
+   * a branch's working spawned agents, or a parent's live branches (which are archived first, by this same path).
+   */
+  async archive(
+    ref: string,
+    actor: Actor,
+    opts: { confirm?: boolean } = {},
+  ): Promise<AgentSummary> {
+    const { db } = this.d;
     const viewer = await viewerOfActor(db, actor);
     const row = await this.rowByRef(ref, viewer);
     // The lock first: it holds for the Chief of Staff itself and for its owner alike.
     if (row.chiefOfStaff) throw chiefLocked(CHIEF_LOCKS.archive);
-    if (actor.kind === "agent" && actor.id === row.id)
-      throw new OrgRefusedError("Ask a human to archive you.");
-    await this.assertAgentNotLocal(actor, ref);
+    const own =
+      actor.kind === "agent" &&
+      row.kind === "branch" &&
+      (actor.id === row.id || actor.id === row.reportsTo);
+    if (actor.kind === "agent" && !own) {
+      if (actor.id === row.id) throw new OrgRefusedError("Ask a human to archive you.");
+      if (!(await this.isChief(actor.id)))
+        throw new OrgRefusedError(
+          `You can archive only yourself as a branch, or your own branches; ask a human to archive @${await this.handleOfId(row.id)}.`,
+        );
+    }
+    // A branch has no config of its own: the local-runtime rule reads its parent's. Its own end, or its parent's, is not
+    // that rule's (an agent managing a local agent).
+    if (!own)
+      await this.assertAgentNotLocal(
+        actor,
+        row.kind === "branch" ? await this.refOfId(row.reportsTo) : ref,
+      );
     this.assertPersistent(row);
     if (row.archivedAt) return this.summary(ref, viewer);
-    // S7 §5.7: the row lock first (`FOR NO KEY UPDATE`, never `FOR UPDATE`), then the live reports in the same
-    // transaction, so a spawn committing in between can't leave an archived spawner a live child.
-    const before = await db.transaction(async (tx) => {
-      const [locked] = await tx
-        .select({ archivedAt: schema.agents.archivedAt })
-        .from(schema.agents)
-        .where(eq(schema.agents.id, row.id))
-        .for("no key update");
-      // A concurrent archive committed while this one waited on the lock: it wrote the peer events.
-      if (locked?.archivedAt) return undefined;
-      const liveRows = await tx
-        .select({ id: schema.agents.id, kind: schema.agents.kind })
-        .from(schema.agents)
-        .where(and(eq(schema.agents.reportsTo, row.id), liveAgent));
-      // Live reports of an agent: never a Chief of Staff (it reports to a human), so the system's read shows no more.
-      const handles = await principalsByIds(
-        tx,
-        liveRows.map((r) => r.id),
-        SYSTEM,
-      );
-      const live = liveRows.map((r) => ({ kind: r.kind, handle: handles.get(r.id)?.handle ?? "" }));
-      const spawned = live
-        .filter((r) => r.kind === "ephemeral")
-        .map((r) => r.handle)
-        .sort();
-      if (spawned.length)
+    const by: Archiver = {
+      actor,
+      principalId:
+        actor.kind === "agent" ? actor.id : viewer.kind === "human" ? viewer.userId : null,
+    };
+    await this.archiveRow(row, by, { confirm: opts.confirm === true, withParent: false });
+    return this.summary(ref, viewer);
+  }
+
+  /**
+   * B3 §8.1 (Q113): the factory's archive of a branch (the idle end): `archived_by` null, no confirm (the caller skips a
+   * branch whose spawned agents work), no permission check. A branch already archived is left as it is.
+   */
+  async archiveByFactory(agentId: string): Promise<void> {
+    const row = await this.rowById(agentId);
+    if (!row || row.archivedAt || row.kind !== "branch") return;
+    await this.archiveRow(row, null, { confirm: true, withParent: false });
+  }
+
+  private async rowById(id: string): Promise<AgentRow | undefined> {
+    const [r] = await this.d.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+    return r;
+  }
+
+  private async isChief(agentId: string): Promise<boolean> {
+    const [r] = await this.d.db
+      .select({ chief: schema.agents.chiefOfStaff })
+      .from(schema.agents)
+      .where(eq(schema.agents.id, agentId));
+    return r?.chief === true;
+  }
+
+  private async refOfId(id: string): Promise<string> {
+    const p = await principalById(this.d.db, id);
+    if (!p) throw new Error(`No principal ${id}`);
+    return p.ref;
+  }
+
+  /** The live reports of `id` (handle, kind) and, of the ephemeral ones, those working or waiting. */
+  private async liveReports(
+    tx: Exec,
+    id: string,
+  ): Promise<{ id: string; kind: string; handle: string; working: boolean }[]> {
+    const rows = await tx
+      .select({ id: schema.agents.id, kind: schema.agents.kind, status: schema.agents.status })
+      .from(schema.agents)
+      .where(and(eq(schema.agents.reportsTo, id), liveAgent));
+    // Live reports of an agent: never a Chief of Staff (it reports to a human), so the system's read shows no more.
+    const handles = await principalsByIds(
+      tx,
+      rows.map((r) => r.id),
+      SYSTEM,
+    );
+    return rows
+      .map((r) => {
+        // Only a spawned agent's work is lost with it (a branch's are counted by its own archive).
+        const status = r.kind === "ephemeral" ? this.d.runtimes.statusOf(r) : undefined;
+        return {
+          id: r.id,
+          kind: r.kind,
+          handle: handles.get(r.id)?.handle ?? "",
+          working: status === "working" || status === "waiting",
+        };
+      })
+      .sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0));
+  }
+
+  /** Today's `has_reports` refusals: a live spawned agent, then any other live report that isn't a branch. */
+  private async refuseReports(id: string, live: { kind: string; handle: string }[]): Promise<void> {
+    const spawned = live.filter((r) => r.kind === "ephemeral").map((r) => r.handle);
+    if (spawned.length)
+      throw new ApiError(409, "has_reports", spawnedMessage(await this.handleOfId(id), spawned), {
+        reports: spawned,
+      });
+    const reports = live.filter((r) => r.kind !== "branch").map((r) => r.handle);
+    if (reports.length)
+      throw new ApiError(409, "has_reports", reportsMessage(reports), { reports });
+  }
+
+  /**
+   * B3 §8.1, one agent: the checks against what would end with it, the confirm, the cascade (a parent's branches, each
+   * by this path) or a branch's spawned agents terminated, then the archive under the row lock, the stop, the notices,
+   * and for a branch its tasks to the parent and the `branch_ended` row. A refusal before the cascade archives nothing.
+   */
+  private async archiveRow(
+    row: AgentRow,
+    by: Archiver,
+    o: { confirm: boolean; withParent: boolean },
+  ): Promise<void> {
+    const { db, runtimes } = this.d;
+    const isBranch = row.kind === "branch";
+    let before: Awaited<ReturnType<AgentService["snapshot"]>> | undefined;
+    for (let attempt = 0; ; attempt++) {
+      // Read first, outside any lock: nothing ends before every refusal has had its say.
+      const live = await this.liveReports(db, row.id);
+      const branches = isBranch ? [] : live.filter((r) => r.kind === "branch");
+      const spawned = isBranch ? live.filter((r) => r.kind === "ephemeral") : [];
+      if (!isBranch) await this.refuseReports(row.id, live);
+      // A branch's own reports are only spawned agents (Q76): anything else still refuses.
+      else
+        await this.refuseReports(
+          row.id,
+          live.filter((r) => r.kind !== "ephemeral"),
+        );
+      const branchKids = new Map<string, { id: string; handle: string; working: boolean }[]>();
+      for (const b of branches)
+        branchKids.set(
+          b.id,
+          (await this.liveReports(db, b.id)).filter((r) => r.kind === "ephemeral"),
+        );
+      const working = [
+        ...spawned.filter((r) => r.working),
+        ...[...branchKids.values()].flat().filter((r) => r.working),
+      ].map((r) => r.handle);
+      if (!o.confirm && (branches.length > 0 || working.length > 0))
+        throw await this.confirmRequired(
+          by,
+          row.id,
+          branches.map((b) => b.handle),
+          working,
+        );
+      // The parent cascade (Q6): each live branch by this same path, archived by the parent's archiver.
+      for (const b of branches) {
+        const [branchRow] = await db.select().from(schema.agents).where(eq(schema.agents.id, b.id));
+        if (branchRow && !branchRow.archivedAt)
+          await this.archiveRow(branchRow, by, { confirm: true, withParent: true });
+      }
+      // A branch's spawned agents end with it (§8.4), the factory as the actor, before the branch is archived.
+      for (const c of spawned) await this.d.ending?.terminate(c.id);
+      // S7 §5.7: the row lock first (`FOR NO KEY UPDATE`, never `FOR UPDATE`), then the live reports in the same
+      // transaction, so a spawn or a branch committing in between can't leave an archived agent a live one.
+      const done = await db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ archivedAt: schema.agents.archivedAt })
+          .from(schema.agents)
+          .where(eq(schema.agents.id, row.id))
+          .for("no key update");
+        // A concurrent archive committed while this one waited on the lock: it wrote the peer events.
+        if (locked?.archivedAt) return "already" as const;
+        const now = await this.liveReports(tx, row.id);
+        if (isBranch) {
+          await this.refuseReports(
+            row.id,
+            now.filter((r) => r.kind !== "ephemeral"),
+          );
+          // Spawned since the read: end them too, then try again.
+          if (now.length) return "again" as const;
+        } else {
+          await this.refuseReports(row.id, now);
+          // Branched since the read: archive it too, then try again.
+          if (now.length) return "again" as const;
+        }
+        const snap = await this.snapshot(row.id, tx);
+        await tx
+          .update(schema.agents)
+          .set({
+            archivedAt: new Date(),
+            archivedBy: by?.principalId ?? null,
+            archivedWithParent: o.withParent,
+          })
+          .where(eq(schema.agents.id, row.id));
+        // Spec §9.7 (U3): its open form requests are withdrawn with it, after its row lock (agent rows before requests).
+        await this.d.forms?.withdrawFor(tx, row.id, by?.principalId ?? null);
+        return snap;
+      });
+      if (done === "already") return;
+      if (done !== "again") {
+        before = done;
+        break;
+      }
+      if (attempt >= 2)
         throw new ApiError(
           409,
-          "has_reports",
-          spawnedMessage(await this.handleOfId(row.id), spawned),
-          {
-            reports: spawned,
-          },
+          "archive_conflict",
+          "The agent changed while it was archived; try again.",
         );
-      const reports = live.map((r) => r.handle).sort();
-      if (reports.length)
-        throw new ApiError(409, "has_reports", reportsMessage(reports), { reports });
-      const snap = await this.snapshot(row.id, tx);
-      await tx
-        .update(schema.agents)
-        .set({ archivedAt: new Date() })
-        .where(eq(schema.agents.id, row.id));
-      // Spec §9.7 (U3): its open form requests are withdrawn with it, after its row lock (agent rows before requests).
-      await this.d.forms?.withdrawFor(
-        tx,
-        row.id,
-        viewer.kind === "human" ? viewer.userId : actor.kind === "agent" ? actor.id : null,
-      );
-      return snap;
-    });
-    if (!before) return this.summary(ref, viewer);
+    }
+    const actor = by?.actor;
     const rt = await runtimes.get(row.id);
-    rt?.markArchived(actorMention(actor));
+    // Only this agent's process stops (B1): a branch's parent shares its workspace and keeps running.
+    rt?.markArchived(actor ? actorMention(actor) : "@factory");
     try {
       await rt?.stop({ graceMs: 3000, termWaitMs: 10_000 });
     } catch (err) {
-      this.d.log.error({ err, agent: ref }, "Stopping an archived agent failed");
+      this.d.log.error({ err, agent: row.id }, "Stopping an archived agent failed");
     }
     await runtimes.refresh(row.id);
     await this.peerEvents(
       row.id,
-      { kind: "left", reason: "archived", ...this.byOf(actor) },
+      {
+        kind: "left",
+        reason: "archived",
+        ...(actor ? this.byOf(actor) : { by: "@factory" }),
+      },
       before,
     );
     await this.d.publishPrincipal(row.id);
-    await this.orgAction(actor, "agent_archived", ref);
-    return this.summary(ref, viewer);
+    const ref = await this.refOfId(row.id);
+    if (actor) await this.orgAction(actor, "agent_archived", ref);
+    if (isBranch && this.d.ending) {
+      // Q69, Q114: after the commit, its open tasks go to the parent, the parent as the actor.
+      try {
+        await this.d.ending.reassignTasks(row.id, row.reportsTo);
+      } catch (err) {
+        this.d.log.error({ err, agent: row.id }, "Handing an archived branch's tasks back failed");
+      }
+      await this.d.ending.recordEnded(row.id, row.reportsTo, by ? endedActor(by) : null);
+    }
+  }
+
+  /**
+   * 409 `confirm_required` (Q61): what would end with the agent. A human gets the lists to confirm; an agent the same as
+   * a sentence that says to call again with `confirm: true` (the CPO's copy).
+   */
+  private async confirmRequired(
+    by: Archiver,
+    id: string,
+    branches: string[],
+    working: string[],
+  ): Promise<ApiError> {
+    const at = (hs: string[]) => hs.map((h) => `@${h}`).join(", ");
+    const parts = [
+      ...(branches.length ? [`branches ${at(branches)}`] : []),
+      ...(working.length ? [`working spawned agents ${at(working)}`] : []),
+    ];
+    const text = `Archiving @${await this.handleOfId(id)} also ends: ${parts.join("; ")}. Call archive_agent again with confirm: true to archive them all.`;
+    if (by?.actor.kind === "agent") return new OrgRefusedError(text);
+    return new ApiError(409, "confirm_required", text, { branches, working });
   }
 
   async unarchive(ref: string, actor: Actor): Promise<AgentSummary> {
@@ -1413,7 +1705,10 @@ export class AgentService {
             `Its manager @${await this.handleOfId(m.id)} is archived. Change its manager first.`,
           );
       }
-      await tx.update(schema.agents).set({ archivedAt: null }).where(eq(schema.agents.id, row.id));
+      await tx
+        .update(schema.agents)
+        .set({ archivedAt: null, archivedBy: null, archivedWithParent: false })
+        .where(eq(schema.agents.id, row.id));
       await this.d.scheduling?.recomputeForTarget(tx, row.id);
       return true;
     });

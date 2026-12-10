@@ -145,6 +145,10 @@ export const managerRefSchema = z
   .transform((s) => normaliseRef(s) ?? "")
   .pipe(z.string().min(1, MSG.managerUnknown));
 
+/** How an archived branch ended (spec §10, from `archived_with_parent` then `archived_by`). */
+export const BRANCH_ENDED_HOW = ["handed_back", "parent", "human", "idle", "with_parent"] as const;
+export type BranchEndedHow = (typeof BRANCH_ENDED_HOW)[number];
+
 export const agentSummarySchema = z.object({
   /** The agent's principal ref: what URLs and protocol keys name it by. `handle` is its current, renamable name. */
   ref: z.string(),
@@ -170,13 +174,20 @@ export const agentSummarySchema = z.object({
   reports: z.number().int().nonnegative().default(0),
   /** B2 §5: the agent's branches, live and archived (the web fetches the branch list only when there is one). */
   branchCount: z.number().int().nonnegative().default(0),
-  /** A branch only: its name (null = unnamed), the brief's first line, its parent's ref and when it started. */
+  /**
+   * A branch only: its name (null = unnamed), the brief's first line, its parent's ref, when it started and whether its
+   * parent is archived (B3 §8.2: Restore is disabled then). An archived branch also says how it ended (spec §10):
+   * `handed_back` (itself), `parent`, `human` (with `endedByName`), `idle` (the factory) or `with_parent` (the cascade).
+   */
   branch: z
     .object({
       name: z.string().nullable(),
       briefLine: z.string(),
       parentRef: z.string(),
       startedAt: z.string(),
+      parentArchived: z.boolean(),
+      endedHow: z.enum(BRANCH_ENDED_HOW).optional(),
+      endedByName: z.string().optional(),
     })
     .optional(),
   /** Whether the Branch button is drawn: absent = not drawn (Chief of Staff, spawned, archived, terminated), "offered" (a live branch too: it starts a sibling), "unavailable" = the harness can't branch. */

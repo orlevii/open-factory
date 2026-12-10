@@ -110,7 +110,6 @@ const hhmm = (d: Date) =>
 /** The self-started turns a takeover interrupted (D33): `cron` is the human schedule when the harness named it. */
 type Skipped = { at: Date; cron?: string }[];
 
-/** Viewport spec §5.4 (D33): the skipped-turn sentence, shared by the hand-back and the `stop_failed` notices. */
 /** "3 days", "5 hours", "40 minutes": the largest whole unit, rounded down; under a minute reads "1 minute". */
 function wholeDuration(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
@@ -123,6 +122,7 @@ function wholeDuration(ms: number): string {
   return `${n} ${unit}${n === 1 ? "" : "s"}`;
 }
 
+/** Viewport spec §5.4 (D33): the skipped-turn sentence, shared by the hand-back and the `stop_failed` notices. */
 function skippedSentence(skipped: Skipped): string[] {
   if (!skipped.length) return [];
   return [

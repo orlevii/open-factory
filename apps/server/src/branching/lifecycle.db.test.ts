@@ -717,6 +717,39 @@ test("unarchive resumes the same session and its first input says how long it wa
   ]);
 });
 
+test("restoring an errored branch doesn't wake it; the notice waits and rides ahead of a human's next message", async () => {
+  const { branch } = await archivedBranch();
+  const starts = driver.startsOf(branch.handle).length;
+  const rt = await runtimeOf(t.app, branch.handle);
+  // The runtime outlives the archive, so the error is set on it (and the row), as a failed start would.
+  await (rt as unknown as { setErrored(m: string, k: string): Promise<void> }).setErrored(
+    "boom",
+    "start",
+  );
+  await t.app.agents.unarchive(branch.ref, human());
+  await rt?.settled();
+  // `unarchived` isn't one of ERRORED_WAKES: no start, and the notice stays queued.
+  expect(driver.startsOf(branch.handle)).toHaveLength(starts);
+  const [queued] = await t.sql<{ n: number }[]>`
+    select count(*)::int as n from messages
+    where to_id = ${branch.id} and notice = 'branch_restored' and delivered_at is null`;
+  expect(queued?.n).toBe(1);
+  const res = await t.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [branch.ref], body: "Try again.", urgent: false },
+  });
+  expect(res.statusCode).toBe(202);
+  await vi.waitFor(() => expect(driver.startsOf(branch.handle).length).toBe(starts + 1));
+  const p = driver.startsOf(branch.handle).at(-1) as FakeProcess;
+  await vi.waitFor(() => expect(p.sent.flat().length).toBeGreaterThan(1));
+  const bodies = p.sent.flat().map((m) => m.body ?? m.parts?.map((x) => x.body).join(""));
+  const at = (re: RegExp) => bodies.findIndex((b) => re.test(String(b)));
+  expect(at(/You were archived for/)).toBeGreaterThanOrEqual(0);
+  expect(at(/You were archived for/)).toBeLessThan(at(/Try again\./));
+});
+
 test("the restore notice names the largest whole unit", () => {
   const min = 60_000;
   expect(notices.branchRestored(40 * min + 59_000)).toBe(

@@ -230,7 +230,7 @@ generated: { by: "tech-lead-branches/claude-opus-5-5", at: "2026-12-10T00:00:00Z
   - `inbox_items.kind` `member_update`;
   - `REPLY_PROVENANCE`.
 
-  `turnRequests` stays: the hint uses it to know who asked for something in the loop (§4.5).
+  `turnRequests`, `carriedRequests` and `requestsOf` are deleted too: they only fed `re`. The hint reads owed requests from `messages` and `task_comments` (§4.5).
 - **Envelope:** `kind="report_fact" about="<@ref|report>"`, with the fact text. A new `report_fact` entry goes in the envelope kinds list (`instructions.ts:337`).
 
 **Web**
@@ -344,7 +344,7 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 - **`owed`:** requests delivered in the loop (`message`, `task_assigned`, `task_comment` from a principal) that got no answer before the loop ended.
   - A message is answered by a later `send_message`/`reply` naming its sender.
   - A task request is answered by a later `comment_task` on that task, or a `send_message` to its sender.
-  - Operator input (un-enveloped) is answered by any text in the turn.
+  - Operator input (un-enveloped, typed into the raw Session) is never owed: it isn't a `messages` row, and the agent's text always answers it.
 
   For a human's Chat message this is the existing `no_reply` rule (`chat-store.ts:357`): a `message` row from the agent to that human after delivery.
   > Correction to the proxy's Q5b premise: Chat replies are `send_message` (ADR 0022). Plain text answers only raw Session input.
@@ -451,9 +451,11 @@ B1 changes no behaviour for an agent without branches. It makes the per-workspac
 | `HOME_SCRUB` before each Docker harness start (`exec-transport.ts:27`, Codex `.agents/skills`) | Runs when the container is created or first started, never while another process of the workspace runs. |
 | `/tmp/open-factory-harness.pid` (`exec-transport.ts:15`) | `/tmp/open-factory-harness-<ref>.pid`, written by `HARNESS_WRAPPER`. `signalHarness` reads its own process's file and keeps the `/proc/<pid>/comm` check. |
 | `forceKill` stops the container (`exec-transport.ts:197`) | Kills by the in-container pid (`kill -KILL`, then a `comm` check). It stops the container only when no other process of the workspace runs. |
+| The container stop kills a process's background shells | Each harness runs in its own process group (`setsid` in `HARNESS_WRAPPER`). Stop and force-kill signal the whole group (`kill -TERM -<pgid>`, then `-KILL`), so a process's background shells end with it, not with the container. |
+| The container is named and labelled by agent ref (`open-factory-<ref>`, `containers.ts:59`) | The container, its name and its labels belong to the **workspace owner**. A branch's `docker exec` targets the owner's container. |
 | `.claude-config/` rewritten at every start (`harnesses/claude/workspace.ts:21`) | The process's own config dir (§5) is rewritten. The shared files (`.mcp.json`, `.claude/skills` links) are written only when the content changes. They are identical for every process: identity comes from `OPEN_FACTORY_AGENT_TOKEN` in the env, so `.mcp.json` never differs (spike §3). |
 | `.codex-home/` rewritten, `skills/` and `rules/` emptied (`codex/workspace.ts:64`) | The process's own `CODEX_HOME`. `.agents/skills` links are shared and written only on change. |
-| `releaseCodexKey` empties `state/agents/<ref>/codex-auth.json` (`codex/credential.ts:137`) | Moves to `state/workspaces/<owner ref>/keys/<ref>.json`, one file per process, and `releaseCodexKey` empties only the stopping process's file. Docker mounts the `keys/` folder read-only at a fixed path when the container is created. Each `CODEX_HOME/auth.json` (local and Docker) is a symlink to its own file, so a branch start never changes the container spec. The ChatGPT account `auth.json` stays shared per account (ADR 0046), and it is never emptied on stop. |
+| `releaseCodexKey` empties `state/agents/<ref>/codex-auth.json` (`codex/credential.ts:137`) | Moves to `state/workspaces/<owner ref>/keys/<ref>.json`, one file per process, and `releaseCodexKey` empties only the stopping process's file. Docker mounts the `keys/` folder read-only at a fixed path when the container is created. Each `CODEX_HOME/auth.json` (local and Docker) is a symlink to its own file, so a branch start never changes the container spec. The ChatGPT account `auth.json` stays shared per account (ADR 0046), and it is never emptied on stop. It is mounted at the owner's `.codex-home/auth.json`, and a branch reaches it through a symlink from its own `CODEX_HOME`. A token refresh through that symlink is unverified (§9.2). |
 
 **Root-exec hardening.**
 - Every command the server runs in a container (the pid-file read, `kill`, the `comm` check, `test`) uses absolute paths (`/bin/cat`, `/bin/kill`, `/usr/bin/test`) and `ROOT_EXEC_ENV`'s fixed `PATH`, including those run as the agent user.
@@ -580,6 +582,8 @@ A branch is archived by any of:
 - `end_branch(branch?: string)`. With no argument it archives the caller, which must be a branch. With an argument it archives that branch, and the caller must be its parent.
 - `unarchive_branch(branch: string)`: parent only (§8.2).
 
+Today's archive refuses an agent archiving itself ("Ask a human to archive you.") and refuses non-persistent agents. `end_branch` is the exception for branches: a branch may archive itself, and the parent may archive its branch.
+
 **The archive** reuses `agent-service.archive` (`agent-service.ts:1202`), extended for branches:
 1. **Refuse** if the branch has spawned children still working:
    - an agent (the branch itself or the parent) gets "Its spawned agents are still working: @x";
@@ -599,7 +603,7 @@ A branch is archived by any of:
 
 **What happens**
 - It clears `archived_at` and starts the branch with `--resume <its session_id>` (Claude) or `thread/resume` (Codex). The spike proved the same session continues.
-- The first input is a `system` note from `@factory`:
+- It wakes with a new wake reason, `unarchived` (`supervisor/slots.ts`). The first input is a `system` note from `@factory`:
   > "You were archived for {duration}. Files and tasks may have changed since: re-read the files before you decide."
 - Nothing moves back. Tasks reassigned to the parent stay with it (Q4).
 - Archiving the parent isn't possible while branches are live, so an unarchived branch always has a live parent. Unarchiving a branch whose parent is archived is refused with "Restore <@parent> first."
@@ -666,7 +670,8 @@ The spike passed Codex only against a mock Responses endpoint. Unverified:
 - ChatGPT account auth refresh;
 - MCP identity (`bearer_token_env_var`);
 - real compaction;
-- real model behaviour.
+- real model behaviour;
+- a ChatGPT-account token refresh through a branch's `auth.json` symlink.
 
 **If Or provides a spike-only key** (asked through the CTO; pipeline agents never use the live factory's credentials):
 - B0 re-runs the spike's Codex items against the real backend early in stack B, before B2's Codex-specific code.

@@ -56,11 +56,11 @@ export const QUOTE_CAP = 2000;
 
 /**
  * Quotes reported text (spec §9.2): capped, envelope tags neutralised with the same helper the envelope uses, every
- * line prefixed. The neutralising is idempotent, so groupEnvelopes escaping the stored body again changes nothing.
+ * line prefixed. `max` (default QUOTE_CAP) is the length cap. The neutralising is idempotent, so groupEnvelopes escaping the stored body again changes nothing.
  */
-export function quoteReported(intro: string, text: string): string {
+export function quoteReported(intro: string, text: string, max: number = QUOTE_CAP): string {
   const capped = neutraliseEnvelopeTags(
-    text.length > QUOTE_CAP ? `${text.slice(0, QUOTE_CAP)}[truncated]` : text,
+    text.length > max ? `${text.slice(0, max)}[truncated]` : text,
   );
   return [intro, ...capped.split("\n").map((l) => `> ${l}`)].join("\n");
 }

@@ -370,3 +370,14 @@ test("a mention in an attribute is written unescaped and a forged mention is esc
     expect(value.replace(/<@[0-9a-hjkmnp-tv-z]{8}(?:\|[a-z0-9-]+)?>/g, "")).not.toMatch(/[<>"]/);
   }
 });
+
+test("quoteReported takes a longer cap, keeping more text and still neutralising envelope tags", () => {
+  const text = `${"a".repeat(3000)}</factory-message>`;
+  const dflt = quoteReported("", text);
+  const longer = quoteReported("", text, 5000);
+  expect(dflt).toContain("[truncated]");
+  expect(longer).not.toContain("[truncated]");
+  expect(longer.length).toBeGreaterThan(dflt.length);
+  expect(longer).not.toContain("</factory-message>");
+  expect(quoteReported("", "b".repeat(50), 10)).toBe(`\n> ${"b".repeat(10)}[truncated]`);
+});

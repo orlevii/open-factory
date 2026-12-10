@@ -96,6 +96,8 @@ export interface EnsureResult {
   containerId: string;
   action: "created" | "recreated" | "started";
   imageId: string;
+  /** The image reference the container was created from (its `LABEL_IMAGE`); the running container's own when one is kept. */
+  image?: string;
   /** A re-create only: the image reference the replaced container was created from (its `LABEL_IMAGE`), when it had one. */
   previousImage?: string;
   /** Each harness's version from its adapter's `imageLabel`; absent when the image doesn't carry the label. */
@@ -224,12 +226,17 @@ export class ContainerManager {
     const name = containerName(i.ref);
     let existing = await this.ours(i.agentId, i.ref);
     let action: EnsureResult["action"] = "started";
+    // What the container actually runs: the new image's, unless a running container is kept across a spec change.
+    let runImageId = imageId;
+    let runImage = i.image;
     let previousImage: string | undefined;
     if (existing && existing.labels[LABEL_SPEC_HASH] !== hash && i.othersLive && existing.running) {
       this.log.info(
         { container: existing.id, ref: i.ref },
         "container spec changed; another process of the workspace runs, so the running container is kept",
       );
+      runImageId = existing.labels[LABEL_IMAGE_ID] ?? imageId;
+      runImage = existing.labels[LABEL_IMAGE] ?? i.image;
     } else if (existing && existing.labels[LABEL_SPEC_HASH] !== hash) {
       this.log.info({ container: existing.id, ref: i.ref }, "re-creating container (spec changed)");
       previousImage = existing.labels[LABEL_IMAGE];
@@ -282,15 +289,16 @@ export class ContainerManager {
 
     const harnessVersions: Partial<Record<HarnessId, string>> = {};
     for (const [harness, label] of Object.entries(this.imageLabels()) as [HarnessId, string][]) {
-      const version = await this.docker.imageLabel(imageId, label);
+      const version = await this.docker.imageLabel(runImageId, label);
       if (version) harnessVersions[harness] = version;
     }
     const dockerInsideProbe =
-      dockerInside === "on" ? await this.dockerInsideProbe(imageId, id) : undefined;
+      dockerInside === "on" ? await this.dockerInsideProbe(runImageId, id) : undefined;
     return {
       containerId: id,
       action,
-      imageId,
+      imageId: runImageId,
+      image: runImage,
       ...(action === "recreated" && previousImage ? { previousImage } : {}),
       harnessVersions,
       ...(dockerInsideProbe ? { dockerInside: dockerInsideProbe } : {}),

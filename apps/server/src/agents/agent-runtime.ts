@@ -4036,9 +4036,15 @@ export class AgentRuntime {
       await this.addNotice("image_updated", notices.imageUpdated(movedTo)).catch((err) =>
         this.d.log.error({ err, agent: this.agent.handle }, "queuing the image notice failed"),
       );
-    const proc = this.d.harnesses
-      .get(spec.harness.id)
-      .driver.start(spec, resumeSessionId ? { resumeSessionId } : {});
+    let proc: HarnessProcess;
+    try {
+      proc = this.d.harnesses
+        .get(spec.harness.id)
+        .driver.start(spec, resumeSessionId ? { resumeSessionId } : {});
+    } catch (err) {
+      this.leaveWorkspace(); // no process was launched: its count in the workspace goes
+      throw err;
+    }
     this.tokenGens.set(proc, generation);
     onLaunched();
     this.proc = proc;
@@ -4216,7 +4222,7 @@ export class AgentRuntime {
         dockerInside: launch.dockerInside,
         dockerDataDir: launch.dockerDataDir,
       });
-      return { ...r, image: launch.image };
+      return { ...r, image: r.image ?? launch.image };
     } catch (err) {
       // Removed after the pull check (spec §11.2): the start fails, and the image is forgotten so the next wake
       // checks and pulls it again.

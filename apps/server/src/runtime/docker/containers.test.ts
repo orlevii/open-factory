@@ -188,6 +188,7 @@ test("first ensure creates with the checked mounts, starts and waits for the rea
     containerId: "c1",
     action: "created",
     imageId: "sha256:img1",
+    image: IMAGE,
     harnessVersions: { claude: "2.1.327" },
   });
   const create = docker.calls.find((c) => c.op === "create")?.args[0] as ContainerCreateOptions;
@@ -297,6 +298,7 @@ test("re-creates on hash change, starts on match", async () => {
     containerId: "c2",
     action: "recreated",
     imageId: "sha256:img2",
+    image: IMAGE,
     previousImage: IMAGE,
     harnessVersions: {},
   });
@@ -338,6 +340,10 @@ test("a spec-hash change while another process runs keeps the running container;
   });
   const first = await mgr.ensure(base);
   // A rebuilt image changes the hash; another process of the workspace runs in the container.
+  docker.images.set("old-tag", {
+    ...docker.images.get(IMAGE)!,
+    labels: { ...docker.images.get(IMAGE)!.labels },
+  });
   docker.images.set(IMAGE, { id: "sha256:img2", labels: {} });
   docker.calls = [];
   const kept = await mgr.ensure({ ...base, othersLive: true });
@@ -349,6 +355,12 @@ test("a spec-hash change while another process runs keeps the running container;
   expect(logged).toContain(
     "container spec changed; another process of the workspace runs, so the running container is kept",
   );
+  // It reports the container it kept: the image it runs, not the rebuilt one.
+  expect(kept).toMatchObject({ imageId: "sha256:img1", image: IMAGE });
+  expect(kept.harnessVersions).toEqual(first.harnessVersions);
+  expect(
+    docker.calls.filter((c) => c.op === "imageLabel").every((c) => c.args[0] === "sha256:img1"),
+  ).toBe(true);
 
   // No other process: the start re-creates it with the new spec.
   const re = await mgr.ensure(base);

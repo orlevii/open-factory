@@ -1108,6 +1108,8 @@ test("the config route of a branch shows A branch uses @of-cpo's settings with C
   expect(link).toHaveAttribute("data-variant", "ghost");
   // No editor and no Save as profile.
   expect(screen.queryByRole("region", { name: "Run settings" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Save as profile" })).toBeNull(); // A branch has no config of its own (the server would answer 409): the route never asks for it.
-  expect(api.calls.filter((c) => c.url.endsWith("/config"))).toEqual([]);
+  expect(screen.queryByRole("button", { name: "Save as profile" })).toBeNull();
+  // A cold deep link cannot know the agent is a branch before its detail lands, so the route's parallel prefetch asks
+  // once (the server's 409 is ignored); the page itself never asks again. A branch the cached lists know is never asked.
+  expect(api.calls.filter((c) => c.url.endsWith("/config")).length).toBeLessThanOrEqual(1);
 });

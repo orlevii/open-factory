@@ -22,7 +22,8 @@ const detail: AgentDetail = {
   lastSeq: 4,
 };
 
-vi.mock("./api", () => ({
+vi.mock("./api", async (orig) => ({
+  ...(await orig<typeof import("./api")>()),
   agentDetailQueryOptions: (handle: string) => ({
     queryKey: ["agent", handle],
     queryFn: async () => detail,

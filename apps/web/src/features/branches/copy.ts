@@ -125,17 +125,23 @@ export const MAX_CHIPS = 5;
 export const endConfirm = {
   title: (name: string) => `End ${name}?`,
   workingLead: (n: number) =>
-    `${plural(n, "agent", "agents")} it started ${n === 1 ? "is" : "are"} still working:`,
-  workingTail: "Ending the branch ends them too, and their work is lost.",
+    n === 1 ? "An agent it started is still working:" : `${n} agents it started are still working:`,
+  workingTail: (n: number) =>
+    n === 1
+      ? "Ending the branch ends it too, and its work is lost."
+      : "Ending the branch ends them too, and their work is lost.",
   action: (n: number) => `End branch and ${plural(n, "agent", "agents")}`,
 } as const;
 export const archiveParentConfirm = {
   title: (name: string) => `Archive ${name}?`,
-  branchesLead: (n: number) =>
-    `Its ${plural(n, "branch", "branches")} ${n === 1 ? "is" : "are"} archived with it:`,
+  /** One branch reads "Its branch <chip> is archived with it."; more read "Its N branches are archived with it: <chips>." */
+  branchesLead: (n: number) => (n === 1 ? "Its branch" : `Its ${n} branches are archived with it:`),
+  branchesTail: (n: number) => (n === 1 ? " is archived with it." : "."),
   workingLead: (n: number) =>
-    `${plural(n, "agent", "agents")} they started ${n === 1 ? "is" : "are"} still working:`,
-  workingTail: "Their work is lost.",
+    n === 1
+      ? "An agent it started is still working:"
+      : `${n} agents they started are still working:`,
+  workingTail: (n: number) => (n === 1 ? "Its work is lost." : "Their work is lost."),
   action: (name: string, n: number) => `Archive ${name} and ${plural(n, "branch", "branches")}`,
 } as const;
 export const chipsMore = (n: number) => `and ${n} more`;

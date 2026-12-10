@@ -79,7 +79,7 @@ function EndBranchConfirm({
       body={
         <>
           {endConfirm.workingLead(working.length)} <Chips handles={working} />.{" "}
-          {endConfirm.workingTail}
+          {endConfirm.workingTail(working.length)}
         </>
       }
       confirmLabel={endConfirm.action(working.length)}
@@ -101,12 +101,13 @@ function ArchiveParentConfirm({
       title={archiveParentConfirm.title(shown.name)}
       body={
         <>
-          {archiveParentConfirm.branchesLead(branches.length)} <Chips handles={branches} />.
+          {archiveParentConfirm.branchesLead(branches.length)} <Chips handles={branches} />
+          {archiveParentConfirm.branchesTail(branches.length)}
           {working.length > 0 && (
             <>
               {" "}
               {archiveParentConfirm.workingLead(working.length)} <Chips handles={working} />.{" "}
-              {archiveParentConfirm.workingTail}
+              {archiveParentConfirm.workingTail(working.length)}
             </>
           )}
         </>

@@ -268,3 +268,27 @@ test("a stale cache that still lists nothing working doesn't loop retries after 
   expect(api.calls.filter((c) => c.method === "POST")).toHaveLength(2);
   expect(screen.getByRole("alertdialog")).toBeTruthy();
 });
+
+test("one working agent reads in the singular in the End confirm", async () => {
+  mockApi({ [archiveUrl(branch)]: () => confirmRequired([], ["kid-1"]) });
+  const qc = setup(workers(1));
+  await endBranch(branch, qc);
+  const dialog = await screen.findByRole("alertdialog", { name: "End pricing?" });
+  expect(dialog).toHaveTextContent(
+    "An agent it started is still working: @kid-1. Ending the branch ends it too, and its work is lost.",
+  );
+  expect(within(dialog).getByRole("button", { name: "End branch and 1 agent" })).toBeTruthy();
+});
+
+test("one branch and one working agent read in the singular in the Archive confirm", async () => {
+  mockApi({ [archiveUrl(cpo)]: () => confirmRequired(["cpo-a"], ["kid-1"]) });
+  const qc = setup(workers(1));
+  await archiveAgent(cpo, qc);
+  const dialog = await screen.findByRole("alertdialog", { name: "Archive Factory CPO?" });
+  expect(dialog).toHaveTextContent(
+    "Its branch @cpo-a is archived with it. An agent it started is still working: @kid-1. Its work is lost.",
+  );
+  expect(
+    within(dialog).getByRole("button", { name: "Archive Factory CPO and 1 branch" }),
+  ).toBeTruthy();
+});

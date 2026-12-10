@@ -9,6 +9,7 @@ import { agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
 import { COMPACT_THRESHOLD } from "./branch-service.ts";
 import {
+  branchSession,
   claudeProjectDir,
   claudeSession,
   codexRollout,
@@ -97,7 +98,7 @@ test("a human's Branch request makes a branch forked at the parent's last comple
   });
   const p = await procOf("cpo-pricing");
   const fork = p.opts.fork as { snapshotId: string };
-  expect(fork.snapshotId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(fork.snapshotId).toBe(branch.id); // named by the branch, so a restart finds it (Q90)
   // The snapshot is the cut copy (bookkeeping after the anchor dropped), in the branch's own config dir.
   const branchCfg = cfgOf(`.claude-config-${branch.ref}`);
   expect(
@@ -456,4 +457,132 @@ test("a missing anchor errors the branch with a clear reason and tells the paren
   await vi.waitFor(async () =>
     expect((await rows(t.sql, cx.id)).filter((r) => r.notice === "errored")).toHaveLength(1),
   );
+});
+
+const branchProjectOf = (branch: AgentRecord) =>
+  claudeProjectDir(cfgOf(`.claude-config-${branch.ref}`), workdir);
+const messageBranch = (branch: AgentRecord, body = "anything?") =>
+  t.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [branch.ref], body, urgent: false },
+  });
+const restart = (branch: AgentRecord) =>
+  t.app.inject({ method: "POST", url: `/api/agents/${branch.ref}/restart`, headers: { cookie } });
+const pendingTo = async (id: string) =>
+  (
+    await t.sql<{ body: string }[]>`
+      select body from messages where to_id = ${id} and kind = 'message' and state = 'pending' order by created_at`
+  ).map((r) => r.body);
+
+test("a fork failure is not retried, and a message doesn't start a blank session", async () => {
+  await parentRan({ anchor: "something-else" });
+  const { branch, started } = await start();
+  await started;
+  const rt = await runtimeOf(t.app, "cpo-pricing");
+  expect(rt?.live()).toMatchObject({
+    status: "errored",
+    errorKind: "fork_failed",
+    lastError: MISSING,
+  });
+  // The brief waits for a fork, queued like any message to an errored agent.
+  expect(await pendingTo(branch.id)).toEqual(["Work out the pricing.\nThen tell me."]);
+  // A human's message queues too: nothing starts, so no session without the parent's context.
+  expect((await messageBranch(branch)).statusCode).toBeLessThan(300);
+  await rt?.settled();
+  expect(driver.startsOf("cpo-pricing")).toEqual([]);
+  expect(await pendingTo(branch.id)).toHaveLength(2);
+  expect(rt?.live()).toMatchObject({ status: "errored", errorKind: "fork_failed" });
+});
+
+test("a branch with no session and no fork to take refuses to start: errored fork_failed, never a blank session", async () => {
+  // A branch whose pending fork was lost (it lives in memory only: a factory restart before its first start).
+  const lost = await t.seedAgent({ handle: "cpo-lost", reportsTo: cpo.id });
+  await t.sql`update agents set kind = 'branch' where id = ${lost.id}`;
+  const branch = (await agentRowOf(t.app, "cpo-lost")) as AgentRecord;
+  await messageBranch(branch);
+  const rt = await runtimeOf(t.app, "cpo-lost");
+  await rt?.settled();
+  expect(driver.startsOf("cpo-lost")).toEqual([]);
+  expect(rt?.live()).toMatchObject({ status: "errored", errorKind: "fork_failed" });
+  expect(await pendingTo(branch.id)).toEqual(["anything?"]);
+});
+
+test("a restart after a fork failure forks again, cut at the parent's current last completed turn", async () => {
+  await parentRan({ anchor: "something-else" });
+  const { branch, started } = await start();
+  await started;
+  // The parent's session file now holds the recorded anchor.
+  writeFile(path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"), claudeSession(ANCHOR));
+  expect((await restart(branch)).statusCode).toBe(202);
+  const p = await procOf("cpo-pricing");
+  expect(p.opts).toEqual({ fork: { snapshotId: branch.id } });
+  expect(readFileSync(path.join(branchProjectOf(branch), `${branch.id}.jsonl`), "utf8")).toBe(
+    `${claudeSession(ANCHOR).split("\n").slice(0, 2).join("\n")}\n`,
+  );
+  p.emit(ev.session("sess-b"));
+  await vi.waitFor(async () =>
+    expect((await agentRowOf(t.app, "cpo-pricing"))?.sessionId).toBe("sess-b"),
+  );
+  // The queued brief is its first input.
+  await vi.waitFor(() => expect(p.sent.length).toBe(1));
+  expect(p.sent[0]?.map((e) => e.kind)).toContain("message");
+  expect(JSON.stringify(p.sent[0])).toContain("Work out the pricing.");
+});
+
+test("a restart whose fork still fails keeps the branch errored fork_failed and starts nothing", async () => {
+  await parentRan({ anchor: "something-else" });
+  const { branch, started } = await start();
+  await started;
+  const res = await restart(branch);
+  expect(res.statusCode).toBe(409);
+  expect(res.json().error).toMatchObject({ code: "fork_failed", message: MISSING });
+  expect(driver.startsOf("cpo-pricing")).toEqual([]);
+  expect((await runtimeOf(t.app, "cpo-pricing"))?.live()).toMatchObject({
+    status: "errored",
+    errorKind: "fork_failed",
+  });
+});
+
+test("a fork that carried the parent's in-flight turn errors the branch after its first turn and stops it; a restart forks again from the kept snapshot", async () => {
+  await parentRan();
+  const { branch, started } = await start();
+  await started;
+  const p = await procOf("cpo-pricing");
+  const project = branchProjectOf(branch);
+  writeFile(path.join(project, "sess-b.jsonl"), branchSession(ANCHOR, "sess-b", { foreign: true }));
+  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
+  const rt = await runtimeOf(t.app, "cpo-pricing");
+  await vi.waitFor(() =>
+    expect(rt?.live()).toMatchObject({
+      status: "errored",
+      errorKind: "fork_failed",
+      lastError: "The fork carried the parent's in-flight turn.",
+    }),
+  );
+  expect(p.stopped).toBe(true);
+  await rt?.settled();
+  // The parent's file moved on; the restart forks from the kept snapshot, not from a new cut, and not the bad session.
+  writeFile(path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"), claudeSession("a-2"));
+  expect((await restart(branch)).statusCode).toBe(202);
+  await vi.waitFor(() => expect(driver.startsOf("cpo-pricing")).toHaveLength(2));
+  const q = driver.startsOf("cpo-pricing").at(-1) as FakeProcess;
+  expect(q.opts).toEqual({ fork: { snapshotId: branch.id } });
+  expect(readFileSync(path.join(project, `${branch.id}.jsonl`), "utf8")).toContain(
+    `"uuid":"${ANCHOR}"`,
+  );
+});
+
+test("a clean first turn passes the fork check", async () => {
+  await parentRan();
+  const { branch, started } = await start();
+  await started;
+  const p = await procOf("cpo-pricing");
+  writeFile(path.join(branchProjectOf(branch), "sess-b.jsonl"), branchSession(ANCHOR, "sess-b"));
+  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
+  const rt = await runtimeOf(t.app, "cpo-pricing");
+  await rt?.settled();
+  expect(rt?.live().status).not.toBe("errored");
+  expect(p.stopped).toBe(false);
 });

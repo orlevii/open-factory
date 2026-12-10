@@ -606,6 +606,8 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
         // The row is read fresh, not the runtime's (it can be stale), so the config is the one a start would use.
         const row = await app.store.agentByRef(req.params.ref, req.viewer);
         if (!row) return notFound(reply);
+        // Q90: a branch whose fork failed (or is gone) forks again first; a fork that fails again refuses here.
+        await app.branches.forkBeforeRestart(row.id, rt);
         const outcome = await rt.restartNow({
           by: mentionOf(signedInUser(req).ref),
           force: req.body?.force ?? false,

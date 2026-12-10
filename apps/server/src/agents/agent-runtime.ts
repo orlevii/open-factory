@@ -5,6 +5,7 @@ import {
   type BatchRow,
   type ExitInfo,
   type FactoryMessage,
+  type ForkCheck,
   type ForkFrom,
   type ForkPoint,
   groupEnvelopes,
@@ -184,7 +185,23 @@ export interface RuntimeDeps {
    * write (§16). Only the hand-off to the manager is deferred. Tests that don't look at it pass `noForward`.
    */
   forward: (f: Forward) => Promise<void>;
+  /**
+   * B2 §7.5 step 5: reads a forked branch's own session file once, after its first turn, and says whether anything of
+   * another session follows the anchor. Absent: no check (tests that don't look at it).
+   */
+  forkGuard?: (i: {
+    agent: AgentRecord;
+    harness: HarnessId;
+    sessionId: string;
+    anchor: string;
+  }) => Promise<ForkCheck>;
 }
+
+/** B2 Q90: the branch's start refusal when it has no session of its own and no fork to take. */
+export const FORK_LOST =
+  "This branch has no session and no fork to start from. Restart it to fork the parent's session again.";
+/** Spec §7.5 step 5 (D49). */
+export const FORK_CARRIED = "The fork carried the parent's in-flight turn.";
 
 export interface DockerDeps {
   containers: Pick<ContainerManager, "ensure" | "stopIfRunning" | "forceRemove" | "remove">;
@@ -797,6 +814,8 @@ export class AgentRuntime {
    * its own forks from it; the `session_started` that stores the branch's session id spends it.
    */
   private pendingFork: ForkFrom | undefined;
+  /** Spec §7.5 step 5: the anchor a fork started from, checked once at the branch's first turn end on its own session. */
+  private forkCheck: { anchor: string } | undefined;
   /** A Chief of Staff whose owner is disabled: it acts for them, so nothing starts (its queue is kept). */
   private ownerDisabled = false;
   // The runtime of the last launched process (or of a container a start left that couldn't be stopped): its exit and
@@ -2910,7 +2929,9 @@ export class AgentRuntime {
     if (this.terminated || this.archived || this.noStart || this.ownerDisabled) return false;
     if (this.attempting) return reason === this.attemptReason;
     if (!this.errored) return true;
-    if (this.errorKind === "stop_failed") return reason === "restart";
+    // A failed fork (Q90) is never retried by itself: only a Restart, which forks again, starts it.
+    if (this.errorKind === "stop_failed" || this.errorKind === "fork_failed")
+      return reason === "restart";
     if (this.errorKind === "resume_unrecoverable") return reason === "reset";
     return ERRORED_WAKES.has(reason);
   }
@@ -3710,7 +3731,8 @@ export class AgentRuntime {
       this.errored &&
       !this.attempting &&
       this.errorKind !== "resume_unrecoverable" &&
-      this.errorKind !== "stop_failed"
+      this.errorKind !== "stop_failed" &&
+      this.errorKind !== "fork_failed"
     );
   }
 
@@ -3845,9 +3867,69 @@ export class AgentRuntime {
   forkFailed(message: string): Promise<void> {
     return this.run(async () => {
       if (this.proc || this.starting || this.terminated) return;
-      await this.append(null, { type: "error", source: "spawn", message });
-      await this.setErrored(message, "start");
-      this.publishStatus();
+      await this.failFork(message);
+    });
+  }
+
+  /**
+   * Spec §7.5 step 5 (D49), once, at a fork's first turn end: one read of the branch's own session file. Anything of
+   * another session after the anchor errors the branch (`fork_failed`) and stops its process. A file the check can't
+   * read, or one without the anchor, is logged and let through (Task 6 checks the live shape).
+   */
+  private async forkCarried(proc: HarnessProcess): Promise<boolean> {
+    const check = this.forkCheck;
+    this.forkCheck = undefined;
+    if (!check || !this.d.forkGuard || this.procHarness === undefined) return false;
+    let found: ForkCheck;
+    try {
+      const row = await this.d.store.agentByIdSystem(this.agent.id);
+      if (!row?.sessionId) return false;
+      found = await this.d.forkGuard({
+        agent: this.agent,
+        harness: this.procHarness,
+        sessionId: row.sessionId,
+        anchor: check.anchor,
+      });
+    } catch (err) {
+      this.d.log.error({ err, agent: this.agent.handle }, "checking a branch's fork failed");
+      return false;
+    }
+    if (found === "unverifiable")
+      this.d.log.warn({ agent: this.agent.handle }, "a branch's fork couldn't be checked");
+    if (found !== "foreign") return false;
+    await this.failFork(FORK_CARRIED);
+    this.stopFailing(proc);
+    return true;
+  }
+
+  /** The `error` event and errored `fork_failed` (Q90): nothing retries it but a Restart, which forks again. */
+  private async failFork(message: string) {
+    this.pendingFork = undefined;
+    this.forkCheck = undefined;
+    await this.append(null, { type: "error", source: "spawn", message });
+    await this.setErrored(message, "fork_failed");
+    this.publishStatus();
+  }
+
+  /**
+   * Q90: whether a Restart of this branch must fork again first: its fork failed, or it has no session of its own
+   * (`sessionId`, read fresh) and no fork to take. Never while a process, a start or an attempt is under way.
+   */
+  needsFork(sessionId: string | null): boolean {
+    if (this.agent.kind !== "branch" || this.proc || this.starting || this.attempting) return false;
+    if (this.errored && this.errorKind === "fork_failed") return true;
+    return !sessionId && !this.pendingFork;
+  }
+
+  /**
+   * Q90: a Restart's new fork. A session the failed fork left (one that carried the parent's turn) is dropped, so the
+   * start forks rather than resumes it. Call before `restartNow`.
+   */
+  refork(from: ForkFrom): Promise<void> {
+    return this.run(async () => {
+      if (this.errored && this.errorKind === "fork_failed")
+        await this.d.store.setSessionId(this.agent.id, null);
+      this.pendingFork = from;
     });
   }
 
@@ -3955,6 +4037,14 @@ export class AgentRuntime {
   ): Promise<boolean> {
     // prepareStart takes the workspace owner's ref lock (KeyedMutex is not re-entrant). The runtime never holds that
     // lock: it has no handle to it, and its own serialization is the job queue.
+    // Q90: a branch never starts a blank session. With no session of its own and no fork to take, it refuses.
+    if (this.agent.kind === "branch" && !this.pendingFork) {
+      const own = await this.d.store.agentByIdSystem(this.agent.id);
+      if (!own?.sessionId) {
+        await this.failFork(FORK_LOST);
+        throw new AgentStartError(FORK_LOST);
+      }
+    }
     // I2 §7.3: stamped before the prepare reads the config, so a change landing during the prepare is held for the next
     // process (the start may have read the config before it).
     const procStartedAt = this.d.store.clock();
@@ -4554,7 +4644,9 @@ export class AgentRuntime {
         const row = await this.d.store.agentByIdSystem(this.agent.id);
         if (!row?.sessionId) {
           await this.d.store.setSessionId(this.agent.id, e.sessionId);
-          this.pendingFork = undefined; // a branch's fork: every later start resumes its own session
+          // A branch's fork: every later start resumes its own session; its first turn end checks the copy (§7.5).
+          if (this.pendingFork?.anchor) this.forkCheck = { anchor: this.pendingFork.anchor };
+          this.pendingFork = undefined;
         } else if (row.sessionId !== e.sessionId)
           this.d.log.error(
             { agent: this.agent.handle, stored: row.sessionId, got: e.sessionId },
@@ -4710,7 +4802,9 @@ export class AgentRuntime {
           this.owedNotifications = Math.max(0, this.owedNotifications - 1);
         this.armOwedBound();
         if (e.originKind === "cron") await this.dropFiredOneShots();
+        const carried = this.forkCheck ? await this.forkCarried(proc) : false;
         this.releaseHold();
+        if (carried) break; // errored and stopping: nothing more goes to this process
         if (this.restartNowPending) await this.beginRestartNowStop();
         else await this.flush();
         this.maybeRestart();

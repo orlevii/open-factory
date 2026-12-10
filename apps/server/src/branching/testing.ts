@@ -31,6 +31,24 @@ export function claudeSession(anchor: string, contextTokens = 1200): string {
     .join("");
 }
 
+/**
+ * A branch's own session JSONL after its first turn: the copy of `claudeSession(anchor)` up to the anchor, then the
+ * branch's own prompt and reply in `sessionId`. `foreign` puts the source's in-flight prompt (session `sess-p`) right
+ * after the anchor, as a fork that carried it would.
+ */
+export function branchSession(anchor: string, sessionId: string, o: { foreign?: boolean } = {}) {
+  const copy = claudeSession(anchor).split("\n").slice(0, 2);
+  const line = (x: object) => JSON.stringify(x);
+  return `${[
+    ...copy,
+    ...(o.foreign
+      ? [line({ type: "user", uuid: "p-2", sessionId: "sess-p", message: { content: "next" } })]
+      : []),
+    line({ type: "user", uuid: "b-u1", sessionId, message: { content: "brief" } }),
+    line({ type: "assistant", uuid: "b-a1", sessionId, message: { content: [] } }),
+  ].join("\n")}\n`;
+}
+
 /** A Codex rollout whose last completed turn is `turnId`, `contextTokens` long. */
 export function codexRollout(turnId: string, contextTokens = 1200): string {
   return [

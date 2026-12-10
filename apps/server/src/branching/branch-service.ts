@@ -1,18 +1,20 @@
-import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { type Db, schema } from "@open-factory/db";
 import {
+  checkForkedSession,
   claudeProjectDirName,
   cutClaudeSession,
+  type ForkCheck,
   type ForkFrom,
   lastCompletedTurn,
 } from "@open-factory/harness";
 import { BRIEF_MAX, type HarnessId } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
 import { and, desc, eq, isNotNull, max } from "drizzle-orm";
-import type { RuntimeLog } from "../agents/agent-runtime.ts";
+import type { AgentRuntime, RuntimeLog } from "../agents/agent-runtime.ts";
 import type { ConfigResolver } from "../agents/config-resolver.ts";
+import { RecoveryRefusedError } from "../agents/errors.ts";
 import type { EventStore, PendingRow } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { ownerRef } from "../agents/workspace-owner.ts";
@@ -178,6 +180,102 @@ export class BranchService {
     return { branch, peers, fork };
   }
 
+  /**
+   * Q90: before a Restart of a branch whose fork failed, or that has no session and no fork to take, fork again: from
+   * its kept snapshot, else cut again at the parent's current last completed turn. A fork that still fails keeps the
+   * branch errored (`fork_failed`, with the reason) and refuses the Restart (409 `fork_failed`). Anything else: no-op.
+   */
+  async forkBeforeRestart(
+    agentId: string,
+    rt: Pick<AgentRuntime, "needsFork" | "takenOver" | "forkFailed" | "refork">,
+  ): Promise<void> {
+    const branch = await this.d.store.agentByIdSystem(agentId);
+    if (branch?.kind !== "branch" || branch.archivedAt || branch.terminatedAt) return;
+    if (rt.takenOver() || !rt.needsFork(branch.sessionId)) return; // the Restart refuses or resumes by itself
+    const fork = await this.refork(branch);
+    if (!fork.ok) {
+      await rt.forkFailed(fork.reason);
+      throw new RecoveryRefusedError("fork_failed", fork.reason);
+    }
+    await rt.refork(fork.from);
+  }
+
+  /** Q90's new fork, inside the owner's workspace lock: the kept snapshot, or a new cut of the parent's session. */
+  private async refork(branch: AgentRecord): Promise<Prepared["fork"]> {
+    const parent = branch.reportsTo
+      ? await this.d.store.agentByIdSystem(branch.reportsTo)
+      : undefined;
+    if (!parent) return { ok: false, reason: ANCHOR_MISSING };
+    const harness = await this.d.resolver.harnessOf(parent, this.d.runtimes.startedOf(parent.id));
+    if (!harness) return { ok: false, reason: COPY_FAILED };
+    const lockRef = await ownerRef(this.d.db, parent);
+    return this.d.workspace.lock
+      .run(lockRef, async () => {
+        const kept = await this.keptSnapshot(parent, branch, harness);
+        return kept ?? (await this.snapshot(parent, parent, branch, harness));
+      })
+      .catch((err: unknown) => {
+        this.d.log.error({ err, agent: branch.handle }, "forking a branch again failed");
+        return { ok: false as const, reason: COPY_FAILED };
+      });
+  }
+
+  /**
+   * The snapshot a branch's first fork wrote (Claude: `<branch cfg>/projects/<encoded>/<branch id>.jsonl`), as a fork:
+   * its last entry is the anchor. Undefined when there is none, or for Codex, whose copied rollout is re-cut from the
+   * parent instead (its rollout dir also holds the fork's own thread, so the copy isn't told apart by name).
+   */
+  private async keptSnapshot(
+    parent: AgentRecord,
+    branch: AgentRecord,
+    harness: HarnessId,
+  ): Promise<Prepared["fork"] | undefined> {
+    if (harness !== "claude") return undefined;
+    const workdir = agentWorkdir(this.d.factoryHome, parent.ref);
+    const branchDir = this.d.harnesses.get(harness).processDir(workdir, branch.ref, false);
+    const file = path.join(
+      branchDir,
+      "projects",
+      claudeProjectDirName(workdir),
+      `${branch.id}.jsonl`,
+    );
+    const text = (await new SafeFs(workdir).readIfRegular(rel(workdir, file)))?.toString("utf8");
+    const anchor = text ? lastEntryId(text) : undefined;
+    if (!text || !anchor) return undefined;
+    const cut = cutClaudeSession(text, anchor);
+    if ("error" in cut) return undefined;
+    return { ok: true, from: { snapshotId: branch.id, contextTokens: cut.contextTokens, anchor } };
+  }
+
+  /**
+   * Spec §7.5 step 5 (D49): the runtime's one read, after a fork's first turn, of the branch's own session file. Codex
+   * is never checked: `thread/fork` at `lastTurnId` writes the new thread from that turn, so nothing after it is carried.
+   */
+  async checkFork(i: {
+    agent: AgentRecord;
+    harness: HarnessId;
+    sessionId: string;
+    anchor: string;
+  }): Promise<ForkCheck> {
+    if (i.harness !== "claude") return "clean";
+    const parent = i.agent.reportsTo
+      ? await this.d.store.agentByIdSystem(i.agent.reportsTo)
+      : undefined;
+    if (!parent) return "unverifiable";
+    const workdir = agentWorkdir(this.d.factoryHome, parent.ref);
+    const branchDir = this.d.harnesses.get(i.harness).processDir(workdir, i.agent.ref, false);
+    const file = path.join(
+      branchDir,
+      "projects",
+      claudeProjectDirName(workdir),
+      `${i.sessionId}.jsonl`,
+    );
+    const text = await new SafeFs(workdir).readIfRegular(rel(workdir, file));
+    return text === undefined
+      ? "unverifiable"
+      : checkForkedSession(text.toString("utf8"), i.anchor, i.sessionId);
+  }
+
   /** The brief: 1 to 20,000 characters, its mentions resolved as the starter sees them (an unknown ref refuses). */
   private async checkedBrief(i: StartBranch): Promise<string> {
     if (!i.brief.trim()) throw refuse(400, "validation_error", "Write a brief.");
@@ -286,7 +384,8 @@ export class BranchService {
       );
       return missing;
     }
-    const snapshotId = randomUUID();
+    // Named by the branch, so a Restart finds it (Q90); kept until the branch is deleted.
+    const snapshotId = branch.id;
     const branchProject = path.join(branchDir, project);
     await safe.writeFile(rel(workdir, path.join(branchProject, `${snapshotId}.jsonl`)), cut.lines);
     // The session's sidecar folder (subagents' transcripts), when it has one.
@@ -303,7 +402,7 @@ export class BranchService {
       rel(workdir, path.join(branchProject, "memory")),
       path.relative(branchProject, ownerMemory),
     );
-    return { ok: true, from: { snapshotId, contextTokens: cut.contextTokens } };
+    return { ok: true, from: { snapshotId, contextTokens: cut.contextTokens, anchor } };
   }
 
   /** The parent's note names a human starter by name, a branch by mention; the parent itself goes unnamed. */
@@ -364,7 +463,9 @@ export class BranchService {
     const rt = await this.d.runtimes.load(p.branch.id);
     if (!rt) throw new Error(`no runtime for the branch ${p.branch.handle}`);
     if (!p.fork.ok) {
+      // Errored first, so the brief only queues (Q90): a Restart forks again and delivers it.
       await rt.forkFailed(p.fork.reason);
+      await this.sendBrief(i, p.branch);
       return;
     }
     rt.forkOnStart(p.fork.from);
@@ -385,6 +486,11 @@ export class BranchService {
           this.d.log.info({ err, agent: p.branch.handle }, "a branch's compaction wasn't queued"),
         );
     }
+    await this.sendBrief(i, p.branch);
+  }
+
+  /** The brief as a message from the starter: a human's lands in their Chat (Q7). */
+  private async sendBrief(i: StartBranch, branch: AgentRecord): Promise<void> {
     const from: Sender =
       i.starter.kind === "human"
         ? {
@@ -392,11 +498,11 @@ export class BranchService {
             handle: (await principalById(this.d.db, i.starter.id))?.handle ?? "",
           }
         : { agentId: i.starter.id, callId: i.callId ?? null };
-    const sent = await this.d.router.send(from, [mentionOf(p.branch.ref)], i.brief, false);
+    const sent = await this.d.router.send(from, [mentionOf(branch.ref)], i.brief, false);
     for (const r of sent.results)
       if (r.status === "refused")
         this.d.log.error(
-          { agent: p.branch.handle, reason: r.reason },
+          { agent: branch.handle, reason: r.reason },
           "a branch's brief was refused",
         );
   }
@@ -411,6 +517,22 @@ function handleRefusal(
   if (f.code === "name_too_long")
     return refuse(422, "name_too_long", f.message, { nameLimit: f.limit });
   return refuse(422, "name_unusable", f.message);
+}
+
+/** The `uuid` of the last entry that has one: a snapshot's anchor. */
+function lastEntryId(jsonl: string): string | undefined {
+  const lines = jsonl.split("\n");
+  for (let n = lines.length - 1; n >= 0; n--) {
+    const raw = lines[n]?.trim();
+    if (!raw) continue;
+    try {
+      const uuid: unknown = (JSON.parse(raw) as { uuid?: unknown }).uuid;
+      if (typeof uuid === "string") return uuid;
+    } catch {
+      // not an entry
+    }
+  }
+  return undefined;
 }
 
 /** `<sessions>/**\/rollout-*-<threadId>.jsonl`, relative to `sessions`; undefined when there is none. */

@@ -1,6 +1,7 @@
 import type { Db } from "@open-factory/db";
 import type { Actor } from "@open-factory/shared";
 import { actsAsHuman, restartAgentToolSchema } from "@open-factory/shared";
+import type { AgentRuntime } from "../../agents/agent-runtime.ts";
 import type { ConfigResolver } from "../../agents/config-resolver.ts";
 import {
   AgentArchivedError,
@@ -43,7 +44,14 @@ type RestartAgentDeps = {
   localRuntimeAllowed(): boolean;
   /** Records an accepted restart (spec §6.2). */
   actions?: OrgActionsPort;
+  /** Q90: a branch whose fork failed (or is gone) forks again before its restart. */
+  branches?: RestartForkPort;
 };
+
+/** What `restart_agent` needs of the branch service (Q90). */
+export interface RestartForkPort {
+  forkBeforeRestart(agentId: string, rt: AgentRuntime): Promise<void>;
+}
 
 /**
  * `restart_agent(target, note?, force?)` (I7 §9.1, §9.3), registered for PERSISTENT agents only. A direct report is
@@ -143,6 +151,8 @@ async function restartOrRefuse(
     rt.live().status === "errored" &&
     rt.live().errorKind !== "resume_unrecoverable";
   try {
+    // Q90: before the note, so a fork that fails again refuses the restart with nothing sent.
+    await d.branches?.forkBeforeRestart(row.id, rt);
     const early = noteFirst
       ? await sendNote(d, await d.store.agentMention(row.id), args.note as string)
       : undefined;

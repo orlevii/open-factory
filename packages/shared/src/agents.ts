@@ -47,6 +47,8 @@ export const errorKindSchema = z.enum([
   "crash",
   "stop_failed",
   "internal",
+  /** B2 Q90: a branch's fork couldn't be taken (or was lost, or carried the parent's turn); only a Restart forks again. */
+  "fork_failed",
 ]);
 export type ErrorKind = z.infer<typeof errorKindSchema>;
 

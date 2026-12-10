@@ -68,7 +68,7 @@ import { replyTool } from "./mcp/tools/reply.ts";
 import { requestAccessTool } from "./mcp/tools/request-access.ts";
 import { requestFormTool } from "./mcp/tools/request-form.ts";
 import { requestHandoffTool } from "./mcp/tools/request-handoff.ts";
-import { restartAgentTool } from "./mcp/tools/restart-agent.ts";
+import { type RestartForkPort, restartAgentTool } from "./mcp/tools/restart-agent.ts";
 import { scheduleTools } from "./mcp/tools/schedule-tools.ts";
 import { sendCommandTool } from "./mcp/tools/send-command.ts";
 import { sendMessageTool } from "./mcp/tools/send-message.ts";
@@ -554,6 +554,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     defaultWarmWindowMinutes: settings.warmWindowMinutes,
     // S6 §9.1: reports forward through the Router (built below; runtimes are created lazily, after it exists).
     forward: (f) => router.forward(f),
+    // B2 §7.5 step 5: the BranchService (built below) checks a fork's first turn.
+    forkGuard: (i) => branches.checkFork(i),
     localRuntimeAllowed: () => config.allowLocalRuntime,
     // The same ContainerManager the exec transport stops containers with.
     docker: {
@@ -1156,7 +1158,7 @@ async function listenForAgents(
     resolver: ConfigResolver;
     harnesses: HarnessRegistry;
     spawner: SpawnPort;
-    branches: StartBranchPort;
+    branches: StartBranchPort & RestartForkPort;
     terminator: TerminatePort;
     profiles: Pick<ProfileIndex, "spawnable">;
     tasks: TaskService;
@@ -1225,6 +1227,7 @@ async function listenForAgents(
                 db: d.db,
                 localRuntimeAllowed: () => config.allowLocalRuntime,
                 actions: d.org.actions,
+                branches: d.branches,
               }),
               ...scheduleTools({
                 schedules: d.schedules,

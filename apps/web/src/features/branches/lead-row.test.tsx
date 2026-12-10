@@ -174,6 +174,20 @@ test("Show brief expands the brief with Started by Or · 10 Dec, 14:02 and Jump 
   );
 });
 
+test("Hide brief has no plate from being open, only on hover and keyboard focus; Jump lines up with the meta text", async () => {
+  renderApp(`/agents/${DEV}/chat`, alice);
+  const u = userEvent.setup();
+  await u.click(await showBrief());
+  const hide = screen.getByRole("button", { name: "Hide brief" });
+  expect(hide).toHaveClass("aria-expanded:bg-transparent", "aria-expanded:hover:bg-muted");
+  expect(hide).toHaveClass("focus-visible:bg-muted", "aria-expanded:focus-visible:bg-muted");
+  expect(hide).not.toHaveClass("aria-expanded:bg-muted");
+  const panel = await screen.findByTestId("brief-panel");
+  const jump = await within(panel).findByRole("link", { name: "Jump to first message" });
+  // The ghost's padding is pulled out so its label starts where the meta line's text does when it wraps (S9).
+  expect(jump).toHaveClass("-ml-2.5");
+});
+
 test("an agent that started the branch reads Started by @of-cpo", async () => {
   briefReply = () => json(info({ startedBy: { kind: "agent", ref: CPO, handle: "of-cpo" } }));
   renderApp(`/agents/${DEV}/chat`, alice);

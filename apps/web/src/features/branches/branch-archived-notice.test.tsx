@@ -143,6 +143,15 @@ test("with the parent archived, Restore is disabled with Restore @of-cpo first. 
   expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
 });
 
+test("Restore's label lines up with the notice's text when it starts a line (S9)", async () => {
+  mockApi({});
+  setup(<BranchArchivedNotice agent={ended({ parentArchived: true })} />);
+  await screen.findByRole("link", { name: "Restore @of-cpo first." });
+  expect(screen.getByRole("button", { name: "Restore" })).toHaveClass("-ml-2.5");
+  // The text gives the pulled-out padding back when the two share a line.
+  expect(screen.getByText(/^Ended /)).toHaveClass("pr-2");
+});
+
 test("a 409 parent_archived from a race shows the same line inline", async () => {
   const branch = ended();
   mockApi({

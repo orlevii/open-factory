@@ -111,7 +111,8 @@ function Root({
 }
 
 function Text({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-muted-foreground">{children}</p>;
+  // `pr-2` gives back what Restore's pulled-out padding takes when the two share a line.
+  return <p className="pr-2 text-sm text-muted-foreground">{children}</p>;
 }
 
 /**
@@ -141,6 +142,8 @@ function Restore({ parent }: { parent?: { ref: string; handle: string; archived:
         type="button"
         variant="ghost"
         size="sm"
+        // Its label lines up with the notice's text when it starts a line (S9), as other inline ghost links do.
+        className="-ml-2.5"
         aria-disabled={blocked || outcome?.tone === "pending" || undefined}
         // The reason is the link beside it: a screen reader hears it with the dimmed button.
         aria-describedby={blocked ? reasonId : undefined}

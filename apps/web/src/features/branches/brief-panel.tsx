@@ -57,9 +57,11 @@ export function BriefPanel({ agentRef }: { agentRef: string }) {
         />
       </div>
       <div className="flex flex-wrap items-center gap-x-2 text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
-        {started && <span>{started}</span>}
+        {/* The ghost link's label lines up with the text above when it wraps under it (S9): its padding is pulled
+            out, and the line before it gives the room back when they share a line. */}
+        {started && <span className="pr-2">{started}</span>}
         {firstMessageId && (
-          <Button variant="ghost" size="sm" asChild>
+          <Button variant="ghost" size="sm" className="-ml-2.5" asChild>
             <Link
               to="/agents/$ref/chat"
               params={{ ref: agentRef }}

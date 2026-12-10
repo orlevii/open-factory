@@ -78,6 +78,8 @@ export interface ConfigChangeAgents {
    * `credential`: the ones that run on the spawner's (spec §9.4).
    */
   liveChildren(spawnerId: string, only?: { followingCredential?: boolean }): Promise<string[]>;
+  /** A parent's live (not archived) branches' ids: they run on the parent's config (Q99). */
+  liveBranches(parentId: string): Promise<string[]>;
   /** Every agent that is neither archived nor terminated (persistent or spawned), by handle: what a library change checks. */
   allLive(): Promise<AgentRecord[]>;
   /**
@@ -132,6 +134,20 @@ export function dbConfigChangeAgents(
       );
       return kids.filter((_, i) => follows[i]).map((k) => k.id);
     },
+    liveBranches: async (parentId) =>
+      (
+        await db
+          .select({ id: schema.agents.id })
+          .from(schema.agents)
+          .where(
+            and(
+              eq(schema.agents.reportsTo, parentId),
+              eq(schema.agents.kind, "branch"),
+              isNull(schema.agents.archivedAt),
+            ),
+          )
+          .orderBy(asc(schema.agents.id))
+      ).map((r) => r.id),
     allLive: () =>
       agentRecords(
         db,
@@ -242,6 +258,7 @@ export class ConfigChanges {
           opts.requestedBy,
         )
       : { changes: [], restartChecked: false };
+    this.reachBranches(agent, changes);
     const sides: [ConfigSide, ConfigSide] | null =
       before && after
         ? [before, after]
@@ -496,7 +513,8 @@ export class ConfigChanges {
     const { result, sides, kitDocs } = await kits.withLock(kit, async () => {
       const carriers: AgentRecord[] = [];
       for (const agent of await this.d.agents.allLive()) {
-        if (agent.archivedAt || agent.terminatedAt) continue;
+        // A branch resolves as its parent (Q99): the parent's change reaches it (`reachBranches`).
+        if (agent.archivedAt || agent.terminatedAt || agent.kind === "branch") continue;
         if (kit === DEFAULT_KIT || (await this.d.agents.kitsOf(agent))?.includes(kit))
           carriers.push(agent);
       }
@@ -533,7 +551,7 @@ export class ConfigChanges {
         if (!after) await this.checkRestart(agent, actor);
         else if (!before) await this.apply(agent, by, null, after, actor);
         else if (capabilityChanges(before.capabilities, after.capabilities).length)
-          await this.apply(agent, by, before, after, actor);
+          this.reachBranches(agent, (await this.apply(agent, by, before, after, actor)).changes);
       } catch (err) {
         this.d.log.error({ err, agent: agent.handle }, "applying a kit change failed");
       }
@@ -703,6 +721,22 @@ export class ConfigChanges {
         await this.d.runtimes.requestRestart(id);
       }),
     );
+  }
+
+  /**
+   * Q109: a branch runs on its parent's config, so a change to the parent's files or kits reaches each live branch:
+   * the same notice, and a restart when idle (it resumes its own session, Q93). Scheduled, never awaited. A Library
+   * change reaches branches as live agents of their own (`libraryChanged` compares each one's started Library).
+   */
+  private reachBranches(agent: AgentRecord, changes: string[]): void {
+    if (!changes.length || agent.kind !== "persistent" || agent.archivedAt) return;
+    const work = async () => {
+      for (const id of await this.d.agents.liveBranches(agent.id)) {
+        await this.d.runtimes.recordConfigNotice(id, changes);
+        await this.d.runtimes.requestRestart(id);
+      }
+    };
+    void this.settle(agent, [work()]);
   }
 
   /** Scheduled work never rejects: a failure is logged by handle (never with a config value). */

@@ -307,7 +307,8 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     },
   );
 
-  // B2 §10: a branch's brief, who started it (the sender of its first message, the brief) and when.
+  // B2 §10: a branch's brief, who started it (the sender of its brief, B3 Q111) and when; `firstMessageId` is the brief's
+  // message. A branch whose brief was refused has neither.
   app.get(
     "/api/agents/:ref/branch-info",
     { schema: { params: refParams, response: { 200: branchInfoSchema } } },
@@ -316,7 +317,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       if (!row) return notFound(reply);
       if (row.kind !== "branch")
         return err(reply, 409, "not_a_branch", "This agent isn't a branch.");
-      const first = await app.store.firstMessageTo(row.id);
+      const first = await app.store.briefOf(row.id);
       let startedBy: z.infer<typeof branchInfoSchema>["startedBy"] = null;
       if (first?.fromKind === "human") {
         const [u] = await app.db

@@ -819,6 +819,11 @@ export class AgentRuntime {
   private pendingFork: ForkFrom | undefined;
   /** Spec §7.5 step 5: the anchor a fork started from, checked once at the branch's first turn end on its own session. */
   private forkCheck: { anchor: string } | undefined;
+  /**
+   * The branch's last fork carried the parent's turn (`FORK_CARRIED`), and no new fork was set since: a later
+   * `FORK_LOST` keeps that reason, so the next Restart cuts again instead of reusing the snapshot that carried it.
+   */
+  private forkWasCarried: boolean;
   /** A Chief of Staff whose owner is disabled: it acts for them, so nothing starts (its queue is kept). */
   private ownerDisabled = false;
   // The runtime of the last launched process (or of a container a start left that couldn't be stopped): its exit and
@@ -891,6 +896,7 @@ export class AgentRuntime {
     this.errored = d.agent.status === "errored";
     this.erroredForwarded = d.agent.erroredReported;
     this.lastError = d.agent.lastError ?? undefined;
+    this.forkWasCarried = d.agent.lastError === FORK_CARRIED;
     const kind = errorKindSchema.safeParse(d.agent.errorKind);
     this.errorKind = kind.success ? kind.data : undefined;
     this.attempting = d.agent.attempting;
@@ -3864,6 +3870,7 @@ export class AgentRuntime {
    */
   forkOnStart(from: ForkFrom): void {
     this.pendingFork = from;
+    this.forkWasCarried = false;
   }
 
   /**
@@ -3913,7 +3920,10 @@ export class AgentRuntime {
    * session is dropped (D62: a §7.5 failure's session carried the parent's turn), so it has no session and no fork:
    * the one state a Restart forks again from.
    */
-  private async failFork(message: string) {
+  private async failFork(failure: string) {
+    if (failure === FORK_CARRIED) this.forkWasCarried = true;
+    // The kept snapshot carried the parent's turn: the reason the Restart reads to cut again stays.
+    const message = failure === FORK_LOST && this.forkWasCarried ? FORK_CARRIED : failure;
     this.pendingFork = undefined;
     this.forkCheck = undefined;
     await this.d.store.setSessionId(this.agent.id, null);
@@ -3936,6 +3946,7 @@ export class AgentRuntime {
   refork(from: ForkFrom): Promise<void> {
     return this.run(async () => {
       this.pendingFork = from;
+      this.forkWasCarried = false;
     });
   }
 

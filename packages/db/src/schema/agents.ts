@@ -66,6 +66,13 @@ export const agents = pgTable(
     branchName: text("branch_name"),
     /** A branch's full brief, for "Show brief" and the tooltip; null for any other kind. */
     brief: text("brief"),
+    /**
+     * B3 Q111: a branch's brief as sent, the message a re-fork resends and branch-info names the starter of; null for
+     * any other kind, and for a branch whose brief was refused.
+     */
+    briefMessageId: text("brief_message_id").references((): AnyPgColumn => messages.id, {
+      onDelete: "set null",
+    }),
     /** The manager: a human or an agent principal. An ephemeral agent's is its spawner (an agent, app-enforced). */
     reportsTo: text("reports_to")
       .notNull()

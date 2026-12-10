@@ -104,8 +104,13 @@ export type ForkPoint = { snapshotId: string } | { threadId: string; lastTurnId:
 /**
  * A branch's pending fork as the server holds it: the point, the source's context size at the cut (spec §7.7), and for
  * Claude the anchor (the snapshot's last entry), which the §7.5 step 5 check looks after in the branch's own session.
+ * `contextWindow` is the source model's context window at the cut, when the session file names it (B3 Q91).
  */
-export type ForkFrom = ForkPoint & { contextTokens: number; anchor?: string };
+export type ForkFrom = ForkPoint & {
+  contextTokens: number;
+  contextWindow?: number;
+  anchor?: string;
+};
 
 export type HarnessStartOptions = {
   resumeSessionId?: string;

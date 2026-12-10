@@ -147,6 +147,7 @@ function world(
     return rt;
   };
   return {
+    driver,
     harnesses: testHarnesses(driver),
     runtimes,
     changes,
@@ -334,6 +335,52 @@ test("a save built on stale reads arriving after a newer save doesn't cancel the
     restartPending: true,
     restartChanges: describeChanges(snap(started), snap(committed)),
   });
+});
+
+test("a parent's credential change restarts its idle live branch, which resumes its own session; an archived branch isn't touched", async () => {
+  const before = doc({ credential: "work" });
+  const after = doc({ credential: "home" });
+  const w = world(before);
+  const lead = await agent();
+  const branch = await agent({ kind: "branch", reportsTo: lead, sessionId: "sess-0" });
+  const archived = await agent({ kind: "branch", reportsTo: lead, archived: true });
+  // The branch ran a turn on its own session and is idle.
+  const rt = await w.runBusy(branch);
+  w.driver.last.emit(ev.usage(), ev.end());
+  await rt?.settled();
+  expect(rt?.live().status).toBe("idle");
+  // Only the branch runs in this world: every start is its own.
+  expect(w.driver.starts).toHaveLength(1);
+  const first = w.driver.last;
+  await w.changes.configSaved(
+    await rowOf(lead),
+    { kind: "human", ref: "k7x2m9qd", handle: "or" },
+    eff(before),
+    eff(after),
+  );
+  // Restarted when idle: the process stops, and the next start resumes the branch's own session.
+  await vi.waitFor(() => expect(first.stopped).toBe(true));
+  await rt?.settled();
+  const row = await h.store.createMessage({
+    from: { userId: "u1" },
+    toAgentId: branch,
+    recipientIds: [branch],
+    body: "again",
+    urgent: false,
+  });
+  await w.runtimes.deliver(row, "human");
+  await vi.waitFor(() => expect(w.driver.starts).toHaveLength(2));
+  const own = (await rowOf(branch)).sessionId;
+  expect(own).toBeTruthy();
+  expect(w.driver.last.opts).toEqual({ resumeSessionId: own });
+  const notices = async (id: string) =>
+    (
+      await h.t.sql<{ body: string }[]>`
+        select body from messages where to_id = ${id} and notice = 'config_changed'`
+    ).map((r) => parseConfigNotice(r.body));
+  expect(await notices(branch)).toEqual([describeChanges(snap(before), snap(after))]);
+  expect(await notices(archived)).toEqual([]);
+  expect(await w.runtimes.get(archived)).toBeUndefined();
 });
 
 test("a save on an archived agent writes the event only; values never reach rows", async () => {

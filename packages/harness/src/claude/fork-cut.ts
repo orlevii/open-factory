@@ -23,7 +23,9 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0
 export const claudeProjectDirName = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 
 export type ForkCutError = "anchor_missing" | "anchor_unanswered_tool";
-export type ForkCut = { lines: string; contextTokens: number } | { error: ForkCutError };
+export type ForkCut =
+  | { lines: string; contextTokens: number; contextWindow?: number }
+  | { error: ForkCutError };
 
 /**
  * Spec §7.5: the source session JSONL at its last completed turn. Keeps the lines up to and including the one whose
@@ -32,16 +34,19 @@ export type ForkCut = { lines: string; contextTokens: number } | { error: ForkCu
  * the anchor drops it. Lines are copied verbatim (blank lines dropped). No anchor line is `anchor_missing`: there is no
  * fallback rule. An anchor whose content holds a tool call with no result before the cut is `anchor_unanswered_tool`
  * (Q89): the copy would resume on a dangling call. `contextTokens` is the anchor's prompt size: its input, cache read
- * and cache creation tokens.
+ * and cache creation tokens. `contextWindow` (B3 Q91) is the anchor model's `contextWindow` in the last `cost-state`
+ * line before the cut, when there is one: the CLI writes `cost-state` only at process exit, so it is often absent.
  */
 export function cutClaudeSession(jsonl: string, endEntryId: string): ForkCut {
   const kept: string[] = [];
   const answered = new Set<unknown>();
   let anchor: Json | undefined;
+  let cost: Json | undefined;
   for (const raw of jsonl.split("\n")) {
     if (!raw.trim()) continue;
     const o = parse(raw);
     kept.push(raw);
+    if (o?.type === "cost-state") cost = o;
     if (o?.uuid === endEntryId) {
       anchor = o;
       break;
@@ -52,10 +57,13 @@ export function cutClaudeSession(jsonl: string, endEntryId: string): ForkCut {
   if (blocks(anchor).some((b) => b.type === "tool_use" && !answered.has(b.id)))
     return { error: "anchor_unanswered_tool" };
   const u = anchor.message?.usage ?? {};
+  const model: unknown = anchor.message?.model;
+  const window = typeof model === "string" ? num(cost?.modelUsage?.[model]?.contextWindow) : 0;
   return {
     lines: kept.map((l) => `${l}\n`).join(""),
     contextTokens:
       num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens),
+    ...(window > 0 ? { contextWindow: window } : {}),
   };
 }
 

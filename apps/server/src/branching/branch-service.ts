@@ -11,7 +11,7 @@ import {
 } from "@open-factory/harness";
 import { BRIEF_MAX, type HarnessId } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
-import { and, asc, desc, eq, inArray, isNotNull, max } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, max, or } from "drizzle-orm";
 import { type AgentRuntime, FORK_LOST, type RuntimeLog } from "../agents/agent-runtime.ts";
 import type { ConfigResolver } from "../agents/config-resolver.ts";
 import { RecoveryRefusedError } from "../agents/errors.ts";
@@ -32,6 +32,7 @@ import {
 } from "../principals/principal-store.ts";
 import { resolveText } from "../principals/principal-text.ts";
 import { type Viewer, viewerOfAgent } from "../principals/viewer.ts";
+import { KeyedMutex } from "../workspace/lock.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
 import { SafeFs } from "../workspace/safe-fs.ts";
 import {
@@ -42,10 +43,11 @@ import {
 } from "./handle.ts";
 
 /**
- * Spec §7.7: a forked context at least this long (tokens, at the cut) is compacted around the brief first.
- * PROVISIONAL (proxy R6): Task 6 measures real leader sessions and the PR sets the number from that data.
+ * Spec §7.7 (Q91): a forked context at least this long (tokens, at the cut) is compacted around the brief first. Half
+ * the model's context window when it is over 200k (the session file names it, `ForkFrom.contextWindow`), else 100k.
  */
-export const COMPACT_THRESHOLD = 100_000;
+export const compactThreshold = (window?: number): number =>
+  window !== undefined && window > 200_000 ? Math.floor(window / 2) : 100_000;
 
 /** The CPO's copy (B2 plan header). */
 export const NO_COMPLETED_TURN = "You can branch once this turn ends.";
@@ -89,6 +91,9 @@ const rel = (root: string, abs: string) => path.relative(root, abs);
  * the background, the fork start, an optional compaction around the brief, and the brief as the first message.
  */
 export class BranchService {
+  /** One Restart's fork check, re-fork and brief resend at a time per branch, so two at once send the brief once. */
+  private readonly restarts = new KeyedMutex();
+
   constructor(
     private readonly d: {
       db: Db;
@@ -125,6 +130,9 @@ export class BranchService {
       .catch((err: unknown) =>
         this.d.log.error({ err, agent: branch.handle }, "publishing a branch failed"),
       );
+    // Errored only once published, so the parent's `errored` fact names a branch it can resolve; still before the brief,
+    // which then only queues (Q90): a Restart forks again and delivers it.
+    if (rt && !prepared.fork.ok) await rt.forkFailed(prepared.fork.reason);
     this.d.router.handOffRows(prepared.peers);
     await this.recordAction(i, branch);
     const started = this.launch(i, prepared, rt).catch((err: unknown) =>
@@ -134,19 +142,16 @@ export class BranchService {
   }
 
   /**
-   * The branch's runtime with its fork set (`forkOnStart`), or errored `fork_failed` when the fork failed. Undefined
-   * (logged) when the runtime can't be loaded: the brief still queues, and the branch's first start refuses with
-   * `FORK_LOST` until a Restart forks it again.
+   * The branch's runtime with its fork set (`forkOnStart`); a failed fork is set by `start` once the branch is
+   * published. Undefined (logged) when the runtime can't be loaded: the brief still queues, and the branch's first
+   * start refuses with `FORK_LOST` until a Restart forks it again.
    */
   private async armFork(p: Prepared): Promise<AgentRuntime | undefined> {
     const rt = await this.d.runtimes.load(p.branch.id).catch((err: unknown) => {
       this.d.log.error({ err, agent: p.branch.handle }, "loading a branch's runtime failed");
       return undefined;
     });
-    if (!rt) return undefined;
-    // Errored first, so the brief only queues (Q90): a Restart forks again and delivers it.
-    if (!p.fork.ok) await rt.forkFailed(p.fork.reason);
-    else rt.forkOnStart(p.fork.from);
+    if (rt && p.fork.ok) rt.forkOnStart(p.fork.from);
     return rt;
   }
 
@@ -217,21 +222,25 @@ export class BranchService {
    * session resumes it, D62), fork again: from its kept snapshot, else cut again at the parent's current last completed
    * turn. A fork that still fails keeps the branch errored (`fork_failed`, with the reason) and refuses the Restart (409
    * `fork_failed`). A fork taken sends the brief again when the first one isn't still waiting (D59). Else: no-op.
+   * The check, the re-fork and the resend are one step per branch: a second Restart at the same time finds the fork
+   * already taken and sends nothing.
    */
-  async forkBeforeRestart(
+  forkBeforeRestart(
     agentId: string,
     rt: Pick<AgentRuntime, "needsFork" | "takenOver" | "forkFailed" | "refork">,
   ): Promise<void> {
-    const branch = await this.d.store.agentByIdSystem(agentId);
-    if (branch?.kind !== "branch" || branch.archivedAt || branch.terminatedAt) return;
-    if (rt.takenOver() || !rt.needsFork(branch.sessionId)) return; // the Restart refuses or resumes by itself
-    const fork = await this.refork(branch);
-    if (!fork.ok) {
-      await rt.forkFailed(fork.reason);
-      throw new RecoveryRefusedError("fork_failed", fork.reason);
-    }
-    await rt.refork(fork.from);
-    await this.resendBrief(branch);
+    return this.restarts.run(agentId, async () => {
+      const branch = await this.d.store.agentByIdSystem(agentId);
+      if (branch?.kind !== "branch" || branch.archivedAt || branch.terminatedAt) return;
+      if (rt.takenOver() || !rt.needsFork(branch.sessionId)) return; // the Restart refuses or resumes by itself
+      const fork = await this.refork(branch);
+      if (!fork.ok) {
+        await rt.forkFailed(fork.reason);
+        throw new RecoveryRefusedError("fork_failed", fork.reason);
+      }
+      await rt.refork(fork.from);
+      await this.resendBrief(branch);
+    });
   }
 
   /**
@@ -286,7 +295,7 @@ export class BranchService {
     if (!text || !anchor) return undefined;
     const cut = cutClaudeSession(text, anchor);
     if ("error" in cut) return undefined;
-    return { ok: true, from: { snapshotId: branch.id, contextTokens: cut.contextTokens, anchor } };
+    return { ok: true, from: { snapshotId: branch.id, ...sizeOf(cut), anchor } };
   }
 
   /**
@@ -330,17 +339,26 @@ export class BranchService {
 
   /**
    * The session file of the fork's source: the agent whose turn recorded `anchor` (the parent, or one of its branches
-   * for a sibling), at its current session. Undefined when none is found.
+   * for a sibling), at its current session. Undefined when none is found. Only the turns of the parent and its branches
+   * are looked at: they all run the parent's harness, so another harness's entry id can't match.
    */
   private async sourceFile(
     parent: AgentRecord,
     harness: HarnessId,
     anchor: string,
   ): Promise<string | undefined> {
+    const a = schema.agents;
     const [turn] = await this.d.db
       .select({ agentId: schema.turns.agentId })
       .from(schema.turns)
-      .where(eq(schema.turns.endEntryId, anchor))
+      .innerJoin(a, eq(a.id, schema.turns.agentId))
+      .where(
+        and(
+          eq(schema.turns.endEntryId, anchor),
+          or(eq(a.id, parent.id), and(eq(a.reportsTo, parent.id), eq(a.kind, "branch"))),
+        ),
+      )
+      .orderBy(desc(schema.turns.startedAt))
       .limit(1);
     const source = turn ? await this.d.store.agentByIdSystem(turn.agentId) : undefined;
     if (!source?.sessionId || !(source.id === parent.id || source.reportsTo === parent.id))
@@ -445,7 +463,7 @@ export class BranchService {
       // share (spec §5, checked in B2).
       return {
         ok: true,
-        from: { threadId: source.sessionId, lastTurnId: anchor, contextTokens: last.contextTokens },
+        from: { threadId: source.sessionId, lastTurnId: anchor, ...sizeOf(last) },
       };
     }
     const project = path.join("projects", claudeProjectDirName(workdir));
@@ -479,7 +497,7 @@ export class BranchService {
       rel(workdir, path.join(branchProject, "memory")),
       path.relative(branchProject, ownerMemory),
     );
-    return { ok: true, from: { snapshotId, contextTokens: cut.contextTokens, anchor } };
+    return { ok: true, from: { snapshotId, ...sizeOf(cut), anchor } };
   }
 
   /** The parent's note names a human starter by name, a branch by mention; the parent itself goes unnamed. */
@@ -512,8 +530,8 @@ export class BranchService {
         const since = this.d.runtimes.byId(i.parent.id)?.loopStartedAt();
         humans = since ? await this.d.store.humanSendersSince(i.parent.id, since) : [];
       } else {
-        const first = await this.d.store.firstMessageTo(i.starter.id);
-        humans = first?.fromKind === "human" ? [first.fromId] : [];
+        const brief = await this.d.store.briefOf(i.starter.id);
+        humans = brief?.fromKind === "human" ? [brief.fromId] : [];
       }
       if (!humans.length) return;
       await this.d.actions.chatRows(
@@ -537,7 +555,11 @@ export class BranchService {
    * brief as a message from the starter (a human's lands in their Chat, Q7). A failed fork's brief only queues.
    */
   private async launch(i: StartBranch, p: Prepared, rt: AgentRuntime | undefined): Promise<void> {
-    if (rt && p.fork.ok && p.fork.from.contextTokens >= COMPACT_THRESHOLD) {
+    if (
+      rt &&
+      p.fork.ok &&
+      p.fork.from.contextTokens >= compactThreshold(p.fork.from.contextWindow)
+    ) {
       const [self, parent] = await Promise.all([
         this.d.store.agentMention(p.branch.id),
         this.d.store.agentMention(i.parent.id),
@@ -557,7 +579,10 @@ export class BranchService {
     await this.sendBrief(i, p.branch);
   }
 
-  /** The brief as a message from the starter: a human's lands in their Chat (Q7). */
+  /**
+   * The brief as a message from the starter: a human's lands in their Chat (Q7). Its row is the branch's brief (Q111):
+   * what a re-fork resends and branch-info names the starter of. A refused brief leaves none, and is logged.
+   */
   private async sendBrief(i: StartBranch, branch: AgentRecord): Promise<void> {
     const from: Sender =
       i.starter.kind === "human"
@@ -567,28 +592,33 @@ export class BranchService {
           }
         : { agentId: i.starter.id, callId: i.callId ?? null };
     const sent = await this.d.router.send(from, [mentionOf(branch.ref)], i.brief, false);
-    for (const r of sent.results)
-      if (r.status === "refused")
+    for (const r of sent.results) {
+      if (r.status === "refused") {
         this.d.log.error(
           { agent: branch.handle, reason: r.reason },
           "a branch's brief was refused",
         );
+        continue;
+      }
+      await this.d.db
+        .update(schema.agents)
+        .set({ briefMessageId: r.id })
+        .where(eq(schema.agents.id, branch.id));
+    }
   }
 
   /**
    * D59: a re-fork's new session hasn't seen the brief (it went to the dropped one), so it goes again, once, as a
    * message from its original sender (a human's lands in their Chat). Not when that brief is still waiting: the start
-   * delivers it.
+   * delivers it. A branch with no brief (it was refused) gets nothing: no other message stands in for it.
    */
   private async resendBrief(branch: AgentRecord): Promise<void> {
+    const brief = await this.d.store.briefOf(branch.id);
+    if (!brief) {
+      this.d.log.warn({ agent: branch.handle }, "a re-forked branch has no brief to send again");
+      return;
+    }
     const m = schema.messages;
-    const [first] = await this.d.db
-      .select({ fromId: m.fromId, body: m.body })
-      .from(m)
-      .where(and(eq(m.toId, branch.id), eq(m.kind, "message")))
-      .orderBy(asc(m.createdAt), asc(m.id))
-      .limit(1);
-    if (!first?.fromId) return;
     const [waiting] = await this.d.db
       .select({ id: m.id })
       .from(m)
@@ -596,20 +626,20 @@ export class BranchService {
         and(
           eq(m.toId, branch.id),
           eq(m.kind, "message"),
-          eq(m.fromId, first.fromId),
-          eq(m.body, first.body),
+          eq(m.fromId, brief.fromId),
+          eq(m.body, brief.body),
           inArray(m.state, ["pending", "loop_held"]),
         ),
       )
       .limit(1);
     if (waiting) return;
-    const from = await principalById(this.d.db, first.fromId);
+    const from = await principalById(this.d.db, brief.fromId);
     if (!from) return;
     const sender: Sender =
       from.kind === "human"
         ? { userId: from.id, handle: from.handle }
         : { agentId: from.id, callId: null };
-    const sent = await this.d.router.send(sender, [mentionOf(branch.ref)], first.body, false);
+    const sent = await this.d.router.send(sender, [mentionOf(branch.ref)], brief.body, false);
     for (const r of sent.results)
       if (r.status === "refused")
         this.d.log.error(
@@ -622,11 +652,17 @@ export class BranchService {
 /** The spec §10 refusal for a name: 409 `handle_taken` with the holder, 422 `name_too_long` with the limit, 422 `name_unusable`. */
 function handleRefusal(f: BranchHandleFailure): ApiError {
   if (f.code === "handle_taken")
-    return refuse(409, "handle_taken", f.message, { state: f.state, ref: f.ref });
+    return refuse(409, "handle_taken", f.message, { state: f.state, ref: f.ref, branch: f.branch });
   if (f.code === "name_too_long")
     return refuse(422, "name_too_long", f.message, { nameLimit: f.limit });
   return refuse(422, "name_unusable", f.message);
 }
+
+/** A cut's context size, and the model's window when the session file names it (Q91). */
+const sizeOf = (c: { contextTokens: number; contextWindow?: number }) => ({
+  contextTokens: c.contextTokens,
+  ...(c.contextWindow !== undefined ? { contextWindow: c.contextWindow } : {}),
+});
 
 /** The `uuid` of the last entry that has one: a snapshot's anchor. */
 function lastEntryId(jsonl: string): string | undefined {

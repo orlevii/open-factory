@@ -1231,20 +1231,26 @@ export class EventStore {
   }
 
   /**
-   * An agent's first message (a branch's brief, B2 §10: who started it is its sender): its id and sender, with the
-   * sender's kind; undefined when it has none yet.
+   * A branch's brief as sent (B3 Q111, `agents.brief_message_id`): its id, body and sender, with the sender's kind.
+   * Undefined when it has none (any other kind, or a brief that was refused), never another message to it.
    */
-  async firstMessageTo(
+  async briefOf(
     agentId: string,
-  ): Promise<{ id: string; fromId: string; fromKind: string } | undefined> {
+  ): Promise<{ id: string; fromId: string; fromKind: string; body: string } | undefined> {
     const [row] = await this.db
-      .select({ id: messages.id, fromId: messages.fromId, fromKind: principals.kind })
-      .from(messages)
+      .select({
+        id: messages.id,
+        fromId: messages.fromId,
+        fromKind: principals.kind,
+        body: messages.body,
+      })
+      .from(agents)
+      .innerJoin(messages, eq(messages.id, agents.briefMessageId))
       .innerJoin(principals, eq(principals.id, messages.fromId))
-      .where(and(eq(messages.toId, agentId), eq(messages.kind, "message")))
-      .orderBy(asc(messages.createdAt), asc(messages.id))
-      .limit(1);
-    return row?.fromId ? { id: row.id, fromId: row.fromId, fromKind: row.fromKind } : undefined;
+      .where(eq(agents.id, agentId));
+    return row?.fromId
+      ? { id: row.id, fromId: row.fromId, fromKind: row.fromKind, body: row.body }
+      : undefined;
   }
 
   // messages

@@ -946,6 +946,23 @@ test("an unavailable Branch is a disabled New branch… item naming the reason",
   const item = within(menu).getByRole("menuitem", { name: /New branch…/ });
   expect(item).toHaveAttribute("aria-disabled", "true");
   expect(item).toHaveTextContent("Branching isn't available for Codex agents yet.");
+  // Under the label, its own line: the label never shares a row with it (a phone's sheet squeezed it into a column).
+  const reason = item.querySelector("[data-menu-reason]") as HTMLElement;
+  expect(reason).toHaveTextContent(/^Branching isn't available for Codex agents yet\.$/);
+  expect(reason.parentElement).toHaveClass("flex-col");
+  expect(reason.previousElementSibling).toHaveTextContent(/^New branch…$/);
+  expect(reason.previousElementSibling).toHaveClass("whitespace-nowrap");
+});
+
+test("phone: the disabled New branch… keeps its reason under the label on the action sheet", async () => {
+  fakeMatchMedia.install(true, { coarse: true });
+  setup({ agent: agentSummary({ branching: "unavailable" }), context: "session" });
+  const drawer = await openDrawer();
+  const item = within(drawer).getByRole("button", { name: /^New branch…/ });
+  expect(item).toHaveAttribute("aria-disabled", "true");
+  const reason = item.querySelector("[data-menu-reason]") as HTMLElement;
+  expect(reason.parentElement).toHaveClass("flex-col");
+  expect(reason.previousElementSibling).toHaveTextContent(/^New branch…$/);
 });
 
 test("a branch's menu has New branch… and End branch, and no Configure, Archive… or New report", async () => {

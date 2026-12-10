@@ -157,10 +157,19 @@ export function AgentMenu({
                   )
                 }
               >
-                {NEW_BRANCH_ITEM}
-                {agent.branching === "unavailable" && (
-                  <span className="text-muted-foreground"> · {BRANCHING_UNAVAILABLE}</span>
-                )}
+                {/* The reason goes under the label, never beside it: on a phone's sheet a row beside it would squeeze
+                    the label into a column of its own. The space between them is for the accessible name only. */}
+                <span className="flex min-w-0 flex-col">
+                  <span className="whitespace-nowrap">{NEW_BRANCH_ITEM}</span>
+                  {agent.branching === "unavailable" && (
+                    <>
+                      {" "}
+                      <span data-menu-reason="" className="text-[0.8125rem] text-muted-foreground">
+                        {BRANCHING_UNAVAILABLE}
+                      </span>
+                    </>
+                  )}
+                </span>
               </AdaptiveMenuItem>,
             ]
           : []),

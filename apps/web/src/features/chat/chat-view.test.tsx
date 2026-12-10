@@ -1715,8 +1715,7 @@ const renderBranchRow = (e: ActionEntry) =>
   renderActions([e], [principal(BRANCH_REF, "of-cpo-pricing")]);
 
 test.each([
-  ["a branch_started row from the parent", "branch_started", "Started branch"],
-  ["a branch_started row from another agent", "branch_started", "Started branch"],
+  ["an agent's start", "branch_started", "Started branch"],
   ["an agent's end", "branch_ended", "Ended branch"],
   ["an agent's restore", "branch_restored", "Restored branch"],
 ] as const)("%s reads '%s' with the branch's chip", async (_, verb, lead) => {
@@ -1730,12 +1729,30 @@ test.each([
 });
 
 test.each([
-  ["branch_started", "Or started branch"],
-  ["branch_ended", "Or ended branch"],
-  ["branch_restored", "Or restored branch"],
-] as const)("a human's %s reads '%s'", async (verb, lead) => {
-  await renderBranchRow(branchRow(verb, { kind: "human", name: "Or" }));
+  ["branch_started", "Dana started branch"],
+  ["branch_ended", "Dana ended branch"],
+  ["branch_restored", "Dana restored branch"],
+] as const)("a human's %s reads '%s', with the human's own name", async (verb, lead) => {
+  await renderBranchRow(branchRow(verb, { kind: "human", name: "Dana" }));
   await waitFor(() => expect(actionLines()).toEqual([`${lead} @of-cpo-pricing`]));
+});
+
+test.each([
+  ["branch_started", "A person started branch"],
+  ["branch_ended", "A person ended branch"],
+  ["branch_restored", "A person restored branch"],
+] as const)("a human's %s with no name reads '%s'", async (verb, lead) => {
+  await renderBranchRow(branchRow(verb, { kind: "human" }));
+  await waitFor(() => expect(actionLines()).toEqual([`${lead} @of-cpo-pricing`]));
+});
+
+test("a row's mention chip never wraps inside itself (its background would split across lines)", async () => {
+  await renderBranchRow(branchRow("branch_started", { kind: "agent" }));
+  await waitFor(() => expect(actionLines()).toHaveLength(1));
+  const chip = document.querySelector("[data-action-row] [data-of-mention]") as HTMLElement;
+  expect(chip).not.toBeNull();
+  // jsdom computes no Tailwind: the row sets it on every chip inside it.
+  expect(chip.closest("[data-action-row]")).toHaveClass("[&_[data-of-mention]]:whitespace-nowrap");
 });
 
 test("the idle end reads Branch pricing ended after 24 hours idle, naming the branch first", async () => {

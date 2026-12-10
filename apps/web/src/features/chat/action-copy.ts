@@ -75,7 +75,7 @@ export const ACTION_COPY: Readonly<Record<ActionVerb, ActionCopy>> = {
     "loosen permissions for",
   ),
   // The verb's own icon, never the branch glyph in Chat (design §2.6, §1.2). `did` is the agent's form; a human's
-  // is "Or " + lowerFirst(did), and the idle end has its own sentence (`ActionRow`).
+  // is the human's name (else "A person") + lowerFirst(did), and the idle end has its own sentence (`ActionRow`).
   branch_started: copy(Plus, "Started branch", "start branch"),
   branch_ended: copy(Archive, "Ended branch", "end branch"),
   branch_restored: copy(ArchiveRestore, "Restored branch", "restore branch"),

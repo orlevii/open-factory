@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { type FactoryMessage, renderEnvelopes } from "@open-factory/harness";
-import type { Actor } from "@open-factory/shared";
+import type { Actor, ChatPage } from "@open-factory/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
 import { notices } from "../agents/notices.ts";
@@ -172,6 +172,24 @@ test("a Chief of Staff ends a branch for its owner: the summary and the branch_e
         actor: { kind: "human", name: "Or" },
       }),
     },
+  ]);
+});
+
+test("the parent's Chat carries each branch row's actor: Or's start reads as Or's, the parent's end as an agent's", async () => {
+  const { branch } = await startBranch("pricing");
+  await t.app.agents.archive(branch.ref, await agentActor(t.app.db, cpo.id));
+  const chat = await t.app.inject({
+    method: "GET",
+    url: `/api/agents/${cpo.ref}/chat`,
+    headers: { cookie },
+  });
+  expect(chat.statusCode).toBe(200);
+  const rows = (chat.json() as ChatPage).entries.flatMap((e) =>
+    e.kind === "action" && e.subject === branch.ref ? [[e.verb, e.actor]] : [],
+  );
+  expect(rows).toEqual([
+    ["branch_started", { kind: "human", name: "Or" }],
+    ["branch_ended", { kind: "agent" }],
   ]);
 });
 

@@ -25,9 +25,10 @@ const isStatus = (s: string | null): s is TaskStatus =>
   s !== null && (TASK_STATUSES as readonly string[]).includes(s);
 
 /** A row's line box: 28px (an 18px line and 5px above and below), muted 13px, aligned to the message body (the
- *  speaker avatar's column); 2px apart is the caller's gap. */
+ *  speaker avatar's column); 2px apart is the caller's gap. A mention chip in it moves to the next line whole: one
+ *  broken at a hyphen splits its background across two lines (the shared chip may break, in prose). */
 const LINE =
-  "group/action flex min-w-0 items-start py-[5px] pr-8 pl-8 text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
+  "group/action flex min-w-0 items-start py-[5px] pr-8 pl-8 text-[0.8125rem] leading-[1.125rem] text-muted-foreground [&_[data-of-mention]]:whitespace-nowrap";
 /** A link inside a row: medium ink with a resting underline (the text's colour at 40%), so it reads as one on touch
  *  and not by colour alone; a gone subject is medium muted text with none. */
 const LINK =
@@ -245,12 +246,14 @@ function EffectSentence({ entry, change }: { entry: ActionEntry; change: Sensiti
 
 /**
  * The words before the subject by who acted (design §2.6; `ChatAction.actor`, set on a branch's rows): an agent's
- * "Started branch", a human's "Or started branch", and for the idle end (the factory acted, no one did) "Branch @x
- * ended after 24 hours idle", which names the branch first. Every other row has no actor and reads `did`.
+ * "Started branch", a human's by their name ("Dana started branch"; "A person started branch" with none), and for
+ * the idle end (the factory acted, no one did) "Branch @x ended after 24 hours idle", which names the branch first.
+ * Every other row has no actor and reads `did`.
  */
 function leadOf(entry: ActionEntry, did: string): { lead: string; idle: boolean } {
   const kind = entry.actor?.kind;
-  if (kind === "human") return { lead: `Or ${lowerFirst(did)}`, idle: false };
+  if (kind === "human")
+    return { lead: `${entry.actor?.name || "A person"} ${lowerFirst(did)}`, idle: false };
   if (kind === "factory" && entry.verb === "branch_ended") return { lead: "Branch", idle: true };
   return { lead: did, idle: false };
 }

@@ -237,7 +237,7 @@ export const BRANCHES_SECTION = {
   restoring: "Restoring…",
   restoreFailed: "Couldn't restore. Try again.",
   /** "Ended 3 Dec · handed back" (design §9); `how` is `shortHow`. */
-  ended: (day: string, how: string) => `Ended ${day} · ${how}`,
+  ended: (day: string, how: string) => (how ? `Ended ${day} · ${how}` : `Ended ${day}`),
 } as const;
 
 /** How an archived row says it ended, short (design §9): "handed back", "ended by Or", "archived with @of-cpo". */
@@ -257,8 +257,8 @@ export function shortHow(
     case "idle":
       return ENDED_NOTICE.how.idle();
     default:
-      // The server said nothing of how: no claim, just that it ended.
-      return "ended";
+      // The server said nothing of how: no claim, the row says only the day.
+      return "";
   }
 }
 

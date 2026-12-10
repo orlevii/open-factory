@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@open-factory/shared";
+import { type AgentSummary, normaliseRef } from "@open-factory/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
@@ -13,6 +13,9 @@ import { DELETE_BRANCH } from "./copy";
  * The confirm of Delete branch… (design §5.5): an archived branch's conversation is deleted for good. Its state is a
  * module store set from the menu, which is gone by the time the request answers (the pattern of `archive-confirm.tsx`).
  */
+
+/** The agent routes keyed by `$ref` (`/_app/agents/$ref…` and its `$ref_` siblings). */
+const AGENT_ROUTE = /\/agents\/\$ref_?(\/|$)/;
 
 type Open = { ref: string; name: string; parentRef: string; onDeleted?: () => void };
 type State = { open: boolean; shown: Open | undefined; returnTo: HTMLElement | null };
@@ -62,9 +65,14 @@ export function DeleteConfirmHost() {
     await deleteBranch(target.ref);
     // From the branch's own page, to the parent first: it would refetch a 404 once its caches are gone. A reader
     // anywhere else (the parent's Branches section) stays where they are.
-    const own = `/agents/${encodeURIComponent(target.ref)}`;
-    const path = router.state.location.pathname;
-    if (path === own || path.startsWith(`${own}/`))
+    // The router's matches, with the ref as the agent routes read it (a URL in another case is the same agent).
+    // The Inbox's selected chat (`/inbox?item=…`) is left as it is: its item id doesn't name the agent.
+    const onOwnPage = router.state.matches.some((m) => {
+      if (!AGENT_ROUTE.test(m.routeId)) return false;
+      const ref = (m.params as { ref?: string }).ref;
+      return ref !== undefined && (normaliseRef(ref) ?? ref) === target.ref;
+    });
+    if (onOwnPage)
       await router.navigate({ to: "/agents/$ref/chat", params: { ref: target.parentRef } });
     qc.setQueriesData<AgentSummary[]>({ queryKey: ["agents"] }, (list) =>
       Array.isArray(list) ? list.filter((a) => a.ref !== target.ref) : list,

@@ -246,15 +246,15 @@ function ArchivedGroup({
   rows,
   parent,
   onPress,
-  onRestored,
+  onMoved,
   toggleRef,
 }: {
   /** Newest end first, as the section's hold shows them. */
   rows: readonly BranchRow[];
   parent: AgentSummary;
   onPress: (ref: string, on: boolean) => void;
-  /** A Restore went through: its row is about to leave, taking the focus it had. */
-  onRestored: (ref: string) => void;
+  /** A Restore or Delete went through: its row is about to leave, taking the focus it had. */
+  onMoved: (ref: string) => void;
   toggleRef: RefObject<HTMLButtonElement | null>;
 }) {
   const qc = useQueryClient();
@@ -274,7 +274,7 @@ function ArchivedGroup({
     const failure = await restoreAgent(branchAgent(row, parent), qc, { inline: true });
     if (failure) onPress(row.ref, false);
     setState((s) => ({ ...s, [row.ref]: failure ? "failed" : undefined }));
-    if (!failure) onRestored(row.ref);
+    if (!failure) onMoved(row.ref);
   };
 
   return (
@@ -313,7 +313,10 @@ function ArchivedGroup({
                 state={state[r.ref]}
                 blocked={blocked}
                 onRestore={() => void restore(r)}
-                onLifecycle={() => onPress(r.ref, true)}
+                onLifecycle={() => {
+                  onPress(r.ref, true);
+                  onMoved(r.ref);
+                }}
               />
             ))}
           </ul>
@@ -355,7 +358,13 @@ function BranchesBody({ agent }: { agent: AgentSummary }) {
       {...hold.handlers}
     >
       {q.data ? (
-        <Loaded live={q.data.live} archived={q.data.archived} parent={agent} hold={hold} />
+        <Loaded
+          live={q.data.live}
+          archived={q.data.archived}
+          parent={agent}
+          hold={hold}
+          readFailed={q.isError && !q.isFetching}
+        />
       ) : (
         <>
           <Title>{BRANCHES_SECTION.title(0)}</Title>
@@ -390,11 +399,14 @@ function Loaded({
   archived,
   parent,
   hold,
+  readFailed,
 }: {
   live: readonly BranchRow[];
   archived: readonly BranchRow[];
   parent: AgentSummary;
   hold: Hold;
+  /** The read that would move the row failed: no focus is left to place. */
+  readFailed: boolean;
 }) {
   const parentHandle = parent.handle;
   // Refs whose Restore the person pressed: they skip the hold in both lists.
@@ -415,14 +427,23 @@ function Loaded({
   const shown = expanded ? rows : rows.slice(0, LIVE_VISIBLE);
   const hidden = rows.length - shown.length;
 
-  // A restored row leaves with the focus its Restore had: it goes to the branch's live row once the read that
-  // moves it is in, else (a row the live list doesn't show) to the Archived disclosure, never to the page.
+  // A restored (or deleted) row leaves with the focus it had: it goes to the branch's live row once the read that
+  // moves it is in, else (a row the live list doesn't show) to the Archived disclosure, never to the page. Only
+  // while focus is still where the row left it (the body, or inside the section): a person who moved on, or a read
+  // that failed, drops it, so it never fires on some later read. An open menu or dialog is waited out.
   const [focusTo, setFocusTo] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: tried again on each render of the rows it looks in
   useLayoutEffect(() => {
     if (focusTo === null) return;
+    if (readFailed) return setFocusTo(null);
+    const at = document.activeElement;
+    if (at && at !== document.body) {
+      const root = (listRef.current ?? toggleRef.current)?.closest("section");
+      if (at.closest('[role="menu"],[role="dialog"],[role="alertdialog"]')) return;
+      if (!root?.contains(at)) return setFocusTo(null);
+    }
     const link = [
       ...(listRef.current?.querySelectorAll<HTMLElement>("[data-branch-link]") ?? []),
     ].find((el) => el.dataset.branchLink === focusTo);
@@ -430,7 +451,7 @@ function Loaded({
     else if (archived.some((r) => r.ref === focusTo)) return;
     else toggleRef.current?.focus();
     setFocusTo(null);
-  }, [focusTo, rows, archived]);
+  }, [focusTo, rows, archived, readFailed]);
 
   return (
     <>
@@ -451,7 +472,7 @@ function Loaded({
           rows={ended}
           parent={parent}
           onPress={press}
-          onRestored={setFocusTo}
+          onMoved={setFocusTo}
           toggleRef={toggleRef}
         />
       )}

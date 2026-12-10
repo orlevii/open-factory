@@ -152,3 +152,28 @@ test("focus that left the document with its node (the focused row unmounted) is 
   expect(ids(h.result.current.rows)).toEqual(["b"]);
   box.remove();
 });
+
+test("focus inside a portal outside the section (a row's open menu) keeps the hold; focus falling to the body ends it", () => {
+  const box = document.createElement("div");
+  const inside = document.createElement("button");
+  box.append(inside);
+  const portal = document.createElement("div");
+  const item = document.createElement("button");
+  portal.append(item);
+  document.body.append(box, portal);
+  const h = setup([row("a"), row("b")]);
+  inside.focus();
+  act(() => h.result.current.handlers.onFocus({ currentTarget: box } as unknown as FocusEvent));
+  expect(h.result.current.held).toBe(true);
+  // The ⋯ menu opens: focus is on its item, outside the section's DOM. The hold stays.
+  item.focus();
+  h.set([row("b")]);
+  expect(h.result.current.held).toBe(true);
+  expect(ids(h.result.current.rows)).toEqual(["a", "b"]);
+  // The menu goes with focus: it falls to the body, and the next read applies.
+  item.remove();
+  h.set([row("b"), row("c")]);
+  expect(h.result.current.held).toBe(false);
+  box.remove();
+  portal.remove();
+});

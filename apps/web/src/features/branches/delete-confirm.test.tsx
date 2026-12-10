@@ -89,6 +89,17 @@ test("Delete branch… on the branch's own page confirms, deletes, goes to the p
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
 
+test("Delete branch… from the branch's own page in another case of its ref goes to the parent's Chat", async () => {
+  mockApi({
+    [`DELETE /api/agents/${branch.ref}`]: () => new Response(null, { status: 204 }),
+  });
+  const { router } = setup(`/agents/${branch.ref.toUpperCase()}/chat`);
+  showDeleteConfirm(branch);
+  const dialog = await screen.findByRole("alertdialog", { name: "Delete pricing?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete branch" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/agents/${cpo.ref}/chat`));
+});
+
 test("Cancel deletes nothing", async () => {
   const api = mockApi({});
   setup();

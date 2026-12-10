@@ -124,10 +124,12 @@ export function AgentMenu({
   // A Chief of Staff is never archived from the web (spec §3.2, design §8).
   const canArchive = !spawned && !branch && live && !agent.chiefOfStaff;
   const canEndBranch = branch && live;
-  // A branch whose parent is archived can't be restored until the parent is: the item stays, disabled, with the reason.
   const canRestore = archived && !terminated && !endedInList;
-  // The parent's handle: the stores when they hold it, else the manager link a branch always carries.
-  const heldBy = agent.branch?.parentArchived
+  // A branch whose parent is archived can't be restored until the parent is: the item stays, disabled, with the reason.
+  const held = agent.branch?.parentArchived === true;
+  // The parent's handle: the stores when they hold it, else the manager link a branch always carries. With none known
+  // the item is held all the same, with a generic reason.
+  const heldBy = held
     ? (parentHandle ?? (agent.reportsTo?.kind === "agent" ? agent.reportsTo.handle : undefined))
     : undefined;
   // Only an ended branch is deleted, and only from a menu, never from its notice (design §5.5).
@@ -327,14 +329,16 @@ export function AgentMenu({
     lifecycle.push(
       <AdaptiveMenuItem
         key="restore"
-        disabled={heldBy !== undefined}
+        disabled={held}
         onSelect={() => void restoreAgent(agent, qc, { onChanged: onLifecycle })}
       >
-        {heldBy !== undefined ? (
+        {held ? (
           <span className="flex min-w-0 flex-col">
             <span>Restore</span>{" "}
             <span data-menu-reason="" className="text-[0.8125rem] text-muted-foreground">
-              {ENDED_NOTICE.restoreFirst(heldBy)}
+              {heldBy !== undefined
+                ? ENDED_NOTICE.restoreFirst(heldBy)
+                : "Restore its parent first."}
             </span>
           </span>
         ) : (

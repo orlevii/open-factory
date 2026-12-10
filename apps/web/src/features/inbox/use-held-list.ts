@@ -64,8 +64,9 @@ export function useHold(): Hold {
   );
   const recheck = useCallback(() => {
     if (!focus.current || !box.current) return;
+    // Focus elsewhere (a row menu's portal) is still a hold; only focus that fell out (to the body) ends it.
     const at = document.activeElement;
-    if (at?.isConnected && box.current.contains(at)) return;
+    if (at && at !== document.body && at.isConnected) return;
     focus.current = false;
     leave();
   }, [leave]);

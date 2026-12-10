@@ -989,6 +989,28 @@ test("an ended branch's menu has Restore and no End branch or Branch", async () 
   expect(names).not.toContain("New branch…");
 });
 
+test("an ended branch of an archived parent whose handle is unknown keeps Restore disabled, with a generic reason", async () => {
+  setup({
+    agent: branchSummary({
+      branching: undefined,
+      archivedAt: "2026-12-10T11:00:00.000Z",
+      reportsTo: undefined,
+      branch: {
+        name: "pricing",
+        briefLine: "",
+        parentRef: refFor("of-cpo"),
+        startedAt: "2026-12-10T10:00:00.000Z",
+        parentArchived: true,
+      },
+    }),
+    context: "list",
+  });
+  const menu = await openMenu(userEvent.setup());
+  const item = within(menu).getByRole("menuitem", { name: /^Restore/ });
+  expect(item).toHaveAttribute("aria-disabled", "true");
+  expect(item).toHaveTextContent("Restore its parent first.");
+});
+
 test("Delete is in the menu of an archived branch only", async () => {
   const archivedAt = "2026-12-10T11:00:00.000Z";
   const check = async (agent: AgentSummary, context: "session" | "list", has: boolean) => {

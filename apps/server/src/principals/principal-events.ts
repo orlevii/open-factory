@@ -37,6 +37,8 @@ export async function loadPrincipalItems(
       disabledAt: schema.users.disabledAt,
       displayName: schema.agents.displayName,
       color: schema.agents.color,
+      agentKind: schema.agents.kind,
+      reportsTo: schema.agents.reportsTo,
       archivedAt: schema.agents.archivedAt,
       terminatedAt: schema.agents.terminatedAt,
       deletedAt: schema.agents.deletedAt,
@@ -46,12 +48,27 @@ export async function loadPrincipalItems(
     .leftJoin(schema.agents, eq(schema.agents.id, schema.principals.id))
     .where(and(visiblePrincipals(viewer), where));
 
+  // A branch looks like its parent (read time, like the agent summaries): its parent's avatar and colour.
+  const branchParentIds = [
+    ...new Set(rows.filter((r) => r.agentKind === "branch" && r.reportsTo).map((r) => r.reportsTo)),
+  ].filter((id): id is string => !!id);
+  const parentOf = new Map<string, { ref: string; color: number | null }>();
+  if (branchParentIds.length > 0)
+    for (const p of await db
+      .select({ id: schema.agents.id, ref: schema.principals.ref, color: schema.agents.color })
+      .from(schema.agents)
+      .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
+      .where(inArray(schema.agents.id, branchParentIds)))
+      parentOf.set(p.id, p);
+  const lookOf = (r: (typeof rows)[number]) =>
+    (r.agentKind === "branch" && r.reportsTo ? parentOf.get(r.reportsTo) : undefined) ?? r;
+
   // Each agent's own config/avatar.svg, live from disk like the agent summaries.
   const avatarOf = new Map(
     await Promise.all(
       rows
         .filter((r) => r.kind === "agent")
-        .map(async (r) => [r.id, await configs.avatarVersion(r.ref)] as const),
+        .map(async (r) => [r.id, await configs.avatarVersion(lookOf(r).ref)] as const),
     ),
   );
 
@@ -79,7 +96,7 @@ export async function loadPrincipalItems(
       ...deletedFlag(r.deleted),
       name: r.deletedAt ? r.handle : (r.displayName ?? r.handle),
       state: r.terminatedAt ? "terminated" : r.archivedAt ? "archived" : "live",
-      avatar: { avatarVersion: avatarOf.get(r.id) ?? null, color: r.color },
+      avatar: { avatarVersion: avatarOf.get(r.id) ?? null, color: lookOf(r).color },
     };
   });
   return [...items, ...redacted];

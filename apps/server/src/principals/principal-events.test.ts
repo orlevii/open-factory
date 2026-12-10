@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { makeTestApp } from "../test/helpers.ts";
-import { publishPrincipal } from "./principal-events.ts";
+import { loadPrincipalItems, publishPrincipal } from "./principal-events.ts";
+import { SYSTEM } from "./viewer.ts";
 
 /** Vis §5: an owner's rename publishes the redacted Chief of Staff to all, then the full one to the owner, with no gap. */
 let t: Awaited<ReturnType<typeof makeTestApp>>;
@@ -38,4 +39,23 @@ test("the redacted Chief of Staff frames and the owner's full one are published 
   expect(aboutC.at(-1)?.principal).toMatchObject({ handle: "or-chief-of-staff" });
   // No microtask (so no await) ran between the first frame and the last.
   expect(new Set(calls.map((x) => x.tick)).size).toBe(1);
+});
+
+test("a branch's principal item carries its parent's avatar version and colour", async () => {
+  const parent = await t.seedAgent({ handle: "av-parent" });
+  const branch = await t.seedAgent({ handle: "av-branch", reportsTo: parent.id });
+  await t.sql`update agents set kind = 'branch' where id = ${branch.id}`;
+  await t.sql`update agents set color = 5 where id = ${parent.id}`;
+  const items = await loadPrincipalItems(
+    t.db,
+    { avatarVersion: async (ref) => `v-${ref}` },
+    SYSTEM,
+    { refs: [parent.ref, branch.ref] },
+  );
+  const avatar = (ref: string) => {
+    const i = items.find((x) => x.ref === ref);
+    return i && "avatar" in i ? i.avatar : undefined;
+  };
+  expect(avatar(parent.ref)).toEqual({ avatarVersion: `v-${parent.ref}`, color: 5 });
+  expect(avatar(branch.ref)).toEqual({ avatarVersion: `v-${parent.ref}`, color: 5 });
 });

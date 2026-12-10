@@ -1499,6 +1499,13 @@ export class AgentService {
         await runtimes.refresh(row.id);
         if (renamed !== undefined || set.displayName !== undefined || set.color !== undefined)
           await this.d.publishPrincipal(row.id);
+        // A branch wears its parent's colour: its principal item (mention chips) is republished with it.
+        if (set.color !== undefined)
+          for (const b of await this.d.db
+            .select({ id: schema.agents.id })
+            .from(schema.agents)
+            .where(and(eq(schema.agents.reportsTo, row.id), eq(schema.agents.kind, "branch"))))
+            await this.d.publishPrincipal(b.id);
         if (moved && before)
           await this.peerEvents(
             row.id,

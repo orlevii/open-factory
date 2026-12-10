@@ -522,6 +522,18 @@ test("a branch's summary carries its parent's colour and avatar version, and its
   expect((await h.svc.avatar(branchRef, SYSTEM))?.body.toString()).toBe("<svg/>");
 });
 
+test("changing a parent's colour republishes its branches' principals too", async () => {
+  await h.svc.create(body("co-parent"), human);
+  await addBranch("co-parent", "co-parent-pricing", "pricing", "Dev agent · pricing");
+  const parentId = (await rowOf("co-parent"))?.id ?? "";
+  const branchId = (await rowOf("co-parent-pricing"))?.id ?? "";
+  h.publishPrincipal.mockClear();
+  await updateIdentity(h.svc, await refOf("co-parent"), { color: 4 }, human);
+  const ids = h.publishPrincipal.mock.calls.map((c) => c[0]);
+  expect(ids).toContain(parentId);
+  expect(ids).toContain(branchId);
+});
+
 test("branching is unavailable on a harness that can't start branches", async () => {
   await h.svc.create(body("nb-parent"), human);
   h.defaults.branches = false;

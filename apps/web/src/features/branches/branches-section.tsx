@@ -43,13 +43,24 @@ const byActivity = (a: BranchRow, b: BranchRow) => b.lastActivityAt.localeCompar
 const byEnded = (a: BranchRow, b: BranchRow) =>
   (b.archivedAt ?? "").localeCompare(a.archivedAt ?? "");
 
-/** A "Show N more" ghost button, its label on the rows' text edge (pulled back by its padding and border). */
-function ShowMore({ count, onClick }: { count: number; onClick: () => void }) {
+/**
+ * A "Show N more" ghost button, its label on the row names' edge: pulled back by its 11px of padding and border, or,
+ * under live rows (`className`), pushed on past their 18px glyph column (the 12px glyph and its 6px gap).
+ */
+function ShowMore({
+  count,
+  onClick,
+  className = "-ml-[0.6875rem]",
+}: {
+  count: number;
+  onClick: () => void;
+  className?: string;
+}) {
   return (
     <Button
       variant="ghost"
       size="sm"
-      className="-ml-[0.6875rem] justify-self-start"
+      className={cn("justify-self-start", className)}
       onClick={onClick}
     >
       {BRANCHES_SECTION.showMore(count)}
@@ -71,7 +82,8 @@ export function LiveBranchRow({ row, parentHandle }: { row: BranchRow; parentHan
         aria-label={`${name}, ${status}, ${ago(row.lastActivityAt)}: ${
           message ? visibleControls(message) : BRANCHES_SECTION.noMessage(parentHandle)
         }`}
-        className="grid min-h-8 gap-0.5 rounded-md py-1 outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-12"
+        // A row's ring (DESIGN.md → Rows): inset, inside 6px of padding that the negative margin keeps off the text's x.
+        className="-mx-1.5 grid min-h-8 gap-0.5 rounded-md px-1.5 py-1 hover:bg-muted/50 focus-visible:outline-offset-[-2px] pointer-coarse:min-h-12"
       >
         <span className="flex min-w-0 items-center gap-1.5">
           <StatusGlyph status={row.status} />
@@ -177,7 +189,8 @@ export function ArchivedBranchRow({
         <Link
           to="/agents/$ref/chat"
           params={{ ref: row.ref }}
-          className="min-w-0 flex-1 truncate rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          // As wide as the name, so its inset ring wraps the name and not the row's empty middle; the padding keeps it off the text.
+          className="-mx-1.5 min-w-0 truncate rounded-sm px-1.5 py-0.5 font-medium hover:underline focus-visible:outline-offset-[-2px]"
         >
           <Isolated>{name}</Isolated>
         </Link>
@@ -189,7 +202,7 @@ export function ArchivedBranchRow({
           }
           aria-disabled={blocked || restoring ? true : undefined}
           aria-describedby={blocked ? reasonId : undefined}
-          className="pointer-coarse:min-h-10"
+          className="ml-auto pointer-coarse:min-h-10"
           onClick={() => {
             if (!blocked && !restoring) onRestore();
           }}
@@ -430,7 +443,9 @@ function Loaded({
           ))}
         </ul>
       )}
-      {hidden > 0 && <ShowMore count={hidden} onClick={() => setExpanded(true)} />}
+      {hidden > 0 && (
+        <ShowMore count={hidden} onClick={() => setExpanded(true)} className="ml-[0.4375rem]" />
+      )}
       {ended.length > 0 && (
         <ArchivedGroup
           rows={ended}

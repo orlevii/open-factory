@@ -124,6 +124,19 @@ test("eight live branches show five and Show 3 more", async () => {
   expect(screen.queryByRole("button", { name: /Show \d+ more/ })).toBeNull();
 });
 
+// jsdom has no layout: these pin the classes; the ring and the label's x need a visual check.
+test("a live row's link is padded past its glyph and time, its ring inset like a row's; Show N more sits on the names", async () => {
+  const live = Array.from({ length: 6 }, (_, i) => row(`of-cpo-b${i}`, { name: `b${i}` }));
+  setup(parent(6), list(live));
+  await screen.findByRole("heading", { name: "Branches · 6" });
+  const link = screen.getAllByRole("link")[0];
+  expect(link).toHaveClass("-mx-1.5", "px-1.5", "focus-visible:outline-offset-[-2px]");
+  expect(link).not.toHaveClass("outline-none");
+  // The names start after the 12px glyph and its 6px gap: 18px, less the button's own 11px of padding and border.
+  expect(screen.getByRole("button", { name: "Show 1 more" })).toHaveClass("ml-[0.4375rem]");
+  expect(screen.getByRole("button", { name: "Show 1 more" })).not.toHaveClass("-ml-[0.6875rem]");
+});
+
 test("a parent with no branches has no section and fetches nothing", async () => {
   const { api } = setup(parent(0), list([]));
   await act(async () => {});
@@ -308,6 +321,18 @@ test("an archived row reads Ended 3 Dec · handed back with Restore", async () =
   expect(screen.getByText("pricing")).toBeInTheDocument();
   expect(screen.getByText("Ended 3 Dec · handed back")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Restore pricing" })).toBeInTheDocument();
+});
+
+test("an archived row's name link wraps its name only, padded so its inset ring clears the text", async () => {
+  localStorage.clear();
+  setup(parent(1), list([], [archivedRow("of-cpo-pricing", { name: "pricing" })]));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
+  const link = screen.getByRole("link", { name: "pricing" });
+  expect(link).not.toHaveClass("flex-1");
+  expect(link).toHaveClass("-mx-1.5", "px-1.5", "focus-visible:outline-offset-[-2px]");
+  expect(link).not.toHaveClass("outline-none");
+  // Restore keeps the row's end without the name stretching to push it there.
+  expect(screen.getByRole("button", { name: "Restore pricing" })).toHaveClass("ml-auto");
 });
 
 test("the short reason of each way a branch ended", async () => {

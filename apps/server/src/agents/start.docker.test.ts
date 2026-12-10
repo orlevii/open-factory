@@ -966,3 +966,30 @@ test("a clean exit while a sibling is live kills the exited process's group; the
   expect(container(w)).toMatchObject({ id: cid, running: true });
   expect(b.rt.live().status).toBe("idle");
 });
+
+test("an unverified start that exits while a sibling runs releases its count and settles", async () => {
+  const w = await setup();
+  await idleAgent(w);
+  const cid = container(w)?.id ?? "";
+  const [own] = w.docker.live(cid);
+  await until(() => expect(execRuns(w)).toContainEqual(["/bin/cat", `/proc/${own?.pid}/comm`]));
+  // From here every pid file read is garbage: the second process's start is never verified (no group recorded).
+  w.docker.pidFile = "not a pid";
+  const b = await secondProcess(w);
+  await sendAs(store, b.rt, { fromUserId: "u1", fromHandle: "or", body: "hi", urgent: false });
+  await until(() => expect(b.rt.live().status).toBe("idle"));
+
+  // Its harness exits by itself (hibernate closes stdin) while the owner's process still runs.
+  expect(await b.rt.hibernate("warm_window")).toBe(true);
+  await until(() => expect(b.rt.live().status).toBe("hibernated"));
+  await b.rt.settled();
+  expect(execRuns(w).some((cmd) => cmd[0] === "/bin/kill")).toBe(false); // nothing to kill
+  expect(w.docker.ops()).not.toContain("stop");
+  expect(container(w)).toMatchObject({ id: cid, running: true });
+  expect(own && w.docker.live(cid).includes(own)).toBe(true);
+  expect(w.rt.live().status).toBe("idle");
+
+  // Its count went: the owner's hibernate, now the last process, stops the container.
+  expect(await w.rt.hibernate("warm_window")).toBe(true);
+  await until(() => expect(container(w)).toMatchObject({ running: false }));
+});

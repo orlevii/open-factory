@@ -533,7 +533,7 @@ The original gets the passive `peer_joined` note naming both (Q5a). A branch's `
    - **Fail loudly.** A missing anchor (no `end_entry_id`, or no entry with that uuid in the JSONL) fails the branch start: the branch is errored with a clear reason ("couldn't find the parent's last completed turn in its session file"). There is no fallback rule and no warning-and-continue.
    - Why: the factory's own id for the turn's end is exact. Comparing timestamps written by two processes on two clocks is not, and envelopes the factory writes mid-turn look like user prompts.
    - **To verify first (B2 Task 1):** that the pinned Claude CLI's stream-json carries a per-message `uuid` equal to the JSONL entry's `uuid` (`packages/harness/src/claude` doesn't parse it today). If it doesn't, B2 stops and the tech lead picks another anchor.
-   - **If the source has no completed turn,** `start_branch` is refused with "Branch after your first turn."
+   - **If the source has no completed turn,** `start_branch` is refused with "You can branch once this turn ends."
 3. **Write** the copy as `<branch cfg>/projects/<encoded workdir>/<snapshot uuid>.jsonl`. Copy the sidecar folder `<source sid>/` to `<snapshot uuid>/` if present. The spike didn't see one; B2 tests a session with subagents.
 4. **Start** with `--resume <snapshot uuid> --fork-session`. The `session_started` event gives the branch's own session id, which becomes `agents.session_id`. Keep the snapshot file until the branch is deleted.
 5. **Guard.** After the first turn, check that the branch's JSONL holds no entry after the anchor other than its own. If it does, fail the start loudly (errored, with "fork carried the parent's in-flight turn").
@@ -743,11 +743,11 @@ These strings are drafts in this spec:
 - the archive and idle notes (§8.1);
 - the unarchive note (§8.2);
 - the redirect mark and the sender's result (§8.3);
-- the refusals ("Branch after your first turn.", "Restore <@parent> first.", "Its spawned agents are still working: …", "Branching isn't available for Codex agents yet."). "End its branches first: …" is gone (Q6).
+- the refusals ("You can branch once this turn ends.", "Restore <@parent> first.", "Its spawned agents are still working: …", "Branching isn't available for Codex agents yet."). "End its branches first: …" is gone (Q6).
 
 The CPO confirmed them on T-13 (2026-12-10), with the Codex refusal reworded as above.
 
-**New at the stack B refresh (2026-12-10), for the CPO:** the agent-facing `confirm_required` refusal (§8.1), the `handle_taken` refusals for the tool (§5), the `branched` peer note (§7.3), the parent-archive confirm on the web (title, body and button; the design has the End confirm only), and the sheet's error when the agent has no completed turn yet. The web strings of the approved design (its §9) are final.
+**New at the stack B refresh (2026-12-10), confirmed by the CPO the same day** (the exact strings are in the B2–B5 plans): the agent-facing `confirm_required` refusal (§8.1), the `handle_taken` refusals for the tool (§5), the `branched` peer note (§7.3), the parent-archive confirm on the web (title, body and button; the design has the End confirm only), and the sheet's error when the agent has no completed turn yet ("@of-cpo can branch once it finishes a turn."), and the redirect mark in the UI ("For @of-cpo-pricing (archived)"). The refusal "Branch after your first turn." became "You can branch once this turn ends.": existing agents already have turns from before deploy. Action rows go only to the parent's Chat with the human who acted. The web strings of the approved design (its §9) are final.
 
 **Designer S6, accepted by the CPO (2026-12-10).**
 - "Reminder" is the one term in everything agents read, in the notice name (`reminder`) and in the UI. "Hint" stays only as this spec's internal name.

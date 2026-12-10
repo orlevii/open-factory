@@ -295,7 +295,6 @@ exports[`steer and interrupt (F7, F8) > an open command is closed as interrupted
     "type": "usage",
   },
   {
-    "endEntryId": "01a22d77-b9cb-7691-8465-790a43e34bd1",
     "isError": true,
     "terminalReason": "aborted",
     "type": "turn_end",

@@ -554,12 +554,7 @@ describe("steer and interrupt (F7, F8)", () => {
       },
     ]);
     expect(ofType(events, "turn_end")).toEqual([
-      {
-        type: "turn_end",
-        isError: true,
-        terminalReason: "aborted",
-        endEntryId: "01a22d77-b9cb-7691-8465-790a43e34bd1",
-      },
+      { type: "turn_end", isError: true, terminalReason: "aborted" },
     ]);
     expect(ofType(events, "tool_call").map((c) => c.args)).toEqual([
       { op: "shell", command: "sleep 25" },
@@ -580,12 +575,7 @@ describe("steer and interrupt (F7, F8)", () => {
         text: "",
         detail: { op: "shell", interrupted: true },
       },
-      {
-        type: "turn_end",
-        isError: true,
-        terminalReason: "aborted",
-        endEntryId: "01a22d77-b9cb-7691-8465-790a43e34bd1",
-      },
+      { type: "turn_end", isError: true, terminalReason: "aborted" },
     ]);
     expect(m.closeTurn("interrupted")).toEqual([]);
     expect(m.map(last.msg, last.line).events).toEqual([]);
@@ -596,7 +586,7 @@ describe("steer and interrupt (F7, F8)", () => {
     run(m, at([turnStarted(), itemStarted(command({}))]));
     expect(m.closeTurn("failed")).toEqual([
       { type: "tool_result", callId: "cmd-1", isError: true, text: "" },
-      { type: "turn_end", isError: true, endEntryId: TURN },
+      { type: "turn_end", isError: true },
     ]);
   });
 });
@@ -661,9 +651,7 @@ describe("errors and retries (F13, F14, §8.3)", () => {
       },
     ]);
     expect(types.slice(-2)).toEqual(["usage", "turn_end"]);
-    expect(ofType(events, "turn_end")).toEqual([
-      { type: "turn_end", isError: true, endEntryId: SYNTH_TURN },
-    ]);
+    expect(ofType(events, "turn_end")).toEqual([{ type: "turn_end", isError: true }]);
   });
 
   test("the retry count resets at the next turn", () => {
@@ -737,9 +725,7 @@ describe("errors and retries (F13, F14, §8.3)", () => {
     const { events } = run(m, slice("synthetic/auth-failure", 1, 9));
     expect(ofType(events, "retrying")).toHaveLength(2);
     expect(ofType(events, "error")).toHaveLength(1);
-    expect(ofType(events, "turn_end")).toEqual([
-      { type: "turn_end", isError: true, endEntryId: SYNTH_TURN },
-    ]);
+    expect(ofType(events, "turn_end")).toEqual([{ type: "turn_end", isError: true }]);
   });
 
   test("retry attempt and max come from the message, so a fallback phase never exceeds max", () => {
@@ -779,9 +765,7 @@ describe("errors and retries (F13, F14, §8.3)", () => {
     m.setThread(T);
     const { events } = run(m, at([turnCompleted("somethingNew")]));
     expect(events.map((e) => e.type)).toEqual(["notice", "turn_end"]);
-    expect(ofType(events, "turn_end")).toEqual([
-      { type: "turn_end", isError: true, endEntryId: TURN },
-    ]);
+    expect(ofType(events, "turn_end")).toEqual([{ type: "turn_end", isError: true }]);
     expect(m.state.activeTurnId).toBeUndefined();
   });
 
@@ -791,6 +775,32 @@ describe("errors and retries (F13, F14, §8.3)", () => {
     const { events } = run(m, at([turnStarted(), turnCompleted("completed")]));
     expect(ofType(events, "turn_end")).toEqual([
       { type: "turn_end", isError: false, endEntryId: TURN },
+    ]);
+  });
+
+  test("an interrupted turn records no anchor; the fork uses the turn before it", () => {
+    const { m } = mapper();
+    m.setThread(T);
+    const started = (id: string) =>
+      note("turn/started", { threadId: T, turn: turn("inProgress", { id, rootTurnId: id }) });
+    const ended = (id: string, status: string) =>
+      note("turn/completed", { threadId: T, turn: turn(status, { id, rootTurnId: id }) });
+    const ends = [
+      ...run(m, at([started("turn-a"), ended("turn-a", "completed")])).events,
+      ...run(m, at([started("turn-b"), ended("turn-b", "interrupted")])).events,
+      ...run(m, at([started("turn-c"), ended("turn-c", "failed")])).events,
+      // A turn the driver closes itself (an interrupt it gave up waiting on, or a stop).
+      ...run(m, at([started("turn-d")])).events,
+      ...m.closeTurn("interrupted"),
+      // A turn that never reported its end, closed by the next one's start.
+      ...run(m, at([started("turn-e"), started("turn-f")])).events,
+    ].filter((e) => e.type === "turn_end");
+    expect(ends.map((e) => (e.type === "turn_end" ? e.endEntryId : "?"))).toEqual([
+      "turn-a",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
     ]);
   });
 

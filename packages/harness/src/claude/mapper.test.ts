@@ -152,6 +152,52 @@ test("a turn end records the last assistant entry's uuid as end_entry_id", () =>
   expect(ofType(mapEvents(result, s), "turn_end")[0]).not.toHaveProperty("endEntryId");
 });
 
+test("an interrupted turn records no anchor; the fork uses the turn before it", () => {
+  const s = createMapperState({ resumed: false });
+  const init = { type: "system", subtype: "init", session_id: "s", model: "m" };
+  const asst = (uuid: string) => ({
+    type: "assistant",
+    uuid,
+    message: {
+      id: `msg_${uuid}`,
+      model: "claude-haiku-5-5",
+      content: [{ type: "text", text: "x" }],
+    },
+  });
+  const turn = (uuid: string, result: object) => {
+    mapEvents(init, s);
+    mapEvents(asst(uuid), s);
+    return ofType(mapEvents({ type: "result", num_turns: 1, ...result }, s), "turn_end")[0];
+  };
+  const ends = [
+    turn("a-1", { subtype: "success", is_error: false, terminal_reason: "completed" }),
+    // Interrupted mid-stream: an error result.
+    turn("a-2", {
+      subtype: "error_during_execution",
+      is_error: true,
+      terminal_reason: "aborted_streaming",
+    }),
+    // Interrupted at a tool boundary: the CLI can report it as a success with an aborted terminal reason.
+    turn("a-3", { subtype: "success", is_error: false, terminal_reason: "aborted_tools" }),
+    // Any other error result (an API error) is not a clean end either.
+    turn("a-4", { subtype: "success", is_error: true, terminal_reason: "api_error" }),
+  ];
+  expect(ends.map((e) => e?.endEntryId)).toEqual(["a-1", undefined, undefined, undefined]);
+  // The last turn end that has an anchor is the clean one before the interrupted ones.
+  expect(ends.filter((e) => e?.endEntryId).at(-1)?.endEntryId).toBe("a-1");
+  // The recorded interrupts agree: the aborted turn has none, the completed one after it has its own.
+  for (const name of ["interrupt-then-message", "user-message-priority-now"]) {
+    const got = ofType(mapFixture(name).events, "turn_end").map((e) => [
+      e.terminalReason,
+      e.endEntryId !== undefined,
+    ]);
+    expect(got).toEqual([
+      ["aborted_tools", false],
+      ["completed", true],
+    ]);
+  }
+});
+
 test("interrupt-then-message: interrupted turn is a turn_end error, not an error event", () => {
   const { events, types } = mapFixture("interrupt-then-message");
   expect(types).toEqual([

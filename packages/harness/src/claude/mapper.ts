@@ -592,7 +592,14 @@ function result(e: Json, s: MapperState): HarnessEvent[] {
     ...(e.local_command ? { command: String(e.local_command) } : {}),
     ...(typeof e.api_error_status === "number" ? { apiErrorStatus: e.api_error_status } : {}),
     ...(typeof e.num_turns === "number" ? { numTurns: e.num_turns } : {}),
-    ...(s.lastEntryId ? { endEntryId: s.lastEntryId } : {}),
+    // Spec §7.5 (Q89): only a cleanly completed turn is a fork anchor. An error or an interrupt (the CLI can report an
+    // abort at a tool boundary as a success with an `aborted_*` reason) records none, so the fork falls back to the
+    // last clean turn before it.
+    ...(s.lastEntryId &&
+    e.is_error !== true &&
+    (e.terminal_reason === undefined || e.terminal_reason === "completed")
+      ? { endEntryId: s.lastEntryId }
+      : {}),
   });
   s.lastEntryId = undefined;
   s.cronWakeupPending = false;

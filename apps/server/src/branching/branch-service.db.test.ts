@@ -1,4 +1,14 @@
-import { lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+} from "node:fs";
 import path from "node:path";
 import { HARNESSES } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
@@ -438,6 +448,9 @@ test("a missing anchor errors the branch with a clear reason and tells the paren
       agentWorkdir(t.factoryHome, cx.ref),
       ".codex-home",
       "sessions",
+      "2026",
+      "12",
+      "10",
       "rollout-x-thread-1.jsonl",
     ),
     codexRollout("turn-2"),
@@ -457,6 +470,46 @@ test("a missing anchor errors the branch with a clear reason and tells the paren
   await vi.waitFor(async () =>
     expect((await rows(t.sql, cx.id)).filter((r) => r.notice === "errored")).toHaveLength(1),
   );
+});
+
+test("a Codex rollout is found only through real folders: a sessions folder or level that is a link isn't listed (I1)", async () => {
+  await t.seedAgent({ handle: "cx", harness: "codex" });
+  const cx = (await agentRowOf(t.app, "cx")) as AgentRecord;
+  const cxDir = agentWorkdir(t.factoryHome, cx.ref);
+  await completeTurn(t, driver, {
+    handle: "cx",
+    ref: cx.ref,
+    cookie,
+    sessionId: "thread-1",
+    endEntryId: "turn-1",
+  });
+  // The rollout sits in a tree outside the workdir; the agent links its sessions folder (then a level) to it.
+  const outside = path.join(t.factoryHome, "planted");
+  writeFile(
+    path.join(outside, "2026", "12", "10", "rollout-2026-12-10T10-00-00-thread-1.jsonl"),
+    codexRollout("turn-1"),
+  );
+  const sessions = path.join(cxDir, ".codex-home", "sessions");
+  rmSync(sessions, { recursive: true, force: true });
+  mkdirSync(path.dirname(sessions), { recursive: true });
+  symlinkSync(outside, sessions);
+  const go = (name: string) =>
+    t.app.branches.start({ parent: cx, source: cx, starter: human(), name, brief: "Price it." });
+  await (await go("one")).started;
+  expect(await agentRowOf(t.app, "cx-one")).toMatchObject({
+    status: "errored",
+    lastError: MISSING,
+  });
+  unlinkSync(sessions);
+  mkdirSync(sessions);
+  symlinkSync(path.join(outside, "2026"), path.join(sessions, "2026"));
+  await (await go("two")).started;
+  expect(await agentRowOf(t.app, "cx-two")).toMatchObject({
+    status: "errored",
+    lastError: MISSING,
+  });
+  expect(driver.startsOf("cx-one")).toEqual([]);
+  expect(driver.startsOf("cx-two")).toEqual([]);
 });
 
 const branchProjectOf = (branch: AgentRecord) =>

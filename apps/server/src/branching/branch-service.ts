@@ -12,11 +12,7 @@ import {
 import { BRIEF_MAX, type HarnessId } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
 import { and, asc, desc, eq, inArray, isNotNull, max } from "drizzle-orm";
-import {
-  type AgentRuntime,
-  FORK_LOST,
-  type RuntimeLog,
-} from "../agents/agent-runtime.ts";
+import { type AgentRuntime, FORK_LOST, type RuntimeLog } from "../agents/agent-runtime.ts";
 import type { ConfigResolver } from "../agents/config-resolver.ts";
 import { RecoveryRefusedError } from "../agents/errors.ts";
 import type { EventStore, PendingRow } from "../agents/event-store.ts";
@@ -405,9 +401,13 @@ export class BranchService {
     const missing = { ok: false as const, reason: ANCHOR_MISSING };
     if (!anchor || !source.sessionId) return missing;
     if (harness === "codex") {
-      const found = await findRollout(path.join(sourceDir, "sessions"), source.sessionId);
+      const found = await findRollout(
+        safe,
+        rel(workdir, path.join(sourceDir, "sessions")),
+        source.sessionId,
+      );
       if (!found) return missing;
-      const text = await safe.readIfRegular(rel(workdir, path.join(sourceDir, "sessions", found)));
+      const text = await safe.readIfRegular(path.join(rel(workdir, sourceDir), "sessions", found));
       if (text === undefined) return missing;
       const last = lastCompletedTurn(text.toString("utf8"));
       if (!last || last.turnId !== anchor) return missing;
@@ -626,18 +626,35 @@ function lastEntryId(jsonl: string): string | undefined {
   return undefined;
 }
 
-/** `<sessions>/**\/rollout-*-<threadId>.jsonl`, relative to `sessions`; undefined when there is none. */
-async function findRollout(sessions: string, threadId: string): Promise<string | undefined> {
-  let names: string[];
-  try {
-    names = (await readdir(sessions, { recursive: true })) as string[];
-  } catch {
-    return undefined;
+/**
+ * `<sessions>/<Y>/<M>/<D>/rollout-*-<threadId>.jsonl` (Codex's fixed layout), relative to `sessions` (itself relative
+ * to the workdir); undefined when there is none. I1: the agent can write these folders, so each level is checked
+ * with `SafeFs` and must be a real folder; a link (at `sessions` or any level) is never followed or listed.
+ */
+async function findRollout(
+  safe: SafeFs,
+  sessions: string,
+  threadId: string,
+): Promise<string | undefined> {
+  const isDir = async (rel: string) => (await safe.entry(rel).catch(() => null))?.isDirectory();
+  const list = (rel: string) =>
+    readdir(path.join(safe.root, rel), { withFileTypes: true }).catch(() => []);
+  if (!(await isDir(sessions))) return undefined;
+  let level = [""];
+  for (let depth = 0; depth < 3; depth++) {
+    const next: string[] = [];
+    for (const dir of level)
+      // A Dirent is the entry's own type: a link is never a directory here.
+      for (const e of await list(path.join(sessions, dir)))
+        if (e.isDirectory() && (await isDir(path.join(sessions, dir, e.name))))
+          next.push(path.join(dir, e.name));
+    level = next;
   }
-  return names.find((n) => {
-    const base = path.basename(n);
-    return base.startsWith("rollout-") && base.endsWith(`-${threadId}.jsonl`);
-  });
+  for (const dir of level)
+    for (const e of await list(path.join(sessions, dir)))
+      if (e.isFile() && e.name.startsWith("rollout-") && e.name.endsWith(`-${threadId}.jsonl`))
+        return path.join(dir, e.name);
+  return undefined;
 }
 
 /** Copies the regular files under `from` to `to` (both relative to the workdir); links are never followed. */

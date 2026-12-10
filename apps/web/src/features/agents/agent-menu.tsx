@@ -68,7 +68,7 @@ export function AgentMenu({
   onTerminateStart?: () => void;
   onTerminated?: (a: AgentSummary, ok: boolean) => void;
   triggerClassName?: string;
-  /** After Archive, its Undo, or Restore: the session holds its own copy of the agent to refresh. */
+  /** After Archive, its Undo, Restore or Delete branch: the session holds its own copy of the agent to refresh. */
   onLifecycle?: () => void;
   /** The header's views, at the top of the menu: every view but the current one, Browser always
    *  among them (viewport spec §8.1). The current view. */
@@ -123,7 +123,9 @@ export function AgentMenu({
   // A Chief of Staff is never archived from the web (spec §3.2, design §8).
   const canArchive = !spawned && !branch && live && !agent.chiefOfStaff;
   const canEndBranch = branch && live;
-  const canRestore = archived && !terminated && !endedInList;
+  // A branch whose parent is archived can't be restored until the parent is: no item (its row's or notice's own
+  // Restore stays, disabled, with the reason).
+  const canRestore = archived && !terminated && !endedInList && !agent.branch?.parentArchived;
   // Only an ended branch is deleted, and only from a menu, never from its notice (design §5.5).
   const canDeleteBranch = branch && archived && !terminated;
 
@@ -332,7 +334,7 @@ export function AgentMenu({
         key="delete-branch"
         variant="destructive"
         opensOverlay
-        onSelect={() => openAfterClose(() => showDeleteConfirm(agent))}
+        onSelect={() => openAfterClose(() => showDeleteConfirm(agent, { onDeleted: onLifecycle }))}
       >
         {DELETE_BRANCH.item}
       </AdaptiveMenuItem>,

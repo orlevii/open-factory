@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import type { FocusEvent } from "react";
 import { expect, test } from "vitest";
-import { useHeldList } from "./use-held-list";
+import { useHeldList, useHold } from "./use-held-list";
 
 type Row = { id: string; n: number; read?: boolean };
 const keyOf = (r: Row) => r.id;
@@ -91,4 +91,64 @@ test("a released key skips the hold: it joins a held list at once, and its remov
   // A key not released is still held back.
   view.rerender({ live: [row("y"), row("z"), row("a")], released });
   expect(ids(view.result.current.rows)).toEqual(["z", "a"]);
+});
+
+// B5: one hold shared by several lists (a parent's Branches section holds its live and archived lists together).
+test("lists sharing one hold are both held while the pointer is anywhere in their container", () => {
+  const view = renderHook(
+    ({ a, b }: { a: Row[]; b: Row[] }) => {
+      const hold = useHold();
+      return {
+        hold,
+        a: useHeldList(a, keyOf, gone, undefined, undefined, hold),
+        b: useHeldList(b, keyOf, gone, undefined, undefined, hold),
+      };
+    },
+    { initialProps: { a: [row("a1")], b: [row("b1")] } },
+  );
+  act(() => view.result.current.hold.handlers.onPointerEnter());
+  view.rerender({ a: [row("a2"), row("a1")], b: [] });
+  expect(ids(view.result.current.a.rows)).toEqual(["a1"]);
+  expect(ids(view.result.current.b.rows)).toEqual(["b1"]);
+  act(() => view.result.current.hold.handlers.onPointerLeave());
+  expect(ids(view.result.current.a.rows)).toEqual(["a2", "a1"]);
+  expect(ids(view.result.current.b.rows)).toEqual([]);
+});
+
+test("a list that mounts while its shared hold is on shows its rows, held from there", () => {
+  const view = renderHook(
+    ({ show, live }: { show: boolean; live: Row[] }) => {
+      const hold = useHold();
+      return { hold, show, live };
+    },
+    { initialProps: { show: false, live: [row("a")] } },
+  );
+  act(() => view.result.current.hold.handlers.onPointerEnter());
+  const hold = view.result.current.hold;
+  const list = renderHook(
+    ({ live }) => useHeldList(live, keyOf, gone, undefined, undefined, hold),
+    {
+      initialProps: { live: [row("a"), row("b")] },
+    },
+  );
+  expect(ids(list.result.current.rows)).toEqual(["a", "b"]);
+  list.rerender({ live: [row("c"), row("a"), row("b")] });
+  expect(ids(list.result.current.rows)).toEqual(["a", "b"]);
+});
+
+test("focus that left the document with its node (the focused row unmounted) is no longer holding: the next read applies", () => {
+  const box = document.createElement("div");
+  const button = document.createElement("button");
+  box.append(button);
+  document.body.append(box);
+  const h = setup([row("a"), row("b")]);
+  button.focus();
+  act(() => h.result.current.handlers.onFocus({ currentTarget: box } as unknown as FocusEvent));
+  expect(h.result.current.held).toBe(true);
+  // The focused row goes, firing no blur: focus falls to the body.
+  button.remove();
+  h.set([row("b")]);
+  expect(h.result.current.held).toBe(false);
+  expect(ids(h.result.current.rows)).toEqual(["b"]);
+  box.remove();
 });

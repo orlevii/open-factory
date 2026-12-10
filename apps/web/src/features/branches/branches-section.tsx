@@ -2,17 +2,17 @@ import type { AgentSummary, BranchRow } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
-import { useId, useState } from "react";
+import { type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Isolated, visibleControls } from "@/components/untrusted-text";
 import { AgentMenu } from "@/features/agents/agent-menu";
 import { restoreAgent } from "@/features/agents/lifecycle";
-import { useHeldList } from "@/features/inbox/use-held-list";
+import { type Hold, useHeldList, useHold } from "@/features/inbox/use-held-list";
 import { StatusGlyph, statusLabel } from "@/features/session/status-badge";
 import { ago } from "@/features/settings/shared";
 import { cn } from "@/lib/utils";
 import { branchesQueryOptions } from "./api";
-import { BRANCHES_SECTION, ENDED_NOTICE, shortAgo, shortDay, shortHow } from "./copy";
+import { BRANCHES_SECTION, branchName, ENDED_NOTICE, shortAgo, shortDay, shortHow } from "./copy";
 
 /** Live rows shown before "Show N more" (design §6.2). */
 export const LIVE_VISIBLE = 5;
@@ -43,9 +43,23 @@ const byActivity = (a: BranchRow, b: BranchRow) => b.lastActivityAt.localeCompar
 const byEnded = (a: BranchRow, b: BranchRow) =>
   (b.archivedAt ?? "").localeCompare(a.archivedAt ?? "");
 
+/** A "Show N more" ghost button, its label on the rows' text edge (pulled back by its padding and border). */
+function ShowMore({ count, onClick }: { count: number; onClick: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="-ml-[0.6875rem] justify-self-start"
+      onClick={onClick}
+    >
+      {BRANCHES_SECTION.showMore(count)}
+    </Button>
+  );
+}
+
 /** One live branch: a link to its Chat. Presentational: the row's data comes by props. */
 export function LiveBranchRow({ row, parentHandle }: { row: BranchRow; parentHandle: string }) {
-  const name = row.name ?? row.handle.slice(row.handle.lastIndexOf("-") + 1);
+  const name = branchName(row);
   const status = statusLabel(row.status, "short").toLowerCase();
   const message = row.lastMessage?.body;
   return (
@@ -53,6 +67,7 @@ export function LiveBranchRow({ row, parentHandle }: { row: BranchRow; parentHan
       <Link
         to="/agents/$ref/chat"
         params={{ ref: row.ref }}
+        data-branch-link={row.ref}
         aria-label={`${name}, ${status}, ${ago(row.lastActivityAt)}: ${
           message ? visibleControls(message) : BRANCHES_SECTION.noMessage(parentHandle)
         }`}
@@ -86,7 +101,7 @@ export function LiveBranchRow({ row, parentHandle }: { row: BranchRow; parentHan
 
 /** The summary `AgentMenu` and `restoreAgent` read, built from a row and its parent: the list returns no more of it. */
 function branchAgent(row: BranchRow, parent: AgentSummary): AgentSummary {
-  const name = row.name ?? row.handle.slice(row.handle.lastIndexOf("-") + 1);
+  const name = branchName(row);
   return {
     ref: row.ref,
     handle: row.handle,
@@ -128,7 +143,7 @@ function branchAgent(row: BranchRow, parent: AgentSummary): AgentSummary {
     cronZone: parent.cronZone,
     stopCronsPending: false,
     scheduleCount: 0,
-  } as AgentSummary;
+  } satisfies AgentSummary;
 }
 
 type RestoreState = "restoring" | "failed" | undefined;
@@ -152,9 +167,10 @@ export function ArchivedBranchRow({
   onRestore: () => void;
   onLifecycle: () => void;
 }) {
-  const name = row.name ?? row.handle.slice(row.handle.lastIndexOf("-") + 1);
+  const name = branchName(row);
   const reasonId = useId();
   const restoring = state === "restoring";
+  const label = restoring ? BRANCHES_SECTION.restoring : BRANCHES_SECTION.restore;
   return (
     <li className="group/row grid min-h-8 gap-0.5 py-1 pointer-coarse:min-h-12">
       <div className="flex min-w-0 items-center gap-1.5">
@@ -168,6 +184,9 @@ export function ArchivedBranchRow({
         <Button
           variant="ghost"
           size="sm"
+          aria-label={
+            restoring ? `Restoring ${visibleControls(name)}…` : `Restore ${visibleControls(name)}`
+          }
           aria-disabled={blocked || restoring ? true : undefined}
           aria-describedby={blocked ? reasonId : undefined}
           className="pointer-coarse:min-h-10"
@@ -175,7 +194,13 @@ export function ArchivedBranchRow({
             if (!blocked && !restoring) onRestore();
           }}
         >
-          {restoring ? BRANCHES_SECTION.restoring : BRANCHES_SECTION.restore}
+          {/* Both labels share one cell, so "Restoring…" takes no more room than the button already has. */}
+          <span className="grid">
+            <span className="col-start-1 row-start-1">{label}</span>
+            <span aria-hidden="true" className="invisible col-start-1 row-start-1">
+              {restoring ? BRANCHES_SECTION.restore : BRANCHES_SECTION.restoring}
+            </span>
+          </span>
         </Button>
         <AgentMenu
           agent={branchAgent(row, parent)}
@@ -205,15 +230,19 @@ export function ArchivedBranchRow({
 
 /** "Archived branches · N": collapsed by default, remembered per parent, ten rows at a time. */
 function ArchivedGroup({
-  archived,
+  rows,
   parent,
-  pressed,
   onPress,
+  onRestored,
+  toggleRef,
 }: {
-  archived: readonly BranchRow[];
+  /** Newest end first, as the section's hold shows them. */
+  rows: readonly BranchRow[];
   parent: AgentSummary;
-  pressed: ReadonlySet<string>;
   onPress: (ref: string, on: boolean) => void;
+  /** A Restore went through: its row is about to leave, taking the focus it had. */
+  onRestored: (ref: string) => void;
+  toggleRef: RefObject<HTMLButtonElement | null>;
 }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(() => readOpen(parent.ref));
@@ -221,9 +250,6 @@ function ArchivedGroup({
   const [animate, setAnimate] = useState(false);
   const [shownCount, setShownCount] = useState(ARCHIVED_PAGE);
   const [state, setState] = useState<Readonly<Record<string, RestoreState>>>({});
-  const sorted = archived.toSorted(byEnded);
-  // A Restore the person pressed leaves the group at once, held or not (the one exception to the hold).
-  const { rows, handlers } = useHeldList(sorted, keyOf, stay, undefined, pressed);
   const shown = rows.slice(0, shownCount);
   const hidden = rows.length - shown.length;
   const blocked = parent.archivedAt !== null;
@@ -235,11 +261,13 @@ function ArchivedGroup({
     const failure = await restoreAgent(branchAgent(row, parent), qc, { inline: true });
     if (failure) onPress(row.ref, false);
     setState((s) => ({ ...s, [row.ref]: failure ? "failed" : undefined }));
+    if (!failure) onRestored(row.ref);
   };
 
   return (
     <div className="grid gap-1">
       <button
+        ref={toggleRef}
         type="button"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
@@ -259,11 +287,11 @@ function ArchivedGroup({
             open && "rotate-90",
           )}
         />
-        {BRANCHES_SECTION.archived(archived.length)}
+        {BRANCHES_SECTION.archived(rows.length)}
       </button>
       {open && (
         <>
-          <ul id={listId} className="grid gap-1" {...handlers}>
+          <ul id={listId} className="grid gap-1">
             {shown.map((r) => (
               <ArchivedBranchRow
                 key={r.ref}
@@ -277,14 +305,10 @@ function ArchivedGroup({
             ))}
           </ul>
           {hidden > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-self-start"
+            <ShowMore
+              count={Math.min(ARCHIVED_PAGE, hidden)}
               onClick={() => setShownCount(shownCount + ARCHIVED_PAGE)}
-            >
-              {BRANCHES_SECTION.showMore(Math.min(ARCHIVED_PAGE, hidden))}
-            </Button>
+            />
           )}
         </>
       )}
@@ -307,17 +331,35 @@ function Title({ children }: { children: string }) {
 
 function BranchesBody({ agent }: { agent: AgentSummary }) {
   const q = useQuery(branchesQueryOptions(agent.ref));
+  // One hold for the whole section (S8): while the pointer or focus is anywhere in it, neither list moves.
+  const hold = useHold();
+  // A retry puts the query back to fetching: the line stays, its button held and busy (it keeps focus; a disabled
+  // one would drop it), until the answer comes (as B4's BriefPanel).
+  const [retrying, setRetrying] = useState(false);
   return (
-    <section className="grid gap-2 border-b border-border px-4 py-3 text-[0.8125rem] leading-[1.125rem]">
+    <section
+      className="grid gap-2 border-b border-border px-4 py-3 text-[0.8125rem] leading-[1.125rem]"
+      {...hold.handlers}
+    >
       {q.data ? (
-        <Loaded live={q.data.live} archived={q.data.archived} parent={agent} />
+        <Loaded live={q.data.live} archived={q.data.archived} parent={agent} hold={hold} />
       ) : (
         <>
           <Title>{BRANCHES_SECTION.title(0)}</Title>
-          {q.isError ? (
+          {q.isError || retrying ? (
             <p className="flex flex-wrap items-center gap-x-1 text-muted-foreground">
-              {BRANCHES_SECTION.loadFailed}
-              <Button variant="ghost" size="sm" onClick={() => void q.refetch()}>
+              {BRANCHES_SECTION.loadFailed}{" "}
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-disabled={retrying || undefined}
+                aria-busy={retrying || undefined}
+                onClick={() => {
+                  if (retrying) return;
+                  setRetrying(true);
+                  void q.refetch().finally(() => setRetrying(false));
+                }}
+              >
                 {BRANCHES_SECTION.retry}
               </Button>
             </p>
@@ -334,10 +376,12 @@ function Loaded({
   live,
   archived,
   parent,
+  hold,
 }: {
   live: readonly BranchRow[];
   archived: readonly BranchRow[];
   parent: AgentSummary;
+  hold: Hold;
 }) {
   const parentHandle = parent.handle;
   // Refs whose Restore the person pressed: they skip the hold in both lists.
@@ -350,34 +394,51 @@ function Loaded({
       else next.delete(ref);
       return next;
     });
-  // Derived while rendering; the hold keeps the order still while the pointer or focus is inside the list.
-  const sorted = live.toSorted(byActivity);
-  const { rows, handlers } = useHeldList(sorted, keyOf, stay, undefined, pressed);
+  // Derived while rendering; the section's hold keeps the order still while the pointer or focus is inside it.
+  const { rows } = useHeldList(live.toSorted(byActivity), keyOf, stay, undefined, pressed, hold);
+  // A Restore or Delete the person pressed leaves the group at once, held or not (the one exception to the hold).
+  const ended = useHeldList(archived.toSorted(byEnded), keyOf, stay, undefined, pressed, hold).rows;
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? rows : rows.slice(0, LIVE_VISIBLE);
   const hidden = rows.length - shown.length;
+
+  // A restored row leaves with the focus its Restore had: it goes to the branch's live row once the read that
+  // moves it is in, else (a row the live list doesn't show) to the Archived disclosure, never to the page.
+  const [focusTo, setFocusTo] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tried again on each render of the rows it looks in
+  useLayoutEffect(() => {
+    if (focusTo === null) return;
+    const link = [
+      ...(listRef.current?.querySelectorAll<HTMLElement>("[data-branch-link]") ?? []),
+    ].find((el) => el.dataset.branchLink === focusTo);
+    if (link) link.focus();
+    else if (archived.some((r) => r.ref === focusTo)) return;
+    else toggleRef.current?.focus();
+    setFocusTo(null);
+  }, [focusTo, rows, archived]);
+
   return (
     <>
-      <Title>{BRANCHES_SECTION.title(live.length)}</Title>
+      {/* The count is the rows shown: a held list's, while the section holds. */}
+      <Title>{BRANCHES_SECTION.title(rows.length)}</Title>
       {rows.length > 0 && (
-        <ul className="grid gap-1" {...handlers}>
+        <ul ref={listRef} className="grid gap-1">
           {shown.map((r) => (
             <LiveBranchRow key={r.ref} row={r} parentHandle={parentHandle} />
           ))}
         </ul>
       )}
-      {hidden > 0 && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="justify-self-start"
-          onClick={() => setExpanded(true)}
-        >
-          {BRANCHES_SECTION.showMore(hidden)}
-        </Button>
-      )}
-      {archived.length > 0 && (
-        <ArchivedGroup archived={archived} parent={parent} pressed={pressed} onPress={press} />
+      {hidden > 0 && <ShowMore count={hidden} onClick={() => setExpanded(true)} />}
+      {ended.length > 0 && (
+        <ArchivedGroup
+          rows={ended}
+          parent={parent}
+          onPress={press}
+          onRestored={setFocusTo}
+          toggleRef={toggleRef}
+        />
       )}
     </>
   );

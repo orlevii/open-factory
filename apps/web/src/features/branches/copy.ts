@@ -230,7 +230,7 @@ export const BRANCHES_SECTION = {
   title: (liveCount: number) => (liveCount > 0 ? `Branches · ${liveCount}` : "Branches"),
   noMessage: (parentHandle: string) => `No message to @${parentHandle} yet.`,
   loadFailed: "Couldn't load branches.",
-  retry: "Try again",
+  retry: "Try again.",
   showMore: (n: number) => `Show ${n} more`,
   archived: (n: number) => `Archived branches · ${n}`,
   restore: "Restore",
@@ -254,10 +254,17 @@ export function shortHow(
       return ENDED_NOTICE.how.parent(parentHandle);
     case "with_parent":
       return ENDED_NOTICE.how.with_parent(parentHandle);
-    default:
+    case "idle":
       return ENDED_NOTICE.how.idle();
+    default:
+      // The server said nothing of how: no claim, just that it ended.
+      return "ended";
   }
 }
+
+/** A branch's name, or for an unnamed one the handle's last segment ("of-cpo-k7x2m" is "k7x2m"). */
+export const branchName = (b: { name: string | null; handle: string }): string =>
+  b.name ?? b.handle.slice(b.handle.lastIndexOf("-") + 1);
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "3 Dec": the day an archived row ended. */

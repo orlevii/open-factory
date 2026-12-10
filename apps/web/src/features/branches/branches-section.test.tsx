@@ -15,8 +15,15 @@ import { refFor } from "@/test/refs";
 import { agentSummary } from "@/test/session-fixtures";
 import { branchesQueryOptions } from "./api";
 import { BranchesSection } from "./branches-section";
+import { DeleteConfirmHost } from "./delete-confirm";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  cleanup();
+  // A modal left open by a failed test locks the page for the next one.
+  document.body.style.pointerEvents = "";
+  document.body.removeAttribute("data-scroll-locked");
+  vi.unstubAllGlobals();
+});
 
 const NOW = Date.now();
 const minutesAgo = (n: number) => new Date(NOW - n * 60_000).toISOString();
@@ -43,6 +50,7 @@ function setup(agent: AgentSummary, body: BranchList | Response) {
     component: () => (
       <QueryClientProvider client={qc}>
         <BranchesSection agent={agent} />
+        <DeleteConfirmHost />
       </QueryClientProvider>
     ),
   });
@@ -52,7 +60,7 @@ function setup(agent: AgentSummary, body: BranchList | Response) {
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  return { api, qc, ...render(<RouterProvider router={router} />) };
+  return { api, qc, router, ...render(<RouterProvider router={router} />) };
 }
 
 const names = () =>
@@ -120,7 +128,7 @@ test("a parent with no branches has no section and fetches nothing", async () =>
   const { api } = setup(parent(0), list([]));
   await act(async () => {});
   expect(screen.queryByRole("heading", { name: /Branches/ })).toBeNull();
-  expect(api.calls).toHaveLength(0);
+  expect(api.calls.filter((c) => c.url.includes("/branches"))).toHaveLength(0);
 });
 
 test("while the list loads, the title and one muted line show", async () => {
@@ -150,12 +158,31 @@ test("while the list loads, the title and one muted line show", async () => {
 test("a failed load shows Couldn't load branches. Try again., and Try again refetches", async () => {
   const a = parent(1);
   const { api } = setup(a, json({ error: { code: "boom", message: "x" } }, 500));
-  expect(await screen.findByText(/Couldn't load branches\./)).toBeInTheDocument();
+  const line = await screen.findByText(/Couldn't load branches\./);
+  expect(line).toHaveTextContent("Couldn't load branches. Try again.");
   const before = api.calls.length;
   api.on(`GET /api/agents/${a.ref}/branches`, () => json(list([row("of-cpo-pricing")])));
-  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await userEvent.click(screen.getByRole("button", { name: "Try again." }));
   expect(await screen.findByRole("heading", { name: "Branches · 1" })).toBeInTheDocument();
   expect(api.calls.length).toBeGreaterThan(before);
+});
+
+test("while Try again refetches, it stays, held and busy, and keeps focus; a second press sends nothing", async () => {
+  const a = parent(1);
+  const { api } = setup(a, json({ error: { code: "boom", message: "x" } }, 500));
+  const retry = await screen.findByRole("button", { name: "Try again." });
+  let finish: (r: Response) => void = () => {};
+  api.on(`GET /api/agents/${a.ref}/branches`, () => new Promise<Response>((r) => (finish = r)));
+  await userEvent.click(retry);
+  const held = screen.getByRole("button", { name: "Try again." });
+  expect(held).toHaveAttribute("aria-disabled", "true");
+  expect(held).toHaveAttribute("aria-busy", "true");
+  expect(held).toHaveFocus();
+  const before = api.calls.length;
+  await userEvent.click(held);
+  expect(api.calls).toHaveLength(before);
+  await act(async () => finish(json(list([row("of-cpo-pricing")]))));
+  expect(await screen.findByRole("heading", { name: "Branches · 1" })).toBeInTheDocument();
 });
 
 test("a parent with only archived branches shows Branches with no count and Archived branches · 2 under it", async () => {
@@ -280,7 +307,7 @@ test("an archived row reads Ended 3 Dec · handed back with Restore", async () =
   await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
   expect(screen.getByText("pricing")).toBeInTheDocument();
   expect(screen.getByText("Ended 3 Dec · handed back")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Restore pricing" })).toBeInTheDocument();
 });
 
 test("the short reason of each way a branch ended", async () => {
@@ -302,6 +329,13 @@ test("the short reason of each way a branch ended", async () => {
   expect(screen.getByText("Ended 3 Dec · ended after 24 hours idle")).toBeInTheDocument();
 });
 
+test("a row with no word of how it ended reads Ended 3 Dec · ended, claiming no idle end", async () => {
+  localStorage.clear();
+  setup(parent(1), list([], [archivedRow("of-cpo-pricing", { endedHow: undefined })]));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
+  expect(screen.getByText("Ended 3 Dec · ended")).toBeInTheDocument();
+});
+
 test("a branch archived with its parent reads Ended 3 Dec · archived with @of-cpo", async () => {
   localStorage.clear();
   setup(parent(1), list([], [archivedRow("of-cpo-pricing", { endedHow: "with_parent" })]));
@@ -317,8 +351,8 @@ test("Restore shows Restoring…, then the branch moves to the live list", async
   let finish: (r: Response) => void = () => {};
   api.on(`POST /api/agents/${b.ref}/unarchive`, () => new Promise<Response>((r) => (finish = r)));
   await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
-  await userEvent.click(screen.getByRole("button", { name: "Restore" }));
-  expect(await screen.findByRole("button", { name: "Restoring…" })).toHaveAttribute(
+  await userEvent.click(screen.getByRole("button", { name: "Restore pricing" }));
+  expect(await screen.findByRole("button", { name: "Restoring pricing…" })).toHaveAttribute(
     "aria-disabled",
     "true",
   );
@@ -340,7 +374,7 @@ test("a pressed Restore moves its row at once, even with focus in the list", asy
   const { api } = setup(a, list([live], [b, other]));
   api.on(`POST /api/agents/${b.ref}/unarchive`, () => json({ agent: agentSummary() }));
   await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 2" }));
-  const restore = screen.getAllByRole("button", { name: "Restore" })[0] as HTMLElement;
+  const restore = screen.getByRole("button", { name: "Restore pricing" });
   // The press puts focus in the archived list; the next read moves the branch to the live one.
   api.on(`GET /api/agents/${a.ref}/branches`, () =>
     json(list([live, { ...b, archivedAt: undefined, endedHow: undefined }], [other])),
@@ -362,10 +396,10 @@ test("a failed restore shows Couldn't restore. Try again. in the row", async () 
     json({ error: { code: "parent_archived", message: "no" }, parentRef: "x" }, 409),
   );
   await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
-  await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+  await userEvent.click(screen.getByRole("button", { name: "Restore pricing" }));
   expect(await screen.findByText("Couldn't restore. Try again.")).toBeInTheDocument();
   expect(screen.getByText("pricing")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute(
+  expect(screen.getByRole("button", { name: "Restore pricing" })).not.toHaveAttribute(
     "aria-disabled",
     "true",
   );
@@ -382,7 +416,7 @@ test("on an archived parent's page, Restore is disabled with Restore @of-cpo fir
   const b = archivedRow("of-cpo-pricing", { name: "pricing", endedHow: "with_parent" });
   const { api } = setup(a, list([], [b]));
   await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
-  const restore = screen.getByRole("button", { name: "Restore" });
+  const restore = screen.getByRole("button", { name: "Restore pricing" });
   expect(restore).toHaveAttribute("aria-disabled", "true");
   const reason = screen.getByText("Restore @of-cpo first.");
   expect(restore).toHaveAttribute("aria-describedby", reason.id);
@@ -391,23 +425,201 @@ test("on an archived parent's page, Restore is disabled with Restore @of-cpo fir
   expect(api.calls).toHaveLength(before);
 });
 
-test("fifteen archived show ten and Show 5 more, ten archived at a time", async () => {
+const restores = () => screen.getAllByRole("button", { name: /^Restore / });
+
+test("forty archived show ten at a time: Show 10 more adds ten", async () => {
   localStorage.clear();
   setup(parent(40), list([], archivedList(40)));
   await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 40" }));
-  expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(10);
+  expect(restores()).toHaveLength(10);
   await userEvent.click(screen.getByRole("button", { name: "Show 10 more" }));
-  expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(20);
+  expect(restores()).toHaveLength(20);
+});
+
+test("fifteen archived show ten and Show 5 more, then all fifteen", async () => {
+  localStorage.clear();
+  setup(parent(15), list([], archivedList(15)));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 15" }));
+  expect(restores()).toHaveLength(10);
+  await userEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
+  expect(restores()).toHaveLength(15);
+  expect(screen.queryByRole("button", { name: /^Show \d+ more$/ })).toBeNull();
+});
+
+test("twenty-five archived show ten and Show 10 more, then Show 5 more", async () => {
+  localStorage.clear();
+  setup(parent(25), list([], archivedList(25)));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 25" }));
+  expect(restores()).toHaveLength(10);
+  await userEvent.click(screen.getByRole("button", { name: "Show 10 more" }));
+  expect(restores()).toHaveLength(20);
+  await userEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
+  expect(restores()).toHaveLength(25);
 });
 
 test("newest ended first; fifteen show ten, then the last five", async () => {
   localStorage.clear();
   setup(parent(15), list([], archivedList(15).toReversed()));
   await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 15" }));
-  const shown = screen.getAllByRole("button", { name: "Restore" });
-  expect(shown).toHaveLength(10);
+  expect(restores()).toHaveLength(10);
   expect(screen.getByText("a0")).toBeInTheDocument();
   expect(screen.queryByText("a10")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
-  expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(15);
+  expect(restores()).toHaveLength(15);
+});
+
+// ---- Fix wave 1 ----
+
+/** Presses a button from the keyboard, so the pointer never enters the section (it would hold it too). */
+async function pressByKeyboard(name: string) {
+  const button = await screen.findByRole("button", { name });
+  act(() => button.focus());
+  await userEvent.keyboard("{Enter}");
+}
+const openByKeyboard = pressByKeyboard;
+
+const BRANCH_MENU = "Actions for Factory CPO · pricing";
+const menuItems = () => screen.getAllByRole("menuitem").map((i) => i.textContent);
+
+test("on an archived parent's page, an archived row's menu offers no Restore (the row's own Restore says why)", async () => {
+  localStorage.clear();
+  const a = agentSummary({
+    handle: "of-cpo",
+    displayName: "Factory CPO",
+    branchCount: 1,
+    archivedAt: ENDED,
+  });
+  setup(a, list([], [archivedRow("of-cpo-pricing", { name: "pricing", endedHow: "with_parent" })]));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
+  await userEvent.click(screen.getByRole("button", { name: BRANCH_MENU }));
+  await screen.findByRole("menu");
+  expect(menuItems()).toContain("Delete branch…");
+  expect(menuItems()).not.toContain("Restore");
+});
+
+test("on a live parent's page, an archived row's menu offers Restore", async () => {
+  localStorage.clear();
+  setup(parent(1), list([], [archivedRow("of-cpo-pricing", { name: "pricing" })]));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
+  await userEvent.click(screen.getByRole("button", { name: BRANCH_MENU }));
+  await screen.findByRole("menu");
+  expect(menuItems()).toContain("Restore");
+});
+
+test("after a Restore, focus goes to the restored branch's live row, and once it leaves a later read applies", async () => {
+  localStorage.clear();
+  const a = parent(2);
+  const b = archivedRow("of-cpo-pricing", { name: "pricing" });
+  const other = archivedRow("of-cpo-other", { name: "other", archivedAt: "2025-12-02T12:00:00" });
+  const { api, qc } = setup(a, list([], [b, other]));
+  api.on(`POST /api/agents/${b.ref}/unarchive`, () => json({ agent: agentSummary() }));
+  await openByKeyboard("Archived branches · 2");
+  api.on(`GET /api/agents/${a.ref}/branches`, () =>
+    json(list([{ ...b, archivedAt: undefined, endedHow: undefined }], [other])),
+  );
+  await pressByKeyboard("Restore pricing");
+  const restored = await screen.findByRole("link", { name: /^pricing,/ });
+  await waitFor(() => expect(restored).toHaveFocus());
+  act(() => restored.blur());
+  act(() =>
+    qc.setQueryData(
+      branchesQueryOptions(a.ref).queryKey,
+      list(
+        [
+          row("of-cpo-new", { name: "new", lastActivityAt: minutesAgo(0) }),
+          { ...b, archivedAt: undefined, endedHow: undefined },
+        ],
+        [],
+      ),
+    ),
+  );
+  await waitFor(() => expect(screen.getAllByRole("link", { name: /, idle,/ })).toHaveLength(2));
+  expect(screen.queryByText("other")).toBeNull();
+});
+
+test("after a Restore whose branch the live list doesn't show, focus goes to the Archived disclosure", async () => {
+  localStorage.clear();
+  const a = parent(2);
+  const b = archivedRow("of-cpo-pricing", { name: "pricing" });
+  const other = archivedRow("of-cpo-other", { name: "other", archivedAt: "2025-12-02T12:00:00" });
+  const { api } = setup(a, list([], [b, other]));
+  api.on(`POST /api/agents/${b.ref}/unarchive`, () => json({ agent: agentSummary() }));
+  await openByKeyboard("Archived branches · 2");
+  api.on(`GET /api/agents/${a.ref}/branches`, () => json(list([], [other])));
+  await pressByKeyboard("Restore pricing");
+  const toggle = await screen.findByRole("button", { name: "Archived branches · 1" });
+  await waitFor(() => expect(toggle).toHaveFocus());
+});
+
+test("Delete branch… from an archived row: the row leaves the list and the page stays where it is", async () => {
+  localStorage.clear();
+  const a = parent(2);
+  const b = archivedRow("of-cpo-pricing", { name: "pricing" });
+  const other = archivedRow("of-cpo-other", { name: "other", archivedAt: "2025-12-02T12:00:00" });
+  const { api, router } = setup(a, list([], [b, other]));
+  api.on(`DELETE /api/agents/${b.ref}`, () => new Response(null, { status: 204 }));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 2" }));
+  await userEvent.click(screen.getByRole("button", { name: BRANCH_MENU }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Delete branch…" }));
+  const dialog = await screen.findByRole("alertdialog", { name: "Delete pricing?" });
+  let read: (r: Response) => void = () => {};
+  const reads = api.calls.length;
+  api.on(`GET /api/agents/${a.ref}/branches`, () => new Promise<Response>((r) => (read = r)));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete branch" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  // The parent's list is read again; the pointer is back in the section (the hold is on) as the answer comes.
+  await waitFor(() =>
+    expect(api.calls.slice(reads).map((c) => `${c.method} ${c.url}`)).toContain(
+      `GET /api/agents/${a.ref}/branches`,
+    ),
+  );
+  await userEvent.hover(screen.getByRole("button", { name: "Archived branches · 2" }));
+  await act(async () => read(json(list([], [other]))));
+  await waitFor(() => expect(screen.queryByText("pricing")).toBeNull());
+  expect(screen.getByText("other")).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe("/");
+});
+
+test("the hold covers the whole section: the pointer on the Archived disclosure holds the live list", async () => {
+  localStorage.clear();
+  const a = parent(2);
+  const one = row("of-cpo-one", { name: "one" });
+  const archived = [archivedRow("of-cpo-old", { name: "old" })];
+  const { qc } = setup(a, list([one], archived));
+  const toggle = await screen.findByRole("button", { name: "Archived branches · 1" });
+  await userEvent.hover(toggle);
+  act(() =>
+    qc.setQueryData(
+      branchesQueryOptions(a.ref).queryKey,
+      list([row("of-cpo-new", { name: "new", lastActivityAt: minutesAgo(0) }), one], archived),
+    ),
+  );
+  expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(screen.getByRole("heading", { name: "Branches · 1" })).toBeInTheDocument();
+  await userEvent.unhover(toggle);
+  await waitFor(() => expect(screen.getAllByRole("link")).toHaveLength(2));
+  expect(screen.getByRole("heading", { name: "Branches · 2" })).toBeInTheDocument();
+});
+
+test("the hold covers the whole section: focus on a live row holds the archived list", async () => {
+  localStorage.clear();
+  const a = parent(3);
+  const one = row("of-cpo-one", { name: "one" });
+  const { qc } = setup(
+    a,
+    list([one], [archivedRow("of-cpo-a", { name: "a" }), archivedRow("of-cpo-b", { name: "b" })]),
+  );
+  await openByKeyboard("Archived branches · 2");
+  act(() => (document.activeElement as HTMLElement).blur());
+  const link = screen.getByRole("link", { name: /^one,/ });
+  act(() => link.focus());
+  act(() =>
+    qc.setQueryData(
+      branchesQueryOptions(a.ref).queryKey,
+      list([one], [archivedRow("of-cpo-b", { name: "b" })]),
+    ),
+  );
+  expect(screen.getByText("a")).toBeInTheDocument();
+  act(() => link.blur());
+  await waitFor(() => expect(screen.queryByText("a")).toBeNull());
 });

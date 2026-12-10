@@ -128,7 +128,7 @@ test("a stop empties the credential file; an archive's exit removes it", async (
           await h.t
             .sql`select 1 from session_events where agent_id = ${h.agentId} and type = 'turn_end'`
         ).length,
-      ).toBe(1),
+      ).toBe(2), // the turn, then the end-of-loop reminder's
     { timeout: 15_000 },
   );
   await h.rt.stop();

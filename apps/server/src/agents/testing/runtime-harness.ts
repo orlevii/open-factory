@@ -113,18 +113,19 @@ export const okSpec = (
  * and `close()` in `afterAll`. `startError`, when set, is thrown by `prepareStart` at the next start.
  */
 
-/** The agent's `send_message` to the human `u1`, after the clock has moved past the last delivery. */
+/** The agent's `send_message` to the human `to` (default `u1`), after the clock has moved past the last delivery. */
 export async function replyAsAgent(
   store: EventStore,
   agentId: string,
   tick: () => Promise<unknown> = () =>
     vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(2) : new Promise((r) => setTimeout(r, 5)),
+  to = "u1",
 ) {
   await tick();
   await store.createMessage({
     from: { agentId },
-    toAgentId: "u1",
-    recipientIds: ["u1"],
+    toAgentId: to,
+    recipientIds: [to],
     body: "reply",
     urgent: false,
   });

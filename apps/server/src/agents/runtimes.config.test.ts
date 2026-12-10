@@ -17,6 +17,7 @@ import {
   noopTokens,
   okSpec,
   RuntimeHarness,
+  replyAsAgent,
   silentLog,
   testEffective,
 } from "./testing/runtime-harness.ts";
@@ -275,8 +276,12 @@ test("restartChanges: the runtime's while pending; empty for an agent with no ru
     (await w.runtimes.liveFields(id, { ref: id, status: "hibernated" })).restartChanges,
   ).toEqual([]);
   await w.send(id, "hi");
-  w.driver.last.emit(...ev.fullTurn("sess-1"), ev.turn());
   const rt = await w.runtimes.get(id);
+  // The agent answers the human (no end-of-loop reminder is owed), ends its turn, and starts another.
+  w.driver.last.emit(ev.session("sess-1"), ev.turn());
+  await rt?.settled();
+  await replyAsAgent(h.store, id);
+  w.driver.last.emit(ev.usage(), ev.end(), ev.turn());
   await rt?.settled();
   await w.runtimes.requestRestart(id, { changes: ["model: sonnet → opus"] });
   expect((await w.runtimes.liveFields(id, { ref: id, status: "running" })).restartChanges).toEqual([

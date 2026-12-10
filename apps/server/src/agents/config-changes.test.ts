@@ -25,6 +25,7 @@ import {
   noopTokens,
   okSpec,
   RuntimeHarness,
+  replyAsAgent,
   silentLog,
   testEffective,
 } from "./testing/runtime-harness.ts";
@@ -136,8 +137,12 @@ function world(
       urgent: false,
     });
     await runtimes.deliver(row, "human");
-    driver.last.emit(...ev.fullTurn("sess-1"), ev.turn());
     const rt = await runtimes.get(agentId);
+    // The agent answers the human (no end-of-loop reminder is owed), ends its turn, and starts another.
+    driver.last.emit(ev.session("sess-1"), ev.turn());
+    await rt?.settled();
+    await replyAsAgent(h.store, agentId);
+    driver.last.emit(ev.usage(), ev.end(), ev.turn());
     await rt?.settled();
     return rt;
   };

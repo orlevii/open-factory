@@ -155,7 +155,8 @@ test("an API-key agent's auth failure errors at once", async () => {
 
 test("an auth failure arriving while a stop is in flight neither overrides it nor errors the agent", async () => {
   await runWith("chatgpt", [REPLY]);
-  await vi.waitFor(async () => expect(await turnEnds()).toBe(1), { timeout: 20_000 });
+  // The turn, then the end-of-loop reminder's (no restart in between).
+  await vi.waitFor(async () => expect(await turnEnds()).toBe(2), { timeout: 20_000 });
   type Internals = {
     proc: unknown;
     stopping: boolean;

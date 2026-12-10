@@ -104,7 +104,7 @@ test("a message: message_in, turn_started, assistant_text, turn_end; session_id 
   const threadStart = rpcs("thread/start").at(-1)?.params as Record<string, unknown>;
   expect(threadStart).toMatchObject({ approvalPolicy: "never", sandbox: "danger-full-access" });
   expect(threadStart).not.toHaveProperty("model");
-  const turn = rpcs("turn/start").at(-1)?.params as { input: { text: string }[] };
+  const turn = rpcs("turn/start")[0]?.params as { input: { text: string }[] }; // the second is the end-of-loop reminder
   expect(turn.input[0]?.text).toMatch(/^<factory-message from=.*>\nhello\n<\/factory-message>$/);
   // The key reached Codex only as the mounted file: never in its env.
   const start = fake
@@ -199,8 +199,9 @@ test("a message during a compaction is held, and delivered after it", async () =
   await until(() => rpcs("turn/start").length > turns, 15_000);
   const lastTurn = rpcs("turn/start").at(-1)?.params as { input: { text: string }[] };
   expect(lastTurn.input[0]?.text).toContain("after the compact");
-  // Delivered after the compaction's turn ended: compacted, its turn_end, then the message's turn.
-  await until(async () => (await types(a.id)).filter((x) => x === "turn_end").length === 3);
+  // Delivered after the compaction's turn ended: compacted, its turn_end, then the message's turn. Each message
+  // also earns an end-of-loop reminder turn: hello, its reminder, the compaction, the message, its reminder.
+  await until(async () => (await types(a.id)).filter((x) => x === "turn_end").length === 5);
   const seen = await types(a.id);
   const compacted = seen.indexOf("compacted");
   expect(compacted).toBeGreaterThan(seen.indexOf("control"));

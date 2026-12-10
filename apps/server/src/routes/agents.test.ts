@@ -170,6 +170,9 @@ test("send, then read events back; interrupt 409 while idle, 202 with an open tu
     "assistant_text",
     "usage",
     "turn_end",
+    "message_in", // the end-of-loop reminder (the turn ended without an answer to the human) and its turn
+    "turn_started",
+    "turn_end",
   ]);
   expect(page.hasMore).toEqual({ before: false, after: false });
   expect(

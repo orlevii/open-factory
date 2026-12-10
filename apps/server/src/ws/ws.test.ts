@@ -213,7 +213,7 @@ describe("agent subscriptions", () => {
       urgent: false,
     });
     driver.last.emit(ev.session(), ev.turn(), ev.text("a"), ev.usage(), ev.end());
-    await rt?.settled(); // seq 1..7 exist
+    await rt?.settled(); // seq 1..10 exist: the turn, then the end-of-loop reminder's message and turn
     const c = await connect();
     c.ws.send(JSON.stringify({ type: "subscribe", agent: a.seededRef("dev"), afterSeq: 2 }));
     // live events written while the replay is being read
@@ -225,8 +225,8 @@ describe("agent subscriptions", () => {
     });
     driver.last.emit(ev.turn(), ev.text("b"), ev.usage(), ev.end());
     await rt?.settled();
-    await c.waitFor((f) => f.type === "session_event", 10);
-    expect(seqs(c.frames)).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    await c.waitFor((f) => f.type === "session_event", 16);
+    expect(seqs(c.frames)).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
     expect(c.frames.some((f) => f.type === "queue")).toBe(true);
     c.ws.close();
   });

@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 export type SheetSpec =
   | { kind: "new-agent"; profile?: string; manager?: string }
   | { kind: "new-task"; assignee?: string }
-  /** Task 3 draws it: `source` is the agent the button sat on, `parent` the persistent agent the branch will hang from. */
+  /** The New branch sheet: `source` is the agent the button sat on, `parent` the persistent agent the branch will hang from. */
   | {
       kind: "new-branch";
       sourceRef: string;

@@ -224,9 +224,19 @@ test("a failed brief shows Couldn't load the brief. Try again., and Try again re
   expect(panel).toHaveTextContent("Couldn't load the brief. Try again.");
   expect(retry).toHaveAttribute("data-variant", "ghost");
   const before = briefCalls;
-  briefReply = () => json(info());
+  let answer = (_r: Response) => {};
+  briefReply = () =>
+    new Promise<Response>((r) => {
+      answer = r;
+    });
   await u.click(retry);
-  await waitFor(() => expect(briefCalls).toBeGreaterThan(before));
+  // While it asks again the button is held and busy, and keeps focus; a second click asks nothing more.
+  await waitFor(() => expect(retry).toHaveAttribute("aria-busy", "true"));
+  expect(retry).toHaveAttribute("aria-disabled", "true");
+  expect(retry).toHaveFocus();
+  await u.click(retry);
+  expect(briefCalls).toBe(before + 1);
+  answer(json(info()));
   expect(await within(panel).findByText("pricing")).toBeInTheDocument();
 });
 

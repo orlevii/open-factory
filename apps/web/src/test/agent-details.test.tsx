@@ -1181,6 +1181,24 @@ test("Agent details on a branch: Branch of, Started by, Ends after 24 hours idle
   expect(screen.getByText("@of-cpo-pricing").closest("a")).toBeNull();
 });
 
+test("a branch nobody started (a refused brief) has no Started by line, not an empty one", async () => {
+  const branch = branchAgent();
+  mockApi({
+    [`GET /api/agents/${branch.ref}/branch-info`]: () =>
+      json({
+        brief: "Look at pricing",
+        startedBy: null,
+        startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
+        firstMessageId: null,
+      }),
+  });
+  setup({ agent: branch, seed: (qc) => qc.setQueryData(["agents", "exclude"], [branch]) });
+  const block = (await screen.findByRole("heading", { name: "Branch" }))
+    .parentElement as HTMLElement;
+  await waitFor(() => expect(block.querySelectorAll("p")).toHaveLength(1));
+  expect(block.querySelector("p")).toHaveTextContent("Ends after 24 hours idle");
+});
+
 test("Agent details on a persistent agent keeps Configure and has no Branch block", async () => {
   setup();
   await screen.findByRole("heading", { name: "Agent details" });

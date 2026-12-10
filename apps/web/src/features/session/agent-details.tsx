@@ -384,8 +384,8 @@ function BranchBlock({ agent }: { agent: AgentSummary }) {
     : undefined;
   return (
     <Section title="Branch">
-      {/* The line's height is kept while the brief's facts load. */}
-      <p className="min-h-[1.125rem]">{started}</p>
+      {/* The line's height is kept while the brief's facts load; a branch nobody started (a refused brief) has none. */}
+      {(info.isPending || started) && <p className="min-h-[1.125rem]">{started}</p>}
       <p>{BRANCH_DETAILS.idle}</p>
     </Section>
   );

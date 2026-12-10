@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatModified } from "@/features/files/format";
 import { ClampedMarkdown } from "@/features/session/message-block";
@@ -20,11 +21,24 @@ const CHAT_LINES = 40;
 export function BriefPanel({ agentRef }: { agentRef: string }) {
   const q = useQuery(branchInfoQueryOptions(agentRef));
   const mobile = useIsMobile();
-  if (q.isError)
+  // A retry of a brief that never loaded puts the query back to pending: the line stays, its button held and busy
+  // (it keeps focus; a disabled one would drop it), until the answer comes.
+  const [retrying, setRetrying] = useState(false);
+  if (q.isError || (retrying && !q.data))
     return (
       <p className="flex items-center gap-1 text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
         <span>{LEAD_ROW.loadFailed} </span>
-        <Button variant="ghost" size="sm" onClick={() => void q.refetch()}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-disabled={retrying || undefined}
+          aria-busy={retrying || undefined}
+          onClick={() => {
+            if (retrying) return;
+            setRetrying(true);
+            void q.refetch().finally(() => setRetrying(false));
+          }}
+        >
           {LEAD_ROW.tryAgain}
         </Button>
       </p>

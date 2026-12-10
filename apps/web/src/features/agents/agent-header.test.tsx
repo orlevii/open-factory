@@ -402,3 +402,38 @@ test("the header glyph on a branch page is an image named Branch of Factory CPO"
   const mark = await (await inBanner()).findByRole("img", { name: "Branch of Factory CPO" });
   expect(mark).toBeInTheDocument();
 });
+
+/** Tabs from the top of the page until `el` has focus; fails if Tab never reaches it. */
+async function tabTo(el: Element) {
+  for (let i = 0; i < 60 && document.activeElement !== el; i++) await userEvent.tab();
+  expect(el).toHaveFocus();
+}
+
+test("Tab reaches the branch tag and its tooltip reads Branch of @of-cpo; Escape closes it", async () => {
+  agent = branchOf();
+  others = [parent()];
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await (await inBanner()).findByRole("img", { name: "Branch of Factory CPO" });
+  const tag = document.querySelector("[data-branch-tag]");
+  if (!tag) throw new Error("no branch tag");
+  await tabTo(tag);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Branch of @of-cpo");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  expect(tag).toHaveFocus();
+});
+
+test("Tab reaches the Chief of Staff's lock and its tooltip reads Only you can message this agent; Escape closes it", async () => {
+  agent = { chiefOfStaff: true };
+  renderApp(`/agents/${refFor("dev")}/chat`, {
+    user: { ...alice.user, chiefOfStaff: { ref: refFor("dev"), displayName: "Dev agent" } },
+  });
+  const lock = await (await inBanner()).findByRole("img", {
+    name: "Only you can message this agent",
+  });
+  await tabTo(lock);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Only you can message this agent");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  expect(lock).toHaveFocus();
+});

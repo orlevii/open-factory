@@ -227,8 +227,11 @@ export const AgentAvatar = memo(function AgentAvatar({
   color,
   size,
   status,
+  parentRef,
 }: {
   agentRef: string;
+  /** A branch's parent when the caller knows it (a principal item): its face is seeded from there, no cache read. */
+  parentRef?: string;
   /** The version of the agent's own `config/avatar.svg`, null when it has none (the generated bot shows). */
   avatarVersion?: string | null;
   /** The chosen identity colour 1..12, null for Auto (seeded from the agentRef, a branch's parent's). Required so no call site forgets it. */
@@ -238,7 +241,7 @@ export const AgentAvatar = memo(function AgentAvatar({
 }) {
   // A branch's face is its parent's: every site that draws one (header, chips, mentions, rows) gets it from here. The
   // image keeps the branch's own URL: the server serves the parent's file there, after checking the branch.
-  const seed = useAvatarSeed(agentRef);
+  const seed = useAvatarSeed(agentRef, parentRef);
   const src = avatarVersion
     ? `/api/agents/${encodeURIComponent(agentRef)}/avatar.svg?v=${encodeURIComponent(avatarVersion)}`
     : null;

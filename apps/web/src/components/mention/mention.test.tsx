@@ -140,6 +140,25 @@ test("a deleted branch's mention reads 'Factory CPO · pricing (deleted)', muted
   expect(container).not.toHaveTextContent("@");
 });
 
+// B5 Task 0 (Q134): no agent list or detail holds the branch; its principal item alone names the parent.
+test("the mention chip of an ended branch that no cache holds shows the parent's avatar", async () => {
+  const CPO = principal({ ref: "p1p1p1p1", handle: "of-cpo", name: "Factory CPO" });
+  const BRANCH = principal({
+    ref: "b2b2b2b2",
+    handle: "of-cpo-pricing",
+    name: "Factory CPO · pricing",
+    state: "archived",
+    parentRef: CPO.ref,
+  });
+  setup([CPO, BRANCH]);
+  await renderMd(<Markdown source={`<@${CPO.ref}> and <@${BRANCH.ref}>`} />);
+  const face = async (name: RegExp) =>
+    (await screen.findByRole("link", { name })).querySelector("svg")?.outerHTML;
+  const parentFace = await face(/^@of-cpo, /);
+  expect(parentFace).toBeDefined();
+  expect(await face(/^@of-cpo-pricing, /)).toBe(parentFace);
+});
+
 test("a mention inside a code span renders as text", async () => {
   setup([DEV]);
   const { container } = await renderMd(<Markdown source={`Write \`<@${DEV.ref}>\` literally`} />);

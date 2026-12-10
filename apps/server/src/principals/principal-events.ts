@@ -60,8 +60,9 @@ export async function loadPrincipalItems(
       .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
       .where(inArray(schema.agents.id, branchParentIds)))
       parentOf.set(p.id, p);
-  const lookOf = (r: (typeof rows)[number]) =>
-    (r.agentKind === "branch" && r.reportsTo ? parentOf.get(r.reportsTo) : undefined) ?? r;
+  const parentOfRow = (r: (typeof rows)[number]) =>
+    r.agentKind === "branch" && r.reportsTo ? parentOf.get(r.reportsTo) : undefined;
+  const lookOf = (r: (typeof rows)[number]) => parentOfRow(r) ?? r;
 
   // Each agent's own config/avatar.svg, live from disk like the agent summaries.
   const avatarOf = new Map(
@@ -91,9 +92,12 @@ export async function loadPrincipalItems(
         state: r.disabledAt ? "disabled" : "live",
         avatar: null,
       };
+    const parent = parentOfRow(r);
     return {
       ...base,
       ...deletedFlag(r.deleted),
+      // B5 Q134: the generated face's seed on the web, so a chip of a branch no cache holds still wears its parent's.
+      ...(parent ? { parentRef: parent.ref } : {}),
       name: r.deletedAt ? r.handle : (r.displayName ?? r.handle),
       state: r.terminatedAt ? "terminated" : r.archivedAt ? "archived" : "live",
       avatar: { avatarVersion: avatarOf.get(r.id) ?? null, color: lookOf(r).color },

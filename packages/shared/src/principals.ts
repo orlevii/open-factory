@@ -23,6 +23,11 @@ export const visiblePrincipalItemSchema = z.object({
     .nullable(),
   /** B4 Q117: a deleted branch; `handle` and `name` are then its stored display name, which the web marks. */
   deleted: z.literal(true).optional(),
+  /**
+   * B5 Q134: a branch's parent. A branch wears its parent's face: `avatar` is already the parent's (read at request
+   * time), and the web seeds the generated face from this ref, so a chip needs no agent list or detail to draw it.
+   */
+  parentRef: z.string().optional(),
   private: z.undefined().optional(),
 });
 export type VisiblePrincipalItem = z.infer<typeof visiblePrincipalItemSchema>;

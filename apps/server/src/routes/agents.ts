@@ -11,6 +11,7 @@ import {
   agentUsageSchema,
   branchHandleCheckSchema,
   branchInfoSchema,
+  branchListSchema,
   chatPageSchema,
   chatQuerySchema,
   classifyInput,
@@ -305,6 +306,13 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       });
       return reply.code(201).send({ agent: await app.agents.summary(branch.ref, req.viewer) });
     },
+  );
+
+  // B3 §10: a parent's Branches section: live by latest activity, archived newest end first, deleted ones left out.
+  app.get(
+    "/api/agents/:ref/branches",
+    { schema: { params: refParams, response: { 200: branchListSchema } } },
+    async (req) => app.agents.branchList(req.params.ref, req.viewer),
   );
 
   // B2 §10: a branch's brief, who started it (the sender of its brief, B3 Q111) and when; `firstMessageId` is the brief's

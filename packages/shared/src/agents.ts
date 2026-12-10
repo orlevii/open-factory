@@ -607,3 +607,25 @@ export const branchInfoSchema = z.object({
   firstMessageId: z.string().nullable(),
 });
 export type BranchInfo = z.infer<typeof branchInfoSchema>;
+
+/** One row of a parent's Branches section (spec §10). `endedHow`/`endedByName` are the summary's (archived rows only). */
+export const branchRowSchema = z.object({
+  ref: z.string(),
+  handle: z.string(),
+  name: z.string().nullable(),
+  status: agentStatusSchema,
+  lastActivityAt: z.string(),
+  /** The branch's latest message to its parent. */
+  lastMessage: z.object({ at: z.string(), body: z.string() }).optional(),
+  archivedAt: z.string().optional(),
+  endedHow: z.enum(BRANCH_ENDED_HOW).optional(),
+  endedByName: z.string().optional(),
+});
+export type BranchRow = z.infer<typeof branchRowSchema>;
+
+/** `GET /api/agents/:ref/branches`: live by latest activity, archived newest end first; deleted ones are in neither. */
+export const branchListSchema = z.object({
+  live: z.array(branchRowSchema),
+  archived: z.array(branchRowSchema),
+});
+export type BranchList = z.infer<typeof branchListSchema>;

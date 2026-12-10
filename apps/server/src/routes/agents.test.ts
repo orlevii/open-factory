@@ -1702,3 +1702,85 @@ describe("GET /api/agents/:ref/docker-usage (T-11 spec §6.6)", () => {
     expect(dockerClient.calls.length).toBe(before);
   });
 });
+
+describe("GET /api/agents/:ref/branches", () => {
+  const list = (ref: string) => req("GET", `/api/agents/${ref}/branches`);
+  const T = (s: string) => new Date(`2026-12-01T${s}Z`);
+  let parentRef: string;
+  const ids = {} as Record<string, string>;
+  beforeAll(async () => {
+    await insertAgent(t.sql, { id: "bl-par", handle: "bl-par" });
+    await insertAgent(t.sql, { id: "bl-peer", handle: "bl-peer" });
+    parentRef = await t.refOf("bl-par");
+    const mk = async (
+      key: string,
+      o: { name?: string; archivedAt?: Date; by?: string | null; withParent?: boolean },
+      activity: string,
+    ) => {
+      ids[key] = `bl-${key}`;
+      await insertAgent(t.sql, {
+        id: `bl-${key}`,
+        handle: `bl-par-${key}`,
+        kind: "branch",
+        reportsTo: "bl-par",
+        branchName: o.name ?? null,
+        brief: "b",
+        ...(o.archivedAt ? { archivedAt: o.archivedAt } : {}),
+      });
+      await t.sql`update agents set last_activity_at = ${T(activity).toISOString()},
+        archived_by = ${o.by ?? null}, archived_with_parent = ${o.withParent ?? false} where id = ${`bl-${key}`}`;
+    };
+    await mk("old", { name: "old" }, "01:00:00");
+    await mk("new", {}, "05:00:00");
+    await mk("self", { archivedAt: T("02:00:00"), by: "bl-self" }, "02:00:00");
+    await mk("parent", { archivedAt: T("04:00:00"), by: "bl-par" }, "01:00:00");
+    await mk("idle", { archivedAt: T("03:00:00") }, "01:00:00");
+    await mk("cascade", { archivedAt: T("01:30:00"), withParent: true }, "01:00:00");
+    await mk("gone", { archivedAt: T("06:00:00"), by: "bl-self" }, "01:00:00");
+    await t.sql`update agents set deleted_at = now() where id = 'bl-gone'`;
+    const msg = (id: string, from: string, to: string, body: string, at: string) =>
+      t.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body, state, created_at)
+        values (${id}, 'message', ${from}, ${to}, ${[to]}, ${body}, 'delivered', ${T(at).toISOString()})`;
+    await msg("bm-1", "bl-old", "bl-par", "first", "01:10:00");
+    await msg("bm-2", "bl-old", "bl-par", "latest to parent", "01:20:00");
+    await msg("bm-3", "bl-old", "bl-peer", "to a peer, later", "01:30:00");
+    await msg("bm-4", "bl-peer", "bl-par", "a peer's", "01:40:00");
+  });
+
+  test("splits live from archived and orders each; lastMessage is the branch's latest to the parent", async () => {
+    const res = await list(parentRef);
+    expect(res.statusCode).toBe(200);
+    const { live, archived } = res.json();
+    expect(live.map((r: { handle: string }) => r.handle)).toEqual(["bl-par-new", "bl-par-old"]);
+    expect(live[0].lastMessage).toBeUndefined();
+    expect(live[1]).toMatchObject({
+      name: "old",
+      lastMessage: { body: "latest to parent", at: T("01:20:00").toISOString() },
+    });
+    expect(archived.map((r: { handle: string }) => r.handle)).toEqual([
+      "bl-par-parent",
+      "bl-par-idle",
+      "bl-par-self",
+      "bl-par-cascade",
+    ]);
+    expect(archived.map((r: { endedHow: string }) => r.endedHow)).toEqual([
+      "parent",
+      "idle",
+      "handed_back",
+      "with_parent",
+    ]);
+    expect(archived[0].archivedAt).toBe(T("04:00:00").toISOString());
+  });
+
+  test("a deleted branch is in neither list", async () => {
+    const { live, archived } = (await list(parentRef)).json();
+    expect([...live, ...archived].map((r: { handle: string }) => r.handle)).not.toContain(
+      "bl-par-gone",
+    );
+  });
+
+  test("no branches: empty arrays; an unknown ref: 404", async () => {
+    expect((await list(await t.refOf("bl-peer"))).json()).toEqual({ live: [], archived: [] });
+    expect((await list(UNKNOWN_REF)).statusCode).toBe(404);
+  });
+});

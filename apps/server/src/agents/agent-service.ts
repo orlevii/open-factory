@@ -9,6 +9,8 @@ import {
   actsAsHuman,
   agentPolicyIssues,
   type BranchEndedHow,
+  type BranchList,
+  type BranchRow,
   CHIEF_LOCKS,
   type ConfigSnapshot,
   type CreateAgentBody,
@@ -824,6 +826,87 @@ export class AgentService {
       if (!a) throw this.notFound();
       return a;
     });
+  }
+
+  /**
+   * A parent's branches (spec §10): live by latest activity, archived newest end first, deleted ones left out. One query
+   * for the rows, one for their latest messages to the parent, and the batched summaries for status and how each ended.
+   */
+  async branchList(ref: string, viewer: Viewer): Promise<BranchList> {
+    const parent = await this.rowByRef(ref, viewer);
+    const { db } = this.d;
+    const rows = await db
+      .select()
+      .from(schema.agents)
+      .where(
+        and(
+          eq(schema.agents.kind, "branch"),
+          eq(schema.agents.reportsTo, parent.id),
+          isNull(schema.agents.deletedAt),
+        ),
+      );
+    if (rows.length === 0) return { live: [], archived: [] };
+    const last = new Map<string, { at: Date; body: string }>();
+    for (const m of await db
+      .selectDistinctOn([schema.messages.fromId], {
+        fromId: schema.messages.fromId,
+        at: schema.messages.createdAt,
+        body: schema.messages.body,
+      })
+      .from(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.kind, "message"),
+          eq(schema.messages.toId, parent.id),
+          inArray(
+            schema.messages.fromId,
+            rows.map((r) => r.id),
+          ),
+        ),
+      )
+      .orderBy(schema.messages.fromId, desc(schema.messages.createdAt)))
+      if (m.fromId) last.set(m.fromId, { at: m.at, body: m.body });
+    const refs = new Map(
+      (
+        await db
+          .select({ id: schema.principals.id, ref: schema.principals.ref })
+          .from(schema.principals)
+          .where(
+            inArray(
+              schema.principals.id,
+              rows.map((r) => r.id),
+            ),
+          )
+      ).map((p) => [p.id, p.ref]),
+    );
+    const summaries = await this.summaries([...refs.values()], viewer);
+    const byRef = new Map(summaries.map((s) => [s.ref, s]));
+    const toRow = (r: AgentRow): BranchRow => {
+      const s = byRef.get(refs.get(r.id) ?? "");
+      const m = last.get(r.id);
+      return {
+        ref: s?.ref ?? "",
+        handle: s?.handle ?? "",
+        name: s?.branch?.name ?? null,
+        status: s?.status ?? "hibernated",
+        lastActivityAt: r.lastActivityAt.toISOString(),
+        ...(m ? { lastMessage: { at: m.at.toISOString(), body: m.body } } : {}),
+        ...(r.archivedAt ? { archivedAt: r.archivedAt.toISOString() } : {}),
+        ...(s?.branch?.endedHow ? { endedHow: s.branch.endedHow } : {}),
+        ...(s?.branch?.endedByName ? { endedByName: s.branch.endedByName } : {}),
+      };
+    };
+    const time = (d: Date | null) => d?.getTime() ?? 0;
+    return {
+      live: rows
+        .filter((r) => !r.archivedAt)
+        .sort((a, b) => time(b.lastActivityAt) - time(a.lastActivityAt))
+        .map(toRow),
+      archived: rows
+        .filter((r) => r.archivedAt)
+        .sort((a, b) => time(b.archivedAt) - time(a.archivedAt))
+        .map(toRow),
+    };
   }
 
   /** The agent's own `config/avatar.svg` (U2 §15.3 link checks), or null; 404 for an unknown ref. */

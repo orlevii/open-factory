@@ -70,6 +70,11 @@ const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBL
  * with their container stopped, and an agent's `config/` (written while it may run) is never mounted
  * into its container (spec §10.3), so no agent process can reach these writes as they happen. A local
  * agent is no boundary (it runs as the host user) and gets the same code.
+ *
+ * One exception (B2): a branch start writes into the parent's workdir (the branch's own config dir, the
+ * session copy, the shared memory folder) while the parent may be running, its container up with that
+ * workdir mounted. The parents of those writes are not race-free against the running parent; the
+ * O_NOFOLLOW / O_EXCL / rename guarantees on the final component still hold.
  */
 export class SafeFs {
   constructor(readonly root: string) {}

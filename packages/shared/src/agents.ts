@@ -179,7 +179,7 @@ export const agentSummarySchema = z.object({
       startedAt: z.string(),
     })
     .optional(),
-  /** Whether the Branch button is drawn: absent = not drawn (Chief of Staff, spawned, archived, terminated, branch), "unavailable" = the harness can't branch. */
+  /** Whether the Branch button is drawn: absent = not drawn (Chief of Staff, spawned, archived, terminated), "offered" (a live branch too: it starts a sibling), "unavailable" = the harness can't branch. */
   branching: z.enum(["offered", "unavailable"]).optional(),
   /** S8: open and in-progress tasks assigned to it (the session strip's link). */
   openTasks: z.number().int().nonnegative().default(0),

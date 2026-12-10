@@ -19,8 +19,8 @@ import { SYSTEM } from "../principals/viewer.ts";
 import { ContainerManager, containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import {
   dockerTransport,
-  HARNESS_PID_FILE,
   HARNESS_WRAPPER,
+  harnessPidFile,
 } from "../runtime/docker/exec-transport.ts";
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { WorkspaceHosts } from "../runtime/workspace-host.ts";
@@ -332,7 +332,12 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   expect(exec?.args[0]).toBe(container(w)?.id);
   expect(o.user).toBe("501:20");
   expect(o.workdir).toBe(w.workdir);
-  expect(o.cmd.slice(0, 4)).toEqual(["sh", "-c", HARNESS_WRAPPER, w.fakeBin]);
+  expect(o.cmd.slice(0, 4)).toEqual([
+    "/bin/sh",
+    "-c",
+    HARNESS_WRAPPER(harnessPidFile(w.agent.ref)),
+    w.fakeBin,
+  ]);
   const env = Object.fromEntries(o.env.map((kv) => kv.split(/=(.*)/s).slice(0, 2)));
   expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-1");
   expect(env.CLAUDE_CONFIG_DIR).toBe(path.join(w.workdir, ".claude-config"));
@@ -809,8 +814,8 @@ test.each(["abc", "0", "-5", "12345678901"])(
     // `exited` is appended mid-job and the slot is released further down that same job: let the job finish.
     await w.rt.settled();
 
-    expect(execRuns(w)).toContainEqual(["cat", HARNESS_PID_FILE]);
-    expect(execRuns(w).some((cmd) => cmd[0] === "kill")).toBe(false);
+    expect(execRuns(w)).toContainEqual(["/bin/cat", harnessPidFile(w.agent.ref)]);
+    expect(execRuns(w).some((cmd) => cmd[0] === "/bin/kill")).toBe(false);
     const evs = await events(w);
     expect(evs).toContainEqual({ type: "stop_escalated", how: "container_stop" });
     expect(evs.filter((e) => e.type === "exited")).toHaveLength(1);
@@ -826,7 +831,7 @@ test("a good pid file: terminate SIGTERMs Claude in the container, no escalation
   await until(() => expect(w.rt.live().turnOpen).toBe(true));
   const pid = w.docker.live(container(w)?.id ?? "")[0]?.pid;
   await w.rt.stop({ graceMs: 50, termWaitMs: 5000 });
-  expect(execRuns(w)).toContainEqual(["kill", "-TERM", String(pid)]);
+  expect(execRuns(w)).toContainEqual(["/bin/kill", "-TERM", "--", `-${pid}`]);
   expect(w.fakeLog()).toContainEqual({ kind: "exit", code: 143 });
   expect((await events(w)).map((e) => e.type)).not.toContain("stop_escalated");
   await until(() => expect(container(w)).toMatchObject({ running: false })); // the exit stops the container

@@ -10,12 +10,26 @@ import {
 import type { HarnessId } from "@open-factory/shared";
 import type { WorkspaceHosts } from "../workspace-host.ts";
 import type { DockerClient, ExecStream } from "./client.ts";
-import type { ContainerManager } from "./containers.ts";
+import { type ContainerManager, ROOT_EXEC_ENV } from "./containers.ts";
 
-/** Lives in the container's own `/tmp`: `/run/open-factory` is root-owned and not writable by `agent` (V4). */
-export const HARNESS_PID_FILE = "/tmp/open-factory-harness.pid";
-/** A fixed script (spec §11.3): the harness path and its arguments are argv entries (`$0`, `$@`), never interpolated. */
-export const HARNESS_WRAPPER = `echo $$ > ${HARNESS_PID_FILE} && exec "$0" "$@"`;
+/** A ref that is safe in a path and inside the wrapper's single quotes. */
+const PLAIN_REF = /^[A-Za-z0-9_-]+$/;
+/**
+ * Each process's own pid file (B1: a workspace's container runs several processes). Lives in the container's own
+ * `/tmp`: `/run/open-factory` is root-owned and not writable by `agent` (V4). Throws on a ref that isn't plain.
+ */
+export const harnessPidFile = (ref: string): string => {
+  if (!PLAIN_REF.test(ref)) throw new Error("Not a plain ref for a pid file.");
+  return `/tmp/open-factory-harness-${ref}.pid`;
+};
+/**
+ * A fixed script (spec §11.3): the harness path and its arguments are argv entries (`$0`, `$@`), never interpolated;
+ * the pid file path comes from `harnessPidFile`. The harness runs in a new session, so it leads a process group its
+ * shells share, and the pid is written from inside that session. The outer `sh` forks `setsid`, which therefore never
+ * leads a process group and never forks itself (a forked `setsid` would end the exec, and record the wrong pid).
+ */
+export const HARNESS_WRAPPER = (pidFile: string): string =>
+  `/usr/bin/setsid /bin/sh -c 'echo $$ > ${pidFile}; exec "$0" "$@"' "$0" "$@"`;
 /** The entrypoint's privilege drop (images/base/entrypoint.sh) sets these; every Docker exec sets them explicitly. */
 const AGENT_HOME = "/home/agent";
 const AGENT_IDENTITY_ENV = {
@@ -70,7 +84,7 @@ export function dockerTransport(d: {
    * The live processes of each workspace (B1). A process that joined a workspace another process was already live in
    * skips the home scrub: that home is in use. Absent: every start scrubs.
    */
-  hosts?: Pick<WorkspaceHosts, "joined">;
+  hosts?: Pick<WorkspaceHosts, "joined" | "othersLive">;
 }): TransportFactory {
   return (spec, args): Transport => {
     const stdout = new AsyncQueue<string>();
@@ -90,6 +104,8 @@ export function dockerTransport(d: {
     };
 
     const container = spec.docker;
+    // A ref that isn't plain gets no pid file, and so no exec at all (fails closed).
+    const pidFile = PLAIN_REF.test(spec.ref) ? harnessPidFile(spec.ref) : undefined;
     const scrub = d.homeScrubOf?.(spec.harness.id) ?? [];
     const owner = d.ownerOf?.(spec.agentId) ?? spec.agentId;
     const scrubbed = async (id: string) => {
@@ -103,69 +119,95 @@ export function dockerTransport(d: {
       });
       if (r.code !== 0) throw new Error(SCRUB_FAILED);
     };
-    const started: Promise<ExecStream | undefined> = container
-      ? scrubbed(container.containerId)
-          .then(() =>
-            d.docker.execStream(container.containerId, {
-              cmd: ["sh", "-c", HARNESS_WRAPPER, container.bin, ...args],
-              user: d.containers.execUser(),
-              workdir: spec.cwd,
-              env: identityEnv(spec.env),
-            }),
-          )
-          .then(
-            (s) => {
-              s.stdin.on("error", () => {});
-              // Every line is queued before `exit` resolves (readline closes on the demuxed stream's end).
-              void Promise.all([lines(s.stdout, stdout), lines(s.stderr, stderr), s.exit]).then(
-                ([, , code]) => settle({ code, signal: null }),
-              );
-              return s;
-            },
-            (err: unknown) => {
-              settle({
-                code: null,
-                signal: null,
-                spawnError: { message: err instanceof Error ? err.message : String(err) },
-              });
-              return undefined;
-            },
-          )
-      : Promise.resolve().then(() => {
-          settle({
-            code: null,
-            signal: null,
-            spawnError: { message: "No container was prepared for this Docker start." },
+    const started: Promise<ExecStream | undefined> =
+      container && pidFile
+        ? scrubbed(container.containerId)
+            .then(() =>
+              d.docker.execStream(container.containerId, {
+                cmd: ["/bin/sh", "-c", HARNESS_WRAPPER(pidFile), container.bin, ...args],
+                user: d.containers.execUser(),
+                workdir: spec.cwd,
+                env: identityEnv(spec.env),
+              }),
+            )
+            .then(
+              (s) => {
+                s.stdin.on("error", () => {});
+                // Every line is queued before `exit` resolves (readline closes on the demuxed stream's end).
+                void Promise.all([lines(s.stdout, stdout), lines(s.stderr, stderr), s.exit]).then(
+                  ([, , code]) => settle({ code, signal: null }),
+                );
+                return s;
+              },
+              (err: unknown) => {
+                settle({
+                  code: null,
+                  signal: null,
+                  spawnError: { message: err instanceof Error ? err.message : String(err) },
+                });
+                return undefined;
+              },
+            )
+        : Promise.resolve().then(() => {
+            settle({
+              code: null,
+              signal: null,
+              spawnError: {
+                message: container
+                  ? "The agent's ref can't name a pid file."
+                  : "No container was prepared for this Docker start.",
+              },
+            });
+            return undefined;
           });
-          return undefined;
-        });
 
+    /** Absolute binaries with the fixed root-exec `PATH`: the image's `PATH` starts with agent-writable tool dirs. */
     const run = (cmd: string[]) => {
       if (!container) throw new Error("no container");
       return d.docker.execRun(container.containerId, {
         cmd,
         user: d.containers.execUser(),
-        env: identityEnv(),
+        env: [...ROOT_EXEC_ENV, ...identityEnv()],
       });
     };
 
+    /** Runs `f` bounded by TERMINATE_BOUND_MS; false on the bound or on any error. `live()` turns false at the bound. */
+    const bounded = async (f: (live: () => boolean) => Promise<boolean>): Promise<boolean> => {
+      let expired = false;
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<boolean>((r) => {
+        timer = setTimeout(() => {
+          expired = true;
+          r(false);
+        }, TERMINATE_BOUND_MS);
+      });
+      try {
+        return await Promise.race([f(() => !expired), timeout]);
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
     /**
-     * cat the pid file, parse it strictly, require comm == the harness binary, then `kill -TERM` as agent. Argv only.
-     * Trust boundary: the pid file and comm are agent-controlled. A forged value can only make the factory SIGTERM
-     * another `agent`-owned process in this same container (own pid namespace, no root); the stop then times out
-     * and falls back to the container stop.
-     * `live()` turns false once terminate's bound has passed, so a late-answering daemon gets no further exec.
+     * cat this process's own pid file, parse it strictly, require comm == the harness binary, then signal the process
+     * group it leads (the harness and its shells, never the container) as agent. Argv only.
+     * Trust boundary: the pid file and comm are agent-controlled. A forged value can only make the factory signal a
+     * group led by another harness-named `agent` process in this same container (own pid namespace, no root), which
+     * the agent could signal itself; the stop then falls back as before. Each process reads only its own file.
+     * `live()` turns false once the bound has passed, so a late-answering daemon gets no further exec.
      */
-    const signalHarness = async (live: () => boolean): Promise<boolean> => {
+    const signalHarness = async (sig: "-TERM" | "-KILL", live: () => boolean): Promise<boolean> => {
       const s = await started;
-      if (!s || settled || !live()) return false;
-      const pid = parsePid((await run(["cat", HARNESS_PID_FILE])).stdout);
+      if (!s || !pidFile || settled || !live()) return false;
+      const pid = parsePid((await run(["/bin/cat", pidFile])).stdout);
       if (!pid || !live()) return false;
-      const comm = (await run(["cat", `/proc/${pid}/comm`])).stdout.trim();
+      const comm = (await run(["/bin/cat", `/proc/${pid}/comm`])).stdout.trim();
       const expected = d.commOf(spec.harness.id);
       // Fail closed: an empty read or an empty expected name never matches.
       if (!comm || comm !== expected || !live()) return false;
-      return (await run(["kill", "-TERM", String(pid)])).code === 0;
+      return (await run(["/bin/kill", sig, "--", `-${pid}`])).code === 0;
     };
 
     return {
@@ -191,25 +233,15 @@ export function dockerTransport(d: {
         if (settled) return false;
         // The whole body is bounded, including waiting for the exec to start: a daemon that never answers
         // can't hang the stop (spec §9.6 escalation runs after termWaitMs).
-        let expired = false;
-        let timer: NodeJS.Timeout | undefined;
-        const timeout = new Promise<boolean>((r) => {
-          timer = setTimeout(() => {
-            expired = true;
-            r(false);
-          }, TERMINATE_BOUND_MS);
-        });
-        try {
-          return await Promise.race([signalHarness(() => !expired), timeout]);
-        } catch {
-          return false;
-        } finally {
-          clearTimeout(timer);
-        }
+        return bounded((live) => signalHarness("-TERM", live));
       },
       async forceKill() {
         // Exited already: the container may be running this agent's next process.
         if (settled) return;
+        // SIGKILL this process's own group (same checks as terminate; bounded, failures fall through).
+        await bounded((live) => signalHarness("-KILL", live));
+        // Another process of the workspace runs in this container: it stays up.
+        if (d.hosts?.othersLive(owner, spec.agentId)) return;
         // `container.stop({t: 5})`: Docker SIGTERMs tini, and the namespace goes with it (V8).
         await d.containers.stop(spec.agentId, spec.ref);
       },

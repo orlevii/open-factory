@@ -34,15 +34,20 @@ export function claudeSession(anchor: string, contextTokens = 1200): string {
 /**
  * A branch's own session JSONL after its first turn: the copy of `claudeSession(anchor)` up to the anchor, then the
  * branch's own prompt and reply in `sessionId`. `foreign` puts the source's in-flight prompt (session `sess-p`) right
- * after the anchor, as a fork that carried it would.
+ * after the anchor, as a fork that carried it would; `"rewritten"` gives that line the branch's own `sessionId` (D61).
  */
-export function branchSession(anchor: string, sessionId: string, o: { foreign?: boolean } = {}) {
+export function branchSession(
+  anchor: string,
+  sessionId: string,
+  o: { foreign?: boolean | "rewritten" } = {},
+) {
   const copy = claudeSession(anchor).split("\n").slice(0, 2);
   const line = (x: object) => JSON.stringify(x);
+  const carriedIn = o.foreign === "rewritten" ? sessionId : "sess-p";
   return `${[
     ...copy,
     ...(o.foreign
-      ? [line({ type: "user", uuid: "p-2", sessionId: "sess-p", message: { content: "next" } })]
+      ? [line({ type: "user", uuid: "p-2", sessionId: carriedIn, message: { content: "next" } })]
       : []),
     line({ type: "user", uuid: "b-u1", sessionId, message: { content: "brief" } }),
     line({ type: "assistant", uuid: "b-a1", sessionId, message: { content: [] } }),

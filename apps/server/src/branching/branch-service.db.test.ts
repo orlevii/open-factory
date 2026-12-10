@@ -545,7 +545,25 @@ test("a restart whose fork still fails keeps the branch errored fork_failed and 
   });
 });
 
-test("a fork that carried the parent's in-flight turn errors the branch after its first turn and stops it; a restart forks again from the kept snapshot", async () => {
+/** The parent closed another turn, anchored at `anchor`, and (unless `file` is false) its session file now ends there. */
+let moved = 0;
+async function parentMovedOn(anchor: string, o: { file?: boolean } = {}) {
+  moved += 1;
+  await t.sql`
+    insert into turns (id, agent_id, started_at, ended_at, end_entry_id)
+    values (${`turn-${anchor}`}, ${cpo.id}, now() + ${`${moved} minutes`}::interval, now() + ${`${moved} minutes`}::interval, ${anchor})`;
+  if (o.file !== false)
+    writeFile(path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"), claudeSession(anchor));
+}
+const BRIEF = "Work out the pricing.\nThen tell me.";
+const CARRIED = "The fork carried the parent's in-flight turn.";
+const briefsTo = async (id: string) =>
+  (
+    await t.sql<{ from_id: string }[]>`
+      select from_id from messages where to_id = ${id} and kind = 'message' and body = ${BRIEF}`
+  ).map((r) => r.from_id);
+
+test("a fork that carried the parent's in-flight turn errors the branch after its first turn, stops it and drops its session; a restart cuts again at the parent's current turn and resends the brief from its starter", async () => {
   await parentRan();
   const { branch, started } = await start();
   await started;
@@ -558,20 +576,123 @@ test("a fork that carried the parent's in-flight turn errors the branch after it
     expect(rt?.live()).toMatchObject({
       status: "errored",
       errorKind: "fork_failed",
-      lastError: "The fork carried the parent's in-flight turn.",
+      lastError: CARRIED,
     }),
   );
   expect(p.stopped).toBe(true);
   await rt?.settled();
-  // The parent's file moved on; the restart forks from the kept snapshot, not from a new cut, and not the bad session.
-  writeFile(path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"), claudeSession("a-2"));
+  // D62: the failure drops the bad session, so the Restart forks again instead of resuming it.
+  expect((await agentRowOf(t.app, "cpo-pricing"))?.sessionId).toBeNull();
+  // M1: the kept snapshot is the copy that carried the turn, so the Restart cuts again at the parent's current turn.
+  await parentMovedOn("a-2");
   expect((await restart(branch)).statusCode).toBe(202);
   await vi.waitFor(() => expect(driver.startsOf("cpo-pricing")).toHaveLength(2));
   const q = driver.startsOf("cpo-pricing").at(-1) as FakeProcess;
   expect(q.opts).toEqual({ fork: { snapshotId: branch.id } });
-  expect(readFileSync(path.join(project, `${branch.id}.jsonl`), "utf8")).toContain(
-    `"uuid":"${ANCHOR}"`,
+  expect(readFileSync(path.join(project, `${branch.id}.jsonl`), "utf8")).toContain('"uuid":"a-2"');
+  // D59: the brief went to the dropped session, so the re-fork sends it again, once, from the human who started it.
+  q.emit(ev.session("sess-b2"));
+  await vi.waitFor(() => expect(q.sent.length).toBe(1));
+  expect(q.sent[0]?.filter((e) => e.kind === "message")).toEqual([
+    expect.objectContaining({
+      kind: "message",
+      fromKind: "human",
+      parts: [expect.objectContaining({ body: BRIEF })],
+    }),
+  ]);
+  expect(await briefsTo(branch.id)).toEqual([or.id, or.id]);
+});
+
+test("each successful re-fork resends the brief once; a re-fork whose brief still waits sends none", async () => {
+  await parentRan();
+  const { branch, started } = await start({ starter: { kind: "agent", id: cpo.id } });
+  await started;
+  const rt = await runtimeOf(t.app, "cpo-pricing");
+  for (const n of [1, 2]) {
+    const p = await procOf("cpo-pricing");
+    writeFile(
+      path.join(branchProjectOf(branch), `sess-b${n}.jsonl`),
+      branchSession(n === 1 ? ANCHOR : "a-2", `sess-b${n}`, { foreign: true }),
+    );
+    p.emit(ev.session(`sess-b${n}`));
+    await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0)); // the brief was taken
+    p.emit(ev.turn(), ev.usage(), ev.end());
+    await vi.waitFor(() => expect(rt?.live()).toMatchObject({ errorKind: "fork_failed" }));
+    await rt?.settled();
+    if (n === 1) await parentMovedOn("a-2");
+    expect((await restart(branch)).statusCode).toBe(202);
+    await vi.waitFor(() => expect(driver.startsOf("cpo-pricing")).toHaveLength(n + 1));
+  }
+  // From the agent that started it, once per re-fork: the first plus two.
+  expect(await briefsTo(branch.id)).toEqual([cpo.id, cpo.id, cpo.id]);
+  // A fork that failed before its brief was taken: the Restart delivers the waiting brief, and adds none.
+  await parentMovedOn("a-gone", { file: false });
+  const second = await start({ name: "second" });
+  await second.started;
+  await parentMovedOn("a-3");
+  expect((await restart(second.branch)).statusCode).toBe(202);
+  expect(await briefsTo(second.branch.id)).toEqual([or.id]);
+});
+
+test("a carried turn whose lines took the branch's own session id is caught by their uuids (D61)", async () => {
+  await parentRan();
+  const { branch, started } = await start();
+  await started;
+  const p = await procOf("cpo-pricing");
+  // The parent kept going after the cut: its in-flight prompt `p-2` follows the anchor in its own file.
+  writeFile(
+    path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"),
+    `${claudeSession(ANCHOR)}${JSON.stringify({ type: "user", uuid: "p-2", sessionId: "sess-p" })}\n`,
   );
+  writeFile(
+    path.join(branchProjectOf(branch), "sess-b.jsonl"),
+    branchSession(ANCHOR, "sess-b", { foreign: "rewritten" }),
+  );
+  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
+  const rt = await runtimeOf(t.app, "cpo-pricing");
+  await vi.waitFor(() =>
+    expect(rt?.live()).toMatchObject({ errorKind: "fork_failed", lastError: CARRIED }),
+  );
+});
+
+test("a restart of a branch with a session of its own resumes it and never forks again (D62)", async () => {
+  await parentRan();
+  const { branch, started } = await start();
+  await started;
+  const p = await procOf("cpo-pricing");
+  const snapshot = path.join(branchProjectOf(branch), `${branch.id}.jsonl`);
+  writeFile(path.join(branchProjectOf(branch), "sess-b.jsonl"), branchSession(ANCHOR, "sess-b"));
+  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
+  const rt = await runtimeOf(t.app, "cpo-pricing");
+  await rt?.settled();
+  const kept = readFileSync(snapshot, "utf8");
+  await parentMovedOn("a-2");
+  // An idle branch's Restart hibernates it; the next message starts it again.
+  expect((await restart(branch)).statusCode).toBe(202);
+  await rt?.settled();
+  await messageBranch(branch);
+  await vi.waitFor(() => expect(driver.startsOf("cpo-pricing")).toHaveLength(2));
+  expect((driver.startsOf("cpo-pricing").at(-1) as FakeProcess).opts).toEqual({
+    resumeSessionId: "sess-b",
+  });
+  expect(readFileSync(snapshot, "utf8")).toBe(kept);
+  expect(await briefsTo(branch.id)).toEqual([or.id]);
+});
+
+test('"Start a new session" on a branch is refused (D60)', async () => {
+  await parentRan();
+  const { branch, started } = await start();
+  await started;
+  const res = await t.app.inject({
+    method: "POST",
+    url: `/api/agents/${branch.ref}/reset-session`,
+    headers: { cookie },
+  });
+  expect(res.statusCode).toBe(409);
+  expect(res.json().error).toMatchObject({
+    code: "reset_not_allowed",
+    message: "A branch can't start a new session. To start fresh, end it and start a new branch.",
+  });
 });
 
 test("a clean first turn passes the fork check", async () => {

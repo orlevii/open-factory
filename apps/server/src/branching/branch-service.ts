@@ -11,8 +11,12 @@ import {
 } from "@open-factory/harness";
 import { BRIEF_MAX, type HarnessId } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
-import { and, desc, eq, isNotNull, max } from "drizzle-orm";
-import type { AgentRuntime, RuntimeLog } from "../agents/agent-runtime.ts";
+import { and, asc, desc, eq, inArray, isNotNull, max } from "drizzle-orm";
+import {
+  type AgentRuntime,
+  FORK_LOST,
+  type RuntimeLog,
+} from "../agents/agent-runtime.ts";
 import type { ConfigResolver } from "../agents/config-resolver.ts";
 import { RecoveryRefusedError } from "../agents/errors.ts";
 import type { EventStore, PendingRow } from "../agents/event-store.ts";
@@ -181,9 +185,10 @@ export class BranchService {
   }
 
   /**
-   * Q90: before a Restart of a branch whose fork failed, or that has no session and no fork to take, fork again: from
-   * its kept snapshot, else cut again at the parent's current last completed turn. A fork that still fails keeps the
-   * branch errored (`fork_failed`, with the reason) and refuses the Restart (409 `fork_failed`). Anything else: no-op.
+   * Q90: before a Restart of a branch with no session and no fork to take (where a failed fork leaves it; one with a
+   * session resumes it, D62), fork again: from its kept snapshot, else cut again at the parent's current last completed
+   * turn. A fork that still fails keeps the branch errored (`fork_failed`, with the reason) and refuses the Restart (409
+   * `fork_failed`). A fork taken sends the brief again when the first one isn't still waiting (D59). Else: no-op.
    */
   async forkBeforeRestart(
     agentId: string,
@@ -198,10 +203,19 @@ export class BranchService {
       throw new RecoveryRefusedError("fork_failed", fork.reason);
     }
     await rt.refork(fork.from);
+    await this.resendBrief(branch);
   }
 
-  /** Q90's new fork, inside the owner's workspace lock: the kept snapshot, or a new cut of the parent's session. */
+  /**
+   * Q90's new fork, inside the owner's workspace lock: the kept snapshot, or a new cut of the parent's session. M1: the
+   * kept snapshot only when the fork was lost (`FORK_LOST`) or its copy failed, or the branch isn't errored; a fork that
+   * carried the parent's turn (or any other failure) cuts again.
+   */
   private async refork(branch: AgentRecord): Promise<Prepared["fork"]> {
+    const keep =
+      branch.errorKind !== "fork_failed" ||
+      branch.lastError === FORK_LOST ||
+      branch.lastError === COPY_FAILED;
     const parent = branch.reportsTo
       ? await this.d.store.agentByIdSystem(branch.reportsTo)
       : undefined;
@@ -211,7 +225,7 @@ export class BranchService {
     const lockRef = await ownerRef(this.d.db, parent);
     return this.d.workspace.lock
       .run(lockRef, async () => {
-        const kept = await this.keptSnapshot(parent, branch, harness);
+        const kept = keep ? await this.keptSnapshot(parent, branch, harness) : undefined;
         return kept ?? (await this.snapshot(parent, parent, branch, harness));
       })
       .catch((err: unknown) => {
@@ -270,10 +284,44 @@ export class BranchService {
       claudeProjectDirName(workdir),
       `${i.sessionId}.jsonl`,
     );
-    const text = await new SafeFs(workdir).readIfRegular(rel(workdir, file));
-    return text === undefined
-      ? "unverifiable"
-      : checkForkedSession(text.toString("utf8"), i.anchor, i.sessionId);
+    const safe = new SafeFs(workdir);
+    const text = await safe.readIfRegular(rel(workdir, file));
+    if (text === undefined) return "unverifiable";
+    // D61: the source's own session file, read once, for the uuids it wrote after the anchor.
+    const source = await this.sourceFile(parent, i.harness, i.anchor);
+    const sourceText = source ? await safe.readIfRegular(rel(workdir, source)) : undefined;
+    if (sourceText === undefined)
+      this.d.log.warn({ agent: i.agent.handle }, "a branch's source session wasn't found to check");
+    return checkForkedSession(
+      text.toString("utf8"),
+      i.anchor,
+      i.sessionId,
+      sourceText?.toString("utf8"),
+    );
+  }
+
+  /**
+   * The session file of the fork's source: the agent whose turn recorded `anchor` (the parent, or one of its branches
+   * for a sibling), at its current session. Undefined when none is found.
+   */
+  private async sourceFile(
+    parent: AgentRecord,
+    harness: HarnessId,
+    anchor: string,
+  ): Promise<string | undefined> {
+    const [turn] = await this.d.db
+      .select({ agentId: schema.turns.agentId })
+      .from(schema.turns)
+      .where(eq(schema.turns.endEntryId, anchor))
+      .limit(1);
+    const source = turn ? await this.d.store.agentByIdSystem(turn.agentId) : undefined;
+    if (!source?.sessionId || !(source.id === parent.id || source.reportsTo === parent.id))
+      return undefined;
+    const workdir = agentWorkdir(this.d.factoryHome, parent.ref);
+    const dir = this.d.harnesses
+      .get(harness)
+      .processDir(workdir, source.ref, source.id === parent.id);
+    return path.join(dir, "projects", claudeProjectDirName(workdir), `${source.sessionId}.jsonl`);
   }
 
   /** The brief: 1 to 20,000 characters, its mentions resolved as the starter sees them (an unknown ref refuses). */
@@ -504,6 +552,49 @@ export class BranchService {
         this.d.log.error(
           { agent: branch.handle, reason: r.reason },
           "a branch's brief was refused",
+        );
+  }
+
+  /**
+   * D59: a re-fork's new session hasn't seen the brief (it went to the dropped one), so it goes again, once, as a
+   * message from its original sender (a human's lands in their Chat). Not when that brief is still waiting: the start
+   * delivers it.
+   */
+  private async resendBrief(branch: AgentRecord): Promise<void> {
+    const m = schema.messages;
+    const [first] = await this.d.db
+      .select({ fromId: m.fromId, body: m.body })
+      .from(m)
+      .where(and(eq(m.toId, branch.id), eq(m.kind, "message")))
+      .orderBy(asc(m.createdAt), asc(m.id))
+      .limit(1);
+    if (!first?.fromId) return;
+    const [waiting] = await this.d.db
+      .select({ id: m.id })
+      .from(m)
+      .where(
+        and(
+          eq(m.toId, branch.id),
+          eq(m.kind, "message"),
+          eq(m.fromId, first.fromId),
+          eq(m.body, first.body),
+          inArray(m.state, ["pending", "loop_held"]),
+        ),
+      )
+      .limit(1);
+    if (waiting) return;
+    const from = await principalById(this.d.db, first.fromId);
+    if (!from) return;
+    const sender: Sender =
+      from.kind === "human"
+        ? { userId: from.id, handle: from.handle }
+        : { agentId: from.id, callId: null };
+    const sent = await this.d.router.send(sender, [mentionOf(branch.ref)], first.body, false);
+    for (const r of sent.results)
+      if (r.status === "refused")
+        this.d.log.error(
+          { agent: branch.handle, reason: r.reason },
+          "a branch's brief wasn't sent again",
         );
   }
 }

@@ -202,6 +202,9 @@ export const FORK_LOST =
   "This branch has no session and no fork to start from. Restart it to fork the parent's session again.";
 /** Spec §7.5 step 5 (D49). */
 export const FORK_CARRIED = "The fork carried the parent's in-flight turn.";
+/** D60 (the CPO's copy): "Start a new session" on a branch. */
+export const BRANCH_RESET_REFUSED =
+  "A branch can't start a new session. To start fresh, end it and start a new branch.";
 
 export interface DockerDeps {
   containers: Pick<ContainerManager, "ensure" | "stopIfRunning" | "forceRemove" | "remove">;
@@ -2517,6 +2520,9 @@ export class AgentRuntime {
     return this.apiJob(async () => {
       this.refuseTerminated();
       if (this.archived) throw new AgentArchivedError(this.agent.handle);
+      // D60: a branch's session is its fork of the parent's; a blank one would lose that context.
+      if (this.agent.kind === "branch")
+        throw new RecoveryRefusedError("reset_not_allowed", BRANCH_RESET_REFUSED);
       this.refuseWhileTakenOver();
       this.refuseRecoveryWhileAttempting();
       if (
@@ -3902,33 +3908,33 @@ export class AgentRuntime {
     return true;
   }
 
-  /** The `error` event and errored `fork_failed` (Q90): nothing retries it but a Restart, which forks again. */
+  /**
+   * The `error` event and errored `fork_failed` (Q90): nothing retries it but a Restart, which forks again. The branch's
+   * session is dropped (D62: a §7.5 failure's session carried the parent's turn), so it has no session and no fork:
+   * the one state a Restart forks again from.
+   */
   private async failFork(message: string) {
     this.pendingFork = undefined;
     this.forkCheck = undefined;
+    await this.d.store.setSessionId(this.agent.id, null);
     await this.append(null, { type: "error", source: "spawn", message });
     await this.setErrored(message, "fork_failed");
     this.publishStatus();
   }
 
   /**
-   * Q90: whether a Restart of this branch must fork again first: its fork failed, or it has no session of its own
-   * (`sessionId`, read fresh) and no fork to take. Never while a process, a start or an attempt is under way.
+   * Q90, D62: whether a Restart of this branch must fork again first: only when it has no session of its own
+   * (`sessionId`, read fresh) and no fork to take, which is where a failed fork leaves it. A branch with a session
+   * resumes it, never forks again. Never while a process, a start or an attempt is under way.
    */
   needsFork(sessionId: string | null): boolean {
     if (this.agent.kind !== "branch" || this.proc || this.starting || this.attempting) return false;
-    if (this.errored && this.errorKind === "fork_failed") return true;
     return !sessionId && !this.pendingFork;
   }
 
-  /**
-   * Q90: a Restart's new fork. A session the failed fork left (one that carried the parent's turn) is dropped, so the
-   * start forks rather than resumes it. Call before `restartNow`.
-   */
+  /** Q90: a Restart's new fork, taken by the next start. Call before `restartNow`. */
   refork(from: ForkFrom): Promise<void> {
     return this.run(async () => {
-      if (this.errored && this.errorKind === "fork_failed")
-        await this.d.store.setSessionId(this.agent.id, null);
       this.pendingFork = from;
     });
   }

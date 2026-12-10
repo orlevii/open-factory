@@ -246,6 +246,7 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
         "task_message",
         "scheduled",
         "raw",
+        "unarchived",
       ])
       .optional(),
   }),

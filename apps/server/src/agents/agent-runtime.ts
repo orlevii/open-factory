@@ -1266,6 +1266,20 @@ export class AgentRuntime {
     });
   }
 
+  /**
+   * B3 §8.2: a restored branch. The `branch_restored` notice is queued and the branch wakes with `unarchived`, resuming
+   * its own session; `unarchived` isn't one of `ERRORED_WAKES`, so an errored branch keeps the notice for its next wake.
+   */
+  restored(body: string): Promise<void> {
+    return this.run(async () => {
+      if (this.terminated || this.archived) return;
+      await this.addNotice("branch_restored", body);
+      if (this.proc) await this.flushOrStop("flush after a restore failed");
+      else await this.wakeToDeliver("unarchived", { attempts: false, inline: false });
+      this.publishStatus();
+    });
+  }
+
   /** `addNotice` as its own job, then a flush (never starts a process). */
   postNotice(type: NoticeType, body: string): Promise<void> {
     return this.apiJob(async () => {

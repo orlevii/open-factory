@@ -67,6 +67,7 @@ import { localRefusalFor, validateConfigWrite } from "./config-validate.ts";
 import { chiefLocked, OrgRefusedError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { Exec, Tx } from "./event-store.ts";
+import { notices } from "./notices.ts";
 import { type PolicyInputs, resolveProfileRuntime } from "./policy-inputs.ts";
 import { agentYamlText, copyFiles, NO_PROFILE_COPY, readProfileCopy } from "./profile-copy.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
@@ -179,6 +180,8 @@ export type BranchEnding = {
   terminate(agentId: string): Promise<void>;
   reassignTasks(branchId: string, parentId: string): Promise<void>;
   recordEnded(branchId: string, parentId: string, by: BranchEnder | null): Promise<void>;
+  /** B3 §8.2: the `branch_restored` row in the parent's Chat, to the same audience as `recordEnded` (Q79). */
+  recordRestored(branchId: string, parentId: string, by: BranchEnder): Promise<void>;
 };
 
 /** S7 §9.3: a spawner's live spawned agents block its archive; terminate them, don't move them. */
@@ -1664,6 +1667,11 @@ export class AgentService {
     return new ApiError(409, "confirm_required", text, { branches, working });
   }
 
+  /**
+   * Unarchives an agent. A human or a Chief of Staff may unarchive any agent but a Chief of Staff (only a human may);
+   * any other agent only its own branches (B3 §8.2). A branch whose parent is archived is refused (`parent_archived`,
+   * Q60); a restored branch wakes with `unarchived` in its own session, its first input the `branch_restored` notice.
+   */
   async unarchive(ref: string, actor: Actor): Promise<AgentSummary> {
     const { db, runtimes } = this.d;
     const viewer = await viewerOfActor(db, actor);
@@ -1672,11 +1680,21 @@ export class AgentService {
       throw new OrgRefusedError(
         `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
       );
-    await this.assertAgentNotLocal(actor, ref);
+    const isBranch = row.kind === "branch";
+    const own = actor.kind === "agent" && isBranch && actor.id === row.reportsTo;
+    if (actor.kind === "agent" && !own && !(await this.isChief(actor.id)))
+      throw new OrgRefusedError(
+        `You can unarchive only your own branches; ask a human to unarchive @${await this.handleOfId(row.id)}.`,
+      );
+    // As for the archive: a branch's local-runtime rule reads its parent's config, and its parent's own act isn't that
+    // rule's.
+    if (!own)
+      await this.assertAgentNotLocal(actor, isBranch ? await this.refOfId(row.reportsTo) : ref);
     this.assertPersistent(row);
     if (!row.archivedAt) return this.summary(ref, viewer);
     // S9 §10.1: the agent row `FOR NO KEY UPDATE` first, then its schedules (agents before schedules). The manager
     // check is inside the lock too, and a concurrent unarchive that lost the race changes nothing and emits nothing.
+    let archivedAt: Date | undefined;
     const changed = await db.transaction(async (tx) => {
       const [locked] = await tx
         .select({
@@ -1688,6 +1706,7 @@ export class AgentService {
         .where(eq(schema.agents.id, row.id))
         .for("no key update");
       if (!locked?.archivedAt) return false;
+      archivedAt = locked.archivedAt;
       // A human may have made it a Chief of Staff since the read above.
       if (!actsAsHuman(actor) && locked.chiefOfStaff)
         throw new OrgRefusedError(
@@ -1698,6 +1717,12 @@ export class AgentService {
           .select()
           .from(schema.agents)
           .where(eq(schema.agents.id, locked.reportsTo));
+        // Q60: a branch's manager never changes, so the way back is its parent's restore.
+        const parent = m?.archivedAt && isBranch ? await principalById(tx, m.id) : undefined;
+        if (parent)
+          throw new ApiError(409, "parent_archived", `Restore ${agentMentionOf(parent)} first.`, {
+            parentRef: parent.ref,
+          });
         if (m?.archivedAt)
           throw new ApiError(
             409,
@@ -1717,9 +1742,22 @@ export class AgentService {
     // After the refresh: a firing in the millisecond before it reaches a runtime that still thinks the agent is
     // archived and is rejected (accepted, spec §10.1).
     this.d.scheduling?.changed();
+    // B3 §8.2: a branch resumes its own session at once, told how long it was away. Restoring a parent restores none of
+    // its branches.
+    if (isBranch && archivedAt) {
+      const away = Date.now() - archivedAt.getTime();
+      try {
+        await (await runtimes.get(row.id))?.restored(notices.branchRestored(away));
+      } catch (err) {
+        this.d.log.error({ err, agent: row.id }, "Waking a restored branch failed");
+      }
+    }
     await this.peerEvents(row.id, { kind: "joined", ...this.byOf(actor) }, noPeers);
     await this.d.publishPrincipal(row.id);
     await this.orgAction(actor, "agent_unarchived", ref);
+    const by = actor.kind === "agent" ? actor.id : viewer.kind === "human" ? viewer.userId : null;
+    if (isBranch && by)
+      await this.d.ending?.recordRestored(row.id, row.reportsTo, { kind: actor.kind, id: by });
     return this.summary(ref, viewer);
   }
 }

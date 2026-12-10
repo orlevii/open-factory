@@ -97,7 +97,7 @@ test("an agent can't unarchive a Chief of Staff (to it, ana's is not found); its
   expect(await h.svc.unarchive(await refOf("boss"), owner)).toMatchObject({ archivedAt: null });
 });
 
-test("a Chief of Staff can archive, and an agent unarchive, an agent that isn't a Chief of Staff; another agent can't archive it", async () => {
+test("a Chief of Staff can archive and unarchive an agent that isn't a Chief of Staff; another agent can't do either", async () => {
   await h.svc.create(body("plain"), human);
   await expect(h.svc.archive(await refOf("plain"), hr)).rejects.toThrow(
     new OrgRefusedError(
@@ -107,7 +107,14 @@ test("a Chief of Staff can archive, and an agent unarchive, an agent that isn't 
   expect(await h.svc.archive(await refOf("plain"), chief)).toMatchObject({
     archivedAt: expect.any(String),
   });
-  expect(await h.svc.unarchive(await refOf("plain"), hr)).toMatchObject({ archivedAt: null });
+  // B3 §8.2: a non-Chief-of-Staff agent may unarchive only its own branches.
+  await expect(h.svc.unarchive(await refOf("plain"), hr)).rejects.toThrow(
+    new OrgRefusedError(
+      "You can unarchive only your own branches; ask a human to unarchive @plain.",
+    ),
+  );
+  expect((await rowOf("plain"))?.archivedAt).not.toBeNull();
+  expect(await h.svc.unarchive(await refOf("plain"), chief)).toMatchObject({ archivedAt: null });
 });
 
 const agentFolders = () =>
@@ -202,8 +209,13 @@ test.each(actors)("unarchive a local-runtime agent: %s", async (_n, who, allowed
   await h.svc.archive(ref, human);
   if (allowed) expect(await h.svc.unarchive(ref, actor)).toMatchObject({ archivedAt: null });
   else {
+    // B3 §8.2: a regular agent is refused before the local-runtime rule: it may unarchive only its own branches.
     await expect(h.svc.unarchive(ref, actor)).rejects.toThrow(
-      new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
+      new OrgRefusedError(
+        who === "hr-bot"
+          ? "You can unarchive only your own branches; ask a human to unarchive @loc."
+          : LOCAL_RUNTIME_REFUSAL,
+      ),
     );
     expect((await rowOf("loc"))?.archivedAt).not.toBeNull();
     await h.svc.unarchive(ref, human);
@@ -217,7 +229,7 @@ test("an agent can't edit, archive or unarchive a local agent", async () => {
   ).rejects.toThrow(refused);
   await expect(h.svc.archive(await refOf("loc"), chief)).rejects.toThrow(refused);
   await h.svc.archive(await refOf("loc"), human);
-  await expect(h.svc.unarchive(await refOf("loc"), hr)).rejects.toThrow(refused);
+  await expect(h.svc.unarchive(await refOf("loc"), chief)).rejects.toThrow(refused);
   await h.svc.unarchive(await refOf("loc"), human);
   expect((await rowOf("loc"))?.displayName).toBe("loc");
 });
@@ -312,7 +324,7 @@ test("an agent's create, archive and unarchive publish one org_action each, afte
   await h.svc.create(body("frame-1"), hr);
   expect(await rowOf("frame-1")).toBeDefined();
   await h.svc.archive(await refOf("frame-1"), chief);
-  await h.svc.unarchive(await refOf("frame-1"), hr);
+  await h.svc.unarchive(await refOf("frame-1"), chief);
   const frame1 = await refOf("frame-1");
   expect(orgFrames()).toEqual([
     {
@@ -333,7 +345,7 @@ test("an agent's create, archive and unarchive publish one org_action each, afte
       type: "org_action",
       action: "agent_unarchived",
       subjectKind: "agent",
-      by: hr.ref,
+      by: chief.ref,
       subject: frame1,
     },
   ]);

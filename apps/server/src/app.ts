@@ -675,6 +675,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       },
       reassignTasks: (branchId, parentId) => tasks.reassignFromEnded(branchId, parentId),
       recordEnded: (branchId, parentId, by) => branches.recordEnded(branchId, parentId, by),
+      recordRestored: (branchId, parentId, by) => branches.recordRestored(branchId, parentId, by),
     },
   });
   const configs = new ConfigService({

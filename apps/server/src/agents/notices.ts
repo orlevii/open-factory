@@ -36,7 +36,9 @@ export type NoticeType =
   // Spec §5.3: the requester's notice that a human approved its access request.
   | "access_approved"
   // Spec (end-of-loop reminder): the hint an agent gets before it goes idle when it did work and told no one, or owes an answer.
-  | "reminder";
+  | "reminder"
+  // B3 §8.2: a restored branch's first input, with how long it was archived.
+  | "branch_restored";
 
 /**
  * Notices "Start a new session" keeps: a form request's outcome (Chief of Staff spec §9) is the requester's only copy of
@@ -109,6 +111,18 @@ const hhmm = (d: Date) =>
 type Skipped = { at: Date; cron?: string }[];
 
 /** Viewport spec §5.4 (D33): the skipped-turn sentence, shared by the hand-back and the `stop_failed` notices. */
+/** "3 days", "5 hours", "40 minutes": the largest whole unit, rounded down; under a minute reads "1 minute". */
+function wholeDuration(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  const [n, unit] =
+    minutes >= 24 * 60
+      ? [Math.floor(minutes / (24 * 60)), "day"]
+      : minutes >= 60
+        ? [Math.floor(minutes / 60), "hour"]
+        : [Math.max(1, minutes), "minute"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
+
 function skippedSentence(skipped: Skipped): string[] {
   if (!skipped.length) return [];
   return [
@@ -392,6 +406,10 @@ export const notices = {
         : `${told}.`
       : `${list} ${verb} had a reply.`;
     return `Before you go idle: ${body}${REMINDER_TAIL}`;
+  },
+  /** B3 §8.2: a restored branch's first input; `archivedMs` is how long it was archived, in its largest whole unit. */
+  branchRestored(archivedMs: number): string {
+    return `You were archived for ${wholeDuration(archivedMs)}. Files and tasks may have changed since: re-read the files before you decide.`;
   },
   /** `at` only when the reset time was exact. */
   rateLimitReset(i: { credential: string; at?: Date }): string {

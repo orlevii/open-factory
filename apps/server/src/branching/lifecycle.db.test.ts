@@ -669,4 +669,161 @@ test("when the parent is archived too, a message to the branch is refused as arc
   expect(n?.n).toBe(0);
 });
 
-test.todo("after unarchive, messages reach the branch again");
+// B3 §8.2: restoring a branch (unarchive).
+const restoredRows = () =>
+  t.sql<{ from_id: string; to_id: string; action: Record<string, unknown> }[]>`
+    select from_id, to_id, action from messages where notice = 'chat_action' and action->>'verb' = 'branch_restored'`;
+const wakeReasons = async (agentId: string) =>
+  (await t.app.store.after(agentId, 0, 500))
+    .map((e) => e.event)
+    .filter((e) => e.type === "process_started")
+    .map((e) => (e as { reason?: string }).reason);
+
+test("unarchive resumes the same session and its first input says how long it was archived", async () => {
+  const { branch } = await archivedBranch();
+  const starts = driver.startsOf(branch.handle).length;
+  await t.sql`update agents set archived_at = now() - interval '3 days 5 hours' where id = ${branch.id}`;
+  await t.app.agents.unarchive(branch.ref, human());
+  expect(await archivedOf(branch.id)).toEqual({
+    archived_at: null,
+    archived_by: null,
+    archived_with_parent: false,
+  });
+  await vi.waitFor(() => expect(driver.startsOf(branch.handle).length).toBe(starts + 1));
+  const p = driver.startsOf(branch.handle).at(-1) as FakeProcess;
+  expect(p.opts.resumeSessionId).toBe("sess-pricing");
+  await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0));
+  expect(p.sent[0]).toEqual([
+    expect.objectContaining({
+      kind: "system",
+      fromKind: "factory",
+      body: "You were archived for 3 days. Files and tasks may have changed since: re-read the files before you decide.",
+    }),
+  ]);
+  expect((await wakeReasons(branch.id)).at(-1)).toBe("unarchived");
+  const [row] = await t.sql<{ notice: string }[]>`
+    select notice from messages where to_id = ${branch.id} and kind = 'system' order by created_at desc limit 1`;
+  expect(row?.notice).toBe("branch_restored");
+  // A branch_restored row from the parent to Or, who acted (and started the branch): one, no duplicate.
+  expect(await restoredRows()).toEqual([
+    {
+      from_id: cpo.id,
+      to_id: or.id,
+      action: expect.objectContaining({
+        subject: branch.ref,
+        actor: { kind: "human", name: "Or" },
+      }),
+    },
+  ]);
+});
+
+test("the restore notice names the largest whole unit", () => {
+  const min = 60_000;
+  expect(notices.branchRestored(40 * min + 59_000)).toBe(
+    "You were archived for 40 minutes. Files and tasks may have changed since: re-read the files before you decide.",
+  );
+  expect(notices.branchRestored(5 * 60 * min + 59 * min)).toContain("archived for 5 hours.");
+  expect(notices.branchRestored(3 * 24 * 60 * min + 23 * 60 * min)).toContain(
+    "archived for 3 days.",
+  );
+  expect(notices.branchRestored(24 * 60 * min)).toContain("archived for 1 day.");
+  expect(notices.branchRestored(60 * min)).toContain("archived for 1 hour.");
+  expect(notices.branchRestored(10_000)).toContain("archived for 1 minute.");
+});
+
+test("the parent can restore its branch with unarchive_agent; another non-Chief-of-Staff agent can't", async () => {
+  const { branch } = await archivedBranch();
+  await t.seedAgent({ handle: "dev" });
+  await t.seedAgent({ handle: "solo" });
+  await t.app.agents.archive(t.seededRef("solo"), human());
+  const dev = await agentActor(t.app.db, (await agentRowOf(t.app, "dev"))?.id ?? "");
+  await expect(t.app.agents.unarchive(branch.ref, dev)).rejects.toBeInstanceOf(OrgRefusedError);
+  await expect(t.app.agents.unarchive(t.seededRef("solo"), dev)).rejects.toBeInstanceOf(
+    OrgRefusedError,
+  );
+  // The parent can't restore an agent that isn't its branch either.
+  await expect(
+    t.app.agents.unarchive(t.seededRef("solo"), await agentActor(t.app.db, cpo.id)),
+  ).rejects.toBeInstanceOf(OrgRefusedError);
+  expect((await archivedOf(branch.id))?.archived_at).toEqual(expect.any(Number));
+  const r = await callTool(url, tokenOf(parentProc), "unarchive_agent", {
+    target: `<@${branch.ref}>`,
+  });
+  expect(r.isError).not.toBe(true);
+  expect(JSON.parse(r.content[0]?.text ?? "")).toMatchObject({ archived: false });
+  expect(await archivedOf(branch.id)).toMatchObject({ archived_at: null, archived_by: null });
+  // The parent acted: the row goes to Or, who started the branch, worded as the parent's.
+  expect(await restoredRows()).toEqual([
+    {
+      from_id: cpo.id,
+      to_id: or.id,
+      action: expect.objectContaining({ subject: branch.ref, actor: { kind: "agent" } }),
+    },
+  ]);
+});
+
+test("a branch whose parent is archived can't be restored: parent_archived", async () => {
+  const { branch } = await startBranch("pricing");
+  await t.app.agents.archive(cpo.ref, human(), { confirm: true });
+  const res = await t.app.inject({
+    method: "POST",
+    url: `/api/agents/${branch.ref}/unarchive`,
+    headers: { cookie },
+  });
+  expect(res.statusCode).toBe(409);
+  expect(res.json().error).toEqual({
+    code: "parent_archived",
+    message: `Restore ${mentionOfAgent(cpo)} first.`,
+    parentRef: cpo.ref,
+  });
+  expect((await archivedOf(branch.id))?.archived_at).toEqual(expect.any(Number));
+});
+
+test("restoring a parent doesn't restore its branches", async () => {
+  const { branch } = await startBranch("pricing");
+  await t.app.agents.archive(cpo.ref, human(), { confirm: true });
+  const starts = driver.startsOf(branch.handle).length;
+  await t.app.agents.unarchive(cpo.ref, human());
+  expect((await archivedOf(cpo.id))?.archived_at).toBeNull();
+  expect(await archivedOf(branch.id)).toMatchObject({
+    archived_at: expect.any(Number),
+    archived_with_parent: true,
+  });
+  expect(driver.startsOf(branch.handle)).toHaveLength(starts);
+  expect(await restoredRows()).toEqual([]);
+  // Now the branch itself can be restored.
+  await t.app.agents.unarchive(branch.ref, human());
+  expect(await archivedOf(branch.id)).toEqual({
+    archived_at: null,
+    archived_by: null,
+    archived_with_parent: false,
+  });
+});
+
+test("after unarchive, messages reach the branch again", async () => {
+  const { branch } = await archivedBranch();
+  await t.app.agents.unarchive(branch.ref, human());
+  const p = await procOf(branch.handle);
+  await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0));
+  p.emit(ev.turn(), ev.usage(), ev.end());
+  await (await runtimeOf(t.app, branch.handle))?.settled();
+  const res = await t.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [branch.ref], body: "Back on it?", urgent: false },
+  });
+  expect(res.json().results).toEqual([
+    expect.not.objectContaining({ deliveredTo: expect.anything() }),
+  ]);
+  const [row] = await t.sql<{ to_id: string; redirected_from: string | null }[]>`
+    select to_id, redirected_from from messages where body = 'Back on it?'`;
+  expect(row).toEqual({ to_id: branch.id, redirected_from: null });
+  await vi.waitFor(() => {
+    const got = driver
+      .startsOf(branch.handle)
+      .flatMap((x) => x.sent.flat())
+      .some((m) => m.parts.some((part) => part.body === "Back on it?"));
+    if (!got) throw new Error("the branch wasn't handed it");
+  });
+});

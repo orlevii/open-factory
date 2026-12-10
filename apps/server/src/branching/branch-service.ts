@@ -555,7 +555,25 @@ export class BranchService {
    * the human who started it (its brief's sender); and when the parent ended it, every human whose message the parent
    * received in its current loop. Nobody else, and no fallback. `by` null is the factory (the idle end). Never throws.
    */
-  async recordEnded(
+  recordEnded(
+    branchId: string,
+    parentId: string,
+    ender: { kind: "human" | "agent"; id: string } | null,
+  ): Promise<void> {
+    return this.recordLifecycle("branch_ended", branchId, parentId, ender);
+  }
+
+  /** B3 §8.2: the `branch_restored` row, to the same audience as `branch_ended` (Q79). Never throws. */
+  recordRestored(
+    branchId: string,
+    parentId: string,
+    restorer: { kind: "human" | "agent"; id: string },
+  ): Promise<void> {
+    return this.recordLifecycle("branch_restored", branchId, parentId, restorer);
+  }
+
+  private async recordLifecycle(
+    verb: "branch_ended" | "branch_restored",
     branchId: string,
     parentId: string,
     ender: { kind: "human" | "agent"; id: string } | null,
@@ -588,7 +606,7 @@ export class BranchService {
       await this.d.actions.chatRows(
         { id: parentId, ref: parent.ref },
         humans,
-        { verb: "branch_ended", subjectKind: "agent", subject: branch.ref },
+        { verb, subjectKind: "agent", subject: branch.ref },
         by === null
           ? { actor: { kind: "factory" } }
           : by.kind === "human"
@@ -596,7 +614,10 @@ export class BranchService {
             : { actor: { kind: "agent" }, turnOf: parentActed ? parentId : undefined },
       );
     } catch (err) {
-      this.d.log.error({ err, agent: branchId }, "recording a branch's end failed");
+      this.d.log.error(
+        { err, agent: branchId, verb },
+        "recording a branch's end or restore failed",
+      );
     }
   }
 

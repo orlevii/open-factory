@@ -248,7 +248,7 @@ function archiveToolDefs(d: { agents: AgentService; viewer: Viewer }) {
     {
       name: "unarchive_agent",
       description:
-        "Unarchive an agent. A branch can unarchive only its own branches; a Chief of Staff can unarchive any agent except another Chief of Staff (humans only). Refused when its manager is archived (a branch's parent must be restored first). A restored branch wakes in its previous session and is told how long it was archived.",
+        "Unarchive an agent. An agent can unarchive only its own branches; a Chief of Staff can unarchive any agent except another Chief of Staff (humans only). Refused when its manager is archived (a branch's parent must be restored first). A restored branch wakes in its previous session and is told how long it was archived.",
       schema: getAgentToolSchema,
       run: async ({ target }: z.infer<typeof getAgentToolSchema>, actor: AgentActor) => {
         const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);

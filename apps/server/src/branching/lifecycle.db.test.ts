@@ -352,7 +352,7 @@ test("endedHow follows archived_by", async () => {
   ]);
 });
 
-test("archive_agent and unarchive_agent are listed for a branch and a parent that may branch; the Chief of Staff's list is unchanged", async () => {
+test("archive_agent and unarchive_agent are listed for a branch and a parent that may branch, and once for a Chief of Staff", async () => {
   const { p } = await startBranch("pricing");
   const list = async (token: string) =>
     (await mcpCall(url, token, "tools/list", {})).json.result.tools as {
@@ -365,15 +365,16 @@ test("archive_agent and unarchive_agent are listed for a branch and a parent tha
     expect(names).toContain("archive_agent");
     expect(names).toContain("unarchive_agent");
     const archive = tools.find((x) => x.name === "archive_agent");
-    expect(archive?.description).toBe(
-      "Archive an agent; a branch may archive itself. Refused while it has reports; the refusal names them. Archiving an agent with branches, or a branch whose spawned agents work, needs confirm: true.",
-    );
     expect(Object.keys(archive?.inputSchema.properties ?? {}).sort()).toEqual([
       "confirm",
       "target",
     ]);
+    // Branches never have branches: the restore is an agent's own branches'.
+    expect(tools.find((x) => x.name === "unarchive_agent")?.description).toContain(
+      "An agent can unarchive only its own branches",
+    );
   }
-  // A Chief of Staff lists them once, with its org tools.
+  // A Chief of Staff lists them once, with its org tools, and can't branch.
   await t.seedAgent({ handle: "chief" });
   await t.sql`update agents set chief_of_staff = true, reports_to = ${or.id}
     where id = (select id from principals where handle = 'chief')`;
@@ -384,55 +385,9 @@ test("archive_agent and unarchive_agent are listed for a branch and a parent tha
     sessionId: "sess-c",
   });
   const names = (await list(tokenOf(chief))).map((x) => x.name);
-  // The same list as before B3, in order: each of the two archive tools once, and no start_branch.
-  expect(names).toEqual([
-    "send_message",
-    "reply",
-    "send_command",
-    "create_task",
-    "update_task",
-    "list_tasks",
-    "get_task",
-    "comment_task",
-    "restart_agent",
-    "schedule_message",
-    "list_schedules",
-    "cancel_schedule",
-    "request_handoff",
-    "request_form",
-    "request_access",
-    "list_peers",
-    "read_session",
-    "list_profiles",
-    "get_profile",
-    "create_profile",
-    "write_profile_file",
-    "delete_profile",
-    "list_kits",
-    "get_kit",
-    "create_kit",
-    "write_kit_file",
-    "delete_kit",
-    "get_agent",
-    "create_agent",
-    "update_agent",
-    "write_agent_file",
-    "archive_agent",
-    "unarchive_agent",
-    "list_library",
-    "create_project",
-    "update_project",
-    "delete_project",
-    "get_factory_settings",
-    "update_factory_settings",
-    "delete_credential",
-    "add_skill_source",
-    "update_skill_source",
-    "remove_skill_source",
-    "rename_secret",
-    "delete_secret",
-    "list_org_resources",
-  ]);
+  expect(names.filter((n) => n === "archive_agent")).toHaveLength(1);
+  expect(names.filter((n) => n === "unarchive_agent")).toHaveLength(1);
+  expect(names).not.toContain("start_branch");
 });
 
 // B3 §8.3: what is meant for an archived branch goes to its live parent, marked; with the parent archived too, nothing

@@ -18,6 +18,7 @@ const row = (ref: string, displayName: string, parent?: string) => ({
   ref,
   handle: ref,
   displayName,
+  kind: "persistent" as const,
   reportsTo: parent
     ? { kind: "agent" as const, ref: parent, handle: parent }
     : { kind: "human" as const, ref: refFor("or"), handle: "or" },

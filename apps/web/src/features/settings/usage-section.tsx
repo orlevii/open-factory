@@ -121,14 +121,14 @@ function Chevron({ open }: { open: boolean }) {
   );
 }
 
-/** Spawned agents sit under their spawner (one level, S7); one whose spawner isn't listed stands
- *  alone. Children keep only those with usage, sorted like the top level. */
+/** Spawned agents and branches sit under their spawner (one level, S7; a branch's is its parent, Q77); one whose
+ *  spawner isn't listed stands alone. Children keep only those with usage, sorted like the top level. */
 function groupAgents(agents: AgentUsageRow[]) {
   const listed = new Set(agents.map((a) => a.ref));
   const children = new Map<string, AgentUsageRow[]>();
   const tops: AgentUsageRow[] = [];
   for (const a of agents) {
-    if (a.kind === "ephemeral" && a.spawner && listed.has(a.spawner.ref)) {
+    if (a.kind !== "persistent" && a.spawner && listed.has(a.spawner.ref)) {
       if (a.total.turns === 0) continue;
       const kids = children.get(a.spawner.ref);
       if (kids) kids.push(a);

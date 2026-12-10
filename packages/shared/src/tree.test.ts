@@ -12,6 +12,8 @@ const row = (
   handle: `h-${ref}`,
   displayName,
   reportsTo,
+  kind: "persistent" as "persistent" | "ephemeral" | "branch",
+  startedAt: undefined as string | undefined,
 });
 
 test("depth-first, siblings by display name; a human or unknown manager makes a root", () => {
@@ -37,5 +39,44 @@ test("a renamed agent keeps its place under its manager", () => {
   expect(treeOrder(rows)).toEqual([
     { ref: "leadlead", depth: 0 },
     { ref: "devdevde", depth: 1 },
+  ]);
+});
+
+test("a parent's branches come after its other reports, oldest first, whatever their names", () => {
+  const branch = (ref: string, name: string, startedAt: string) => ({
+    ...row(ref, name, agent("leadlead")),
+    kind: "branch" as const,
+    startedAt,
+  });
+  const rows = [
+    branch("newnewne", "A new one", "2026-12-10T12:00:00.000Z"),
+    row("zedzedze", "Zed", agent("leadlead")),
+    row("leadlead", "Lead", user("orhuman1")),
+    branch("oldoldol", "Z old one", "2026-12-10T09:00:00.000Z"),
+    row("alphalph", "Alpha", agent("leadlead")),
+  ];
+  expect(treeOrder(rows).map((r) => r.ref)).toEqual([
+    "leadlead",
+    "alphalph",
+    "zedzedze",
+    "oldoldol",
+    "newnewne",
+  ]);
+});
+
+test("a branch's own reports and spawns nest under it as under any agent", () => {
+  const rows = [
+    row("leadlead", "Lead", user("orhuman1")),
+    {
+      ...row("branchbr", "Lead · x", agent("leadlead")),
+      kind: "branch" as const,
+      startedAt: "2026-12-10T09:00:00.000Z",
+    },
+    { ...row("spawnspa", "Spawned", agent("branchbr")), kind: "ephemeral" as const },
+  ];
+  expect(treeOrder(rows)).toEqual([
+    { ref: "leadlead", depth: 0 },
+    { ref: "branchbr", depth: 1 },
+    { ref: "spawnspa", depth: 2 },
   ]);
 });

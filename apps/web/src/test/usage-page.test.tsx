@@ -92,6 +92,29 @@ const leadFamily = (): AgentUsageRow[] => [
   ...Array.from({ length: 8 }, (_, i) => usageRow({ handle: `idle-${i}` })),
 ];
 
+test("Usage: a branch sits under its parent like a spawned agent, not at the top level", async () => {
+  const agents = [
+    ...leadFamily(),
+    usageRow({
+      handle: "lead-pricing",
+      kind: "branch",
+      spawner: { ref: refFor("lead"), handle: "lead" },
+      own: totals({ costUsd: 0.7, turns: 3 }),
+      total: totals({ costUsd: 0.7, turns: 3 }),
+    }),
+  ];
+  world({ daily: daily(30), agents });
+  renderApp("/usage", alice);
+  await page();
+  const table = await screen.findByRole("table", { name: "Agents" });
+  expect(within(table).queryByRole("link", { name: "@lead-pricing" })).not.toBeInTheDocument();
+  await userEvent.click(within(table).getByRole("button", { name: /spawned agents of @lead$/ }));
+  expect(within(table).getByRole("link", { name: "@lead-pricing" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("lead-pricing")}/usage`,
+  );
+});
+
 test("Usage: range, Daily chart, estimate line, and the Agents table sorted by total", async () => {
   const api = world({ daily: daily(30), agents: leadFamily() }).api;
   renderApp("/usage", alice);

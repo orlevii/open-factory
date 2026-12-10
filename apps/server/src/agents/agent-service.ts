@@ -25,7 +25,9 @@ import {
   treeOrder,
 } from "@open-factory/shared";
 import { agentMentionOf, unknownRefError } from "@open-factory/shared/mentions";
-import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { briefLine } from "../branching/brief-line.ts";
+import { branchDisplayName } from "../branching/handle.ts";
 import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
@@ -349,6 +351,8 @@ export class AgentService {
         handle: principalOf(r, managers).handle,
         displayName: r.displayName,
         reportsTo: reportsToOf(r, managers),
+        kind: r.kind as "persistent" | "ephemeral" | "branch",
+        startedAt: r.createdAt.toISOString(),
       })),
     );
     const byRef = new Map(rows.map((r) => [principalOf(r, managers).ref, r]));
@@ -432,9 +436,32 @@ export class AgentService {
       for (const r of await db
         .select({ managerId: schema.agents.reportsTo, n: count() })
         .from(schema.agents)
-        .where(and(inArray(schema.agents.reportsTo, liveIds), liveAgent))
+        .where(
+          and(
+            inArray(schema.agents.reportsTo, liveIds),
+            liveAgent,
+            // A branch isn't a report: the Org count and the manager's restart scope leave it out (B2 §5).
+            ne(schema.agents.kind, "branch"),
+          ),
+        )
         .groupBy(schema.agents.reportsTo))
         if (r.managerId) reportCount.set(r.managerId, r.n);
+    // Every agent's branches, live and archived: the web fetches the branch list only when there is one.
+    const branchCount = new Map<string, number>();
+    for (const r of await db
+      .select({ ownerId: schema.agents.reportsTo, n: count() })
+      .from(schema.agents)
+      .where(
+        and(
+          inArray(
+            schema.agents.reportsTo,
+            rows.map((x) => x.id),
+          ),
+          eq(schema.agents.kind, "branch"),
+        ),
+      )
+      .groupBy(schema.agents.reportsTo))
+      branchCount.set(r.ownerId, r.n);
     const openTasks = new Map<string, number>();
     for (const r of await db
       .select({ agentId: schema.tasks.assigneeAgentId, n: count() })
@@ -470,7 +497,9 @@ export class AgentService {
     return Promise.all(
       shown.map(async ({ row: r, depth }) => {
         const ref = principalOf(r, managers).ref;
-        const yaml = await yamlOf(ref);
+        // A branch has no config of its own: it shows its parent's (B2 §5).
+        const configRef = r.kind === "branch" ? (managers.get(r.reportsTo)?.ref ?? ref) : ref;
+        const yaml = await yamlOf(configRef);
         // A spawned agent runs on its spawner's credential and projects (spec §9).
         // A hidden spawner's file is not read for a viewer who can't see it.
         const spawner = managers.get(r.reportsTo);
@@ -481,7 +510,7 @@ export class AgentService {
               : await yamlOf(spawner?.ref ?? "")
             : yaml;
         // A file that doesn't parse: the runtime read leniently, else the creation default (display only).
-        const runtime = yaml?.runtime ?? (await this.storedRuntimeOf(ref)) ?? "docker";
+        const runtime = yaml?.runtime ?? (await this.storedRuntimeOf(configRef)) ?? "docker";
         // The harness is the file's alone: an unreadable file, or one naming none, leaves it unknown (never guessed).
         const harness = yaml?.harness ?? null;
         return {
@@ -489,7 +518,7 @@ export class AgentService {
           handle: principalOf(r, managers).handle,
           displayName: r.displayName,
           description: r.description,
-          kind: r.kind as "persistent" | "ephemeral",
+          kind: r.kind as "persistent" | "ephemeral" | "branch",
           chiefOfStaff: r.chiefOfStaff,
           runtime,
           harness,
@@ -499,6 +528,21 @@ export class AgentService {
           model: yaml?.model ?? null,
           effort: yaml?.effort ?? null,
           reports: reportCount.get(r.id) ?? 0,
+          branchCount: branchCount.get(r.id) ?? 0,
+          ...(r.kind === "branch"
+            ? {
+                branch: {
+                  name: r.branchName,
+                  briefLine: briefLine(r.brief ?? ""),
+                  parentRef: managers.get(r.reportsTo)?.ref ?? "",
+                  startedAt: r.createdAt.toISOString(),
+                },
+              }
+            : {}),
+          // Not drawn for a Chief of Staff, a spawned agent or an ended one. The harness check (`caps.branches`) joins in B2 Task 4.
+          ...(r.chiefOfStaff || r.kind === "ephemeral" || r.archivedAt || r.terminatedAt
+            ? {}
+            : { branching: harness === null ? ("unavailable" as const) : ("offered" as const) }),
           openTasks: openTasks.get(r.id) ?? 0,
           scheduleCount: scheduleCount.get(r.id) ?? 0,
           // U2 §15.3: the agent's own copy, checked live from disk (never cached across responses).
@@ -1120,6 +1164,8 @@ export class AgentService {
         if (renamed !== undefined) await this.rename(tx, row.id, renamed);
         if (Object.keys(set).length)
           await tx.update(schema.agents).set(set).where(eq(schema.agents.id, row.id));
+        // A branch's stored display name leads with its parent's: rewritten in the same transaction (Q64).
+        if (set.displayName !== undefined) await this.renameBranches(tx, row.id, set.displayName);
       },
       after: async (opts = {}) => {
         if (renamed !== undefined || Object.keys(set).length)
@@ -1165,6 +1211,24 @@ export class AgentService {
         };
       },
     };
+  }
+
+  /** Rewrites every branch of `parentId` (live or archived) to `<display name> · <name or suffix>`. */
+  private async renameBranches(tx: Tx, parentId: string, displayName: string) {
+    const branches = await tx
+      .select({
+        id: schema.agents.id,
+        branchName: schema.agents.branchName,
+        handle: schema.principals.handle,
+      })
+      .from(schema.agents)
+      .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
+      .where(and(eq(schema.agents.reportsTo, parentId), eq(schema.agents.kind, "branch")));
+    for (const b of branches)
+      await tx
+        .update(schema.agents)
+        .set({ displayName: branchDisplayName(displayName, b.branchName, b.handle) })
+        .where(eq(schema.agents.id, b.id));
   }
 
   /** Writes the agent's new handle in the caller's transaction; a handle another principal holds is a field error. */

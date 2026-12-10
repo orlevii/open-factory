@@ -211,13 +211,13 @@ export class UsageService {
                ${prefixed("own")}, s.*
         from agents a
         join principals ap on ap.id = a.id
-        left join agents sp on a.kind = 'ephemeral' and sp.id = a.reports_to and ${seen(sql`sp.id`, viewer)}
+        left join agents sp on a.kind in ('ephemeral','branch') and sp.id = a.reports_to and ${seen(sql`sp.id`, viewer)}
         left join principals spp on spp.id = sp.id
         left join w on w.agent_id = a.id
         left join lateral (
           select ${prefixed("spawned")} from (
             select ${RESUM} from w join agents c on c.id = w.agent_id
-            where a.kind = 'persistent' and c.kind = 'ephemeral' and c.reports_to = a.id) q
+            where a.kind = 'persistent' and c.kind in ('ephemeral','branch') and c.reports_to = a.id) q
         ) s on true
         where (w.agent_id is not null or s."spawnedTurns" > 0 or (a.kind = 'persistent' and a.archived_at is null))
           and ${seen(sql`a.id`, viewer)}
@@ -240,7 +240,7 @@ export class UsageService {
           ref: String(a.ref),
           handle: String(a.handle),
           displayName: String(a.display_name),
-          kind: spawned ? "persistent" : "ephemeral",
+          kind: a.kind === "branch" ? "branch" : spawned ? "persistent" : "ephemeral",
           ...(a.spawner_ref
             ? { spawner: { ref: String(a.spawner_ref), handle: String(a.spawner_handle) } }
             : {}),
@@ -334,7 +334,7 @@ export class UsageService {
         scope as (
           select id from a
           union all
-          select c.id from agents c join a on a.kind = 'persistent' and c.kind = 'ephemeral' and c.reports_to = a.id
+          select c.id from agents c join a on a.kind = 'persistent' and c.kind in ('ephemeral','branch') and c.reports_to = a.id
         ),
         t as (select * from turns
               where agent_id in (select id from scope) and ${this.counted(p, { kind: "calendar", days })})
@@ -362,7 +362,7 @@ export class UsageService {
         ref: String(r.ref),
         handle: String(r.handle),
         displayName: String(r.display_name),
-        kind: r.kind === "ephemeral" ? "ephemeral" : "persistent",
+        kind: r.kind === "ephemeral" || r.kind === "branch" ? r.kind : "persistent",
       },
       timezone: p.tz,
       total: totals(r.total as Raw),

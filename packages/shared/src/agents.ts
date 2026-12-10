@@ -156,7 +156,7 @@ export const agentSummarySchema = z.object({
   harness: harnessIdSchema.nullable(),
   harnessCapabilities: harnessCapabilitiesSchema.nullable(),
   lastError: z.string().optional(),
-  kind: z.enum(["persistent", "ephemeral"]),
+  kind: z.enum(["persistent", "ephemeral", "branch"]),
   /** A human's private personal agent: always reports to its owner, can't be archived, manages no agents. */
   chiefOfStaff: z.boolean(),
   reportsTo: reportsToSchema,
@@ -164,7 +164,21 @@ export const agentSummarySchema = z.object({
   model: z.string().nullable(),
   /** The agent's own effort (agent.yaml); null = Claude Code's default. */
   effort: z.string().nullable(),
+  /** Direct reports, as the Org count: a branch isn't one. */
   reports: z.number().int().nonnegative().default(0),
+  /** B2 §5: the agent's branches, live and archived (the web fetches the branch list only when there is one). */
+  branchCount: z.number().int().nonnegative().default(0),
+  /** A branch only: its name (null = unnamed), the brief's first line, its parent's ref and when it started. */
+  branch: z
+    .object({
+      name: z.string().nullable(),
+      briefLine: z.string(),
+      parentRef: z.string(),
+      startedAt: z.string(),
+    })
+    .optional(),
+  /** Whether the Branch button is drawn: absent = not drawn (Chief of Staff, spawned, archived, terminated, branch), "unavailable" = the harness can't branch. */
+  branching: z.enum(["offered", "unavailable"]).optional(),
   /** S8: open and in-progress tasks assigned to it (the session strip's link). */
   openTasks: z.number().int().nonnegative().default(0),
   /** U2: the version of the agent's `config/avatar.svg` (cache-busting), null when it has none. */
@@ -523,3 +537,11 @@ export const configureAgentResponseSchema = z.object({
   restart: z.object({ self: z.boolean(), reports: z.number().int().nonnegative() }),
 });
 export type ConfigureAgentResponse = z.infer<typeof configureAgentResponseSchema>;
+
+/** `GET /api/agents/:ref/branches/handle?name=`: the handle a branch name gives, the real name limit, and who holds that handle. */
+export const branchHandleCheckSchema = z.object({
+  handle: z.string(),
+  nameLimit: z.number().int().nonnegative(),
+  conflict: z.object({ state: z.enum(["live", "archived"]), ref: z.string() }).optional(),
+});
+export type BranchHandleCheck = z.infer<typeof branchHandleCheckSchema>;

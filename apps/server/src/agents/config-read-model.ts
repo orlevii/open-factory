@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { type Db, schema } from "@open-factory/db";
 import type { AgentYaml } from "@open-factory/shared";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { parse as parseYaml } from "yaml";
 import { SYSTEM, type Viewer, visibleAgents } from "../principals/viewer.ts";
 import type { AgentConfigStore } from "./config-store.ts";
@@ -63,7 +63,14 @@ export class ConfigReadModel {
       })
       .from(schema.agents)
       .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-      .where(and(visibleAgents(viewer), isNull(schema.agents.terminatedAt)));
+      // A branch has no config of its own (it runs its parent's), so it carries and uses nothing: the parent is the user.
+      .where(
+        and(
+          visibleAgents(viewer),
+          isNull(schema.agents.terminatedAt),
+          ne(schema.agents.kind, "branch"),
+        ),
+      );
     const yamls = new Map((await this.d.configs.all()).map((c) => [c.ref, c.yaml]));
     return rows.map((r) => ({
       id: r.id,

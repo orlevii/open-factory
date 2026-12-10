@@ -10,6 +10,7 @@ import { CompactingError } from "../agents/errors.ts";
 import { AgentEndedError } from "../agents/message-cancel.ts";
 import { PolicyInputs } from "../agents/policy-inputs.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
+import { insertAgent } from "../agents/testing/rows.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
@@ -97,6 +98,74 @@ test("an unloaded agent with the Browser setting on lists a sleeping browser", a
   }[];
   expect(listed.find((a) => a.ref === web.ref)).toMatchObject({ browser: { state: "sleeping" } });
   expect(listed.find((a) => a.handle === "dev")).toMatchObject({ browser: null });
+});
+
+describe("GET /api/agents/:ref/branches/handle", () => {
+  const check = async (ref: string, name?: string) => {
+    const res = await req(
+      "GET",
+      `/api/agents/${ref}/branches/handle${name === undefined ? "" : `?name=${encodeURIComponent(name)}`}`,
+    );
+    return { status: res.statusCode, body: res.json() };
+  };
+
+  test("gives the handle, the real name limit and no conflict for a free name", async () => {
+    expect(await check(await t.refOf("dev"), "Pricing page")).toEqual({
+      status: 200,
+      body: { handle: "dev-pricing-page", nameLimit: 24 },
+    });
+  });
+
+  test("a blank or unusable name shows the bare prefix, and a name over the limit its uncut handle", async () => {
+    const ref = await t.refOf("dev");
+    expect((await check(ref)).body).toEqual({ handle: "dev-", nameLimit: 24 });
+    expect((await check(ref, "!!!")).body).toEqual({ handle: "dev-", nameLimit: 24 });
+    expect((await check(ref, "n".repeat(30))).body).toEqual({
+      handle: `dev-${"n".repeat(30)}`,
+      nameLimit: 24,
+    });
+  });
+
+  test("names the live or archived agent that holds the handle, with its ref", async () => {
+    const dev = (await principalsByHandles(t.db, ["dev"], SYSTEM)).get("dev");
+    if (!dev) throw new Error("no dev");
+    await insertAgent(t.sql, {
+      id: "id-dev-live",
+      handle: "dev-live",
+      kind: "branch",
+      reportsTo: dev.id,
+    });
+    await insertAgent(t.sql, {
+      id: "id-dev-gone",
+      handle: "dev-gone",
+      kind: "branch",
+      reportsTo: dev.id,
+      archived: true,
+    });
+    const live = await check(await t.refOf("dev"), "live");
+    expect(live.body).toEqual({
+      handle: "dev-live",
+      nameLimit: 24,
+      conflict: { state: "live", ref: await t.refOf("dev-live") },
+    });
+    expect((await check(await t.refOf("dev"), "GONE")).body.conflict).toEqual({
+      state: "archived",
+      ref: await t.refOf("dev-gone"),
+    });
+  });
+
+  test("asked of a branch, it checks the branch's owner's handle; an unknown ref is 404", async () => {
+    expect((await check(await t.refOf("dev-live"), "pricing")).body.handle).toBe("dev-pricing");
+    expect((await check(UNKNOWN_REF, "x")).status).toBe(404);
+  });
+
+  test("a long parent handle lowers the limit", async () => {
+    const long = await t.seedAgent({ handle: "p".repeat(30) });
+    expect((await check(await t.refOf(long.handle), "x")).body).toEqual({
+      handle: `${"p".repeat(30)}-x`,
+      nameLimit: 9,
+    });
+  });
 });
 
 test("a handle is not an address: GET /api/agents/dev is 404", async () => {

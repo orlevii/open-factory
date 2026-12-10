@@ -16,6 +16,7 @@ import {
   makeAgentServiceHarness,
   updateIdentity,
 } from "./testing/agent-service-harness.ts";
+import { insertAgent } from "./testing/rows.ts";
 
 let h: AgentServiceHarness;
 /** The harness's person "or": the owner of the Chief of Staff "cos-bot" (set once the harness exists). */
@@ -414,6 +415,91 @@ test("a manager in the agent's own subtree is refused with the cycle copy", asyn
   await expect(
     updateIdentity(h.svc, await refOf("cyc-top"), { reportsTo: "cyc-sub" }, human),
   ).rejects.toMatchObject({ extra: { fields: { reportsTo: "Can't report to its own report." } } });
+});
+
+const addBranch = async (
+  parent: string,
+  handle: string,
+  name: string | null,
+  displayName: string,
+) =>
+  insertAgent(h.sql, {
+    id: `id-${handle}`,
+    handle,
+    kind: "branch",
+    reportsTo: (await rowOf(parent))?.id ?? "",
+    displayName,
+    branchName: name,
+    brief: "Look into it.\nThen report.",
+  });
+
+test("an agent can't be created under, or moved under, a branch", async () => {
+  await h.svc.create(body("br-parent"), human);
+  await addBranch("br-parent", "br-parent-pricing", "pricing", "Dev agent · pricing");
+  await expect(
+    h.svc.create({ ...body("br-kid"), reportsTo: "br-parent-pricing" }, human),
+  ).rejects.toMatchObject({ extra: { fields: { reportsTo: FIELD_MSG.chooseManager } } });
+  expect(await rowOf("br-kid")).toBeUndefined();
+  await expect(
+    updateIdentity(h.svc, await refOf("target"), { reportsTo: "br-parent-pricing" }, human),
+  ).rejects.toMatchObject({ extra: { fields: { reportsTo: FIELD_MSG.chooseManager } } });
+  expect((await rowOf("target"))?.reportsTo).not.toBe((await rowOf("br-parent-pricing"))?.id);
+});
+
+test("a parent rename renames its branches in the same transaction", async () => {
+  await h.svc.create({ ...body("rn-parent"), displayName: "Old name" }, human);
+  await addBranch("rn-parent", "rn-parent-pricing", "pricing", "Old name · pricing");
+  await addBranch("rn-parent", "rn-parent-k7x2m", null, "Old name · k7x2m");
+  const displayOf = async (handle: string) => (await rowOf(handle))?.displayName;
+  const plan = await h.svc.planUpdate(await refOf("rn-parent"), { displayName: "New name" }, human);
+  // A write that rolls back leaves the branches' names alone: the rewrite is in the parent's transaction.
+  await expect(
+    h.db.transaction(async (tx) => {
+      await plan.write(tx);
+      throw new Error("rollback");
+    }),
+  ).rejects.toThrow("rollback");
+  expect(await displayOf("rn-parent-pricing")).toBe("Old name · pricing");
+  await h.svc.writePlan(plan);
+  expect(await displayOf("rn-parent")).toBe("New name");
+  expect(await displayOf("rn-parent-pricing")).toBe("New name · pricing");
+  expect(await displayOf("rn-parent-k7x2m")).toBe("New name · k7x2m");
+});
+
+test("a branch's summary names its branch, and its parent counts it in branchCount, not in reports", async () => {
+  await h.svc.create(body("sm-parent"), human);
+  await h.svc.create({ ...body("sm-rep"), reportsTo: "sm-parent" }, human);
+  await addBranch("sm-parent", "sm-parent-long", "long", "Dev agent · long");
+  const [parent, branch] = await h.svc.summaries(
+    [await refOf("sm-parent"), await refOf("sm-parent-long")],
+    SYSTEM,
+  );
+  expect(parent).toMatchObject({ reports: 1, branchCount: 1, branching: "offered" });
+  expect(parent?.branch).toBeUndefined();
+  expect(branch).toMatchObject({
+    kind: "branch",
+    branchCount: 0,
+    branching: "offered",
+    branch: {
+      name: "long",
+      briefLine: "Look into it.",
+      parentRef: await refOf("sm-parent"),
+    },
+  });
+  expect(branch?.branch?.startedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+});
+
+test("a long brief's first line is cut at 80 characters in the summary", async () => {
+  await h.svc.create(body("bl-parent"), human);
+  await insertAgent(h.sql, {
+    id: "id-bl-branch",
+    handle: "bl-parent-x",
+    kind: "branch",
+    reportsTo: (await rowOf("bl-parent"))?.id ?? "",
+    brief: "x".repeat(100),
+  });
+  const s = await h.svc.summary(await refOf("bl-parent-x"), SYSTEM);
+  expect(s.branch).toMatchObject({ name: null, briefLine: `${"x".repeat(80)}…` });
 });
 
 // ---------- Kits at create: the local-kit refusal (Or §18a item 3) and an explicit empty list ----------

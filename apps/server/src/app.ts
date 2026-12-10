@@ -4,8 +4,9 @@ import { mkdir, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import websocket from "@fastify/websocket";
-import type { Db } from "@open-factory/db";
+import { type Db, schema } from "@open-factory/db";
 import type { HarnessId, SysboxSupport } from "@open-factory/shared";
+import { eq } from "drizzle-orm";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
   serializerCompiler,
@@ -80,7 +81,8 @@ import { Router } from "./messaging/router.ts";
 import { agentActor } from "./principals/agent-actor.ts";
 import { managerChain } from "./principals/manager-chain.ts";
 import { type PublishPrincipal, publishPrincipal } from "./principals/principal-events.ts";
-import { viewerOfAgent } from "./principals/viewer.ts";
+import { agentRecords } from "./principals/principal-store.ts";
+import { SYSTEM, viewerOfAgent } from "./principals/viewer.ts";
 import { ProfileIndex } from "./profiles/profile-index.ts";
 import { ProjectService } from "./projects/project-service.ts";
 import { Presence } from "./push/presence.ts";
@@ -421,6 +423,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     kits,
     serverImage: config.defaultImage,
     warmWindowMinutes: () => settings.get().warmWindowMinutes,
+    // A branch runs its parent's config. The system's read of an id the branch row holds.
+    parentOf: async (branch) =>
+      (await agentRecords(deps.db, SYSTEM, eq(schema.agents.id, branch.reportsTo)))[0],
   });
   const workspace = new Workspace({
     factoryHome: config.factoryHome,

@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { HANDLE_PATTERN, RESERVED_HANDLES } from "@open-factory/shared";
 
-const MAX = 40;
+export const HANDLE_MAX = 40;
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 /** The server's 5 random `[a-z0-9]` characters that end every spawned handle; a caller never picks them. */
 export const randomSuffix = () =>
@@ -15,10 +15,10 @@ export function spawnHandle(
 ): { ok: true; handle: string } | { ok: false; message: string } {
   if (suffix?.endsWith("-")) return { ok: false, message: "A suffix can't end with a hyphen." };
   // The profile alone, plus `-` and the 5 random characters, must fit.
-  if (profile.length + 6 > MAX)
+  if (profile.length + 6 > HANDLE_MAX)
     return { ok: false, message: `Profile ${profile}'s name is too long to spawn from.` };
   const handle = `${profile}${suffix === undefined ? "" : `-${suffix}`}-${random()}`;
-  if (handle.length > MAX)
+  if (handle.length > HANDLE_MAX)
     return {
       ok: false,
       message: `That suffix is too long for profile ${profile}; use a shorter one.`,

@@ -66,6 +66,39 @@ test("a stored row of a type the factory no longer writes is left out of pages a
   expect((await store.after("old1", 0, 10)).map((e) => e.seq)).toEqual([1, 3]);
 });
 
+const envelope = (id: string, kind: string) => ({
+  id,
+  from: "@dev",
+  fromKind: "agent",
+  kind,
+  urgent: false,
+  body: `body ${id}`,
+  parts: [],
+});
+
+test("a stored message_in holding an envelope of a removed kind loads without that envelope", async () => {
+  await insertAgent(t.sql, { id: "old2", handle: "old2" });
+  // `member_update` left MESSAGE_KINDS; the row stays (no data migration), so the page loads without that envelope.
+  const messages = [envelope("m1", "member_update"), envelope("m2", "message")];
+  await t.sql`insert into session_events (agent_id, seq, turn_id, type, payload)
+    values ('old2', 1, null, 'message_in', ${JSON.stringify({ messages })}::jsonb)`;
+  const page = await store.page("old2", { limit: 10 });
+  expect(page?.events).toHaveLength(1);
+  expect(page?.events[0]?.event).toMatchObject({
+    type: "message_in",
+    messages: [{ id: "m2", kind: "message" }],
+  });
+});
+
+test("a stored message_in whose envelopes are all of removed kinds is dropped from pages and catch-up", async () => {
+  await insertAgent(t.sql, { id: "old3", handle: "old3" });
+  await t.sql`insert into session_events (agent_id, seq, turn_id, type, payload)
+    values ('old3', 1, null, 'message_in', ${JSON.stringify({ messages: [envelope("m1", "member_update")] })}::jsonb)`;
+  await store.append("old3", null, { type: "turn_started" });
+  expect((await store.page("old3", { limit: 10 }))?.events.map((e) => e.seq)).toEqual([2]);
+  expect((await store.after("old3", 0, 10)).map((e) => e.seq)).toEqual([2]);
+});
+
 test("turns and messages", async () => {
   const turnId = await store.openTurn("a1", null);
   await store.closeTurn(turnId, {

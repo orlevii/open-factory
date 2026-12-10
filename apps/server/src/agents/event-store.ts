@@ -7,6 +7,7 @@ import {
   type Command,
   type ErrorKind,
   formatKey,
+  MESSAGE_KINDS,
   type MessageAttachment,
   type MessageKind,
   mergeChangeLines,
@@ -938,6 +939,15 @@ export class EventStore {
       const { truncated, ...rest } = r.payload as Record<string, unknown> & {
         truncated?: Record<string, number>;
       };
+      // Same rule for an envelope whose kind has since been removed from MESSAGE_KINDS: it is left out, and a
+      // `message_in` left with none is dropped.
+      if (r.type === "message_in") {
+        const messages = (rest.messages as { kind: string }[]).filter((m) =>
+          (MESSAGE_KINDS as readonly string[]).includes(m.kind),
+        );
+        if (!messages.length) return [];
+        rest.messages = messages;
+      }
       return {
         seq: r.seq,
         agentRef,

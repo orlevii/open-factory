@@ -295,6 +295,27 @@ test("a reminder queued when the process exits wakes a hint loop: no second remi
   expect(await reminders()).toHaveLength(1);
 });
 
+test("no Chat frame for the loop is sent before its reminder is queued", async () => {
+  await begin("owed");
+  const queuedBefore: boolean[] = [];
+  let created = false; // the reminder row exists (the queue entry is placed right after, in the same step)
+  const create = h.store.createNotice.bind(h.store);
+  vi.spyOn(h.store, "createNotice").mockImplementation(async (...a) => {
+    const r = await create(...a);
+    created = true;
+    return r;
+  });
+  const reminderSeen = () => created;
+  h.bus.subscribeUser("u1", (m) => {
+    if (m.type === "chat_changed") queuedBefore.push(reminderSeen());
+  });
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(1);
+  expect(queuedBefore.length).toBeGreaterThanOrEqual(2);
+  expect(queuedBefore[0]).toBe(true); // a fetch on the first frame already sees the reminder
+});
+
 test("the owed human's Chat is told when the reminder is queued and when its loop ends", async () => {
   await begin("owed");
   const heard: string[] = [];
@@ -304,7 +325,7 @@ test("the owed human's Chat is told when the reminder is queued and when its loo
   h.driver.last.emit(ev.usage(), ev.end());
   await h.rt.settled();
   expect(await reminders()).toHaveLength(1);
-  // The first turn's close, then the reminder's queueing: at least two frames, the last after the reminder row exists.
+  // The reminder's queueing, then the first turn's close: at least two frames.
   const afterQueue = heard.length;
   expect(afterQueue).toBeGreaterThanOrEqual(2);
   h.driver.last.emit(ev.turn());
@@ -325,6 +346,6 @@ test("a reminder that could not be delivered still tells the owed human once the
   h.driver.last.emit(ev.usage(), ev.end());
   await h.rt.settled();
   expect(await reminders()).toHaveLength(1);
-  expect(heard.length).toBeGreaterThanOrEqual(2); // the close, the queued reminder, then its settling
+  expect(heard.length).toBeGreaterThanOrEqual(3); // the queued reminder, the close, then its settling
   expect(h.rt.live().status).toBe("idle");
 });

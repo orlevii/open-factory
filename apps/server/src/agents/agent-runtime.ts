@@ -706,6 +706,11 @@ export class AgentRuntime {
    * its loop ends or the reminder is dropped (its batch has no human sender, so no other frame reaches them).
    */
   private reminderOwed: string[] = [];
+  /**
+   * The senders whose Chat a turn end closes: told after the loop's end decision (the reminder is queued by then), so
+   * a fetch in between cannot cache a no_reply outcome the reminder is about to change. Sent once, by the handler.
+   */
+  private closingAfterLoop: string[] | undefined;
   /** A loop's end (its reminder decision and delivery) is under way: the agent is not idle until it is done. */
   private loopEnding = false;
   private submitted = 0;
@@ -1090,7 +1095,6 @@ export class AgentRuntime {
   /** A queued notice whose row is gone (a config notice whose flips cancelled out, #360) leaves the queue. */
   private dropQueued(id: string) {
     this.queue = this.queue.filter((e) => !(e.kind === "message" && e.row.id === id));
-    this.forgetDroppedReminder();
   }
 
   /**
@@ -3388,7 +3392,11 @@ export class AgentRuntime {
 
   /** A reminder discarded from the queue (a session reset, a notice whose row is gone) no longer wakes a hint loop. */
   private forgetDroppedReminder() {
-    if (this.nextLoopByHint && !this.queue.some(isReminder) && this.status() === "idle") {
+    if (
+      this.nextLoopByHint &&
+      !this.queue.some(isReminder) &&
+      !this.inFlight.some((b) => b.some(isReminder))
+    ) {
       this.nextLoopByHint = false;
       this.settleReminderChat();
     }
@@ -3431,13 +3439,13 @@ export class AgentRuntime {
     const text = notices.reminderText({ untold, owed: mentions });
     if (!text || this.reminderBlocked()) return; // re-checked after the awaits: a stop that arrived meanwhile wins
     await this.addNotice("reminder", text);
-    if (this.proc) await this.flush();
-    else await this.wakeToDeliver("reminder", { attempts: false, inline: false });
-    this.nextLoopByHint = true; // once delivered or on its way; `endLoop` clears it if nothing is pending
-    // The first turn's close (`chatChanged(closing)`) came before this reminder existed: tell the owed humans now,
-    // and again when the reminder's loop ends.
+    // Right after it is queued, before any flush or wake that may throw (the queued reminder stays and wakes a hint
+    // loop): tell the owed humans now, and again when the reminder's loop ends or it is dropped.
+    this.nextLoopByHint = true; // `endLoop` clears it if nothing is pending
     this.reminderOwed = owed;
     this.chatChanged(owed);
+    if (this.proc) await this.flush();
+    else await this.wakeToDeliver("reminder", { attempts: false, inline: false });
   }
 
   /**
@@ -4384,6 +4392,7 @@ export class AgentRuntime {
       { err, agent: this.agent.handle },
       "agent event handling failed; stopping the process",
     );
+    this.sendClosingChat(); // a turn end that failed after its close committed still tells its humans
     if (this.deadProc === proc) {
       this.publishStatus(); // e.g. recording its exit failed: the in-memory state was still reset
       return;
@@ -4542,7 +4551,7 @@ export class AgentRuntime {
           if (settles) this.awaiting = [];
         }
         this.absorbed = []; // the stamp and the close committed: the batch is no longer working
-        this.chatChanged(closing);
+        this.closingAfterLoop = [...(this.closingAfterLoop ?? []), ...closing]; // after `endLoopBeforeIdle`
         // The attempt's batch turn (spec §9.2): the first origin-less turn_end after its batch was written.
         if (!e.originKind && this.attempting && this.attemptBatchWritten && this.sessionStarted)
           await this.attemptSucceeded();
@@ -4685,8 +4694,19 @@ export class AgentRuntime {
       default:
         await this.append(this.openTurnId, e);
     }
-    await this.endLoopBeforeIdle(); // before the frame: a due reminder keeps the agent working
+    try {
+      await this.endLoopBeforeIdle(); // before the frame: a due reminder keeps the agent working
+    } finally {
+      this.sendClosingChat();
+    }
     this.publishStatus();
+  }
+
+  /** The Chat frame of a turn end, held until the loop's end decision (see `closingAfterLoop`); exactly once. */
+  private sendClosingChat() {
+    const closing = this.closingAfterLoop;
+    this.closingAfterLoop = undefined;
+    if (closing) this.chatChanged(closing);
   }
 
   /**

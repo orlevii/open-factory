@@ -277,6 +277,37 @@ test("a parent with live branches: confirm_required lists them and their working
   expect(s?.branch).toMatchObject({ endedHow: "with_parent", parentArchived: true });
 });
 
+test("a confirmed archive whose retry finds a branch the confirm didn't cover asks again; the branches already archived stay so", async () => {
+  const { branch: pricing } = await startBranch("pricing");
+  const refresh = t.app.runtimes.refresh.bind(t.app.runtimes);
+  vi.spyOn(t.app.runtimes, "refresh").mockImplementationOnce(async (id) => {
+    // A branch started while the cascade archived pricing.
+    await insertAgent(t.sql, {
+      id: "id-cpo-legal",
+      handle: "cpo-legal",
+      kind: "branch",
+      reportsTo: cpo.id,
+    });
+    return refresh(id);
+  });
+  await expect(t.app.agents.archive(cpo.ref, human(), { confirm: true })).rejects.toMatchObject({
+    code: "confirm_required",
+    extra: { branches: ["cpo-legal"], working: [] },
+  });
+  expect((await archivedOf(cpo.id))?.archived_at).toBeNull();
+  expect((await archivedOf("id-cpo-legal"))?.archived_at).toBeNull();
+  expect((await archivedOf(pricing.id))?.archived_at).toEqual(expect.any(Number));
+});
+
+test("the factory's idle archive skips a branch whose spawned agent works, and ends nothing", async () => {
+  const { branch } = await startBranch("pricing");
+  const kid = await spawnedOf(branch.id, "cpo-pricing-kid");
+  working(kid);
+  expect(await t.app.agents.archiveByFactory(branch.id)).toBe(false);
+  expect((await archivedOf(branch.id))?.archived_at).toBeNull();
+  expect((await terminatedOf(kid))?.terminated_at).toBeNull();
+});
+
 test("a parent with live branches and another live report is refused with has_reports, and nothing is archived", async () => {
   const { branch } = await startBranch("pricing");
   await insertAgent(t.sql, { id: "id-cpo-rep", handle: "cpo-rep", reportsTo: cpo.id });

@@ -1618,14 +1618,15 @@ export class AgentService {
   }
 
   /**
-   * B3 §8.1 (Q113): the factory's archive of a branch (the idle end): `archived_by` null, no confirm (the caller skips a
-   * branch whose spawned agents work), no permission check. A branch already archived is left as it is. Resolves
+   * B3 §8.1 (Q113): the factory's archive of a branch (the idle end): `archived_by` null, no confirm, no permission
+   * check. A branch whose spawned agent works is skipped (the caller skips it too, but rechecked here, right before its
+   * spawned agents would be terminated). A branch already archived is left as it is. Resolves
    * whether this call archived it (false: it was already archived, or never a branch).
    */
   async archiveByFactory(agentId: string): Promise<boolean> {
     const row = await this.rowById(agentId);
     if (!row || row.archivedAt || row.kind !== "branch") return false;
-    return this.archiveRow(row, null, { confirm: true, withParent: false });
+    return this.archiveRow(row, null, { confirm: true, withParent: false, idle: true });
   }
 
   private async rowById(id: string): Promise<AgentRow | undefined> {
@@ -1696,11 +1697,13 @@ export class AgentService {
   private async archiveRow(
     row: AgentRow,
     by: Archiver,
-    o: { confirm: boolean; withParent: boolean },
+    o: { confirm: boolean; withParent: boolean; idle?: boolean },
   ): Promise<boolean> {
     const { db, runtimes } = this.d;
     const isBranch = row.kind === "branch";
     let before: Awaited<ReturnType<AgentService["snapshot"]>> | undefined;
+    /** What the confirm covered: the branches and working spawned agents of the first read. */
+    let confirmed: Set<string> | undefined;
     for (let attempt = 0; ; attempt++) {
       // Read first, outside any lock: nothing ends before every refusal has had its say.
       const live = await this.liveReports(db, row.id);
@@ -1723,20 +1726,34 @@ export class AgentService {
         ...spawned.filter((r) => r.working),
         ...[...branchKids.values()].flat().filter((r) => r.working),
       ].map((r) => r.handle);
-      if (!o.confirm && (branches.length > 0 || working.length > 0))
+      // The factory's idle end (Q113) never ends a spawned agent at work: the branch stays, for a later sweep.
+      if (o.idle && working.length > 0) return false;
+      const ending = [...branches.map((b) => b.handle), ...working];
+      if (o.confirm && !confirmed) confirmed = new Set(ending);
+      // A retry ("again") that found more to end than the confirm covered asks again rather than ending it unconfirmed.
+      const unconfirmed = !o.confirm || ending.some((h) => !confirmed?.has(h));
+      if (unconfirmed && ending.length > 0)
         throw await this.confirmRequired(
           by,
           row.id,
           branches.map((b) => b.handle),
           working,
         );
-      // The parent cascade (Q6): each live branch by this same path, archived by the parent's archiver.
+      // The parent cascade (Q6): each live branch by this same path, archived by the parent's archiver. Not atomic: a
+      // failure part-way leaves the branches archived so far archived and the parent live; a retry archives the rest
+      // (an archived branch is skipped) and then the parent, so it converges.
       for (const b of branches) {
         const [branchRow] = await db.select().from(schema.agents).where(eq(schema.agents.id, b.id));
         if (branchRow && !branchRow.archivedAt)
           await this.archiveRow(branchRow, by, { confirm: true, withParent: true });
       }
-      // A branch's spawned agents end with it (§8.4), the factory as the actor, before the branch is archived.
+      // A branch's spawned agents end with it (§8.4), the factory as the actor, before the branch is archived. The idle
+      // end reads their status once more right before: one that started working since is never ended unconfirmed.
+      if (
+        o.idle &&
+        (await this.liveReports(db, row.id)).some((r) => r.kind === "ephemeral" && r.working)
+      )
+        return false;
       for (const c of spawned) await this.d.ending?.terminate(c.id);
       // S7 §5.7: the row lock first (`FOR NO KEY UPDATE`, never `FOR UPDATE`), then the live reports in the same
       // transaction, so a spawn or a branch committing in between can't leave an archived agent a live one.

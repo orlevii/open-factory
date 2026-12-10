@@ -11,7 +11,6 @@ import {
   type MessageKind,
   mergeChangeLines,
   parseCommands,
-  type RequestRef,
   type SessionEvent,
   type TaskNotice,
 } from "@open-factory/shared";
@@ -553,23 +552,6 @@ export class EventStore {
   private deliverableWhere() {
     return sql`(${messages.kind} in ('message', 'task_assigned', 'task_comment', 'task_update', 'scheduled') or (${messages.kind} = 'system' and ${messages.notice} not in ('crons_stopped', 'config_changed', 'report_config_changed', 'viewport_tasks_stopped', 'browser_tool_missing', 'browser_unsupported', 'browser_start_failed', 'handoff_expired', 'docker_inside_unavailable', 'image_updated')))`;
   }
-  /** Live (not archived, not terminated), non-errored agents with at least one pending member update. */
-  async agentsWithPendingUpdates(): Promise<string[]> {
-    const rows = await this.db
-      .selectDistinct({ id: messages.toId })
-      .from(messages)
-      .innerJoin(agents, eq(agents.id, messages.toId))
-      .where(
-        and(
-          eq(messages.kind, "member_update"),
-          eq(messages.state, "pending"),
-          isNull(agents.archivedAt),
-          isNull(agents.terminatedAt),
-          sql`${agents.status} <> 'errored'`,
-        ),
-      );
-    return rows.flatMap((r) => (r.id ? [r.id] : []));
-  }
   /**
    * Boot (S9 §5): at boot no runtime is loaded, so a pending row's write mark (`delivered_event_seq`, set when a batch
    * was written to a process that hadn't started yet) is stale: the process is gone. Only `markPending` (the exit
@@ -1060,7 +1042,7 @@ export class EventStore {
     await tx.execute(sql`
       update turns set task_id = (
         select min(task_id) from messages
-        where delivered_turn_id = ${turnId} and kind not in ('system', 'member_update', 'peer_joined', 'peer_left')
+        where delivered_turn_id = ${turnId} and kind not in ('system', 'peer_joined', 'peer_left')
         having count(*) > 0 and count(*) = count(task_id) and count(distinct task_id) = 1
       )
       where id = ${turnId}`);
@@ -1120,8 +1102,6 @@ export class EventStore {
       fromToolUseId?: string | null;
       clientMessageId?: string | null;
       attachments?: MessageAttachment[] | null;
-      /** A reply's `re`: the message it answers. */
-      re?: RequestRef[];
       /** `loop_held` parks the row under an open loop hold (I8 §6.3); it is never handed over. */
       state?: "pending" | "loop_held";
       loopHoldId?: string | null;
@@ -1136,7 +1116,6 @@ export class EventStore {
       loopHoldId: m.loopHoldId ?? null,
       clientMessageId: m.clientMessageId ?? null,
       attachments: m.attachments?.length ? m.attachments : null,
-      re: m.re?.length ? m.re : null,
       fromId: "userId" in m.from ? m.from.userId : m.from.agentId,
       toId: m.toAgentId,
       recipientIds: m.recipientIds,
@@ -1208,14 +1187,12 @@ export class EventStore {
   /** A member update or peer event (the org's rows about an agent's neighbours), pending until written (spec §8). Returns the joined row. */
   async createOrgRow(
     m: {
-      kind: "member_update" | "peer_joined" | "peer_left";
+      kind: "system" | "peer_joined" | "peer_left";
       toAgentId: string;
       fromAgentId?: string;
       subjectAgentId?: string;
       notice?: string;
       body: string;
-      /** A report's text: the requests it answers. */
-      re?: RequestRef[];
     },
     tx: Exec = this.db,
   ): Promise<PendingRow> {
@@ -1227,7 +1204,6 @@ export class EventStore {
       fromId: m.fromAgentId ?? null,
       subjectAgentId: m.subjectAgentId ?? null,
       notice: m.notice ?? null,
-      re: m.re?.length ? m.re : null,
       body: m.body,
       createdAt: this.clock(),
     });

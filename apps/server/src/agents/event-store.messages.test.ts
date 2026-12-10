@@ -41,10 +41,11 @@ test("pendingQueue names agent senders and subjects; notices first", async () =>
     urgent: false,
   });
   const h = await store.createOrgRow({
-    kind: "member_update",
+    kind: "system",
     toAgentId: "a2",
-    fromAgentId: "a1",
-    body: "text",
+    subjectAgentId: "a1",
+    notice: "denied",
+    body: "Bash was denied for @dev.",
   });
   const n = await store.createNotice({ toAgentId: "a2", notice: "factory_restarted", body: "n" });
   await at(m.id, "2026-01-01T00:00:01Z");
@@ -53,37 +54,19 @@ test("pendingQueue names agent senders and subjects; notices first", async () =>
   const q = await store.pendingQueue("a2");
   expect(q.map((r) => [r.kind, r.fromHandle])).toEqual([
     ["system", null],
+    ["system", null],
     ["message", "dev"],
-    ["member_update", "dev"],
   ]);
   expect(h).toMatchObject({
-    kind: "member_update",
-    fromHandle: "dev",
-    fromKind: "agent",
-    subjectHandle: null,
-  });
-  expect(await store.pendingRow(h.id)).toEqual(q[2]);
-  const fact = await store.createOrgRow({
-    kind: "member_update",
-    toAgentId: "a2",
-    subjectAgentId: "a1",
-    notice: "agent_errored",
-    body: "dev errored",
-  });
-  expect(fact).toMatchObject({
+    kind: "system",
     fromHandle: null,
     subjectHandle: "dev",
     subjectDisplayName: "Dev agent",
   });
+  expect(await store.pendingRow(h.id)).toEqual(q[0]);
 });
 
-test("boot wakes no agent for member updates or peer rows; an agent with a pending update, old or young, is listed to load", async () => {
-  await store.createOrgRow({
-    kind: "member_update",
-    toAgentId: "a3",
-    fromAgentId: "a1",
-    body: "y",
-  });
+test("boot wakes no agent for a peer row", async () => {
   await store.createOrgRow({
     kind: "peer_joined",
     toAgentId: "a4",
@@ -91,13 +74,8 @@ test("boot wakes no agent for member updates or peer rows; an agent with a pendi
     notice: "peer",
     body: "p",
   });
-  await t.sql`update messages set created_at = now() - interval '1 day' where to_id = 'a3'`;
   const wakes = (await store.bootWakes()).map((w) => w.id);
-  expect(wakes).not.toContain("a3");
   expect(wakes).not.toContain("a4");
-  const loads = await store.agentsWithPendingUpdates();
-  expect(loads).toContain("a3");
-  expect(loads).not.toContain("a4");
 });
 
 test("a factory fact fans out one inbox item per existing user, delivered at once", async () => {

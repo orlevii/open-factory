@@ -209,8 +209,6 @@ export class Router {
         ? seen.private.ownerLabel
         : agentMentionOf(seen)
       : "a Chief of Staff";
-    // What a recipient reads as the sender of the reply it answers is rendered per reader at delivery.
-    const storedFrom = await this.d.store.agentMention(chief.id);
     if (chief.archivedAt || chief.terminatedAt)
       return {
         status: "sent",
@@ -239,7 +237,6 @@ export class Router {
           body: mentioned.text,
           urgent: false,
           fromToolUseId: from.callId ?? null,
-          re: [{ id: messageId, from: storedFrom }],
           ...(verdict.held ? { state: "loop_held", loopHoldId: verdict.holdId } : {}),
         },
         tx,
@@ -742,11 +739,11 @@ export class Router {
   }
 
   /**
-   * Spec §9.1: one forwarded item of a report, persisted before this resolves (the report's job awaits it, §16). The
-   * manager is read from the database (a change moves future rows only). A manager agent gets a `member_update` (the
-   * report's text as itself; a fact as `@factory` about it), handed over once boot is done and never awaited; the
-   * manager's runtime delivers it after the debounce, like a message (I9 §4.8). A human manager gets only an `errored`
-   * fact, as an `agent_errored` notice to that user alone; the report's text and other facts stay in its session.
+   * Spec §9.1: one fact about a report, persisted before this resolves (the report's job awaits it, §16). The manager is
+   * read from the database (a change moves future rows only). A manager agent gets a `system` row from `@factory` about
+   * the report, with the fact code as its notice, handed over once boot is done and never awaited; the manager's runtime
+   * delivers it by the fact's wake rule. A human manager gets only an `errored` fact, as an `agent_errored` notice to
+   * that user alone; the other facts stay in its session.
    */
   async forward(f: Forward): Promise<void> {
     const agent = await this.d.store.agentByIdSystem(f.agentId);
@@ -777,17 +774,16 @@ export class Router {
   ): Promise<PendingRow | undefined> {
     const manager = await principalById(tx, agent.reportsTo);
     if (manager?.kind === "agent") {
-      const update = await this.d.store.createOrgRow(
+      return this.d.store.createOrgRow(
         {
-          kind: "member_update",
+          kind: "system",
           toAgentId: manager.id,
-          ...(f.fact ? { subjectAgentId: f.agentId, notice: f.fact } : { fromAgentId: f.agentId }),
-          ...(f.re ? { re: f.re } : {}),
+          subjectAgentId: f.agentId,
+          notice: f.fact,
           body: f.body,
         },
         tx,
       );
-      return update;
     }
     // A human's inbox holds only what is addressed to them: their report's text and facts stay in its session, and
     // only an errored report, which needs a human, becomes a notice.

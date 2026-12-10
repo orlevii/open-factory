@@ -6,7 +6,6 @@ import type {
   FormField,
   FormRequestState,
   MessageAttachment,
-  RequestRef,
 } from "@open-factory/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -260,8 +259,6 @@ export const messages = pgTable(
     clientMessageId: text("client_message_id"),
     // U3 §13.5: the confirmed uploads, for the envelope's UI field (the body carries the `[attached: …]` lines).
     attachments: jsonb("attachments").$type<MessageAttachment[]>(),
-    // A `member_update` of a report's text: the requests of the report's turn when it wrote it (the envelope's `re`).
-    re: jsonb("re").$type<RequestRef[]>(),
     // Chief of Staff spec §6.2: a `chat_action` row's payload (a Chief of Staff's org write, shown in its owner's chat).
     action: jsonb("action").$type<ChatAction>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -453,9 +450,7 @@ export const inboxItems = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    kind: text("kind")
-      .notNull()
-      .$type<"message" | "mention" | "task_event" | "credential" | "member_update">(),
+    kind: text("kind").notNull().$type<"message" | "mention" | "task_event" | "credential">(),
     messageId: text("message_id")
       .notNull()
       .references(() => messages.id, { onDelete: "cascade" }),

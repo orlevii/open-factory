@@ -1,8 +1,14 @@
 import { expect, test } from "vitest";
 import { anyEventSchema } from "./events.ts";
-import { readFromBodySchema, readFromResponseSchema, unreadCountSchema } from "./messaging.ts";
+import {
+  isFactEnvelope,
+  isFactRow,
+  readFromBodySchema,
+  readFromResponseSchema,
+  unreadCountSchema,
+} from "./messaging.ts";
 
-test("a merged member_update envelope with parts and a factory fact parse", () => {
+test("a merged envelope with parts and a factory fact parse", () => {
   const e = {
     type: "message_in",
     messages: [
@@ -11,7 +17,7 @@ test("a merged member_update envelope with parts and a factory fact parse", () =
         ids: ["m1", "m2"],
         from: "@dev",
         fromKind: "agent",
-        kind: "member_update",
+        kind: "message",
         urgent: false,
         body: "a\n\nb",
         parts: [
@@ -23,7 +29,7 @@ test("a merged member_update envelope with parts and a factory fact parse", () =
         id: "m3",
         from: "@factory",
         fromKind: "factory",
-        kind: "member_update",
+        kind: "system",
         about: "dev",
         fact: "denied",
         urgent: false,
@@ -73,4 +79,14 @@ test("read-from body and response", () => {
   expect(
     readFromResponseSchema.parse({ marked: 1, readAt: "2026-11-21T00:00:00.000Z" }).marked,
   ).toBe(1);
+});
+
+test("a fact row is a system notice with a fact code about someone other than its recipient", () => {
+  const row = { kind: "system", notice: "errored", subjectAgentId: "a1", toId: "a2" };
+  expect(isFactRow(row)).toBe(true);
+  expect(isFactRow({ ...row, subjectAgentId: "a2" })).toBe(false);
+  expect(isFactRow({ ...row, notice: "crash_recovered" })).toBe(false);
+  expect(isFactRow({ ...row, subjectAgentId: null })).toBe(false);
+  expect(isFactEnvelope({ kind: "system", fact: "denied", about: "<@abcdefgh|dev>" })).toBe(true);
+  expect(isFactEnvelope({ kind: "message", fact: "denied", about: "<@abcdefgh|dev>" })).toBe(false);
 });

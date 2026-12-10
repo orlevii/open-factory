@@ -20,6 +20,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { lastInputModality } from "@/lib/input-modality";
+import { cn } from "@/lib/utils";
 import { BodySkeleton } from "./body-skeleton";
 import { HeaderSlotContext } from "./header-slot";
 import {
@@ -160,15 +161,21 @@ function SheetLayer({
         data-instant={"instant" in shown && shown.instant ? "" : undefined}
       >
         <SheetHeader>
-          <SheetTitle className={sheetTitleClass(shown.kind)}>{title}</SheetTitle>
+          {/* The title first, its description under it: side by side in the header's row, a long description (New
+              branch's intro) took the whole width and the flexible title shrank to nothing. */}
+          <div data-sheet-heading className="flex min-w-0 flex-1 flex-col gap-1">
+            <SheetTitle className={cn("flex-none", sheetTitleClass(shown.kind))}>
+              {title}
+            </SheetTitle>
+            {description ? (
+              <SheetDescription
+                className={parentTitle ? undefined : sheetDescriptionClass(shown.kind)}
+              >
+                {description}
+              </SheetDescription>
+            ) : null}
+          </div>
           <span ref={setSlot} className="contents" />
-          {description ? (
-            <SheetDescription
-              className={parentTitle ? undefined : sheetDescriptionClass(shown.kind)}
-            >
-              {description}
-            </SheetDescription>
-          ) : null}
         </SheetHeader>
         <BodyBoundary
           key={shown.kind}

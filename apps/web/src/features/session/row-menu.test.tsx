@@ -3,7 +3,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { principal } from "@/test/chat-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
+import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { renderInRouter } from "@/test/render-in-router";
 import { envelope, toolCallEv } from "@/test/session-fixtures";
@@ -189,6 +191,53 @@ test("an unlabelled about resolves its handle from the principal cache, and show
     ),
   ).toContain("Open @dev's session");
   expect(rowMenuTitle(bare, "lead", handleOf)).toMatch(/^Notice about @dev · /);
+});
+
+test("an open fact menu resolves a bare about's handle (items and drawer title), no seq opens the session", async () => {
+  mockApi({ "GET /api/principals": () => json({ principals: [principal("dev00000", "dev")] }) });
+  const bare = factRow({ about: "<@dev00000>", subjectSeq: 17 });
+  renderInRouter(
+    <RowMenu
+      items={(h) => rowMenuItems(bare, "lead", undefined, h)}
+      title={(h) => rowMenuTitle(bare, "lead", h)}
+      focusable
+      resolveHandles
+    />,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Row actions" }));
+  expect(
+    await screen.findByRole("menuitem", { name: "View in @dev's session" }),
+  ).toBeInTheDocument();
+});
+
+test("an open fact menu with no event offers Open @dev's session", async () => {
+  mockApi({ "GET /api/principals": () => json({ principals: [principal("dev00000", "dev")] }) });
+  const bare = factRow({ about: "<@dev00000>" });
+  renderInRouter(
+    <RowMenu
+      items={(h) => rowMenuItems(bare, "lead", undefined, h)}
+      title="@lead"
+      focusable
+      resolveHandles
+    />,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Row actions" }));
+  expect(await screen.findByRole("menuitem", { name: "Open @dev's session" })).toBeInTheDocument();
+});
+
+test("on a phone a fact's drawer title names the resolved handle", async () => {
+  fakeMatchMedia.install(true, { coarse: true });
+  mockApi({ "GET /api/principals": () => json({ principals: [principal("dev00000", "dev")] }) });
+  const bare = factRow({ about: "<@dev00000>" });
+  renderInRouter(
+    <RowMenu items={[]} title={(h) => rowMenuTitle(bare, "lead", h)} focusable resolveHandles />,
+  );
+  const trigger = await screen.findByRole("button", { name: "Row actions" });
+  touchDown(trigger);
+  fireEvent.click(trigger);
+  expect(
+    await screen.findByRole("dialog", { name: `Notice about @dev · ${formatTime(at)}` }),
+  ).toBeInTheDocument();
 });
 
 test("outgoing: View tool call, and Open in inbox only when it went to a human", () => {

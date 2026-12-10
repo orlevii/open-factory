@@ -689,8 +689,23 @@ test("a branch row shows the branch glyph in the chevron slot, hidden from scree
   expect(glyph).toHaveAttribute("aria-hidden", "true");
   expect(el.querySelector('[role="img"]')).toBeNull();
   expect(rowEl("b")?.querySelector("[data-branch-glyph]")).toBeNull();
-  // the avatar is the parent's: drawn from the parent's ref
-  expect(el.querySelector("[data-agent-avatar]")).toBeInTheDocument();
+});
+
+test("a branch row's avatar is its parent's: same ref, colour and avatar version", async () => {
+  const [a, ...rest] = agents();
+  const parent = { ...a, color: 5, avatarVersion: "v7" } as AgentSummary;
+  // The server mirrors nothing: the branch's own summary has a null colour and no avatar version.
+  setup({
+    list: [parent, ...rest, branchOf("a", "pricing", { color: null, avatarVersion: null })],
+  });
+  await screen.findByRole("tree");
+  const avatarOf = (r: string) => rowEl(r)?.querySelector("[data-agent-avatar]") as HTMLElement;
+  expect(avatarOf("a-pricing").innerHTML).toBe(avatarOf("a").innerHTML);
+  // a different agent's avatar differs, so the comparison means something
+  expect(avatarOf("b").innerHTML).not.toBe(avatarOf("a").innerHTML);
+  expect(avatarOf("a-pricing").querySelector("img")?.getAttribute("src")).toBe(
+    `/api/agents/${encodeURIComponent(refFor("a"))}/avatar.svg?v=v7`,
+  );
 });
 
 test("a branch row's screen-reader text says branch of Alpha once", async () => {

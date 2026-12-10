@@ -206,8 +206,12 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
   const onLongPress = useCallback((at: Point) => onMenu(agentRef, at), [onMenu, agentRef]);
   const press = useLongPress(onLongPress);
   const unread = useUnreadByAgent(agentRef);
+  // A branch is drawn as its parent (the server mirrors nothing): ref, avatarVersion and colour all come from the
+  // parent's summary, a store read like the row's own.
+  const parent = useAgent(agent?.branch?.parentRef ?? "");
   if (!agent) return null;
   const name = agent.displayName;
+  const avatarOf = parent && isBranch(agent) ? parent : agent;
   const branch = isBranch(agent) ? agent.branch : undefined;
   const facts = [
     name,
@@ -275,10 +279,9 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
           <span aria-hidden="true" className="size-4 shrink-0" />
         )}
         <AgentAvatar
-          // A branch is drawn as its parent: the same generated bot.
-          agentRef={agent.branch?.parentRef ?? agentRef}
-          avatarVersion={agent.avatarVersion}
-          color={agent.color}
+          agentRef={avatarOf.ref}
+          avatarVersion={avatarOf.avatarVersion}
+          color={avatarOf.color}
           size={20}
           status={agent.status}
         />

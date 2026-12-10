@@ -227,10 +227,14 @@ const AgentTreeRow = memo(function AgentTreeRow({
                   : "pl-3.5 before:absolute before:top-0 before:left-0.5 before:h-[0.6875rem] before:w-2 before:border-b before:border-l before:border-border"),
             )}
           >
-            {branch && level > 0 && !beyond && (
-              // In the elbow's 14px slot, so the name keeps its siblings' x.
-              <BranchGlyph className="absolute top-0 left-0 size-3.5 [&>svg]:size-3" />
-            )}
+            {branch &&
+              (level > 0 && !beyond ? (
+                // In the elbow's 14px slot, so the name keeps its siblings' x.
+                <BranchGlyph className="absolute top-0 left-0 size-3.5 [&>svg]:size-3" />
+              ) : (
+                // At the top level or past the indent cap there is no elbow slot: inline, before the name.
+                <BranchGlyph className="size-3.5 [&>svg]:size-3" />
+              ))}
             {beyond && (
               // A no-break space and no shrinking: the marker never wraps under the elbow.
               <span

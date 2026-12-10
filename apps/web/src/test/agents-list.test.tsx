@@ -541,3 +541,16 @@ test("the index row of a branch reads branch of Factory CPO, not reports to", as
   const spawned = screen.getByRole("link", { name: /Factory CPO · ab12/ });
   expect(spawned.textContent).toContain("reports to Factory CPO");
 });
+
+test("the index row of a branch at the top level (its parent not listed) still shows the glyph", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => json({})),
+  );
+  renderTree([idxBranch()]);
+  const link = await screen.findByRole("link", { name: /Factory CPO · pricing/ });
+  expect(link.closest("li")?.querySelector("[data-branch-glyph]")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+});

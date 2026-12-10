@@ -456,6 +456,22 @@ it("a nameLimit of 6 still shows the counter from 0 characters", async () => {
   expect(d).toHaveTextContent("5 left");
 });
 
+it("a nameLimit of 0 says there is no room for a name and offers the short code", async () => {
+  check.mockResolvedValue({ handle: "of-cpo-a", nameLimit: 0 });
+  const d = await open();
+  const u = user();
+  await u.type(nameBox(d), "a");
+  await leave(u, d);
+  await waitFor(() => expect(check).toHaveBeenCalled()); // the check learns nameLimit 0
+  await u.click(nameBox(d));
+  await u.type(nameBox(d), "a");
+  await leave(u, d);
+  expect(d).toHaveTextContent(
+    "No room for a name after @of-cpo-. Leave it empty and a short code is added.",
+  );
+  expect(d).not.toHaveTextContent("Use 0 characters");
+});
+
 it("a branching_unavailable failure shows the server's message", async () => {
   start.mockRejectedValue(
     new ApiError(409, "branching_unavailable", "@cpo has ended, so it can't have branches."),

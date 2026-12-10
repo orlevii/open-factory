@@ -82,9 +82,11 @@ export const startLabel = (handle: string | undefined): string => {
 };
 
 export const nameTooLong = (limit: number, parentHandle: string) =>
-  limit < NAME_MAX
-    ? `Use ${limit} characters or fewer with @${parentHandle}-`
-    : `Use ${NAME_MAX} characters or fewer.`;
+  limit <= 0
+    ? `No room for a name after @${parentHandle}-. Leave it empty and a short code is added.`
+    : limit < NAME_MAX
+      ? `Use ${limit} characters or fewer with @${parentHandle}-`
+      : `Use ${NAME_MAX} characters or fewer.`;
 export const liveConflict = (name: string) =>
   `There's already a branch called ${name}. Pick another name.`;
 export const archivedConflict = (name: string) => `There's an archived branch called ${name}.`;

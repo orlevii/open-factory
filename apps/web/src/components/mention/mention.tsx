@@ -15,9 +15,9 @@ export const InsideLinkContext = createContext(false);
 const ENDED = { archived: "Archived", terminated: "Terminated", disabled: "Disabled" } as const;
 const NOBODY = "This mention doesn't match anyone in this factory";
 
-const CHIP =
+export const CHIP =
   "inline rounded-[4px] bg-muted px-px font-medium dark:bg-selected [&_[data-agent-avatar]]:align-[-0.2em] [&_[data-human-avatar]]:align-[-0.2em]";
-const HOVER =
+export const HOVER =
   "rounded-[4px] [@media(hover:hover)_and_(pointer:fine)]:transition-colors [@media(hover:hover)_and_(pointer:fine)]:duration-150 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent dark:[@media(hover:hover)_and_(pointer:fine)]:hover:bg-[color-mix(in_oklch,var(--selected),var(--foreground)_6%)]";
 const Sr = ({ children }: { children: ReactNode }) => <span className="sr-only">{children}</span>;
 

@@ -93,3 +93,28 @@ export const archivedConflict = (name: string) => `There's an archived branch ca
 export const handleTaken = (handle: string) => `@${handle} was just taken. Pick another name.`;
 export const noCompletedTurn = (sourceHandle: string) =>
   `@${sourceHandle} can branch once it finishes a turn.`;
+
+/** The branch page's lead row and brief (design §4.1, §9). */
+export const LEAD_ROW = {
+  branchOf: "Branch of",
+  show: "Show brief",
+  hide: "Hide brief",
+  jump: "Jump to first message",
+  loadFailed: "Couldn't load the brief.",
+  tryAgain: "Try again.",
+} as const;
+
+/** "Started by Or · 10 Dec, 14:02" for a person; "Started by @of-cpo" for an agent (design §9). */
+export const startedByHuman = (name: string, when: string) => `Started by ${name} · ${when}`;
+export const startedByAgent = (handle: string) => `Started by @${handle}`;
+
+/** Agent details and the config route on a branch (design §4.2, §9). */
+export const BRANCH_DETAILS = {
+  orgLabel: "Branch of",
+  idle: "Ends after 24 hours idle",
+  shared: (parentHandle: string) => `Shared with @${parentHandle}.`,
+} as const;
+export const BRANCH_CONFIG = {
+  heading: (parentHandle: string) => `A branch uses @${parentHandle}'s settings`,
+  link: (parentHandle: string) => `Configure @${parentHandle}`,
+} as const;

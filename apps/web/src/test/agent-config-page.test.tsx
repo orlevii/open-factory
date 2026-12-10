@@ -1081,3 +1081,32 @@ test("a Chief of Staff's agent.yaml raw tab stays editable: it holds the keys it
   await userEvent.click(tab("agent.yaml"));
   expect(await fileText("agent.yaml")).not.toHaveAttribute("readonly");
 });
+
+test("the config route of a branch shows A branch uses @of-cpo's settings with Configure @of-cpo", async () => {
+  const cpo = refFor("of-cpo");
+  agent = {
+    handle: "ana",
+    displayName: "Factory CPO · pricing",
+    kind: "branch",
+    branch: {
+      name: "pricing",
+      briefLine: "Look at pricing",
+      parentRef: cpo,
+      startedAt: "2026-12-10T10:00:00.000Z",
+      parentArchived: false,
+    },
+  };
+  api.on("GET /api/principals", () =>
+    json({ principals: [{ ...principal(cpo, "of-cpo"), name: "Factory CPO" }] }),
+  );
+  renderApp(`/agents/${refFor("ana")}/config`, alice);
+  expect(
+    await screen.findByRole("heading", { name: "A branch uses @of-cpo's settings" }),
+  ).toBeInTheDocument();
+  const link = await screen.findByRole("link", { name: "Configure @of-cpo" });
+  expect(link).toHaveAttribute("href", `/agents/${cpo}/config`);
+  expect(link).toHaveAttribute("data-variant", "ghost");
+  // No editor and no Save as profile.
+  expect(screen.queryByRole("region", { name: "Run settings" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save as profile" })).toBeNull();
+});

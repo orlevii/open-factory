@@ -424,6 +424,26 @@ test("Tab reaches the branch tag and its tooltip reads Branch of @of-cpo; Escape
   expect(tag).toHaveFocus();
 });
 
+test("the branch tag and the lock keep the standard 2px-offset focus ring clear of the name: a margin of at least 6px, never a negative one", async () => {
+  agent = branchOf();
+  others = [parent()];
+  const view = renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const tag = await (await inBanner()).findByRole("img", { name: "Branch of Factory CPO" });
+  expect(tag.className).toMatch(/(^|\s)ml-1\.5(\s|$)/);
+  expect(tag.className).not.toMatch(/(^|\s)-ml-/);
+  expect(tag.className).not.toMatch(/outline|ring/);
+  view.unmount();
+  agent = { chiefOfStaff: true };
+  renderApp(`/agents/${refFor("dev")}/chat`, {
+    user: { ...alice.user, chiefOfStaff: { ref: refFor("dev"), displayName: "Dev agent" } },
+  });
+  const lock = await (await inBanner()).findByRole("img", {
+    name: "Only you can message this agent",
+  });
+  expect(lock.className).toMatch(/(^|\s)ml-1\.5(\s|$)/);
+  expect(lock.className).not.toMatch(/(^|\s)-ml-/);
+});
+
 test("Tab reaches the Chief of Staff's lock and its tooltip reads Only you can message this agent; Escape closes it", async () => {
   agent = { chiefOfStaff: true };
   renderApp(`/agents/${refFor("dev")}/chat`, {

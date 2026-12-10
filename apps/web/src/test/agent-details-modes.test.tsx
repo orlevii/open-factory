@@ -87,6 +87,23 @@ test("the 7-day usage is fetched only once Agent details opens", async () => {
   expect(usageCalls()[0]?.url).toBe("/api/usage/agents?window=rolling");
 });
 
+test("a parent's branches are fetched once with the page, and opening Agent details reads the cache", async () => {
+  const api = mockApi({
+    [`GET /api/agents/${refFor("dev")}`]: () => json(detail({ branchCount: 1 })),
+    [`GET /api/agents/${refFor("dev")}/events?`]: () => json(conversation()),
+    [`GET /api/agents/${refFor("dev")}/branches`]: () => json({ live: [], archived: [] }),
+    "GET /api/usage/agents?": () => json({ agents: [] }),
+  });
+  const branchCalls = () => api.calls.filter((c) => c.url.endsWith("/branches"));
+  await visit(1100);
+  expect(container()).toBeNull();
+  await waitFor(() => expect(branchCalls()).toHaveLength(1));
+  await userEvent.click(toggle());
+  await waitFor(() => expect(container()).not.toBeNull());
+  await screen.findByText("@dev");
+  expect(branchCalls()).toHaveLength(1);
+});
+
 test("≥1280 the choice is remembered (of-agent-details); 1024–1279 starts closed on every visit", async () => {
   const first = await visit(1440);
   await userEvent.click(toggle());

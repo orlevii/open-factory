@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { PageHeader } from "@/components/page-header";
 import { useHandle } from "@/features/agents/use-agent-index";
+import { branchesQueryOptions } from "@/features/branches/api";
 import { BranchLeadRow } from "@/features/branches/lead-row";
 import { rememberAgent } from "@/features/palette/recent";
 import {
@@ -91,6 +92,11 @@ export function AgentLayout({
   const panel = useAgentDetailsPanel(agentRef);
   const [sheetHost, setSheetHost] = useState<HTMLDivElement | null>(null);
   useEffect(() => rememberAgent(agentRef), [agentRef]);
+  // A parent's branches load with the page, under the key Agent details reads, so the panel opens on the cache.
+  const hasBranches = (agent?.branchCount ?? 0) > 0;
+  useEffect(() => {
+    if (hasBranches) void qc.prefetchQuery(branchesQueryOptions(agentRef));
+  }, [qc, agentRef, hasBranches]);
   // The header's actions report here, in a notice row under it: a Pin outcome.
   const [pinOutcome, setPinOutcome] = useState<PinOutcome>();
   const [raceNotice, setRaceNotice] = useState<string>();

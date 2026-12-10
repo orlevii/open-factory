@@ -481,7 +481,7 @@ const openByKeyboard = pressByKeyboard;
 const BRANCH_MENU = "Actions for Factory CPO · pricing";
 const menuItems = () => screen.getAllByRole("menuitem").map((i) => i.textContent);
 
-test("on an archived parent's page, an archived row's menu offers no Restore (the row's own Restore says why)", async () => {
+test("on an archived parent's page, an archived row's menu shows Restore disabled with Restore @of-cpo first., and a click sends nothing", async () => {
   localStorage.clear();
   const a = agentSummary({
     handle: "of-cpo",
@@ -489,12 +489,20 @@ test("on an archived parent's page, an archived row's menu offers no Restore (th
     branchCount: 1,
     archivedAt: ENDED,
   });
-  setup(a, list([], [archivedRow("of-cpo-pricing", { name: "pricing", endedHow: "with_parent" })]));
+  const { api } = setup(
+    a,
+    list([], [archivedRow("of-cpo-pricing", { name: "pricing", endedHow: "with_parent" })]),
+  );
   await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
   await userEvent.click(screen.getByRole("button", { name: BRANCH_MENU }));
   await screen.findByRole("menu");
   expect(menuItems()).toContain("Delete branch…");
-  expect(menuItems()).not.toContain("Restore");
+  const item = screen.getByRole("menuitem", { name: /^Restore/ });
+  expect(item).toHaveAttribute("aria-disabled", "true");
+  expect(item).toHaveTextContent("Restore @of-cpo first.");
+  const before = api.calls.length;
+  await userEvent.click(item);
+  expect(api.calls).toHaveLength(before);
 });
 
 test("on a live parent's page, an archived row's menu offers Restore", async () => {

@@ -306,7 +306,7 @@ function ChiefLock() {
           aria-label={LOCK_LABEL}
           data-chief-lock
           // Close to the name it qualifies, set apart from the status that follows.
-          className="hit-40 relative -ml-1 mr-1 inline-flex shrink-0 items-center rounded-sm text-muted-foreground"
+          className="hit-40 relative ml-1.5 mr-1.5 inline-flex shrink-0 items-center rounded-sm text-muted-foreground"
           {...trigger}
         >
           <Lock aria-hidden="true" className="size-3" />
@@ -336,7 +336,7 @@ function BranchTag({ parentRef }: { parentRef: string }) {
           role="img"
           aria-label={branchOf(parentName)}
           data-branch-tag
-          className="hit-40 relative -ml-1 mr-1 inline-flex shrink-0 items-center rounded-sm"
+          className="hit-40 relative ml-1.5 mr-1.5 inline-flex shrink-0 items-center rounded-sm"
           {...trigger}
         >
           <span aria-hidden="true" className="contents">

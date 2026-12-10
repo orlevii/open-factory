@@ -20,6 +20,7 @@ import {
   BRANCHING_UNAVAILABLE,
   DELETE_BRANCH,
   END_BRANCH_LABEL,
+  ENDED_NOTICE,
   NEW_BRANCH_ITEM,
 } from "@/features/branches/copy";
 import { showDeleteConfirm } from "@/features/branches/delete-confirm";
@@ -123,9 +124,12 @@ export function AgentMenu({
   // A Chief of Staff is never archived from the web (spec §3.2, design §8).
   const canArchive = !spawned && !branch && live && !agent.chiefOfStaff;
   const canEndBranch = branch && live;
-  // A branch whose parent is archived can't be restored until the parent is: no item (its row's or notice's own
-  // Restore stays, disabled, with the reason).
-  const canRestore = archived && !terminated && !endedInList && !agent.branch?.parentArchived;
+  // A branch whose parent is archived can't be restored until the parent is: the item stays, disabled, with the reason.
+  const canRestore = archived && !terminated && !endedInList;
+  // The parent's handle: the stores when they hold it, else the manager link a branch always carries.
+  const heldBy = agent.branch?.parentArchived
+    ? (parentHandle ?? (agent.reportsTo?.kind === "agent" ? agent.reportsTo.handle : undefined))
+    : undefined;
   // Only an ended branch is deleted, and only from a menu, never from its notice (design §5.5).
   const canDeleteBranch = branch && archived && !terminated;
 
@@ -323,9 +327,19 @@ export function AgentMenu({
     lifecycle.push(
       <AdaptiveMenuItem
         key="restore"
+        disabled={heldBy !== undefined}
         onSelect={() => void restoreAgent(agent, qc, { onChanged: onLifecycle })}
       >
-        Restore
+        {heldBy !== undefined ? (
+          <span className="flex min-w-0 flex-col">
+            <span>Restore</span>{" "}
+            <span data-menu-reason="" className="text-[0.8125rem] text-muted-foreground">
+              {ENDED_NOTICE.restoreFirst(heldBy)}
+            </span>
+          </span>
+        ) : (
+          "Restore"
+        )}
       </AdaptiveMenuItem>,
     );
   if (canDeleteBranch)

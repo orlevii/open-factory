@@ -98,6 +98,8 @@ interface World {
   docker: FakeDockerClient;
   containers: ContainerManager;
   runtimes: AgentRuntimes;
+  /** The live process counts of each workspace, shared by the starts, the runtimes and the transport. */
+  hosts: WorkspaceHosts;
   rt: AgentRuntime;
   agent: AgentRecord;
   workspace: Workspace;
@@ -267,6 +269,7 @@ async function setup(
     docker,
     containers,
     runtimes,
+    hosts,
     rt,
     agent: { ...agent, handle, ref: testRef(agent.id) },
     workspace,
@@ -992,4 +995,46 @@ test("an unverified start that exits while a sibling runs releases its count and
   // Its count went: the owner's hibernate, now the last process, stops the container.
   expect(await w.rt.hibernate("warm_window")).toBe(true);
   await until(() => expect(container(w)).toMatchObject({ running: false }));
+});
+
+test("an unverified start stopped while a sibling runs: stop_failed, its count held until the process exits, then released", async () => {
+  // LONG keeps each process alive past its stdin EOF, so the stop's grace doesn't end it.
+  const w = await setup(LONG);
+  await send(w);
+  await until(() => expect(w.rt.live().turnOpen).toBe(true));
+  const cid = container(w)?.id ?? "";
+  const [own] = w.docker.live(cid);
+  await until(() => expect(execRuns(w)).toContainEqual(["/bin/cat", `/proc/${own?.pid}/comm`]));
+  // From here every pid file read is garbage: the second process's start is never verified, and nothing can signal it.
+  w.docker.pidFile = "not a pid";
+  const b = await secondProcess(w);
+  await sendAs(store, b.rt, { fromUserId: "u1", fromHandle: "or", body: "hi", urgent: false });
+  await until(() => expect(b.rt.live().turnOpen).toBe(true));
+  const sibling = w.docker.live(cid).find((p) => p !== own);
+  if (!sibling) throw new Error("no second process");
+  expect(w.hosts.live(w.agent.id)).toEqual(new Set([w.agent.id, b.id]));
+  expect(w.runtimes.supervisor.running().count).toBe(2);
+
+  // The stop: SIGTERM and the escalation can't name its group, and the owner's process keeps the container up.
+  await b.rt.stop({ graceMs: 50, termWaitMs: 200 });
+  await until(() => expect(b.rt.live().errorKind).toBe("stop_failed"));
+  expect(execRuns(w)).not.toContainEqual(["/bin/cat", `/proc/${sibling.pid}/comm`]); // never verified
+  expect(execRuns(w).some((cmd) => cmd[0] === "/bin/kill")).toBe(false);
+  expect(w.docker.ops()).not.toContain("stop");
+  expect(container(w)).toMatchObject({ id: cid, running: true });
+  // Its process still runs, so its count and slot are held: the container isn't the owner's alone.
+  expect(w.docker.live(cid)).toContain(sibling);
+  expect(w.hosts.live(w.agent.id)).toEqual(new Set([w.agent.id, b.id]));
+  expect(w.runtimes.supervisor.running().count).toBe(2);
+
+  // The process exits (here: killed from outside): its count and slot go, and the agent stays stop_failed.
+  sibling.kill("SIGKILL");
+  await until(() => expect(w.hosts.live(w.agent.id)).toEqual(new Set([w.agent.id])));
+  await b.rt.settled();
+  expect(w.runtimes.supervisor.running().count).toBe(1);
+  expect(b.rt.live()).toMatchObject({ status: "errored", errorKind: "stop_failed" });
+  // The owner's process and its container are untouched.
+  expect(w.docker.live(cid)).toEqual([own]);
+  expect(container(w)).toMatchObject({ id: cid, running: true });
+  expect(w.rt.live().turnOpen).toBe(true);
 });

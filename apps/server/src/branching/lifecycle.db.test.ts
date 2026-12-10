@@ -1062,6 +1062,39 @@ test("after delete, a new branch can take the same name, and the old mentions st
   );
 });
 
+test("a deleted branch gets nothing redirected: a message to it is refused, a comment doesn't reach it and its schedule is skipped", async () => {
+  const { branch } = await startBranch("pricing");
+  const made = await t.app.tasks.create(await agentActor(t.app.db, branch.id), {
+    title: "Check the price",
+  });
+  const { item } = await t.app.schedules.create(
+    { kind: "human", id: or.id },
+    { target: branch.ref, cron: "0 9 * * *", timezone: "UTC", body: "Daily price check." },
+  );
+  await t.app.agents.archive(branch.ref, human());
+  expect((await del(branch.ref)).statusCode).toBe(204);
+  const res = await t.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [branch.ref], body: "Is the price final?", urgent: false },
+  });
+  expect(res.json().results).toEqual([
+    expect.objectContaining({ status: "refused", code: "archived" }),
+  ]);
+  const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
+  const r = await t.app.tasks.comment(asOr, made.task.key, `<@${branch.ref}> did you check it?`);
+  expect(r.notReached).toEqual([expect.objectContaining({ reason: "archived" })]);
+  await t.sql`update schedules set next_run_at = now() - interval '1 minute'
+    where number = ${Number(item.key.slice(2))}`;
+  await t.app.scheduler.tick();
+  await t.app.scheduler.idle();
+  expect(await redirectedRows()).toEqual([]);
+  const [n] = await t.sql<{ n: number }[]>`
+    select count(*)::int as n from messages where kind = 'scheduled'`;
+  expect(n?.n).toBe(0);
+});
+
 test("an agent can't delete a branch", async () => {
   const { branch, p } = await archivedBranch();
   // The REST API never reads an agent's token, and the service refuses an agent actor.

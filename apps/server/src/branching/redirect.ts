@@ -11,8 +11,8 @@ export type DeliveryTarget = { toId: string; redirectedFrom?: string };
 /**
  * B3 §8.3: the one resolver of the router, the task notifier's recipient set and the scheduler's firing. An archived
  * branch whose parent is live gives its parent (`reports_to`), with the branch as `redirectedFrom`. Anything else gives
- * itself: a live agent, any other ended agent, and a branch whose parent is archived too, which keeps today's archived
- * handling (refused, no task rows, schedule skipped; Q74). Callers that lock agent rows lock the parent with the
+ * itself: a live agent, any other ended agent, a deleted branch (B3 §8.5: gone, never its parent's) and a branch whose
+ * parent is archived too, which keep today's archived handling (refused, no task rows, schedule skipped; Q74). Callers that lock agent rows lock the parent with the
  * branch first (`parentsOfBranches`), so the answer holds until their commit.
  */
 export async function deliveryTarget(tx: Exec, agentId: string): Promise<DeliveryTarget> {
@@ -22,6 +22,7 @@ export async function deliveryTarget(tx: Exec, agentId: string): Promise<Deliver
       kind: agents.kind,
       archivedAt: agents.archivedAt,
       terminatedAt: agents.terminatedAt,
+      deletedAt: agents.deletedAt,
       parentId: parent.id,
       parentArchivedAt: parent.archivedAt,
       parentTerminatedAt: parent.terminatedAt,
@@ -33,6 +34,7 @@ export async function deliveryTarget(tx: Exec, agentId: string): Promise<Deliver
     r?.kind === "branch" &&
     r.archivedAt &&
     !r.terminatedAt &&
+    !r.deletedAt &&
     r.parentId &&
     !r.parentArchivedAt &&
     !r.parentTerminatedAt

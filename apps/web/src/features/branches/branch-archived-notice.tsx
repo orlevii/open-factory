@@ -2,24 +2,7 @@ import type { AgentSummary } from "@open-factory/shared";
 import { ArchivedNotice } from "@/features/agents/archived-notice";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { formatModified } from "@/features/files/format";
-import { ENDED_NOTICE } from "./copy";
-
-type Branch = NonNullable<AgentSummary["branch"]>;
-
-function how(b: Branch, parent: string): string {
-  switch (b.endedHow) {
-    case "handed_back":
-      return ENDED_NOTICE.how.handed_back(parent);
-    case "human":
-      return ENDED_NOTICE.how.human(b.endedByName);
-    case "parent":
-      return ENDED_NOTICE.how.parent(parent);
-    case "with_parent":
-      return ENDED_NOTICE.how.with_parent(parent);
-    default:
-      return ENDED_NOTICE.how.idle();
-  }
-}
+import { ENDED_NOTICE, endedHow } from "./copy";
 
 /**
  * An ended branch's notice (design §5.4): how and when it ended, where messages sent to it go (to a live parent only),
@@ -39,7 +22,10 @@ export function BranchArchivedNotice({
     <ArchivedNotice.Root agent={agent} onRestored={onRestored}>
       <ArchivedNotice.Text>
         {/* "3 Dec, 14:02" this year, "3 Dec 2025, 14:02" before it, in the viewer's time. */}
-        {ENDED_NOTICE.ended(formatModified(agent.archivedAt, new Date()), how(b, parentHandle))}{" "}
+        {ENDED_NOTICE.ended(
+          formatModified(agent.archivedAt, new Date()),
+          endedHow(b, parentHandle),
+        )}{" "}
         {b.parentArchived
           ? ENDED_NOTICE.notDelivered(parentHandle)
           : ENDED_NOTICE.goesToParent(parentHandle)}

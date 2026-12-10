@@ -1199,6 +1199,47 @@ test("a branch nobody started (a refused brief) has no Started by line, not an e
   expect(block.querySelector("p")).toHaveTextContent("Ends after 24 hours idle");
 });
 
+test.each([
+  ["handed_back", undefined, "Ended 10 Dec, 19:18 · handed back to @of-cpo"],
+  ["parent", undefined, "Ended 10 Dec, 19:18 · ended by @of-cpo"],
+  ["human", "Or", "Ended 10 Dec, 19:18 · ended by Or"],
+  ["idle", undefined, "Ended 10 Dec, 19:18 · ended after 24 hours idle"],
+  ["with_parent", undefined, "Ended 10 Dec, 19:18 · archived with @of-cpo"],
+] as const)(
+  "an ended branch's Branch block reads how it ended (%s) in place of the idle rule",
+  async (how, by, line) => {
+    const live = branchAgent();
+    const branch = {
+      ...live,
+      archivedAt: new Date(2026, 11, 10, 19, 18).toISOString(),
+      branch: {
+        name: "pricing",
+        briefLine: "Look at pricing",
+        parentRef: refFor("of-cpo"),
+        startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
+        parentArchived: how === "with_parent",
+        endedHow: how,
+        ...(by ? { endedByName: by } : {}),
+      },
+    } satisfies AgentSummary;
+    const parent = agentSummary({ handle: "of-cpo", displayName: "Factory CPO" });
+    mockApi({
+      [`GET /api/agents/${branch.ref}/branch-info`]: () =>
+        json({
+          brief: "Look at pricing",
+          startedBy: { kind: "human", name: "Or" },
+          startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
+          firstMessageId: "m1",
+        }),
+    });
+    setup({ agent: branch, seed: (qc) => qc.setQueryData(["agents", "exclude"], [parent]) });
+    const block = (await screen.findByRole("heading", { name: "Branch" }))
+      .parentElement as HTMLElement;
+    expect(await within(block).findByText(line)).toBeInTheDocument();
+    expect(block).not.toHaveTextContent("Ends after 24 hours idle");
+  },
+);
+
 test("Agent details on a persistent agent keeps Configure and has no Branch block", async () => {
   setup();
   await screen.findByRole("heading", { name: "Agent details" });

@@ -56,7 +56,7 @@ import { useShortcut } from "@/lib/shortcuts";
 import { isTerminated } from "../agents/is-terminated";
 import { LocalFullAccessBadge, useLocalRiskLabel } from "../agents/local-risk";
 import { branchInfoQueryOptions } from "../branches/api";
-import { BRANCH_DETAILS } from "../branches/copy";
+import { BRANCH_DETAILS, ENDED_NOTICE, endedHow } from "../branches/copy";
 import { startedByLine } from "../branches/started-by";
 import { agentsListQueryOptions } from "./api";
 import { BackgroundTaskRow } from "./background-task-row";
@@ -376,17 +376,28 @@ function Org({ agent, canConfigure }: { agent: AgentSummary; canConfigure: boole
   );
 }
 
-/** A branch's own facts (design §4.2), directly under Org: who started it and when, and its idle rule. */
+/**
+ * A branch's own facts (design §4.2), directly under Org: who started it and when, then its idle rule while it is live,
+ * or how it ended once it has, in the notice's words ("Ended 10 Dec, 19:18 · handed back to @of-cpo").
+ */
 function BranchBlock({ agent }: { agent: AgentSummary }) {
   const info = useQuery(branchInfoQueryOptions(agent.ref));
+  const parentHandle = useHandle(agent.branch?.parentRef ?? "");
   const started = info.data
     ? startedByLine(info.data.startedBy, formatModified(info.data.startedAt, new Date()))
     : undefined;
+  const ended =
+    agent.archivedAt && agent.branch
+      ? ENDED_NOTICE.line(
+          formatModified(agent.archivedAt, new Date()),
+          endedHow(agent.branch, parentHandle),
+        )
+      : undefined;
   return (
     <Section title="Branch">
       {/* The line's height is kept while the brief's facts load; a branch nobody started (a refused brief) has none. */}
       {(info.isPending || started) && <p className="min-h-[1.125rem]">{started}</p>}
-      <p>{BRANCH_DETAILS.idle}</p>
+      <p>{ended ?? BRANCH_DETAILS.idle}</p>
     </Section>
   );
 }

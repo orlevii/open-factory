@@ -1,3 +1,5 @@
+import type { AgentSummary } from "@open-factory/shared";
+
 /**
  * Branches UI copy (design §9), word for word. Every string is confirmed by the CPO (2026-12-10); a later rename comes
  * through the tech lead and changes here only.
@@ -173,7 +175,9 @@ export const endedToast = (name: string) => `Ended ${name}`;
 
 /** The ended branch's notice (design §5.4, M5). `endedHow` is the server's reason; the date is "3 Dec, 14:02". */
 export const ENDED_NOTICE = {
-  ended: (when: string, how: string) => `Ended ${when} · ${how}.`,
+  /** The fact alone (Agent details' Branch block); the notice ends it with a period. */
+  line: (when: string, how: string) => `Ended ${when} · ${how}`,
+  ended: (when: string, how: string) => `${ENDED_NOTICE.line(when, how)}.`,
   how: {
     handed_back: (parent: string) => `handed back to @${parent}`,
     // "ended by a person" when the server names nobody (CPO, 2026-12-10).
@@ -187,6 +191,23 @@ export const ENDED_NOTICE = {
     `Messages sent to it aren't delivered while @${parent} is archived.`,
   restoreFirst: (parent: string) => `Restore @${parent} first.`,
 } as const;
+/** How an ended branch ended, in the notice's words ("handed back to @of-cpo"); `parent` is the parent's handle. */
+export function endedHow(b: Pick<BranchInfo, "endedHow" | "endedByName">, parent: string): string {
+  switch (b.endedHow) {
+    case "handed_back":
+      return ENDED_NOTICE.how.handed_back(parent);
+    case "human":
+      return ENDED_NOTICE.how.human(b.endedByName);
+    case "parent":
+      return ENDED_NOTICE.how.parent(parent);
+    case "with_parent":
+      return ENDED_NOTICE.how.with_parent(parent);
+    default:
+      return ENDED_NOTICE.how.idle();
+  }
+}
+type BranchInfo = NonNullable<AgentSummary["branch"]>;
+
 /** Pending text of the notice's Restore, for an agent (a branch too): "Restoring @of-cpo-pricing…". */
 export const restoringText = (handle: string) => `Restoring @${handle}…`;
 

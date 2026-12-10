@@ -13,6 +13,7 @@ import {
   isReviewKey,
   KEY_ICON,
   listPath,
+  lowerFirst,
   REVIEW_SECTION,
   REVIEWED,
   subjectPath,
@@ -242,6 +243,18 @@ function EffectSentence({ entry, change }: { entry: ActionEntry; change: Sensiti
   }
 }
 
+/**
+ * The words before the subject by who acted (design §2.6; `ChatAction.actor`, set on a branch's rows): an agent's
+ * "Started branch", a human's "Or started branch", and for the idle end (the factory acted, no one did) "Branch @x
+ * ended after 24 hours idle", which names the branch first. Every other row has no actor and reads `did`.
+ */
+function leadOf(entry: ActionEntry, did: string): { lead: string; idle: boolean } {
+  const kind = entry.actor?.kind;
+  if (kind === "human") return { lead: `Or ${lowerFirst(did)}`, idle: false };
+  if (kind === "factory" && entry.verb === "branch_ended") return { lead: "Branch", idle: true };
+  return { lead: did, idle: false };
+}
+
 /** What follows the subject: the assignee, the new status, the schedule's target. */
 function tail(entry: ActionEntry): ReactNode {
   const { verb, detail } = entry;
@@ -374,6 +387,7 @@ export const ActionRow = memo(function ActionRow({
   }
   // A kit's grant keeps its verb (`kit_updated`) but is about a secret: the key.
   const Icon = (entry.change || entry.effect) && entry.subjectKind === "kit" ? KEY_ICON : c.Icon;
+  const { lead, idle } = leadOf(entry, c.did);
   return (
     <p {...marks} className={`${LINE} ${gap}`}>
       <Glyph Icon={Icon} />
@@ -385,7 +399,8 @@ export const ActionRow = memo(function ActionRow({
           <UntrustedReason text={entry.effect} />
         ) : (
           <>
-            <Subject entry={entry} linked={entry.subjectExists} lead={c.did} />
+            <Subject entry={entry} linked={entry.subjectExists} lead={lead} />
+            {idle && " ended after 24 hours idle"}
             {tail(entry)}
             {subjectLinked(entry) && <Arrow />}
           </>

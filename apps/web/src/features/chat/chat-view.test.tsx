@@ -1704,3 +1704,98 @@ describe("day dividers", () => {
     expect(row("m2")).toHaveFocus();
   });
 });
+
+// B5: a branch's start, end and restore in its parent's Chat; the wording follows who acted.
+const BRANCH_REF = refFor("of-cpo-pricing");
+const branchRow = (
+  verb: "branch_started" | "branch_ended" | "branch_restored",
+  actor: ActionEntry["actor"],
+) => action("b", { verb, subject: BRANCH_REF, ...(actor ? { actor } : {}) });
+const renderBranchRow = (e: ActionEntry) =>
+  renderActions([e], [principal(BRANCH_REF, "of-cpo-pricing")]);
+
+test.each([
+  ["a branch_started row from the parent", "branch_started", "Started branch"],
+  ["a branch_started row from another agent", "branch_started", "Started branch"],
+  ["an agent's end", "branch_ended", "Ended branch"],
+  ["an agent's restore", "branch_restored", "Restored branch"],
+] as const)("%s reads '%s' with the branch's chip", async (_, verb, lead) => {
+  await renderBranchRow(branchRow(verb, { kind: "agent" }));
+  await waitFor(() => expect(actionLines()).toEqual([`${lead} @of-cpo-pricing`]));
+  const row = document.querySelector("[data-action-row]") as HTMLElement;
+  expect(within(row).getByRole("link", { name: /of-cpo-pricing/ })).toHaveAttribute(
+    "href",
+    `/agents/${BRANCH_REF}/chat`,
+  );
+});
+
+test.each([
+  ["branch_started", "Or started branch"],
+  ["branch_ended", "Or ended branch"],
+  ["branch_restored", "Or restored branch"],
+] as const)("a human's %s reads '%s'", async (verb, lead) => {
+  await renderBranchRow(branchRow(verb, { kind: "human", name: "Or" }));
+  await waitFor(() => expect(actionLines()).toEqual([`${lead} @of-cpo-pricing`]));
+});
+
+test("the idle end reads Branch pricing ended after 24 hours idle, naming the branch first", async () => {
+  await renderBranchRow(branchRow("branch_ended", { kind: "factory" }));
+  await waitFor(() =>
+    expect(actionLines()).toEqual(["Branch @of-cpo-pricing ended after 24 hours idle"]),
+  );
+});
+
+test("the rows use Plus, Archive and ArchiveRestore, never the branch glyph", async () => {
+  await renderActions(
+    [
+      action("b1", { verb: "branch_started", subject: BRANCH_REF, createdAt: AT(1) }),
+      action("b2", { verb: "branch_ended", subject: BRANCH_REF, createdAt: AT(2) }),
+      action("b3", { verb: "branch_restored", subject: BRANCH_REF, createdAt: AT(3) }),
+    ],
+    [principal(BRANCH_REF, "of-cpo-pricing")],
+  );
+  await waitFor(() => expect(actionLines()).toHaveLength(3));
+  const icons = [...document.querySelectorAll("[data-action-row] > span:first-child svg")].map(
+    (s) => s.getAttribute("class"),
+  );
+  expect(icons[0]).toContain("lucide-plus");
+  expect(icons[1]).toContain("lucide-archive");
+  expect(icons[1]).not.toContain("restore");
+  expect(icons[2]).toContain("lucide-archive-restore");
+  expect(document.querySelector("[data-action-row] svg.lucide-git-branch")).toBeNull();
+});
+
+test("a deleted branch is its stored name, marked, with no link", async () => {
+  await renderActions(
+    [branchRow("branch_ended", { kind: "agent" })],
+    [{ ...principal(BRANCH_REF, "Factory CPO · pricing"), deleted: true }],
+  );
+  await waitFor(() =>
+    expect(actionLines()).toEqual(["Ended branch Factory CPO · pricing (deleted)"]),
+  );
+  expect(document.querySelector("[data-action-row] a")).toBeNull();
+});
+
+test("a redirected message shows For @of-cpo-pricing (archived) above its body; an ordinary one none", async () => {
+  stubChatApi({
+    principals: [principal(BRANCH_REF, "of-cpo-pricing")],
+    chat: () =>
+      page([
+        chatMsg(2, { body: "Done", redirectedFrom: { ref: BRANCH_REF } }),
+        chatMsg(3, { body: "Plain" }),
+      ]),
+  });
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await screen.findByText("Done");
+  const mark = await waitFor(() => {
+    const m = document.querySelector("[data-redirect-mark]") as HTMLElement;
+    expect(m).not.toBeNull();
+    return m;
+  });
+  expect(lineOf(mark)).toBe("For @of-cpo-pricing (archived)");
+  expect(within(mark).getByRole("link", { name: /of-cpo-pricing/ })).toHaveAttribute(
+    "href",
+    `/agents/${BRANCH_REF}/chat`,
+  );
+  expect(document.querySelectorAll("[data-redirect-mark]")).toHaveLength(1);
+});

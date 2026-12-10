@@ -8,6 +8,7 @@ import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { LocalRuntimeWhy } from "./agent-details";
 import { AgentText } from "./agent-text";
+import { BranchBlock } from "./branch-block";
 import { CommandBlock, CommandOutput } from "./command-rows";
 import { CompactionMarker } from "./compaction-marker";
 import { ConfigChangedLine } from "./config-changed-line";
@@ -440,6 +441,7 @@ export function TimelineRow(props: TimelineRowProps) {
             failed={failedIds.has(row.message.id)}
             attachments={row.message.attachments}
             agentRef={props.agentRef}
+            redirectedFrom={row.message.redirectedFrom}
             {...(row.message.kind === "scheduled" && row.message.scheduleKey
               ? {
                   scheduled: {
@@ -483,6 +485,16 @@ export function TimelineRow(props: TimelineRowProps) {
     case "spawn":
       return (
         <SpawnBlock
+          agentRef={props.agentRef}
+          row={row}
+          showCall={expanded.has(row.key)}
+          onToggleCall={() => toggle(row.key)}
+          rowProps={rp}
+        />
+      );
+    case "branch":
+      return (
+        <BranchBlock
           agentRef={props.agentRef}
           row={row}
           showCall={expanded.has(row.key)}

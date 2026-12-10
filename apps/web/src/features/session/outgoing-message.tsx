@@ -142,7 +142,7 @@ export function OutgoingMessage({
   );
 }
 
-type BlockRow = Extract<Row, { kind: "outgoing" | "spawn" }>;
+type BlockRow = Extract<Row, { kind: "outgoing" | "spawn" | "branch" }>;
 
 /** The failed-tool treatment (S3): a small crimson icon and the tool's sentence (or the denial's) in
  *  muted text. */

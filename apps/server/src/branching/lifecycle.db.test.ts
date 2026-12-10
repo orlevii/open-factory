@@ -147,6 +147,30 @@ test("the parent archives its branch; another non-Chief-of-Staff agent can't, an
   ]);
 });
 
+test("a Chief of Staff ends a branch for its owner: the summary and the branch_ended row both read as the owner's", async () => {
+  const { branch } = await startBranch("pricing");
+  await t.seedAgent({ handle: "chief" });
+  await t.sql`update agents set chief_of_staff = true, reports_to = ${or.id}
+    where id = (select id from principals where handle = 'chief')`;
+  const chief = await agentActor(t.app.db, (await agentRowOf(t.app, "chief"))?.id ?? "");
+  await t.app.agents.archive(branch.ref, chief);
+  const [s] = await t.app.agents.summaries([branch.ref], SYSTEM);
+  expect(s?.branch).toMatchObject({ endedHow: "human", endedByName: "Or" });
+  // One row, to Or (who is both the owner and the starter: no duplicate), with Or as the human actor.
+  const rows = await t.sql<{ from_id: string; to_id: string; action: Record<string, unknown> }[]>`
+    select from_id, to_id, action from messages where notice = 'chat_action' and action->>'verb' = 'branch_ended'`;
+  expect(rows).toEqual([
+    {
+      from_id: cpo.id,
+      to_id: or.id,
+      action: expect.objectContaining({
+        subject: branch.ref,
+        actor: { kind: "human", name: "Or" },
+      }),
+    },
+  ]);
+});
+
 test("a branch's open tasks move to the parent with the parent as actor; the parent gets task_assigned and doesn't owe it", async () => {
   const { branch } = await startBranch("pricing");
   const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
@@ -325,7 +349,53 @@ test("archive_agent and unarchive_agent are listed for a branch and a parent tha
     sessionId: "sess-c",
   });
   const names = (await list(tokenOf(chief))).map((x) => x.name);
-  expect(names.filter((n) => n === "archive_agent")).toHaveLength(1);
-  expect(names.filter((n) => n === "unarchive_agent")).toHaveLength(1);
-  expect(names).not.toContain("start_branch");
+  // The same list as before B3, in order: each of the two archive tools once, and no start_branch.
+  expect(names).toEqual([
+    "send_message",
+    "reply",
+    "send_command",
+    "create_task",
+    "update_task",
+    "list_tasks",
+    "get_task",
+    "comment_task",
+    "restart_agent",
+    "schedule_message",
+    "list_schedules",
+    "cancel_schedule",
+    "request_handoff",
+    "request_form",
+    "request_access",
+    "list_peers",
+    "read_session",
+    "list_profiles",
+    "get_profile",
+    "create_profile",
+    "write_profile_file",
+    "delete_profile",
+    "list_kits",
+    "get_kit",
+    "create_kit",
+    "write_kit_file",
+    "delete_kit",
+    "get_agent",
+    "create_agent",
+    "update_agent",
+    "write_agent_file",
+    "archive_agent",
+    "unarchive_agent",
+    "list_library",
+    "create_project",
+    "update_project",
+    "delete_project",
+    "get_factory_settings",
+    "update_factory_settings",
+    "delete_credential",
+    "add_skill_source",
+    "update_skill_source",
+    "remove_skill_source",
+    "rename_secret",
+    "delete_secret",
+    "list_org_resources",
+  ]);
 });

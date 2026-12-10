@@ -558,9 +558,18 @@ export class BranchService {
   async recordEnded(
     branchId: string,
     parentId: string,
-    by: { kind: "human" | "agent"; id: string } | null,
+    ender: { kind: "human" | "agent"; id: string } | null,
   ): Promise<void> {
     try {
+      // A Chief of Staff acts for its owner: its end is the owner's, as the summary reads it (endedHow "human").
+      const [chief] =
+        ender?.kind === "agent"
+          ? await this.d.db
+              .select({ owner: schema.agents.reportsTo })
+              .from(schema.agents)
+              .where(and(eq(schema.agents.id, ender.id), eq(schema.agents.chiefOfStaff, true)))
+          : [];
+      const by = chief?.owner ? { kind: "human" as const, id: chief.owner } : ender;
       const humans: string[] = [];
       if (by?.kind === "human") humans.push(by.id);
       const brief = await this.d.store.briefOf(branchId);

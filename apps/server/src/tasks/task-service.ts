@@ -434,7 +434,6 @@ export class TaskService {
     return nameOfShown(await this.shownAgent(agentId, viewer, tx));
   }
 
-  /** Spec §13.1, in order. */
   /**
    * B3 §8.1 step 4 (Q69, Q114): after a branch's archive, each of its open tasks goes to its parent, the parent as the
    * actor. The same `task_events` and `task_assigned` row as `update`, with no action row (it is no one's org write).
@@ -474,6 +473,7 @@ export class TaskService {
     }
   }
 
+  /** Spec §13.1, in order. */
   private async procedure(
     tx: Tx,
     actor: Actor,

@@ -1608,7 +1608,7 @@ export class AgentService {
         throw new ApiError(
           409,
           "archive_conflict",
-          "The agent changed while it was archived; try again.",
+          "The agent changed while it was being archived; try again.",
         );
     }
     const actor = by?.actor;

@@ -738,6 +738,8 @@ The full decision log, with alternatives, the proxy's answers and certainties, a
 - A per-agent setting that gives each person their own branch automatically.
 - A label on `send_message` to list open decisions.
 - Deleting the fork snapshot after the fork (untested in the spike).
+- The notice clamp (the shared `LinesBody`) ends before a Mention chip, never inside it, for every notice. Found in A3's review at 375px.
+- One marker on the envelope for factory notes: A1 added `fact` and A3 added a UI-only `notice` (only `reminder` today, typed as a string). Fold `fact` into `notice`, typed as the notice union, so the UI keys on one field.
 
 ## 14. Security
 

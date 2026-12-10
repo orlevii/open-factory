@@ -82,6 +82,8 @@ function Chips({
     <span
       data-confirm-chips
       onClickCapture={(e) => {
+        // A modified or non-primary click opens elsewhere and leaves this page: the confirm stays.
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
         if (e.target instanceof Element && e.target.closest("a[href]")) onFollow();
       }}
     >

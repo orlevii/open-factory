@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -370,7 +370,7 @@ test("branches past five read @a, @b, @c, @d, @e and 2 more.", async () => {
   );
 });
 
-test("a known agent's chip is its Mention (avatar, link to its Chat); following it closes the dialog", async () => {
+async function openWithChip() {
   const kid = workerOf("kid-1", "cpo-pricing");
   mockApi({ [archiveUrl(branch)]: () => confirmRequired([], ["kid-1", "kid-9"]) });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -417,6 +417,11 @@ test("a known agent's chip is its Mention (avatar, link to its Chat); following 
   await act(() => router.load());
   await endBranch(branch, qc);
   const dialog = await screen.findByRole("alertdialog", { name: "End pricing?" });
+  return { dialog, kid, router };
+}
+
+test("a known agent's chip is its Mention (avatar, link to its Chat); following it closes the dialog", async () => {
+  const { dialog, kid, router } = await openWithChip();
   const chip = within(dialog).getByRole("link", { name: /@kid-1/ });
   expect(chip).toHaveAttribute("href", `/agents/${kid.ref}/chat`);
   expect(chip.querySelector("[data-agent-avatar]")).not.toBeNull();
@@ -428,4 +433,16 @@ test("a known agent's chip is its Mention (avatar, link to its Chat); following 
   await userEvent.click(chip);
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(router.state.location.pathname).toBe(`/agents/${kid.ref}/chat`);
+});
+
+test("a modified click on a chip (ctrl, meta, shift, alt) or a middle click leaves the confirm open", async () => {
+  const { dialog, kid } = await openWithChip();
+  const chip = within(dialog).getByRole("link", { name: /@kid-1/ });
+  for (const key of ["ctrlKey", "metaKey", "shiftKey", "altKey"]) {
+    fireEvent.click(chip, { [key]: true });
+    expect(screen.queryByRole("alertdialog"), key).not.toBeNull();
+  }
+  fireEvent.click(chip, { button: 1 });
+  expect(screen.getByRole("alertdialog", { name: "End pricing?" })).toBeInTheDocument();
+  expect(chip).toHaveAttribute("href", `/agents/${kid.ref}/chat`);
 });

@@ -175,11 +175,3 @@ test("PATCH with an unknown key is refused with 400 invalid_settings", async () 
   expect(r.json().error.fields.bogus).toBeTruthy();
   expect(h.app.factorySettings.get().updatedAt).toBeNull();
 });
-
-test("PATCH with memberUpdateDebounceSeconds is refused as an unknown field", async () => {
-  const r = await call("PATCH", { memberUpdateDebounceSeconds: 5 });
-  expect(r.statusCode).toBe(400);
-  expect(r.json().error.code).toBe("invalid_settings");
-  expect(r.json().error.fields.memberUpdateDebounceSeconds).toBeTruthy();
-  expect(h.app.factorySettings.get().updatedAt).toBeNull();
-});

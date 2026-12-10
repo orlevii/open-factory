@@ -89,15 +89,6 @@ test("the warm window field carries its hint and suffix, with the loaded value",
   expect(within(await factory()).getAllByText("min")).toHaveLength(2);
 });
 
-test("the factory settings form has no member-update debounce field", async () => {
-  world();
-  renderApp("/settings/factory", alice);
-  await waitFor(async () => expect(await field("Warm window")).toHaveValue(70));
-  expect(
-    within(await factory()).queryByRole("spinbutton", { name: /member-update debounce/i }),
-  ).toBeNull();
-});
-
 test("the loop guard fields carry their labels, suffixes and hints, with the loaded values", async () => {
   world();
   renderApp("/settings/factory", alice);

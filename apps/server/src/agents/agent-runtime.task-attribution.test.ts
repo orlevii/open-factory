@@ -129,9 +129,9 @@ test("a mid-turn absorbed task message of the same task: the task, both batches 
   expect(await deliveredTurn(second.id)).toBe(turn?.id);
 });
 
-test("a task turn that takes in a report's member update mid-turn keeps its task", async () => {
+test("a task turn that takes in a report's fact mid-turn keeps its task", async () => {
   await insertAgent(h.t.sql, { id: "rep-attr", handle: "attr-report" });
-  await h.makeRuntime({ memberUpdateDebounceMs: 0 });
+  await h.makeRuntime();
   await h.send("boot");
   h.driver.last.emit(...ev.fullTurn());
   await h.rt.settled();
@@ -140,15 +140,16 @@ test("a task turn that takes in a report's member update mid-turn keeps its task
   h.driver.last.emit(ev.turn());
   await h.rt.settled();
   const update = await h.store.createOrgRow({
-    kind: "member_update",
+    kind: "system",
     toAgentId: h.agentId,
-    fromAgentId: "rep-attr",
+    subjectAgentId: "rep-attr",
+    notice: "crashed",
     body: "halfway",
   });
-  await h.receive(update);
+  await h.rt.deliver(update, { sender: "agent", fromLabel: "@factory", reason: "fact" });
   await vi.advanceTimersByTimeAsync(0);
   await h.rt.settled();
-  expect(h.driver.last.sent.at(-1)?.map((m) => m.kind)).toEqual(["member_update"]);
+  expect(h.driver.last.sent.at(-1)?.map((m) => m.kind)).toEqual(["system"]);
   h.driver.last.emit(ev.usage(), ev.end());
   await h.rt.settled();
   expect(await lastTurnTask()).toBe(t1);

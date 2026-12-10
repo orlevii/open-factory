@@ -362,11 +362,6 @@ const sendsTo = (es: SessionEvent[], to: string) =>
   okCalls(es, SEND).filter(
     (c) => String((c.event.input as { to?: unknown }).to ?? "").replace(/^@/, "") === to,
   );
-/** Every member_update the lead has received from `from`, across its whole session. */
-const updatesFrom = async (from: string) =>
-  envelopes(await since("lead")).flatMap((b) =>
-    b.envs.filter((m) => m.kind === "member_update" && m.from === from),
-  );
 const agentRow = async (handle: string) =>
   (
     await sql<
@@ -679,22 +674,15 @@ try {
     `text: ${brief(textOf(childTurn), 200)}; tools: ${toolTrace(childTurn) || "none"}`,
   );
 
-  // 6. lead receives a member_update from the helper with pineapple.
-  const update = await step(`6. lead receives a member_update from ${CHILD} with "pineapple"`, () =>
-    until(
-      `the member_update in lead's session`,
-      async () => {
-        const es = await since("lead", t1.turn.at(-1)?.seq ?? 0);
-        for (const b of envelopes(es))
-          for (const m of b.envs)
-            if (m.kind === "member_update" && m.from === CHILD && /pineapple/i.test(envText(m)))
-              return m;
-        return undefined;
-      },
-      180_000,
-    ),
-  );
-  say(`    ${envBrief(update)}`);
+  // 6. The helper's text stays in its session: lead receives nothing from it (only facts reach a manager).
+  await step(`6. lead receives no text from ${CHILD}`, async () => {
+    const es = await since("lead", t1.turn.at(-1)?.seq ?? 0);
+    const leaked = envelopes(es).flatMap((b) => b.envs.filter((m) => m.from === CHILD));
+    if (leaked.length)
+      throw new Error(
+        `lead received ${leaked.length} envelope(s) from ${CHILD}: ${leaked.map(envBrief).join(" ; ")}`,
+      );
+  });
 
   // 7. lead terminates the helper.
   await step("7. lead is quiet before the terminate", () => quiet(["lead"]));
@@ -881,18 +869,7 @@ try {
     rvIn.map(envBrief).join(" ; "),
   );
 
-  // 10. The lead hears both children as member_update groups.
-  for (const s of [TL, RV]) {
-    const u = await step(`10. lead's session has a member_update group from ${s}`, () =>
-      until(
-        `a member_update from ${s} in lead's session`,
-        async () => (await updatesFrom(s))[0],
-        240_000,
-      ),
-    );
-    say(`    ${envBrief(u)}`);
-  }
-  // Let the pair finish their turns (their last text still reaches the lead) before terminating them.
+  // Let the pair finish their turns before terminating them.
   await step(`10. ${TL}, ${RV} and lead are quiet`, () => quiet([TL, RV, "lead"]));
 
   // 11. The lead terminates both.
@@ -989,19 +966,6 @@ try {
     `    branch ${committed.branch} at ${committed.wt.replace(root, "<tmp>")}: ${git(repo, "log", "-1", "--format=%h author=%an %s", committed.branch).trim()}`,
   );
   say(`    ${DEV}: ${toolTrace(await since(DEV))}`);
-
-  // 14. The lead's session holds member_update groups from each child of the scenario.
-  const u14 = await step(`14. lead's session has a member_update group from ${DEV}`, () =>
-    until(`a member_update from ${DEV}`, async () => (await updatesFrom(DEV))[0], 240_000),
-  );
-  say(`    ${envBrief(u14)}`);
-  const heard: string[] = [];
-  for (const s of [TL, RV, DEV]) if ((await updatesFrom(s)).length) heard.push(s);
-  check(
-    "14. lead heard from each child (tech lead, reviewer, developer) as member_update groups",
-    heard.length === 3,
-    `from: ${heard.join(", ")}`,
-  );
 
   // 15. A human terminates the developer through the UI route; its container goes too.
   await step(`15. ${DEV} is quiet`, () => quiet([DEV]));

@@ -1,6 +1,7 @@
 import { type Db, schema } from "@open-factory/db";
 import {
   type AgentStatus,
+  type FactCode,
   MAX_BODY_BYTES,
   type QueueItem,
   type RefusalCode,
@@ -764,7 +765,7 @@ export class Router {
       if (f.fact === "errored") await this.d.store.setErroredReported(f.agentId, tx);
       return persisted;
     });
-    if (update) this.handOff(update);
+    if (update) this.handOffFact(update, f.fact);
   }
 
   private async persistForward(
@@ -909,7 +910,7 @@ export class Router {
     return status;
   }
 
-  /** Hands committed member updates and peer events over (after the caller's commit), once boot is done; never awaited. */
+  /** Hands committed peer events and passive facts over (after the caller's commit), once boot is done; never awaited. */
   handOffRows(rows: PendingRow[]): void {
     for (const row of rows) this.handOff(row);
   }
@@ -989,11 +990,34 @@ export class Router {
     return rows;
   }
 
-  /** A member update's or peer event's hand-off, once boot is done and unless shutdown has begun (the row then waits for the next boot). */
+  /** A peer event's or a passive fact's hand-off, once boot is done and unless shutdown has begun (the row then waits for the next boot). */
   private handOff(row: PendingRow): void {
     void this.booted.then(
       () => {
         if (!this.closed) this.d.runtimes.receive(row);
+      },
+      () => {}, // shutting down before boot finished: the row is pending for the next boot
+    );
+  }
+
+  /**
+   * A report's fact (spec §9.1), handed over after its commit: an errored, crashed or lost-work fact wakes its manager
+   * (an errored one makes one attempt), the others are notes that ride along with its next batch. Once boot is done and
+   * unless shutdown has begun; the row waits for the next boot otherwise.
+   */
+  private handOffFact(row: PendingRow, fact: FactCode): void {
+    if (fact !== "errored" && fact !== "crashed" && fact !== "work_lost") {
+      this.handOff(row);
+      return;
+    }
+    void this.booted.then(
+      async () => {
+        if (this.closed) return;
+        try {
+          await this.d.runtimes.deliver(row, "agent", "fact");
+        } catch (err) {
+          this.d.log.info({ err, message: row.id }, "a report's fact stays pending");
+        }
       },
       () => {}, // shutting down before boot finished: the row is pending for the next boot
     );

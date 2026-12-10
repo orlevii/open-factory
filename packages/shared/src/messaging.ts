@@ -81,13 +81,6 @@ export type MessageAttachment = z.infer<typeof messageAttachmentSchema>;
  */
 export const requestRefSchema = z.object({ id: z.string(), from: z.string() });
 export type RequestRef = z.infer<typeof requestRefSchema>;
-/** The kinds that ask an agent to do work; only these go into a turn's `re` (notes and updates never do). */
-export const REQUEST_KINDS: ReadonlySet<MessageKind> = new Set([
-  "message",
-  "task_assigned",
-  "task_comment",
-  "scheduled",
-]);
 
 export const envelopeSchema = z.object({
   id: z.string(),

@@ -12,17 +12,6 @@ export function cut(s: string): string {
   return dec.decode(bytes.subarray(0, end));
 }
 
-const TRUNCATED = "[truncated]";
-
-/** A forwarded text (S6 §9.1): over 64 KiB it is cut, "[truncated]" included in the budget. */
-export function capText(s: string, cap = CAP_BYTES): string {
-  const bytes = enc.encode(s);
-  if (bytes.length <= cap) return s;
-  let end = cap - TRUNCATED.length;
-  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
-  return `${dec.decode(bytes.subarray(0, end))}${TRUNCATED}`;
-}
-
 /**
  * Postgres text and jsonb cannot hold U+0000, and a harness relays tool output verbatim (#304).
  * Every string and key is walked, so a NUL anywhere in a payload becomes U+FFFD.

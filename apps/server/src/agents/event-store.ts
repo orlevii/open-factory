@@ -520,9 +520,8 @@ export class EventStore {
   }
   /**
    * Boot (spec §5.7 step 6, §8): the live (not archived, not terminated), non-errored agents with deliverable pending items, by their oldest
-   * such item (FIFO across the restart). Deliverable: a message, a notice or a member update (it waits only out
-   * its debounce while the agent runs; peer rows never wake anyone). `resume` when a factory-restarted notice
-   * is among them.
+   * such item (FIFO across the restart). Deliverable: a message, a notice or a report's waking fact (a passive note
+   * never wakes anyone, peer rows included). `resume` when a factory-restarted notice is among them.
    */
   async bootWakes(): Promise<{ id: string; handle: string; resume: boolean }[]> {
     const deliverable = this.deliverableWhere();
@@ -549,9 +548,12 @@ export class EventStore {
       .orderBy(sql`min(${messages.createdAt})`, asc(agents.id));
     return rows.map((r) => ({ ...r, resume: Boolean(r.resume) }));
   }
-  /** Pending rows that wake an agent at boot; member updates don't: their runtime's debounce timer does (I9 §4.8). */
+  /**
+   * Pending rows that wake an agent at boot: the same rule as `isPassive` in the runtime. Peer rows never wake; a report's
+   * fact wakes unless it is one of the passive facts (denied, turn_failed, recovered), which ride along instead.
+   */
   private deliverableWhere() {
-    return sql`(${messages.kind} in ('message', 'task_assigned', 'task_comment', 'task_update', 'scheduled') or (${messages.kind} = 'system' and ${messages.notice} not in ('crons_stopped', 'config_changed', 'report_config_changed', 'viewport_tasks_stopped', 'browser_tool_missing', 'browser_unsupported', 'browser_start_failed', 'handoff_expired', 'docker_inside_unavailable', 'image_updated')))`;
+    return sql`(${messages.kind} in ('message', 'task_assigned', 'task_comment', 'task_update', 'scheduled') or (${messages.kind} = 'system' and ${messages.notice} not in ('crons_stopped', 'config_changed', 'report_config_changed', 'viewport_tasks_stopped', 'browser_tool_missing', 'browser_unsupported', 'browser_start_failed', 'handoff_expired', 'docker_inside_unavailable', 'image_updated', 'denied', 'turn_failed', 'recovered')))`;
   }
   /**
    * Boot (S9 §5): at boot no runtime is loaded, so a pending row's write mark (`delivered_event_seq`, set when a batch
@@ -1194,7 +1196,7 @@ export class EventStore {
       (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
     );
   }
-  /** A member update or peer event (the org's rows about an agent's neighbours), pending until written (spec §8). Returns the joined row. */
+  /** A report's fact or a peer event (the org's rows about an agent's neighbours), pending until written (spec §8). Returns the joined row. */
   async createOrgRow(
     m: {
       kind: "system" | "peer_joined" | "peer_left";

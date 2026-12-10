@@ -1,4 +1,3 @@
-import { mentionOf } from "@open-factory/shared/mentions";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
@@ -29,18 +28,34 @@ let driver: FakeDriver;
 let rt: AgentRuntime;
 let id: string;
 const forwarded: unknown[] = [];
-async function make(o: { spawned?: boolean; browserNotice?: PreparedSpec["browserNotice"] } = {}) {
+async function make(
+  o: {
+    spawned?: boolean;
+    browserNotice?: PreparedSpec["browserNotice"];
+    status?: string;
+    errorKind?: string;
+    /** Rows written before the runtime's `init()`, so its boot load sees them. */
+    seed?: (id: string) => Promise<void>;
+  } = {},
+) {
   n += 1;
   id = `p${n}`;
   if (o.spawned) {
     await insertAgent(t.sql, { id: `lead${n}`, handle: `lead${n}` });
     await insertAgent(t.sql, { id, handle: `pas${n}`, reportsTo: `lead${n}` });
     await t.sql`update agents set kind = 'ephemeral' where id = ${id}`;
-  } else await insertAgent(t.sql, { id, handle: `pas${n}` });
+  } else
+    await insertAgent(t.sql, {
+      id,
+      handle: `pas${n}`,
+      ...(o.status ? { status: o.status } : {}),
+      ...(o.errorKind ? { errorKind: o.errorKind } : {}),
+    });
   driver = new FakeDriver();
   forwarded.length = 0;
   const agent = await store.agentByIdSystem(id);
   if (!agent) throw new Error("no agent");
+  await o.seed?.(id);
   rt = new AgentRuntime({
     tokens: noopTokens,
     forward: async (f) => void forwarded.push(f),
@@ -77,6 +92,15 @@ const notice = () =>
     body: "@or stopped your crons: every 5 minutes.",
   });
 const send = (body: string) => sendAs(store, rt, { fromUserId: "u1", body, urgent: false });
+/** A report's fact about itself, written as the Router writes it: a `system` row from the factory, about the report. */
+const factOf = (notice: string, report: string) =>
+  store.createOrgRow({
+    kind: "system",
+    toAgentId: id,
+    subjectAgentId: report,
+    notice,
+    body: `${notice} body`,
+  });
 async function runIdle() {
   await send("boot");
   driver.last.emit(ev.session(), ev.turn(), ev.usage(), ev.end());
@@ -257,4 +281,75 @@ test.each([
   await rt.init();
   expect(rt.hasDeliverable()).toBe(false);
   expect((await store.bootWakes()).map((w) => w.id)).not.toContain(id);
+});
+
+// ---------- Report facts (spec §9.1): a fact wakes by its code or rides along as a passive note ----------
+
+test("an idle manager is woken by an errored fact about its report, and the batch names the report", async () => {
+  const rep = `rep${n + 1}`;
+  await make();
+  await insertAgent(t.sql, { id: rep, handle: rep, reportsTo: id });
+  const row = await factOf("errored", rep);
+  await rt.deliver(row, { sender: "agent", fromLabel: "@factory", reason: "fact" });
+  await rt.settled();
+  expect(driver.starts).toHaveLength(1);
+  const sent = (driver.last.sent[0] ?? []).filter((m) => m.kind === "system");
+  expect(sent.map((m) => [m.about, m.body])).toEqual([
+    [`<@${testRef(rep)}|${rep}>`, "errored body"],
+  ]);
+});
+
+test("a denied fact never wakes a hibernated manager and rides along with the next message, in created order", async () => {
+  const rep = `rep${n + 1}`;
+  await make();
+  await insertAgent(t.sql, { id: rep, handle: rep, reportsTo: id });
+  await rt.receive(await factOf("denied", rep));
+  await rt.settled();
+  expect(driver.starts).toHaveLength(0);
+  expect(rt.hasDeliverable()).toBe(false);
+  await send("status?");
+  driver.last.emit(ev.turn());
+  await rt.settled();
+  expect(driver.starts).toHaveLength(1);
+  const batch = driver.last.sent[0] ?? [];
+  expect(batch.map((m) => [m.kind, m.body])).toEqual([
+    ["system", "denied body"],
+    ["message", "status?"],
+  ]);
+});
+
+test("an errored manager starts one attempt for a waking fact", async () => {
+  const rep = `rep${n + 1}`;
+  await make({ status: "errored", errorKind: "crash" });
+  await insertAgent(t.sql, { id: rep, handle: rep, reportsTo: id });
+  await rt.deliver(await factOf("errored", rep), {
+    sender: "agent",
+    fromLabel: "@factory",
+    reason: "fact",
+  });
+  await rt.settled();
+  expect(driver.starts).toHaveLength(1);
+  const started = (await store.after(id, 0, 100)).flatMap((e) =>
+    e.event.type === "process_started" ? [e.event.reason] : [],
+  );
+  expect(started.at(-1)).toBe("fact");
+});
+
+test("a fact pending at boot is delivered on the next wake", async () => {
+  const rep = `rep${n + 1}`;
+  await make({
+    seed: async (manager) => {
+      await insertAgent(t.sql, { id: rep, handle: rep, reportsTo: manager });
+      await store.createOrgRow({
+        kind: "system",
+        toAgentId: manager,
+        subjectAgentId: rep,
+        notice: "crashed",
+        body: "crashed body",
+      });
+    },
+  });
+  await send("boot");
+  const bodies = (driver.last.sent.flat() ?? []).map((m) => m.body);
+  expect(bodies).toContain("crashed body");
 });

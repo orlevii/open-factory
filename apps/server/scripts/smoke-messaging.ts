@@ -721,13 +721,10 @@ try {
     quiet(["ada", "bob"]),
   );
 
-  // 3. I9 AC14: lead mid-turn while ada narrates and answers → ada's updates reach lead's running turn as one batched
-  // member_update group once the debounce has passed, before that turn ends.
+  // 3. Lead mid-turn while ada narrates and answers: ada's text stays in its session (only facts reach lead).
   // Claude Code's Bash tool blocks a bare `sleep N` in the foreground, so the long command is a perl sleep.
   const lead3 = await send("lead", LONG_BASH(60));
-  const sleeping = await step("3. lead's 60 s Bash is running", () =>
-    longBash("lead", lead3.from, 60),
-  );
+  await step("3. lead's 60 s Bash is running", () => longBash("lead", lead3.from, 60));
   const ada3 = await send(
     "ada",
     "Narrate two steps of working out 6 times 7, one short sentence each (Step 1: ..., Step 2: ...), then answer with the number.",
@@ -745,26 +742,6 @@ try {
     Boolean(ada3End && leadSleepEnd && ada3End.at < leadSleepEnd.at),
     `ada turn_end ${ada3End?.at}; lead turn_end ${leadSleepEnd?.at}; ada text: ${brief(textOf(ada3Turn), 200)}`,
   );
-  const midTurn = envelopes(leadSleepTurn).slice(1);
-  const adaGroups = midTurn.flatMap((b) =>
-    b.envs.filter((m) => m.kind === "member_update" && m.from === "ada"),
-  );
-  const group = adaGroups[0];
-  check(
-    "3. AC14: one message_in written into lead's running turn, with one member_update group from ada",
-    midTurn.length === 1 && adaGroups.length === 1,
-    `${midTurn.length} message_in in the turn (sleep call at seq ${sleeping.seq}): ${midTurn.flatMap((b) => b.envs.map(envBrief)).join(" ; ")}`,
-  );
-  const partsText = (group?.parts ?? []).map((p) => p.body).join("\n");
-  check(
-    "3. AC14: the group holds ada's narration and answer (text only: no tool call, result or thinking)",
-    Boolean(group) &&
-      (group?.parts?.length ?? 0) >= 1 &&
-      /42/.test(partsText || group?.body || "") &&
-      !/tool_use|tool_result|thinking/.test(partsText),
-    `parts: ${(group?.parts ?? []).map((p) => brief(p.body, 100)).join(" | ") || brief(group?.body ?? "", 200)}`,
-  );
-  say(`    lead's turn after the updates: ${brief(textOf(leadSleepTurn), 200)}`);
 
   // 4. AC3: an urgent message from ada interrupts lead's long Bash.
   await step("3. lead is quiet before step 4", () => quiet(["lead", "ada"]));

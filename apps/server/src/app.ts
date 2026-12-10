@@ -527,7 +527,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     tokens,
     log: app.log,
     // S10 §8.2: read live; `settingsChanged()` below re-arms the runtimes' timers on a change.
-    memberUpdateDebounceMs: settings.memberUpdateDebounceMs,
     defaultWarmWindowMinutes: settings.warmWindowMinutes,
     // S6 §9.1: reports forward through the Router (built below; runtimes are created lazily, after it exists).
     forward: (f) => router.forward(f),

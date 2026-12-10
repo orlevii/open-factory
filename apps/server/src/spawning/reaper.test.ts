@@ -282,15 +282,16 @@ test("a lost activity write never gets a recently active child reaped", async ()
   expect(c.rt.isTerminated()).toBe(false);
 });
 
-test("a member update inside its debounce keeps the child; a peer event alone doesn't", async () => {
+test("a queued waking fact keeps the child; a peer event alone doesn't", async () => {
   const s = await setup();
   const a = await s.spawnHibernated("hu");
   const b = await s.spawnHibernated("hp");
   const update = await s.t.app.store.createOrgRow({
-    kind: "member_update",
+    kind: "system",
     toAgentId: a.id,
-    fromAgentId: s.lead.id,
-    body: "an update",
+    subjectAgentId: s.lead.id,
+    notice: "crashed",
+    body: "a fact",
   });
   await a.rt.receive(update);
   const peer = await s.t.app.store.createOrgRow({

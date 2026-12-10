@@ -111,7 +111,6 @@ export const okSpec = (
  * One test DB and a fresh runtime per `makeRuntime()` call, over the fake driver. Call `setup()` in `beforeAll`
  * and `close()` in `afterAll`. `startError`, when set, is thrown by `prepareStart` at the next start.
  */
-const getter = (v: number | (() => number)) => (typeof v === "number" ? () => v : v);
 
 export class RuntimeHarness {
   t!: Awaited<ReturnType<typeof createTestDb>>;
@@ -166,8 +165,6 @@ export class RuntimeHarness {
       warmWindowMinutes?: number;
       cleanup?: RuntimeDeps["cleanup"];
       journal?: RuntimeDeps["journal"];
-      /** The member-update debounce: a fixed value, or a getter a test changes (then calls `settingsChanged()`). */
-      memberUpdateDebounceMs?: number | (() => number);
       /** The factory default warm window, read live (the runtime's 70 when absent). */
       defaultWarmWindowMinutes?: () => number;
       /** The Docker launcher; pair it with `spec` returning a Docker spec. */
@@ -264,9 +261,6 @@ export class RuntimeHarness {
       ...(opts.docker ? { docker: opts.docker } : {}),
       ...(opts.handoffs ? { handoffs: opts.handoffs } : {}),
       ...(opts.browser ? { browser: opts.browser } : {}),
-      ...(opts.memberUpdateDebounceMs !== undefined
-        ? { memberUpdateDebounceMs: getter(opts.memberUpdateDebounceMs) }
-        : {}),
       ...(opts.defaultWarmWindowMinutes
         ? { defaultWarmWindowMinutes: opts.defaultWarmWindowMinutes }
         : {}),

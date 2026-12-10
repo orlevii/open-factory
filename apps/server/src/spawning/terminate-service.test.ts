@@ -73,7 +73,7 @@ async function spawnIdle(app: T, driver: FakeDriver, spawner: AgentRecord, suffi
   return { id: r.agentId, handle: r.handle, rt, proc };
 }
 
-const rowsTo = (app: T, agentId: string, kind: "peer_left" | "peer_joined" | "member_update") =>
+const rowsTo = (app: T, agentId: string, kind: "peer_left" | "peer_joined" | "system") =>
   app.db
     .select()
     .from(schema.messages)
@@ -217,11 +217,21 @@ test("pending rows to it are rejected; its own pending updates to the spawner st
     body: "are you there?",
     urgent: false,
   });
-  // a's own report to its spawner, held in lead's debounce window.
-  a.proc.emit(ev.turn(), ev.text("done with it"), ev.end());
+  // a's denied tool use reaches its spawner as a passive fact, which waits there as a note.
+  a.proc.emit(
+    ev.turn(),
+    {
+      type: "permission_denied",
+      toolName: "Bash",
+      callId: "t9",
+      reasonType: "classifier",
+      reason: "risky",
+    },
+    ev.end(),
+  );
   await a.rt.settled();
-  const [update] = await rowsTo(t, lead.id, "member_update");
-  expect(update).toMatchObject({ fromId: a.id, state: "pending" });
+  const [update] = await rowsTo(t, lead.id, "system");
+  expect(update).toMatchObject({ subjectAgentId: a.id, state: "pending" });
 
   await t.app.terminator.terminate(a.id, await seedTestUser(t.db, "or"));
   expect(await stateOf(t, peerRow?.id ?? "")).toBe("rejected");
@@ -241,16 +251,20 @@ test("pending rows to it are rejected; its own pending updates to the spawner st
 test("a forward that started before the commit and finishes after it writes nothing", async () => {
   const { t, driver, lead } = await setup();
   const child = await spawnIdle(t, driver, lead, "fw");
-  const before = await rowsTo(t, lead.id, "member_update");
+  const before = await rowsTo(t, lead.id, "system");
   const hold = holdTermination(t);
   const terminating = t.app.terminator.terminate(child.id, await seedTestUser(t.db, "or"));
   await hold.entered;
-  const forwarding = t.app.router.forward({ agentId: child.id, body: "a late report" });
+  const forwarding = t.app.router.forward({
+    agentId: child.id,
+    fact: "errored",
+    body: "a late report",
+  });
   await lockWaiter(t); // the forward waits on the child's row lock the termination holds
   hold.release();
   await terminating;
   await forwarding;
-  expect(await rowsTo(t, lead.id, "member_update")).toEqual(before);
+  expect(await rowsTo(t, lead.id, "system")).toEqual(before);
 });
 
 test("a send racing the termination is accepted, then its row is rejected and never written", async () => {
@@ -293,10 +307,11 @@ test("rows handed over during the provisional window are rejected once it commit
       urgent: false,
     });
     const held = await t.app.store.createOrgRow({
-      kind: "member_update",
+      kind: "system",
       toAgentId: child.id,
-      fromAgentId: lead.id,
-      body: "an update",
+      subjectAgentId: lead.id,
+      notice: "denied",
+      body: "a fact",
     });
     ids.push(direct.id, held.id);
     await child.rt.deliver(direct, { sender: "human", fromLabel: `@${user.handle}` });

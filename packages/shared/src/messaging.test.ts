@@ -64,7 +64,7 @@ test("process_started accepts the S6 wake reasons; mcp_unavailable parses", () =
     anyEventSchema.parse({ type: "process_started", resumed: true, reason: "agent_message" }),
   ).toBeTruthy();
   expect(
-    anyEventSchema.parse({ type: "process_started", resumed: true, reason: "member_updates" }),
+    anyEventSchema.parse({ type: "process_started", resumed: true, reason: "fact" }),
   ).toBeTruthy();
   expect(anyEventSchema.parse({ type: "mcp_unavailable", status: "failed" })).toBeTruthy();
 });

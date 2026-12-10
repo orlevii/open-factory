@@ -245,69 +245,6 @@ test("an agent token never reaches the logs, on the agent listener or the REST A
   }
 });
 
-test("the member update debounce setting reaches the runtimes: 0 writes a member update at once", async () => {
-  const driver = new FakeDriver();
-  const t = await makeTestApp({
-    harnesses: { claude: { driver } },
-    factorySettings: { memberUpdateDebounceSeconds: 0 },
-  });
-  try {
-    const lead = await t.seedAgent({ handle: "lead" });
-    const dev = await t.seedAgent({ handle: "dev" });
-    await t.sql`update agents set reports_to = ${lead.id} where id = ${dev.id}`;
-    const { proc } = await startIdle(t, driver, "lead");
-    const row = await t.app.store.createOrgRow({
-      kind: "member_update",
-      toAgentId: lead.id,
-      fromAgentId: dev.id,
-      body: "progress",
-    });
-    const rt = await runtimeOf(t.app, "lead");
-    await rt?.receive(row);
-    await vi.waitFor(() => expect(proc.sent.flat().map((m) => m.body)).toContain("progress"));
-  } finally {
-    await t.close();
-  }
-});
-
-test("a report's text reaches its manager naming the request it answers", async () => {
-  const driver = new FakeDriver();
-  const t = await makeTestApp({
-    harnesses: { claude: { driver } },
-    factorySettings: { memberUpdateDebounceSeconds: 0 },
-  });
-  try {
-    const lead = await t.seedAgent({ handle: "lead" });
-    const dev = await t.seedAgent({ handle: "dev" });
-    await t.sql`update agents set reports_to = ${lead.id} where id = ${dev.id}`;
-    const { proc: leadProc } = await startIdle(t, driver, "lead");
-    const { cookie } = await signUp(t.app, { handle: "asker" });
-    const res = await t.app.inject({
-      method: "POST",
-      url: "/api/messages",
-      headers: { cookie },
-      payload: { to: [t.seededRef("dev")], body: "update the README" },
-    });
-    expect(res.statusCode).toBeLessThan(300);
-    const [asked] = await t.sql<{ id: string }[]>`
-      select id from messages where to_id = ${dev.id} and kind = 'message'`;
-    const devProc = driver.startsOf("dev").at(-1);
-    devProc?.emit(ev.session(), ev.turn(), ev.text("README updated"), ev.usage(), ev.end());
-    await (await runtimeOf(t.app, "dev"))?.settled();
-    const [asker] = await t.sql<
-      { ref: string }[]
-    >`select ref from principals where handle = 'asker'`;
-    await vi.waitFor(() =>
-      expect(
-        leadProc.sent.flat().find((m) => m.kind === "member_update" && m.body === "README updated")
-          ?.re,
-      ).toEqual([{ id: asked?.id, from: `<@${asker?.ref}|asker>` }]),
-    );
-  } finally {
-    await t.close();
-  }
-});
-
 test("boot creates kits/default/kit.yaml, and leaves an existing default as it is", async () => {
   const t = await makeTestApp();
   try {

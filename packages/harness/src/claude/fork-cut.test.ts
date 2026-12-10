@@ -172,6 +172,29 @@ describe("checkForkedSession", () => {
     expect(checkForkedSession(jsonl, "a1", OWN)).toBe("clean");
   });
 
+  test("an entry the parent wrote after the anchor is foreign, even with the branch's session id (D61)", () => {
+    // The CLI rewrote the carried line's sessionId to the branch's own: only its uuid gives it away.
+    const branch = fixture("branch-foreign-rewritten");
+    expect(checkForkedSession(branch, ANCHOR.idle, OWN)).toBe("clean"); // the sessionId rule alone misses it
+    expect(checkForkedSession(branch, ANCHOR.idle, OWN, fixture("parent-after"))).toBe("foreign");
+  });
+
+  test("the parent's entries up to the anchor, and the branch's own after it, pass the uuid check", () => {
+    expect(
+      checkForkedSession(fixture("branch-clean"), ANCHOR.idle, OWN, fixture("parent-after")),
+    ).toBe("clean");
+    // Later in the branch's file too: a parent uuid after the branch's own first prompt is still foreign.
+    const line = (o: object) => JSON.stringify(o);
+    const parent = [line({ uuid: "a1" }), line({ uuid: "p2" }), ""].join("\n");
+    const jsonl = [
+      line({ type: "assistant", uuid: "a1", sessionId: "parent" }),
+      line({ type: "user", uuid: "b1", sessionId: OWN }),
+      line({ type: "assistant", uuid: "p2", sessionId: OWN }),
+      "",
+    ].join("\n");
+    expect(checkForkedSession(jsonl, "a1", OWN, parent)).toBe("foreign");
+  });
+
   test("a file without the anchor can't be checked", () => {
     expect(checkForkedSession(fixture("branch-clean"), "not-here", OWN)).toBe("unverifiable");
     expect(checkForkedSession("", ANCHOR.idle, OWN)).toBe("unverifiable");

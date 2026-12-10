@@ -67,9 +67,20 @@ export type ForkCheck = "clean" | "foreign" | "unverifiable";
  * entry), nothing but its own session: each entry carries `sessionId`, or comes after the branch's own first user
  * entry (a subagent's sidechain may carry another id). An entry of another session before that is `foreign`: the
  * fork carried the source's in-flight turn. No anchor in the file is `unverifiable` (nothing to check against).
+ *
+ * D61: the sessionId rule alone can't see a carried line whose `sessionId` the CLI rewrote, so `sourceJsonl` (the
+ * source's own session file, read once) is compared too: no entry anywhere after the anchor in the branch's file may
+ * have a `uuid` the source wrote after the anchor. A source file without the anchor gives no uuids to compare.
  */
-export function checkForkedSession(jsonl: string, anchor: string, sessionId: string): ForkCheck {
+export function checkForkedSession(
+  jsonl: string,
+  anchor: string,
+  sessionId: string,
+  sourceJsonl?: string,
+): ForkCheck {
+  const sourceAfter = uuidsAfter(sourceJsonl ?? "", anchor);
   let after = false;
+  let own = false; // past the branch's own first prompt
   for (const raw of jsonl.split("\n")) {
     if (!raw.trim()) continue;
     const o = parse(raw);
@@ -77,10 +88,25 @@ export function checkForkedSession(jsonl: string, anchor: string, sessionId: str
       after = o?.uuid === anchor;
       continue;
     }
+    if (typeof o?.uuid === "string" && sourceAfter.has(o.uuid)) return "foreign";
+    if (own) continue;
     const sid: unknown = o?.sessionId;
     if (sid === undefined) continue; // can't be attributed: no session's entry
     if (sid !== sessionId) return "foreign";
-    if (o?.type === "user") return "clean"; // the branch's own first prompt: everything after it is its own
+    if (o?.type === "user") own = true; // the branch's own first prompt: its session ids are its own from here
   }
   return after ? "clean" : "unverifiable";
+}
+
+/** The `uuid`s of the entries after the one whose `uuid` is `anchor`; none when it isn't there. */
+function uuidsAfter(jsonl: string, anchor: string): Set<string> {
+  const out = new Set<string>();
+  let after = false;
+  for (const raw of jsonl.split("\n")) {
+    if (!raw.trim()) continue;
+    const uuid: unknown = parse(raw)?.uuid;
+    if (!after) after = uuid === anchor;
+    else if (typeof uuid === "string") out.add(uuid);
+  }
+  return out;
 }

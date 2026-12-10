@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@open-factory/shared";
+import type { AgentSummary, BranchEndedHow } from "@open-factory/shared";
 
 /**
  * Branches UI copy (design §9), word for word. Every string is confirmed by the CPO (2026-12-10); a later rename comes
@@ -233,9 +233,39 @@ export const BRANCHES_SECTION = {
   retry: "Try again",
   showMore: (n: number) => `Show ${n} more`,
   archived: (n: number) => `Archived branches · ${n}`,
+  restore: "Restore",
+  restoring: "Restoring…",
+  restoreFailed: "Couldn't restore. Try again.",
+  /** "Ended 3 Dec · handed back" (design §9); `how` is `shortHow`. */
+  ended: (day: string, how: string) => `Ended ${day} · ${how}`,
 } as const;
 
+/** How an archived row says it ended, short (design §9): "handed back", "ended by Or", "archived with @of-cpo". */
+export function shortHow(
+  row: { endedHow?: BranchEndedHow; endedByName?: string },
+  parentHandle: string,
+): string {
+  switch (row.endedHow) {
+    case "handed_back":
+      return "handed back";
+    case "human":
+      return ENDED_NOTICE.how.human(row.endedByName);
+    case "parent":
+      return ENDED_NOTICE.how.parent(parentHandle);
+    case "with_parent":
+      return ENDED_NOTICE.how.with_parent(parentHandle);
+    default:
+      return ENDED_NOTICE.how.idle();
+  }
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "3 Dec": the day an archived row ended. */
+export function shortDay(iso: string): string {
+  const at = new Date(iso);
+  return `${at.getDate()} ${MONTHS[at.getMonth()]}`;
+}
+
 /** A row's time at the right, short and muted: "now", "2m", "1h", then the day ("Dec 9", with the year when it differs). */
 export function shortAgo(iso: string, now: number = Date.now()): string {
   const at = new Date(iso);

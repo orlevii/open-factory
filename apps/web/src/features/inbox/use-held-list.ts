@@ -24,6 +24,11 @@ export function useHeldList<T>(
   gone: (last: T) => T,
   /** A key that is always a row: shown at the top even when it was not in the list as holding began. */
   pinned?: string,
+  /**
+   * Keys the person moved on purpose (a pressed Restore): they skip the hold. One that is in the live list
+   * shows at once at the top, and one that left it is dropped rather than held as `gone`.
+   */
+  released?: ReadonlySet<string>,
 ): { rows: readonly T[]; held: boolean; handlers: HoldHandlers } {
   const [held, setHeld] = useState(false);
   const pointer = useRef(false);
@@ -82,14 +87,20 @@ export function useHeldList<T>(
     for (const k of order.current) {
       const row = byKey.get(k);
       if (row) out.push(row);
-      else {
+      else if (!released?.has(k)) {
         const last = seen.current.get(k);
         if (last) out.push(gone(last));
       }
     }
-    const extra =
-      pinned !== undefined && !order.current.includes(pinned) ? byKey.get(pinned) : undefined;
-    return extra ? [extra, ...out] : out;
-  }, [live, held, keyOf, gone, pinned]);
+    const inOrder = new Set(order.current);
+    const extra: T[] = [];
+    const add = (k: string) => {
+      const r = byKey.get(k);
+      if (r && !inOrder.has(k) && !extra.includes(r)) extra.push(r);
+    };
+    if (pinned !== undefined) add(pinned);
+    if (released) for (const k of released) add(k);
+    return extra.length > 0 ? [...extra, ...out] : out;
+  }, [live, held, keyOf, gone, pinned, released]);
   return { rows, held, handlers };
 }

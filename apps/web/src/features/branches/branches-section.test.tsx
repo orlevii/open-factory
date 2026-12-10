@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { json, mockApi } from "@/test/mock-api";
@@ -218,4 +218,196 @@ test("a refetch that adds a branch waits while focus is in the list, and applies
   expect(screen.getAllByRole("link")).toHaveLength(1);
   act(() => link.blur());
   await waitFor(() => expect(screen.getAllByRole("link")).toHaveLength(2));
+});
+
+// ---- Archived branches (Task 2) ----
+
+const ENDED = "2025-12-03T12:00:00";
+const archivedRow = (handle: string, over: Partial<BranchRow> = {}): BranchRow =>
+  row(handle, { archivedAt: ENDED, endedHow: "handed_back", ...over });
+const archivedList = (n: number) =>
+  Array.from({ length: n }, (_, i) =>
+    archivedRow(`of-cpo-a${i}`, {
+      name: `a${i}`,
+      archivedAt: `2025-12-03T12:${String(59 - i).padStart(2, "0")}:00`,
+    }),
+  );
+
+test("Archived branches · 12 starts collapsed and remembers being opened for this parent only", async () => {
+  localStorage.clear();
+  const a = parent(12);
+  const first = setup(a, list([], archivedList(12)));
+  const toggle = await screen.findByRole("button", { name: "Archived branches · 12" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("link")).toBeNull();
+  await userEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(localStorage.getItem(`of.branches.archived.v1:${a.ref}`)).toBe("1");
+  first.unmount();
+  setup(a, list([], archivedList(12)));
+  expect(await screen.findByRole("button", { name: "Archived branches · 12" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  cleanup();
+  const other = agentSummary({ handle: "of-cto", branchCount: 12 });
+  setup(other, list([], archivedList(12)));
+  expect(await screen.findByRole("button", { name: "Archived branches · 12" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+});
+
+test("the chevron turns over 150ms on a click and not from the keyboard", async () => {
+  localStorage.clear();
+  setup(parent(2), list([], archivedList(2)));
+  const toggle = await screen.findByRole("button", { name: "Archived branches · 2" });
+  const chevron = () => toggle.querySelector("svg") as SVGElement;
+  toggle.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(chevron().getAttribute("class")).not.toMatch(/transition/);
+  await userEvent.keyboard("{Enter}");
+  expect(chevron().getAttribute("class")).not.toMatch(/transition/);
+  await userEvent.click(toggle);
+  expect(chevron().getAttribute("class")).toMatch(/duration-150/);
+  expect(chevron().getAttribute("class")).toMatch(/ease-\(--ease-out\)/);
+});
+
+test("an archived row reads Ended 3 Dec · handed back with Restore", async () => {
+  localStorage.clear();
+  setup(parent(1), list([], [archivedRow("of-cpo-pricing", { name: "pricing" })]));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
+  expect(screen.getByText("pricing")).toBeInTheDocument();
+  expect(screen.getByText("Ended 3 Dec · handed back")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+});
+
+test("the short reason of each way a branch ended", async () => {
+  localStorage.clear();
+  setup(
+    parent(3),
+    list(
+      [],
+      [
+        archivedRow("of-cpo-h", { endedHow: "human", endedByName: "Or" }),
+        archivedRow("of-cpo-p", { endedHow: "parent" }),
+        archivedRow("of-cpo-i", { endedHow: "idle" }),
+      ],
+    ),
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 3" }));
+  expect(screen.getByText("Ended 3 Dec · ended by Or")).toBeInTheDocument();
+  expect(screen.getByText("Ended 3 Dec · ended by @of-cpo")).toBeInTheDocument();
+  expect(screen.getByText("Ended 3 Dec · ended after 24 hours idle")).toBeInTheDocument();
+});
+
+test("a branch archived with its parent reads Ended 3 Dec · archived with @of-cpo", async () => {
+  localStorage.clear();
+  setup(parent(1), list([], [archivedRow("of-cpo-pricing", { endedHow: "with_parent" })]));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
+  expect(screen.getByText("Ended 3 Dec · archived with @of-cpo")).toBeInTheDocument();
+});
+
+test("Restore shows Restoring…, then the branch moves to the live list", async () => {
+  localStorage.clear();
+  const a = parent(1);
+  const b = archivedRow("of-cpo-pricing", { name: "pricing" });
+  const { api } = setup(a, list([], [b]));
+  let finish: (r: Response) => void = () => {};
+  api.on(`POST /api/agents/${b.ref}/unarchive`, () => new Promise<Response>((r) => (finish = r)));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
+  await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+  expect(await screen.findByRole("button", { name: "Restoring…" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  api.on(`GET /api/agents/${a.ref}/branches`, () =>
+    json(list([{ ...b, archivedAt: undefined, endedHow: undefined }], [])),
+  );
+  await act(async () => finish(json({ agent: agentSummary({ handle: b.handle }) })));
+  expect(await screen.findByRole("heading", { name: "Branches · 1" })).toBeInTheDocument();
+  expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(screen.queryByText(/Ended 3 Dec/)).toBeNull();
+});
+
+test("a pressed Restore moves its row at once, even with focus in the list", async () => {
+  localStorage.clear();
+  const a = parent(2);
+  const live = row("of-cpo-one", { name: "one" });
+  const b = archivedRow("of-cpo-pricing", { name: "pricing" });
+  const other = archivedRow("of-cpo-other", { name: "other", archivedAt: "2025-12-02T12:00:00" });
+  const { api } = setup(a, list([live], [b, other]));
+  api.on(`POST /api/agents/${b.ref}/unarchive`, () => json({ agent: agentSummary() }));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 2" }));
+  const restore = screen.getAllByRole("button", { name: "Restore" })[0] as HTMLElement;
+  // The press puts focus in the archived list; the next read moves the branch to the live one.
+  api.on(`GET /api/agents/${a.ref}/branches`, () =>
+    json(list([live, { ...b, archivedAt: undefined, endedHow: undefined }], [other])),
+  );
+  await userEvent.click(restore);
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Branches · 2" })).toBeInTheDocument(),
+  );
+  expect(screen.getByRole("link", { name: /^pricing/ })).toBeInTheDocument();
+  expect(screen.queryByText(/^Ended 3 Dec/)).toBeNull();
+  expect(screen.getByText("Ended 2 Dec · handed back")).toBeInTheDocument();
+});
+
+test("a failed restore shows Couldn't restore. Try again. in the row", async () => {
+  localStorage.clear();
+  const b = archivedRow("of-cpo-pricing", { name: "pricing" });
+  const { api } = setup(parent(1), list([], [b]));
+  api.on(`POST /api/agents/${b.ref}/unarchive`, () =>
+    json({ error: { code: "parent_archived", message: "no" }, parentRef: "x" }, 409),
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
+  await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+  expect(await screen.findByText("Couldn't restore. Try again.")).toBeInTheDocument();
+  expect(screen.getByText("pricing")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});
+
+test("on an archived parent's page, Restore is disabled with Restore @of-cpo first. and a click sends nothing", async () => {
+  localStorage.clear();
+  const a = agentSummary({
+    handle: "of-cpo",
+    displayName: "Factory CPO",
+    branchCount: 1,
+    archivedAt: ENDED,
+  });
+  const b = archivedRow("of-cpo-pricing", { name: "pricing", endedHow: "with_parent" });
+  const { api } = setup(a, list([], [b]));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 1" }));
+  const restore = screen.getByRole("button", { name: "Restore" });
+  expect(restore).toHaveAttribute("aria-disabled", "true");
+  const reason = screen.getByText("Restore @of-cpo first.");
+  expect(restore).toHaveAttribute("aria-describedby", reason.id);
+  const before = api.calls.length;
+  await userEvent.click(restore);
+  expect(api.calls).toHaveLength(before);
+});
+
+test("fifteen archived show ten and Show 5 more, ten archived at a time", async () => {
+  localStorage.clear();
+  setup(parent(40), list([], archivedList(40)));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 40" }));
+  expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(10);
+  await userEvent.click(screen.getByRole("button", { name: "Show 10 more" }));
+  expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(20);
+});
+
+test("newest ended first; fifteen show ten, then the last five", async () => {
+  localStorage.clear();
+  setup(parent(15), list([], archivedList(15).toReversed()));
+  await userEvent.click(await screen.findByRole("button", { name: "Archived branches · 15" }));
+  const shown = screen.getAllByRole("button", { name: "Restore" });
+  expect(shown).toHaveLength(10);
+  expect(screen.getByText("a0")).toBeInTheDocument();
+  expect(screen.queryByText("a10")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
+  expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(15);
 });

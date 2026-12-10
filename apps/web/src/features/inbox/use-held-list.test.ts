@@ -77,3 +77,18 @@ test("the pinned row is shown at once even when it appeared while holding", () =
   view.rerender({ live: [row("d"), row("c"), row("a"), row("b")], pinned: "c" });
   expect(ids(view.result.current.rows)).toEqual(["c", "a", "b"]);
 });
+
+test("a released key skips the hold: it joins a held list at once, and its removal is not held", () => {
+  const view = renderHook(
+    ({ live, released }) => useHeldList(live, keyOf, gone, undefined, released),
+    { initialProps: { live: [row("a"), row("b")], released: new Set<string>() } },
+  );
+  act(() => view.result.current.handlers.onPointerEnter());
+  const released = new Set(["z", "b"]);
+  view.rerender({ live: [row("z"), row("a")], released });
+  // z (new) shows at once; b (gone) is dropped instead of shown as read.
+  expect(ids(view.result.current.rows)).toEqual(["z", "a"]);
+  // A key not released is still held back.
+  view.rerender({ live: [row("y"), row("z"), row("a")], released });
+  expect(ids(view.result.current.rows)).toEqual(["z", "a"]);
+});

@@ -165,6 +165,7 @@ test("a page reads further back until it has limit entries", async () => {
     events.push(se(s, { type: "tool_result", callId: `r${s}`, isError: false, text: "" }));
   const asked: Array<{ before?: number; limit: number }> = [];
   const store = {
+    toolOutcomes: async () => new Map<string, boolean>(),
     page: async (_agent: string, q: { before?: number; limit: number }) => {
       asked.push(q);
       const hi = q.before ?? Number.POSITIVE_INFINITY;
@@ -185,6 +186,7 @@ test("a page reads further back until it has limit entries", async () => {
 test("a page with no older entries returns no next cursor", async () => {
   const events = [se(1, { type: "assistant_text", text: "only" })];
   const store = {
+    toolOutcomes: async () => new Map<string, boolean>(),
     page: async () => ({ events, hasMore: { before: false, after: false } }),
   };
   const page = await readDigestPage(store, "a1", { limit: 50 });
@@ -192,4 +194,47 @@ test("a page with no older entries returns no next cursor", async () => {
     entries: [{ seq: 1, at: AT, type: "text", text: "only" }],
     next: undefined,
   });
+});
+
+test("a call whose result is not in the window takes its outcome from toolOutcomes", async () => {
+  const events = [
+    se(1, {
+      type: "tool_call",
+      callId: "a",
+      name: "Bash",
+      input: {},
+      args: { op: "shell", command: "x" },
+    }),
+    se(2, {
+      type: "tool_call",
+      callId: "b",
+      name: "Bash",
+      input: {},
+      args: { op: "shell", command: "y" },
+    }),
+    se(3, {
+      type: "tool_call",
+      callId: "c",
+      name: "Bash",
+      input: {},
+      args: { op: "shell", command: "z" },
+    }),
+  ];
+  const asked: Array<[string[], number]> = [];
+  const store = {
+    toolOutcomes: async (_a: string, ids: string[], after: number) => {
+      asked.push([ids, after]);
+      return new Map([
+        ["a", false],
+        ["b", true],
+      ]);
+    },
+    page: async () => ({ events, hasMore: { before: false, after: false } }),
+  };
+  const page = await readDigestPage(store, "a1", { limit: 10 });
+  const outcome = (id: string) => page.entries.find((e) => e.type === "tool" && e.callId === id);
+  expect(outcome("a")).toMatchObject({ outcome: "ok" });
+  expect(outcome("b")).toMatchObject({ outcome: "error" });
+  expect(outcome("c")).toMatchObject({ outcome: "pending" });
+  expect(asked).toEqual([[["c", "b", "a"], 1]]);
 });

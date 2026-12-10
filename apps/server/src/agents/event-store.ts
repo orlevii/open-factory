@@ -1029,6 +1029,35 @@ export class EventStore {
     });
   }
 
+  /**
+   * Which of the named calls of one agent have a stored result after `afterSeq` (a call's result is always after the
+   * call), and whether it was an error. One bounded query: the session digest's tool outcomes across pages.
+   */
+  async toolOutcomes(
+    agentId: string,
+    callIds: string[],
+    afterSeq: number,
+  ): Promise<Map<string, boolean>> {
+    const out = new Map<string, boolean>();
+    if (!callIds.length) return out;
+    const rows = await this.db
+      .select({
+        callId: sql<string>`${sessionEvents.payload}->>'callId'`,
+        isError: sql<boolean>`(${sessionEvents.payload}->>'isError')::boolean`,
+      })
+      .from(sessionEvents)
+      .where(
+        and(
+          eq(sessionEvents.agentId, agentId),
+          eq(sessionEvents.type, "tool_result"),
+          inArray(sql`${sessionEvents.payload}->>'callId'`, callIds),
+          gt(sessionEvents.seq, afterSeq),
+        ),
+      );
+    for (const r of rows) out.set(r.callId, r.isError);
+    return out;
+  }
+
   // turns
   async openTurn(
     agentId: string,

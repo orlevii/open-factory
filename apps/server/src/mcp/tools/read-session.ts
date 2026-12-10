@@ -68,7 +68,7 @@ export function readSessionTool(d: {
   resolve: (want: string) => Promise<AgentRecord | null>;
   /** The agent managers above an agent, nearest first (`managerChain`). */
   managerChain: (agentId: string) => Promise<string[]>;
-  store: Pick<EventStore, "page" | "toolResults">;
+  store: Pick<EventStore, "page" | "toolResults" | "toolOutcomes">;
   statusOf(a: AgentRecord): AgentStatus;
 }): ToolRegistration {
   return {

@@ -215,3 +215,20 @@ test("a page is newest first, and next reads the older entries", async () => {
   const older = await call("lead", { agent: "dev", limit: 2, before: first.json.next });
   expect(older.json.entries.map((e: { text: string }) => e.text)).toEqual(["> t2", "> t1"]);
 });
+
+test("a tool call whose result is on a newer page shows its outcome, not pending", async () => {
+  await append("dev", call1("old-ok", "ls"));
+  await append("dev", call1("old-err", "false"));
+  await append("dev", call1("old-open", "sleep 9"));
+  await append("dev", { type: "assistant_text", text: "newer 1" });
+  await append("dev", { type: "tool_result", callId: "old-ok", isError: false, text: "" });
+  await append("dev", { type: "tool_result", callId: "old-err", isError: true, text: "" });
+  await append("dev", { type: "assistant_text", text: "newer 2" });
+  const first = await call("lead", { agent: "dev", limit: 2 });
+  expect(first.json.entries.map((e: { type: string }) => e.type)).toEqual(["text", "text"]);
+  const older = await call("lead", { agent: "dev", limit: 5, before: first.json.next });
+  const outcomes = Object.fromEntries(
+    older.json.entries.map((e: { callId: string; outcome: string }) => [e.callId, e.outcome]),
+  );
+  expect(outcomes).toEqual({ "old-ok": "ok", "old-err": "error", "old-open": "pending" });
+});

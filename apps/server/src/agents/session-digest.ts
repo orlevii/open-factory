@@ -165,11 +165,12 @@ export function digest(events: SessionEvent[]): DigestEntry[] {
 /**
  * One page of the digest, newest first: walks back a page of events at a time until it has `limit` entries or reaches
  * the session's first event. `next` is the seq to pass as `before` for the older entries, when there are any.
- * Tool outcomes are resolved per window: a call whose result is on a newer page than the one it sits on shows
- * `pending` there (the next page is read with `before`, so it can't see that result).
+ * Tool outcomes are resolved across pages: the window's own results first, then one `toolOutcomes` query for the
+ * page's calls still without one (their result may sit on a newer page), so only a call that really has no
+ * stored result shows `pending`.
  */
 export async function readDigestPage(
-  store: Pick<EventStore, "page">,
+  store: Pick<EventStore, "page" | "toolOutcomes">,
   agentId: string,
   q: { before?: number; limit: number },
 ): Promise<{ entries: DigestEntry[]; next?: number }> {
@@ -201,7 +202,26 @@ export async function readDigestPage(
     const whole = entries.filter((e) => e.seq !== edge);
     if (whole.length) entries = whole;
   }
+  await resolveOutcomes(store, agentId, entries, events[0]?.seq ?? 0);
   const cut = entries.at(-1)?.seq;
   const more = all.length > entries.length || !reached;
   return cut !== undefined && more ? { entries, next: cut } : { entries };
+}
+
+/** Settles the `pending` tool entries of a page from the results stored after the window's oldest event. */
+async function resolveOutcomes(
+  store: Pick<EventStore, "toolOutcomes">,
+  agentId: string,
+  entries: DigestEntry[],
+  afterSeq: number,
+): Promise<void> {
+  const pending = entries.filter((e) => e.type === "tool" && e.outcome === "pending");
+  if (!pending.length) return;
+  const ids = pending.flatMap((e) => (e.type === "tool" ? [e.callId] : []));
+  const found = await store.toolOutcomes(agentId, ids, afterSeq);
+  for (const e of pending)
+    if (e.type === "tool") {
+      const isError = found.get(e.callId);
+      if (isError !== undefined) e.outcome = isError ? "error" : "ok";
+    }
 }

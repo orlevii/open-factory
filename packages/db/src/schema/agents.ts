@@ -210,6 +210,10 @@ export const sessionEvents = pgTable(
     index("session_events_call_idx")
       .on(t.agentId, sql`(payload->>'callId')`)
       .where(sql`${t.type} = 'tool_call'`),
+    // A tool_result row found by its call id (read_session's outcomes across pages), likewise.
+    index("session_events_result_idx")
+      .on(t.agentId, sql`(payload->>'callId')`)
+      .where(sql`${t.type} = 'tool_result'`),
   ],
 );
 

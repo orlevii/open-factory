@@ -60,6 +60,7 @@ import { createFactoryMcp } from "./mcp/server.ts";
 import { AgentTokens } from "./mcp/tokens.ts";
 import { listPeersTool } from "./mcp/tools/list-peers.ts";
 import { type OrgToolDeps, orgTools } from "./mcp/tools/org-tools.ts";
+import { readSessionTool } from "./mcp/tools/read-session.ts";
 import { replyTool } from "./mcp/tools/reply.ts";
 import { requestAccessTool } from "./mcp/tools/request-access.ts";
 import { requestFormTool } from "./mcp/tools/request-form.ts";
@@ -76,6 +77,7 @@ import { LoopResume } from "./messaging/loop-resume.ts";
 import { Neighborhood } from "./messaging/neighborhood.ts";
 import { Router } from "./messaging/router.ts";
 import { agentActor } from "./principals/agent-actor.ts";
+import { managerChain } from "./principals/manager-chain.ts";
 import { type PublishPrincipal, publishPrincipal } from "./principals/principal-events.ts";
 import { viewerOfAgent } from "./principals/viewer.ts";
 import { ProfileIndex } from "./profiles/profile-index.ts";
@@ -1200,6 +1202,16 @@ async function listenForAgents(
           viewer,
           statusOf: (a) => d.runtimes.statusOf(a),
           backgroundOf: (a) => d.runtimes.backgroundOf(a),
+        }),
+        readSessionTool({
+          caller,
+          resolve: async (want) => {
+            const found = await d.store.agentByArg(want, viewer);
+            return found.kind === "agent" ? found.row : null;
+          },
+          managerChain: (id) => managerChain(d.db, id),
+          store: d.store,
+          statusOf: (a) => d.runtimes.statusOf(a),
         }),
         ...(caller.chiefOfStaff
           ? orgTools({

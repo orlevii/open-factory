@@ -278,3 +278,61 @@ test("a NUL anywhere in a payload is recorded as U+FFFD, and the live frame equa
   const [stored] = await store.after("a2", live.seq - 1, 1);
   expect(stored).toEqual(live);
 });
+
+test("toolResults returns only the named calls of that agent", async () => {
+  await insertAgent(t.sql, { id: "tr1", handle: "tr1" });
+  await insertAgent(t.sql, { id: "tr2", handle: "tr2" });
+  await store.append("tr1", null, {
+    type: "tool_result",
+    callId: "c1",
+    isError: false,
+    text: "one",
+  });
+  await store.append("tr1", null, {
+    type: "tool_result",
+    callId: "c2",
+    isError: true,
+    text: "two",
+  });
+  await store.append("tr1", null, {
+    type: "tool_result",
+    callId: "c9",
+    isError: false,
+    text: "other",
+  });
+  await store.append("tr2", null, {
+    type: "tool_result",
+    callId: "c1",
+    isError: true,
+    text: "theirs",
+  });
+  expect(await store.toolResults("tr1", ["c1", "c2"])).toEqual([
+    { callId: "c1", isError: false, text: "one" },
+    { callId: "c2", isError: true, text: "two" },
+  ]);
+  expect(await store.toolResults("tr2", ["c1"])).toEqual([
+    { callId: "c1", isError: true, text: "theirs" },
+  ]);
+  expect(await store.toolResults("tr1", [])).toEqual([]);
+});
+
+test("toolResults returns one row per call id, the newest", async () => {
+  await insertAgent(t.sql, { id: "trd1", handle: "trd" });
+  await store.append("trd1", null, { type: "tool_result", callId: "c", isError: false, text: "1" });
+  await store.append("trd1", null, { type: "tool_result", callId: "c", isError: true, text: "2" });
+  expect(await store.toolResults("trd1", ["c", "c"])).toEqual([
+    { callId: "c", isError: true, text: "2" },
+  ]);
+});
+
+test("an empty page reports the `from` its window began at", async () => {
+  await insertAgent(t.sql, { id: "fr1", handle: "fr" });
+  for (let i = 0; i < 10; i++)
+    await store.append("fr1", null, { type: "assistant_text", text: "x" });
+  await t.sql`delete from session_events where agent_id = 'fr1' and seq > 5`;
+  await t.sql`insert into session_events (agent_id, seq, turn_id, type, payload)
+    select 'fr1', g, null, 'removed_kind', '{}'::jsonb from generate_series(6, 10) g`;
+  const p = await store.page("fr1", { limit: 3 });
+  expect(p?.events).toEqual([]);
+  expect(p?.from).toBe(8);
+});

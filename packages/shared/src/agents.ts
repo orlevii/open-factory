@@ -317,7 +317,19 @@ export const sendCommandToolSchema = z.object({
   command: z.string(),
 });
 export const listPeersToolSchema = z.object({
-  scope: z.enum(["neighborhood", "all"]).optional(),
+  /** Omitted: the neighborhood (manager, peers, reports and the humans). */
+  relation: z.enum(["manager", "peers", "reports", "below", "all"]).optional(),
+  status: z
+    .array(z.enum([...agentStatusSchema.options, "archived"]))
+    .min(1)
+    .optional(),
+});
+/** `read_session` (A2 §4.4): an agent below the caller, a page of its session, and optionally tool results by call id. */
+export const readSessionToolSchema = z.object({
+  agent: z.string().max(80),
+  before: z.number().int().positive().optional(),
+  limit: z.number().int().min(1).max(100).default(40),
+  results: z.array(z.string().max(200)).max(5).optional(),
 });
 export const compactBodySchema = z.object({
   focus: z.string().trim().max(MAX_FOCUS_CHARS).optional(),

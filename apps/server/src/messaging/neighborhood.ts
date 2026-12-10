@@ -1,5 +1,5 @@
 import { type Db, schema } from "@open-factory/db";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Exec } from "../agents/event-store.ts";
 import {
   type AgentRecord,
@@ -12,6 +12,8 @@ import type { Viewer } from "../principals/viewer.ts";
 
 /** An agent that is neither archived nor terminated. */
 export const liveAgent = and(isNull(schema.agents.archivedAt), isNull(schema.agents.terminatedAt));
+/** An agent that isn't terminated: live, or archived (the `archived` option of the reads below). */
+const notTerminated = isNull(schema.agents.terminatedAt);
 
 /**
  * Who an agent can see: manager (an agent; a human manager is none of the agents), peers (same manager, agent or human) and reports. Live agents only. Reads
@@ -25,6 +27,7 @@ export class Neighborhood {
     agentId: string,
     viewer: Viewer,
     tx: Exec = this.db,
+    o: { archived: boolean } = { archived: false },
   ): Promise<{
     manager: AgentRecord | null;
     peers: AgentRecord[];
@@ -32,7 +35,7 @@ export class Neighborhood {
   }> {
     const [self] = await agentRecords(tx, viewer, eq(schema.agents.id, agentId));
     if (!self) return { manager: null, peers: [], reports: [] };
-    const live = liveAgent;
+    const live = o.archived ? notTerminated : liveAgent;
     const order = [asc(schema.agents.displayName), asc(schema.principals.handle)] as const;
     // A human manager has no agent row: `manager` is null.
     const manager =
@@ -50,11 +53,46 @@ export class Neighborhood {
     return { manager, peers, reports };
   }
 
-  async all(viewer: Viewer, tx: Exec = this.db): Promise<AgentRecord[]> {
-    return agentRecords(tx, viewer, liveAgent).orderBy(
+  async all(
+    viewer: Viewer,
+    tx: Exec = this.db,
+    o: { archived: boolean } = { archived: false },
+  ): Promise<AgentRecord[]> {
+    return agentRecords(tx, viewer, o.archived ? notTerminated : liveAgent).orderBy(
       asc(schema.agents.displayName),
       asc(schema.principals.handle),
     );
+  }
+
+  /**
+   * Every agent under `agentId` at any depth: a recursive walk down `reports_to` (depth 1 is a direct report), at most
+   * 32 levels. Live agents only, or archived ones too with `o.archived`; terminated agents are never included.
+   * Sorted by depth, then display name.
+   */
+  async below(
+    agentId: string,
+    viewer: Viewer,
+    o: { archived: boolean },
+  ): Promise<Array<AgentRecord & { depth: number }>> {
+    const r = await this.db.execute(sql`
+      with recursive down(id, depth) as (
+        select id, 1 from agents where reports_to = ${agentId}
+        union
+        select a.id, down.depth + 1 from down join agents a on a.reports_to = down.id
+          where down.depth < 32)
+      select id, min(depth) as depth from down group by id`);
+    const depths = new Map(
+      (r as unknown as { id: string; depth: number }[]).map((x) => [x.id, Number(x.depth)]),
+    );
+    if (depths.size === 0) return [];
+    const rows = await agentRecords(
+      this.db,
+      viewer,
+      and(inArray(schema.agents.id, [...depths.keys()]), o.archived ? notTerminated : liveAgent),
+    ).orderBy(asc(schema.agents.displayName), asc(schema.principals.handle));
+    return rows
+      .map((a) => ({ ...a, depth: depths.get(a.id) ?? 0 }))
+      .sort((x, y) => x.depth - y.depth);
   }
 
   /** The principals of these agents (their ref and current handle) that `viewer` may see, by id. */

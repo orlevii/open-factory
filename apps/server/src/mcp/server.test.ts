@@ -1,5 +1,5 @@
 import { type BackgroundTask, backgroundCounts } from "@open-factory/shared";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { EventStore } from "../agents/event-store.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
@@ -49,11 +49,8 @@ test("list_peers returns each peer's mention, relation and status for the authen
       }),
     ],
   });
-  const call = async (agentId: string, scope?: string) => {
-    const res = await mcp(
-      rpc("tools/call", { name: "list_peers", arguments: scope ? { scope } : {} }),
-      agentId,
-    );
+  const call = async (agentId: string, args: Record<string, unknown> = {}) => {
+    const res = await mcp(rpc("tools/call", { name: "list_peers", arguments: args }), agentId);
     const raw = await res.text();
     const data = raw.startsWith("event:")
       ? (raw.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5)
@@ -77,7 +74,7 @@ test("list_peers returns each peer's mention, relation and status for the authen
       { handle: "@or", mention: `<@${testRef("u1")}|or>`, kind: "human", name: "Or" },
     ],
   });
-  const lead = await call("lead", "all");
+  const lead = await call("lead", { relation: "all" });
   expect(
     lead.peers.map((p: { handle: string; kind: string; relation?: string }) => [
       p.handle,
@@ -274,14 +271,19 @@ test("an unknown caller gets no server: the request fails and no tools are built
   expect(errors.map((e) => e.message)).toContain("factory MCP request without a known caller");
 });
 
-async function callOf(tools: ReturnType<typeof listPeersTool>[], name: string, args: unknown) {
+async function callOf(
+  tools: ReturnType<typeof listPeersTool>[],
+  name: string,
+  args: unknown,
+  agentId = "dev",
+) {
   const mcp = createFactoryMcp({
     version: "0.0.0",
     onerror: () => {},
     loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),
     tools: () => tools,
   });
-  const res = await mcp(rpc("tools/call", { name, arguments: args }), "dev");
+  const res = await mcp(rpc("tools/call", { name, arguments: args }), agentId);
   const raw = await res.text();
   const data = raw.startsWith("event:")
     ? (raw.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5)
@@ -301,7 +303,7 @@ test("list_peers shows a taken-over (paused) peer as 'paused (a human has its br
       }),
     ],
     "list_peers",
-    { scope: "all" },
+    { relation: "all" },
   );
   const status = (h: string) => out.peers.find((p: { handle: string }) => p.handle === h)?.status;
   expect(status("@lead")).toBe("paused (a human has its browser)");
@@ -328,4 +330,95 @@ test("send_message's recipient_status labels a paused recipient and leaves other
     "idle",
     undefined,
   ]);
+});
+
+describe("list_peers filters", () => {
+  beforeAll(async () => {
+    await insertAgent(t.sql, { id: "boss", handle: "boss", displayName: "Boss" });
+    await insertAgent(t.sql, { id: "a", handle: "a", displayName: "A", reportsTo: "boss" });
+    await insertAgent(t.sql, { id: "b", handle: "b", displayName: "B", reportsTo: "a" });
+    await insertAgent(t.sql, { id: "boss2", handle: "boss2", displayName: "Boss2" });
+    await insertAgent(t.sql, { id: "e", handle: "e", displayName: "E", reportsTo: "boss2" });
+    await insertAgent(t.sql, {
+      id: "c",
+      handle: "c",
+      displayName: "C",
+      reportsTo: "boss2",
+      archived: true,
+    });
+  });
+  const tools = () => [
+    listPeersTool({
+      neighborhood: new Neighborhood(t.db),
+      viewer: SYSTEM,
+      statusOf: (a) => (a.id === "e" ? "errored" : "idle"),
+      backgroundOf: () => undefined,
+    }),
+  ];
+
+  test("list_peers relation below lists reports and deeper agents each with its manager (a direct report's is the caller), and no humans", async () => {
+    const out = await callOf(tools(), "list_peers", { relation: "below" }, "boss");
+    expect(out.peers).toEqual([
+      expect.objectContaining({
+        handle: "@a",
+        kind: "agent",
+        relation: "report",
+        manager: `<@${testRef("boss")}|boss>`,
+      }),
+      expect.objectContaining({
+        handle: "@b",
+        kind: "agent",
+        relation: "below",
+        manager: `<@${testRef("a")}|a>`,
+      }),
+    ]);
+    expect(out.peers.some((p: { kind: string }) => p.kind === "human")).toBe(false);
+  });
+
+  test("list_peers relation manager returns only the manager", async () => {
+    const out = await callOf(tools(), "list_peers", { relation: "manager" }, "a");
+    expect(out.peers.map((p: { handle: string }) => p.handle)).toEqual(["@boss"]);
+  });
+
+  test("list_peers status filters by status; archived agents only when asked", async () => {
+    const handles = async (args: unknown) =>
+      (await callOf(tools(), "list_peers", args, "boss2")).peers.map(
+        (p: { handle: string }) => p.handle,
+      );
+    expect(await handles({ relation: "reports", status: ["errored"] })).toEqual(["@e"]);
+    expect(await handles({ relation: "reports" })).toEqual(["@e"]);
+    expect(await handles({ relation: "reports", status: ["archived"] })).toEqual(["@c"]);
+  });
+
+  test("list_peers relation all lists every agent and the humans; with no relation it lists the neighborhood", async () => {
+    const all = await callOf(tools(), "list_peers", { relation: "all" }, "a");
+    expect(all.peers).toContainEqual(
+      expect.objectContaining({ handle: "@lead", relation: "other" }),
+    );
+    expect(all.peers.filter((p: { kind: string }) => p.kind === "human")).toHaveLength(2);
+    const hood = await callOf(tools(), "list_peers", {}, "a");
+    expect(
+      hood.peers.map((p: { handle: string; relation?: string }) => [p.handle, p.relation]),
+    ).toEqual([
+      ["@boss", "manager"],
+      ["@b", "report"],
+      ["@ana", undefined],
+      ["@or", undefined],
+    ]);
+    const peers = await callOf(tools(), "list_peers", { relation: "peers" }, "a");
+    expect(peers.peers.every((p: { kind: string }) => p.kind === "agent")).toBe(true);
+  });
+
+  test("list_peers lists the humans only with no relation or relation all, and no status filter", async () => {
+    const humansOf = async (args: unknown) =>
+      (await callOf(tools(), "list_peers", args, "a")).peers
+        .filter((p: { kind: string }) => p.kind === "human")
+        .map((p: { handle: string }) => p.handle);
+    const humans = await humansOf({ relation: "all" });
+    expect(humans).toHaveLength(2);
+    expect(await humansOf({})).toEqual(humans);
+    expect(await humansOf({ status: ["errored"] })).toEqual([]);
+    expect(await humansOf({ relation: "all", status: ["errored"] })).toEqual([]);
+    expect(await humansOf({ relation: "peers", status: ["errored"] })).toEqual([]);
+  });
 });

@@ -70,6 +70,7 @@ const BASE_TOOLS = [
   "get_task",
   "list_peers",
   "list_tasks",
+  "read_session",
   "reply",
   "request_access",
   "request_form",

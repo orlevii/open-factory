@@ -1,0 +1,1 @@
+CREATE INDEX "session_events_result_idx" ON "session_events" USING btree ("agent_id",(payload->>'callId')) WHERE "session_events"."type" = 'tool_result';

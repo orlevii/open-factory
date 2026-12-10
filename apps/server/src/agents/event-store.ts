@@ -974,7 +974,12 @@ export class EventStore {
   async page(
     agentId: string,
     q: { before?: number; around?: number; limit: number },
-  ): Promise<{ events: SessionEvent[]; hasMore: { before: boolean; after: boolean } } | null> {
+  ): Promise<{
+    events: SessionEvent[];
+    /** The seq the window began at (an empty window still says where it was). */
+    from: number;
+    hasMore: { before: boolean; after: boolean };
+  } | null> {
     const last = await this.lastSeq(agentId);
     let from: number;
     if (q.around !== undefined) {
@@ -1003,7 +1008,63 @@ export class EventStore {
     const events = await this.rowsToDto(agentId, rows);
     const first = events[0]?.seq ?? from;
     const lastShown = events.at(-1)?.seq ?? 0;
-    return { events, hasMore: { before: first > 1, after: lastShown < last } };
+    return { events, from, hasMore: { before: first > 1, after: lastShown < last } };
+  }
+
+  /** The stored results of the named calls of one agent, in seq order (the session digest's tool outcomes). */
+  async toolResults(
+    agentId: string,
+    callIds: string[],
+  ): Promise<Array<{ callId: string; isError: boolean; text: string }>> {
+    if (!callIds.length) return [];
+    const rows = await this.db
+      .select({ payload: sessionEvents.payload })
+      .from(sessionEvents)
+      .where(
+        and(
+          eq(sessionEvents.agentId, agentId),
+          eq(sessionEvents.type, "tool_result"),
+          inArray(sql`${sessionEvents.payload}->>'callId'`, callIds),
+        ),
+      )
+      .orderBy(asc(sessionEvents.seq));
+    // A call id that came back more than once keeps its newest result only.
+    const newest = new Map<string, { callId: string; isError: boolean; text: string }>();
+    for (const { payload } of rows) {
+      const p = payload as { callId: string; isError: boolean; text: string };
+      newest.delete(p.callId);
+      newest.set(p.callId, { callId: p.callId, isError: p.isError, text: p.text });
+    }
+    return [...newest.values()];
+  }
+
+  /**
+   * Which of the named calls of one agent have a stored result after `afterSeq` (a call's result is always after the
+   * call), and whether it was an error. One bounded query: the session digest's tool outcomes across pages.
+   */
+  async toolOutcomes(
+    agentId: string,
+    callIds: string[],
+    afterSeq: number,
+  ): Promise<Map<string, boolean>> {
+    const out = new Map<string, boolean>();
+    if (!callIds.length) return out;
+    const rows = await this.db
+      .select({
+        callId: sql<string>`${sessionEvents.payload}->>'callId'`,
+        isError: sql<boolean>`(${sessionEvents.payload}->>'isError')::boolean`,
+      })
+      .from(sessionEvents)
+      .where(
+        and(
+          eq(sessionEvents.agentId, agentId),
+          eq(sessionEvents.type, "tool_result"),
+          inArray(sql`${sessionEvents.payload}->>'callId'`, callIds),
+          gt(sessionEvents.seq, afterSeq),
+        ),
+      );
+    for (const r of rows) out.set(r.callId, r.isError);
+    return out;
   }
 
   // turns

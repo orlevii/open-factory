@@ -374,7 +374,7 @@ test("AC 6: a valid agent token on a REST route is 401", async () => {
   expect(await pendingOf("bob")).toEqual([]);
 });
 
-test("AC 4: list_peers returns relations, scope all, and the humans every time", async () => {
+test("AC 4: list_peers returns relations, relation all, and the humans every time", async () => {
   await signUp(h.app, { handle: "or", name: "Or" });
   const ops = await h.seedAgent({ handle: "ops" }); // top-level, a peer of lead
   const tokA = await startIdle("ada");
@@ -392,7 +392,7 @@ test("AC 4: list_peers returns relations, scope all, and the humans every time",
     name: "Or",
   });
   expect(JSON.stringify(near)).not.toContain("@example.com"); // never emails
-  const all = JSON.parse(rawText(await callTool(url, tokA, "list_peers", { scope: "all" })));
+  const all = JSON.parse(rawText(await callTool(url, tokA, "list_peers", { relation: "all" })));
   expect(all.peers).toContainEqual(
     expect.objectContaining({ handle: `@${ops.handle}`, relation: "other" }),
   );

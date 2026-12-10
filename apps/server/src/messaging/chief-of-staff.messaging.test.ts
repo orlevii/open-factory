@@ -87,15 +87,15 @@ describe("row 11: list_peers", () => {
       [who, h, "neighborhood"],
       [who, h, "all"],
     ]),
-  )("%s (%s) with scope %s doesn't list the Chief of Staff", async (_who, h, scope) => {
-    const r = await call(h, "list_peers", { scope });
+  )("%s (%s) with relation %s doesn't list the Chief of Staff", async (_who, h, relation) => {
+    const r = await call(h, "list_peers", relation === "all" ? { relation: "all" } : {});
     expect(r.err).toBe(false);
     const handles = JSON.parse(r.text).peers.map((p: { handle: string }) => p.handle);
     expect(handles).not.toContain(`@${C_HANDLE}`);
     expect(r.text).not.toContain(refs.c);
     expect(r.text).not.toContain(C_NAME);
     // The list isn't empty for another reason: O's other agent is there.
-    if (h === "or-dev" || scope === "all") expect(handles).toContain("@or-qa");
+    if (h === "or-dev" || relation === "all") expect(handles).toContain("@or-qa");
   });
 
   test("the Chief of Staff itself lists its owner's agents", async () => {
@@ -172,15 +172,15 @@ describe("peer events (vis §1, §2): no agent is told about a Chief of Staff", 
 });
 
 describe("row 11 with a Chief of Staff among the caller's own peers", () => {
-  test("B's agent doesn't list B's own Chief of Staff, a same-manager peer, in either scope", async () => {
+  test("B's agent doesn't list B's own Chief of Staff, a same-manager peer, with either relation", async () => {
     const bea = await t.sql`select reports_to from agents where id = ${ids["bea-dev"] as string}`;
     const mine = await t.seedAgent({
       handle: "bea-chief",
       reportsTo: bea[0]?.reports_to as string,
     });
     await t.sql`update agents set chief_of_staff = true, display_name = 'Beas Private Aide' where id = ${mine.id}`;
-    for (const scope of ["neighborhood", "all"]) {
-      const r = await call("bea-dev", "list_peers", { scope });
+    for (const relation of ["neighborhood", "all"]) {
+      const r = await call("bea-dev", "list_peers", relation === "all" ? { relation: "all" } : {});
       expect(r.err).toBe(false);
       expect(r.text).not.toContain("bea-chief");
       expect(r.text).not.toContain(mine.ref);

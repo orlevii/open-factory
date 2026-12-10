@@ -1,6 +1,7 @@
 import type { AgentDetail, AgentSummary, ServerMessage, TaskEnded } from "@open-factory/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { branchesQueryKey } from "@/features/branches/api";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { runningQueryKey } from "@/features/session/api";
 
@@ -169,6 +170,12 @@ export function applyStatusFrames(qc: QueryClient, frames: ServerMessage[]): voi
     }
   }
   if (invalidateLists) void qc.invalidateQueries({ queryKey: ["agents"] });
+  // A branch's status or activity changed: its parent's Branches section refetches (only a mounted one fetches).
+  const parents = new Set<string>();
+  for (const rows of before.values())
+    for (const a of rows) if (a.branch) parents.add(a.branch.parentRef);
+  if (invalidateLists) void qc.invalidateQueries({ queryKey: ["branches"] });
+  else for (const p of parents) void qc.invalidateQueries({ queryKey: branchesQueryKey(p) });
   for (const [ref, p] of patches) refreshConfigStatus(qc, ref, p);
 }
 

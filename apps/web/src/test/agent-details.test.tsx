@@ -377,6 +377,40 @@ test("Org: no link to all reports when they all fit", async () => {
   expect(org.queryByRole("link", { name: /All \d+ reports/ })).toBeNull();
 });
 
+test("Org leaves branches out of its list and its count; with only branches, there is no list", async () => {
+  const lead = agentSummary({ handle: "lead", reports: 0, branchCount: 1 });
+  const branch = agentSummary({
+    handle: "lead-pricing",
+    displayName: "Lead pricing",
+    kind: "branch",
+    reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
+  });
+  setup({ agent: lead, seed: (qc) => qc.setQueryData(["agents", "exclude"], [lead, branch]) });
+  const org = within(await section("Org"));
+  expect(org.queryByRole("link", { name: /Lead pricing/ })).toBeNull();
+  expect(org.queryByRole("list")).toBeNull();
+  expect(org.queryByRole("link", { name: /All \d+ reports/ })).toBeNull();
+});
+
+test("Org lists a report but not the branch beside it", async () => {
+  const lead = agentSummary({ handle: "lead", reports: 1, branchCount: 1 });
+  const r = agentSummary({
+    handle: "r",
+    displayName: "Report",
+    reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
+  });
+  const branch = agentSummary({
+    handle: "lead-pricing",
+    displayName: "Lead pricing",
+    kind: "branch",
+    reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
+  });
+  setup({ agent: lead, seed: (qc) => qc.setQueryData(["agents", "exclude"], [lead, r, branch]) });
+  const org = within(await section("Org"));
+  expect(org.getByRole("link", { name: /^Report(?!s to)/ })).toBeInTheDocument();
+  expect(org.queryByRole("link", { name: /Lead pricing/ })).toBeNull();
+});
+
 test("Work: at most 5 tasks and 5 schedules, with the counts that link to the full lists", async () => {
   const api = mockApi({
     // The server's own query schema: a parameter it refuses is a 400 here too.

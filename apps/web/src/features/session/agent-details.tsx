@@ -32,6 +32,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { closeInstantly, Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useHandle } from "@/features/agents/use-agent-index";
+import { BranchesSection } from "@/features/branches/branches-section";
 import { toolsUsageQueryOptions } from "@/features/config/api";
 import { MEASURE_BUDGET_MS, useOverBudget } from "@/features/config/measure";
 import {
@@ -314,7 +315,10 @@ function Org({ agent, canConfigure }: { agent: AgentSummary; canConfigure: boole
   const agentRef = agent.ref;
   const select = useCallback(
     (l: AgentSummary[]) =>
-      l.filter((a) => a.reportsTo.kind === "agent" && a.reportsTo.ref === agentRef),
+      // A branch reports to its parent but isn't a report: the Branches section lists it, and `reports` doesn't count it.
+      l.filter(
+        (a) => a.kind !== "branch" && a.reportsTo.kind === "agent" && a.reportsTo.ref === agentRef,
+      ),
     [agentRef],
   );
   // A cache read for the reports shown; the list is the sidebar's, never fetched from here.
@@ -934,6 +938,7 @@ export function AgentDetails({
           {agent.description && <Description text={agent.description} />}
         </div>
         <Now agent={agent} stop={stop} onAgent={onAgent} />
+        <BranchesSection agent={agent} />
         <Org agent={agent} canConfigure={canConfigure} />
         {branch && <BranchBlock agent={agent} />}
         <Work agent={agent} onClose={onClose} />

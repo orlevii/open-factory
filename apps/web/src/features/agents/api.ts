@@ -1,4 +1,5 @@
 import { agentResponseSchema, apiFetch, type CreateAgentBody } from "@open-factory/shared";
+import { z } from "zod";
 
 // The list query lives with the session API (it feeds the shell and the session screens):
 export { agentsListQueryOptions } from "@/features/session/api";
@@ -18,3 +19,7 @@ export const createAgent = (body: CreateAgentBody) =>
 
 export const archiveAgent = (ref: string, body?: { confirm: true }) => post(ref, "archive", body);
 export const unarchiveAgent = (ref: string) => post(ref, "unarchive");
+
+/** A human deletes an archived branch (204, no body). */
+export const deleteBranch = (ref: string) =>
+  apiFetch(path(ref), { method: "DELETE", schema: z.undefined() });

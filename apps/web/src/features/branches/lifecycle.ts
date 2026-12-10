@@ -1,6 +1,7 @@
 import type { AgentSummary } from "@open-factory/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { archiveAgent } from "@/features/agents/lifecycle";
+import { claimRestoreFocus } from "./restore-focus";
 
 /**
  * Ends a live branch (design §5.2-5.3): the archive, toasting "Ended <name>" with Undo, or the confirm that names
@@ -14,5 +15,6 @@ export function endBranch(
   opts?: { onChanged?: () => void },
 ): Promise<void> {
   const name = agent.branch?.name ?? agent.displayName;
+  claimRestoreFocus(agent.ref);
   return archiveAgent(agent, qc, { ...opts, ended: { name } });
 }

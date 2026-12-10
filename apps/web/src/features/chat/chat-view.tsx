@@ -17,10 +17,11 @@ import { warmHighlighter } from "@/components/markdown/highlight";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentActions } from "@/features/agents/agent-layout";
-import { ArchivedNotice } from "@/features/agents/archived-notice";
+import { AgentArchivedNotice } from "@/features/agents/archived-notice";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { useAgentSummary } from "@/features/agents/use-agent-summary";
 import { readViewPosition, useRememberPosition } from "@/features/agents/view-memory";
+import { BranchArchivedNotice } from "@/features/branches/branch-archived-notice";
 import { cancelQueued, restoreQueued } from "@/features/session/api";
 import { NETWORK_ERROR } from "@/features/session/composer";
 import { JumpPill } from "@/features/session/jump-pill";
@@ -132,7 +133,11 @@ export function ChatBody({
         />
       </SpeakerProvider>
       {archived && agent ? (
-        <ArchivedNotice agent={agent} onRestored={onRestored} />
+        agent.kind === "branch" ? (
+          <BranchArchivedNotice agent={agent} onRestored={onRestored} />
+        ) : (
+          <AgentArchivedNotice agent={agent} onRestored={onRestored} />
+        )
       ) : terminated ? (
         <div className="shrink-0 border-t border-border px-4 py-3 md:px-6">
           <p data-readonly-line className="max-w-[52rem] text-sm text-muted-foreground">

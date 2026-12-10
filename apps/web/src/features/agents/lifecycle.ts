@@ -136,12 +136,25 @@ export async function archiveAgent(
 export async function restoreAgent(
   agent: AgentKey,
   qc: QueryClient,
-  { inline = false, onChanged }: { inline?: boolean; onChanged?: () => void } = {},
+  {
+    inline = false,
+    onChanged,
+    onParentArchived,
+  }: {
+    inline?: boolean;
+    onChanged?: () => void;
+    /** An inline Restore of a branch whose parent was archived meanwhile (409 `parent_archived`): the view says it itself. */
+    onParentArchived?: (parentRef: string) => void;
+  } = {},
 ): Promise<string | undefined> {
   return once(`restore:${agent.ref}`, async () => {
     try {
       await api.unarchiveAgent(agent.ref);
     } catch (err) {
+      if (inline && onParentArchived && err instanceof ApiError && err.code === "parent_archived") {
+        const parentRef = err.body.parentRef;
+        if (typeof parentRef === "string") onParentArchived(parentRef);
+      }
       const text = `Couldn't restore @${agent.handle}: ${reason(err)}`;
       if (!inline) notify({ text });
       return text;

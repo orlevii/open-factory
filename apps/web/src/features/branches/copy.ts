@@ -140,3 +140,35 @@ export const archiveParentConfirm = {
 } as const;
 export const chipsMore = (n: number) => `and ${n} more`;
 export const endedToast = (name: string) => `Ended ${name}`;
+
+/** The ended branch's notice (design §5.4, M5). `endedHow` is the server's reason; the date is "3 Dec, 14:02". */
+export const ENDED_NOTICE = {
+  ended: (when: string, how: string) => `Ended ${when} · ${how}.`,
+  how: {
+    handed_back: (parent: string) => `handed back to @${parent}`,
+    human: (name: string | undefined) => (name ? `ended by ${name}` : "ended by a person"),
+    parent: (parent: string) => `ended by @${parent}`,
+    idle: () => "ended after 24 hours idle",
+    with_parent: (parent: string) => `archived with @${parent}`,
+  },
+  goesToParent: (parent: string) => `Messages sent to it go to @${parent}.`,
+  notDelivered: (parent: string) =>
+    `Messages sent to it aren't delivered while @${parent} is archived.`,
+  restoreFirst: (parent: string) => `Restore @${parent} first.`,
+} as const;
+/** Pending text of the notice's Restore, for an agent (a branch too): "Restoring @of-cpo-pricing…". */
+export const restoringText = (handle: string) => `Restoring @${handle}…`;
+
+/** Delete (design §5.5): the confirm and its toast. */
+export const DELETE_BRANCH = {
+  title: (name: string) => `Delete ${name}?`,
+  body: (parent: string) =>
+    `Its conversation is deleted for good. @${parent} and the shared workspace aren't affected.`,
+  action: "Delete branch",
+  pending: "Deleting…",
+  item: "Delete branch…",
+  toast: (name: string) => `Deleted ${name}`,
+} as const;
+
+/** The Session timeline's line for a wake by Restore. */
+export const RESTORED_WAKE = "Restored";

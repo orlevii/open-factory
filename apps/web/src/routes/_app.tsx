@@ -11,6 +11,7 @@ import { onRestartFrame, resetRestartLatch } from "@/features/agents/lifecycle";
 import { RestartConfirmHost } from "@/features/agents/restart-confirm";
 import { enqueueStatusFrame, installStatusFrameFlush } from "@/features/agents/status-frames";
 import { ArchiveConfirmHost } from "@/features/branches/archive-confirm";
+import { DeleteConfirmHost } from "@/features/branches/delete-confirm";
 import { onChatChanged } from "@/features/chat/use-chat";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { useInboxNotifier } from "@/features/inbox/notifications";
@@ -336,6 +337,7 @@ function AppLayout() {
           <SheetHost />
           <RestartConfirmHost />
           <ArchiveConfirmHost />
+          <DeleteConfirmHost />
           <AddToHomeDrawer />
         </SidebarProvider>
       </ShellContext.Provider>

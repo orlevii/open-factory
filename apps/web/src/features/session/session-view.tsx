@@ -9,9 +9,10 @@ import { ResourceNotFound } from "@/components/route-states";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentActions, useAgentShell } from "@/features/agents/agent-layout";
-import { ArchivedNotice } from "@/features/agents/archived-notice";
+import { AgentArchivedNotice } from "@/features/agents/archived-notice";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { useAgentSummary } from "@/features/agents/use-agent-summary";
+import { BranchArchivedNotice } from "@/features/branches/branch-archived-notice";
 import { sessionQueryOptions } from "@/lib/session";
 import { TurnActivity } from "./activity-line";
 import { agentsListQueryOptions } from "./api";
@@ -307,7 +308,11 @@ export function SessionView({
         {announce}
       </div>
       {archived && agent ? (
-        <ArchivedNotice agent={agent} onRestored={() => void refreshAgent()} />
+        agent.kind === "branch" ? (
+          <BranchArchivedNotice agent={agent} onRestored={() => void refreshAgent()} />
+        ) : (
+          <AgentArchivedNotice agent={agent} onRestored={() => void refreshAgent()} />
+        )
       ) : terminated ? (
         <TerminatedComposer agentRef={agentRef} notice={raceNotice} />
       ) : (

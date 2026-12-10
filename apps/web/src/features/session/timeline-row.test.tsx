@@ -1016,3 +1016,8 @@ test.each([
     expect(container.querySelector(`[data-of-mention="${refFor("dev")}"]`)).not.toBeNull();
   else expect(container.textContent).not.toContain("@dana");
 });
+
+test("timeline: a wake by Restore reads Restored", () => {
+  const { texts } = lines([{ type: "process_started", resumed: true, reason: "unarchived" }]);
+  expect(texts).toEqual(["Restored"]);
+});

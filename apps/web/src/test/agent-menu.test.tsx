@@ -13,6 +13,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { AgentMenu } from "@/features/agents/agent-menu";
 import { resetRestartLatch, restoreAgent } from "@/features/agents/lifecycle";
 import { RestartConfirmHost } from "@/features/agents/restart-confirm";
+import { DeleteConfirmHost } from "@/features/branches/delete-confirm";
 import { agentsListQueryOptions } from "@/features/session/api";
 import { CronsStopLayer, useStopCrons } from "@/features/session/stop-crons";
 import { getSheetState, resetSheets } from "@/features/sheets/sheet-store";
@@ -70,6 +71,7 @@ function Harness({
         onTerminated={onTerminated}
       />
       <CronsStopLayer agent={agent} stop={stop} />
+      <DeleteConfirmHost />
     </>
   );
 }
@@ -968,4 +970,29 @@ test("an ended branch's menu has Restore and no End branch or Branch", async () 
   expect(names).toContain("Restore");
   expect(names).not.toContain("End branch");
   expect(names).not.toContain("New branch…");
+});
+
+test("Delete is in the menu of an archived branch only", async () => {
+  const archivedAt = "2026-12-10T11:00:00.000Z";
+  const check = async (agent: AgentSummary, context: "session" | "list", has: boolean) => {
+    setup({ agent, context });
+    const names = itemNames(await openMenu(userEvent.setup()));
+    expect(names.includes("Delete branch…")).toBe(has);
+    cleanup();
+  };
+  await check(branchSummary({ branching: undefined, archivedAt }), "session", true);
+  await check(branchSummary({ branching: undefined, archivedAt }), "list", true);
+  await check(branchSummary(), "session", false);
+  await check(agentSummary({ archivedAt }), "session", false);
+  await check(agentSummary(), "session", false);
+});
+
+test("Delete branch… opens the Delete pricing? confirm", async () => {
+  setup({
+    agent: branchSummary({ branching: undefined, archivedAt: "2026-12-10T11:00:00.000Z" }),
+    context: "session",
+  });
+  const u = userEvent.setup();
+  await u.click(within(await openMenu(u)).getByRole("menuitem", { name: "Delete branch…" }));
+  expect(await screen.findByRole("alertdialog", { name: "Delete pricing?" })).toBeInTheDocument();
 });

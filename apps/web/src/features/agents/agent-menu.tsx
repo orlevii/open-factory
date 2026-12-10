@@ -16,7 +16,13 @@ import { Kbd } from "@/components/ui/kbd";
 import { archiveAgent, restartAgentNow, restoreAgent } from "@/features/agents/lifecycle";
 import type { AgentView } from "@/features/agents/view-memory";
 import { otherViews } from "@/features/agents/view-switch";
-import { BRANCHING_UNAVAILABLE, END_BRANCH_LABEL, NEW_BRANCH_ITEM } from "@/features/branches/copy";
+import {
+  BRANCHING_UNAVAILABLE,
+  DELETE_BRANCH,
+  END_BRANCH_LABEL,
+  NEW_BRANCH_ITEM,
+} from "@/features/branches/copy";
+import { showDeleteConfirm } from "@/features/branches/delete-confirm";
 import { endBranch } from "@/features/branches/lifecycle";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
@@ -118,6 +124,8 @@ export function AgentMenu({
   const canArchive = !spawned && !branch && live && !agent.chiefOfStaff;
   const canEndBranch = branch && live;
   const canRestore = archived && !terminated && !endedInList;
+  // Only an ended branch is deleted, and only from a menu, never from its notice (design §5.5).
+  const canDeleteBranch = branch && archived && !terminated;
 
   // An item that opens a sheet hands over once the menu has gone, as Compact… does. Focus goes back
   // to the ⋯ (or the row) first, so the sheet returns it there when it closes.
@@ -307,6 +315,17 @@ export function AgentMenu({
         onSelect={() => void restoreAgent(agent, qc, { onChanged: onLifecycle })}
       >
         Restore
+      </AdaptiveMenuItem>,
+    );
+  if (canDeleteBranch)
+    lifecycle.push(
+      <AdaptiveMenuItem
+        key="delete-branch"
+        variant="destructive"
+        opensOverlay
+        onSelect={() => openAfterClose(() => showDeleteConfirm(agent))}
+      >
+        {DELETE_BRANCH.item}
       </AdaptiveMenuItem>,
     );
   if (canTerminate)

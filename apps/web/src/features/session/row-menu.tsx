@@ -2,6 +2,7 @@ import { type InfiniteData, useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Ellipsis } from "lucide-react";
 import {
+  createContext,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -9,6 +10,7 @@ import {
   type Ref,
   type RefObject,
   useCallback,
+  useContext,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -24,6 +26,7 @@ import {
 } from "@/components/ui/adaptive-menu";
 import { Button } from "@/components/ui/button";
 import { inboxQueryOptions } from "@/features/inbox/api";
+import { useHandleText } from "@/features/principals/use-principal";
 import { useMedia } from "@/lib/breakpoints";
 import { formatTime } from "./format";
 import { parseSendResults } from "./outgoing-message";
@@ -52,6 +55,7 @@ export type RowMenuItem =
 
 /** The handle of a ref, from the principal cache ("…" while it is pending). */
 type HandleOf = (ref: string) => string;
+const NO_HANDLES: HandleOf = () => "…";
 
 /** A report's handle: the mention's own label, else the cache's (the chip's lookup), else "…" while unresolved. */
 function aboutHandle(about: string, handleOf?: HandleOf): string {
@@ -257,13 +261,15 @@ export function RowMenu({
   onToggleCall,
   nested = false,
   inCard = false,
+  resolveHandles = false,
 }: {
   ref?: Ref<RowMenuHandle>;
   /** The list, or a stable function that builds it: called only once the menu is first opened, so a
    *  long timeline does none of that work at mount. */
-  items: readonly RowMenuItem[] | (() => readonly RowMenuItem[]);
-  /** Names the row on the phone drawer; a function is called only once the menu is mounted. */
-  title: string | (() => string);
+  items: readonly RowMenuItem[] | ((handleOf: HandleOf) => readonly RowMenuItem[]);
+  /** Names the row on the phone drawer; a function is called only once the menu is mounted, with the
+   *  principal cache's handle lookup (the rows themselves hold no query). */
+  title: string | ((handleOf: HandleOf) => string);
   /** The row is the timeline's tab stop. */
   focusable: boolean;
   label?: string;
@@ -274,6 +280,8 @@ export function RowMenu({
   nested?: boolean;
   /** The row is a card: the trigger sits inside its padding. */
   inCard?: boolean;
+  /** The callbacks name handles from the principal cache (a report's fact): the opened menu loads it. */
+  resolveHandles?: boolean;
 }) {
   const { state, instant, copy } = useCopy();
   const place = PLACE[inCard ? "card" : "gutter"];
@@ -335,13 +343,14 @@ export function RowMenu({
   return (
     <>
       {menu.mounted ? (
-        <AdaptiveMenu
+        <MountedMenu
+          resolveHandles={resolveHandles}
           open={menu.open}
           onOpenChange={onOpenChange}
-          title={typeof title === "function" ? title() : title}
+          title={title}
           anchor={menu.anchor}
+          trigger={button}
         >
-          <AdaptiveMenuTrigger asChild>{button}</AdaptiveMenuTrigger>
           <RowMenuContent
             items={items}
             callShown={callShown}
@@ -350,12 +359,62 @@ export function RowMenu({
             openedByKey={openedByKey}
             trigger={trigger}
           />
-        </AdaptiveMenu>
+        </MountedMenu>
       ) : (
         button
       )}
       {state === "failed" && <CopyFailed className={`absolute ${place.failed}`} />}
     </>
+  );
+}
+
+/** The opened menu's handle lookup, for its title and item list. */
+const HandleOfContext = createContext<HandleOf>(NO_HANDLES);
+
+type MountedMenuProps = {
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  title: string | ((handleOf: HandleOf) => string);
+  anchor?: Point;
+  trigger: ReactNode;
+  children: ReactNode;
+};
+
+/** The opened menu. A menu that names handles (a report's fact) watches the principal cache, which
+ *  only a mounted menu does: a thousand rows at rest hold no query, and other menus none at all. */
+function MountedMenu({ resolveHandles, ...props }: MountedMenuProps & { resolveHandles: boolean }) {
+  return resolveHandles ? (
+    <ResolvingMenu {...props} />
+  ) : (
+    <MenuSurface {...props} handleOf={NO_HANDLES} />
+  );
+}
+
+function ResolvingMenu(props: MountedMenuProps) {
+  return <MenuSurface {...props} handleOf={useHandleText()} />;
+}
+
+function MenuSurface({
+  open,
+  onOpenChange,
+  title,
+  anchor,
+  trigger,
+  children,
+  handleOf,
+}: MountedMenuProps & { handleOf: HandleOf }) {
+  return (
+    <HandleOfContext.Provider value={handleOf}>
+      <AdaptiveMenu
+        open={open}
+        onOpenChange={onOpenChange}
+        title={typeof title === "function" ? title(handleOf) : title}
+        anchor={anchor}
+      >
+        <AdaptiveMenuTrigger asChild>{trigger}</AdaptiveMenuTrigger>
+        {children}
+      </AdaptiveMenu>
+    </HandleOfContext.Provider>
   );
 }
 
@@ -410,14 +469,18 @@ function RowMenuContent({
   openedByKey,
   trigger,
 }: {
-  items: readonly RowMenuItem[] | (() => readonly RowMenuItem[]);
+  items: readonly RowMenuItem[] | ((handleOf: HandleOf) => readonly RowMenuItem[]);
   callShown: boolean;
   onToggleCall?(): void;
   onCopy(text: string, viaKeyboard: boolean): void;
   openedByKey: RefObject<boolean>;
   trigger: RefObject<HTMLButtonElement | null>;
 }) {
-  const items = useMemo(() => (typeof source === "function" ? source() : source), [source]);
+  const handleOf = useContext(HandleOfContext);
+  const items = useMemo(
+    () => (typeof source === "function" ? source(handleOf) : source),
+    [source, handleOf],
+  );
   const touch = useMedia("(pointer: coarse)");
   // An item chosen with Enter or Space arrives as a click with detail 0: its feedback is instant.
   const viaKeyboard = useRef(false);

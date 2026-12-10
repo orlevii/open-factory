@@ -88,6 +88,34 @@ describe("cutClaudeSession", () => {
     });
   });
 
+  test("an anchor on an unanswered tool call fails", () => {
+    const src = fixture("midturn-tool-loop");
+    // The in-flight turn's last line is a tool call whose result never came: resuming there would send a dangling call.
+    expect(cutClaudeSession(src, "00007001-0000-4000-8000-000000000009")).toEqual({
+      error: "anchor_unanswered_tool",
+    });
+    // A call answered only after the cut is unanswered in the copy too.
+    expect(cutClaudeSession(src, "00007001-0000-4000-8000-000000000002")).toEqual({
+      error: "anchor_unanswered_tool",
+    });
+    // Parallel calls on the anchor fail it; a text line after their results is a fine anchor.
+    const line = (o: object) => JSON.stringify(o);
+    const use = (id: string) => ({ type: "tool_use", id, name: "Bash", input: {} });
+    const result = (id: string) => ({ type: "tool_result", tool_use_id: id, content: "ok" });
+    const jsonl = [
+      line({ type: "user", uuid: "u0", message: { content: "go" } }),
+      line({ type: "assistant", uuid: "a1", message: { content: [use("t-1"), use("t-2")] } }),
+      line({ type: "user", uuid: "u1", message: { content: [result("t-1"), result("t-2")] } }),
+      line({
+        type: "assistant",
+        uuid: "a2",
+        message: { content: [{ type: "text", text: "done" }] },
+      }),
+    ].join("\n");
+    expect(cutClaudeSession(jsonl, "a1")).toEqual({ error: "anchor_unanswered_tool" });
+    expect("error" in cutClaudeSession(jsonl, "a2")).toBe(false);
+  });
+
   test("contextTokens sums input, cache read and cache creation of the anchor line", () => {
     // The anchor's usage: input 5, cache creation 230, cache read 15300 (output 9 is not context).
     expect(cut(fixture("idle"), ANCHOR.idle).contextTokens).toBe(5 + 230 + 15300);

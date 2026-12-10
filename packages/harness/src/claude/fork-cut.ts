@@ -9,20 +9,27 @@ const parse = (line: string): Json | undefined => {
     return undefined;
   }
 };
+const blocks = (o: Json | undefined): Json[] => {
+  const c = o?.message?.content;
+  return Array.isArray(c) ? c.filter((b): b is Json => !!b && typeof b === "object") : [];
+};
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+export type ForkCutError = "anchor_missing" | "anchor_unanswered_tool";
+export type ForkCut = { lines: string; contextTokens: number } | { error: ForkCutError };
 
 /**
  * Spec §7.5: the source session JSONL at its last completed turn. Keeps the lines up to and including the one whose
  * `uuid` is the recorded `end_entry_id` (the turn's last assistant entry). The trailing bookkeeping (`queue-operation`,
  * `api-request-route`, `atis-latch`, `cost-state`, `last-prompt`) has no uuid and comes after the anchor, so ending at
  * the anchor drops it. Lines are copied verbatim (blank lines dropped). No anchor line is `anchor_missing`: there is no
- * fallback rule. `contextTokens` is the anchor's prompt size: its input, cache read and cache creation tokens.
+ * fallback rule. An anchor whose content holds a tool call with no result before the cut is `anchor_unanswered_tool`
+ * (Q89): the copy would resume on a dangling call. `contextTokens` is the anchor's prompt size: its input, cache read
+ * and cache creation tokens.
  */
-export function cutClaudeSession(
-  jsonl: string,
-  endEntryId: string,
-): { lines: string; contextTokens: number } | { error: "anchor_missing" } {
+export function cutClaudeSession(jsonl: string, endEntryId: string): ForkCut {
   const kept: string[] = [];
+  const answered = new Set<unknown>();
   let anchor: Json | undefined;
   for (const raw of jsonl.split("\n")) {
     if (!raw.trim()) continue;
@@ -32,8 +39,11 @@ export function cutClaudeSession(
       anchor = o;
       break;
     }
+    for (const b of blocks(o)) if (b.type === "tool_result") answered.add(b.tool_use_id);
   }
   if (!anchor) return { error: "anchor_missing" };
+  if (blocks(anchor).some((b) => b.type === "tool_use" && !answered.has(b.id)))
+    return { error: "anchor_unanswered_tool" };
   const u = anchor.message?.usage ?? {};
   return {
     lines: kept.map((l) => `${l}\n`).join(""),

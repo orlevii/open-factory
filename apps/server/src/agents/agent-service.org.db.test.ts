@@ -507,6 +507,21 @@ test("a branch's summary names its branch, and its parent counts it in branchCou
   expect(branch?.branch?.startedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
 });
 
+test("a branch's summary carries its parent's colour and avatar version, and its avatar route serves the parent's", async () => {
+  await h.svc.create(body("av-parent"), human);
+  await addBranch("av-parent", "av-parent-pricing", "pricing", "Dev agent · pricing");
+  const parentRef = await refOf("av-parent");
+  const branchRef = await refOf("av-parent-pricing");
+  await h.sql`update agents set color = 5 where id = ${(await rowOf("av-parent"))?.id ?? ""}`;
+  writeFileSync(path.join(h.configDir(parentRef), "avatar.svg"), "<svg/>");
+  const [parent, branch] = await h.svc.summaries([parentRef, branchRef], SYSTEM);
+  expect(parent?.color).toBe(5);
+  expect(parent?.avatarVersion).toMatch(/^\d+-6$/);
+  expect(branch?.color).toBe(5);
+  expect(branch?.avatarVersion).toBe(parent?.avatarVersion);
+  expect((await h.svc.avatar(branchRef, SYSTEM))?.body.toString()).toBe("<svg/>");
+});
+
 test("branching is unavailable on a harness that can't start branches", async () => {
   await h.svc.create(body("nb-parent"), human);
   h.defaults.branches = false;

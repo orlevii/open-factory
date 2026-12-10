@@ -651,6 +651,15 @@ export class AgentService {
     const configOwners = await this.branchParentRefs(
       rows.filter((r) => r.kind === "ephemeral").map((r) => r.reportsTo),
     );
+    // A branch looks like its parent: the colour is the parent's own (the avatar follows `configRef` below).
+    const parentColor = new Map<string, number | null>();
+    const parentIds = [...new Set(rows.filter((r) => r.kind === "branch").map((r) => r.reportsTo))];
+    if (parentIds.length > 0)
+      for (const p of await db
+        .select({ id: schema.agents.id, color: schema.agents.color })
+        .from(schema.agents)
+        .where(inArray(schema.agents.id, parentIds)))
+        parentColor.set(p.id, p.color);
     const liveIds = rows.filter((r) => !r.archivedAt && !r.terminatedAt).map((r) => r.id);
     const reportCount = new Map<string, number>();
     if (liveIds.length > 0)
@@ -776,8 +785,8 @@ export class AgentService {
           openTasks: openTasks.get(r.id) ?? 0,
           scheduleCount: scheduleCount.get(r.id) ?? 0,
           // U2 §15.3: the agent's own copy, checked live from disk (never cached across responses).
-          avatarVersion: await this.d.configs.avatarVersion(ref),
-          color: r.color,
+          avatarVersion: await this.d.configs.avatarVersion(configRef),
+          color: r.kind === "branch" ? (parentColor.get(r.reportsTo) ?? null) : r.color,
           credential: owner?.credential ?? null,
           projects: [...(owner?.projects ?? [])].sort(),
           depth,
@@ -912,7 +921,12 @@ export class AgentService {
 
   /** The agent's own `config/avatar.svg` (U2 §15.3 link checks), or null; 404 for an unknown ref. */
   async avatar(ref: string, viewer: Viewer): Promise<{ version: string; body: Buffer } | null> {
-    await this.rowByRef(ref, viewer);
+    const row = await this.rowByRef(ref, viewer);
+    // A branch has no config of its own: it shows its parent's avatar.
+    if (row.kind === "branch") {
+      const parent = (await this.branchParentRefs([row.id])).get(row.id);
+      return parent ? this.d.configs.avatar(parent) : null;
+    }
     return this.d.configs.avatar(ref);
   }
 

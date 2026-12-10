@@ -234,9 +234,18 @@ generated: { by: "tech-lead-branches/claude-opus-5-5", at: "2026-12-10T00:00:00Z
 - **Envelope:** `kind="report_fact" about="<@ref|report>"`, with the fact text. A new `report_fact` entry goes in the envelope kinds list (`instructions.ts:337`).
 
 **Web**
-- The Session view (`features/session/rows.ts`) renders `report_fact` rows as factory notes about the report.
-- Settings drops the member-update debounce field (`features/settings/factory-section.tsx`).
-- No new screens. The CTO decides whether a designer looks at the row.
+- **Old rows keep loading (designer M1).** `event-store.ts` `rowsToDto` (around :964) parses every stored row, and `envelopeSchema.kind` is `z.enum(MESSAGE_KINDS)`. A manager's stored `message_in` holding a `member_update` envelope would therefore fail to parse, and its Session view and `read_session` would fail. `rowsToDto` drops envelopes of unknown kinds, and drops a `message_in` left with none, by the same "removed, so not rendered" rule it already applies to event types. This is a bug fix, not compatibility: it has a test with a stored `member_update` envelope.
+- **`report_fact` row (designer S1).** It is a system-tier quiet line (DESIGN.md "Notice rows"), reusing `FactLine` from `update-group.tsx`:
+  - the fact's icon;
+  - `errored` and `turn_failed` in ink with the crimson alert glyph (never colour alone);
+  - the report as its Mention chip;
+  - the sentence from `factFor`, with "Show details" for the quoted part.
+
+  Identical consecutive facts about one report merge ("3 times · last 19:32"), never across reports. The row menu has Copy link, Copy text and "View in @dev's session", which deep-links to the event. `UpdateGroup`, `ReplyLine` and the `update_group` row kind are deleted.
+- **When it happened (designer S2).** A passive fact can be delivered long after it happened. When the fact is more than a minute older than its delivery, the row shows its own time muted after the row time ("written 14:02"), and the tooltip gives both.
+- **Not speech (designer S3).** `report_fact` rows take `member_update`'s place in `NOT_SPEECH` (`features/session/rows.ts`), so they never count toward the jump pill's "new messages".
+- **Settings.** The member-update debounce field is dropped (`features/settings/factory-section.tsx`), along with `memberUpdateDebounceSeconds` in `apps/web/src/test/agent-screens-fixtures.ts`.
+- **DESIGN.md (designer S5).** A1 adds the `report_fact` line to Components → Session timeline, and "View in <agent>'s session" for facts to the One row menu list.
 
 ### 4.2 Telling the manager: rules
 
@@ -254,7 +263,7 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 {
   scope?: "neighborhood" | "all",          // unchanged; ignored when relation is set
   relation?: "manager" | "peers" | "reports" | "below",
-  status?: Array<"working" | "waiting" | "idle" | "hibernated" | "errored" | "archived">,
+  status?: Array<AgentStatus | "archived">,   // the full AgentStatus set (incl. queued, rate_limited, paused) plus archived
 }
 ```
 
@@ -352,7 +361,17 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 **Text.** Copy for the CPO to confirm (§11):
 > Before you go idle: {you did work in this loop and told no one | <@a> and <@b> haven't had a reply | both}. If someone needs to know, tell them now (your manager with `send_message`, or reply to who wrote). If nothing is worth telling, do nothing.
 
-**Web.** The Session view shows the hint as a factory note row.
+**No idle blink (designer S4).** The check runs at turn end, inside the runtime's `turn_end` handling, before status is derived and broadcast. If a hint is due, it is enqueued in the same step, so the agent goes from working straight into the hint loop and never publishes Idle in between. Status goes idle once, after the hint loop. This is clean to build: status is derived from the queue and the turn (`status()`, `agent-runtime.ts` around :3424), so an enqueued item already keeps the agent Working. No broadcast has to be held back.
+
+**Chat outcome per loop (designer M2).** The Chat's outcome line (`chat-store.ts` `outcomes()`) is decided per loop, not per turn. While a hint is owed or a hint loop runs, a human's unanswered message keeps "[tooth] <agent> is working", because the hint loop counts as a turn that read the message. "Finished without replying" settles only when the hint loop ends with still no reply, and it replaces the working line in place, as today.
+
+**Several names (N1).** Three or more people are listed as "<@a>, <@b> and 2 others".
+
+**Web.**
+- The Session view shows the hint as a factory notice (DESIGN.md "Notice rows").
+- It is not speech (designer S3): the `end_of_loop` notice gets its own check in `isSpeechRow`, so it never counts toward the jump pill.
+- A3 adds the hint to DESIGN.md Components → Session timeline (designer S5).
+- A `read_session` call stays a generic tool row (N2, optional, not in v1).
 
 ### 4.6 Instruction text (A1)
 
@@ -637,6 +656,8 @@ Each line is an automated test with fake Claude (`createFakeClaude`) or fake Cod
 | Shared memory link | test | B2 checks whether Codex has one |
 | `read_session` refuses an agent not below the caller; results only by id, capped | test | test |
 | Hint: once per loop, none after a hint loop, none after a stopped turn | test | test |
+| Hint: status never shows Idle between the loop and the hint loop; the Chat outcome stays "working" until the hint loop ends, then settles (M2, S4) | test | test |
+| A Session holding a stored `member_update` envelope still loads, and `read_session` reads it (M1) | test | test |
 
 ### 9.2 The Codex real-backend gap (B0)
 
@@ -679,6 +700,14 @@ These strings are drafts in this spec:
 - the refusals ("Branch after your first turn.", "End its branches first: …", "Restore <@parent> first.", "Its spawned agents are still working: …", "Branching isn't available for Codex agents yet.").
 
 The CPO confirmed them on T-13 (2026-12-10), with the Codex refusal reworded as above.
+
+**Pending with the CPO (designer S6, 2026-12-10).** The designer proposed:
+- one term, "reminder", in place of "hint" in agent-facing text;
+- an instruction line that also covers unanswered messages;
+- a hint that drops "in this loop" and ends with "end your turn without writing anything";
+- a work-log line that no longer contradicts itself ("reaches no one" next to "Humans may read it").
+
+The CPO decides. Their answer replaces the §4.5 and §4.6 strings.
 
 ## 12. Decisions rated 3 or lower
 

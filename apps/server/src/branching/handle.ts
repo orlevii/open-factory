@@ -17,6 +17,8 @@ export type BranchHandleFailure =
 
 /** What holds a handle already: the agent's lifecycle state and ref. */
 export type HandleHolder = { state: "live" | "archived"; ref: string };
+/** A holder as the server sees it: also whether it is a branch (the refusal's wording, M6). */
+export type HeldHandle = HandleHolder & { branch?: boolean };
 
 /** The longest name that fits after `<parent handle>-` (at most 24); below 1 only an unnamed branch is possible. */
 export const branchNameLimit = (parentHandle: string): number =>
@@ -55,7 +57,7 @@ export function branchHandle(
       : { ok: false, code: "name_unusable", message: `@${handle} isn't a valid name.` };
   }
   const limit = branchNameLimit(parentHandle);
-  if (name.length > limit)
+  if (name.trim().length > limit)
     return {
       ok: false,
       code: "name_too_long",
@@ -83,7 +85,7 @@ export function branchHandle(
 export async function resolveBranchHandle(
   parentHandle: string,
   name: string | undefined,
-  holder: (handle: string) => Promise<HandleHolder | undefined>,
+  holder: (handle: string) => Promise<HeldHandle | undefined>,
   random: () => string = randomSuffix,
 ): Promise<{ ok: true; handle: string } | BranchHandleFailure> {
   for (let attempt = 0; attempt < TRIES; attempt++) {
@@ -91,22 +93,57 @@ export async function resolveBranchHandle(
     if (!made.ok) return made;
     const taken = await holder(made.handle);
     if (!taken) return made;
-    if (!isUnnamed(name))
-      return {
-        ok: false,
-        code: "handle_taken",
-        ...taken,
-        message:
-          taken.state === "archived"
-            ? `There's an archived branch called ${name}: @${made.handle}.`
-            : `There's already a branch called ${name}: @${made.handle}.`,
-      };
+    if (!isUnnamed(name)) return takenBy(name.trim(), made.handle, taken);
   }
+  return NO_FREE_NAME;
+}
+
+const NO_FREE_NAME: BranchHandleFailure = {
+  ok: false,
+  code: "name_unusable",
+  message: "Couldn't find a free name for the branch; try again.",
+};
+
+/** The `handle_taken` refusal: a branch holding it is named as one; any other holder (M6) only as taken. */
+function takenBy(name: string, handle: string, taken: HeldHandle): BranchHandleFailure {
+  const archived = taken.state === "archived";
   return {
     ok: false,
-    code: "name_unusable",
-    message: "Couldn't find a free name for the branch; try again.",
+    code: "handle_taken",
+    state: taken.state,
+    ref: taken.ref,
+    message: taken.branch
+      ? archived
+        ? `There's an archived branch called ${name}: @${handle}.`
+        : `There's already a branch called ${name}: @${handle}.`
+      : archived
+        ? `@${handle} belongs to an archived agent; choose another name.`
+        : `@${handle} is already taken; choose another name.`,
   };
+}
+
+/**
+ * `resolveBranchHandle`, then `claim` (the insert, which returns undefined when another start took the handle in
+ * between). M6: an unnamed branch that loses that race tries a new suffix (5 races at most); a named one is refused
+ * as a taken name.
+ */
+export async function claimBranchHandle<T>(
+  parentHandle: string,
+  name: string | undefined,
+  holder: (handle: string) => Promise<HeldHandle | undefined>,
+  claim: (handle: string) => Promise<T | undefined>,
+  random: () => string = randomSuffix,
+): Promise<{ ok: true; handle: string; claimed: T } | BranchHandleFailure> {
+  for (let race = 0; race < TRIES; race++) {
+    const r = await resolveBranchHandle(parentHandle, name, holder, random);
+    if (!r.ok) return r;
+    const claimed = await claim(r.handle);
+    if (claimed !== undefined) return { ok: true, handle: r.handle, claimed };
+    if (isUnnamed(name)) continue;
+    const taken = await holder(r.handle);
+    if (taken) return takenBy(name.trim(), r.handle, taken);
+  }
+  return NO_FREE_NAME;
 }
 
 /** `<parent display name> · <branchName or suffix>`: stored on the branch's principal, rewritten when the parent is renamed. */
@@ -124,7 +161,7 @@ export const branchDisplayName = (
 export async function previewBranchHandle(
   parentHandle: string,
   name: string | undefined,
-  holder: (handle: string) => Promise<HandleHolder | undefined>,
+  holder: (handle: string) => Promise<HeldHandle | undefined>,
 ): Promise<{ handle: string; nameLimit: number; conflict?: HandleHolder }> {
   const nameLimit = Math.max(branchNameLimit(parentHandle), 0);
   const prefix = `${parentHandle}-`;
@@ -135,20 +172,21 @@ export async function previewBranchHandle(
       handle: made.code === "name_too_long" ? `${prefix}${slugOf(name)}` : prefix,
       nameLimit,
     };
-  const conflict = await holder(made.handle);
+  const held = await holder(made.handle);
+  const conflict = held && { state: held.state, ref: held.ref };
   return { handle: made.handle, nameLimit, ...(conflict ? { conflict } : {}) };
 }
 
 /** Who holds `handle`, as the system (a handle is taken whoever holds it, vis §8): live or archived. */
 export const handleHolderOf =
   (db: Db) =>
-  async (handle: string): Promise<HandleHolder | undefined> => {
+  async (handle: string): Promise<HeldHandle | undefined> => {
     const p = (await principalsByHandles(db, [handle], SYSTEM)).get(handle);
     if (!p) return undefined;
     const [a] = await db
-      .select({ archivedAt: schema.agents.archivedAt })
+      .select({ archivedAt: schema.agents.archivedAt, kind: schema.agents.kind })
       .from(schema.agents)
       .where(eq(schema.agents.id, p.id));
     // A human or another kind of principal holding the handle: taken, and as live as it gets.
-    return { state: a?.archivedAt ? "archived" : "live", ref: p.ref };
+    return { state: a?.archivedAt ? "archived" : "live", ref: p.ref, branch: a?.kind === "branch" };
   };

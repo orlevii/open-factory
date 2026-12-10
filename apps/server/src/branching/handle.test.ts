@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { branchDisplayName, branchHandle, branchNameLimit, resolveBranchHandle } from "./handle.ts";
+import {
+  branchDisplayName,
+  branchHandle,
+  branchNameLimit,
+  claimBranchHandle,
+  resolveBranchHandle,
+} from "./handle.ts";
 
 const none = async () => undefined;
 
@@ -116,6 +122,36 @@ describe("resolving a branch handle", () => {
     expect(calls).toBe(5);
   });
 
+  test("a taken handle's message names a branch only when a branch holds it (M6)", async () => {
+    const held =
+      (branch: boolean, state: "live" | "archived" = "live") =>
+      async () => ({
+        state,
+        ref: "abcd2345",
+        branch,
+      });
+    expect(await resolveBranchHandle("of-cpo", "pricing", held(true))).toMatchObject({
+      message: "There's already a branch called pricing: @of-cpo-pricing.",
+    });
+    expect(await resolveBranchHandle("of-cpo", "pricing", held(true, "archived"))).toMatchObject({
+      message: "There's an archived branch called pricing: @of-cpo-pricing.",
+    });
+    expect(await resolveBranchHandle("of-cpo", "pricing", held(false))).toMatchObject({
+      message: "@of-cpo-pricing is already taken; choose another name.",
+    });
+    expect(await resolveBranchHandle("of-cpo", "pricing", held(false, "archived"))).toMatchObject({
+      message: "@of-cpo-pricing belongs to an archived agent; choose another name.",
+    });
+  });
+
+  test("a name's length is checked without its surrounding spaces (M6)", () => {
+    const limit = branchNameLimit("of-cpo");
+    expect(branchHandle("of-cpo", `  ${"a".repeat(limit)}  `, "abcde")).toEqual({
+      ok: true,
+      handle: `of-cpo-${"a".repeat(limit)}`,
+    });
+  });
+
   test("a name that fits and is free resolves", async () => {
     expect(await resolveBranchHandle("of-cpo", "pricing", none)).toEqual({
       ok: true,
@@ -129,4 +165,43 @@ test("the display name is parent name · name, or the suffix when unnamed", () =
     "Factory CPO · pricing",
   );
   expect(branchDisplayName("Factory CPO", null, "of-cpo-k7x2m")).toBe("Factory CPO · k7x2m");
+});
+
+describe("claiming a branch handle (M6)", () => {
+  test("an unnamed branch that loses the race for its handle retries with a new suffix", async () => {
+    const suffixes = ["aaaaa", "bbbbb"];
+    const tried: string[] = [];
+    const r = await claimBranchHandle(
+      "of-cpo",
+      undefined,
+      none,
+      async (h) => {
+        tried.push(h);
+        return h === "of-cpo-aaaaa" ? undefined : `row:${h}`; // another start took aaaaa in between
+      },
+      () => suffixes.shift() ?? "zzzzz",
+    );
+    expect(tried).toEqual(["of-cpo-aaaaa", "of-cpo-bbbbb"]);
+    expect(r).toEqual({ ok: true, handle: "of-cpo-bbbbb", claimed: "row:of-cpo-bbbbb" });
+  });
+
+  test("a named branch that loses the race is refused like a taken name", async () => {
+    let held = false;
+    const r = await claimBranchHandle(
+      "of-cpo",
+      "pricing",
+      async () => (held ? { state: "live" as const, ref: "abcd2345", branch: true } : undefined),
+      async () => {
+        held = true;
+        return undefined;
+      },
+    );
+    expect(r).toEqual({
+      ok: false,
+      code: "handle_taken",
+      state: "live",
+      ref: "abcd2345",
+      message: "There's already a branch called pricing: @of-cpo-pricing.",
+    });
+  });
 });

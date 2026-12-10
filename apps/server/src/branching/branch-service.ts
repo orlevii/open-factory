@@ -34,7 +34,12 @@ import { resolveText } from "../principals/principal-text.ts";
 import { type Viewer, viewerOfAgent } from "../principals/viewer.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
 import { SafeFs } from "../workspace/safe-fs.ts";
-import { branchDisplayName, handleHolderOf, resolveBranchHandle } from "./handle.ts";
+import {
+  type BranchHandleFailure,
+  branchDisplayName,
+  claimBranchHandle,
+  handleHolderOf,
+} from "./handle.ts";
 
 /**
  * Spec §7.7: a forked context at least this long (tokens, at the cut) is compacted around the brief first.
@@ -180,9 +185,11 @@ export class BranchService {
           : `@${source.handle} can branch once it finishes a turn.`,
       );
     const brief = await this.checkedBrief(i);
-    const named = await resolveBranchHandle(parent.handle, i.name, handleHolderOf(db));
+    const named = await claimBranchHandle(parent.handle, i.name, handleHolderOf(db), (handle) =>
+      this.insert(parent, handle, i.name, brief),
+    );
     if (!named.ok) throw handleRefusal(named);
-    const branch = await this.insert(parent, named.handle, i.name, brief);
+    const branch = named.claimed;
     const fork = await this.snapshot(parent, source, branch, harness).catch((err: unknown) => {
       this.d.log.error(
         { err, agent: branch.handle },
@@ -357,13 +364,13 @@ export class BranchService {
     return (await resolveText(this.d.db, i.brief, i.starter.kind, viewer)).text;
   }
 
-  /** Step 2: the branch's principal and row. A lost race for the handle is `handle_taken`, as the check gives it. */
+  /** Step 2: the branch's principal and row; undefined when another start took the handle first (M6). */
   private async insert(
     parent: AgentRecord,
     handle: string,
     name: string | undefined,
     brief: string,
-  ): Promise<AgentRecord> {
+  ): Promise<AgentRecord | undefined> {
     const branchName = name?.trim() ? name.trim() : null;
     const at = new Date();
     const id = await this.d.db.transaction(async (tx) => {
@@ -385,10 +392,7 @@ export class BranchService {
       });
       return principal.id;
     });
-    if (!id) {
-      const holder = await handleHolderOf(this.d.db)(handle);
-      throw refuse(409, "handle_taken", `@${handle} is taken.`, holder ?? {});
-    }
+    if (!id) return undefined;
     const row = await this.d.store.agentByIdSystem(id);
     if (!row) throw new Error(`the branch ${handle} wasn't stored`);
     return row;
@@ -616,9 +620,7 @@ export class BranchService {
 }
 
 /** The spec §10 refusal for a name: 409 `handle_taken` with the holder, 422 `name_too_long` with the limit, 422 `name_unusable`. */
-function handleRefusal(
-  f: Exclude<Awaited<ReturnType<typeof resolveBranchHandle>>, { ok: true }>,
-): ApiError {
+function handleRefusal(f: BranchHandleFailure): ApiError {
   if (f.code === "handle_taken")
     return refuse(409, "handle_taken", f.message, { state: f.state, ref: f.ref });
   if (f.code === "name_too_long")

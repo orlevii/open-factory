@@ -483,16 +483,20 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     // The end-of-loop reminder (a factory system note) also reaches stdin as a user turn; only the human envelope counts here.
     const humanEnvelope =
       /^<factory-message from="<@[0-9a-z]{8}\|or>" from_kind="human" kind="message" to="<@[0-9a-z]{8}\|[a-z0-9-]+>" urgent="false" id="[0-9a-f-]+">\nhello\n<\/factory-message>$/;
-    const stdin = w.fake
+    const reminder =
+      /^<factory-message from="@factory" from_kind="factory" kind="system" urgent="false" id="[0-9a-f-]+">\nBefore you go idle: <@[0-9a-z]{8}\|or> hasn't had a reply\. [^\n]+\n<\/factory-message>$/;
+    const user: unknown[] = w.fake
       .log()
       .flatMap((e) =>
-        e.kind === "stdin" && JSON.parse(e.line).type === "user" ? [JSON.parse(e.line)] : [],
-      )
-      .filter(
-        (m) => typeof m.message.content === "string" && humanEnvelope.test(m.message.content),
+        e.kind === "stdin" && JSON.parse(e.line).type === "user"
+          ? [JSON.parse(e.line).message.content]
+          : [],
       );
-    expect(stdin).toHaveLength(1);
-    expect(stdin[0].message.content).toMatch(humanEnvelope);
+    // The human envelope once, and every other user line is exactly the reminder (M7: not a filter that can't fail).
+    expect(user.filter((c) => typeof c === "string" && humanEnvelope.test(c))).toHaveLength(1);
+    expect(user.filter((c) => !(typeof c === "string" && humanEnvelope.test(c)))).toEqual([
+      expect.stringMatching(reminder),
+    ]);
     const types = (await events(w)).map((e) => e.type);
     expect(types).toEqual([
       "container",

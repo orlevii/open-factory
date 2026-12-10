@@ -455,7 +455,16 @@ export class TaskReads {
       rows.map((r) => r.ref),
       viewer,
     );
-    const assignee = (v: unknown) => (typeof v === "string" ? handleOf(v) : null);
+    // An assignee event's value is the web's plain name, with a flag when that agent is a deleted branch (Q117).
+    const assignee = (v: unknown) => {
+      if (typeof v !== "string") return null;
+      const p = handles.get(v);
+      return p && !("private" in p) ? webHandle(p) : handleOf(v);
+    };
+    const wasDeleted = (v: unknown) => {
+      const p = typeof v === "string" ? handles.get(v) : undefined;
+      return p && !("private" in p) ? deletedFlag(p.deleted) : {};
+    };
     const linkView = (side: unknown) =>
       (
         (side as { kind: string; target?: string; agentId?: string; title?: string }[] | null) ?? []
@@ -474,7 +483,12 @@ export class TaskReads {
       ),
       at: r.at,
       ...(r.type === "assignee"
-        ? { from: assignee(r.from), to: assignee(r.to) }
+        ? {
+            from: assignee(r.from),
+            to: assignee(r.to),
+            ...(wasDeleted(r.from).deleted ? { fromDeleted: true } : {}),
+            ...(wasDeleted(r.to).deleted ? { toDeleted: true } : {}),
+          }
         : r.type === "links"
           ? { from: linkView(r.from), to: linkView(r.to) }
           : r.type === "body"

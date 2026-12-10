@@ -139,7 +139,7 @@ const arr = (v: unknown) => (v as Raw[] | null) ?? [];
  * `plainHandle` for raw SQL (B4 Q117): a deleted branch's `~<ref>` handle reads as its stored display name, bare; the
  * row says `deleted` (`gone`) and the web marks it.
  */
-function shown(id: SQL, handle: SQL): SQL {
+function plainName(id: SQL, handle: SQL): SQL {
   return sql`case when left(${handle}, 1) = '~' then coalesce((select d.display_name from agents d where d.id = ${id} and d.deleted_at is not null), ${handle}) else ${handle} end`;
 }
 /** Whether the handle is a deleted branch's tombstone (`isDeleted` for raw SQL); false for a null one. */
@@ -227,7 +227,7 @@ export class UsageService {
     const [r, hidden] = await Promise.all([
       this.rows(
         sql`with w as (select agent_id, ${SUMS} from turns where ${where} group by agent_id)
-        select ap.ref, ${shown(sql`ap.id`, sql`ap.handle`)} as handle, ${gone(sql`ap.handle`)} as deleted, a.display_name, a.kind, spp.ref as spawner_ref, ${shown(sql`spp.id`, sql`spp.handle`)} as spawner_handle, ${gone(sql`spp.handle`)} as spawner_deleted,
+        select ap.ref, ${plainName(sql`ap.id`, sql`ap.handle`)} as handle, ${gone(sql`ap.handle`)} as deleted, a.display_name, a.kind, spp.ref as spawner_ref, ${plainName(sql`spp.id`, sql`spp.handle`)} as spawner_handle, ${gone(sql`spp.handle`)} as spawner_deleted,
                a.archived_at is not null as archived, a.terminated_at is not null as terminated,
                ${prefixed("own")}, s.*
         from agents a
@@ -307,7 +307,7 @@ export class UsageService {
         left join lateral (
           select coalesce(json_agg(json_build_object('ref', q.ref, 'handle', q.handle, 'deleted', q.deleted, 'costUsd', q.cost)
                                    order by q.cost desc nulls last, q.handle), '[]'::json) as agents
-          from (select p.ref, ${shown(sql`p.id`, sql`p.handle`)} as handle, ${gone(sql`p.handle`)} as deleted, w."costUsd" as cost from w join principals p on p.id = w.agent_id
+          from (select p.ref, ${plainName(sql`p.id`, sql`p.handle`)} as handle, ${gone(sql`p.handle`)} as deleted, w."costUsd" as cost from w join principals p on p.id = w.agent_id
                 where w.credential_id = cr.id and ${seen(sql`w.agent_id`, viewer)}
                 order by w."costUsd" desc nulls last, p.handle limit 5) q
         ) top on true
@@ -358,7 +358,7 @@ export class UsageService {
     const totalsJson = (from: SQL) =>
       sql`(select row_to_json(z) from (select ${SUMS} from ${from}) z)`;
     const [r] = await this.rows(
-      sql`with a as (select a.id, p.ref, ${shown(sql`p.id`, sql`p.handle`)} as handle, ${gone(sql`p.handle`)} as deleted, a.display_name, a.kind
+      sql`with a as (select a.id, p.ref, ${plainName(sql`p.id`, sql`p.handle`)} as handle, ${gone(sql`p.handle`)} as deleted, a.display_name, a.kind
                      from agents a join principals p on p.id = a.id where p.ref = ${ref}),
         scope as (
           select id from a
@@ -379,7 +379,7 @@ export class UsageService {
              group by tk.id, tk.number, tk.title
              order by "costUsd" desc nulls last, tk.number limit 20) k) as by_task,
           (select coalesce(json_agg(row_to_json(c) order by c."costUsd" desc nulls last, c.handle), '[]'::json) from (
-             select ap.ref, ${shown(sql`ap.id`, sql`ap.handle`)} as handle, ${gone(sql`ap.handle`)} as deleted, ag.display_name as "displayName", ag.terminated_at is not null as terminated, ${SUMS}
+             select ap.ref, ${plainName(sql`ap.id`, sql`ap.handle`)} as handle, ${gone(sql`ap.handle`)} as deleted, ag.display_name as "displayName", ag.terminated_at is not null as terminated, ${SUMS}
              from t join agents ag on ag.id = t.agent_id join principals ap on ap.id = ag.id
              where ag.id <> (select id from a)
              group by ag.id, ap.ref, ap.id, ap.handle, ag.display_name, ag.terminated_at) c) as spawned

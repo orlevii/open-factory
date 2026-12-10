@@ -280,6 +280,8 @@ function TaskHeader({ task }: { task: TaskDetail }) {
               ownerLabel={task.assignee.private.ownerLabel}
               size="row"
             />
+          ) : task.assignee.deleted ? (
+            <DeletedName name={task.assignee.handle} />
           ) : (
             <AgentChip agentRef={task.assignee.ref} name={task.assignee.displayName} size={16} />
           ))}
@@ -353,7 +355,11 @@ function MentionReply({
   useEffect(() => {
     if (mention) replyRef.current?.prefill(mention);
   }, [mention, replyRef]);
-  const assignee = task.assignee?.handle && !task.assignee.ended ? task.assignee.handle : undefined;
+  // A deleted branch is no one to message: no "Goes to" line.
+  const assignee =
+    task.assignee?.handle && !task.assignee.ended && !task.assignee.deleted
+      ? task.assignee.handle
+      : undefined;
   return (
     // Capped, scrolling within itself (the editor resizes): the body keeps most of the pane.
     <div

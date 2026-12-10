@@ -21,6 +21,9 @@ const Who = ({ p }: { p: TaskPrincipal }) =>
     <span className="font-mono">@{p.handle}</span>
   );
 
+const Assignee = ({ name, deleted }: { name: string; deleted?: true | undefined }) =>
+  deleted ? <DeletedName name={name} /> : <span className="font-mono">@{name}</span>;
+
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
@@ -34,11 +37,11 @@ function EventText({ e }: { e: Event }) {
     case "assignee":
       return typeof to === "string" ? (
         <>
-          assigned <span className="font-mono">@{to}</span>
+          assigned <Assignee name={to} deleted={e.toDeleted} />
         </>
       ) : (
         <>
-          unassigned <span className="font-mono">@{String(from)}</span>
+          unassigned <Assignee name={String(from)} deleted={e.fromDeleted} />
         </>
       );
     case "status": {

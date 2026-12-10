@@ -329,7 +329,9 @@ export function TaskDetailView({
 
   if (!task) return null;
   const liveAssignee =
-    task.assignee?.handle && !task.assignee.ended ? task.assignee.handle : undefined;
+    task.assignee?.handle && !task.assignee.ended && !task.assignee.deleted
+      ? task.assignee.handle
+      : undefined;
   return (
     // A container (spec §12): two columns when the view itself is wide (the page), stacked in a peek.
     <div className="@container/task min-w-0">
@@ -964,9 +966,14 @@ function LinksSection({ task, save }: { task: Detail; save: Save }) {
   );
 }
 
-/** A link to a Chief of Staff the viewer can't see (vis §5.1): its ref is no name they may type. */
+/**
+ * A link to a Chief of Staff the viewer can't see (vis §5.1), or to a deleted branch: neither has a name to type
+ * (no "@" form), so each stays a read-only row, sent back by ref.
+ */
 const isHiddenLink = (l: Detail["links"][number]) =>
-  l.kind === "agent" && !!l.agent && "private" in l.agent && !!l.agent.private;
+  l.kind === "agent" &&
+  !!l.agent &&
+  (("private" in l.agent && !!l.agent.private) || ("deleted" in l.agent && !!l.agent.deleted));
 
 function LinksEditor({
   task,

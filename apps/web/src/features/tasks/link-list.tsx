@@ -1,6 +1,7 @@
 import type { TaskLink } from "@open-factory/shared";
 import { ArrowUpRight } from "lucide-react";
 import { AttributedSender } from "@/components/attributed-sender";
+import { DeletedName } from "@/features/branches/deleted-name";
 import { AgentLink, LINK_CLASS } from "@/features/session/message-block";
 
 const KIND = { url: "URL", pr: "PR", file: "File", agent: "Agent" } as const;
@@ -25,6 +26,8 @@ export function LinkList({ links }: { links: TaskLink[] }) {
                 ownerLabel={l.agent.private.ownerLabel}
                 size="inline"
               />
+            ) : l.kind === "agent" && l.agent && "deleted" in l.agent && l.agent.deleted ? (
+              <DeletedName name={l.agent.handle} />
             ) : l.kind === "agent" && l.agent ? (
               <>
                 <AgentLink agentRef={l.agent.ref} />

@@ -157,6 +157,7 @@ export const taskPrivateAgentSchema = z.strictObject({
   handle: z.undefined().optional(),
   displayName: z.undefined().optional(),
   ended: z.undefined().optional(),
+  deleted: z.undefined().optional(),
 });
 export type TaskPrivateAgent = z.infer<typeof taskPrivateAgentSchema>;
 /** An agent a task names: visible, or a hidden Chief of Staff redacted. */
@@ -225,6 +226,9 @@ export const taskActivitySchema = z.discriminatedUnion("type", [
     event: z.enum(["created", "status", "assignee", "title", "body", "depends_on", "links"]),
     from: z.unknown().optional(),
     to: z.unknown().optional(),
+    /** B4 Q117: an assignee event's `from`/`to` is a deleted branch, whose plain name the web marks. */
+    fromDeleted: z.literal(true).optional(),
+    toDeleted: z.literal(true).optional(),
     at: z.string(),
   }),
 ]);

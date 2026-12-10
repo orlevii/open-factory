@@ -95,8 +95,23 @@ export interface HarnessProcess {
   lineOf?(event: object): number | undefined;
 }
 
+/**
+ * Where a branch's first session forks from (spec §7.5). Claude Code: the cut copy of the source session, written as
+ * `<snapshotId>.jsonl` in the branch's config dir (`--resume <snapshotId> --fork-session`). Codex: the source thread,
+ * cut after the turn `lastTurnId` (`thread/fork`). The process's `session_started` carries the branch's own session id.
+ */
+export type ForkPoint = { snapshotId: string } | { threadId: string; lastTurnId: string };
+/** A branch's pending fork as the server holds it: the point, and the source's context size at the cut (spec §7.7). */
+export type ForkFrom = ForkPoint & { contextTokens: number };
+
+export type HarnessStartOptions = {
+  resumeSessionId?: string;
+  /** A branch's first start; ignored by the caller once the agent has a session of its own. */
+  fork?: ForkPoint;
+};
+
 export interface HarnessDriver {
-  start(spec: AgentRuntimeSpec, opts: { resumeSessionId?: string }): HarnessProcess;
+  start(spec: AgentRuntimeSpec, opts: HarnessStartOptions): HarnessProcess;
 }
 
 export class ProcessNotRunningError extends Error {

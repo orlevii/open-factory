@@ -419,6 +419,42 @@ test("unexpected exit mid-turn: open turn closed as process_exited; the recovery
   expect(driver.last.opts).toEqual({ resumeSessionId: "sess-5" });
 });
 
+test("a forked branch's first session_started id becomes its session_id", async () => {
+  rt.forkOnStart({ snapshotId: "snap-1", contextTokens: 1200 });
+  await send("Look into pricing.");
+  expect(driver.last.opts).toEqual({ fork: { snapshotId: "snap-1" } });
+  expect((await events()).find((e) => e.type === "process_started")?.event).toMatchObject({
+    resumed: false,
+  });
+  driver.last.emit(ev.session("sess-fork"), ev.turn(), ev.end());
+  await rt.settled();
+  const [agent] = await t.sql`select session_id from agents where id = ${agentId}`;
+  expect(agent?.session_id).toBe("sess-fork");
+  // Every later start resumes the branch's own session; the fork is spent.
+  driver.last.exit(1, "boom");
+  await rt.settled();
+  await send("again");
+  expect(driver.last.opts).toEqual({ resumeSessionId: "sess-fork" });
+});
+
+test("a fork whose process ends before session_started forks again on the next start", async () => {
+  rt.forkOnStart({ threadId: "th-1", lastTurnId: "turn-1", contextTokens: 5 });
+  await send("Look into pricing.");
+  driver.last.exit(1, "boom");
+  await rt.settled();
+  await send("again");
+  expect(driver.starts.length).toBeGreaterThan(1);
+  for (const s of driver.starts)
+    expect(s.opts).toEqual({ fork: { threadId: "th-1", lastTurnId: "turn-1" } });
+});
+
+test("a stored session wins over a pending fork", async () => {
+  await makeRuntime({ sessionId: "sess-own" });
+  rt.forkOnStart({ snapshotId: "snap-1", contextTokens: 0 });
+  await send("hi");
+  expect(driver.last.opts).toEqual({ resumeSessionId: "sess-own" });
+});
+
 test("interrupt: 409 while hibernated or starting; allowed with an open turn", async () => {
   await expect(rt.interrupt({ by: "<@or>" })).rejects.toBeInstanceOf(NoOpenTurnError);
   await send("x");

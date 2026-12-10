@@ -68,8 +68,8 @@ const notify = (method, params) => out({ method, params });
 // A line of a fixture's JSON payload, by 1-based line number.
 const fixtureMessage = (name, n) => JSON.parse(fixtureLines(name)[n - 1].line);
 
-// Templates from the spike for what the fake answers itself: `thread/start` (main.jsonl:14) and `thread/resume`
-// (resume.jsonl:10).
+// Templates from the spike for what the fake answers itself: `thread/start` (main.jsonl:14, also the answer to
+// `thread/fork`) and `thread/resume` (resume.jsonl:10).
 const TEMPLATE_THREAD_ID = fixtureMessage("main", 14).result.thread.id;
 const startResult = (id, params) => {
   const r = JSON.parse(
@@ -322,6 +322,19 @@ function handle(msg) {
       threads.add(threadId);
       notify("thread/status/changed", { threadId, status: { type: "idle" } });
       return respond(id, resumeResult(threadId));
+    }
+    case "thread/fork": {
+      // Spec §7.5: a new thread holding the source's turns up to `lastTurnId`; unlike a new thread it is written to
+      // disk at once (the fork copies the source's rollout), so it is resumable before a turn of its own.
+      if (!threads.has(params.threadId) && !persisted(params.threadId)) {
+        return fail(id, -32600, `no rollout found for thread id ${params.threadId}`);
+      }
+      const threadId = randomUUID();
+      threads.add(threadId);
+      persist(threadId);
+      respond(id, startResult(threadId, params));
+      notify("thread/started", { thread: startResult(threadId, params).thread });
+      return;
     }
     case "turn/start": {
       if (!threads.has(params.threadId))

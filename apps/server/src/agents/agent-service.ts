@@ -539,10 +539,15 @@ export class AgentService {
                 },
               }
             : {}),
-          // Not drawn for a Chief of Staff, a spawned agent or an ended one. The harness check (`caps.branches`) joins in B2 Task 4.
+          // Not drawn for a Chief of Staff, a spawned agent or an ended one; unavailable on a harness that can't fork.
           ...(r.chiefOfStaff || r.kind === "ephemeral" || r.archivedAt || r.terminatedAt
             ? {}
-            : { branching: harness === null ? ("unavailable" as const) : ("offered" as const) }),
+            : {
+                branching:
+                  harness === null || !this.d.harnesses.get(harness).harnessCapabilities.branches
+                    ? ("unavailable" as const)
+                    : ("offered" as const),
+              }),
           openTasks: openTasks.get(r.id) ?? 0,
           scheduleCount: scheduleCount.get(r.id) ?? 0,
           // U2 §15.3: the agent's own copy, checked live from disk (never cached across responses).

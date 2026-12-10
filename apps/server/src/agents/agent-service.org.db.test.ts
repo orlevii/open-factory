@@ -489,6 +489,17 @@ test("a branch's summary names its branch, and its parent counts it in branchCou
   expect(branch?.branch?.startedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
 });
 
+test("branching is unavailable on a harness that can't start branches", async () => {
+  await h.svc.create(body("nb-parent"), human);
+  h.defaults.branches = false;
+  try {
+    const [parent] = await h.svc.summaries([await refOf("nb-parent")], SYSTEM);
+    expect(parent).toMatchObject({ branching: "unavailable" });
+  } finally {
+    h.defaults.branches = true;
+  }
+});
+
 test("a long brief's first line is cut at 80 characters in the summary", async () => {
   await h.svc.create(body("bl-parent"), human);
   await insertAgent(h.sql, {

@@ -169,6 +169,41 @@ describe("fake codex app-server", () => {
     expect(ok.result.thread.id).toBe("11111111-1111-7111-8111-111111111111");
   });
 
+  it("forks only a known thread into a new one that is on disk at once, and logs the cut", async () => {
+    const { fake, c } = open(hello);
+    await c.init();
+    const source = "11111111-1111-7111-8111-111111111111";
+    const unknown = await c.request("thread/fork", { threadId: source, lastTurnId: "t1" });
+    expect(unknown.error).toEqual({
+      code: -32600,
+      message: `no rollout found for thread id ${source}`,
+    });
+    fake.knownThread(source);
+    const { result } = await c.request("thread/fork", {
+      threadId: source,
+      lastTurnId: "t1",
+      cwd: "/w",
+    });
+    expect(result.thread.id).not.toBe(source);
+    expect(result.cwd).toBe("/w");
+    expect(fake.log()).toContainEqual({
+      kind: "rpc",
+      method: "thread/fork",
+      params: { threadId: source, lastTurnId: "t1", cwd: "/w" },
+    });
+    // The fork is on disk before any turn of its own (a later process can resume it), and a turn runs on it.
+    const later = connect(fake);
+    try {
+      await later.init();
+      const resumed = await later.request("thread/resume", { threadId: result.thread.id });
+      expect(resumed.error).toBeUndefined();
+    } finally {
+      await later.close();
+    }
+    await c.request("turn/start", { threadId: result.thread.id, input: [] });
+    await c.until((m) => m.method === "turn/completed");
+  });
+
   it("does not persist a thread until its first turn (lazy rollout)", async () => {
     const { c } = open(hello);
     await c.init();

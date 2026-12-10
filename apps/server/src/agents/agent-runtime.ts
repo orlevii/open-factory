@@ -5,6 +5,8 @@ import {
   type BatchRow,
   type ExitInfo,
   type FactoryMessage,
+  type ForkFrom,
+  type ForkPoint,
   groupEnvelopes,
   type HarnessProcess,
   type LiveEvent,
@@ -790,6 +792,11 @@ export class AgentRuntime {
   private stopsInProgress = 0; // stop() calls not yet returned: no process may be spawned meanwhile
   private afterExit: AfterExit | undefined; // the intent of the stop in progress, consumed by the `exited` job
   private noStart = false; // the closing latch (spec §5.6): never launch again
+  /**
+   * Spec §7.5: a branch's fork, set by `forkOnStart` before its first wake. Each start of an agent with no session of
+   * its own forks from it; the `session_started` that stores the branch's session id spends it.
+   */
+  private pendingFork: ForkFrom | undefined;
   /** A Chief of Staff whose owner is disabled: it acts for them, so nothing starts (its queue is kept). */
   private ownerDisabled = false;
   // The runtime of the last launched process (or of a container a start left that couldn't be stopped): its exit and
@@ -3823,6 +3830,14 @@ export class AgentRuntime {
     return this.slots.requestWake(this.agent.id, reason, inline);
   }
 
+  /**
+   * Spec §7.5: the next start of this agent (a new branch, no session yet) forks from `from` instead of starting fresh.
+   * Call before the wake that delivers the brief; a stored session id always wins over it.
+   */
+  forkOnStart(from: ForkFrom): void {
+    this.pendingFork = from;
+  }
+
   /** True while a process exists or a start is under way (prepare to spawn): host writes to the workdir must be staged. */
   hasProcess(): boolean {
     return Boolean(this.proc) || this.starting;
@@ -3978,10 +3993,12 @@ export class AgentRuntime {
       };
     }
     let resumeSessionId: string | undefined;
+    let fork: ForkPoint | undefined;
     let dockerNotified: string | null = null;
     try {
       const row = await this.d.store.agentByIdSystem(this.agent.id);
       resumeSessionId = row?.sessionId ?? undefined;
+      fork = resumeSessionId ? undefined : forkPointOf(this.pendingFork);
       dockerNotified = row?.dockerInsideNotified ?? null;
       if (spec.runtime === "local") await this.reapBeforeLocalStart(row?.runtimeJournal ?? null);
       // Right before the launch: a stop(), archive or the closing latch that arrived during prepare must not be outrun.
@@ -4044,7 +4061,7 @@ export class AgentRuntime {
     try {
       proc = this.d.harnesses
         .get(spec.harness.id)
-        .driver.start(spec, resumeSessionId ? { resumeSessionId } : {});
+        .driver.start(spec, resumeSessionId ? { resumeSessionId } : fork ? { fork } : {});
     } catch (err) {
       this.leaveWorkspace(); // no process was launched: its count in the workspace goes
       throw err;
@@ -4517,8 +4534,10 @@ export class AgentRuntime {
       case "session_started": {
         this.sessionStarted = true;
         const row = await this.d.store.agentByIdSystem(this.agent.id);
-        if (!row?.sessionId) await this.d.store.setSessionId(this.agent.id, e.sessionId);
-        else if (row.sessionId !== e.sessionId)
+        if (!row?.sessionId) {
+          await this.d.store.setSessionId(this.agent.id, e.sessionId);
+          this.pendingFork = undefined; // a branch's fork: every later start resumes its own session
+        } else if (row.sessionId !== e.sessionId)
           this.d.log.error(
             { agent: this.agent.handle, stored: row.sessionId, got: e.sessionId },
             "session id changed",
@@ -6119,4 +6138,12 @@ function dockerFallbackOf(
   return s === "no_sysbox" || s === "unknown" || s === "no_engine" || s === "failed"
     ? s
     : undefined;
+}
+
+/** The driver's part of a pending fork: the point, without the context size the server keeps for compaction. */
+function forkPointOf(from: ForkFrom | undefined): ForkPoint | undefined {
+  if (!from) return undefined;
+  return "snapshotId" in from
+    ? { snapshotId: from.snapshotId }
+    : { threadId: from.threadId, lastTurnId: from.lastTurnId };
 }

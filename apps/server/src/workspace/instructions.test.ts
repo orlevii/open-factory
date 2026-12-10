@@ -24,6 +24,7 @@ const caps: HarnessCapabilities = {
   permissionDenials: true,
   midTurnInput: "tool-boundary",
   selfStartedTurns: true,
+  branches: true,
 };
 const harness = {
   label: "Claude Code",

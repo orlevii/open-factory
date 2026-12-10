@@ -10,6 +10,7 @@ import {
   type ExitInfo,
   type FactoryMessage,
   type HarnessProcess,
+  type HarnessStartOptions,
   ProcessNotRunningError,
 } from "../types.ts";
 import { type CodexMapper, createCodexMapper } from "./mapper.ts";
@@ -100,7 +101,7 @@ export class CodexProcess implements HarnessProcess {
 
   constructor(
     private readonly spec: AgentRuntimeSpec,
-    opts: { resumeSessionId?: string },
+    opts: HarnessStartOptions,
     private readonly transport: Transport,
     private readonly log: DriverLog = silent,
   ) {
@@ -147,7 +148,9 @@ export class CodexProcess implements HarnessProcess {
         return info;
       },
     );
-    this.ready = this.handshake(opts.resumeSessionId);
+    // The driver refuses a Claude snapshot before spawning.
+    const fork = opts.fork && "threadId" in opts.fork ? opts.fork : undefined;
+    this.ready = this.handshake(fork ? { fork } : { resumeSessionId: opts.resumeSessionId });
     this.ready.catch(() => {});
   }
 
@@ -258,7 +261,12 @@ export class CodexProcess implements HarnessProcess {
 
   // ---- handshake ------------------------------------------------------------------------------------------------
 
-  private async handshake(resumeSessionId: string | undefined): Promise<void> {
+  /** `fork` (spec §7.5) cuts the source thread after `lastTurnId` into a new thread, which becomes the session. */
+  private async handshake(start: {
+    resumeSessionId?: string | undefined;
+    fork?: { threadId: string; lastTurnId: string };
+  }): Promise<void> {
+    const { resumeSessionId, fork } = start;
     const failed = (source: "spawn" | "resume", err: unknown): never => {
       // A write or exit failure is the exit's to report (a missing binary); only the server's answers are reported here.
       if (err instanceof RpcError)
@@ -301,15 +309,22 @@ export class CodexProcess implements HarnessProcess {
     };
     let thread: unknown;
     try {
-      thread = resumeSessionId
+      thread = fork
         ? await this.rpc.request(
-            "thread/resume",
-            { threadId: resumeSessionId, ...settings },
+            "thread/fork",
+            { threadId: fork.threadId, lastTurnId: fork.lastTurnId, ...settings },
             REQUEST_TIMEOUT_MS,
           )
-        : await this.rpc.request("thread/start", settings, REQUEST_TIMEOUT_MS);
+        : resumeSessionId
+          ? await this.rpc.request(
+              "thread/resume",
+              { threadId: resumeSessionId, ...settings },
+              REQUEST_TIMEOUT_MS,
+            )
+          : await this.rpc.request("thread/start", settings, REQUEST_TIMEOUT_MS);
     } catch (err) {
-      failed(resumeSessionId ? "resume" : "spawn", err);
+      // A fork's failure is a start failure: there is no session of the agent's own to call unrecoverable.
+      failed(resumeSessionId && !fork ? "resume" : "spawn", err);
     }
     const r = isObject(thread) ? thread : {};
     const t = isObject(r.thread) ? r.thread : {};
@@ -325,8 +340,9 @@ export class CodexProcess implements HarnessProcess {
     this.model = typeof r.model === "string" ? r.model : this.spec.model;
     if (typeof r.cwd === "string") this.cwd = r.cwd;
     this.mapper.setThread(id, this.model);
-    // F5: a new thread is on disk only after its first turn starts, so its session starts there; a resumed one exists.
-    if (resumeSessionId) this.startSession(this.rpc.line);
+    // F5: a new thread is on disk only after its first turn starts, so its session starts there; a resumed or forked
+    // one exists.
+    if (resumeSessionId || fork) this.startSession(this.rpc.line);
   }
 
   private startSession(line: number) {

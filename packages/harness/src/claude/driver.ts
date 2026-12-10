@@ -12,7 +12,15 @@ export function createClaudeDriver(o: {
     start(spec, opts) {
       const factory = o.transports[spec.runtime];
       if (!factory) throw new Error(`No ${spec.runtime} transport configured`);
-      return new ClaudeProcess(spec, opts, factory(spec, buildClaudeArgs(spec, opts)), o.log);
+      const fork = opts.fork;
+      if (fork && !("snapshotId" in fork))
+        throw new Error("Claude Code forks from a snapshot, not a Codex thread");
+      const argOpts = fork
+        ? { resumeSessionId: fork.snapshotId, fork: true as const }
+        : opts.resumeSessionId
+          ? { resumeSessionId: opts.resumeSessionId }
+          : {};
+      return new ClaudeProcess(spec, argOpts, factory(spec, buildClaudeArgs(spec, argOpts)), o.log);
     },
   };
 }

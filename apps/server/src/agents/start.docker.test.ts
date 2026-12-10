@@ -1037,4 +1037,6 @@ test("an unverified start stopped while a sibling runs: stop_failed, its count h
   expect(w.docker.live(cid)).toEqual([own]);
   expect(container(w)).toMatchObject({ id: cid, running: true });
   expect(w.rt.live().turnOpen).toBe(true);
-});
+  // The stop waits out the real TERMINATE_BOUND_MS (5 s) on the unverified group, among real processes that fake timers
+  // would stall: a longer bound for this test alone.
+}, 20_000);

@@ -32,6 +32,7 @@ import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } fr
 import { briefLine } from "../branching/brief-line.ts";
 import { branchDisplayName } from "../branching/handle.ts";
 import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
+import { withDeadlockRetry } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import type { FormService } from "../forms/form-service.ts";
@@ -1885,54 +1886,71 @@ export class AgentService {
     // S9 §10.1: the agent row `FOR NO KEY UPDATE` first, then its schedules (agents before schedules). The manager
     // check is inside the lock too, and a concurrent unarchive that lost the race changes nothing and emits nothing.
     let archivedAt: Date | undefined;
-    const changed = await db.transaction(async (tx) => {
-      const [locked] = await tx
-        .select({
-          archivedAt: schema.agents.archivedAt,
-          reportsTo: schema.agents.reportsTo,
-          chiefOfStaff: schema.agents.chiefOfStaff,
-          deletedAt: schema.agents.deletedAt,
-        })
-        .from(schema.agents)
-        .where(eq(schema.agents.id, row.id))
-        .for("no key update");
-      // B3 §8.5: deleted since the read above, it is gone.
-      if (locked?.deletedAt) throw this.notFound();
-      if (!locked?.archivedAt) return false;
-      archivedAt = locked.archivedAt;
-      // A human may have made it a Chief of Staff since the read above.
-      if (!actsAsHuman(actor) && locked.chiefOfStaff)
-        throw new OrgRefusedError(
-          `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
-        );
-      if (locked.reportsTo) {
-        // `FOR SHARE`, after the agent's own row: a parent's archive in flight (its row `FOR NO KEY UPDATE`) commits
-        // first and is read here, or waits for this restore and then sees the branch among its live reports.
-        const [m] = await tx
-          .select()
-          .from(schema.agents)
-          .where(eq(schema.agents.id, locked.reportsTo))
-          .for("share");
-        // Q60: a branch's manager never changes, so the way back is its parent's restore.
-        const parent = m?.archivedAt && isBranch ? await principalById(tx, m.id) : undefined;
-        if (parent)
-          throw new ApiError(409, "parent_archived", `Restore ${agentMentionOf(parent)} first.`, {
-            parentRef: parent.ref,
-          });
-        if (m?.archivedAt)
-          throw new ApiError(
-            409,
-            "manager_archived",
-            `Its manager @${await this.handleOfId(m.id)} is archived. Change its manager first.`,
-          );
-      }
-      await tx
-        .update(schema.agents)
-        .set({ archivedAt: null, archivedBy: null, archivedWithParent: false })
-        .where(eq(schema.agents.id, row.id));
-      await this.d.scheduling?.recomputeForTarget(tx, row.id);
-      return true;
-    });
+    // A manager scheduling to its archived report locks agents in id order, so this child-then-parent order can deadlock
+    // with it: retried once like the schedule side. The body is DB work only (`archivedAt` is reassigned on a retry);
+    // every notice, wake and action row follows the commit.
+    const changed = await withDeadlockRetry(
+      () =>
+        db.transaction(async (tx) => {
+          const [locked] = await tx
+            .select({
+              archivedAt: schema.agents.archivedAt,
+              reportsTo: schema.agents.reportsTo,
+              chiefOfStaff: schema.agents.chiefOfStaff,
+              deletedAt: schema.agents.deletedAt,
+            })
+            .from(schema.agents)
+            .where(eq(schema.agents.id, row.id))
+            .for("no key update");
+          // B3 §8.5: deleted since the read above, it is gone.
+          if (locked?.deletedAt) throw this.notFound();
+          if (!locked?.archivedAt) return false;
+          archivedAt = locked.archivedAt;
+          // A human may have made it a Chief of Staff since the read above.
+          if (!actsAsHuman(actor) && locked.chiefOfStaff)
+            throw new OrgRefusedError(
+              `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
+            );
+          if (locked.reportsTo) {
+            // `FOR SHARE`, after the agent's own row: a parent's archive in flight (its row `FOR NO KEY UPDATE`) commits
+            // first and is read here, or waits for this restore and then sees the branch among its live reports.
+            const [m] = await tx
+              .select()
+              .from(schema.agents)
+              .where(eq(schema.agents.id, locked.reportsTo))
+              .for("share");
+            // Q60: a branch's manager never changes, so the way back is its parent's restore.
+            const parent = m?.archivedAt && isBranch ? await principalById(tx, m.id) : undefined;
+            if (parent)
+              throw new ApiError(
+                409,
+                "parent_archived",
+                `Restore ${agentMentionOf(parent)} first.`,
+                {
+                  parentRef: parent.ref,
+                },
+              );
+            if (m?.archivedAt)
+              throw new ApiError(
+                409,
+                "manager_archived",
+                `Its manager @${await this.handleOfId(m.id)} is archived. Change its manager first.`,
+              );
+          }
+          await tx
+            .update(schema.agents)
+            .set({ archivedAt: null, archivedBy: null, archivedWithParent: false })
+            .where(eq(schema.agents.id, row.id));
+          await this.d.scheduling?.recomputeForTarget(tx, row.id);
+          return true;
+        }),
+      () =>
+        new ApiError(
+          409,
+          "unarchive_conflict",
+          "Another change to this agent is in progress. Try again.",
+        ),
+    );
     if (!changed) return this.summary(ref, viewer);
     await runtimes.refresh(row.id);
     // After the refresh: a firing in the millisecond before it reaches a runtime that still thinks the agent is

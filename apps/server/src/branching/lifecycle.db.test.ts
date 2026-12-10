@@ -839,7 +839,13 @@ test("a branch's restore waits on its parent's archive in flight and is then ref
     () => "restored",
     (e: { code?: string }) => e.code,
   );
-  await new Promise((r) => setTimeout(r, 300));
+  // Proof that the restore is blocked on the parent's row lock: a backend waiting on a lock, running its `for share`.
+  await vi.waitFor(async () => {
+    const waiting = await t.sql`
+      select 1 from pg_stat_activity
+      where wait_event_type = 'Lock' and query ilike '%for share%'`;
+    expect(waiting.length).toBeGreaterThan(0);
+  });
   commit();
   await archive;
   expect(await restore).toBe("parent_archived");

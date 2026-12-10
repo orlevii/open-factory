@@ -101,8 +101,11 @@ export interface HarnessProcess {
  * cut after the turn `lastTurnId` (`thread/fork`). The process's `session_started` carries the branch's own session id.
  */
 export type ForkPoint = { snapshotId: string } | { threadId: string; lastTurnId: string };
-/** A branch's pending fork as the server holds it: the point, and the source's context size at the cut (spec §7.7). */
-export type ForkFrom = ForkPoint & { contextTokens: number };
+/**
+ * A branch's pending fork as the server holds it: the point, the source's context size at the cut (spec §7.7), and for
+ * Claude the anchor (the snapshot's last entry), which the §7.5 step 5 check looks after in the branch's own session.
+ */
+export type ForkFrom = ForkPoint & { contextTokens: number; anchor?: string };
 
 export type HarnessStartOptions = {
   resumeSessionId?: string;

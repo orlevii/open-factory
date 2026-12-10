@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { claudeProjectDirName, cutClaudeSession } from "./fork-cut.ts";
+import { checkForkedSession, claudeProjectDirName, cutClaudeSession } from "./fork-cut.ts";
 
 // Hand-built session files in the CLI's session JSONL shape (no live recording: one assistant line per content block,
 // each with its own uuid, and the queue-operation / last-prompt / cost-state bookkeeping lines). Turn 1 of each is
@@ -147,4 +147,33 @@ test("a session's project folder is its cwd with every non-alphanumeric characte
   expect(
     claudeProjectDirName("/home/ubuntu/projects/agent-fs/.claude/worktrees/ci-arm64-build-once"),
   ).toBe("-home-ubuntu-projects-agent-fs--claude-worktrees-ci-arm64-build-once");
+});
+
+describe("checkForkedSession", () => {
+  // A branch's own session file: the copy up to the anchor (the source's session id), then the branch's first turn.
+  const OWN = "b7a10000-0000-4000-8000-00000000b001";
+
+  test("a branch session whose entries after the anchor are all its own is clean", () => {
+    expect(checkForkedSession(fixture("branch-clean"), ANCHOR.idle, OWN)).toBe("clean");
+  });
+
+  test("an entry of another session after the anchor, before the branch's own first prompt, is foreign", () => {
+    expect(checkForkedSession(fixture("branch-foreign"), ANCHOR.idle, OWN)).toBe("foreign");
+  });
+
+  test("after the branch's own first prompt, another session id (a subagent's) is its own", () => {
+    const line = (o: object) => JSON.stringify(o);
+    const jsonl = [
+      line({ type: "assistant", uuid: "a1", sessionId: "parent" }),
+      line({ type: "user", uuid: "b1", sessionId: OWN }),
+      line({ type: "assistant", uuid: "s1", sessionId: "sub", isSidechain: true }),
+      "",
+    ].join("\n");
+    expect(checkForkedSession(jsonl, "a1", OWN)).toBe("clean");
+  });
+
+  test("a file without the anchor can't be checked", () => {
+    expect(checkForkedSession(fixture("branch-clean"), "not-here", OWN)).toBe("unverifiable");
+    expect(checkForkedSession("", ANCHOR.idle, OWN)).toBe("unverifiable");
+  });
 });

@@ -58,3 +58,29 @@ export function cutClaudeSession(jsonl: string, endEntryId: string): ForkCut {
       num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens),
   };
 }
+
+/** What the §7.5 step 5 check found in a branch's own session file. */
+export type ForkCheck = "clean" | "foreign" | "unverifiable";
+
+/**
+ * Spec §7.5 step 5: a branch's own session JSONL after its first turn holds, after the anchor (the snapshot's last
+ * entry), nothing but its own session: each entry carries `sessionId`, or comes after the branch's own first user
+ * entry (a subagent's sidechain may carry another id). An entry of another session before that is `foreign`: the
+ * fork carried the source's in-flight turn. No anchor in the file is `unverifiable` (nothing to check against).
+ */
+export function checkForkedSession(jsonl: string, anchor: string, sessionId: string): ForkCheck {
+  let after = false;
+  for (const raw of jsonl.split("\n")) {
+    if (!raw.trim()) continue;
+    const o = parse(raw);
+    if (!after) {
+      after = o?.uuid === anchor;
+      continue;
+    }
+    const sid: unknown = o?.sessionId;
+    if (sid === undefined) continue; // can't be attributed: no session's entry
+    if (sid !== sessionId) return "foreign";
+    if (o?.type === "user") return "clean"; // the branch's own first prompt: everything after it is its own
+  }
+  return after ? "clean" : "unverifiable";
+}

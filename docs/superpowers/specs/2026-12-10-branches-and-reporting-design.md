@@ -431,7 +431,7 @@ The CPO reviews the copy (§11).
 
 **Unchanged:** `session_id`, `turns`, `session_events` (seq per agent), `messages`, the serial queue and the Supervisor. They are all keyed by agent, and a branch is an agent. So the answer to "sessions per agent?" is still one.
 
-**Messages.** The redirect marks need `messages.redirected_from uuid NULL REFERENCES agents(id)`: the archived branch a delivery was meant for (§8.3).
+**Messages.** The redirect marks need `messages.redirected_from text NULL REFERENCES agents(id)` (text, like every agent id column; `agents.brief_message_id` is text too, Q130): the archived branch a delivery was meant for (§8.3).
 
 **Workspace owner.** A new helper, `workspaceOwner(agent) = agent.kind === 'branch' ? agent.reports_to : agent.id`. `workspace/paths.ts` resolves `workdir` and `state` through the owner: a branch has no `agents/<ref>/` folder of its own.
 
@@ -606,7 +606,7 @@ A branch is archived by any of:
 
 Today's archive refuses an agent archiving itself ("Ask a human to archive you.") and refuses non-persistent agents. Branches are the exception: a branch may archive itself, and the parent may archive its branch.
 
-**The confirm protocol** (one for humans and agents; Q61). The archive route (`POST /api/agents/:ref/archive`) and `archive_agent` take `confirm?: boolean`. Without it, an archive that would end more than the agent itself is refused with 409 `confirm_required`, which names what would end: `{ branches: [handles], working: [handles] }`. The web shows the confirm (design §5.3; for a parent, Q6). An agent gets the same list in the refusal text and calls again with `confirm: true`. Nothing else ends without a confirm. The idle archive (`@factory`) never needs one: it skips a branch with working children.
+**The confirm protocol** (one for humans and agents; Q61). The archive route (`POST /api/agents/:ref/archive`) and `archive_agent` take `confirm?: boolean`. Without it, an archive that would end work in progress beyond the agent itself (a branch, or a spawned agent that is working or waiting) is refused with 409 `confirm_required`, which names what would end: `{ branches: [handles], working: [handles] }`. The web shows the confirm (design §5.3; for a parent, Q6). An agent gets the same list in the refusal text and calls again with `confirm: true`. An idle spawned agent of a branch ends with it without a confirm, because it has no work to lose (Q115). The idle archive (`@factory`) never needs one: it skips a branch with working children.
 
 **The archive** reuses `agent-service.archive` (`agent-service.ts:1202`), extended for branches:
 1. **Confirm** if the branch has spawned children still working (`working`). Today's `has_reports` refusal for live spawned children doesn't apply to a branch: they end with it (§8.4).

@@ -504,7 +504,12 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
                 onSelect={() => openAgent(agent.ref)}
                 className={itemClass}
               >
-                <AgentChip agent={agent} size={16} className="min-w-0 flex-1" />
+                {/* Ended, as an ended Mention chip is: muted ink, the face (the parent's) at 50%. */}
+                <AgentChip
+                  agent={agent}
+                  size={16}
+                  className="min-w-0 flex-1 text-muted-foreground [&_[data-agent-avatar]]:opacity-50"
+                />
                 <span className="shrink-0 text-xs text-muted-foreground">
                   Archived · {parentNameOf(qc, agent)}
                 </span>

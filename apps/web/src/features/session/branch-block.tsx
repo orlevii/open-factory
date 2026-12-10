@@ -1,5 +1,6 @@
 import { GitBranch } from "lucide-react";
 import { z } from "zod";
+import { InlineMentions } from "@/components/mention/inline-mentions";
 import { DeletedName } from "@/features/branches/deleted-name";
 import { usePrincipal } from "@/features/principals/use-principal";
 import { AgentLink, ClampedMarkdown } from "./message-block";
@@ -80,7 +81,10 @@ export function BranchBlock({
         failed ? (
           <FailedNote row={row} />
         ) : started?.note ? (
-          <span className="[overflow-wrap:anywhere]">{started.note}</span>
+          // The server's sentence names agents as `<@ref|handle>`: chips, as the timeline's factory text does.
+          <span className="[overflow-wrap:anywhere]">
+            <InlineMentions text={started.note} />
+          </span>
         ) : null
       }
     >

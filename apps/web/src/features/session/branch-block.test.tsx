@@ -30,6 +30,7 @@ async function open(
   events: AnyEvent[],
   firstText: string | RegExp,
   branch: Record<string, unknown> = {},
+  others: Record<string, unknown>[] = [],
 ) {
   mockApi({
     [`GET /api/agents/${refFor("lead")}`]: () =>
@@ -55,6 +56,7 @@ async function open(
             avatar: null,
             ...branch,
           },
+          ...others,
         ],
       }),
   });
@@ -115,11 +117,47 @@ test("the branch block clamps a long brief at 40 lines", async () => {
   expect(await within(block).findByText("Paragraph 60")).toBeInTheDocument();
 });
 
-test("before its result and when failed, the block keeps the call's form with no new copy", async () => {
+test("before its result, the block is the call as given: the name in mono, no link to the branch, no note", async () => {
   await open([{ type: "turn_started" }, startBranch()], /Work out/);
-  const pending = screen.getByRole("article", { name: /pricing/ });
+  const pending = screen.getByRole("article", { name: "pricing" });
+  const sender = pending.firstElementChild as HTMLElement;
+  expect(textOf(sender.querySelector(":scope > span") as Element)).toBe("pricing");
+  expect(within(sender).getByText("pricing")).toHaveClass("font-mono");
+  expect(within(pending).queryByRole("link", { name: /of-cpo-pricing/ })).toBeNull();
   expect(textOf(pending)).not.toContain("Started branch");
+  // The brief shows as it will once started.
   expect(within(pending).getByText("pricing", { selector: "strong" })).toBeInTheDocument();
+});
+
+test("the result's note names agents as chips, never raw <@ref|handle> tokens", async () => {
+  const CPO_REF = refFor("of-cpo");
+  const note = `<@${BRANCH_REF}|of-cpo-pricing> reports to <@${CPO_REF}|of-cpo>, like you.`;
+  await open(
+    [
+      { type: "turn_started" },
+      startBranch(),
+      result(JSON.stringify({ branch: `<@${BRANCH_REF}|of-cpo-pricing>`, note })),
+    ],
+    /Work out/,
+    {},
+    [
+      {
+        id: "p-cpo",
+        ref: CPO_REF,
+        kind: "agent",
+        handle: "of-cpo",
+        name: "Factory CPO",
+        state: "live",
+        avatar: null,
+      },
+    ],
+  );
+  const block = screen.getByRole("article", { name: "Started branch @of-cpo-pricing" });
+  await vi.waitFor(() =>
+    expect(textOf(block)).toContain("@of-cpo-pricing reports to @of-cpo, like you."),
+  );
+  expect(block).not.toHaveTextContent("<@");
+  expect(block.querySelector(`[data-of-mention="${CPO_REF}"]`)).not.toBeNull();
 });
 
 test("a failed start shows the tool's sentence, never Started branch", async () => {

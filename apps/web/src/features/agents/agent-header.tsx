@@ -21,7 +21,7 @@ import { AgentName } from "@/features/agents/agent-tree";
 import { LocalFullAccessBadge, useLocalRiskLabel } from "@/features/agents/local-risk";
 import { BranchButton, EndButton } from "@/features/branches/branch-button";
 import { BranchMark } from "@/features/branches/branch-glyph";
-import { branchTooltip } from "@/features/branches/copy";
+import { branchOf, branchTooltip } from "@/features/branches/copy";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import {
   AGENT_DETAILS_ID,
@@ -326,16 +326,22 @@ function BranchTag({ parentRef }: { parentRef: string }) {
   const handle = useHandle(parentRef);
   const live = useAgent(parentRef);
   const ended = useEndedAgent(parentRef);
-  const parent = live ?? ended;
+  const parentName = (live ?? ended)?.displayName ?? `@${handle}`;
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
       <TooltipTrigger asChild>
+        {/* The focusable tag is the image itself, named as ChiefLock is; the mark inside is hidden (no image nested
+            in an image). */}
         <span
+          role="img"
+          aria-label={branchOf(parentName)}
           data-branch-tag
           className="hit-40 relative -ml-1 mr-1 inline-flex shrink-0 items-center rounded-sm"
           {...trigger}
         >
-          <BranchMark parentName={parent?.displayName ?? `@${handle}`} />
+          <span aria-hidden="true" className="contents">
+            <BranchMark parentName={parentName} />
+          </span>
         </span>
       </TooltipTrigger>
       <TooltipContent>{branchTooltip(handle)}</TooltipContent>

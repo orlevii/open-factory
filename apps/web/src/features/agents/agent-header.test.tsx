@@ -413,9 +413,10 @@ test("Tab reaches the branch tag and its tooltip reads Branch of @of-cpo; Escape
   agent = branchOf();
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  await (await inBanner()).findByRole("img", { name: "Branch of Factory CPO" });
-  const tag = document.querySelector("[data-branch-tag]");
-  if (!tag) throw new Error("no branch tag");
+  // The focusable tag is itself the image, named as one: the glyph inside it is hidden.
+  const tag = await (await inBanner()).findByRole("img", { name: "Branch of Factory CPO" });
+  expect(tag).toHaveAttribute("data-branch-tag");
+  expect(tag.querySelector("[data-branch-glyph]")?.closest("[aria-hidden='true']")).not.toBeNull();
   await tabTo(tag);
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Branch of @of-cpo");
   await userEvent.keyboard("{Escape}");

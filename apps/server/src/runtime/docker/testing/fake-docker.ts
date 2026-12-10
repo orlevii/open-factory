@@ -193,11 +193,11 @@ export class FakeDockerClient implements DockerClient {
       const pid = Number(arg.split("/")[2]);
       return { code: 0, stdout: this.live(id).some((p) => p.pid === pid) ? "claude\n" : "sh\n" };
     }
-    // ["/bin/kill", "-TERM", "--", "-<pid>"]: the group the harness leads.
-    if (bin === "/bin/kill" && arg === "-TERM" && arg2 === "--") {
+    // ["/bin/kill", "-TERM" | "-KILL", "--", "-<pid>"]: the group the harness leads.
+    if (bin === "/bin/kill" && (arg === "-TERM" || arg === "-KILL") && arg2 === "--") {
       const target = this.live(id).find((p) => `-${p.pid}` === o.cmd[3]);
       if (!target) return { code: 1, stdout: "" };
-      target.kill("SIGTERM");
+      target.kill(arg === "-KILL" ? "SIGKILL" : "SIGTERM");
       return { code: 0, stdout: "" };
     }
     return { code: this.ready(c) ? 0 : 1, stdout: "" };

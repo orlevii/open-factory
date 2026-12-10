@@ -390,10 +390,12 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       containers,
       commOf: (id) => harnesses.get(id).binary.name,
       homeScrubOf: (id) => harnesses.get(id).dockerHomeScrub ?? [],
-      // A process's transport starts from its loaded runtime (built below), which names the agent.
+      // A process's transport starts from its loaded runtime (built below), which names the agent. An unloaded one
+      // (never expected) falls back to the agent itself, its own owner in B1; B2's branches always have a runtime.
       ownerOf: (id) => {
         const a = runtimes.byId(id)?.agent;
-        return a ? workspaceOwner(a) : id;
+        const o = a && runtimes.byId(workspaceOwner(a))?.agent;
+        return o ? { id: o.id, ref: o.ref } : undefined;
       },
       hosts,
     }),

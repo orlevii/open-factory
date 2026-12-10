@@ -71,7 +71,7 @@ function fakeDocker(o: {
       if (e.cmd[0] === "/bin/cat" && e.cmd[1]?.startsWith("/proc/"))
         return { code: 0, stdout: o.comm ?? "" };
       if (e.cmd[0] === "/bin/kill") return { code: o.killCode ?? 0, stdout: "" };
-      if (e.cmd[0] === "sh") return { code: o.scrubCode ?? 0, stdout: "" };
+      if (e.cmd[0] === "/bin/sh") return { code: o.scrubCode ?? 0, stdout: "" };
       return { code: 1, stdout: "" };
     },
     async execStream(id, e) {
@@ -118,7 +118,7 @@ const transport = (
   commOf: (id: HarnessId) => string = () => "claude",
 ) => dockerTransport({ docker: d.client, containers: d.containers, commOf })(spec, args);
 
-test.each(["abc", "0", "-5", "12345678901", "12 34", "", "42; kill 1", "0x2a", "042"])(
+test.each(["abc", "0", "1", "1\n", "-5", "12345678901", "12 34", "", "42; kill 1", "0x2a", "042"])(
   "pid file %j: no kill exec, terminate false",
   async (content) => {
     const d = fakeDocker({ pidFile: content, comm: "claude\n" });
@@ -127,9 +127,10 @@ test.each(["abc", "0", "-5", "12345678901", "12 34", "", "42; kill 1", "0x2a", "
   },
 );
 
-test("parsePid accepts 1..10 digits without a leading zero, trimmed", () => {
+test("parsePid accepts 2..10 digit pids above 1 without a leading zero, trimmed", () => {
   expect(parsePid("42\n")).toBe(42);
-  expect(parsePid(" 1 ")).toBe(1);
+  expect(parsePid(" 2 ")).toBe(2);
+  expect(parsePid("1")).toBeUndefined(); // init: `kill -- -1` would signal every process of the uid
   expect(parsePid("4294967295")).toBe(4294967295);
   expect(parsePid("0")).toBeUndefined();
   expect(parsePid("1.5")).toBeUndefined();
@@ -197,9 +198,15 @@ test("spec §13.2: a harness's user-scope folders in the container home are empt
   await vi.waitFor(() => expect(d.streams).toHaveLength(1));
   expect(d.execs).toEqual([
     {
-      cmd: ["sh", "-c", 'for p in "$@"; do rm -rf -- "$HOME/$p"; done', "sh", ".agents/skills"],
+      cmd: [
+        "/bin/sh",
+        "-c",
+        'for p in "$@"; do rm -rf -- "$HOME/$p"; done',
+        "sh",
+        ".agents/skills",
+      ],
       user: "501:20",
-      env: IDENTITY_ENV,
+      env: RUN_ENV,
     },
   ]);
   d.s.finish(0);
@@ -231,7 +238,7 @@ const execIdentityCases = {
     })({ ...spec, harness: { id: "codex", permissionMode: "auto" } }, ["app-server"]);
     await vi.waitFor(() => expect(d.streams).toHaveLength(1));
     expect(d.execs[0]?.user).toBe("501:20");
-    expect(d.execs[0]?.env).toEqual(IDENTITY_ENV);
+    expect(d.execs[0]?.env).toEqual(RUN_ENV);
     d.s.finish(0);
     await t.exit;
   },
@@ -278,7 +285,7 @@ test("the home scrub runs only for a process that was the first live one of its 
       containers: d.containers,
       commOf: () => "codex",
       homeScrubOf: () => [".agents/skills"],
-      ownerOf: () => "owner",
+      ownerOf: () => ({ id: "owner", ref: "own" }),
       hosts,
     })({ ...spec, agentId, harness: { id: "codex", permissionMode: "auto" } }, ["app-server"]);
     return { d, t };
@@ -289,7 +296,7 @@ test("the home scrub runs only for a process that was the first live one of its 
   const second = start("a2");
   await vi.waitFor(() => expect(first.d.streams).toHaveLength(1));
   await vi.waitFor(() => expect(second.d.streams).toHaveLength(1));
-  expect(first.d.execs.map((e) => e.cmd[0])).toEqual(["sh"]);
+  expect(first.d.execs.map((e) => e.cmd[0])).toEqual(["/bin/sh"]);
   expect(second.d.execs).toEqual([]); // the home is shared with a running process: left as it is
   first.d.s.finish(0);
   second.d.s.finish(0);
@@ -394,7 +401,7 @@ test("forceKill doesn't stop the container while another process of the workspac
     docker: d.client,
     containers: d.containers,
     commOf: () => "claude",
-    ownerOf: () => "owner",
+    ownerOf: () => ({ id: "owner", ref: "own" }),
     hosts,
   })(spec, ["-p"]);
   await t.forceKill();
@@ -408,7 +415,27 @@ test("forceKill doesn't stop the container while another process of the workspac
   // Once it is the workspace's only process, forceKill stops the container as before.
   hosts.release("owner", "a2");
   await t.forceKill();
-  expect(d.stops).toEqual([{ agentId: "a1", ref: "dev" }]);
+  expect(d.stops).toEqual([{ agentId: "owner", ref: "own" }]);
+});
+
+test("forceKill stops the workspace owner's container, by the owner's id and ref", async () => {
+  const d = fakeDocker({});
+  const t = dockerTransport({
+    docker: d.client,
+    containers: d.containers,
+    commOf: () => "claude",
+    ownerOf: (id) => (id === "a1" ? { id: "o9", ref: "boss" } : undefined),
+  })(spec, ["-p"]);
+  await t.forceKill();
+  expect(d.stops).toEqual([{ agentId: "o9", ref: "boss" }]);
+});
+
+test("a pid file naming pid 1 is never signalled (kill -- -1 would reach every process of the uid)", async () => {
+  const d = fakeDocker({ pidFile: "1\n", comm: "claude\n" });
+  const t = transport(d);
+  expect(await t.terminate()).toBe(false);
+  await t.forceKill();
+  expect(d.execs.some((e) => e.cmd[0] === "/bin/kill")).toBe(false);
 });
 
 test("a failed kill or a failing exec reports false (fails closed)", async () => {

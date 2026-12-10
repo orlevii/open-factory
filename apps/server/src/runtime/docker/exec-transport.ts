@@ -38,16 +38,22 @@ const AGENT_IDENTITY_ENV = {
   LOGNAME: "agent",
   SHELL: "/bin/bash",
 } as const;
-/** Empties each `$HOME/<path>` (argv entries, never interpolated) as the agent, before the harness starts. */
+/**
+ * Empties each `$HOME/<path>` (argv entries, never interpolated) as the agent, before the harness starts. Runs under
+ * `/bin/sh` with the fixed root-exec `PATH`, so the bare `rm` is `/usr/bin/rm`, never an agent-planted one.
+ */
 export const HOME_SCRUB = 'for p in "$@"; do rm -rf -- "$HOME/$p"; done';
 const SCRUB_FAILED = "Could not clear the harness's user folders in the container.";
 /** terminate never hangs a stop on a daemon that doesn't answer: past this it reports failure. */
 export const TERMINATE_BOUND_MS = 5_000;
 
-/** A positive pid of at most 10 digits, nothing else (fails closed on anything the agent could have written). */
+/**
+ * A pid above 1 of at most 10 digits, nothing else (fails closed on anything the agent could have written). Never 1:
+ * `kill -- -1` would signal every process the uid may signal.
+ */
 export function parsePid(s: string): number | undefined {
   const t = s.trim();
-  return /^[1-9][0-9]{0,9}$/.test(t) ? Number(t) : undefined;
+  return /^(?:[2-9]|[1-9][0-9]{1,9})$/.test(t) ? Number(t) : undefined;
 }
 
 /** The exec env: the caller's env with the identity variables on top (explicit values win for those four). */
@@ -78,8 +84,11 @@ export function dockerTransport(d: {
    * emptied before every start so nothing the agent planted there persists into the next process. None: no exec.
    */
   homeScrubOf?: (harnessId: HarnessId) => readonly string[];
-  /** The workspace owner of an agent's process (B1): the container and its home are the owner's. */
-  ownerOf?: (agentId: string) => string;
+  /**
+   * The workspace owner (id and ref) of an agent's process (B1): the container and its home are the owner's.
+   * Absent or undefined: the agent is its own owner.
+   */
+  ownerOf?: (agentId: string) => { id: string; ref: string } | undefined;
   /**
    * The live processes of each workspace (B1). A process that joined a workspace another process was already live in
    * skips the home scrub: that home is in use. Absent: every start scrubs.
@@ -107,15 +116,15 @@ export function dockerTransport(d: {
     // A ref that isn't plain gets no pid file, and so no exec at all (fails closed).
     const pidFile = PLAIN_REF.test(spec.ref) ? harnessPidFile(spec.ref) : undefined;
     const scrub = d.homeScrubOf?.(spec.harness.id) ?? [];
-    const owner = d.ownerOf?.(spec.agentId) ?? spec.agentId;
+    const owner = d.ownerOf?.(spec.agentId) ?? { id: spec.agentId, ref: spec.ref };
     const scrubbed = async (id: string) => {
       if (scrub.length === 0) return;
       // Only the first live process of the workspace scrubs, so a start never empties a home another process uses.
-      if (d.hosts?.joined(owner, spec.agentId)) return;
+      if (d.hosts?.joined(owner.id, spec.agentId)) return;
       const r = await d.docker.execRun(id, {
-        cmd: ["sh", "-c", HOME_SCRUB, "sh", ...scrub],
+        cmd: ["/bin/sh", "-c", HOME_SCRUB, "sh", ...scrub],
         user: d.containers.execUser(),
-        env: identityEnv(),
+        env: [...ROOT_EXEC_ENV, ...identityEnv()],
       });
       if (r.code !== 0) throw new Error(SCRUB_FAILED);
     };
@@ -202,7 +211,8 @@ export function dockerTransport(d: {
       const s = await started;
       if (!s || !pidFile || settled || !live()) return false;
       const pid = parsePid((await run(["/bin/cat", pidFile])).stdout);
-      if (!pid || !live()) return false;
+      // parsePid never returns 1; checked again here since `kill -- -1` reaches every process of the uid.
+      if (!pid || pid <= 1 || !live()) return false;
       const comm = (await run(["/bin/cat", `/proc/${pid}/comm`])).stdout.trim();
       const expected = d.commOf(spec.harness.id);
       // Fail closed: an empty read or an empty expected name never matches.
@@ -241,9 +251,10 @@ export function dockerTransport(d: {
         // SIGKILL this process's own group (same checks as terminate; bounded, failures fall through).
         await bounded((live) => signalHarness("-KILL", live));
         // Another process of the workspace runs in this container: it stays up.
-        if (d.hosts?.othersLive(owner, spec.agentId)) return;
-        // `container.stop({t: 5})`: Docker SIGTERMs tini, and the namespace goes with it (V8).
-        await d.containers.stop(spec.agentId, spec.ref);
+        if (d.hosts?.othersLive(owner.id, spec.agentId)) return;
+        // `container.stop({t: 5})`: Docker SIGTERMs tini, and the namespace goes with it (V8). The container is the
+        // workspace owner's: found by its name and agent-id label.
+        await d.containers.stop(owner.id, owner.ref);
       },
     };
   };

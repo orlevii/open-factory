@@ -55,6 +55,8 @@ import { noForward, noopTokens, sendAs, silentLog } from "./testing/runtime-harn
 
 /** B1 has no branch kind: a second process of one workspace exists only through this stub (B2 adds the real case). */
 const owners = vi.hoisted(() => new Map<string, string>());
+/** The owners' refs, by id, for the transport's `ownerOf`. */
+const ownerRefs = new Map<string, string>();
 vi.mock("./workspace-owner.ts", async () => {
   const { principalById } = await import("../principals/principal-store.ts");
   const workspaceOwner = (a: { id: string }) => owners.get(a.id) ?? a.id;
@@ -113,6 +115,7 @@ const extra: ChildProcess[] = [];
 
 afterEach(async () => {
   owners.clear();
+  ownerRefs.clear();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   if (world) {
@@ -216,7 +219,10 @@ async function setup(
         docker,
         containers,
         commOf: () => "claude",
-        ownerOf: (id) => owners.get(id) ?? id,
+        ownerOf: (id) => {
+          const o = owners.get(id);
+          return o ? { id: o, ref: ownerRefs.get(o) ?? "" } : undefined;
+        },
         hosts,
       }),
     },
@@ -869,6 +875,7 @@ async function secondProcess(w: World): Promise<{ id: string; rt: AgentRuntime }
     "AGENTS.md": "# Dock B\n",
   });
   owners.set(id, w.agent.id);
+  ownerRefs.set(w.agent.id, w.ref);
   const rt = await w.runtimes.byRef(ref, SYSTEM);
   if (!rt) throw new Error("no runtime");
   return { id, rt };

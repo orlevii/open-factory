@@ -356,10 +356,15 @@ describe("list_peers filters", () => {
     }),
   ];
 
-  test("list_peers relation below lists reports and deeper agents with their manager, and no humans", async () => {
+  test("list_peers relation below lists reports and deeper agents each with its manager (a direct report's is the caller), and no humans", async () => {
     const out = await callOf(tools(), "list_peers", { relation: "below" }, "boss");
     expect(out.peers).toEqual([
-      expect.objectContaining({ handle: "@a", kind: "agent", relation: "report" }),
+      expect.objectContaining({
+        handle: "@a",
+        kind: "agent",
+        relation: "report",
+        manager: `<@${testRef("boss")}|boss>`,
+      }),
       expect.objectContaining({
         handle: "@b",
         kind: "agent",
@@ -404,16 +409,16 @@ describe("list_peers filters", () => {
     expect(peers.peers.every((p: { kind: string }) => p.kind === "agent")).toBe(true);
   });
 
-  test("list_peers keeps the humans under a status filter with no relation or relation all", async () => {
+  test("list_peers lists the humans only with no relation or relation all, and no status filter", async () => {
     const humansOf = async (args: unknown) =>
       (await callOf(tools(), "list_peers", args, "a")).peers
         .filter((p: { kind: string }) => p.kind === "human")
         .map((p: { handle: string }) => p.handle);
     const humans = await humansOf({ relation: "all" });
     expect(humans).toHaveLength(2);
-    expect(await humansOf({ status: ["errored"] })).toEqual(humans);
     expect(await humansOf({})).toEqual(humans);
-    expect(await humansOf({ relation: "all", status: ["errored"] })).toEqual(humans);
+    expect(await humansOf({ status: ["errored"] })).toEqual([]);
+    expect(await humansOf({ relation: "all", status: ["errored"] })).toEqual([]);
     expect(await humansOf({ relation: "peers", status: ["errored"] })).toEqual([]);
   });
 });

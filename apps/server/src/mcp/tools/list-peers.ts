@@ -30,7 +30,7 @@ export function listPeersTool(d: {
         "list_peers",
         {
           description:
-            'List who you can message: agents (your manager, peers and reports) and humans, each with a handle and a mention to write them as. `relation` narrows the agents to "manager", "peers", "reports", "below" (every agent under you, at any depth) or "all" (every agent); the humans are listed with no relation or "all". `status` keeps only the agents in those statuses, and archived agents appear only when it includes "archived".',
+            'List who you can message: agents (your manager, peers and reports) and humans, each with a handle and a mention to write them as. `relation` narrows the agents to "manager", "peers", "reports", "below" (every agent under you, at any depth) or "all" (every agent); the humans are listed only with no `relation` (or "all") and no `status`. `status` keeps only the agents in those statuses, and archived agents appear only when it includes "archived". Every agent under "below" names its manager.',
           inputSchema: listPeersToolSchema,
         },
         async (
@@ -69,8 +69,10 @@ export function listPeersTool(d: {
               if (!seen.has(a.id)) rows.push(["other", a]);
             }
           }
-          // Humans have no status, so a status filter never drops them.
-          const withHumans = args.relation === undefined || args.relation === "all";
+          // Humans have no status and no relation: they are listed only when neither filter narrows the list
+          // (relation "all" is the whole scope, so it keeps them).
+          const withHumans =
+            (args.relation === undefined || args.relation === "all") && args.status === undefined;
           // Without a status filter the rows are already live agents (archived ones are read only when asked).
           const matches = (a: AgentRecord): boolean =>
             !args.status ||
@@ -82,15 +84,16 @@ export function listPeersTool(d: {
             kept.map(([, a]) => a.id),
             d.viewer,
           );
-          // A below row names its manager: the agent it reports to (depth 2 and deeper; a report has none here).
-          const managerIds = kept.filter(([r]) => r === "below").map(([, a]) => a.reportsTo);
+          // Every row of a "below" query names its manager: the agent it reports to (a direct report's is the caller).
+          const named = args.relation === "below";
+          const managerIds = named ? kept.map(([, a]) => a.reportsTo) : [];
           const managers = managerIds.length
             ? await d.neighborhood.principalsOf(managerIds, d.viewer)
             : undefined;
           const listed = kept.map(([relation, a]) => {
             const p = principals.get(a.id);
             if (!p) throw new Error(`No principal ${a.id}`);
-            const mgr = relation === "below" ? managers?.get(a.reportsTo) : undefined;
+            const mgr = named ? managers?.get(a.reportsTo) : undefined;
             return { relation, a, p, mgr };
           });
           const humans = withHumans ? await d.neighborhood.humans() : [];

@@ -76,7 +76,11 @@ test("a warm idle assignee gets the row at once; a busy one gets it mid-turn", a
   await h.app.tasks.create(or, { title: "t", assignee: "dev" });
   await settle("dev");
   const p = proc("dev");
-  p?.emit(...ev.fullTurn("sess-dev"));
+  p?.emit(ev.session("sess-dev"), ev.turn());
+  await settle("dev");
+  // The assignee answers the assignment on the task in its turn, as a working agent does: its loop owes no reminder.
+  await h.app.tasks.comment(agent("dev"), "T-1", "On it.");
+  p?.emit(ev.usage(), ev.end());
   await settle("dev");
   expect(p?.sent).toHaveLength(1);
   await h.app.tasks.update(or, "T-1", { status: "in_progress" });

@@ -545,3 +545,45 @@ export const branchHandleCheckSchema = z.object({
   conflict: z.object({ state: z.enum(["live", "archived"]), ref: z.string() }).optional(),
 });
 export type BranchHandleCheck = z.infer<typeof branchHandleCheckSchema>;
+
+/** B2 §5: a brief is 1 to 20,000 characters; a tool's name 1 to 24 (the real limit can be lower, spec §5). */
+export const BRIEF_MAX = 20_000;
+const briefSchema = z
+  .string()
+  .refine((s) => s.trim().length > 0, "Write a brief.")
+  .refine((s) => s.length <= BRIEF_MAX, `A brief can be at most ${BRIEF_MAX} characters.`);
+
+/** B2 §7.2: `start_branch(name, brief)`. */
+export const startBranchToolSchema = z.strictObject({
+  name: z
+    .string()
+    .min(1)
+    .max(24)
+    .describe("The topic in a word or two; the branch's handle is yours plus this name"),
+  brief: briefSchema.describe(
+    "Its first message: what the topic is and what you want back. It already knows what you knew before this turn.",
+  ),
+});
+
+/** B2 §7.2: `POST /api/agents/:ref/branches`; the brief becomes the human's message to the branch. */
+export const startBranchBodySchema = z.object({
+  brief: briefSchema,
+  name: z.string().max(200).optional(),
+});
+
+/**
+ * `GET /api/agents/:ref/branch-info` (a branch only): its brief, who started it and when. `startedBy` is the sender of
+ * its first message (the brief); null, with `firstMessageId`, when its start failed before the brief was sent.
+ */
+export const branchInfoSchema = z.object({
+  brief: z.string(),
+  startedBy: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("human"), name: z.string() }),
+      z.object({ kind: z.literal("agent"), ref: z.string(), handle: z.string() }),
+    ])
+    .nullable(),
+  startedAt: z.string(),
+  firstMessageId: z.string().nullable(),
+});
+export type BranchInfo = z.infer<typeof branchInfoSchema>;

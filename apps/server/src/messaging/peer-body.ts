@@ -12,6 +12,15 @@ export type PeerBodyEvent =
   | { kind: "peer_left"; left: PeerLeft; by?: string };
 
 /**
+ * Who started a branch, as its parent's note names them (B2 §7.3 step 5): a human by name, a branch of the parent (a
+ * sibling started from that branch's session) by mention, or the parent itself (its own tool result told it).
+ */
+export type BranchStarter =
+  | { kind: "human"; name: string }
+  | { kind: "branch"; mention: string }
+  | { kind: "parent" };
+
+/**
  * The one owner of peer-event bodies (S6 spec §10.2, S7 §9.1): the Router writes them with `peerBody`, and the runtime
  * reads how the subject left back with `peerLeftOf` (no column stores it). Keep the two in step.
  */
@@ -29,6 +38,14 @@ export function peerBody(
   if (left.reason === "terminated") return `${who} left: terminated ${terminatedBy(left.by)}.`;
   if (left.reason === "archived") return `${who} left: archived${by}.`;
   return `${who} left: now reports to ${left.to}${by}.`;
+}
+
+/** The parent's `peer_joined` note about a new branch (B2 §7.3 step 5, the CPO's copy); never read back. */
+export function branchedBody(ref: string, by: BranchStarter): string {
+  const joined = `${mentionOf(ref)} joined as your branch`;
+  if (by.kind === "human") return `${joined}, started by ${by.name}.`;
+  if (by.kind === "branch") return `${joined}, started by ${by.mention} from its session.`;
+  return `${joined}.`;
 }
 
 /** The idle TTL's `terminated_by` (S7 §10.3) is the `@factory` word; any other terminator is a mention. */

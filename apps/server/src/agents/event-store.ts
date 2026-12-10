@@ -1214,6 +1214,39 @@ export class EventStore {
     return { told: t?.told === true, owed: owed.map((r) => r.sender) };
   }
 
+  /**
+   * B2 §10 (Q79): the humans whose message `agentId` received since `since` (its current loop's start), once each, in
+   * the order their first one arrived.
+   */
+  async humanSendersSince(agentId: string, since: Date): Promise<string[]> {
+    const rows = await this.db.execute<{ sender: string }>(sql`
+      select m.from_id as sender
+      from messages m
+      join principals p on p.id = m.from_id and p.kind = 'human'
+      where m.to_id = ${agentId} and m.kind = 'message'
+        and m.delivered_at >= ${since.toISOString()}::timestamptz
+      group by m.from_id
+      order by min(m.delivered_at), m.from_id`);
+    return rows.map((r) => r.sender);
+  }
+
+  /**
+   * An agent's first message (a branch's brief, B2 §10: who started it is its sender): its id and sender, with the
+   * sender's kind; undefined when it has none yet.
+   */
+  async firstMessageTo(
+    agentId: string,
+  ): Promise<{ id: string; fromId: string; fromKind: string } | undefined> {
+    const [row] = await this.db
+      .select({ id: messages.id, fromId: messages.fromId, fromKind: principals.kind })
+      .from(messages)
+      .innerJoin(principals, eq(principals.id, messages.fromId))
+      .where(and(eq(messages.toId, agentId), eq(messages.kind, "message")))
+      .orderBy(asc(messages.createdAt), asc(messages.id))
+      .limit(1);
+    return row?.fromId ? { id: row.id, fromId: row.fromId, fromKind: row.fromKind } : undefined;
+  }
+
   // messages
   /** A message to an agent. The clock is the server's (spec §7.3), never the column default. Returns the joined row. */
   async createMessage(

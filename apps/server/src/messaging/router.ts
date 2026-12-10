@@ -34,7 +34,7 @@ import {
 import type { Forward } from "./forwarder.ts";
 import { type GuardResult, type LoopGuard, loopNotes, pairOf } from "./loop-guard.ts";
 import type { Neighborhood } from "./neighborhood.ts";
-import { type PeerLeft, peerBody } from "./peer-body.ts";
+import { type BranchStarter, branchedBody, type PeerLeft, peerBody } from "./peer-body.ts";
 
 export type Sender =
   | { agentId: string; callId?: string | null }
@@ -73,7 +73,9 @@ export type PeerChange =
   | { kind: "spawned" }
   | { kind: "left"; reason: "archived"; by?: string }
   | { kind: "left"; reason: "terminated"; by: string }
-  | { kind: "moved"; to: string; by?: string };
+  | { kind: "moved"; to: string; by?: string }
+  /** B2 §7.3 step 5 (Q67): a new branch. Its parent alone is told, never the parent's other reports. */
+  | { kind: "branched"; startedBy: BranchStarter };
 
 /** The subject's manager and peers before a change; recipients of `left`/`moved` come from it. */
 export type NeighborhoodSnapshot = { managerId: string | null; peerIds: string[] };
@@ -852,6 +854,25 @@ export class Router {
     const subjectRef = (await principalById(tx, subjectId))?.ref;
     if (!subjectRef) throw new Error(`No principal for agent ${subjectId}`);
     const rows: PendingRow[] = [];
+    if (change.kind === "branched") {
+      const parent = await this.d.store.agentByIdSystem(subject.reportsTo, tx);
+      if (!parent || parent.archivedAt || parent.terminatedAt) return [];
+      const body = branchedBody(subjectRef, change.startedBy);
+      // A passive `peer_joined` (never a fact row): it rides along with the parent's next batch.
+      rows.push(
+        await this.d.store.createOrgRow(
+          {
+            kind: "peer_joined",
+            toAgentId: parent.id,
+            subjectAgentId: subjectId,
+            notice: "report",
+            body,
+          },
+          tx,
+        ),
+      );
+      return rows;
+    }
     if (change.kind === "left" || change.kind === "moved") {
       const left: PeerLeft =
         change.kind === "moved"

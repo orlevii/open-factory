@@ -3838,6 +3838,24 @@ export class AgentRuntime {
     this.pendingFork = from;
   }
 
+  /**
+   * B2 §7.5: a branch whose fork couldn't be taken (no anchor in the source's session file). A start failure like any
+   * other (D26): the reason is stored and shown, and its parent gets the `errored` fact.
+   */
+  forkFailed(message: string): Promise<void> {
+    return this.run(async () => {
+      if (this.proc || this.starting || this.terminated) return;
+      await this.append(null, { type: "error", source: "spawn", message });
+      await this.setErrored(message, "start");
+      this.publishStatus();
+    });
+  }
+
+  /** B2 §10 (Q79): when the open end-of-loop window began (the agent went working); undefined while it is idle. */
+  loopStartedAt(): Date | undefined {
+    return this.loop?.startedAt;
+  }
+
   /** True while a process exists or a start is under way (prepare to spawn): host writes to the workdir must be staged. */
   hasProcess(): boolean {
     return Boolean(this.proc) || this.starting;

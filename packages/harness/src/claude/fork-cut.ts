@@ -15,6 +15,13 @@ const blocks = (o: Json | undefined): Json[] => {
 };
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
+/**
+ * The folder Claude Code keeps a session started in `cwd` in, under `<config dir>/projects/`: the path with every
+ * character other than a letter or digit as `-` (`/home/u/.claude/x` is `-home-u--claude-x`; checked against the
+ * pinned CLI's own session folders).
+ */
+export const claudeProjectDirName = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, "-");
+
 export type ForkCutError = "anchor_missing" | "anchor_unanswered_tool";
 export type ForkCut = { lines: string; contextTokens: number } | { error: ForkCutError };
 

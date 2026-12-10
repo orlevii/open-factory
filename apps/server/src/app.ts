@@ -30,6 +30,7 @@ import { ownerRef, workspaceOwner } from "./agents/workspace-owner.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
 import type { PasswordHasher } from "./auth/options.ts";
 import { authScope } from "./auth/scope.ts";
+import { BranchService } from "./branching/branch-service.ts";
 import { BrowserManager } from "./browser/manager.ts";
 import { closeBrowsersForShutdown, reconcileBrowsers } from "./browser/reconcile.ts";
 import { BrowserRelay } from "./browser/relay.ts";
@@ -72,6 +73,7 @@ import { scheduleTools } from "./mcp/tools/schedule-tools.ts";
 import { sendCommandTool } from "./mcp/tools/send-command.ts";
 import { sendMessageTool } from "./mcp/tools/send-message.ts";
 import { type SpawnableProfile, type SpawnPort, spawnAgentTool } from "./mcp/tools/spawn-agent.ts";
+import { type StartBranchPort, startBranchTool } from "./mcp/tools/start-branch.ts";
 import { taskTools } from "./mcp/tools/task-tools.ts";
 import { type TerminatePort, terminateAgentTool } from "./mcp/tools/terminate-agent.ts";
 import { LoopGuard } from "./messaging/loop-guard.ts";
@@ -206,6 +208,8 @@ declare module "fastify" {
     neighborhood: Neighborhood;
     agentTokens: AgentTokens;
     spawner: SpawnService;
+    /** B2 §7: starting a branch (the start_branch tool and the Branch route). */
+    branches: BranchService;
     terminator: TerminateService;
     tasks: TaskService;
     usage: UsageService;
@@ -847,6 +851,21 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     publishPrincipal: publishPrincipalFrame,
   });
   app.decorate("spawner", spawner);
+  const branches = new BranchService({
+    db: deps.db,
+    store,
+    workspace,
+    harnesses,
+    resolver,
+    runtimes,
+    router,
+    actions: orgActions,
+    factoryHome: config.factoryHome,
+    log: app.log,
+    publishPrincipal: publishPrincipalFrame,
+    closing: () => runtimes.supervisor.closing(),
+  });
+  app.decorate("branches", branches);
   const terminator = new TerminateService({
     db: deps.db,
     store,
@@ -1032,6 +1051,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       resolver,
       harnesses,
       spawner,
+      branches,
       terminator,
       profiles,
       tasks,
@@ -1136,6 +1156,7 @@ async function listenForAgents(
     resolver: ConfigResolver;
     harnesses: HarnessRegistry;
     spawner: SpawnPort;
+    branches: StartBranchPort;
     terminator: TerminatePort;
     profiles: Pick<ProfileIndex, "spawnable">;
     tasks: TaskService;
@@ -1254,6 +1275,22 @@ async function listenForAgents(
                   ]
                 : []),
               terminateAgentTool({ terminate: d.terminator }),
+            ]
+          : []),
+        // B2 §7.1: a live persistent agent that isn't a Chief of Staff, or a branch (a sibling), on a harness that
+        // branches. Its running process decides the harness, like the spawn tools.
+        ...(((caller.kind === "persistent" && !caller.chiefOfStaff) || caller.kind === "branch") &&
+        !caller.archivedAt &&
+        !caller.terminatedAt &&
+        started &&
+        d.harnesses.get(started.harness).harnessCapabilities.branches
+          ? [
+              startBranchTool({
+                caller,
+                branches: d.branches,
+                store: d.store,
+                harness: started.harness,
+              }),
             ]
           : []),
       ];

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { cutClaudeSession } from "./fork-cut.ts";
+import { claudeProjectDirName, cutClaudeSession } from "./fork-cut.ts";
 
 // Hand-built session files in the CLI's session JSONL shape (no live recording: one assistant line per content block,
 // each with its own uuid, and the queue-operation / last-prompt / cost-state bookkeeping lines). Turn 1 of each is
@@ -140,4 +140,11 @@ describe("cutClaudeSession", () => {
     // A missing usage field counts as 0.
     expect(r.contextTokens).toBe(3);
   });
+});
+
+test("a session's project folder is its cwd with every non-alphanumeric character as -", () => {
+  // As the pinned CLI names them (seen in a real config dir).
+  expect(
+    claudeProjectDirName("/home/ubuntu/projects/agent-fs/.claude/worktrees/ci-arm64-build-once"),
+  ).toBe("-home-ubuntu-projects-agent-fs--claude-worktrees-ci-arm64-build-once");
 });

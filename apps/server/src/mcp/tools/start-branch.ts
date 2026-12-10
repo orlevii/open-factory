@@ -1,0 +1,82 @@
+import { type HarnessId, startBranchToolSchema } from "@open-factory/shared";
+import type { EventStore } from "../../agents/event-store.ts";
+import type { StartBranch } from "../../branching/branch-service.ts";
+import { ApiError } from "../../errors.ts";
+import type { AgentRecord } from "../../principals/principal-store.ts";
+import {
+  callerOf,
+  callIdOf,
+  type McpServer,
+  type ToolContext,
+  type ToolRegistration,
+  textResult,
+  toolError,
+} from "../server.ts";
+
+/** What `start_branch` needs of the branch service, and the store to read rows and mentions. */
+export interface StartBranchPort {
+  start(i: StartBranch): Promise<{ branch: AgentRecord; started: Promise<void> }>;
+}
+
+/**
+ * `start_branch(name, brief)` (B2 §7.2): a branch of the caller, forked from its session at its last completed turn.
+ * Called by a branch, the new one is its sibling: it reports to the original parent and forks the caller's session
+ * (§7.4). Returns as soon as the snapshot is taken; the branch starts in the background.
+ */
+export function startBranchTool(d: {
+  /** The caller, as the registration built it (a live persistent agent, or a branch). */
+  caller: AgentRecord;
+  branches: StartBranchPort;
+  store: Pick<EventStore, "agentByIdSystem" | "agentMention">;
+  /** The caller's harness: how its MCP client names the calling tool row (see `callIdOf`). */
+  harness: HarnessId | undefined;
+}): ToolRegistration {
+  return {
+    register(server: McpServer) {
+      server.registerTool(
+        "start_branch",
+        {
+          description:
+            "Start an agent branch for a topic that will take its own conversation. It starts knowing everything you knew before this turn, so the brief can be short: say what the topic is and what you want back. The brief becomes its first message, from you. Returns at once with the branch's mention.",
+          inputSchema: startBranchToolSchema,
+        },
+        async (args: { name: string; brief: string }, tctx: ToolContext) => {
+          if (callerOf(tctx) !== d.caller.id)
+            throw new Error("start_branch was built for another caller");
+          const { store, caller } = d;
+          const parent =
+            caller.kind === "branch" ? await store.agentByIdSystem(caller.reportsTo) : caller;
+          if (!parent) return toolError("You can't start a branch.");
+          let branch: AgentRecord;
+          try {
+            ({ branch } = await d.branches.start({
+              parent,
+              source: caller,
+              starter: { kind: "agent", id: caller.id },
+              name: args.name,
+              brief: args.brief,
+              callId: callIdOf(tctx, d.harness),
+            }));
+          } catch (err) {
+            if (!(err instanceof ApiError)) throw err;
+            // The CPO's copy: an archived branch can be restored instead.
+            return toolError(
+              err.code === "handle_taken" && err.extra.state === "archived"
+                ? `${err.message} Restore it with unarchive_agent, or pick another name.`
+                : err.message,
+            );
+          }
+          const mention = await store.agentMention(branch.id);
+          return textResult({
+            branch: mention,
+            ...(caller.kind === "branch"
+              ? {
+                  note: `${mention} reports to ${await store.agentMention(parent.id)}, like you.`,
+                }
+              : {}),
+          });
+        },
+      );
+    },
+  };
+}

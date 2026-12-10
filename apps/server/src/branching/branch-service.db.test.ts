@@ -132,6 +132,26 @@ test("a human's Branch request makes a branch forked at the parent's last comple
   expect(p.controls).toEqual([]); // a small context: no compaction
 });
 
+test("the branch's runtime holds its fork before it is published; a failed publish doesn't lose the brief (M2)", async () => {
+  await parentRan();
+  // biome-ignore lint/suspicious/noExplicitAny: the service's deps are private; the test swaps one port
+  const deps = (t.app.branches as any).d as { publishPrincipal: (id: string) => Promise<void> };
+  const forkHeld: boolean[] = [];
+  vi.spyOn(deps, "publishPrincipal").mockImplementation(async (id) => {
+    // Anything that reaches the branch from here on finds its fork already set: never FORK_LOST.
+    forkHeld.push(t.app.runtimes.byId(id)?.needsFork(null) === false);
+    throw new Error("publish failed");
+  });
+  const { branch, started } = await start();
+  await started;
+  expect(forkHeld).toEqual([true]);
+  const p = await procOf("cpo-pricing");
+  expect(p.opts).toEqual({ fork: { snapshotId: branch.id } });
+  p.emit(ev.session("sess-b"));
+  await vi.waitFor(() => expect(p.sent.length).toBe(1));
+  expect(JSON.stringify(p.sent[0])).toContain("Work out the pricing.");
+});
+
 test("a branch's brief from a human, unanswered at loop end, earns the branch a reminder", async () => {
   await parentRan();
   await (await start()).started;

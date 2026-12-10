@@ -111,13 +111,38 @@ export class BranchService {
     const lockRef = await ownerRef(this.d.db, i.parent);
     const prepared = await this.d.workspace.lock.run(lockRef, () => this.locked(i));
     const { branch } = prepared;
-    await this.d.publishPrincipal(branch.id);
+    // M2: the runtime holds the fork (or its failure) before anything can reach the branch, so a message that comes
+    // once it is published never finds it with no fork to take.
+    const rt = await this.armFork(prepared);
+    // The branch exists from here: a failure to publish it is logged, never a reason to drop its brief.
+    await this.d
+      .publishPrincipal(branch.id)
+      .catch((err: unknown) =>
+        this.d.log.error({ err, agent: branch.handle }, "publishing a branch failed"),
+      );
     this.d.router.handOffRows(prepared.peers);
     await this.recordAction(i, branch);
-    const started = this.launch(i, prepared).catch((err: unknown) =>
+    const started = this.launch(i, prepared, rt).catch((err: unknown) =>
       this.d.log.error({ err, agent: branch.handle }, "starting a branch failed"),
     );
     return { branch, started };
+  }
+
+  /**
+   * The branch's runtime with its fork set (`forkOnStart`), or errored `fork_failed` when the fork failed. Undefined
+   * (logged) when the runtime can't be loaded: the brief still queues, and the branch's first start refuses with
+   * `FORK_LOST` until a Restart forks it again.
+   */
+  private async armFork(p: Prepared): Promise<AgentRuntime | undefined> {
+    const rt = await this.d.runtimes.load(p.branch.id).catch((err: unknown) => {
+      this.d.log.error({ err, agent: p.branch.handle }, "loading a branch's runtime failed");
+      return undefined;
+    });
+    if (!rt) return undefined;
+    // Errored first, so the brief only queues (Q90): a Restart forks again and delivers it.
+    if (!p.fork.ok) await rt.forkFailed(p.fork.reason);
+    else rt.forkOnStart(p.fork.from);
+    return rt;
   }
 
   private async locked(i: StartBranch): Promise<Prepared> {
@@ -504,20 +529,11 @@ export class BranchService {
   }
 
   /**
-   * Step 7, after the lock: the fork start, a compaction around the brief when the context is large (§7.7), then the
-   * brief as a message from the starter (a human's lands in their Chat, Q7). A failed fork errors the branch instead.
+   * Step 7, after the lock and `armFork`: a compaction around the brief when the context is large (§7.7), then the
+   * brief as a message from the starter (a human's lands in their Chat, Q7). A failed fork's brief only queues.
    */
-  private async launch(i: StartBranch, p: Prepared): Promise<void> {
-    const rt = await this.d.runtimes.load(p.branch.id);
-    if (!rt) throw new Error(`no runtime for the branch ${p.branch.handle}`);
-    if (!p.fork.ok) {
-      // Errored first, so the brief only queues (Q90): a Restart forks again and delivers it.
-      await rt.forkFailed(p.fork.reason);
-      await this.sendBrief(i, p.branch);
-      return;
-    }
-    rt.forkOnStart(p.fork.from);
-    if (p.fork.from.contextTokens >= COMPACT_THRESHOLD) {
+  private async launch(i: StartBranch, p: Prepared, rt: AgentRuntime | undefined): Promise<void> {
+    if (rt && p.fork.ok && p.fork.from.contextTokens >= COMPACT_THRESHOLD) {
       const [self, parent] = await Promise.all([
         this.d.store.agentMention(p.branch.id),
         this.d.store.agentMention(i.parent.id),
@@ -643,8 +659,8 @@ async function findRollout(
   let level = [""];
   for (let depth = 0; depth < 3; depth++) {
     const next: string[] = [];
+    // A Dirent is the entry's own type: a link is never a directory here.
     for (const dir of level)
-      // A Dirent is the entry's own type: a link is never a directory here.
       for (const e of await list(path.join(sessions, dir)))
         if (e.isDirectory() && (await isDir(path.join(sessions, dir, e.name))))
           next.push(path.join(dir, e.name));

@@ -31,19 +31,14 @@ export const Route = createFileRoute("/_app/agents/$ref_/config")({
       // throws, so the settings failing to load never stops the page).
       // Only the agent decides not-found: a terminated agent's config is gone, and its page says so.
       // A branch has no config of its own (the server answers 409; its page points to the parent's), so it is never
-      // asked for: a branch the cached lists know skips it, and an agent they don't know waits for its detail first.
+      // asked for: a branch the cached lists know skips it; an agent they don't know is prefetched in parallel with its detail
+      // (a cold load of a branch costs one ignored 409, a prefetch never throws).
       const known = summaryFromAgentsList(qc, params.ref);
       const detail = qc.ensureQueryData(agentDetailQueryOptions(params.ref));
       const config =
-        known === undefined
-          ? detail.then((d) =>
-              d.agent.kind === "branch"
-                ? undefined
-                : qc.prefetchQuery(agentConfigQueryOptions(params.ref)),
-            )
-          : known.kind === "branch"
-            ? undefined
-            : qc.prefetchQuery(agentConfigQueryOptions(params.ref));
+        known?.kind === "branch"
+          ? undefined
+          : qc.prefetchQuery(agentConfigQueryOptions(params.ref));
       await Promise.all([detail, config, qc.prefetchQuery(factorySettingsQueryOptions)]);
     } catch (e) {
       if (e instanceof ApiError && e.code === "agent_not_found") throw notFound();

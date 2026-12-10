@@ -180,7 +180,11 @@ test("Hide brief has no plate from being open, only on hover and keyboard focus;
   await u.click(await showBrief());
   const hide = screen.getByRole("button", { name: "Hide brief" });
   expect(hide).toHaveClass("aria-expanded:bg-transparent", "aria-expanded:hover:bg-muted");
-  expect(hide).toHaveClass("focus-visible:bg-muted", "aria-expanded:focus-visible:bg-muted");
+  expect(hide).toHaveClass(
+    "aria-expanded:focus-visible:bg-muted",
+    "dark:aria-expanded:focus-visible:bg-muted/50",
+  );
+  expect(hide).not.toHaveClass("focus-visible:bg-muted");
   expect(hide).not.toHaveClass("aria-expanded:bg-muted");
   const panel = await screen.findByTestId("brief-panel");
   const jump = await within(panel).findByRole("link", { name: "Jump to first message" });

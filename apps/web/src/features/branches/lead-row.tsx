@@ -38,7 +38,7 @@ export function BranchLeadRow({ agent }: { agent: AgentSummary }) {
           size="sm"
           // A disclosure, not a menu: no plate while it is open (a click would leave one), only on hover and on a
           // keyboard focus.
-          className="shrink-0 text-[0.8125rem] focus-visible:bg-muted aria-expanded:bg-transparent aria-expanded:hover:bg-muted aria-expanded:focus-visible:bg-muted dark:aria-expanded:hover:bg-muted/50"
+          className="shrink-0 text-[0.8125rem] aria-expanded:bg-transparent aria-expanded:hover:bg-muted aria-expanded:focus-visible:bg-muted dark:aria-expanded:hover:bg-muted/50 dark:aria-expanded:focus-visible:bg-muted/50"
           aria-expanded={open}
           aria-controls={panelId}
           onPointerEnter={prefetch}

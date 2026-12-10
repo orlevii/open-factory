@@ -329,8 +329,12 @@ export function isSendMessageCall(e: Ev<"tool_call">): boolean {
 /** Speech: what a reader scrolled away from is waiting for (U3 §8.2): a message, an outgoing
  *  message, or the agent's text. */
 export function isSpeechRow(row: Row): boolean {
-  return row.kind === "message" || row.kind === "outgoing" || row.kind === "text";
+  if (row.kind === "message") return !isReminder(row.message);
+  return row.kind === "outgoing" || row.kind === "text";
 }
+
+/** The end-of-loop reminder: a factory notice, never speech. */
+const isReminder = (m: Envelope): boolean => m.kind === "system" && m.notice === "reminder";
 
 /** A factory notice (U3 §7.2): a quiet line, never a card. The one list, for the card rule and the
  *  message block alike, so a new notice kind can't become a card with a notice's body. */
@@ -342,7 +346,8 @@ const NOT_SPEECH = new Set(["peer_joined", "peer_left"]);
 /** The top-level speech rows one event becomes: a windowed view counts events, not rows. */
 export function speechCount(e: AnyEvent): number {
   if (e.type === "message_in")
-    return e.messages.filter((m) => !NOT_SPEECH.has(m.kind) && !isFactEnvelope(m)).length;
+    return e.messages.filter((m) => !NOT_SPEECH.has(m.kind) && !isFactEnvelope(m) && !isReminder(m))
+      .length;
   if (e.type === "assistant_text") return e.parentCallId ? 0 : 1;
   if (e.type === "tool_call") return !e.parentCallId && isSendMessageCall(e) ? 1 : 0;
   return 0;

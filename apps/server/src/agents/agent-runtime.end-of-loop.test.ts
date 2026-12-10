@@ -41,6 +41,7 @@ test("a loop that made a tool call and told no one gets one hint when it goes id
   expect(last).toHaveLength(1);
   expect(last[0]?.kind).toBe("system");
   expect(last[0]?.body).toContain("you did work and told no one");
+  expect(last[0]?.notice).toBe("reminder"); // the UI keys on it
 });
 
 test("the hint's own loop gets no second hint", async () => {

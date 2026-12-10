@@ -479,6 +479,8 @@ const toBatchRow = (e: MessageEntry): BatchRow => ({
   ...taskFieldsOf(e.row),
   ...scheduleFieldsOf(e.row),
   ...(e.row.kind === "task_update" && e.row.notice ? { fact: e.row.notice } : {}),
+  // The end-of-loop reminder is a system notice the UI shows as a factory line, not speech; never part of the text the model reads.
+  ...(e.row.kind === "system" && e.row.notice === "reminder" ? { notice: "reminder" } : {}),
   // U3 §13.2: a UI field on the envelope; never part of the text the model reads.
   ...(e.row.clientMessageId ? { clientMessageId: e.row.clientMessageId } : {}),
   // U3 §13.5: a UI field too; the body already carries the `[attached: …]` lines the model reads.

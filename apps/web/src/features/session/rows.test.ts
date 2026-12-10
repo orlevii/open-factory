@@ -1,4 +1,9 @@
-import type { AnyEvent, SessionEvent, ToolArgs } from "@open-factory/shared";
+import {
+  type AnyEvent,
+  isFactEnvelope,
+  type SessionEvent,
+  type ToolArgs,
+} from "@open-factory/shared";
 import { expect, test } from "vitest";
 import { refFor } from "@/test/refs";
 import { envelope, toolCallEv } from "@/test/session-fixtures";
@@ -8,6 +13,7 @@ import {
   deliveryFailedIds,
   interruptedTurnEnds,
   isNoticeKind,
+  isSpeechRow,
   type Row,
   speechCount,
   stabilizeRows,
@@ -98,6 +104,29 @@ test("report facts are not speech: they never count toward the new-messages coun
   expect(
     speechCount({ type: "message_in", messages: [fact(R1, "f1"), message] } as unknown as AnyEvent),
   ).toBe(1);
+});
+
+test("a reminder notice doesn't count as a new message", () => {
+  seq = 0;
+  const reminder = {
+    id: "r1",
+    from: "@factory",
+    fromKind: "factory" as const,
+    kind: "system" as const,
+    notice: "reminder",
+    urgent: false,
+    body: "You did work and told no one.",
+    parts: [{ id: "r1", body: "You did work and told no one.", createdAt: at }],
+  };
+  const event = { type: "message_in", messages: [reminder] } as unknown as AnyEvent;
+  expect(speechCount(event)).toBe(0);
+  const [row] = rowsOf([e(event, null)]);
+  expect(row?.kind).toBe("message"); // still a quiet factory line in the timeline
+  expect(isSpeechRow(row as Row)).toBe(false);
+  expect(isFactEnvelope(reminder)).toBe(false);
+  // another system notice still counts, as before
+  const other = { ...reminder, id: "n1", notice: undefined };
+  expect(speechCount({ type: "message_in", messages: [other] } as unknown as AnyEvent)).toBe(1);
 });
 
 test("hidden types are dropped (a finished turn leaves its footer); text and messages become rows", () => {

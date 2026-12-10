@@ -1006,6 +1006,29 @@ export class EventStore {
     return { events, hasMore: { before: first > 1, after: lastShown < last } };
   }
 
+  /** The stored results of the named calls of one agent, in seq order (the session digest's tool outcomes). */
+  async toolResults(
+    agentId: string,
+    callIds: string[],
+  ): Promise<Array<{ callId: string; isError: boolean; text: string }>> {
+    if (!callIds.length) return [];
+    const rows = await this.db
+      .select({ payload: sessionEvents.payload })
+      .from(sessionEvents)
+      .where(
+        and(
+          eq(sessionEvents.agentId, agentId),
+          eq(sessionEvents.type, "tool_result"),
+          inArray(sql`${sessionEvents.payload}->>'callId'`, callIds),
+        ),
+      )
+      .orderBy(asc(sessionEvents.seq));
+    return rows.map(({ payload }) => {
+      const p = payload as { callId: string; isError: boolean; text: string };
+      return { callId: p.callId, isError: p.isError, text: p.text };
+    });
+  }
+
   // turns
   async openTurn(
     agentId: string,

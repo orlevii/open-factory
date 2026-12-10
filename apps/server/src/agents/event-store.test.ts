@@ -278,3 +278,40 @@ test("a NUL anywhere in a payload is recorded as U+FFFD, and the live frame equa
   const [stored] = await store.after("a2", live.seq - 1, 1);
   expect(stored).toEqual(live);
 });
+
+test("toolResults returns only the named calls of that agent", async () => {
+  await insertAgent(t.sql, { id: "tr1", handle: "tr1" });
+  await insertAgent(t.sql, { id: "tr2", handle: "tr2" });
+  await store.append("tr1", null, {
+    type: "tool_result",
+    callId: "c1",
+    isError: false,
+    text: "one",
+  });
+  await store.append("tr1", null, {
+    type: "tool_result",
+    callId: "c2",
+    isError: true,
+    text: "two",
+  });
+  await store.append("tr1", null, {
+    type: "tool_result",
+    callId: "c9",
+    isError: false,
+    text: "other",
+  });
+  await store.append("tr2", null, {
+    type: "tool_result",
+    callId: "c1",
+    isError: true,
+    text: "theirs",
+  });
+  expect(await store.toolResults("tr1", ["c1", "c2"])).toEqual([
+    { callId: "c1", isError: false, text: "one" },
+    { callId: "c2", isError: true, text: "two" },
+  ]);
+  expect(await store.toolResults("tr2", ["c1"])).toEqual([
+    { callId: "c1", isError: true, text: "theirs" },
+  ]);
+  expect(await store.toolResults("tr1", [])).toEqual([]);
+});

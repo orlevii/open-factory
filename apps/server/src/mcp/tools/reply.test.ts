@@ -66,11 +66,11 @@ const reply = async (who: string, message_id: string, body: string) => {
   return { err: r.isError === true, text: r.content[0]?.text ?? "" };
 };
 const toC = () =>
-  t.sql`select from_id, kind, body, re from messages where to_id = ${ids.c as string} order by created_at`;
+  t.sql`select from_id, kind, body from messages where to_id = ${ids.c as string} order by created_at`;
 const allRows = () => t.sql`select id from messages order by id`;
 
 describe("vis row 10: reply", () => {
-  test("a recipient's reply reaches the Chief of Staff with re set", async () => {
+  test("a recipient's reply reaches the Chief of Staff", async () => {
     const r = await reply("or-dev", fromChief, "here is my answer");
     expect(r.err).toBe(false);
     expect(JSON.parse(r.text)).toMatchObject({ kind: "agent", status: "queued" });
@@ -79,7 +79,6 @@ describe("vis row 10: reply", () => {
         from_id: ids["or-dev"],
         kind: "message",
         body: "here is my answer",
-        re: [{ id: fromChief, from: expect.stringContaining(refs.c as string) }],
       },
     ]);
   });

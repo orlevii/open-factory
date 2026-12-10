@@ -162,3 +162,32 @@ Both: each process gets its own config dir, pid file and credential file (table 
 - That the snapshot file can be deleted after the fork.
 - `--fork-session` without the truncated copy including the in-flight turn (expected from the file contents).
 - Docker in `on` (Docker inside) mode, browser, the Sysbox runtime.
+
+## Real backend (2026-12-10, B0)
+
+T-13 stack B, check B0 (spec §9.2). The spike's Codex items re-run against the real OpenAI backend, with Or's test-only API key from the dev environment. Never the live factory's credentials. The CTO approved the plan and its cost first.
+
+- **Harness and model:** codex-cli 0.172.0 (host and `ghcr.io/orlevii/open-factory/base:main`), model `gpt-6-luna` at `low` effort (`model/list` offered it), prompts of one sentence in and one word out.
+- **Credential:** the key reached Codex only as the factory delivers it: one key file per process (`{"auth_mode":"apikey",…}`, mode 0600, under `/tmp/branches-b0/keys/`), with each `CODEX_HOME/auth.json` a symlink to its own file. In Docker the `keys/` folder was mounted read-only. It was never in argv or output, and it was deleted at the end, with the containers.
+- **Layout:** one workspace `ws/`, the parent's `CODEX_HOME` at `ws/.codex-home` and the branch's at `ws/.codex-home-branch` (spec §5). The factory MCP server was the spike's `mcp-stub.mjs`, with `bearer_token_env_var = "OPEN_FACTORY_AGENT_TOKEN"` and a different token per process.
+- **Scripts:** `b0-run.mjs` (`node b0-run.mjs local|docker`), `b0-lib.mjs`, `b0-home.sh`, `b0-keys.mjs`.
+
+| Check | Local | Docker (one container) |
+|---|---|---|
+| The anchor is the last `task_complete` turn id while the parent's turn 2 runs | PASS | PASS |
+| Fork in a separate `CODEX_HOME` holding only a copy of the parent rollout, `thread/fork {lastTurnId}` mid-turn: knows turn 1's word (PINEAPPLE), not the in-flight turn 2's (BANANA) | PASS | PASS |
+| Two app-servers in one workspace (and container): the parent's in-flight turn completes | PASS | PASS |
+| MCP identity per process: the stub logged `Bearer TOKEN-PARENT` and `Bearer TOKEN-BRANCH` on `tools/call whoami` (closes the spike's PARTIAL) | PASS | PASS |
+| Emptying the parent's key file leaves the branch running a turn | PASS | PASS |
+| Stopping one process (Docker: `kill -TERM -<pgid>` by its in-container pid file, written inside `setsid`) while the other works: the other finishes its turn | PASS | PASS |
+| The container stays up | n/a | PASS |
+| `thread/resume` of the fork in a new app-server keeps the thread id (4 turns) | PASS | PASS |
+| `thread/compact/start` on the fork (a `compacted` entry in its rollout), then the next turn still answers from the brief given in the fork's first turn (MANGO) | PASS | PASS |
+
+**Base image facts (for B1):** `/usr/bin/setsid` and `/bin/kill` exist in `base:main`. The `setsid /bin/sh -c 'echo $$ > F; exec …'` wrapper recorded the session leader's pid, and a group kill by that pid stopped only that process.
+
+**Cost:** 18 turns plus a one-turn probe: 221,279 input tokens (130,785 cached, 90,443 cache writes) and 213 output tokens. That is about **$0.013** at gpt-6-luna list prices ($0.10/M input, $0.01/M cached, $0.125/M cache write, $0.50/M output). The compaction requests may not be in the per-turn usage; even so, the total is under $0.03.
+
+**Still unverified:** a ChatGPT-account token refresh through a branch's symlinked `auth.json` (no spike ChatGPT account).
+
+**Outcome:** all checks pass, so B2 sets the Codex adapter's `caps.branches = true` (spec §9.2), and Codex branches ship in v1.

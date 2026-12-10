@@ -746,10 +746,97 @@ test("the sweep archives a branch with idle spawned children without confirm, an
   vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
     a.id === "kid-busy" ? "working" : real(a),
   );
-  const archive = vi.spyOn(s.t.app.agents, "archive");
   await s.reaper.run();
-  expect(archive).not.toHaveBeenCalled(); // the factory path has no confirm to give
   expect(s.log.error).not.toHaveBeenCalled();
   expect((await archivedBy(s, idle))?.archived_at).not.toBeNull();
   expect((await archivedBy(s, busy))?.archived_at).toBeNull();
+  expect(
+    (
+      await s.t.sql<
+        { terminated_at: Date | null }[]
+      >`select terminated_at from agents where id = 'kid-idle'`
+    )[0]?.terminated_at,
+  ).not.toBeNull(); // the idle child ended with its branch
+});
+
+test("a spawned agent that is waiting keeps its branch from being archived", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "pricing", day + 1000);
+  await insertAgent(s.t.sql, {
+    id: "kid",
+    handle: "lead-pricing-kid",
+    kind: "ephemeral",
+    reportsTo: id,
+  });
+  const real = s.t.app.runtimes.statusOf.bind(s.t.app.runtimes);
+  vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
+    a.id === "kid" ? "waiting" : real(a),
+  );
+  await s.reaper.run();
+  expect((await archivedBy(s, id))?.archived_at).toBeNull();
+});
+
+test("a loaded branch whose process is idle (not only hibernated) is archived", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "pricing", day + 1000);
+  const real = s.t.app.runtimes.statusOf.bind(s.t.app.runtimes);
+  vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
+    a.id === id ? "idle" : real(a),
+  );
+  await s.reaper.run();
+  expect((await archivedBy(s, id))?.archived_at).not.toBeNull();
+  expect(await idleNotices(s)).toHaveLength(1);
+});
+
+test("a branch that gets input after the candidate read is left alone", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "pricing", day + 1000);
+  let busy = false;
+  const real = s.t.app.runtimes.statusOf.bind(s.t.app.runtimes);
+  vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
+    a.id === id && busy ? "working" : real(a),
+  );
+  const reports = s.t.app.store.liveEphemeralReports.bind(s.t.app.store);
+  vi.spyOn(s.t.app.store, "liveEphemeralReports").mockImplementation(async (b) => {
+    const r = await reports(b);
+    busy = true; // a message lands while the reports are being read
+    return r;
+  });
+  const archive = vi.spyOn(s.t.app.agents, "archiveByFactory");
+  await s.reaper.run();
+  expect(archive).not.toHaveBeenCalled();
+  expect((await archivedBy(s, id))?.archived_at).toBeNull();
+  expect(await idleNotices(s)).toEqual([]);
+});
+
+test("a branch archived by someone else in between gets no idle notice", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "pricing", day + 1000);
+  const reports = s.t.app.store.liveEphemeralReports.bind(s.t.app.store);
+  vi.spyOn(s.t.app.store, "liveEphemeralReports").mockImplementation(async (b) => {
+    const r = await reports(b);
+    await s.t.sql`update agents set archived_at = now() where id = ${id}`; // a human's archive landed
+    return r;
+  });
+  await s.reaper.run();
+  expect(await idleNotices(s)).toEqual([]);
+  expect(s.log.error).not.toHaveBeenCalled();
+});
+
+test("one branch's failing archive doesn't stop the next", async () => {
+  const s = await setup();
+  const a = await idleBranch(s, "first", day + 5000);
+  const b = await idleBranch(s, "second", day + 1000);
+  const real = s.t.app.agents.archiveByFactory.bind(s.t.app.agents);
+  vi.spyOn(s.t.app.agents, "archiveByFactory").mockImplementation(async (id) => {
+    if (id === a) throw new Error("the database blipped");
+    return real(id);
+  });
+  await s.reaper.run();
+  expect(s.log.error).toHaveBeenCalledWith(
+    expect.objectContaining({ agent: "lead-first" }),
+    "archiving an idle branch failed; retrying next sweep",
+  );
+  expect((await archivedBy(s, a))?.archived_at).toBeNull();
+  expect((await archivedBy(s, b))?.archived_at).not.toBeNull();
 });

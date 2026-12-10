@@ -118,7 +118,7 @@ class Boot {
       store,
       runtimes: this.runtimes,
       terminator: { terminate: async () => ({ status: "terminated" }) },
-      agents: { archiveByFactory: async () => {} },
+      agents: { archiveByFactory: async () => false },
       workspace: { deleteWorkspace: async () => false },
       containers: this.containers,
       log: this.log,

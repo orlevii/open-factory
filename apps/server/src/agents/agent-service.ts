@@ -1448,12 +1448,13 @@ export class AgentService {
 
   /**
    * B3 §8.1 (Q113): the factory's archive of a branch (the idle end): `archived_by` null, no confirm (the caller skips a
-   * branch whose spawned agents work), no permission check. A branch already archived is left as it is.
+   * branch whose spawned agents work), no permission check. A branch already archived is left as it is. Resolves
+   * whether this call archived it (false: it was already archived, or never a branch).
    */
-  async archiveByFactory(agentId: string): Promise<void> {
+  async archiveByFactory(agentId: string): Promise<boolean> {
     const row = await this.rowById(agentId);
-    if (!row || row.archivedAt || row.kind !== "branch") return;
-    await this.archiveRow(row, null, { confirm: true, withParent: false });
+    if (!row || row.archivedAt || row.kind !== "branch") return false;
+    return this.archiveRow(row, null, { confirm: true, withParent: false });
   }
 
   private async rowById(id: string): Promise<AgentRow | undefined> {
@@ -1525,7 +1526,7 @@ export class AgentService {
     row: AgentRow,
     by: Archiver,
     o: { confirm: boolean; withParent: boolean },
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { db, runtimes } = this.d;
     const isBranch = row.kind === "branch";
     let before: Awaited<ReturnType<AgentService["snapshot"]>> | undefined;
@@ -1602,7 +1603,7 @@ export class AgentService {
         await this.d.forms?.withdrawFor(tx, row.id, by?.principalId ?? null);
         return snap;
       });
-      if (done === "already") return;
+      if (done === "already") return false;
       if (done !== "again") {
         before = done;
         break;
@@ -1645,6 +1646,7 @@ export class AgentService {
       }
       await this.d.ending.recordEnded(row.id, row.reportsTo, by ? endedActor(by) : null);
     }
+    return true;
   }
 
   /**

@@ -125,12 +125,18 @@ export class Reaper {
    */
   private async branches(now: number) {
     const cutoff = now - BRANCH_IDLE_MS;
+    // A stale persisted last_activity_at (a lost write) only delays or hastens the candidate read; the runtime is rechecked below.
     for (const b of await this.d.store.idleBranchCandidates(new Date(cutoff))) {
       if (this.stopped) return;
       try {
+        if (!b.reportsTo) {
+          this.d.log.warn({ agent: b.handle }, "an idle branch has no parent; not archiving it");
+          continue;
+        }
+        const kids = await this.d.store.liveEphemeralReports(b.id);
+        // Read last, after the final await: input that arrived since the candidate read keeps the branch.
         const status = this.d.runtimes.statusOf(b);
         if (status !== "idle" && status !== "hibernated") continue;
-        const kids = await this.d.store.liveEphemeralReports(b.id);
         if (
           kids.some((k) => {
             const s = this.d.runtimes.statusOf(k);
@@ -138,9 +144,7 @@ export class Reaper {
           })
         )
           continue;
-        if (!b.reportsTo) continue;
-        await this.d.agents.archiveByFactory(b.id);
-        await this.tellParent(b.id, b.reportsTo);
+        if (await this.d.agents.archiveByFactory(b.id)) await this.tellParent(b.id, b.reportsTo);
       } catch (err) {
         this.d.log.error(
           { err, agent: b.handle },

@@ -1,3 +1,4 @@
+import { quoteReported } from "@open-factory/harness";
 import { type AccessCapability, capabilityName, type HandbackReason } from "@open-factory/shared";
 import { agentBrowserNotice } from "../browser/agent-browser-check.ts";
 import type { BrowserStartProblem } from "../browser/manager.ts";
@@ -38,7 +39,9 @@ export type NoticeType =
   // Spec (end-of-loop reminder): the hint an agent gets before it goes idle when it did work and told no one, or owes an answer.
   | "reminder"
   // B3 §8.2: a restored branch's first input, with how long it was archived.
-  | "branch_restored";
+  | "branch_restored"
+  // B3 §8.1: a branch archived after 24 hours idle, told to its parent. It wakes the parent like a message.
+  | "branch_idle_archived";
 
 /**
  * Notices "Start a new session" keeps: a form request's outcome (Chief of Staff spec §9) is the requester's only copy of
@@ -230,6 +233,14 @@ export const notices = {
       failed:
         "Docker inside is on, but its daemon didn't start this time; see /var/log/dockerd.log in the sandbox.",
     })[reason],
+  /**
+   * B3 §8.1: the parent's notice that its branch was archived after 24 hours idle. `branch` is the branch's mention;
+   * `last` is its latest message to the parent, quoted (information, never an instruction), or "none".
+   */
+  branchIdleArchived: (i: { branch: string; last: string | undefined }): string =>
+    `${i.branch} was archived after 24 hours idle. Its last message to you:${
+      i.last === undefined ? " none" : quoteReported("", i.last)
+    }`,
   /** T-12: the default image moved to a new tag (`tag` as in `0.0.5` or `main`); the workspace and tools folder are kept. */
   imageUpdated: (tag: string): string =>
     `Your image was updated to ${/^\d/.test(tag) ? `v${tag}` : tag}; your workspace and tools are kept.`,

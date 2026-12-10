@@ -905,6 +905,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     store,
     runtimes,
     terminator,
+    agents,
     workspace,
     containers,
     log: app.log,

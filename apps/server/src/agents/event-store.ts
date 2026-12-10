@@ -19,6 +19,7 @@ import { agentMentionOf, mentionOf } from "@open-factory/shared/mentions";
 import {
   and,
   asc,
+  desc,
   eq,
   gt,
   inArray,
@@ -456,6 +457,50 @@ export class EventStore {
       )
       .orderBy(asc(agents.lastActivityAt), asc(agents.id));
     return rows.map((r) => r.agent);
+  }
+  /** B3 §8.1: live branches idle since before `cutoff` (the 24-hour archive's candidates; the runtime is checked after). */
+  async idleBranchCandidates(cutoff: Date): Promise<AgentRecord[]> {
+    const rows = await this.db
+      .select({ agent: agentRecordColumns })
+      .from(agents)
+      .innerJoin(principals, eq(principals.id, agents.id))
+      .where(
+        and(
+          eq(agents.kind, "branch"),
+          isNull(agents.terminatedAt),
+          isNull(agents.archivedAt),
+          lt(agents.lastActivityAt, cutoff),
+        ),
+      )
+      .orderBy(asc(agents.lastActivityAt), asc(agents.id));
+    return rows.map((r) => r.agent);
+  }
+  /** The live spawned agents (`ephemeral`) reporting to `parentId`. */
+  async liveEphemeralReports(parentId: string): Promise<AgentRecord[]> {
+    return this.db
+      .select(agentRecordColumns)
+      .from(agents)
+      .innerJoin(principals, eq(principals.id, agents.id))
+      .where(
+        and(
+          eq(agents.reportsTo, parentId),
+          eq(agents.kind, "ephemeral"),
+          isNull(agents.terminatedAt),
+          isNull(agents.archivedAt),
+        ),
+      );
+  }
+  /** The body of the latest `message` row from `fromId` to `toId`, if any. */
+  async lastMessageBody(fromId: string, toId: string): Promise<string | undefined> {
+    const [row] = await this.db
+      .select({ body: messages.body })
+      .from(messages)
+      .where(
+        and(eq(messages.fromId, fromId), eq(messages.toId, toId), eq(messages.kind, "message")),
+      )
+      .orderBy(desc(messages.createdAt), desc(messages.id))
+      .limit(1);
+    return row?.body;
   }
   /**
    * S7 §10.3 step 2, bounded (never every terminated agent): a failed stop or removal (`stop_failed`, which every

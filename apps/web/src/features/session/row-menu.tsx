@@ -41,8 +41,8 @@ export type RowMenuItem =
   | { kind: "inbox"; label: string; messageId: string }
   /** The message in the recipient agent's session. */
   | { kind: "session"; label: string; to: string; handle?: string; messageId: string }
-  /** A report's session, for a report's fact (the fact is not in the report's session, so no event). */
-  | { kind: "report_session"; label: string; agentRef: string }
+  /** A report's session, for a report's fact: at the event the fact came from, or just the session when it has none. */
+  | { kind: "report_session"; label: string; agentRef: string; seq?: number }
   /** The message in your chat with this agent. */
   | { kind: "chat"; label: string; agentRef: string; messageId: string }
   /** Everyone a send went to, in full: shown when the speaker line summarises them. */
@@ -83,8 +83,12 @@ export function rowMenuItems(row: Row, agentRef: string, selfRef?: string): RowM
     if (agentRef)
       items.push({
         kind: "report_session",
-        label: `View in @${whoHandle(row.about)}'s session`,
+        label:
+          row.subjectSeq === undefined
+            ? `Open @${whoHandle(row.about)}'s session`
+            : `View in @${whoHandle(row.about)}'s session`,
         agentRef,
+        ...(row.subjectSeq === undefined ? {} : { seq: row.subjectSeq }),
       });
   }
   if (row.kind === "command") items.push({ kind: "copy", label: "Copy command", text: row.text });
@@ -472,7 +476,11 @@ function RowMenuContent({
           case "report_session":
             return (
               <AdaptiveMenuItem key={item.label} asChild>
-                <Link to="/agents/$ref/session" params={{ ref: item.agentRef }}>
+                <Link
+                  to="/agents/$ref/session"
+                  params={{ ref: item.agentRef }}
+                  search={item.seq === undefined ? undefined : { event: item.seq }}
+                >
                   {item.label}
                 </Link>
               </AdaptiveMenuItem>

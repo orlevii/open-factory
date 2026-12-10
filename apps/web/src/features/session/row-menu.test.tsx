@@ -147,20 +147,33 @@ test("the drawer title names a mentioned sender and a mentioned report by their 
   expect(rowMenuTitle(fact, "lead")).toMatch(/^Notice about @dev · /);
 });
 
-test("a report fact offers Copy text and View in the report's session", () => {
-  const fact: Row = {
-    kind: "report_fact",
-    seq: 6,
-    at,
-    about: "<@dev00000|dev>",
-    fact: "denied",
-    body: "Bash was denied for @dev.",
-    writtenAt: at,
-    count: 1,
-    lastAt: at,
-    key: "6",
-  };
-  expect(labels(fact)).toEqual(["Copy link", "Copy text", "View in @dev's session"]);
+const factRow = (over: Partial<Extract<Row, { kind: "report_fact" }>> = {}): Row => ({
+  kind: "report_fact",
+  seq: 6,
+  at,
+  about: "<@dev00000|dev>",
+  fact: "denied",
+  body: "Bash was denied for @dev.",
+  writtenAt: at,
+  count: 1,
+  lastAt: at,
+  key: "6",
+  ...over,
+});
+
+test("a report fact with its event offers View in @x's session, deep-linked to that event", () => {
+  const row = factRow({ subjectSeq: 17 });
+  expect(labels(row)).toEqual(["Copy link", "Copy text", "View in @dev's session"]);
+  expect(rowMenuItems(row, "lead").find((i) => i.kind === "report_session")).toMatchObject({
+    agentRef: "dev00000",
+    seq: 17,
+  });
+});
+
+test("a report fact with no event offers Open @x's session, linked to the session", () => {
+  const row = factRow();
+  expect(labels(row)).toEqual(["Copy link", "Copy text", "Open @dev's session"]);
+  expect(rowMenuItems(row, "lead").find((i) => i.kind === "report_session")?.seq).toBeUndefined();
 });
 
 test("outgoing: View tool call, and Open in inbox only when it went to a human", () => {

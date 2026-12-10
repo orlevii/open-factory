@@ -53,6 +53,20 @@ test("identical consecutive facts about one report merge with a count; different
   ]);
 });
 
+test("a fact's source event seq reaches its row", () => {
+  const rows = rowsOf([
+    e(
+      {
+        type: "message_in",
+        messages: [{ ...fact(R1, "f1"), subjectSeq: 9 }, fact(R2, "f2")],
+      } as never,
+      null,
+    ),
+  ]);
+  expect(rows[0]).toMatchObject({ kind: "report_fact", about: R1, subjectSeq: 9 });
+  expect(rows[1]).not.toHaveProperty("subjectSeq");
+});
+
 test("two different fact codes about one report never merge, even back to back", () => {
   seq = 0;
   const rows = rowsOf([

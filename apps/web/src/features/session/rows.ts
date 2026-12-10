@@ -55,6 +55,8 @@ export type Row =
       fact: FactCode;
       body: string;
       writtenAt: string;
+      /** The report's own session event the fact came from, when it has one (the menu's deep link). */
+      subjectSeq?: number;
       count: number;
       lastAt: string;
       key: string;
@@ -385,6 +387,7 @@ function messageRows(se: SessionEvent, messages: Envelope[], prev: Row | undefin
           fact: m.fact as FactCode,
           body: m.parts[0]?.body ?? m.body,
           writtenAt: m.parts[0]?.createdAt ?? se.at,
+          ...(m.subjectSeq !== undefined ? { subjectSeq: m.subjectSeq } : {}),
           count: 1,
           lastAt: se.at,
           key,

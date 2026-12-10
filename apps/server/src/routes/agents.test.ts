@@ -31,7 +31,7 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-const req = (method: "GET" | "POST", url: string, payload?: Record<string, unknown>) =>
+const req = (method: "GET" | "POST" | "PUT", url: string, payload?: Record<string, unknown>) =>
   t.app.inject({
     method,
     url,

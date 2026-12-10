@@ -1,5 +1,5 @@
 import type { AgentSummary } from "@open-factory/shared";
-import { QueryClientContext, useQuery } from "@tanstack/react-query";
+import { type QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
 import { useCallback, useContext, useSyncExternalStore } from "react";
 import { usePrincipal } from "@/features/principals/use-principal";
 import { agentDetailQueryOptions, agentsListQueryOptions } from "@/features/session/api";
@@ -52,38 +52,76 @@ export function useHandle(ref: string): string {
 
 const LIVE_KEY = agentsListQueryOptions("exclude").queryKey;
 const ENDED_KEY = agentsListQueryOptions("only").queryKey;
+
+/** branch ref -> parent ref, derived once per list-data identity (branches only). */
+const PARENTS = new WeakMap<AgentSummary[], Map<string, string>>();
+function parentMap(list: AgentSummary[]): Map<string, string> {
+  let m = PARENTS.get(list);
+  if (!m) {
+    m = new Map();
+    for (const a of list) if (a.branch?.parentRef) m.set(a.ref, a.branch.parentRef);
+    PARENTS.set(list, m);
+  }
+  return m;
+}
+
+/** One store per QueryClient: a single QueryCache subscription shared by every avatar. */
+interface SeedStore {
+  subscribe: (cb: () => void) => () => void;
+  seed: (ref: string) => string;
+}
+const STORES = new WeakMap<QueryClient, SeedStore>();
 const NO_SUBSCRIBE = () => () => {};
+
+function seedStore(qc: QueryClient): SeedStore {
+  let store = STORES.get(qc);
+  if (store) return store;
+  const listeners = new Set<() => void>();
+  let unsub: (() => void) | undefined;
+  store = {
+    subscribe(cb) {
+      listeners.add(cb);
+      // Only data changes matter ("updated"), and only for the agent lists and agent details.
+      unsub ??= qc.getQueryCache().subscribe((event) => {
+        if (event.type !== "updated") return;
+        const k = event.query.queryKey[0];
+        if (k === LIVE_KEY[0] || k === "agent") for (const l of listeners) l();
+      });
+      return () => {
+        listeners.delete(cb);
+        if (listeners.size === 0) {
+          unsub?.();
+          unsub = undefined;
+        }
+      };
+    },
+    seed(ref) {
+      const live = qc.getQueryData<AgentSummary[]>(LIVE_KEY);
+      const ended = qc.getQueryData<AgentSummary[]>(ENDED_KEY);
+      return (
+        (live && parentMap(live).get(ref)) ||
+        (ended && parentMap(ended).get(ref)) ||
+        qc.getQueryData(agentDetailQueryOptions(ref).queryKey)?.agent.branch?.parentRef ||
+        ref
+      );
+    },
+  };
+  STORES.set(qc, store);
+  return store;
+}
 
 /**
  * The ref an avatar's generated face is seeded from. A branch wears its parent's face (design §2.1): the server mirrors
  * the parent's avatar image and colour on the branch, but the face itself is drawn here from a ref, so a branch known
  * to the live list, the ended list or its own detail (an ended branch's page) resolves to its parent's ref; anything
- * else is itself. A plain cache read (it never fetches) that re-renders only when the resolved ref changes; outside a
- * QueryClient (a bare avatar) every ref is itself.
+ * else is itself. A plain cache read (it never fetches) off one shared cache subscription, re-rendering only when the
+ * resolved ref changes; outside a QueryClient (a bare avatar) every ref is itself.
  */
 export function useAvatarSeed(ref: string): string {
   const qc = useContext(QueryClientContext);
-  const subscribe = useCallback(
-    (changed: () => void) =>
-      qc
-        ? qc.getQueryCache().subscribe(({ query: { queryKey: k } }) => {
-            if (k[0] === LIVE_KEY[0] || (k[0] === "agent" && k[1] === ref)) changed();
-          })
-        : NO_SUBSCRIBE(),
-    [qc, ref],
-  );
-  const seed = () => {
-    if (!qc) return ref;
-    const of = (list: AgentSummary[] | undefined) =>
-      list ? agentIndex(list).get(ref)?.branch?.parentRef : undefined;
-    return (
-      of(qc.getQueryData(LIVE_KEY)) ??
-      of(qc.getQueryData(ENDED_KEY)) ??
-      qc.getQueryData(agentDetailQueryOptions(ref).queryKey)?.agent.branch?.parentRef ??
-      ref
-    );
-  };
-  return useSyncExternalStore(subscribe, seed, seed);
+  const store = qc ? seedStore(qc) : undefined;
+  const get = useCallback(() => (store ? store.seed(ref) : ref), [store, ref]);
+  return useSyncExternalStore(store ? store.subscribe : NO_SUBSCRIBE, get, get);
 }
 
 /**

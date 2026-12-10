@@ -206,3 +206,34 @@ test("an ended branch known only by its own detail (its page) wears its parent's
   qc.setQueryData(["agent", branch.ref], { agent: branch, queue: [], lastSeq: 0 });
   expect(draw(branch.ref)).toBe(parentFace);
 });
+
+test("N avatars share one cache subscription, and an unrelated cache event does no seed work", () => {
+  const qc = new QueryClient();
+  const cache = qc.getQueryCache();
+  const subscribe = vi.spyOn(cache, "subscribe");
+  const { unmount } = render(
+    <QueryClientProvider client={qc}>
+      {Array.from({ length: 25 }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list
+        <AgentAvatar key={i} color={null} agentRef={refFor(`a${i}`)} size={20} />
+      ))}
+    </QueryClientProvider>,
+  );
+  expect(subscribe).toHaveBeenCalledTimes(1);
+  const read = vi.spyOn(qc, "getQueryData");
+  act(() => qc.setQueryData(["principals"], { byRef: new Map(), unknown: new Set() }));
+  act(() => qc.setQueryData(["tasks"], []));
+  expect(read).not.toHaveBeenCalled();
+  // The agents list does reach them.
+  act(() => qc.setQueryData(["agents", "exclude"], []));
+  expect(read).toHaveBeenCalled();
+  unmount();
+  // The last avatar leaving drops the subscription.
+  subscribe.mockClear();
+  render(
+    <QueryClientProvider client={qc}>
+      <AgentAvatar color={null} agentRef={refFor("z")} size={20} />
+    </QueryClientProvider>,
+  );
+  expect(subscribe).toHaveBeenCalledTimes(1);
+});

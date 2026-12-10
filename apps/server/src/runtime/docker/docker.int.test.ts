@@ -188,7 +188,7 @@ async function setup(o: {
   writeProfile(
     home,
     "dock",
-    "harness: claude\nruntime: docker\nsecrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n",
+    "runtime: docker\nsecrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n",
   );
   const credId = crypto.randomUUID();
   await t.db.insert(schema.credentials).values({
@@ -270,9 +270,11 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   expect(fake.bin).toBe(env.FACTORY_DOCKER_CLAUDE_BIN);
   const secrets =
     "secrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n";
-  writeProfile(home, "lead", `harness: claude\nruntime: docker\n${secrets}`);
+  writeProfile(home, "lead", `runtime: docker\n${secrets}`);
   // The kid lists no projects: a spawned agent takes its spawner's.
-  writeProfile(home, "kid", `harness: claude\nruntime: docker\n${secrets}`);
+  writeProfile(home, "kid", `runtime: docker\n${secrets}`);
+  // may_spawn names only profiles the index holds as valid, and the index reads the folder on a scan.
+  await t.app.profiles.scan();
   const credId = crypto.randomUUID();
   await t.db.insert(schema.credentials).values({
     id: credId,
@@ -784,7 +786,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     const local = createFakeClaude({ scenario: LONG });
     hostFakes.push(local);
     const w = await setup({ scenario: LONG, local });
-    writeProfile(w.home, "loc", "harness: claude\nruntime: local\n");
+    writeProfile(w.home, "loc", "runtime: local\n");
     await w.app.agents.create(
       {
         profile: "loc",

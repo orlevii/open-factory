@@ -698,6 +698,8 @@ export class AgentRuntime {
     | undefined;
   /** The next loop starts because of a reminder: it never gets a second one. */
   private nextLoopByHint = false;
+  /** A loop's end (its reminder decision and delivery) is under way: the agent is not idle until it is done. */
+  private loopEnding = false;
   private submitted = 0;
   // Apply-restart (spec §13)
   private restartPending = false;
@@ -1318,6 +1320,7 @@ export class AgentRuntime {
       // never come; Stop ends its barrier so the queue moves again.
       if (this.proc && this.rawInFlight && !this.openTurnId) {
         this.rawInFlight = false;
+        if (this.loop) this.loop.endedBadly = true; // a human Stop: no reminder for this loop
         await this.append(null, { type: "control", cmd: "interrupt", by: c.by });
         this.publishQueue();
         await this.flush();
@@ -3298,7 +3301,7 @@ export class AgentRuntime {
   private updateLoop(began: Date) {
     const status = this.status();
     if (!this.loop) {
-      if (status === "working") {
+      if (status === "working" && !this.loopEnding) {
         this.loop = {
           startedAt: began,
           didWork: false,
@@ -3312,7 +3315,11 @@ export class AgentRuntime {
     if (status === "idle") {
       const loop = this.loop;
       this.loop = undefined;
-      void this.run(() => this.maybeHint(loop)).catch((err: unknown) =>
+      this.loopEnding = true; // set before the job is queued: no idle shows meanwhile
+      void this.run(async () => {
+        await this.endLoop(loop);
+        this.publishStatus();
+      }).catch((err: unknown) =>
         this.d.log.error({ err, agent: this.agent.handle }, "the end-of-loop hint failed"),
       );
     } else if (
@@ -3333,22 +3340,53 @@ export class AgentRuntime {
     const loop = this.loop;
     if (!loop || this.status() !== "idle") return;
     this.loop = undefined;
-    await this.maybeHint(loop);
+    await this.endLoop(loop);
+  }
+
+  /**
+   * The end of a loop: the reminder decision and its delivery. Best-effort (a failure is logged, never fails the job or
+   * the agent). `loopEnding` keeps the status working until it is done, whatever the outcome.
+   */
+  private async endLoop(loop: NonNullable<AgentRuntime["loop"]>) {
+    this.loopEnding = true;
+    try {
+      await this.maybeHint(loop);
+    } catch (err) {
+      this.nextLoopByHint = false;
+      this.d.log.error({ err, agent: this.agent.handle }, "the end-of-loop hint failed");
+    } finally {
+      this.loopEnding = false;
+      // The reminder was dropped or never delivered (nothing queued, nothing starting): the next loop is a normal one.
+      if (this.nextLoopByHint && this.status() === "idle") this.nextLoopByHint = false;
+    }
+  }
+
+  /** A stop, hibernate, restart or archive is pending or under way: no reminder is enqueued, the stop wins. */
+  private reminderBlocked() {
+    return (
+      this.stopping ||
+      this.noStart ||
+      this.stopsInProgress > 0 ||
+      this.restartPending ||
+      Boolean(this.restartNowPending) ||
+      this.slots.closing()
+    );
   }
 
   /** The end-of-loop reminder: the agent did work and told no one, or owes someone an answer. Never twice in a row. */
   private async maybeHint(loop: NonNullable<AgentRuntime["loop"]>) {
     if (loop.byHint || loop.endedBadly || this.archived || this.terminated) return;
+    if (this.reminderBlocked()) return;
     const { told, owed } = await this.d.store.loopOutcome(this.agent.id, loop.startedAt);
     const untold = loop.didWork && !told;
     if (!untold && !owed.length) return;
     const mentions = await Promise.all(owed.map((id) => this.d.store.principalMention(id)));
     const text = notices.reminderText({ untold, owed: mentions });
-    if (!text) return;
+    if (!text || this.reminderBlocked()) return; // re-checked after the awaits: a stop that arrived meanwhile wins
     await this.addNotice("reminder", text);
-    this.nextLoopByHint = true;
     if (this.proc) await this.flush();
     else await this.wakeToDeliver("reminder", { attempts: false, inline: false });
+    this.nextLoopByHint = true; // once delivered or on its way; `endLoop` clears it if nothing is pending
   }
 
   /**
@@ -3398,7 +3436,8 @@ export class AgentRuntime {
         Boolean(this.openTurnId) ||
         this.awaiting.length > 0 ||
         this.compactInFlight ||
-        this.rawInFlight,
+        this.rawInFlight ||
+        this.loopEnding,
       credentialPaused: this.credentialPaused(),
       takeover: this.takeover !== undefined,
       hasPendingWork: this.hasDeliverable(),
@@ -4568,6 +4607,8 @@ export class AgentRuntime {
         }
         break;
       case "exited":
+        // A process's end ends its loop with no hint; a recovery or restart starts a fresh loop with the new process.
+        if (proc === this.proc) this.loop = undefined;
         try {
           await this.onExited(proc, e);
         } finally {

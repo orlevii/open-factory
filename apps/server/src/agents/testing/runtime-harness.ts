@@ -1,4 +1,5 @@
 import type { ServerMessage } from "@open-factory/shared";
+import { vi } from "vitest";
 import type { Forward } from "../../messaging/forwarder.ts";
 import type { SlotPort } from "../../supervisor/slots.ts";
 import { createTestDb } from "../../test/helpers.ts";
@@ -10,7 +11,7 @@ import { EventBus } from "../event-bus.ts";
 import { EventStore, type PendingRow } from "../event-store.ts";
 import type { PreparedSpec } from "../start.ts";
 import { ownCapabilities } from "./capabilities.ts";
-import { FakeDriver } from "./fake-driver.ts";
+import { ev, FakeDriver } from "./fake-driver.ts";
 import { testHarnesses } from "./harnesses.ts";
 import { insertAgent } from "./rows.ts";
 import { RecordingSlots } from "./slots.ts";
@@ -111,6 +112,23 @@ export const okSpec = (
  * One test DB and a fresh runtime per `makeRuntime()` call, over the fake driver. Call `setup()` in `beforeAll`
  * and `close()` in `afterAll`. `startError`, when set, is thrown by `prepareStart` at the next start.
  */
+
+/** The agent's `send_message` to the human `u1`, after the clock has moved past the last delivery. */
+export async function replyAsAgent(
+  store: EventStore,
+  agentId: string,
+  tick: () => Promise<unknown> = () =>
+    vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(2) : new Promise((r) => setTimeout(r, 5)),
+) {
+  await tick();
+  await store.createMessage({
+    from: { agentId },
+    toAgentId: "u1",
+    recipientIds: ["u1"],
+    body: "reply",
+    urgent: false,
+  });
+}
 
 export class RuntimeHarness {
   t!: Awaited<ReturnType<typeof createTestDb>>;
@@ -280,17 +298,20 @@ export class RuntimeHarness {
 
   /**
    * The agent's own message to the human, as a `send_message` leaves it (a reply that ends the end-of-loop reminder's
-   * "owed"). `tick` moves the clock past the delivery's: a real pause by default, a fake-timer advance under fake time.
+   * "owed"). `tick` moves the clock past the delivery's (default: a real pause, or a fake-timer advance).
    */
-  reply = async (tick: () => Promise<unknown> = () => new Promise((r) => setTimeout(r, 5))) => {
-    await tick();
-    await this.store.createMessage({
-      from: { agentId: this.agentId },
-      toAgentId: "u1",
-      recipientIds: ["u1"],
-      body: "reply",
-      urgent: false,
-    });
+  reply = (tick?: () => Promise<unknown>) => replyAsAgent(this.store, this.agentId, tick);
+
+  /**
+   * One turn of an agent that finished its work: it starts the session, answers the human it was given (so no end-of-loop
+   * reminder is owed), then ends the turn. The shared "started, idle process" helpers use it.
+   */
+  answeredTurn = async (sessionId = "sess-1", tick?: () => Promise<unknown>) => {
+    this.driver.last.emit(ev.session(sessionId), ev.turn()); // the batch is written once the session starts
+    await this.rt.settled();
+    await this.reply(tick);
+    this.driver.last.emit(ev.usage(), ev.end());
+    await this.rt.settled();
   };
 
   /** Hands a system note or peer event to the runtime, as the Router does, and waits for its jobs. */

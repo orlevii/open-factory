@@ -6,8 +6,17 @@ import { RuntimeHarness } from "./testing/runtime-harness.ts";
 const h = new RuntimeHarness();
 beforeAll(() => h.setup());
 afterAll(() => h.close());
-beforeEach(() => h.makeRuntime());
-afterEach(() => vi.useRealTimers());
+// These tests drive the reminder's turn themselves; the fake process would otherwise end it (as a real agent does).
+const fresh = async (o: Parameters<typeof h.makeRuntime>[0] = {}) => {
+  const rt = await h.makeRuntime(o);
+  h.driver.autoEndReminder = false;
+  return rt;
+};
+beforeEach(() => fresh());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const work = (id: string) => ev.toolCall(id, { op: "shell", command: "ls" });
 
@@ -43,7 +52,7 @@ test("the hint's own loop gets no second hint", async () => {
   expect(await reminders()).toHaveLength(1);
 });
 
-test("a loop that sent a message gets no hint", async () => {
+test("a loop that sent a message through the store gets no hint", async () => {
   await begin();
   await h.reply();
   h.driver.last.emit(
@@ -69,7 +78,7 @@ test("no hint when the last turn was stopped or errored", async () => {
   h.driver.last.emit(work("t1"), ev.usage(), ev.end({ terminalReason: "aborted_tools" }));
   await h.rt.settled();
   expect(await reminders()).toHaveLength(0);
-  await h.makeRuntime();
+  await fresh();
   await begin();
   h.driver.last.emit(work("t1"), ev.usage(), ev.end({ isError: true }));
   await h.rt.settled();
@@ -104,4 +113,131 @@ test("a loop that ends by hibernating sends no hint, and the next loop starts fr
   h.driver.last.emit(ev.usage(), ev.end());
   await h.rt.settled();
   expect(await reminders()).toHaveLength(0);
+});
+
+const gate = () => {
+  let release!: () => void;
+  const open = new Promise<void>((r) => {
+    release = r;
+  });
+  return { open, release };
+};
+
+test("status stays working, seen from outside the job, while the loop's end is decided", async () => {
+  await begin();
+  const g = gate();
+  const real = h.store.loopOutcome.bind(h.store);
+  const entered = gate();
+  vi.spyOn(h.store, "loopOutcome").mockImplementation(async (...a) => {
+    entered.release();
+    await g.open;
+    return real(...a);
+  });
+  h.driver.last.emit(work("t1"), ev.usage(), ev.end());
+  await entered.open;
+  expect(h.rt.statusFrame().status).toBe("working");
+  expect(h.rt.live().status).toBe("working");
+  g.release();
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(1);
+  expect(h.rt.statusFrame().status).toBe("working"); // the reminder's loop
+  vi.restoreAllMocks();
+});
+
+test("a failing outcome query leaves the agent healthy and idle, with no reminder", async () => {
+  await begin();
+  vi.spyOn(h.store, "loopOutcome").mockRejectedValue(new Error("db down"));
+  h.driver.last.emit(work("t1"), ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(0);
+  expect(h.rt.live().status).toBe("idle");
+  expect(h.driver.last.stopped).toBe(false);
+  vi.restoreAllMocks();
+  // and the next loop still gets its reminder
+  h.driver.last.emit(ev.turn(), work("t2"), ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(1);
+});
+
+test("a crash with recovery ends the loop: the recovery's loop starts fresh", async () => {
+  await begin();
+  h.driver.last.emit(work("t1"));
+  h.driver.last.exit(137);
+  await h.rt.settled();
+  expect(h.driver.starts).toHaveLength(2);
+  h.driver.last.emit(ev.session("sess-2"), ev.turn(), ev.end({ originKind: "task-notification" }));
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(0); // the dead process's work is not this loop's
+});
+
+test("a human Restart ends the loop: the new process's loop is hinted normally", async () => {
+  await begin();
+  h.driver.last.emit(work("t1"));
+  await h.rt.settled();
+  await h.rt.restartNow({ by: "@or", force: false, changes: [], runtimeAllowed: true });
+  h.driver.last.emit(ev.usage(), ev.end({ terminalReason: "aborted_streaming" }));
+  await h.rt.settled();
+  expect(h.driver.starts).toHaveLength(2);
+  expect(await reminders()).toHaveLength(0);
+  await h.send("after");
+  h.driver.last.emit(ev.session("sess-1"), ev.turn(), ev.usage(), ev.end());
+  await h.rt.settled();
+  expect((await reminders()).map((r) => r.body)).toEqual([await owedText(false)]);
+});
+
+test("a human Stop of a command that never opened a turn earns no hint", async () => {
+  await begin("owed");
+  await h.rt.rawInput({ text: "/context", userId: "u1", by: "<@or>" }); // held behind the open turn
+  h.driver.last.emit(ev.usage(), ev.end()); // the loop goes on: the command is written, its turn never opens
+  await h.rt.settled();
+  expect(h.driver.last.writes.some((w) => w.kind === "raw")).toBe(true);
+  expect(await reminders()).toHaveLength(0);
+  await h.rt.interrupt({ by: "<@or>" });
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(0);
+  expect(h.rt.live().status).toBe("idle");
+});
+
+test("after the reminder's loop ends, the agent hibernates at its warm window", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  await fresh({ warmWindowMinutes: 1 });
+  await begin();
+  h.driver.last.emit(work("t1"), ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(1);
+  h.driver.last.emit(ev.turn(), ev.usage(), ev.end());
+  await h.rt.settled();
+  await vi.advanceTimersByTimeAsync(59_000);
+  await h.rt.settled();
+  expect(h.driver.last.stopped).toBe(false);
+  await vi.advanceTimersByTimeAsync(1_000);
+  await h.rt.settled();
+  expect(h.driver.last.stopped).toBe(true);
+  expect(h.rt.live().status).toBe("hibernated");
+});
+
+test("a stop under way wins over a due reminder: none is enqueued while the process is closing", async () => {
+  await begin("owed"); // owed: a reminder would be due at the turn's end
+  const p = h.driver.last;
+  p.holdStop = true;
+  const stopping = h.rt.stop(); // the stop grace: the process is still alive and can end its turn
+  await vi.waitFor(() => expect(p.stopped).toBe(true));
+  p.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(0);
+  expect(p.sent.flat().filter((m) => m.kind === "system")).toHaveLength(0);
+  p.releaseStop();
+  await stopping;
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(0);
+});
+
+test("a pending apply-restart wins over a due reminder: the restart is not held up by one", async () => {
+  await begin("owed");
+  await h.rt.requestRestart(); // waits for the turn to end
+  expect(h.rt.live().restartPending).toBe(true);
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(0);
+  expect(h.rt.live().restartPending).toBe(false);
 });

@@ -10,6 +10,8 @@ import {
 } from "@open-factory/harness";
 import type { Command, HarnessEvent, TaskKind, ToolArgs } from "@open-factory/shared";
 
+const REMINDER_PREFIX = "Before you go idle:";
+
 export type Write =
   | { kind: "send"; messages: FactoryMessage[] }
   | { kind: "control"; cmd: string; arg?: string }
@@ -83,7 +85,17 @@ export class FakeProcess implements HarnessProcess {
   async send(messages: FactoryMessage[]) {
     if (this.done || this.failWrites) throw new ProcessNotRunningError();
     this.writes.push({ kind: "send", messages });
+    // What a real agent does with the end-of-loop reminder: it ends the turn with no text and no tool calls.
+    // Opt out (`autoEndReminder = false`) in a test that drives that turn itself.
+    if (
+      this.autoEndReminder &&
+      messages.some((m) => m.kind === "system" && m.body.startsWith(REMINDER_PREFIX))
+    )
+      queueMicrotask(() => {
+        if (!this.done) this.emit(ev.turn(), ev.end());
+      });
   }
+  autoEndReminder = true;
   async control(cmd: "compact" | "clear" | "interrupt" | "stop_task", arg?: string) {
     if (this.done || this.failWrites) throw new ProcessNotRunningError();
     this.writes.push({ kind: "control", cmd, ...(arg ? { arg } : {}) });
@@ -142,9 +154,12 @@ export class FakeDriver implements HarnessDriver {
   readonly starts: FakeProcess[] = [];
   /** Each new process's `commands()` answer (U3 §13.3); undefined = no list. */
   commandList: Command[] | undefined;
+  /** New processes end an end-of-loop reminder's turn themselves; false for a test that drives that turn. */
+  autoEndReminder = true;
   start(spec: AgentRuntimeSpec, opts: { resumeSessionId?: string }) {
     const p = new FakeProcess(spec, opts);
     p.commandList = this.commandList;
+    p.autoEndReminder = this.autoEndReminder;
     this.starts.push(p);
     return p;
   }

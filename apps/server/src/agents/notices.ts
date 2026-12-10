@@ -34,7 +34,9 @@ export type NoticeType =
   | "form_declined"
   | "form_expired"
   // Spec §5.3: the requester's notice that a human approved its access request.
-  | "access_approved";
+  | "access_approved"
+  // Spec (end-of-loop reminder): the hint an agent gets before it goes idle when it did work and told no one, or owes an answer.
+  | "reminder";
 
 /**
  * Notices "Start a new session" keeps: a form request's outcome (Chief of Staff spec §9) is the requester's only copy of
@@ -145,6 +147,9 @@ function handbackNote(note: string | undefined): string | undefined {
   if (!text) return undefined;
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
+
+const REMINDER_TAIL =
+  " If someone needs to know, tell them now with `send_message`: your manager, or whoever is waiting. If nothing is worth telling, end your turn without writing anything.";
 
 /** The `by` of a notice is the requester's mention (`<@ref>`) or `@factory` / `@scheduler`, written as the caller holds it. */
 export const notices = {
@@ -367,6 +372,26 @@ export const notices = {
         ? [...tasksSentence(i.stopped), `${i.driver} stopped them to take over your browser.`]
         : []),
     ].join(" ");
+  },
+  /**
+   * End-of-loop reminder: passive, sent before the agent goes idle. `untold`: it did work and sent no message or comment
+   * in the loop. `owed`: mentions of the senders still waiting for a reply, in first-delivered order. Neither: "".
+   */
+  reminderText(i: { untold: boolean; owed: string[] }): string {
+    const n = i.owed.length;
+    if (!i.untold && !n) return "";
+    const list =
+      n <= 2
+        ? i.owed.join(" and ")
+        : `${i.owed[0]}, ${i.owed[1]} and ${n - 2} ${n === 3 ? "other" : "others"}`;
+    const verb = n === 1 ? "hasn't" : "haven't";
+    const told = "you did work and told no one";
+    const body = i.untold
+      ? n
+        ? `${told}, and ${list} ${verb} had a reply.`
+        : `${told}.`
+      : `${list} ${verb} had a reply.`;
+    return `Before you go idle: ${body}${REMINDER_TAIL}`;
   },
   /** `at` only when the reset time was exact. */
   rateLimitReset(i: { credential: string; at?: Date }): string {

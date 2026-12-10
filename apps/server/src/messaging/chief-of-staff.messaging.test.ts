@@ -88,7 +88,7 @@ describe("row 11: list_peers", () => {
       [who, h, "all"],
     ]),
   )("%s (%s) with scope %s doesn't list the Chief of Staff", async (_who, h, scope) => {
-    const r = await call(h, "list_peers", { scope });
+    const r = await call(h, "list_peers", scope === "all" ? { relation: "all" } : {});
     expect(r.err).toBe(false);
     const handles = JSON.parse(r.text).peers.map((p: { handle: string }) => p.handle);
     expect(handles).not.toContain(`@${C_HANDLE}`);
@@ -180,7 +180,7 @@ describe("row 11 with a Chief of Staff among the caller's own peers", () => {
     });
     await t.sql`update agents set chief_of_staff = true, display_name = 'Beas Private Aide' where id = ${mine.id}`;
     for (const scope of ["neighborhood", "all"]) {
-      const r = await call("bea-dev", "list_peers", { scope });
+      const r = await call("bea-dev", "list_peers", scope === "all" ? { relation: "all" } : {});
       expect(r.err).toBe(false);
       expect(r.text).not.toContain("bea-chief");
       expect(r.text).not.toContain(mine.ref);

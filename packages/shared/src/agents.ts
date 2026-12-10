@@ -317,7 +317,12 @@ export const sendCommandToolSchema = z.object({
   command: z.string(),
 });
 export const listPeersToolSchema = z.object({
-  scope: z.enum(["neighborhood", "all"]).optional(),
+  /** Omitted: the neighborhood (manager, peers, reports and the humans). */
+  relation: z.enum(["manager", "peers", "reports", "below", "all"]).optional(),
+  status: z
+    .array(z.enum([...agentStatusSchema.options, "archived"]))
+    .min(1)
+    .optional(),
 });
 export const compactBodySchema = z.object({
   focus: z.string().trim().max(MAX_FOCUS_CHARS).optional(),

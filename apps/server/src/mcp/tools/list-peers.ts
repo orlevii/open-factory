@@ -13,7 +13,7 @@ import {
 } from "../server.ts";
 import { statusLabel } from "./status-label.ts";
 
-type Relation = "manager" | "peer" | "report" | "other";
+type Relation = "manager" | "peer" | "report" | "below" | "other";
 
 export function listPeersTool(d: {
   neighborhood: Neighborhood;
@@ -30,40 +30,78 @@ export function listPeersTool(d: {
         "list_peers",
         {
           description:
-            'List who you can message: agents (your manager, peers and reports) and humans, each with a handle and a mention to write them as. Pass scope "all" to see every agent.',
+            'List who you can message: agents (your manager, peers and reports) and humans, each with a handle and a mention to write them as. `relation` narrows the agents to "manager", "peers", "reports", "below" (every agent under you, at any depth) or "all" (every agent); the humans are listed with no relation or "all". `status` keeps only the agents in those statuses, and archived agents appear only when it includes "archived".',
           inputSchema: listPeersToolSchema,
         },
-        async (args: { scope?: "neighborhood" | "all" }, tctx: ToolContext) => {
+        async (
+          args: {
+            relation?: "manager" | "peers" | "reports" | "below" | "all";
+            status?: (AgentStatus | "archived")[];
+          },
+          tctx: ToolContext,
+        ) => {
           const me = callerOf(tctx);
-          const n = await d.neighborhood.of(me, d.viewer);
-          const rows: [Relation, AgentRecord][] = [
+          const o = { archived: args.status?.includes("archived") ?? false };
+          const n = await d.neighborhood.of(me, d.viewer, undefined, o);
+          const hood: [Relation, AgentRecord][] = [
             ...(n.manager ? [["manager", n.manager] as [Relation, AgentRecord]] : []),
             ...n.peers.map((a): [Relation, AgentRecord] => ["peer", a]),
             ...n.reports.map((a): [Relation, AgentRecord] => ["report", a]),
           ];
-          if (args.scope === "all") {
+          const below =
+            args.relation === "below" ? await d.neighborhood.below(me, d.viewer, o) : [];
+          const rows: [Relation, AgentRecord][] =
+            args.relation === "manager"
+              ? hood.filter(([r]) => r === "manager")
+              : args.relation === "peers"
+                ? hood.filter(([r]) => r === "peer")
+                : args.relation === "reports"
+                  ? hood.filter(([r]) => r === "report")
+                  : args.relation === "below"
+                    ? below.map((a): [Relation, AgentRecord] => [
+                        a.depth === 1 ? "report" : "below",
+                        a,
+                      ])
+                    : hood;
+          if (args.relation === "all") {
             const seen = new Set([me, ...rows.map(([, a]) => a.id)]);
-            for (const a of await d.neighborhood.all(d.viewer)) {
+            for (const a of await d.neighborhood.all(d.viewer, undefined, o)) {
               if (!seen.has(a.id)) rows.push(["other", a]);
             }
           }
-          const humans = await d.neighborhood.humans();
+          // Humans have no status, so a status filter leaves them out.
+          const withHumans =
+            (args.relation === undefined || args.relation === "all") && !args.status;
+          const matches = (a: AgentRecord): boolean =>
+            !args.status
+              ? a.archivedAt === null
+              : a.archivedAt !== null
+                ? args.status?.includes("archived") === true
+                : args.status.includes(d.statusOf(a));
+          const kept = rows.filter(([, a]) => matches(a));
           const principals = await d.neighborhood.principalsOf(
-            rows.map(([, a]) => a.id),
+            kept.map(([, a]) => a.id),
             d.viewer,
           );
-          const listed = rows.map(([relation, a]) => {
+          // A below row names its manager: the agent it reports to (depth 2 and deeper; a report has none here).
+          const managerIds = kept.filter(([r]) => r === "below").map(([, a]) => a.reportsTo);
+          const managers = managerIds.length
+            ? await d.neighborhood.principalsOf(managerIds, d.viewer)
+            : undefined;
+          const listed = kept.map(([relation, a]) => {
             const p = principals.get(a.id);
             if (!p) throw new Error(`No principal ${a.id}`);
-            return { relation, a, p };
+            const mgr = relation === "below" ? managers?.get(a.reportsTo) : undefined;
+            return { relation, a, p, mgr };
           });
+          const humans = withHumans ? await d.neighborhood.humans() : [];
           const lookup = await d.neighborhood.mentionLookup(
             listed.map(({ a }) => a.description),
             d.viewer,
           );
           return textResult({
             peers: [
-              ...listed.map(({ relation, a, p }) => {
+              ...listed.map(({ relation, a, p, mgr }) => {
                 const background = d.backgroundOf(a);
                 return {
                   handle: `@${p.handle}`,
@@ -72,6 +110,7 @@ export function listPeersTool(d: {
                   displayName: inline(a.displayName),
                   description: inline(renderMentions(a.description, lookup, "agent")),
                   relation,
+                  ...(mgr ? { manager: agentMentionOf(mgr) } : {}),
                   status: statusLabel(d.statusOf(a)),
                   ...(background ? { background } : {}),
                 };

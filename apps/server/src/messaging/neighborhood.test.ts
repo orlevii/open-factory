@@ -64,3 +64,47 @@ test.each([
     await t.sql`delete from credentials where id = 'cred-aide'`;
   }
 });
+
+test("below lists the whole subtree with depth, live only, and stops at 32 levels", async () => {
+  await insertAgent(t.sql, { id: "top", handle: "top", displayName: "top" });
+  await insertAgent(t.sql, { id: "a", handle: "a", displayName: "a", reportsTo: "top" });
+  await insertAgent(t.sql, { id: "b", handle: "b", displayName: "b", reportsTo: "a" });
+  await insertAgent(t.sql, {
+    id: "c",
+    handle: "c",
+    displayName: "c",
+    reportsTo: "a",
+    archived: true,
+  });
+  await insertAgent(t.sql, {
+    id: "gt",
+    handle: "gt",
+    displayName: "gt",
+    reportsTo: "a",
+    terminatedAt: new Date(),
+  });
+  const n = new Neighborhood(t.db);
+  const live = await n.below("top", SYSTEM, { archived: false });
+  expect(live.map((x) => [x.handle, x.depth])).toEqual([
+    ["a", 1],
+    ["b", 2],
+  ]);
+  const withArchived = await n.below("top", SYSTEM, { archived: true });
+  expect(withArchived.map((x) => [x.handle, x.depth])).toEqual([
+    ["a", 1],
+    ["b", 2],
+    ["c", 2],
+  ]);
+  await insertAgent(t.sql, { id: "d0", handle: "d0", displayName: "d0" });
+  for (let i = 1; i <= 34; i++) {
+    await insertAgent(t.sql, {
+      id: `d${i}`,
+      handle: `d${i}`,
+      displayName: `d${i}`,
+      reportsTo: `d${i - 1}`,
+    });
+  }
+  const deep = await n.below("d0", SYSTEM, { archived: false });
+  expect(deep).toHaveLength(32);
+  expect(Math.max(...deep.map((x) => x.depth))).toBe(32);
+});

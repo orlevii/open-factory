@@ -1,8 +1,8 @@
 import type { AgentSummary } from "@open-factory/shared";
-import { useQuery } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
+import { useCallback, useContext, useSyncExternalStore } from "react";
 import { usePrincipal } from "@/features/principals/use-principal";
-import { agentsListQueryOptions } from "@/features/session/api";
+import { agentDetailQueryOptions, agentsListQueryOptions } from "@/features/session/api";
 
 /** A ref index per list-data identity: a status frame costs one O(n) build, however many chips
  *  select from it. Read it inside a `select`, never return it from one: a `Map` returned from a
@@ -36,12 +36,54 @@ export function useEndedAgent(ref: string): AgentSummary | undefined {
   return useQuery({ ...agentsListQueryOptions("only"), enabled: false, select }).data;
 }
 
-/** The agent's current handle for text: the principals cache (a rename patches it at once), else the lists; "…" while neither knows it. */
-export function useHandle(ref: string): string {
+/** The agent's current handle: the principals cache (a rename patches it at once), else the lists; undefined while
+ *  neither knows it (a cold cache). For an action that carries the handle, which must wait for it. */
+export function useKnownHandle(ref: string): string | undefined {
   const p = usePrincipal(ref).principal;
   const live = useAgent(ref);
   const ended = useEndedAgent(ref);
-  return p?.handle ?? (live ?? ended)?.handle ?? "…";
+  return p?.handle ?? (live ?? ended)?.handle;
+}
+
+/** The agent's current handle for text; "…" while nothing knows it. */
+export function useHandle(ref: string): string {
+  return useKnownHandle(ref) ?? "…";
+}
+
+const LIVE_KEY = agentsListQueryOptions("exclude").queryKey;
+const ENDED_KEY = agentsListQueryOptions("only").queryKey;
+const NO_SUBSCRIBE = () => () => {};
+
+/**
+ * The ref an avatar's generated face is seeded from. A branch wears its parent's face (design §2.1): the server mirrors
+ * the parent's avatar image and colour on the branch, but the face itself is drawn here from a ref, so a branch known
+ * to the live list, the ended list or its own detail (an ended branch's page) resolves to its parent's ref; anything
+ * else is itself. A plain cache read (it never fetches) that re-renders only when the resolved ref changes; outside a
+ * QueryClient (a bare avatar) every ref is itself.
+ */
+export function useAvatarSeed(ref: string): string {
+  const qc = useContext(QueryClientContext);
+  const subscribe = useCallback(
+    (changed: () => void) =>
+      qc
+        ? qc.getQueryCache().subscribe(({ query: { queryKey: k } }) => {
+            if (k[0] === LIVE_KEY[0] || (k[0] === "agent" && k[1] === ref)) changed();
+          })
+        : NO_SUBSCRIBE(),
+    [qc, ref],
+  );
+  const seed = () => {
+    if (!qc) return ref;
+    const of = (list: AgentSummary[] | undefined) =>
+      list ? agentIndex(list).get(ref)?.branch?.parentRef : undefined;
+    return (
+      of(qc.getQueryData(LIVE_KEY)) ??
+      of(qc.getQueryData(ENDED_KEY)) ??
+      qc.getQueryData(agentDetailQueryOptions(ref).queryKey)?.agent.branch?.parentRef ??
+      ref
+    );
+  };
+  return useSyncExternalStore(subscribe, seed, seed);
 }
 
 /**

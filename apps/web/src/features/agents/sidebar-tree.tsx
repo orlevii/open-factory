@@ -206,12 +206,8 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
   const onLongPress = useCallback((at: Point) => onMenu(agentRef, at), [onMenu, agentRef]);
   const press = useLongPress(onLongPress);
   const unread = useUnreadByAgent(agentRef);
-  // A branch is drawn as its parent (the server mirrors nothing): ref, avatarVersion and colour all come from the
-  // parent's summary, a store read like the row's own.
-  const parent = useAgent(agent?.branch?.parentRef ?? "");
   if (!agent) return null;
   const name = agent.displayName;
-  const avatarOf = parent && isBranch(agent) ? parent : agent;
   const branch = isBranch(agent) ? agent.branch : undefined;
   const facts = [
     name,
@@ -278,10 +274,11 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
         ) : (
           <span aria-hidden="true" className="size-4 shrink-0" />
         )}
+        {/* A branch wears its parent's face: the server mirrors the image and colour, AgentAvatar the generated face. */}
         <AgentAvatar
-          agentRef={avatarOf.ref}
-          avatarVersion={avatarOf.avatarVersion}
-          color={avatarOf.color}
+          agentRef={agentRef}
+          avatarVersion={agent.avatarVersion}
+          color={agent.color}
           size={20}
           status={agent.status}
         />
@@ -295,6 +292,12 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
             <AgentName agent={agent} />
             {agent.chiefOfStaff ? (
               <ChiefStar className="ml-1 self-center group-data-[active]/row:text-sidebar-muted-selected" />
+            ) : null}
+            {/* A branch that spawned a worker has children, so its slot holds the chevron (the toggle keeps its x on
+                every row). Its glyph then follows the name, as in the page header (design §2.5) and like the Chief of
+                Staff's star: the avatar and name keep their siblings' x, and the row still reads as a branch. */}
+            {hasChildren && isBranch(agent) ? (
+              <BranchGlyph className="ml-1 self-center group-data-[active]/row:text-sidebar-muted-selected" />
             ) : null}
           </TruncTooltip>
           <span className="sr-only">

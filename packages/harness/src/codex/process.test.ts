@@ -536,6 +536,7 @@ test("interrupt is turn/interrupt on the active turn; compact is thread/compact/
     type: "turn_end",
     isError: true,
     terminalReason: "aborted",
+    endEntryId: SUB_TURN,
   });
   await p.control("compact");
   expect(server.requested("thread/compact/start")[0]?.params).toEqual({ threadId: OWN });

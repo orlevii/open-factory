@@ -150,6 +150,8 @@ export interface TurnClose {
   isError: boolean;
   terminalReason?: string;
   originKind?: string;
+  /** The fork anchor (spec §7.5); only a turn_end carries one, so an exit or boot close leaves it null. */
+  endEntryId?: string;
   usage?: Extract<AnyEvent, { type: "usage" }>;
 }
 
@@ -1092,6 +1094,7 @@ export class EventStore {
         isError: d.isError,
         terminalReason: d.terminalReason ?? null,
         originKind: d.originKind ?? null,
+        endEntryId: d.endEntryId ?? null,
         ...(u
           ? {
               model: u.model,

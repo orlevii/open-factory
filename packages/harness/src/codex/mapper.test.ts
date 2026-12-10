@@ -554,7 +554,12 @@ describe("steer and interrupt (F7, F8)", () => {
       },
     ]);
     expect(ofType(events, "turn_end")).toEqual([
-      { type: "turn_end", isError: true, terminalReason: "aborted" },
+      {
+        type: "turn_end",
+        isError: true,
+        terminalReason: "aborted",
+        endEntryId: "01a22d77-b9cb-7691-8465-790a43e34bd1",
+      },
     ]);
     expect(ofType(events, "tool_call").map((c) => c.args)).toEqual([
       { op: "shell", command: "sleep 25" },
@@ -575,7 +580,12 @@ describe("steer and interrupt (F7, F8)", () => {
         text: "",
         detail: { op: "shell", interrupted: true },
       },
-      { type: "turn_end", isError: true, terminalReason: "aborted" },
+      {
+        type: "turn_end",
+        isError: true,
+        terminalReason: "aborted",
+        endEntryId: "01a22d77-b9cb-7691-8465-790a43e34bd1",
+      },
     ]);
     expect(m.closeTurn("interrupted")).toEqual([]);
     expect(m.map(last.msg, last.line).events).toEqual([]);
@@ -586,7 +596,7 @@ describe("steer and interrupt (F7, F8)", () => {
     run(m, at([turnStarted(), itemStarted(command({}))]));
     expect(m.closeTurn("failed")).toEqual([
       { type: "tool_result", callId: "cmd-1", isError: true, text: "" },
-      { type: "turn_end", isError: true },
+      { type: "turn_end", isError: true, endEntryId: TURN },
     ]);
   });
 });
@@ -651,7 +661,9 @@ describe("errors and retries (F13, F14, §8.3)", () => {
       },
     ]);
     expect(types.slice(-2)).toEqual(["usage", "turn_end"]);
-    expect(ofType(events, "turn_end")).toEqual([{ type: "turn_end", isError: true }]);
+    expect(ofType(events, "turn_end")).toEqual([
+      { type: "turn_end", isError: true, endEntryId: SYNTH_TURN },
+    ]);
   });
 
   test("the retry count resets at the next turn", () => {
@@ -725,7 +737,9 @@ describe("errors and retries (F13, F14, §8.3)", () => {
     const { events } = run(m, slice("synthetic/auth-failure", 1, 9));
     expect(ofType(events, "retrying")).toHaveLength(2);
     expect(ofType(events, "error")).toHaveLength(1);
-    expect(ofType(events, "turn_end")).toEqual([{ type: "turn_end", isError: true }]);
+    expect(ofType(events, "turn_end")).toEqual([
+      { type: "turn_end", isError: true, endEntryId: SYNTH_TURN },
+    ]);
   });
 
   test("retry attempt and max come from the message, so a fallback phase never exceeds max", () => {
@@ -765,8 +779,19 @@ describe("errors and retries (F13, F14, §8.3)", () => {
     m.setThread(T);
     const { events } = run(m, at([turnCompleted("somethingNew")]));
     expect(events.map((e) => e.type)).toEqual(["notice", "turn_end"]);
-    expect(ofType(events, "turn_end")).toEqual([{ type: "turn_end", isError: true }]);
+    expect(ofType(events, "turn_end")).toEqual([
+      { type: "turn_end", isError: true, endEntryId: TURN },
+    ]);
     expect(m.state.activeTurnId).toBeUndefined();
+  });
+
+  test("a turn end records the turn id as end_entry_id", () => {
+    const { m } = mapper();
+    m.setThread(T);
+    const { events } = run(m, at([turnStarted(), turnCompleted("completed")]));
+    expect(ofType(events, "turn_end")).toEqual([
+      { type: "turn_end", isError: false, endEntryId: TURN },
+    ]);
   });
 
   test("rate limit on an API key: rate_limited with no reset time, and the error", () => {
@@ -901,10 +926,12 @@ describe("compaction", () => {
     m.markCompactPending();
     const manual = run(m, slice("synthetic/compact", 1, 8));
     expect(ofType(manual.events, "turn_end")).toEqual([
-      { type: "turn_end", isError: false, command: "compact" },
+      { type: "turn_end", isError: false, command: "compact", endEntryId: SYNTH_TURN },
     ]);
     const auto = run(mapper().m, slice("synthetic/compact", 1, 8));
-    expect(ofType(auto.events, "turn_end")).toEqual([{ type: "turn_end", isError: false }]);
+    expect(ofType(auto.events, "turn_end")).toEqual([
+      { type: "turn_end", isError: false, endEntryId: SYNTH_TURN },
+    ]);
   });
 
   test("a flag whose turn ended with no compaction doesn't make a later automatic one manual", () => {
@@ -921,7 +948,9 @@ describe("compaction", () => {
     m.clearCompactPending();
     const got = run(m, slice("synthetic/compact", 1, 8));
     expect(ofType(got.events, "compacted")).toMatchObject([{ trigger: "auto" }]);
-    expect(ofType(got.events, "turn_end")).toEqual([{ type: "turn_end", isError: false }]);
+    expect(ofType(got.events, "turn_end")).toEqual([
+      { type: "turn_end", isError: false, endEntryId: SYNTH_TURN },
+    ]);
   });
 
   test("its token counts come from the reports around it", () => {

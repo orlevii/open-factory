@@ -4625,6 +4625,7 @@ export class AgentRuntime {
             isError: e.isError,
             terminalReason: e.terminalReason,
             originKind: e.originKind,
+            endEntryId: e.endEntryId,
             usage: this.lastUsage,
           };
           // S10 §5.2 (F1): the turn stamps the batches written before it began before the close, in the close's

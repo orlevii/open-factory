@@ -187,6 +187,8 @@ export const harnessEventSchema = z.discriminatedUnion("type", [
     command: z.string().optional(),
     apiErrorStatus: z.number().optional(),
     numTurns: z.number().optional(),
+    /** The fork anchor (spec §7.5): Claude's last assistant entry uuid, Codex's turn id. */
+    endEntryId: z.string().optional(),
   }),
   z.object({
     type: z.literal("error"),

@@ -1,0 +1,43 @@
+// biome-ignore lint/suspicious/noExplicitAny: session JSONL lines are parsed JSON from another program
+type Json = Record<string, any>;
+
+const parse = (line: string): Json | undefined => {
+  try {
+    const o: unknown = JSON.parse(line);
+    return o && typeof o === "object" ? (o as Json) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/**
+ * Spec §7.5: the source session JSONL at its last completed turn. Keeps the lines up to and including the one whose
+ * `uuid` is the recorded `end_entry_id` (the turn's last assistant entry). The trailing bookkeeping (`queue-operation`,
+ * `api-request-route`, `atis-latch`, `cost-state`, `last-prompt`) has no uuid and comes after the anchor, so ending at
+ * the anchor drops it. Lines are copied verbatim (blank lines dropped). No anchor line is `anchor_missing`: there is no
+ * fallback rule. `contextTokens` is the anchor's prompt size: its input, cache read and cache creation tokens.
+ */
+export function cutClaudeSession(
+  jsonl: string,
+  endEntryId: string,
+): { lines: string; contextTokens: number } | { error: "anchor_missing" } {
+  const kept: string[] = [];
+  let anchor: Json | undefined;
+  for (const raw of jsonl.split("\n")) {
+    if (!raw.trim()) continue;
+    const o = parse(raw);
+    kept.push(raw);
+    if (o?.uuid === endEntryId) {
+      anchor = o;
+      break;
+    }
+  }
+  if (!anchor) return { error: "anchor_missing" };
+  const u = anchor.message?.usage ?? {};
+  return {
+    lines: kept.map((l) => `${l}\n`).join(""),
+    contextTokens:
+      num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens),
+  };
+}

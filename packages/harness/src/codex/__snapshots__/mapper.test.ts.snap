@@ -146,6 +146,7 @@ exports[`edit > main 94-135: a create then an update, with hunks 1`] = `
     "type": "usage",
   },
   {
+    "endEntryId": "01a22d77-a8c2-7a12-8724-6302bbb68e2e",
     "isError": false,
     "type": "turn_end",
   },
@@ -224,6 +225,7 @@ exports[`shell > main 54-91: an unwrapped command and its output 1`] = `
     "type": "usage",
   },
   {
+    "endEntryId": "01a22d77-9f81-7701-b79c-63b82b71b646",
     "isError": false,
     "type": "turn_end",
   },
@@ -293,6 +295,7 @@ exports[`steer and interrupt (F7, F8) > an open command is closed as interrupted
     "type": "usage",
   },
   {
+    "endEntryId": "01a22d77-b9cb-7691-8465-790a43e34bd1",
     "isError": true,
     "terminalReason": "aborted",
     "type": "turn_end",
@@ -375,6 +378,7 @@ exports[`subagents (spec §12.4, F10) > main 178-200 + subagent-tail: one card, 
     "type": "usage",
   },
   {
+    "endEntryId": "01a22d77-b9cb-7691-8465-790a43e34bd1",
     "isError": false,
     "type": "turn_end",
   },

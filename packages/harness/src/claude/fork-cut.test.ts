@@ -1,0 +1,115 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
+import { cutClaudeSession } from "./fork-cut.ts";
+
+// Hand-built session files in the CLI's session JSONL shape (no live recording: one assistant line per content block,
+// each with its own uuid, and the queue-operation / last-prompt / cost-state bookkeeping lines). Turn 1 of each is
+// complete; its final assistant line is the anchor the runtime recorded as `end_entry_id`.
+const fixture = (name: string) =>
+  readFileSync(new URL(`./__fixtures__/fork/${name}.jsonl`, import.meta.url), "utf8");
+const ANCHOR = {
+  idle: "00001d1e-0000-4000-8000-000000000004",
+  toolLoop: "00007001-0000-4000-8000-000000000004",
+  envelope: "0000e5e1-0000-4000-8000-000000000004",
+};
+type Line = { type: string; uuid?: string; message?: { content?: unknown } };
+const parse = (jsonl: string): Line[] =>
+  jsonl
+    .split("\n")
+    .filter((l) => l.trim())
+    .map((l) => JSON.parse(l));
+function cut(jsonl: string, anchor: string) {
+  const r = cutClaudeSession(jsonl, anchor);
+  if ("error" in r) throw new Error(r.error);
+  return r;
+}
+
+describe("cutClaudeSession", () => {
+  test("an idle session is kept up to the anchor, without trailing bookkeeping", () => {
+    const src = fixture("idle");
+    const { lines } = cut(src, ANCHOR.idle);
+    const kept = parse(lines);
+    expect(kept.at(-1)).toMatchObject({ type: "assistant", uuid: ANCHOR.idle });
+    // The source ends with last-prompt and cost-state after the anchor: neither is kept.
+    expect(
+      parse(src)
+        .slice(-2)
+        .map((l) => l.type),
+    ).toEqual(["last-prompt", "cost-state"]);
+    expect(kept.map((l) => l.type)).not.toContain("cost-state");
+    // Lines are copied byte for byte, as a prefix of the source, newline-terminated.
+    expect(src.startsWith(lines)).toBe(true);
+    expect(lines.endsWith("\n")).toBe(true);
+    expect(kept).toHaveLength(parse(src).length - 2);
+  });
+
+  test("a mid-turn session is cut at the anchor: nothing of the in-flight turn is kept", () => {
+    const src = fixture("midturn-tool-loop");
+    const { lines } = cut(src, ANCHOR.toolLoop);
+    const kept = parse(lines);
+    expect(kept.at(-1)?.uuid).toBe(ANCHOR.toolLoop);
+    expect(src.startsWith(lines)).toBe(true);
+    // The in-flight turn's prompt, calls and results are all after the anchor.
+    expect(lines).not.toContain("Now run the tests.");
+    expect(lines).not.toContain("toolu_fixture_0002");
+    expect(lines).not.toContain("toolu_fixture_0003");
+    const all = parse(src);
+    const at = all.findIndex((l) => l.uuid === ANCHOR.toolLoop);
+    expect(kept).toEqual(all.slice(0, at + 1));
+  });
+
+  test("an envelope written mid-turn after the anchor is not kept", () => {
+    const src = fixture("midturn-envelope");
+    // The mid-turn envelope is a plain user line, shaped like a prompt.
+    expect(
+      parse(src).some(
+        (l) =>
+          l.type === "user" &&
+          typeof l.message?.content === "string" &&
+          l.message.content.includes("Stop, use the staging config instead."),
+      ),
+    ).toBe(true);
+    const { lines } = cut(src, ANCHOR.envelope);
+    expect(parse(lines).at(-1)?.uuid).toBe(ANCHOR.envelope);
+    expect(lines).not.toContain("Stop, use the staging config instead.");
+    expect(lines).not.toContain("m-0003");
+    // Turn 1's own envelope is kept: it is before the anchor.
+    expect(lines).toContain("Count the files in the work dir.");
+  });
+
+  test("an anchor that isn't in the file gives anchor_missing", () => {
+    expect(cutClaudeSession(fixture("idle"), "not-a-uuid-in-this-file")).toEqual({
+      error: "anchor_missing",
+    });
+    expect(cutClaudeSession("", ANCHOR.idle)).toEqual({ error: "anchor_missing" });
+    // Another session's anchor is not this one's.
+    expect(cutClaudeSession(fixture("idle"), ANCHOR.toolLoop)).toEqual({
+      error: "anchor_missing",
+    });
+  });
+
+  test("contextTokens sums input, cache read and cache creation of the anchor line", () => {
+    // The anchor's usage: input 5, cache creation 230, cache read 15300 (output 9 is not context).
+    expect(cut(fixture("idle"), ANCHOR.idle).contextTokens).toBe(5 + 230 + 15300);
+    expect(cut(fixture("midturn-tool-loop"), ANCHOR.toolLoop).contextTokens).toBe(15535);
+  });
+
+  test("a line before the anchor is kept verbatim, and a missing usage field counts as 0", () => {
+    const line = (o: object) => JSON.stringify(o);
+    const jsonl = [
+      line({ type: "user", uuid: "u1", message: { role: "user", content: "hi" } }),
+      "not json, kept verbatim",
+      line({
+        type: "assistant",
+        uuid: "a1",
+        message: { usage: { input_tokens: 1, cache_read_input_tokens: 2 } },
+      }),
+      line({ type: "last-prompt", leafUuid: "a1" }),
+    ].join("\n");
+    const r = cut(jsonl, "a1");
+    expect(r.lines.split("\n").filter(Boolean)).toHaveLength(3);
+    expect(r.lines).toContain("not json, kept verbatim");
+    // A missing usage field counts as 0.
+    expect(r.contextTokens).toBe(3);
+  });
+});

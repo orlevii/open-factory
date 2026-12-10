@@ -98,7 +98,58 @@ test("rate-limit-event-allowed: one plain turn; the allowed rate limit is a stat
     isError: false,
     terminalReason: "completed",
     numTurns: 1,
+    endEntryId: "4a97840c-5bcc-4b76-b9e2-5cd7cc5185e3",
   });
+});
+
+test("a turn end records the last assistant entry's uuid as end_entry_id", () => {
+  const s = createMapperState({ resumed: false });
+  const asst = (uuid: string, extra: object = {}) => ({
+    type: "assistant",
+    uuid,
+    message: {
+      id: `msg_${uuid}`,
+      model: "claude-haiku-5-5",
+      content: [{ type: "text", text: "x" }],
+    },
+    ...extra,
+  });
+  const result = { type: "result", subtype: "success", is_error: false, num_turns: 1 };
+  mapEvents({ type: "system", subtype: "init", session_id: "s", model: "m" }, s);
+  mapEvents(asst("a-1"), s);
+  mapEvents(asst("a-2"), s);
+  // A subagent's line is never the anchor, nor is a synthetic message (the CLI's own, not the model's).
+  mapEvents(asst("sub-1", { parent_tool_use_id: "toolu_task" }), s);
+  mapEvents(
+    {
+      type: "assistant",
+      uuid: "synthetic-1",
+      message: {
+        model: "<synthetic>",
+        content: [{ type: "text", text: "No response requested." }],
+      },
+    },
+    s,
+  );
+  // A user line after it (a tool result) doesn't move the anchor either.
+  mapEvents(
+    {
+      type: "user",
+      uuid: "u-1",
+      message: { content: [{ type: "tool_result", tool_use_id: "t", content: "ok" }] },
+    },
+    s,
+  );
+  expect(ofType(mapEvents(result, s), "turn_end")[0]?.endEntryId).toBe("a-2");
+  // Reset at the turn end: a turn with no assistant line (a zero-turn result) records no anchor.
+  mapEvents({ type: "system", subtype: "init", session_id: "s", model: "m" }, s);
+  const bare = ofType(mapEvents({ ...result, num_turns: 0 }, s), "turn_end")[0];
+  expect(bare).toBeDefined();
+  expect(bare).not.toHaveProperty("endEntryId");
+  // A line without a uuid records none.
+  mapEvents({ type: "system", subtype: "init", session_id: "s", model: "m" }, s);
+  mapEvents({ ...asst("x"), uuid: undefined }, s);
+  expect(ofType(mapEvents(result, s), "turn_end")[0]).not.toHaveProperty("endEntryId");
 });
 
 test("interrupt-then-message: interrupted turn is a turn_end error, not an error event", () => {
@@ -1320,7 +1371,8 @@ describe("local command output (U3 §13.3, spike slash-local-commands)", () => {
 });
 
 // U3 §11.1: live events ride beside the persisted ones and never change them. The digest strips
-// the reconcile keys (messageId, blockIndex) so it keeps guarding every other field once they land.
+// the reconcile keys (messageId, blockIndex) and the fork anchor (endEntryId, spec §7.5, pinned by its own test) so it
+// keeps guarding every other field once they land.
 describe("persisted events stay the same", () => {
   const U3 = readdirSync(`${FIXTURES_DIR}u3`)
     .filter((f) => f.endsWith(".jsonl"))
@@ -1331,10 +1383,12 @@ describe("persisted events stay the same", () => {
       const {
         messageId: _m,
         blockIndex: _b,
+        endEntryId: _a,
         ...rest
       } = e as HarnessEvent & {
         messageId?: string;
         blockIndex?: number;
+        endEntryId?: string;
       };
       return rest;
     });

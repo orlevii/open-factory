@@ -52,6 +52,9 @@ export interface MapperState {
   blocks: BlockIndexer;
   /** Partial-message state (U3 §11.1). */
   stream: StreamState;
+  /** The session JSONL `uuid` of this turn's last top-level, non-synthetic assistant line: the turn end's `endEntryId`
+   *  (spec §7.5, the fork anchor). Reset at turn_end. */
+  lastEntryId: string | undefined;
   /** Live events of the line being mapped. */
   live: LiveEventBody[];
 }
@@ -81,6 +84,7 @@ export function createMapperState(opts: {
     line: 0,
     blocks: new BlockIndexer(),
     stream: createStreamState(),
+    lastEntryId: undefined,
     live: [],
   };
 }
@@ -395,6 +399,8 @@ function assistant(e: Json, s: MapperState): HarnessEvent[] {
       );
     return [];
   }
+  // Spec §7.5: the anchor is the main thread's own entry, never a subagent's line.
+  if (!e.parent_tool_use_id && typeof e.uuid === "string" && e.uuid) s.lastEntryId = e.uuid;
   const out: HarnessEvent[] = [];
   const content: Json[] = Array.isArray(msg.content) ? msg.content : [];
   // U3 §11.1: the reconcile key, counting every block of the message, dropped ones included.
@@ -586,7 +592,9 @@ function result(e: Json, s: MapperState): HarnessEvent[] {
     ...(e.local_command ? { command: String(e.local_command) } : {}),
     ...(typeof e.api_error_status === "number" ? { apiErrorStatus: e.api_error_status } : {}),
     ...(typeof e.num_turns === "number" ? { numTurns: e.num_turns } : {}),
+    ...(s.lastEntryId ? { endEntryId: s.lastEntryId } : {}),
   });
+  s.lastEntryId = undefined;
   s.cronWakeupPending = false;
   s.toolInputs.clear();
   if (e.local_command === "compact") s.manualCompactPending = false;

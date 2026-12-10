@@ -3,7 +3,7 @@ import type { PrincipalItem } from "@open-factory/shared";
 import { and, eq, inArray, type SQL } from "drizzle-orm";
 import type { AgentConfigStore } from "../agents/config-store.ts";
 import type { EventBus } from "../agents/event-bus.ts";
-import { redactedByRefs, shownHandle } from "./principal-store.ts";
+import { deletedFlag, isDeleted, plainHandle, redactedByRefs } from "./principal-store.ts";
 import { SYSTEM, type Viewer, visiblePrincipals } from "./viewer.ts";
 
 /** Which principals to load: everyone, these refs (by-ref, so a hidden Chief of Staff comes redacted), or one id. */
@@ -30,8 +30,9 @@ export async function loadPrincipalItems(
       id: schema.principals.id,
       ref: schema.principals.ref,
       kind: schema.principals.kind,
-      // B3 §8.5: a deleted branch's stored name with " (deleted)", never its `~<ref>` handle.
-      handle: shownHandle(schema.principals),
+      // B3 §8.5, B4 Q117: a deleted branch's stored name, flagged `deleted`, never its `~<ref>` handle.
+      handle: plainHandle(schema.principals),
+      deleted: isDeleted(schema.principals),
       userName: schema.users.name,
       disabledAt: schema.users.disabledAt,
       displayName: schema.agents.displayName,
@@ -75,6 +76,7 @@ export async function loadPrincipalItems(
       };
     return {
       ...base,
+      ...deletedFlag(r.deleted),
       name: r.deletedAt ? r.handle : (r.displayName ?? r.handle),
       state: r.terminatedAt ? "terminated" : r.archivedAt ? "archived" : "live",
       avatar: { avatarVersion: avatarOf.get(r.id) ?? null, color: r.color },

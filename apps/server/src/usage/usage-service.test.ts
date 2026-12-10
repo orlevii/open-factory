@@ -571,16 +571,21 @@ test("a branch's usage row is kind branch and names its parent as spawner, and i
   expect(page?.total.turns).toBe(1);
 });
 
-test("a deleted branch is shown by its display name marked (deleted), never its ~ref handle", async () => {
+test("a deleted branch is shown by its display name with deleted: true, never its ~ref handle", async () => {
   const ref = await refOfHandle(t.db, "lead-pricing");
   await t.sql`update principals set handle = ${`~${ref}`} where ref = ${ref}`;
   await t.sql`update agents set deleted_at = now() where id = 'a-br1'`;
   try {
     const r = await usage.agents({ kind: "calendar", days: 30 }, SYSTEM);
     const kid = r.agents.find((a) => a.ref === testRef("a-brkid"));
-    expect(kid?.spawner).toEqual({ ref, handle: "Lead · pricing (deleted)" });
+    expect(kid?.spawner).toEqual({ ref, handle: "Lead · pricing", deleted: true });
+    expect(r.agents.find((a) => a.ref === ref)).toMatchObject({
+      handle: "Lead · pricing",
+      deleted: true,
+    });
+    expect(kid).not.toHaveProperty("deleted");
     const page = await usage.agent(ref, 30);
-    expect(page?.agent.handle).toBe("Lead · pricing (deleted)");
+    expect(page?.agent).toMatchObject({ handle: "Lead · pricing", deleted: true });
     const lead = await usage.agent(testRef("a-lead"), 30);
     expect(lead?.spawned.map((c) => c.handle)).not.toContainEqual(expect.stringMatching(/^~/));
   } finally {

@@ -6,11 +6,13 @@ import { AgentChip } from "@/components/agent-chip";
 import { AttributedSender } from "@/components/attributed-sender";
 import { usePlainMentions } from "@/components/mention/plain-mentions";
 import { ROW_GRID } from "@/components/row-grid";
+import { deletedName } from "@/features/branches/copy";
+import { DeletedName } from "@/features/branches/deleted-name";
 import { formatInboxTime } from "@/features/session/format";
 import { StatusLabel } from "@/features/tasks/status-label";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { skipFocusPreload } from "@/lib/row-nav";
-import { type InboxItem, isFullWidthNotice } from "./api";
+import { type InboxItem, isFullWidthNotice, targetOf } from "./api";
 import { aboutOf, credentialLine } from "./credential-notice";
 import { formLine, requesterOf } from "./form-row";
 import { HANDOFF_STATE_WORD } from "./handoff-state";
@@ -39,7 +41,12 @@ function Sender({ item }: { item: InboxItem }) {
         <span className="shrink-0">Factory</span>
         {about && (
           <span className="min-w-0 truncate text-muted-foreground">
-            about <span className="font-mono">{about}</span>
+            about{" "}
+            {item.deleted && typeof item.about === "string" ? (
+              <DeletedName name={item.about} />
+            ) : (
+              <span className="font-mono">{about}</span>
+            )}
           </span>
         )}
       </>
@@ -52,6 +59,7 @@ function Sender({ item }: { item: InboxItem }) {
         size="row"
       />
     );
+  if (item.from.deleted) return <DeletedName name={item.from.handle} />;
   if (item.from.kind === "agent") return <AgentChip agentRef={item.from.ref} size={16} />;
   return <span className="truncate font-mono">@{item.from.handle}</span>;
 }
@@ -145,9 +153,14 @@ function ContextLine({
   return null;
 }
 
-/** A sender as a screen reader hears it: `@handle`, or a hidden Chief of Staff's owner label. */
+/** A sender as a screen reader hears it: `@handle`, a deleted branch's marked name, or a hidden Chief of Staff's
+ *  owner label. */
 const whoOf = (from: InboxItem["from"]) =>
-  "private" in from ? from.private.ownerLabel : `@${senderHandle(from)}`;
+  "private" in from
+    ? from.private.ownerLabel
+    : "deleted" in from && from.deleted
+      ? deletedName(from.handle)
+      : `@${senderHandle(from)}`;
 
 function labelOf(item: InboxItem, time: string, now: number): string {
   const unread = item.read ? "" : "Unread, ";
@@ -274,7 +287,12 @@ export const InboxRow = memo(function InboxRow({
   );
   return (
     <li className="border-b border-border last:border-b-0">
-      <RowLink link={item.link} fullWidth={isFullWidthNotice(item)} id={item.id} common={common}>
+      <RowLink
+        link={targetOf(item)}
+        fullWidth={isFullWidthNotice(item)}
+        id={item.id}
+        common={common}
+      >
         {body}
       </RowLink>
     </li>
@@ -292,7 +310,8 @@ function RowLink({
   common,
   children,
 }: {
-  link: InboxItem["link"];
+  /** Null for a deleted branch's item with no parent to open (B4 Q132): the row is no link. */
+  link: InboxItem["link"] | null;
   /** A notice whose action lives only in the Inbox: the row opens its pane, at every width. */
   fullWidth: boolean;
   id: string;
@@ -305,6 +324,7 @@ function RowLink({
         {children}
       </Link>
     );
+  if (!link) return <NoLinkRow common={common}>{children}</NoLinkRow>;
   switch (link.kind) {
     case "task":
       return (
@@ -343,4 +363,32 @@ function RowLink({
       return unhandled;
     }
   }
+}
+
+/**
+ * B4 Q132: a row with nothing to open (a deleted branch whose parent the viewer can't see): a button, not a link. Row
+ * navigation reaches it like the links; a click or Enter reads it and, at 1024px and up, selects it; it never navigates.
+ */
+function NoLinkRow({ common, children }: { common: RowCommon; children: ReactNode }) {
+  const {
+    preload: _preload,
+    onFocus: _onFocus,
+    onClick,
+    onAuxClick,
+    className,
+    "aria-current": current,
+    ...rest
+  } = common;
+  return (
+    <button
+      type="button"
+      {...(rest as Record<string, unknown>)}
+      aria-current={current}
+      onClick={onClick as (e: MouseEvent) => void}
+      onAuxClick={onAuxClick as (e: MouseEvent) => void}
+      className={`${className ?? ""} w-full text-left`}
+    >
+      {children}
+    </button>
+  );
 }

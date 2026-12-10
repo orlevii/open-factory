@@ -97,11 +97,11 @@ test("an agent can't unarchive a Chief of Staff (to it, ana's is not found); its
   expect(await h.svc.unarchive(await refOf("boss"), owner)).toMatchObject({ archivedAt: null });
 });
 
-test("a Chief of Staff can archive and unarchive an agent that isn't a Chief of Staff; another agent can't do either", async () => {
+test("a Chief of Staff can archive and unarchive an agent that isn't a Chief of Staff; a plain agent archiving or restoring another agent gets the CPO's text", async () => {
   await h.svc.create(body("plain"), human);
   await expect(h.svc.archive(await refOf("plain"), hr)).rejects.toThrow(
     new OrgRefusedError(
-      "You can archive only yourself as a branch, or your own branches; ask a human to archive @plain.",
+      "You can archive only your own branches, or yourself if you are a branch. Ask a human to archive @plain.",
     ),
   );
   expect(await h.svc.archive(await refOf("plain"), chief)).toMatchObject({
@@ -109,9 +109,7 @@ test("a Chief of Staff can archive and unarchive an agent that isn't a Chief of 
   });
   // B3 §8.2: a non-Chief-of-Staff agent may unarchive only its own branches.
   await expect(h.svc.unarchive(await refOf("plain"), hr)).rejects.toThrow(
-    new OrgRefusedError(
-      "You can unarchive only your own branches; ask a human to unarchive @plain.",
-    ),
+    new OrgRefusedError("You can restore only your own branches. Ask a human to restore @plain."),
   );
   expect((await rowOf("plain"))?.archivedAt).not.toBeNull();
   expect(await h.svc.unarchive(await refOf("plain"), chief)).toMatchObject({ archivedAt: null });
@@ -213,7 +211,7 @@ test.each(actors)("unarchive a local-runtime agent: %s", async (_n, who, allowed
     await expect(h.svc.unarchive(ref, actor)).rejects.toThrow(
       new OrgRefusedError(
         who === "hr-bot"
-          ? "You can unarchive only your own branches; ask a human to unarchive @loc."
+          ? "You can restore only your own branches. Ask a human to restore @loc."
           : LOCAL_RUNTIME_REFUSAL,
       ),
     );

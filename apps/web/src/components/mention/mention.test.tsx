@@ -123,6 +123,23 @@ test("a terminated agent's chip says terminated to a screen reader", async () =>
   ).toBeInTheDocument();
 });
 
+// B4 Q117: a deleted branch (the principals list flags it, its handle its stored name): marked, no "@", no link.
+test("a deleted branch's mention reads 'Factory CPO · pricing (deleted)', muted, with no @ and no link", async () => {
+  const GONE = principal({
+    ref: "g6g6g6g6",
+    handle: "Factory CPO · pricing",
+    name: "Factory CPO · pricing",
+    state: "archived",
+    deleted: true,
+  });
+  setup([GONE]);
+  const { container } = await renderMd(<Markdown source={`From <@${GONE.ref}> today`} />);
+  const name = await screen.findByText("Factory CPO · pricing (deleted)");
+  expect(name).toHaveClass("text-muted-foreground");
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(container).not.toHaveTextContent("@");
+});
+
 test("a mention inside a code span renders as text", async () => {
   setup([DEV]);
   const { container } = await renderMd(<Markdown source={`Write \`<@${DEV.ref}>\` literally`} />);

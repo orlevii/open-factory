@@ -145,6 +145,8 @@ export const taskAgentRefSchema = z.object({
   handle: z.string(),
   displayName: z.string(),
   ended: z.enum(["archived", "terminated"]).optional(),
+  /** B4 Q117: a deleted branch; `handle` is then its stored display name, which the web marks. */
+  deleted: z.literal(true).optional(),
 });
 export type TaskAgentRef = z.infer<typeof taskAgentRefSchema>;
 /** Vis §5: a Chief of Staff the viewer can't see, as an assignee or link: its ref and owner label, never a handle or name. */
@@ -170,6 +172,8 @@ export const taskPrincipalSchema = z.union([
     kind: z.enum(["agent", "human"]),
     ref: z.string(),
     handle: z.string(),
+    /** B4 Q117: a deleted branch; `handle` is then its stored display name, which the web marks. */
+    deleted: z.literal(true).optional(),
   }),
   z.strictObject({
     kind: z.literal("agent"),

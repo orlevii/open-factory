@@ -5,11 +5,14 @@ import { and, asc, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "driz
 import { alias } from "drizzle-orm/pg-core";
 import { resolveArg } from "../principals/principal-args.ts";
 import {
+  deletedFlag,
+  isDeleted,
   type PrincipalKind,
+  plainHandle,
   principalsByIds,
   type RedactedPrincipal,
   redactedByRefs,
-  shownHandle,
+  webHandle,
 } from "../principals/principal-store.ts";
 import { actorViewer, type Viewer } from "../principals/viewer.ts";
 import { blockedBy, isBlocked } from "./blocked.ts";
@@ -33,10 +36,17 @@ export type AgentRef =
       handle: string;
       displayName: string;
       ended?: "archived" | "terminated";
+      /** B4 Q117: a deleted branch, whose `handle` is its stored display name, bare. */
+      deleted?: true;
     }
   | RedactedAgentRef;
-/** A principal as the task API names it: its kind, ref and current handle; a hidden Chief of Staff redacted. */
-export type PrincipalRef = { kind: PrincipalKind; ref: string; handle: string } | RedactedPrincipal;
+/**
+ * A principal as the task API names it: its kind, ref and current handle; a hidden Chief of Staff redacted. A deleted
+ * branch's handle is its stored display name, bare, with `deleted` (B4 Q117).
+ */
+export type PrincipalRef =
+  | { kind: PrincipalKind; ref: string; handle: string; deleted?: true }
+  | RedactedPrincipal;
 
 /** The redacted principals among `refs`, by ref: the Chiefs of Staff `viewer` can't see (decided in SQL). */
 async function hiddenOf(
@@ -90,10 +100,12 @@ function parseCursor(raw: string): { at: Date; id: string } {
 
 /** A joined principal as the task API names it: redacted when it is a Chief of Staff the viewer can't see. */
 function principalOf(
-  p: { kind: PrincipalKind; ref: string; handle: string },
+  p: { kind: PrincipalKind; ref: string; handle: string; deleted: boolean },
   hidden: ReadonlyMap<string, RedactedPrincipal>,
 ): PrincipalRef {
-  return hidden.get(p.ref) ?? p;
+  return (
+    hidden.get(p.ref) ?? { kind: p.kind, ref: p.ref, handle: p.handle, ...deletedFlag(p.deleted) }
+  );
 }
 
 /** An agent a task row joins (assignee or link): visible, or a hidden Chief of Staff redacted. */
@@ -103,11 +115,18 @@ function assigneeOf(
   displayName: string | null,
   e: "archived" | "terminated" | undefined,
   hidden: ReadonlyMap<string, RedactedPrincipal>,
+  deleted?: boolean | null,
 ): AgentRef | null {
   if (!ref || !handle) return null;
   const h = hidden.get(ref);
   if (h) return asAgentRef(h);
-  return { ref, handle, displayName: displayName as string, ...(e ? { ended: e } : {}) };
+  return {
+    ref,
+    handle,
+    displayName: displayName as string,
+    ...(e ? { ended: e } : {}),
+    ...deletedFlag(deleted),
+  };
 }
 
 export class TaskReads {
@@ -149,13 +168,15 @@ export class TaskReads {
       .select({
         t: tasks,
         aRef: ap.ref,
-        aHandle: shownHandle(ap),
+        aHandle: plainHandle(ap),
+        aDeleted: isDeleted(ap),
         aName: aa.displayName,
         aArchived: aa.archivedAt,
         aTerminated: aa.terminatedAt,
         cKind: cp.kind,
         cRef: cp.ref,
-        cHandle: shownHandle(cp),
+        cHandle: plainHandle(cp),
+        cDeleted: isDeleted(cp),
       })
       .from(tasks)
       .leftJoin(aa, eq(aa.id, tasks.assigneeAgentId))
@@ -184,12 +205,15 @@ export class TaskReads {
         key: taskKey(r.t.number),
         title: r.t.title,
         status,
-        assignee: assigneeOf(r.aRef, r.aHandle, r.aName, e, hidden),
+        assignee: assigneeOf(r.aRef, r.aHandle, r.aName, e, hidden, r.aDeleted),
         blockedBy: blockedBy(
           status,
           (deps.get(r.t.id) ?? []).map((x) => ({ key: taskKey(x.number), status: x.status })),
         ),
-        createdBy: principalOf({ kind: r.cKind, ref: r.cRef, handle: r.cHandle }, hidden),
+        createdBy: principalOf(
+          { kind: r.cKind, ref: r.cRef, handle: r.cHandle, deleted: r.cDeleted },
+          hidden,
+        ),
         updatedAt: r.t.updatedAt,
       } satisfies TaskSummary;
     });
@@ -227,9 +251,10 @@ export class TaskReads {
           ? asAgentRef(assigneeP)
           : {
               ref: assigneeP.ref,
-              handle: assigneeP.handle,
+              handle: webHandle(assigneeP),
               displayName: a.displayName,
               ...(ended(a) ? { ended: ended(a) as "archived" | "terminated" } : {}),
+              ...deletedFlag(assigneeP.deleted),
             }
         : null;
     const createdBy = await this.principalRef(t.createdById, viewer);
@@ -269,6 +294,7 @@ export class TaskReads {
             l.agentDisplayName,
             ended({ archivedAt: l.agentArchivedAt, terminatedAt: l.agentTerminatedAt }),
             hiddenLinks,
+            l.agentDeleted,
           )
         : null;
       return {
@@ -287,7 +313,8 @@ export class TaskReads {
       createdAt: taskComments.createdAt,
       kind: ap.kind,
       ref: ap.ref,
-      handle: shownHandle(ap),
+      handle: plainHandle(ap),
+      deleted: isDeleted(ap),
     };
     const commentRows = async (extra?: SQL, newestFirstLimit?: number) => {
       const q = db
@@ -342,7 +369,10 @@ export class TaskReads {
     );
     const comments = rows.map((c) => ({
       id: c.id,
-      author: principalOf({ kind: c.kind, ref: c.ref, handle: c.handle }, hiddenAuthors),
+      author: principalOf(
+        { kind: c.kind, ref: c.ref, handle: c.handle, deleted: c.deleted },
+        hiddenAuthors,
+      ),
       body: c.body,
       createdAt: c.createdAt,
     }));
@@ -395,7 +425,8 @@ export class TaskReads {
         at: taskEvents.at,
         kind: ap.kind,
         ref: ap.ref,
-        handle: shownHandle(ap),
+        handle: plainHandle(ap),
+        deleted: isDeleted(ap),
       })
       .from(taskEvents)
       .innerJoin(ap, eq(ap.id, taskEvents.actorId))
@@ -437,7 +468,10 @@ export class TaskReads {
     return rows.map((r) => ({
       id: r.id,
       event: r.type,
-      actor: principalOf({ kind: r.kind, ref: r.ref, handle: r.handle }, hiddenActors),
+      actor: principalOf(
+        { kind: r.kind, ref: r.ref, handle: r.handle, deleted: r.deleted },
+        hiddenActors,
+      ),
       at: r.at,
       ...(r.type === "assignee"
         ? { from: assignee(r.from), to: assignee(r.to) }
@@ -453,7 +487,12 @@ export class TaskReads {
   private async principalRef(id: string, viewer: Viewer): Promise<PrincipalRef> {
     const p = (await principalsByIds(this.d.db, [id], viewer, { redacted: true })).get(id);
     if (p && "private" in p) return p;
-    return { kind: p?.kind ?? "human", ref: p?.ref ?? id, handle: p?.handle ?? id };
+    return {
+      kind: p?.kind ?? "human",
+      ref: p?.ref ?? id,
+      handle: p ? webHandle(p) : id,
+      ...deletedFlag(p?.deleted),
+    };
   }
 
   private async agentId(actor: Actor, raw: string, warnings: string[]): Promise<string> {

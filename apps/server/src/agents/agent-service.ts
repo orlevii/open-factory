@@ -1597,7 +1597,7 @@ export class AgentService {
       if (actor.id === row.id) throw new OrgRefusedError("Ask a human to archive you.");
       if (!(await this.isChief(actor.id)))
         throw new OrgRefusedError(
-          `You can archive only yourself as a branch, or your own branches; ask a human to archive @${await this.handleOfId(row.id)}.`,
+          `You can archive only your own branches, or yourself if you are a branch. Ask a human to archive @${await this.handleOfId(row.id)}.`,
         );
     }
     // A branch has no config of its own: the local-runtime rule reads its parent's. Its own end, or its parent's, is not
@@ -1875,7 +1875,7 @@ export class AgentService {
     const own = actor.kind === "agent" && isBranch && actor.id === row.reportsTo;
     if (actor.kind === "agent" && !own && !(await this.isChief(actor.id)))
       throw new OrgRefusedError(
-        `You can unarchive only your own branches; ask a human to unarchive @${await this.handleOfId(row.id)}.`,
+        `You can restore only your own branches. Ask a human to restore @${await this.handleOfId(row.id)}.`,
       );
     // As for the archive: a branch's local-runtime rule reads its parent's config, and its parent's own act isn't that
     // rule's.

@@ -2,6 +2,7 @@ import type { TaskActivity } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
 import { PrincipalChip } from "@/components/agent-chip";
 import { Button } from "@/components/ui/button";
+import { deletedName } from "@/features/branches/copy";
 import { formatInboxTime } from "@/features/session/format";
 import { ClampedMarkdown } from "@/features/session/message-block";
 import { RowMenu, type RowMenuItem } from "@/features/session/row-menu";
@@ -12,7 +13,7 @@ type Comment = Extract<TaskActivity, { type: "comment" }>;
 export const authorName = (c: Comment["author"]) =>
   "private" in c ? c.private.ownerLabel : c.handle;
 export const authorMention = (c: Comment["author"]) =>
-  "private" in c ? c.private.ownerLabel : `@${c.handle}`;
+  "private" in c ? c.private.ownerLabel : c.deleted ? deletedName(c.handle) : `@${c.handle}`;
 
 /** A comment's menu: its deep link and its markdown source (U3 §7.5's row menu). */
 function commentMenu(taskKey: string, comment: Comment): RowMenuItem[] {
@@ -55,8 +56,9 @@ export function CommentBlock({
         <time dateTime={comment.at} title={at.toLocaleString()} className="text-muted-foreground">
           {formatInboxTime(at, now)}
         </time>
-        {/* A hidden Chief of Staff's ref is no mention this viewer may send (vis §5.1): no Reply. */}
-        {!("private" in comment.author) && (
+        {/* A hidden Chief of Staff's ref is no mention this viewer may send (vis §5.1), nor a deleted branch's
+            (B4 Q117): no Reply. */}
+        {!("private" in comment.author) && !comment.author.deleted && (
           <Button
             variant="ghost"
             size="xs"

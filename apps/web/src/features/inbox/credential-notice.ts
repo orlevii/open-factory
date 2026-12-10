@@ -1,12 +1,18 @@
+import { deletedName } from "@/features/branches/copy";
 import { expiryState } from "@/features/settings/sign-in/expiry";
 import type { InboxItem } from "./api";
 
-/** What a factory item is "about": the agent's `@handle`, or a credential's name (mono, no `@`). */
+/**
+ * What a factory item is "about": the agent's `@handle`, a deleted branch's marked name (no `@`, B4 Q117), or a
+ * credential's name (mono, no `@`).
+ */
 export function aboutOf(item: InboxItem): string | undefined {
   return item.link.kind === "credential"
     ? item.link.name
     : typeof item.about === "string"
-      ? `@${item.about}`
+      ? item.deleted
+        ? deletedName(item.about)
+        : `@${item.about}`
       : item.about?.private.ownerLabel;
 }
 

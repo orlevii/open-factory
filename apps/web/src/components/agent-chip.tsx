@@ -7,6 +7,7 @@ import { MiddleTruncate } from "@/components/middle-truncate";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AgentName } from "@/features/agents/agent-tree";
 import { useAgent, useEndedAgent } from "@/features/agents/use-agent-index";
+import { DeletedName } from "@/features/branches/deleted-name";
 import { useOwnerLabel, usePrincipal } from "@/features/principals/use-principal";
 import { cn } from "@/lib/utils";
 
@@ -219,6 +220,8 @@ function UnlistedChip({
         className={view.className}
       />
     );
+  // B4 Q117: a deleted branch has no page: its stored name, marked, with no "@" and no link.
+  if (p?.deleted) return <DeletedName name={p.name} className={view.className} />;
   const handle = p?.handle ?? "…";
   const a: ChipAgent = {
     ref: agentRef,
@@ -300,7 +303,7 @@ export function PrincipalChip({
 }: {
   /** A Chief of Staff the viewer can't see comes `private`: the attributed sender, never a link (vis §5.1). */
   principal:
-    | { kind: "agent" | "human"; ref: string; handle: string }
+    | { kind: "agent" | "human"; ref: string; handle: string; deleted?: true }
     | { kind: "agent"; ref: string; private: { ownerLabel: string } };
   size?: Size;
   /** Links an agent to its page; a human has none. */
@@ -314,6 +317,8 @@ export function PrincipalChip({
         size={size === 16 ? "row" : "sender"}
       />
     );
+  // B4 Q117: a deleted branch's handle is its stored name: marked, with no "@" and no link.
+  if (principal.deleted) return <DeletedName name={principal.handle} />;
   if (principal.kind === "agent")
     return <AgentChip agentRef={principal.ref} size={size} link={link} />;
   return <span className="min-w-0 truncate">@{principal.handle}</span>;

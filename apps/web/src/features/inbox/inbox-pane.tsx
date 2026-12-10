@@ -20,6 +20,7 @@ import { AgentName } from "@/features/agents/agent-tree";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { useAgentSummary } from "@/features/agents/use-agent-summary";
 import { ViewSwitch } from "@/features/agents/view-switch";
+import { DeletedName } from "@/features/branches/deleted-name";
 import { ChatBody, type PaneOptions } from "@/features/chat/chat-view";
 import { formatInboxTime } from "@/features/session/format";
 import { StatusBadge } from "@/features/session/status-badge";
@@ -36,6 +37,7 @@ import {
   type InboxItem,
   inboxQueryOptions,
   isFullWidthNotice,
+  targetOf,
   useOpenItem,
   usePaneItem,
 } from "./api";
@@ -84,7 +86,6 @@ function Sender({ item }: { item: InboxItem }) {
         size="sender"
       />
     );
-  if (item.from.kind === "agent") return <AgentChip agentRef={item.from.ref} size={20} />;
   if (item.from.kind === "factory")
     return (
       <span className="truncate">
@@ -92,19 +93,29 @@ function Sender({ item }: { item: InboxItem }) {
         {about && (
           <span className="text-muted-foreground">
             {" "}
-            about <span className="font-mono">{about}</span>
+            about{" "}
+            {item.deleted && typeof item.about === "string" ? (
+              <DeletedName name={item.about} />
+            ) : (
+              <span className="font-mono">{about}</span>
+            )}
           </span>
         )}
       </span>
     );
+  if (item.from.deleted) return <DeletedName name={item.from.handle} />;
+  if (item.from.kind === "agent") return <AgentChip agentRef={item.from.ref} size={20} />;
   return <span className="truncate font-mono">@{item.from.handle}</span>;
 }
 
 /** The exact target, as the row links it. */
 function OpenLink({ item }: { item: InboxItem }) {
+  // B4 Q132: a deleted branch's item opens its parent's Chat, or has nothing to open.
+  const link = targetOf(item);
+  if (!link) return null;
   return (
     <Button asChild variant="outline" size="sm" className="shrink-0">
-      <OpenLinkTarget link={item.link} />
+      <OpenLinkTarget link={link} />
     </Button>
   );
 }

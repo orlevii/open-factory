@@ -12,6 +12,8 @@ import { Fragment, type ReactNode, useId, useMemo, useState } from "react";
 import { ErrorLine } from "@/components/error-line";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { deletedName } from "@/features/branches/copy";
+import { DeletedName } from "@/features/branches/deleted-name";
 import { agentsUsageQuery, credentialsUsageQuery, dailyUsageQuery } from "@/features/usage/api";
 import { EstimateLine } from "@/features/usage/estimate-line";
 import { formatCostTotal } from "@/features/usage/format";
@@ -70,7 +72,17 @@ function Table({
   );
 }
 
-function AgentLink({ agentRef, handle }: { agentRef: string; handle: string }) {
+/** An agent's usage page as a link; a deleted branch (B4 Q117) its marked name, with no "@" and no link. */
+function AgentLink({
+  agentRef,
+  handle,
+  deleted,
+}: {
+  agentRef: string;
+  handle: string;
+  deleted?: true | undefined;
+}) {
+  if (deleted) return <DeletedName name={handle} className="text-[0.8125rem]" />;
   return (
     <Link
       to="/agents/$ref/usage"
@@ -88,7 +100,7 @@ function AgentRow({ a, nested }: { a: AgentUsageRow; nested?: boolean }) {
   return (
     <tr data-ref={a.ref}>
       <td className={`${td} ${nested ? "pl-5" : ""}`}>
-        <AgentLink agentRef={a.ref} handle={a.handle} />
+        <AgentLink agentRef={a.ref} handle={a.handle} deleted={a.deleted} />
         {label && <span className="ml-2 text-[0.8125rem] text-muted-foreground">{label}</span>}
       </td>
       <td className={`${tdNum} ${wide}`}>{a.total.turns.toLocaleString("en-US")}</td>
@@ -217,7 +229,7 @@ function AgentsTable({
                 >
                   <Chevron open={open} />
                   {/* The name stays constant; aria-expanded and the chevron carry the state. */}
-                  {`Show ${kids.length} ${noun} of @${a.handle}`}
+                  {`Show ${kids.length} ${noun} of ${a.deleted ? deletedName(a.handle) : `@${a.handle}`}`}
                 </Button>
               </DisclosureRow>
             )}
@@ -287,7 +299,7 @@ function CredentialsTable({ data }: { data: CredentialsUsage }) {
               {c.agents.map((a, i) => (
                 <Fragment key={a.ref}>
                   {i > 0 && ", "}
-                  <AgentLink agentRef={a.ref} handle={a.handle} />
+                  <AgentLink agentRef={a.ref} handle={a.handle} deleted={a.deleted} />
                 </Fragment>
               ))}
               {/* The hidden Chiefs of Staff's spend on it: one plain label, never an agent (vis §8). */}

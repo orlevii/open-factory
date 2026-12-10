@@ -130,6 +130,8 @@ export interface World {
   projects?: ReturnType<typeof project>[];
   secrets?: SecretSummary[];
   users?: unknown[];
+  /** Deleted branches the principals cache still names (B4 Q117): the stored name as handle, flagged `deleted`. */
+  deleted?: { ref: string; name: string }[];
   /** Factory settings over `factorySettings()`: local refused. */
   factory?: Partial<FactorySettingsDto>;
   extra?: Record<string, Handler>;
@@ -187,6 +189,16 @@ export function mockWorld(w: World = {}): MockApi {
             name: u.name,
             state: u.disabledAt ? ("disabled" as const) : ("live" as const),
             avatar: null,
+          })),
+          ...(w.deleted ?? []).map((d) => ({
+            id: d.ref,
+            ref: d.ref,
+            kind: "agent" as const,
+            handle: d.name,
+            name: d.name,
+            state: "archived" as const,
+            avatar: null,
+            deleted: true as const,
           })),
         ],
       }),

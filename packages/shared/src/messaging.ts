@@ -182,7 +182,13 @@ export const inboxItemSchema = z.object({
   read: z.boolean(),
   /** An agent or a human by principal; `factory` for the factory's own items. */
   from: z.union([
-    z.object({ kind: z.enum(["agent", "human"]), ref: z.string(), handle: z.string() }),
+    z.object({
+      kind: z.enum(["agent", "human"]),
+      ref: z.string(),
+      handle: z.string(),
+      /** B4 Q117: a deleted branch; `handle` is then its stored display name, which the web marks. */
+      deleted: z.literal(true).optional(),
+    }),
     z.object({ kind: z.literal("factory") }),
     /** Vis §5: a Chief of Staff the viewer can't see: the ref and the owner label, never a handle or name. */
     z.strictObject({
@@ -202,6 +208,13 @@ export const inboxItemSchema = z.object({
   preview: z.string(),
   urgent: z.boolean(),
   createdAt: z.string(),
+  /**
+   * B4 Q117, Q132: the item's agent (its sender, or the subject of a factory notice; `about` is then its stored name)
+   * is a deleted branch. A session link then opens `parentRef`'s Chat; with no `parentRef` (a parent the viewer can't
+   * see) the row has no link. Never a 404.
+   */
+  deleted: z.literal(true).optional(),
+  parentRef: z.string().optional(),
   /** The task a mention or task event is about, with its current title. */
   task: z.object({ key: z.string(), title: z.string() }).optional(),
   /** An @factory notice's type (`agent_errored`, `loop_held`, ...), so the UI never parses the preview. */

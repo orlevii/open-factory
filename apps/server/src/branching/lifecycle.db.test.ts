@@ -917,9 +917,11 @@ async function renamedParent() {
   cpo = (await agentRowOf(t.app, "cpo")) as AgentRecord;
 }
 
-test("a human deletes an archived branch: its own data and config dir go, every workspace file stays, and the tasks and messages it wrote still show it as 'Factory CPO · pricing (deleted)'", async () => {
+test("a human deletes an archived branch: its own data and config dir go, every workspace file stays, and the tasks and messages it wrote still show it as 'Factory CPO · pricing' with deleted: true; the agent envelope still says '(deleted)'", async () => {
   await renamedParent();
   const { branch } = await startBranch("pricing");
+  // Q117: the web reads the stored name bare and a `deleted` flag; an agent reads the name marked " (deleted)".
+  const name = "Factory CPO · pricing";
   const label = "Factory CPO · pricing (deleted)";
   const asBranch = await agentActor(t.app.db, branch.id);
   // What others hold: a message it sent to Or, a task it created and a comment it wrote.
@@ -995,14 +997,14 @@ test("a human deletes an archived branch: its own data and config dir go, every 
     deleted: true,
     archived: true,
   });
-  // The Chat (and Session) name a sender through the principals list: the stored name, marked.
+  // The Chat (and Session) name a sender through the principals list: the stored name, flagged.
   const principals = await t.app.inject({
     method: "GET",
     url: `/api/principals?refs=${branch.ref}`,
     headers: { cookie },
   });
   expect(principals.json().principals).toEqual([
-    expect.objectContaining({ ref: branch.ref, handle: label, name: label }),
+    expect.objectContaining({ ref: branch.ref, handle: name, name, deleted: true }),
   ]);
   // The task thread: its creator and its comment's author.
   const task = await t.app.inject({
@@ -1010,8 +1012,13 @@ test("a human deletes an archived branch: its own data and config dir go, every 
     url: `/api/tasks/${made.task.key}`,
     headers: { cookie },
   });
-  expect(task.json().createdBy).toEqual({ kind: "agent", ref: branch.ref, handle: label });
-  const shown = { kind: "agent", ref: branch.ref, handle: label };
+  const shown = { kind: "agent", ref: branch.ref, handle: name, deleted: true };
+  expect(task.json().createdBy).toEqual(shown);
+  // The task list's creator too.
+  const list = await t.app.inject({ method: "GET", url: "/api/tasks", headers: { cookie } });
+  expect(
+    list.json().tasks.find((i: { key: string }) => i.key === made.task.key)?.createdBy,
+  ).toEqual(shown);
   expect(
     task
       .json()
@@ -1030,11 +1037,17 @@ test("a human deletes an archived branch: its own data and config dir go, every 
   >`select id from messages where from_id = ${branch.id}`;
   const joined = await t.app.store.pendingRow(sent?.id ?? "");
   expect(joined.fromHandle).toBe(label);
-  // Or's Inbox: the comment's mention of Or is still from it; its chat with Or is gone, so no chat row opens nothing.
+  // An agent reading the task gets the marked name, bare: tool results keep " (deleted)".
+  const read = await callTool(url, tokenOf(parentProc), "get_task", { id: made.task.key });
+  const got = JSON.parse(read.content[0]?.text ?? "");
+  expect(got.created_by).toBe(label);
+  expect(got.comments.map((c: { author: string }) => c.author)).toEqual([label]);
+  // Or's Inbox (Q132): the comment's mention of Or is still from it, flagged, with its parent to open; its chat with
+  // Or is gone, so no chat row opens nothing.
   const inbox = await inboxOf();
   expect(inbox.statusCode).toBe(200);
   expect(inbox.json().items).toContainEqual(
-    expect.objectContaining({ kind: "mention", from: shown }),
+    expect.objectContaining({ kind: "mention", from: shown, deleted: true, parentRef: cpo.ref }),
   );
   expect(inbox.json().chats).toEqual([]);
   // Gone from every reader of the agent itself.

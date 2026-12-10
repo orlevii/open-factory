@@ -291,7 +291,7 @@ export function TaskDetailView({
     const c = task.activity.find((a) => a.type === "comment" && a.id === commentId);
     if (c?.type !== "comment") return setMissing(true);
     setHighlight(commentId);
-    if (c.author.kind === "agent" && !("private" in c.author))
+    if (c.author.kind === "agent" && !("private" in c.author) && !c.author.deleted)
       composer.current?.prefill(mentionOf(c.author.ref));
     requestAnimationFrame(() => {
       const el = document.getElementById(`comment-${commentId}`);

@@ -1,7 +1,14 @@
 import { Link, Navigate } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { chatRefOf, type InboxItem, isFullWidthNotice, useLoadedItem, usePaneItem } from "./api";
+import {
+  chatRefOf,
+  type InboxItem,
+  isFullWidthNotice,
+  targetOf,
+  useLoadedItem,
+  usePaneItem,
+} from "./api";
 import { InboxPane } from "./inbox-pane";
 
 const BACK = (
@@ -56,7 +63,9 @@ function TargetNavigate({ link }: { link: InboxItem["link"] }) {
 function Resolved({ id }: { id: string }) {
   const { item, gone, failed } = usePaneItem(id, useLoadedItem(id));
   if (item) {
-    if (!isFullWidthNotice(item)) return <TargetNavigate link={item.link} />;
+    // B4 Q132: a deleted branch's item opens its parent's Chat; with nothing to open, its pane shows full-width.
+    const link = targetOf(item);
+    if (!isFullWidthNotice(item) && link) return <TargetNavigate link={link} />;
     return (
       <div className="flex h-svh min-h-0 flex-col">
         <BackBar />

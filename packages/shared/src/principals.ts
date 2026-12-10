@@ -21,6 +21,8 @@ export const visiblePrincipalItemSchema = z.object({
       color: avatarColorSchema.nullable(),
     })
     .nullable(),
+  /** B4 Q117: a deleted branch; `handle` and `name` are then its stored display name, which the web marks. */
+  deleted: z.literal(true).optional(),
   private: z.undefined().optional(),
 });
 export type VisiblePrincipalItem = z.infer<typeof visiblePrincipalItemSchema>;

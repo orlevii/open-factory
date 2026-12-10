@@ -5,6 +5,7 @@ import { AgentAvatar } from "@/components/agent-avatar";
 import { AttributedSender, type AttributedSize } from "@/components/attributed-sender";
 import { HumanAvatar } from "@/components/human-avatar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { DeletedName } from "@/features/branches/deleted-name";
 import { useOwnerLabel, usePrincipal } from "@/features/principals/use-principal";
 import { cn } from "@/lib/utils";
 
@@ -100,6 +101,9 @@ export function Mention({
 }) {
   const found = usePrincipal(principalRef);
   const ownerLabel = useOwnerLabel(principalRef);
+  // B4 Q117: a deleted branch has no page: its stored name, marked, with no "@" and no link.
+  if (found.status === "found" && found.principal.deleted)
+    return <DeletedName name={found.principal.name} />;
   if (found.status === "found")
     return <FoundMention p={found.principal} interactive={interactive} />;
   if (ownerLabel !== undefined)

@@ -36,6 +36,8 @@ import {
 import { RecoveryActions } from "@/features/session/recovery-actions";
 import { RestartNowButton } from "@/features/session/restart-now-button";
 import {
+  ARCHIVED_LABEL,
+  ArchivedBadge,
   type Holder,
   holderOf,
   StatusBadge,
@@ -118,7 +120,11 @@ export const AgentHeader = memo(function AgentHeader({
   // shows only from a 60rem header (1280px with Agent details closed), and even there it may truncate,
   // its full text in a title, rather than paint over the view switch.
   const threeViews = hasThreeViews(agent, view);
-  const badges = sameLabel ? (
+  // An ended branch is archived, and its badge says so (design §5.4); a plain archived agent keeps its status.
+  const endedBranch = agent.kind === "branch" && archived && !terminated;
+  const badges = endedBranch ? (
+    <ArchivedBadge />
+  ) : sameLabel ? (
     <StatusBadge status={agent.status} size="short" />
   ) : (
     <>
@@ -179,7 +185,7 @@ export const AgentHeader = memo(function AgentHeader({
         ownChief && agent.displayName.length < 12 ? "min-w-0 shrink-0" : "min-w-[12ch]",
       )}
       headerRef={headerRef}
-      documentTitle={`${statusLabel(agent.status, "short")} · ${agent.displayName} · ${VIEW_TITLE[view]}`}
+      documentTitle={`${endedBranch ? ARCHIVED_LABEL : statusLabel(agent.status, "short")} · ${agent.displayName} · ${VIEW_TITLE[view]}`}
       meta={
         <>
           {ownChief && <ChiefLock />}

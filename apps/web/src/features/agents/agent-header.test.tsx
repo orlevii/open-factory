@@ -363,6 +363,29 @@ test("an ended branch's header has neither Branch nor End", async () => {
   expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[30rem]:hidden");
 });
 
+test("an ended branch's status badge reads Archived, not its Hibernated status", async () => {
+  agent = branchOf({
+    branching: undefined,
+    status: "hibernated",
+    archivedAt: "2026-12-10T11:00:00.000Z",
+  });
+  others = [parent()];
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await screen.findByRole("img", { name: "Branch of Factory CPO" });
+  const bar = await banner();
+  expect(bar.querySelector("[data-archived-badge]")).toHaveTextContent("Archived");
+  expect(bar).not.toHaveTextContent("Hibernated");
+  await waitFor(() => expect(document.title).toMatch(/^Archived · /));
+});
+
+test("a plain archived agent's badge keeps its status", async () => {
+  agent = { status: "hibernated", archivedAt: "2026-12-10T11:00:00.000Z" };
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const bar = await banner();
+  await waitFor(() => expect(bar).toHaveTextContent("Hibernated"));
+  expect(bar.querySelector("[data-archived-badge]")).toBeNull();
+});
+
 test("the header glyph on a branch page is an image named Branch of Factory CPO", async () => {
   agent = branchOf();
   others = [parent()];

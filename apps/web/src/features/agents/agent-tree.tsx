@@ -10,7 +10,7 @@ import { branchOfSr } from "@/features/branches/copy";
 import { ChiefStar } from "@/features/chief-of-staff/chief-star";
 import { whoText } from "@/features/principals/who-text";
 import { formatDay } from "@/features/session/format";
-import { resetPhrase, StatusBadge } from "@/features/session/status-badge";
+import { ArchivedBadge, resetPhrase, StatusBadge } from "@/features/session/status-badge";
 import { UnsandboxedBadge } from "@/features/session/unsandboxed-badge";
 import { formatCostTotal } from "@/features/usage/format";
 import { useLongPress } from "@/hooks/use-long-press";
@@ -180,11 +180,7 @@ const AgentTreeRow = memo(function AgentTreeRow({
             column left a deep row's name cell about 8px at 320, so its avatar ran under the ⋯. */}
         <span data-status-cell className="flex shrink-0 items-center gap-1.5 md:w-28">
           {a.archivedAt && a.status !== "terminated" ? (
-            <span className="inline-flex items-center gap-1.5 text-[0.8125rem] leading-[1.125rem]">
-              {/* The empty dot slot keeps the label aligned with the live statuses. */}
-              <span aria-hidden="true" className="size-3" />
-              <span className="max-md:sr-only">Archived</span>
-            </span>
+            <ArchivedBadge labelClassName="max-md:sr-only" />
           ) : (
             <StatusBadge status={a.status} size="short" labelClassName="max-md:sr-only" />
           )}

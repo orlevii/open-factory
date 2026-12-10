@@ -16,7 +16,6 @@ import { formatCostTotal } from "@/features/usage/format";
 import { useLongPress } from "@/hooks/use-long-press";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { useSnugEllipsis } from "./snug-ellipsis";
 
 /** The tree draws only agent managers: a human manager makes a root. */
 const managerRef = (a: AgentSummary) => (a.reportsTo.kind === "agent" ? a.reportsTo.ref : "");
@@ -88,29 +87,17 @@ export function AgentName({ agent }: { agent: Pick<AgentSummary, "displayName" |
   if (i <= 0) return <span className="block min-w-0 truncate">{agent.displayName}</span>;
   // Spaces before " · " belong to neither part: in the truncated head they widen the gap after its ellipsis, and in
   // the tail they widen the gap before the dot. The separator is always one space; the screen reader gets the name whole.
-  return (
-    <SplitName
-      head={agent.displayName.slice(0, i).trimEnd()}
-      tail={` ·${agent.displayName.slice(i + 2)}`}
-      whole={agent.displayName}
-    />
-  );
-}
-
-/** A head that gives way first and a tail that never truncates, the tail kept against the head's ellipsis. */
-function SplitName({ head, tail, whole }: { head: string; tail: string; whole: string }) {
-  const headRef = useRef<HTMLSpanElement>(null);
-  const tailRef = useRef<HTMLSpanElement>(null);
-  useSnugEllipsis(headRef, tailRef, whole);
+  const head = agent.displayName.slice(0, i).trimEnd();
+  const tail = ` ·${agent.displayName.slice(i + 2)}`;
   return (
     <span className="flex min-w-0">
-      <span ref={headRef} aria-hidden="true" className="min-w-0 truncate">
+      <span aria-hidden="true" className="min-w-0 truncate">
         {head}
       </span>
-      <span ref={tailRef} aria-hidden="true" className="shrink-0 whitespace-pre">
+      <span aria-hidden="true" className="shrink-0 whitespace-pre">
         {tail}
       </span>
-      <span className="sr-only">{whole}</span>
+      <span className="sr-only">{agent.displayName}</span>
     </span>
   );
 }

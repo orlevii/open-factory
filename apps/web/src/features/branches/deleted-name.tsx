@@ -3,8 +3,10 @@ import { deletedName } from "./copy";
 
 /** The separator a branch's display name puts before its own name ("Factory CPO · pricing"). */
 const SEP = " · ";
-/** `pre`, not `nowrap`: the cut falls at a space, which `nowrap` would strip from the part's edge. */
-const CUT = "overflow-hidden text-ellipsis whitespace-pre";
+/** Inline, so in running prose a deleted name wraps like text. Directly in a flex row (a caller's own container) it
+ *  becomes a flex box that cuts the head and keeps the tail whole; `pre`, not `nowrap`, as the cut falls at a space. */
+const ROOT = "[.flex>&]:flex";
+const CUT = "[.flex>*>&]:overflow-hidden [.flex>*>&]:text-ellipsis [.flex>*>&]:whitespace-pre";
 
 /**
  * B4 Q117: a deleted branch wherever a DTO flags it `deleted`: "<name> (deleted)" in muted text, with no "@" and no
@@ -15,14 +17,15 @@ const CUT = "overflow-hidden text-ellipsis whitespace-pre";
 export function DeletedName({ name, className }: { name: string; className?: string }) {
   const text = deletedName(name);
   const at = name.lastIndexOf(SEP);
-  const head = at > 0 ? name.slice(0, at) : name;
+  // A trailing space belongs to the tail: in the head it would sit between the ellipsis and the separator.
+  const head = (at > 0 ? name.slice(0, at) : name).trimEnd();
   const tail = text.slice(head.length);
   return (
     <span
       dir="auto"
       title={text}
       data-deleted-name
-      className={cn("inline-flex min-w-0 max-w-full text-muted-foreground", className)}
+      className={cn(ROOT, "min-w-0 max-w-full text-muted-foreground", className)}
     >
       <span data-deleted-head className={cn("min-w-0", CUT)}>
         {head}

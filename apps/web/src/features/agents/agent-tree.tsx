@@ -85,14 +85,15 @@ export function AgentName({ agent }: { agent: Pick<AgentSummary, "displayName" |
       ? agent.displayName.lastIndexOf(" · ")
       : -1;
   if (i <= 0) return <span className="block min-w-0 truncate">{agent.displayName}</span>;
+  // A trailing space belongs to the tail: in the truncated head it would widen the gap before " · ".
+  const head = agent.displayName.slice(0, i).trimEnd();
   return (
     <span className="flex min-w-0">
       <span aria-hidden="true" className="min-w-0 truncate">
-        {agent.displayName.slice(0, i)}
+        {head}
       </span>
       <span aria-hidden="true" className="shrink-0 whitespace-pre">
-        {" "}
-        {agent.displayName.slice(i + 1)}
+        {agent.displayName.slice(head.length)}
       </span>
       <span className="sr-only">{agent.displayName}</span>
     </span>

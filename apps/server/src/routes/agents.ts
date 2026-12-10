@@ -158,10 +158,21 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       }
       if (!slice)
         return err(reply, 404, "message_not_found", `Message ${around} isn't in this chat`);
-      const answered = slice.entries.some(
-        (e) => e.kind === "turn_outcome" && e.key === working?.key,
-      );
-      return { ...slice, working: answered ? null : working };
+      // Spec §4.5: a reminder loop still running is the same working line, the outcome waiting for its end.
+      const live =
+        working ??
+        (await app.chat.reminderWorking({
+          agent: {
+            id: row.id,
+            archivedAt: row.archivedAt,
+            terminatedAt: row.terminatedAt,
+            chiefOfStaff: row.chiefOfStaff,
+            reportsTo: row.reportsTo,
+          },
+          user: { id: me.id, handle: me.handle },
+        }));
+      const answered = slice.entries.some((e) => e.kind === "turn_outcome" && e.key === live?.key);
+      return { ...slice, working: answered ? null : live };
     },
   );
 

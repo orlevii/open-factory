@@ -206,6 +206,47 @@ describe("I1 §6.3: the chat thread", () => {
     expect(bodies(await page())).toEqual(["hi"]);
   });
 
+  /** The end-of-loop `reminder` notice, delivered to `turnId` (null: still queued). */
+  async function reminder(min: number, turnId: string | null) {
+    await s.sql`insert into messages (id, kind, notice, to_id, body, state, delivered_turn_id, created_at)
+      values (${randomUUID()}, 'system', 'reminder', ${agentId}, 'reminder', 'delivered', ${turnId}, ${at(min)})`;
+  }
+
+  describe("the outcome is decided per loop (spec §4.5)", () => {
+    test("a message unanswered at the loop's end shows working while the reminder loop runs", async () => {
+      const t1 = await turn(2, 3);
+      const ask = await msg("user", "ask", 1, { turnId: t1 });
+      const rt = randomUUID();
+      await s.sql`insert into turns (id, agent_id, started_at) values (${rt}, ${agentId}, ${at(4)})`;
+      await reminder(3.5, rt);
+      const p = await page();
+      expect(bodies(p)).toEqual(["ask"]);
+      expect(p.working).toMatchObject({ key: ask });
+    });
+
+    test("a reply in the reminder loop settles it as answered, with no 'finished without replying'", async () => {
+      const t1 = await turn(2, 3);
+      await msg("user", "ask", 1, { turnId: t1 });
+      const rt = await turn(4, 6);
+      await reminder(3.5, rt);
+      await msg("agent", "here you go", 5);
+      const p = await page();
+      expect(bodies(p)).toEqual(["ask", "here you go"]);
+      expect(p.working).toBeNull();
+    });
+
+    test("no reply in the reminder loop settles it as no_reply", async () => {
+      const t1 = await turn(2, 3);
+      await msg("user", "ask", 1, { turnId: t1 });
+      const rt = await turn(4, 6);
+      await reminder(3.5, rt);
+      const p = await page();
+      expect(bodies(p)).toEqual(["ask", "no_reply"]);
+      expect(p.entries[1]).toMatchObject({ turnId: rt, endedAt: at(6).replace("Z", "000Z") });
+      expect(p.working).toBeNull();
+    });
+  });
+
   test("outcomes belong to the page their end time falls in", async () => {
     const t1 = await turn(2, 3);
     await msg("user", "m1", 1, { turnId: t1 });

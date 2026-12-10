@@ -215,18 +215,86 @@ test("a report fact shows the report's chip, the fact sentence and Show details"
           factEnv({
             id: "f1",
             fact: "errored",
-            body: "@b is errored and needs a human.\n> No conversation found",
+            body: `${mentionFor("b")} is errored and needs a human.\n> No conversation found`,
           }),
         ],
       },
     ],
-    "@b is errored and needs a human.",
+    "is errored and needs a human.",
   );
   expect(screen.getByRole("link", { name: "Open @b's chat" })).toBeInTheDocument();
-  expect(screen.getByText("@b is errored and needs a human.")).toBeInTheDocument();
+  expect(screen.getByText("is errored and needs a human.")).toBeInTheDocument();
   expect(screen.queryByText(/No conversation found/)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Show details" }));
   expect(screen.getByText("No conversation found")).toBeInTheDocument();
+});
+
+test("a report fact's sentence does not repeat the handle its chip already shows", async () => {
+  await open(
+    [
+      {
+        type: "message_in",
+        messages: [
+          factEnv({
+            id: "f1",
+            fact: "errored",
+            body: `${mentionFor("b")} is errored and needs a human.`,
+          }),
+        ],
+      },
+    ],
+    "is errored and needs a human.",
+  );
+  expect(screen.getByRole("link", { name: "Open @b's chat" })).toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent("@b @b");
+});
+
+test("repeated identical facts show their count and the last time", async () => {
+  // The session fixtures' delivery time, and "now" on that same day so the time is clock time alone.
+  const delivered = "2026-11-18T10:00:00.000Z";
+  vi.setSystemTime(new Date(delivered));
+  await open(
+    [
+      {
+        type: "message_in",
+        messages: [
+          factEnv({ id: "f1", fact: "recovered", body: `${mentionFor("b")} recovered.` }),
+          factEnv({ id: "f2", fact: "recovered", body: `${mentionFor("b")} recovered.` }),
+          factEnv({ id: "f3", fact: "recovered", body: `${mentionFor("b")} recovered.` }),
+        ],
+      },
+    ],
+    "recovered.",
+  );
+  expect(screen.getByText(`3 times · last ${formatTime(delivered)}`)).toBeInTheDocument();
+});
+
+test("a merged fact shows no written time, even when its first delivery was late", async () => {
+  await open(
+    [
+      {
+        type: "message_in",
+        messages: [
+          factEnv({
+            id: "f1",
+            fact: "recovered",
+            body: `${mentionFor("b")} recovered.`,
+            parts: [
+              {
+                id: "f1",
+                body: `${mentionFor("b")} recovered.`,
+                createdAt: "2026-11-18T09:50:00.000Z",
+              },
+            ],
+          }),
+          factEnv({ id: "f2", fact: "recovered", body: `${mentionFor("b")} recovered.` }),
+        ],
+      },
+    ],
+    "recovered.",
+  );
+  expect(screen.getByText(/times · last /)).toBeInTheDocument();
+  expect(screen.queryByText(/^written /)).toBeNull();
 });
 
 test("a fact delivered late shows when it was written, muted after its time", async () => {
@@ -239,13 +307,13 @@ test("a fact delivered late shows when it was written, muted after its time", as
           factEnv({
             id: "f1",
             fact: "recovered",
-            body: "@b recovered.",
-            parts: [{ id: "f1", body: "@b recovered.", createdAt: written }],
+            body: `${mentionFor("b")} recovered.`,
+            parts: [{ id: "f1", body: `${mentionFor("b")} recovered.`, createdAt: written }],
           }),
         ],
       },
     ],
-    "@b recovered.",
+    "recovered.",
   );
   expect(screen.getByText(`written ${formatTime(written)}`)).toBeInTheDocument();
 });
@@ -255,10 +323,10 @@ test("a fact delivered as it was written shows no written time", async () => {
     [
       {
         type: "message_in",
-        messages: [factEnv({ id: "f1", fact: "recovered", body: "@b recovered." })],
+        messages: [factEnv({ id: "f1", fact: "recovered", body: `${mentionFor("b")} recovered.` })],
       },
     ],
-    "@b recovered.",
+    "recovered.",
   );
   expect(screen.queryByText(/^written /)).toBeNull();
 });

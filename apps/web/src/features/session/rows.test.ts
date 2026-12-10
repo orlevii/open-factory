@@ -53,6 +53,23 @@ test("identical consecutive facts about one report merge with a count; different
   ]);
 });
 
+test("two different fact codes about one report never merge, even back to back", () => {
+  seq = 0;
+  const rows = rowsOf([
+    e(
+      {
+        type: "message_in",
+        messages: [fact(R1, "f1"), { ...fact(R1, "f2"), fact: "errored" }],
+      } as never,
+      null,
+    ),
+  ]);
+  expect(rows).toMatchObject([
+    { kind: "report_fact", fact: "denied", count: 1 },
+    { kind: "report_fact", fact: "errored", count: 1 },
+  ]);
+});
+
 test("report facts are not speech: they never count toward the new-messages count", () => {
   const message = {
     id: "m1",

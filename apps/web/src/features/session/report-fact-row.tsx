@@ -1,6 +1,8 @@
 import type { FactCode } from "@open-factory/shared";
+import { scanMentions } from "@open-factory/shared/mentions";
 import { CircleAlert, CircleCheck, ShieldAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { InlineMentions } from "@/components/mention/inline-mentions";
 import { formatLastAt, formatTime } from "./format";
 import { AgentLink } from "./message-block";
 import { CodePlate, QuietLine } from "./quiet-line";
@@ -50,7 +52,15 @@ export function ReportFactRow({
     .join("\n");
   const prominent = row.fact === "turn_failed" || row.fact === "errored";
   const aboutRef = parseWho(row.about)?.ref;
-  const late = new Date(row.at).getTime() - new Date(row.writtenAt).getTime() > WRITTEN_GAP_MS;
+  // The sentence leads with the report's own mention (`<@ref|handle>`, as `factFor` writes it): the chip
+  // already names it, so that leading mention is dropped. Other mentions in the sentence stay as chips.
+  const lead = scanMentions(first).tokens[0];
+  const sentence =
+    lead && lead.start === 0 && lead.ref === aboutRef ? first.slice(lead.end).trimStart() : first;
+  // A merged row stands for several deliveries, so its one "written" time would mislead: only a single fact has one.
+  const late =
+    row.count === 1 &&
+    new Date(row.at).getTime() - new Date(row.writtenAt).getTime() > WRITTEN_GAP_MS;
   return (
     <div {...rowProps}>
       <QuietLine icon={factIcon(row.fact)}>
@@ -60,7 +70,7 @@ export function ReportFactRow({
           <span className="font-mono text-foreground">@{whoHandle(row.about)}</span>
         )}{" "}
         <span className={`[overflow-wrap:anywhere]${prominent ? " text-foreground" : ""}`}>
-          {first}
+          <InlineMentions text={sentence} />
         </span>
         {quote && (
           <>

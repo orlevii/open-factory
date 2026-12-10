@@ -106,7 +106,18 @@ const factOf = (notice: string, report: string) =>
   });
 async function runIdle() {
   await send("boot");
-  driver.last.emit(ev.session(), ev.turn(), ev.usage(), ev.end());
+  driver.last.emit(ev.session(), ev.turn()); // the batch is written once the session starts
+  await rt.settled();
+  // Answered, so no end-of-loop reminder follows the turn.
+  await new Promise((r) => setTimeout(r, 5));
+  await store.createMessage({
+    from: { agentId: id },
+    toAgentId: "u1",
+    recipientIds: ["u1"],
+    body: "reply",
+    urgent: false,
+  });
+  driver.last.emit(ev.usage(), ev.end());
   await rt.settled();
 }
 

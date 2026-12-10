@@ -278,6 +278,21 @@ export class RuntimeHarness {
   row = (body: string, urgent = false) =>
     humanRow(this.store, this.rt, { fromUserId: "u1", body, urgent });
 
+  /**
+   * The agent's own message to the human, as a `send_message` leaves it (a reply that ends the end-of-loop reminder's
+   * "owed"). `tick` moves the clock past the delivery's: a real pause by default, a fake-timer advance under fake time.
+   */
+  reply = async (tick: () => Promise<unknown> = () => new Promise((r) => setTimeout(r, 5))) => {
+    await tick();
+    await this.store.createMessage({
+      from: { agentId: this.agentId },
+      toAgentId: "u1",
+      recipientIds: ["u1"],
+      body: "reply",
+      urgent: false,
+    });
+  };
+
   /** Hands a system note or peer event to the runtime, as the Router does, and waits for its jobs. */
   receive = async (row: PendingRow) => {
     await this.rt.receive(row);

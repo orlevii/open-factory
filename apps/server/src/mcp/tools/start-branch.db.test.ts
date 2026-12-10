@@ -127,6 +127,20 @@ test("a branch's start_branch makes a sibling under the original and says so", a
   });
 });
 
+test("a branch lists restart_agent and the schedule tools like a persistent agent (Q68), and start_branch", async () => {
+  await startBranch(tokenOf(lead), { name: "pricing", brief: "Price it." });
+  const p = await procOf("cpo-pricing");
+  const names = await toolNames(tokenOf(p));
+  for (const name of [
+    "restart_agent",
+    "schedule_message",
+    "list_schedules",
+    "cancel_schedule",
+    "start_branch",
+  ])
+    expect(names, name).toContain(name);
+});
+
 test("refusals: no completed turn, a taken or archived name", async () => {
   await startBranch(tokenOf(lead), { name: "pricing", brief: "Price it." });
   // The new branch runs; it has finished no turn of its own yet.

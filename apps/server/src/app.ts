@@ -1211,8 +1211,8 @@ async function listenForAgents(
           facing: (want) => d.store.facing(want, viewer),
           actions: d.org.actions,
         }),
-        // Q12 and I7 §9.1: persistent agents only; a spawned agent never sees the schedule or restart tools.
-        ...(caller.kind === "persistent"
+        // Q12 and I7 §9.1: persistent agents and branches (Q68); a spawned agent never sees the schedule or restart tools.
+        ...(caller.kind === "persistent" || caller.kind === "branch"
           ? [
               restartAgentTool({
                 caller,

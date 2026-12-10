@@ -365,13 +365,16 @@ export class ChatStore {
         select r.id, r.created_at, r.delivered_turn_id from messages r
         where r.kind = 'system' and r.notice = 'reminder' and r.to_id = ${t.agent.id}
           and r.created_at >= t.ended_at
-          and not exists (
-            select 1 from messages h
-            where h.kind = 'message' and h.to_id = ${t.agent.id} and h.from_id = ${t.user.id}
-              and h.created_at > t.ended_at and h.created_at < r.created_at)
+          ${REMINDER_SAME_LOOP(t)}
         order by r.created_at, r.id limit 1) rem on true
       left join turns rt on rt.id = rem.delivered_turn_id
       where t.agent_id = ${t.agent.id} and t.ended_at is not null and rt.ended_at is null
+        and t.id = (
+          select l.id from turns l
+          join messages lm on lm.delivered_turn_id = l.id and lm.kind = 'message'
+            and lm.from_id = ${t.user.id} and lm.to_id = ${t.agent.id}
+          where l.agent_id = ${t.agent.id} and l.ended_at is not null
+          order by l.started_at desc, l.id desc limit 1)
         and not exists (
           select 1 from messages r
           where r.kind = 'message' and r.from_id = ${t.agent.id} and r.to_id = ${t.user.id}
@@ -425,10 +428,7 @@ export class ChatStore {
           select r.id, r.delivered_turn_id from messages r
           where r.kind = 'system' and r.notice = 'reminder' and r.to_id = ${t.agent.id}
             and r.created_at >= t.ended_at
-            and not exists (
-              select 1 from messages h
-              where h.kind = 'message' and h.to_id = ${t.agent.id} and h.from_id = ${t.user.id}
-                and h.created_at > t.ended_at and h.created_at < r.created_at)
+            ${REMINDER_SAME_LOOP(t)}
           order by r.created_at, r.id limit 1) rem on true
         left join turns rt on rt.id = rem.delivered_turn_id
         where t.agent_id = ${t.agent.id} and t.ended_at is not null
@@ -457,6 +457,23 @@ export class ChatStore {
     }));
   }
 }
+
+/**
+ * Spec §4.5: the conditions that make reminder `r` the end of turn `t`'s own loop: no later message from the user
+ * before it, no other turn of the agent started between `t` and it, and, while undelivered, the agent is live (a
+ * terminated or archived agent never delivers it, so it must neither hold the working line nor hide the outcome).
+ */
+const REMINDER_SAME_LOOP = (t: ChatThread) => sql`
+  and not exists (
+    select 1 from messages h
+    where h.kind = 'message' and h.to_id = ${t.agent.id} and h.from_id = ${t.user.id}
+      and h.created_at > t.ended_at and h.created_at < r.created_at)
+  and not exists (
+    select 1 from turns o
+    where o.agent_id = ${t.agent.id} and o.id <> t.id and o.started_at > t.started_at
+      and o.started_at < r.created_at and o.id is distinct from r.delivered_turn_id)
+  and (r.delivered_turn_id is not null
+    or ${!t.agent.archivedAt && !t.agent.terminatedAt}::boolean)`;
 
 /** A stored row's target, an agent's with its handle snapshot (null on a row stored before it). */
 const targetOf = (t: ChatAction["target"] | undefined): ChatAction["target"] =>

@@ -129,7 +129,9 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       if (before !== undefined && around !== undefined)
         return err(reply, 400, "validation_error", "before and around can't be combined");
       // Read synchronously, before the query: a close that commits meanwhile has its outcome in the page or is
-      // not yet visible to either read, never both missing (§6.3 read order).
+      // not yet visible to either read, never both missing (§6.3 read order). The reminder working line below is
+      // read after the page, but it is DB state with the outcome (an ended reminder turn drops it and shows the
+      // outcome), and a page that holds the outcome clears it via `answered`.
       const working = rt.workingFor(me.id);
       // The runtime's row can be stale (archived since): a rejected row's reason reads the stored one.
       const row = (await app.store.agentByRef(req.params.ref, req.viewer)) ?? rt.agent;

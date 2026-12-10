@@ -574,7 +574,7 @@ The original gets the passive `peer_joined` note naming both (Q5a). A branch's `
 
 ### 7.7 Compacting around the brief
 
-**"Large".** The context at the cut is at least 100,000 tokens: a **provisional** constant, because the factory knows no live context size for Claude (`turns` holds per-turn sums). The B2 live run measures real leader sessions (context at the cut, compaction time and cost), and the B2 PR sets the number from that data (proxy R6).
+**"Large".** The context at the cut is at least 100,000 tokens, or half the model's context window when the window is known and larger than 200,000 (Q91, the CPO, 2026-12-10). The window comes from the cut file: Codex's `token_count` event, or Claude's last `cost-state` line, which the CLI writes only at exit (often absent: then 100,000). B2's live data: the median context at the last turn was 150,790 tokens for 9 persistent agents and 184,809 for 29 spawned agents; a compaction at about 27k tokens took 16 s and cost $0.0012.
 - **Claude:** `input_tokens + cache_read_input_tokens + cache_creation_input_tokens` of the last assistant entry kept.
 - **Codex:** `last_token_usage` of the last `token_count` event before the cut.
 
@@ -611,8 +611,8 @@ Today's archive refuses an agent archiving itself ("Ask a human to archive you."
 **The archive** reuses `agent-service.archive` (`agent-service.ts:1202`), extended for branches:
 1. **Confirm** if the branch has spawned children still working (`working`). Today's `has_reports` refusal for live spawned children doesn't apply to a branch: they end with it (§8.4).
 2. **Terminate** its spawned children, `@factory` as the actor (§8.4).
-3. **Set `archived_at` and `archived_by`** (the actor's principal: the branch, the parent, a human or `@factory`) and stop the branch's process through `markArchived`. Only its own process stops (§6), which releases its key file. `archived_by` gives the ended notice its reason (§10).
-4. **Reassign** the branch's open assigned tasks to the parent. `@factory` is the actor, and the parent gets `task_assigned` (Q4). `TaskService`'s actor is only an agent or a human (`tasks/permission.ts:4-6`), so this is an internal `TaskService` method that writes the same events and rows with the factory principal as the actor. It is not a new public actor kind (Q69). A `task_assigned` from `@factory` is never owed (§4.5).
+3. **Set `archived_at` and `archived_by`** (the actor's principal: the branch, the parent or a human; null for the factory, as `terminated_by` is, because there is no factory principal; Q113) and stop the branch's process through `markArchived`. Only its own process stops (§6), which releases its key file. `archived_by` gives the ended notice its reason (§10).
+4. **Reassign** the branch's open assigned tasks to the parent. The parent is the actor, and the parent gets `task_assigned` (Q4). `TaskService`'s actor is only an agent or a human (`tasks/permission.ts:4-6`), there is no factory principal, and `task_events.actor_id` is not null, so this is an internal `TaskService` method that writes the same events and rows with the parent as the actor. It is not a new public actor kind (Q69, Q114). A `task_assigned` the agent sent itself is never owed (§4.5).
 5. **Tell the parent.** When `@factory` archived the branch, the parent gets a `system` note: "<@branch> was archived after 24 hours idle. Its last message to you: …". It quotes the branch's last `send_message` to the parent, or "none". When the parent or a human archived it, a passive `peer_left` note is enough. A `branch_ended` action row goes to the parent's Chat (§10).
 
 **Archiving a parent** that has live branches archives them with it (Or, Q6, 2026-12-10):
@@ -664,7 +664,7 @@ Today, sending to an archived agent is refused (`router.ts:613`). For a branch, 
 
 Only a human deletes a branch: an archived branch's menu has Delete, and there is `DELETE /api/agents/:ref` for archived branches (a new route; nothing deletes an agent today).
 
-Deleting removes the branch's own conversation: its turns, session events and the messages addressed to it, its per-process dirs (`.claude-config-<ref>` or `.codex-home-<ref>`), its snapshot and its key file. It keeps what other agents and people hold, attributed to the branch: messages it sent, tasks and comments it wrote, schedules, and its ended spawned children's history. The principal row is referenced from those tables without a cascade (and `agents.reports_to` is `restrict`), so it is not hard-deleted. The deleted branch's handle is freed for a new branch. The exact form (a tombstone principal, and how readers show it) is set when B3 is refreshed against B2 (Q70, certainty 3).
+Deleting removes the branch's own conversation: its turns, session events and the messages addressed to it, its per-process dirs (`.claude-config-<ref>` or `.codex-home-<ref>`), its snapshot and its key file. It keeps what other agents and people hold, attributed to the branch: messages it sent, tasks and comments it wrote, schedules, and its ended spawned children's history. The principal row is referenced from those tables without a cascade (and `agents.reports_to` is `restrict`), so it is not hard-deleted. The deleted branch's handle is freed for a new branch. The branch's `principals` and `agents` rows stay as a tombstone: `agents.deleted_at` is set, the handle becomes `~<ref>` (never a valid handle, so it never collides), the ref stays so old mentions resolve, and readers show the stored display name with " (deleted)" (Q70, Q112).
 
 **Deleting a parent** deletes its branches (Or, 2026-12-10). No route deletes a persistent agent in v1, so this has no code in stack B. It is the rule for when one is added.
 

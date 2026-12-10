@@ -352,9 +352,10 @@ describe("loopOutcome", () => {
     taskId?: string;
     commentId?: string;
     author?: string;
+    body?: string;
   }) {
     await t.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body, state, notice, task_id, comment_id, author_id, created_at, delivered_at)
-      values (${`lo-msg-${++seq}`}, ${r.kind ?? "message"}, ${r.from}, ${r.to}, ${[r.to]}, 'body',
+      values (${`lo-msg-${++seq}`}, ${r.kind ?? "message"}, ${r.from}, ${r.to}, ${[r.to]}, ${r.body ?? "body"},
               ${r.delivered ? "delivered" : "pending"}, ${r.notice ?? null}, ${r.taskId ?? null}, ${r.commentId ?? null},
               ${r.author ?? null}, ${r.at.toISOString()}, ${r.delivered?.toISOString() ?? null})`;
   }
@@ -415,6 +416,7 @@ describe("loopOutcome", () => {
       delivered: at(1),
       taskId: "lo-task1",
       commentId: "lo-c2",
+      body: `<@${testRef("lo-task")}|lo-task> can you look?`,
     });
     await msg({
       kind: "task_comment",
@@ -424,6 +426,7 @@ describe("loopOutcome", () => {
       delivered: at(2),
       taskId: "lo-task2",
       commentId: "lo-c3",
+      body: `over to <@${testRef("lo-task")}>`,
     });
     expect(await store.loopOutcome("lo-task", since)).toEqual({ told: false, owed: ["u1", "u2"] });
     // A send_message to u1 answers u1's task request (spec §4.5); a comment on u2's task answers that one.
@@ -431,6 +434,69 @@ describe("loopOutcome", () => {
     expect(await store.loopOutcome("lo-task", since)).toEqual({ told: true, owed: ["u2"] });
     await comment("lo-c4", "lo-task2", "lo-task", at(4));
     expect(await store.loopOutcome("lo-task", since)).toEqual({ told: true, owed: [] });
+  });
+
+  test("an agent's message is never owed; a human's is", async () => {
+    await insertAgent(t.sql, { id: "lo-mgr", handle: "lo-mgr" });
+    await insertAgent(t.sql, { id: "lo-rep", handle: "lo-rep" });
+    // A report's status update doesn't make its manager owe a reply.
+    await msg({ from: "lo-rep", to: "lo-mgr", at: at(1), delivered: at(1) });
+    expect(await store.loopOutcome("lo-mgr", since)).toEqual({ told: false, owed: [] });
+    await msg({ from: "u1", to: "lo-mgr", at: at(2), delivered: at(2) });
+    expect(await store.loopOutcome("lo-mgr", since)).toEqual({ told: false, owed: ["u1"] });
+  });
+
+  test("a task comment is owed only when it mentions the agent; an assignment is owed from anyone", async () => {
+    await insertAgent(t.sql, { id: "lo-tm", handle: "lo-tm" });
+    await insertAgent(t.sql, { id: "lo-boss", handle: "lo-boss" });
+    await comment("lo-c5", "lo-task1", "u1", at(1));
+    await comment("lo-c6", "lo-task1", "lo-boss", at(1));
+    // Delivered only because lo-tm is the assignee: not addressed to it.
+    await msg({
+      kind: "task_comment",
+      from: "u1",
+      to: "lo-tm",
+      at: at(1),
+      delivered: at(1),
+      taskId: "lo-task1",
+      commentId: "lo-c5",
+      body: "fyi, done",
+    });
+    // Another agent's ref in the text is not a mention of lo-tm.
+    await msg({
+      kind: "task_comment",
+      from: "u1",
+      to: "lo-tm",
+      at: at(1),
+      delivered: at(1),
+      taskId: "lo-task1",
+      commentId: "lo-c5",
+      body: `<@${testRef("lo-tmx")}> see`,
+    });
+    expect(await store.loopOutcome("lo-tm", since)).toEqual({ told: false, owed: [] });
+    // An agent's comment that mentions it, and an agent's assignment, are task requests addressed to it.
+    await msg({
+      kind: "task_comment",
+      from: "lo-boss",
+      to: "lo-tm",
+      at: at(2),
+      delivered: at(2),
+      taskId: "lo-task1",
+      commentId: "lo-c6",
+      body: `<@${testRef("lo-tm")}|lo-tm> please check`,
+    });
+    // An assignment row has no sender; the task's history says who assigned it.
+    await t.sql`insert into task_events (id, task_id, actor_id, type, at)
+      values ('lo-ev1', 'lo-task2', 'lo-boss', 'assignee', ${at(3).toISOString()})`;
+    await msg({
+      kind: "task_assigned",
+      from: null,
+      to: "lo-tm",
+      at: at(3),
+      delivered: at(3),
+      taskId: "lo-task2",
+    });
+    expect(await store.loopOutcome("lo-tm", since)).toEqual({ told: false, owed: ["lo-boss"] });
   });
 
   test("factory notices and scheduled rows are never owed", async () => {

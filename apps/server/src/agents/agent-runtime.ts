@@ -697,7 +697,16 @@ export class AgentRuntime {
   private lastStatusJson = "";
   /** The open end-of-loop window: from the agent going working to its going idle (spec: end-of-loop reminder). */
   private loop:
-    | { startedAt: Date; didWork: boolean; byHint: boolean; endedBadly: boolean }
+    | {
+        startedAt: Date;
+        didWork: boolean;
+        byHint: boolean;
+        endedBadly: boolean;
+        /** Turns ended in this loop; the first one's origin decides `byOwnCron`. */
+        turns: number;
+        /** Started by the agent's own in-session cron (CronCreate, /loop): no told-no-one reminder (the CPO's rule). */
+        byOwnCron: boolean;
+      }
     | undefined;
   /** The next loop starts because of a reminder: it never gets a second one. */
   private nextLoopByHint = false;
@@ -3321,6 +3330,8 @@ export class AgentRuntime {
           didWork: false,
           byHint: this.nextLoopByHint,
           endedBadly: false,
+          turns: 0,
+          byOwnCron: false,
         };
         this.nextLoopByHint = false;
       }
@@ -3433,7 +3444,8 @@ export class AgentRuntime {
     // A new loop started in the gap (the fallback path): it is not the one that ended, so no hint.
     if (this.statusWithoutLoopEnding() !== "idle") return;
     const { told, owed } = await this.d.store.loopOutcome(this.agent.id, loop.startedAt);
-    const untold = loop.didWork && !told;
+    // Silent work is reminded, except in a loop the agent's own cron started; factory schedules (@scheduler) keep it.
+    const untold = loop.didWork && !told && !loop.byOwnCron;
     if (!untold && !owed.length) return;
     const mentions = await Promise.all(owed.map((id) => this.d.store.principalMention(id)));
     const text = notices.reminderText({ untold, owed: mentions });
@@ -4508,11 +4520,14 @@ export class AgentRuntime {
       case "turn_end": {
         this.bg.endTurn(); // a tool call that never started a task won't get one now
         // Every turn end sets it, so the last turn decides.
-        if (this.loop)
+        if (this.loop) {
           this.loop.endedBadly =
             e.isError ||
             e.terminalReason?.startsWith("aborted") === true ||
             e.terminalReason === "process_stopped";
+          // The loop's first turn decides who started it: the harness marks its own cron's turns `cron`.
+          if (this.loop.turns++ === 0) this.loop.byOwnCron = e.originKind === "cron";
+        }
         if (!e.isError) this.authRestarted = false;
         const turnId = this.openTurnId;
         // I9 §4.8: whether this turn end settles the batches written before it began (see the close below).

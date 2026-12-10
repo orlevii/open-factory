@@ -349,3 +349,33 @@ test("a reminder that could not be delivered still tells the owed human once the
   expect(heard.length).toBeGreaterThanOrEqual(3); // the queued reminder, the close, then its settling
   expect(h.rt.live().status).toBe("idle");
 });
+
+/** A clean, answered first loop, so the next turn is self-started from idle. */
+async function idleAfterAnswer() {
+  await begin();
+  await h.reply();
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(0);
+}
+
+test("a loop started by the agent's own cron gets no told-no-one reminder", async () => {
+  await idleAfterAnswer();
+  h.driver.last.emit(ev.turn(), work("c1"), ev.usage(), ev.end({ originKind: "cron" }));
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(0);
+});
+
+test("a self-started loop that isn't the agent's cron still gets the told-no-one reminder", async () => {
+  await idleAfterAnswer();
+  h.driver.last.emit(
+    ev.turn(),
+    work("n1"),
+    ev.usage(),
+    ev.end({ originKind: "task-notification" }),
+  );
+  await h.rt.settled();
+  expect((await reminders()).map((r) => r.body)).toEqual([
+    notices.reminderText({ untold: true, owed: [] }),
+  ]);
+});

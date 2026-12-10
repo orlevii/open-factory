@@ -52,12 +52,16 @@ const deniedTool = (first: string): string | undefined => {
   return tool && tool !== "A tool" ? tool : undefined;
 };
 
-/** A separator stays with what follows it, and the pair never breaks in the middle. */
+/** A separator stays with what follows it, and the pair never breaks in the middle. The breakable space before
+ *  it (outside the nowrap span) is where the line may wrap between units. */
 const Part = ({ children }: { children: ReactNode }) => (
-  <span className="whitespace-nowrap">
-    {" · "}
-    {children}
-  </span>
+  <>
+    {" "}
+    <span className="whitespace-nowrap">
+      {"· "}
+      {children}
+    </span>
+  </>
 );
 
 /**

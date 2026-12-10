@@ -50,6 +50,17 @@ export type RowMenuItem =
   /** The row's time, as a label: touch only, where the gutter time never shows. */
   | { kind: "time"; label: string };
 
+/** The handle of a ref, from the principal cache ("…" while it is pending). */
+type HandleOf = (ref: string) => string;
+
+/** A report's handle: the mention's own label, else the cache's (the chip's lookup), else "…" while unresolved. */
+function aboutHandle(about: string, handleOf?: HandleOf): string {
+  const ref = refOfWho(about);
+  const labelled = whoHandle(about);
+  if (!ref || labelled !== "…") return labelled;
+  return handleOf?.(ref) ?? "…";
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (iso: string) => {
   const d = new Date(iso);
@@ -60,7 +71,12 @@ const clock = (iso: string) => {
  *  bodies: the markdown source), Copy command (Bash), View tool call (outgoing, spawn), View in the
  *  recipient's session (a delivered send to an agent), Open in inbox (a send to a human, when it is
  *  in your inbox), and the time on touch. */
-export function rowMenuItems(row: Row, agentRef: string, selfRef?: string): RowMenuItem[] {
+export function rowMenuItems(
+  row: Row,
+  agentRef: string,
+  selfRef?: string,
+  handleOf?: HandleOf,
+): RowMenuItem[] {
   const items: RowMenuItem[] = [
     {
       kind: "copy",
@@ -85,8 +101,8 @@ export function rowMenuItems(row: Row, agentRef: string, selfRef?: string): RowM
         kind: "report_session",
         label:
           row.subjectSeq === undefined
-            ? `Open @${whoHandle(row.about)}'s session`
-            : `View in @${whoHandle(row.about)}'s session`,
+            ? `Open @${aboutHandle(row.about, handleOf)}'s session`
+            : `View in @${aboutHandle(row.about, handleOf)}'s session`,
         agentRef,
         ...(row.subjectSeq === undefined ? {} : { seq: row.subjectSeq }),
       });
@@ -149,7 +165,7 @@ const at = (name: string, iso: string | undefined) => (iso ? `${name} · ${forma
 
 /** The row's name on the phone drawer's title line (U4 §11.1): "Message from @or · 17:55",
  *  "Bash · 17:55", the agent for its own text. */
-export function rowMenuTitle(row: Row, handle: string): string {
+export function rowMenuTitle(row: Row, handle: string, handleOf?: HandleOf): string {
   switch (row.kind) {
     case "message":
       return at(`Message from ${whoName(row.message.from)}`, row.at);
@@ -160,7 +176,7 @@ export function rowMenuTitle(row: Row, handle: string): string {
       return `@${who} ${row.envelope.subject?.left ? "left" : "joined"}`;
     }
     case "report_fact":
-      return at(`Notice about ${whoName(row.about)}`, row.at);
+      return at(`Notice about @${aboutHandle(row.about, handleOf)}`, row.at);
     case "outgoing": {
       const to = (factoryArgs(row.call) as { to: string[] }).to.map(whoName);
       return at(`Message to ${recipientSummary(to)}`, row.at);

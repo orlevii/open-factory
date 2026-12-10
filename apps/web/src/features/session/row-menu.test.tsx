@@ -176,6 +176,21 @@ test("a report fact with no event offers Open @x's session, linked to the sessio
   expect(rowMenuItems(row, "lead").find((i) => i.kind === "report_session")?.seq).toBeUndefined();
 });
 
+test("an unlabelled about resolves its handle from the principal cache, and shows … only while unresolved", () => {
+  const bare = factRow({ about: "<@dev00000>", subjectSeq: 17 });
+  const handleOf = (ref: string) => (ref === "dev00000" ? "dev" : "…");
+  expect(rowMenuItems(bare, "lead", undefined, handleOf).map((i) => i.label)).toContain(
+    "View in @dev's session",
+  );
+  expect(rowMenuItems(bare, "lead").map((i) => i.label)).toContain("View in @…'s session");
+  expect(
+    rowMenuItems(factRow({ about: "<@dev00000>" }), "lead", undefined, handleOf).map(
+      (i) => i.label,
+    ),
+  ).toContain("Open @dev's session");
+  expect(rowMenuTitle(bare, "lead", handleOf)).toMatch(/^Notice about @dev · /);
+});
+
 test("outgoing: View tool call, and Open in inbox only when it went to a human", () => {
   expect(labels(outgoing("@or", { results: [reached("@or", "human")] }))).toEqual([
     "Copy link",

@@ -275,6 +275,17 @@ test("a denied fact names the tool from its body, and falls back when it names n
     ": Bash was denied",
   );
   expect(document.body).toHaveTextContent(/@b(?:, b)?: Bash was denied · \d\d:\d\d · Show details/);
+  // Wrapping can't be measured here; assert the structure that guarantees it: each " · " and its content sit in
+  // one nowrap span, with a plain breakable space before it, so a line breaks between units, never inside one.
+  const time = document.querySelector("time") as HTMLElement;
+  const unit = time.parentElement as HTMLElement;
+  expect(unit).toHaveClass("whitespace-nowrap");
+  expect(unit.textContent).toMatch(/^· \d\d:\d\d$/);
+  expect(unit.previousSibling?.textContent).toBe(" ");
+  const details = screen.getByRole("button", { name: "Show details" }).parentElement as HTMLElement;
+  expect(details).toHaveClass("whitespace-nowrap");
+  expect(details.textContent).toBe("· Show details");
+  expect(details.previousSibling?.textContent).toBe(" ");
 });
 
 test("a denied fact with no tool name says a tool was denied", async () => {

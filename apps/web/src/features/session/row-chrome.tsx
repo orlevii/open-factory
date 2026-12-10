@@ -1,4 +1,5 @@
 import { type ReactNode, type Ref, useCallback, useRef } from "react";
+import { useHandleText } from "@/features/principals/use-principal";
 import { type PickPressed, useLongPress } from "@/hooks/use-long-press";
 import { formatTime } from "./format";
 import { RowMenu, type RowMenuHandle, rowMenuItems, rowMenuTitle } from "./row-menu";
@@ -87,8 +88,12 @@ export function RowChrome({
   // Your handle comes with the session's one speaker index: a thousand rows don't each watch it.
   const { selfRef, sessionAgent } = useSpeakers();
   const handle = sessionAgent?.handle ?? "…";
-  const items = useCallback(() => rowMenuItems(row, agentRef, selfRef), [row, agentRef, selfRef]);
-  const title = useCallback(() => rowMenuTitle(row, handle), [row, handle]);
+  const handleOf = useHandleText();
+  const items = useCallback(
+    () => rowMenuItems(row, agentRef, selfRef, handleOf),
+    [row, agentRef, selfRef, handleOf],
+  );
+  const title = useCallback(() => rowMenuTitle(row, handle, handleOf), [row, handle, handleOf]);
   const time = gutterTime(row);
   return (
     <>

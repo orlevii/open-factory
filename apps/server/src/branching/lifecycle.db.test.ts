@@ -737,6 +737,26 @@ test("restoring a branch notes its parent: is back as your branch, restored by t
   expect(bodies).toHaveLength(2);
 });
 
+test("a person with an empty name is restored by 'a person'", async () => {
+  const { branch } = await archivedBranch();
+  await t.sql`update users set name = '' where id = ${or.id}`;
+  await t.app.agents.unarchive(branch.ref, human());
+  expect((await joinedNotes(branch.id)).at(-1)?.body).toBe(
+    `<@${branch.ref}> is back as your branch, restored by a person.`,
+  );
+});
+
+test("a failed lookup of who restored still unarchives the branch, its note naming nobody", async () => {
+  const { branch } = await archivedBranch();
+  const svc = t.app.agents as unknown as { restorerOf(): Promise<unknown> };
+  vi.spyOn(svc, "restorerOf").mockRejectedValue(new Error("db down"));
+  const summary = await t.app.agents.unarchive(branch.ref, human());
+  expect(summary.archivedAt).toBeNull();
+  expect((await joinedNotes(branch.id)).at(-1)?.body).toBe(
+    `<@${branch.ref}> is back as your branch.`,
+  );
+});
+
 test("a Chief of Staff restoring a branch is named by mention in the parent's note", async () => {
   const { branch } = await archivedBranch();
   await t.seedAgent({ handle: "chief" });

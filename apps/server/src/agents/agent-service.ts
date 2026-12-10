@@ -396,7 +396,6 @@ export class AgentService {
     }
   }
 
-  /** The `by` of a peer event (spec I7 §8.2): an agent actor's mention; a human's act is visible in the UI. */
   /** Who restored a branch, as its parent's note names them: an agent by mention, a person by name. */
   private async restorerOf(
     actor: Actor,
@@ -411,9 +410,10 @@ export class AgentService {
       .select({ name: schema.users.name })
       .from(schema.users)
       .where(eq(schema.users.id, viewer.userId));
-    return { kind: "human", name: u?.name ?? "a person" };
+    return { kind: "human", name: u?.name || "a person" };
   }
 
+  /** The `by` of a peer event (spec I7 §8.2): an agent actor's mention; a human's act is visible in the UI. */
   private byOf(actor: Actor): { by?: string } {
     return actor.kind === "agent" ? { by: actorMention(actor) } : {};
   }
@@ -2005,11 +2005,18 @@ export class AgentService {
         this.d.log.error({ err, agent: row.id }, "Waking a restored branch failed");
       }
     }
+    let restoredBy: BranchRestorer | undefined;
+    if (isBranch) {
+      // The restorer's name is a note's garnish: a failed lookup leaves the note unnamed, never fails the unarchive.
+      try {
+        restoredBy = await this.restorerOf(actor, viewer, row.reportsTo);
+      } catch (err) {
+        this.d.log.error({ err, agent: row.id }, "Looking up who restored a branch failed");
+      }
+    }
     await this.peerEvents(
       row.id,
-      isBranch
-        ? { kind: "restored", restoredBy: await this.restorerOf(actor, viewer, row.reportsTo) }
-        : { kind: "joined", ...this.byOf(actor) },
+      isBranch ? { kind: "restored", restoredBy } : { kind: "joined", ...this.byOf(actor) },
       noPeers,
     );
     await this.d.publishPrincipal(row.id);

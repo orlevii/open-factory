@@ -3,20 +3,13 @@ import { ArchivedNotice } from "@/features/agents/archived-notice";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { ENDED_NOTICE } from "./copy";
 
-/** "3 Dec, 14:02", in the viewer's time. */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "3 Dec, 14:02", in the viewer's time (month names fixed: ICU's short forms vary, "Sept"). */
 function endedAt(iso: string): string {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      day: "numeric",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    })
-      .formatToParts(new Date(iso))
-      .map((x) => [x.type, x.value]),
-  );
-  return `${p.day} ${p.month}, ${p.hour}:${p.minute}`;
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 type Branch = NonNullable<AgentSummary["branch"]>;

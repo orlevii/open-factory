@@ -69,7 +69,7 @@ function setup() {
 
 test("Delete branch… confirms, deletes, goes to the parent's Chat and toasts Deleted pricing", async () => {
   const api = mockApi({
-    [`DELETE /api/agents/${branch.ref}`]: () => json(null, 204),
+    [`DELETE /api/agents/${branch.ref}`]: () => new Response(null, { status: 204 }),
   });
   const { qc, router } = setup();
   showDeleteConfirm(branch);

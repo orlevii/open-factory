@@ -6,9 +6,14 @@
 const CLAIM_MS = 5000;
 let claim: { ref: string; until: number } | undefined;
 
-/** Called as an End starts: the next Restore button for `ref` to mount takes focus. */
+/** Called as an End succeeds: the next Restore button for `ref` to mount takes focus. */
 export function claimRestoreFocus(ref: string): void {
   claim = { ref, until: Date.now() + CLAIM_MS };
+}
+
+/** Whether a claim for `ref` is waiting (the confirm dialog then leaves focus for the Restore button to take). */
+export function hasRestoreClaim(ref: string): boolean {
+  return claim?.ref === ref && Date.now() < claim.until;
 }
 
 /** True once for the claimed agent, within a few seconds of the End. */

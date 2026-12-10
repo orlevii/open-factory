@@ -15,6 +15,13 @@ export function endBranch(
   opts?: { onChanged?: () => void },
 ): Promise<void> {
   const name = agent.branch?.name ?? agent.displayName;
-  claimRestoreFocus(agent.ref);
-  return archiveAgent(agent, qc, { ...opts, ended: { name } });
+  return archiveAgent(agent, qc, {
+    ...opts,
+    ended: { name },
+    // The claim starts with the success, so a confirm read for longer than its TTL still hands focus over; and only
+    // the branch whose page is open has a Restore button coming (a row menu may end another one).
+    onArchived: () => {
+      if (window.location.pathname.split("/")[2] === agent.ref) claimRestoreFocus(agent.ref);
+    },
+  });
 }

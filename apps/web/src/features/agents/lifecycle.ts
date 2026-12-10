@@ -75,12 +75,15 @@ export async function archiveAgent(
     confirm,
     onChanged,
     ended,
+    onArchived,
   }: {
     confirm?: () => boolean | Promise<boolean>;
     /** After the archive and after its Undo: for a view holding its own copy of the agent. */
     onChanged?: () => void;
     /** Ending a branch: its name (the toast and the confirm say it, not the handle). */
     ended?: { name: string };
+    /** As the archive succeeds (the first post or the confirmed one), before the toast. */
+    onArchived?: () => void;
   } = {},
 ): Promise<void> {
   const { ref, handle } = agent;
@@ -89,6 +92,7 @@ export async function archiveAgent(
     once(`archive:${ref}`, async () => {
       await api.archiveAgent(ref, body);
       void refresh(qc, ref);
+      onArchived?.();
       onChanged?.();
       notify({
         text: ended ? endedToast(ended.name) : `Archived @${handle}.`,
@@ -100,24 +104,39 @@ export async function archiveAgent(
         },
       });
     });
-  const run = async (): Promise<void> => {
+  const asked = (err: unknown) =>
+    err instanceof ApiError && err.code === "confirm_required"
+      ? confirmData.safeParse(err.body)
+      : undefined;
+  // `fresh` (the ask follows an automatic retry): the lists came from the server a moment ago, so the dialog shows
+  // them as they are instead of pruning them by a cache that may lag (which would close it and retry in a loop).
+  const ask = (lists: z.infer<typeof confirmData>, fresh = false) =>
+    showArchiveConfirm({
+      ref,
+      handle,
+      name: ended?.name ?? agent.displayName ?? handle,
+      kind: ended ? "branch" : "parent",
+      ...lists,
+      fresh,
+      confirm: async () => {
+        try {
+          await archive({ confirm: true });
+        } catch (err) {
+          // Something started meanwhile: ask again with the new lists, not the server's agent-addressed sentence.
+          const again = asked(err);
+          if (!again?.success) throw err;
+          ask(again.data);
+        }
+      },
+      retry: () => run(true),
+    });
+  const run = async (retried = false): Promise<void> => {
     try {
       await archive();
     } catch (err) {
-      const data =
-        err instanceof ApiError && err.code === "confirm_required"
-          ? confirmData.safeParse(err.body)
-          : undefined;
+      const data = asked(err);
       if (data?.success) {
-        showArchiveConfirm({
-          ref,
-          handle,
-          name: ended?.name ?? agent.displayName ?? handle,
-          kind: ended ? "branch" : "parent",
-          ...data.data,
-          confirm: () => archive({ confirm: true }),
-          retry: run,
-        });
+        ask(data.data, retried);
         return;
       }
       // The server's message, whatever the blocker: reports to move, or live spawned agents to

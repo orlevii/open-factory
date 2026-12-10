@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { agentsListQueryOptions } from "@/features/agents/api";
 import { archiveParentConfirm, chipsMore, endConfirm, MAX_CHIPS } from "@/features/branches/copy";
+import { hasRestoreClaim } from "@/features/branches/restore-focus";
 
 /**
  * The confirm of an archive that would end more than the agent (design §5.3, Q6): a branch's working workers (End),
@@ -25,6 +26,8 @@ type Open = {
   confirm(): Promise<void>;
   /** The plain archive again, for when nothing is working any more (it asks again if something started since). */
   retry(): Promise<void>;
+  /** The lists are straight from the server: show them as they are (the cache may lag them). Once per open. */
+  fresh?: boolean;
 };
 type State = { open: boolean; shown: Open | undefined; returnTo: HTMLElement | null };
 
@@ -134,7 +137,7 @@ export function ArchiveConfirmHost() {
   const { open, shown, returnTo } = useSyncExternalStore(subscribe, getState, getState);
   // Read only while a confirm is open; the list is kept current by the socket's status frames.
   const { data: agents } = useQuery({ ...agentsListQueryOptions(), enabled: open && !!shown });
-  const working = shown ? stillWorking(shown.working, agents) : [];
+  const working = shown ? (shown.fresh ? shown.working : stillWorking(shown.working, agents)) : [];
   const done = open && shown?.kind === "branch" && working.length === 0;
   useEffect(() => {
     // Nothing is left to lose: close and run the plain End.
@@ -145,8 +148,11 @@ export function ArchiveConfirmHost() {
   if (!shown || done) return null;
   const dialog: DialogProps = {
     open,
-    onOpenChange: (o) => set({ ...state, open: o }),
+    // A confirm that asked again replaced `shown`: the old dialog's close must not close the new one.
+    onOpenChange: (o) => state.shown === shown && set({ ...state, open: o }),
     onCloseAutoFocus: (e) => {
+      // The ended branch's Restore button takes focus when its notice mounts; don't take it back to the trigger.
+      if (hasRestoreClaim(shown.ref)) return e.preventDefault();
       if (!returnTo?.isConnected) return;
       e.preventDefault();
       returnTo.focus();

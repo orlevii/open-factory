@@ -38,6 +38,8 @@ type Ctx = {
   outcome: Outcome;
   /** A restore was refused because the parent is archived (a race with the page's own copy of the branch). */
   parentRefused: boolean;
+  /** The parent's state changed under the page: a past refusal no longer holds. */
+  clearRefused: () => void;
   restore: () => void;
 };
 const NoticeContext = createContext<Ctx | null>(null);
@@ -94,7 +96,15 @@ function Root({
     if (!failed && held()) focusComposerWhenReady(active);
   }
   return (
-    <NoticeContext value={{ agent, outcome, parentRefused, restore: () => void restore() }}>
+    <NoticeContext
+      value={{
+        agent,
+        outcome,
+        parentRefused,
+        clearRefused: () => setParentRefused(false),
+        restore: () => void restore(),
+      }}
+    >
       <div ref={box} className="grid shrink-0 gap-1 border-t border-border px-4 py-3 md:px-6">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">{children}</div>
         <InlineOutcome tone={outcome?.tone}>{outcome?.text}</InlineOutcome>
@@ -113,9 +123,13 @@ function Text({ children }: { children: ReactNode }) {
  * End (design §5.2).
  */
 function Restore({ parent }: { parent?: { ref: string; handle: string; archived: boolean } }) {
-  const { agent, outcome, parentRefused, restore } = useNotice();
+  const { agent, outcome, parentRefused, clearRefused, restore } = useNotice();
   const blocked = parent !== undefined && (parent.archived || parentRefused);
   const button = useRef<HTMLButtonElement>(null);
+  // The parent was restored (or archived again) elsewhere: what the request said about it is stale.
+  const parentArchived = parent?.archived;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a change of the parent's state clears it
+  useEffect(clearRefused, [parentArchived]);
   useEffect(() => {
     if (takeRestoreFocus(agent.ref)) button.current?.focus();
   }, [agent.ref]);

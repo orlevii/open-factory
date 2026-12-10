@@ -2,10 +2,11 @@ import type { AgentSummary } from "@open-factory/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { archiveAgent } from "@/features/agents/lifecycle";
 import { ArchiveConfirmHost } from "@/features/branches/archive-confirm";
 import { endBranch } from "@/features/branches/lifecycle";
+import { hasRestoreClaim, takeRestoreFocus } from "@/features/branches/restore-focus";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { agentSummary } from "@/test/session-fixtures";
@@ -13,6 +14,10 @@ import { agentSummary } from "@/test/session-fixtures";
 const notify = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ui/toaster", () => ({ notify }));
 
+beforeEach(() => {
+  takeRestoreFocus(branch.ref);
+  window.history.pushState({}, "", `/agents/${branch.ref}/chat`);
+});
 afterEach(() => {
   cleanup();
   notify.mockReset();
@@ -182,4 +187,84 @@ test("confirming the parent archive re-posts with confirm: true", async () => {
     { confirm: true },
   ]);
   expect(notify).toHaveBeenCalledWith({ text: "Archived @cpo.", undo: expect.any(Function) });
+});
+
+test("confirming End re-posts {confirm:true}, toasts Ended, and claims Restore focus only then", async () => {
+  let calls = 0;
+  const api = mockApi({
+    [archiveUrl(branch)]: () => (++calls === 1 ? confirmRequired([], ["kid-1"]) : archived(branch)),
+  });
+  const qc = setup(workers(1));
+  await endBranch(branch, qc);
+  const dialog = await screen.findByRole("alertdialog");
+  expect(hasRestoreClaim(branch.ref)).toBe(false);
+  await userEvent.click(within(dialog).getByRole("button", { name: "End branch and 1 agent" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(api.calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([
+    {},
+    { confirm: true },
+  ]);
+  expect(notify).toHaveBeenCalledWith({ text: "Ended pricing", undo: expect.any(Function) });
+  expect(hasRestoreClaim(branch.ref)).toBe(true);
+});
+
+test("cancelling the End confirm leaves no Restore claim", async () => {
+  mockApi({ [archiveUrl(branch)]: () => confirmRequired([], ["kid-1"]) });
+  const qc = setup(workers(1));
+  await endBranch(branch, qc);
+  await userEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }),
+  );
+  expect(hasRestoreClaim(branch.ref)).toBe(false);
+});
+
+test("End from a branch whose page isn't open claims nothing", async () => {
+  window.history.pushState({}, "", `/agents/${cpo.ref}/chat`);
+  mockApi({ [archiveUrl(branch)]: () => archived(branch) });
+  const qc = setup();
+  await endBranch(branch, qc);
+  expect(hasRestoreClaim(branch.ref)).toBe(false);
+});
+
+test("a confirm failure shows in the dialog and the dialog stays", async () => {
+  let calls = 0;
+  mockApi({
+    [archiveUrl(branch)]: () =>
+      ++calls === 1
+        ? confirmRequired([], ["kid-1"])
+        : json({ error: { code: "boom", message: "Server broke." } }, 500),
+  });
+  const qc = setup(workers(1));
+  await endBranch(branch, qc);
+  const dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "End branch and 1 agent" }));
+  expect(await within(dialog).findByText("Server broke.")).toBeTruthy();
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+});
+
+test("a re-409 on confirm reopens the confirm with the new lists", async () => {
+  let calls = 0;
+  mockApi({
+    [archiveUrl(branch)]: () =>
+      ++calls === 1 ? confirmRequired([], ["kid-1"]) : confirmRequired([], ["kid-1", "kid-2"]),
+  });
+  const qc = setup(workers(2));
+  await endBranch(branch, qc);
+  const dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "End branch and 1 agent" }));
+  const again = await screen.findByRole("button", { name: "End branch and 2 agents" });
+  expect(again).toBeTruthy();
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("2 agents it started");
+  expect(screen.queryByText(/Call archive_agent/)).toBeNull();
+});
+
+test("a stale cache that still lists nothing working doesn't loop retries after a fresh 409", async () => {
+  const api = mockApi({ [archiveUrl(branch)]: () => confirmRequired([], ["kid-1"]) });
+  // The cache says kid-1 is idle: the first open closes and retries once; the retry's 409 stays open.
+  const qc = setup(workers(1, "idle"));
+  await endBranch(branch, qc);
+  expect(await screen.findByRole("alertdialog")).toBeTruthy();
+  await new Promise((r) => setTimeout(r, 50));
+  expect(api.calls.filter((c) => c.method === "POST")).toHaveLength(2);
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
 });

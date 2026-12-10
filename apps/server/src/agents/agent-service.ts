@@ -394,6 +394,26 @@ export class AgentService {
     return seen;
   }
 
+  /** For each of these ids that is a branch, its parent's ref: the config a branch (and what it spawns) runs on. */
+  private async branchParentRefs(ids: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (ids.length === 0) return out;
+    const branches = await this.d.db
+      .select({ id: schema.agents.id, parent: schema.agents.reportsTo })
+      .from(schema.agents)
+      .where(and(inArray(schema.agents.id, ids), eq(schema.agents.kind, "branch")));
+    const parents = await principalsByIds(
+      this.d.db,
+      branches.flatMap((b) => (b.parent ? [b.parent] : [])),
+      SYSTEM,
+    );
+    for (const b of branches) {
+      const p = b.parent ? parents.get(b.parent) : undefined;
+      if (p && "id" in p) out.set(b.id, p.ref);
+    }
+    return out;
+  }
+
   /** The parsed agent.yaml of each ref (null when it doesn't parse or can't be read), read once per ref. */
   private yamlReader() {
     const seen = new Map<string, Promise<AgentYaml | null>>();
@@ -430,6 +450,9 @@ export class AgentService {
     const rows = shown.map((s) => s.row);
     const managers = knownManagers ?? (await this.managersOf(rows, viewer));
     const yamlOf = this.yamlReader();
+    const configOwners = await this.branchParentRefs(
+      rows.filter((r) => r.kind === "ephemeral").map((r) => r.reportsTo),
+    );
     const liveIds = rows.filter((r) => !r.archivedAt && !r.terminatedAt).map((r) => r.id);
     const reportCount = new Map<string, number>();
     if (liveIds.length > 0)
@@ -507,7 +530,8 @@ export class AgentService {
           r.kind === "ephemeral"
             ? spawner?.hidden
               ? null
-              : await yamlOf(spawner?.ref ?? "")
+              : // A branch has no config: its spawned agents run on its parent's (I3).
+                await yamlOf(configOwners.get(r.reportsTo) ?? spawner?.ref ?? "")
             : yaml;
         // A file that doesn't parse: the runtime read leniently, else the creation default (display only).
         const runtime = yaml?.runtime ?? (await this.storedRuntimeOf(configRef)) ?? "docker";

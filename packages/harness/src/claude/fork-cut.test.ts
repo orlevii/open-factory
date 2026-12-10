@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { checkForkedSession, claudeProjectDirName, cutClaudeSession } from "./fork-cut.ts";
 
-// Hand-built session files in the CLI's session JSONL shape (no live recording: one assistant line per content block,
-// each with its own uuid, and the queue-operation / last-prompt / cost-state bookkeeping lines). Turn 1 of each is
-// complete; its final assistant line is the anchor the runtime recorded as `end_entry_id`.
+// Hand-built session files in the CLI's session JSONL shape: one assistant line per content block, each with its own
+// uuid, and the queue-operation / last-prompt / cost-state bookkeeping lines. The cost-state and mid-turn envelope lines
+// have the shapes of a live recording (B2 Task 6, CLI 2.1.331 and 2.1.340), and so does branch-clean: `--fork-session`
+// rewrites every copied line's sessionId to the branch's own and keeps the uuids. Turn 1 of each is complete; its
+// final assistant line is the anchor the runtime recorded as `end_entry_id`.
 const fixture = (name: string) =>
   readFileSync(new URL(`./__fixtures__/fork/${name}.jsonl`, import.meta.url), "utf8");
 const ANCHOR = {
@@ -12,7 +14,12 @@ const ANCHOR = {
   toolLoop: "00007001-0000-4000-8000-000000000004",
   envelope: "0000e5e1-0000-4000-8000-000000000004",
 };
-type Line = { type: string; uuid?: string; message?: { content?: unknown } };
+type Line = {
+  type: string;
+  uuid?: string;
+  message?: { content?: unknown };
+  attachment?: { type?: string; prompt?: string };
+};
 const parse = (jsonl: string): Line[] =>
   jsonl
     .split("\n")
@@ -60,13 +67,14 @@ describe("cutClaudeSession", () => {
 
   test("an envelope written mid-turn after the anchor is not kept", () => {
     const src = fixture("midturn-envelope");
-    // The mid-turn envelope is a plain user line, shaped like a prompt.
+    // The CLI absorbs a message written mid-turn into the running turn: a queue-operation enqueue, then, after the
+    // next tool result, a queued_command attachment (with its own uuid) and a queue-operation remove.
     expect(
       parse(src).some(
         (l) =>
-          l.type === "user" &&
-          typeof l.message?.content === "string" &&
-          l.message.content.includes("Stop, use the staging config instead."),
+          l.type === "attachment" &&
+          l.attachment?.type === "queued_command" &&
+          !!l.attachment.prompt?.includes("Stop, use the staging config instead."),
       ),
     ).toBe(true);
     const { lines } = cut(src, ANCHOR.envelope);

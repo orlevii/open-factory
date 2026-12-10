@@ -238,3 +238,75 @@ test("a call whose result is not in the window takes its outcome from toolOutcom
   expect(outcome("c")).toMatchObject({ outcome: "pending" });
   expect(asked).toEqual([[["c", "b", "a"], 1]]);
 });
+
+/** A store over fixed events that answers like EventStore.page, `from` included. */
+function fakeStore(events: SessionEvent[], lastSeq?: number) {
+  const asked: Array<{ before?: number; limit: number }> = [];
+  const last = lastSeq ?? events.at(-1)?.seq ?? 0;
+  return {
+    asked,
+    toolOutcomes: async () => new Map<string, boolean>(),
+    page: async (_a: string, q: { before?: number; limit: number }) => {
+      asked.push(q);
+      const end = (q.before ?? last + 1) - 1;
+      const from = Math.max(1, end - q.limit + 1);
+      const window = events.filter((e) => e.seq >= from && e.seq <= end);
+      return {
+        events: window,
+        from,
+        hasMore: { before: (window[0]?.seq ?? from) > 1, after: false },
+      };
+    },
+  };
+}
+const dropped = (s: number) =>
+  se(s, { type: "tool_result", callId: `r${s}`, isError: false, text: "" });
+
+test("a fact line is clipped to 120 characters like an input line", () => {
+  const [e] = digest([
+    se(1, {
+      type: "message_in",
+      messages: [
+        env({ from: "@factory", kind: "system", about: `@${"d".repeat(300)}`, fact: "errored" }),
+      ],
+    }),
+  ]);
+  expect(e).toMatchObject({
+    line: `fact from @factory: @${"d".repeat(119)}`,
+  });
+});
+
+test("newest window of rows the store drops: the older text is still reached", async () => {
+  // Rows 2..250 are of a kind the store never returns, so the newest window comes back empty.
+  const events: SessionEvent[] = [se(1, { type: "assistant_text", text: "old" })];
+  const page = await readDigestPage(fakeStore(events, 250), "a1", { limit: 5 });
+  expect(page.entries.map((e) => e.seq)).toEqual([1]);
+});
+
+test("an event with more entries than limit is returned whole, and nothing is lost", async () => {
+  const events = [
+    se(1, { type: "assistant_text", text: "older" }),
+    se(2, {
+      type: "message_in",
+      messages: [1, 2, 3, 4, 5].map((i) => env({ id: `m${i}`, body: `b${i}` })),
+    }),
+  ];
+  const store = fakeStore(events);
+  const first = await readDigestPage(store, "a1", { limit: 2 });
+  expect(first.entries.map((e) => e.seq)).toEqual([2, 2, 2, 2, 2]);
+  expect(first.next).toBe(2);
+  const second = await readDigestPage(store, "a1", { limit: 2, before: first.next });
+  expect(second.entries.map((e) => e.seq)).toEqual([1]);
+});
+
+test("the walk back is capped: a long run of dropped rows returns next at the cursor", async () => {
+  const events: SessionEvent[] = [se(1, { type: "assistant_text", text: "ancient" })];
+  for (let s = 2; s <= 200 * 60 + 1; s++) events.push(dropped(s));
+  const store = fakeStore(events);
+  const page = await readDigestPage(store, "a1", { limit: 5 });
+  expect(store.asked.length).toBe(50);
+  expect(page.entries).toEqual([]);
+  expect(page.next).toBe(200 * 60 + 2 - 200 * 50);
+  const rest = await readDigestPage(store, "a1", { limit: 5, before: page.next });
+  expect(rest.entries.map((e) => e.seq)).toEqual([1]);
+});

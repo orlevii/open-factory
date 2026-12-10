@@ -26,6 +26,8 @@ const TEXT_BYTES = 4096;
 const TOOL_CHARS = 200;
 const INPUT_CHARS = 120;
 const PAGE = 200;
+/** A call reads at most this many windows of PAGE events. */
+const MAX_WINDOWS = 50;
 const enc = new TextEncoder();
 const dec = new TextDecoder("utf-8", { fatal: false });
 
@@ -96,7 +98,8 @@ export function toolLine(call: ToolCallEvent): string {
 
 /** An envelope as one input line; a fact (a factory notice about a subject) reads as a fact, not as speech. */
 function inputLine(env: Envelope): string {
-  if (isFactEnvelope(env)) return `fact from ${env.from}: ${env.about} ${env.fact}`;
+  if (isFactEnvelope(env))
+    return `fact from ${env.from}: ${clip(`${env.about} ${env.fact}`, INPUT_CHARS)}`;
   return `${env.kind} from ${env.from}: ${clip(env.body, INPUT_CHARS)}`;
 }
 
@@ -170,42 +173,54 @@ export function digest(events: SessionEvent[]): DigestEntry[] {
  * stored result shows `pending`.
  */
 export async function readDigestPage(
-  store: Pick<EventStore, "page" | "toolOutcomes">,
+  store: Pick<EventStore, "toolOutcomes"> & {
+    page(
+      agentId: string,
+      q: { before?: number; limit: number },
+    ): Promise<{
+      events: SessionEvent[];
+      from?: number;
+      hasMore: { before: boolean; after: boolean };
+    } | null>;
+  },
   agentId: string,
   q: { before?: number; limit: number },
 ): Promise<{ entries: DigestEntry[]; next?: number }> {
-  let events: SessionEvent[] = [];
-  let all: DigestEntry[] = [];
+  const all: DigestEntry[] = [];
+  let oldest = 0; // the oldest seq read so far
   let cursor = q.before;
   let reached = false;
-  for (;;) {
+  for (let windows = 0; windows < MAX_WINDOWS; windows++) {
     const page = await store.page(agentId, { before: cursor, limit: PAGE });
     if (!page) {
       reached = true;
       break;
     }
-    events = [...page.events, ...events];
-    all = digest(events);
+    // Only the new window is digested (its own results settle its calls; older ones go through `resolveOutcomes`).
+    for (const e of digest(page.events)) all.push(e);
+    oldest = page.events[0]?.seq ?? oldest;
     if (!page.hasMore.before) {
       reached = true;
       break;
     }
+    // An empty window (every row of it a kind the store never returns) still moves the cursor back, to where it began.
+    cursor = page.events[0]?.seq ?? page.from ?? Math.max(1, (cursor ?? 0) - PAGE);
     if (all.length >= q.limit) break;
-    // An empty page (every row of it a type the digest never shows) still moves the cursor back.
-    cursor = page.events[0]?.seq ?? Math.max(1, (cursor ?? 0) - PAGE);
   }
 
   let entries = all.slice(0, q.limit);
   const edge = entries.at(-1)?.seq;
-  // An event whose entries are split by the cut is left whole for the next page, so `next` re-reads it.
+  // An event is never split: one cut by the limit is left whole for the next page (`next` re-reads it), and when it
+  // is the only event on this page it comes back in full, past `limit`.
   if (all.length > entries.length && all[entries.length]?.seq === edge) {
     const whole = entries.filter((e) => e.seq !== edge);
-    if (whole.length) entries = whole;
+    entries = whole.length ? whole : all.filter((e) => e.seq === edge);
   }
-  await resolveOutcomes(store, agentId, entries, events[0]?.seq ?? 0);
-  const cut = entries.at(-1)?.seq;
+  await resolveOutcomes(store, agentId, entries, oldest);
   const more = all.length > entries.length || !reached;
-  return cut !== undefined && more ? { entries, next: cut } : { entries };
+  // With no entries yet the cap was hit mid-walk: `next` is the cursor the walk reached.
+  const next = entries.length ? entries.at(-1)?.seq : cursor;
+  return next !== undefined && more ? { entries, next } : { entries };
 }
 
 /** Settles the `pending` tool entries of a page from the results stored after the window's oldest event. */

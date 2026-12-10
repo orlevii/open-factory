@@ -42,12 +42,18 @@ export function listPeersTool(d: {
         ) => {
           const me = callerOf(tctx);
           const o = { archived: args.status?.includes("archived") ?? false };
-          const n = await d.neighborhood.of(me, d.viewer, undefined, o);
-          const hood: [Relation, AgentRecord][] = [
-            ...(n.manager ? [["manager", n.manager] as [Relation, AgentRecord]] : []),
-            ...n.peers.map((a): [Relation, AgentRecord] => ["peer", a]),
-            ...n.reports.map((a): [Relation, AgentRecord] => ["report", a]),
-          ];
+          // "below" reads its own query; the neighborhood is not needed for it.
+          const n =
+            args.relation === "below"
+              ? undefined
+              : await d.neighborhood.of(me, d.viewer, undefined, o);
+          const hood: [Relation, AgentRecord][] = n
+            ? [
+                ...(n.manager ? [["manager", n.manager] as [Relation, AgentRecord]] : []),
+                ...n.peers.map((a): [Relation, AgentRecord] => ["peer", a]),
+                ...n.reports.map((a): [Relation, AgentRecord] => ["report", a]),
+              ]
+            : [];
           const below =
             args.relation === "below" ? await d.neighborhood.below(me, d.viewer, o) : [];
           const rows: [Relation, AgentRecord][] =

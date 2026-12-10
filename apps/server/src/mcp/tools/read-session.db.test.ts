@@ -232,3 +232,51 @@ test("a tool call whose result is on a newer page shows its outcome, not pending
   );
   expect(outcomes).toEqual({ "old-ok": "ok", "old-err": "error", "old-open": "pending" });
 });
+
+const inEnv = (over: object) => ({
+  id: "m1",
+  from: "@or",
+  fromKind: "human" as const,
+  kind: "message" as const,
+  urgent: false,
+  body: "",
+  parts: [],
+  ...over,
+});
+
+test("an input line and a fact line keep their 120 characters of body after quoting", async () => {
+  await append("dev", { type: "message_in", messages: [inEnv({ body: "y".repeat(200) })] });
+  await append("dev", {
+    type: "message_in",
+    messages: [
+      inEnv({
+        id: "f1",
+        from: "@factory",
+        fromKind: "factory",
+        kind: "system",
+        about: `@${"d".repeat(300)}`,
+        fact: "errored",
+      }),
+    ],
+  });
+  const r = await call("lead", { agent: "dev" });
+  const [fact, input] = r.json.entries.map((e: { line: string }) => e.line);
+  expect(input).toBe(`> message from @or: ${"y".repeat(120)}`);
+  expect(fact).toBe(`> fact from @factory: @${"d".repeat(119)}`);
+});
+
+test("an input line of astral characters is not cut again or split", async () => {
+  await append("dev", { type: "message_in", messages: [inEnv({ body: "😀".repeat(200) })] });
+  const r = await call("lead", { agent: "dev" });
+  expect(r.json.entries[0].line).toBe(`> message from @or: ${"😀".repeat(120)}`);
+});
+
+test("a call id reused returns one result, the newest", async () => {
+  await append("dev", call1("c1", "a"));
+  await append("dev", { type: "tool_result", callId: "c1", isError: false, text: "first" });
+  await append("dev", { type: "tool_result", callId: "c1", isError: true, text: "second" });
+  const r = await call("lead", { agent: "dev", results: ["c1", "c1"] });
+  expect(r.json.results).toEqual([
+    { callId: "c1", isError: true, text: "> second", truncated: false },
+  ]);
+});

@@ -974,7 +974,12 @@ export class EventStore {
   async page(
     agentId: string,
     q: { before?: number; around?: number; limit: number },
-  ): Promise<{ events: SessionEvent[]; hasMore: { before: boolean; after: boolean } } | null> {
+  ): Promise<{
+    events: SessionEvent[];
+    /** The seq the window began at (an empty window still says where it was). */
+    from: number;
+    hasMore: { before: boolean; after: boolean };
+  } | null> {
     const last = await this.lastSeq(agentId);
     let from: number;
     if (q.around !== undefined) {
@@ -1003,7 +1008,7 @@ export class EventStore {
     const events = await this.rowsToDto(agentId, rows);
     const first = events[0]?.seq ?? from;
     const lastShown = events.at(-1)?.seq ?? 0;
-    return { events, hasMore: { before: first > 1, after: lastShown < last } };
+    return { events, from, hasMore: { before: first > 1, after: lastShown < last } };
   }
 
   /** The stored results of the named calls of one agent, in seq order (the session digest's tool outcomes). */
@@ -1023,10 +1028,14 @@ export class EventStore {
         ),
       )
       .orderBy(asc(sessionEvents.seq));
-    return rows.map(({ payload }) => {
+    // A call id that came back more than once keeps its newest result only.
+    const newest = new Map<string, { callId: string; isError: boolean; text: string }>();
+    for (const { payload } of rows) {
       const p = payload as { callId: string; isError: boolean; text: string };
-      return { callId: p.callId, isError: p.isError, text: p.text };
-    });
+      newest.delete(p.callId);
+      newest.set(p.callId, { callId: p.callId, isError: p.isError, text: p.text });
+    }
+    return [...newest.values()];
   }
 
   /**

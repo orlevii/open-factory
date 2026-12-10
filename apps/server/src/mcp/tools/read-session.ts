@@ -21,11 +21,8 @@ export const UNTRUSTED_TOOL_RESULTS =
 /** A result is capped at 8 KB, and the results of one call at 24 KB in total. */
 const RESULT_BYTES = 8192;
 const RESULTS_TOTAL_BYTES = 24576;
-/** Caps of the quoted entries: text 4 KB, a tool line 200, an input line 120 (a turn line is short, 200 is room). */
+/** Cap of a quoted text entry: 4 KB. Lines are clipped by code points in the digest, so quoting never cuts them again. */
 const TEXT_CAP = 4096;
-const TOOL_LINE_CAP = 200;
-const INPUT_LINE_CAP = 120;
-const TURN_LINE_CAP = 200;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder("utf-8", { fatal: false });
@@ -50,11 +47,10 @@ function quoted(e: DigestEntry): DigestEntry {
     case "text":
       return { ...e, text: quote(e.text, TEXT_CAP) };
     case "tool":
-      return { ...e, line: quote(e.line, TOOL_LINE_CAP) };
+      return { ...e, line: quote(e.line, e.line.length) };
     case "input":
-      return { ...e, line: quote(e.line, INPUT_LINE_CAP) };
     case "turn":
-      return { ...e, line: quote(e.line, TURN_LINE_CAP) };
+      return { ...e, line: quote(e.line, e.line.length) };
   }
 }
 
@@ -105,17 +101,19 @@ export function readSessionTool(d: {
             | undefined;
           if (args.results?.length) {
             let used = 0;
-            results = (await d.store.toolResults(target.id, args.results)).map((r) => {
-              const room = Math.min(RESULT_BYTES, RESULTS_TOTAL_BYTES - used);
-              const cut = capBytes(r.text, room);
-              used += enc.encode(cut).length;
-              return {
-                callId: r.callId,
-                isError: r.isError,
-                text: quote(cut, RESULT_BYTES),
-                truncated: cut !== r.text,
-              };
-            });
+            results = (await d.store.toolResults(target.id, [...new Set(args.results)])).map(
+              (r) => {
+                const room = Math.min(RESULT_BYTES, RESULTS_TOTAL_BYTES - used);
+                const cut = capBytes(r.text, room);
+                used += enc.encode(cut).length;
+                return {
+                  callId: r.callId,
+                  isError: r.isError,
+                  text: quote(cut, RESULT_BYTES),
+                  truncated: cut !== r.text,
+                };
+              },
+            );
           }
 
           return textResult({

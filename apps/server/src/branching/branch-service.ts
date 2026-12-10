@@ -392,6 +392,17 @@ export class BranchService {
     const branchName = name?.trim() ? name.trim() : null;
     const at = new Date();
     const id = await this.d.db.transaction(async (tx) => {
+      // Lock order (§5.7), as a spawn locks its spawner: the parent's row `FOR NO KEY UPDATE` first. The branch's FK
+      // takes only `FOR KEY SHARE`, which an archive's lock doesn't wait on, so without this an archive committing after
+      // the check in `locked` would leave a live branch under an archived parent. Under the lock the parent is either
+      // archived (refused here) or its archive waits and then sees this branch among its live reports.
+      const [p] = await tx
+        .select({ archivedAt: schema.agents.archivedAt, terminatedAt: schema.agents.terminatedAt })
+        .from(schema.agents)
+        .where(eq(schema.agents.id, parent.id))
+        .for("no key update");
+      if (!p || p.archivedAt || p.terminatedAt)
+        throw unavailable(`@${parent.handle} has ended, so it can't have branches.`);
       const principal = await createPrincipal(tx, "agent", handle).catch((e) => {
         if (e instanceof HandleTakenError) return null;
         throw e;

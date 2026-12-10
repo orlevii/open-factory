@@ -899,3 +899,22 @@ test("two Restarts at once send the brief once", async () => {
   await vi.waitFor(() => expect(driver.startsOf("cpo-pricing")).toHaveLength(2));
   expect(await briefsTo(branch.id)).toEqual([or.id, or.id]);
 });
+
+test("a parent archived between the start's checks and its insert refuses the start: no live branch under an archived parent", async () => {
+  await parentRan();
+  const { resolver } = (
+    t.app.branches as unknown as { d: { resolver: { harnessOf: () => unknown } } }
+  ).d;
+  const real = resolver.harnessOf.bind(resolver);
+  vi.spyOn(resolver, "harnessOf").mockImplementationOnce(async (...a: unknown[]) => {
+    // The archive commits after the parent check, before the branch's row is written.
+    const [me] = await t.sql<{ ref: string }[]>`select ref from principals where id = ${or.id}`;
+    await t.app.agents.archive(cpo.ref, { kind: "human", ref: me?.ref ?? "", handle: "or" });
+    return (real as (...x: unknown[]) => unknown)(...a);
+  });
+  await expect(start()).rejects.toMatchObject({ status: 409, code: "branching_unavailable" });
+  expect(
+    await t.sql`select a.id from agents a join agents p on p.id = a.reports_to
+      where a.kind = 'branch' and a.archived_at is null and p.archived_at is not null`,
+  ).toEqual([]);
+});

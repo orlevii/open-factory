@@ -188,7 +188,7 @@ generated: { by: "tech-lead-branches/claude-opus-5-5", at: "2026-12-10T00:00:00Z
   - Only a human deletes a branch, and never its workspace.
 - **Who may branch.** Every persistent agent except the Chief of Staff. Spawned agents can't branch. There is no limit on the number of branches: cost and the shared credential's rate limit are the real limits.
 - **Spawned children of a branch.** A branch may spawn if its parent may, and its spawned children end with it.
-- **Codex** branches only after a real-backend check. Without one, branching is off for Codex agents, with "not verified on Codex yet".
+- **Codex** branches only after a real-backend check. Without one, branching is off for Codex agents, with "Branching isn't available for Codex agents yet."
 
 **Amends:** [ADR 0006](0006-ephemeral-spawning.md):
 - A second kind of child, with the parent's context instead of fresh context.
@@ -230,7 +230,7 @@ generated: { by: "tech-lead-branches/claude-opus-5-5", at: "2026-12-10T00:00:00Z
   - `inbox_items.kind` `member_update`;
   - `REPLY_PROVENANCE`.
 
-  `turnRequests` stays only if the hint (§4.5) needs it.
+  `turnRequests` stays: the hint uses it to know who asked for something in the loop (§4.5).
 - **Envelope:** `kind="report_fact" about="<@ref|report>"`, with the fact text. A new `report_fact` entry goes in the envelope kinds list (`instructions.ts:337`).
 
 **Web**
@@ -407,7 +407,7 @@ The CPO reviews the copy (§11).
 **Per-process paths** sit under the owner's workdir, keyed by the agent's own ref:
 - **Claude:** `CLAUDE_CONFIG_DIR = <workdir>/.claude-config` for the owner, and `<workdir>/.claude-config-<ref>` for a branch.
 - **Codex:** `CODEX_HOME = <workdir>/.codex-home` for the owner, and `<workdir>/.codex-home-<ref>` for a branch.
-- **Codex key:** the per-process key file is `state/agents/<ref>/codex-auth.json`, keyed by the branch's own ref (§6).
+- **Codex key:** the per-process key file is `state/workspaces/<owner ref>/keys/<ref>.json`, keyed by the process's own ref (§6).
 
 **Config.** A branch has no `config/` folder and no `agent.yaml`. Its effective config is the parent's, resolved at each start (`config-resolver.ts`): a change to the parent applies to its branches at their next start. Configure is hidden for a branch (brief §13).
 
@@ -427,14 +427,14 @@ B1 changes no behaviour for an agent without branches. It makes the per-workspac
 
 | Today (per agent) | After B1 |
 |---|---|
-| `KeyedMutex` keyed by the agent's ref (`start.ts:252`) | Keyed by the **workspace owner's** ref. Every other user of the key (Workspace delete, uploads, pin, AgentConfigStore) already passes the owner's ref, because they act on the workspace. |
+| `KeyedMutex` keyed by the agent's ref (`start.ts:252`) | Keyed by the **workspace owner's** ref. Every other user of the key (Workspace delete, uploads, pin, AgentConfigStore) resolves the ref through `workspaceOwner()` first, so an upload to a branch takes the same lock as its parent's start. |
 | `stopIfRunning` / `remove` before every start (`start.ts:436–442`) | A `WorkspaceHost` per owner counts live processes. The container is stopped or removed only when the count is 0. Recreating for a spec-hash change waits until every process in the workspace is idle or hibernated: it is the "apply changes when idle" rule, extended to the workspace. |
 | `HOME_SCRUB` before each Docker harness start (`exec-transport.ts:27`, Codex `.agents/skills`) | Runs when the container is created or first started, never while another process of the workspace runs. |
 | `/tmp/open-factory-harness.pid` (`exec-transport.ts:15`) | `/tmp/open-factory-harness-<ref>.pid`, written by `HARNESS_WRAPPER`. `signalHarness` reads its own process's file and keeps the `/proc/<pid>/comm` check. |
 | `forceKill` stops the container (`exec-transport.ts:197`) | Kills by the in-container pid (`kill -KILL`, then a `comm` check). It stops the container only when no other process of the workspace runs. |
 | `.claude-config/` rewritten at every start (`harnesses/claude/workspace.ts:21`) | The process's own config dir (§5) is rewritten. The shared files (`.mcp.json`, `.claude/skills` links) are written only when the content changes. They are identical for every process: identity comes from `OPEN_FACTORY_AGENT_TOKEN` in the env, so `.mcp.json` never differs (spike §3). |
 | `.codex-home/` rewritten, `skills/` and `rules/` emptied (`codex/workspace.ts:64`) | The process's own `CODEX_HOME`. `.agents/skills` links are shared and written only on change. |
-| `releaseCodexKey` empties `state/agents/<ref>/codex-auth.json` (`codex/credential.ts:137`) | Unchanged in code, now per process, because a branch has its own ref. Docker mounts `state/workspaces/<owner ref>/keys/` read-only at a fixed path when the container is created, with one `<ref>.json` per process. Each `CODEX_HOME/auth.json` is a symlink to its own file, so a branch start never changes the container spec. The ChatGPT account `auth.json` stays shared per account (ADR 0046), and it is never emptied on stop. |
+| `releaseCodexKey` empties `state/agents/<ref>/codex-auth.json` (`codex/credential.ts:137`) | Moves to `state/workspaces/<owner ref>/keys/<ref>.json`, one file per process, and `releaseCodexKey` empties only the stopping process's file. Docker mounts the `keys/` folder read-only at a fixed path when the container is created. Each `CODEX_HOME/auth.json` (local and Docker) is a symlink to its own file, so a branch start never changes the container spec. The ChatGPT account `auth.json` stays shared per account (ADR 0046), and it is never emptied on stop. |
 
 **Root-exec hardening.**
 - Every command the server runs in a container (the pid-file read, `kill`, the `comm` check, `test`) uses absolute paths (`/bin/cat`, `/bin/kill`, `/usr/bin/test`) and `ROOT_EXEC_ENV`'s fixed `PATH`, including those run as the agent user.
@@ -452,7 +452,7 @@ A caller may branch when it is live (not archived or terminated) and one of:
 - a persistent agent that is not a Chief of Staff;
 - a branch, which gives a sibling (§7.4).
 
-Spawned agents can't (the tool is not in their tool list). A Codex agent can't while Codex branching is off (§9.2). Then the tool is not listed, and the button is disabled with "Branching isn't verified on Codex yet."
+Spawned agents can't (the tool is not in their tool list). A Codex agent can't while Codex branching is off (§9.2). Then the tool is not listed, and the button is disabled with "Branching isn't available for Codex agents yet."
 
 There is no count limit (brief §12).
 
@@ -557,9 +557,13 @@ A branch is archived by any of:
 - **A human:** the End button.
 - **`@factory`:** 24 hours idle. A new step in the 10-minute reaper (`spawning/reaper.ts`) picks branches that are idle or hibernated, whose `last_activity_at` is older than 24 h, and that have no working spawned children.
 
+**Tools** (factory MCP, listed only for agents that can use them):
+- `end_branch(branch?: string)`. With no argument it archives the caller, which must be a branch. With an argument it archives that branch, and the caller must be its parent.
+- `unarchive_branch(branch: string)`: parent only (§8.2).
+
 **The archive** reuses `agent-service.archive` (`agent-service.ts:1202`), extended for branches:
 1. **Refuse** if the branch has spawned children still working:
-   - an agent gets "Its spawned agents are still working: @x"; the parent's manager chain gets the same;
+   - an agent (the branch itself or the parent) gets "Its spawned agents are still working: @x";
    - a human gets 409 with the list, and the UI asks to confirm, which terminates them first.
 2. **Terminate** idle spawned children (§8.4).
 3. **Set `archived_at`** and stop the branch's process through `markArchived`. Only its own process stops (§6), which releases its key file.
@@ -648,7 +652,7 @@ The spike passed Codex only against a mock Responses endpoint. Unverified:
 - The results are recorded in the spike doc.
 
 **If no key is provided, or B0 fails:**
-- Codex branching ships **off**: `start_branch` isn't listed for Codex agents, and the Branch button is disabled with "Branching isn't verified on Codex yet."
+- Codex branching ships **off**: `start_branch` isn't listed for Codex agents, and the Branch button is disabled with "Branching isn't available for Codex agents yet."
 - The Codex code paths still ship, with their fake-Codex tests.
 
 This is a capability in the Codex adapter (`caps.branches`, ADR 0043). Turning it on is a one-line change after a passing B0.
@@ -672,13 +676,14 @@ These strings are drafts in this spec:
 - the archive and idle notes (§8.1);
 - the unarchive note (§8.2);
 - the redirect mark and the sender's result (§8.3);
-- the refusals ("Branch after your first turn.", "End its branches first: …", "Restore <@parent> first.", "Its spawned agents are still working: …", "Branching isn't verified on Codex yet.").
+- the refusals ("Branch after your first turn.", "End its branches first: …", "Restore <@parent> first.", "Its spawned agents are still working: …", "Branching isn't available for Codex agents yet.").
 
-The CPO may rewrite any of them before the plan's PRs are cut.
+The CPO confirmed them on T-13 (2026-12-10), with the Codex refusal reworded as above.
 
 ## 12. Decisions rated 3 or lower
 
 - **Q4, tasks the branch created (certainty 3).** `created_by` is not rewritten. Deliveries to the archived branch go to the parent, marked: the same boundary rule as messages.
+- **Q6, archiving a parent with live branches (certainty 4, open with Or).** The spec refuses: "End its branches first: …". The designer's proposal, sent to Or with the design: archiving a parent ends its live branches after a confirm that lists them, and deleting a parent deletes its branches. Until Or answers, the refusal stands. If Or picks the design's version, §8.1 and ADR 0051's "Rejected" change.
 - **Q8, the Chief of Staff and `read_session` (certainty 2, Or decides).** In v1 it reads only agents below it. Parity with the human, reading any session its owner can see, is under Later.
 
 The full decision log, with alternatives, the proxy's answers and certainties, and my technical rulings, is a comment on the decision issue.

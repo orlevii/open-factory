@@ -70,9 +70,13 @@ test("message API → envelope on stdin → persisted events with seq → WS fra
   );
 
   const stdin = fake.log().filter((e) => e.kind === "stdin" && JSON.parse(e.line).type === "user");
-  expect(stdin).toHaveLength(1);
+  // The agent ended its turn without answering the human: the runtime sends the end-of-loop reminder.
+  expect(stdin).toHaveLength(2);
   expect(JSON.parse(stdin[0]?.kind === "stdin" ? stdin[0].line : "{}").message.content).toMatch(
     /^<factory-message from="<@[0-9a-z]{8}\|or>" from_kind="human" kind="message" to="<@[0-9a-z]{8}\|[a-z0-9-]+>" urgent="false" id="[0-9a-f-]+">\nhello\n<\/factory-message>$/,
+  );
+  expect(JSON.parse(stdin[1]?.kind === "stdin" ? stdin[1].line : "{}").message.content).toContain(
+    "Before you go idle:",
   );
   const start = sessionStarts()[0];
   expect(start?.kind === "start" && start.env.DATABASE_URL).toBeUndefined();
@@ -98,9 +102,13 @@ test("message API → envelope on stdin → persisted events with seq → WS fra
     "assistant_text",
     "usage",
     "turn_end",
+    "message_in", // the end-of-loop reminder, and the turn that ends on it
+    "turn_started",
+    "usage",
+    "turn_end",
   ]);
-  await until(() => seen.length === 8);
-  expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  await until(() => seen.length === 12);
+  expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   ws.close();
 });
 

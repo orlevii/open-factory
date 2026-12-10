@@ -21,8 +21,7 @@ const commandWrites = () => h.driver.last.writes.filter((w) => w.kind === "raw")
 
 async function startedIdle() {
   await send("boot");
-  h.driver.last.emit(ev.session(), ev.turn(), ev.usage(), ev.end());
-  await h.rt.settled();
+  await h.answeredTurn();
 }
 
 test("held while a turn is open, written raw on its own, and nothing is written behind it until its turn ends", async () => {

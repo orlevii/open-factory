@@ -239,6 +239,7 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
         "apply_changes",
         "fact",
         "agent_message",
+        "reminder",
         "spawned",
         "task_message",
         "scheduled",

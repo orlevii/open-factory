@@ -49,8 +49,7 @@ const noticeRows = () =>
 
 async function idle() {
   await h.send("hi", false);
-  driver.last.emit(...ev.fullTurn("sess-1"));
-  await rt.settled();
+  await h.answeredTurn("sess-1");
 }
 
 test("waits for a live background task, then restarts and wakes the agent with the passive notice, then config_continue", async () => {

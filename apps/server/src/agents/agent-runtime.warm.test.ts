@@ -19,8 +19,7 @@ const types = async () => (await h.store.after(h.agentId, 0, 1000)).map((e) => e
 /** A started, idle process on session sess-1. */
 async function idle() {
   await h.send("hi");
-  h.driver.last.emit(...ev.fullTurn("sess-1"));
-  await h.rt.settled();
+  await h.answeredTurn("sess-1");
 }
 
 test("hibernates after the warm window when fully idle, not a second before", async () => {
@@ -222,8 +221,8 @@ test("a clean exit clears the live sets and the journal", async () => {
 });
 
 test("lastActivityAt moves on start, delivery and turn end", async () => {
-  const t0 = Date.now();
   await idle();
+  const t0 = Date.now(); // idle() moves the fake clock a little to answer its message
   expect(h.rt.lastActivityAt).toBe(t0);
   await vi.advanceTimersByTimeAsync(5_000);
   await h.send("x");

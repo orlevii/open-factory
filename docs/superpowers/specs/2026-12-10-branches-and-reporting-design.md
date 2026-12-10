@@ -350,7 +350,9 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 **Tracked per loop**, in memory on `AgentRuntime` and reset when a loop starts:
 - **`didWork`:** the loop made any top-level tool call.
 - **`told`:** the loop made a successful `send_message`, `reply` or `comment_task` call.
-- **`owed`:** requests delivered in the loop (`message`, `task_assigned`, `task_comment` from a principal) that got no answer before the loop ended.
+- **`owed`:** requests addressed to the agent and delivered in the loop that got no answer before the loop ended (the CPO's rule, 2026-12-10):
+  - **owed:** a human's message; a task assigned to the agent (the sender is whoever assigned it: the actor of the task's latest `created`/`assignee` event, since the row itself carries no sender); a task comment that mentions the agent (`<@ref>` or `<@ref|handle>` in its text), from a human or an agent;
+  - **never owed:** an agent's message (a report's status update doesn't make its manager owe a reply); a task comment that reached the agent only as the assignee; the agent's own assignments; factory and scheduled rows.
   - A message is answered by a later `send_message`/`reply` naming its sender.
   - A task request is answered by a later `comment_task` on that task, or a `send_message` to its sender.
   - Operator input (un-enveloped, typed into the raw Session) is never owed: it isn't a `messages` row, and the agent's text always answers it.
@@ -358,9 +360,10 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
   For a human's Chat message this is the existing `no_reply` rule (`chat-store.ts:357`): a `message` row from the agent to that human after delivery.
   > Correction to the proxy's Q5b premise: Chat replies are `send_message` (ADR 0022). Plain text answers only raw Session input.
 - **`hintLoop`:** the loop was started by a hint.
+- **`byOwnCron`:** the loop's first turn was started by the agent's own in-session cron (CronCreate or `/loop`; the harness marks the turn `originKind: "cron"`). Factory schedules arrive as `scheduled` messages from `@scheduler` and are not this.
 
 **When the hint is sent.** The hint goes out when the loop ends with `!hintLoop` and either:
-- `didWork && !told`, or
+- `didWork && !told && !byOwnCron`, or
 - `owed` is not empty.
 
 **No hint** after a loop whose last turn was stopped by a human, errored or was cut short (the agent is not idle-by-choice), or for an archived or terminated agent.

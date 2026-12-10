@@ -332,7 +332,7 @@ test("an agent.yaml hand-edited from Docker to local: its next start removes the
   await send(w, "again");
   await until(async () => {
     expect(w.rt.live().status).toBe("idle");
-    expect((await events(w)).filter((e) => e.type === "turn_end")).toHaveLength(2);
+    expect((await events(w)).filter((e) => e.type === "turn_end")).toHaveLength(4); // two messages, each then the reminder's turn
   });
 
   expect(w.docker.containers.size).toBe(0);

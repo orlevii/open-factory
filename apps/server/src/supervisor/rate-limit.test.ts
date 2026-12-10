@@ -13,6 +13,7 @@ import {
   noForward,
   noopTokens,
   okSpec,
+  replyAsAgent,
   sendAs,
   silentLog,
 } from "../agents/testing/runtime-harness.ts";
@@ -259,7 +260,10 @@ test("deliveries to a running paused agent are held, then flushed at reset", asy
   useFakeTimers();
   const [a, b] = (await agentsOnCredentials("work", "work")) as [AgentRuntime, AgentRuntime];
   await send(b, "first");
-  w.proc(b).emit(...ev.fullTurn());
+  w.proc(b).emit(ev.session(), ev.turn());
+  await w.settleAll();
+  await replyAsAgent(store, b.agent.id); // answered: no end-of-loop reminder is owed
+  w.proc(b).emit(ev.usage(), ev.end());
   await w.settleAll();
   await busy(a);
   await emitRejected(a, { resetsAt: nowSec() + 600 });

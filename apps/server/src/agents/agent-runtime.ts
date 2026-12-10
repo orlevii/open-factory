@@ -332,6 +332,7 @@ const RAW_RETRIES_KEPT = 200;
 type Subject = NonNullable<Envelope["subject"]>;
 
 const isNotice = (e: Entry): e is MessageEntry => e.kind === "message" && e.row.kind === "system";
+const isReminder = (e: Entry) => e.kind === "message" && e.row.notice === "reminder";
 const isPeer = (e: MessageEntry) => e.row.kind === "peer_joined" || e.row.kind === "peer_left";
 /**
  * S9 §10.3, I2 §7.3, I9 §4.8: a queued item that never makes an agent wake, stay up or be kept alive by itself
@@ -478,6 +479,8 @@ const toBatchRow = (e: MessageEntry): BatchRow => ({
   ...taskFieldsOf(e.row),
   ...scheduleFieldsOf(e.row),
   ...(e.row.kind === "task_update" && e.row.notice ? { fact: e.row.notice } : {}),
+  // The end-of-loop reminder is a system notice the UI shows as a factory line, not speech; never part of the text the model reads.
+  ...(e.row.kind === "system" && e.row.notice === "reminder" ? { notice: "reminder" } : {}),
   // U3 §13.2: a UI field on the envelope; never part of the text the model reads.
   ...(e.row.clientMessageId ? { clientMessageId: e.row.clientMessageId } : {}),
   // U3 §13.5: a UI field too; the body already carries the `[attached: …]` lines the model reads.
@@ -692,6 +695,33 @@ export class AgentRuntime {
   private readonly escalated = new WeakSet<HarnessProcess>(); // SIGKILLed or container-stopped: its exit reaps (§9.6)
   private escalationTimer: ReturnType<typeof setTimeout> | undefined;
   private lastStatusJson = "";
+  /** The open end-of-loop window: from the agent going working to its going idle (spec: end-of-loop reminder). */
+  private loop:
+    | {
+        startedAt: Date;
+        didWork: boolean;
+        byHint: boolean;
+        endedBadly: boolean;
+        /** Turns ended in this loop; the first one's origin decides `byOwnCron`. */
+        turns: number;
+        /** Started by the agent's own in-session cron (CronCreate, /loop): no told-no-one reminder (the CPO's rule). */
+        byOwnCron: boolean;
+      }
+    | undefined;
+  /** The next loop starts because of a reminder: it never gets a second one. */
+  private nextLoopByHint = false;
+  /**
+   * The humans a queued reminder's loop owed an answer: their Chat changes when the reminder is queued, and again when
+   * its loop ends or the reminder is dropped (its batch has no human sender, so no other frame reaches them).
+   */
+  private reminderOwed: string[] = [];
+  /**
+   * The senders whose Chat a turn end closes: told after the loop's end decision (the reminder is queued by then), so
+   * a fetch in between cannot cache a no_reply outcome the reminder is about to change. Sent once, by the handler.
+   */
+  private closingAfterLoop: string[] | undefined;
+  /** A loop's end (its reminder decision and delivery) is under way: the agent is not idle until it is done. */
+  private loopEnding = false;
   private submitted = 0;
   // Apply-restart (spec §13)
   private restartPending = false;
@@ -1312,6 +1342,7 @@ export class AgentRuntime {
       // never come; Stop ends its barrier so the queue moves again.
       if (this.proc && this.rawInFlight && !this.openTurnId) {
         this.rawInFlight = false;
+        if (this.loop) this.loop.endedBadly = true; // a human Stop: no reminder for this loop
         await this.append(null, { type: "control", cmd: "interrupt", by: c.by });
         this.publishQueue();
         await this.flush();
@@ -2475,6 +2506,7 @@ export class AgentRuntime {
         .map((b) => b.filter((e) => !dropped(e)))
         .filter((b) => b.length > 0);
       this.publishQueue();
+      this.forgetDroppedReminder();
       this.errored = false;
       this.lastError = undefined;
       this.errorKind = undefined;
@@ -3271,14 +3303,161 @@ export class AgentRuntime {
   private run<T>(job: () => Promise<T>): Promise<T> {
     this.submitted += 1;
     return this.jobs.run(async () => {
+      const began = new Date();
       try {
         return await job();
       } finally {
         await this.updateTakeover(); // and whether a pausing takeover is quiet now (viewport spec §5.2)
         this.updateWarmTimer(); // every input change re-evaluates the warm timer (spec §6.3)
+        this.updateLoop(began);
         this.updateSnapshotTimer();
       }
     });
+  }
+
+  /**
+   * Starts and drops the end-of-loop window after each job. `began`: when the job that made the agent working started,
+   * so a message that job delivered is inside the loop. The normal end is decided earlier, inside the job of the last
+   * event (`endLoopBeforeIdle`), so no idle is published between a loop and its reminder; an end reached by any other
+   * job falls back to a job of its own.
+   */
+  private updateLoop(began: Date) {
+    const status = this.status();
+    if (!this.loop) {
+      if (status === "working" && !this.loopEnding) {
+        this.loop = {
+          startedAt: began,
+          didWork: false,
+          byHint: this.nextLoopByHint,
+          endedBadly: false,
+          turns: 0,
+          byOwnCron: false,
+        };
+        this.nextLoopByHint = false;
+      }
+      return;
+    }
+    if (status === "idle") {
+      const loop = this.loop;
+      this.loop = undefined;
+      // No hint is possible: drop the loop at once (no loopEnding, no job: no working/idle flicker).
+      if (loop.byHint) this.settleReminderChat();
+      if (loop.byHint || loop.endedBadly || this.archived || this.terminated) return;
+      this.loopEnding = true; // set before the job is queued: no idle shows meanwhile
+      void this.run(async () => {
+        await this.endLoop(loop);
+        this.publishStatus();
+      }).catch((err: unknown) =>
+        this.d.log.error({ err, agent: this.agent.handle }, "the end-of-loop hint failed"),
+      );
+    } else if (
+      status === "hibernated" ||
+      status === "errored" ||
+      status === "terminated" ||
+      status === "rate_limited" ||
+      status === "paused"
+    )
+      this.loop = undefined;
+  }
+
+  /**
+   * Inside the job of an event, before its status frame: when this event leaves the agent idle, the loop ends here and
+   * its reminder (if due) is queued and delivered in the same job, so the agent is never published idle in between.
+   */
+  private async endLoopBeforeIdle() {
+    const loop = this.loop;
+    if (!loop || this.status() !== "idle") return;
+    this.loop = undefined;
+    await this.endLoop(loop);
+  }
+
+  /**
+   * The end of a loop: the reminder decision and its delivery. Best-effort (a failure is logged, never fails the job or
+   * the agent). `loopEnding` keeps the status working until it is done, whatever the outcome.
+   */
+  private async endLoop(loop: NonNullable<AgentRuntime["loop"]>) {
+    this.loopEnding = true;
+    if (loop.byHint) this.settleReminderChat(); // the reminder loop is over: its outcome is readable
+    try {
+      await this.maybeHint(loop);
+    } catch (err) {
+      // After a notice was queued the hint stays: the queued reminder still wakes a hint loop.
+      if (!this.queue.some(isReminder)) this.nextLoopByHint = false;
+      this.d.log.error({ err, agent: this.agent.handle }, "the end-of-loop hint failed");
+    } finally {
+      this.loopEnding = false;
+      // The reminder was dropped or never delivered (nothing queued, nothing starting): the next loop is a normal one.
+      if (this.nextLoopByHint && this.status() === "idle") {
+        this.nextLoopByHint = false;
+        this.settleReminderChat();
+      }
+    }
+  }
+
+  /** The owed humans' Chat changed (the reminder loop ended, or its reminder was dropped); forgets them. */
+  private settleReminderChat() {
+    const owed = this.reminderOwed;
+    this.reminderOwed = [];
+    this.chatChanged(owed);
+  }
+
+  /** A reminder discarded from the queue (a session reset, a notice whose row is gone) no longer wakes a hint loop. */
+  private forgetDroppedReminder() {
+    if (
+      this.nextLoopByHint &&
+      !this.queue.some(isReminder) &&
+      !this.inFlight.some((b) => b.some(isReminder))
+    ) {
+      this.nextLoopByHint = false;
+      this.settleReminderChat();
+    }
+  }
+
+  private statusWithoutLoopEnding(): AgentStatus {
+    const was = this.loopEnding;
+    this.loopEnding = false;
+    try {
+      return this.status();
+    } finally {
+      this.loopEnding = was;
+    }
+  }
+
+  /** A stop, hibernate, restart or archive is pending or under way: no reminder is enqueued, the stop wins. */
+  private reminderBlocked() {
+    return (
+      this.stopping ||
+      this.noStart ||
+      this.stopsInProgress > 0 ||
+      this.restartPending ||
+      Boolean(this.restartNowPending) ||
+      this.slots.closing() ||
+      this.archived ||
+      this.terminated
+    );
+  }
+
+  /** The end-of-loop reminder: the agent did work and told no one, or owes someone an answer. Never twice in a row. */
+  private async maybeHint(loop: NonNullable<AgentRuntime["loop"]>) {
+    if (loop.byHint || loop.endedBadly || this.archived || this.terminated) return;
+    if (this.reminderBlocked()) return;
+    // A new loop started in the gap (the fallback path): it is not the one that ended, so no hint.
+    if (this.statusWithoutLoopEnding() !== "idle") return;
+    const { told, owed } = await this.d.store.loopOutcome(this.agent.id, loop.startedAt);
+    // Silent work is reminded, except in a loop the agent's own cron started; factory schedules (@scheduler) keep it.
+    const untold = loop.didWork && !told && !loop.byOwnCron;
+    if (!untold && !owed.length) return;
+    const mentions = await Promise.all(owed.map((id) => this.d.store.principalMention(id)));
+    const text = notices.reminderText({ untold, owed: mentions });
+    if (!text || this.reminderBlocked()) return; // re-checked after the awaits: a stop that arrived meanwhile wins
+    await this.addNotice("reminder", text);
+    // Right after it is queued, before any flush or wake that may throw (the queued reminder stays and wakes a hint
+    // loop): tell the owed humans now, and again when the reminder's loop ends or it is dropped.
+    this.nextLoopByHint = true; // `endLoop` clears it if nothing is pending
+    this.reminderOwed = owed;
+    this.chatChanged(owed);
+    if (this.proc) await this.flush();
+    else await this.wakeToDeliver("reminder", { attempts: false, inline: false });
   }
 
   /**
@@ -3328,7 +3507,8 @@ export class AgentRuntime {
         Boolean(this.openTurnId) ||
         this.awaiting.length > 0 ||
         this.compactInFlight ||
-        this.rawInFlight,
+        this.rawInFlight ||
+        this.loopEnding,
       credentialPaused: this.credentialPaused(),
       takeover: this.takeover !== undefined,
       hasPendingWork: this.hasDeliverable(),
@@ -4224,6 +4404,7 @@ export class AgentRuntime {
       { err, agent: this.agent.handle },
       "agent event handling failed; stopping the process",
     );
+    this.sendClosingChat(); // a turn end that failed after its close committed still tells its humans
     if (this.deadProc === proc) {
       this.publishStatus(); // e.g. recording its exit failed: the in-memory state was still reset
       return;
@@ -4251,6 +4432,7 @@ export class AgentRuntime {
           : raw;
     if (this.deadProc === proc && e.type !== "exited") return;
     if (proc !== this.proc && this.deadProc !== proc) return;
+    if (e.type === "tool_call" && !e.parentCallId && this.loop) this.loop.didWork = true;
     switch (e.type) {
       case "session_started": {
         this.sessionStarted = true;
@@ -4337,6 +4519,15 @@ export class AgentRuntime {
         break;
       case "turn_end": {
         this.bg.endTurn(); // a tool call that never started a task won't get one now
+        // Every turn end sets it, so the last turn decides.
+        if (this.loop) {
+          this.loop.endedBadly =
+            e.isError ||
+            e.terminalReason?.startsWith("aborted") === true ||
+            e.terminalReason === "process_stopped";
+          // The loop's first turn decides who started it: the harness marks its own cron's turns `cron`.
+          if (this.loop.turns++ === 0) this.loop.byOwnCron = e.originKind === "cron";
+        }
         if (!e.isError) this.authRestarted = false;
         const turnId = this.openTurnId;
         // I9 §4.8: whether this turn end settles the batches written before it began (see the close below).
@@ -4375,7 +4566,7 @@ export class AgentRuntime {
           if (settles) this.awaiting = [];
         }
         this.absorbed = []; // the stamp and the close committed: the batch is no longer working
-        this.chatChanged(closing);
+        this.closingAfterLoop = [...(this.closingAfterLoop ?? []), ...closing]; // after `endLoopBeforeIdle`
         // The attempt's batch turn (spec §9.2): the first origin-less turn_end after its batch was written.
         if (!e.originKind && this.attempting && this.attemptBatchWritten && this.sessionStarted)
           await this.attemptSucceeded();
@@ -4490,9 +4681,17 @@ export class AgentRuntime {
           this.stopFailing(proc);
         }
         break;
-      case "exited":
+      case "exited": {
+        // A process's end ends its loop with no hint; a recovery or restart starts a fresh loop with the new process.
+        const wasCurrent = proc === this.proc;
+        if (wasCurrent) this.loop = undefined;
         try {
+          // A reminder still queued wakes the agent (delivered like a message), but the woken loop is a hint loop. Set
+          // before `onExited`: the wake starts that loop inside it, which reads the hint as it begins.
+          if (wasCurrent && this.queue.some(isReminder)) this.nextLoopByHint = true;
           await this.onExited(proc, e);
+          // Nothing woke (the reminder was dropped or nothing starts): the next loop is a normal one.
+          if (this.nextLoopByHint && this.status() === "idle") this.nextLoopByHint = false;
         } finally {
           // A crash restart inside onExited already started the next process, which cleared the live state.
           if (!this.proc || this.proc === proc) {
@@ -4506,10 +4705,23 @@ export class AgentRuntime {
         }
         this.maybeRestart();
         break;
+      }
       default:
         await this.append(this.openTurnId, e);
     }
+    try {
+      await this.endLoopBeforeIdle(); // before the frame: a due reminder keeps the agent working
+    } finally {
+      this.sendClosingChat();
+    }
     this.publishStatus();
+  }
+
+  /** The Chat frame of a turn end, held until the loop's end decision (see `closingAfterLoop`); exactly once. */
+  private sendClosingChat() {
+    const closing = this.closingAfterLoop;
+    this.closingAfterLoop = undefined;
+    if (closing) this.chatChanged(closing);
   }
 
   /**

@@ -8,7 +8,7 @@ import { liveCredentialId } from "./live-credential.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
-import { sendAs, testEffective } from "./testing/runtime-harness.ts";
+import { replyAsAgent, sendAs, testEffective } from "./testing/runtime-harness.ts";
 import { RecordingSlots } from "./testing/slots.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -81,7 +81,10 @@ const send = (body: string) => sendAs(store, rt, { fromUserId: "u1", body, urgen
 const events = async () => (await store.after(id, 0, 1000)).map((e) => e.event);
 async function idleWithCrons() {
   await send("boot");
-  driver.last.emit(ev.session(), ev.turn(), ev.usage(), ev.end());
+  driver.last.emit(ev.session(), ev.turn()); // the batch is written once the session starts
+  await rt.settled();
+  await replyAsAgent(store, id); // answered: no end-of-loop reminder is owed
+  driver.last.emit(ev.usage(), ev.end());
   await rt.settled();
   driver.last.emit(
     ev.cron("c1", { humanSchedule: "every 5 minutes" }),

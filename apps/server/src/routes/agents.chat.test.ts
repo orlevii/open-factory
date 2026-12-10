@@ -206,6 +206,107 @@ describe("I1 §6.3: the chat thread", () => {
     expect(bodies(await page())).toEqual(["hi"]);
   });
 
+  /** The end-of-loop `reminder` notice, delivered to `turnId` (null: still queued). */
+  async function reminder(min: number, turnId: string | null) {
+    await s.sql`insert into messages (id, kind, notice, to_id, body, state, delivered_turn_id, created_at)
+      values (${randomUUID()}, 'system', 'reminder', ${agentId}, 'reminder', 'delivered', ${turnId}, ${at(min)})`;
+  }
+
+  describe("the outcome is decided per loop (spec §4.5)", () => {
+    test("a message unanswered at the loop's end shows working while the reminder loop runs", async () => {
+      const t1 = await turn(2, 3);
+      const ask = await msg("user", "ask", 1, { turnId: t1 });
+      const rt = randomUUID();
+      await s.sql`insert into turns (id, agent_id, started_at) values (${rt}, ${agentId}, ${at(4)})`;
+      await reminder(3.5, rt);
+      const p = await page();
+      expect(bodies(p)).toEqual(["ask"]);
+      expect(p.working).toMatchObject({ key: ask });
+    });
+
+    test("a reply in the reminder loop settles it as answered, with no 'finished without replying'", async () => {
+      const t1 = await turn(2, 3);
+      await msg("user", "ask", 1, { turnId: t1 });
+      const rt = await turn(4, 6);
+      await reminder(3.5, rt);
+      await msg("agent", "here you go", 5);
+      const p = await page();
+      expect(bodies(p)).toEqual(["ask", "here you go"]);
+      expect(p.working).toBeNull();
+    });
+
+    test("no reply in the reminder loop settles it as no_reply", async () => {
+      const t1 = await turn(2, 3);
+      await msg("user", "ask", 1, { turnId: t1 });
+      const rt = await turn(4, 6);
+      await reminder(3.5, rt);
+      const p = await page();
+      expect(bodies(p)).toEqual(["ask", "no_reply"]);
+      expect(p.entries[1]).toMatchObject({ turnId: rt, endedAt: at(6).replace("Z", "000Z") });
+      expect(p.working).toBeNull();
+    });
+
+    test("an undelivered reminder holds working while the agent is live", async () => {
+      const t1 = await turn(2, 3);
+      const ask = await msg("user", "ask", 1, { turnId: t1 });
+      await reminder(3.5, null);
+      const p = await page();
+      expect(bodies(p)).toEqual(["ask"]);
+      expect(p.working).toMatchObject({ key: ask });
+    });
+
+    test("an undelivered reminder on an archived agent leaves the no_reply standing", async () => {
+      const t1 = await turn(2, 3);
+      await msg("user", "ask", 1, { turnId: t1 });
+      await reminder(3.5, null);
+      await s.sql`update agents set archived_at = now() where id = ${agentId}`;
+      try {
+        const p = await page();
+        expect(bodies(p)).toEqual(["ask", "no_reply"]);
+        expect(p.working).toBeNull();
+      } finally {
+        await s.sql`update agents set archived_at = null where id = ${agentId}`;
+      }
+    });
+
+    test("a reminder from a later loop does not attach to an earlier turn", async () => {
+      const t1 = await turn(2, 3);
+      await msg("user", "ask", 1, { turnId: t1 });
+      await turn(5, 6); // loop 2: a schedule wake that did other work
+      const rt = await turn(8, 9);
+      await reminder(7, rt);
+      const p = await page();
+      expect(bodies(p)).toEqual(["ask", "no_reply"]);
+      expect(p.entries[1]).toMatchObject({ turnId: t1 });
+      // The same, still queued: no stale working line either.
+      await s.sql`update messages set delivered_turn_id = null where notice = 'reminder'`;
+      expect((await page()).working).toBeNull();
+    });
+
+    test("a later message from the user ends the search for the loop's reminder", async () => {
+      const t1 = await turn(2, 3);
+      await msg("user", "ask", 1, { turnId: t1 });
+      await msg("user", "again", 4);
+      const rt = await turn(6, 8);
+      await reminder(5, rt);
+      const p = await page();
+      expect(p.entries.find((e) => e.kind === "turn_outcome")).toMatchObject({ turnId: t1 });
+    });
+
+    test("a reminder-based outcome pages with the reminder turn's end", async () => {
+      const t1 = await turn(2, 3);
+      await msg("user", "m1", 1, { turnId: t1 });
+      const rt = await turn(4, 6);
+      await reminder(3.5, rt);
+      await msg("user", "m2", 7);
+      await msg("user", "m3", 8);
+      const p1 = await page("?limit=2");
+      expect(bodies(p1)).toEqual(["m2", "m3"]);
+      const p2 = await page(`?limit=2&before=${p1.nextCursor}`);
+      expect(bodies(p2)).toEqual(["m1", "no_reply"]);
+    });
+  });
+
   test("outcomes belong to the page their end time falls in", async () => {
     const t1 = await turn(2, 3);
     await msg("user", "m1", 1, { turnId: t1 });

@@ -18,8 +18,7 @@ async function turnCredentials(agentId: string) {
 }
 async function oneTurn(sessionId = "sess-1") {
   await h.send("go");
-  h.driver.last.emit(...ev.fullTurn(sessionId));
-  await h.rt.settled();
+  await h.answeredTurn(sessionId);
 }
 
 test("a persistent agent's turn records its credential", async () => {

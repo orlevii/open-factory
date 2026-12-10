@@ -37,11 +37,12 @@ const liveTexts = () => rt.liveSnapshot().texts?.map((t) => t.append);
 /** Lets the live loop (microtasks) and the coalescing window run. */
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
-/** A started process with an open turn. */
+/** A started process with an open turn, the human's message already answered. */
 async function openTurn() {
   await h.send("hi");
   driver.last.emitAt(1, ev.session(), ev.turn());
   await rt.settled();
+  await h.reply(); // answered, so no end-of-loop reminder follows the turn
 }
 
 test("live text from the process is published and held for a snapshot", async () => {

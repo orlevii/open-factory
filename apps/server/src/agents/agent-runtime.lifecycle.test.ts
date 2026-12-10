@@ -79,7 +79,10 @@ test("starts on demand, writes one envelope turn, and persists everything in seq
     ],
   ]);
   expect(rt.live().status).toBe("working");
-  p.emit(ev.session(), ev.turn(), ev.text("hi"), ev.usage(), ev.end());
+  p.emit(ev.session(), ev.turn(), ev.text("hi"));
+  await rt.settled();
+  await h.reply(); // answered: no end-of-loop reminder follows the turn
+  p.emit(ev.usage(), ev.end());
   await rt.settled();
   expect(await types()).toEqual([
     "process_started",
@@ -325,6 +328,7 @@ test("a message written mid-turn is attributed to the open turn", async () => {
   await rt.settled();
   await send("second");
   expect(p.sent).toHaveLength(2);
+  await h.reply(); // answered: no end-of-loop reminder
   p.emit(ev.text("both"), ev.usage(), ev.end());
   await rt.settled();
   const rows = await msgRows();
@@ -334,14 +338,10 @@ test("a message written mid-turn is attributed to the open turn", async () => {
 test("background events after the last result don't open a turn; exited closes an open turn", async () => {
   await send("x");
   const p = driver.last;
-  p.emit(
-    ev.session(),
-    ev.turn(),
-    ev.usage(),
-    ev.end(),
-    { type: "background_tasks", tasks: [] },
-    ev.turn(),
-  );
+  p.emit(ev.session(), ev.turn());
+  await rt.settled();
+  await h.reply(); // answered: no end-of-loop reminder
+  p.emit(ev.usage(), ev.end(), { type: "background_tasks", tasks: [] }, ev.turn());
   await rt.settled();
   expect((await events()).find((e) => e.type === "background_tasks")?.turnId).toBeNull();
   await rt.stop();
@@ -500,7 +500,10 @@ test("pending after a failed start, then delivered as one turn on the next start
   expect(driver.starts).toHaveLength(1);
   expect(driver.last.sent).toHaveLength(1);
   expect(driver.last.sent[0]?.map((m) => m.body)).toEqual(["hello", "again"]);
-  driver.last.emit(ev.session(), ev.turn(), ev.usage(), ev.end());
+  driver.last.emit(ev.session(), ev.turn());
+  await rt.settled();
+  await h.reply(); // answered: no end-of-loop reminder
+  driver.last.emit(ev.usage(), ev.end());
   await rt.settled();
   const rows = await msgRows();
   expect(rows.map((r) => r.state)).toEqual(["delivered", "delivered"]);

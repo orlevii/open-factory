@@ -50,8 +50,7 @@ async function deliveredTurn(messageId: string) {
 async function idle() {
   await h.makeRuntime();
   await h.send("boot");
-  h.driver.last.emit(...ev.fullTurn());
-  await h.rt.settled();
+  await h.answeredTurn();
 }
 
 test("a single task message starts a turn: the turn is attributed to its task", async () => {
@@ -133,8 +132,7 @@ test("a task turn that takes in a report's fact mid-turn keeps its task", async 
   await insertAgent(h.t.sql, { id: "rep-attr", handle: "attr-report" });
   await h.makeRuntime();
   await h.send("boot");
-  h.driver.last.emit(...ev.fullTurn());
-  await h.rt.settled();
+  await h.answeredTurn();
   const t1 = await newTask();
   await sendTask(t1);
   h.driver.last.emit(ev.turn());

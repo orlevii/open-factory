@@ -18,7 +18,13 @@ import {
 } from "./testing/agent-service-harness.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
-import { noForward, noopTokens, okSpec, silentLog } from "./testing/runtime-harness.ts";
+import {
+  noForward,
+  noopTokens,
+  okSpec,
+  replyAsAgent,
+  silentLog,
+} from "./testing/runtime-harness.ts";
 
 /**
  * A configure save against real runtimes (a fake driver): the restart a save asks for, as the runtime holds it. The
@@ -130,8 +136,12 @@ async function busy(handle: string) {
     urgent: false,
   });
   await runtimes.deliver(row, "human");
-  driver.last.emit(...ev.fullTurn("sess-1"), ev.turn());
   const rt = await runtimes.get(id);
+  // The agent answers the human (no end-of-loop reminder is owed), ends its turn, and starts another.
+  driver.last.emit(ev.session("sess-1"), ev.turn());
+  await rt?.settled();
+  await replyAsAgent(new EventStore(h.db), id, undefined, "u-or");
+  driver.last.emit(ev.usage(), ev.end(), ev.turn());
   await rt?.settled();
   if (!rt?.hasProcess()) throw new Error("no process");
   return rt;

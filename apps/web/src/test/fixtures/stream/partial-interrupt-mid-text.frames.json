@@ -83,7 +83,10 @@
 {"type":"live","agent":"dev","texts":[{"itemKey":"msg_011ChGefkabzeDsqiUjcWSfM:0","offset":0,"append":"PONG"}]},
 {"type":"session_event","agent":"dev","event":{"seq":12,"agentRef":"dev","turnId":"00000000-0000-4000-8000-000000000005","at":"2026-11-21T10:00:00.000Z","event":{"type":"assistant_text","text":"PONG","itemKey":"msg_011ChGefkabzeDsqiUjcWSfM:0"}}},
 {"type":"session_event","agent":"dev","event":{"seq":13,"agentRef":"dev","turnId":"00000000-0000-4000-8000-000000000005","at":"2026-11-21T10:00:00.000Z","event":{"type":"usage","model":"claude-haiku-5-5","inputTokens":2,"outputTokens":5,"cachedInputTokens":15520,"cacheWriteTokens":3917,"costUsd":0.0009413000000000001,"durationMs":605,"numTurns":1}}},
-{"type":"session_event","agent":"dev","event":{"seq":14,"agentRef":"dev","turnId":"00000000-0000-4000-8000-000000000005","at":"2026-11-21T10:00:00.000Z","event":{"type":"turn_end","isError":false,"terminalReason":"completed","numTurns":1}}}
+{"type":"session_event","agent":"dev","event":{"seq":14,"agentRef":"dev","turnId":"00000000-0000-4000-8000-000000000005","at":"2026-11-21T10:00:00.000Z","event":{"type":"turn_end","isError":false,"terminalReason":"completed","numTurns":1}}},
+{"type":"session_event","agent":"dev","event":{"seq":15,"agentRef":"dev","turnId":null,"at":"2026-11-21T10:00:00.000Z","event":{"type":"message_in","messages":[{"id":"00000000-0000-4000-8000-000000000006","from":"@factory","fromKind":"factory","kind":"system","urgent":false,"body":"Before you go idle: <@zg31ftr0|or> hasn't had a reply. If someone needs to know, tell them now with `send_message`: your manager, or whoever is waiting. If nothing is worth telling, end your turn without writing anything.","notice":"reminder","parts":[{"id":"00000000-0000-4000-8000-000000000006","body":"Before you go idle: <@zg31ftr0|or> hasn't had a reply. If someone needs to know, tell them now with `send_message`: your manager, or whoever is waiting. If nothing is worth telling, end your turn without writing anything.","createdAt":"2026-11-21T10:00:00.000Z"}]}]}}},
+{"type":"session_event","agent":"dev","event":{"seq":16,"agentRef":"dev","turnId":"00000000-0000-4000-8000-000000000007","at":"2026-11-21T10:00:00.000Z","event":{"type":"turn_started"}}},
+{"type":"session_event","agent":"dev","event":{"seq":17,"agentRef":"dev","turnId":"00000000-0000-4000-8000-000000000007","at":"2026-11-21T10:00:00.000Z","event":{"type":"turn_end","isError":false,"terminalReason":"completed","numTurns":1}}}
 ],
 "snapshots": [
 {"after":5,"reset":{"type":"live","agent":"dev","reset":true,"texts":[],"toolInput":null,"thinking":null,"subagents":[]}},
@@ -162,5 +165,5 @@
 {"after":80,"reset":{"type":"live","agent":"dev","reset":true,"texts":[],"toolInput":null,"thinking":null,"subagents":[]}},
 {"after":81,"reset":{"type":"live","agent":"dev","reset":true,"texts":[{"itemKey":"msg_011ChGefkabzeDsqiUjcWSfM:0","offset":0,"append":"PONG"}],"toolInput":null,"thinking":null,"subagents":[]}},
 {"after":82,"reset":{"type":"live","agent":"dev","reset":true,"texts":[],"toolInput":null,"thinking":null,"subagents":[]}},
-{"after":84,"reset":{"type":"live","agent":"dev","reset":true,"texts":[],"toolInput":null,"thinking":null,"subagents":[]}}
+{"after":87,"reset":{"type":"live","agent":"dev","reset":true,"texts":[],"toolInput":null,"thinking":null,"subagents":[]}}
 ]}

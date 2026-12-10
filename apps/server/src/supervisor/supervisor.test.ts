@@ -11,6 +11,7 @@ import {
   noForward,
   noopTokens,
   okSpec,
+  replyAsAgent,
   sendAs,
   silentLog,
 } from "../agents/testing/runtime-harness.ts";
@@ -133,13 +134,17 @@ async function busy(rt: AgentRuntime) {
 /** Started and idle (hibernatable), last active at `at`. */
 async function idleAt(rt: AgentRuntime, at: number) {
   await send(rt, "work");
-  w.proc(rt).emit(...ev.fullTurn());
+  w.proc(rt).emit(ev.session(), ev.turn());
+  await w.settleAll();
+  await replyAsAgent(store, rt.agent.id); // answered: no end-of-loop reminder is owed
+  w.proc(rt).emit(ev.usage(), ev.end());
   await w.settleAll();
   expect(rt.hibernatable()).toBe(true);
   rt.lastActivityAt = at;
 }
-function endTurnAndExit(rt: AgentRuntime) {
+async function endTurnAndExit(rt: AgentRuntime) {
   const p = w.proc(rt);
+  await replyAsAgent(store, rt.agent.id); // answered: no end-of-loop reminder is owed
   p.emit(ev.end());
   p.exit(0);
 }
@@ -335,7 +340,7 @@ test("running counts are published as supervisor frames", async () => {
   w = new World();
   const a = await w.agent();
   await busy(a);
-  endTurnAndExit(a);
+  await endTurnAndExit(a);
   await w.settleAll();
   const frames = w.frames.filter((f) => f.type === "supervisor");
   expect(frames).toEqual([
@@ -356,8 +361,8 @@ test("vis row 21: a running Chief of Staff raises neither the count nor a frame"
   expect(w.frames.filter((f) => f.type === "supervisor")).toEqual([]);
   await busy(a);
   expect(w.sup.running()).toEqual({ count: 1 });
-  endTurnAndExit(c);
-  endTurnAndExit(a);
+  await endTurnAndExit(c);
+  await endTurnAndExit(a);
   await w.settleAll();
   expect(w.sup.running()).toEqual({ count: 0 });
   expect(w.frames.filter((f) => f.type === "supervisor")).toEqual([

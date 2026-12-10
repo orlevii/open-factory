@@ -264,3 +264,26 @@ test("boundedHandbackNote never leaves half an emoji at the cut", () => {
   // Postgres jsonb rejects a lone surrogate, which JSON.stringify writes as an escape.
   expect(JSON.stringify(cut)).not.toMatch(/\\ud8/i);
 });
+
+test("the hint names the owed senders and the untold work in one sentence", () => {
+  const tail =
+    " If someone needs to know, tell them now with `send_message`: your manager, or whoever is waiting. If nothing is worth telling, end your turn without writing anything.";
+  expect(notices.reminderText({ untold: true, owed: ["<@a|x>", "<@b|y>"] })).toBe(
+    `Before you go idle: you did work and told no one, and <@a|x> and <@b|y> haven't had a reply.${tail}`,
+  );
+  expect(notices.reminderText({ untold: false, owed: ["<@a|x>"] })).toBe(
+    `Before you go idle: <@a|x> hasn't had a reply.${tail}`,
+  );
+  expect(notices.reminderText({ untold: true, owed: [] })).toBe(
+    `Before you go idle: you did work and told no one.${tail}`,
+  );
+  expect(notices.reminderText({ untold: false, owed: ["<@a|x>", "<@b|y>"] })).toBe(
+    `Before you go idle: <@a|x> and <@b|y> haven't had a reply.${tail}`,
+  );
+  expect(notices.reminderText({ untold: true, owed: ["<@a|x>", "<@b|y>", "<@c|z>"] })).toBe(
+    `Before you go idle: you did work and told no one, and <@a|x>, <@b|y> and 1 other haven't had a reply.${tail}`,
+  );
+  expect(
+    notices.reminderText({ untold: false, owed: ["<@a|x>", "<@b|y>", "<@c|z>", "<@d|w>"] }),
+  ).toBe(`Before you go idle: <@a|x>, <@b|y> and 2 others haven't had a reply.${tail}`);
+});

@@ -1162,6 +1162,55 @@ export class EventStore {
     });
   }
 
+  /**
+   * The end-of-loop outcome of an agent's loop since `since`. `told`: it sent a message or a task comment in the loop.
+   * `owed`: the distinct principals whose rows were delivered to it in the loop and still wait for its answer, in
+   * first-delivered order. Owed (spec §4.5, the CPO's rule): a human's message, a task assigned to the agent, and a
+   * task comment that mentions it (stored text holds `<@ref>` or `<@ref|handle>`). Never owed: an agent's message (a
+   * report's update doesn't make its manager owe a reply), a comment that reached it only as the assignee, factory and
+   * scheduled rows. A message is answered by a message from the agent to that sender; a task row by that or by a
+   * comment of the agent on that task.
+   */
+  async loopOutcome(agentId: string, since: Date): Promise<{ told: boolean; owed: string[] }> {
+    const [t] = await this.db.execute<{ told: boolean }>(sql`
+      select (exists (select 1 from messages where kind = 'message' and from_id = ${agentId} and created_at >= ${since.toISOString()}::timestamptz)
+           or exists (select 1 from task_comments where author_id = ${agentId} and created_at >= ${since.toISOString()}::timestamptz)) as told`);
+    // A task assignment row carries no sender: its sender is whoever made the assignment, the actor of the task's
+    // latest `created`/`assignee` event at or before the row.
+    const owed = await this.db.execute<{ sender: string }>(sql`
+      with rows as (
+        select m.kind, m.task_id, m.delivered_at, m.body,
+          case when m.kind = 'task_assigned' then (
+            select e.actor_id from task_events e
+            where e.task_id = m.task_id and e.type in ('created', 'assignee') and e.at <= m.created_at
+            order by e.at desc, e.id desc limit 1)
+          else coalesce(m.from_id, m.author_id) end as sender
+        from messages m
+        where m.to_id = ${agentId} and m.delivered_at >= ${since.toISOString()}::timestamptz
+          and m.kind in ('message', 'task_assigned', 'task_comment')
+      )
+      select r.sender
+      from rows r
+      join principals sp on sp.id = r.sender
+      join principals me on me.id = ${agentId}
+      where r.sender <> ${agentId}
+        and (
+          (r.kind = 'message' and sp.kind = 'human')
+          or r.kind = 'task_assigned'
+          or (r.kind = 'task_comment'
+            and (strpos(r.body, '<@' || me.ref || '>') > 0 or strpos(r.body, '<@' || me.ref || '|') > 0))
+        )
+        and not exists (
+          select 1 from messages a
+          where a.kind = 'message' and a.from_id = ${agentId} and a.to_id = r.sender and a.created_at > r.delivered_at)
+        and (r.kind = 'message' or not exists (
+          select 1 from task_comments c
+          where c.author_id = ${agentId} and c.task_id = r.task_id and c.created_at > r.delivered_at))
+      group by r.sender
+      order by min(r.delivered_at), r.sender`);
+    return { told: t?.told === true, owed: owed.map((r) => r.sender) };
+  }
+
   // messages
   /** A message to an agent. The clock is the server's (spec §7.3), never the column default. Returns the joined row. */
   async createMessage(

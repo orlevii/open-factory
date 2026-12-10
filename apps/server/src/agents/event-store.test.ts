@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
 import { EventStore } from "./event-store.ts";
-import { insertAgent } from "./testing/rows.ts";
+import { insertAgent, insertSchedule, insertScheduledMessage } from "./testing/rows.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let store: EventStore;
@@ -335,4 +335,196 @@ test("an empty page reports the `from` its window began at", async () => {
   const p = await store.page("fr1", { limit: 3 });
   expect(p?.events).toEqual([]);
   expect(p?.from).toBe(8);
+});
+
+describe("loopOutcome", () => {
+  const since = new Date("2026-12-10T10:00:00Z");
+  const at = (mins: number) => new Date(since.getTime() + mins * 60_000);
+  let seq = 0;
+  // A message row as the store writes it; `delivered` marks it handed over at that time.
+  async function msg(r: {
+    kind?: string;
+    from: string | null;
+    to: string;
+    at: Date;
+    delivered?: Date;
+    notice?: string;
+    taskId?: string;
+    commentId?: string;
+    author?: string;
+    body?: string;
+  }) {
+    await t.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body, state, notice, task_id, comment_id, author_id, created_at, delivered_at)
+      values (${`lo-msg-${++seq}`}, ${r.kind ?? "message"}, ${r.from}, ${r.to}, ${[r.to]}, ${r.body ?? "body"},
+              ${r.delivered ? "delivered" : "pending"}, ${r.notice ?? null}, ${r.taskId ?? null}, ${r.commentId ?? null},
+              ${r.author ?? null}, ${r.at.toISOString()}, ${r.delivered?.toISOString() ?? null})`;
+  }
+  async function comment(id: string, taskId: string, author: string, at: Date) {
+    await t.sql`insert into task_comments (id, task_id, author_id, body, created_at)
+      values (${id}, ${taskId}, ${author}, 'comment', ${at.toISOString()})`;
+  }
+  beforeAll(async () => {
+    await t.sql.unsafe(principalSql("u2", "human", "ann"));
+    await t.sql`insert into users (id, name, email) values ('u2', 'Ann', 'ann@x.io')`;
+    await t.sql`insert into tasks (id, title, created_by_id) values ('lo-task1', 'One', 'u1'), ('lo-task2', 'Two', 'u1')`;
+  });
+
+  test("a send_message from the agent after since counts as told", async () => {
+    await insertAgent(t.sql, { id: "lo-told", handle: "lo-told" });
+    await insertAgent(t.sql, { id: "lo-early", handle: "lo-early" });
+    await msg({ from: "lo-early", to: "u1", at: at(-1) });
+    expect(await store.loopOutcome("lo-early", since)).toEqual({ told: false, owed: [] });
+    await msg({ from: "lo-told", to: "u1", at: at(1) });
+    expect(await store.loopOutcome("lo-told", since)).toEqual({ told: true, owed: [] });
+  });
+
+  test("a comment_task by the agent counts as told", async () => {
+    await insertAgent(t.sql, { id: "lo-comm", handle: "lo-comm" });
+    await comment("lo-c1", "lo-task1", "lo-comm", at(1));
+    expect(await store.loopOutcome("lo-comm", since)).toEqual({ told: true, owed: [] });
+  });
+
+  test("a human's message delivered in the loop is owed until the agent messages that human; a message to someone else doesn't clear it", async () => {
+    await insertAgent(t.sql, { id: "lo-owe", handle: "lo-owe" });
+    await msg({ from: "u1", to: "lo-owe", at: at(1), delivered: at(2) });
+    await msg({ from: "u2", to: "lo-owe", at: at(0), delivered: at(1) });
+    // Owed senders come in first-delivered order: u2 (minute 1) before u1 (minute 2).
+    expect(await store.loopOutcome("lo-owe", since)).toEqual({ told: false, owed: ["u2", "u1"] });
+    await msg({ from: "lo-owe", to: "u2", at: at(3) });
+    expect(await store.loopOutcome("lo-owe", since)).toEqual({ told: true, owed: ["u1"] });
+    await msg({ from: "lo-owe", to: "a2", at: at(4) });
+    expect(await store.loopOutcome("lo-owe", since)).toEqual({ told: true, owed: ["u1"] });
+    await msg({ from: "lo-owe", to: "u1", at: at(5) });
+    expect(await store.loopOutcome("lo-owe", since)).toEqual({ told: true, owed: [] });
+  });
+
+  test("a row delivered before since is not in the loop", async () => {
+    await insertAgent(t.sql, { id: "lo-old", handle: "lo-old" });
+    await msg({ from: "u1", to: "lo-old", at: at(-5), delivered: at(-4) });
+    expect(await store.loopOutcome("lo-old", since)).toEqual({ told: false, owed: [] });
+  });
+
+  test("a task comment delivered in the loop is cleared by a comment on that task", async () => {
+    await insertAgent(t.sql, { id: "lo-task", handle: "lo-task" });
+    await comment("lo-c2", "lo-task1", "u1", at(1));
+    await comment("lo-c3", "lo-task2", "u2", at(2));
+    await msg({
+      kind: "task_comment",
+      from: "u1",
+      to: "lo-task",
+      at: at(1),
+      delivered: at(1),
+      taskId: "lo-task1",
+      commentId: "lo-c2",
+      body: `<@${testRef("lo-task")}|lo-task> can you look?`,
+    });
+    await msg({
+      kind: "task_comment",
+      from: "u2",
+      to: "lo-task",
+      at: at(2),
+      delivered: at(2),
+      taskId: "lo-task2",
+      commentId: "lo-c3",
+      body: `over to <@${testRef("lo-task")}>`,
+    });
+    expect(await store.loopOutcome("lo-task", since)).toEqual({ told: false, owed: ["u1", "u2"] });
+    // A send_message to u1 answers u1's task request (spec §4.5); a comment on u2's task answers that one.
+    await msg({ from: "lo-task", to: "u1", at: at(3) });
+    expect(await store.loopOutcome("lo-task", since)).toEqual({ told: true, owed: ["u2"] });
+    await comment("lo-c4", "lo-task2", "lo-task", at(4));
+    expect(await store.loopOutcome("lo-task", since)).toEqual({ told: true, owed: [] });
+  });
+
+  test("an agent's message is never owed; a human's is", async () => {
+    await insertAgent(t.sql, { id: "lo-mgr", handle: "lo-mgr" });
+    await insertAgent(t.sql, { id: "lo-rep", handle: "lo-rep" });
+    // A report's status update doesn't make its manager owe a reply.
+    await msg({ from: "lo-rep", to: "lo-mgr", at: at(1), delivered: at(1) });
+    expect(await store.loopOutcome("lo-mgr", since)).toEqual({ told: false, owed: [] });
+    await msg({ from: "u1", to: "lo-mgr", at: at(2), delivered: at(2) });
+    expect(await store.loopOutcome("lo-mgr", since)).toEqual({ told: false, owed: ["u1"] });
+  });
+
+  test("a task comment is owed only when it mentions the agent; an assignment is owed from anyone", async () => {
+    await insertAgent(t.sql, { id: "lo-tm", handle: "lo-tm" });
+    await insertAgent(t.sql, { id: "lo-boss", handle: "lo-boss" });
+    await comment("lo-c5", "lo-task1", "u1", at(1));
+    await comment("lo-c6", "lo-task1", "lo-boss", at(1));
+    // Delivered only because lo-tm is the assignee: not addressed to it.
+    await msg({
+      kind: "task_comment",
+      from: "u1",
+      to: "lo-tm",
+      at: at(1),
+      delivered: at(1),
+      taskId: "lo-task1",
+      commentId: "lo-c5",
+      body: "fyi, done",
+    });
+    // Another agent's ref in the text is not a mention of lo-tm.
+    await msg({
+      kind: "task_comment",
+      from: "u1",
+      to: "lo-tm",
+      at: at(1),
+      delivered: at(1),
+      taskId: "lo-task1",
+      commentId: "lo-c5",
+      body: `<@${testRef("lo-tmx")}> see`,
+    });
+    expect(await store.loopOutcome("lo-tm", since)).toEqual({ told: false, owed: [] });
+    // An agent's comment that mentions it, and an agent's assignment, are task requests addressed to it.
+    await msg({
+      kind: "task_comment",
+      from: "lo-boss",
+      to: "lo-tm",
+      at: at(2),
+      delivered: at(2),
+      taskId: "lo-task1",
+      commentId: "lo-c6",
+      body: `<@${testRef("lo-tm")}|lo-tm> please check`,
+    });
+    // An assignment row has no sender; the task's history says who assigned it.
+    await t.sql`insert into task_events (id, task_id, actor_id, type, at)
+      values ('lo-ev1', 'lo-task2', 'lo-boss', 'assignee', ${at(3).toISOString()})`;
+    await msg({
+      kind: "task_assigned",
+      from: null,
+      to: "lo-tm",
+      at: at(3),
+      delivered: at(3),
+      taskId: "lo-task2",
+    });
+    expect(await store.loopOutcome("lo-tm", since)).toEqual({ told: false, owed: ["lo-boss"] });
+  });
+
+  test("factory notices and scheduled rows are never owed", async () => {
+    await insertAgent(t.sql, { id: "lo-fac", handle: "lo-fac" });
+    await msg({
+      kind: "system",
+      from: null,
+      to: "lo-fac",
+      at: at(1),
+      delivered: at(1),
+      notice: "factory_restarted",
+    });
+    await msg({
+      kind: "task_assigned",
+      from: null,
+      to: "lo-fac",
+      at: at(1),
+      delivered: at(1),
+      taskId: "lo-task2",
+    });
+    await insertSchedule(t.sql, { id: "lo-sch", targetAgentId: "lo-fac" });
+    await insertScheduledMessage(t.sql, {
+      id: "lo-sch-row",
+      toAgentId: "lo-fac",
+      scheduleId: "lo-sch",
+      createdAt: at(1),
+    });
+    await t.sql`update messages set state = 'delivered', delivered_at = ${at(1).toISOString()} where id = 'lo-sch-row'`;
+    expect(await store.loopOutcome("lo-fac", since)).toEqual({ told: false, owed: [] });
+  });
 });

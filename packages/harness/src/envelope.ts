@@ -92,6 +92,8 @@ export type BatchRow = {
   due?: string;
   firings?: number;
   late?: boolean;
+  /** UI-only: a `system` notice's kind (the reminder); `one()` never renders it. */
+  notice?: string;
   /** U3 §13.2: the sender's optimistic-row id, for the UI only; `one()` never renders it. */
   clientMessageId?: string;
   /** U3 §13.5: the confirmed uploads, for the UI only; `one()` never renders them (the body has the lines). */
@@ -142,6 +144,7 @@ function single(r: BatchRow): FactoryMessage {
     ...(r.subjectSeq !== undefined ? { subjectSeq: r.subjectSeq } : {}),
     ...taskFields(r),
     ...scheduleFields(r),
+    ...(r.notice ? { notice: r.notice } : {}),
     ...(r.clientMessageId ? { clientMessageId: r.clientMessageId } : {}),
     ...(r.attachments?.length ? { attachments: r.attachments } : {}),
     parts: [part(r)],

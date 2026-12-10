@@ -10,7 +10,13 @@ import type { PreparedSpec } from "./start.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
-import { noForward, noopTokens, sendAs, testEffective } from "./testing/runtime-harness.ts";
+import {
+  noForward,
+  noopTokens,
+  replyAsAgent,
+  sendAs,
+  testEffective,
+} from "./testing/runtime-harness.ts";
 import { RecordingSlots } from "./testing/slots.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -106,7 +112,10 @@ const factOf = (notice: string, report: string) =>
   });
 async function runIdle() {
   await send("boot");
-  driver.last.emit(ev.session(), ev.turn(), ev.usage(), ev.end());
+  driver.last.emit(ev.session(), ev.turn()); // the batch is written once the session starts
+  await rt.settled();
+  await replyAsAgent(store, id); // answered: no end-of-loop reminder is owed
+  driver.last.emit(ev.usage(), ev.end());
   await rt.settled();
 }
 

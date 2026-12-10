@@ -351,6 +351,41 @@ export class ChatStore {
   }
 
   /**
+   * Spec §4.5: the user's message a loop is still working on in its reminder turn, when the loop's last turn ended
+   * without a reply and the runtime sent the end-of-loop reminder. `key` is the batch's first message (as `outcomes`
+   * keys it) and `since` the reminder's write time. Null when no reminder turn is pending.
+   */
+  async reminderWorking(t: ChatThread): Promise<{ key: string; since: string } | null> {
+    const rows = await this.db.execute<{ key: string; since: string }>(sql`
+      select (array_agg(m.id order by m.created_at, m.id))[1] as key, ${ISO("rem.created_at")} as since
+      from turns t
+      join messages m on m.delivered_turn_id = t.id and m.kind = 'message'
+        and m.from_id = ${t.user.id} and m.to_id = ${t.agent.id}
+      join lateral (
+        select r.id, r.created_at, r.delivered_turn_id from messages r
+        where r.kind = 'system' and r.notice = 'reminder' and r.to_id = ${t.agent.id}
+          and r.created_at >= t.ended_at
+          ${REMINDER_SAME_LOOP(t)}
+        order by r.created_at, r.id limit 1) rem on true
+      left join turns rt on rt.id = rem.delivered_turn_id
+      where t.agent_id = ${t.agent.id} and t.ended_at is not null and rt.ended_at is null
+        and t.id = (
+          select l.id from turns l
+          join messages lm on lm.delivered_turn_id = l.id and lm.kind = 'message'
+            and lm.from_id = ${t.user.id} and lm.to_id = ${t.agent.id}
+          where l.agent_id = ${t.agent.id} and l.ended_at is not null
+          order by l.started_at desc, l.id desc limit 1)
+        and not exists (
+          select 1 from messages r
+          where r.kind = 'message' and r.from_id = ${t.agent.id} and r.to_id = ${t.user.id}
+            and r.created_at between t.started_at and t.ended_at)
+      group by t.id, rem.id, rem.created_at
+      order by rem.created_at desc, t.id desc
+      limit 1`);
+    return rows[0] ?? null;
+  }
+
+  /**
    * Closed turns of the agent that consumed one of the user's messages and sent them nothing between their start and
    * end (any origin: the stamp is the proof), ended in [start, end). `key` is the user's first message in the batch.
    */
@@ -359,10 +394,14 @@ export class ChatStore {
     start: string | null,
     end: string | null,
   ): Promise<Array<Extract<ChatEntry, { kind: "turn_outcome" }>>> {
+    // Spec §4.5: the outcome is decided per loop. A turn that told the user nothing is followed, in the same loop, by
+    // the `reminder` notice the runtime sent when the loop ended; that notice's turn is the loop's last. While it runs
+    // there is no outcome (`reminderWorking` is the working line); once it ended the reply window and the outcome's
+    // turn are its own.
     const window = [
-      start ? sql`and t.ended_at >= ${start}::timestamptz` : sql``,
+      start ? sql`and x.ended_at >= ${start}::timestamptz` : sql``,
       end
-        ? sql`and t.started_at < ${end}::timestamptz and t.ended_at < ${end}::timestamptz`
+        ? sql`and x.started_at < ${end}::timestamptz and x.ended_at < ${end}::timestamptz`
         : sql``,
     ];
     const rows = await this.db.execute<{
@@ -373,20 +412,34 @@ export class ChatStore {
       is_error: boolean | null;
       reason: string | null;
     }>(sql`
-      select t.id as turn_id,
-             (array_agg(m.id order by m.created_at, m.id))[1] as key,
-             ${ISO("t.ended_at")} as ended,
-             t.end_event_seq as seq, t.is_error, t.terminal_reason as reason
-      from turns t
-      join messages m on m.delivered_turn_id = t.id and m.kind = 'message'
-        and m.from_id = ${t.user.id} and m.to_id = ${t.agent.id}
-      where t.agent_id = ${t.agent.id} and t.ended_at is not null ${window[0]} ${window[1]}
+      select x.id as turn_id, x.key, ${ISO("x.ended_at")} as ended,
+             x.end_event_seq as seq, x.is_error, x.terminal_reason as reason
+      from (
+        select t.id as own_id, t.started_at, t.agent_id, rem.id as rem_id,
+               (array_agg(m.id order by m.created_at, m.id))[1] as key,
+               coalesce(rt.id, t.id) as id, coalesce(rt.ended_at, t.ended_at) as ended_at,
+               coalesce(rt.end_event_seq, t.end_event_seq) as end_event_seq,
+               coalesce(rt.is_error, t.is_error) as is_error,
+               coalesce(rt.terminal_reason, t.terminal_reason) as terminal_reason
+        from turns t
+        join messages m on m.delivered_turn_id = t.id and m.kind = 'message'
+          and m.from_id = ${t.user.id} and m.to_id = ${t.agent.id}
+        left join lateral (
+          select r.id, r.delivered_turn_id from messages r
+          where r.kind = 'system' and r.notice = 'reminder' and r.to_id = ${t.agent.id}
+            and r.created_at >= t.ended_at
+            ${REMINDER_SAME_LOOP(t)}
+          order by r.created_at, r.id limit 1) rem on true
+        left join turns rt on rt.id = rem.delivered_turn_id
+        where t.agent_id = ${t.agent.id} and t.ended_at is not null
+          and (rem.id is null or rt.ended_at is not null)
+        group by t.id, rem.id, rt.id) x
+      where true ${window[0]} ${window[1]}
         and not exists (
           select 1 from messages r
           where r.kind = 'message' and r.from_id = ${t.agent.id} and r.to_id = ${t.user.id}
-            and r.created_at between t.started_at and t.ended_at)
-      group by t.id
-      order by t.ended_at, t.id`);
+            and r.created_at between x.started_at and x.ended_at)
+      order by x.ended_at, x.id`);
     return rows.map((r) => ({
       kind: "turn_outcome" as const,
       key: r.key,
@@ -404,6 +457,25 @@ export class ChatStore {
     }));
   }
 }
+
+/**
+ * Spec §4.5: the conditions that make reminder `r` the end of turn `t`'s own loop: no later message from the user
+ * before it, no other turn of the agent started between `t` and it, and, while undelivered, the agent is live (a
+ * terminated or archived agent never delivers it, so it must neither hold the working line nor hide the outcome).
+ * The bound: a reminder attaches to the human's turn only while no other turn started in between, because a turn that
+ * did start (a self-started one, another sender's) makes the reminder the end of that loop, not of `t`'s.
+ */
+const REMINDER_SAME_LOOP = (t: ChatThread) => sql`
+  and not exists (
+    select 1 from messages h
+    where h.kind = 'message' and h.to_id = ${t.agent.id} and h.from_id = ${t.user.id}
+      and h.created_at > t.ended_at and h.created_at < r.created_at)
+  and not exists (
+    select 1 from turns o
+    where o.agent_id = ${t.agent.id} and o.id <> t.id and o.started_at > t.started_at
+      and o.started_at < r.created_at and o.id is distinct from r.delivered_turn_id)
+  and (r.delivered_turn_id is not null
+    or ${!t.agent.archivedAt && !t.agent.terminatedAt}::boolean)`;
 
 /** A stored row's target, an agent's with its handle snapshot (null on a row stored before it). */
 const targetOf = (t: ChatAction["target"] | undefined): ChatAction["target"] =>

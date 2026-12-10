@@ -94,6 +94,7 @@ const out = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let sessionId;
+const REMINDER_PREFIX = "Before you go idle:";
 let stdinClosed = false;
 let interrupt; // resolver for a running longTool
 const work = []; // queued user lines
@@ -142,6 +143,29 @@ async function drain() {
   while (work.length) {
     const msg = work.shift();
     const content = typeof msg.message?.content === "string" ? msg.message.content : "";
+    if (JSON.stringify(msg.message?.content ?? "").includes(REMINDER_PREFIX)) {
+      // What a real agent does with the end-of-loop reminder: it ends the turn with no text and no tool calls.
+      out({
+        type: "system",
+        subtype: "init",
+        session_id: sessionId,
+        cwd: process.cwd(),
+        model: "fake",
+      });
+      out({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        result: "",
+        stop_reason: "end_turn",
+        session_id: sessionId,
+        num_turns: 1,
+        duration_ms: 1,
+        total_cost_usd: 0,
+        usage: { input_tokens: 1, output_tokens: 0 },
+      });
+      continue;
+    }
     await runSteps(content.startsWith("/compact") ? scenario.onCompact : scenario.onUser);
   }
   busy = false;

@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { AgentMenu } from "@/features/agents/agent-menu";
@@ -864,4 +864,65 @@ test("the menu's Files item opens the agent's Files page", async () => {
     "href",
     `/agents/${refFor("dev")}/files`,
   );
+});
+
+const branchSummary = (over: Partial<AgentSummary> = {}) =>
+  agentSummary({
+    kind: "branch",
+    branching: "offered",
+    branch: {
+      name: "pricing",
+      briefLine: "look at pricing",
+      parentRef: refFor("of-cpo"),
+      startedAt: "2026-12-10T10:00:00.000Z",
+      parentArchived: false,
+    },
+    ...over,
+  });
+
+test("a persistent agent's menu leads the create group with New branch…; unavailable shows it disabled with the reason", async () => {
+  setup({ agent: agentSummary({ branching: "offered" }), context: "session" });
+  const u = userEvent.setup();
+  const menu = await openMenu(u);
+  expect(layout(menu).slice(0, 3)).toEqual(["New branch…", "New task", "New schedule"]);
+  await u.click(within(menu).getByRole("menuitem", { name: "New branch…" }));
+  await waitFor(() =>
+    expect(getSheetState().parent).toMatchObject({
+      kind: "new-branch",
+      sourceRef: refFor("dev"),
+      parentRef: refFor("dev"),
+    }),
+  );
+});
+
+test("an unavailable Branch is a disabled New branch… item naming the reason", async () => {
+  setup({ agent: agentSummary({ branching: "unavailable" }), context: "session" });
+  const menu = await openMenu(userEvent.setup());
+  const item = within(menu).getByRole("menuitem", { name: /New branch…/ });
+  expect(item).toHaveAttribute("aria-disabled", "true");
+  expect(item).toHaveTextContent("Branching isn't available for Codex agents yet.");
+});
+
+test("a branch's menu has New branch… and End branch, and no Configure, Archive… or New report", async () => {
+  setup({ agent: branchSummary(), context: "session" });
+  const menu = await openMenu(userEvent.setup());
+  const names = itemNames(menu);
+  expect(names[0]).toBe("New branch…");
+  expect(names).toContain("End branch");
+  expect(names).not.toContain("Configure");
+  expect(names).not.toContain("Archive…");
+  expect(names).not.toContain("New report");
+  expect(names).toContain("New task");
+});
+
+test("an ended branch's menu has Restore and no End branch or Branch", async () => {
+  setup({
+    agent: branchSummary({ branching: undefined, archivedAt: "2026-12-10T11:00:00.000Z" }),
+    context: "session",
+  });
+  const menu = await openMenu(userEvent.setup());
+  const names = itemNames(menu);
+  expect(names).toContain("Restore");
+  expect(names).not.toContain("End branch");
+  expect(names).not.toContain("New branch…");
 });

@@ -15,3 +15,9 @@ export const branchOfSr = (parentName: string) => `, branch of ${parentName}`;
 export const quotedBrief = (briefLine: string) => `“${briefLine}”`;
 
 export const BRANCH_COPY = { branchOf, branchTooltip, branchOfSr, quotedBrief } as const;
+
+/** The Branch button, its menu item and the End button (plan Task 2; the reason is design §9 verbatim). */
+export const BRANCH_LABEL = "Branch";
+export const NEW_BRANCH_ITEM = "New branch…";
+export const END_BRANCH_LABEL = "End branch";
+export const BRANCHING_UNAVAILABLE = "Branching isn't available for Codex agents yet.";

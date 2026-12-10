@@ -11,6 +11,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { AgentMenu } from "@/features/agents/agent-menu";
 import { AgentName } from "@/features/agents/agent-tree";
 import { LocalFullAccessBadge, useLocalRiskLabel } from "@/features/agents/local-risk";
+import { BranchButton, EndButton } from "@/features/branches/branch-button";
+import { BranchMark } from "@/features/branches/branch-glyph";
+import { branchTooltip } from "@/features/branches/copy";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import {
   AGENT_DETAILS_ID,
@@ -44,6 +47,7 @@ import { useViewportOptional } from "@/features/viewport/viewport-context";
 import { sessionQueryOptions } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { isTerminated } from "./is-terminated";
+import { useAgent, useEndedAgent, useHandle } from "./use-agent-index";
 import type { AgentView } from "./view-memory";
 import { hasThreeViews, ViewNav, ViewSwitch } from "./view-switch";
 
@@ -140,6 +144,19 @@ export const AgentHeader = memo(function AgentHeader({
   // touch: below a 22rem header the avatar gives way so the row stays one line. 22rem is 352px at 100% text and
   // 704px at 200%: a phone at either. The view switch, Configure and the details toggle give way earlier (see
   // AgentActions).
+  const actionsMenu = (
+    <AgentMenu
+      agent={agent}
+      context="session"
+      stop={stop}
+      onOpenDetails={() => panel.setOpen(true)}
+      detailsTakeFocus={panel.mode !== "inflow"}
+      onTerminateStart={onTerminateStart}
+      onTerminated={onTerminated}
+      onLifecycle={onLifecycle}
+      viewSwitch={view}
+    />
+  );
   return (
     <PageHeader
       title={agent.displayName}
@@ -166,6 +183,9 @@ export const AgentHeader = memo(function AgentHeader({
       meta={
         <>
           {ownChief && <ChiefLock />}
+          {agent.kind === "branch" && agent.branch && (
+            <BranchTag parentRef={agent.branch.parentRef} />
+          )}
           {triggered ? (
             <StatusBadgeTrigger
               ref={triggerRef}
@@ -212,27 +232,26 @@ export const AgentHeader = memo(function AgentHeader({
         </>
       }
       actions={
-        <AgentActions
-          agent={agent}
-          archived={archived}
-          panel={panel}
-          view={view}
-          onPinOutcome={onPinOutcome}
-          onAgent={onAgent}
-          actionsMenu={
-            <AgentMenu
-              agent={agent}
-              context="session"
-              stop={stop}
-              onOpenDetails={() => panel.setOpen(true)}
-              detailsTakeFocus={panel.mode !== "inflow"}
-              onTerminateStart={onTerminateStart}
-              onTerminated={onTerminated}
-              onLifecycle={onLifecycle}
-              viewSwitch={view}
-            />
-          }
-        />
+        agent.kind === "branch" ? (
+          <BranchActions
+            agent={agent}
+            archived={archived}
+            panel={panel}
+            view={view}
+            onLifecycle={onLifecycle}
+            actionsMenu={actionsMenu}
+          />
+        ) : (
+          <AgentActions
+            agent={agent}
+            archived={archived}
+            panel={panel}
+            view={view}
+            onPinOutcome={onPinOutcome}
+            onAgent={onAgent}
+            actionsMenu={actionsMenu}
+          />
+        )
       }
     />
   );
@@ -270,6 +289,37 @@ function ChiefLock() {
   );
 }
 
+/**
+ * A branch's glyph right after its name (design §2.5): an image named "Branch of <parent>", the tooltip "Branch of
+ * @<handle>". On hover on fine pointers; on touch a tap shows it, as ChiefLock does.
+ */
+function BranchTag({ parentRef }: { parentRef: string }) {
+  const [open, setOpen] = useState(false);
+  const handle = useHandle(parentRef);
+  const live = useAgent(parentRef);
+  const ended = useEndedAgent(parentRef);
+  const parent = live ?? ended;
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild>
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: a touch tap target; the glyph's label is already its accessible name */}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: as above; the glyph inside is the image */}
+        <span
+          data-branch-tag
+          className="hit-40 relative -ml-1 mr-1 inline-flex shrink-0 items-center"
+          onClick={(e) => {
+            e.preventDefault();
+            setOpen(true);
+          }}
+        >
+          <BranchMark parentName={parent?.displayName ?? `@${handle}`} />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{branchTooltip(handle)}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** "Codex · Local ⚠ full access" for a local run that widens access (spec §17.1a): plain Geist, a standing fact. */
 function LocalRiskSubtitle({ agent }: { agent: AgentSummary }) {
   const label = useLocalRiskLabel(agent.harness, agent.runtime);
@@ -280,6 +330,25 @@ function LocalRiskSubtitle({ agent }: { agent: AgentSummary }) {
     </span>
   );
 }
+
+/**
+ * The width budget (T-13 S1). Beside the name (its 12ch floor), the badge and ⋯, the view switch, Configure and Agent
+ * details need about 28rem of header on touch, the three-view group about 34rem. The Branch button adds a labelled
+ * ghost of about 6rem (a 2.5rem pad pair, a 1rem glyph, a 0.375rem gap and "Branch" in 0.875rem Geist, about 3rem,
+ * plus the row's 0.25rem gap); a branch page has Branch plus End branch where Configure was (End branch is about
+ * 0.5rem wider than "Configure"). So: `plain` (no Branch drawn: Chief of Staff, spawned, archived) keeps 30rem
+ * (36rem with the group); `withBranch` needs 36rem (42rem); `branch` page needs 37rem (43rem). Below them the
+ * controls give way and the ⋯ menu carries them, so the row never pushes a 390px phone sideways. A literal per case,
+ * for Tailwind. Computed from the Tailwind sizes, not yet measured in a browser (the screenshot task checks the 12ch
+ * name floor at 480px, 576px and 1280px with Agent details open).
+ */
+const GIVE_WAY = {
+  plain: { two: "@max-[30rem]:hidden", three: "@max-[36rem]:hidden" },
+  withBranch: { two: "@max-[36rem]:hidden", three: "@max-[42rem]:hidden" },
+  branch: { two: "@max-[37rem]:hidden", three: "@max-[43rem]:hidden" },
+} as const;
+const giveWayOf = (threeViews: boolean, kind: keyof typeof GIVE_WAY) =>
+  GIVE_WAY[kind][threeViews ? "three" : "two"];
 
 function AgentActions({
   agent,
@@ -303,10 +372,7 @@ function AgentActions({
   // terminated agent's session is read-only for good.
   const live = !archived && agent.status !== "terminated";
   const threeViews = hasThreeViews(agent, view);
-  // Beside the name (its 12ch floor), the badge and ⋯, the view switch, Configure and Agent details need about 28rem
-  // of header on touch, the three-view group about 34rem: below 30rem (36rem with the group) they give way and the ⋯
-  // menu carries them, so the row never pushes a 390px phone sideways. A literal per case, for Tailwind.
-  const giveWay = threeViews ? "@max-[36rem]:hidden" : "@max-[30rem]:hidden";
+  const giveWay = giveWayOf(threeViews, agent.branching ? "withBranch" : "plain");
   return (
     <>
       {agent.status === "terminated" && canPin(agent) && (
@@ -318,26 +384,76 @@ function AgentActions({
       ) : (
         <ViewSwitch agentRef={agent.ref} view={view} inMenu />
       )}
+      {agent.branching && <BranchButton agent={agent} giveWay={giveWay} />}
       {!isTerminated(agent) && <ConfigureButton agent={agent} giveWay={giveWay} />}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            id={AGENT_DETAILS_TOGGLE_ID}
-            variant="ghost"
-            size="icon"
-            className={giveWay}
-            aria-label="Agent details"
-            aria-expanded={panel.open}
-            aria-controls={AGENT_DETAILS_ID}
-            onClick={panel.toggle}
-          >
-            <PanelRight aria-hidden="true" />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>Agent details</TooltipContent>
-      </Tooltip>
+      <DetailsToggle panel={panel} giveWay={giveWay} />
       {actionsMenu}
     </>
+  );
+}
+
+/**
+ * A branch's actions (a variant of AgentActions, not a flag on it): the views, then Branch (a sibling, design §2.5) and
+ * End in Configure's slot on a live branch (it has no Configure: its parent's is the one). An ended branch has neither;
+ * its notice carries Restore.
+ */
+function BranchActions({
+  agent,
+  archived,
+  panel,
+  view,
+  actionsMenu,
+  onLifecycle,
+}: {
+  agent: AgentSummary;
+  archived: boolean;
+  panel: AgentDetailsPanel;
+  view: AgentView;
+  actionsMenu: ReactNode;
+  onLifecycle(): void;
+}) {
+  const live = !archived && agent.status !== "terminated";
+  const threeViews = hasThreeViews(agent, view);
+  const giveWay = giveWayOf(threeViews, "branch");
+  return (
+    <>
+      {live && <RecoveryActions agent={agent} />}
+      {view === "browser" || threeViews ? (
+        <ViewNav agentRef={agent.ref} view={view} />
+      ) : (
+        <ViewSwitch agentRef={agent.ref} view={view} inMenu />
+      )}
+      {live && (
+        <>
+          <BranchButton agent={agent} giveWay={giveWay} />
+          <EndButton agent={agent} giveWay={giveWay} onChanged={onLifecycle} />
+        </>
+      )}
+      <DetailsToggle panel={panel} giveWay={giveWay} />
+      {actionsMenu}
+    </>
+  );
+}
+
+function DetailsToggle({ panel, giveWay }: { panel: AgentDetailsPanel; giveWay: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          id={AGENT_DETAILS_TOGGLE_ID}
+          variant="ghost"
+          size="icon"
+          className={giveWay}
+          aria-label="Agent details"
+          aria-expanded={panel.open}
+          aria-controls={AGENT_DETAILS_ID}
+          onClick={panel.toggle}
+        >
+          <PanelRight aria-hidden="true" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Agent details</TooltipContent>
+    </Tooltip>
   );
 }
 

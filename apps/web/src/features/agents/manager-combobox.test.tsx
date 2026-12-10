@@ -205,3 +205,22 @@ test("a saved manager who has since been disabled stays shown, named as disabled
   expect(manager).toHaveTextContent("@zed (disabled)");
   expect(await comboOptionNames(manager)).not.toContain("Zed Gone");
 });
+
+test.each(["New agent", "Configure"] as const)(
+  "%s: the picker offers no branch as a manager",
+  async (where) => {
+    const agents = [
+      ...AGENTS,
+      agentSummary({
+        handle: "lead-pricing",
+        displayName: "Lead · pricing",
+        kind: "branch",
+        reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
+      }),
+    ];
+    const manager = where === "New agent" ? await openNew({ agents }) : await openSaved({ agents });
+    const names = await comboOptionNames(manager);
+    expect(names.some((n) => n.includes("pricing"))).toBe(false);
+    expect(names).toContain("CTO@cto");
+  },
+);

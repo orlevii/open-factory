@@ -283,6 +283,70 @@ test.each(["chat", "session"] as const)(
   },
 );
 
+const branchOn = (over: Parameters<typeof agentSummary>[0] = {}) => ({
+  handle: "dev",
+  displayName: "Dev agent",
+  branching: "offered" as const,
+  ...over,
+});
+const parentSummary = () => agentSummary({ handle: "of-cpo", displayName: "Factory CPO" });
+const branchSummary = () =>
+  branchOn({
+    kind: "branch",
+    branch: {
+      name: "pricing",
+      briefLine: "look at pricing",
+      parentRef: refFor("of-cpo"),
+      startedAt: "2026-12-10T10:00:00.000Z",
+      parentArchived: false,
+    },
+  });
+
+test("the palette offers Branch @dev… on the open agent, which opens the New branch sheet", async () => {
+  const a = branchOn();
+  api.on("GET /api/agents?ended=exclude", () =>
+    json({ agents: [agentSummary(a)], running: { count: 0 } }),
+  );
+  api.on(`GET /api/agents/${refFor("dev")}`, () => json(detail(a)));
+  const { actions } = await openOn(`/agents/${refFor("dev")}/chat`, "Message to Dev agent");
+  await userEvent.click(within(actions).getByRole("option", { name: "Branch @dev…" }));
+  await waitFor(() =>
+    expect(getSheetState().parent).toMatchObject({
+      kind: "new-branch",
+      sourceRef: refFor("dev"),
+      parentRef: refFor("dev"),
+    }),
+  );
+  act(() => closeSheet());
+});
+
+test.each([
+  ["a Chief of Staff", { chiefOfStaff: true, branching: undefined }],
+  ["a spawned agent", { kind: "ephemeral" as const, branching: undefined }],
+])("the palette offers no Branch on %s", async (_n, over) => {
+  const a = branchOn(over);
+  api.on("GET /api/agents?ended=exclude", () =>
+    json({ agents: [agentSummary(a)], running: { count: 0 } }),
+  );
+  api.on(`GET /api/agents/${refFor("dev")}`, () => json(detail(a)));
+  const { actions } = await openOn(`/agents/${refFor("dev")}/chat`, "Message to Dev agent");
+  expect(within(actions).queryByRole("option", { name: /^Branch/ })).toBeNull();
+});
+
+test("the palette's Configure on a branch reads Configure @of-cpo and opens @of-cpo's Configure", async () => {
+  const a = branchSummary();
+  api.on("GET /api/agents?ended=exclude", () =>
+    json({ agents: [agentSummary(a), parentSummary()], running: { count: 0 } }),
+  );
+  api.on(`GET /api/agents/${refFor("dev")}`, () => json(detail(a)));
+  const { actions, router } = await openOn(`/agents/${refFor("dev")}/chat`, "Message to Dev agent");
+  expect(within(actions).queryByRole("option", { name: "Configure @dev" })).toBeNull();
+  await userEvent.click(within(actions).getByRole("option", { name: "Configure @of-cpo" }));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/agents/${refFor("of-cpo")}/config`),
+  );
+});
+
 async function openOnPage(path: string) {
   renderApp(path, alice);
   await waitFor(() => expect(document.body.textContent).not.toBe(""));

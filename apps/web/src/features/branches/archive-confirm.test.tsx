@@ -292,3 +292,14 @@ test("one branch and one working agent read in the singular in the Archive confi
     within(dialog).getByRole("button", { name: "Archive Factory CPO and 1 branch" }),
   ).toBeTruthy();
 });
+
+test("two or more branches and one working agent: the agent is one they started", async () => {
+  mockApi({ [archiveUrl(cpo)]: () => confirmRequired(["cpo-a", "cpo-b"], ["kid-1"]) });
+  const qc = setup(workers(1));
+  await archiveAgent(cpo, qc);
+  const dialog = await screen.findByRole("alertdialog", { name: "Archive Factory CPO?" });
+  expect(dialog).toHaveTextContent(
+    "Its 2 branches are archived with it: @cpo-a@cpo-b. An agent they started is still working: @kid-1. Its work is lost.",
+  );
+  expect(dialog).not.toHaveTextContent("An agent it started");
+});

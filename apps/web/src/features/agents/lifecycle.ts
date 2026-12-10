@@ -60,13 +60,22 @@ async function pendingNote(qc: QueryClient, ref: string): Promise<string> {
   }
 }
 
+/** What an archive is, for its confirm and toast. */
+export type ArchiveAs =
+  /** An agent, which may have branches: the parent confirm and "Archived @handle.". */
+  | { kind: "agent" }
+  /** A live branch being ended: its own confirm and "Ended <name>" (its name, not the handle). */
+  | { kind: "branch"; name: string };
+const AS_AGENT: ArchiveAs = { kind: "agent" };
+
 const confirmData = z.object({ branches: z.array(z.string()), working: z.array(z.string()) });
 
 /**
  * Archives the agent and toasts "Archived @handle." with Undo. Today's behaviour has no confirmation;
  * `confirm`, when given, is asked first and a false answer cancels. A 409 `confirm_required` (the archive would
  * end live branches or working spawned agents too) opens the lost-work confirm; its button re-posts with
- * `confirm: true`. `ended` makes the agent a branch being ended: its own confirm and its "Ended <name>" toast.
+ * `confirm: true`. `as` says which confirm and toast: an agent (the parent confirm, which names its branches) by
+ * default, or a live branch being ended (its own confirm, "Ended <name>").
  */
 export async function archiveAgent(
   agent: AgentKey & { displayName?: string },
@@ -74,14 +83,13 @@ export async function archiveAgent(
   {
     confirm,
     onChanged,
-    ended,
+    as = AS_AGENT,
     onArchived,
   }: {
     confirm?: () => boolean | Promise<boolean>;
     /** After the archive and after its Undo: for a view holding its own copy of the agent. */
     onChanged?: () => void;
-    /** Ending a branch: its name (the toast and the confirm say it, not the handle). */
-    ended?: { name: string };
+    as?: ArchiveAs;
     /** As the archive succeeds (the first post or the confirmed one), before the toast. */
     onArchived?: () => void;
   } = {},
@@ -95,7 +103,7 @@ export async function archiveAgent(
       onArchived?.();
       onChanged?.();
       notify({
-        text: ended ? endedToast(ended.name) : `Archived @${handle}.`,
+        text: as.kind === "branch" ? endedToast(as.name) : `Archived @${handle}.`,
         // A failure throws to the toaster, which toasts the server's message.
         undo: async () => {
           await api.unarchiveAgent(ref);
@@ -114,8 +122,8 @@ export async function archiveAgent(
     showArchiveConfirm({
       ref,
       handle,
-      name: ended?.name ?? agent.displayName ?? handle,
-      kind: ended ? "branch" : "parent",
+      name: as.kind === "branch" ? as.name : (agent.displayName ?? handle),
+      kind: as.kind === "branch" ? "branch" : "parent",
       ...lists,
       fresh,
       confirm: async () => {

@@ -14,9 +14,7 @@ export const branchOfSr = (parentName: string) => `, branch of ${parentName}`;
 /** The brief's first line in curly quotes, as the server cut it (it adds its own "…"; the web never does). */
 export const quotedBrief = (briefLine: string) => `“${briefLine}”`;
 
-export const BRANCH_COPY = { branchOf, branchTooltip, branchOfSr, quotedBrief } as const;
-
-/** The Branch button, its menu item and the End button (plan Task 2; the reason is design §9 verbatim). */
+/** The Branch button, its menu item and the End button (the reason is design §9 verbatim). */
 export const BRANCH_LABEL = "Branch";
 export const NEW_BRANCH_ITEM = "New branch…";
 /** The header button says "End" (the page is the branch); the menus say "End branch" (design §9). */
@@ -137,9 +135,10 @@ export const archiveParentConfirm = {
   /** One branch reads "Its branch <chip> is archived with it."; more read "Its N branches are archived with it: <chips>." */
   branchesLead: (n: number) => (n === 1 ? "Its branch" : `Its ${n} branches are archived with it:`),
   branchesTail: (n: number) => (n === 1 ? " is archived with it." : "."),
-  workingLead: (n: number) =>
+  /** Who started the workers is the branches: "it" for one branch, "they" for more (CPO, 2026-12-10). */
+  workingLead: (n: number, branches: number) =>
     n === 1
-      ? "An agent it started is still working:"
+      ? `An agent ${branches === 1 ? "it" : "they"} started is still working:`
       : `${n} agents they started are still working:`,
   workingTail: (n: number) => (n === 1 ? "Its work is lost." : "Their work is lost."),
   action: (name: string, n: number) => `Archive ${name} and ${plural(n, "branch", "branches")}`,
@@ -152,6 +151,7 @@ export const ENDED_NOTICE = {
   ended: (when: string, how: string) => `Ended ${when} · ${how}.`,
   how: {
     handed_back: (parent: string) => `handed back to @${parent}`,
+    // "ended by a person" when the server names nobody (CPO, 2026-12-10).
     human: (name: string | undefined) => (name ? `ended by ${name}` : "ended by a person"),
     parent: (parent: string) => `ended by @${parent}`,
     idle: () => "ended after 24 hours idle",

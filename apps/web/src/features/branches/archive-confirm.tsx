@@ -106,8 +106,8 @@ function ArchiveParentConfirm({
           {working.length > 0 && (
             <>
               {" "}
-              {archiveParentConfirm.workingLead(working.length)} <Chips handles={working} />.{" "}
-              {archiveParentConfirm.workingTail(working.length)}
+              {archiveParentConfirm.workingLead(working.length, branches.length)}{" "}
+              <Chips handles={working} />. {archiveParentConfirm.workingTail(working.length)}
             </>
           )}
         </>

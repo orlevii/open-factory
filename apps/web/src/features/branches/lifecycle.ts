@@ -17,7 +17,7 @@ export function endBranch(
   const name = agent.branch?.name ?? agent.displayName;
   return archiveAgent(agent, qc, {
     ...opts,
-    ended: { name },
+    as: { kind: "branch", name },
     // The claim starts with the success, so a confirm read for longer than its TTL still hands focus over; and only
     // the branch whose page is open has a Restore button coming (a row menu may end another one).
     onArchived: () => {

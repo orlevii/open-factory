@@ -7,9 +7,10 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { useState } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AgentArchivedNotice } from "@/features/agents/archived-notice";
 import { BranchArchivedNotice } from "@/features/branches/branch-archived-notice";
 import { claimRestoreFocus } from "@/features/branches/restore-focus";
@@ -21,10 +22,16 @@ import { agentSummary } from "@/test/session-fixtures";
 const notify = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ui/toaster", () => ({ notify }));
 
+beforeEach(() => {
+  // Only the clock: the dates below are this year's ("3 Dec"), whatever year the suite runs in.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-10T12:00:00"));
+});
 afterEach(() => {
   cleanup();
   notify.mockReset();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const cpo = agentSummary({ ref: refFor("of-cpo"), handle: "of-cpo", displayName: "Factory CPO" });
@@ -109,6 +116,9 @@ test("a branch archived with its parent reads Ended 3 Dec, 14:02 · archived wit
   expect(restore).toHaveAttribute("aria-disabled", "true");
   const link = screen.getByRole("link", { name: "Restore @of-cpo first." });
   expect(link).toHaveAttribute("href", `/agents/${cpo.ref}/chat`);
+  // The reason is tied to the dimmed button, and the link looks like one (underlined).
+  expect(restore).toHaveAccessibleDescription("Restore @of-cpo first.");
+  expect(link).toHaveClass("underline");
   await userEvent.click(restore);
   expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
 });
@@ -201,4 +211,39 @@ test("after End, focus lands on the notice's Restore button", async () => {
   claimRestoreFocus(branch.ref);
   setup(<BranchArchivedNotice agent={branch} />);
   expect(await screen.findByRole("button", { name: "Restore" })).toHaveFocus();
+});
+
+test("an end in a past year names the year", async () => {
+  setup(<BranchArchivedNotice agent={ended({}, { archivedAt: "2025-12-03T14:02:00" })} />);
+  expect(await notice()).toHaveTextContent("Ended 3 Dec 2025, 14:02 · handed back to @of-cpo.");
+});
+
+/** A page holding its own copy of the branch, whose parent's state a test flips from outside. */
+let setParentArchived: (v: boolean) => void = () => {};
+function PageWithBranch({ branch }: { branch: AgentSummary }) {
+  const [parentArchived, set] = useState(false);
+  setParentArchived = set;
+  const b = branch.branch;
+  return (
+    <BranchArchivedNotice
+      agent={{ ...branch, ...(b ? { branch: { ...b, parentArchived } } : {}) }}
+    />
+  );
+}
+
+test("a refusal by an archived parent holds until the parent's state changes, then Restore is live again", async () => {
+  const branch = ended();
+  mockApi({
+    [`POST /api/agents/${branch.ref}/unarchive`]: () =>
+      json({ error: { code: "parent_archived", message: "x", parentRef: cpo.ref } }, 409),
+  });
+  setup(<PageWithBranch branch={branch} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
+  await screen.findByRole("link", { name: "Restore @of-cpo first." });
+  // The page learns the parent is archived, then that it was restored: the old refusal is stale.
+  act(() => setParentArchived(true));
+  expect(screen.getByRole("button", { name: "Restore" })).toHaveAttribute("aria-disabled", "true");
+  act(() => setParentArchived(false));
+  expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute("aria-disabled");
+  expect(screen.queryByRole("link", { name: "Restore @of-cpo first." })).toBeNull();
 });

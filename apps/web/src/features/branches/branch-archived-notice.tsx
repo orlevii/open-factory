@@ -1,16 +1,8 @@
 import type { AgentSummary } from "@open-factory/shared";
 import { ArchivedNotice } from "@/features/agents/archived-notice";
 import { useHandle } from "@/features/agents/use-agent-index";
+import { formatModified } from "@/features/files/format";
 import { ENDED_NOTICE } from "./copy";
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** "3 Dec, 14:02", in the viewer's time (month names fixed: ICU's short forms vary, "Sept"). */
-function endedAt(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 type Branch = NonNullable<AgentSummary["branch"]>;
 
@@ -46,7 +38,8 @@ export function BranchArchivedNotice({
   return (
     <ArchivedNotice.Root agent={agent} onRestored={onRestored}>
       <ArchivedNotice.Text>
-        {ENDED_NOTICE.ended(endedAt(agent.archivedAt), how(b, parentHandle))}{" "}
+        {/* "3 Dec, 14:02" this year, "3 Dec 2025, 14:02" before it, in the viewer's time. */}
+        {ENDED_NOTICE.ended(formatModified(agent.archivedAt, new Date()), how(b, parentHandle))}{" "}
         {b.parentArchived
           ? ENDED_NOTICE.notDelivered(parentHandle)
           : ENDED_NOTICE.goesToParent(parentHandle)}

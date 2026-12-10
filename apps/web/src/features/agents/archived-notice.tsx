@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { createContext, type ReactNode, use, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, use, useEffect, useId, useRef, useState } from "react";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { Button } from "@/components/ui/button";
 import { type AgentKey, restoreAgent } from "@/features/agents/lifecycle";
@@ -36,10 +36,8 @@ type Outcome = { tone: "pending" | "error"; text: string } | undefined;
 type Ctx = {
   agent: AgentKey;
   outcome: Outcome;
-  /** A restore was refused because the parent is archived (a race with the page's own copy of the branch). */
-  parentRefused: boolean;
-  /** The parent's state changed under the page: a past refusal no longer holds. */
-  clearRefused: () => void;
+  /** How many restores were refused because the parent is archived (a race with the page's own copy of the branch). */
+  refusals: number;
   restore: () => void;
 };
 const NoticeContext = createContext<Ctx | null>(null);
@@ -68,7 +66,7 @@ function Root({
   const busy = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   const [outcome, setOutcome] = useState<Outcome>();
-  const [parentRefused, setParentRefused] = useState(false);
+  const [refusals, setRefusals] = useState(0);
   async function restore() {
     if (busy.current) return;
     busy.current = true;
@@ -87,7 +85,7 @@ function Root({
       onChanged: onRestored,
       onParentArchived: () => {
         refused = true;
-        setParentRefused(true);
+        setRefusals((n) => n + 1);
       },
     });
     busy.current = false;
@@ -100,8 +98,7 @@ function Root({
       value={{
         agent,
         outcome,
-        parentRefused,
-        clearRefused: () => setParentRefused(false),
+        refusals,
         restore: () => void restore(),
       }}
     >
@@ -123,13 +120,17 @@ function Text({ children }: { children: ReactNode }) {
  * End (design §5.2).
  */
 function Restore({ parent }: { parent?: { ref: string; handle: string; archived: boolean } }) {
-  const { agent, outcome, parentRefused, clearRefused, restore } = useNotice();
+  const { agent, outcome, refusals, restore } = useNotice();
+  const reasonId = useId();
+  // A refusal holds until the parent's state changes under the page (restored or archived again elsewhere): from
+  // then, only a later refusal counts. Kept as the parent's state and the refusals seen at its last change, adjusted
+  // while rendering, so nothing resets after the fact.
+  const parentArchived = parent?.archived;
+  const [seen, setSeen] = useState({ parentArchived, refusals: 0 });
+  if (seen.parentArchived !== parentArchived) setSeen({ parentArchived, refusals });
+  const parentRefused = refusals > seen.refusals;
   const blocked = parent !== undefined && (parent.archived || parentRefused);
   const button = useRef<HTMLButtonElement>(null);
-  // The parent was restored (or archived again) elsewhere: what the request said about it is stale.
-  const parentArchived = parent?.archived;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only a change of the parent's state clears it
-  useEffect(clearRefused, [parentArchived]);
   useEffect(() => {
     if (takeRestoreFocus(agent.ref)) button.current?.focus();
   }, [agent.ref]);
@@ -141,15 +142,19 @@ function Restore({ parent }: { parent?: { ref: string; handle: string; archived:
         variant="ghost"
         size="sm"
         aria-disabled={blocked || outcome?.tone === "pending" || undefined}
+        // The reason is the link beside it: a screen reader hears it with the dimmed button.
+        aria-describedby={blocked ? reasonId : undefined}
         onClick={blocked ? undefined : restore}
       >
         Restore
       </Button>
       {blocked && (
         <Link
+          id={reasonId}
           to="/agents/$ref/chat"
           params={{ ref: parent.ref }}
-          className="text-sm text-foreground underline-offset-2 hover:underline"
+          // An inline link (DESIGN "Markdown" links): underlined at the text colour's 40%, signal on hover.
+          className="text-sm text-foreground underline decoration-foreground/40 underline-offset-2 hover:decoration-signal"
         >
           {ENDED_NOTICE.restoreFirst(parent.handle)}
         </Link>

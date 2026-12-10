@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Mount } from "@open-factory/harness";
 import { ACCOUNT_FILE_MISSING, isAccountId } from "../harnesses/codex/sign-in/accounts.ts";
 import { canon, forbiddenSet, isUnder } from "../library/forbidden.ts";
+import { workspaceKeysDir, workspaceKeysMount } from "./paths.ts";
 import { WorkspaceError } from "./safe-fs.ts";
 
 /** The CLI bundle's fixed in-container path: the one mount whose target isn't its source (spec §11.6). */
@@ -72,12 +73,14 @@ export interface MountCheckContext {
   factoryHome: string;
   home: string;
   dockerSockets: string[];
-  /** Spec §8.1: the files a harness's credential lives in (`state/agents/<ref>/…`), each mounted onto its target. */
+  /** Spec §8.1: the files a harness's credential lives in (`state/agents/<ref>/…`, or a Codex workspace's
+   *  `state/workspaces/<owner ref>/keys/` folder), each mounted onto its target. */
   credentialFiles?: {
     hostPath: string;
     mountTarget: string;
     readOnly: boolean;
     account?: boolean;
+    keys?: { file: string; link: string };
   }[];
 }
 
@@ -192,6 +195,23 @@ async function validCredentialFile(
   return Boolean((await lstat(m.source).catch(() => undefined))?.isFile());
 }
 
+/** B1: a Codex workspace's key folder, one file per process, mounted once. It must be a real folder (`lstat`, so a link
+ *  fails) at exactly `realpath(FACTORY_HOME)/state/workspaces/<the workspace owner's ref>/keys`, read-only, at exactly
+ *  `<workdir>/.of-keys`. The owner is the one whose `config/` this check is for; `keys/`'s parent never counts. */
+async function validKeysDir(
+  ctx: MountCheckContext,
+  factoryHome: string,
+  workdir: string,
+  m: Mount,
+  real: string,
+): Promise<boolean> {
+  const owner = path.basename(path.dirname(ctx.configDir));
+  if (!owner || owner.startsWith(".") || !m.readOnly) return false;
+  if ((await canon(m.target)) !== workspaceKeysMount(workdir)) return false;
+  if (real !== workspaceKeysDir(factoryHome, owner)) return false;
+  return Boolean((await lstat(m.source).catch(() => undefined))?.isDirectory());
+}
+
 /** A ChatGPT account's one `auth.json`: a real file (`lstat`, so a link fails) at exactly
  *  `realpath(FACTORY_HOME)/state/credentials/codex/<account id>/auth.json`, the id a valid account id, and its target a
  *  path inside the agent's workdir. The account directory, or anything else beside it, never counts. */
@@ -291,7 +311,9 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
         throw refuseDeclared(`it must be ${declared.readOnly ? "read-only" : "writable"}`);
       const ok = declared.account
         ? await validAccountFile(factoryHome, workdir, m, real, declared.hostPath)
-        : await validCredentialFile(ctx, factoryHome, workdir, m, real);
+        : declared.keys
+          ? await validKeysDir(ctx, factoryHome, workdir, m, real)
+          : await validCredentialFile(ctx, factoryHome, workdir, m, real);
       if (!ok) throw refuseDeclared("it isn't this agent's credential file");
       checked.push({ source: real, target: m.target, readOnly: declared.readOnly });
       continue;

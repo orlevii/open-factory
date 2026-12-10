@@ -37,6 +37,8 @@ export const toolsDir = (factoryHome: string, ref: string) =>
 /** `<home>/state/workspaces/<ownerRef>/keys`: the workspace's Codex key files, one per process; mounted once. */
 export const workspaceKeysDir = (factoryHome: string, ownerRef: string) =>
   path.join(factoryHome, "state", "workspaces", ownerRef, "keys");
+/** `<workdir>/.of-keys`: where the owner's `keys/` folder is mounted, read-only, in its container. */
+export const workspaceKeysMount = (workdir: string) => path.join(workdir, ".of-keys");
 
 /** `<home>/kits`: every kit's folder (spec §5.1). Never mounted. */
 export const kitsDir = (factoryHome: string) => path.join(factoryHome, "kits");

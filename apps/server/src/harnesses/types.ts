@@ -30,6 +30,10 @@ export type CredentialFile = {
   /** True for a host-owned ChatGPT account file shared by every agent on that credential (not written per agent):
    *  `checkMounts` allows it only at exactly `state/credentials/codex/<account id>/auth.json`. */
   account?: boolean;
+  /** Set for a folder of per-process key files (a Codex workspace's `keys/`, mounted once for every process):
+   *  `file` is this process's file in it, and `link` the path linked to it (Docker: through the mount; local: on the
+   *  host). `checkMounts` allows the folder only read-only at exactly `state/workspaces/<owner ref>/keys`. */
+  keys?: { file: string; link: string };
 };
 
 /** What a credential becomes in a harness process: env variables and/or files (spec §8). Claude Code: env only. */
@@ -117,13 +121,15 @@ export interface HarnessAdapter {
   preStartCommands: readonly Command[];
   models(): Promise<ModelInfo[]>;
   efforts(model?: string): readonly string[];
-  /** `where` is what a file-delivering harness needs (Codex writes `state/agents/<ref>/…`); env-only adapters ignore it. */
+  /** `where` is what a file-delivering harness needs (Codex writes `state/workspaces/<ownerRef>/keys/<ref>.json`);
+   *  env-only adapters ignore it. `ownerRef` is the workspace owner's ref (the process's own in B1). */
   deliverCredential(
     c: ResolvedCredential,
-    where: { ref: string; workdir: string; processDir: string },
+    where: { ref: string; ownerRef: string; workdir: string; processDir: string },
   ): CredentialDelivery;
-  /** Takes back what `deliverCredential` wrote: `stop` empties it, `remove` (terminate, archive) deletes it. */
-  releaseCredential?(i: { ref: string; how: "stop" | "remove" }): Promise<void>;
+  /** Takes back what `deliverCredential` wrote for this one process: `stop` empties it, `remove` (terminate, archive)
+   *  deletes it. Another process's file in the same workspace is never touched. */
+  releaseCredential?(i: { ref: string; ownerRef: string; how: "stop" | "remove" }): Promise<void>;
   /**
    * Whether a final `error` event is the credential's fault, in the words the agent's Errored state shows (spec §8.3).
    * Undefined: an ordinary error. `rejected`: the credential is marked rejected. `retryOnce`: the first such failure

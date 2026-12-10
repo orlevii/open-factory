@@ -92,7 +92,7 @@ const statusOf = async (ref: string) =>
   (await t.app.inject({ method: "GET", url: `/api/agents/${ref}`, headers: { cookie } })).json()
     .agent.status;
 const stateFile = (ref: string) =>
-  path.join(t.factoryHome, "state", "agents", ref, "codex-auth.json");
+  path.join(t.factoryHome, "state", "workspaces", ref, "keys", `${ref}.json`);
 
 describe("a local Codex agent", () => {
   test("starts through the local transport; auth.json links to the 0600 state file, emptied at stop on the same inode", async () => {
@@ -398,7 +398,12 @@ describe("a runtime change keeps the Codex thread", () => {
       const execs = () => docker.ops().filter((o) => o === "execStream").length;
       expect(execs()).toBeGreaterThan(0);
       const dockerEnvHome = path.join(d.seededWorkdir("cx-rt"), ".codex-home");
-      expect(lstatSync(path.join(dockerEnvHome, "auth.json")).isSymbolicLink()).toBe(false);
+      // Docker: a link to this process's file through the keys/ folder's mount; local: to that file on the host.
+      const linkOf = (to: "local" | "docker") =>
+        to === "docker"
+          ? path.join(d.seededWorkdir("cx-rt"), ".of-keys", `${ref}.json`)
+          : path.join(d.factoryHome, "state", "workspaces", ref, "keys", `${ref}.json`);
+      expect(readlinkSync(path.join(dockerEnvHome, "auth.json"))).toBe(linkOf("docker"));
 
       for (const to of ["local", "docker"] as const) {
         await (await runtimeOf(d.app, "cx-rt"))?.stop();
@@ -413,9 +418,9 @@ describe("a runtime change keeps the Codex thread", () => {
         // The Docker leg ran in a new container exec; the local leg ran no new one.
         if (to === "docker") expect(execs()).toBeGreaterThan(execsBefore);
         else expect(execs()).toBe(execsBefore);
-        // The same workspace and CODEX_HOME under both runtimes; auth.json is a link only locally.
+        // The same workspace and CODEX_HOME under both runtimes; auth.json links to the runtime's view of the key.
         const auth = path.join(dockerEnvHome, "auth.json");
-        expect(lstatSync(auth).isSymbolicLink()).toBe(to === "local");
+        expect(readlinkSync(auth)).toBe(linkOf(to));
       }
     } finally {
       docker.killAll();

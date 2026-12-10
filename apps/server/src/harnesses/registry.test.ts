@@ -40,7 +40,7 @@ test("the Claude adapter's fixed values", async () => {
   expect(
     a.deliverCredential(
       { kind: "api_key", value: "k" },
-      { ref: "r", workdir: "/w", processDir: "/w/.claude-config" },
+      { ref: "r", ownerRef: "r", workdir: "/w", processDir: "/w/.claude-config" },
     ),
   ).toMatchObject({
     env: { ANTHROPIC_API_KEY: "k" },
@@ -50,7 +50,7 @@ test("the Claude adapter's fixed values", async () => {
   expect(
     a.deliverCredential(
       { kind: "oauth_token", value: "t" },
-      { ref: "r", workdir: "/w", processDir: "/w/.claude-config" },
+      { ref: "r", ownerRef: "r", workdir: "/w", processDir: "/w/.claude-config" },
     ).env,
   ).toEqual({
     CLAUDE_CODE_OAUTH_TOKEN: "t",

@@ -77,12 +77,14 @@ export function codexCredentialHooks(o: {
         throw new Error(`Codex has no ${c.kind} credentials.`);
       return deliverCodexKey({
         stateDir: o.stateDir,
+        ownerRef: where.ownerRef,
         ref: where.ref,
+        workdir: where.workdir,
         codexHome: where.processDir,
         key: c.value,
       });
     },
-    releaseCredential: ({ ref, how }) => releaseCodexKey(o.stateDir, ref, how),
+    releaseCredential: ({ ref, ownerRef, how }) => releaseCodexKey(o.stateDir, ownerRef, ref, how),
     verifyCredential: (kind, value) =>
       kind === "api_key"
         ? verifyCodexKey(value, o.fetch)

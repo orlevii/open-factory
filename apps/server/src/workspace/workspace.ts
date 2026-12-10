@@ -28,7 +28,7 @@ import {
 } from "./links.ts";
 import type { KeyedMutex } from "./lock.ts";
 import { buildMounts, checkMounts, dockerSocketPaths, type MountCheckContext } from "./mounts.ts";
-import { agentConfigDir, agentStateDir, agentWorkdir, kitsDir } from "./paths.ts";
+import { agentConfigDir, agentStateDir, agentWorkdir, kitsDir, workspaceKeysDir } from "./paths.ts";
 import { SafeFs } from "./safe-fs.ts";
 
 export interface PrepareInput {
@@ -216,7 +216,13 @@ export class Workspace {
       if (!(await stillUnpinned())) return false;
       if (this.d.dockerData && (await this.d.dockerData.hasFolder(ref)))
         await this.d.dockerData.emptyAgentFolders(ref);
-      for (const dir of [this.workdir(ref), agentStateDir(this.d.factoryHome, ref)]) {
+      // B1: the workspace's own state folder (its Codex `keys/`) goes with it.
+      const workspaceState = path.dirname(workspaceKeysDir(this.d.factoryHome, ref));
+      for (const dir of [
+        this.workdir(ref),
+        agentStateDir(this.d.factoryHome, ref),
+        workspaceState,
+      ]) {
         try {
           await new SafeFs(dir).removeAll();
         } catch (err) {
@@ -329,7 +335,8 @@ export class Workspace {
     const credentialFiles = i.credentialFiles ?? [];
     const mounts = [
       ...buildMounts(mountInputs),
-      // The one file of `state/` an agent's container sees (spec §8.1): checked by exact path in `checkMounts`.
+      // The one part of `state/` an agent's container sees (spec §8.1): an account's file or the workspace's Codex
+      // `keys/` folder (the same for every process of the workspace), checked by exact path in `checkMounts`.
       ...credentialFiles.map((f) => ({
         source: f.hostPath,
         target: f.mountTarget,

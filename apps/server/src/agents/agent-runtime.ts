@@ -4839,11 +4839,14 @@ export class AgentRuntime {
 
   /** Spec §8.1: what the adapter wrote for the credential is emptied at stop and removed at terminate and archive. */
   private async releaseCredential(how: "stop" | "remove") {
-    // Every adapter's hook, not just the last process's: the hooks are idempotent and touch only this agent's own
-    // file, and after a server restart (or a start that never launched) no process says which harness wrote it.
+    // Every adapter's hook, not just the last process's: the hooks are idempotent and touch only this process's own
+    // file (never a sibling's in the same workspace), and after a server restart (or a start that never launched) no
+    // process says which harness wrote it.
     try {
       const ref = await this.ref();
-      for (const adapter of this.d.harnesses.all()) await adapter.releaseCredential?.({ ref, how });
+      const ownerRef = (await this.owner()).ref;
+      for (const adapter of this.d.harnesses.all())
+        await adapter.releaseCredential?.({ ref, ownerRef, how });
     } catch (err) {
       this.d.log.error({ err, agent: this.agent.handle }, "releasing the credential file failed");
     }

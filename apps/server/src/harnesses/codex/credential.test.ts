@@ -21,9 +21,18 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(state, { recursive: true, force: true }));
 
-const file = () => path.join(state, "agents", "r1", "codex-auth.json");
+/** `<FACTORY_HOME>/state`, the factory home inside the test's own folder. */
+const st = () => path.join(state, "fh", "state");
+const file = () => path.join(st(), "workspaces", "r1", "keys", "r1.json");
 const deliver = (key: string) =>
-  deliverCodexKey({ stateDir: state, ref: "r1", codexHome: "/ws/.codex-home", key });
+  deliverCodexKey({
+    stateDir: st(),
+    ownerRef: "r1",
+    ref: "r1",
+    workdir: "/ws",
+    codexHome: "/ws/.codex-home",
+    key,
+  });
 
 test("delivery writes exactly the apikey json at mode 0600 and names the bind mount, with no env", () => {
   const d = deliver("sk-test-FAKE-1");
@@ -33,7 +42,12 @@ test("delivery writes exactly the apikey json at mode 0600 and names the bind mo
   expect(statSync(file()).mode & 0o777).toBe(0o600);
   expect(d.env).toEqual({});
   expect(d.files).toEqual([
-    { hostPath: file(), mountTarget: "/ws/.codex-home/auth.json", readOnly: true },
+    {
+      hostPath: path.dirname(file()),
+      mountTarget: "/ws/.of-keys",
+      readOnly: true,
+      keys: { file: "r1.json", link: "/ws/.codex-home/auth.json" },
+    },
   ]);
 });
 
@@ -76,20 +90,86 @@ test("a FIFO or a directory where the key file belongs is refused without blocki
 test("release(stop) empties the file in place; release(remove) deletes it; both are idempotent", async () => {
   deliver("sk-test-FAKE-1");
   const ino = statSync(file()).ino;
-  await releaseCodexKey(state, "r1", "stop");
+  await releaseCodexKey(st(), "r1", "r1", "stop");
   expect(statSync(file()).size).toBe(0);
   expect(statSync(file()).ino).toBe(ino);
-  await releaseCodexKey(state, "r1", "stop");
-  await releaseCodexKey(state, "r1", "remove");
+  await releaseCodexKey(st(), "r1", "r1", "stop");
+  await releaseCodexKey(st(), "r1", "r1", "remove");
   expect(existsSync(file())).toBe(false);
-  await releaseCodexKey(state, "r1", "remove");
-  await releaseCodexKey(state, "never", "stop");
+  await releaseCodexKey(st(), "r1", "r1", "remove");
+  await releaseCodexKey(st(), "never", "never", "stop");
 });
 
 test("a ref that is not one path segment is refused", () => {
   expect(() =>
-    deliverCodexKey({ stateDir: state, ref: "../x", codexHome: "/h", key: "sk-test-FAKE" }),
+    deliverCodexKey({
+      stateDir: st(),
+      ownerRef: "r1",
+      ref: "../x",
+      workdir: "/w",
+      codexHome: "/h",
+      key: "sk-test-FAKE",
+    }),
   ).toThrow();
+  expect(() =>
+    deliverCodexKey({
+      stateDir: st(),
+      ownerRef: "../x",
+      ref: "r1",
+      workdir: "/w",
+      codexHome: "/h",
+      key: "sk-test-FAKE",
+    }),
+  ).toThrow();
+});
+
+test("two processes of one workspace: one mount, a file each, and a release touches only its own", async () => {
+  const branch = deliverCodexKey({
+    stateDir: st(),
+    ownerRef: "r1",
+    ref: "r2",
+    workdir: "/ws",
+    codexHome: "/ws/.codex-home-r2",
+    key: "sk-test-FAKE-2",
+  });
+  const owner = deliver("sk-test-FAKE-1");
+  const sibling = path.join(path.dirname(file()), "r2.json");
+  expect(branch.files.map(({ keys, ...m }) => m)).toEqual(owner.files.map(({ keys, ...m }) => m));
+  expect(branch.files[0]?.keys).toEqual({ file: "r2.json", link: "/ws/.codex-home-r2/auth.json" });
+  expect(statSync(sibling).mode & 0o777).toBe(0o600);
+  // Each process's CODEX_HOME in the owner's workspace holds a file Codex left in place of its link.
+  const ws = path.join(state, "fh", "agents", "r1", "workspace");
+  for (const home of [".codex-home", ".codex-home-r2"]) {
+    mkdirSync(path.join(ws, home), { recursive: true });
+    writeFileSync(path.join(ws, home, "auth.json"), `left-${home}`);
+  }
+  await releaseCodexKey(st(), "r1", "r2", "stop");
+  expect(readFileSync(sibling, "utf8")).toBe("");
+  expect(readFileSync(path.join(ws, ".codex-home-r2", "auth.json"), "utf8")).toBe("");
+  expect(readFileSync(file(), "utf8")).toContain("sk-test-FAKE-1");
+  expect(readFileSync(path.join(ws, ".codex-home", "auth.json"), "utf8")).toBe("left-.codex-home");
+  await releaseCodexKey(st(), "r1", "r1", "remove");
+  expect(existsSync(file())).toBe(false);
+  expect(existsSync(sibling)).toBe(true);
+});
+
+test("release also takes back a key file an earlier version left at state/agents/<ref>/codex-auth.json", async () => {
+  const legacy = path.join(st(), "agents", "r1", "codex-auth.json");
+  mkdirSync(path.dirname(legacy), { recursive: true });
+  writeFileSync(legacy, '{"OPENAI_API_KEY":"sk-test-FAKE-old"}');
+  await releaseCodexKey(st(), "r1", "r1", "stop");
+  expect(readFileSync(legacy, "utf8")).toBe("");
+  await releaseCodexKey(st(), "r1", "r1", "remove");
+  expect(existsSync(legacy)).toBe(false);
+});
+
+test("a link in place of the keys folder is refused, and nothing is written through it", () => {
+  const victim = path.join(state, "victim");
+  mkdirSync(victim);
+  mkdirSync(path.join(st(), "workspaces", "r1"), { recursive: true });
+  symlinkSync(victim, path.dirname(file()));
+  expect(() => deliver("sk-test-FAKE-1")).toThrow();
+  expect(existsSync(path.join(victim, "r1.json"))).toBe(false);
 });
 
 test("release empties a regular auth.json in the workspace (Codex replaced the link), leaves a link alone, for stop and remove", async () => {
@@ -101,14 +181,16 @@ test("release empties a regular auth.json in the workspace (Codex replaced the l
   mkdirSync(ws, { recursive: true });
   for (const how of ["stop", "remove"] as const) {
     writeFileSync(path.join(ws, "auth.json"), '{"OPENAI_API_KEY":"sk-leaked"}');
-    await releaseCodexKey(stateDir, "r1", how);
+    await releaseCodexKey(stateDir, "r1", "r1", how);
     expect(readFileSync(path.join(ws, "auth.json"), "utf8")).toBe("");
   }
   rmSync(path.join(ws, "auth.json"));
-  writeFileSync(path.join(stateDir, "agents", "r1", "codex-auth.json"), "keep-until-release");
-  symlinkSync(path.join(stateDir, "agents", "r1", "codex-auth.json"), path.join(ws, "auth.json"));
-  await releaseCodexKey(stateDir, "r1", "stop");
-  expect(readFileSync(path.join(stateDir, "agents", "r1", "codex-auth.json"), "utf8")).toBe("");
+  const key = path.join(stateDir, "workspaces", "r1", "keys", "r1.json");
+  mkdirSync(path.dirname(key), { recursive: true });
+  writeFileSync(key, "keep-until-release");
+  symlinkSync(key, path.join(ws, "auth.json"));
+  await releaseCodexKey(stateDir, "r1", "r1", "stop");
+  expect(readFileSync(key, "utf8")).toBe("");
 });
 
 test("release never follows a symlinked .codex-home or workspace into another directory", async () => {
@@ -121,7 +203,7 @@ test("release never follows a symlinked .codex-home or workspace into another di
   const wsDir = path.join(factoryHome, "agents", "r1", "workspace");
   mkdirSync(wsDir, { recursive: true });
   symlinkSync(victim, path.join(wsDir, ".codex-home"));
-  await releaseCodexKey(stateDir, "r1", "stop");
+  await releaseCodexKey(stateDir, "r1", "r1", "stop");
   expect(readFileSync(path.join(victim, "auth.json"), "utf8")).toBe("sk-test-FAKE");
   // The workspace itself a link to a directory that holds a real .codex-home.
   rmSync(wsDir, { recursive: true });
@@ -129,7 +211,7 @@ test("release never follows a symlinked .codex-home or workspace into another di
   mkdirSync(path.join(other, ".codex-home"), { recursive: true });
   writeFileSync(path.join(other, ".codex-home", "auth.json"), "sk-test-FAKE");
   symlinkSync(other, wsDir);
-  await releaseCodexKey(stateDir, "r1", "remove");
+  await releaseCodexKey(stateDir, "r1", "r1", "remove");
   expect(readFileSync(path.join(other, ".codex-home", "auth.json"), "utf8")).toBe("sk-test-FAKE");
 });
 
@@ -188,7 +270,7 @@ test("release leaves the shared account file untouched when the workspace auth.j
   const before = readFileSync(account);
   const ino = statSync(account).ino;
   for (const how of ["stop", "remove"] as const) {
-    await releaseCodexKey(stateDir, "r1", how);
+    await releaseCodexKey(stateDir, "r1", "r1", how);
     expect(readFileSync(account).equals(before)).toBe(true);
     expect(statSync(account).size).toBeGreaterThan(0);
     expect(statSync(account).ino).toBe(ino);

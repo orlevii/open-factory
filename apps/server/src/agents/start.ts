@@ -471,7 +471,7 @@ export function createPrepareStart(d: {
       // links them (spec §8.1). Env-only adapters (Claude Code) return none.
       const credential = adapter.deliverCredential(
         { kind: cred.kind, value: credentialValue, accountKey: cred.accountKey ?? undefined },
-        { ref, workdir, processDir },
+        { ref, ownerRef: workRef, workdir, processDir },
       );
       let prepared: Awaited<ReturnType<Workspace["prepare"]>>;
       try {
@@ -513,7 +513,7 @@ export function createPrepareStart(d: {
         });
       } catch (err) {
         // A start that fails here never runs, so the key it just wrote doesn't wait for a stop to be emptied.
-        await adapter.releaseCredential?.({ ref, how: "stop" }).catch(() => {});
+        await adapter.releaseCredential?.({ ref, ownerRef: workRef, how: "stop" }).catch(() => {});
         if (err instanceof WorkspaceError)
           throw new AgentStartError(err.message, err.fix, err.diagnosis);
         throw err;

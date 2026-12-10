@@ -21,7 +21,8 @@ const h = new RuntimeHarness();
 let stateDir: string;
 beforeAll(async () => {
   await h.setup();
-  stateDir = mkdtempSync(path.join(tmpdir(), "codex-release-state-"));
+  // `<FACTORY_HOME>/state`: the keys sit at `<FACTORY_HOME>/state/workspaces/<owner>/keys`.
+  stateDir = path.join(mkdtempSync(path.join(tmpdir(), "codex-release-home-")), "state");
 });
 afterAll(() => h.close());
 
@@ -47,14 +48,16 @@ const refs = new Map<string, string>();
 const refOf = (id: string) => refs.get(id) ?? id;
 const fileOf = async () => {
   refs.set(h.agentId, await h.store.refOfAgent(h.agentId));
-  return codexKeyFile(stateDir, refOf(h.agentId));
+  return codexKeyFile(stateDir, refOf(h.agentId), refOf(h.agentId));
 };
 
 /** A prepare that writes the key as `prepareStart` does, then returns the spec of a Codex agent. */
 const writingSpec = (a: { id: string; handle: string }) => {
   deliverCodexKey({
     stateDir,
+    ownerRef: refOf(a.id),
     ref: refOf(a.id),
+    workdir: "/ws",
     codexHome: "/ws/.codex-home",
     key: "sk-test-FAKE-release",
   });
@@ -73,7 +76,7 @@ test("a start the credential pause stops before the launch empties the key in pl
     harnesses: registry(),
     spec: (a) => {
       const spec = writingSpec(a);
-      ino = statSync(codexKeyFile(stateDir, refOf(a.id))).ino;
+      ino = statSync(codexKeyFile(stateDir, refOf(a.id), refOf(a.id))).ino;
       paused = true; // the pause lands during the prepare
       return spec;
     },
@@ -110,7 +113,9 @@ test("after a restart (no process, no remembered harness) an archive removes the
   const file = await fileOf();
   deliverCodexKey({
     stateDir,
+    ownerRef: refOf(h.agentId),
     ref: refOf(h.agentId),
+    workdir: "/ws",
     codexHome: "/ws/.codex-home",
     key: "sk-test-FAKE-old",
   });
@@ -125,10 +130,52 @@ test("after a restart a terminate removes the key file", async () => {
   const file = await fileOf();
   deliverCodexKey({
     stateDir,
+    ownerRef: refOf(h.agentId),
     ref: refOf(h.agentId),
+    workdir: "/ws",
     codexHome: "/ws/.codex-home",
     key: "sk-test-FAKE-old",
   });
   await h.rt.terminateStop("u1");
   expect(existsSync(file)).toBe(false);
+});
+
+test("stopping a Codex process empties only its own key file", async () => {
+  // Two processes of one workspace (B2's owner and branch): the owner's key and a sibling's sit in the owner's keys/.
+  let paused = false;
+  const slots = new (class extends RecordingSlots {
+    override pauseOf(): CredentialPause | undefined {
+      return paused ? { until: new Date(Date.now() + 60_000), exact: true } : undefined;
+    }
+  })();
+  await h.makeRuntime({
+    slots,
+    harnesses: registry(),
+    spec: (a) => {
+      const spec = writingSpec(a);
+      paused = true;
+      return spec;
+    },
+  });
+  const own = await fileOf();
+  const owner = refOf(h.agentId);
+  const sibling = codexKeyFile(stateDir, owner, `${owner}-sib`);
+  deliverCodexKey({
+    stateDir,
+    ownerRef: owner,
+    ref: `${owner}-sib`,
+    workdir: "/ws",
+    codexHome: `/ws/.codex-home-${owner}-sib`,
+    key: "sk-test-FAKE-sibling",
+  });
+  expect(path.dirname(sibling)).toBe(path.dirname(own));
+  await h.send("hello");
+  await vi.waitFor(() => expect(h.prepareCalls).toBe(1));
+  await h.rt.settled();
+  await vi.waitFor(() => expect(readFileSync(own, "utf8")).toBe(""));
+  expect(readFileSync(sibling, "utf8")).toContain("sk-test-FAKE-sibling");
+  // A terminate removes only its own file too.
+  await h.rt.terminateStop("u1");
+  expect(existsSync(own)).toBe(false);
+  expect(readFileSync(sibling, "utf8")).toContain("sk-test-FAKE-sibling");
 });

@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { localTransport } from "@open-factory/harness";
@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { createCodexAdapter } from "../harnesses/codex/adapter.ts";
 import { createHarnessRegistry } from "../harnesses/registry.ts";
 import type { HarnessAdapter } from "../harnesses/types.ts";
+import { specHash } from "../runtime/docker/spec-hash.ts";
 import { okSpec, RuntimeHarness } from "./testing/runtime-harness.ts";
 
 /**
@@ -20,7 +21,8 @@ let stateDir: string;
 
 beforeAll(async () => {
   await h.setup();
-  stateDir = mkdtempSync(path.join(tmpdir(), "codex-rt-state-"));
+  // `<FACTORY_HOME>/state`: the keys sit at `<FACTORY_HOME>/state/workspaces/<owner>/keys`.
+  stateDir = path.join(mkdtempSync(path.join(tmpdir(), "codex-rt-home-")), "state");
 });
 afterAll(() => h.close());
 
@@ -141,4 +143,47 @@ test("a stop empties the credential file; an archive's exit removes it", async (
   await vi.waitFor(() => expect(released.map((r) => r.how)).toEqual(["remove"]), {
     timeout: 15_000,
   });
+});
+
+test("the container's mounts don't change when a second Codex process starts", async () => {
+  // Two processes of one workspace (B2's owner and a branch), each with its own key: the owner's keys/ folder is the
+  // one mount, so the container spec (and its hash) is the same whichever process starts it.
+  const adapter = createCodexAdapter({
+    bins: { host: "x", docker: "x" },
+    stateDir,
+    dockerTransport: localTransport,
+  });
+  const workdir = "/fh/agents/own/workspace";
+  const deliver = (ref: string, key: string) =>
+    adapter.deliverCredential(
+      { kind: "api_key", value: key },
+      {
+        ref,
+        ownerRef: "own",
+        workdir,
+        processDir: adapter.processDir(workdir, ref, ref === "own"),
+      },
+    );
+  const hashOf = (d: ReturnType<typeof deliver>) =>
+    specHash({
+      imageId: "sha256:img",
+      mounts: [
+        { source: workdir, target: workdir, readOnly: false },
+        ...d.files.map((f) => ({
+          source: f.hostPath,
+          target: f.mountTarget,
+          readOnly: f.readOnly,
+        })),
+      ],
+      uid: 1000,
+      gid: 1000,
+      toolsDir: "/fh/state/agents/own/tools",
+    });
+  const first = deliver("own", "sk-test-FAKE-owner");
+  const second = deliver("own-branch", "sk-test-FAKE-branch");
+  expect(hashOf(second)).toBe(hashOf(first));
+  // Each process still reads its own key, from its own file in that folder.
+  const keys = path.join(stateDir, "workspaces", "own", "keys");
+  expect(readFileSync(path.join(keys, "own.json"), "utf8")).toContain("sk-test-FAKE-owner");
+  expect(readFileSync(path.join(keys, "own-branch.json"), "utf8")).toContain("sk-test-FAKE-branch");
 });

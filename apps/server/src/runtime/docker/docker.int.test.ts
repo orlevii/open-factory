@@ -480,15 +480,19 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     const w = await setup({ scenario: "reply" });
     await idle(w, "hello");
 
+    // The end-of-loop reminder (a factory system note) also reaches stdin as a user turn; only the human envelope counts here.
+    const humanEnvelope =
+      /^<factory-message from="<@[0-9a-z]{8}\|or>" from_kind="human" kind="message" to="<@[0-9a-z]{8}\|[a-z0-9-]+>" urgent="false" id="[0-9a-f-]+">\nhello\n<\/factory-message>$/;
     const stdin = w.fake
       .log()
       .flatMap((e) =>
         e.kind === "stdin" && JSON.parse(e.line).type === "user" ? [JSON.parse(e.line)] : [],
+      )
+      .filter(
+        (m) => typeof m.message.content === "string" && humanEnvelope.test(m.message.content),
       );
     expect(stdin).toHaveLength(1);
-    expect(stdin[0].message.content).toMatch(
-      /^<factory-message from="<@[0-9a-z]{8}\|or>" from_kind="human" kind="message" to="<@[0-9a-z]{8}\|[a-z0-9-]+>" urgent="false" id="[0-9a-f-]+">\nhello\n<\/factory-message>$/,
-    );
+    expect(stdin[0].message.content).toMatch(humanEnvelope);
     const types = (await events(w)).map((e) => e.type);
     expect(types).toEqual([
       "container",
@@ -500,6 +504,11 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
       "mcp_unavailable",
       "turn_started",
       "assistant_text",
+      "usage",
+      "turn_end",
+      // The end-of-loop reminder arrives as its own message and runs one more turn before the half-close.
+      "message_in",
+      "turn_started",
       "usage",
       "turn_end",
     ]);

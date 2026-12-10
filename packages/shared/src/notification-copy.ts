@@ -60,10 +60,21 @@ export type NotifyPage = {
 
 const TITLE_MAX = 40;
 
-/** Handles are middle-truncated (the `@` and the tail stay readable); names end-truncated. Both at 40 characters. */
-export function capTitle(s: string, kind: "handle" | "name"): string {
+const NAME_TAIL = " · ";
+
+/**
+ * Handles are middle-truncated (the `@` and the tail stay readable); names end-truncated; a `tail-name` (a branch's
+ * "<parent> · <name>") keeps its " · <name>" tail whole and cuts the head: "Factory C… · pricing". All at 40 characters.
+ * A tail-name with no tail, or one too long to leave a head, end-truncates like a name.
+ */
+export function capTitle(s: string, kind: "handle" | "name" | "tail-name"): string {
   if (s.length <= TITLE_MAX) return s;
-  if (kind === "name") return `${s.slice(0, TITLE_MAX - 1)}…`;
+  if (kind === "tail-name") {
+    const at = s.lastIndexOf(NAME_TAIL);
+    const room = TITLE_MAX - 1 - (s.length - at);
+    if (at > 0 && room >= 1) return `${s.slice(0, room)}…${s.slice(at)}`;
+  }
+  if (kind !== "handle") return `${s.slice(0, TITLE_MAX - 1)}…`;
   const head = 20;
   const tail = TITLE_MAX - 1 - head;
   return `${s.slice(0, head)}…${s.slice(s.length - tail)}`;
@@ -90,7 +101,7 @@ const chatBurst = (c: NotifyChat, handles: CopyText): Burst => {
   return {
     key: `chat:${agentRef}`,
     tag: `chat:${agentRef}:${c.firstUnreadId}`,
-    title: capTitle(c.agent.displayName, "name"),
+    title: capTitle(c.agent.displayName, c.agent.kind === "branch" ? "tail-name" : "name"),
     body: said(
       notificationText(c.body ?? c.latest.preview, handles),
       c.unread - 1,

@@ -618,6 +618,32 @@ describe("capTitle", () => {
     expect(out.endsWith("…")).toBe(true);
   });
 
+  test("a branch's 45-character display name titles its push as the cut head plus the whole tail", () => {
+    const name = `Factory ${"C".repeat(27)} · pricing`;
+    expect(name).toHaveLength(45);
+    const base = chat({ name });
+    const [b] = burstsOf({
+      chats: [{ ...base, agent: { ...base.agent, kind: "branch" } }],
+      items: [],
+    });
+    expect(b?.title).toHaveLength(40);
+    expect(b?.title.startsWith("Factory CCC")).toBe(true);
+    expect(b?.title.endsWith("… · pricing")).toBe(true);
+    expect(capTitle(name, "tail-name")).toBe(b?.title);
+  });
+
+  test("a 45-character agent name still end-truncates", () => {
+    const name = `${"N".repeat(30)} · ${"x".repeat(12)}`;
+    expect(name).toHaveLength(45);
+    const [b] = burstsOf({ chats: [chat({ name })], items: [] });
+    expect(b?.title).toBe(`${name.slice(0, 39)}…`);
+  });
+
+  test("a tail-name with no tail, or a tail too long to keep, end-truncates", () => {
+    expect(capTitle("N".repeat(60), "tail-name")).toBe(`${"N".repeat(39)}…`);
+    expect(capTitle(`Head · ${"t".repeat(50)}`, "tail-name")).toHaveLength(40);
+  });
+
   test("a title at or under 40 characters is unchanged", () => {
     expect(capTitle("@dev", "handle")).toBe("@dev");
     expect(capTitle("x".repeat(40), "name")).toBe("x".repeat(40));

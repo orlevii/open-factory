@@ -1,6 +1,6 @@
 import type { AgentSummary } from "@open-factory/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { GitBranch, Square } from "lucide-react";
+import { Archive, GitBranch } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -87,7 +87,7 @@ export function EndButton({
       className={giveWay}
       onClick={() => void endBranch(agent, qc, { onChanged })}
     >
-      <Square aria-hidden="true" />
+      <Archive aria-hidden="true" />
       {END_LABEL}
     </Button>
   );

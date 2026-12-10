@@ -351,6 +351,15 @@ test("End on a live branch archives it", async () => {
   );
 });
 
+test("End carries the Archive icon, never a square", async () => {
+  agent = branchOf();
+  others = [parent()];
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const end = await (await inBanner()).findByRole("button", { name: "End" });
+  expect(end.querySelector(".lucide-archive")).not.toBeNull();
+  expect(end.querySelector(".lucide-square")).toBeNull();
+});
+
 test("an ended branch's header has neither Branch nor End", async () => {
   agent = branchOf({ branching: undefined, archivedAt: "2026-12-10T11:00:00.000Z" });
   others = [parent()];

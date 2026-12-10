@@ -121,18 +121,27 @@ function Chevron({ open }: { open: boolean }) {
   );
 }
 
-/** Spawned agents and branches sit under their spawner (one level, S7; a branch's is its parent, Q77); one whose
- *  spawner isn't listed stands alone. Children keep only those with usage, sorted like the top level. */
-function groupAgents(agents: AgentUsageRow[]) {
-  const listed = new Set(agents.map((a) => a.ref));
+/** Spawned agents and branches sit under their spawner (one level, S7; a branch's is its parent, Q77); one a branch
+ *  spawned sits under the branch's parent, whose total holds it (I2); one whose spawner isn't listed stands alone.
+ *  Children keep only those with usage, sorted like the top level. */
+export function groupAgents(agents: AgentUsageRow[]) {
+  const byRef = new Map(agents.map((a) => [a.ref, a]));
+  /** The listed row `a` sits under: its spawner, or for a branch's spawned agent the branch's own spawner. */
+  const topOf = (a: AgentUsageRow): string | undefined => {
+    const spawner = a.spawner && byRef.get(a.spawner.ref);
+    if (!spawner) return undefined;
+    if (spawner.kind !== "branch") return spawner.ref;
+    return spawner.spawner && byRef.has(spawner.spawner.ref) ? spawner.spawner.ref : spawner.ref;
+  };
   const children = new Map<string, AgentUsageRow[]>();
   const tops: AgentUsageRow[] = [];
   for (const a of agents) {
-    if (a.kind !== "persistent" && a.spawner && listed.has(a.spawner.ref)) {
+    const top = a.kind !== "persistent" ? topOf(a) : undefined;
+    if (top) {
       if (a.total.turns === 0) continue;
-      const kids = children.get(a.spawner.ref);
+      const kids = children.get(top);
       if (kids) kids.push(a);
-      else children.set(a.spawner.ref, [a]);
+      else children.set(top, [a]);
     } else tops.push(a);
   }
   for (const kids of children.values()) kids.sort(byTotal);

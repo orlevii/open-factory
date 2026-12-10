@@ -122,6 +122,13 @@ function add(a: Totals, b: Totals): Totals {
   };
 }
 
+/**
+ * `c` (an `agents` row) counts in persistent agent `parent`'s spawned usage: a spawned agent or branch of it, or one a
+ * branch of it spawned (I2), so every turn rolls up to exactly one top-level row.
+ */
+const spawnedBy = (parent: SQL) =>
+  sql`c.kind in ('ephemeral','branch') and (c.reports_to = ${parent} or c.reports_to in (
+    select b.id from agents b where b.kind = 'branch' and b.reports_to = ${parent}))`;
 const arr = (v: unknown) => (v as Raw[] | null) ?? [];
 
 /**
@@ -217,7 +224,7 @@ export class UsageService {
         left join lateral (
           select ${prefixed("spawned")} from (
             select ${RESUM} from w join agents c on c.id = w.agent_id
-            where a.kind = 'persistent' and c.kind in ('ephemeral','branch') and c.reports_to = a.id) q
+            where a.kind = 'persistent' and ${spawnedBy(sql`a.id`)}) q
         ) s on true
         where (w.agent_id is not null or s."spawnedTurns" > 0 or (a.kind = 'persistent' and a.archived_at is null))
           and ${seen(sql`a.id`, viewer)}
@@ -334,7 +341,7 @@ export class UsageService {
         scope as (
           select id from a
           union all
-          select c.id from agents c join a on a.kind = 'persistent' and c.kind in ('ephemeral','branch') and c.reports_to = a.id
+          select c.id from agents c join a on a.kind = 'persistent' and ${spawnedBy(sql`a.id`)}
         ),
         t as (select * from turns
               where agent_id in (select id from scope) and ${this.counted(p, { kind: "calendar", days })})

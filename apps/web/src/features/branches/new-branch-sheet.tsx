@@ -56,11 +56,22 @@ type Field = (typeof FIELDS)[number];
 const BLANK = (): Values => ({ brief: "", name: "" });
 /** The counter shows this many characters before the limit. */
 const COUNTER_FROM = 6;
+/** The longest handle (the shared `handleSchema`, the server's `HANDLE_MAX`). */
+const HANDLE_MAX = 40;
+
+/**
+ * The longest name that fits after `<parent handle>-`, at most 24 and never below 0: the server's `branchNameLimit`
+ * (apps/server/src/branching/handle.ts, spec §447), so the counter is right from the first keystroke. A handle check's
+ * `nameLimit` replaces it once one answers.
+ */
+export const localNameLimit = (parentHandle: string): number =>
+  Math.max(0, Math.min(NAME_MAX, HANDLE_MAX - parentHandle.length - 1));
 
 /**
  * The New branch sheet (design §2.3-2.5). Values live in the draft, keyed by the source: closing never asks, and the
  * brief and name come back on the next open from the same source. Checks run on leave and on submit, never while
- * typing; the name's limit is the server's `nameLimit` from the last handle check, never `maxLength`.
+ * typing; the name's limit is computed from the parent's handle as the server does, then the server's `nameLimit` from
+ * the last handle check; never `maxLength`.
  */
 export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>) {
   const draftKey = `new-branch:${spec.sourceRef}` as const;
@@ -88,7 +99,7 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
   };
   const { brief, name } = v;
   const trimmed = name.trim();
-  const limit = Math.min(NAME_MAX, serverLimit ?? NAME_MAX);
+  const limit = Math.min(NAME_MAX, serverLimit ?? localNameLimit(spec.parentHandle));
   const answer = checked?.name === name ? checked : undefined;
   const usable = slug(name) !== "";
   // The handle the sheet shows: the server's answer for this name, else computed here from the original parent.
@@ -167,7 +178,7 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
           f.set(
             "name",
             nameTooLong(
-              Math.min(NAME_MAX, Number.isFinite(real) ? real : NAME_MAX),
+              Math.min(NAME_MAX, Number.isFinite(real) ? real : limit),
               spec.parentHandle,
             ),
             { focus: true },
@@ -175,6 +186,7 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
         } else if (code === "name_unusable")
           f.set("name", NEW_BRANCH.name.unusable, { focus: true });
         else if (code === "no_completed_turn") o.fail(noCompletedTurn(spec.sourceHandle));
+        // The server's sentence names why (CPO, 2026-12-10): "@x has ended, so it can't have branches."
         else if (code === "branching_unavailable") o.fail((err as ApiError).message);
         else o.fail(NEW_BRANCH.failed);
       }
@@ -192,8 +204,10 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
   }
 
   const over = trimmed.length - limit;
+  // From six characters before the limit; under a limit of 6 or less, from the first character (an empty name is fine:
+  // the branch is unnamed, so nothing is counted).
   const counter =
-    limit - COUNTER_FROM >= 0 && trimmed.length >= limit - COUNTER_FROM ? (
+    trimmed.length > 0 && trimmed.length >= limit - COUNTER_FROM ? (
       over > 0 ? (
         <span className="inline-flex items-center gap-1 text-[0.8125rem] text-destructive">
           <CircleAlert aria-hidden="true" className="size-3.5" />−{over}

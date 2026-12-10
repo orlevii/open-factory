@@ -472,6 +472,48 @@ it("a nameLimit of 0 says there is no room for a name and offers the short code"
   expect(d).not.toHaveTextContent("Use 0 characters");
 });
 
+// A 25-character parent handle leaves 40 - 25 - 1 = 14 characters for the name (the server's branchNameLimit).
+const LONG_PARENT: Spec = {
+  ...AGENT,
+  sourceRef: "A-long",
+  sourceHandle: "of-chief-product-officer",
+  parentRef: "A-long",
+  parentHandle: "of-chief-product-officer1",
+};
+
+it("the limit is known before any check: with a long parent handle the counter starts at limit − 6 on first typing", async () => {
+  const d = await open(LONG_PARENT);
+  const u = user();
+  await u.type(nameBox(d), "a".repeat(7));
+  expect(d).not.toHaveTextContent("left");
+  await u.type(nameBox(d), "a"); // 8 = 14 - 6
+  expect(d).toHaveTextContent("6 left");
+  await u.type(nameBox(d), "a".repeat(7)); // 15
+  expect(d).toHaveTextContent("−1");
+  expect(check).not.toHaveBeenCalled();
+  await leave(u, d);
+  expect(d).toHaveTextContent("Use 14 characters or fewer with @of-chief-product-officer1-");
+});
+
+it("a limit under 6 from the parent's handle shows the counter from the first character, and the red −N past it", async () => {
+  // 40 - 36 - 1 = 3
+  const d = await open({ ...LONG_PARENT, parentHandle: "a".repeat(36) });
+  const u = user();
+  expect(d).not.toHaveTextContent("left");
+  await u.type(nameBox(d), "a");
+  expect(d).toHaveTextContent("2 left");
+  await u.type(nameBox(d), "aaaa"); // 5
+  expect(d).toHaveTextContent("−2");
+});
+
+it("a parent handle that leaves no room counts from the first character too", async () => {
+  // 40 - 39 - 1 = 0
+  const d = await open({ ...LONG_PARENT, parentHandle: "a".repeat(39) });
+  const u = user();
+  await u.type(nameBox(d), "ab");
+  expect(d).toHaveTextContent("−2");
+});
+
 it("a branching_unavailable failure shows the server's message", async () => {
   start.mockRejectedValue(
     new ApiError(409, "branching_unavailable", "@cpo has ended, so it can't have branches."),

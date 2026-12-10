@@ -75,6 +75,10 @@ const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBL
  * session copy, the shared memory folder) while the parent may be running, its container up with that
  * workdir mounted. The parents of those writes are not race-free against the running parent; the
  * O_NOFOLLOW / O_EXCL / rename guarantees on the final component still hold.
+ *
+ * `remove` (recursive) carries the same accepted limit: a process that can write the shared workdir could
+ * swap an inner folder for a symlink between rm's lstat and its readdir. It is accepted for the same
+ * reason as B2's writes and the workspace deletion.
  */
 export class SafeFs {
   constructor(readonly root: string) {}

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { type FactoryMessage, renderEnvelopes } from "@open-factory/harness";
 import type { Actor } from "@open-factory/shared";
@@ -902,6 +902,12 @@ test("a human deletes an archived branch: its own data and config dir go, every 
     "sess-p.jsonl",
   );
   expect(existsSync(branchCfg)).toBe(true); // its snapshot lives there
+  // Its `memory` entry is a link into the owner's memory folder; a file written there is the owner's.
+  const ownerMemory = path.join(path.dirname(ownerSession), "memory");
+  const branchMemory = path.join(claudeProjectDir(branchCfg, workdir), "memory");
+  expect(lstatSync(branchMemory).isSymbolicLink()).toBe(true);
+  expect(realpathSync(branchMemory)).toBe(realpathSync(ownerMemory));
+  writeFile(path.join(ownerMemory, "kept.md"), "owner memory");
   const counts = async () => {
     const [c] = await t.sql<
       { turns: number; events: number; to_it: number; holds: number; from_it: number }[]
@@ -943,7 +949,8 @@ test("a human deletes an archived branch: its own data and config dir go, every 
   expect(readFileSync(path.join(workdir, "notes.md"), "utf8")).toBe("shared work");
   expect(readFileSync(ownerSession, "utf8")).toBe(claudeSession("a-1"));
   // The owner's memory folder, which the branch's project linked to, is untouched.
-  expect(existsSync(path.join(path.dirname(ownerSession), "memory"))).toBe(true);
+  expect(existsSync(ownerMemory)).toBe(true);
+  expect(readFileSync(path.join(ownerMemory, "kept.md"), "utf8")).toBe("owner memory");
   expect(await tombstoneOf(branch.id)).toEqual({
     handle: `~${branch.ref}`,
     ref: branch.ref,
@@ -978,6 +985,13 @@ test("a human deletes an archived branch: its own data and config dir go, every 
     ["event", shown],
     ["comment", shown],
   ]);
+  // A message row it sent: the joined row (what an envelope's from= and the Chat's sender name read) shows the
+  // stored name, marked, never `~<ref>`.
+  const [sent] = await t.sql<
+    { id: string }[]
+  >`select id from messages where from_id = ${branch.id}`;
+  const joined = await t.app.store.pendingRow(sent?.id ?? "");
+  expect(joined.fromHandle).toBe(label);
   // Or's Inbox: the comment's mention of Or is still from it; its chat with Or is gone, so no chat row opens nothing.
   const inbox = await inboxOf();
   expect(inbox.statusCode).toBe(200);

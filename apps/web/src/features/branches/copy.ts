@@ -23,3 +23,71 @@ export const NEW_BRANCH_ITEM = "New branch…";
 export const END_LABEL = "End";
 export const END_BRANCH_LABEL = "End branch";
 export const BRANCHING_UNAVAILABLE = "Branching isn't available for Codex agents yet.";
+
+/** The New branch sheet (design §2.3-2.5, §9). */
+export const NEW_BRANCH = {
+  title: "New branch",
+  brief: {
+    label: "Brief",
+    placeholder: "What should this branch work on?",
+    note: "Its first message. Any length.",
+    empty: "Write a brief to start the branch.",
+  },
+  name: {
+    label: "Name",
+    optional: "Optional",
+    placeholder: "pricing",
+    unusable: "Use letters or numbers in the name.",
+  },
+  handleShortCode: "a short code is added.",
+  pending: "Starting…",
+  failed: "Couldn't start the branch. Try again.",
+  restoreIt: "Restore it",
+} as const;
+
+/** "A branch of @of-cpo for one topic…" (design §9), as the parts around the handles: `[before, mid, after]`. */
+export const introParts = (sibling: boolean): readonly string[] =>
+  sibling
+    ? ([
+        "A branch of ",
+        " for one topic. It starts with everything ",
+        " knows and appears next to it under ",
+        ".",
+      ] as const)
+    : ([
+        "A branch of ",
+        " for one topic. It starts with everything ",
+        " knows and shares its workspace and settings.",
+      ] as const);
+
+/** The handle a name gives: lowercase, runs of anything but letters and digits become "-", trimmed (the server's rule). */
+export const slug = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+/** The handle the sheet shows before the server answers: `<parent>-<slug>`, or `<parent>-…` when the name gives none. */
+export const branchHandlePreview = (parentHandle: string, name: string): string => {
+  const s = slug(name);
+  return s ? `${parentHandle}-${s}` : `${parentHandle}-…`;
+};
+
+export const NAME_MAX = 24;
+/** The longest handle the primary names: past it the label would take more than two lines (DESIGN "Buttons", N7). */
+const START_LABEL_MAX = 28;
+export const startLabel = (handle: string | undefined): string => {
+  const label = handle ? `Start @${handle}` : "";
+  return label === "" || label.length > START_LABEL_MAX ? "Start branch" : label;
+};
+
+export const nameTooLong = (limit: number, parentHandle: string) =>
+  limit < NAME_MAX
+    ? `Use ${limit} characters or fewer with @${parentHandle}-`
+    : `Use ${NAME_MAX} characters or fewer.`;
+export const liveConflict = (name: string) =>
+  `There's already a branch called ${name}. Pick another name.`;
+export const archivedConflict = (name: string) => `There's an archived branch called ${name}.`;
+export const handleTaken = (handle: string) => `@${handle} was just taken. Pick another name.`;
+export const noCompletedTurn = (sourceHandle: string) =>
+  `@${sourceHandle} can branch once it finishes a turn.`;

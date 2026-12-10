@@ -1,0 +1,403 @@
+import { ApiError } from "@open-factory/shared";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { resetDrafts } from "@/features/sheets/drafts";
+import { sheetBodies } from "@/features/sheets/sheet-bodies";
+import { closeSheet, getSheetState, openSheet, useSheet } from "@/features/sheets/sheet-store";
+import { createQueryClient } from "@/lib/query-client";
+import { fakeMatchMedia } from "@/test/fake-match-media";
+import { checkBranchHandle, startBranch } from "./api";
+import { slug } from "./copy";
+import NewBranchSheet from "./new-branch-sheet";
+
+vi.mock("./api", () => ({ checkBranchHandle: vi.fn(), startBranch: vi.fn() }));
+
+type Spec = {
+  kind: "new-branch";
+  sourceRef: string;
+  sourceHandle: string;
+  parentRef: string;
+  parentHandle: string;
+};
+const AGENT: Spec = {
+  kind: "new-branch",
+  sourceRef: "A-cpo",
+  sourceHandle: "of-cpo",
+  parentRef: "A-cpo",
+  parentHandle: "of-cpo",
+};
+const FROM_BRANCH: Spec = {
+  kind: "new-branch",
+  sourceRef: "A-pricing",
+  sourceHandle: "of-cpo-pricing",
+  parentRef: "A-cpo",
+  parentHandle: "of-cpo",
+};
+const OTHER: Spec = {
+  ...AGENT,
+  sourceRef: "A-other",
+  sourceHandle: "of-other",
+  parentRef: "A-other",
+  parentHandle: "of-other",
+};
+
+const check = vi.mocked(checkBranchHandle);
+const start = vi.mocked(startBranch);
+let router: ReturnType<typeof makeRouter>;
+
+function makeRouter(ui: ReactNode) {
+  const root = createRootRoute({ component: () => ui });
+  const stub = (path: string) =>
+    createRoute({ getParentRoute: () => root, path, component: () => null });
+  return createRouter({
+    routeTree: root.addChildren([stub("/"), stub("/agents/$ref/chat")]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+}
+
+/** The host's job, in miniature: the sheet is open while the store says so, and `close` closes it. */
+function Host() {
+  const { parent } = useSheet();
+  if (!parent || parent.kind !== "new-branch") return null;
+  return (
+    <Sheet open onOpenChange={(o) => !o && closeSheet()}>
+      <SheetContent>
+        <SheetHeader>
+          <SheetTitle>New branch</SheetTitle>
+        </SheetHeader>
+        <NewBranchSheet key={parent.id} spec={parent} sheetId={parent.id} close={closeSheet} />
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+async function open(spec: Spec = AGENT) {
+  if (!router) {
+    const qc = createQueryClient({ queries: { retry: false } });
+    router = makeRouter(
+      <QueryClientProvider client={qc}>
+        <Host />
+      </QueryClientProvider>,
+    );
+    render(<RouterProvider router={router} />);
+    await act(async () => {
+      await router.load();
+    });
+  }
+  act(() => openSheet(spec));
+  return screen.findByRole("dialog", { name: "New branch" });
+}
+
+beforeEach(() => {
+  fakeMatchMedia.install(false);
+  check
+    .mockReset()
+    .mockImplementation(async (_p, name) => ({ handle: `of-cpo-${slug(name)}`, nameLimit: 24 }));
+  start.mockReset();
+});
+afterEach(() => {
+  act(() => closeSheet());
+  cleanup();
+  resetDrafts();
+  router = undefined as never;
+});
+
+const nameBox = (d: HTMLElement) => within(d).getByRole("textbox", { name: /^Name/ });
+const briefBox = (d: HTMLElement) => within(d).getByRole("textbox", { name: "Brief" });
+const primary = (d: HTMLElement) => d.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+const user = () => userEvent.setup();
+/** Leaves Name by clicking Brief: Tab lands on Close, a control that never counts as a leave. */
+const leave = (u: ReturnType<typeof user>, d: HTMLElement) => u.click(briefBox(d));
+
+it("the intro names the parent as a chip at once, before any query resolves", () => {
+  const intro = sheetBodies["new-branch"]!.description!(AGENT);
+  render(
+    <RouterProvider
+      router={makeRouter(
+        <QueryClientProvider client={createQueryClient()}>
+          <p>{intro}</p>
+        </QueryClientProvider>,
+      )}
+    />,
+  );
+  return waitFor(() => {
+    const p = document.querySelector("p")!;
+    expect(p.textContent).toBe(
+      "A branch of @of-cpo for one topic. It starts with everything @of-cpo knows and shares its workspace and settings.",
+    );
+  });
+});
+
+it("from a branch, the intro is the sibling intro", () => {
+  const intro = sheetBodies["new-branch"]!.description!(FROM_BRANCH);
+  render(
+    <RouterProvider
+      router={makeRouter(
+        <QueryClientProvider client={createQueryClient()}>
+          <p>{intro}</p>
+        </QueryClientProvider>,
+      )}
+    />,
+  );
+  return waitFor(() =>
+    expect(document.querySelector("p")!.textContent).toBe(
+      "A branch of @of-cpo-pricing for one topic. It starts with everything @of-cpo-pricing knows and appears next to it under @of-cpo.",
+    ),
+  );
+});
+
+it("the handle line follows the name; an empty name gives the short-code line", async () => {
+  const d = await open();
+  expect(d).toHaveTextContent("Handle @of-cpo-… · a short code is added.");
+  await user().type(nameBox(d), "Pricing strategy");
+  expect(d).toHaveTextContent("Handle @of-cpo-pricing-strategy");
+});
+
+it("from a branch, the handle is built from the original parent", async () => {
+  const d = await open(FROM_BRANCH);
+  await user().type(nameBox(d), "Pricing");
+  expect(d).toHaveTextContent("Handle @of-cpo-pricing");
+  expect(d).not.toHaveTextContent("of-cpo-pricing-pricing");
+});
+
+it("the blur check replaces the local handle with the server's answer", async () => {
+  check.mockResolvedValue({ handle: "of-cpo-pricing-x7", nameLimit: 24 });
+  const d = await open();
+  const u = user();
+  await u.type(nameBox(d), "Pricing");
+  await leave(u, d);
+  expect(check).toHaveBeenCalledWith("A-cpo", "Pricing");
+  await waitFor(() => expect(d).toHaveTextContent("Handle @of-cpo-pricing-x7"));
+});
+
+it("the counter shows 6 left at 18 characters with the default limit", async () => {
+  const d = await open();
+  const u = user();
+  await u.type(nameBox(d), "a".repeat(17));
+  expect(d).not.toHaveTextContent("left");
+  await u.type(nameBox(d), "a");
+  expect(d).toHaveTextContent("6 left");
+});
+
+it("with a nameLimit of 14, the counter starts at 8 characters and the error names the limit", async () => {
+  check.mockResolvedValue({ handle: "of-cpo-aaaaaaaaaaaaaaaa", nameLimit: 14 });
+  const d = await open();
+  const u = user();
+  await u.type(nameBox(d), "aaaa");
+  await leave(u, d); // the check learns nameLimit 14
+  await waitFor(() => expect(check).toHaveBeenCalled());
+  await u.click(nameBox(d));
+  await u.type(nameBox(d), "aaaa"); // 8 characters
+  expect(d).toHaveTextContent("6 left");
+  await u.type(nameBox(d), "aaaaaaa"); // 15
+  await leave(u, d);
+  expect(d).toHaveTextContent("−1");
+  expect(d).toHaveTextContent("Use 14 characters or fewer with @of-cpo-");
+});
+
+it("a 30-character paste is kept whole; the counter shows −6 and the error waits for blur", async () => {
+  const d = await open();
+  const u = user();
+  await u.click(nameBox(d));
+  await u.paste("a".repeat(30));
+  expect(nameBox(d)).toHaveValue("a".repeat(30));
+  expect(nameBox(d)).not.toHaveAttribute("maxlength");
+  expect(d).toHaveTextContent("−6");
+  expect(d).not.toHaveTextContent("Use 24 characters or fewer.");
+  await leave(u, d);
+  expect(d).toHaveTextContent("Use 24 characters or fewer.");
+});
+
+it("a name with no letters or numbers reads Use letters or numbers in the name.", async () => {
+  const d = await open();
+  const u = user();
+  await u.type(nameBox(d), "!!!");
+  await leave(u, d);
+  expect(d).toHaveTextContent("Use letters or numbers in the name.");
+});
+
+it("blur on a name held by a live branch shows its line", async () => {
+  check.mockResolvedValue({
+    handle: "of-cpo-pricing",
+    nameLimit: 24,
+    conflict: { state: "live", ref: "A-p" },
+  });
+  const d = await open();
+  const u = user();
+  await u.type(nameBox(d), "pricing");
+  await leave(u, d);
+  expect(
+    await within(d).findByText("There's already a branch called pricing. Pick another name."),
+  ).toBeVisible();
+});
+
+it("blur on a name taken by an archived branch shows its line with Restore it, linking to that branch", async () => {
+  check.mockResolvedValue({
+    handle: "of-cpo-pricing",
+    nameLimit: 24,
+    conflict: { state: "archived", ref: "A-arch" },
+  });
+  const d = await open();
+  const u = user();
+  await u.type(nameBox(d), "pricing");
+  await leave(u, d);
+  expect(await within(d).findByText("There's an archived branch called pricing.")).toBeVisible();
+  const link = within(d).getByRole("link", { name: "Restore it" });
+  expect(link).toHaveAttribute("href", "/agents/A-arch/chat");
+});
+
+it("submit with an empty brief shows Write a brief to start the branch. and sends nothing", async () => {
+  const d = await open();
+  await user().click(primary(d));
+  expect(await within(d).findByText("Write a brief to start the branch.")).toBeVisible();
+  expect(start).not.toHaveBeenCalled();
+});
+
+it("a lost race shows the taken line above the buttons and focuses Name", async () => {
+  start.mockRejectedValue(new ApiError(409, "handle_taken", "x", { state: "live", ref: "A-p" }));
+  const d = await open();
+  const u = user();
+  await u.type(briefBox(d), "Look at pricing");
+  await u.type(nameBox(d), "pricing");
+  await u.click(primary(d));
+  expect(
+    await within(d).findByText("@of-cpo-pricing was just taken. Pick another name."),
+  ).toBeVisible();
+  expect(document.activeElement).toBe(nameBox(d));
+});
+
+it("a source with no completed turn shows the line above the buttons", async () => {
+  start.mockRejectedValue(new ApiError(409, "no_completed_turn", "x"));
+  const d = await open();
+  await user().type(briefBox(d), "Look");
+  await user().click(primary(d));
+  expect(await within(d).findByText("@of-cpo can branch once it finishes a turn.")).toBeVisible();
+});
+
+it("from a branch, the no-turn line names the branch", async () => {
+  start.mockRejectedValue(new ApiError(409, "no_completed_turn", "x"));
+  const d = await open(FROM_BRANCH);
+  await user().type(briefBox(d), "Look");
+  await user().click(primary(d));
+  expect(
+    await within(d).findByText("@of-cpo-pricing can branch once it finishes a turn."),
+  ).toBeVisible();
+});
+
+it("a failure keeps the brief and the name", async () => {
+  start.mockRejectedValue(new Error("offline"));
+  const d = await open();
+  const u = user();
+  await u.type(briefBox(d), "Look at pricing");
+  await u.type(nameBox(d), "pricing");
+  await u.click(primary(d));
+  expect(await within(d).findByText("Couldn't start the branch. Try again.")).toBeVisible();
+  expect(briefBox(d)).toHaveValue("Look at pricing");
+  expect(nameBox(d)).toHaveValue("pricing");
+  expect(primary(d)).not.toBeDisabled();
+});
+
+it("a server name_too_long shows the limit on Name", async () => {
+  start.mockRejectedValue(new ApiError(422, "name_too_long", "x", { nameLimit: 14 }));
+  const d = await open();
+  const u = user();
+  await u.type(briefBox(d), "Look");
+  await u.type(nameBox(d), "pricing");
+  await u.click(primary(d));
+  expect(await within(d).findByText("Use 14 characters or fewer with @of-cpo-")).toBeVisible();
+});
+
+it("the primary reads Start @<handle> up to 28 characters", async () => {
+  const d = await open();
+  await user().type(nameBox(d), "pricing");
+  expect(primary(d)).toHaveTextContent("Start @of-cpo-pricing");
+  await user().clear(nameBox(d));
+  await user().type(nameBox(d), "abcdefghijklmn"); // @of-cpo-abcdefghijklmn: "Start @" + 21 = 28
+  expect(primary(d)).toHaveTextContent("Start @of-cpo-abcdefghijklmn");
+});
+
+it("the primary reads Start branch past 28 characters", async () => {
+  const d = await open();
+  await user().type(nameBox(d), "pricing strategy");
+  expect(primary(d)).toHaveTextContent(/^Start branch$/);
+});
+
+it("the primary reads Start branch with an empty name", async () => {
+  const d = await open();
+  expect(primary(d)).toHaveTextContent(/^Start branch$/);
+});
+
+it("closing with a typed brief keeps it: reopening from the same source restores it", async () => {
+  const d = await open();
+  await user().type(briefBox(d), "Keep me");
+  await user().type(nameBox(d), "pricing");
+  act(() => closeSheet());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const again = await open();
+  expect(briefBox(again)).toHaveValue("Keep me");
+  expect(nameBox(again)).toHaveValue("pricing");
+});
+
+it("a draft from one source doesn't appear for another", async () => {
+  const d = await open();
+  await user().type(briefBox(d), "Keep me");
+  act(() => closeSheet());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const other = await open(OTHER);
+  expect(briefBox(other)).toHaveValue("");
+});
+
+it("success clears the draft, closes the sheet and opens the branch's Chat", async () => {
+  start.mockResolvedValue({ ref: "A-new" } as never);
+  const d = await open();
+  const u = user();
+  await u.type(briefBox(d), "Look at pricing");
+  await u.type(nameBox(d), "pricing");
+  await u.click(primary(d));
+  expect(start).toHaveBeenCalledWith("A-cpo", { brief: "Look at pricing", name: "pricing" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(router.state.location.pathname).toBe("/agents/A-new/chat"));
+  const again = await open();
+  expect(briefBox(again)).toHaveValue("");
+});
+
+it("an empty name sends no name; a branch sends from itself", async () => {
+  start.mockResolvedValue({ ref: "A-new" } as never);
+  const d = await open(FROM_BRANCH);
+  await user().type(briefBox(d), "Split it");
+  await user().click(primary(d));
+  expect(start).toHaveBeenCalledWith("A-pricing", { brief: "Split it" });
+});
+
+it("pending reads Starting… and the sheet stays open", async () => {
+  let release!: (v: never) => void;
+  start.mockReturnValue(new Promise((r) => (release = r as never)));
+  const d = await open();
+  await user().type(briefBox(d), "Go");
+  await user().click(primary(d));
+  expect(await within(d).findByText("Starting…", { selector: "button" })).toBeVisible();
+  expect(getSheetState().parent?.kind).toBe("new-branch");
+  await act(async () => release({ ref: "A-new" } as never));
+});
+
+it("⌘+Enter in the brief submits; Enter adds a line", async () => {
+  start.mockResolvedValue({ ref: "A-new" } as never);
+  const d = await open();
+  const u = user();
+  await u.type(briefBox(d), "one{Enter}two");
+  expect(briefBox(d)).toHaveValue("one\ntwo");
+  expect(start).not.toHaveBeenCalled();
+  fireEvent.keyDown(briefBox(d), { key: "Enter", metaKey: true });
+  await waitFor(() => expect(start).toHaveBeenCalledWith("A-cpo", { brief: "one\ntwo" }));
+});

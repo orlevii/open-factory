@@ -381,3 +381,20 @@ test("a top-level sheet shows its entry's description", async () => {
   const description = within(panel).getByText("work");
   expect(description).toHaveAttribute("data-slot", "sheet-description");
 });
+
+test("a description may be a node: an inline chip sits inside the description paragraph", async () => {
+  await shell();
+  sheetBodies["new-task"] = {
+    ...sheetBodies["new-task"]!,
+    description: () => (
+      <>
+        for <span data-testid="chip">@of-cpo</span> only
+      </>
+    ),
+  };
+  act(() => openSheet({ kind: "new-task" }));
+  const panel = await screen.findByRole("dialog", { name: "New task" });
+  const chip = within(panel).getByTestId("chip");
+  expect(chip.closest("[data-slot=sheet-description]")?.tagName).toBe("P");
+  expect(chip.parentElement?.textContent).toBe("for @of-cpo only");
+});

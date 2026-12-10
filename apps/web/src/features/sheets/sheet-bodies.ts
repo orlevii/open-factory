@@ -1,5 +1,6 @@
 import type { FetchQueryOptions, QueryClient, QueryKey } from "@tanstack/react-query";
-import type { ComponentType } from "react";
+import { type ComponentType, createElement, type ReactNode } from "react";
+import { NewBranchIntro } from "@/features/branches/new-branch-intro";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { kitsQueryOptions } from "@/features/kits/api";
 import { pushDevicesQueryOptions } from "@/features/notifications/api";
@@ -31,7 +32,7 @@ type Entry = {
   /** A stacked child's line after "For <parent>." in its description. */
   note?: string;
   /** A top-level sheet's description under its title (Sign in again names the credential). */
-  description?: (spec: any) => string;
+  description?: (spec: any) => ReactNode;
   /** Classes for the description (mono for a name). */
   descriptionClass?: string;
 };
@@ -72,6 +73,16 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
       warm(qc, agentsListQueryOptions("only"));
     },
     title: "New task",
+  },
+  "new-branch": {
+    load: () => import("@/features/branches/new-branch-sheet"),
+    prefetch(qc) {
+      warm(qc, agentsListQueryOptions("exclude"));
+    },
+    title: "New branch",
+    // The handles ride in the spec, so the intro draws at once, before any query resolves.
+    description: (spec: Parameters<typeof NewBranchIntro>[0]["spec"]) =>
+      createElement(NewBranchIntro, { spec }),
   },
   "new-schedule": {
     load: () => import("@/features/schedules/new-schedule-sheet"),
@@ -191,7 +202,7 @@ export function sheetTitle(kind: SheetKind, spec: SheetSpec | ChildSpec): string
 export const sheetTitleClass = (kind: SheetKind) => sheetBodies[kind]?.titleClass;
 
 /** A top-level sheet's own description, when its entry has one. */
-export function sheetDescription(kind: SheetKind, spec: SheetSpec | ChildSpec): string | undefined {
+export function sheetDescription(kind: SheetKind, spec: SheetSpec | ChildSpec): ReactNode {
   return sheetBodies[kind]?.description?.(spec);
 }
 

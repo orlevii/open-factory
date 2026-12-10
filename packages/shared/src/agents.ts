@@ -324,6 +324,13 @@ export const listPeersToolSchema = z.object({
     .min(1)
     .optional(),
 });
+/** `read_session` (A2 §4.4): an agent below the caller, a page of its session, and optionally tool results by call id. */
+export const readSessionToolSchema = z.object({
+  agent: z.string().max(80),
+  before: z.number().int().positive().optional(),
+  limit: z.number().int().min(1).max(100).default(40),
+  results: z.array(z.string().max(200)).max(5).optional(),
+});
 export const compactBodySchema = z.object({
   focus: z.string().trim().max(MAX_FOCUS_CHARS).optional(),
 });

@@ -165,6 +165,8 @@ export function digest(events: SessionEvent[]): DigestEntry[] {
 /**
  * One page of the digest, newest first: walks back a page of events at a time until it has `limit` entries or reaches
  * the session's first event. `next` is the seq to pass as `before` for the older entries, when there are any.
+ * Tool outcomes are resolved per window: a call whose result is on a newer page than the one it sits on shows
+ * `pending` there (the next page is read with `before`, so it can't see that result).
  */
 export async function readDigestPage(
   store: Pick<EventStore, "page">,

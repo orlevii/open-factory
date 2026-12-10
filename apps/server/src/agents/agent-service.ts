@@ -40,6 +40,7 @@ import { effortLookupFor } from "../harnesses/efforts.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import { liveAgent } from "../messaging/neighborhood.ts";
+import type { BranchRestorer } from "../messaging/peer-body.ts";
 import type { PeerChange, Router } from "../messaging/router.ts";
 import { ownerLabel } from "../principals/owner-label.ts";
 import { resolveAgentArg, resolveArg } from "../principals/principal-args.ts";
@@ -396,6 +397,23 @@ export class AgentService {
   }
 
   /** The `by` of a peer event (spec I7 §8.2): an agent actor's mention; a human's act is visible in the UI. */
+  /** Who restored a branch, as its parent's note names them: an agent by mention, a person by name. */
+  private async restorerOf(
+    actor: Actor,
+    viewer: Viewer,
+    parentId: string,
+  ): Promise<BranchRestorer | undefined> {
+    // The parent restoring its own branch has the tool result: its note names nobody, as the start note's parent case.
+    if (actor.kind === "agent" && actor.id === parentId) return undefined;
+    if (actor.kind === "agent") return { kind: "agent", mention: actorMention(actor) };
+    if (viewer.kind !== "human") return undefined;
+    const [u] = await this.d.db
+      .select({ name: schema.users.name })
+      .from(schema.users)
+      .where(eq(schema.users.id, viewer.userId));
+    return { kind: "human", name: u?.name ?? "a person" };
+  }
+
   private byOf(actor: Actor): { by?: string } {
     return actor.kind === "agent" ? { by: actorMention(actor) } : {};
   }
@@ -1987,7 +2005,13 @@ export class AgentService {
         this.d.log.error({ err, agent: row.id }, "Waking a restored branch failed");
       }
     }
-    await this.peerEvents(row.id, { kind: "joined", ...this.byOf(actor) }, noPeers);
+    await this.peerEvents(
+      row.id,
+      isBranch
+        ? { kind: "restored", restoredBy: await this.restorerOf(actor, viewer, row.reportsTo) }
+        : { kind: "joined", ...this.byOf(actor) },
+      noPeers,
+    );
     await this.d.publishPrincipal(row.id);
     await this.orgAction(actor, "agent_unarchived", ref);
     const by = actor.kind === "agent" ? actor.id : viewer.kind === "human" ? viewer.userId : null;

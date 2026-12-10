@@ -48,6 +48,15 @@ export function branchedBody(ref: string, by: BranchStarter): string {
   return `${joined}.`;
 }
 
+/** Who restored an ended branch, as its parent's note names them: a human by name, an agent by mention. */
+export type BranchRestorer = { kind: "human"; name: string } | { kind: "agent"; mention: string };
+
+/** The parent's `peer_joined` note about a restored branch (the CPO's copy); never read back. */
+export function restoredBody(ref: string, by: BranchRestorer | undefined): string {
+  const back = `${mentionOf(ref)} is back as your branch`;
+  return by ? `${back}, restored by ${by.kind === "human" ? by.name : by.mention}.` : `${back}.`;
+}
+
 /** The idle TTL's `terminated_by` (S7 §10.3) is the `@factory` word; any other terminator is a mention. */
 const FACTORY = "@factory";
 const TTL_WORDS = "after 3 days without activity";

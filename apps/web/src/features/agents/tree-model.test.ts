@@ -125,3 +125,19 @@ test("ancestorsOf", () => expect(ancestorsOf(buildTree(rows), "c")).toEqual(["a"
 test("pruneStored drops refs that no longer exist", () => {
   expect(pruneStored({ a: true, gone: false }, new Set(["a"]))).toEqual({ a: true });
 });
+
+test("buildTree puts a parent's branches after its reports, oldest first, whatever their names", () => {
+  const branch = (ref: string, name: string, startedAt: string) => ({
+    ...row(ref, name, "a"),
+    kind: "branch" as const,
+    startedAt,
+  });
+  const n = buildTree([
+    row("a", "A"),
+    branch("x", "A · aaa", "2026-12-10T12:00:00Z"),
+    branch("y", "A · zzz", "2026-12-10T09:00:00Z"),
+    row("r", "Zed", "a"),
+  ]);
+  expect(n.map((v) => v.ref)).toEqual(["a", "r", "y", "x"]);
+  expect(n.find((v) => v.ref === "y")?.hasChildren).toBe(false);
+});

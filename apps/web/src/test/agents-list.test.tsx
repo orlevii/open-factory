@@ -488,3 +488,56 @@ test("a mouse press on an Agents row opens nothing", async () => {
   expect(link).not.toHaveAttribute("data-pressed");
   expect(screen.queryByRole("menu")).toBeNull();
 });
+
+const idxParent = () => agentSummary({ handle: "cpo", displayName: "Factory CPO" });
+const idxBranch = () =>
+  agentSummary({
+    handle: "cpo-pricing",
+    displayName: "Factory CPO · pricing",
+    kind: "branch",
+    reportsTo: { kind: "agent", ref: refFor("cpo"), handle: "cpo" },
+    branch: {
+      name: "pricing",
+      briefLine: "Look into pricing",
+      parentRef: refFor("cpo"),
+      startedAt: "2026-12-10T10:00:00.000Z",
+      parentArchived: false,
+    },
+  });
+const idxSpawned = () =>
+  agentSummary({
+    handle: "cpo-ab12",
+    displayName: "Factory CPO · ab12",
+    kind: "ephemeral",
+    reportsTo: { kind: "agent", ref: refFor("cpo"), handle: "cpo" },
+  });
+
+test("the index shows the glyph on a branch row and none on a spawned agent's row", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => json({})),
+  );
+  renderTree([idxParent(), idxSpawned(), idxBranch()]);
+  const list = await screen.findByRole("list", { name: "Agents" });
+  const rows = [...list.querySelectorAll("li")];
+  const of = (h: string) => rows.find((r) => r.querySelector(`[data-agent-link="${refFor(h)}"]`));
+  expect(of("cpo-pricing")?.querySelector("[data-branch-glyph]")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+  expect(of("cpo-ab12")?.querySelector("[data-branch-glyph]")).toBeNull();
+  expect(of("cpo-pricing")?.querySelector("[data-tree-elbow], .before\\:border-l")).toBeNull();
+});
+
+test("the index row of a branch reads branch of Factory CPO, not reports to", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => json({})),
+  );
+  renderTree([idxParent(), idxSpawned(), idxBranch()]);
+  const link = await screen.findByRole("link", { name: /Factory CPO · pricing/ });
+  expect(link.textContent).toContain("branch of Factory CPO");
+  expect(link.textContent).not.toContain("reports to");
+  const spawned = screen.getByRole("link", { name: /Factory CPO · ab12/ });
+  expect(spawned.textContent).toContain("reports to Factory CPO");
+});

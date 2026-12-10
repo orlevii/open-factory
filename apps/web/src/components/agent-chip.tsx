@@ -36,7 +36,8 @@ export function TruncTooltip({
   always,
   children,
 }: {
-  text: string;
+  /** A string, or lines (a branch row's brief). */
+  text: ReactNode;
   className?: string;
   /** "auto" for names: a right-to-left name sets its own direction (bidi). */
   dir?: "auto";

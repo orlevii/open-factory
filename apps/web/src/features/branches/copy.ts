@@ -5,3 +5,13 @@
 
 /** A deleted branch (Q117): its stored name, marked. Drawn muted, with no "@" and no link. */
 export const deletedName = (name: string) => `${name} (deleted)`;
+
+/** The glyph's label (design §9: "Branch of Factory CPO"); the tooltip names the handle ("Branch of @of-cpo"). */
+export const branchOf = (parentName: string) => `Branch of ${parentName}`;
+export const branchTooltip = (parentHandle: string) => `Branch of @${parentHandle}`;
+/** A row's screen-reader tail: ", branch of Factory CPO" (said once; the glyph itself is hidden). */
+export const branchOfSr = (parentName: string) => `, branch of ${parentName}`;
+/** The brief's first line in curly quotes, as the server cut it (it adds its own "…"; the web never does). */
+export const quotedBrief = (briefLine: string) => `“${briefLine}”`;
+
+export const BRANCH_COPY = { branchOf, branchTooltip, branchOfSr, quotedBrief } as const;

@@ -814,6 +814,35 @@ test("a branch whose parent is archived can't be restored: parent_archived", asy
   expect((await archivedOf(branch.id))?.archived_at).toEqual(expect.any(Number));
 });
 
+test("a branch's restore waits on its parent's archive in flight and is then refused: parent_archived", async () => {
+  const { branch } = await archivedBranch();
+  // The parent's archive, holding its row lock (as `archiveRow` does) and not yet committed.
+  let commit = () => {};
+  const held = new Promise<void>((r) => {
+    commit = r;
+  });
+  let locked = () => {};
+  const isLocked = new Promise<void>((r) => {
+    locked = r;
+  });
+  const archive = t.sql.begin(async (sql) => {
+    await sql`select id from agents where id = ${cpo.id} for no key update`;
+    await sql`update agents set archived_at = now() where id = ${cpo.id}`;
+    locked();
+    await held;
+  });
+  await isLocked;
+  const restore = t.app.agents.unarchive(branch.ref, human()).then(
+    () => "restored",
+    (e: { code?: string }) => e.code,
+  );
+  await new Promise((r) => setTimeout(r, 300));
+  commit();
+  await archive;
+  expect(await restore).toBe("parent_archived");
+  expect((await archivedOf(branch.id))?.archived_at).toEqual(expect.any(Number));
+});
+
 test("restoring a parent doesn't restore its branches", async () => {
   const { branch } = await startBranch("pricing");
   await t.app.agents.archive(cpo.ref, human(), { confirm: true });

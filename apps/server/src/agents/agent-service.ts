@@ -1889,10 +1889,13 @@ export class AgentService {
           `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
         );
       if (locked.reportsTo) {
+        // `FOR SHARE`, after the agent's own row: a parent's archive in flight (its row `FOR NO KEY UPDATE`) commits
+        // first and is read here, or waits for this restore and then sees the branch among its live reports.
         const [m] = await tx
           .select()
           .from(schema.agents)
-          .where(eq(schema.agents.id, locked.reportsTo));
+          .where(eq(schema.agents.id, locked.reportsTo))
+          .for("share");
         // Q60: a branch's manager never changes, so the way back is its parent's restore.
         const parent = m?.archivedAt && isBranch ? await principalById(tx, m.id) : undefined;
         if (parent)

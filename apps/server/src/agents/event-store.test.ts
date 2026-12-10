@@ -426,11 +426,11 @@ describe("loopOutcome", () => {
       commentId: "lo-c3",
     });
     expect(await store.loopOutcome("lo-task", since)).toEqual({ told: false, owed: ["u1", "u2"] });
-    // A send_message to u1 doesn't clear a task comment: only a comment on that task does.
+    // A send_message to u1 answers u1's task request (spec §4.5); a comment on u2's task answers that one.
     await msg({ from: "lo-task", to: "u1", at: at(3) });
-    expect(await store.loopOutcome("lo-task", since)).toEqual({ told: true, owed: ["u1", "u2"] });
-    await comment("lo-c4", "lo-task1", "lo-task", at(4));
     expect(await store.loopOutcome("lo-task", since)).toEqual({ told: true, owed: ["u2"] });
+    await comment("lo-c4", "lo-task2", "lo-task", at(4));
+    expect(await store.loopOutcome("lo-task", since)).toEqual({ told: true, owed: [] });
   });
 
   test("factory notices and scheduled rows are never owed", async () => {

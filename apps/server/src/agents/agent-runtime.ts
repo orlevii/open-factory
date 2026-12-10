@@ -701,6 +701,11 @@ export class AgentRuntime {
     | undefined;
   /** The next loop starts because of a reminder: it never gets a second one. */
   private nextLoopByHint = false;
+  /**
+   * The humans a queued reminder's loop owed an answer: their Chat changes when the reminder is queued, and again when
+   * its loop ends or the reminder is dropped (its batch has no human sender, so no other frame reaches them).
+   */
+  private reminderOwed: string[] = [];
   /** A loop's end (its reminder decision and delivery) is under way: the agent is not idle until it is done. */
   private loopEnding = false;
   private submitted = 0;
@@ -1085,6 +1090,7 @@ export class AgentRuntime {
   /** A queued notice whose row is gone (a config notice whose flips cancelled out, #360) leaves the queue. */
   private dropQueued(id: string) {
     this.queue = this.queue.filter((e) => !(e.kind === "message" && e.row.id === id));
+    this.forgetDroppedReminder();
   }
 
   /**
@@ -2487,6 +2493,7 @@ export class AgentRuntime {
         .map((b) => b.filter((e) => !dropped(e)))
         .filter((b) => b.length > 0);
       this.publishQueue();
+      this.forgetDroppedReminder();
       this.errored = false;
       this.lastError = undefined;
       this.errorKind = undefined;
@@ -3319,6 +3326,7 @@ export class AgentRuntime {
       const loop = this.loop;
       this.loop = undefined;
       // No hint is possible: drop the loop at once (no loopEnding, no job: no working/idle flicker).
+      if (loop.byHint) this.settleReminderChat();
       if (loop.byHint || loop.endedBadly || this.archived || this.terminated) return;
       this.loopEnding = true; // set before the job is queued: no idle shows meanwhile
       void this.run(async () => {
@@ -3354,6 +3362,7 @@ export class AgentRuntime {
    */
   private async endLoop(loop: NonNullable<AgentRuntime["loop"]>) {
     this.loopEnding = true;
+    if (loop.byHint) this.settleReminderChat(); // the reminder loop is over: its outcome is readable
     try {
       await this.maybeHint(loop);
     } catch (err) {
@@ -3363,7 +3372,25 @@ export class AgentRuntime {
     } finally {
       this.loopEnding = false;
       // The reminder was dropped or never delivered (nothing queued, nothing starting): the next loop is a normal one.
-      if (this.nextLoopByHint && this.status() === "idle") this.nextLoopByHint = false;
+      if (this.nextLoopByHint && this.status() === "idle") {
+        this.nextLoopByHint = false;
+        this.settleReminderChat();
+      }
+    }
+  }
+
+  /** The owed humans' Chat changed (the reminder loop ended, or its reminder was dropped); forgets them. */
+  private settleReminderChat() {
+    const owed = this.reminderOwed;
+    this.reminderOwed = [];
+    this.chatChanged(owed);
+  }
+
+  /** A reminder discarded from the queue (a session reset, a notice whose row is gone) no longer wakes a hint loop. */
+  private forgetDroppedReminder() {
+    if (this.nextLoopByHint && !this.queue.some(isReminder) && this.status() === "idle") {
+      this.nextLoopByHint = false;
+      this.settleReminderChat();
     }
   }
 
@@ -3407,6 +3434,10 @@ export class AgentRuntime {
     if (this.proc) await this.flush();
     else await this.wakeToDeliver("reminder", { attempts: false, inline: false });
     this.nextLoopByHint = true; // once delivered or on its way; `endLoop` clears it if nothing is pending
+    // The first turn's close (`chatChanged(closing)`) came before this reminder existed: tell the owed humans now,
+    // and again when the reminder's loop ends.
+    this.reminderOwed = owed;
+    this.chatChanged(owed);
   }
 
   /**
@@ -4631,9 +4662,12 @@ export class AgentRuntime {
         const wasCurrent = proc === this.proc;
         if (wasCurrent) this.loop = undefined;
         try {
-          await this.onExited(proc, e);
-          // A reminder still queued wakes the agent (delivered like a message), but the woken loop is a hint loop.
+          // A reminder still queued wakes the agent (delivered like a message), but the woken loop is a hint loop. Set
+          // before `onExited`: the wake starts that loop inside it, which reads the hint as it begins.
           if (wasCurrent && this.queue.some(isReminder)) this.nextLoopByHint = true;
+          await this.onExited(proc, e);
+          // Nothing woke (the reminder was dropped or nothing starts): the next loop is a normal one.
+          if (this.nextLoopByHint && this.status() === "idle") this.nextLoopByHint = false;
         } finally {
           // A crash restart inside onExited already started the next process, which cleared the live state.
           if (!this.proc || this.proc === proc) {

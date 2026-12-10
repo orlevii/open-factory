@@ -42,6 +42,13 @@ test("a loop that made a tool call and told no one gets one hint when it goes id
   expect(last[0]?.kind).toBe("system");
   expect(last[0]?.body).toContain("you did work and told no one");
   expect(last[0]?.notice).toBe("reminder"); // the UI keys on it
+  // The emitted event (what the UI is sent), not only the stored row, carries the notice.
+  const sent = h.frames.flatMap((f) =>
+    f.type === "session_event" && f.event.event.type === "message_in"
+      ? f.event.event.messages.filter((m) => m.kind === "system")
+      : [],
+  );
+  expect(sent.map((m) => (m as { notice?: string }).notice)).toContain("reminder");
 });
 
 test("the hint's own loop gets no second hint", async () => {
@@ -269,12 +276,55 @@ test("a terminate or archive while the outcome is gated leaves no reminder", asy
 
 test("a reminder queued when the process exits wakes a hint loop: no second reminder", async () => {
   await begin("owed");
+  h.driver.last.failWrites = true; // the reminder is queued, never delivered
   h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
   h.driver.last.exit(0);
   await h.rt.settled();
   expect(await reminders()).toHaveLength(1);
   expect(h.driver.starts).toHaveLength(2);
-  h.driver.last.emit(ev.session("sess-2"), ev.turn(), ev.usage(), ev.end());
+  h.driver.last.emit(
+    ev.session("sess-2"),
+    ev.turn(),
+    work("t2"),
+    ev.toolResult("t2"),
+    ev.usage(),
+    ev.end(),
+  ); // did work, told no one
   await h.rt.settled();
   expect(await reminders()).toHaveLength(1);
+});
+
+test("the owed human's Chat is told when the reminder is queued and when its loop ends", async () => {
+  await begin("owed");
+  const heard: string[] = [];
+  h.bus.subscribeUser("u1", (m) => {
+    if (m.type === "chat_changed") heard.push("chat");
+  });
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(1);
+  // The first turn's close, then the reminder's queueing: at least two frames, the last after the reminder row exists.
+  const afterQueue = heard.length;
+  expect(afterQueue).toBeGreaterThanOrEqual(2);
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+  const atReminderTurn = heard.length;
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(heard.length).toBeGreaterThan(atReminderTurn); // the reminder's loop ended with a frame to the owed human
+});
+
+test("a reminder that could not be delivered still tells the owed human once the loop settles", async () => {
+  await begin("owed");
+  const heard: string[] = [];
+  h.bus.subscribeUser("u1", (m) => {
+    if (m.type === "chat_changed") heard.push("chat");
+  });
+  h.driver.last.failWrites = true;
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(await reminders()).toHaveLength(1);
+  expect(heard.length).toBeGreaterThanOrEqual(2); // the close, the queued reminder, then its settling
+  expect(h.rt.live().status).toBe("idle");
 });

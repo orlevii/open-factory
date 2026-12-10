@@ -1165,8 +1165,8 @@ export class EventStore {
   /**
    * The end-of-loop outcome of an agent's loop since `since`. `told`: it sent a message or a task comment in the loop.
    * `owed`: the distinct principals whose rows were delivered to it in the loop and still wait for its answer, in
-   * first-delivered order. A message is answered by a message from the agent to that sender; a task row only by a
-   * comment of the agent on that task. Factory and scheduled rows are never owed.
+   * first-delivered order. A message is answered by a message from the agent to that sender; a task row by that or
+   * by a comment of the agent on that task (spec §4.5). Factory and scheduled rows are never owed.
    */
   async loopOutcome(agentId: string, since: Date): Promise<{ told: boolean; owed: string[] }> {
     const [t] = await this.db.execute<{ told: boolean }>(sql`
@@ -1182,9 +1182,14 @@ export class EventStore {
           (m.kind = 'message' and not exists (
             select 1 from messages r
             where r.from_id = ${agentId} and r.to_id = coalesce(m.from_id, m.author_id) and r.created_at > m.delivered_at))
-          or (m.kind <> 'message' and not exists (
-            select 1 from task_comments c
-            where c.author_id = ${agentId} and c.task_id = m.task_id and c.created_at > m.delivered_at))
+          or (m.kind <> 'message'
+            and not exists (
+              select 1 from task_comments c
+              where c.author_id = ${agentId} and c.task_id = m.task_id and c.created_at > m.delivered_at)
+            and not exists (
+              select 1 from messages r
+              where r.kind = 'message' and r.from_id = ${agentId} and r.to_id = coalesce(m.from_id, m.author_id)
+                and r.created_at > m.delivered_at))
         )
       group by coalesce(m.from_id, m.author_id)
       order by min(m.delivered_at), coalesce(m.from_id, m.author_id)`);

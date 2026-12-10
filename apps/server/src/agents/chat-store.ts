@@ -462,6 +462,8 @@ export class ChatStore {
  * Spec §4.5: the conditions that make reminder `r` the end of turn `t`'s own loop: no later message from the user
  * before it, no other turn of the agent started between `t` and it, and, while undelivered, the agent is live (a
  * terminated or archived agent never delivers it, so it must neither hold the working line nor hide the outcome).
+ * The bound: a reminder attaches to the human's turn only while no other turn started in between, because a turn that
+ * did start (a self-started one, another sender's) makes the reminder the end of that loop, not of `t`'s.
  */
 const REMINDER_SAME_LOOP = (t: ChatThread) => sql`
   and not exists (

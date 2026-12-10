@@ -3,6 +3,7 @@ import type { AgentRuntimeSpec } from "@open-factory/harness";
 import type { HarnessId } from "@open-factory/shared";
 import { expect, test, vi } from "vitest";
 import { buildHarnessRegistry } from "../../harnesses/index.ts";
+import { WorkspaceHosts } from "../workspace-host.ts";
 import type { DockerClient, ExecStream } from "./client.ts";
 import type { ContainerManager } from "./containers.ts";
 import {
@@ -259,6 +260,33 @@ test("the explicit identity env wins over a spec env with the same keys", async 
   expect(env.SHELL).toBe("/bin/bash");
   d.s.finish(0);
   await t.exit;
+});
+
+test("the home scrub runs only for a process that was the first live one of its workspace", async () => {
+  const hosts = new WorkspaceHosts();
+  const start = (agentId: string) => {
+    const d = fakeDocker({});
+    const t = dockerTransport({
+      docker: d.client,
+      containers: d.containers,
+      commOf: () => "codex",
+      homeScrubOf: () => [".agents/skills"],
+      ownerOf: () => "owner",
+      hosts,
+    })({ ...spec, agentId, harness: { id: "codex", permissionMode: "auto" } }, ["app-server"]);
+    return { d, t };
+  };
+  hosts.acquire("owner", "a1");
+  hosts.acquire("owner", "a2");
+  const first = start("a1");
+  const second = start("a2");
+  await vi.waitFor(() => expect(first.d.streams).toHaveLength(1));
+  await vi.waitFor(() => expect(second.d.streams).toHaveLength(1));
+  expect(first.d.execs.map((e) => e.cmd[0])).toEqual(["sh"]);
+  expect(second.d.execs).toEqual([]); // the home is shared with a running process: left as it is
+  first.d.s.finish(0);
+  second.d.s.finish(0);
+  await Promise.all([first.t.exit, second.t.exit]);
 });
 
 test("a scrub that fails refuses the start (fails closed): no harness exec", async () => {

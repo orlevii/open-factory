@@ -319,6 +319,48 @@ test("re-creates on hash change, starts on match", async () => {
   expect(r3.action).toBe("recreated");
 });
 
+test("a spec-hash change while another process runs keeps the running container; the next start with no other process recreates it", async () => {
+  const base = {
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+    toolsDir: tools(),
+  };
+  const logged: string[] = [];
+  mgr = new ContainerManager({
+    docker,
+    log: { ...log, info: (_: object, msg: string) => logged.push(msg) },
+    uid: 501,
+    gid: 20,
+    imageLabels: testImageLabels,
+  });
+  const first = await mgr.ensure(base);
+  // A rebuilt image changes the hash; another process of the workspace runs in the container.
+  docker.images.set(IMAGE, { id: "sha256:img2", labels: {} });
+  docker.calls = [];
+  const kept = await mgr.ensure({ ...base, othersLive: true });
+  expect(kept).toMatchObject({ containerId: first.containerId, action: "started" });
+  expect(docker.ops()).not.toContain("stop");
+  expect(docker.ops()).not.toContain("remove");
+  expect(docker.ops()).not.toContain("create");
+  expect(docker.containers.get("open-factory-p3dh8vcn")?.running).toBe(true);
+  expect(logged).toContain(
+    "container spec changed; another process of the workspace runs, so the running container is kept",
+  );
+
+  // No other process: the start re-creates it with the new spec.
+  const re = await mgr.ensure(base);
+  expect(re).toMatchObject({ action: "recreated", imageId: "sha256:img2" });
+  expect(re.containerId).not.toBe(first.containerId);
+
+  // A stopped container (nothing runs in it) is re-created even when another process counts as live.
+  await mgr.stop(AGENT, "p3dh8vcn");
+  docker.images.set(IMAGE, { id: "sha256:img3", labels: {} });
+  expect((await mgr.ensure({ ...base, othersLive: true })).action).toBe("recreated");
+});
+
 test("checkMounts runs on every ensure, including reuse of a stopped container", async () => {
   await mgr.ensure({
     agentId: AGENT,

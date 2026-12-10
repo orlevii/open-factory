@@ -1,6 +1,7 @@
 import type { RuntimeJournal } from "@open-factory/db";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { ProcessJournal } from "../runtime/local/journal.ts";
+import { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import { mergeSnapshot, type ProcessPart } from "./agent-runtime.ts";
 import { dockerCleanup, localCleanup } from "./runtimes.ts";
 import { ev } from "./testing/fake-driver.ts";
@@ -442,6 +443,7 @@ test("dockerCleanup stops the container for a Docker or an unknown runtime, neve
       },
     },
     { refOfAgent: async () => "ref" },
+    new WorkspaceHosts(),
   );
   await h.makeRuntime();
   const row = await h.store.agentByIdSystem(h.agentId);

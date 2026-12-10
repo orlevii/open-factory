@@ -66,6 +66,7 @@ import {
 import { dockerStartError } from "../runtime/docker/errors.ts";
 import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
 import { TTL_MS as SYSBOX_TTL_MS, type SysboxPort } from "../runtime/docker/sysbox.ts";
+import { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import type { SlotPort, WakeReason } from "../supervisor/slots.ts";
 import type { HandoffPort, OpenHandoff } from "../viewports/handoffs.ts";
 import { WorkspaceError } from "../workspace/links.ts";
@@ -102,6 +103,7 @@ import { boundedHandbackNote, type NoticeType, notices, SESSION_PROOF_NOTICES } 
 import { SerialQueue } from "./serial-queue.ts";
 import type { PreparedSpec, StartPreparer } from "./start.ts";
 import type { TakeoverEnded, TakeoverState } from "./takeover.ts";
+import { workspaceOwner } from "./workspace-owner.ts";
 
 export interface RuntimeLog {
   debug(obj: object, msg: string): void;
@@ -184,6 +186,12 @@ export interface RuntimeDeps {
 
 export interface DockerDeps {
   containers: Pick<ContainerManager, "ensure" | "stopIfRunning" | "forceRemove" | "remove">;
+  /**
+   * The live processes of each workspace (B1): the container is stopped, removed or re-created only once no other
+   * process of the workspace runs. `prepareStart` acquires a Docker start's place; the runtime releases it. Absent: the
+   * runtime keeps its own (it then counts only itself).
+   */
+  hosts?: WorkspaceHosts;
   /** `ensure` found the image gone after the pull check: the next wake checks and pulls again. */
   onImageMissing?: (image: string) => void;
 }
@@ -2760,8 +2768,12 @@ export class AgentRuntime {
       if (target.runtime === "docker" || unknownDocker || o.container) {
         // Never counted as removed: the container may still run, so the sweep must retry (stop_failed keeps the slot).
         if (!this.d.docker) throw new Error("the Docker runtime isn't configured");
-        const removed = await this.d.docker.containers.remove(this.agent.id, await this.ref());
-        if (removed) done = { ...done, container: "removed" };
+        // B1: the workspace owner's container, removed only once no other process of the workspace runs in it.
+        if (this.leaveWorkspace() === 0) {
+          const owner = await this.owner();
+          const removed = await this.d.docker.containers.remove(owner.id, owner.ref);
+          if (removed) done = { ...done, container: "removed" };
+        }
       }
     } catch (err) {
       this.d.log.error(
@@ -3937,6 +3949,7 @@ export class AgentRuntime {
     // disk edit no scan has seen yet) updates it and goes back through the pull, as an image found missing does.
     if (dockerLaunch && dockerLaunch.image !== this.nextImage) {
       this.nextImage = dockerLaunch.image;
+      this.leaveWorkspace(); // nothing was ensured: the container is left as the start found it
       await this.releaseUnlaunchedCredential();
       return false;
     }
@@ -3947,6 +3960,8 @@ export class AgentRuntime {
       try {
         container = await this.ensureContainer(spec, dockerLaunch);
       } catch (err) {
+        // A failed ensure already stopped (or left, for another process) the container; an invariant's throw didn't.
+        this.leaveWorkspace();
         await this.releaseUnlaunchedCredential();
         throw err;
       }
@@ -4188,9 +4203,12 @@ export class AgentRuntime {
     const docker = this.dockerDeps();
     if (!launch) throw new Error("a Docker start was prepared without its launch");
     try {
+      const owner = await this.owner();
       const r = await docker.containers.ensure({
-        agentId: this.agent.id,
-        ref: await this.ref(),
+        agentId: owner.id,
+        ref: owner.ref,
+        // Tech-lead ruling Q66: a spec change waits while another process of the workspace runs in the container.
+        othersLive: this.hosts().othersLive(owner.id, this.agent.id),
         image: launch.image,
         mounts: spec.mounts,
         mountCheck: launch.mountCheck,
@@ -4219,12 +4237,15 @@ export class AgentRuntime {
   }
 
   /**
-   * Stops the container of a start that didn't launch (spec §5.2). False when the stop failed: the agent is then
-   * `stop_failed` and keeps its slot (spec §9.6), so the slot isn't counted free while the container may run.
+   * Stops the container of a start that didn't launch (spec §5.2), unless another process of the workspace runs in it
+   * (B1): then the container is left running. False when the stop failed: the agent is then `stop_failed` and keeps
+   * its slot (spec §9.6), so the slot isn't counted free while the container may run.
    */
   private async stopUnlaunchedContainer(): Promise<boolean> {
     try {
-      await this.d.docker?.containers.stopIfRunning(this.agent.id, await this.ref());
+      if (this.leaveWorkspace() > 0) return true;
+      const owner = await this.owner();
+      await this.d.docker?.containers.stopIfRunning(owner.id, owner.ref);
       return true;
     } catch (err) {
       this.d.log.error(
@@ -4243,11 +4264,22 @@ export class AgentRuntime {
     }
   }
 
-  /** Restart's last resort for Docker (spec §9.6): force-remove the container. False when it failed too. */
+  /**
+   * Restart's last resort for Docker (spec §9.6): force-remove the container. False when it failed too, and when another
+   * process of the workspace runs in it (B1): its container is never removed under it.
+   */
   private async removeContainer(): Promise<boolean> {
     if (this.cleanupTarget().runtime === "local" || !this.d.docker) return false;
+    if (this.leaveWorkspace() > 0) {
+      this.d.log.error(
+        { agent: this.agent.handle },
+        "the container wasn't removed: another process of the workspace runs in it",
+      );
+      return false;
+    }
     try {
-      await this.d.docker.containers.forceRemove(this.agent.id, await this.ref());
+      const owner = await this.owner();
+      await this.d.docker.containers.forceRemove(owner.id, owner.ref);
       return true;
     } catch (err) {
       this.d.log.error({ err, agent: this.agent.handle }, "removing the container failed");
@@ -4262,11 +4294,30 @@ export class AgentRuntime {
     return this.agentRefValue;
   }
 
-  /** The ref its container is named by, read once from `principals` (it never changes). */
+  /** The agent's own ref, read once from `principals` (it never changes). */
   private refOnce?: Promise<string>;
   private ref(): Promise<string> {
     this.refOnce ??= this.d.store.refOfAgent(this.agent.id);
     return this.refOnce;
+  }
+
+  /** The workspace owner's id and ref (B1): its container is named by the ref and labelled with the id. */
+  private async owner(): Promise<{ id: string; ref: string }> {
+    const id = workspaceOwner(this.agent);
+    return { id, ref: id === this.agent.id ? await this.ref() : await this.d.store.refOfAgent(id) };
+  }
+
+  /** The live processes of each workspace: the shared handle, or this runtime's own when none is wired. */
+  private ownHosts?: WorkspaceHosts;
+  private hosts(): WorkspaceHosts {
+    if (this.d.docker?.hosts) return this.d.docker.hosts;
+    this.ownHosts ??= new WorkspaceHosts();
+    return this.ownHosts;
+  }
+
+  /** This agent's process leaves its workspace's count (idempotent). Returns the processes left in it. */
+  private leaveWorkspace(): number {
+    return this.hosts().release(workspaceOwner(this.agent), this.agent.id);
   }
 
   /** The agent as the cleanup port sees it: with the runtime its last process ran under. */

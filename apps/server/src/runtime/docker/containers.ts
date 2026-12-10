@@ -192,6 +192,12 @@ export class ContainerManager {
     toolsDir: string;
     dockerInside?: DockerInsideMode;
     dockerDataDir?: string;
+    /**
+     * Another process of the workspace runs in the container (B1, tech-lead ruling Q66): a spec change doesn't re-create
+     * a running container under it. This start uses the container as it is; the first start with no other process
+     * re-creates it.
+     */
+    othersLive?: boolean;
   }): Promise<EnsureResult> {
     const dockerInside = i.dockerInside ?? "off";
     const { uid, gid } = this;
@@ -219,7 +225,12 @@ export class ContainerManager {
     let existing = await this.ours(i.agentId, i.ref);
     let action: EnsureResult["action"] = "started";
     let previousImage: string | undefined;
-    if (existing && existing.labels[LABEL_SPEC_HASH] !== hash) {
+    if (existing && existing.labels[LABEL_SPEC_HASH] !== hash && i.othersLive && existing.running) {
+      this.log.info(
+        { container: existing.id, ref: i.ref },
+        "container spec changed; another process of the workspace runs, so the running container is kept",
+      );
+    } else if (existing && existing.labels[LABEL_SPEC_HASH] !== hash) {
       this.log.info({ container: existing.id, ref: i.ref }, "re-creating container (spec changed)");
       previousImage = existing.labels[LABEL_IMAGE];
       await this.boundedStop(existing.id);

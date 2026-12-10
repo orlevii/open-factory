@@ -23,6 +23,7 @@ import {
   HARNESS_WRAPPER,
 } from "../runtime/docker/exec-transport.ts";
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
+import { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary } from "../test/library.ts";
 import {
@@ -51,6 +52,21 @@ import { noForward, noopTokens, sendAs, silentLog } from "./testing/runtime-harn
  * checkMounts, ContainerManager, exec transport, ClaudeProcess and Supervisor. The fake daemon runs each exec's
  * claude path as a local child (the fake claude), so no test seam exists in production code.
  */
+
+/** B1 has no branch kind: a second process of one workspace exists only through this stub (B2 adds the real case). */
+const owners = vi.hoisted(() => new Map<string, string>());
+vi.mock("./workspace-owner.ts", async () => {
+  const { principalById } = await import("../principals/principal-store.ts");
+  const workspaceOwner = (a: { id: string }) => owners.get(a.id) ?? a.id;
+  return {
+    workspaceOwner,
+    ownerRef: async (store: Parameters<typeof principalById>[0], a: { id: string }) => {
+      const p = await principalById(store, workspaceOwner(a));
+      if (!p) throw new Error(`No principal ${workspaceOwner(a)}`);
+      return p.ref;
+    },
+  };
+});
 
 const KEY = "k".repeat(40);
 const IMAGE = "open-factory-base:dev";
@@ -83,6 +99,7 @@ interface World {
   rt: AgentRuntime;
   agent: AgentRecord;
   workspace: Workspace;
+  configs: AgentConfigStore;
   prepareStart: PrepareStart;
   cliBundle: string;
   fakeBin: string;
@@ -95,6 +112,7 @@ let world: World | undefined;
 const extra: ChildProcess[] = [];
 
 afterEach(async () => {
+  owners.clear();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   if (world) {
@@ -189,10 +207,18 @@ async function setup(
     serverImage: IMAGE,
     warmWindowMinutes: () => 70,
   });
+  // One handle for the starts, the runtimes and the transport, as in buildApp.
+  const hosts = new WorkspaceHosts();
   const driver = createClaudeDriver({
     transports: {
       local: localTransport,
-      docker: dockerTransport({ docker, containers, commOf: () => "claude" }),
+      docker: dockerTransport({
+        docker,
+        containers,
+        commOf: () => "claude",
+        ownerOf: (id) => owners.get(id) ?? id,
+        hosts,
+      }),
     },
   });
   const harnesses = createHarnessRegistry([
@@ -211,6 +237,7 @@ async function setup(
     resolver,
     lock,
     containers,
+    hosts,
     neighborhood: new Neighborhood(t.db),
   });
   const runtimes = new AgentRuntimes({
@@ -225,6 +252,7 @@ async function setup(
     docker: {
       containers,
       resolver,
+      hosts,
     },
   });
   const rt = await runtimes.byRef(await refOfHandle(t.db, handle), SYSTEM);
@@ -236,6 +264,7 @@ async function setup(
     rt,
     agent: { ...agent, handle, ref: testRef(agent.id) },
     workspace,
+    configs,
     prepareStart,
     cliBundle,
     fakeBin: fake.bin,
@@ -820,4 +849,78 @@ test("image.next follows an image change before the restart; image.running keeps
   expect(await w.rt.hibernate("warm_window")).toBe(true);
   await until(() => expect(w.rt.live().status).toBe("hibernated"));
   expect(w.rt.live().image).toEqual({ running: null, next: "ghcr.io/acme/dev:2" });
+});
+
+/** A second agent whose process runs in `w`'s workspace and container (its owner is `w`'s agent, through the stub). */
+async function secondProcess(w: World): Promise<{ id: string; rt: AgentRuntime }> {
+  const id = `0123abcd-${seq}-b`;
+  const handle = `dock-${seq}-b`;
+  const { ref } = await seedTestPrincipal(t.db, "agent", handle, id);
+  await t.db
+    .insert(schema.agents)
+    .values({ id, displayName: "Dock B", reportsTo: await testManagerUserId(t.db) });
+  await w.configs.create(ref, {
+    "agent.yaml": "harness: claude\nruntime: docker\ncredential: work\n",
+    "AGENTS.md": "# Dock B\n",
+  });
+  owners.set(id, w.agent.id);
+  const rt = await w.runtimes.byRef(ref, SYSTEM);
+  if (!rt) throw new Error("no runtime");
+  return { id, rt };
+}
+
+test("a second process's start doesn't stop the running container", async () => {
+  const w = await setup();
+  await idleAgent(w);
+  const running = container(w)?.id;
+  const b = await secondProcess(w);
+  w.docker.calls = [];
+
+  await sendAs(store, b.rt, { fromUserId: "u1", fromHandle: "or", body: "hi", urgent: false });
+  await until(() => expect(b.rt.live().status).toBe("idle"));
+
+  const ops = w.docker.ops();
+  expect(ops).not.toContain("stop");
+  expect(ops).not.toContain("remove");
+  expect(ops).not.toContain("create");
+  expect(execs(w).map((c) => c.args[0])).toEqual([running]);
+  expect(container(w)).toMatchObject({ id: running, running: true });
+  expect(w.rt.live().status).toBe("idle");
+});
+
+test("a branch's failed start or termination doesn't stop or remove the owner's running container", async () => {
+  const w = await setup();
+  await idleAgent(w);
+  const running = container(w)?.id;
+  const b = await secondProcess(w);
+  afterEnsure(w, () => {
+    throw new Error("label lookup failed");
+  });
+  w.docker.calls = [];
+
+  // The second process's start fails after its ensure: the container another process runs in is left running. (The
+  // delivery may wake it inline and report the start failure.)
+  await sendAs(store, b.rt, {
+    fromUserId: "u1",
+    fromHandle: "or",
+    body: "hi",
+    urgent: false,
+  }).catch(() => undefined);
+  await until(() => expect(b.rt.live().status).toBe("errored"));
+  await b.rt.settled();
+  expect(w.docker.ops()).not.toContain("stop");
+  expect(container(w)).toMatchObject({ id: running, running: true });
+
+  // Its termination neither stops nor removes it.
+  b.rt.markTerminated({ committed: true });
+  await b.rt.terminateStop("@or");
+  await b.rt.settled();
+  expect(w.docker.ops()).not.toContain("stop");
+  expect(w.docker.ops()).not.toContain("remove");
+  expect(container(w)).toMatchObject({ id: running, running: true });
+  expect(w.rt.live().status).toBe("idle");
+
+  // Both are released: the owner's own hibernate, now the last process, stops the container as before.
+  expect(await w.rt.hibernate("warm_window")).toBe(true);
+  await until(() => expect(container(w)).toMatchObject({ running: false }));
 });

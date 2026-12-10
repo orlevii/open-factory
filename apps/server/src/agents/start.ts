@@ -26,6 +26,7 @@ import { SYSTEM, viewerOfAgent } from "../principals/viewer.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts";
 import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
+import type { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import { MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "../scheduling/limits.ts";
 import { type Inherited, inheritFrom, spawnerHolds } from "../spawning/inherit.ts";
 import { maySpawn } from "../spawning/may-spawn.ts";
@@ -229,6 +230,11 @@ export function createPrepareStart(d: {
   lock: KeyedMutex;
   /** The one ContainerManager (built in buildApp). Docker starts fail without it. */
   containers?: Pick<ContainerManager, "stopIfRunning" | "remove">;
+  /**
+   * The live processes of each workspace (B1), shared with the runtimes and the exec transport. A Docker start takes its
+   * place here, under the workspace lock; the runtime gives it back. Absent: no process is counted (a test).
+   */
+  hosts?: Pick<WorkspaceHosts, "acquire" | "release" | "othersLive">;
   neighborhood: Neighborhood;
   serverEnv?: NodeJS.ProcessEnv;
   /** Runs `agent-browser --version` for a local agent's check (a test injects it). */
@@ -249,7 +255,11 @@ export function createPrepareStart(d: {
     if (!(await principalById(d.db, stale.id)))
       throw new AgentStartError(`Agent @${stale.handle} no longer exists.`);
     const lockRef = await ownerRef(d.db, stale);
-    return d.lock.run(lockRef, async () => {
+    const owner = workspaceOwner(stale);
+    // Set once this Docker start has taken its place in the workspace's count: a prepare that then fails gives it back
+    // (the container is left as it is, as before B1).
+    let acquired = false;
+    const prepareLocked = async (): Promise<PreparedSpec> => {
       const [agent] = await agentRecords(d.db, SYSTEM, eq(schema.agents.id, stale.id));
       if (!agent) throw new AgentStartError(`Agent @${stale.handle} no longer exists.`);
       if (agent.archivedAt) throw new AgentArchivedError(agent.handle);
@@ -441,12 +451,20 @@ export function createPrepareStart(d: {
       // Spec §10 step 2: a container left running (a missed reconciliation, a dropped exec) is stopped before any
       // host-side write, so nothing inside it races the checks and no leftover Claude runs beside the new one.
       // A local start removes any container left under the agent's name, so no Claude runs in it beside the local one
-      // and no stale container stays. An unreachable daemon runs nothing.
-      try {
-        if (docker) await d.containers?.stopIfRunning(agent.id, ref);
-        else await d.containers?.remove(agent.id, ref);
-      } catch (err) {
-        if (docker || !dockerUnreachable(err)) throw dockerStartError(err);
+      // and no stale container stays. An unreachable daemon runs nothing. B1: the container is the workspace owner's,
+      // and while another process of the workspace runs in it, it is neither stopped nor removed.
+      if (!d.hosts?.othersLive(owner, agent.id)) {
+        try {
+          if (docker) await d.containers?.stopIfRunning(owner, workRef);
+          else await d.containers?.remove(owner, workRef);
+        } catch (err) {
+          if (docker || !dockerUnreachable(err)) throw dockerStartError(err);
+        }
+      }
+      // Counted from here, under the workspace lock: another process's start then sees this one before its own stop.
+      if (docker && d.hosts) {
+        d.hosts.acquire(owner, agent.id);
+        acquired = true;
       }
 
       // The credential's files are written before the workspace is prepared: a Docker start mounts them, a local one
@@ -574,6 +592,12 @@ export function createPrepareStart(d: {
             credentialGeneration: cred.generation,
             effective,
           };
-    });
+    };
+    try {
+      return await d.lock.run(lockRef, prepareLocked);
+    } catch (err) {
+      if (acquired) d.hosts?.release(owner, stale.id);
+      throw err;
+    }
   };
 }

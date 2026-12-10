@@ -8,6 +8,7 @@ import {
   type TransportFactory,
 } from "@open-factory/harness";
 import type { HarnessId } from "@open-factory/shared";
+import type { WorkspaceHosts } from "../workspace-host.ts";
 import type { DockerClient, ExecStream } from "./client.ts";
 import type { ContainerManager } from "./containers.ts";
 
@@ -63,6 +64,13 @@ export function dockerTransport(d: {
    * emptied before every start so nothing the agent planted there persists into the next process. None: no exec.
    */
   homeScrubOf?: (harnessId: HarnessId) => readonly string[];
+  /** The workspace owner of an agent's process (B1): the container and its home are the owner's. */
+  ownerOf?: (agentId: string) => string;
+  /**
+   * The live processes of each workspace (B1). A process that joined a workspace another process was already live in
+   * skips the home scrub: that home is in use. Absent: every start scrubs.
+   */
+  hosts?: Pick<WorkspaceHosts, "joined">;
 }): TransportFactory {
   return (spec, args): Transport => {
     const stdout = new AsyncQueue<string>();
@@ -83,8 +91,11 @@ export function dockerTransport(d: {
 
     const container = spec.docker;
     const scrub = d.homeScrubOf?.(spec.harness.id) ?? [];
+    const owner = d.ownerOf?.(spec.agentId) ?? spec.agentId;
     const scrubbed = async (id: string) => {
       if (scrub.length === 0) return;
+      // Only the first live process of the workspace scrubs, so a start never empties a home another process uses.
+      if (d.hosts?.joined(owner, spec.agentId)) return;
       const r = await d.docker.execRun(id, {
         cmd: ["sh", "-c", HOME_SCRUB, "sh", ...scrub],
         user: d.containers.execUser(),

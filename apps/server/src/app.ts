@@ -25,7 +25,7 @@ import { EventStore } from "./agents/event-store.ts";
 import { PolicyInputs } from "./agents/policy-inputs.ts";
 import { AgentRuntimes } from "./agents/runtimes.ts";
 import { createPrepareStart } from "./agents/start.ts";
-import { ownerRef } from "./agents/workspace-owner.ts";
+import { ownerRef, workspaceOwner } from "./agents/workspace-owner.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
 import type { PasswordHasher } from "./auth/options.ts";
 import { authScope } from "./auth/scope.ts";
@@ -122,6 +122,7 @@ import { DockerData } from "./runtime/docker/docker-data.ts";
 import { dockerTransport } from "./runtime/docker/exec-transport.ts";
 import { refreshSysbox, sysboxPort, sysboxSupport } from "./runtime/docker/sysbox.ts";
 import { ProcessJournal } from "./runtime/local/journal.ts";
+import { WorkspaceHosts } from "./runtime/workspace-host.ts";
 import { ScheduleService } from "./scheduling/schedule-service.ts";
 import { ScheduleStore } from "./scheduling/schedule-store.ts";
 import { Scheduler } from "./scheduling/scheduler.ts";
@@ -352,6 +353,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         string
       >,
   });
+  // B1 (ADR 0049): the live processes of each workspace, one handle for the starts, the runtimes and the exec transport.
+  // In memory only: boot's reconcile stops every leftover container before any start, so the counts start empty.
+  const hosts = new WorkspaceHosts();
   // T-11 spec §6.6: an agent's Docker data folder is measured and emptied by a helper container, never by the factory.
   const dockerData = new DockerData({
     docker,
@@ -386,6 +390,12 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       containers,
       commOf: (id) => harnesses.get(id).binary.name,
       homeScrubOf: (id) => harnesses.get(id).dockerHomeScrub ?? [],
+      // A process's transport starts from its loaded runtime (built below), which names the agent.
+      ownerOf: (id) => {
+        const a = runtimes.byId(id)?.agent;
+        return a ? workspaceOwner(a) : id;
+      },
+      hosts,
     }),
     ...(deps.harnesses ? { overrides: deps.harnesses } : {}),
   });
@@ -428,6 +438,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     resolver,
     lock,
     containers,
+    hosts,
     neighborhood,
     browserSupported: () =>
       browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
@@ -537,6 +548,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     docker: {
       containers,
       resolver,
+      hosts,
     },
     // Only the real driver's processes are ours to journal and reap (spec §12).
     ...(Object.values(deps.harnesses ?? {}).some((o) => o?.driver) ? {} : { journal }),

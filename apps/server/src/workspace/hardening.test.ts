@@ -22,6 +22,7 @@ import { testHarnesses } from "../agents/testing/harnesses.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { KeyedMutex } from "./lock.ts";
 import { checkMounts, MountRefusedError } from "./mounts.ts";
+import { claudeConfigDir } from "./paths.ts";
 import { UnsafePathError } from "./safe-fs.ts";
 import { Workspace } from "./workspace.ts";
 
@@ -87,6 +88,7 @@ beforeEach(async () => {
   } as AgentRunConfig;
   prep = {
     ref: "p3dh8vcn",
+    processDir: claudeConfigDir(ws.workdir("p3dh8vcn")),
     handle: "lead",
     self: { ref: "p3dh8vcn", handle: "lead" },
     displayName: "Lead",

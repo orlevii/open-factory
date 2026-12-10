@@ -36,9 +36,9 @@ export interface PrepareInput {
   ref: string;
   /**
    * This process's own folder in the workdir (its config dir or `CODEX_HOME`): the instruction file is written in it.
-   * Absent: the owner's (`.claude-config`, `.codex-home`), what every start is until branches.
+   * The owner's start passes its own (`.claude-config`, `.codex-home`); a branch passes its branch folder's.
    */
-  processDir?: string;
+  processDir: string;
   /** The agent's handle at this start (the system prompt and the git identity name it). */
   handle: string;
   /** The agent as CLAUDE.md names it: a mention with its current handle. */
@@ -280,7 +280,7 @@ export class Workspace {
     // follow it (they used to sit between the checks and the settings: a start that fails either way writes nothing
     // the next start doesn't rewrite).
     const adapter = this.d.harnesses.get(config.harness);
-    const processDir = i.processDir ?? adapter.processDir(workdir, i.ref, true);
+    const processDir = i.processDir;
     const prepared = await adapter.prepareWorkspace({
       workdir,
       processDir,

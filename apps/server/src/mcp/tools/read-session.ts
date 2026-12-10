@@ -21,6 +21,11 @@ export const UNTRUSTED_TOOL_RESULTS =
 /** A result is capped at 8 KB, and the results of one call at 24 KB in total. */
 const RESULT_BYTES = 8192;
 const RESULTS_TOTAL_BYTES = 24576;
+/** Caps of the quoted entries: text 4 KB, a tool line 200, an input line 120 (a turn line is short, 200 is room). */
+const TEXT_CAP = 4096;
+const TOOL_LINE_CAP = 200;
+const INPUT_LINE_CAP = 120;
+const TURN_LINE_CAP = 200;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder("utf-8", { fatal: false });
@@ -34,20 +39,22 @@ function capBytes(s: string, n: number): string {
   return dec.decode(bytes.subarray(0, end));
 }
 
-/** Reported text as a quote (envelope tags neutralised); empty stays empty. */
-function quote(s: string): string {
-  return s === "" ? "" : quoteReported("", s).slice(1); // no intro, so drop the leading newline
+/** Reported text as a quote within `max` characters (envelope tags neutralised); empty stays empty. */
+function quote(s: string, max: number): string {
+  return s === "" ? "" : quoteReported("", s, max).slice(1); // no intro, so drop the leading newline
 }
 
-/** A digest entry as read here: its text and input lines quoted, the rest as the digest has them. */
+/** A digest entry as read here: its text and every line quoted within the entry's own cap. */
 function quoted(e: DigestEntry): DigestEntry {
   switch (e.type) {
     case "text":
-      return { ...e, text: quote(e.text) };
+      return { ...e, text: quote(e.text, TEXT_CAP) };
+    case "tool":
+      return { ...e, line: quote(e.line, TOOL_LINE_CAP) };
     case "input":
-      return { ...e, line: quote(e.line) };
-    default:
-      return e;
+      return { ...e, line: quote(e.line, INPUT_LINE_CAP) };
+    case "turn":
+      return { ...e, line: quote(e.line, TURN_LINE_CAP) };
   }
 }
 
@@ -70,7 +77,7 @@ export function readSessionTool(d: {
         "read_session",
         {
           description:
-            "Read the session of an agent below you, at any depth: its text and one line per tool call, newest first, a page at a time (pass `next` as `before` for the older entries). Ask for a tool result by its call id in `results` (at most 5), only when you need it. " +
+            "Read the session of an agent below you, at any depth: its text and one line per tool call, newest first, a page at a time (pass `next` as `before` for the older entries). Ask for a tool result by its call id in `results` (at most 5), only when you need it (ids with no stored result are omitted). " +
             UNTRUSTED_TOOL_RESULTS,
           inputSchema: readSessionToolSchema,
         },
@@ -105,8 +112,8 @@ export function readSessionTool(d: {
               return {
                 callId: r.callId,
                 isError: r.isError,
-                text: quote(cut),
-                truncated: enc.encode(r.text).length > room,
+                text: quote(cut, RESULT_BYTES),
+                truncated: cut !== r.text,
               };
             });
           }

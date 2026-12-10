@@ -345,7 +345,7 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 
 ### 4.5 The end-of-loop hint (A3)
 
-**Loop.** A loop starts when an agent's runtime leaves idle: the first turn after idle or hibernation, whatever woke it. It ends when the agent becomes idle again: no turn running, nothing queued, and no agent-like background task (the "Working" rule of ADR 0048). A loop can hold several turns.
+**Loop.** A loop starts when an agent's runtime leaves idle: the first turn after idle or hibernation, whatever woke it. It ends when the agent's status is Idle again: no turn running, nothing queued and no background task of any kind. Waiting (only shells or monitors, ADR 0048) does not end a loop: the task's wake continues it, so a reminder never comes before a background build finishes. A process exit (crash, restart, hibernation) drops the loop with no reminder. A loop can hold several turns.
 
 **Tracked per loop**, in memory on `AgentRuntime` and reset when a loop starts:
 - **`didWork`:** the loop made any top-level tool call.

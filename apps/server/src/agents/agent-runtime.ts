@@ -890,9 +890,10 @@ export class AgentRuntime {
   /**
    * S6 §7.3: a committed `message` row handed over by the Router. Inserted in (created_at, id) order after the
    * notices unless this runtime already has it (`init()` may have loaded it); the wake, the urgent interrupt and the
-   * flush run while it is still queued, and are skipped once it has already been written. Archived meanwhile: the row becomes `rejected`. Only a human's message starts an attempt on
-   * an errored agent; another agent's wakes with `reason` (default `agent_message`; S7's brief: `spawned`), neither of
-   * which wakes an errored one nor is ever an attempt.
+   * flush run while it is still queued, and are skipped once it has already been written. Archived meanwhile: the row
+   * becomes `rejected`. A human's message, or a report's waking fact (`reason` `fact`, spec §9.1), starts one attempt
+   * on an errored agent; another agent's wakes with `reason` (default `agent_message`; S7's brief: `spawned`), which
+   * wakes no errored one and is never an attempt.
    */
   deliver(
     row: PendingRow,
@@ -941,6 +942,9 @@ export class AgentRuntime {
       // A human's message to an errored agent is one attempt (spec §9.2); notices never wake one.
       if (o.sender === "human")
         await this.wakeToDeliver("message", { attempts: true, inline: true });
+      // A waking fact of a report (spec §9.1) is one attempt too, so it sets up the attempt's bookkeeping like a message.
+      else if (o.reason === "fact")
+        await this.wakeToDeliver("fact", { attempts: true, inline: true });
       else await this.wakeInline(o.reason ?? "agent_message");
       if (row.urgent) await this.urgentInterrupt(o.fromLabel);
       await this.flush();

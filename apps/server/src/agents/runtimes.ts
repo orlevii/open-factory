@@ -525,8 +525,8 @@ export class AgentRuntimes {
   }
 
   /**
-   * S10 §8.2: the default warm window or the member-update debounce changed. Every loaded runtime re-arms its warm and
-   * member-update timers in its own job queue; a failure is logged, never thrown.
+   * S10 §8.2: the default warm window changed. Every loaded runtime re-arms its warm timer in its own job queue; a
+   * failure is logged, never thrown.
    */
   async settingsChanged(): Promise<void> {
     await Promise.all(

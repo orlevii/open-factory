@@ -91,6 +91,9 @@ const notice = () =>
     notice: "crons_stopped",
     body: "@or stopped your crons: every 5 minutes.",
   });
+const attempting = async () =>
+  (await t.sql<{ attempting: boolean }[]>`select attempting from agents where id = ${id}`)[0]
+    ?.attempting;
 const send = (body: string) => sendAs(store, rt, { fromUserId: "u1", body, urgent: false });
 /** A report's fact about itself, written as the Router writes it: a `system` row from the factory, about the report. */
 const factOf = (notice: string, report: string) =>
@@ -333,6 +336,12 @@ test("an errored manager starts one attempt for a waking fact", async () => {
     e.event.type === "process_started" ? [e.event.reason] : [],
   );
   expect(started.at(-1)).toBe("fact");
+  // The attempt is persisted (spec §9.2) until its turn ends, as a human's message's attempt is.
+  expect(await attempting()).toBe(true);
+  driver.last.emit(ev.session(), ev.turn(), ev.usage(), ev.end());
+  await rt.settled();
+  expect(await attempting()).toBe(false);
+  expect(rt.live().status).toBe("idle");
 });
 
 test("a fact pending at boot is delivered on the next wake", async () => {
@@ -352,4 +361,59 @@ test("a fact pending at boot is delivered on the next wake", async () => {
   await send("boot");
   const bodies = (driver.last.sent.flat() ?? []).map((m) => m.body);
   expect(bodies).toContain("crashed body");
+});
+
+test("an errored fact's batch envelope carries its fact code and names the report", async () => {
+  const rep = `rep${n + 1}`;
+  await make();
+  await insertAgent(t.sql, { id: rep, handle: rep, reportsTo: id });
+  await rt.deliver(await factOf("errored", rep), {
+    sender: "agent",
+    fromLabel: "@factory",
+    reason: "fact",
+  });
+  await rt.settled();
+  const sent = (driver.last.sent[0] ?? []).filter((m) => m.kind === "system");
+  expect(sent.map((m) => [m.fact, m.about])).toEqual([["errored", `<@${testRef(rep)}|${rep}>`]]);
+});
+
+test("loading an errored manager with a pending fact starts nothing; the fact rides along with Restart", async () => {
+  const rep = `rep${n + 1}`;
+  await make({
+    status: "errored",
+    errorKind: "crash",
+    seed: async (manager) => {
+      await insertAgent(t.sql, { id: rep, handle: rep, reportsTo: manager });
+      await store.createOrgRow({
+        kind: "system",
+        toAgentId: manager,
+        subjectAgentId: rep,
+        notice: "crashed",
+        body: "crashed body",
+      });
+    },
+  });
+  await rt.settled();
+  expect(driver.starts).toHaveLength(0);
+  await rt.restartNow({ by: "@or", force: false, changes: [], runtimeAllowed: true });
+  await rt.settled();
+  expect(driver.starts).toHaveLength(1);
+  expect((driver.last.sent[0] ?? []).map((m) => m.body)).toContain("crashed body");
+});
+
+test("a waking fact delivered mid-turn reaches the running turn's batch", async () => {
+  const rep = `rep${n + 1}`;
+  await make();
+  await insertAgent(t.sql, { id: rep, handle: rep, reportsTo: id });
+  await send("boot");
+  driver.last.emit(ev.session(), ev.turn());
+  await rt.settled();
+  await rt.deliver(await factOf("errored", rep), {
+    sender: "agent",
+    fromLabel: "@factory",
+    reason: "fact",
+  });
+  await rt.settled();
+  expect(driver.starts).toHaveLength(1);
+  expect(driver.last.sent.flat().map((m) => m.body)).toContain("errored body");
 });

@@ -356,10 +356,10 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 
 **No hint** after a loop whose last turn was stopped by a human, errored or was cut short (the agent is not idle-by-choice), or for an archived or terminated agent.
 
-**Delivery.** It is a `system` note from `@factory` (notice `end_of_loop`) and is delivered like a message, so it wakes the agent. That loop is `hintLoop`, so no further hint follows. It applies to every agent, including the Chief of Staff, spawned agents, branches and agents with a human manager (Q5b).
+**Delivery.** It is a `system` note from `@factory` (notice `reminder`; agents and the UI call it a **reminder**) and is delivered like a message, so it wakes the agent. That loop is `hintLoop`, so no further hint follows. It applies to every agent, including the Chief of Staff, spawned agents, branches and agents with a human manager (Q5b).
 
 **Text.** Copy for the CPO to confirm (§11):
-> Before you go idle: {you did work in this loop and told no one | <@a> and <@b> haven't had a reply | both}. If someone needs to know, tell them now (your manager with `send_message`, or reply to who wrote). If nothing is worth telling, do nothing.
+> Before you go idle: {you did work and told no one | <@a> and <@b> haven't had a reply | both}. If someone needs to know, tell them now with `send_message`: your manager, or whoever is waiting. If nothing is worth telling, end your turn without writing anything.
 
 **No idle blink (designer S4).** The check runs at turn end, inside the runtime's `turn_end` handling, before status is derived and broadcast. If a hint is due, it is enqueued in the same step, so the agent goes from working straight into the hint loop and never publishes Idle in between. Status goes idle once, after the hint loop. This is clean to build: status is derived from the queue and the turn (`status()`, `agent-runtime.ts` around :3424), so an enqueued item already keeps the agent Working. No broadcast has to be held back.
 
@@ -369,7 +369,7 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 
 **Web.**
 - The Session view shows the hint as a factory notice (DESIGN.md "Notice rows").
-- It is not speech (designer S3): the `end_of_loop` notice gets its own check in `isSpeechRow`, so it never counts toward the jump pill.
+- It is not speech (designer S3): the `reminder` notice gets its own check in `isSpeechRow`, so it never counts toward the jump pill.
 - A3 adds the hint to DESIGN.md Components → Session timeline (designer S5).
 - A `read_session` call stays a generic tool row (N2, optional, not in v1).
 
@@ -378,12 +378,12 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 All changes are in `apps/server/src/workspace/instructions.ts`.
 
 **`replySection`.** The work-log line becomes the same for every manager:
-> - Your text output is your work log: it stays in your session and reaches no one, not even your manager. Humans may read it; agents above you can read it with `read_session`.
+> - Your text output is your work log: it is sent to no one, your manager included. Humans can read it, and agents above you can with `read_session`.
 
 Add a block "## Telling your manager":
 > - Tell <@manager> with `send_message` when something is worth knowing: a milestone, something done, a block, or a decision you need. Write only about your own work, and only to <@manager>; nothing is forwarded further up.
 > - Decide what's inside your authority yourself, and escalate only what is above it. A decision made with a human in the conversation is not an escalation.
-> - When you go idle after work that told no one, the factory may send you one reminder. If nothing is worth telling, do nothing.
+> - When you go idle after work you told no one about, or with a message unanswered, the factory sends one reminder. If nothing is worth telling, end your turn without writing anything.
 
 For an agent with reports, add:
 > - Your reports tell you what's worth knowing; you decide alone what goes further up.
@@ -701,13 +701,9 @@ These strings are drafts in this spec:
 
 The CPO confirmed them on T-13 (2026-12-10), with the Codex refusal reworded as above.
 
-**Pending with the CPO (designer S6, 2026-12-10).** The designer proposed:
-- one term, "reminder", in place of "hint" in agent-facing text;
-- an instruction line that also covers unanswered messages;
-- a hint that drops "in this loop" and ends with "end your turn without writing anything";
-- a work-log line that no longer contradicts itself ("reaches no one" next to "Humans may read it").
-
-The CPO decides. Their answer replaces the §4.5 and §4.6 strings.
+**Designer S6, accepted by the CPO (2026-12-10).**
+- "Reminder" is the one term in everything agents read, in the notice name (`reminder`) and in the UI. "Hint" stays only as this spec's internal name.
+- The §4.5 reminder text and the §4.6 instruction and work-log lines are now as the designer proposed.
 
 ## 12. Decisions rated 3 or lower
 

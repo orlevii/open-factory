@@ -9,6 +9,7 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { signedInUser } from "../auth/scope.ts";
 import { ApiError, FieldError } from "../errors.ts";
+import { redirectNote } from "../messaging/router.ts";
 import { principalsByRefs } from "../principals/principal-store.ts";
 import { NO_AGENT_AT_REF } from "./ref-params.ts";
 
@@ -81,8 +82,20 @@ export const messagesRoutes: FastifyPluginAsyncZod = async (app) => {
           "delivered_to" in r && r.delivered_to
             ? { deliveredTo: r.delivered_to, ...(r.note ? { note: r.note } : {}) }
             : {};
-        if (r.status === "start_failed")
-          return { to: r.to, status: "start_failed", id: r.id, reason: r.note, ...redirect };
+        if (r.status === "start_failed") {
+          // Said once: the redirect in `note`, the failure in `reason`.
+          const said =
+            "delivered_to" in r && r.delivered_to?.[0] ? redirectNote(r.to, r.delivered_to[0]) : "";
+          const reason =
+            said && r.note.startsWith(said) ? r.note.slice(said.length).trimStart() : r.note;
+          return {
+            to: r.to,
+            status: "start_failed",
+            id: r.id,
+            reason,
+            ...(said ? { deliveredTo: r.delivered_to, note: said } : {}),
+          };
+        }
         return {
           to: r.to,
           status: "queued",

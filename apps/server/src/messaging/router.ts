@@ -130,6 +130,11 @@ type Target = {
   warning?: string;
   /** B3 §8.3: the archived branch `to` names, whose parent (`agent`) gets the row instead. */
   redirectedFrom?: string;
+  /**
+   * B3 §8.3: a branch named with its parent (or with another branch of it) in one send: the target that writes the
+   * parent's one row, whose result this one's line is built from.
+   */
+  sharedWith?: Target;
 };
 
 /**
@@ -345,7 +350,7 @@ export class Router {
     body = mentioned.text;
     const targets = await this.resolveTargets(from, to, viewer, chiefOwner);
     for (const t of targets) if (t.warning) warnings.push(t.warning);
-    const accepted = targets.filter((t) => !t.refused);
+    const accepted = targets.filter((t) => !t.refused && !t.sharedWith);
     const ids = opts.attachments ?? [];
     if (ids.length && (accepted.length !== 1 || !accepted[0]?.agent))
       return {
@@ -557,13 +562,13 @@ export class Router {
       );
     }
     const parentMention = new Map<string, string>();
-    for (const t of accepted)
-      if (t.redirectedFrom && t.agent && !parentMention.has(t.agent.id))
+    for (const t of targets)
+      if (!t.refused && t.redirectedFrom && t.agent && !parentMention.has(t.agent.id))
         parentMention.set(t.agent.id, await this.d.store.agentMention(t.agent.id));
     return {
       results: targets.map((t) => {
         if (t.refused) return t.refused;
-        const r = outcome.get(t) as RecipientResult;
+        const r = outcome.get(t.sharedWith ?? t) as RecipientResult;
         return t.redirectedFrom && t.agent
           ? asRedirected(r, t.to, parentMention.get(t.agent.id) as string)
           : r;
@@ -593,7 +598,8 @@ export class Router {
     const agentById = new Map(agentRows.map((a) => [a.id, a]));
     const userById = new Map(userRows.map((u) => [u.id, u]));
     const targets: Target[] = [];
-    const seen = new Set<string>();
+    /** The target that writes the row of each key. */
+    const seen = new Map<string, Target>();
     for (const r of resolved) {
       let t: Target;
       switch (r.kind) {
@@ -647,7 +653,9 @@ export class Router {
           const label = agentMentionOf(r.p);
           const at = `@${r.p.handle}`; // the sentences stay `@handle`
           // B3 §8.3: an archived branch whose parent is live is delivered to the parent, keyed by it (a send naming
-          // both writes the parent one row). Its parent itself is refused as for any archived agent.
+          // both writes the parent one row). Its parent itself is refused as for any archived agent. No permission
+          // check is skipped: whoever can see a branch can reach its parent (a Chief of Staff can't branch, so no
+          // branch has a hidden parent).
           const redirect =
             a?.archivedAt && !a.terminatedAt ? await deliveryTarget(this.d.db, a.id) : undefined;
           const parent =
@@ -699,8 +707,19 @@ export class Router {
           break;
         }
       }
-      if (seen.has(t.key)) continue;
-      seen.add(t.key);
+      const prior = seen.get(t.key);
+      if (prior && !t.refused && prior.to !== t.to && (t.redirectedFrom || prior.redirectedFrom)) {
+        // B3 §8.3: a branch and its parent (or two branches of it) named in one send: one row to the parent, a line
+        // for each name. The parent named itself writes the row, unmarked; otherwise the first branch named does.
+        if (prior.redirectedFrom && !t.redirectedFrom) {
+          for (const o of targets) if (o === prior || o.sharedWith === prior) o.sharedWith = t;
+          seen.set(t.key, t);
+        } else t.sharedWith = prior;
+        targets.push(t);
+        continue;
+      }
+      if (prior) continue;
+      seen.set(t.key, t);
       targets.push(t);
     }
     return targets;

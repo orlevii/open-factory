@@ -470,6 +470,61 @@ test("a message to an archived branch is delivered to its parent, marked, and th
   ]);
 });
 
+test("a send naming an archived branch and its parent writes the parent one row and a line for each, in either order", async () => {
+  const { branch } = await archivedBranch();
+  await t.seedAgent({ handle: "dev" });
+  const dev = (await agentRowOf(t.app, "dev")) as AgentRecord;
+  const b = mentionOfAgent(branch);
+  const p = mentionOfAgent(cpo);
+  for (const [order, body] of [
+    [[branch.ref, cpo.ref], "branch first"],
+    [[cpo.ref, branch.ref], "parent first"],
+  ] as const) {
+    const sent = await t.app.router.send(
+      { agentId: dev.id },
+      order.map((r) => `<@${r}>`),
+      body,
+      false,
+    );
+    const lines = sent.results.map((r) => [r.to, "note" in r ? r.note : undefined]);
+    const branchLine = [b, `${b} is archived; delivered to ${p}.`];
+    const parentLine = [p, undefined];
+    expect(lines).toEqual(
+      order[0] === branch.ref ? [branchLine, parentLine] : [parentLine, branchLine],
+    );
+    const rows = await t.sql<{ to_id: string; recipient_ids: string[] }[]>`
+      select to_id, recipient_ids from messages where body = ${body}`;
+    expect(rows).toEqual([{ to_id: cpo.id, recipient_ids: [cpo.id] }]);
+  }
+});
+
+test("a redirected start_failed says the redirect once, in note", async () => {
+  const { branch } = await archivedBranch();
+  const spy = vi.spyOn(t.app.runtimes, "deliver").mockRejectedValue(new Error("boom"));
+  try {
+    const res = await t.app.inject({
+      method: "POST",
+      url: "/api/messages",
+      headers: { cookie },
+      payload: { to: [branch.ref], body: "Fails to start", urgent: false },
+    });
+    const b = mentionOfAgent(branch);
+    const p = mentionOfAgent(cpo);
+    expect(res.json().results).toEqual([
+      {
+        to: b,
+        status: "start_failed",
+        id: expect.any(String),
+        reason: "boom",
+        deliveredTo: [p],
+        note: `${b} is archived; delivered to ${p}.`,
+      },
+    ]);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 test("the archived branch isn't woken", async () => {
   const { branch } = await archivedBranch();
   const starts = driver.startsOf(branch.handle).length;
@@ -561,6 +616,11 @@ test("a schedule aimed at an archived branch fires to the parent, marked", async
     { target: branch.ref, cron: "0 9 * * *", timezone: "UTC", body: "Daily price check." },
   );
   await t.app.agents.archive(branch.ref, human());
+  // It fires to the parent, so it reads as active (aimed at the branch still).
+  expect(await t.app.schedules.get(SYSTEM, item.key)).toMatchObject({
+    state: "active",
+    target: { ref: branch.ref, archived: true },
+  });
   await t.sql`update schedules set next_run_at = now() - interval '1 minute'
     where number = ${Number(item.key.slice(2))}`;
   await t.app.scheduler.tick();
@@ -582,6 +642,7 @@ test("when the parent is archived too, a message to the branch is refused as arc
     { target: branch.ref, cron: "0 9 * * *", timezone: "UTC", body: "Daily price check." },
   );
   await t.app.agents.archive(cpo.ref, human(), { confirm: true });
+  expect((await t.app.schedules.get(SYSTEM, item.key))?.state).toBe("skipped_archived");
   const res = await t.app.inject({
     method: "POST",
     url: "/api/messages",

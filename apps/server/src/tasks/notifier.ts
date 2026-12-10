@@ -107,16 +107,26 @@ export function plan(i: PlanInput): PlannedRow[] {
     if (i.actor.kind === "agent" && i.actor.id === parent) return [];
     return [{ ...r, to: { kind: "agent", id: parent }, redirectedFrom: r.to.id }];
   });
-  // One comment row per agent: a parent reached itself and through its branch gets one, marked with the branch (so a
-  // mention of the branch is owed, `loopOutcome`).
+  // One row per recipient per task. A comment: a parent reached itself and through its branch gets one, marked with the
+  // branch (so a mention of the branch is owed, `loopOutcome`). An assignment or update: the parent's own row wins, and a
+  // redirected one is kept, marked, only when it is the parent's sole row.
+  const isComment = (r: PlannedRow) => r.kind === "task_comment";
+  const sameSlot = (a: PlannedRow, b: PlannedRow) =>
+    isComment(a) === isComment(b) &&
+    a.taskId === b.taskId &&
+    a.to.kind === b.to.kind &&
+    a.to.id === b.to.id;
   const out: PlannedRow[] = [];
   for (const r of rows) {
-    const same =
-      r.kind === "task_comment" && r.to.kind === "agent"
-        ? out.find((o) => o.kind === "task_comment" && o.to.kind === "agent" && o.to.id === r.to.id)
-        : undefined;
-    if (!same) out.push(r);
-    else if (r.redirectedFrom && !same.redirectedFrom) same.redirectedFrom = r.redirectedFrom;
+    const at = out.findIndex((o) => sameSlot(o, r));
+    if (at < 0) {
+      out.push(r);
+      continue;
+    }
+    const same = out[at] as PlannedRow;
+    if (isComment(r)) {
+      if (r.redirectedFrom && !same.redirectedFrom) same.redirectedFrom = r.redirectedFrom;
+    } else if (same.redirectedFrom && !r.redirectedFrom) out[at] = r;
   }
   return out;
 }

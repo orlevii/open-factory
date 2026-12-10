@@ -27,6 +27,7 @@ import { type ScheduleRow, schema } from "@open-factory/db";
 import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Exec } from "../agents/event-store.ts";
+import { deliveryTarget } from "../branching/redirect.ts";
 import { type RedactedPrincipal, redactedByRefs } from "../principals/principal-store.ts";
 import { type Viewer, visibleAgents } from "../principals/viewer.ts";
 
@@ -54,6 +55,8 @@ export type ScheduleRecord = ScheduleRow & {
     status: string;
     archivedAt: Date | null;
     terminatedAt: Date | null;
+    /** B3 §8.3: an archived branch whose firings go to its live parent (`deliveryTarget`). */
+    redirected: boolean;
   };
   createdBy: SchedulePrincipal;
   bodyAuthor: SchedulePrincipal;
@@ -223,9 +226,12 @@ export class ScheduleStore {
             terminatedAt: a?.terminatedAt ?? null,
           }
         : { kind: "human", ref: p.ref, handle: p.handle });
+    const redirected = new Set<string>();
+    for (const id of new Set(rows.filter((r) => r.ta.archivedAt).map((r) => r.s.targetAgentId)))
+      if ((await deliveryTarget(tx, id)).redirectedFrom) redirected.add(id);
     return rows.map((r) => ({
       ...r.s,
-      target: r.ta,
+      target: { ...r.ta, redirected: redirected.has(r.s.targetAgentId) },
       createdBy: principal(r.cp, r.ca),
       bodyAuthor: principal(r.bp, r.ba),
       pendingFiring: Boolean(r.pending),

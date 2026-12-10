@@ -212,3 +212,13 @@ test("a row meant for an archived branch is dropped when its parent is the actor
   );
   expect(marked(other)).toEqual([["task_update", "dev", "br"]]);
 });
+test("a parent that is the assignee and its archived branch's creator gets one update row, its own", () => {
+  const brTask = { ...input({ actor: or }).task, creator: { kind: "agent" as const, id: "br" } };
+  const rows = plan(input({ actor: or, redirects, after: snap({ status: "done" }), task: brTask }));
+  expect(marked(rows)).toEqual([["task_update", "dev", undefined]]);
+  // A reassign from the archived branch to its parent: the parent's `task_assigned` only.
+  const reassigned = plan(
+    input({ actor: or, redirects, before: snap({ assigneeId: "br" }), after: snap() }),
+  );
+  expect(marked(reassigned)).toEqual([["task_assigned", "dev", undefined]]);
+});

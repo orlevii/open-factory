@@ -12,9 +12,9 @@ type Env = Record<string, string | undefined>;
 
 export const DEFAULT_URL = "http://localhost:3000";
 
-/** `${XDG_CONFIG_HOME:-~/.config}/open-factory/cli.json` */
+/** `${XDG_CONFIG_HOME:-~/.config}/brownie/cli.json` */
 export const configPath = (env: Env) =>
-  path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "open-factory", "cli.json");
+  path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "brownie", "cli.json");
 
 const configSchema = z.object({ url: z.string().optional(), token: z.string().optional() });
 

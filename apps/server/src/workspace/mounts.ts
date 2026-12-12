@@ -7,7 +7,7 @@ import { workspaceKeysDir, workspaceKeysMount } from "./paths.ts";
 import { WorkspaceError } from "./safe-fs.ts";
 
 /** The CLI bundle's fixed in-container path: the one mount whose target isn't its source (spec §11.6). */
-export const CLI_BUNDLE_TARGET = "/opt/factory/bin/open-factory";
+export const CLI_BUNDLE_TARGET = "/opt/brownie/bin/bwn";
 
 /** Spec §11.4: every mount comes from factory-owned inputs. Nothing in the agent's workdir or
  *  config dir becomes a mount; targets equal sources except the CLI bundle. */

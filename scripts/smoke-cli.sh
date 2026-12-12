@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts the built server (production mode), then drives the built `open-factory` CLI against it:
+# Starts the built server (production mode), then drives the built `bwn` CLI against it:
 # status (version line), sign-up via curl, non-interactive login, status, logout.
 # The server runs on a throwaway database created next to DATABASE_URL's (and dropped at the end), so the
 # sign-up is always the first one, which needs no invite (S10), whatever DATABASE_URL already holds.
@@ -9,7 +9,7 @@ set -euo pipefail
 
 PORT="${PORT:-3000}"
 BASE="http://localhost:${PORT}" # PUBLIC_URL is set to this explicitly below
-CLI="node apps/cli/dist/open-factory.js"
+CLI="node apps/cli/dist/bwn.js"
 expected="$(node -p "require('./package.json').version")"
 
 log="$(mktemp)"

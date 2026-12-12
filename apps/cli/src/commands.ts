@@ -34,7 +34,7 @@ export interface Command {
 export const COMMANDS: Command[] = [
   {
     name: "login",
-    summary: "Log in to a factory server: open-factory login [--url <url>]",
+    summary: "Log in to a Brownie server: bwn login [--url <url>]",
     run: login,
   },
   { name: "logout", summary: "Log out and forget the stored token", run: logout },

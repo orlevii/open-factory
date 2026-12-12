@@ -7,7 +7,7 @@ import { configPath, readConfig, resolveTarget, writeConfig } from "./config-sto
 test("XDG path, 0600 file, 0700 dir, round trip", async () => {
   const xdg = mkdtempSync(path.join(os.tmpdir(), "of-xdg-"));
   const env = { XDG_CONFIG_HOME: xdg };
-  expect(configPath(env)).toBe(path.join(xdg, "open-factory", "cli.json"));
+  expect(configPath(env)).toBe(path.join(xdg, "brownie", "cli.json"));
   expect(await readConfig(env)).toEqual({});
   await writeConfig(env, { url: "http://h:1", token: "t" });
   expect(await readConfig(env)).toEqual({ url: "http://h:1", token: "t" });
@@ -42,7 +42,7 @@ test("writeConfig replaces the file atomically: 0600 even over a looser file, no
 });
 
 test("defaults to ~/.config without XDG_CONFIG_HOME", () => {
-  expect(configPath({})).toBe(path.join(os.homedir(), ".config", "open-factory", "cli.json"));
+  expect(configPath({})).toBe(path.join(os.homedir(), ".config", "brownie", "cli.json"));
 });
 
 test("env overrides win over the file", () => {

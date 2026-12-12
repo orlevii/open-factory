@@ -48,9 +48,7 @@ export const LOCAL_RUNTIME_DISABLED = "The local runtime is disabled on this fac
 /** The start failure: the same gate, with the fix. */
 export const LOCAL_RUNTIME_START_MESSAGE = `${LOCAL_RUNTIME_DISABLED} Set FACTORY_ALLOW_LOCAL_RUNTIME=true to run agents unsandboxed.`;
 
-const DEFAULT_CLI_BUNDLE = fileURLToPath(
-  new URL("../../../apps/cli/dist/open-factory.js", import.meta.url),
-);
+const DEFAULT_CLI_BUNDLE = fileURLToPath(new URL("../../../apps/cli/dist/bwn.js", import.meta.url));
 
 export class ConfigError extends Error {
   constructor(public readonly issues: string[]) {

@@ -150,6 +150,7 @@ test("login rejects a URL without an http(s) scheme before prompting", async () 
 test("help and --version", async () => {
   const h = io();
   expect(await run([], h.io)).toBe(0);
+  expect(h.out.join("\n")).toContain("Usage: bwn <command> [options]");
   expect(h.out.join("\n")).toMatch(/login[\s\S]*logout[\s\S]*status/);
   h.out.length = 0;
   expect(await run(["--version"], h.io)).toBe(0);

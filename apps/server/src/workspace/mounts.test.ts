@@ -19,7 +19,7 @@ test("path parity; the CLI bundle read-only at the fixed target", () => {
       grantedPaths: ["/code/app"],
       skillPaths: ["/real/skills/grilling"],
       bundledSkillPaths: ["/fh/agents/a/config/skills/x"],
-      cliBundle: "/repo/apps/cli/dist/open-factory.js",
+      cliBundle: "/repo/apps/cli/dist/bwn.js",
     }),
   ).toEqual([
     { source: "/w", target: "/w", readOnly: false },
@@ -31,8 +31,8 @@ test("path parity; the CLI bundle read-only at the fixed target", () => {
       readOnly: true,
     },
     {
-      source: "/repo/apps/cli/dist/open-factory.js",
-      target: "/opt/factory/bin/open-factory",
+      source: "/repo/apps/cli/dist/bwn.js",
+      target: "/opt/brownie/bin/bwn",
       readOnly: true,
     },
   ]);
@@ -64,7 +64,7 @@ beforeEach(() => {
     mkdirSync(d, { recursive: true });
   const repo = tmp("repo-");
   const skill = tmp("skill-");
-  const cliBundle = path.join(tmp("cli-"), "open-factory.js");
+  const cliBundle = path.join(tmp("cli-"), "bwn.js");
   writeFileSync(cliBundle, "//");
   inputs = {
     workdir,
@@ -125,9 +125,9 @@ test.each([
 
 test("allows exactly the declared kinds with the right read-only flags", async () => {
   await expect(checkMounts(buildMounts(inputs), ctx)).resolves.toEqual(buildMounts(inputs));
-  expect(
-    buildMounts(inputs).find((m) => m.target === "/opt/factory/bin/open-factory"),
-  ).toMatchObject({ readOnly: true });
+  expect(buildMounts(inputs).find((m) => m.target === "/opt/brownie/bin/bwn")).toMatchObject({
+    readOnly: true,
+  });
   expect(buildMounts(inputs).find((m) => m.source === inputs.workdir)).toMatchObject({
     readOnly: false,
   });
@@ -179,11 +179,11 @@ test("returns the realpath, so Docker binds the checked path and not a swappable
   ).resolves.toEqual([{ source: repo, target: repo, readOnly: false }]);
   await expect(
     checkMounts(
-      [{ source: inputs.cliBundle, target: "/opt/factory/bin/open-factory", readOnly: true }],
+      [{ source: inputs.cliBundle, target: "/opt/brownie/bin/bwn", readOnly: true }],
       ctx,
     ),
   ).resolves.toEqual([
-    { source: inputs.cliBundle, target: "/opt/factory/bin/open-factory", readOnly: true },
+    { source: inputs.cliBundle, target: "/opt/brownie/bin/bwn", readOnly: true },
   ]);
 });
 
@@ -251,7 +251,7 @@ describe("bundled skills", () => {
       mkdirSync(d, { recursive: true });
     writeFileSync(path.join(configDir, "AGENTS.md"), "persona");
     mkdirSync(path.join(hostHome, ".ssh"));
-    const cliBundle = path.join(tmp("cli-"), "open-factory.js");
+    const cliBundle = path.join(tmp("cli-"), "bwn.js");
     writeFileSync(cliBundle, "//");
     bctx = {
       workdir,
@@ -416,7 +416,7 @@ describe("kit skills", () => {
     ])
       mkdirSync(d, { recursive: true });
     mkdirSync(path.join(hostHome, ".ssh"));
-    const cliBundle = path.join(tmp("cli-"), "open-factory.js");
+    const cliBundle = path.join(tmp("cli-"), "bwn.js");
     writeFileSync(cliBundle, "//");
     kctx = {
       workdir,
@@ -514,7 +514,7 @@ describe("GitHub skills", () => {
     ])
       mkdirSync(d, { recursive: true });
     mkdirSync(path.join(hostHome, ".ssh/acme-skills/abc123/grilling"), { recursive: true });
-    const cliBundle = path.join(tmp("cli-"), "open-factory.js");
+    const cliBundle = path.join(tmp("cli-"), "bwn.js");
     writeFileSync(cliBundle, "//");
     gctx = {
       workdir,

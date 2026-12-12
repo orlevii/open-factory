@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "bin": {
-    "open-factory": "./dist/open-factory.js"
+    "bwn": "./dist/bwn.js"
   },
   "scripts": {
     "build": "node build.mjs"

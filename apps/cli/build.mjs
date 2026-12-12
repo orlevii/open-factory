@@ -5,7 +5,7 @@ const rootPkg = JSON.parse(readFileSync(new URL("../../package.json", import.met
 // One self-contained file: every dependency (workspace and third-party) is bundled.
 await build({
   entryPoints: ["src/index.ts"],
-  outfile: "dist/open-factory.js",
+  outfile: "dist/bwn.js",
   bundle: true,
   platform: "node",
   format: "esm",
@@ -14,4 +14,4 @@ await build({
   define: { __FACTORY_VERSION__: JSON.stringify(rootPkg.version) },
   logLevel: "info",
 });
-chmodSync("dist/open-factory.js", 0o755); // runnable directly via its shebang
+chmodSync("dist/bwn.js", 0o755); // runnable directly via its shebang

@@ -78,7 +78,7 @@
 - [ ] **Step 1: Write the checker** `/tmp/<your-handle>/check-tokens.mjs <tokens.md> <css-file> <mapping>`. It:
   - parses each `### <heading>` table in the token table into `[token, value]` rows: token = the first backticked word (strip the "(replaces …)", "(rename …)" and "(text)" notes); value = the second cell without backticks. Skip rows whose value starts `var(--…) = ` (keep the `var(...)` part) and the "Avatars" heading (unchanged);
   - takes a mapping `heading → CSS block selector` (for styles.css: "Light: `:root`" → the top-level `:root {`; "Dark" → `:root[data-theme="dark"] {`; "Increased contrast, light" → the `:root {` inside the first `@media (prefers-contrast: more)`; "Increased contrast, dark" → the `:root[data-theme="dark"] {` inside the second) and extracts each block by brace matching;
-  - reports **missing** (a token not declared in its block), **mismatched** (declared with a different value, compared whitespace-insensitively and case-insensitively for hex), and **leftover** (any `oklch(… 250)`/`oklch(… 255)` hue, `#FF5A1F`, `#16140F`, `#F4F1EA`, `#F2F4F5` or `#15171A` anywhere in the file, and `--brand-orange`/`--brand-ink` anywhere);
+  - reports **missing** (a token not declared in its block), **mismatched** (declared with a different value, compared whitespace-insensitively and case-insensitively for hex), and **leftover** (a *low-chroma* cool neutral, regex `oklch\([0-9.]+ 0\.0[01][0-9]? 25[05]` (chroma < 0.02; `--info`, `--chart-3` and the syntax blues keep hue ~250 on purpose and must not match), `#FF5A1F`, `#16140F`, `#F4F1EA`, `#F2F4F5` or `#15171A` anywhere in the file, and `--brand-orange`/`--brand-ink` anywhere);
   - rule: in the light and light-contrast blocks, `#E8973F` may appear only as `--brand-caramel`;
   - exits 1 on any finding.
 - [ ] **Step 2: Run it** against the unchanged file. Expected: exit 1, with many mismatches and leftovers (this proves the checker sees the blocks).
@@ -135,7 +135,7 @@
 
 **Interfaces:**
 - Consumes: the small-cut paths PR 3 put in `wordmark.tsx` (the hood path and the two eye circles from `brownie-symbol-small.svg`), plus `--mark-track` and `--signal` from Task 1.
-- Produces: `LoadingMark({ className })`, same signature. It draws the small-cut hood path filled with `var(--mark-track)`, and two eye `<circle>`s with `className="bwn-eye-light"` filled with `var(--signal)` (a UI colour, never `--brand-caramel`), the right one with `style={{ animationDelay: "0.18s" }}`.
+- Produces: `LoadingMark({ className })`, same signature. It draws the small-cut hood path filled with `var(--mark-track)`, then **each eye twice**: a base `<circle>` in `var(--mark-track)` (so the unlit eyes stay visible: the face is an open hole), and on top a `<circle className="bwn-eye-light">` filled with `var(--signal)` (a UI colour, never `--brand-caramel`), the right one with `style={{ animationDelay: "0.18s" }}`.
 - CSS: `@keyframes bwn-eye-light { 0% { opacity: 0 } 15% { opacity: 1 } 80% { opacity: 1 } 100% { opacity: 0 } }` on `var(--ease-out)`: eye 1 lights at 0s, eye 2 at about 0.18s, both rest lit, then dim before the next 1.2s cycle. `.bwn-eye-light` defaults to `opacity: 1` (lit and still). `@media (prefers-reduced-motion: no-preference) { .bwn-eye-light { animation: bwn-eye-light 1.2s var(--ease-out) infinite; } }`.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -154,13 +154,15 @@
 **Files:**
 - Modify: `apps/docs/src/styles/brand.css` (dark `:root` ~4–31, light `:root[data-theme="light"]` ~32–60, and comments)
 
-- [ ] **Step 1:** Run the checker with the docs mapping ("Dark: `:root`" → the first `:root {`, "Light" → `:root[data-theme="light"] {`), reading `--of-band (rename --bwn-band)` as `--bwn-band` (PR 1 renamed `--of-*` → `--bwn-*`). Leftover patterns for docs: the old Cobalt hexes (`#0c1f45`, `#122d62`, `#546480`, `#7787a2`, `#131d2e`, `#fbfcff`, and any `oklch(… 25x)` accent). Expected: exit 1.
+- [ ] **Step 1:** Run the checker with the docs mapping ("Dark: `:root`" → the first `:root {`, "Light" → `:root[data-theme="light"] {`), reading `--of-band (rename --bwn-band)` as `--bwn-band` (PR 1 renamed `--of-*` → `--bwn-*`). Leftover patterns for docs: the old Cobalt hexes (`#0c1f45`, `#122d62`, `#546480`, `#7787a2`, `#131d2e`, `#fbfcff`, and any low-chroma `oklch\([0-9.]+ 0\.0[01][0-9]? 25[05]` neutral; never a match on a kept accent). Expected: exit 1.
 - [ ] **Step 2:** Apply both tables verbatim, including `--sl-color-text-accent: var(--sl-color-accent-high)` in light. Keep the `color-mix(… white 8% / 20% / 36%)` band formulas (the token table's "Docs rules").
 - [ ] **Step 3:** Checker exit 0. Then `pnpm --filter @brownie/docs build`. Expected: success.
 - [ ] **Step 4: The og card.** `apps/docs/src/og/card.ts`: `GROUND` → `#FBF6F0`, `INK` → `#3A241A`, `MUTED` → `#6F5648`. The logo stays 44px tall (≈171px wide; PR 3). Run `pnpm vitest run apps/docs/src/og/card.test.ts` → PASS.
 - [ ] **Step 5: Commit** `feat(docs): Cocoa & caramel palette`.
 
 ### Task 6: DESIGN.md amendments
+
+> **Frontmatter `components:` (designer must-fix):** every `{colors.X}` reference there (`graphite-ink` in button-primary, button-ghost, input, button-outline, nav-item-active and `avatar-ink`; `steel`, `plate-raised`, `steel-deep`, `sidebar-selected`, `signal`) is renamed to the new colour keys. The `working-tooth` component (6px × 12px) becomes `working-eyes` (10px × 4px; badge 7px × 3px). **Check after the edit:** a one-liner in `/tmp/<you>/` lists every `{colors.X}` in DESIGN.md and confirms each X is a key under `colors:`; expected: none dangling.
 
 **Files:**
 - Modify: `DESIGN.md` (frontmatter 1–~70; Overview; Colors; Shapes; Named Rules; Typography; Components · Logo; Favicon and app icons; Offline page; Do's and Don'ts)
@@ -178,6 +180,7 @@
 ### Task 7: Screenshots for the designer
 
 - [ ] **Step 1: Widths.** The designer reviews at 1440 and 390. If `apps/server/scripts/shots/run.ts` only honours its built-in `WIDTHS` (1280/375), make the trivial change in its own commit (`chore(shots): per-capture widths`: accept a capture's `widths` and fall back to the built-ins), with its test if the runner has one. If it isn't trivial (more than a few lines), use 1280/375 and say so in the PR body and the designer message.
+- Also capture: the collapsed sidebar rail in dark (the caramel-hood Mark at 20px); keyboard focus on a selected sidebar row; the Session header's status badge next to the 24px avatar. In Task 3, centre the 4px eyes vertically on the text line (turn line, activity line, sidebar count): the old tooth's alignment classes don't carry over.
 - [ ] **Step 1b:** Write `/tmp/<your-handle>/palette.capture.mjs`. Seed one credential, two agents (one working: use the fake `reply` scenario mid-turn, or `s.sql` for a working status), Inbox items, and a message with a code block and a diff. The designer's full list, light and dark, at 1440 and 390:
   - the shell with a working agent (sidebar, avatar badges, chat, working line, a code block, a diff);
   - the Inbox with a selected row;

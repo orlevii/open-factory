@@ -150,7 +150,7 @@ Also: `git grep -niE 'open.?factory|sawtooth|status-set|\bweb/' -- brand/BRAND-G
 - [ ] **Step 5: Favicon and head.**
   - Copy `brand/brownie-favicon.svg` over `apps/web/public/favicon.svg`.
   - `git rm apps/web/public/favicon.ico`, and delete `<link rel="icon" href="/favicon.ico" sizes="48x48" />` from `index.html`. `git grep -n 'favicon.ico'` → no hits outside `docs/superpowers`.
-  - **Safari check:** serve the built app (`pnpm --filter @brownie/web build` and preview on `PORT=3204`) and confirm the SVG favicon shows in desktop Safari's tab. If you can't run Safari, ask the tech-lead to have the designer check it. Only if Safari shows a blank tab: add a `favicon-48.png` variant (48, `brownie-favicon.svg`) to `VARIANTS` and `<link rel="icon" type="image/png" sizes="48x48" href="/icons/favicon-48.png">`, rendered at build like the others (never committed).
+  - **48px PNG fallback (unconditional; nobody here can run Safari):** add a `favicon-48.png` variant (48, `brownie-favicon.svg`) to `VARIANTS`, rendered at build and never committed, and link it after the SVG: `<link rel="icon" type="image/png" sizes="48x48" href="/icons/favicon-48.png">`. Browsers that take the SVG still prefer it.
   - `index.html`: `apple-mobile-web-app-title` and `<title>` → `Brownie`.
   - `manifest.webmanifest`: `name` and `short_name` → `"Brownie"`. The colours wait for PR 4.
   - `sw.js`: the header comment and `FALLBACK_TITLE = "Brownie"`.
@@ -243,7 +243,7 @@ git ls-files brand | grep -vE '\.(svg|md)$'
 ```
   Expected: no output from any of them. The factory-concept greps were PR 2's; re-run them and list any hit in the PR body.
 - [ ] **Step 2: Scoped checks.** `pnpm --filter @brownie/web exec tsc --noEmit`, `pnpm --filter @brownie/docs exec tsc --noEmit` (or `astro check` if that's the docs' check), `pnpm lint`, plus every test file touched in Tasks 2–6 → PASS.
-- [ ] **Step 3: Screenshots** with `pnpm shots` (see `docs/shots.md`): `SHOTS_DATABASE_URL=postgres://postgres:postgres@localhost:5504/postgres`, `--out /tmp/<you>/shots`. Capture light and dark at widths 1440 and 390 (`widths: [1440, 390]` per shot):
+- [ ] **Step 3: Screenshots** (at the runner's 1280/375 widths: per-capture widths arrive in PR 4; say so in the PR body; also note there that offline.html keeps the old inline roofline until PR 4) with `pnpm shots` (see `docs/shots.md`): `SHOTS_DATABASE_URL=postgres://postgres:postgres@localhost:5504/postgres`, `--out /tmp/<you>/shots`. Capture light and dark at widths 1440 and 390 (`widths: [1440, 390]` per shot):
   - sign-in (auth card, 32px logo);
   - the Inbox with the sidebar expanded (29px logo) and collapsed (Mark);
   - an agent's Session with a working turn (the interim ignite on the new mark is in LoadingMark only; the tooth stays until PR 4);
@@ -260,7 +260,7 @@ gh pr create --draft --base refactor/brownie-system --head feat/brownie-brand \
   The body follows `.github/pull_request_template.md`, with the template's comments removed. It opens with the "Part 3 of 4" banner (Global Constraints). Approach bullets:
   - path data copied by script from the masters and checked by a test, rather than retyped;
   - icons rasterised from whole masters, rather than cut in code;
-  - favicon.ico deleted, rather than rendered, because every target browser takes the SVG favicon (checked in desktop Safari; a 48px PNG rendered at build only if Safari needed it);
+  - favicon.ico deleted, rather than kept, because the SVG favicon plus a 48px PNG rendered at build covers every browser with no binary in the repo;
   - logo colours set to the brand values now, rather than in PR 4, because they're logo constants, not UI tokens;
   - the CMO's wording cherry-picked as Or.
   Changes: brand/, web logo and icons, name sweep, README and docs, product docs. List any sentence flagged for the CMO. Link the spec. Plain names only.

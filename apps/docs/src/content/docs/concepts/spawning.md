@@ -8,7 +8,7 @@ Fresh context is how work gets delegated in Open Factory. Instead of carrying on
 ## A typical flow
 
 1. You ask a lead for a feature.
-2. The lead spawns a **tech lead** and a **reviewer**. They write and check a plan together, and the lead hears their updates as they work.
+2. The lead spawns a **tech lead** and a **reviewer**. They write and check a plan together, and tell the lead what is worth knowing.
 3. The lead ends both and spawns a **developer**, who implements the plan in its own git worktree.
 4. The lead ends the developer and reports back to you. You can open every one of their sessions.
 

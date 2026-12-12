@@ -243,7 +243,7 @@ git ls-files brand | grep -vE '\.(svg|md)$'
 ```
   Expected: no output from any of them. The factory-concept greps were PR 2's; re-run them and list any hit in the PR body.
 - [ ] **Step 2: Scoped checks.** `pnpm --filter @brownie/web exec tsc --noEmit`, `pnpm --filter @brownie/docs exec tsc --noEmit` (or `astro check` if that's the docs' check), `pnpm lint`, plus every test file touched in Tasks 2–6 → PASS.
-- [ ] **Step 3: Screenshots** (at the runner's 1280/375 widths: per-capture widths arrive in PR 4; say so in the PR body; also note there that offline.html keeps the old inline roofline until PR 4) with `pnpm shots` (see `docs/shots.md`): `SHOTS_DATABASE_URL=postgres://postgres:postgres@localhost:5504/postgres`, `--out /tmp/<you>/shots`. Capture light and dark at widths 1440 and 390 (`widths: [1440, 390]` per shot):
+- [ ] **Step 3: Screenshots** (at the runner's 1280/375 widths: per-capture widths arrive in PR 4; say so in the PR body; also note there that offline.html keeps the old inline roofline until PR 4) with `pnpm shots` (see `docs/shots.md`): `SHOTS_DATABASE_URL=postgres://postgres:postgres@localhost:5504/postgres`, `--out /tmp/<you>/shots`. Capture light and dark at the runner's widths:
   - sign-in (auth card, 32px logo);
   - the Inbox with the sidebar expanded (29px logo) and collapsed (Mark);
   - an agent's Session with a working turn (the interim ignite on the new mark is in LoadingMark only; the tooth stays until PR 4);

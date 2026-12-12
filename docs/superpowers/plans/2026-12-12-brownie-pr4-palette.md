@@ -202,6 +202,8 @@
 
 ### Task 8: Rehearse and write the cutover guide (the final task)
 
+> **Owner swap (of-cto, 2026-12-12):** the guide ends with spec §8 step 15, "Owner swap": the exact grep for every `orlevii` owner reference and the build-images-in-the-new-org-before-deploy note. Write it from the final code; don't run it.
+
 > **Owner-proxy review (must-fix), already in spec §8; the guide and the rehearsal follow it:** (1) step 1's dump is a safety backup only; the authoritative `pg_dump` is taken in step 5, after the server is stopped and the containers are removed, and step 6 restores that one and checks counts against it (the rehearsal uses the same order); (2) step 12's grep excludes `.claude-config*`, `.codex-home*`, `node_modules`, `.git` and `state/agents/*/tools`, and session transcripts are never edited; (3) step 7 adds `find … -xtype l` (re-run after step 13), and `git worktree repair` if the checkout moves. Also: `pg_dump`/`pg_restore` run inside the containers; the step 12 sed order is `OPEN_FACTORY_` before `FACTORY_`; step 13 checks one `mcp__brownie__send_message` call; step 14 covers the old GHCR packages.
 
 The guide is for Or's manual cutover on the live box. **Write it; don't run it.** Every name in it is derived from the final code of the whole stack (`feat/brownie-palette` head). The SQL is rehearsed only on your :5505 Postgres.

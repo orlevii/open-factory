@@ -263,3 +263,12 @@ WHERE type = 'message_in'
 
   and including: the spec link; Approach bullets (one per decision: the naming rule; the data migration as Or's approved exception rather than read-time mapping; exact-token rewrite rather than free text; the generated table rename); the data-migration inventory as verified (Task 6 Step 1); "Copy for the CPO" (Task 8); "UI copy for the CPO and CMO" (Task 9); the §3 picks not in the table (Task 10); the Step 1 grep leftovers; and the line "🤖 Generated with [Claude Code](https://claude.com/claude-code)". Plain names only; any `@handle` in backticks (e.g. `` `@brownie` ``).
 - [ ] **Step 5:** Wait for CI on the PR; fix failures in new commits (never force-push).
+
+## Carried over from PR 1 (deferred items)
+
+- Release note: the new defaults (home `~/brownie`, the CLI config folder `~/.config/brownie`, the compose volume `brownie-pgdata`, DB `brownie`, image paths) mean a self-hoster who upgrades without the cutover guide starts with an empty home and database. Put one line in PR 4's body or the release notes.
+- PR 1 left every `FACTORY_*` name, the constant names that carry them (`FACTORY_ENV_PREFIX`, `FACTORY_IMAGES`, `FACTORY_TOOLS`, `isFactoryEnvName`, `refresh-main.ts`'s prefix constant), and the vars in CI (`FACTORY_BROWSER_IMAGE`, `FACTORY_SECRET_KEY`) for this PR.
+- `packages/db/src/testing.ts` `DEFAULT_URL` is now `postgres://brownie:brownie@localhost:5432/brownie` (CI's values). It doesn't match `docker-compose.dev.yml` credentials; that mismatch predates this work and is left as is.
+- Old docs under `docs/**` still say "factory" in prose and carry `FACTORY_*`, `mcp__factory__`, `@factory` and `factory-message` identifiers; PR 2 renames those (the history note in `docs/superpowers/README.md` covers the prose).
+- The HKDF salt `open-factory/v1` (`keys.ts:5`) is exempt from every grep; don't touch it.
+- Docs site `apps/docs/src/content/**` still names `FACTORY_*` and `open-factory` in prose and tables; that is the CMO's PR 3 content pass, but the identifiers there (env names, the CLI path `apps/cli/dist/open-factory.js`, `OPEN_FACTORY_*`) are stale: PR 3's cherry-pick resolution must fix them.

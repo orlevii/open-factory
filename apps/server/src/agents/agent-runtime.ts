@@ -3,8 +3,8 @@ import type { MessageRow, RuntimeJournal } from "@brownie/db";
 import {
   type AgentRuntimeSpec,
   type BatchRow,
+  type BrownieMessage,
   type ExitInfo,
-  type FactoryMessage,
   type ForkCheck,
   type ForkFrom,
   type ForkPoint,
@@ -574,7 +574,7 @@ async function toEnvelopes(
   ) => Promise<(ref: string) => MentionPrincipal | undefined>,
   /** A Chief of Staff's first batch: its greeting to the owner, as a leading `system` envelope from the factory. */
   welcome?: { id: string; ownerName: string; body: string },
-): Promise<FactoryMessage[]> {
+): Promise<BrownieMessage[]> {
   const rows = batch.map(toBatchRow);
   if (welcome)
     rows.push({
@@ -6153,7 +6153,7 @@ export class AgentRuntime {
     }
     if (!batch.length) return true;
     const ids = batch.map((m) => m.row.id);
-    let envelopes: FactoryMessage[];
+    let envelopes: BrownieMessage[];
     let welcomeId: string | undefined;
     try {
       const welcome = await this.welcomeFor();

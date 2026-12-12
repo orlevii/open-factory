@@ -73,7 +73,7 @@ test("message API → envelope on stdin → persisted events with seq → WS fra
   // The agent ended its turn without answering the human: the runtime sends the end-of-loop reminder.
   expect(stdin).toHaveLength(2);
   expect(JSON.parse(stdin[0]?.kind === "stdin" ? stdin[0].line : "{}").message.content).toMatch(
-    /^<factory-message from="<@[0-9a-z]{8}\|or>" from_kind="human" kind="message" to="<@[0-9a-z]{8}\|[a-z0-9-]+>" urgent="false" id="[0-9a-f-]+">\nhello\n<\/factory-message>$/,
+    /^<brownie-message from="<@[0-9a-z]{8}\|or>" from_kind="human" kind="message" to="<@[0-9a-z]{8}\|[a-z0-9-]+>" urgent="false" id="[0-9a-f-]+">\nhello\n<\/brownie-message>$/,
   );
   expect(JSON.parse(stdin[1]?.kind === "stdin" ? stdin[1].line : "{}").message.content).toContain(
     "Before you go idle:",
@@ -298,7 +298,7 @@ test("assembled: graceful shutdown mid-turn → next boot delivers the turn_cut_
     const restartedNotices = written.filter((l) => l.includes(TURN_CUT_OFF));
     expect(restartedNotices).toHaveLength(1);
     expect(restartedNotices[0]).toMatch(
-      /^<factory-message from="@factory" from_kind="factory" kind="system"/,
+      /^<brownie-message from="@factory" from_kind="factory" kind="system"/,
     );
     expect(await notices()).toEqual([{ state: "delivered" }]);
     expect(

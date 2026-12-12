@@ -10,7 +10,7 @@ import type { DriverLog } from "../process-support.ts";
 import { localTransport } from "../transport/local.ts";
 import {
   type AgentRuntimeSpec,
-  type FactoryMessage,
+  type BrownieMessage,
   type HarnessStartOptions,
   ProcessNotRunningError,
 } from "../types.ts";
@@ -70,7 +70,7 @@ function lines(
 const withClient = (clientId: string) => (l: string) =>
   l.replace('"clientId":null', `"clientId":${JSON.stringify(clientId)}`);
 
-const human = (id: string, body: string): FactoryMessage => ({
+const human = (id: string, body: string): BrownieMessage => ({
   id,
   from: "@or",
   fromKind: "human",

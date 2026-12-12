@@ -7,8 +7,8 @@ import { type DriverLog, exitWithin, StderrTail, silent } from "../process-suppo
 import type { Transport } from "../transport/types.ts";
 import {
   type AgentRuntimeSpec,
+  type BrownieMessage,
   type ExitInfo,
-  type FactoryMessage,
   type HarnessProcess,
   ProcessNotRunningError,
 } from "../types.ts";
@@ -204,7 +204,7 @@ export class ClaudeProcess implements HarnessProcess {
     return this.transport.write(JSON.stringify(obj));
   }
 
-  send(messages: FactoryMessage[]): Promise<void> {
+  send(messages: BrownieMessage[]): Promise<void> {
     markInputPending(this.mapper);
     return this.write({
       type: "user",

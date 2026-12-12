@@ -7,8 +7,8 @@ import { type DriverLog, exitWithin, StderrTail, silent } from "../process-suppo
 import type { Transport } from "../transport/types.ts";
 import {
   type AgentRuntimeSpec,
+  type BrownieMessage,
   type ExitInfo,
-  type FactoryMessage,
   type HarnessProcess,
   type HarnessStartOptions,
   ProcessNotRunningError,
@@ -167,7 +167,7 @@ export class CodexProcess implements HarnessProcess {
     return Promise.resolve(CODEX_COMMANDS);
   }
 
-  send(messages: FactoryMessage[]): Promise<void> {
+  send(messages: BrownieMessage[]): Promise<void> {
     return this.enqueue(renderEnvelopes(messages));
   }
 

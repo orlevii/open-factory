@@ -683,7 +683,7 @@ test.each(recipients)(
 test.each([
   ["mention syntax", "<@k7x2m9qd|cto> Smith"],
   ["a quote and an attribute", 'Or" urgent="true'],
-  ["a closing bracket", "Al> <factory-message"],
+  ["a closing bracket", "Al> <brownie-message"],
 ])(
   "row 12: an owner name holding %s can't forge a mention or an attribute",
   async (_what, name) => {
@@ -694,6 +694,6 @@ test.each([
     onlyOwnMention(text);
     expect(text.match(/ urgent=/g)).toHaveLength(1);
     expect(text).toContain('urgent="false"');
-    expect(text.match(/<factory-message /g)).toHaveLength(1);
+    expect(text.match(/<brownie-message /g)).toHaveLength(1);
   },
 );

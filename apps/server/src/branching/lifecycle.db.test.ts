@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { type FactoryMessage, renderEnvelopes } from "@brownie/harness";
+import { type BrownieMessage, renderEnvelopes } from "@brownie/harness";
 import type { Actor, ChatPage } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
@@ -417,7 +417,7 @@ async function archivedBranch(name = "pricing") {
   return started;
 }
 /** The parent's newest process once it has been handed a message matching `pred`, and that message. */
-async function parentGot(pred: (m: FactoryMessage) => boolean) {
+async function parentGot(pred: (m: BrownieMessage) => boolean) {
   return vi.waitFor(() => {
     for (const p of [...driver.startsOf("cpo")].reverse()) {
       const m = p.sent.flat().find(pred);

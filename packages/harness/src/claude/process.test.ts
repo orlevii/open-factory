@@ -8,12 +8,12 @@ import { createFakeClaude, FakeTransport } from "../../testing/index.ts";
 import { StderrTail } from "../process-support.ts";
 import { readFixture } from "../test-fixtures.ts";
 import { localTransport } from "../transport/local.ts";
-import { type AgentRuntimeSpec, type FactoryMessage, ProcessNotRunningError } from "../types.ts";
+import { type AgentRuntimeSpec, type BrownieMessage, ProcessNotRunningError } from "../types.ts";
 import { createClaudeDriver } from "./driver.ts";
 import { ClaudeProcess } from "./process.ts";
 
 /** A human's one-part message envelope. */
-const human = (id: string, body: string): FactoryMessage => ({
+const human = (id: string, body: string): BrownieMessage => ({
   id,
   from: "@or",
   fromKind: "human",
@@ -72,7 +72,7 @@ test("send writes one envelope turn; events are mapped; env passes through uncha
     message: {
       role: "user",
       content:
-        '<factory-message from="@or" from_kind="human" kind="message" urgent="false" id="m1">\nhi\n</factory-message>',
+        '<brownie-message from="@or" from_kind="human" kind="message" urgent="false" id="m1">\nhi\n</brownie-message>',
     },
   });
   const start = log.find((e) => e.kind === "start");

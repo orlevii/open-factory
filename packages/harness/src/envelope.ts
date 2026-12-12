@@ -1,6 +1,6 @@
 import type { Envelope, MessageKind } from "@brownie/shared";
 import { MENTION_SHAPE } from "@brownie/shared/mentions";
-import type { FactoryMessage } from "./types.ts";
+import type { BrownieMessage } from "./types.ts";
 
 const escapeAttr = (s: string) =>
   s
@@ -23,14 +23,14 @@ const attr = (s: string) => {
   return out + escapeAttr(s.slice(at));
 };
 
-/** Any spelling of an opening or closing factory-message tag (case, inner spaces). */
-const TAG = /<(\s*\/?\s*)factory-message/gi;
+/** Any spelling of an opening or closing brownie-message tag (case, inner spaces). */
+const TAG = /<(\s*\/?\s*)brownie-message/gi;
 
 /** Only the envelope tag is neutralised in a body; everything else reaches the model unchanged. */
-export const neutraliseEnvelopeTags = (s: string) => s.replace(TAG, "&lt;$1factory-message");
+export const neutraliseEnvelopeTags = (s: string) => s.replace(TAG, "&lt;$1brownie-message");
 
 /** Bodies are already escaped (groupEnvelopes is the one owner), so this writes `m.body` as given. */
-function one(m: FactoryMessage): string {
+function one(m: BrownieMessage): string {
   const id = m.ids && m.ids.length > 1 ? `ids="${attr(m.ids.join(" "))}"` : `id="${attr(m.id)}"`;
   const about = m.about ? ` about="${attr(m.about)}"` : "";
   const task = m.taskKey ? ` task="${attr(m.taskKey)}"` : "";
@@ -45,13 +45,13 @@ function one(m: FactoryMessage): string {
   const forAttr = m.redirectedFrom ? ` for="${attr(m.redirectedFrom)}"` : "";
   const note = m.redirectedFrom ? `(for ${m.redirectedFrom}, archived) ` : "";
   return (
-    `<factory-message from="${attr(m.from)}" from_kind="${m.fromKind}" kind="${m.kind}"${to}${forAttr} urgent="${m.urgent}" ${id}${about}${task}${sched}>\n` +
-    `${note}${m.body}\n</factory-message>`
+    `<brownie-message from="${attr(m.from)}" from_kind="${m.fromKind}" kind="${m.kind}"${to}${forAttr} urgent="${m.urgent}" ${id}${about}${task}${sched}>\n` +
+    `${note}${m.body}\n</brownie-message>`
   );
 }
 
 /** One user turn: the envelopes in order, separated by a blank line (Message concept). */
-export function renderEnvelopes(messages: FactoryMessage[]): string {
+export function renderEnvelopes(messages: BrownieMessage[]): string {
   return messages.map(one).join("\n\n");
 }
 
@@ -72,7 +72,7 @@ export type BatchRow = {
   id: string;
   kind: MessageKind;
   from: string;
-  fromKind: FactoryMessage["fromKind"];
+  fromKind: BrownieMessage["fromKind"];
   /** The recipients of a `kind: "message"` row, as mentions. */
   to?: string[];
   urgent: boolean;
@@ -134,7 +134,7 @@ const taskFields = (r: BatchRow) => ({
   ...(r.commentId ? { commentId: r.commentId } : {}),
 });
 
-function single(r: BatchRow): FactoryMessage {
+function single(r: BatchRow): BrownieMessage {
   return {
     id: r.id,
     from: r.from,
@@ -158,12 +158,12 @@ function single(r: BatchRow): FactoryMessage {
 }
 
 /** Builds every batch: notices, messages, then peer events. */
-export function groupEnvelopes(rows: BatchRow[]): FactoryMessage[] {
+export function groupEnvelopes(rows: BatchRow[]): BrownieMessage[] {
   const byTime = [...rows].sort(
     (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
   );
   const bucket = (k: number) => byTime.filter((r) => ORDER[r.kind] === k);
-  const out: FactoryMessage[] = [...bucket(0), ...bucket(1)].map(single);
+  const out: BrownieMessage[] = [...bucket(0), ...bucket(1)].map(single);
   out.push(...bucket(3).map(single));
   return out;
 }

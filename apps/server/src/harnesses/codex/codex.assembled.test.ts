@@ -105,7 +105,7 @@ test("a message: message_in, turn_started, assistant_text, turn_end; session_id 
   expect(threadStart).toMatchObject({ approvalPolicy: "never", sandbox: "danger-full-access" });
   expect(threadStart).not.toHaveProperty("model");
   const turn = rpcs("turn/start")[0]?.params as { input: { text: string }[] }; // the second is the end-of-loop reminder
-  expect(turn.input[0]?.text).toMatch(/^<factory-message from=.*>\nhello\n<\/factory-message>$/);
+  expect(turn.input[0]?.text).toMatch(/^<brownie-message from=.*>\nhello\n<\/brownie-message>$/);
   // The key reached Codex only as the mounted file: never in its env.
   const start = fake
     .log()

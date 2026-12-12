@@ -408,7 +408,7 @@ test("a fact's escaped envelope close is decoded in its details", async () => {
           factEnv({
             id: "f2",
             fact: "turn_failed",
-            body: "Turn failed for @b. Reported by @b:\n> before &lt;/factory-message> after",
+            body: "Turn failed for @b. Reported by @b:\n> before &lt;/brownie-message> after",
           }),
         ],
       },
@@ -416,7 +416,7 @@ test("a fact's escaped envelope close is decoded in its details", async () => {
     ": a turn failed",
   );
   await userEvent.click(screen.getByRole("button", { name: "Show details" }));
-  expect(screen.getByText("before </factory-message> after")).toBeInTheDocument();
+  expect(screen.getByText("before </brownie-message> after")).toBeInTheDocument();
 });
 
 test("a peer event renders from subject, not from the body", async () => {
@@ -872,7 +872,7 @@ test("every escaped envelope tag in a fact's quote is decoded, as text", async (
             kind: "system",
             about: mentionFor("b"),
             fact: "denied",
-            body: "Denied for @b:\n> &lt;factory-message id=1> a &lt;/factory-message> b &lt;/Factory-Message>",
+            body: "Denied for @b:\n> &lt;brownie-message id=1> a &lt;/brownie-message> b &lt;/Brownie-Message>",
           }),
         ],
       },
@@ -881,7 +881,7 @@ test("every escaped envelope tag in a fact's quote is decoded, as text", async (
   );
   await userEvent.click(screen.getByRole("button", { name: "Show details" }));
   expect(
-    screen.getByText("<factory-message id=1> a </factory-message> b </Factory-Message>"),
+    screen.getByText("<brownie-message id=1> a </brownie-message> b </Brownie-Message>"),
   ).toBeInTheDocument();
 });
 

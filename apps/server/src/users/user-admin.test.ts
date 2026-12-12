@@ -380,8 +380,10 @@ describe("open sockets", () => {
     const api = h.app.auth.api;
     const real = api.getSession.bind(api);
     const spy = vi.spyOn(api, "getSession").mockImplementation((async (o: never) => {
-      const s = (await real(o)) as { user: { disabledAt?: unknown } } | null;
-      if (s) s.user.disabledAt = null;
+      const s = (await real(o)) as unknown as {
+        response: { user: { disabledAt?: unknown } } | null;
+      };
+      if (s.response) s.response.user.disabledAt = null;
       return s;
     }) as never);
     try {

@@ -283,3 +283,77 @@ describe("principals at sign-up (spec §4.1)", () => {
     expect(await principalOf("orphan-claim")).toMatchObject({ id: next.user.id });
   });
 });
+
+describe("session renewal", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const sessionCookieOf = (res: { headers: Record<string, unknown> }) =>
+    [res.headers["set-cookie"] ?? []]
+      .flat()
+      .map(String)
+      .find((c) => c.startsWith("better-auth.session_token="));
+  const expiresAtOf = async (userId: string) => {
+    const [row] = await t.db
+      .select({ expiresAt: schema.sessions.expiresAt })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.userId, userId));
+    if (!row) throw new Error("no session row");
+    return row.expiresAt;
+  };
+  // Signed in two days ago: past the one-day updateAge, five days left of seven.
+  const ageSession = (userId: string) =>
+    t.db
+      .update(schema.sessions)
+      .set({
+        expiresAt: new Date(Date.now() + 5 * DAY_MS),
+        updatedAt: new Date(Date.now() - 2 * DAY_MS),
+      })
+      .where(eq(schema.sessions.userId, userId));
+
+  test("an API call on a session due for renewal extends it and sends the browser the renewed cookie", async () => {
+    const { cookie, user } = await signUp(t.app);
+    await ageSession(user.id);
+
+    const res = await t.app.inject({ method: "GET", url: "/api/me", headers: { cookie } });
+
+    expect(res.statusCode).toBe(200);
+    expect(sessionCookieOf(res)).toMatch(/;\s*Max-Age=604800(;|$)/i);
+    expect((await expiresAtOf(user.id)).getTime()).toBeGreaterThan(Date.now() + 6.9 * DAY_MS);
+  });
+
+  test("a bearer client whose session is due for renewal still gets its user, and the session is extended", async () => {
+    const { token, user } = await signUp(t.app);
+    await ageSession(user.id);
+
+    const res = await t.app.inject({
+      method: "GET",
+      url: "/api/me",
+      headers: { authorization: `Bearer ${token}` },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual(user);
+    expect((await expiresAtOf(user.id)).getTime()).toBeGreaterThan(Date.now() + 6.9 * DAY_MS);
+  });
+
+  test("an API call on an expired session is 401 and clears the browser's cookie", async () => {
+    const { cookie, user } = await signUp(t.app);
+    await t.db
+      .update(schema.sessions)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(schema.sessions.userId, user.id));
+
+    const res = await t.app.inject({ method: "GET", url: "/api/me", headers: { cookie } });
+
+    expect(res.statusCode).toBe(401);
+    expect(sessionCookieOf(res)).toMatch(/;\s*Max-Age=0(;|$)/i);
+  });
+
+  test("an API call on a fresh session sends no cookie", async () => {
+    const { cookie } = await signUp(t.app);
+
+    const res = await t.app.inject({ method: "GET", url: "/api/me", headers: { cookie } });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["set-cookie"]).toBeUndefined();
+  });
+});

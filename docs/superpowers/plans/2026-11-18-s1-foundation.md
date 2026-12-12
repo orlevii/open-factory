@@ -1020,7 +1020,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 import { hkdfSync } from "node:crypto";
 
 export type KeyPurpose = "better-auth" | "secret-encryption";
-const SALT = "brownie/v1";
+const SALT = "<fixed HKDF salt: see apps/server/src/crypto/keys.ts, never renamed>";
 
 /** The one place subkeys are derived from FACTORY_SECRET_KEY (HKDF-SHA256, 32 bytes). */
 export function deriveKey(root: string, purpose: KeyPurpose): Buffer {

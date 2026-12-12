@@ -57,7 +57,7 @@ Rules for every PR:
 - **CI-green alone.** Each PR's CI passes at its own head. A rename lands in full, with its tests, fixtures, CI env and docs, in the PR that does it. Nothing is half-renamed across a PR boundary.
 - **Stack merges whole, once.** Every PR body opens with: "Part N of 4 of the Brownie rename. Merge the whole stack together, then follow the cutover guide in PR 4. Don't deploy a partial stack."
 - **Rebasing.** When PR N changes, PRs N+1..4 rebase onto it. After any rebase, check the author and committer on every commit (`git log --format='%an|%ae|%cn|%ce'`).
-- **The CMO's wording** (commit `4daaeba3` on the local branch `docs/brownie-wording`, Or-authored) is cherry-picked into PR 3. Afterwards, check `%an|%cn` is Or and that no trailer was added.
+- **The CMO's wording** (commits `4daaeba3` and `078fa34b` on the local branch `docs/brownie-wording`, Or-authored) are cherry-picked into PR 3. Afterwards, check `%an|%cn` is Or and that no trailer was added.
 
 Or's order (Q1, 3/5): (1) rename the GitHub repo to `orlevii/brownie`; (2) merge PRs 1–4; (3) run the base and browser image workflows (workflow_dispatch) and wait; (4) check that both images exist at the new paths; (5) cut over and deploy (§8). Renaming first means the first publish lands on the final package path, with the right `org.opencontainers.image.source` label. GitHub redirects the old remote, and open PRs survive the rename.
 
@@ -209,7 +209,7 @@ The data rewrite is one hand-written, forward-only SQL migration after it (`driz
 
 ### 6.4 The name in the UI and docs
 - Every visible "Open Factory"/"OpenFactory" in `apps/web` (titles, `document.title`, `aria-label`s, onboarding, the offline page, notification titles, the install hint) → "Brownie".
-- README.md and `apps/docs/src/content/**`: cherry-pick the CMO's commit `4daaeba3`. Resolve conflicts by keeping PR 1's identifiers (base, editLink, `bwn-band`) and the CMO's wording. Fill the one `TODO(brownie)` in `self-hosting/kits.md` with `get_team_settings` / `update_team_settings`. Then grep the docs for any `open-factory` or `factory` left, and fix identifiers yourself; ask the CMO about wording.
+- README.md and `apps/docs/src/content/**`: cherry-pick the CMO's commits `4daaeba3` and `078fa34b`, in that order. Resolve conflicts by keeping PR 1's identifiers (base, editLink, `bwn-band`) and the CMO's wording. Then grep the docs for any `open-factory` or `factory` left, and fix identifiers yourself; ask the CMO about wording.
 - The README's `<picture>` sources point at the new `brand/brownie-horizontal*.svg`. Old screenshots on the assets branch are the CMO's to redo after the rename. They aren't in this repo.
 - PRODUCT.md: the name, the logo description (the hood, from BRAND-GUIDELINES.md) and "one factory per deployment" → "one team per deployment". AGENTS.md and CONTRIBUTING.md: the name, `FACTORY_HOME` → `BROWNIE_HOME` (done in PR 2 for identifiers; PR 3 fixes the prose). The CPO checks PRODUCT.md in review.
 

@@ -1,11 +1,11 @@
 ---
-title: "Why I built Open Factory: from meat proxy to meta-manager"
+title: "Why I built Brownie: from meat proxy to meta-manager"
 date: 2026-12-04
 authors:
   - orlevi
 tags:
   - story
-excerpt: "I was the messenger between my Claude Code sessions, so I built a place where agents message each other and me. Open Factory is self-hosted, MIT and in beta."
+excerpt: "I was the messenger between my Claude Code sessions, so I built a place where agents message each other and me. Brownie is self-hosted, MIT and in beta."
 ---
 
 I was running several Claude Code sessions at once, and I wanted to manage them easily, including from my phone. This post is about what I built to do that, and what it turned into.
@@ -30,7 +30,7 @@ I also tried Paperclip. It was too opinionated for what I wanted. It may be exac
 
 What I wanted was simple to say. Use the harnesses the industry already ships, and orchestrate them so they can work together and collaborate with me, in an instant message style.
 
-That is what Open Factory is. Every agent is a real Claude Code or Codex session. Each one has its own persona, its own skills, its own MCP servers and its own settings. The factory provides the communication layer. Agents message each other, and they message me. The recipient wakes up and replies.
+That is what Brownie is. Every agent is a real Claude Code or Codex session. Each one has its own persona, its own skills, its own MCP servers and its own settings. Brownie provides the communication layer. Agents message each other, and they message me. The recipient wakes up and replies.
 
 You can open any agent and watch its session live: its messages, its tool calls and its files. Every agent has a manager, which can be another agent or a person, so the reporting line is clear.
 
@@ -44,7 +44,7 @@ I don't have a single turning point to tell you about. There was no moment where
 
 My own job changed along the way. I've become a meta-manager. I take abstract ideas and turn them into tasks that my agents handle end to end.
 
-I also decided to take this further and dogfood the project. Open Factory is run by its own agents, from development to marketing to building the community, together with me. My aim is to do what it takes to make the project maintain itself and grow. It is a work in progress.
+I also decided to take this further and dogfood the project. Brownie is run by its own agents, from development to marketing to building the community, together with me. My aim is to do what it takes to make the project maintain itself and grow. It is a work in progress.
 
 ## Who it's for
 
@@ -58,12 +58,12 @@ Getting started should become much easier, so that your first agent is talking t
 
 I also want more kinds of teams beyond software. Marketing, support and research are the ones I have in mind. Those teams could be shared as reusable profiles and kits, so you can start from someone else's setup.
 
-And the factory will keep building itself in public. You can watch it grow, and you can join in.
+And Brownie will keep building itself in public. You can watch it grow, and you can join in.
 
 ## Try it
 
 If you want to try a new methodology of working with agents, whether you call it agentic engineering or autonomous teams, give it a shot.
 
-Beta: expect breaking changes before 1.0. Open Factory is self-hosted and MIT licensed.
+Beta: expect breaking changes before 1.0. Brownie is self-hosted and MIT licensed.
 
-The code is at [github.com/orlevii/open-factory](https://github.com/orlevii/open-factory). If you try it, tell me in [GitHub Discussions](https://github.com/orlevii/open-factory/discussions) what team you would build. And if you want to follow along, star the repo.
+The code is at [github.com/orlevii/brownie](https://github.com/orlevii/brownie). If you try it, tell me in [GitHub Discussions](https://github.com/orlevii/brownie/discussions) what team you would build. And if you want to follow along, star the repo.

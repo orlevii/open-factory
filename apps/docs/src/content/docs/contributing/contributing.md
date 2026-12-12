@@ -2,18 +2,18 @@
 title: Contributing
 ---
 
-Thanks for looking. Open Factory is beta (0.0.x) and changes quickly, so a short conversation before a large change saves everyone time.
+Thanks for looking. Brownie is beta (0.0.x) and changes quickly, so a short conversation before a large change saves everyone time.
 
 ## Where things go
 
-- **Questions and setup help:** [Discussions → Q&A](https://github.com/orlevii/open-factory/discussions/categories/q-a).
-- **Ideas and feature requests:** [Discussions → Ideas](https://github.com/orlevii/open-factory/discussions/categories/ideas).
-- **Your factory** (profiles, kits, a session worth sharing): [Discussions → Show and tell](https://github.com/orlevii/open-factory/discussions/categories/show-and-tell).
-- **Bugs:** [issues](https://github.com/orlevii/open-factory/issues), with steps to reproduce, what you expected and what happened, and your runtime (Docker or local) and harness (Claude Code or Codex).
+- **Questions and setup help:** [Discussions → Q&A](https://github.com/orlevii/brownie/discussions/categories/q-a).
+- **Ideas and feature requests:** [Discussions → Ideas](https://github.com/orlevii/brownie/discussions/categories/ideas).
+- **Your team** (profiles, kits, a session worth sharing): [Discussions → Show and tell](https://github.com/orlevii/brownie/discussions/categories/show-and-tell).
+- **Bugs:** [issues](https://github.com/orlevii/brownie/issues), with steps to reproduce, what you expected and what happened, and your runtime (Docker or local) and harness (Claude Code or Codex).
 
 ## First contributions
 
-Issues labelled [`good first issue`](https://github.com/orlevii/open-factory/labels/good%20first%20issue) are small and self-contained. Comment on one before you start, so two people don't pick the same thing.
+Issues labelled [`good first issue`](https://github.com/orlevii/brownie/labels/good%20first%20issue) are small and self-contained. Comment on one before you start, so two people don't pick the same thing.
 
 For anything larger than a bug fix, open a discussion or an issue first and describe the change. The project keeps its surface small on purpose, so some good ideas will still be a "not now".
 
@@ -31,13 +31,13 @@ The full reference for configuration and runtimes is in [self-hosting reference]
 
 ## Conventions
 
-[AGENTS.md](https://github.com/orlevii/open-factory/blob/main/AGENTS.md) is the guide for anyone working in this repo, human or agent. It covers the pre-release rule (no backward compatibility, no data migration), the testing standards and the pull request format. In short:
+[AGENTS.md](https://github.com/orlevii/brownie/blob/main/AGENTS.md) is the guide for anyone working in this repo, human or agent. It covers the pre-release rule (no backward compatibility, no data migration), the testing standards and the pull request format. In short:
 
 - **Pull request titles** are conventional commits: `type(scope): what changed`, with types `feat`, `fix`, `refactor` and `chore`.
-- **Descriptions** follow the [template](https://github.com/orlevii/open-factory/blob/main/.github/pull_request_template.md): What, Why, Approach, Changes.
+- **Descriptions** follow the [template](https://github.com/orlevii/brownie/blob/main/.github/pull_request_template.md): What, Why, Approach, Changes.
 - **A bug fix ships with a test** that fails without the fix.
 - **Copy** in the app, CLI and docs is plain and short: sentence case, no exclamation marks, no emoji.
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the [MIT License](https://github.com/orlevii/open-factory/blob/main/LICENSE).
+By contributing, you agree that your contributions are licensed under the [MIT License](https://github.com/orlevii/brownie/blob/main/LICENSE).

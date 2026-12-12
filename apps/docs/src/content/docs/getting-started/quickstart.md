@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Run Open Factory on your machine and talk to your first agent.
+description: Run Brownie on your machine and talk to your first agent.
 ---
 
 ## Requirements
@@ -12,13 +12,13 @@ description: Run Open Factory on your machine and talk to your first agent.
 ## Install and start
 
 ```sh
-git clone https://github.com/orlevii/open-factory.git && cd open-factory
+git clone https://github.com/orlevii/brownie.git && cd brownie
 docker compose -f docker-compose.dev.yml up -d        # Postgres
-cp .env.example .env                                   # set FACTORY_SECRET_KEY: openssl rand -base64 32
+cp .env.example .env                                   # set BROWNIE_SECRET_KEY: openssl rand -base64 32
 pnpm install && pnpm build && npm start
 ```
 
-Open http://localhost:3000 and sign up. The first account sets up the factory; later accounts need an invite.
+Open http://localhost:3000 and sign up. The first account sets up the team; later accounts need an invite.
 
 `npm start` never builds. Run `pnpm build` again after you pull.
 
@@ -27,7 +27,7 @@ Open http://localhost:3000 and sign up. The first account sets up the factory; l
 After you sign up, a short setup takes you through two steps:
 
 1. **Connect an AI account.** Sign in with Claude or ChatGPT, paste a token, or add an API key. Agents use this account, never your own `~/.claude` login.
-2. **Start your Chief of Staff.** It's your own agent that sets up and runs the rest of the factory.
+2. **Start your Chief of Staff.** It's your own agent that sets up and runs the rest of the team.
 
 You land in its chat. Choose **Build my team** and describe your work: it proposes a team of agents and creates them once you agree. Or choose **Hand me one thing** and give it a single task. Then open any agent and watch its session.
 

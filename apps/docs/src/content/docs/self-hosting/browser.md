@@ -2,7 +2,7 @@
 title: Built-in browser
 ---
 
-The factory can run a real Chromium for each agent, in its own container. The agent drives it with `agent-browser`, and the factory keeps it up while the agent is awake, so cookies and sign-ins last across the agent's sleeps.
+Brownie can run a real Chromium for each agent, in its own container. The agent drives it with `agent-browser`, and Brownie keeps it up while the agent is awake, so cookies and sign-ins last across the agent's sleeps.
 
 Removed: `register_viewport` and bring-your-own browsers (the agent-browser stream relay and the `base:browser` image). Agents that used Camoufox must sign in again.
 
@@ -21,10 +21,10 @@ If a command fails, the agent is told what it means: 504 means the browser is st
 ## Lifecycle
 
 - The browser starts when the agent first uses it and stays up while the agent is awake. It has no idle timer of its own.
-- When the agent hibernates, the factory closes the browser gracefully and stops its container. A graceful close keeps cookies and the open tabs, and they come back on the next start.
-- If the browser has to be force-stopped (the factory falls back to `docker stop` when the graceful close doesn't finish), tabs and cookies are not restored: the next start opens one empty tab and anything not yet written to disk is lost.
-- When the factory shuts down, awake browsers are closed gracefully, except the browser of an agent with an open handoff request: it stays running across the restart.
-- Terminating or archiving an agent removes its browser container. A browser container whose agent this factory doesn't know is left alone; remove it with `docker rm -f open-factory-browser-<ref>`.
+- When the agent hibernates, Brownie closes the browser gracefully and stops its container. A graceful close keeps cookies and the open tabs, and they come back on the next start.
+- If the browser has to be force-stopped (Brownie falls back to `docker stop` when the graceful close doesn't finish), tabs and cookies are not restored: the next start opens one empty tab and anything not yet written to disk is lost.
+- When Brownie shuts down, awake browsers are closed gracefully, except the browser of an agent with an open handoff request: it stays running across the restart.
+- Terminating or archiving an agent removes its browser container. A browser container whose agent Brownie doesn't know is left alone; remove it with `docker rm -f brownie-browser-<ref>`.
 
 ## Watch and take over
 
@@ -35,7 +35,7 @@ Open the agent's page and switch to the Browser view. Everyone signed in can wat
 - Everyone watching sees whatever the page shows while you type, so a password you type is hidden only if the page masks it.
 - **Hand back** ends the takeover. You can add a note ("signed in"), which the agent reads when it wakes. Held messages follow it.
 - The takeover also ends by itself after 10 minutes without input, or when the driver's connection has been gone for 2 minutes. The agent is told which.
-- If the factory restarts during a takeover, the takeover ends and the agent is told.
+- If Brownie restarts during a takeover, the takeover ends and the agent is told.
 
 ### Tabs
 
@@ -61,11 +61,11 @@ An agent that needs a person at its browser calls `request_handoff` and ends its
 
 ## Crons while paused
 
-A session cron that fires while a person has the browser is skipped, not replayed. So is any other turn the factory didn't start, such as a background task finishing. When the agent wakes, its notice lists what it skipped, so it can catch up. Messages, wakes, scheduled messages and task messages are not skipped. They are held and delivered after the notice.
+A session cron that fires while a person has the browser is skipped, not replayed. So is any other turn Brownie didn't start, such as a background task finishing. When the agent wakes, its notice lists what it skipped, so it can catch up. Messages, wakes, scheduled messages and task messages are not skipped. They are held and delivered after the notice.
 
 ## Proxy
 
-A person can send the browser's traffic through a proxy, in the same Browser setting. In Configuration, **Add a proxy** under the Browser checkbox opens Server, Username and Password (a picker of factory secrets, with **New secret** to create one), and **Remove proxy** drops it. In the file:
+A person can send the browser's traffic through a proxy, in the same Browser setting. In Configuration, **Add a proxy** under the Browser checkbox opens Server, Username and Password (a picker of team secrets, with **New secret** to create one), and **Remove proxy** drops it. In the file:
 
 ```yaml
 browser:
@@ -78,11 +78,11 @@ browser:
 
 - `server` is `http://` or `socks5://`, then `host:port`, with no path and no credentials in it. HTTPS sites work through either type. An `https://` proxy address is refused, and so is an IPv6 host.
 - A `username` needs a `password`.
-- `password` is the **name** of a factory secret, not the password itself. The secret's value can't contain `@`, quotes or spaces. Saving a changed Browser setting checks the value (the Password field says "This secret has @, quotes or spaces"), from an agent's Configuration or `agent.yaml` and from a profile's Configuration tab; saving a `profile.yaml` file directly checks only that the secret exists. The value is checked again when the browser starts: if a secret is later changed to a bad value, the next start fails, the agent gets a notice, and the Browser setting shows an issue.
+- `password` is the **name** of a team secret, not the password itself. The secret's value can't contain `@`, quotes or spaces. Saving a changed Browser setting checks the value (the Password field says "This secret has @, quotes or spaces"), from an agent's Configuration or `agent.yaml` and from a profile's Configuration tab; saving a `profile.yaml` file directly checks only that the secret exists. The value is checked again when the browser starts: if a secret is later changed to a bad value, the next start fails, the agent gets a notice, and the Browser setting shows an issue.
 - The proxy is for the browser only. The agent's own traffic (its shell, its tools, the model) does not go through it.
-- A proxy change applies at the browser's next restart: the factory puts the browser to sleep to apply it, and if a person has taken it over or a handoff request is open, it waits until that ends. Changing the secret's value doesn't put the browser to sleep: it applies at the browser's next start.
-- With a proxy set, the browser also runs with Chromium's `--webrtc-ip-handling-policy=disable_non_proxied_udp`, so WebRTC doesn't reveal your computer's address. In the factory's check, a page with no STUN server gathered no candidate at all with a proxy, and one local (mDNS) host candidate without.
-- The password never goes into the browser's flags, the process list, an event, a log line or the agent's environment. This follows the factory's secrets model: an agent that is allowed to edit its own secrets mapping could map the secret itself. That is the same for every secret, and is tracked as [issue #299](https://github.com/orlevii/open-factory/issues/299).
+- A proxy change applies at the browser's next restart: Brownie puts the browser to sleep to apply it, and if a person has taken it over or a handoff request is open, it waits until that ends. Changing the secret's value doesn't put the browser to sleep: it applies at the browser's next start.
+- With a proxy set, the browser also runs with Chromium's `--webrtc-ip-handling-policy=disable_non_proxied_udp`, so WebRTC doesn't reveal your computer's address. In Brownie's check, a page with no STUN server gathered no candidate at all with a proxy, and one local (mDNS) host candidate without.
+- The password never goes into the browser's flags, the process list, an event, a log line or the agent's environment. This follows Brownie's secrets model: an agent that is allowed to edit its own secrets mapping could map the secret itself. That is the same for every secret, and is tracked as [issue #299](https://github.com/orlevii/brownie/issues/299).
 
 ## Memory and size
 
@@ -101,11 +101,11 @@ Only setups someone has checked are listed as supported:
 - Linux with rootful Docker: checked in CI and on a Linux host.
 - Docker Desktop for Mac and for Windows: unverified. They are expected to work, but nobody has checked yet.
 
-Not supported: rootless Docker, a remote `DOCKER_HOST`, and a factory running as root. On these the agent still runs, but its browser doesn't start, and the agent gets a notice.
+Not supported: rootless Docker, a remote `DOCKER_HOST`, and Brownie running as root. On these the agent still runs, but its browser doesn't start, and the agent gets a notice.
 
 ## Prerequisites
 
-Both runtimes need Docker on the factory's computer for the browser container. A local agent also needs `agent-browser` on the host, at the version the factory expects (`images/base/agent-browser-version`, currently 0.45.0): `npm i -g agent-browser@0.45.0`. If it is missing or a different version, the agent still starts, with a notice. Docker agents get `agent-browser` from the `base` image.
+Both runtimes need Docker on Brownie's computer for the browser container. A local agent also needs `agent-browser` on the host, at the version Brownie expects (`images/base/agent-browser-version`, currently 0.45.0): `npm i -g agent-browser@0.45.0`. If it is missing or a different version, the agent still starts, with a notice. Docker agents get `agent-browser` from the `base` image.
 
 ## Limits
 
@@ -114,7 +114,7 @@ Both runtimes need Docker on the factory's computer for the browser container. A
 3. **Anything an agent prepared before a takeover** is not stopped by the cut. For example, a page script it injected, or a local process it detached on a local runtime.
 4. **The browser is detectable as automated by sites that look for agent-browser's `Runtime.enable` trace.** Cloudflare's managed checkbox fails with agent-browser's own click, so the agent asks for a handoff and a person clicks it. CreepJS rates the container 44% "like-headless" because there's no GPU.
 5. **The browser reaches your LAN** like any desktop browser on this computer.
-6. **A proxy carries browser traffic only.** The agent's own traffic isn't proxied. The proxy password is a factory secret, and like every secret an agent allowed to edit its own secrets mapping could map it ([#299](https://github.com/orlevii/open-factory/issues/299)).
+6. **A proxy carries browser traffic only.** The agent's own traffic isn't proxied. The proxy password is a team secret, and like every secret an agent allowed to edit its own secrets mapping could map it ([#299](https://github.com/orlevii/brownie/issues/299)).
 7. **Memory:** about 580 MB per awake browser. There's no cap.
 
 ## Security

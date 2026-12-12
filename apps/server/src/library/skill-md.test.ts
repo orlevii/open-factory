@@ -6,7 +6,7 @@ import { frontmatterRows, readSkillMd } from "./skill-md.ts";
 
 let tmp: string;
 beforeEach(() => {
-  tmp = mkdtempSync(path.join(tmpdir(), "of-skillmd-"));
+  tmp = mkdtempSync(path.join(tmpdir(), "bwn-skillmd-"));
 });
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 

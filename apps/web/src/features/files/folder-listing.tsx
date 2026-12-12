@@ -64,7 +64,7 @@ export function FolderListing({ listing, now }: { listing: Listing; now: Date })
               {...root.href(joinPath([...segmentsOf(listing.path), e.name]))}
               data-path={joinPath([...segmentsOf(listing.path), e.name])}
               aria-label={`${visibleControls(e.name)}, ${kindLabel(e)}${runsCode(e) ? ", runs code" : ""}`}
-              className="of-row grid min-h-8 items-center gap-x-4 px-2 py-1 text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] @min-[40rem]:grid-cols-[minmax(0,1fr)_6rem_10rem]"
+              className="bwn-row grid min-h-8 items-center gap-x-4 px-2 py-1 text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] @min-[40rem]:grid-cols-[minmax(0,1fr)_6rem_10rem]"
             >
               <span className="flex min-w-0 items-start gap-2">
                 <span className="flex h-[1.125rem] items-center">

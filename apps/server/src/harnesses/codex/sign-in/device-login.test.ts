@@ -27,7 +27,7 @@ const fakes: FakeCodex[] = [];
 let logins: CodexDeviceLogin[] = [];
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), "of-codex-login-"));
+  root = mkdtempSync(path.join(tmpdir(), "bwn-codex-login-"));
   loginDir = path.join(root, "state", "codex-login");
 });
 afterEach(async () => {

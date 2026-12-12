@@ -71,7 +71,7 @@ test("a second call for the same binary version doesn't start Codex again", asyn
 });
 
 test("the --version probe runs once per binary, not once per call", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "of-codex-ver-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "bwn-codex-ver-"));
   const bin = path.join(dir, "codex");
   const count = path.join(dir, "count");
   writeFileSync(

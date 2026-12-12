@@ -28,7 +28,7 @@ import {
 import { PTY_BRIDGE } from "./pty-bridge.ts";
 
 const hasPython = spawnSync("python3", ["--version"]).status === 0;
-const parent = mkdtempSync(path.join(tmpdir(), "of-sign-in-parent-"));
+const parent = mkdtempSync(path.join(tmpdir(), "bwn-sign-in-parent-"));
 afterAll(() => rm(parent, { recursive: true, force: true }));
 
 /** A stand-in for the bridge process. It never reports a CLI pid, so the transport's group kill
@@ -129,7 +129,7 @@ describe("startHostPty with a spawn spy", () => {
       ANTHROPIC_AUTH_TOKEN: "",
       CLAUDE_CODE_OAUTH_TOKEN: "",
     });
-    expect(path.basename(run.dir).startsWith("of-sign-in-")).toBe(true);
+    expect(path.basename(run.dir).startsWith("bwn-sign-in-")).toBe(true);
     expect((await stat(run.dir)).mode & 0o777).toBe(0o700);
     run.kill();
     await run.exit;
@@ -137,7 +137,7 @@ describe("startHostPty with a spawn spy", () => {
   });
 
   it("ENOENT is PtyUnavailable", async () => {
-    const tmp = await mkdtemp(path.join(tmpdir(), "of-test-enoent-"));
+    const tmp = await mkdtemp(path.join(tmpdir(), "bwn-test-enoent-"));
     const err = Object.assign(new Error("spawn python3 ENOENT"), { code: "ENOENT" });
     const spawnFn = (() => fakeChild({ error: err })) as never;
     await expect(startHostPty({ bin: "/opt/claude", spawnFn, parent: tmp })).rejects.toBeInstanceOf(
@@ -148,7 +148,7 @@ describe("startHostPty with a spawn spy", () => {
   });
 
   it("beforeRemove sees the temp dir on close, before it is removed; a throw still settles exit", async () => {
-    const tmp = await mkdtemp(path.join(tmpdir(), "of-hostpty-hook-"));
+    const tmp = await mkdtemp(path.join(tmpdir(), "bwn-hostpty-hook-"));
     onTestFinished(() => rm(tmp, { recursive: true, force: true }));
     const seen: { dir: string; present: boolean }[] = [];
     const run = await startHostPty({
@@ -168,7 +168,7 @@ describe("startHostPty with a spawn spy", () => {
   });
 
   it("a synchronous spawn throw removes the temp dir and rethrows", async () => {
-    const tmp = await mkdtemp(path.join(tmpdir(), "of-test-throw-"));
+    const tmp = await mkdtemp(path.join(tmpdir(), "bwn-test-throw-"));
     onTestFinished(() => rm(tmp, { recursive: true, force: true }));
     const boom = new TypeError("bad argument");
     const spawnFn = (() => {
@@ -306,8 +306,8 @@ describe("probePython", () => {
 
 describe("sweepStaleDirs", () => {
   it("removes only real dirs older than 15 min, never following a symlink", async () => {
-    const dirs = await mkdtemp(path.join(tmpdir(), "of-sweep-test-"));
-    const elsewhere = await mkdtemp(path.join(tmpdir(), "of-sweep-target-"));
+    const dirs = await mkdtemp(path.join(tmpdir(), "bwn-sweep-test-"));
+    const elsewhere = await mkdtemp(path.join(tmpdir(), "bwn-sweep-target-"));
     onTestFinished(async () => {
       await rm(dirs, { recursive: true, force: true });
       await rm(elsewhere, { recursive: true, force: true });
@@ -318,14 +318,14 @@ describe("sweepStaleDirs", () => {
       await mkdir(p, { recursive: true });
       await utimes(p, t, t);
     };
-    const stale = path.join(dirs, "of-sign-in-old");
+    const stale = path.join(dirs, "bwn-sign-in-old");
     await mk(path.join(stale, "inner"), old);
     await utimes(stale, old, old);
-    const target = path.join(elsewhere, "of-sign-in-target");
+    const target = path.join(elsewhere, "bwn-sign-in-target");
     await mk(target, old);
-    const link = path.join(dirs, "of-sign-in-link");
+    const link = path.join(dirs, "bwn-sign-in-link");
     await symlink(target, link);
-    const fresh = path.join(dirs, "of-sign-in-fresh");
+    const fresh = path.join(dirs, "bwn-sign-in-fresh");
     await mk(fresh, new Date(now - 5 * 60_000));
 
     await sweepStaleDirs(dirs, now);
@@ -435,7 +435,7 @@ describe.skipIf(!hasPython && !process.env.CI)("real bridge with the fake CLI", 
 
   it("the bridge alone kills the CLI's group on SIGTERM (no transport fallback involved)", async () => {
     await rm(path.join(stubborn.dir, "setup-token.pid"), { force: true });
-    const dir = await mkdtemp(path.join(tmpdir(), "of-test-bridge-"));
+    const dir = await mkdtemp(path.join(tmpdir(), "bwn-test-bridge-"));
     onTestFinished(() => rm(dir, { recursive: true, force: true }));
     const bridge = spawn("python3", bridgeSpawnArgs(stubborn.bin), {
       env: bridgeEnv({ PATH: process.env.PATH }, dir),

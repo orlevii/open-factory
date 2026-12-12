@@ -91,14 +91,14 @@ test("the active nav row has no tooth, a selected fill and medium weight", async
   const nav = screen.getByRole("navigation", { name: "Main" });
   const inbox = within(nav).getByRole("link", { name: "Inbox" });
   expect(inbox).toHaveAttribute("aria-current", "page");
-  expect(nav.querySelector(".of-tooth")).toBeNull();
+  expect(nav.querySelector(".bwn-tooth")).toBeNull();
 });
 
 test("the Agents nav row, active on /agents, has no tooth either", async () => {
   renderApp("/agents", alice);
   const agents = await screen.findByRole("link", { name: "Agents" });
   expect(agents).toHaveAttribute("aria-current", "page");
-  expect(agents.querySelector(".of-tooth")).toBeNull();
+  expect(agents.querySelector(".bwn-tooth")).toBeNull();
 });
 
 test("an unknown path shows the not-found state with a way back to the Inbox", async () => {
@@ -378,7 +378,7 @@ test("the Agents row is not active while the agents list is still loading, then 
 
 test("on a live session the Agents row is active while the tree is collapsed", async () => {
   liveAgents();
-  localStorage.setItem("of-tree-collapsed", "true");
+  localStorage.setItem("bwn-tree-collapsed", "true");
   renderApp(`/agents/${refFor("dev")}/session`, alice);
   const agents = await screen.findByRole("link", { name: "Agents" });
   await vi.waitFor(() => expect(agents).toHaveAttribute("aria-current", "page"));
@@ -392,7 +392,7 @@ test("on a live session the Agents row is active while the tree is collapsed", a
   await vi.waitFor(() => expect(agents).not.toHaveAttribute("aria-current"));
 });
 
-test("Agents row: label links /agents, chevron collapses the whole tree (of-tree-collapsed), + opens New agent", async () => {
+test("Agents row: label links /agents, chevron collapses the whole tree (bwn-tree-collapsed), + opens New agent", async () => {
   liveAgents();
   localStorage.clear();
   renderApp("/inbox", alice);
@@ -403,7 +403,7 @@ test("Agents row: label links /agents, chevron collapses the whole tree (of-tree
   expect(chevron).toHaveAttribute("aria-expanded", "true");
   await userEvent.click(chevron);
   expect(screen.queryByRole("tree")).toBeNull();
-  expect(localStorage.getItem("of-tree-collapsed")).toBe("true");
+  expect(localStorage.getItem("bwn-tree-collapsed")).toBe("true");
   const open = screen.getByRole("button", { name: "Expand agents" });
   expect(open).toHaveAttribute("aria-expanded", "false");
   await userEvent.click(open);

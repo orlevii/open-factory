@@ -52,7 +52,7 @@ const openTurn = async (agentId: string) => {
 const endTurn = (id: string) =>
   t.db.update(schema.turns).set({ endedAt: new Date() }).where(eq(schema.turns.id, id));
 const createArgs = (handle: string) => ({ harness: "claude", handle, credential: "work" });
-const folder = () => realpathSync(mkdtempSync(path.join(tmpdir(), "of-actions-")));
+const folder = () => realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-actions-")));
 const md = (name: string, extra = "") =>
   `---\nname: ${name}\ndescription: about ${name}\n${extra}---\n# ${name}\n`;
 /** A folder of skill folders outside the factory's own. */
@@ -67,7 +67,7 @@ const skillsFolder = (...names: string[]) => {
 let ghTmp: string;
 
 beforeAll(async () => {
-  ghTmp = realpathSync(mkdtempSync(path.join(tmpdir(), "of-actions-gh-")));
+  ghTmp = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-actions-gh-")));
   t = await makeTestApp({
     env: {
       FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin,

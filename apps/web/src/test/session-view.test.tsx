@@ -658,7 +658,7 @@ test("header: avatar without badge, name, StatusBadge, one live fact, no Stop (i
   const avatar = header.querySelector("[data-agent-avatar]");
   expect(avatar).not.toBeNull();
   expect(avatar).toHaveAttribute("aria-hidden", "true");
-  expect(avatar?.querySelector(".of-avatar-cut")).toBeNull();
+  expect(avatar?.querySelector(".bwn-avatar-cut")).toBeNull();
   expect(within(header).getAllByText("Working").length).toBeGreaterThan(0);
   // One fact only: restart pending beats the waiting task.
   const facts = within(header)
@@ -999,7 +999,7 @@ test("a cold load renders from the detail the route waited for while the session
   gate.release(json(detail()));
   expect(await screen.findByText("Two entries.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
-  localStorage.removeItem(`of-draft:v1:agent:${refFor("dev")}`); // the unsent draft would carry into the next test
+  localStorage.removeItem(`bwn-draft:v1:agent:${refFor("dev")}`); // the unsent draft would carry into the next test
 });
 
 test("a cached summary whose agent turns out not to exist shows Agent not found", async () => {

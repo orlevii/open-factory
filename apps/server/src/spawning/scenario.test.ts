@@ -67,7 +67,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   const url = `http://127.0.0.1:${h.app.agentListener.port}`;
 
   // The project is a real git repo with one commit.
-  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "of-scn-")));
+  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-scn-")));
   git(repo, "init", "-q", "-b", "main");
   writeFileSync(path.join(repo, "README.md"), "# app\n");
   git(repo, "add", "-A");
@@ -489,7 +489,7 @@ test("kit projects stay with the spawner: kit design lists acme-web; the CTO hol
     await h.app.projects.create(
       {
         name,
-        hostPath: realpathSync(mkdtempSync(path.join(tmpdir(), `of-${name}-`))),
+        hostPath: realpathSync(mkdtempSync(path.join(tmpdir(), `bwn-${name}-`))),
       },
       SYSTEM,
       A_HUMAN,
@@ -515,7 +515,7 @@ test("kit projects stay with the spawner: kit design lists acme-web; the CTO hol
 });
 
 const cliBundle = () => {
-  const file = path.join(tmpDir("of-cli-"), "cli.js");
+  const file = path.join(tmpDir("bwn-cli-"), "cli.js");
   writeFileSync(file, "");
   return file;
 };
@@ -547,7 +547,7 @@ async function crossSetup(
   const h = t;
   await seedTestUser(h.db, "or");
   const url = `http://127.0.0.1:${h.app.agentListener.port}`;
-  const repo = realpathSync(tmpDir("of-xh-"));
+  const repo = realpathSync(tmpDir("bwn-xh-"));
   await h.app.projects.create({ name: "app", hostPath: repo }, SYSTEM, A_HUMAN);
   const seedCredential = async (name: string, harness: "claude" | "codex") => {
     const id = randomUUID();
@@ -723,7 +723,7 @@ test("a cross-harness child gets its spawner's projects, not its profile's kit's
   const s = await crossSetup("claude", "kits: [extra]\n");
   const { h } = s;
   await h.app.projects.create(
-    { name: "other", hostPath: realpathSync(tmpDir("of-xh-")) },
+    { name: "other", hostPath: realpathSync(tmpDir("bwn-xh-")) },
     SYSTEM,
     A_HUMAN,
   );

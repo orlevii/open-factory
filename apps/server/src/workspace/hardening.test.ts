@@ -39,7 +39,7 @@ let prep: Parameters<Workspace["prepare"]>[0];
 let _fake: FakeClaude;
 
 beforeEach(async () => {
-  home = tmp("of-hard-");
+  home = tmp("bwn-hard-");
   hostDir = tmp("host-");
   secretFile = path.join(tmp("secret-"), "id_ed25519");
   writeFileSync(secretFile, "PRIVATE KEY");

@@ -118,9 +118,9 @@ export function ToolCallRow({
         }}
         {...rowProps}
         {...region}
-        // `.of-row`: the hover fill and the instant pressed fill; a full-width row never scales.
+        // `.bwn-row`: the hover fill and the instant pressed fill; a full-width row never scales.
         // min-h-8, not h-8: at large text sizes the line wraps rather than clips (Break M9).
-        className="of-row flex min-h-8 w-full min-w-0 items-start gap-2 rounded-md px-1 py-1.5 text-left text-sm leading-5"
+        className="bwn-row flex min-h-8 w-full min-w-0 items-start gap-2 rounded-md px-1 py-1.5 text-left text-sm leading-5"
       >
         {expandable ? (
           <ChevronRight

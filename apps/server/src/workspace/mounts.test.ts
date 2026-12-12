@@ -52,7 +52,7 @@ let inputs: Parameters<typeof buildMounts>[0];
 let ctx: MountCheckContext;
 
 beforeEach(() => {
-  home = tmp("of-mounts-");
+  home = tmp("bwn-mounts-");
   const workdir = path.join(home, "agents/lead/workspace");
   for (const d of [
     workdir,
@@ -612,7 +612,7 @@ describe("a harness credential file (spec §8.1)", () => {
   });
 
   test("checkMounts accepts its own output with a symlinked FACTORY_HOME (the launcher re-checks the real paths)", async () => {
-    const link = path.join(tmp("of-link-"), "fh");
+    const link = path.join(tmp("bwn-link-"), "fh");
     symlinkSync(home, link);
     const via = (p: string) => path.join(link, path.relative(home, p));
     const linked: MountCheckContext = {
@@ -700,7 +700,7 @@ describe("a harness credential file (spec §8.1)", () => {
 });
 
 describe("a Codex workspace's key folder (spec §8.1, B1)", () => {
-  const target = () => path.join(inputs.workdir, ".of-keys");
+  const target = () => path.join(inputs.workdir, ".bwn-keys");
   const keys = (owner = "lead") => path.join(home, "state/workspaces", owner, "keys");
   const declared = (hostPath = keys(), readOnly = true, mountTarget = target()) => ({
     ...ctx,
@@ -724,7 +724,7 @@ describe("a Codex workspace's key folder (spec §8.1, B1)", () => {
     writeFileSync(path.join(keys(), "lead.json"), "");
   });
 
-  test("exactly the owner's keys/ folder is allowed, read-only, at <workdir>/.of-keys", async () => {
+  test("exactly the owner's keys/ folder is allowed, read-only, at <workdir>/.bwn-keys", async () => {
     await expect(checkMounts([mount()], declared())).resolves.toEqual([mount()]);
   });
 

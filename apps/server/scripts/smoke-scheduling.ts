@@ -91,7 +91,7 @@ async function step<T>(name: string, fn: () => Promise<T>): Promise<T> {
 
 // ---------- temp dirs ----------
 // realpath: macOS tmpdir is a /var symlink; the factory works with canonical paths.
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "of-smoke-sched-")));
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-sched-")));
 const factoryHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
 const hostSkillsDir = path.join(hostClaudeDir, "skills");

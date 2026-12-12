@@ -81,7 +81,7 @@ async function device(shown: Shown[], held: boolean, chats: ChatRow[] = [chat]) 
 const inboxCalls = (api: { calls: { url: string }[] }) =>
   api.calls.filter((c) => c.url.startsWith("/api/inbox"));
 
-beforeEach(() => localStorage.setItem("of-push", "1"));
+beforeEach(() => localStorage.setItem("bwn-push", "1"));
 afterEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -122,7 +122,7 @@ test("an inbox change checks again", async () => {
 });
 
 test("nothing is fetched or closed while the switch is off", async () => {
-  localStorage.removeItem("of-push");
+  localStorage.removeItem("bwn-push");
   const gone = shownNotification("chat:gone", "chat:gone:m1");
   const api = await device([gone], false);
   const { result } = renderHook(() => useInboxNotifier());

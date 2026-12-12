@@ -1671,7 +1671,7 @@ test("a workspace markdown file opens in Source", async () => {
 });
 
 test("a workspace markdown file opens Rendered once the user picked Rendered", async () => {
-  localStorage.setItem("of-markdown-view-editable", "rendered");
+  localStorage.setItem("bwn-markdown-view-editable", "rendered");
   await openMarkdown("# Plan\n\nbody");
   expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: "todo.md" })).toBeNull();

@@ -80,8 +80,8 @@ export const testPasswordHasher: PasswordHasher = {
 
 export async function makeTestApp(opts: TestAppOptions = {}) {
   const tdb = await createMigratedTestDatabase();
-  const factoryHome = realpathSync(mkdtempSync(path.join(tmpdir(), "of-home-")));
-  const hostClaudeDir = mkdtempSync(path.join(tmpdir(), "of-claude-"));
+  const factoryHome = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-home-")));
+  const hostClaudeDir = mkdtempSync(path.join(tmpdir(), "bwn-claude-"));
   mkdirSync(path.join(hostClaudeDir, "skills"));
   const build = async (o: TestAppOptions) => {
     const config = loadConfig({

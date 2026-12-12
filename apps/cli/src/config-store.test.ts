@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { configPath, readConfig, resolveTarget, writeConfig } from "./config-store.ts";
 
 test("XDG path, 0600 file, 0700 dir, round trip", async () => {
-  const xdg = mkdtempSync(path.join(os.tmpdir(), "of-xdg-"));
+  const xdg = mkdtempSync(path.join(os.tmpdir(), "bwn-xdg-"));
   const env = { XDG_CONFIG_HOME: xdg };
   expect(configPath(env)).toBe(path.join(xdg, "brownie", "cli.json"));
   expect(await readConfig(env)).toEqual({});
@@ -16,7 +16,7 @@ test("XDG path, 0600 file, 0700 dir, round trip", async () => {
 });
 
 test("readConfig: invalid JSON or shape reads as empty; other read errors throw", async () => {
-  const env = { XDG_CONFIG_HOME: mkdtempSync(path.join(os.tmpdir(), "of-xdg-")) };
+  const env = { XDG_CONFIG_HOME: mkdtempSync(path.join(os.tmpdir(), "bwn-xdg-")) };
   const file = configPath(env);
   mkdirSync(path.dirname(file), { recursive: true });
   for (const bad of ["null", "[]", '{"url": 1}', "not json"]) {
@@ -30,7 +30,7 @@ test("readConfig: invalid JSON or shape reads as empty; other read errors throw"
 });
 
 test("writeConfig replaces the file atomically: 0600 even over a looser file, no temp left", async () => {
-  const env = { XDG_CONFIG_HOME: mkdtempSync(path.join(os.tmpdir(), "of-xdg-")) };
+  const env = { XDG_CONFIG_HOME: mkdtempSync(path.join(os.tmpdir(), "bwn-xdg-")) };
   const file = configPath(env);
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o755 });
   writeFileSync(file, "{}", { mode: 0o644 });

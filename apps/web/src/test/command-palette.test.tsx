@@ -187,9 +187,9 @@ test("agents: live first, ended after with 'Ended'; Enter opens the chat; ⇧Ent
 });
 
 test("the recent agents are read once per opening, not on each keystroke", async () => {
-  localStorage.setItem("of-recent-agents", JSON.stringify([refFor("devops")]));
+  localStorage.setItem("bwn-recent-agents", JSON.stringify([refFor("devops")]));
   const getItem = vi.spyOn(Storage.prototype, "getItem");
-  const recentReads = () => getItem.mock.calls.filter(([k]) => k === "of-recent-agents").length;
+  const recentReads = () => getItem.mock.calls.filter(([k]) => k === "bwn-recent-agents").length;
   try {
     const { dialog, input } = await openFromInput();
     // The empty query lists them.

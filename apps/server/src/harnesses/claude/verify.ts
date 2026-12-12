@@ -19,7 +19,7 @@ export async function verifyCredential(
   kind: string,
   value: string,
 ): Promise<VerifyResult> {
-  const dir = await mkdtemp(path.join(tmpdir(), "of-verify-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "bwn-verify-"));
   // Exactly PATH, HOME, CLAUDE_CONFIG_DIR and the credential variable. Nothing else from the server env.
   const env: Record<string, string> = {
     CLAUDE_CONFIG_DIR: dir,

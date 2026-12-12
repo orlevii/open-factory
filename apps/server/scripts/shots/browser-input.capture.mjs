@@ -146,7 +146,7 @@ const recordBox = (name) => async (page) => {
     .first()
     .evaluate((c) => getComputedStyle(c).transform);
   const vp = page.viewportSize();
-  const theme = await page.evaluate(() => localStorage.getItem("of-theme"));
+  const theme = await page.evaluate(() => localStorage.getItem("bwn-theme"));
   boxRects[`${name}.${theme}-${vp.width}`] = { box: r, canvasTransform: canvas };
   saveRects();
 };
@@ -325,7 +325,7 @@ export default {
               vk: navigator.virtualKeyboard?.calls ?? null,
             }));
             boxRects[
-              `${name}.state.${await page.evaluate(() => localStorage.getItem("of-theme"))}`
+              `${name}.state.${await page.evaluate(() => localStorage.getItem("bwn-theme"))}`
             ] = state;
             saveRects();
             if (state.pressed !== "false")

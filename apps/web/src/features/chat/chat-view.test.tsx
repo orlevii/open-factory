@@ -165,7 +165,7 @@ test("a principal_updated frame relabels a mention chip in a message body with n
   });
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   await screen.findByText(/about it/);
-  const chip = () => document.querySelector<HTMLElement>(`[data-of-mention="${QA_REF}"]`);
+  const chip = () => document.querySelector<HTMLElement>(`[data-bwn-mention="${QA_REF}"]`);
   await waitFor(() => expect(chip()).toHaveTextContent("@qa"));
   const principalFetches = () =>
     vi.mocked(fetch).mock.calls.filter((c) => String(c[0]).startsWith("/api/principals")).length;
@@ -836,7 +836,9 @@ test.each([
   );
   await waitFor(() => expect(actionLines()).toEqual([line]));
   const row = document.querySelector("[data-action-row]") as HTMLElement;
-  expect(row.querySelector(`[data-of-mention="${QA_REF}"]`)).toHaveTextContent(`@qa, qa, ${state}`);
+  expect(row.querySelector(`[data-bwn-mention="${QA_REF}"]`)).toHaveTextContent(
+    `@qa, qa, ${state}`,
+  );
 });
 
 /** The agent row's name part, which must be plain medium text: no link, no chip, no underline. */
@@ -844,7 +846,7 @@ const goneName = (row: Element, text: string) => {
   const el = [...row.querySelectorAll("span.font-medium")].find((e) => e.textContent === text);
   expect(el, `"${text}" as plain medium text`).toBeDefined();
   expect(el?.closest("a")).toBeNull();
-  expect(el?.closest("[data-of-mention]")).toBeNull();
+  expect(el?.closest("[data-bwn-mention]")).toBeNull();
   return el as HTMLElement;
 };
 
@@ -1047,7 +1049,7 @@ test.each([
     await waitFor(() => expect(actionLines()).toEqual([`${effect} · Review`]));
     const row = document.querySelector("[data-action-row]") as HTMLElement;
     // The agent is its Mention chip, a link to its Chat, not text inside a stored sentence.
-    expect(row.querySelector(`[data-of-mention="${QA_REF}"]`)).toHaveAttribute(
+    expect(row.querySelector(`[data-bwn-mention="${QA_REF}"]`)).toHaveAttribute(
       "href",
       `/agents/${QA_REF}/chat`,
     );
@@ -1149,7 +1151,7 @@ test("a kit's grant names its one carrier's chip, or the kit and its count, and 
     ]),
   );
   const [one, several] = [...document.querySelectorAll<HTMLElement>("[data-action-row]")];
-  expect(one?.querySelector(`[data-of-mention="${refFor("ops")}"]`)).not.toBeNull();
+  expect(one?.querySelector(`[data-bwn-mention="${refFor("ops")}"]`)).not.toBeNull();
   // The kit is a link to its page, not "to 12 agents".
   expect(within(several as HTMLElement).getByRole("link", { name: "github" })).toHaveAttribute(
     "href",
@@ -1743,10 +1745,10 @@ test.each([
 test("a row's mention chip never wraps inside itself (its background would split across lines)", async () => {
   await renderBranchRow(branchRow("branch_started", { kind: "agent" }));
   await waitFor(() => expect(actionLines()).toHaveLength(1));
-  const chip = document.querySelector("[data-action-row] [data-of-mention]") as HTMLElement;
+  const chip = document.querySelector("[data-action-row] [data-bwn-mention]") as HTMLElement;
   expect(chip).not.toBeNull();
   // jsdom computes no Tailwind: the row sets it on every chip inside it.
-  expect(chip.closest("[data-action-row]")).toHaveClass("[&_[data-of-mention]]:whitespace-nowrap");
+  expect(chip.closest("[data-action-row]")).toHaveClass("[&_[data-bwn-mention]]:whitespace-nowrap");
 });
 
 test("the idle end reads Branch pricing ended after 24 hours idle, naming the branch first", async () => {

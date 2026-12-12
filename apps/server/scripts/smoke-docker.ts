@@ -84,7 +84,7 @@ const must = (name: string, cond: boolean, detail?: string) => {
 
 // ---------- temp dirs ----------
 // realpath: macOS tmpdir is a /var symlink; the factory works with canonical paths (spec §10).
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "of-smoke-docker-")));
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-docker-")));
 const factoryHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
 const hostSkillsDir = path.join(hostClaudeDir, "skills");

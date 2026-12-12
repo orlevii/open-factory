@@ -42,7 +42,7 @@ function fakeGit(body: string) {
 }
 
 beforeEach(() => {
-  bin = mkdtempSync(path.join(tmpdir(), "of-fakegit-"));
+  bin = mkdtempSync(path.join(tmpdir(), "bwn-fakegit-"));
   record = path.join(bin, "record.json");
   savedPath = process.env.PATH;
   process.env.PATH = `${bin}:${savedPath}`;
@@ -205,7 +205,7 @@ test("without a cwd it runs in an empty temp dir that is removed afterwards", as
   mkdirSync(path.join(bin, "x"));
   await runGit(["ls-remote", url], { allowFile: false });
   const cwd = recorded().cwd as string;
-  expect(path.basename(cwd)).toMatch(/^of-git-/);
+  expect(path.basename(cwd)).toMatch(/^bwn-git-/);
   expect(existsSync(cwd)).toBe(false);
 });
 

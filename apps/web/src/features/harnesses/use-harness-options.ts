@@ -11,7 +11,7 @@ export type HarnessOption = {
   credentialCount: number;
 };
 
-const LAST_KEY = "of-last-harness";
+const LAST_KEY = "bwn-last-harness";
 
 function parseLast(raw: string): HarnessId | undefined {
   const parsed = harnessIdSchema.safeParse(raw);

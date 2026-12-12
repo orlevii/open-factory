@@ -39,7 +39,7 @@ import {
 import { Workspace } from "./workspace.ts";
 
 function setup(fakeEnv: Record<string, string> = {}) {
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-")));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-")));
   const claude = mkdtempSync(path.join(tmpdir(), "claude-"));
   const hs = path.join(claude, "skills");
   writeHostSkill(claude, "grilling");
@@ -513,7 +513,7 @@ test.each([
 
 /** A workspace whose Docker helper is a fake that empties the folders it binds, as the real helper would. */
 function deletionSetup() {
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-delete-")));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-delete-")));
   const claude = mkdtempSync(path.join(tmpdir(), "claude-delete-"));
   const docker = new FakeDockerClient();
   docker.helperRun = (opts) => {

@@ -51,7 +51,7 @@ const config = loadConfig({
   ...process.env,
   DATABASE_URL: tdb.url,
   FACTORY_SECRET_KEY: "s".repeat(40),
-  FACTORY_HOME: mkdtempSync(path.join(tmpdir(), "of-smoke-")),
+  FACTORY_HOME: mkdtempSync(path.join(tmpdir(), "bwn-smoke-")),
 });
 await sql.unsafe(principalSql("smoke", "human", "smoke"));
 await sql`insert into users (id, name, email) values ('smoke', 'Smoke', 'smoke@example.invalid')`;

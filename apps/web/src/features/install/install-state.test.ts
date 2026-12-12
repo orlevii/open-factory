@@ -129,7 +129,7 @@ describe("appinstalled", () => {
     act(() => void window.dispatchEvent(promptEvent().e));
     act(() => void window.dispatchEvent(new Event("appinstalled")));
     expect(result.current).toEqual({ kind: "none", installed: true });
-    expect(readHint("of-install-hint").done).toBe(true);
+    expect(readHint("bwn-install-hint").done).toBe(true);
   });
 });
 
@@ -139,6 +139,6 @@ describe("startInstallWatch", () => {
     const mod = await load();
     mod.startInstallWatch();
     mod.startInstallWatch();
-    expect(readHint("of-install-hint").days).toHaveLength(1);
+    expect(readHint("bwn-install-hint").days).toHaveLength(1);
   });
 });

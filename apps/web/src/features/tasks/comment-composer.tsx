@@ -39,7 +39,7 @@ export type CommentComposerHandle = {
  * The comment composer (UI design §7) on the shared `Composer` (U3 §13.1): Write/Preview in its
  * toolbar, no attachments (a file gets the session note, Q38). The composer owns the draft, so a
  * keystroke re-renders only it, not the task above; the page reaches in through the handle for Reply
- * and the `?comment=` prefill. The draft is kept per task in `localStorage` (`of-draft:v1:task:<key>`,
+ * and the `?comment=` prefill. The draft is kept per task in `localStorage` (`bwn-draft:v1:task:<key>`,
  * review note m6), so leaving and coming back keeps it; what the server took leaves it.
  */
 export function CommentComposer({

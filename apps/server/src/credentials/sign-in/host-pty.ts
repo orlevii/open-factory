@@ -18,7 +18,7 @@ export interface PtyRun {
 
 export class PtyUnavailable extends Error {}
 
-const DIR_PREFIX = "of-sign-in-";
+const DIR_PREFIX = "bwn-sign-in-";
 const STALE_MS = 15 * 60_000;
 const PROBE_MS = 5_000;
 

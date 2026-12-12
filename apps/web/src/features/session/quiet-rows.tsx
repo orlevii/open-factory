@@ -96,7 +96,7 @@ export function NoticeRowView({
     </>
   );
   const rowClass =
-    "of-row flex min-h-8 w-full min-w-0 items-start gap-1.5 rounded-md px-1 py-1.5 text-left text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
+    "bwn-row flex min-h-8 w-full min-w-0 items-start gap-1.5 rounded-md px-1 py-1.5 text-left text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
   return (
     <div>
       {hasPayload ? (
@@ -158,7 +158,7 @@ export function PlanRowView({
           else onToggle();
         }}
         {...rowProps}
-        className="of-row flex min-h-8 w-full min-w-0 items-start gap-2 rounded-md px-1 py-1.5 text-left text-sm leading-5"
+        className="bwn-row flex min-h-8 w-full min-w-0 items-start gap-2 rounded-md px-1 py-1.5 text-left text-sm leading-5"
       >
         <ChevronRight
           aria-hidden="true"

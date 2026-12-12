@@ -22,7 +22,7 @@ export function seedWorkspace(workdir: string): void {
   put("exact.txt", "a".repeat(MAX_TEXT_BYTES));
   put("empty.txt", "");
   for (let i = 0; i < 1005; i++) put(`many/f${String(i).padStart(4, "0")}`, "");
-  const outside = mkdtempSync(path.join(tmpdir(), "of-outside-"));
+  const outside = mkdtempSync(path.join(tmpdir(), "bwn-outside-"));
   writeFileSync(path.join(outside, "secret.txt"), "secret\n");
   symlinkSync(outside, path.join(workdir, "outside"));
   symlinkSync("./nope", path.join(workdir, "gone"));

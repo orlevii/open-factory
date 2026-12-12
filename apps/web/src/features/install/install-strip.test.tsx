@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 function seed(record: HintRecord = twoDays) {
-  localStorage.setItem("of-install-hint", JSON.stringify(record));
+  localStorage.setItem("bwn-install-hint", JSON.stringify(record));
 }
 
 function promptEvent(outcome: "accepted" | "dismissed" = "accepted") {
@@ -70,7 +70,7 @@ test("Install calls the browser prompt; accepted removes the strip for good", as
   await userEvent.click(screen.getByRole("button", { name: "Install" }));
   expect(prompt).toHaveBeenCalledTimes(1);
   expect(strip()).toBeNull();
-  expect(readHint("of-install-hint").done).toBe(true);
+  expect(readHint("bwn-install-hint").done).toBe(true);
 });
 
 test("dismissing the native dialog counts as Not now", async () => {
@@ -80,7 +80,7 @@ test("dismissing the native dialog counts as Not now", async () => {
   render(<InstallStrip />);
   await userEvent.click(screen.getByRole("button", { name: "Install" }));
   expect(strip()).toBeNull();
-  const record = readHint("of-install-hint");
+  const record = readHint("bwn-install-hint");
   expect(record.dismissals).toBe(1);
   expect(record.snoozedUntil).toBe(Date.now() + 14 * 86_400_000);
 });
@@ -92,7 +92,7 @@ test("Not now hides the strip and snoozes it", async () => {
   render(<InstallStrip />);
   await userEvent.click(screen.getByRole("button", { name: "Not now" }));
   expect(strip()).toBeNull();
-  expect(readHint("of-install-hint").dismissals).toBe(1);
+  expect(readHint("bwn-install-hint").dismissals).toBe(1);
 });
 
 test("on iPhone the strip says Add to Home Screen and Show me opens the steps", async () => {

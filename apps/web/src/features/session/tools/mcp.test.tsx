@@ -107,7 +107,7 @@ test("expanded: a text result renders as tool-output markdown", () => {
       })}
     />,
   );
-  expect(container.querySelector(".prose-of-work strong")).toHaveTextContent("ENG-12");
+  expect(container.querySelector(".prose-bwn-work strong")).toHaveTextContent("ENG-12");
 });
 
 test("expanded: a JSON result stays text in a plate", () => {
@@ -117,7 +117,7 @@ test("expanded: a JSON result stays text in a plate", () => {
       row={toolRow(NAME, { title: "x" }, linear({ title: "x" }), { text: '{"id":"ENG-12","n":1}' })}
     />,
   );
-  expect(container.querySelector(".prose-of-work")).toBeNull();
+  expect(container.querySelector(".prose-bwn-work")).toBeNull();
   expect(container.querySelector("pre")).toHaveTextContent('"id": "ENG-12"');
 });
 

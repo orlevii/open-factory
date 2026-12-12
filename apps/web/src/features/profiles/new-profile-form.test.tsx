@@ -27,7 +27,7 @@ const mockApi: typeof mockRoutes = (routes, ...rest) =>
 beforeEach(() => {
   fakeMatchMedia.install(false);
   clearDraft("new-profile");
-  localStorage.removeItem("of-last-harness");
+  localStorage.removeItem("bwn-last-harness");
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -642,5 +642,5 @@ test("creating a profile remembers its harness for the next create form", async 
   await userEvent.type(within(d).getByLabelText("Description"), "Reviews");
   await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   await waitFor(() => expect(onDone).toHaveBeenCalled());
-  expect(localStorage.getItem("of-last-harness")).toBe("codex");
+  expect(localStorage.getItem("bwn-last-harness")).toBe("codex");
 });

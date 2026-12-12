@@ -970,7 +970,7 @@ export type AgentDetailsPanel = {
 };
 
 /** "closed" once the human closed Agent details at ≥1280px; it then stays closed there. */
-export const AGENT_DETAILS_PREF = "of-agent-details";
+export const AGENT_DETAILS_PREF = "bwn-agent-details";
 /** The in-flow column's and the sheet's id, for the header toggle's `aria-controls`. */
 export const AGENT_DETAILS_ID = "agent-details";
 export const AGENT_DETAILS_TOGGLE_ID = "agent-details-toggle";

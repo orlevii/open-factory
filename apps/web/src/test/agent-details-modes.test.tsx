@@ -104,17 +104,17 @@ test("a parent's branches are fetched once with the page, and opening Agent deta
   expect(branchCalls()).toHaveLength(1);
 });
 
-test("≥1280 the choice is remembered (of-agent-details); 1024–1279 starts closed on every visit", async () => {
+test("≥1280 the choice is remembered (bwn-agent-details); 1024–1279 starts closed on every visit", async () => {
   const first = await visit(1440);
   await userEvent.click(toggle());
   expect(container()).toBeNull();
-  expect(localStorage.getItem("of-agent-details")).toBe("closed");
+  expect(localStorage.getItem("bwn-agent-details")).toBe("closed");
   first.unmount();
 
   const second = await visit(1440);
   expect(container()).toBeNull();
   await userEvent.click(toggle());
-  expect(localStorage.getItem("of-agent-details")).toBe("open");
+  expect(localStorage.getItem("bwn-agent-details")).toBe("open");
   second.unmount();
 
   localStorage.clear();
@@ -122,7 +122,7 @@ test("≥1280 the choice is remembered (of-agent-details); 1024–1279 starts cl
   await userEvent.click(toggle());
   expect(modeOf(container())).toBe("inflow");
   // Not remembered below 1280.
-  expect(localStorage.getItem("of-agent-details")).toBeNull();
+  expect(localStorage.getItem("bwn-agent-details")).toBeNull();
   narrow.unmount();
   await visit(1100);
   expect(container()).toBeNull();
@@ -257,7 +257,7 @@ test("closing a sheet that stayed open across 1280px doesn't remember 'closed' f
   expect(modeOf(container())).toBe("overlay");
   await userEvent.click(toggle());
   await waitFor(() => expect(modeOf(container())).not.toBe("overlay"));
-  expect(localStorage.getItem("of-agent-details")).not.toBe("closed");
+  expect(localStorage.getItem("bwn-agent-details")).not.toBe("closed");
 });
 
 test("an open sheet closes when the next agent fails to load, rather than staying empty", async () => {

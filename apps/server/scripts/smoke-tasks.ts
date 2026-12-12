@@ -92,7 +92,7 @@ async function soft<T>(name: string, fn: () => Promise<T>): Promise<T | undefine
 
 // ---------- temp dirs ----------
 // realpath: macOS tmpdir is a /var symlink; the factory works with canonical paths.
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "of-smoke-tasks-")));
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-tasks-")));
 const factoryHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
 const hostSkillsDir = path.join(hostClaudeDir, "skills");

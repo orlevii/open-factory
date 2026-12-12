@@ -260,7 +260,7 @@ const GroupSection = memo(function GroupSection({
               onToggle(g.group);
             }}
             className={cn(
-              "of-row flex w-8 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground",
+              "bwn-row flex w-8 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground",
               "data-[toggled=pointer]:[&>svg]:transition-transform data-[toggled=pointer]:[&>svg]:duration-150 data-[toggled=pointer]:[&>svg]:ease-(--ease-out) motion-reduce:[&>svg]:transition-none",
             )}
           >
@@ -295,7 +295,7 @@ const GroupSection = memo(function GroupSection({
 });
 
 /** Groups the user collapsed, remembered per browser: group id → true. */
-const COLLAPSED_KEY = "of-skills-collapsed";
+const COLLAPSED_KEY = "bwn-skills-collapsed";
 const NO_COLLAPSED: Record<string, boolean> = {};
 
 function parseCollapsed(raw: string): Record<string, boolean> | undefined {

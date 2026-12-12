@@ -458,7 +458,7 @@ test("a GitHub update writes config_changed for every agent using the skill and 
 });
 
 test("a profile whose skill became missing shows the issue after libraryChanged, not before", async () => {
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-lib-cc-")));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-lib-cc-")));
   const src = path.join(home, "src");
   mkdirSync(path.join(src, "tdd"), { recursive: true });
   writeFileSync(path.join(src, "tdd", "SKILL.md"), "---\nname: tdd\n---\n# tdd\n");

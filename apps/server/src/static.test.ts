@@ -6,7 +6,7 @@ import { makeTestApp } from "./test/helpers.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 beforeAll(async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "of-web-"));
+  const dir = mkdtempSync(path.join(os.tmpdir(), "bwn-web-"));
   writeFileSync(path.join(dir, "index.html"), "<!doctype html><div id=app></div>");
   writeFileSync(path.join(dir, "app.js"), "console.log(1)");
   writeFileSync(path.join(dir, "sw.js"), "self.skipWaiting()");

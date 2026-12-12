@@ -38,7 +38,7 @@ async function setup() {
   await app.db.insert(schema.projects).values({
     id: randomUUID(),
     name: "app",
-    hostPath: mkdtempSync(path.join(tmpdir(), "of-app-")),
+    hostPath: mkdtempSync(path.join(tmpdir(), "bwn-app-")),
   });
   writeProfile(
     app.factoryHome,

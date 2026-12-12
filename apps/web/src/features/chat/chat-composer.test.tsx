@@ -211,7 +211,7 @@ test("recipients survive a remount from the draft; the key goes only when text a
   const first = renderApp(`/agents/${refFor("dev")}/chat`, alice);
   await addRecipient("ops");
   expect(
-    JSON.parse(localStorage.getItem(`of-draft:v1:chat:${refFor("dev")}`) as string),
+    JSON.parse(localStorage.getItem(`bwn-draft:v1:chat:${refFor("dev")}`) as string),
   ).toMatchObject({
     recipients: [refFor("ops")],
   });
@@ -223,20 +223,20 @@ test("recipients survive a remount from the draft; the key goes only when text a
   await userEvent.type(input, "hi");
   fireEvent.blur(input);
   expect(
-    JSON.parse(localStorage.getItem(`of-draft:v1:chat:${refFor("dev")}`) as string),
+    JSON.parse(localStorage.getItem(`bwn-draft:v1:chat:${refFor("dev")}`) as string),
   ).toMatchObject({
     text: "hi",
     recipients: [refFor("ops")],
   });
   await userEvent.click(screen.getByRole("button", { name: "Remove @ops" }));
   expect(
-    JSON.parse(localStorage.getItem(`of-draft:v1:chat:${refFor("dev")}`) as string),
+    JSON.parse(localStorage.getItem(`bwn-draft:v1:chat:${refFor("dev")}`) as string),
   ).toMatchObject({
     text: "hi",
   });
   await userEvent.clear(input);
   fireEvent.blur(input);
-  expect(localStorage.getItem(`of-draft:v1:chat:${refFor("dev")}`)).toBeNull();
+  expect(localStorage.getItem(`bwn-draft:v1:chat:${refFor("dev")}`)).toBeNull();
 });
 
 test("with two recipients the paperclip is aria-disabled and says why on the note slot", async () => {
@@ -259,7 +259,7 @@ test("a leading /command shows where commands run; Open session carries the text
   expect(note()).toHaveTextContent("Commands run in the session · Open session");
   await userEvent.click(within(note() as HTMLElement).getByRole("link", { name: "Open session" }));
   expect(
-    JSON.parse(localStorage.getItem(`of-draft:v1:session:${refFor("dev")}`) as string).text,
+    JSON.parse(localStorage.getItem(`bwn-draft:v1:session:${refFor("dev")}`) as string).text,
   ).toBe("/context");
 });
 
@@ -560,7 +560,7 @@ test("the first Backspace announces the selected chip; leaving the box clears it
 
 test("stored recipients: the chat's own agent and duplicates are dropped; ten or more, or a non-string list, are not kept", async () => {
   localStorage.setItem(
-    `of-draft:v1:chat:${refFor("dev")}`,
+    `bwn-draft:v1:chat:${refFor("dev")}`,
     JSON.stringify({
       text: "",
       at: Date.now(),
@@ -572,7 +572,7 @@ test("stored recipients: the chat's own agent and duplicates are dropped; ten or
   expect(document.querySelectorAll("[data-recipient]")).toHaveLength(1);
   first.unmount();
   localStorage.setItem(
-    `of-draft:v1:chat:${refFor("dev")}`,
+    `bwn-draft:v1:chat:${refFor("dev")}`,
     JSON.stringify({
       text: "hi",
       at: Date.now(),
@@ -585,7 +585,7 @@ test("stored recipients: the chat's own agent and duplicates are dropped; ten or
   second.unmount();
   // Not a string[]: dropped, the text stays.
   localStorage.setItem(
-    `of-draft:v1:chat:${refFor("dev")}`,
+    `bwn-draft:v1:chat:${refFor("dev")}`,
     JSON.stringify({ text: "hi", at: Date.now(), recipients: [1, 2] }),
   );
   renderApp(`/agents/${refFor("dev")}/chat`, alice);

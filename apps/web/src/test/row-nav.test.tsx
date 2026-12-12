@@ -16,7 +16,7 @@ function List() {
             <a
               href={`#${n}`}
               data-row=""
-              className="of-row"
+              className="bwn-row"
               aria-current={n === "b" ? "true" : undefined}
             >
               {n}

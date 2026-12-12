@@ -591,8 +591,8 @@ describe("a Docker Codex agent's key and the file browser", () => {
     const { workdir, home, key } = await dockerWorkspace();
     const target = path.join(home, "auth.json");
     const ref = t.seededRef("dcx");
-    expect(readlinkSync(target)).toBe(path.join(workdir, ".of-keys", `${ref}.json`));
-    expect(readdirSync(path.join(workdir, ".of-keys"))).toEqual([]);
+    expect(readlinkSync(target)).toBe(path.join(workdir, ".bwn-keys", `${ref}.json`));
+    expect(readdirSync(path.join(workdir, ".bwn-keys"))).toEqual([]);
     expect(readFileSync(key, "utf8")).toContain(FAKE);
     expect(path.relative(workdir, key).startsWith("..")).toBe(true);
     expect(key).toBe(path.join(t.factoryHome, "state", "workspaces", ref, "keys", `${ref}.json`));

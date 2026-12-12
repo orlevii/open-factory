@@ -376,7 +376,7 @@ test("the bidi overrides keep hast props: GFM footnotes keep their sr-only label
 
 test("the prose's last child is the content, so typography's last-child margin reset reaches it", () => {
   const { container } = render(<Markdown source={"One.\n\nTwo, see [x](https://example.com)."} />);
-  const prose = container.querySelector(".prose-of") as HTMLElement;
+  const prose = container.querySelector(".prose-bwn") as HTMLElement;
   expect(prose.lastElementChild?.tagName).toBe("P");
   expect(prose.lastElementChild).toHaveTextContent("Two");
   // The link's shared description still exists, outside the prose.

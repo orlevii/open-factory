@@ -384,7 +384,7 @@ test("workspace deleted after the grace, not when pinned; unpin after grace dele
   await a.rt.settled();
   await b.rt.settled();
   const ws = s.t.app.workspace;
-  const outside = mkdtempSync(path.join(tmpdir(), "of-outside-"));
+  const outside = mkdtempSync(path.join(tmpdir(), "bwn-outside-"));
   writeFileSync(path.join(outside, "keep.txt"), "not the agent's");
   symlinkSync(outside, path.join(ws.workdir(a.ref), "planted"));
   // The factory-owned state folder (persona backups live there once a reset happened).

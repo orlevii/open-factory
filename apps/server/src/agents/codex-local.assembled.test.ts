@@ -401,7 +401,7 @@ describe("a runtime change keeps the Codex thread", () => {
       // Docker: a link to this process's file through the keys/ folder's mount; local: to that file on the host.
       const linkOf = (to: "local" | "docker") =>
         to === "docker"
-          ? path.join(d.seededWorkdir("cx-rt"), ".of-keys", `${ref}.json`)
+          ? path.join(d.seededWorkdir("cx-rt"), ".bwn-keys", `${ref}.json`)
           : path.join(d.factoryHome, "state", "workspaces", ref, "keys", `${ref}.json`);
       expect(readlinkSync(path.join(dockerEnvHome, "auth.json"))).toBe(linkOf("docker"));
 

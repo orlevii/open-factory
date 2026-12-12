@@ -235,7 +235,7 @@ test("copying a message with a chip puts @handle in text/plain and the mention i
   expect(ev.defaultPrevented).toBe(true);
   const data = Object.fromEntries(setData.mock.calls);
   expect(data["text/plain"]).toBe("Ask @dev now");
-  expect(data["text/html"]).toBe(`Ask <span data-of-mention="${DEV.ref}">@dev</span> now`);
+  expect(data["text/html"]).toBe(`Ask <span data-bwn-mention="${DEV.ref}">@dev</span> now`);
 });
 
 test("copying lines with a chip keeps one line break per break, in text/plain and text/html (T-10)", async () => {

@@ -258,7 +258,7 @@ describe("prepareCodexWorkspace", () => {
       mkdirSync(keys, { recursive: true });
       writeFileSync(path.join(keys, "own.json"), "sk-test-FAKE");
     });
-    const mount = () => path.join(workdir, ".of-keys");
+    const mount = () => path.join(workdir, ".bwn-keys");
     const files = (): CredentialFile[] => [
       {
         hostPath: keys,
@@ -277,7 +277,7 @@ describe("prepareCodexWorkspace", () => {
       expect(existsSync(path.join(home(), "auth.json"))).toBe(false);
     });
 
-    it("Docker: a file or a link the agent left at auth.json or .of-keys is replaced", async () => {
+    it("Docker: a file or a link the agent left at auth.json or .bwn-keys is replaced", async () => {
       mkdirSync(home(), { recursive: true });
       writeFileSync(path.join(home(), "auth.json"), "sk-test-FAKE-left");
       symlinkSync(keys, mount());

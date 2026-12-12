@@ -41,7 +41,7 @@ beforeEach(() => {
   handle = "of-cpo";
   briefCalls = 0;
   // Agent details also reads the brief (its Branch block): closed, so only the lead row is asked.
-  localStorage.setItem("of-agent-details", "closed");
+  localStorage.setItem("bwn-agent-details", "closed");
   briefReply = () => json(info());
   vi.stubGlobal(
     "fetch",

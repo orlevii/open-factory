@@ -118,7 +118,7 @@ beforeEach(async () => {
   await t.sql`delete from projects`;
   await t.sql`delete from kits`;
   loaded.clear();
-  home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-start-")));
+  home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-start-")));
   const hs = mkdtempSync(path.join(tmpdir(), "hs-"));
   hostClaude = hs;
   repo = mkdtempSync(path.join(tmpdir(), "repo-"));

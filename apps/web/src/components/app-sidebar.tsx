@@ -148,7 +148,7 @@ export function AppSidebar() {
   const live = useIsLiveAgent(activeRef ?? "");
   // The drawer always shows the full tree; only the desktop rail is compressed.
   const collapsedRail = state === "collapsed" && !isMobile;
-  const [treeCollapsed, setTreeCollapsed] = usePref("of-tree-collapsed", false, parseCollapsed);
+  const [treeCollapsed, setTreeCollapsed] = usePref("bwn-tree-collapsed", false, parseCollapsed);
   // An ended agent's session belongs to the Agents section; a live one's row is the highlight,
   // unless the tree is hidden (collapsed by the chevron, not the rail). Not active until we know.
   const agentsActive =

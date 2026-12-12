@@ -7,11 +7,11 @@
     <meta name="theme-color" content="#F2F4F5" />
     <title>Open Factory</title>
     <script>
-      // Same theme script as index.html: "of-theme" holds "light" or "dark"; absent follows the system.
+      // Same theme script as index.html: "bwn-theme" holds "light" or "dark"; absent follows the system.
       (() => {
         let pref = null;
         try {
-          pref = localStorage.getItem("of-theme");
+          pref = localStorage.getItem("bwn-theme");
         } catch {}
         const dark =
           pref === "dark" ||

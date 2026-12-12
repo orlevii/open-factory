@@ -134,15 +134,15 @@ describe("service worker", () => {
   test("install precaches the offline page and nothing else", async () => {
     const worker = loadWorker();
     await worker.lifecycle("install");
-    expect([...worker.stores.keys()]).toEqual(["of-offline-v1"]);
-    expect([...(worker.stores.get("of-offline-v1")?.keys() ?? [])]).toEqual(["/offline.html"]);
+    expect([...worker.stores.keys()]).toEqual(["bwn-offline-v1"]);
+    expect([...(worker.stores.get("bwn-offline-v1")?.keys() ?? [])]).toEqual(["/offline.html"]);
     expect(worker.skipWaiting).toHaveBeenCalled();
   });
 
   test("activate deletes every other cache and claims open windows", async () => {
-    const worker = loadWorker({ existingCaches: ["of-offline-v1", "old-cache", "workbox-x"] });
+    const worker = loadWorker({ existingCaches: ["bwn-offline-v1", "old-cache", "workbox-x"] });
     await worker.lifecycle("activate");
-    expect([...worker.stores.keys()]).toEqual(["of-offline-v1"]);
+    expect([...worker.stores.keys()]).toEqual(["bwn-offline-v1"]);
     expect(worker.claim).toHaveBeenCalled();
   });
 

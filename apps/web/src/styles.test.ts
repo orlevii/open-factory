@@ -20,7 +20,7 @@ function blockAt(text: string, open: number): string {
 
 test("the tooth breathes only under no-preference", () => {
   // Keyframes animate opacity and nothing else.
-  const keyframesStart = css.indexOf("@keyframes of-tooth-breathe");
+  const keyframesStart = css.indexOf("@keyframes bwn-tooth-breathe");
   expect(keyframesStart).toBeGreaterThanOrEqual(0);
   const keyframes = blockAt(css, css.indexOf("{", keyframesStart));
   const props = [...keyframes.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
@@ -36,12 +36,12 @@ test("the tooth breathes only under no-preference", () => {
   const queryBody = blockAt(css, css.indexOf("{", queryStart));
   const queryEnd = css.indexOf("{", queryStart) + queryBody.length + 1;
 
-  const decls = [...css.matchAll(/animation:\s*of-tooth-breathe\b/g)].map((m) => m.index ?? -1);
+  const decls = [...css.matchAll(/animation:\s*bwn-tooth-breathe\b/g)].map((m) => m.index ?? -1);
   expect(decls.length).toBe(1);
   expect(decls[0]).toBeGreaterThan(queryStart);
   expect(decls[0]).toBeLessThan(queryEnd);
   expect(queryBody).toMatch(
-    /\.of-tooth\s*\{\s*animation:\s*of-tooth-breathe\s+2s\s+var\(--ease-in-out\)\s+infinite;?\s*\}/,
+    /\.bwn-tooth\s*\{\s*animation:\s*bwn-tooth-breathe\s+2s\s+var\(--ease-in-out\)\s+infinite;?\s*\}/,
   );
 });
 
@@ -52,7 +52,7 @@ test("data-instant doesn't stop the tooth", () => {
   );
   const killRule = killRules.find((s) => s.includes("[data-instant]"));
   expect(killRule).toBeDefined();
-  expect(killRule).toContain(":root[data-instant] *:not(.of-tooth)");
+  expect(killRule).toContain(":root[data-instant] *:not(.bwn-tooth)");
 });
 
 test("the selected sidebar row: scoped fill, a muted text token that holds 4.5:1, ink focus ring, derived press", () => {

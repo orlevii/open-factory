@@ -296,7 +296,7 @@ async function main() {
       await ctx.addCookies(cookieObjs);
       await ctx.addInitScript((t) => {
         try {
-          localStorage.setItem("of-theme", t);
+          localStorage.setItem("bwn-theme", t);
         } catch {}
         const css = document.createElement("style");
         css.textContent =

@@ -8,7 +8,7 @@ export type HintRecord = {
   dismissals: number;
   done?: boolean;
 };
-type HintKey = "of-install-hint" | "of-notify-hint";
+type HintKey = "bwn-install-hint" | "bwn-notify-hint";
 
 export const HINT_SNOOZE_MS = 14 * 86_400_000;
 

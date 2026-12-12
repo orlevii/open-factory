@@ -91,8 +91,8 @@ test("secrets: a malformed key or empty value or display name is 400 validation_
 });
 
 test("projects: create 201, list, patch, conflicts, delete 204 or 409", async () => {
-  const dirA = mkdtempSync(path.join(tmpdir(), "of-rp-a-"));
-  const dirB = mkdtempSync(path.join(tmpdir(), "of-rp-b-"));
+  const dirA = mkdtempSync(path.join(tmpdir(), "bwn-rp-a-"));
+  const dirB = mkdtempSync(path.join(tmpdir(), "bwn-rp-b-"));
   const created = await call("POST", "/api/projects", { name: "app", hostPath: dirA });
   expect(created.statusCode).toBe(201);
   expect(created.json().project).toMatchObject({ name: "app", grantedTo: [] });

@@ -141,7 +141,7 @@ export function FileTree({
           // The link's own "active" is a prefix match: every file under the root would mark the root current.
           activeOptions={{ exact: true }}
           aria-current={openPath === "" ? "page" : undefined}
-          className="of-row flex min-h-8 items-center gap-1 pr-2 pl-[28px] text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+          className="bwn-row flex min-h-8 items-center gap-1 pr-2 pl-[28px] text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
         >
           <MiddleTruncate text={visibleControls(root.label)} keepEnd headMin />
         </Link>
@@ -302,7 +302,7 @@ function TreeRow({
       onFocus={() => tree.onFocus(path)}
       onClick={() => tree.activate(path, isFolder)}
       style={{ paddingLeft: indent(level) }}
-      className="of-row flex min-h-8 cursor-default items-center gap-1 pr-2 text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+      className="bwn-row flex min-h-8 cursor-default items-center gap-1 pr-2 text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
     >
       {isFolder ? (
         <button

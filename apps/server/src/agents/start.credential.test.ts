@@ -106,7 +106,7 @@ beforeEach(async () => {
     kind: "api_key",
     valueEnc: vault.seal("sk-openai-secret", "credentials:c-openai"),
   });
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-start-cred-")));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-start-cred-")));
   const lock = new KeyedMutex();
   configs = new AgentConfigStore({ factoryHome: home, lock });
   const config = loadConfig({

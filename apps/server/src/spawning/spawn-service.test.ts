@@ -53,7 +53,7 @@ async function setup() {
     await app.db.insert(schema.projects).values({
       id: randomUUID(),
       name,
-      hostPath: mkdtempSync(path.join(tmpdir(), `of-${name}-`)),
+      hostPath: mkdtempSync(path.join(tmpdir(), `bwn-${name}-`)),
     });
   }
   for (const key of ["gh-work", "npm"]) {
@@ -786,7 +786,7 @@ test("a profile's kit lists projects the spawner doesn't hold: the note names th
     await t.db.insert(schema.projects).values({
       id: randomUUID(),
       name,
-      hostPath: mkdtempSync(path.join(tmpdir(), `of-${name}-`)),
+      hostPath: mkdtempSync(path.join(tmpdir(), `bwn-${name}-`)),
     });
   const kit = path.join(t.factoryHome, "kits", "design");
   mkdirSync(kit, { recursive: true });

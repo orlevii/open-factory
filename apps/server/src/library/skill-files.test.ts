@@ -70,7 +70,7 @@ const SKILL_MD = "---\nname: skill\n---\n# Skill\n";
 let tmp: string;
 let root: string;
 beforeEach(() => {
-  tmp = mkdtempSync(path.join(tmpdir(), "of-skillfiles-"));
+  tmp = mkdtempSync(path.join(tmpdir(), "bwn-skillfiles-"));
   root = path.join(tmp, "skill");
   mkdirSync(path.join(root, "scripts"), { recursive: true });
   mkdirSync(path.join(root, "references"));

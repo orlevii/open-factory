@@ -93,7 +93,7 @@ export function SubagentCard({
           else onToggle();
         }}
         {...rowProps}
-        className="of-row flex min-h-8 w-full min-w-0 items-start gap-2 rounded-md px-1 py-1.5 text-left text-sm leading-5"
+        className="bwn-row flex min-h-8 w-full min-w-0 items-start gap-2 rounded-md px-1 py-1.5 text-left text-sm leading-5"
       >
         <ChevronRight
           aria-hidden="true"
@@ -114,7 +114,7 @@ export function SubagentCard({
         >
           {row.state === "running" && !row.denial && (
             <span aria-hidden="true" className="inline-flex size-3 items-center justify-center">
-              <span className="of-tooth" />
+              <span className="bwn-tooth" />
             </span>
           )}
           {chip}
@@ -185,7 +185,7 @@ export function SubagentOverflow({
           else onToggle();
         }}
         {...rowProps}
-        className="of-row flex min-h-8 w-full min-w-0 items-start gap-2 rounded-md px-1 py-1.5 text-left text-sm leading-5"
+        className="bwn-row flex min-h-8 w-full min-w-0 items-start gap-2 rounded-md px-1 py-1.5 text-left text-sm leading-5"
       >
         <ChevronRight
           aria-hidden="true"

@@ -35,7 +35,7 @@ function fakePty() {
       exit.resolve({ code: null });
     },
     exit: exit.promise,
-    dir: "/tmp/of-sign-in-fake",
+    dir: "/tmp/bwn-sign-in-fake",
     writes,
     kills: () => kills,
   };

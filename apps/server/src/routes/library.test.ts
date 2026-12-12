@@ -20,7 +20,7 @@ const md = (name: string, extra = "") =>
   `---\nname: ${name}\ndescription: about ${name}\n${extra}---\n# ${name}\n`;
 
 beforeEach(async () => {
-  tmp = mkdtempSync(path.join(tmpdir(), "of-libroutes-"));
+  tmp = mkdtempSync(path.join(tmpdir(), "bwn-libroutes-"));
   h = await makeTestApp({ env: { FACTORY_GITHUB_URL: `file://${tmp}/gh` } });
   or = await signUp(h.app, { handle: "or" });
   frames = [];

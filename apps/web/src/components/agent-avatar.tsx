@@ -123,7 +123,7 @@ export function StatusMark({
         <span
           data-status-mark={status}
           style={{ width: tooth[0], height: tooth[1] }}
-          className="of-tooth"
+          className="bwn-tooth"
         />
       );
     case "errored":
@@ -254,7 +254,7 @@ export const AgentAvatar = memo(function AgentAvatar({
       style={{ width: size, height: size }}
     >
       <span
-        className={badge ? "of-avatar-cut absolute inset-0" : "absolute inset-0"}
+        className={badge ? "bwn-avatar-cut absolute inset-0" : "absolute inset-0"}
         style={
           badge
             ? ({ "--mark": `${badge.box}px`, "--hole": `${badge.hole}px` } as CSSProperties)

@@ -149,8 +149,8 @@ describe("push state", () => {
       deviceName: "Android phone · Chrome",
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
-    expect(localStorage.getItem("of-push")).toBe("1");
-    expect(readHint("of-notify-hint").done).toBe(true);
+    expect(localStorage.getItem("bwn-push")).toBe("1");
+    expect(readHint("bwn-notify-hint").done).toBe(true);
   });
 
   test("a denied prompt is blocked with this platform", async () => {
@@ -160,11 +160,11 @@ describe("push state", () => {
     await act(() => push.turnOn());
     expect(push.state()).toEqual({ kind: "blocked", platform: "android" });
     expect(b.pushManager.subscribe).not.toHaveBeenCalled();
-    expect(localStorage.getItem("of-push")).toBeNull();
+    expect(localStorage.getItem("bwn-push")).toBeNull();
   });
 
   test("permission revoked later reads as blocked on the next sync", async () => {
-    localStorage.setItem("of-push", "1");
+    localStorage.setItem("bwn-push", "1");
     const b = browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
     server([device("dev1", "https://push.example/e")]);
     const push = await load();
@@ -205,11 +205,11 @@ describe("push state", () => {
     await act(() => push.turnOn());
     expect(push.state()).toEqual({ kind: "failed" });
     expect(b.held()).toBeNull();
-    expect(localStorage.getItem("of-push")).toBeNull();
+    expect(localStorage.getItem("bwn-push")).toBeNull();
   });
 
   test("a subscription the browser dropped is re-made silently; if that fails it is stopped", async () => {
-    localStorage.setItem("of-push", "1");
+    localStorage.setItem("bwn-push", "1");
     const b = browser({ permission: "granted", existing: null });
     server();
     const push = await load();
@@ -245,7 +245,7 @@ describe("push state", () => {
   });
 
   test("a device removed elsewhere reads as off and its browser subscription is removed", async () => {
-    localStorage.setItem("of-push", "1");
+    localStorage.setItem("bwn-push", "1");
     const b = browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
     const held = b.first;
     server([]);
@@ -254,7 +254,7 @@ describe("push state", () => {
     expect(push.state()).toEqual({ kind: "off" });
     expect(held?.unsubscribe).toHaveBeenCalled();
     expect(b.held()).toBeNull();
-    expect(localStorage.getItem("of-push")).toBeNull();
+    expect(localStorage.getItem("bwn-push")).toBeNull();
   });
 
   test("another user's subscription left in this browser is removed and reads off", async () => {
@@ -284,12 +284,12 @@ describe("push state", () => {
     expect(push.state()).toEqual({ kind: "off" });
     expect(held?.unsubscribe).toHaveBeenCalled();
     expect(b.pushManager.subscribe).not.toHaveBeenCalled();
-    expect(localStorage.getItem("of-push")).toBeNull();
+    expect(localStorage.getItem("bwn-push")).toBeNull();
     expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
   test("overlapping syncs during a silent re-subscribe end on, with one subscription", async () => {
-    localStorage.setItem("of-push", "1");
+    localStorage.setItem("bwn-push", "1");
     const b = browser({ permission: "granted", existing: null });
     const devices: Device[] = [];
     let release: () => void = () => {};
@@ -338,13 +338,13 @@ describe("push state", () => {
       await on;
     });
     expect(push.state()).toEqual({ kind: "off" });
-    expect(localStorage.getItem("of-push")).toBeNull();
-    expect(readHint("of-notify-hint").done).toBeFalsy();
+    expect(localStorage.getItem("bwn-push")).toBeNull();
+    expect(readHint("bwn-notify-hint").done).toBeFalsy();
     expect(b.held()).toBeNull();
   });
 
   test("turning off deletes the device and unsubscribes", async () => {
-    localStorage.setItem("of-push", "1");
+    localStorage.setItem("bwn-push", "1");
     const b = browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
     const held = b.first;
     const api = server([device("dev1", "https://push.example/e")]);
@@ -357,11 +357,11 @@ describe("push state", () => {
       api.calls.some((c) => c.method === "DELETE" && c.url === "/api/push/subscriptions/dev1"),
     ).toBe(true);
     expect(held?.unsubscribe).toHaveBeenCalled();
-    expect(localStorage.getItem("of-push")).toBeNull();
+    expect(localStorage.getItem("bwn-push")).toBeNull();
   });
 
   test("sign-out forgets the switch and unsubscribes the browser", async () => {
-    localStorage.setItem("of-push", "1");
+    localStorage.setItem("bwn-push", "1");
     const b = browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
     const held = b.first;
     const api = server([device("dev1", "https://push.example/e")]);
@@ -370,7 +370,7 @@ describe("push state", () => {
     await act(() => push.resetPush());
     expect(push.state()).toEqual({ kind: "off" });
     expect(held?.unsubscribe).toHaveBeenCalled();
-    expect(localStorage.getItem("of-push")).toBeNull();
+    expect(localStorage.getItem("bwn-push")).toBeNull();
     // The server row goes with the session, not by a call from a signed-out client.
     expect(api.calls.filter((c) => c.method === "DELETE")).toEqual([]);
   });
@@ -563,7 +563,7 @@ describe("the devices list around a change", () => {
   }
 
   test("turning off takes this device's row out of the cached list at once", async () => {
-    localStorage.setItem("of-push", "1");
+    localStorage.setItem("bwn-push", "1");
     browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
     const list = [
       device("dev1", "https://push.example/e"),
@@ -589,7 +589,7 @@ describe("the devices list around a change", () => {
   });
 
   test("a re-subscribe overtaken by turning off leaves no subscription and no server row", async () => {
-    localStorage.setItem("of-push", "1");
+    localStorage.setItem("bwn-push", "1");
     const b = browser({
       permission: "granted",
       existing: { endpoint: "https://push.example/e", key: OTHER_KEY },

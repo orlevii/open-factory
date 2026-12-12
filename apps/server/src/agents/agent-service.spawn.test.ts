@@ -51,7 +51,7 @@ async function setup() {
     await app.db.insert(schema.projects).values({
       id: randomUUID(),
       name,
-      hostPath: mkdtempSync(path.join(tmpdir(), `of-${name}-`)),
+      hostPath: mkdtempSync(path.join(tmpdir(), `bwn-${name}-`)),
     });
   for (const name of ["work", "spare"]) {
     const id = randomUUID();

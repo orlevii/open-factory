@@ -65,7 +65,7 @@ class StopRun extends Error {}
 
 // ---------- temp dirs ----------
 // realpath: macOS tmpdir is a /var symlink and Claude reports the resolved cwd.
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "of-smoke-ws-")));
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-ws-")));
 const factoryHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
 const hostSkillsDir = path.join(hostClaudeDir, "skills");

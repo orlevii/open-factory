@@ -14,7 +14,7 @@ import { callTool, mcpCall } from "./mcp/testing/mcp-client.ts";
 import { agentRowOf, makeTestApp, runtimeOf, signUp } from "./test/helpers.ts";
 
 test("buildApp canonicalizes FACTORY_HOME with realpath", async () => {
-  const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "of-link-")));
+  const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-link-")));
   mkdirSync(path.join(tmp, "real"));
   symlinkSync(path.join(tmp, "real"), path.join(tmp, "link"));
   const t = await makeTestApp({ env: { FACTORY_HOME: path.join(tmp, "link") } });

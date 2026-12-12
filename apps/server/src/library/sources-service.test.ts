@@ -68,7 +68,7 @@ let claude: string;
 let home: string;
 let nowMs: number;
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "of-src-")));
+  tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-src-")));
   fh = path.join(tmp, "fh");
   claude = path.join(tmp, "claude");
   home = path.join(tmp, "home");

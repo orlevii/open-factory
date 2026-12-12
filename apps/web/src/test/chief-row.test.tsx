@@ -153,7 +153,7 @@ test.each([
 ] as const)(
   "a collapsed Agents tree hides it like every agent (%s)",
   async (_, session, agents) => {
-    localStorage.setItem("of-tree-collapsed", "true");
+    localStorage.setItem("bwn-tree-collapsed", "true");
     api([...agents]);
     renderApp("/inbox", session);
     expect(await screen.findByRole("button", { name: "Expand agents" })).toBeInTheDocument();

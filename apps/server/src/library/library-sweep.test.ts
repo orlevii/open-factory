@@ -28,7 +28,7 @@ let svc: SourcesService;
 const T0 = Date.UTC(2026, 0, 1, 12);
 
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "of-sweep-")));
+  tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-sweep-")));
   fh = path.join(tmp, "fh");
   mkdirSync(fh);
   nowMs = T0;

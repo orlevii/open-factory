@@ -411,7 +411,7 @@ test("the draft is in localStorage under a versioned key and survives a remount"
   await userEvent.type(box, "half a thought");
   box.blur();
   expect(readDraft(sessionDraftKey(refFor("dev")))).toBe("half a thought");
-  expect(localStorage.getItem(`of-draft:v1:session:${refFor("dev")}`)).not.toBeNull();
+  expect(localStorage.getItem(`bwn-draft:v1:session:${refFor("dev")}`)).not.toBeNull();
   cleanup();
   expect(renderSession()).toHaveValue("half a thought");
 });

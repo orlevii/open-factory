@@ -40,7 +40,7 @@ export function LoadingMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 256 256" aria-hidden="true" className={cn("shrink-0", className)}>
       <path fill="var(--mark-track)" d={SYMBOL_SMALL} />
-      <path fill="var(--brand-orange)" d={SYMBOL_SMALL} className="of-ignite" />
+      <path fill="var(--brand-orange)" d={SYMBOL_SMALL} className="bwn-ignite" />
     </svg>
   );
 }

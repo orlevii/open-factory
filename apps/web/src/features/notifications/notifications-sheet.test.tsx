@@ -216,7 +216,7 @@ describe("the switch in each state", () => {
     {
       name: "stopped",
       setup: () => {
-        localStorage.setItem("of-push", "1");
+        localStorage.setItem("bwn-push", "1");
         browser({ permission: "granted", subscribeFails: true });
         server();
       },

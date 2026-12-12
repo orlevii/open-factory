@@ -25,7 +25,7 @@ afterAll(async () => {
 function io(answers: string[] = [], extraEnv: Record<string, string> = {}) {
   const out: string[] = [];
   const err: string[] = [];
-  const env = { XDG_CONFIG_HOME: mkdtempSync(path.join(os.tmpdir(), "of-cli-")), ...extraEnv };
+  const env = { XDG_CONFIG_HOME: mkdtempSync(path.join(os.tmpdir(), "bwn-cli-")), ...extraEnv };
   return {
     out,
     err,

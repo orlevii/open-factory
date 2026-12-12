@@ -9,7 +9,7 @@ afterEach(() => {
   try {
     sessionStorage.clear();
     for (const k of Object.keys(localStorage))
-      if (k.startsWith("of-draft:")) localStorage.removeItem(k);
+      if (k.startsWith("bwn-draft:")) localStorage.removeItem(k);
   } catch {
     /* stubbed to throw */
   }

@@ -197,7 +197,7 @@ async function validCredentialFile(
 
 /** B1: a Codex workspace's key folder, one file per process, mounted once. It must be a real folder (`lstat`, so a link
  *  fails) at exactly `realpath(FACTORY_HOME)/state/workspaces/<the workspace owner's ref>/keys`, read-only, at exactly
- *  `<workdir>/.of-keys`. The owner is the one whose `config/` this check is for; `keys/`'s parent never counts. */
+ *  `<workdir>/.bwn-keys`. The owner is the one whose `config/` this check is for; `keys/`'s parent never counts. */
 async function validKeysDir(
   ctx: MountCheckContext,
   factoryHome: string,

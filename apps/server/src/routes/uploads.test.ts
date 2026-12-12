@@ -370,7 +370,7 @@ test("an upload adds .factory/ to the repository's info/exclude (git-exclude.tes
 });
 
 test("a workdir that is a worktree of a project in its agent.yaml writes the project's info/exclude", async () => {
-  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "of-upl-proj-")));
+  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-upl-proj-")));
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", args, {
       cwd,
@@ -411,7 +411,7 @@ test("a workdir that is a worktree of a project in its agent.yaml writes the pro
 });
 
 test("review M1: a project an agent's kit carries (or its spawner's kit) bounds info/exclude like its own", async () => {
-  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "of-upl-kit-")));
+  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-upl-kit-")));
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", args, {
       cwd,

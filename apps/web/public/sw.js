@@ -1,6 +1,6 @@
 // Open Factory service worker. It caches the offline page and nothing else: every other request
 // goes straight to the network. Plain ES2022, no imports, no build step.
-const OFFLINE_CACHE = "of-offline-v1";
+const OFFLINE_CACHE = "bwn-offline-v1";
 const OFFLINE_URL = "/offline.html";
 const PROXY_FAILURES = [502, 503, 504];
 

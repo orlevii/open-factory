@@ -20,7 +20,7 @@ const IMAGE = "ghcr.io/example/base:test";
 const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
 function setup() {
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-docker-data-")));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-docker-data-")));
   const docker = new FakeDockerClient();
   const containers = new ContainerManager({ docker, log, imageLabels: testImageLabels });
   const data = new DockerData({ docker, containers, factoryHome: home, image: IMAGE, log });

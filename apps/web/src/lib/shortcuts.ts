@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { readPref, watchPrefs } from "./prefs";
 
 /** "off" turns every single-key shortcut off (the shortcuts sheet's switch). */
-export const SINGLE_KEYS_PREF = "of-single-keys";
+export const SINGLE_KEYS_PREF = "bwn-single-keys";
 const SEQUENCE_MS = 1000;
 
 /** Whether a binding still fires behind the open modal it is given (by default none does). */

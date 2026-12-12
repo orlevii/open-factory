@@ -108,7 +108,7 @@ export function KitList({ kits }: { kits: KitSummary[] }) {
       {rows.length > 0 && (
         <ul className="@container divide-y divide-border border-y border-border">
           {rows.map((k) => (
-            <li key={k.name} className="of-row relative">
+            <li key={k.name} className="bwn-row relative">
               <KitRow kit={k} />
             </li>
           ))}

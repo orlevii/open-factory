@@ -23,7 +23,7 @@ let tmp: string;
 let claude: string;
 let home: string;
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "of-lib-")));
+  tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-lib-")));
   claude = path.join(tmp, "claude");
   home = path.join(tmp, "home");
   mkdirSync(path.join(claude, "skills"), { recursive: true });
@@ -478,7 +478,7 @@ test("a link picked inside a folder source never exposes its target's files", as
 });
 
 test("linkPrefixes: the host folder and each host skill's real folder, folder sources, and the GitHub cache root", async () => {
-  const real = realpathSync(mkdtempSync(path.join(tmpdir(), "of-lib-real-")));
+  const real = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-lib-real-")));
   writeFileSync(path.join(real, "SKILL.md"), "---\nname: linked\n---\n");
   symlinkSync(real, path.join(claude, "skills", "linked"));
   host("plain");

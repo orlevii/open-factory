@@ -8,7 +8,7 @@ import type { PeekControl } from "./use-peek";
 
 /** The row's bar: one 2.75rem row, its facts spaced by `gap-x-4` and wrapping between them. */
 export const ROW =
-  "of-row flex min-h-11 w-full flex-wrap items-center gap-x-4 gap-y-0.5 px-2 py-2 text-left text-sm @min-[60rem]:flex-nowrap @min-[60rem]:py-0";
+  "bwn-row flex min-h-11 w-full flex-wrap items-center gap-x-4 gap-y-0.5 px-2 py-2 text-left text-sm @min-[60rem]:flex-nowrap @min-[60rem]:py-0";
 
 export const POPUP = { "aria-haspopup": "dialog" } as const;
 

@@ -71,7 +71,7 @@ function useTail(current: Tail, live: boolean): Tail {
 
 /**
  * Agent text, live or persisted, through one renderer (U3 §11.4): one memoized bare `Markdown` per
- * block, all siblings in one `.prose-of .prose-of-detail` container, so margins and loose lists are
+ * block, all siblings in one `.prose-bwn .prose-bwn-detail` container, so margins and loose lists are
  * the same in both. While `live`, the last block goes through `prepareTail`: an open fence is plain
  * code, unclosed marks are closed and marker-only lines wait for their newline. Blocks are keyed by
  * index with the same element type, so a completed block's element is reused as text grows.

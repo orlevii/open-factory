@@ -12,7 +12,7 @@ const todayAt = (h: number, m: number) => new Date(2026, 10, 19, h, m).toISOStri
 
 test("working renders the tooth, never a dot; others render a dot + label", () => {
   const { container } = render(<StatusBadge status="working" size="long" />);
-  expect(container.querySelector(".of-tooth")).not.toBeNull();
+  expect(container.querySelector(".bwn-tooth")).not.toBeNull();
   expect(container.querySelector("[data-status-dot]")).toBeNull();
 });
 
@@ -35,14 +35,14 @@ test.each([
   const { container } = render(<StatusBadge status={status} size="long" />);
   expect(screen.getByText(label)).toBeInTheDocument();
   expect(container.querySelector("[data-status-dot]")).not.toBeNull();
-  expect(container.querySelector(".of-tooth")).toBeNull();
+  expect(container.querySelector(".bwn-tooth")).toBeNull();
 });
 
 test("terminated renders its label: no dot, no tooth (an end state)", () => {
   const { container } = render(<StatusBadge status="terminated" size="long" />);
   expect(screen.getByText("Terminated")).toBeInTheDocument();
   expect(container.querySelector("[data-status-dot]")).toBeNull();
-  expect(container.querySelector(".of-tooth")).toBeNull();
+  expect(container.querySelector(".bwn-tooth")).toBeNull();
 });
 
 test.each([
@@ -99,7 +99,7 @@ describe("paused", () => {
     expect(screen.getByText("Paused")).toBeInTheDocument();
     expect(container.querySelector('[data-status-mark="paused"]')).not.toBeNull();
     expect(container.querySelectorAll('[data-status-mark="paused"] > span')).toHaveLength(2);
-    expect(container.querySelector(".of-tooth")).toBeNull();
+    expect(container.querySelector(".bwn-tooth")).toBeNull();
     expect(container.querySelector("[data-status-dot]")).toBeNull();
   });
 

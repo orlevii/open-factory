@@ -26,7 +26,7 @@ export type PushState =
   | { kind: "stopped" };
 
 /** `"1"` means the user turned push on in this browser (never required: private windows may refuse storage). */
-const FLAG = "of-push";
+const FLAG = "bwn-push";
 const flag = {
   get: () => {
     try {
@@ -343,7 +343,7 @@ export async function turnOn(): Promise<void> {
       return;
     }
     flag.set(true);
-    writeHint("of-notify-hint", decided(readHint("of-notify-hint")));
+    writeHint("bwn-notify-hint", decided(readHint("bwn-notify-hint")));
     set({ kind: "on", id });
   } catch {
     await quietly(manager().then((pm) => pm.getSubscription().then((sub) => sub?.unsubscribe())));

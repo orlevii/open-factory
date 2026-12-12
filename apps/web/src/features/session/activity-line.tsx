@@ -105,7 +105,7 @@ export const ActivityLine = memo(function ActivityLine({
         aria-hidden="true"
         className="mr-2 inline-flex size-3 shrink-0 items-center justify-center"
       >
-        <span className="of-tooth" />
+        <span className="bwn-tooth" />
       </span>
       {startedAt !== undefined && (
         <>

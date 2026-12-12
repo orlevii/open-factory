@@ -75,7 +75,7 @@ beforeAll(async () => {
   ).toBe(201);
   for (const name of ["acme", "private"])
     expect((await as("owner", "POST", "/api/kits", { name })).statusCode).toBe(201);
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "of-cos-repo-")));
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-cos-repo-")));
   expect(
     (await as("owner", "POST", "/api/projects", { name: "repo", hostPath: dir })).statusCode,
   ).toBe(201);

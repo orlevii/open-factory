@@ -808,9 +808,9 @@ test("touch: a press in a row's gutter opens its menu; the row, not the gutter, 
 
 test("prose is never a long-press region: a press on message text does nothing", () => {
   const { card } = pressTimeline();
-  const prose = card.querySelector<HTMLElement>(".prose-of") as HTMLElement;
+  const prose = card.querySelector<HTMLElement>(".prose-bwn") as HTMLElement;
   expect(prose).not.toBeNull();
-  for (const p of document.querySelectorAll(".prose-of")) {
+  for (const p of document.querySelectorAll(".prose-bwn")) {
     expect(p.closest("[data-longpress-region]")).toBeNull();
     expect(p.querySelector("[data-longpress-region]")).toBeNull();
   }
@@ -1013,7 +1013,7 @@ test.each([
   );
   // A person is never a chip with a handle (DESIGN.md: people by name, chips for agents).
   if (name === "@dev")
-    expect(container.querySelector(`[data-of-mention="${refFor("dev")}"]`)).not.toBeNull();
+    expect(container.querySelector(`[data-bwn-mention="${refFor("dev")}"]`)).not.toBeNull();
   else expect(container.textContent).not.toContain("@dana");
 });
 

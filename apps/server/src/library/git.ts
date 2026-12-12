@@ -88,7 +88,7 @@ export async function runGit(
       throw new GitError("git failed: invalid argument.", "");
   }
   const timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const ownCwd = o.cwd === undefined ? await mkdtemp(path.join(tmpdir(), "of-git-")) : undefined;
+  const ownCwd = o.cwd === undefined ? await mkdtemp(path.join(tmpdir(), "bwn-git-")) : undefined;
   const cwd = o.cwd ?? (ownCwd as string);
   try {
     return await new Promise<{ stdout: string }>((resolve, reject) => {

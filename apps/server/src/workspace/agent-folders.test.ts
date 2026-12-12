@@ -19,7 +19,7 @@ import { checkAgentFrontmatter, checkProjectSettings, scrubAgentFolders } from "
 
 let wd: string;
 beforeEach(() => {
-  wd = realpathSync(mkdtempSync(path.join(tmpdir(), "of-folders-")));
+  wd = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-folders-")));
   mkdirSync(path.join(wd, ".claude"), { recursive: true });
 });
 
@@ -27,7 +27,7 @@ const put = (rel: string, text: string) => {
   mkdirSync(path.dirname(path.join(wd, rel)), { recursive: true });
   writeFileSync(path.join(wd, rel), text);
 };
-const outside = () => realpathSync(mkdtempSync(path.join(tmpdir(), "of-outside-")));
+const outside = () => realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-outside-")));
 
 /** `{ a: { b: {} } }` for "a.b": the settings object that sets exactly that key. */
 const settingWith = (dotted: string): Record<string, unknown> => {

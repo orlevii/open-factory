@@ -109,7 +109,7 @@ async function setup(o: {
   seq += 1;
   await t.sql`delete from agents`;
   await t.sql`delete from credentials`;
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-dinside-")));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-dinside-")));
   const hs = realpathSync(mkdtempSync(path.join(tmpdir(), "hs-")));
   const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "of.js");
   writeFileSync(cliBundle, "//");

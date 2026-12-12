@@ -49,7 +49,7 @@ import { cn } from "@/lib/utils";
 
 const newAgentIntent = sheetIntent("new-agent");
 
-const EXPANDED_KEY = "of-tree-expanded";
+const EXPANDED_KEY = "bwn-tree-expanded";
 const NO_STORED: Record<string, boolean> = {};
 const NO_COUNTS: Record<string, number> = {};
 const NO_UNREAD: Record<string, number> = {};
@@ -307,9 +307,9 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
           {working > 0 ? (
             <HoverTip
               text={`${working} working`}
-              className={cn("of-row-count inline-flex shrink-0 items-center gap-0.5", COUNT)}
+              className={cn("bwn-row-count inline-flex shrink-0 items-center gap-0.5", COUNT)}
             >
-              <span aria-hidden="true" className="of-tooth scale-75" />
+              <span aria-hidden="true" className="bwn-tooth scale-75" />
               <span aria-hidden="true">{countText(working)}</span>
               <span className="sr-only">{working} working</span>
             </HoverTip>
@@ -317,7 +317,7 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
         </span>
         {unread > 0 ? (
           <>
-            <span aria-hidden="true" className={cn("of-row-count shrink-0", COUNT)}>
+            <span aria-hidden="true" className={cn("bwn-row-count shrink-0", COUNT)}>
               {countText(unread)}
             </span>
             <span className="sr-only">, {unread} unread</span>
@@ -333,7 +333,7 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
           aria-label={`Actions for ${name}`}
           aria-haspopup="menu"
           data-row-more=""
-          className="of-row-more size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground group-data-[active]/row:text-sidebar-muted-selected hover:bg-sidebar-border hover:text-sidebar-accent-foreground"
+          className="bwn-row-more size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground group-data-[active]/row:text-sidebar-muted-selected hover:bg-sidebar-border hover:text-sidebar-accent-foreground"
           onPointerDown={(e) => e.preventDefault()}
           // Middle-click must not follow the enclosing link.
           onAuxClick={(e) => {

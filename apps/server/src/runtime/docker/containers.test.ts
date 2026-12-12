@@ -42,10 +42,10 @@ let docker: FakeDockerClient;
 let mgr: ContainerManager;
 
 beforeEach(() => {
-  const factoryHome = tmp("of-t23-home-");
+  const factoryHome = tmp("bwn-t23-home-");
   const workdir = path.join(factoryHome, "agents", "lead");
   mkdirSync(workdir, { recursive: true });
-  const cliBundle = path.join(tmp("of-t23-cli-"), "open-factory.js");
+  const cliBundle = path.join(tmp("bwn-t23-cli-"), "open-factory.js");
   writeFileSync(cliBundle, "");
   ctx = {
     workdir,
@@ -56,7 +56,7 @@ beforeEach(() => {
     kits: [],
     cliBundle,
     factoryHome,
-    home: tmp("of-t23-userhome-"),
+    home: tmp("bwn-t23-userhome-"),
     dockerSockets: ["/var/run/docker.sock"],
   };
   mounts = [
@@ -308,7 +308,7 @@ test("re-creates on hash change, starts on match", async () => {
   expect(docker.calls.find((c) => c.op === "stop")?.args).toEqual([first.containerId, 5]);
 
   // A new grant changes the mounts and so the hash.
-  const proj = tmp("of-t23-proj-");
+  const proj = tmp("bwn-t23-proj-");
   const grantCtx = { ...ctx, grantedPaths: [proj] };
   const r3 = await mgr.ensure({
     agentId: AGENT,
@@ -403,7 +403,7 @@ test("checkMounts runs on every ensure, including reuse of a stopped container",
 });
 
 test("a mount that isn't allowed never reaches create", async () => {
-  const home = tmp("of-t23-h-");
+  const home = tmp("bwn-t23-h-");
   await expect(
     mgr.ensure({
       agentId: AGENT,

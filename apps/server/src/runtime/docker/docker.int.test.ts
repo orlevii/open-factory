@@ -151,7 +151,7 @@ function writeProfile(home: string, name: string, yaml: string) {
 
 /** A host git repo with one commit, at its realpath (projects are stored that way). */
 function gitRepo(): string {
-  const repo = tmp("of-repo-");
+  const repo = tmp("bwn-repo-");
   const git = (...a: string[]) =>
     execFileSync("git", ["-C", repo, ...a], { env: { ...process.env, LC_ALL: "C" } });
   git("init", "-q", "-b", "main");
@@ -170,9 +170,9 @@ async function setup(o: {
   grant?: boolean;
   local?: FakeClaude;
 }): Promise<World> {
-  const home = tmp("of-dint-");
+  const home = tmp("bwn-dint-");
   const handle = "dock";
-  const cliBundle = path.join(tmp("of-cli-"), "open-factory.js");
+  const cliBundle = path.join(tmp("bwn-cli-"), "open-factory.js");
   writeFileSync(cliBundle, "// cli\n");
   const env: Record<string, string> = {
     FACTORY_HOME: home,
@@ -253,9 +253,9 @@ async function setup(o: {
  * spawner lacks).
  */
 async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
-  const home = tmp("of-dspawn-");
+  const home = tmp("bwn-dspawn-");
   const repo = gitRepo();
-  const cliBundle = path.join(tmp("of-cli-"), "open-factory.js");
+  const cliBundle = path.join(tmp("bwn-cli-"), "open-factory.js");
   writeFileSync(cliBundle, "// cli\n");
   const env: Record<string, string> = {
     FACTORY_HOME: home,

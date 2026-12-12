@@ -171,7 +171,7 @@ const AgentTreeRow = memo(function AgentTreeRow({
         data-focused={focused || undefined}
         data-menu-open={menuOpen || undefined}
         className={cn(
-          "of-row flex min-w-0 flex-1 data-focused:bg-accent data-menu-open:bg-accent min-h-11 flex-wrap items-center gap-x-4 gap-y-0.5 px-2 py-2 text-sm",
+          "bwn-row flex min-w-0 flex-1 data-focused:bg-accent data-menu-open:bg-accent min-h-11 flex-wrap items-center gap-x-4 gap-y-0.5 px-2 py-2 text-sm",
           // md: two lines (status, name, cost; then the runtime under the name), so the
           // name keeps 8rem. The full columns need about 54rem of the tree itself, which a 1024px
           // window with the sidebar open doesn't give, so they key on the tree's width, not the window.

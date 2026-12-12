@@ -6,7 +6,7 @@ import { HintStrip, useFirstPaintHint } from "../install/hint-strip";
 import { isStandalone } from "../install/install-state";
 import { turnOn, usePushState } from "./push-state";
 
-const KEY = "of-notify-hint";
+const KEY = "bwn-notify-hint";
 
 /**
  * The notification suggestion at the top of the Inbox (docs/designs/pwa-ux.md §1): the installed app only

@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 function seed(record: HintRecord = oneDay) {
-  localStorage.setItem("of-notify-hint", JSON.stringify(record));
+  localStorage.setItem("bwn-notify-hint", JSON.stringify(record));
 }
 
 type Opts = { standalone?: boolean; permission?: NotificationPermission; answer?: string };
@@ -97,7 +97,7 @@ test("Turn on runs the switch flow from the click", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
   expect(requestPermission).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(strip()).toBeNull());
-  await waitFor(() => expect(readHint("of-notify-hint").done).toBe(true));
+  await waitFor(() => expect(readHint("bwn-notify-hint").done).toBe(true));
 });
 
 test("a denied prompt removes the strip", async () => {
@@ -114,7 +114,7 @@ test("Not now snoozes 14 days; the second time it is gone for good", async () =>
   const mounted = render(<first.NotifyStrip />);
   await userEvent.click(screen.getByRole("button", { name: "Not now" }));
   expect(strip()).toBeNull();
-  const record = readHint("of-notify-hint");
+  const record = readHint("bwn-notify-hint");
   expect(record.dismissals).toBe(1);
   expect(record.snoozedUntil).toBe(Date.now() + 14 * 86_400_000);
   mounted.unmount();
@@ -123,7 +123,7 @@ test("Not now snoozes 14 days; the second time it is gone for good", async () =>
   const second = await load();
   render(<second.NotifyStrip />);
   await userEvent.click(screen.getByRole("button", { name: "Not now" }));
-  expect(readHint("of-notify-hint").done).toBe(true);
+  expect(readHint("bwn-notify-hint").done).toBe(true);
 });
 
 test("a browser tab never shows the notify strip", async () => {
@@ -144,7 +144,7 @@ function offerInstall() {
 
 test("in a browser tab only the install strip shows", async () => {
   seed();
-  localStorage.setItem("of-install-hint", JSON.stringify({ days: ["a", "b"], dismissals: 0 }));
+  localStorage.setItem("bwn-install-hint", JSON.stringify({ days: ["a", "b"], dismissals: 0 }));
   const tab = await load({ standalone: false });
   offerInstall();
   render(
@@ -161,7 +161,7 @@ test("in a browser tab only the install strip shows", async () => {
 
 test("in the installed app only the notify strip shows, even when an install offer arrives", async () => {
   seed();
-  localStorage.setItem("of-install-hint", JSON.stringify({ days: ["a", "b"], dismissals: 0 }));
+  localStorage.setItem("bwn-install-hint", JSON.stringify({ days: ["a", "b"], dismissals: 0 }));
   const app = await load({ standalone: true });
   offerInstall();
   render(
@@ -193,7 +193,7 @@ test("the very first launch of the installed app counts as the first day", async
 
 test("a browser tab never counts a notify day", async () => {
   await load({ standalone: false });
-  expect(readHint("of-notify-hint").days).toEqual([]);
+  expect(readHint("bwn-notify-hint").days).toEqual([]);
 });
 
 test("a desktop-width window never shows the notify strip", async () => {

@@ -164,7 +164,7 @@ test("links: an unnormalized prefix, symlinked or file parents, bad project name
 // Spec §10.3. The default layout puts FACTORY_HOME under the host home.
 function cfgLayout() {
   const home = realpathSync(tmp("home-"));
-  const factory = path.join(home, "open-factory");
+  const factory = path.join(home, "brownie");
   const configDir = path.join(factory, "agents/lead/config");
   mkdirSync(path.join(configDir, "skills/x"), { recursive: true });
   mkdirSync(path.join(configDir, "skills/y"), { recursive: true });

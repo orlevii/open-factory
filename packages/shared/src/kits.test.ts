@@ -24,7 +24,7 @@ test("kit.yaml: a valid kit parses", () => {
     skills: ["review"],
     env: { GH_HOST: "github.com" },
     secrets: { GH_TOKEN: "gh-token" },
-    projects: ["open-factory"],
+    projects: ["brownie"],
   });
   expect(r.success).toBe(true);
   expect(kitYamlSchema.safeParse({}).success).toBe(true);

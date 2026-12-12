@@ -15,7 +15,7 @@ let ctx: { home: string; factoryHome: string; dockerSockets: string[] };
 
 beforeEach(() => {
   home = tmp("bwn-forbidden-home-");
-  factoryHome = path.join(home, "open-factory");
+  factoryHome = path.join(home, "brownie");
   mkdirSync(path.join(factoryHome, "state"), { recursive: true });
   mkdirSync(path.join(home, "code/skills"), { recursive: true });
   sock = path.join(tmp("bwn-sock-"), "docker.sock");

@@ -325,7 +325,7 @@ export const DOCKER_SETTING_COPY = {
   noEngineLink: "Run settings → Image",
   didntStart: "Docker inside didn't start last time; see the agent's session.",
   docsLink: "How to install Sysbox",
-  docsUrl: "https://orlevii.github.io/open-factory/self-hosting/docker-inside/",
+  docsUrl: "https://orlevii.github.io/brownie/self-hosting/docker-inside/",
   on: "On",
   off: "Off",
   dataLabel: "Docker data",

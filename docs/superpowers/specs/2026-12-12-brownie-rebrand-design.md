@@ -185,7 +185,7 @@ The data rewrite is one hand-written, forward-only SQL migration after it (`driz
 ## 6. PR 3: brand and name
 
 ### 6.1 Brand masters
-- `brand/`: delete `horizontal-color.svg`, `horizontal-dark.svg`, `symbol-small-color.svg` and `USAGE.md`. Add the 26 `brownie-*.svg` masters from the CMO's kit v2 (all of `svg/` except `brownie-status-set.svg`, which the app doesn't use) and `BRAND-GUIDELINES.md` (replacing USAGE.md). The dev gets the files from the CTO or the CMO (the kit's path is in the dev brief). **SVGs and Markdown only. Never the kit's presentation/ or brand-guide HTML, and never a PNG or ICO.**
+- `brand/`: delete `horizontal-color.svg`, `horizontal-dark.svg`, `symbol-small-color.svg` and `USAGE.md`. Add the 26 `brownie-*.svg` masters from the CMO's kit v2 (all of `svg/` except `brownie-status-set.svg`, which the app doesn't use) and `BRAND-GUIDELINES.md` (replacing USAGE.md), taken from the CMO's **repo version** of the guide, which points at `brand/`, drops the kit's `web/` folder and the status set, and has no stale "Open Factory files" item. The dev gets the files from the CTO or the CMO (the kit's path is in the dev brief). **SVGs and Markdown only. Never the kit's presentation/ or brand-guide HTML, and never a PNG or ICO.**
 - Before committing, run `git diff --cached --stat`, and make sure every added file under `brand/` is `.svg` or `.md`.
 
 ### 6.2 Icons rendered at build
@@ -193,23 +193,24 @@ The data rewrite is one hand-written, forward-only SQL migration after it (`driz
   - `icon-192.png`, `icon-512.png` from `brownie-app-icon.svg` (caramel hood, Paper eyes, Fudge tile);
   - `icon-maskable-512.png` from `brownie-app-icon-maskable.svg`;
   - `icon-monochrome-512.png` from `brownie-app-icon-monochrome.svg`;
-  - the 180px Apple touch icon from `brownie-app-icon-square.svg`;
+  - the 180px Apple touch icon from `brownie-app-icon-square.svg` (full-bleed; iOS masks the corners);
   - the 96px notification badge from `brownie-badge-96.svg`.
   The variant table lists the source file and size; no colours or geometry are left in code. Its test renders each variant and checks the size and that the expected corner and centre pixels are opaque or transparent as the variant requires (behaviour, not styling).
-- `apps/web/public/favicon.svg` ← `brownie-favicon.svg`. **Delete `apps/web/public/favicon.ico`.** If a `.ico` is still referenced (index.html, offline.html, the docs), the reference goes, because every target browser takes the SVG favicon. If a PNG fallback is needed, render it at build like the others.
+- `apps/web/public/favicon.svg` ← `brownie-favicon.svg`. **Delete `apps/web/public/favicon.ico`.** `index.html` links `/favicon.ico` (48px): that link and any other `.ico` reference go. Check the SVG favicon in desktop Safari first; if Safari shows a blank tab, add a 48px PNG rendered at build from `brownie-favicon.svg` (a variant in the same table).
 - `manifest.webmanifest`: `name` and `short_name` "Brownie". The colours change in PR 4.
 - The service worker's cached icon list follows the variant table.
 
 ### 6.3 Logo components (`components/wordmark.tsx`)
-- `Mark`: the brand-v2 **small cut** (`brownie-symbol-small.svg` paths), always, at every size (DESIGN.md "Mark is always the small cut"). The light ground uses the one-colour Fudge mark; the dark ground uses the caramel hood with Paper eyes (`brownie-symbol-small-reversed.svg`).
-- `Wordmark`: the horizontal lockup. Light is `brownie-horizontal.svg` (one-colour Fudge); dark is `brownie-horizontal-reversed.svg` (caramel hood, Paper eyes, Paper wordmark). The theme swaps the drawing, never the colours of one drawing. `aria-label="Brownie"`. Its paths come from the masters as they are: never retyped, never redrawn.
+- `Mark`: the brand-v2 **small cut**, always, at every size (DESIGN.md "Mark is always the small cut"). Like `Wordmark`, it becomes **two drawings swapped by theme**, because their geometry differs: light `brownie-symbol-small.svg` (all Fudge, eyes included) and dark `brownie-symbol-small-reversed.svg` (Caramel hood, Paper eyes). The eyes are separate `<circle>`s in the masters: copy them with the paths.
+- `Wordmark`: the horizontal lockup. Light is `brownie-horizontal.svg` (one-colour Fudge, eyes included); dark is `brownie-horizontal-reversed.svg` (caramel hood, Paper eyes, Paper wordmark). The theme swaps the drawing, never the colours of one drawing. `aria-label="Brownie"`. Its paths come from the masters as they are: never retyped, never redrawn.
 - `LoadingMark`: replaced in PR 4 (§7.3). In PR 3 it shows the new small cut with the existing ignite animation, so PR 3 stands alone.
-- The CSS variables the logos read (`--brand-orange`, `--brand-ink`, `--brand-paper`) → `--brand-caramel`, `--brand-fudge`, `--brand-paper`. PR 3 may keep the old values; PR 4 sets the new ones.
+- The CSS variables the logos read (`--brand-orange`, `--brand-ink`, `--brand-paper`) → `--brand-caramel`, `--brand-fudge`, `--brand-paper`, **renamed and set to their final values in PR 3** (#E8973F, #3A241A, #FBF6F0). They are logo-only colours, outside the UI palette; with the old values the dark hood would render #FF5A1F. Each drawing's fills: light, every shape `--brand-fudge`; dark, the hood `--brand-caramel`, the eyes and wordmark `--brand-paper`.
 - Sizing (from DESIGN.md as amended, final in PR 4): sidebar 29px tall, auth pages 32px. PR 3 sets these heights already, because the 20px sidebar logo is below the new lockup's 112px minimum width (3.89:1 ratio).
 
 ### 6.4 The name in the UI and docs
 - Every visible "Open Factory"/"OpenFactory" in `apps/web` (titles, `document.title`, `aria-label`s, onboarding, the offline page, notification titles, the install hint) → "Brownie".
 - README.md and `apps/docs/src/content/**`: cherry-pick the CMO's commits `4daaeba3` and `078fa34b`, in that order. Resolve conflicts by keeping PR 1's identifiers (base, editLink, `bwn-band`) and the CMO's wording. Then grep the docs for any `open-factory` or `factory` left, and fix identifiers yourself; ask the CMO about wording.
+- The docs read the brand files PR 3 deletes, so PR 3 repoints them (or the docs build fails): `astro.config.mjs` logo `brand/horizontal-color.svg`/`horizontal-dark.svg` → `brand/brownie-horizontal.svg`/`brownie-horizontal-reversed.svg` with `alt: "Brownie"`; `src/og/card.ts`'s `?raw` import → `brownie-horizontal.svg`, with the size comment fixed for the 3.89:1 lockup (at 44px tall it is about 243px wide); `apps/docs/public/favicon.svg` ← `brownie-favicon.svg`. PR 4 sets `card.ts`'s `GROUND`/`INK`/`MUTED` to Paper #FBF6F0, Fudge #3A241A and #6F5648.
 - The README's `<picture>` sources point at the new `brand/brownie-horizontal*.svg`. Old screenshots on the assets branch are the CMO's to redo after the rename. They aren't in this repo.
 - PRODUCT.md: the name, the logo description (the hood, from BRAND-GUIDELINES.md) and "one factory per deployment" → "one team per deployment". AGENTS.md and CONTRIBUTING.md: the name, `FACTORY_HOME` → `BROWNIE_HOME` (done in PR 2 for identifiers; PR 3 fixes the prose). The CPO checks PRODUCT.md in review.
 
@@ -237,10 +238,10 @@ The resolved table is [`2026-12-12-brownie-tokens.md`](2026-12-12-brownie-tokens
 Three values aren't in the earlier package: `--avatar-ink` is Night #1A100C (Fudge reaches only 3.02:1 on the darkest light avatar); `--signal-foreground` is Night in both themes; docs light links are #894C14, like the app. Token renames in this PR: `--brand-orange` → `--brand-caramel`, `--brand-ink` → `--brand-fudge`. The docs' `--of-*` properties became `--bwn-*` in PR 1 (§4.2).
 
 ### 7.3 The eyes
-- Two caramel eyes replace the 30° tooth as the working indicator. A new class (replacing `.bwn-tooth`, e.g. `.bwn-eyes`) draws 2 × 4px dots, 2px apart, in `--signal`. They breathe opacity 1 → 0.7 → 1 over 2s with `--ease-in-out`, and stay still (fully lit) under `prefers-reduced-motion` and `:root[data-instant]` (the existing exemption moves to the new class).
-- `LoadingMark`: the hood in the faint track colour (`--mark-track`), with its eyes lighting left then right over 1.2s; reduced motion shows them lit and still.
-- The offline page (`public/offline.html`) shows the same mark, unlit and still. "No caramel except the unlit mark."
-- The eyes are used in exactly three places: the logo, the working indicator and LoadingMark. Every current `.bwn-tooth`/`.bwn-ignite` user (`turn-line.tsx`, `activity-line.tsx`, `sidebar-tree.tsx`, `agent-avatar.tsx`, `route-states.tsx`) moves to the eyes. The pitch is removed everywhere.
+- Two caramel eyes replace the 30° tooth as the working indicator. A new class (replacing `.bwn-tooth`, e.g. `.bwn-eyes`) draws 2 × 4px dots, 2px apart, in `--signal`, in a fixed-width 10px slot so text doesn't shift when it appears. **In the avatar badge** (`agent-avatar.tsx`) the dots are 2 × 3px with a 1px gap (a 7 × 3px box), and the badge's cut-out circle is 2px wider than that box. The collapsed manager's count becomes "eyes + number". They breathe opacity 1 → 0.7 → 1 over 2s with `--ease-in-out`, and stay still (fully lit) under `prefers-reduced-motion` and `:root[data-instant]` (the existing exemption moves to the new class).
+- `LoadingMark`: the small-cut hood in `--mark-track`; its eyes light in `--signal` (a UI colour, not the brand caramel): eye 1 at 0s, eye 2 at about 0.18s, each on `--ease-out`; both rest lit, then dim before the next 1.2s cycle. Reduced motion shows both lit and still.
+- The offline page (`public/offline.html`) shows the same mark, unlit (track colour only) and still. No caramel; Retry is the Fudge primary.
+- The eyes are used in exactly three places: the logo, the working indicator and LoadingMark. Every current `.bwn-tooth`/`.bwn-ignite` user (`turn-line.tsx`, `activity-line.tsx`, `sidebar-tree.tsx`, `agent-avatar.tsx`, `route-states.tsx`, `features/session/subagent-card.tsx`'s Running chip) moves to the eyes. The pitch is removed everywhere.
 - Tests: the existing `styles.test.ts` checks for the reduced-motion and instant-mode exemptions move to the new class (they test a rule, motion off, not a style). Components test accessible output: the working indicator's accessible name or status text, not the dots.
 
 ### 7.4 Theme colours and the manifest
@@ -256,7 +257,7 @@ Applied as the designer's package states them:
 - Overview item 1: "**Paper and Night.** Light mode sits on warm Paper, dark mode on Night, both from the logo. Neutrals are warm and low-chroma, so Caramel is the only saturated interface colour." Delete the "Earlier versions… Claude" sentence. This overturns "no paper grounds".
 - Overview item 3 and Shapes: "The pitch (30°)" becomes "The eyes". Two caramel dots in exactly three places: the logo, the working indicator (2 × 4px dots, 2px apart, breathing) and LoadingMark. Remove the pitch everywhere.
 - Colors · Primary: Signal is Caramel. Light #B96912 (≥3:1 on every surface except the selected sidebar row, 2.82:1, always labelled); dark exactly #E8973F (≥5.5:1). Signal text #894C14 / #EFA555, ≥5:1 on the ground.
-- Colors · Neutral: "Every neutral sits at hue 45–72 with chroma ≤0.02." Steel and graphite are replaced with the new tokens.
+- Colors · Neutral: "Every neutral sits at hue 45–72; grounds and surfaces chroma ≤0.022, text and edges ≤0.04." Steel and graphite are replaced with the new tokens. The frontmatter colour names become `ground`, `plate`, `hover`, `selected`, `sidebar-selected`, `rule`, `field-edge`, `ink`, `ink-muted` (and their `night-` pairs), and **every use of the old names in the prose is renamed too** (`steel-hover`, `steel-selected`, `steel-deep`, `graphite-ink`, "graphite checkbox/radio/ring" → ink, "neutral steel" human avatars, "the Rate-limited ochre" → "warning yellow"), so the doc never points at a token that no longer exists.
 - Colors · Semantic: warning is olive-yellow at hue ~100, ≥35° clear of Caramel. Crimson stays at hue 20 (44° from the signal).
 - Charts: chart-4 is teal.
 - Named Rules: the Pilot Light Rule stays, with "orange" changed to "Caramel". The Logo Colour Rule becomes: "#E8973F appears exactly in the logo and as the dark-mode signal; light-mode UI caramel is always `--signal`; never Caramel text or rings on light grounds."
@@ -264,8 +265,11 @@ Applied as the designer's package states them:
 - Typography: the "never retype the wordmark" rule names "brownie" (lowercase, Bricolage Grotesque).
 - Components · Logo: the horizontal logo is 3.89:1, so it is at least 29px tall to reach the 112px minimum width. Sidebar 29px, auth pages 32px. Clear space is 1.5 S (S is one hood leg's width, as BRAND-GUIDELINES.md defines it). `Mark` is always the small cut.
 - Favicon and app icons: caramel hood with Paper eyes on a Fudge tile (any, maskable, monochrome, a 180px touch icon, a 96px badge), named "Brownie". theme-color is Paper / Night; background_color is Night.
-- Offline page: "No orange" becomes "No caramel except the unlit mark".
-- Do's and Don'ts: "Don't warm the neutrals…" becomes "Don't use cool greys or blue in neutrals; they stay at hue 45–72, chroma ≤0.02." The 30° Don't becomes "Don't use the eyes as decoration." Add "Don't use Caramel as text or a focus ring on light grounds."
+- Offline page: "No orange" becomes "No caramel: the mark is shown unlit (track colour only), and Retry is the Fudge primary."
+- Do's and Don'ts: "Don't warm the neutrals…" becomes "Don't use cool greys or blue in neutrals; they stay at hue 45–72; grounds and surfaces chroma ≤0.022, text and edges ≤0.04." The 30° Don't becomes "Don't use the eyes as decoration." Add "Don't use Caramel as text or a focus ring on light grounds."
+- Typography: "Archivo … is the typeface the wordmark is cut from" goes (the wordmark is Bricolage; Archivo stays for headings until Or decides).
+- Logo: "the reversed (~2% thinner) dark master" → "the reversed (~1.5% thinner, caramel hood) dark master".
+- Agent identity: "drawn in graphite ink" → "in Night ink (`--avatar-ink`)"; drop "never a 30° roof" from the avatar heads.
 - Every other "Sawtooth", "roofline", "factory floor", "safety orange" in DESIGN.md goes.
 
 ## 8. The cutover guide (PR 4's final task)
@@ -295,6 +299,14 @@ Run at PR 4's head (and each PR's own subset at its head):
 - `git grep -IinE '\bfactory\b'` outside `docs/superpowers/**` → only the software factory pattern. The dev lists the remaining hits in the PR body.
 - `git grep -nE "(\"|'|\`|\.)of[-_.]"` → only agent-name fixtures.
 - `git ls-files | grep -iE '\.(png|ico|jpe?g|gif|webp)$'` → nothing.
+
+Interface checks (PR 4's head):
+- `git grep -inE '#ff5a1f|#16140f|#f4f1ea|#15171a|#f2f4f5|#dd4202' -- apps/` → nothing.
+- `git grep -nE 'oklch\([0-9.]+ 0\.0[01][0-9]? 25[05]' -- apps/web/src/styles.css apps/web/public/offline.html` → nothing (leftover cool neutrals).
+- `git grep -inE 'tooth|ignite|roofline|pitch' -- apps/web/src apps/docs/src` → nothing.
+- `git grep -n 'E8973F\|brand-caramel' -- apps/web/src apps/docs/src` → only the brand variable definitions and the logo and docs-band uses; never a text `color:` or an outline.
+
+Screenshots for the designer (light and dark, 1440 and 390, to `/tmp`): the shell with a working agent (sidebar, avatar badges, chat, working line, a code block, a diff); the Inbox with a selected row; a Configuration form with a field error and the save bar; a toast; Usage (the chart); the auth page (logo at 32px); the offline page; LoadingMark; one screen under emulated `prefers-contrast: more`; the eyes under reduced motion; the docs landing and one article; the PWA icons rendered at build; the theme-color meta changing with the theme.
 
 **Exempt files:** this spec and its token table, the four T-16 plans, `docs/superpowers/README.md` (the history note), and the data migration and its test (they name the old tokens on purpose).
 

@@ -40,7 +40,7 @@ expect() {
 }
 check claude "$want_claude"
 check codex "$want_codex"
-check open-factory "$want_cli"
+check bwn "$want_cli"
 # The stand-in shadows docker on PATH, so the real CLI is called by its full path.
 expect "docker $docker_upstream" "Docker version $docker_upstream," /usr/bin/docker --version
 expect "dockerd $docker_upstream" "Docker version $docker_upstream," dockerd --version

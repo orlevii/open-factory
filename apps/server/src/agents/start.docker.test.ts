@@ -71,7 +71,7 @@ vi.mock("./workspace-owner.ts", async () => {
 });
 
 const KEY = "k".repeat(40);
-const IMAGE = "open-factory-base:dev";
+const IMAGE = "brownie-base:dev";
 const vault = new Vault(KEY);
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let store: EventStore;
@@ -139,7 +139,7 @@ async function setup(
   await t.sql`delete from credentials`;
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-dstart-")));
   const hs = realpathSync(mkdtempSync(path.join(tmpdir(), "hs-")));
-  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "of.js");
+  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "bwn.js");
   writeFileSync(cliBundle, "//");
   const handle = `dock-${seq}`;
   await t.db.insert(schema.credentials).values({
@@ -526,7 +526,7 @@ const imageNotices = (w: World) =>
 
 test("after the default image moved to a new tag, a default-image agent pulls it, is recreated and is told once", async () => {
   const w = await setup();
-  await leaveContainerFrom(w, "open-factory-base:0.0.3");
+  await leaveContainerFrom(w, "brownie-base:0.0.3");
   w.docker.images.delete(IMAGE); // the new tag isn't local yet
   await idleAgent(w);
   expect(w.docker.calls.filter((c) => c.op === "pull").map((c) => c.args[0])).toEqual([IMAGE]);
@@ -544,8 +544,8 @@ test("after the default image moved to a new tag, a default-image agent pulls it
 });
 
 test("an agent on a custom image gets no update notice when its container is recreated", async () => {
-  const w = await setup("reply", "open-factory-base:custom");
-  await leaveContainerFrom(w, "open-factory-base:0.0.3");
+  const w = await setup("reply", "brownie-base:custom");
+  await leaveContainerFrom(w, "brownie-base:0.0.3");
   await idleAgent(w);
   expect(w.docker.ops()).toContain("remove");
   expect(await imageNotices(w)).toEqual([]);
@@ -760,7 +760,7 @@ test("Restart of a stop_failed Docker agent with its process left: the escalatio
 test("a missing image that can't be pulled fails the start with a plain message", async () => {
   const w = await setup();
   w.docker.images.clear();
-  w.docker.pullError = new Error("manifest for open-factory-base:dev not found: manifest unknown");
+  w.docker.pullError = new Error("manifest for brownie-base:dev not found: manifest unknown");
   const message = `Image \`${IMAGE}\` isn't available locally and couldn't be pulled.`;
   await send(w);
   await until(() => expect(w.rt.live().status).toBe("errored"));

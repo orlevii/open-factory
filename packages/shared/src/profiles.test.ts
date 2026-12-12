@@ -117,7 +117,7 @@ test("model can't start with a dash, so it can't be read as a CLI flag", () => {
 
 test("image: only a Docker image reference", () => {
   const ok = [
-    "open-factory-base:dev",
+    "brownie-base:dev",
     "ghcr.io/orlevii/brownie/base:latest",
     "localhost:5000/team/img",
     "ubuntu",

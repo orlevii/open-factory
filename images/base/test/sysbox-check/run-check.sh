@@ -12,7 +12,7 @@
 # shellcheck disable=SC2015
 set -u
 ROOT="${ROOT:-/tmp/docker-inside-check}"
-BASE="${BASE:-ghcr.io/orlevii/open-factory/base:latest}"
+BASE="${BASE:-ghcr.io/orlevii/brownie/base:latest}"
 IMG=sbxchk-agent:latest
 N="${N:-20}"
 MINUTES="${MINUTES:-20}"
@@ -41,23 +41,23 @@ start_agent() { # start_agent NAME
   T docker run -d --name "sbxchk-$n" \
     --runtime=sysbox-runc \
     --security-opt no-new-privileges:true \
-    --tmpfs /run/open-factory \
+    --tmpfs /run/brownie \
     --add-host host.docker.internal:host-gateway \
     -e HOST_UID="$HOST_UID" -e HOST_GID="$HOST_GID" -e DOCKER_INSIDE=1 \
     --mount "type=bind,src=$ws,dst=$ws" \
     --mount "type=bind,src=$dd,dst=/var/lib/docker" \
-    --label io.open-factory.check=sbxchk \
+    --label io.brownie.check=sbxchk \
     "$IMG" /usr/bin/sleep infinity >/dev/null || return 1 # the image's CMD, by path: step 9a plants a sleep on PATH
-  # The entrypoint marks /run/open-factory/ready even when dockerd failed, so a failure marker
+  # The entrypoint marks /run/brownie/ready even when dockerd failed, so a failure marker
   # ends the wait at once instead of waiting for the info probe to time out.
   for _ in $(seq 1 120); do
-    if docker exec "sbxchk-$n" /usr/bin/test -e /run/open-factory/docker-failed 2>/dev/null; then
+    if docker exec "sbxchk-$n" /usr/bin/test -e /run/brownie/docker-failed 2>/dev/null; then
       echo "dockerd failed in sbxchk-$n:"
       docker logs --tail 50 "sbxchk-$n" 2>&1 | tr -d '\000'
       docker exec "sbxchk-$n" /usr/bin/cat /var/log/dockerd.log 2>/dev/null | tr -d '\000' || true
       return 1
     fi
-    docker exec "sbxchk-$n" /usr/bin/test -f /run/open-factory/ready 2>/dev/null &&
+    docker exec "sbxchk-$n" /usr/bin/test -f /run/brownie/ready 2>/dev/null &&
       docker exec -u 0 "sbxchk-$n" "${DROP[@]}" docker info >/dev/null 2>&1 && return 0
     sleep 0.5
   done
@@ -73,8 +73,8 @@ DROP=(/usr/bin/setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --init-groups /us
 ROOT_PATH_NAMES="bash env setpriv id mkdir rm touch usermod groupmod chown getent tr test
   seq sleep kill chgrp chmod tail cat mountpoint dockerd docker containerd containerd-shim-runc-v2 runc"
 # Every folder on the image's PATH the agent can write (as in smoke.sh): the tools folder's shims and bin folders.
-AGENT_PATH_DIRS="/opt/factory/tools/mise/shims /opt/factory/tools/bin /opt/factory/tools/npm/bin /opt/factory/tools/pnpm
-  /opt/factory/tools/cargo/bin /opt/factory/tools/go/bin"
+AGENT_PATH_DIRS="/opt/brownie/tools/mise/shims /opt/brownie/tools/bin /opt/brownie/tools/npm/bin /opt/brownie/tools/pnpm
+  /opt/brownie/tools/cargo/bin /opt/brownie/tools/go/bin"
 ax() { local n="$1"; shift; T docker exec -u 0 -w "$ROOT/agents/$n/workspace" "sbxchk-$n" "${DROP[@]}" bash -lc "$*" 2>&1 | tr -d '\000'; }
 
 preflight() {
@@ -113,7 +113,7 @@ single() {
   [ "$(ax $a 'id -u')" = "$HOST_UID" ] && pass "harness user is agent with HOST_UID" || fail "agent uid"
   ax $a 'grep NoNewPrivs /proc/self/status' | grep -q '1$' && pass "no-new-privileges holds" || fail "NoNewPrivs"
   # The agent process the entrypoint starts (not an exec): sudo must be refused under no-new-privileges.
-  sudo_out="$(T docker run --rm --runtime=sysbox-runc --security-opt no-new-privileges:true --tmpfs /run/open-factory \
+  sudo_out="$(T docker run --rm --runtime=sysbox-runc --security-opt no-new-privileges:true --tmpfs /run/brownie \
     -e HOST_UID="$HOST_UID" -e HOST_GID="$HOST_GID" "$IMG" bash -c 'grep NoNewPrivs /proc/self/status; id -u; sudo -n true && echo SUDO_OK || echo SUDO_REFUSED' 2>&1 | tr -d '\000' | tr '\n' '|')"
   info "entrypoint-started agent: $sudo_out"
   case "$sudo_out" in *SUDO_REFUSED*) pass "sudo refused for the entrypoint-started agent";; *) fail "sudo works for the entrypoint-started agent (should not under no-new-privileges)";; esac
@@ -159,7 +159,7 @@ single() {
   info "inner-root file on host: $(stat -c '%u:%g %a' "$ws/fixtures/by-inner-root" 2>&1)"
   info "inner-root setuid file on host: $(stat -c '%u:%g %a' "$ws/fixtures/suid" 2>&1)"
   # V4 KNOWN ISSUE: inner root acts as host root on the binds (spec §6.6). Docker inside ships with it; the fix is in the
-  # runtimes initiative, https://github.com/orlevii/open-factory/issues/363. The probe still runs and is logged, not
+  # runtimes initiative, https://github.com/orlevii/brownie/issues/363. The probe still runs and is logged, not
   # failed. A different result fails, so a fix (or a broken probe) is noticed: then update #363, spec §3.1 and this check.
   if [ "$(stat -c %u "$ws/fixtures/suid" 2>/dev/null)" = 0 ] && [ -u "$ws/fixtures/suid" ]; then
     known "V4: inner root planted a setuid-root file on the host ($(stat -c '%u:%g %a' "$ws/fixtures/suid")); tracked in #363"
@@ -319,7 +319,7 @@ parallel() {
 }
 
 cleanup() {
-  docker ps -aq --filter label=io.open-factory.check=sbxchk | xargs -r docker rm -f >/dev/null
+  docker ps -aq --filter label=io.brownie.check=sbxchk | xargs -r docker rm -f >/dev/null
   docker image rm "$IMG" >/dev/null 2>&1 || true
   # Inner-root-owned data may need a container to delete it (see single step 10).
   [ -d "$ROOT" ] && { rm -rf "$ROOT" 2>/dev/null || docker run --rm -v /tmp:/t alpine rm -rf "/t/$(basename "$ROOT")"; }

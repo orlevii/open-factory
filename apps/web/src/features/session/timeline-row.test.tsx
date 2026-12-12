@@ -115,7 +115,7 @@ test("timeline: hibernated, process_started reasons (nothing after session_reset
     {
       type: "container",
       action: "created",
-      image: "open-factory-base:dev",
+      image: "brownie-base:dev",
       imageId: "sha256:1",
     },
     { type: "container", action: "recreated", image: "x", imageId: "sha256:2" },
@@ -147,7 +147,7 @@ test("timeline: hibernated, process_started reasons (nothing after session_reset
     "Resumed after the server restarted",
     "Started a new session",
     "New session started by @or. Earlier history stays above; the agent no longer remembers it.",
-    "Container created (open-factory-base:dev)",
+    "Container created (brownie-base:dev)",
     "Container re-created: image or mounts changed",
     "Stopped 2 leftover processes",
     "Stopped 1 leftover process",

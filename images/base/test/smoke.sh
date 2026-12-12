@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Smoke tests for ghcr.io/orlevii/open-factory/base (spec §7).
+# Smoke tests for ghcr.io/orlevii/brownie/base (spec §7).
 # Usage: smoke.sh IMAGE_REF CLAUDE_VERSION
 #   IMAGE_REF            local tag, or repo@sha256:... (pulled first)
 #   SMOKE_SKIP_OWNERSHIP=1   skip host-side bind-mount ownership checks (macOS Docker Desktop)
 #   SMOKE_SECTIONS="..."     subset of: tools mise contract entrypoint ownership docker (default: all)
-#   SMOKE_NAME=prefix        prefix for the names of the containers this script starts (default: open-factory-smoke)
+#   SMOKE_NAME=prefix        prefix for the names of the containers this script starts (default: brownie-smoke)
 set -euo pipefail
 
 image="${1:?usage: smoke.sh IMAGE_REF CLAUDE_VERSION}"
 claude_version="${2:?usage: smoke.sh IMAGE_REF CLAUDE_VERSION}"
 sections="${SMOKE_SECTIONS:-tools mise contract entrypoint ownership docker}"
-name_prefix="${SMOKE_NAME:-open-factory-smoke}"
+name_prefix="${SMOKE_NAME:-brownie-smoke}"
 name_seq=0
 # A fresh container name for this run.
 cname() {
@@ -62,7 +62,7 @@ wait_ready() { # wait_ready CONTAINER [ITERATIONS=60]  (0.5s each)
   local c="$1" n="${2:-60}" _
   for _ in $(seq 1 "$n"); do
     # The factory's own ready check: an absolute binary and a system-only PATH (see check_root_path).
-    if docker exec -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/test -f /run/open-factory/ready 2>/dev/null; then return 0; fi
+    if docker exec -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/test -f /run/brownie/ready 2>/dev/null; then return 0; fi
     if [ "$(docker inspect -f '{{.State.Running}}' "$c")" != true ]; then
       docker logs "$c" >&2 || true
       fail "$c exited before the ready marker appeared"
@@ -86,18 +86,18 @@ check_tools() {
     mise --version
     claude --dangerously-skip-permissions --version
     agent-browser --version
-    echo "open-factory=$(open-factory --version) at $(command -v open-factory)"
+    echo "bwn=$(bwn --version) at $(command -v bwn)"
     test -x /usr/local/bin/codex-code-mode-host && echo codex-code-mode-host=ok
     gh --version; git --version; rg --version; fd --version; jq --version; yq --version
     tmux -V; setpriv --version
     echo "uid=$(id -u)"
     echo "shell=$(getent passwd agent | cut -d: -f7) SHELL=$SHELL"
-    for d in /opt /opt/factory /opt/factory/bin /usr/local/bin /usr/local/share/mise /usr/local/share/mise/shims \
+    for d in /opt /opt/brownie /opt/brownie/bin /usr/local/bin /usr/local/share/mise /usr/local/share/mise/shims \
       /usr/local/share/mise/installs /usr/local/lib/node_modules /etc/mise; do
       if touch "$d/.w" 2>/dev/null; then echo "writable=$d"; rm -f "$d/.w"; fi
     done
     echo "world-writable=$(find /opt /usr/local /etc/mise -xdev -perm -0002 ! -type l 2>/dev/null | head -n 3 | tr "\n" " ")"
-    touch /opt/factory/tools/.w && echo tools=writable
+    touch /opt/brownie/tools/.w && echo tools=writable
   ')"
   echo "$out"
   want "node 24" '^v24\.' "$out"
@@ -109,7 +109,7 @@ check_tools() {
   want "python3.12" '^Python 3\.12\.' "$out"
   want "claude version" "$claude_version" "$out"
   want "agent-browser version" "^agent-browser ${agent_browser_version//./\\.}\$" "$out"
-  want "the open-factory CLI is the repo's version, in /usr/local/bin" "^open-factory=${cli_version//./\\.} at /usr/local/bin/open-factory\$" "$out"
+  want "the bwn CLI is the repo's version, in /usr/local/bin" "^bwn=${cli_version//./\\.} at /usr/local/bin/bwn\$" "$out"
   want "codex code-mode host next to codex" '^codex-code-mode-host=ok$' "$out"
   want "yq is mikefarah's" 'mikefarah' "$out"
   want "runs as host uid" "^uid=${host_uid}\$" "$out"
@@ -127,7 +127,7 @@ check_mise() {
   local out tools
   # shellcheck disable=SC2016 # the snippet must expand inside the container, not on the host
   out="$(docker run --rm --name "$(cname mise-offline)" --network none -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" \
-    "$image" bash -c 'cd /tmp && node -v && python3 -V && pnpm -v && echo "tools=$(ls -A /opt/factory/tools | tr "\n" " ")"' 2>&1)" ||
+    "$image" bash -c 'cd /tmp && node -v && python3 -V && pnpm -v && echo "tools=$(ls -A /opt/brownie/tools | tr "\n" " ")"' 2>&1)" ||
     fail "the image defaults don't run offline:"$'\n'"$out"
   echo "$out"
   want "default node 24 offline" '^v24\.' "$out"
@@ -139,7 +139,7 @@ check_mise() {
   tools="$(mktemp -d)"
   dirs+=("$tools")
   # shellcheck disable=SC2016 # the snippet must expand inside the container, not on the host
-  out="$(docker run --rm --name "$(cname mise-pin)" -v "$tools:/opt/factory/tools" -e HOST_UID="$host_uid" \
+  out="$(docker run --rm --name "$(cname mise-pin)" -v "$tools:/opt/brownie/tools" -e HOST_UID="$host_uid" \
     -e HOST_GID="$host_gid" "$image" bash -c '
       mkdir -p /tmp/repo-a /tmp/repo-b && echo 20 >/tmp/repo-a/.nvmrc && printf "[tools]\nnode = \"20\"\n" >/tmp/repo-b/mise.toml
       cd /tmp/repo-a && echo "nvmrc=$(node -v)"
@@ -150,7 +150,7 @@ check_mise() {
   want "mise.toml node 20" '^mise.toml=v20\.' "$out"
   want "outside the repo, the default" '^outside=v24\.' "$out"
   # shellcheck disable=SC2016 # the snippet must expand inside the container, not on the host
-  out="$(docker run --rm --name "$(cname mise-kept)" --network none -v "$tools:/opt/factory/tools" -e HOST_UID="$host_uid" \
+  out="$(docker run --rm --name "$(cname mise-kept)" --network none -v "$tools:/opt/brownie/tools" -e HOST_UID="$host_uid" \
     -e HOST_GID="$host_gid" "$image" bash -c 'mkdir -p /tmp/r && echo 20 >/tmp/r/.nvmrc && cd /tmp/r && echo "kept=$(node -v)"' 2>&1)" ||
     fail "node 20 is not kept in the tools folder:"$'\n'"$out"
   echo "$out"
@@ -162,7 +162,7 @@ check_contract() {
   step "runtime contract (detached + docker exec -u agent, the S5 path)"
   local c out agent_out root_out before after
   c="$(cname contract)"
-  docker run -d --name "$c" --tmpfs /run/open-factory \
+  docker run -d --name "$c" --tmpfs /run/brownie \
     -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" "$image" >/dev/null
   containers+=("$c")
   wait_ready "$c"
@@ -193,11 +193,11 @@ check_contract() {
   want "root is refused, so the probe is real (Claude Code output may have changed wording; check the root-refusal text)" 'cannot be used with root' "$root_out"
 
   step "restart clears and recreates the ready marker"
-  before="$(docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/date -r /run/open-factory/ready +%s%N)"
+  before="$(docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/date -r /run/brownie/ready +%s%N)"
   docker stop -t 2 "$c" >/dev/null
   docker start "$c" >/dev/null
   wait_ready "$c"
-  after="$(docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/date -r /run/open-factory/ready +%s%N)"
+  after="$(docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/date -r /run/brownie/ready +%s%N)"
   [ "$after" -gt "$before" ] || fail "marker not recreated on restart ($before -> $after)"
 }
 
@@ -206,7 +206,7 @@ expect_refusal() { # expect_refusal DESC docker-run-args...
   shift
   out="$(docker run --rm --name "$(cname refusal)" "$@" "$image" true 2>&1)" || rc=$?
   [ "$rc" -eq 64 ] || fail "$desc: expected exit 64, got $rc: $out"
-  want "$desc message" '^open-factory-entrypoint: ' "$out"
+  want "$desc message" '^brownie-entrypoint: ' "$out"
   echo "refused ($desc): $out"
 }
 
@@ -236,8 +236,8 @@ check_entrypoint() {
 ROOT_PATH_NAMES="bash env setpriv id mkdir rm touch usermod groupmod chown getent tr test
   seq sleep kill chgrp chmod tail cat mountpoint dockerd docker containerd containerd-shim-runc-v2 runc"
 # Every folder on the image's PATH the agent can write: the tools folder's mise shims and tool bin folders.
-AGENT_PATH_DIRS="/opt/factory/tools/mise/shims /opt/factory/tools/bin /opt/factory/tools/npm/bin /opt/factory/tools/pnpm
-  /opt/factory/tools/cargo/bin /opt/factory/tools/go/bin"
+AGENT_PATH_DIRS="/opt/brownie/tools/mise/shims /opt/brownie/tools/bin /opt/brownie/tools/npm/bin /opt/brownie/tools/pnpm
+  /opt/brownie/tools/cargo/bin /opt/brownie/tools/go/bin"
 check_root_path() {
   step "root never runs a command the agent put on PATH"
   local c b d out
@@ -245,7 +245,7 @@ check_root_path() {
   containers+=("$c")
   # DOCKER_INSIDE=1 sends the entrypoint through the dockerd start; under runc dockerd can't start, so this covers its
   # failure path. The Sysbox check (sysbox-check/run-check.sh) covers the path where dockerd comes up.
-  docker run -d --name "$c" --tmpfs /run/open-factory -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" -e DOCKER_INSIDE=1 \
+  docker run -d --name "$c" --tmpfs /run/brownie -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" -e DOCKER_INSIDE=1 \
     "$image" /usr/bin/sleep infinity >/dev/null # by path: the agent's own command would run a planted sleep
   wait_ready "$c" 120
   # Each planted command logs who ran it, then runs the real one: the agent's own commands (its `sleep infinity`)
@@ -259,7 +259,7 @@ check_root_path() {
   done
   docker restart -t 2 "$c" >/dev/null # the entrypoint runs again as root
   wait_ready "$c" 120
-  docker exec -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/test -f /run/open-factory/docker-failed ||
+  docker exec -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /usr/bin/test -f /run/brownie/docker-failed ||
     fail "$c: the entrypoint did not reach the dockerd start (no docker-failed marker)"
   out="$(docker exec -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c" /bin/sh -c '/usr/bin/cat /tmp/planted.log 2>/dev/null; echo end')"
   echo "$out"
@@ -267,7 +267,7 @@ check_root_path() {
   # The command the entrypoint starts as agent gets the image's PATH back.
   # shellcheck disable=SC2016 # $PATH expands inside the container
   out="$(run_agent 'echo "path=$PATH"' 2>/dev/null)"
-  want "the agent keeps the image PATH" '^path=/opt/factory/bin:/opt/factory/tools/mise/shims:/usr/local/share/mise/shims:' "$out"
+  want "the agent keeps the image PATH" '^path=/opt/brownie/bin:/opt/brownie/tools/mise/shims:/usr/local/share/mise/shims:' "$out"
 }
 
 check_ownership() {
@@ -317,9 +317,9 @@ check_docker() {
   out="$(docker run --rm --name "$(cname bin)" --entrypoint dockerd "$image" --version 2>&1)" || fail "dockerd --version failed: $out"
   echo "$out"
   want_fixed "dockerd version is the pinned upstream" "$docker_v" "$out"
-  label="$(docker image inspect -f '{{index .Config.Labels "io.open-factory.docker-engine"}}' "$image")" ||
+  label="$(docker image inspect -f '{{index .Config.Labels "io.brownie.docker-engine"}}' "$image")" ||
     fail "cannot inspect $image"
-  [ "$label" = "$pinned" ] || fail "label io.open-factory.docker-engine is '$label', want '$pinned'"
+  [ "$label" = "$pinned" ] || fail "label io.brownie.docker-engine is '$label', want '$pinned'"
 
   step "docker: agent is in the docker group; primary group is HOST_GID"
   # shellcheck disable=SC2016 # the snippet must expand inside the container, not on the host
@@ -341,11 +341,11 @@ check_docker() {
 
   step "docker: dockerd failure path (runc, no privileged: dockerd cannot start and must say so)"
   c1="$(cname dockerd)"
-  docker run -d --name "$c1" --tmpfs /run/open-factory \
+  docker run -d --name "$c1" --tmpfs /run/brownie \
     -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" -e DOCKER_INSIDE=1 "$image" >/dev/null
   containers+=("$c1")
   wait_ready "$c1" 120
-  docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c1" /usr/bin/test -f /run/open-factory/docker-failed || fail "$c1: no docker-failed marker"
+  docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin "$c1" /usr/bin/test -f /run/brownie/docker-failed || fail "$c1: no docker-failed marker"
   out="$(docker exec -u agent "$c1" docker ps 2>&1 | tr -d '\000')" || rc=$?
   echo "$out"
   [ "$rc" -eq 1 ] || fail "docker ps after a failed dockerd: expected exit 1, got $rc"
@@ -354,7 +354,7 @@ check_docker() {
 
   step "docker: stand-in does not hijack a live socket (python3 serves a fake /var/run/docker.sock)"
   c2="$(cname sock)"
-  docker run -d --name "$c2" --tmpfs /run/open-factory \
+  docker run -d --name "$c2" --tmpfs /run/brownie \
     -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" "$image" >/dev/null
   containers+=("$c2")
   wait_ready "$c2"

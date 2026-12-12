@@ -140,7 +140,7 @@ beforeEach(async () => {
   ]);
   await t.db.insert(schema.projects).values({ id: "p1", name: "app", hostPath: repo });
   lock = new KeyedMutex();
-  const cliBundle = path.join(mkdtempSync(path.join(tmpdir(), "cli-")), "open-factory.js");
+  const cliBundle = path.join(mkdtempSync(path.join(tmpdir(), "cli-")), "bwn.js");
   writeFileSync(cliBundle, "//");
   const library = hostOnlyLibrary(hs, home);
   workspace = new Workspace({

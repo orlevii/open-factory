@@ -62,7 +62,7 @@ beforeEach(async () => {
     skills: ["grilling"],
   });
   _fake = createFakeClaude({ scenario: "reply" });
-  const cliBundle = path.join(tmp("cli-"), "open-factory.js");
+  const cliBundle = path.join(tmp("cli-"), "bwn.js");
   writeFileSync(cliBundle, "//");
   ws = new Workspace({
     factoryHome: home,
@@ -214,7 +214,7 @@ test("a Docker start's mounts pass checkMounts: the workdir writable, the CLI bu
   asDocker();
   const { mounts } = await prepareAgent();
   expect(mounts).toContainEqual({ source: workdir, target: workdir, readOnly: false });
-  expect(mounts.find((m) => m.target === "/opt/factory/bin/open-factory")).toMatchObject({
+  expect(mounts.find((m) => m.target === "/opt/brownie/bin/bwn")).toMatchObject({
     readOnly: true,
   });
 });

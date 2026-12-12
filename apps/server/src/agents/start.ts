@@ -55,7 +55,7 @@ import { ownerRef, workspaceOwner } from "./workspace-owner.ts";
 export interface DockerLaunch {
   image: string;
   mountCheck: MountCheckContext;
-  /** The agent's tools folder, bound read-write at `/opt/factory/tools` in every Docker start. */
+  /** The agent's tools folder, bound read-write at `/opt/brownie/tools` in every Docker start. */
   toolsDir: string;
   /** The Docker inside mode of this start (T-11 §6.7); absent is `off`. */
   dockerInside?: DockerInsideMode;

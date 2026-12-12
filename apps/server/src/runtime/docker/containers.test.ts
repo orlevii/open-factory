@@ -34,7 +34,7 @@ const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} }
 const tmp = (p: string) => realpathSync(mkdtempSync(path.join(os.tmpdir(), p)));
 
 const AGENT = "0123456789abcdef-agent";
-const IMAGE = "open-factory-base:dev";
+const IMAGE = "brownie-base:dev";
 let ctx: MountCheckContext;
 const tools = () => path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "tools");
 let mounts: Mount[];
@@ -45,7 +45,7 @@ beforeEach(() => {
   const factoryHome = tmp("bwn-t23-home-");
   const workdir = path.join(factoryHome, "agents", "lead");
   mkdirSync(workdir, { recursive: true });
-  const cliBundle = path.join(tmp("bwn-t23-cli-"), "open-factory.js");
+  const cliBundle = path.join(tmp("bwn-t23-cli-"), "bwn.js");
   writeFileSync(cliBundle, "");
   ctx = {
     workdir,
@@ -114,10 +114,10 @@ test("pinned create options and spec hash (changed? check the hardening, then up
     HostConfig: {
       Mounts: [
         { Type: "bind", Source: "/b", Target: CLI_BUNDLE_TARGET, ReadOnly: true },
-        { Type: "bind", Source: "/t", Target: "/opt/factory/tools", ReadOnly: false },
+        { Type: "bind", Source: "/t", Target: "/opt/brownie/tools", ReadOnly: false },
         { Type: "bind", Source: "/w", Target: "/w", ReadOnly: false },
       ],
-      Tmpfs: { "/run/open-factory": "" },
+      Tmpfs: { "/run/brownie": "" },
       ExtraHosts: ["host.docker.internal:host-gateway"],
       SecurityOpt: ["no-new-privileges:true"],
     },
@@ -125,7 +125,7 @@ test("pinned create options and spec hash (changed? check the hardening, then up
   // The hash is taken over the options themselves: any change to what a container runs with changes it.
   expect(
     specHash({ imageId: "sha256:img1", mounts: inputs.mounts, uid: 501, gid: 20, toolsDir: "/t" }),
-  ).toBe("0d4d4d68db2c92f7f3d6790fa76401d168804507ec3f1d79f0fe5db4a6c9415d");
+  ).toBe("825655433078cf69f92c7ef77acb8ab70b94e854deeb144acfa0c36e1bfcb9ad");
 });
 
 test("spec hash changes on image id, mounts and uid; not on anything else passed", () => {
@@ -197,7 +197,7 @@ test("first ensure creates with the checked mounts, starts and waits for the rea
   expect(create.HostConfig?.Mounts?.map((m) => [m.Source, m.Target, m.ReadOnly]).sort()).toEqual(
     [
       ...mounts.map((m) => [m.source, m.target, m.readOnly]),
-      [tools(), "/opt/factory/tools", false],
+      [tools(), "/opt/brownie/tools", false],
     ].sort(),
   );
   expect(docker.calls.find((c) => c.op === "imageLabel")?.args[0]).toBe("sha256:img1");
@@ -205,7 +205,7 @@ test("first ensure creates with the checked mounts, starts and waits for the rea
   expect(ops.indexOf("create")).toBeLessThan(ops.indexOf("start"));
   expect(ops.indexOf("start")).toBeLessThan(ops.indexOf("execRun"));
   expect(docker.calls.find((c) => c.op === "execRun")?.args[1]).toEqual({
-    cmd: ["/usr/bin/test", "-f", "/run/open-factory/ready"],
+    cmd: ["/usr/bin/test", "-f", "/run/brownie/ready"],
     user: "root",
     env: ["PATH=/usr/sbin:/usr/bin:/sbin:/bin"],
   });
@@ -867,7 +867,7 @@ test("a created container has the tools folder, created 0700 and kept when the c
     expect((c.args[0] as ContainerCreateOptions).HostConfig?.Mounts).toContainEqual({
       Type: "bind",
       Source: tools(),
-      Target: "/opt/factory/tools",
+      Target: "/opt/brownie/tools",
       ReadOnly: false,
     });
   expect(statSync(path.join(tools(), "node")).isFile()).toBe(true);

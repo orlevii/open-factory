@@ -24,11 +24,11 @@ export const READY_POLL_MS = 200;
 export const READY_TIMEOUT_MS = 30_000;
 /** An `on` container's ready wait (T-11 spec §6.3): dockerd's own wait is 45 s, and a failed dockerd still becomes ready. */
 export const DOCKER_INSIDE_READY_TIMEOUT_MS = 60_000;
-export const READY_MARKER = "/run/open-factory/ready";
+export const READY_MARKER = "/run/brownie/ready";
 /** The image label of an image that carries Docker Engine (T-11 spec §6.7; PR 2 writes it). */
 export const DOCKER_ENGINE_LABEL = "io.brownie.docker-engine";
 /** Written by the entrypoint when dockerd doesn't come up; the container is ready all the same (T-11 proxy C1). */
-export const DOCKER_FAILED_MARKER = "/run/open-factory/docker-failed";
+export const DOCKER_FAILED_MARKER = "/run/brownie/docker-failed";
 /**
  * Every exec the factory runs as root names its binary by absolute path and brings its own PATH. The image's PATH
  * starts with tool folders the agent can write, so a name looked up there could be the agent's file.

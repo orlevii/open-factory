@@ -321,7 +321,7 @@ describe("a runtime change keeps the Codex thread", () => {
   test("Docker to Local and back, by a human, resumes the same thread id", async () => {
     const docker = new FakeDockerClient();
     // The Docker start mounts the factory CLI bundle: any file will do for the fake.
-    const cli = path.join(mkdtempSync(path.join(tmpdir(), "cli-")), "of.js");
+    const cli = path.join(mkdtempSync(path.join(tmpdir(), "cli-")), "bwn.js");
     writeFileSync(cli, "//");
     const d = await makeTestApp({
       docker,

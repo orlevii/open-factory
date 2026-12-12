@@ -16,7 +16,7 @@ import { type ContainerManager, ROOT_EXEC_ENV } from "./containers.ts";
 const PLAIN_REF = /^[A-Za-z0-9_-]+$/;
 /**
  * Each process's own pid file (B1: a workspace's container runs several processes). Lives in the container's own
- * `/tmp`: `/run/open-factory` is root-owned and not writable by `agent` (V4). Throws on a ref that isn't plain.
+ * `/tmp`: `/run/brownie` is root-owned and not writable by `agent` (V4). Throws on a ref that isn't plain.
  */
 export const harnessPidFile = (ref: string): string => {
   if (!PLAIN_REF.test(ref)) throw new Error("Not a plain ref for a pid file.");

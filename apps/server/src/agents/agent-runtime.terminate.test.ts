@@ -89,12 +89,12 @@ async function dockerRuntime(
     runtime: o.runtime ?? "docker",
     ...(o.cleanup ? { cleanup: o.cleanup } : {}),
     docker: { containers: c.port },
-    nextImage: "open-factory-base:dev",
+    nextImage: "brownie-base:dev",
     spec: (a) => ({
       ...okSpec(a),
       runtime: "docker",
       launch: {
-        image: "open-factory-base:dev",
+        image: "brownie-base:dev",
         mountCheck: {} as MountCheckContext,
         toolsDir: `${tmpdir()}/of-t12-tools`,
       },
@@ -462,7 +462,7 @@ function deferred(): Deferred {
   return { promise, resolve };
 }
 
-const IMAGE = "open-factory-base:test";
+const IMAGE = "brownie-base:test";
 const MOUNT_CHECK: MountCheckContext = {
   workdir: "/nonexistent/of-test/workdir",
   grantedPaths: [],

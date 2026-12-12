@@ -78,7 +78,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
     permissions: { deny: ["Bash(curl:*)"] },
   };
   const _fake = createFakeClaude({ scenario: "reply", env: fakeEnv });
-  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "of.js");
+  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "bwn.js");
   writeFileSync(cliBundle, "//");
   const ws = new Workspace({
     factoryHome: home,
@@ -183,7 +183,7 @@ test("seedWorkspace then prepare: the full layout", async () => {
     repo,
     realpathSync(path.join(hs, "grilling")),
     path.join(configDir, "skills/local"),
-    "/opt/factory/bin/open-factory",
+    "/opt/brownie/bin/bwn",
   ]);
 });
 
@@ -536,7 +536,7 @@ function deletionSetup() {
     factoryHome: home,
     library: hostOnlyLibrary(claude, home),
     harnesses: testHarnesses(new FakeDriver()),
-    cliBundle: path.join(home, "of.js"),
+    cliBundle: path.join(home, "bwn.js"),
     lock: new KeyedMutex(),
     dockerData,
   });

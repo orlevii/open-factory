@@ -54,7 +54,7 @@ import { noForward, noopTokens, sendAs, silentLog } from "./testing/runtime-harn
  */
 
 const KEY = "k".repeat(40);
-const IMAGE = "open-factory-base:dev";
+const IMAGE = "brownie-base:dev";
 const CLAUDE_LABEL = "io.brownie.claude.version";
 const vault = new Vault(KEY);
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -111,7 +111,7 @@ async function setup(o: {
   await t.sql`delete from credentials`;
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-dinside-")));
   const hs = realpathSync(mkdtempSync(path.join(tmpdir(), "hs-")));
-  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "of.js");
+  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "bwn.js");
   writeFileSync(cliBundle, "//");
   const handle = `dinside-${seq}`;
   await t.db.insert(schema.credentials).values({

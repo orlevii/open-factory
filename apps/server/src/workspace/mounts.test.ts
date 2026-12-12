@@ -226,7 +226,7 @@ test("forbids the account's home even when HOME points elsewhere", async () => {
   ).rejects.toThrow(`Mount ${real} isn't allowed: it is the host home directory.`);
 });
 
-// Spec §10.3. The default layout: FACTORY_HOME is `<HOME>/open-factory`, so the host home is its parent.
+// Spec §10.3. The default layout: FACTORY_HOME is `<HOME>/brownie`, so the host home is its parent.
 describe("bundled skills", () => {
   let hostHome: string;
   let configDir: string;
@@ -243,7 +243,7 @@ describe("bundled skills", () => {
 
   beforeEach(() => {
     hostHome = tmp("host-home-");
-    const factory = path.join(hostHome, "open-factory");
+    const factory = path.join(hostHome, "brownie");
     configDir = path.join(factory, "agents/lead/config");
     skill = path.join(configDir, "skills/x");
     const workdir = path.join(factory, "agents/lead/workspace");
@@ -404,7 +404,7 @@ describe("kit skills", () => {
 
   beforeEach(() => {
     hostHome = tmp("host-home-");
-    factory = path.join(hostHome, "open-factory");
+    factory = path.join(hostHome, "brownie");
     gh = path.join(factory, "kits/github/skills/gh");
     const workdir = path.join(factory, "agents/lead/workspace");
     for (const d of [
@@ -504,7 +504,7 @@ describe("GitHub skills", () => {
 
   beforeEach(() => {
     hostHome = tmp("host-home-");
-    const factory = path.join(hostHome, "open-factory");
+    const factory = path.join(hostHome, "brownie");
     gh = path.join(factory, "state/library/github");
     const workdir = path.join(factory, "agents/lead/workspace");
     for (const d of [

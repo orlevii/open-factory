@@ -1,4 +1,4 @@
-import type { CodexAttemptView } from "@open-factory/shared";
+import type { CodexAttemptView } from "@brownie/shared";
 import { CircleAlert, Copy } from "lucide-react";
 import { createContext, type ReactNode, use, useEffect, useId } from "react";
 import { CopyFailed, CopyIcon, useCopy } from "@/components/copy-feedback";

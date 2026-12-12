@@ -1,4 +1,4 @@
-import type { RateLimitState } from "@open-factory/shared";
+import type { RateLimitState } from "@brownie/shared";
 import { CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
 import { resetPhrase } from "@/features/session/status-badge";
 import { RATE_LIMIT_WINDOW } from "@/features/usage/format";

@@ -1,4 +1,4 @@
-import type { SubagentProgress } from "@open-factory/shared";
+import type { SubagentProgress } from "@brownie/shared";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Markdown } from "@/components/markdown/markdown";

@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@open-factory/shared";
+import type { AgentSummary } from "@brownie/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { archiveAgent } from "@/features/agents/lifecycle";
 import { claimRestoreFocus } from "./restore-focus";

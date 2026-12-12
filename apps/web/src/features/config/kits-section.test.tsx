@@ -3,7 +3,7 @@ import type {
   AgentSummary,
   CapabilityView,
   KitSummary,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { QueryClient } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

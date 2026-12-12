@@ -1,4 +1,4 @@
-import { ENV_NAME } from "@open-factory/shared";
+import { ENV_NAME } from "@brownie/shared";
 import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
 import { isRec } from "./tolerant";
 

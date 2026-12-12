@@ -1,4 +1,4 @@
-import type { AgentSummary, ServerMessage } from "@open-factory/shared";
+import type { AgentSummary, ServerMessage } from "@brownie/shared";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

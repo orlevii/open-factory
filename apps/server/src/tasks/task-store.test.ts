@@ -1,4 +1,4 @@
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDb } from "../test/helpers.ts";

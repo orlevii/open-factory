@@ -1,9 +1,4 @@
-import {
-  type AgentStatus,
-  HARNESSES,
-  type HarnessId,
-  spawnAgentToolSchema,
-} from "@open-factory/shared";
+import { type AgentStatus, HARNESSES, type HarnessId, spawnAgentToolSchema } from "@brownie/shared";
 import {
   callerOf,
   callIdOf,

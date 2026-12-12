@@ -1,4 +1,4 @@
-import type { TaskSummary } from "@open-factory/shared";
+import type { TaskSummary } from "@brownie/shared";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from "react";

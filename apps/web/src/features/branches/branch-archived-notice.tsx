@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@open-factory/shared";
+import type { AgentSummary } from "@brownie/shared";
 import { ArchivedNotice } from "@/features/agents/archived-notice";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { formatModified } from "@/features/files/format";

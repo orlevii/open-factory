@@ -1,4 +1,4 @@
-import { type AttemptView, type CredentialSummary, MSG } from "@open-factory/shared";
+import { type AttemptView, type CredentialSummary, MSG } from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode, useRef, useState } from "react";

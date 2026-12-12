@@ -1,4 +1,4 @@
-import type { AgentSummary, ChatEntry, ChatPage, VisiblePrincipalItem } from "@open-factory/shared";
+import type { AgentSummary, ChatEntry, ChatPage, VisiblePrincipalItem } from "@brownie/shared";
 import { vi } from "vitest";
 import { refFor } from "@/test/refs";
 import { agentSummary, conversation, detail } from "./session-fixtures";

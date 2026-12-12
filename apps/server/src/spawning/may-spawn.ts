@@ -1,4 +1,4 @@
-import type { AgentRow } from "@open-factory/db";
+import type { AgentRow } from "@brownie/db";
 import type { AgentRunConfig } from "../agents/config-resolver.ts";
 
 /**

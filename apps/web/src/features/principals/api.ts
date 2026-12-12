@@ -5,7 +5,7 @@ import {
   type PrincipalItem,
   principalsResponseSchema,
   type VisiblePrincipalItem,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 
 export interface PrincipalsCache {

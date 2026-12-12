@@ -1,5 +1,5 @@
-import { MAX_BODY_BYTES } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { MAX_BODY_BYTES } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";

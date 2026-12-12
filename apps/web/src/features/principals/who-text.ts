@@ -1,4 +1,4 @@
-import { HANDLE_PATTERN } from "@open-factory/shared";
+import { HANDLE_PATTERN } from "@brownie/shared";
 
 /**
  * A principal a server row names by a string field (`reportsTo`, `terminatedBy`): for a Chief of Staff the viewer can't

@@ -1,4 +1,4 @@
-import { ApiError, type ChatEntry, type SendMessagesResponse } from "@open-factory/shared";
+import { ApiError, type ChatEntry, type SendMessagesResponse } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {

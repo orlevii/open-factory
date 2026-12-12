@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { factoryZoneDefault, type HarnessId, zoneSchema } from "@open-factory/shared";
+import { factoryZoneDefault, type HarnessId, zoneSchema } from "@brownie/shared";
 import { z } from "zod";
 import { expandHome } from "./host-path.ts";
 import { FACTORY_IMAGE_TAG } from "./version.ts";

@@ -1,4 +1,4 @@
-import { plainPreview, senderHandle } from "@open-factory/shared";
+import { plainPreview, senderHandle } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
 import { type ComponentProps, type MouseEvent, memo, type ReactNode, useMemo } from "react";

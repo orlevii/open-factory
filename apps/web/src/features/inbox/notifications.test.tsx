@@ -1,4 +1,4 @@
-import { burstsOf, type ChatRow } from "@open-factory/shared";
+import { burstsOf, type ChatRow } from "@brownie/shared";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { syncPush } from "@/features/notifications/push-state";

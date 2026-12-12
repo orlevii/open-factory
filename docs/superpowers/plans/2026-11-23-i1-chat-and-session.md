@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Pre-release, ADR 0028: no compatibility code, no shims, no aliases for old shapes, no data migration or backfill. Migrations are `pnpm --filter @open-factory/db generate` output only (no reserved rows: `RESERVED_HANDLES` is the one owner). **Reset local data** (drop the database, recreate agents) before the first boot of PR 1.
+- Pre-release, ADR 0028: no compatibility code, no shims, no aliases for old shapes, no data migration or backfill. Migrations are `pnpm --filter @brownie/db generate` output only (no reserved rows: `RESERVED_HANDLES` is the one owner). **Reset local data** (drop the database, recreate agents) before the first boot of PR 1.
 - Never run real Claude. No spike credentials; never read `~/.open-factory-spike`. The fake Claude only.
 - Server DB tests (anything using `makeTestApp`, `createTestDb`, `seedTestAgent` or a runtime harness with a DB) **run only in CI**: the local Postgres role is unavailable. Locally run unit tests that need no DB, `pnpm typecheck`, `pnpm lint`, and the web tests. Each task that adds DB tests says so; push and read CI for them.
 - Every task touching `apps/web`: **Implementer and reviewer invoke `vercel-react-best-practices` and follow it.** (React + Vite + TanStack Router/Query: skip Next-only rules.)
@@ -79,7 +79,7 @@ export const handles = pgTable(
 );
 ```
   and `.references(() => handles.handle)` on `agents.slug` and `users.handle` (keep their unique indexes).
-- [ ] **Step 4:** `pnpm --filter @open-factory/db generate` (generated output only; nothing appended).
+- [ ] **Step 4:** `pnpm --filter @brownie/db generate` (generated output only; nothing appended).
 - [ ] **Step 5:** `apps/server/src/test/handles.ts`: `claimTestHandle(db, handle, kind)` = `db.insert(handles).values({handle, kind}).onConflictDoNothing()`. Call it before every direct insert into `agents`/`users` in `insertAgent`, `seedTestAgent`, `runtime-harness.ts` and the smoke scripts.
 - [ ] **Step 6:** `pnpm typecheck && pnpm lint`. DB tests run in CI only (push the branch later in Task 1.15).
 - [ ] **Step 7:** Commit `feat(db): handles table claimed by agents and users`.
@@ -548,7 +548,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
   - Scroll and pin per view: a module-level per-slug map (`features/agents/view-memory.ts`: `{chat?: {top, pinned}, session?: {top, pinned}}`) restored on mount; the Session's events refetch on return (accepted).
   - Chat child loader with `loaderDeps: ({search}) => ({message: search.message})`: on `preload`, `prefetchInfiniteQuery`; when the chat is cached, start a non-awaited fetch; await only when uncached. Keys `["chat", slug]` and `["chat", slug, "around", id]`.
 - [ ] **Step 1: Failing tests:** `/agents/ada` redirects to `/agents/ada/chat` (replace); a sidebar row links to `/chat`; a session-event link goes to `/session?event=`; titles per view; the sidebar row is active on both children; the header does not re-render on a `?event=` change or a chat refetch (render count); a Chat → Session → Chat switch restores the chat's scroll and pin from the map.
-- [ ] **Step 2:** Implement (the route tree `apps/web/src/routeTree.gen.ts` is checked in: regenerate it with `pnpm --filter @open-factory/web build` and commit it).
+- [ ] **Step 2:** Implement (the route tree `apps/web/src/routeTree.gen.ts` is checked in: regenerate it with `pnpm --filter @brownie/web build` and commit it).
 - [ ] **Step 3:** web tests; commit `feat(web): an agent opens as its chat; the session has its own route`.
 
 ### Task 3.8: Web: shared header with the view switch

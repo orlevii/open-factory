@@ -1,4 +1,4 @@
-import type { ChatEntry, ChatPage, ServerMessage } from "@open-factory/shared";
+import type { ChatEntry, ChatPage, ServerMessage } from "@brownie/shared";
 import { type QueryClient, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { stripAttachedLines } from "@/features/session/uploads";

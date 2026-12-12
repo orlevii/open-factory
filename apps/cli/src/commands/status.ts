@@ -1,4 +1,4 @@
-import { apiFetch, meSchema, statusSchema } from "@open-factory/shared";
+import { apiFetch, meSchema, statusSchema } from "@brownie/shared";
 import { guardedFetch, isUnauthorized } from "../client.ts";
 import { CLI_VERSION, type Io } from "../commands.ts";
 import { readConfig, resolveTarget } from "../config-store.ts";

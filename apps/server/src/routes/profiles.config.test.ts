@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { ServerMessage } from "@open-factory/shared";
+import type { ServerMessage } from "@brownie/shared";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { fileHash } from "../profiles/profile-index.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";

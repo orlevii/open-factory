@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Mount } from "@open-factory/harness";
+import type { Mount } from "@brownie/harness";
 import type { ContainerCreateOptions } from "./client.ts";
 import { DOCKER_INSIDE_RUNTIME } from "./sysbox.ts";
 

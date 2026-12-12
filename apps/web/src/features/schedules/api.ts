@@ -5,7 +5,7 @@ import {
   scheduleListSchema,
   scheduleResponseSchema,
   stopCronsResponseSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 import type { z } from "zod";
 

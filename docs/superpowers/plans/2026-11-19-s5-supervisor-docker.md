@@ -28,9 +28,9 @@
 - **Dependencies:**
   - Add a dependency with `pnpm --filter <pkg> add <name>@latest`, then check `npm view <name> version`. Never hand-pin.
   - **Never loosen the pnpm supply-chain policy** (`minimumReleaseAge` and friends). If an install is blocked by it, pick an older release that passes, or stop and report.
-  - Never `pnpm dlx <tool>@latest`. shadcn components: `pnpm --filter @open-factory/web exec shadcn add <component>`.
+  - Never `pnpm dlx <tool>@latest`. shadcn components: `pnpm --filter @brownie/web exec shadcn add <component>`.
   - dockerode's optional native deps (`ssh2`, `cpu-features`) must **not** be added to `allowBuilds` in `pnpm-workspace.yaml`. A blocked build of them is expected and fine.
-- **Package layout:** ESM, Node >= 24, `@open-factory/*`; `packages/*` export `.ts` source; Biome only (`pnpm lint`, `pnpm lint:fix`, `pnpm lint:ci`).
+- **Package layout:** ESM, Node >= 24, `@brownie/*`; `packages/*` export `.ts` source; Biome only (`pnpm lint`, `pnpm lint:fix`, `pnpm lint:ci`).
 - **Error shape:** `{ error: { code, message, fields? } }`. Codes added in S5: `409 not_errored`, `409 attempt_in_progress`, `409 resume_unrecoverable`, `409 runtime_disabled`, `409 reset_not_allowed`. S3's `503 agent_start_failed` is reused for immediate start failures.
 - **Config (env, one module `apps/server/src/config.ts`):** `FACTORY_MAX_RUNNING_AGENTS` (default 8, min 1), `FACTORY_ALLOW_LOCAL_RUNTIME` (default false), `FACTORY_DEFAULT_IMAGE` (default `ghcr.io/orlevii/open-factory/base:latest`), `FACTORY_DOCKER_CLAUDE_BIN` (default `claude`), `FACTORY_CLI_BUNDLE` (default `apps/cli/dist/open-factory.js` resolved from the repo root), `FACTORY_AGENT_URL` (default `http://host.docker.internal:<PORT>`). `FACTORY_HOME` is canonicalized with `realpath` after it is created.
 - **Child env:** local = S4's allowlist plus the factory vars (unchanged). Docker = only `CLAUDE_CONFIG_DIR`, the one credential var, the secrets, the git identity and `OPEN_FACTORY_URL`. Plugin CLI env = exactly `PATH`, the host `HOME`, `CLAUDE_CONFIG_DIR=<factory-owned plugins-config>`, cwd an empty factory temp dir. Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `FACTORY_SECRET_KEY`, the server's `ANTHROPIC_*`/`CLAUDE_*`.
@@ -1242,7 +1242,7 @@ test("gate on: local starts as before", async () => {});
 ### Task 23: Docker client and `ContainerManager`
 
 **Files:**
-- Modify: `apps/server/package.json` (`pnpm --filter @open-factory/server add dockerode@latest` and `pnpm --filter @open-factory/server add -D @types/dockerode@latest`; do not touch `allowBuilds`)
+- Modify: `apps/server/package.json` (`pnpm --filter @brownie/server add dockerode@latest` and `pnpm --filter @brownie/server add -D @types/dockerode@latest`; do not touch `allowBuilds`)
 - Create: `apps/server/src/runtime/docker/client.ts`, `containers.ts`, `containers.test.ts`, `spec-hash.ts`
 
 **Interfaces:**

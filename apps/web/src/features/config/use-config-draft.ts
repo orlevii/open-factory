@@ -8,7 +8,7 @@ import {
   type ConfigureAgentResponse,
   type ProfileIssue,
   profileIssueSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";

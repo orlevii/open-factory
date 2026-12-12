@@ -23,11 +23,11 @@
 ## Global Constraints
 
 - **Dependencies:**
-  - `@modelcontextprotocol/server` is added with `pnpm --filter @open-factory/server add @modelcontextprotocol/server@2.4.0 --save-exact`. It is a **new runtime dependency**; being in the lockfile via shadcn is not vetting (the PR says so).
+  - `@modelcontextprotocol/server` is added with `pnpm --filter @brownie/server add @modelcontextprotocol/server@2.4.0 --save-exact`. It is a **new runtime dependency**; being in the lockfile via shadcn is not vetting (the PR says so).
   - **Never loosen the pnpm supply-chain policy** (`minimumReleaseAge` and friends), no overrides or exceptions for any package. If an install is blocked, stop and report.
-  - Never `pnpm dlx <tool>@latest`. shadcn components: `pnpm --filter @open-factory/web exec shadcn add <component>`.
+  - Never `pnpm dlx <tool>@latest`. shadcn components: `pnpm --filter @brownie/web exec shadcn add <component>`.
   - Named fallback if Task 1 fails on 2.x: v1 `@modelcontextprotocol/sdk` (exact pin, release-age policy), then a hand-rolled JSON-RPC handler. Record the outcome in the fixtures README.
-- **Package layout:** ESM, Node >= 24, `@open-factory/*`; `packages/*` export `.ts` source; Biome only (`pnpm lint`, `pnpm lint:fix`, `pnpm lint:ci`). Nothing outside `apps/server/src/mcp/` imports the MCP SDK; nothing outside `packages/harness/src/claude/` knows a stream-json field name.
+- **Package layout:** ESM, Node >= 24, `@brownie/*`; `packages/*` export `.ts` source; Biome only (`pnpm lint`, `pnpm lint:fix`, `pnpm lint:ci`). Nothing outside `apps/server/src/mcp/` imports the MCP SDK; nothing outside `packages/harness/src/claude/` knows a stream-json field name.
 - **Error shape:** `{ error: { code, message, fields? } }`. New codes: `404 message_not_found`, `401 unauthorized` (agent listener only), `403 forbidden_origin` (agent listener only). MCP tool failures are `isError: true` results with one plain sentence (spec §7.2).
 - **Config (env, `apps/server/src/config.ts`):** `FACTORY_AGENT_PORT` (default `PORT + 1`, `0` allowed), `FACTORY_AGENT_HOST` (comma list, replaces the default bind list), `FACTORY_AGENT_URL` (default `http://host.docker.internal:<agent port>`), `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS` (default 30, min 0). The default bind list never contains `0.0.0.0` or `::`. With `FACTORY_ALLOW_LOCAL_RUNTIME=true` the bind list must contain a loopback address (config error otherwise).
 - **Child env:** S5's `buildAgentEnv` plus exactly one variable, `OPEN_FACTORY_AGENT_TOKEN`, set after the secrets for both runtimes. `OPEN_FACTORY_` joins the reserved secret-name prefixes. Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `FACTORY_SECRET_KEY`.
@@ -118,7 +118,7 @@ The spec's §6 rests on the SDK serving Claude 2.1.327's `server/discover` → `
 - [ ] **Step 1: Add the dependency (exact pin, policy untouched)**
 
 ```bash
-pnpm --filter @open-factory/server add @modelcontextprotocol/server@2.4.0 --save-exact
+pnpm --filter @brownie/server add @modelcontextprotocol/server@2.4.0 --save-exact
 git diff --stat pnpm-workspace.yaml .npmrc   # must be empty: no policy change
 grep -n '"@modelcontextprotocol/server": "2.4.0"' apps/server/package.json
 ```
@@ -189,7 +189,7 @@ Expected: `mcp_servers` shows `{"name":"factory","status":"connected",…}`; the
 
 - [ ] **Step 4: If it fails, apply the named fallback**
 
-If any expectation fails and can't be fixed by adjusting the probe to the SDK's documented API: remove the dependency (`pnpm --filter @open-factory/server remove @modelcontextprotocol/server`), add `@modelcontextprotocol/sdk` (exact pin, policy untouched), rerun with `StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })`; if that fails too, stop and report to the tech lead before hand-rolling. Update Task 7's import lines to what passed.
+If any expectation fails and can't be fixed by adjusting the probe to the SDK's documented API: remove the dependency (`pnpm --filter @brownie/server remove @modelcontextprotocol/server`), add `@modelcontextprotocol/sdk` (exact pin, policy untouched), rerun with `StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })`; if that fails too, stop and report to the tech lead before hand-rolling. Update Task 7's import lines to what passed.
 
 - [ ] **Step 5: Record and commit**
 
@@ -1473,7 +1473,7 @@ export async function callTool(url: string, token: string, name: string, args: o
 `apps/server/src/messaging/router.test.ts`:
 
 ```ts
-import type { ServerMessage } from "@open-factory/shared";
+import type { ServerMessage } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FakeDriver, ev } from "../agents/testing/fake-driver.ts";
 import { callTool } from "../mcp/testing/mcp-client.ts";
@@ -1902,7 +1902,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { makeTestApp } from "../test/helpers.ts";
 import { FakeDriver } from "./testing/fake-driver.ts";
@@ -2248,7 +2248,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 `apps/web/src/features/session/messaging.test.tsx` (the full-app pattern of `lifecycle.test.tsx`: real routes, mocked API and socket):
 
 ```tsx
-import type { AnyEvent, ServerMessage } from "@open-factory/shared";
+import type { AnyEvent, ServerMessage } from "@brownie/shared";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -2373,7 +2373,7 @@ test("?message= opens the recipient's event window, or says why it can't", async
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `pnpm --filter @open-factory/web exec vitest run src/features/session/messaging.test.tsx`
+Run: `pnpm --filter @brownie/web exec vitest run src/features/session/messaging.test.tsx`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement** per UI doc §2.1–§2.5, §2.7, §2.8:
@@ -2387,7 +2387,7 @@ Expected: FAIL.
 
 - [ ] **Step 4: Run tests**
 
-Run: `pnpm --filter @open-factory/web exec vitest run && pnpm typecheck`
+Run: `pnpm --filter @brownie/web exec vitest run && pnpm typecheck`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -2490,7 +2490,7 @@ test("the strip's manager is a link to its session; the reports count is plain t
 `apps/web/src/features/inbox/inbox-list.test.tsx` (full app at `/inbox`, as `lifecycle.test.tsx` does):
 
 ```tsx
-import type { ServerMessage } from "@open-factory/shared";
+import type { ServerMessage } from "@brownie/shared";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -2556,14 +2556,14 @@ test("Load earlier fetches the next page and merges by id", async () => {
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `pnpm --filter @open-factory/web exec vitest run src/features/session/queue-items.test.tsx src/features/session/agent-strip.test.tsx src/features/inbox`
+Run: `pnpm --filter @brownie/web exec vitest run src/features/session/queue-items.test.tsx src/features/session/agent-strip.test.tsx src/features/inbox`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement** per UI doc §2.6, §3, §4: held lines (no timers, outside live regions); the strip's org segment (`data-strip-org`, manager link, plain count, sentence case); `useInbox` = `useInfiniteQuery` over `/api/inbox` with `before` cursors, flattened and de-duplicated by `id`, keyed by `id`; `InboxList` rows as single links (`aria-label` "From @dev to @humans[, urgent], 14:32", preview in an element referenced by `aria-describedby`), `overflow-anchor: auto` on the list, empty/error/Retry/Load earlier states; `ws.ts` invalidates `["inbox"]` on `inbox_changed`; `routes/_app/inbox.tsx` renders `InboxList` under the existing `PageHeader`.
 
 - [ ] **Step 4: Run tests**
 
-Run: `pnpm --filter @open-factory/web exec vitest run && pnpm typecheck && pnpm lint`
+Run: `pnpm --filter @brownie/web exec vitest run && pnpm typecheck && pnpm lint`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**

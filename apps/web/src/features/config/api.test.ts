@@ -1,8 +1,4 @@
-import type {
-  AgentConfigResponse,
-  AgentDetail,
-  ConfigureAgentResponse,
-} from "@open-factory/shared";
+import type { AgentConfigResponse, AgentDetail, ConfigureAgentResponse } from "@brownie/shared";
 import { QueryClient } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 import { agentDetailQueryOptions } from "@/features/session/api";

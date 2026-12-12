@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { emptyDoc, FACTORY_ENV_NAMES } from "@open-factory/shared";
+import { emptyDoc, FACTORY_ENV_NAMES } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import {

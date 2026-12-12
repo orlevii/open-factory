@@ -1,4 +1,4 @@
-import type { ProfileIssue } from "@open-factory/shared";
+import type { ProfileIssue } from "@brownie/shared";
 import type { ActionActor, OrgActionsPort } from "../../chief-of-staff/org-actions.ts";
 import { ApiError, FieldError } from "../../errors.ts";
 import { UnknownMentionsError } from "../../principals/principal-text.ts";

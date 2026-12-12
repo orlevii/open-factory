@@ -5,7 +5,7 @@
 **Goal:** Lightweight tracked work and a per-user inbox: tasks with dependencies, links, comments and history; five factory MCP task tools for every agent; `task_assigned` / `task_comment` / `task_update` messages delivered into sessions; mentions in comments reaching agents and humans; an inbox with read state, mark-all-read with exact undo, deep links to comments, and optional browser notifications; Tasks list, create and detail pages.
 
 **Architecture:**
-- `packages/shared`: `tasks.ts` (statuses, notice codes, `parseTaskKey`, input/tool/response schemas), `mentions.ts` (subpath `@open-factory/shared/mentions`, `extractMentions` over the mdast AST), message kinds and envelope/queue/inbox fields, the `task_message` wake reason, `tasks_changed` frame.
+- `packages/shared`: `tasks.ts` (statuses, notice codes, `parseTaskKey`, input/tool/response schemas), `mentions.ts` (subpath `@brownie/shared/mentions`, `extractMentions` over the mdast AST), message kinds and envelope/queue/inbox fields, the `task_message` wake reason, `tasks_changed` frame.
 - `packages/db`: one migration (five task tables, `messages.task_id`/`comment_id` with a composite FK, the CHECK rewrite, inbox kind CHECK and the unread index).
 - `apps/server/src/tasks/` (new): `TaskStore` (SQL, the lock-order header), `canChange`, `Notifier` (pure), `taskBodies` (pure), `TaskService` (the one transaction procedure of spec §13.1).
 - `apps/server` elsewhere: `senderLabel`/`toBatchRow`/`joined()`/`bootWakes`/`createHumanMessage`/`inboxPage` widened; `Router.handOffTaskRows`; five MCP tools; CLAUDE.md Tasks section; task and inbox REST routes; `EventBus.publishToUser`.
@@ -19,8 +19,8 @@
 
 - **Working mode:** the dev works directly, test-first (red, green, commit), one commit per task, conventional message ending with the `Co-Authored-By:` line given in **your own session's system reminder** (the commit sketches below show it as `<Co-Authored-By line from your session>`; never copy a model name from this plan), and the PR body ends with that reminder's PR attribution line. Postgres must be up (`pnpm compose up -d`) for server and db tests.
 - **Verify commands** (repo root): one file `pnpm vitest run <path>`; all `pnpm test`; `pnpm typecheck`; `pnpm lint` (`pnpm lint:fix` to format). Every task's last step runs its file(s), then `pnpm typecheck` and `pnpm lint`.
-- **Dependencies:** only the three exact pins above. **Never loosen any pnpm supply-chain setting**, no overrides or exceptions; never `pnpm dlx <tool>@latest`. shadcn components: `pnpm --filter @open-factory/web exec shadcn add <component>` (none expected: `DropdownMenu` exists).
-- **Layout rules:** nothing outside `apps/server/src/mcp/` imports the MCP SDK; nothing outside `packages/harness/src/claude/` knows a stream-json field; `extractMentions` is imported only from `@open-factory/shared/mentions` (never re-exported from the barrel: the CLI imports the barrel).
+- **Dependencies:** only the three exact pins above. **Never loosen any pnpm supply-chain setting**, no overrides or exceptions; never `pnpm dlx <tool>@latest`. shadcn components: `pnpm --filter @brownie/web exec shadcn add <component>` (none expected: `DropdownMenu` exists).
+- **Layout rules:** nothing outside `apps/server/src/mcp/` imports the MCP SDK; nothing outside `packages/harness/src/claude/` knows a stream-json field; `extractMentions` is imported only from `@brownie/shared/mentions` (never re-exported from the barrel: the CLI imports the barrel).
 - **No DB triggers.** Every rule is app code.
 - **Lock order (spec §13.1), in this order, in every task transaction:** (1) unlocked read of the acted-on task; which task rows to lock is decided **from the input** (`status` present → its dependents; `depends_on` present → the dependencies it adds); (2) `pg_advisory_xact_lock(TASK_GRAPH_LOCK)` only when `depends_on` changes; (3) task rows `FOR NO KEY UPDATE` in **one** statement ordered by id, re-read dependents and lock newcomers in a second sorted statement; (4) re-read the task and run `canChange`, recipients and blocked states on the locked data; (5) agent rows `FOR SHARE` in **one** statement ordered **persistent before spawned, then id** (the caller and every agent written to or assigned), re-check live; (6) message inserts and inbox items. **Invariant (written once in `task-store.ts`'s header): tasks before agents; no transaction may lock an agent row and then wait on a task row. Never `FOR UPDATE` on `tasks`/`task_comments`; never update `tasks.id`, `tasks.number`, `task_comments.(task_id, id)`.** Every store/router/resolver call inside takes `tx`. **The transaction never awaits a runtime call** (`runtimes.load`, `statusOf`, `deliver`). Every task transaction is retried once from step 1 on `40P01`. **Write next to the invariant in the header:** the second sorted statement (newcomer dependents) is taken while already holding task locks, so it can deadlock against another transaction's first statement; that is expected and covered by the once-only retry; do not "fix" it with more locking. A second deadlock in a row is not a 500 or a thrown error: it becomes a plain error, "The task changed while you were editing it; try again." (tool error / `409 task_conflict`).
 - **Hand-offs:** after commit, through `Router.handOffTaskRows`, after `bootDone`, skipped when closed, never awaited, every promise `.catch`ed and logged.
@@ -279,14 +279,14 @@ export const taskCommentBodySchema = z.object({ body: commentBodySchema });
 
 - [ ] **Step 4: Run** the test file → PASS; `pnpm typecheck`; `pnpm lint`.
 
-- [ ] **Step 5: Write the probe** `$G/probe.mjs` (run from `apps/server` so the SDK and `@open-factory/shared` resolve; tsx loads the `.ts` source):
+- [ ] **Step 5: Write the probe** `$G/probe.mjs` (run from `apps/server` so the SDK and `@brownie/shared` resolve; tsx loads the `.ts` source):
 
 ```js
 import http from "node:http";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import {
   commentTaskToolSchema, createTaskToolSchema, getTaskToolSchema, listTasksToolSchema, updateTaskToolSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 
 const seen = [];
 const ok = (name) => async (args) => {
@@ -441,7 +441,7 @@ git commit -m "feat(db): task tables, message task references and the CHECK rewr
 
 **Files:**
 - Create: `packages/shared/src/mentions.ts`, `packages/shared/src/mentions.test.ts`
-- Modify: `packages/shared/package.json` (exports `"./mentions": "./src/mentions.ts"`; dependencies `"mdast-util-from-markdown": "2.1.0"`, `"micromark-extension-gfm": "3.0.0"`, `"mdast-util-gfm": "3.1.0"`), `pnpm-lock.yaml` — add the dependencies through the package manager, never by hand-editing `package.json`: `pnpm --filter @open-factory/shared add --save-exact mdast-util-from-markdown@2.1.0 micromark-extension-gfm@3.0.0 mdast-util-gfm@3.1.0` (the versions already resolve, so only importer entries change — check the diff shows no version changes); add the `exports` entry by editing `package.json`
+- Modify: `packages/shared/package.json` (exports `"./mentions": "./src/mentions.ts"`; dependencies `"mdast-util-from-markdown": "2.1.0"`, `"micromark-extension-gfm": "3.0.0"`, `"mdast-util-gfm": "3.1.0"`), `pnpm-lock.yaml` — add the dependencies through the package manager, never by hand-editing `package.json`: `pnpm --filter @brownie/shared add --save-exact mdast-util-from-markdown@2.1.0 micromark-extension-gfm@3.0.0 mdast-util-gfm@3.1.0` (the versions already resolve, so only importer entries change — check the diff shows no version changes); add the `exports` entry by editing `package.json`
 
 **Interfaces — Produces:** `extractMentions(markdown: string): {names: string[]; skipped: string[]}` (`names`: without `@`, lowercase, deduped, first-appearance order, `"humans"` included as a name; `skipped`: names whose source offset didn't match, see the note below).
 
@@ -835,7 +835,7 @@ comment(actor: Actor, key: string, body: string): Promise<{ id: string; delivere
   notReached: { name: string; reason: "unknown" | "ambiguous" | "archived" | "terminated" | "reserved" | "too_many" }[] }>;
 ```
 
-Procedure: `extractMentions(body)` (from `@open-factory/shared/mentions`) before the transaction; names beyond the first 50 → `too_many`; each `skipped` name (offset mismatch, Task 3) → `not_reached` with reason `unknown` (test it). Inside the transaction (spec §13.1): lock the task row (no dependents), re-read it, resolve each name with `resolveName(tx, name)` (`humans` → all; user → user; agent → candidate; `reserved`/`none`/`ambiguous` → `not_reached`; the author → skipped silently), lock agents `FOR SHARE` (caller, assignee, candidate agents), drop ended ones into `not_reached` with their reason (the ended assignee too), insert the comment, touch the task, `plan()` with `comment`, write rows. Result `deliveredTo` = agent slugs written to (assignee included); `mentionedHumans` = `["@humans"]` or the handles.
+Procedure: `extractMentions(body)` (from `@brownie/shared/mentions`) before the transaction; names beyond the first 50 → `too_many`; each `skipped` name (offset mismatch, Task 3) → `not_reached` with reason `unknown` (test it). Inside the transaction (spec §13.1): lock the task row (no dependents), re-read it, resolve each name with `resolveName(tx, name)` (`humans` → all; user → user; agent → candidate; `reserved`/`none`/`ambiguous` → `not_reached`; the author → skipped silently), lock agents `FOR SHARE` (caller, assignee, candidate agents), drop ended ones into `not_reached` with their reason (the ended assignee too), insert the comment, touch the task, `plan()` with `comment`, write rows. Result `deliveredTo` = agent slugs written to (assignee included); `mentionedHumans` = `["@humans"]` or the handles.
 
 - [ ] **Step 1: Failing tests:**
   - AC 2 server side: `dev` comments on T-1 (assigned to `dev`, created by `@or`) "@or can you confirm?" → `or` has one unread `mention` item linking `{kind:"task", key:"T-1", commentId}`; nothing to `dev`; result `mentionedHumans: ["@or"]`.
@@ -1026,7 +1026,7 @@ History `from`/`to` for `assignee` are rendered server-side as slugs; `depends_o
 
 **Files:**
 - Delete: `apps/web/src/routes/_app/tasks.tsx`; Create: `routes/_app/tasks.index.tsx` (`validateSearch`: `status` enum incl. `all` default `open_in_progress`, `assignee?`, `unassigned?`, `creator?`), `features/tasks/task-list.tsx`, `task-filters.tsx`, `features/tasks/task-list.test.tsx`
-- Regenerate `apps/web/src/routeTree.gen.ts` with `pnpm --filter @open-factory/web build` and commit it.
+- Regenerate `apps/web/src/routeTree.gen.ts` with `pnpm --filter @brownie/web build` and commit it.
 
 - [ ] **Step 1: Failing tests** (`renderApp` + `mockApi` from `apps/web/src/test/`): rows render per UI doc §5 (key mono, status label, assignee or "Unassigned", ended "· terminated", line 2 blocked/created/updated); each row is one link named "T-42, Plan the billing migration, In progress, blocked by T-41, assigned to @dev"; changing the Status select updates the URL search and refetches; "Created by" options are Anyone · Me · agents; empty default filter → "No open tasks." + "Show all tasks"; empty after "Show all" → "No tasks yet."; empty with another filter → "No tasks match these filters." + "Clear filters"; load more and its failure line; `tasks_changed` refetches without losing focus on a row; "New task" header action is a ghost link to `/tasks/new`.
 - [ ] **Step 2: Run** `pnpm vitest run apps/web/src/features/tasks/task-list.test.tsx` → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS; `pnpm typecheck`; `pnpm lint`.

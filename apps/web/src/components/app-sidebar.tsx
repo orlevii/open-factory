@@ -1,4 +1,4 @@
-import { normaliseRef } from "@open-factory/shared";
+import { normaliseRef } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {

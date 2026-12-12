@@ -1,4 +1,4 @@
-import type { AgentSummary, BranchRow } from "@open-factory/shared";
+import type { AgentSummary, BranchRow } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";

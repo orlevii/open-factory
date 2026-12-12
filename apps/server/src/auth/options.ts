@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { EMAIL_MAX, MSG, USER_NAME_MAX } from "@open-factory/shared";
+import { EMAIL_MAX, MSG, USER_NAME_MAX } from "@brownie/shared";
 import { APIError, type BetterAuthOptions } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
 import { bearer } from "better-auth/plugins";

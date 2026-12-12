@@ -14,8 +14,8 @@ import {
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { SkillSourceRow } from "@open-factory/db";
-import { MSG } from "@open-factory/shared";
+import type { SkillSourceRow } from "@brownie/db";
+import { MSG } from "@brownie/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
 import { SYSTEM } from "../principals/viewer.ts";

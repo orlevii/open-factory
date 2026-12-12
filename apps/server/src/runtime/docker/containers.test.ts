@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Mount } from "@open-factory/harness";
+import type { Mount } from "@brownie/harness";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AgentStartError } from "../../agents/errors.ts";
 import {

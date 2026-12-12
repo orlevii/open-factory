@@ -1,4 +1,4 @@
-import type { FileEntry, FolderListing as Listing } from "@open-factory/shared";
+import type { FileEntry, FolderListing as Listing } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { File, Folder, Link2, TriangleAlert, Unlink } from "lucide-react";
 import { visibleControls } from "@/components/untrusted-text";

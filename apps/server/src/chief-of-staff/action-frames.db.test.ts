@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import { schema } from "@open-factory/db";
-import { createFakeClaude } from "@open-factory/harness/testing";
+import { schema } from "@brownie/db";
+import { createFakeClaude } from "@brownie/harness/testing";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import WebSocket from "ws";

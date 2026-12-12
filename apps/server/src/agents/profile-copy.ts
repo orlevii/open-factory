@@ -1,6 +1,6 @@
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
-import type { AgentConfigFile } from "@open-factory/shared";
+import type { AgentConfigFile } from "@brownie/shared";
 import { parseDocument } from "yaml";
 import { ApiError } from "../errors.ts";
 import { readAvatar } from "../profiles/avatar.ts";

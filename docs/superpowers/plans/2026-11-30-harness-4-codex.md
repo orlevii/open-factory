@@ -109,7 +109,7 @@ If a name differs in the merged PR 2/3 code, use the merged name. The behaviour 
 - Produces: types imported as `import type { ServerNotification, ClientRequest, ThreadItem, … } from "./protocol/index.ts"`, and `v2` types from `./protocol/v2/index.ts`.
 
 - [ ] **Step 1:** Write `codex-protocol.mjs`. It reads `images/base/codex-version`, checks that `$FACTORY_CODEX_BIN --version` (default `codex`) prints `codex-cli <version>` and exits 1 naming both versions otherwise, then runs `codex app-server generate-ts --out <tmp>` and replaces `src/codex/protocol/` with the output. With `--check`, it diffs instead and exits 1 on any difference.
-- [ ] **Step 2:** Run `pnpm --filter @open-factory/harness codex:protocol`. Expected: about 98 root and 703 `v2/` files written, and `pnpm --filter @open-factory/harness typecheck` passes. Exclude `src/codex/protocol/` from Biome lint.
+- [ ] **Step 2:** Run `pnpm --filter @brownie/harness codex:protocol`. Expected: about 98 root and 703 `v2/` files written, and `pnpm --filter @brownie/harness typecheck` passes. Exclude `src/codex/protocol/` from Biome lint.
 - [ ] **Step 3:** Add a CI job that installs `@openai/codex@$(cat images/base/codex-version)` and runs `codex:protocol --check`.
 - [ ] **Step 4:** Run `node packages/harness/scripts/codex-protocol.mjs --check` locally. Expected: exit 0. Change one generated file and run it again. Expected: exit 1. Revert.
 - [ ] **Step 5: Commit** `chore(harness): pin Codex 0.172.0 and vendor its app-server protocol types`.

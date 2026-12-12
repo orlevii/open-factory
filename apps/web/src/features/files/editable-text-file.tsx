@@ -1,5 +1,5 @@
+import type { OpenFile } from "@brownie/shared";
 import type { EditorState } from "@codemirror/state";
-import type { OpenFile } from "@open-factory/shared";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useId, useRef } from "react";

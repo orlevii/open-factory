@@ -1,4 +1,4 @@
-import { createFakeClaude } from "@open-factory/harness/testing";
+import { createFakeClaude } from "@brownie/harness/testing";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { FakeDriver } from "../../agents/testing/fake-driver.ts";
 import { makeTestApp, TEST_ORIGIN } from "../../test/helpers.ts";

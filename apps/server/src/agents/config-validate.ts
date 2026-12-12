@@ -24,7 +24,7 @@ import {
   settingsEnvRefused,
   tier1EnvIssues,
   touchesLocalRuntime,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { FIELD_MSG } from "../field-messages.ts";
 import { parseYaml } from "../profiles/parse.ts";
 import { redactOutput } from "../redact.ts";

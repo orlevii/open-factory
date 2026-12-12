@@ -1,4 +1,4 @@
-import { type HarnessId, startBranchToolSchema } from "@open-factory/shared";
+import { type HarnessId, startBranchToolSchema } from "@brownie/shared";
 import type { EventStore } from "../../agents/event-store.ts";
 import type { StartBranch } from "../../branching/branch-service.ts";
 import { ApiError } from "../../errors.ts";

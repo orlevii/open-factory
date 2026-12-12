@@ -4,8 +4,8 @@ import {
   type HarnessDriver,
   localTransport,
   type TransportFactory,
-} from "@open-factory/harness";
-import type { HarnessId } from "@open-factory/shared";
+} from "@brownie/harness";
+import type { HarnessId } from "@brownie/shared";
 import { createClaudeAdapter } from "./claude/index.ts";
 import { createCodexAdapter } from "./codex/adapter.ts";
 import { createHarnessRegistry } from "./registry.ts";

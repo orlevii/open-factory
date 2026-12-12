@@ -1,5 +1,5 @@
 import type { AddressInfo } from "node:net";
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";

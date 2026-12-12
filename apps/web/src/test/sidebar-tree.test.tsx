@@ -1,4 +1,4 @@
-import type { AgentSummary, ServerMessage } from "@open-factory/shared";
+import type { AgentSummary, ServerMessage } from "@brownie/shared";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,

@@ -1,4 +1,4 @@
-import type { ActionSubjectKind, ActionVerb } from "@open-factory/shared";
+import type { ActionSubjectKind, ActionVerb } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createOrgToasts, type OwnChief } from "@/features/org/org-toasts";
 import { refFor } from "@/test/refs";

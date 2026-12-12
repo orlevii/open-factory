@@ -4,7 +4,7 @@ import {
   HARNESSES,
   MAX_BODY_BYTES,
   type QueueItem,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
 import {

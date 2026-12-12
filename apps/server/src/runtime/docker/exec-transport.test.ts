@@ -1,6 +1,6 @@
 import { PassThrough } from "node:stream";
-import type { AgentRuntimeSpec } from "@open-factory/harness";
-import type { HarnessId } from "@open-factory/shared";
+import type { AgentRuntimeSpec } from "@brownie/harness";
+import type { HarnessId } from "@brownie/shared";
 import { expect, test, vi } from "vitest";
 import { buildHarnessRegistry } from "../../harnesses/index.ts";
 import { WorkspaceHosts } from "../workspace-host.ts";

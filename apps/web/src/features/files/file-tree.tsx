@@ -1,4 +1,4 @@
-import type { FileEntry, FolderListing } from "@open-factory/shared";
+import type { FileEntry, FolderListing } from "@brownie/shared";
 import { type UseQueryResult, useQueries } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRight, CircleAlert, Link2, TriangleAlert, Unlink } from "lucide-react";

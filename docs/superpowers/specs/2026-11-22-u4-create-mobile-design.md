@@ -297,7 +297,7 @@ Time zone moves directly under When. The next-runs preview (`RunPreview`) sits r
 
 ### 10.1 Library and component
 
-`sonner`, exact-pinned: `pnpm --filter @open-factory/web add --save-exact sonner@2.0.8`. The repo sets no release-age option, so the effective policy is pnpm 12.21.0's default `minimumReleaseAge` of 1440 minutes (verified: a plain `pnpm add` picks a 29-hour-old release over a 23-hour-old one); 2.0.8 was published 2026-08-09. It has no dependencies and peers on React ≥18. Never loosen the policy; record its value and the publish date in the PR.
+`sonner`, exact-pinned: `pnpm --filter @brownie/web add --save-exact sonner@2.0.8`. The repo sets no release-age option, so the effective policy is pnpm 12.21.0's default `minimumReleaseAge` of 1440 minutes (verified: a plain `pnpm add` picks a 29-hour-old release over a 23-hour-old one); 2.0.8 was published 2026-08-09. It has no dependencies and peers on React ≥18. Never loosen the policy; record its value and the publish date in the PR.
 
 `components/ui/toaster.tsx`: one `<Toaster />` in the `_app` layout and a `notify()` helper; nothing else imports `sonner`.
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type AccessCapability,
   type Actor,
@@ -22,7 +22,7 @@ import {
   type ProfileIssue,
   type SysboxSupport,
   touchesLocalRuntime,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { and, asc, eq } from "drizzle-orm";
 import { type Document, isMap, parseDocument } from "yaml";
 import { proxyPasswordProblem } from "../browser/proxy-conf.ts";

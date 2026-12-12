@@ -6,9 +6,9 @@ import {
   type HarnessProcess,
   type LiveEvent,
   localTransport,
-} from "@open-factory/harness";
-import { createFakeClaude } from "@open-factory/harness/testing";
-import type { HarnessEvent } from "@open-factory/shared";
+} from "@brownie/harness";
+import { createFakeClaude } from "@brownie/harness/testing";
+import type { HarnessEvent } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { FIELD_MSG } from "../../field-messages.ts";
 import { verifyCredential } from "./verify.ts";

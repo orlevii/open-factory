@@ -6,7 +6,7 @@ import {
   DOCKER_TURNED_OFF,
   DOCKER_TURNED_ON,
   taskListQuerySchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,

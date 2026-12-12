@@ -1,5 +1,5 @@
 import path from "node:path";
-import { HARNESSES } from "@open-factory/shared";
+import { HARNESSES } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ev, FakeDriver, type FakeProcess } from "../../agents/testing/fake-driver.ts";
 import {

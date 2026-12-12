@@ -11,7 +11,7 @@ import {
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { SkillSourceRow } from "@open-factory/db";
+import type { SkillSourceRow } from "@brownie/db";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { LibrarySweep, skillDirsInUse } from "./library-sweep.ts";
 import { SourcesService, type SourcesStore } from "./sources-service.ts";

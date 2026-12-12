@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { MSG } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { MSG } from "@brownie/shared";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { ConfigReadModel } from "../agents/config-read-model.ts";
 import { AgentConfigStore } from "../agents/config-store.ts";

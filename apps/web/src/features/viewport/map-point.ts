@@ -1,4 +1,4 @@
-import { VIEWPORT_COORD_MAX } from "@open-factory/shared";
+import { VIEWPORT_COORD_MAX } from "@brownie/shared";
 
 /** A wheel delta inside the wire's bound (a NaN goes as 0), so the relay never refuses the message. */
 export const clampCoord = (n: number) =>

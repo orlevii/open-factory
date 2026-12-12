@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Db, schema } from "@open-factory/db";
-import type { Actor } from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import type { Actor } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { AgentConfigStore } from "../../agents/config-store.ts";
 import { PolicyInputs } from "../../agents/policy-inputs.ts";

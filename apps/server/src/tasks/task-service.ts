@@ -1,5 +1,5 @@
-import type { Db, TaskRow } from "@open-factory/db";
-import { schema } from "@open-factory/db";
+import type { Db, TaskRow } from "@brownie/db";
+import { schema } from "@brownie/db";
 import {
   createTaskBodySchema,
   type LinkInput,
@@ -8,8 +8,8 @@ import {
   type TaskStatus,
   taskCommentBodySchema,
   taskKey,
-} from "@open-factory/shared";
-import { agentMentionOf, mentionOf, unknownRefError } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { agentMentionOf, mentionOf, unknownRefError } from "@brownie/shared/mentions";
 import { and, eq, inArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { EventBus } from "../agents/event-bus.ts";

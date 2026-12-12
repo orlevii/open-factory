@@ -1,4 +1,4 @@
-import { apiFetch, folderListingSchema, openFileSchema } from "@open-factory/shared";
+import { apiFetch, folderListingSchema, openFileSchema } from "@brownie/shared";
 import { apiPath } from "@/features/files/paths";
 import type { FileRoot } from "@/features/files/root";
 import { skillHref } from "@/features/skills/skill-link";

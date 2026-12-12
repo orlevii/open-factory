@@ -16,7 +16,7 @@ import {
   type ProfileIssue,
   schemaIssueMessage,
   tier1EnvIssues,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { type LibraryIndex, skillProblem } from "../library/library-index.ts";
 import { parseJson, parseYaml } from "../profiles/parse.ts";
 import type { SecretCheck } from "../profiles/validate.ts";

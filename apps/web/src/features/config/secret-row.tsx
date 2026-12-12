@@ -1,4 +1,4 @@
-import { MSG } from "@open-factory/shared";
+import { MSG } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { memo, type ReactNode, useId, useRef } from "react";

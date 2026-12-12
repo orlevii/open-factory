@@ -6,7 +6,7 @@ import {
   type FormPickerFeed,
   type FormRequestView,
   looksSecret,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, CircleAlert, Clock, Lock, Undo2, X } from "lucide-react";

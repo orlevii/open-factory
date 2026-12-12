@@ -71,7 +71,7 @@ function queryObject(url: string): Record<string, string | string[]> {
 }
 
 /** Answers 400 as the server does when the request's JSON body fails the route's schema (the real
- *  one, from `@open-factory/shared`). */
+ *  one, from `@brownie/shared`). */
 export const validBody =
   (schema: z.ZodType, h: Handler): Handler =>
   (body, url) => {
@@ -82,7 +82,7 @@ export const validBody =
   };
 
 /** Answers 400 as the server does when the request's query fails the route's schema (the real one,
- *  from `@open-factory/shared`), so a test cannot pass with a URL the server would refuse. */
+ *  from `@brownie/shared`), so a test cannot pass with a URL the server would refuse. */
 export const validQuery =
   (schema: z.ZodType, h: Handler): Handler =>
   (body, url) => {

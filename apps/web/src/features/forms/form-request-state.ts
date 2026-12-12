@@ -5,7 +5,7 @@ import {
   type FormPickerFeed,
   type FormRequestState,
   type FormRequestView,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { trimSecret } from "@/components/secret-textarea";
 
 /**

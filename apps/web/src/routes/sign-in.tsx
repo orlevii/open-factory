@@ -1,4 +1,4 @@
-import { MSG } from "@open-factory/shared";
+import { MSG } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";

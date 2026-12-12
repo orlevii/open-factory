@@ -11,8 +11,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { canonicalJson, type SysboxSupport } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { canonicalJson, type SysboxSupport } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { type Config, loadConfig } from "../config.ts";

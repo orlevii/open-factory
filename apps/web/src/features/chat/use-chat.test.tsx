@@ -1,4 +1,4 @@
-import type { ChatEntry, ChatPage } from "@open-factory/shared";
+import type { ChatEntry, ChatPage } from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";

@@ -1,11 +1,11 @@
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type ChatRow,
   inboxPageSchema,
   mentionRefs,
   type NotifyPage,
   refOf,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { and, eq, inArray } from "drizzle-orm";
 import type { AgentService } from "../agents/agent-service.ts";
 import type { InboxStore, UnreadChat } from "../inbox/inbox-store.ts";

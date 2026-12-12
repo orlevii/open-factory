@@ -1,4 +1,4 @@
-import type { TaskActivity as Activity, TaskPrincipal } from "@open-factory/shared";
+import type { TaskActivity as Activity, TaskPrincipal } from "@brownie/shared";
 import { memo } from "react";
 import { AttributedSender } from "@/components/attributed-sender";
 import { DeletedName } from "@/features/branches/deleted-name";

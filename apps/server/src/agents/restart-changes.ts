@@ -1,4 +1,4 @@
-import { describeChanges } from "@open-factory/shared";
+import { describeChanges } from "@brownie/shared";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import type { ConfigResolver } from "./config-resolver.ts";
 import type { RuntimeOfRecord } from "./config-store.ts";

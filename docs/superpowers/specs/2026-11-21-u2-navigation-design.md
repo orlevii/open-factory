@@ -282,7 +282,7 @@ No live agents: one muted line "No agents yet." and a "New agent" link. Loading:
 
 ### 10.1 Dependency
 
-`cmdk@1.1.1`, `pnpm --filter @open-factory/web add --save-exact cmdk@1.1.1` (decision 8; published 2025-03-14; Vaul is already exact-pinned by U1). Its Radix deps dedupe with `radix-ui@1.8.1`. No supply-chain setting changes.
+`cmdk@1.1.1`, `pnpm --filter @brownie/web add --save-exact cmdk@1.1.1` (decision 8; published 2025-03-14; Vaul is already exact-pinned by U1). Its Radix deps dedupe with `radix-ui@1.8.1`. No supply-chain setting changes.
 
 ### 10.2 Palette (`features/palette/command-palette.tsx`)
 

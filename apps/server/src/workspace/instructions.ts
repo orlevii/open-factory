@@ -1,5 +1,5 @@
-import { type HarnessCapabilities, isStrictEnvDisplayName } from "@open-factory/shared";
-import { agentMentionOf, type MentionPrincipal } from "@open-factory/shared/mentions";
+import { type HarnessCapabilities, isStrictEnvDisplayName } from "@brownie/shared";
+import { agentMentionOf, type MentionPrincipal } from "@brownie/shared/mentions";
 import { inline } from "../messaging/inline.ts";
 import { chiefOfStaffSection } from "./chief-of-staff-section.ts";
 

@@ -1,4 +1,4 @@
-import { AGENT_CONFIG_FILES, PROFILE_FILES, type ProfileIssue } from "@open-factory/shared";
+import { AGENT_CONFIG_FILES, PROFILE_FILES, type ProfileIssue } from "@brownie/shared";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 

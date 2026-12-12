@@ -1,4 +1,4 @@
-import { type AgentSummary, HARNESSES, type TreeRow } from "@open-factory/shared";
+import { type AgentSummary, HARNESSES, type TreeRow } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, MoreHorizontal } from "lucide-react";

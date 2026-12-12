@@ -12,7 +12,7 @@ import {
   type Layer,
   type Library,
   resolveCapabilities,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { ApiError } from "../errors.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import type { LibraryIndex } from "../library/library-index.ts";

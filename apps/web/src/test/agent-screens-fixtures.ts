@@ -3,7 +3,7 @@ import type {
   FactorySettingsDto,
   ProfileConfig,
   SecretSummary,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { agentSummary, allCapabilities } from "@/test/session-fixtures";
 

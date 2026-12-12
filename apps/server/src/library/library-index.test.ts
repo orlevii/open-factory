@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { SkillSourceRow } from "@open-factory/db";
+import type { SkillSourceRow } from "@brownie/db";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const walked = vi.hoisted(() => ({ calls: 0 }));

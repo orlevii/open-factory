@@ -29,7 +29,7 @@ Read all three before starting. Copy, states and layout come from the design unl
 - **Smoke runs:** `PORT=3178` and your own `FACTORY_HOME` (e.g. `/tmp/cos-home`). Never 3000 or 3001.
 - **Commands:** never run the full suite (2 vCPUs). Per task, run:
   - the named test files: `pnpm vitest run <files>`;
-  - a scoped typecheck: `pnpm --filter @open-factory/<server|web|shared|db> exec tsc --noEmit`;
+  - a scoped typecheck: `pnpm --filter @brownie/<server|web|shared|db> exec tsc --noEmit`;
   - lint: `pnpm biome check <changed paths>`.
 
   CI is the gate.
@@ -361,7 +361,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - `MentionPrincipal` for agent rendering gains `label?: string`. `renderMentions(..., "agent")` writes the bare label for it, with no `<@` syntax (vis §5.1).
 
 - [ ] **Step 1: Change the signatures.**
-- [ ] **Step 2: Run `pnpm --filter @open-factory/server exec tsc --noEmit`, then fix every listed call site.** Pass `req.viewer`, the tool's viewer or `SYSTEM`. Choose `SYSTEM` only for factory-internal code. Any id that comes from user input must be resolved through a by-ref lookup.
+- [ ] **Step 2: Run `pnpm --filter @brownie/server exec tsc --noEmit`, then fix every listed call site.** Pass `req.viewer`, the tool's viewer or `SYSTEM`. Choose `SYSTEM` only for factory-internal code. Any id that comes from user input must be resolved through a by-ref lookup.
 - [ ] **Step 3: Run the existing tests of the touched modules:** `apps/server/src/principals/*.test.ts`, `apps/server/src/messaging/neighborhood.test.ts`, `apps/server/src/messaging/router.test.ts`, `apps/server/src/routes/principals.test.ts`.
 - [ ] **Step 4: Commit:** `refactor: every agent lookup names its viewer`.
 

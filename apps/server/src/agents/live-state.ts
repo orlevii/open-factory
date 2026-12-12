@@ -1,5 +1,5 @@
-import type { LiveEvent } from "@open-factory/harness";
-import type { LiveFrame, SubagentProgress } from "@open-factory/shared";
+import type { LiveEvent } from "@brownie/harness";
+import type { LiveFrame, SubagentProgress } from "@brownie/shared";
 import { CAP_BYTES, cut } from "./cap.ts";
 
 /** A `live` frame without its envelope (U3 §11.3). */

@@ -1,6 +1,6 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   checkForkedSession,
   claudeProjectDirName,
@@ -8,9 +8,9 @@ import {
   type ForkCheck,
   type ForkFrom,
   lastCompletedTurn,
-} from "@open-factory/harness";
-import { BRIEF_MAX, type HarnessId } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+} from "@brownie/harness";
+import { BRIEF_MAX, type HarnessId } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { and, desc, eq, inArray, isNotNull, max, or } from "drizzle-orm";
 import { type AgentRuntime, FORK_LOST, type RuntimeLog } from "../agents/agent-runtime.ts";
 import type { ConfigResolver } from "../agents/config-resolver.ts";

@@ -6,7 +6,7 @@ import {
   parseTaskKey,
   type ServerMessage,
   taskKey,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { FastifyInstance } from "fastify";
 import { checkUpgrade } from "./upgrade-auth.ts";
 

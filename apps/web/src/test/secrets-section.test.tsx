@@ -1,4 +1,4 @@
-import type { SecretSummary } from "@open-factory/shared";
+import type { SecretSummary } from "@brownie/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";

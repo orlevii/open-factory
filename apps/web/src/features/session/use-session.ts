@@ -6,7 +6,7 @@ import {
   type QueueItem,
   type ServerMessage,
   type SessionEvent,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,

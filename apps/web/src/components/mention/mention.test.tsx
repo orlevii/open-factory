@@ -1,4 +1,4 @@
-import type { VisiblePrincipalItem } from "@open-factory/shared";
+import type { VisiblePrincipalItem } from "@brownie/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,

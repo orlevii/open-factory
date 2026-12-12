@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { type Db, schema } from "@open-factory/db";
-import { handleSchema, MSG, type SignUpState } from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import { handleSchema, MSG, type SignUpState } from "@brownie/shared";
 import { count, sql } from "drizzle-orm";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { Auth } from "../auth/auth.ts";

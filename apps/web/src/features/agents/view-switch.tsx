@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@open-factory/shared";
+import type { AgentSummary } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { AppWindow, MessageSquare, SquareTerminal } from "lucide-react";
 import { Button } from "@/components/ui/button";

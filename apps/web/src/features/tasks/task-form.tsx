@@ -1,4 +1,4 @@
-import { ApiError, taskBodySchema, taskTitleSchema } from "@open-factory/shared";
+import { ApiError, taskBodySchema, taskTitleSchema } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { MentionInput } from "@/components/composer/mention-field";

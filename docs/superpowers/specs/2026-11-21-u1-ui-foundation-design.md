@@ -119,7 +119,7 @@ Desktop panel:
 
 ### 5.4 `Drawer` (`components/ui/drawer.tsx`, new; Vaul)
 
-- Dependency: `vaul@1.1.2`, `pnpm --filter @open-factory/web add --save-exact vaul@1.1.2` (decision 8). It depends on `@radix-ui/react-dialog ^1.1.1`, which resolves to the `1.3.1` already in `pnpm-lock.yaml` (through `radix-ui`), so the only new package is `vaul` itself. No supply-chain setting changes.
+- Dependency: `vaul@1.1.2`, `pnpm --filter @brownie/web add --save-exact vaul@1.1.2` (decision 8). It depends on `@radix-ui/react-dialog ^1.1.1`, which resolves to the `1.3.1` already in `pnpm-lock.yaml` (through `radix-ui`), so the only new package is `vaul` itself. No supply-chain setting changes.
 - Exports `Drawer` (Root, `direction` `"bottom" | "left"`), `DrawerContent`, `DrawerHeader`, `DrawerTitle`, `DrawerDescription`, `DrawerBody`, `DrawerFooter`, `DrawerClose`. Content and overlay are `fixed z-50` and carry `data-slot="drawer-content"` / `data-slot="drawer-overlay"`.
 - Bottom: `inset-x-0 bottom-0 max-h-[90svh] rounded-t-xl border-t border-float-edge bg-popover`, a 4×36px handle (`bg-border`, `aria-hidden`), bottom padding `max(1rem, env(safe-area-inset-bottom))`. The surface runs edge to edge; its inner column is `mx-auto w-full max-w-lg`, so a 600–767px window doesn't stretch buttons across.
 - Left: `inset-y-0 left-0 w-(--sidebar-width) max-w-[85vw] border-r border-float-edge`.

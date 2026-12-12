@@ -1,4 +1,4 @@
-import type { AgentConfigResponse } from "@open-factory/shared";
+import type { AgentConfigResponse } from "@brownie/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";

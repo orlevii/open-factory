@@ -6,7 +6,7 @@
 
 **Architecture:** The run-settings chain (`resolveRunSettings`, `RunDefaults`, the `sources` map, `defaultsChanged`) is deleted. `ConfigResolver.effective` reads the agent's own yaml and fills in only two deployment values: the image (`config.defaultImage`) and the warm window (`FactorySettings.warmWindowMinutes()`). A persistent agent's credential is now required: the validator enforces it at write and the resolver at start. A human's credential change goes through today's one restart rule. The factory settings row keeps only its operating keys (warm window, debounce, loop guard).
 
-**Tech Stack:** TypeScript, Fastify, Drizzle/Postgres, Zod (`@open-factory/shared`), React 19 + TanStack Router/Query (`apps/web`), Vitest, Biome.
+**Tech Stack:** TypeScript, Fastify, Drizzle/Postgres, Zod (`@brownie/shared`), React 19 + TanStack Router/Query (`apps/web`), Vitest, Biome.
 
 **Spec:** `docs/superpowers/specs/2026-11-30-harness-pluggable-design.md`, §7 and the §20.2 row "1. Drop factory defaults". Also §21.4: Or decided on 2026-11-30 that a human may change an agent's credential and that the change applies with a restart. The base is `files/2-web`; branch `harness/1-drop-defaults` off it.
 
@@ -213,7 +213,7 @@ Run: `pnpm vitest run packages/shared/src/settings.test.ts`. Expected: FAIL (the
 - Consumes: Tasks 2–6.
 - Produces: test apps whose fixtures set an explicit `credential:` on every persistent agent they create (`helpers.ts` creates one credential, so the only-one rule fills it, which is the behaviour under test in Task 5).
 
-- [ ] **Step 1:** `pnpm --filter @open-factory/server typecheck`. Expected: errors only at the listed lines.
+- [ ] **Step 1:** `pnpm --filter @brownie/server typecheck`. Expected: errors only at the listed lines.
 - [ ] **Step 2: Fix the wiring.** Pass `serverImage: config.defaultImage` and `warmWindowMinutes: settings.warmWindowMinutes` to the resolver, and drop every `runDefaults`/`defaultRuntime`/`defaultCredential` dep. `config-service.ts` returns `sources: { warmWindowMinutes }`.
 - [ ] **Step 3:** run the server tests of the touched directories: `pnpm vitest run apps/server/src/agents apps/server/src/settings apps/server/src/credentials apps/server/src/spawning apps/server/src/mcp`. Expected: PASS. Fix fixtures that relied on a factory default by giving them `credential:`.
 - [ ] **Step 4: Commit** `refactor(server): wire the resolver to the server image and the warm window`

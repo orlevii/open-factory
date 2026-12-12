@@ -1,4 +1,4 @@
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { focusManager, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { z } from "zod";

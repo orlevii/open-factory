@@ -1,4 +1,4 @@
-import { normaliseRef } from "@open-factory/shared";
+import { normaliseRef } from "@brownie/shared";
 import { z } from "zod";
 
 /**

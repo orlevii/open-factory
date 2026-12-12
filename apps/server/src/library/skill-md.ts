@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
-import { cutGraphemes } from "@open-factory/shared";
+import { cutGraphemes } from "@brownie/shared";
 import YAML, { parse } from "yaml";
 
 const MAX_BYTES = 64 * 1024;

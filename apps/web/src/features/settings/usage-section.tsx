@@ -4,7 +4,7 @@ import type {
   CredentialsUsage,
   Totals,
   UsageDays,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";

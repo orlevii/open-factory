@@ -1,4 +1,4 @@
-import type { InboxItem, VisiblePrincipalItem } from "@open-factory/shared";
+import type { InboxItem, VisiblePrincipalItem } from "@brownie/shared";
 import {
   hashKey,
   type InfiniteData,

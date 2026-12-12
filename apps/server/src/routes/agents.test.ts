@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { HARNESSES, MAX_FOCUS_CHARS } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { HARNESSES, MAX_FOCUS_CHARS } from "@brownie/shared";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { AgentService, endedAgentsQuery } from "../agents/agent-service.ts";

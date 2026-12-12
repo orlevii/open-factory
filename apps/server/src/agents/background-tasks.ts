@@ -6,7 +6,7 @@ import {
   type TaskEnded,
   type TaskKind,
   type ToolArgs,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 
 type StartedEvent = Extract<AnyEvent, { type: "background_task_started" }>;
 type TaskSetEntry = {

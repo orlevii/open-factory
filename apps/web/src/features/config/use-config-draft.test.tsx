@@ -4,7 +4,7 @@ import {
   type AgentConfigResponse,
   type ConfigureAgentResponse,
   IDENTITY_NOT_SAVED,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";

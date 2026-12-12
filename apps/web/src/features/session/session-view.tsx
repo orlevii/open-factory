@@ -1,5 +1,5 @@
-import type { AgentSummary, QueueItem } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import type { AgentSummary, QueueItem } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";

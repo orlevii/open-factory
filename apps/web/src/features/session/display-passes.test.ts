@@ -1,4 +1,4 @@
-import type { AnyEvent, SessionEvent } from "@open-factory/shared";
+import type { AnyEvent, SessionEvent } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { refFor } from "@/test/refs";
 import { toolCallEv } from "@/test/session-fixtures";

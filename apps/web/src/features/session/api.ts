@@ -8,7 +8,7 @@ import {
   messageLookupSchema,
   queueItemResponseSchema,
   restartAgentResponseSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { type QueryClient, queryOptions, skipToken } from "@tanstack/react-query";
 import { z } from "zod";
 

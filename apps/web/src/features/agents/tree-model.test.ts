@@ -1,4 +1,4 @@
-import type { AgentStatus } from "@open-factory/shared";
+import type { AgentStatus } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { refFor } from "@/test/refs";
 import {

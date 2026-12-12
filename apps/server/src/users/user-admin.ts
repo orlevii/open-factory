@@ -1,5 +1,5 @@
-import { type Db, schema } from "@open-factory/db";
-import type { UserAdminItem } from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import type { UserAdminItem } from "@brownie/shared";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { SignInAttempts } from "../credentials/sign-in/attempts.ts";

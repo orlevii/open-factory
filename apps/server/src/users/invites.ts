@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { type Db, schema } from "@open-factory/db";
-import type { InviteItem } from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import type { InviteItem } from "@brownie/shared";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { Exec } from "../agents/event-store.ts";

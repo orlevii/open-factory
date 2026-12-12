@@ -1,4 +1,4 @@
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { type DefaultOptions, QueryClient } from "@tanstack/react-query";
 import { ZodError } from "zod";
 

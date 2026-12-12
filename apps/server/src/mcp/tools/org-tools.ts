@@ -31,8 +31,8 @@ import {
   writeAgentFileToolSchema,
   writeKitFileToolSchema,
   writeProfileFileToolSchema,
-} from "@open-factory/shared";
-import { agentMentionOf } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { agentMentionOf } from "@brownie/shared/mentions";
 import { z } from "zod";
 import type { AgentService } from "../../agents/agent-service.ts";
 import type { ConfigService } from "../../agents/config-service.ts";

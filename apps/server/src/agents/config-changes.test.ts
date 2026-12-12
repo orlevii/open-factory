@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type ConfigDoc, describeChanges, resolveCapabilities } from "@open-factory/shared";
+import { type ConfigDoc, describeChanges, resolveCapabilities } from "@brownie/shared";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
 import { fakeKitRefs, noKitSaves } from "../kits/testing/fake-kits.ts";

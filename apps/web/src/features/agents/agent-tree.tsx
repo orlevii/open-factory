@@ -1,4 +1,4 @@
-import { type AgentSummary, type AgentUsageRow, backgroundNoun } from "@open-factory/shared";
+import { type AgentSummary, type AgentUsageRow, backgroundNoun } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { MoreHorizontal, RotateCw } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";

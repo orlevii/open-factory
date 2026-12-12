@@ -17,7 +17,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createFakeClaude, createFakeCodex } from "@open-factory/harness/testing";
+import { createFakeClaude, createFakeCodex } from "@brownie/harness/testing";
 import { chromium } from "playwright-core";
 import { FAKE_PASSWORD, makeSeed, type Seed } from "./seed.ts";
 
@@ -158,7 +158,7 @@ async function main() {
     execFileSync("pnpm", ["build"], { cwd: REPO, stdio: ["ignore", "ignore", "inherit"] });
   }
 
-  const { createDb } = await import("@open-factory/db");
+  const { createDb } = await import("@brownie/db");
   admin = createDb(adminUrl as string);
   await admin.sql.unsafe(`create database ${dbName}`);
   log(`database ${dbName} created`);

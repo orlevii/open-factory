@@ -1,5 +1,5 @@
-import { type Db, schema } from "@open-factory/db";
-import { mentionOf, unknownRefError } from "@open-factory/shared/mentions";
+import { type Db, schema } from "@brownie/db";
+import { mentionOf, unknownRefError } from "@brownie/shared/mentions";
 import { eq } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventStore, PendingRow } from "../agents/event-store.ts";

@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CODEX } from "@open-factory/shared";
+import { CODEX } from "@brownie/shared";
 import { describe, expect, it } from "vitest";
 import { buildInstructions } from "../../workspace/instructions.ts";
 import {

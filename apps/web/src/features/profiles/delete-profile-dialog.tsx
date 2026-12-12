@@ -1,4 +1,4 @@
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useRef, useState } from "react";
 import { z } from "zod";

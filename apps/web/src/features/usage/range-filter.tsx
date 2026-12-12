@@ -1,4 +1,4 @@
-import { USAGE_DAYS, type UsageDays } from "@open-factory/shared";
+import { USAGE_DAYS, type UsageDays } from "@brownie/shared";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 const OPTIONS = USAGE_DAYS.map((d) => ({ value: d, label: `${d} days` }));

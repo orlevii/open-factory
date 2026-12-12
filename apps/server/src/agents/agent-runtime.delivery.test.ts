@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { renderEnvelopes } from "@open-factory/harness";
-import type { ServerMessage } from "@open-factory/shared";
-import { MENTION_SHAPE } from "@open-factory/shared/mentions";
+import { renderEnvelopes } from "@brownie/harness";
+import type { ServerMessage } from "@brownie/shared";
+import { MENTION_SHAPE } from "@brownie/shared/mentions";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";

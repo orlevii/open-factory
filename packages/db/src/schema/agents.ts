@@ -6,7 +6,7 @@ import type {
   FormField,
   FormRequestState,
   MessageAttachment,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,

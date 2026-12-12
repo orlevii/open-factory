@@ -1,4 +1,4 @@
-import { VIEWPORT_NOTE_MAX } from "@open-factory/shared";
+import { VIEWPORT_NOTE_MAX } from "@brownie/shared";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

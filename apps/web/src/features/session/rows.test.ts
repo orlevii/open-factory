@@ -1,9 +1,4 @@
-import {
-  type AnyEvent,
-  isFactEnvelope,
-  type SessionEvent,
-  type ToolArgs,
-} from "@open-factory/shared";
+import { type AnyEvent, isFactEnvelope, type SessionEvent, type ToolArgs } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { refFor } from "@/test/refs";
 import { envelope, toolCallEv } from "@/test/session-fixtures";

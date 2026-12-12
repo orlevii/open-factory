@@ -7,7 +7,7 @@ import {
   type HarnessId,
   MSG,
   nameSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { FieldShell } from "@/components/field-shell";

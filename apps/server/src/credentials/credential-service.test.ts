@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { createCredentialBodySchema, type ServerMessage } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { createCredentialBodySchema, type ServerMessage } from "@brownie/shared";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { ConfigReadModel } from "../agents/config-read-model.ts";

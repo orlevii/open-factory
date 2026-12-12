@@ -1,10 +1,10 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { createClaudeDriver, localTransport } from "@open-factory/harness";
-import { createFakeClaude } from "@open-factory/harness/testing";
-import type { ServerMessage } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { createClaudeDriver, localTransport } from "@brownie/harness";
+import { createFakeClaude } from "@brownie/harness/testing";
+import type { ServerMessage } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";

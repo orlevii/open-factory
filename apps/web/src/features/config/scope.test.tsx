@@ -1,4 +1,4 @@
-import type { AgentConfigFile, ProfileIssue } from "@open-factory/shared";
+import type { AgentConfigFile, ProfileIssue } from "@brownie/shared";
 import { act, renderHook } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { expect, test } from "vitest";

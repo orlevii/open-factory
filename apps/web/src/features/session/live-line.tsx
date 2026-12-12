@@ -5,7 +5,7 @@ import {
   backgroundNoun,
   CREDENTIAL_CHANGED,
   summarizeChanges,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { Pin, PinOff } from "lucide-react";
 import { useState } from "react";

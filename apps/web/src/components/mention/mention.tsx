@@ -1,4 +1,4 @@
-import type { VisiblePrincipalItem } from "@open-factory/shared";
+import type { VisiblePrincipalItem } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { createContext, type ReactNode, use } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";

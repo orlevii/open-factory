@@ -10,7 +10,7 @@ import {
   taskCommentResponseSchema,
   taskDetailSchema,
   taskPageSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import {
   type InfiniteData,
   infiniteQueryOptions,

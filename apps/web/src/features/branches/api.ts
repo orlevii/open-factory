@@ -6,7 +6,7 @@ import {
   branchHandleCheckSchema,
   branchInfoSchema,
   branchListSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 
 /** The blur check (`GET /api/agents/:ref/branches/handle?name=`): the handle, the real name limit, who holds it. */

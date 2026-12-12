@@ -6,7 +6,7 @@
 
 **Architecture:** The `secrets` row gains `key` and `display_name` and loses `name`. `secrets:` in `agent.yaml` and `profile.yaml` becomes a map validated by PR 1's env-name module and the one validator. The start resolves each env name through its key. "Used by" reads PR 1's config read model plus PR 2's profile index. Spawning stops intersecting secrets, because the child's copied config already holds the profile's map.
 
-**Tech Stack:** TypeScript, Fastify, Drizzle/Postgres, Zod (`@open-factory/shared`), React 19 + TanStack Query (`apps/web`), Vitest, Biome.
+**Tech Stack:** TypeScript, Fastify, Drizzle/Postgres, Zod (`@brownie/shared`), React 19 + TanStack Query (`apps/web`), Vitest, Biome.
 
 **Spec:** `docs/superpowers/specs/2026-11-28-profiles-and-kits-design.md`, §17 row 3. Sections in scope: §5.5 (secrets), §6, §7.2 (the env/secret namespace and the in-layer rule), §7.4 (applied to secret targets), §9 (the profile's **own** secrets only; kit secrets are PR 4), §10.1, §11 (`list_org_resources`), §12 (`/api/secrets`), §13.0 (the `ENV: key` row), §13.3 (the Spawning consent note), §13.7, §14, §18a.
 
@@ -104,7 +104,7 @@
 **Interfaces:**
 - Produces: `secrets = { id, key (text, unique, not null), displayName (display_name, text, not null), valueEnc, createdAt, updatedAt }`. `name` is dropped. The AAD stays `secrets:<id>`.
 - [ ] **Step 1: Failing test:** inserting two rows with the same `key` violates the unique constraint.
-- [ ] **Step 2:** Edit the schema, then run `pnpm --filter @open-factory/db generate`. No hand-written SQL.
+- [ ] **Step 2:** Edit the schema, then run `pnpm --filter @brownie/db generate`. No hand-written SQL.
 - [ ] **Step 3:** Run `pnpm vitest run packages/db/src/schema.constraints.test.ts`. Expected: PASS.
 - [ ] **Step 4: Commit** `feat(db)!: secrets keyed by a permanent slug with a display name`.
 

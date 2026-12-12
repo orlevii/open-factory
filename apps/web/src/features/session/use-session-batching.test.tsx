@@ -1,4 +1,4 @@
-import type { AgentDetail, ClientMessage, ServerMessage, SessionEvent } from "@open-factory/shared";
+import type { AgentDetail, ClientMessage, ServerMessage, SessionEvent } from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { type ReactNode, StrictMode } from "react";

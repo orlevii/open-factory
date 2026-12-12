@@ -1,4 +1,4 @@
-import { apiFetch, type RefusalCode, sendMessagesResponseSchema } from "@open-factory/shared";
+import { apiFetch, type RefusalCode, sendMessagesResponseSchema } from "@brownie/shared";
 import { refOfWho, whoHandle } from "@/features/session/who";
 
 export type SendMessagesInput = {

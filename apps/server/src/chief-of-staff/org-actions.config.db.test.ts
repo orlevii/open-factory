@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { schema } from "@open-factory/db";
-import { createFakeClaude } from "@open-factory/harness/testing";
-import type { ChatAction } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { createFakeClaude } from "@brownie/harness/testing";
+import type { ChatAction } from "@brownie/shared";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { callTool } from "../mcp/testing/mcp-client.ts";

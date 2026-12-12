@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { FACTORY_ENV_NAMES, RESERVED_SETTINGS_KEYS } from "@open-factory/shared";
+import { FACTORY_ENV_NAMES, RESERVED_SETTINGS_KEYS } from "@brownie/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { checkAgentFrontmatter, checkProjectSettings, scrubAgentFolders } from "./agent-folders.ts";
 

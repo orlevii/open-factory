@@ -1,4 +1,4 @@
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { notify } from "@/components/ui/toaster";
 import { clearDraft, clearDraftIf, draftGeneration, peekDraft } from "@/features/sheets/drafts";

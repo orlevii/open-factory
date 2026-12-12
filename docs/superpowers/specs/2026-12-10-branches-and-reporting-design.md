@@ -335,7 +335,7 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 
 **Framing (proxy R7).** Text entries and input lines can relay injected text as much as results can, so the whole page is reported data:
 - every page starts with the `framing` line;
-- every text entry, input line and result is wrapped with `quoteReported` (from `@open-factory/harness`, as `messaging/forwarder.ts` uses it), which neutralises envelope tags.
+- every text entry, input line and result is wrapped with `quoteReported` (from `@brownie/harness`, as `messaging/forwarder.ts` uses it), which neutralises envelope tags.
 
 **Quoting.** Text, tool lines, input lines and results all go through `quoteReported`, which gains an optional max length (the default 2000 is unchanged). `read_session` passes its caps.
 

@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Entry } from "@open-factory/shared";
+import type { Entry } from "@brownie/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Effective } from "../../agents/config-resolver.ts";
 import { SafeFs, WorkspaceError } from "../../workspace/safe-fs.ts";

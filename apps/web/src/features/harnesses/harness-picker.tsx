@@ -1,4 +1,4 @@
-import { HARNESSES, type HarnessId } from "@open-factory/shared";
+import { HARNESSES, type HarnessId } from "@brownie/shared";
 import { cn } from "cn";
 import { RadioGroup } from "radix-ui";
 import { createContext, type ReactNode, use, useId } from "react";

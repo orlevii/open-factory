@@ -1,4 +1,4 @@
-import type { AnyEvent, ServerMessage } from "@open-factory/shared";
+import type { AnyEvent, ServerMessage } from "@brownie/shared";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { json, mockApi } from "@/test/mock-api";

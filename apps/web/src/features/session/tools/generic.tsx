@@ -1,4 +1,4 @@
-import type { ToolArgs } from "@open-factory/shared";
+import type { ToolArgs } from "@brownie/shared";
 import { CodePlate } from "../quiet-line";
 import type { ToolRow } from "../rows";
 import { TruncatedNote } from "./parts";

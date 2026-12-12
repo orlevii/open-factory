@@ -5,7 +5,7 @@ import {
   pushDeviceSchema,
   pushDevicesSchema,
   pushKeySchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { z } from "zod";

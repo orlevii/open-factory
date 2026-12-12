@@ -1,5 +1,5 @@
-import type { AgentRuntimeSpec, Mount } from "@open-factory/harness";
-import { isFactoryEnvName, isReservedEnvName } from "@open-factory/shared";
+import type { AgentRuntimeSpec, Mount } from "@brownie/harness";
+import { isFactoryEnvName, isReservedEnvName } from "@brownie/shared";
 import type { CredentialDelivery } from "../harnesses/types.ts";
 import type { AgentRunConfig } from "./config-resolver.ts";
 

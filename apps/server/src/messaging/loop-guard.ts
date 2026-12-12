@@ -1,5 +1,5 @@
-import { schema } from "@open-factory/db";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { schema } from "@brownie/db";
+import { mentionOf } from "@brownie/shared/mentions";
 import { sql } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventStore, PendingRow, Tx } from "../agents/event-store.ts";

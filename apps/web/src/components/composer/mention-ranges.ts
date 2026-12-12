@@ -1,5 +1,5 @@
-import { normaliseRef } from "@open-factory/shared";
-import { mentionOf, scanMentions } from "@open-factory/shared/mentions";
+import { normaliseRef } from "@brownie/shared";
+import { mentionOf, scanMentions } from "@brownie/shared/mentions";
 import { BLOCKS } from "@/components/mention/copy-mentions";
 
 /** One mention in the text: `[start, end)` covers its `@handle`, `ref` is the principal it stands for. */

@@ -122,4 +122,4 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: npm install -g @openai/codex@$(cat images/base/codex-version)
-      - run: pnpm --filter @open-factory/harness codex:protocol --check
+      - run: pnpm --filter @brownie/harness codex:protocol --check

@@ -1,4 +1,4 @@
-import type { HarnessEvent } from "@open-factory/shared";
+import type { HarnessEvent } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import type { LiveEvent } from "../live.ts";
 import { readFixture } from "../test-fixtures.ts";

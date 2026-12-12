@@ -1,9 +1,5 @@
-import { type Db, schema } from "@open-factory/db";
-import {
-  accessOutcomeSchema,
-  type FormRequestState,
-  type FormRequestView,
-} from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import { accessOutcomeSchema, type FormRequestState, type FormRequestView } from "@brownie/shared";
 import { type AnyColumn, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 

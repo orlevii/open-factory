@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { type Db, schema } from "@open-factory/db";
-import { refOf } from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import { refOf } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import type postgres from "postgres";
 import {

@@ -1,5 +1,5 @@
-import { type Db, schema } from "@open-factory/db";
-import { type Me, meSchema, patchMeBodySchema } from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import { type Me, meSchema, patchMeBodySchema } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import type { RequestUser } from "../auth/require-user.ts";

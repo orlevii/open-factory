@@ -1,4 +1,4 @@
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import { and, eq } from "drizzle-orm";
 import type { EventStore, PendingRow } from "../agents/event-store.ts";
 import { ApiError } from "../errors.ts";

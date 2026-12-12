@@ -1,4 +1,4 @@
-import type { AgentStatus } from "@open-factory/shared";
+import type { AgentStatus } from "@brownie/shared";
 import type { ReactNode, Ref } from "react";
 import { StatusMark } from "../../components/agent-avatar";
 import { cn } from "../../lib/utils";

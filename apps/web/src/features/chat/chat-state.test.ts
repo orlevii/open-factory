@@ -1,4 +1,4 @@
-import type { ChatEntry, ChatPage } from "@open-factory/shared";
+import type { ChatEntry, ChatPage } from "@brownie/shared";
 import { expect, test } from "vitest";
 import {
   entryKey,

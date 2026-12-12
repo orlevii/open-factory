@@ -1,4 +1,4 @@
-import type { HarnessDriver } from "@open-factory/harness";
+import type { HarnessDriver } from "@brownie/harness";
 import type {
   Capabilities,
   Command,
@@ -7,7 +7,7 @@ import type {
   HarnessEvent,
   HarnessId,
   ProfileIssue,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { Effective } from "../agents/config-resolver.ts";
 import type { BundledSkill } from "../workspace/links.ts";
 import type { SafeFs } from "../workspace/safe-fs.ts";

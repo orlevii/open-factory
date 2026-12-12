@@ -1,4 +1,4 @@
-import type { ConfigDoc, ProfileConfigResponse } from "@open-factory/shared";
+import type { ConfigDoc, ProfileConfigResponse } from "@brownie/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ServerMessage } from "@open-factory/shared";
+import type { ServerMessage } from "@brownie/shared";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { testRef } from "../test/principals.ts";
 import { ev } from "./testing/fake-driver.ts";

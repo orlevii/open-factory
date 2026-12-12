@@ -1,11 +1,11 @@
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type ActionSubjectKind,
   type ChatAction,
   type ChatEntry,
   parseKey,
   parseTaskKey,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { sourceName } from "../chief-of-staff/org-actions.ts";
 import { otherAgents } from "../chief-of-staff/other-agents.ts";

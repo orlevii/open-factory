@@ -5,10 +5,10 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createDb, MIGRATIONS_DIR, migrate } from "@open-factory/db";
-import { createTestDatabase } from "@open-factory/db/testing";
-import { createClaudeDriver, localTransport } from "@open-factory/harness";
-import type { AnyEvent } from "@open-factory/shared";
+import { createDb, MIGRATIONS_DIR, migrate } from "@brownie/db";
+import { createTestDatabase } from "@brownie/db/testing";
+import { createClaudeDriver, localTransport } from "@brownie/harness";
+import type { AnyEvent } from "@brownie/shared";
 import { AgentRuntime } from "../src/agents/agent-runtime.ts";
 import { ConfigReadModel } from "../src/agents/config-read-model.ts";
 import { ConfigResolver } from "../src/agents/config-resolver.ts";

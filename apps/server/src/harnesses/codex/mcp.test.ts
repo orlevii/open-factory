@@ -1,4 +1,4 @@
-import type { Entry } from "@open-factory/shared";
+import type { Entry } from "@brownie/shared";
 import { describe, expect, it } from "vitest";
 import { toCodexMcp } from "./mcp.ts";
 

@@ -1,4 +1,4 @@
-import type { sourceUpdateViewSchema } from "@open-factory/shared";
+import type { sourceUpdateViewSchema } from "@brownie/shared";
 import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import type { z } from "zod";

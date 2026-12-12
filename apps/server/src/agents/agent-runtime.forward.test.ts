@@ -1,4 +1,4 @@
-import { mentionOf } from "@open-factory/shared/mentions";
+import { mentionOf } from "@brownie/shared/mentions";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { testRef } from "../test/principals.ts";
 import { ev } from "./testing/fake-driver.ts";

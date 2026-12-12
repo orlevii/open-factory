@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { refOf } from "@open-factory/shared";
+import { refOf } from "@brownie/shared";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";

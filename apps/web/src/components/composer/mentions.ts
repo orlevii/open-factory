@@ -1,4 +1,4 @@
-import type { AgentSummary, VisiblePrincipalItem } from "@open-factory/shared";
+import type { AgentSummary, VisiblePrincipalItem } from "@brownie/shared";
 
 /** The agent fields a mention reads (from the cached live agents list). */
 export type MentionAgent = Pick<AgentSummary, "ref" | "reportsTo">;

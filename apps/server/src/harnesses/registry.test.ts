@@ -1,7 +1,7 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HARNESSES } from "@open-factory/shared";
+import { HARNESSES } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { createClaudeAdapter } from "./claude/index.ts";

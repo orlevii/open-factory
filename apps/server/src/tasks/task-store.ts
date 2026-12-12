@@ -23,8 +23,8 @@
  * would wait forever on our uncommitted rows).
  */
 import { randomUUID } from "node:crypto";
-import { type Db, schema, type TaskCommentRow, type TaskRow } from "@open-factory/db";
-import type { TaskStatus } from "@open-factory/shared";
+import { type Db, schema, type TaskCommentRow, type TaskRow } from "@brownie/db";
+import type { TaskStatus } from "@brownie/shared";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Exec } from "../agents/event-store.ts";
 import { managerChain } from "../principals/manager-chain.ts";

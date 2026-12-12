@@ -5,7 +5,7 @@ import {
   kitDetailResponseSchema,
   kitsListResponseSchema,
   type PutKitFilesBody,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 

@@ -1,4 +1,4 @@
-import { type TaskSummary, taskListQuerySchema } from "@open-factory/shared";
+import { type TaskSummary, taskListQuerySchema } from "@brownie/shared";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

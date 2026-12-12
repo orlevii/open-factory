@@ -5,8 +5,8 @@ import {
   type DockerInsideState,
   errorKindSchema,
   type QueueItem,
-} from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import type { BrowserPort } from "../browser/manager.ts";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";

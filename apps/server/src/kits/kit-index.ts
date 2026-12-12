@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Dirent } from "node:fs";
 import { lstat, mkdir, readdir, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type Db, type KitRow, schema } from "@open-factory/db";
+import { type Db, type KitRow, schema } from "@brownie/db";
 import {
   type Actor,
   actsAsHuman,
@@ -20,7 +20,7 @@ import {
   NAME_PATTERN,
   type ProfileIssue,
   touchesLocalRuntime,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { eq, notInArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { stringify } from "yaml";

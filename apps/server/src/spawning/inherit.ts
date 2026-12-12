@@ -1,4 +1,4 @@
-import { type AgentYaml, agentText, runtimeRefusal } from "@open-factory/shared";
+import { type AgentYaml, agentText, runtimeRefusal } from "@brownie/shared";
 import type { Effective } from "../agents/config-resolver.ts";
 
 export type ProjectRef = { id: string; name: string; hostPath: string };

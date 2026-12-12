@@ -3,7 +3,7 @@ import {
   type Command,
   commandSchema,
   deniedReason,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 
 /** The reason a command's name is on the denylist. A skill is flagged by its name only, never by an alias. */
 const denial = (c: Command): string | undefined => deniedReason(c.name);

@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@open-factory/shared";
+import type { AgentSummary } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { FilePlus2, RefreshCcw } from "lucide-react";
 import { useId, useRef, useState } from "react";

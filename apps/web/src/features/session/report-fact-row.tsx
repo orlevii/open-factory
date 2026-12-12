@@ -1,4 +1,4 @@
-import type { FactCode } from "@open-factory/shared";
+import type { FactCode } from "@brownie/shared";
 import { CircleAlert, CircleCheck, ShieldAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Mention } from "@/components/mention/mention";

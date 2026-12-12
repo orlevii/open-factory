@@ -3,7 +3,7 @@ import {
   type MessageAttachment,
   messageAttachmentSchema,
   type SessionEvent,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { z } from "zod";
 import {
   type AttachmentStore,

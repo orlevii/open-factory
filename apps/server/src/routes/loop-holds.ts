@@ -1,4 +1,4 @@
-import { resumeLoopHoldResponseSchema } from "@open-factory/shared";
+import { resumeLoopHoldResponseSchema } from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { signedInUser } from "../auth/scope.ts";

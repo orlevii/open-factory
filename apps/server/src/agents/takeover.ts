@@ -1,4 +1,4 @@
-import type { HandbackReason, PausingFor } from "@open-factory/shared";
+import type { HandbackReason, PausingFor } from "@brownie/shared";
 import type { TakeoverBackgroundTask, TakeoverRefusal } from "./errors.ts";
 
 /**

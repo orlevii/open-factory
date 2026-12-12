@@ -16,7 +16,7 @@ import {
   MAX_TEXT_BYTES,
   type OpenFile,
   type SavedFile,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { ApiError } from "../errors.ts";
 import { KeyLock } from "../profiles/key-lock.ts";
 import { fileHash } from "../profiles/profile-index.ts";

@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - **Versions rule:** add any dependency with `pnpm add <pkg>@latest` and check `npm view <pkg> version`. Never hand-pin. **Never loosen the pnpm supply-chain policy** (`minimumReleaseAge` and friends); if an install is blocked by it, pick an older release that passes, or stop and report.
-- All packages ESM, Node >= 24, scope `@open-factory/*`. `packages/*` have no build step; `exports` point at `.ts` source.
+- All packages ESM, Node >= 24, scope `@brownie/*`. `packages/*` have no build step; `exports` point at `.ts` source.
 - Biome is the only lint/format tool (`pnpm lint`, `pnpm lint:fix`). Vitest projects: `node` (includes `packages/*/src/**/*.test.ts`, `apps/server/src/**/*.test.ts`) and `apps/web` (jsdom).
 - Error shape `{ error: { code, message } }`. Codes added here: `agent_not_found` (404), `event_not_found` (404), `no_open_turn` (409), `agent_start_failed` (503), `validation_error` (400, existing).
 - Command line, exactly: `<claudeBin> -p --input-format stream-json --output-format stream-json --verbose --permission-mode auto [--resume <id>] [--model <m>]`. Never `--include-partial-messages`, never `"priority"` on a user line, never SIGKILL.
@@ -49,7 +49,7 @@ packages/shared/src/
   index.ts                  (modify) re-export events.ts, agents.ts
 
 packages/harness/
-  package.json              (modify) deps: @open-factory/shared
+  package.json              (modify) deps: @brownie/shared
   src/index.ts              re-exports
   src/types.ts              AgentRuntimeSpec, FactoryMessage, HarnessDriver, HarnessProcess, ExitInfo, errors
   src/envelope.ts           renderEnvelopes()
@@ -61,7 +61,7 @@ packages/harness/
   src/test-fixtures.ts      readFixture(name), fixtureNames() (test-only, not exported)
   src/*.test.ts, src/claude/*.test.ts
   testing/fake-claude.mjs   fake executable replaying fixture slices
-  testing/index.ts          createFakeClaude() (exported as @open-factory/harness/testing)
+  testing/index.ts          createFakeClaude() (exported as @brownie/harness/testing)
   testing/scenarios/*.json  scenarios for the fake
 
 packages/db/
@@ -413,7 +413,7 @@ git commit -m "feat(shared): session event, agent API and WS frame schemas"
 **Interfaces:**
 - Produces: `AgentRuntimeSpec`, `FactoryMessage`, `HarnessDriver`, `HarnessProcess`, `ExitInfo`, `ProcessNotRunningError`, `renderEnvelopes(messages: FactoryMessage[]): string`, `AsyncQueue<T>` (`push(v)`, `end()`, `[Symbol.asyncIterator]`).
 
-- [ ] **Step 1: Package wiring.** In `packages/harness/package.json` add `"dependencies": { "@open-factory/shared": "workspace:*" }`, then run `pnpm install`.
+- [ ] **Step 1: Package wiring.** In `packages/harness/package.json` add `"dependencies": { "@brownie/shared": "workspace:*" }`, then run `pnpm install`.
 
 - [ ] **Step 2: Write the failing tests** — `packages/harness/src/envelope.test.ts`
 
@@ -497,7 +497,7 @@ Expected: FAIL (modules not found).
 - [ ] **Step 4: Implement** — `packages/harness/src/types.ts`
 
 ```ts
-import type { HarnessEvent } from "@open-factory/shared";
+import type { HarnessEvent } from "@brownie/shared";
 
 export interface AgentRuntimeSpec {
   agentId: string;
@@ -646,7 +646,7 @@ The mapper is a pure function from one parsed stdout line plus a small mutable s
 - Modify: `packages/harness/src/index.ts`
 
 **Interfaces:**
-- Consumes: `HarnessEvent`, `anyEventSchema` from `@open-factory/shared`.
+- Consumes: `HarnessEvent`, `anyEventSchema` from `@brownie/shared`.
 - Produces: `MapperState`, `createMapperState(opts: { resumed: boolean; onUnmapped?: (kind: string) => void }): MapperState`, `mapLine(line: unknown, state: MapperState): HarnessEvent[]`, `flushMapper(state: MapperState): HarnessEvent[]`. `state.manualCompactPending` is set to `true` by `ClaudeProcess` (Task 4) when it writes `/compact`. Test helpers `readFixture(name): unknown[]` and `FIXTURES_DIR`.
 
 - [ ] **Step 1: Fixture helper** — `packages/harness/src/test-fixtures.ts` (test-only; not exported from `index.ts`)
@@ -671,7 +671,7 @@ export function readFixture(name: string): unknown[] {
 - [ ] **Step 2: Write the failing tests** — `packages/harness/src/claude/mapper.test.ts`
 
 ```ts
-import { anyEventSchema, type HarnessEvent } from "@open-factory/shared";
+import { anyEventSchema, type HarnessEvent } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import { fixtureNames, readFixture } from "../test-fixtures.ts";
 import { createMapperState, flushMapper, mapLine } from "./mapper.ts";
@@ -882,7 +882,7 @@ Expected: FAIL (`./mapper.ts` not found).
 - [ ] **Step 4: Implement** — `packages/harness/src/claude/mapper.ts`
 
 ```ts
-import type { HarnessEvent } from "@open-factory/shared";
+import type { HarnessEvent } from "@brownie/shared";
 
 // Stream-json is untyped JSON from another program; read it defensively.
 // biome-ignore lint/suspicious/noExplicitAny: stream-json lines are parsed JSON
@@ -1589,7 +1589,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { HarnessEvent } from "@open-factory/shared";
+import type { HarnessEvent } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { createFakeClaude } from "../../testing/index.ts";
 import { ProcessNotRunningError, type AgentRuntimeSpec } from "../types.ts";
@@ -1778,7 +1778,7 @@ export function buildClaudeArgs(spec: AgentRuntimeSpec, opts: { resumeSessionId?
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
-import type { HarnessEvent } from "@open-factory/shared";
+import type { HarnessEvent } from "@brownie/shared";
 import { AsyncQueue } from "../async-queue.ts";
 import { renderEnvelopes } from "../envelope.ts";
 import {
@@ -2112,7 +2112,7 @@ git commit -m "feat(db): agents, turns, session_events and messages tables"
 ### Task 7: Config, runtime spec and child environment
 
 **Files:**
-- Modify: `apps/server/src/config.ts`, `apps/server/src/config.test.ts`, `apps/server/src/app.ts` (logger redact path), `.env.example`, `apps/server/package.json` (add `"@open-factory/harness": "workspace:*"`)
+- Modify: `apps/server/src/config.ts`, `apps/server/src/config.test.ts`, `apps/server/src/app.ts` (logger redact path), `.env.example`, `apps/server/package.json` (add `"@brownie/harness": "workspace:*"`)
 - Create: `apps/server/src/agents/runtime-spec.ts`, `apps/server/src/agents/runtime-spec.test.ts`
 
 **Interfaces:**
@@ -2190,7 +2190,7 @@ In `apps/server/src/app.ts` `loggerOptions` redact paths add `"config.claudeToke
 
 ```ts
 import path from "node:path";
-import type { AgentRuntimeSpec } from "@open-factory/harness";
+import type { AgentRuntimeSpec } from "@brownie/harness";
 import type { Config } from "../config.ts";
 
 /** Copied from the server env when set. Everything else is withheld from agents (fail closed). */
@@ -2439,7 +2439,7 @@ export class SerialQueue {
 `apps/server/src/agents/cap.ts`:
 
 ```ts
-import type { AnyEvent } from "@open-factory/shared";
+import type { AnyEvent } from "@brownie/shared";
 
 export const CAP_BYTES = 64 * 1024;
 const enc = new TextEncoder();
@@ -2478,8 +2478,8 @@ export function capPayload(event: AnyEvent): { payload: Record<string, unknown>;
 
 ```ts
 import { randomUUID } from "node:crypto";
-import { type Db, schema } from "@open-factory/db";
-import { type AnyEvent, anyEventSchema, type SessionEvent } from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import { type AnyEvent, anyEventSchema, type SessionEvent } from "@brownie/shared";
 import { and, asc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { capPayload } from "./cap.ts";
 
@@ -2627,7 +2627,7 @@ export class EventStore {
 `apps/server/src/agents/event-bus.ts`:
 
 ```ts
-import type { ServerMessage } from "@open-factory/shared";
+import type { ServerMessage } from "@brownie/shared";
 
 type Listener = (m: ServerMessage) => void;
 
@@ -2693,11 +2693,11 @@ Behaviour checklist (each is a test below): start on demand with `--resume` when
 - [ ] **Step 1: Fake driver** — `apps/server/src/agents/testing/fake-driver.ts`
 
 ```ts
-import type { HarnessEvent } from "@open-factory/shared";
+import type { HarnessEvent } from "@brownie/shared";
 import {
   type AgentRuntimeSpec, AsyncQueue, type ExitInfo, type FactoryMessage, type HarnessDriver, type HarnessProcess,
   ProcessNotRunningError,
-} from "@open-factory/harness";
+} from "@brownie/harness";
 
 export type Write = { kind: "send"; messages: FactoryMessage[] } | { kind: "control"; cmd: string; arg?: string };
 
@@ -2768,7 +2768,7 @@ export const ev = {
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ServerMessage } from "@open-factory/shared";
+import type { ServerMessage } from "@brownie/shared";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
 import { createTestDb } from "../test/helpers.ts";
@@ -3110,11 +3110,11 @@ Add to `EventStore`:
 ```ts
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
-import type { AgentRow, MessageRow } from "@open-factory/db";
-import type { AgentRuntimeSpec, FactoryMessage, HarnessDriver, HarnessProcess } from "@open-factory/harness";
+import type { AgentRow, MessageRow } from "@brownie/db";
+import type { AgentRuntimeSpec, FactoryMessage, HarnessDriver, HarnessProcess } from "@brownie/harness";
 import type {
   AgentStatus, AgentStatusFrame, AgentSummary, AnyEvent, HarnessEvent, QueueItem,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { Config } from "../config.ts";
 import { AgentStartError, NoOpenTurnError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
@@ -3625,7 +3625,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type AgentRow, type Db, schema } from "@open-factory/db";
+import { type AgentRow, type Db, schema } from "@brownie/db";
 import { eq } from "drizzle-orm";
 import type { Config } from "../config.ts";
 import { EventStore } from "./event-store.ts";
@@ -3663,7 +3663,7 @@ export async function resetDevSession(db: Db, config: Config): Promise<void> {
 
 ```ts
 // Dev tooling (S3): `pnpm seed:dev-agent [--reset-session]`. Removed in S4.
-import { createDb, MIGRATIONS_DIR, migrate } from "@open-factory/db";
+import { createDb, MIGRATIONS_DIR, migrate } from "@brownie/db";
 import { resetDevSession, seedDevAgent } from "../src/agents/seed-dev.ts";
 import { loadConfig } from "../src/config.ts";
 
@@ -3702,8 +3702,8 @@ Root `package.json` scripts (add):
 `apps/server/src/agents/runtimes.ts`:
 
 ```ts
-import { checkClaudeVersion, type HarnessDriver } from "@open-factory/harness";
-import type { AgentSummary } from "@open-factory/shared";
+import { checkClaudeVersion, type HarnessDriver } from "@brownie/harness";
+import type { AgentSummary } from "@brownie/shared";
 import type { Config } from "../config.ts";
 import { AgentRuntime, type RuntimeLog } from "./agent-runtime.ts";
 import type { EventBus } from "./event-bus.ts";
@@ -3789,7 +3789,7 @@ export class AgentRuntimes {
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { HarnessDriver } from "@open-factory/harness";
+import type { HarnessDriver } from "@brownie/harness";
 import { seedDevAgent } from "../agents/seed-dev.ts";
 
 export interface TestAppOptions {
@@ -3958,7 +3958,7 @@ Expected: FAIL (404 for `/api/agents`).
 import {
   agentDetailSchema, agentListSchema, compactBodySchema, eventsPageSchema, eventsQuerySchema, queueItemResponseSchema,
   sendMessageBodySchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { FastifyReply } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
@@ -4218,13 +4218,13 @@ git commit -m "feat(server): WS agent subscriptions with gap-free replay and sta
 - Create: `apps/server/src/agents/assembled.test.ts`
 
 **Interfaces:**
-- Consumes: everything above; `createFakeClaude` from `@open-factory/harness/testing`; `createClaudeDriver`.
+- Consumes: everything above; `createFakeClaude` from `@brownie/harness/testing`; `createClaudeDriver`.
 
 - [ ] **Step 1: Write the test** (it should pass straight away if Tasks 1–12 are right; if it doesn't, the bug is in the wiring, fix it there)
 
 ```ts
 import type { AddressInfo } from "node:net";
-import { createFakeClaude } from "@open-factory/harness/testing";
+import { createFakeClaude } from "@brownie/harness/testing";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import WebSocket from "ws";
 import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
@@ -4329,10 +4329,10 @@ Not part of `pnpm test`. Run by hand once before the PR; its output goes in the 
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createDb, MIGRATIONS_DIR, migrate } from "@open-factory/db";
-import { createTestDatabase } from "@open-factory/db/testing";
-import { createClaudeDriver } from "@open-factory/harness";
-import type { AnyEvent } from "@open-factory/shared";
+import { createDb, MIGRATIONS_DIR, migrate } from "@brownie/db";
+import { createTestDatabase } from "@brownie/db/testing";
+import { createClaudeDriver } from "@brownie/harness";
+import type { AnyEvent } from "@brownie/shared";
 import { AgentRuntime } from "../src/agents/agent-runtime.ts";
 import { EventBus } from "../src/agents/event-bus.ts";
 import { EventStore } from "../src/agents/event-store.ts";
@@ -4498,7 +4498,7 @@ test("bytes", () => {
 `apps/web/src/features/session/rows.test.ts`:
 
 ```ts
-import type { AnyEvent, SessionEvent } from "@open-factory/shared";
+import type { AnyEvent, SessionEvent } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { buildRows, deliveryFailedIds } from "./rows";
 
@@ -4580,7 +4580,7 @@ test("turn_end renders only when it is an error; delivery_failed ids are collect
 `apps/web/src/features/session/session-state.test.ts`:
 
 ```ts
-import type { AgentDetail, EventsPage, SessionEvent } from "@open-factory/shared";
+import type { AgentDetail, EventsPage, SessionEvent } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { eventsInOrder, highestSeq, initialSessionState, sessionReducer } from "./session-state";
 
@@ -4664,7 +4664,7 @@ Expected: FAIL.
 `apps/web/src/lib/ws-context.ts`:
 
 ```ts
-import type { ClientMessage, ServerMessage } from "@open-factory/shared";
+import type { ClientMessage, ServerMessage } from "@brownie/shared";
 import { createContext, useContext } from "react";
 import type { WsStatus } from "./ws";
 
@@ -4712,7 +4712,7 @@ export function useWs(): WsHub {
 ```ts
 import {
   agentDetailSchema, agentListSchema, apiFetch, eventsPageSchema, queueItemResponseSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 
@@ -4747,7 +4747,7 @@ export const postInterrupt = (slug: string) =>
 `apps/web/src/features/session/session-state.ts`:
 
 ```ts
-import type { AgentDetail, AgentSummary, EventsPage, QueueItem, ServerMessage, SessionEvent } from "@open-factory/shared";
+import type { AgentDetail, AgentSummary, EventsPage, QueueItem, ServerMessage, SessionEvent } from "@brownie/shared";
 
 export interface SessionState {
   slug: string | undefined;
@@ -4819,7 +4819,7 @@ export const highestSeq = (s: SessionState) => Math.max(0, ...s.events.keys());
 `apps/web/src/features/session/rows.ts`:
 
 ```ts
-import type { AnyEvent, SessionEvent } from "@open-factory/shared";
+import type { AnyEvent, SessionEvent } from "@brownie/shared";
 
 type Ev<T extends AnyEvent["type"]> = Extract<AnyEvent, { type: T }>;
 export type ToolState = "running" | "done" | "failed" | "no_result";
@@ -4948,7 +4948,7 @@ git commit -m "feat(web): WS hub, agents API client, session state and timeline 
 **Files:**
 - Delete: `apps/web/src/routes/_app/agents.tsx`
 - Create: `apps/web/src/routes/_app/agents.index.tsx`, `apps/web/src/features/session/status-badge.tsx`, `apps/web/src/features/session/unsandboxed-badge.tsx`, `apps/web/src/features/session/use-agent-status.ts`, `apps/web/src/test/agents-list.test.tsx`
-- Modify: `apps/web/src/components/page-header.tsx`, `apps/web/src/test/empty-states.test.tsx`, `apps/web/src/routeTree.gen.ts` (regenerated by the Vite plugin: run `pnpm --filter @open-factory/web build` or `dev` once and commit the result)
+- Modify: `apps/web/src/components/page-header.tsx`, `apps/web/src/test/empty-states.test.tsx`, `apps/web/src/routeTree.gen.ts` (regenerated by the Vite plugin: run `pnpm --filter @brownie/web build` or `dev` once and commit the result)
 
 **Interfaces:**
 - Consumes: `agentsQueryOptions`, `useWs` (Task 15).
@@ -5001,7 +5001,7 @@ Expected: FAIL.
 `features/session/status-badge.tsx`:
 
 ```tsx
-import type { AgentStatus } from "@open-factory/shared";
+import type { AgentStatus } from "@brownie/shared";
 
 const LABEL: Record<AgentStatus, string> = { hibernated: "Hibernated", working: "Working", idle: "Idle", errored: "Errored" };
 
@@ -5037,7 +5037,7 @@ export function UnsandboxedBadge() {
 `features/session/use-agent-status.ts`:
 
 ```ts
-import type { AgentDetail, AgentSummary } from "@open-factory/shared";
+import type { AgentDetail, AgentSummary } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useWs } from "@/lib/ws-context";
@@ -5138,7 +5138,7 @@ UI rules to follow exactly (UI design §3–§4, §7): no bubbles; incoming inpu
 - [ ] **Step 1: Test fixtures** — `apps/web/src/test/session-fixtures.ts` (events shaped exactly like the server DTO; values taken from the harness fixtures)
 
 ```ts
-import type { AgentDetail, AnyEvent, EventsPage, SessionEvent } from "@open-factory/shared";
+import type { AgentDetail, AnyEvent, EventsPage, SessionEvent } from "@brownie/shared";
 
 let seq = 0;
 const at = "2026-11-18T10:00:00.000Z";
@@ -5174,7 +5174,7 @@ export function conversation(): EventsPage {
 - [ ] **Step 2: Write the failing tests** — `apps/web/src/test/session-view.test.tsx`
 
 ```tsx
-import type { ServerMessage } from "@open-factory/shared";
+import type { ServerMessage } from "@brownie/shared";
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -5299,7 +5299,7 @@ Expected: FAIL (route not found).
 - [ ] **Step 4: Implement the data hook** — `features/session/use-session.ts`
 
 ```ts
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useWs } from "@/lib/ws-context";
@@ -5503,7 +5503,7 @@ export function ToolCallRow({ row, expanded, onToggle, rowProps, children }: {
 `features/session/compaction-marker.tsx`:
 
 ```tsx
-import type { AnyEvent } from "@open-factory/shared";
+import type { AnyEvent } from "@brownie/shared";
 import { formatTokens } from "./format";
 
 export function CompactionMarker({ event, rowProps }: { event: Extract<AnyEvent, { type: "compacted" }>; rowProps: Record<string, unknown> }) {
@@ -5528,7 +5528,7 @@ export function CompactionMarker({ event, rowProps }: { event: Extract<AnyEvent,
 `features/session/timeline-row.tsx` — switch on row kind; quiet copy per UI design §4.1:
 
 ```tsx
-import type { AnyEvent } from "@open-factory/shared";
+import type { AnyEvent } from "@brownie/shared";
 import { CircleAlert, ShieldAlert, TriangleAlert } from "lucide-react";
 import { Markdown } from "@/components/markdown/markdown";
 import { CompactionMarker } from "./compaction-marker";
@@ -5599,7 +5599,7 @@ export function TimelineRow(props: {
 `features/session/queue-items.tsx`:
 
 ```tsx
-import type { QueueItem } from "@open-factory/shared";
+import type { QueueItem } from "@brownie/shared";
 import { Clock } from "lucide-react";
 import { MessageBlock } from "./message-block";
 import { QuietLine } from "./quiet-line";
@@ -5875,7 +5875,7 @@ export const Route = createFileRoute("/_app/agents/$slug")({
 - [ ] **Step 6: Run tests**
 
 Run: `pnpm vitest run --project web && pnpm typecheck && pnpm lint`
-Expected: PASS. Then regenerate the route tree (`pnpm --filter @open-factory/web build`) and commit `routeTree.gen.ts`.
+Expected: PASS. Then regenerate the route tree (`pnpm --filter @brownie/web build`) and commit `routeTree.gen.ts`.
 
 - [ ] **Step 7: Commit**
 
@@ -6019,7 +6019,7 @@ Expected: FAIL.
 `features/session/composer.tsx`:
 
 ```tsx
-import { ApiError, type AgentSummary } from "@open-factory/shared";
+import { ApiError, type AgentSummary } from "@brownie/shared";
 import { CircleAlert } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -6105,7 +6105,7 @@ export function Composer({ slug, agent }: { slug: string; agent: AgentSummary })
 `features/session/compact-popover.tsx`:
 
 ```tsx
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { CircleAlert, Minimize2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";

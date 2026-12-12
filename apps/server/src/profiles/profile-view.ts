@@ -1,11 +1,11 @@
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type CapabilityView,
   capabilityView,
   type Layer,
   type ProfileDetail,
   resolveCapabilities,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { viewKitLayers } from "../agents/config-resolver.ts";
 import { secretDisplayNames } from "../agents/config-service.ts";

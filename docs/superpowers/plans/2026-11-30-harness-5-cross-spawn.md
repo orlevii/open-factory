@@ -6,7 +6,7 @@
 
 **Architecture:** PR 2 already removed spawn-time permission inheritance (§9.3), so a child already gets its profile's permissions. This PR adds the optional `credential` key to profiles, one shared spawn check that both the server and the web call (the runtime refusals moved out of `inherit.ts`, plus the new credential refusal), the child's credential resolution, the in-use rule across profiles, the harness in `spawn_agent`'s listing and in the pickers, and the consent note. No new tables.
 
-**Tech Stack:** TypeScript, Fastify, Zod (`@open-factory/shared`), Drizzle/Postgres, React 19 + TanStack Query, shadcn/Radix, Vitest + Testing Library, Biome.
+**Tech Stack:** TypeScript, Fastify, Zod (`@brownie/shared`), Drizzle/Postgres, React 19 + TanStack Query, shadcn/Radix, Vitest + Testing Library, Biome.
 
 **Spec:** `docs/superpowers/specs/2026-11-30-harness-pluggable-design.md`. Sections: §9.3, §9.4, §15 (tool errors, `spawn_agent` lines, org tools), §16, §17.6, §17.3 (in-use copy), §18.3, §18.4 (PR 5 run), §20.2 row 5. The earlier plans are `2026-11-30-harness-{1..4}-*.md`.
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { type Db, schema } from "@open-factory/db";
-import type { Actor, AgentYaml, SecretSummary } from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import type { Actor, AgentYaml, SecretSummary } from "@brownie/shared";
 import { eq, inArray, sql } from "drizzle-orm";
 import type { ConfigAgent, ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
 import type { Exec } from "../agents/event-store.ts";

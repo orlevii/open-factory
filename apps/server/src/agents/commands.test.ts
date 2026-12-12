@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { CLAUDE_BUILTINS, type Command } from "@open-factory/shared";
+import { CLAUDE_BUILTINS, type Command } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { commandList, commandsResponse, knownCommandNames } from "./commands.ts";
 

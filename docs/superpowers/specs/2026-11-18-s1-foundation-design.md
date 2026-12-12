@@ -46,7 +46,7 @@ packages/harness          empty placeholder (package.json + index.ts exporting n
 - **Internal packages pattern:** `packages/*` have no build step. Their `package.json` `exports` point at `.ts` source. Vite, tsx and esbuild consume TS directly.
 - **Typecheck:** TypeScript (latest, currently 7.x). Each package has its own `tsconfig.json` extending `tsconfig.base.json` with the right environment (`lib: DOM` + Vite types for web; `@types/node` for server, CLI, db, shared). Root `typecheck` = `pnpm -r --parallel exec tsc --noEmit` (no root solution file). TS 7 has no stable JS API yet: any tool that loads the `typescript` package programmatically must be checked against it at scaffold time.
 - **Bundling:** esbuild bundles `apps/server` and `apps/cli`. Vite builds `apps/web`.
-  - **Server:** workspace packages (`@open-factory/*`) are **bundled** (they are TS source); third-party packages stay **external**. The external list is built from `apps/server/package.json` `dependencies`, excluding `workspace:*` entries. Every runtime third-party dependency of `packages/db` and `packages/shared` (e.g. `drizzle-orm`, `postgres`, `zod`) is **also** a direct dependency of `apps/server`, so pnpm makes it resolvable from `apps/server/dist`.
+  - **Server:** workspace packages (`@brownie/*`) are **bundled** (they are TS source); third-party packages stay **external**. The external list is built from `apps/server/package.json` `dependencies`, excluding `workspace:*` entries. Every runtime third-party dependency of `packages/db` and `packages/shared` (e.g. `drizzle-orm`, `postgres`, `zod`) is **also** a direct dependency of `apps/server`, so pnpm makes it resolvable from `apps/server/dist`.
   - **CLI:** everything bundled into one file with a `#!/usr/bin/env node` banner.
   - If esbuild cannot handle something the server needs, fall back to tsdown — only after showing the concrete failure.
 - **TanStack Router route tree:** `apps/web/src/routeTree.gen.ts` is committed (and excluded in `biome.json`), so typecheck works before a build. The Vite plugin regenerates it in dev/build.
@@ -155,7 +155,7 @@ In production the server serves `apps/web/dist` via `@fastify/static`. `GET` req
 
 ### 7.7 Version and bundle mode
 
-Root `package.json` `version` (0.1.0) is the single source. esbuild `define` injects it as `__FACTORY_VERSION__` into the server and CLI bundles; dev (tsx) reads it from the root package.json. The server bundle also gets `__BUNDLED__ = true` via `define`; `index.ts` branches on it (bundled → migrations/web dist next to the bundle; source mode → `MIGRATIONS_DIR` exported by `@open-factory/db`) instead of inferring the mode from file names.
+Root `package.json` `version` (0.1.0) is the single source. esbuild `define` injects it as `__FACTORY_VERSION__` into the server and CLI bundles; dev (tsx) reads it from the root package.json. The server bundle also gets `__BUNDLED__ = true` via `define`; `index.ts` branches on it (bundled → migrations/web dist next to the bundle; source mode → `MIGRATIONS_DIR` exported by `@brownie/db`) instead of inferring the mode from file names.
 
 ## 8. Web (apps/web)
 

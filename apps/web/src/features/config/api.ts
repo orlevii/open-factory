@@ -10,7 +10,7 @@ import {
   type PutProfileConfigBody,
   profileConfigResponseSchema,
   putProfileConfigResponseSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { inboxQueryKey } from "@/features/inbox/api";
 import { agentDetailQueryOptions } from "@/features/session/api";

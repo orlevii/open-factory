@@ -3,7 +3,7 @@ import {
   MAX_TEXT_BYTES,
   openFileSchema,
   savedFileSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { ownerRef } from "../agents/workspace-owner.ts";

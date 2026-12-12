@@ -1,4 +1,4 @@
-import { type ChatEntry, capabilityName, secretsAsked } from "@open-factory/shared";
+import { type ChatEntry, capabilityName, secretsAsked } from "@brownie/shared";
 import { memo } from "react";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { FormRequest } from "@/features/forms/form-request";

@@ -1,4 +1,4 @@
-import type { AnyEvent, ToolArgs } from "@open-factory/shared";
+import type { AnyEvent, ToolArgs } from "@brownie/shared";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";

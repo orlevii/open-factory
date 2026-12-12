@@ -19,7 +19,7 @@ import {
   schemaIssueMessage,
   settingsEnvRefused,
   tier1EnvIssues,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { credentialHarnessIssue } from "../agents/config-validate.ts";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
 import { type LibraryIndex, skillProblem } from "../library/library-index.ts";

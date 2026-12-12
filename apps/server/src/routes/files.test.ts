@@ -14,8 +14,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { type FolderListing, MAX_TEXT_BYTES, type OpenFile } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { type FolderListing, MAX_TEXT_BYTES, type OpenFile } from "@brownie/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Effective } from "../agents/config-resolver.ts";

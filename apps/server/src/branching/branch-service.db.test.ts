@@ -10,8 +10,8 @@ import {
   unlinkSync,
 } from "node:fs";
 import path from "node:path";
-import { HARNESSES } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { HARNESSES } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";

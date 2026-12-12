@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import { seedTestPrincipal, testManagerUserId } from "../../test/principals.ts";
 import { agentConfigDir } from "../../workspace/paths.ts";
 

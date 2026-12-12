@@ -1,4 +1,4 @@
-import type { KitSummary } from "@open-factory/shared";
+import type { KitSummary } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";

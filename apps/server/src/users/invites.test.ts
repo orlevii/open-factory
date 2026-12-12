@@ -1,5 +1,5 @@
-import { schema } from "@open-factory/db";
-import type { ServerMessage } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import type { ServerMessage } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { makeTestApp, signUp, TEST_ORIGIN } from "../test/helpers.ts";

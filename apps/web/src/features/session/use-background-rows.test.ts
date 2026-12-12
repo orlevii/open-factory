@@ -1,4 +1,4 @@
-import type { Background, BackgroundTask, TaskEnded } from "@open-factory/shared";
+import type { Background, BackgroundTask, TaskEnded } from "@brownie/shared";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { applyStatusFrames } from "@/features/agents/status-frames";

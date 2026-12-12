@@ -1,4 +1,4 @@
-import type { TaskStatus } from "@open-factory/shared";
+import type { TaskStatus } from "@brownie/shared";
 import { Circle, CircleCheck, CircleDot, CircleMinus, CircleSlash } from "lucide-react";
 import { type ComponentType, Fragment } from "react";
 

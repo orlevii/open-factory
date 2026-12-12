@@ -1,4 +1,4 @@
-import type { Op } from "@open-factory/shared";
+import type { Op } from "@brownie/shared";
 import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Elapsed } from "@/components/elapsed";
 import { MiddleTruncate } from "@/components/middle-truncate";

@@ -1,4 +1,4 @@
-import type { LiveFrame, ServerMessage, SessionEvent } from "@open-factory/shared";
+import type { LiveFrame, ServerMessage, SessionEvent } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import interrupt from "@/test/fixtures/stream/partial-interrupt-mid-text.frames.json";
 import subagent from "@/test/fixtures/stream/partial-subagent.frames.json";

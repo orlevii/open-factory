@@ -1,4 +1,4 @@
-import { type AgentSummary, ApiError } from "@open-factory/shared";
+import { type AgentSummary, ApiError } from "@brownie/shared";
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { stopCrons } from "@/features/schedules/api";

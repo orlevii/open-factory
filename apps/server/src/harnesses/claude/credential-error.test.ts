@@ -1,4 +1,4 @@
-import type { HarnessEvent } from "@open-factory/shared";
+import type { HarnessEvent } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { classifyClaudeCredentialError } from "./index.ts";
 

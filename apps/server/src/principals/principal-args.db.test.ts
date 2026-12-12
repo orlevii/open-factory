@@ -1,4 +1,4 @@
-import { plainMentionWarning } from "@open-factory/shared/mentions";
+import { plainMentionWarning } from "@brownie/shared/mentions";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestPrincipal } from "../test/principals.ts";

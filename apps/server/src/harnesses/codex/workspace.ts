@@ -1,6 +1,6 @@
 import { chmod, rm } from "node:fs/promises";
 import path from "node:path";
-import { codexPermissions } from "@open-factory/shared";
+import { codexPermissions } from "@brownie/shared";
 import { linkSkills } from "../../workspace/links.ts";
 import { WorkspaceError } from "../../workspace/safe-fs.ts";
 import type { CredentialFile, PreparedWorkspace, WorkspaceContext } from "../types.ts";

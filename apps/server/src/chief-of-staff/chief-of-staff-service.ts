@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type AgentSummary,
   CHIEF_OF_STAFF_DEFAULT_NAME,
@@ -8,7 +8,7 @@ import {
   type HarnessId,
   type Onboarding,
   refOf,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { and, eq, ne } from "drizzle-orm";
 import { type AgentService, chiefExists } from "../agents/agent-service.ts";
 import { ApiError, FieldError } from "../errors.ts";

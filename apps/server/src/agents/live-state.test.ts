@@ -1,4 +1,4 @@
-import type { LiveEvent, LiveEventBody } from "@open-factory/harness";
+import type { LiveEvent, LiveEventBody } from "@brownie/harness";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CAP_BYTES, capPayload } from "./cap.ts";
 import { LIVE_INTERVAL_MS, type LiveFrameBody, LiveState } from "./live-state.ts";

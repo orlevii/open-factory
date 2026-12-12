@@ -1,4 +1,4 @@
-import { ApiError, type FolderListing, type OpenFile } from "@open-factory/shared";
+import { ApiError, type FolderListing, type OpenFile } from "@brownie/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { LinkOptions } from "@tanstack/react-router";
 import {

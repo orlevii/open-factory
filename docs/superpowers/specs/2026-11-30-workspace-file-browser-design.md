@@ -115,7 +115,7 @@ a NUL byte. The UI never builds these. This is input validation, not containment
 ### 6.3 Routes
 
 All under `/api/agents/:ref/files`, guarded by `requireUser` in `onRequest` (401 before 400). Zod schemas for every
-body and response live in `@open-factory/shared`.
+body and response live in `@brownie/shared`.
 
 **`GET /list?path=`**: one folder.
 - Response: `{ path, linkTarget?, entries: Entry[], total }`, where `Entry = { name, kind: "folder" | "file" |
@@ -146,7 +146,7 @@ request tells a folder from a file.
   browser handles size 0 before sniffing.
 - `MAX_TEXT_BYTES` is 1 MiB (1,048,576 bytes, counted as bytes on disk). It is net-new on the server (the upload
   route caps at 20 MB; 1 MiB was only the web's chat preview threshold, `AUTO_PREVIEW_BYTES`). It lives in
-  `@open-factory/shared` and the web's `AUTO_PREVIEW_BYTES` is replaced by it, so "the same as uploads" stays one
+  `@brownie/shared` and the web's `AUTO_PREVIEW_BYTES` is replaced by it, so "the same as uploads" stays one
   number.
 - `hash` is `fileHash` (sha-256 hex) from `profiles/profile-index.ts`, the profile and kit editors' hash.
 - Only regular files are read. Anything else the path resolves to (a FIFO, socket or device, for example through a
@@ -422,7 +422,7 @@ the exact error copy within the rules above.
   `profiles/key-lock.ts`.
 - ADR 0031 (not in this checkout) is implemented in `uploads/sniff.ts` and `routes/uploads.ts`; both are reused (sniff
   unchanged; the serving headers and `disposition()` extracted into a shared helper). The 1 MiB text cap is the one
-  new number and moves to `@open-factory/shared`.
+  new number and moves to `@brownie/shared`.
 - The shared code editor, its `Mod-s` binding and `languageSlot` (gaining a wrapping option and special-character
   tokens, §7.5); the profile editor's conflict block, extracted and amended (focus on the container, Reload with
   Undo), and its `useBlocker` guard; `BackToAgent`, `ResourceNotFound`, the agent menu and the palette.

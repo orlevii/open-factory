@@ -208,7 +208,7 @@ A scalar value is `String(v)`. A map or list value is `YAML.stringify(v).trimEnd
 **Interfaces (Produces):**
 ```ts
 // root.tsx
-import type { FolderListing, OpenFile, SavedFile } from "@open-factory/shared";
+import type { FolderListing, OpenFile, SavedFile } from "@brownie/shared";
 import type { LinkOptions } from "@tanstack/react-router";
 export interface FileRoot {
   /** Query-key prefix of everything this root reads; Refresh invalidates it. */
@@ -242,7 +242,7 @@ Every leaf that took `agentRef` drops it and calls `useFileRoot()`. Links become
 
 - [ ] **Step 1: Failing test** in `features/files/format.test.ts`: `formatSize(1_048_576) === "1 MB"` and `formatSize(262_144) === "256 KB"` (only if `formatSize` doesn't already give these; otherwise skip this step). The behaviour test for the refactor is the existing suite.
 - [ ] **Step 2: Implement** the context and the rewiring. Make no behaviour change.
-- [ ] **Step 3:** `pnpm vitest run apps/web/src/test/agent-files.test.tsx apps/web/src/features/files` → PASS (all of it, unchanged). `pnpm -F @open-factory/web exec tsc --noEmit` → clean.
+- [ ] **Step 3:** `pnpm vitest run apps/web/src/test/agent-files.test.tsx apps/web/src/features/files` → PASS (all of it, unchanged). `pnpm -F @brownie/web exec tsc --noEmit` → clean.
 - [ ] **Step 4:** Commit `refactor(files): the browser reads its root from context`.
 
 ### Task 5: `FileBrowser` shell; viewer and editor variants
@@ -436,7 +436,7 @@ Route: `createFileRoute("/_app/skills/$group/$name/$")`. The loader (not on `pre
   - `libraryGroupOf`: a name in source A (ready), source B and host → `source:A`. Host only → `host`. Neither → `unknown`. A name only in an `adding` source → `host` if present, else `unknown`.
   - `skill-page.test.tsx`: visiting `/skills/host/tdd` renders the h1 "tdd" and the document title "tdd · Skills". The sidebar's Skills row has `aria-current="page"`. `/skills/host/tdd/scripts/run.sh` opens that file read-only. A folder-source skill shows Refresh, and a GitHub one doesn't.
 - [ ] **Step 2:** Run `pnpm vitest run apps/web/src/features/skills/skill-link.test.tsx apps/web/src/test/skill-page.test.tsx apps/web/src/lib` → FAIL.
-- [ ] **Step 3:** Implement. Regenerate the route tree (`pnpm -F @open-factory/web exec tsr generate` or let the Vite plugin do it during the test run; commit `routeTree.gen.ts`).
+- [ ] **Step 3:** Implement. Regenerate the route tree (`pnpm -F @brownie/web exec tsr generate` or let the Vite plugin do it during the test run; commit `routeTree.gen.ts`).
 - [ ] **Step 4:** Run → PASS.
 - [ ] **Step 5:** Commit `feat(skills): skill page route and SkillLink`.
 

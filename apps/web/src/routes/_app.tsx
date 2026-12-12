@@ -1,4 +1,4 @@
-import type { AgentDetail, ServerMessage } from "@open-factory/shared";
+import type { AgentDetail, ServerMessage } from "@brownie/shared";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";

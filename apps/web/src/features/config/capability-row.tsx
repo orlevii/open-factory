@@ -1,4 +1,4 @@
-import type { LayerSource } from "@open-factory/shared";
+import type { LayerSource } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { Ellipsis } from "lucide-react";
 import { type ReactNode, useRef } from "react";

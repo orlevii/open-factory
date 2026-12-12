@@ -1,4 +1,4 @@
-import type { ToolArgs } from "@open-factory/shared";
+import type { ToolArgs } from "@brownie/shared";
 import { render, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { resetSeq } from "@/test/session-fixtures";

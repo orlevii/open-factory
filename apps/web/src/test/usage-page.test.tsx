@@ -1,4 +1,4 @@
-import type { AgentUsageRow, CredentialUsageRow, Totals } from "@open-factory/shared";
+import type { AgentUsageRow, CredentialUsageRow, Totals } from "@brownie/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";

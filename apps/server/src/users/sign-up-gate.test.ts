@@ -1,7 +1,7 @@
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
-import { schema } from "@open-factory/db";
-import type { ServerMessage } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import type { ServerMessage } from "@brownie/shared";
 import { count, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { principalsByHandles } from "../principals/principal-store.ts";

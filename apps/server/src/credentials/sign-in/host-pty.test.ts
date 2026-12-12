@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { createFakeClaude } from "@open-factory/harness/testing";
+import { createFakeClaude } from "@brownie/harness/testing";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   bridgeEnv,

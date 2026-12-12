@@ -1,4 +1,4 @@
-import { scanMentions } from "@open-factory/shared/mentions";
+import { scanMentions } from "@brownie/shared/mentions";
 import { type RuntimeLog, stopFailedMessage } from "../agents/agent-runtime.ts";
 import type { EventStore } from "../agents/event-store.ts";
 import { notices } from "../agents/notices.ts";

@@ -1,4 +1,4 @@
-import type { Op, ToolArgs } from "@open-factory/shared";
+import type { Op, ToolArgs } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { toolCallEv } from "@/test/session-fixtures";
 import { activityKey, deriveActivity, formatTarget } from "./activity";

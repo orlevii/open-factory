@@ -1,4 +1,4 @@
-import { ApiError, type UsageDays, usageDaysSchema } from "@open-factory/shared";
+import { ApiError, type UsageDays, usageDaysSchema } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";

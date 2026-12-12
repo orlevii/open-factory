@@ -1,5 +1,5 @@
-import type { RowState as RowStateName, SkillGroupsResponse } from "@open-factory/shared";
-import { rowStateOf } from "@open-factory/shared";
+import type { RowState as RowStateName, SkillGroupsResponse } from "@brownie/shared";
+import { rowStateOf } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { memo, useCallback, useDeferredValue, useId, useMemo, useState } from "react";

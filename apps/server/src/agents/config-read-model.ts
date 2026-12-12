@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { type Db, schema } from "@open-factory/db";
-import type { AgentYaml } from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import type { AgentYaml } from "@brownie/shared";
 import { and, eq, isNull, ne } from "drizzle-orm";
 import { parse as parseYaml } from "yaml";
 import { SYSTEM, type Viewer, visibleAgents } from "../principals/viewer.ts";

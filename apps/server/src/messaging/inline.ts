@@ -1,4 +1,4 @@
-import { MENTION_SHAPE } from "@open-factory/shared/mentions";
+import { MENTION_SHAPE } from "@brownie/shared/mentions";
 
 /** Display names, descriptions, task titles and the like are user- or agent-controlled: one line, and no angle
  *  brackets (bar the exact `<@ref>` / `<@ref|handle>` mentions), so they can't forge a `<factory-message>` envelope or start a heading/list line of their own.

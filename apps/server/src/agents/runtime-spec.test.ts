@@ -1,4 +1,4 @@
-import { isFactoryEnvName } from "@open-factory/shared";
+import { isFactoryEnvName } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { deliverClaudeCredential } from "../harnesses/claude/credentials.ts";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { codexEfforts } from "@open-factory/shared";
+import { codexEfforts } from "@brownie/shared";
 import type { ModelInfo } from "../types.ts";
 
 const TIMEOUT_MS = 10_000;

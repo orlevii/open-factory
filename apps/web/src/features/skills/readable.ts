@@ -1,4 +1,4 @@
-import type { skillStateSchema } from "@open-factory/shared";
+import type { skillStateSchema } from "@brownie/shared";
 import type { z } from "zod";
 
 /** A skill whose files the server will list and open: usable, or merely hidden from agents. Any other state 409s. */

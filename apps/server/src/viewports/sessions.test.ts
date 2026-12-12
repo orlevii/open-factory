@@ -1,5 +1,5 @@
-import type { ViewportServerMessage } from "@open-factory/shared";
-import { viewportServerMessageSchema } from "@open-factory/shared";
+import type { ViewportServerMessage } from "@brownie/shared";
+import { viewportServerMessageSchema } from "@brownie/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { TakeoverRefusedError } from "../agents/errors.ts";
 import type { TakeoverEnded, TakeoverState } from "../agents/takeover.ts";

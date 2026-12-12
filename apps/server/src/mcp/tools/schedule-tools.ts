@@ -3,7 +3,7 @@ import {
   formatOffsetIso,
   listSchedulesToolSchema,
   scheduleMessageToolSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { OrgActionsPort } from "../../chief-of-staff/org-actions.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import { type AgentFacing, UnknownMentionsError } from "../../principals/principal-text.ts";

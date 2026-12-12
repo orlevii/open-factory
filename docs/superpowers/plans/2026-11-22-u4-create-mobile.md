@@ -14,7 +14,7 @@
 
 - Five stacked PRs (spec §17). PR1's base is `u3/5-shared-composer` (#117). Each PR leaves the app working and depends on no later PR. PR4 is droppable as a unit; PR5 never depends on PR4's code.
 - Every task that touches `apps/web`: **Implementer and reviewer invoke `vercel-react-best-practices` and follow it.** (Repeated in each such task.) The stack is React 19 + Vite + TanStack Router/Query, not Next.js: skip server-component and Next-specific rules.
-- **Dependencies:** only `sonner@2.0.8` (PR1) and the CodeMirror set in spec §12.1 (PR4), added with `pnpm --filter @open-factory/web add --save-exact <pkg>@<version>`. The effective supply-chain policy is pnpm 12.21.0's default `minimumReleaseAge` of 1440 minutes (the repo sets none). Record `pnpm --version`, `pnpm config get minimumReleaseAge` (prints `undefined` → the default applies) and each version's publish date (`npm view <pkg> time --json`) in the PR body. **Never loosen any pnpm supply-chain setting**, no overrides or exceptions; if an install is blocked, stop and report to `main`.
+- **Dependencies:** only `sonner@2.0.8` (PR1) and the CodeMirror set in spec §12.1 (PR4), added with `pnpm --filter @brownie/web add --save-exact <pkg>@<version>`. The effective supply-chain policy is pnpm 12.21.0's default `minimumReleaseAge` of 1440 minutes (the repo sets none). Record `pnpm --version`, `pnpm config get minimumReleaseAge` (prints `undefined` → the default applies) and each version's publish date (`npm view <pkg> time --json`) in the PR body. **Never loosen any pnpm supply-chain setting**, no overrides or exceptions; if an install is blocked, stop and report to `main`.
 - **Resource rules (the machine was overloaded during U3):**
   1. Only one headless-browser evidence pass runs at a time across all devs: every pass takes the lock `/tmp/of-u4-evidence.lock` (`mkdir`, released in a `trap`), see Task 14.
   2. Evidence passes and full-suite runs never overlap: the full suite also takes the lock. Locally Vitest runs with `--maxWorkers=50%`.
@@ -267,7 +267,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 - (§10.1) `notify()` holds toasts while a modal layer is open and shows them when the last one closes (spec §10.1); this is the Step 3 "held" test.
 
 **Files:**
-- Modify: `apps/web/package.json` (via `pnpm --filter @open-factory/web add --save-exact sonner@2.0.8`), `pnpm-lock.yaml`, `apps/web/src/routes/_app.tsx` (mount `<Toaster />`), `apps/web/src/styles.css` (unlayered `!important` block after the Vaul block), `apps/web/src/components/composer/composer.tsx` (accept `docked?: boolean`; when docked, register its height)
+- Modify: `apps/web/package.json` (via `pnpm --filter @brownie/web add --save-exact sonner@2.0.8`), `pnpm-lock.yaml`, `apps/web/src/routes/_app.tsx` (mount `<Toaster />`), `apps/web/src/styles.css` (unlayered `!important` block after the Vaul block), `apps/web/src/components/composer/composer.tsx` (accept `docked?: boolean`; when docked, register its height)
 - Modify: `apps/web/src/features/session/session-view.tsx:237`, `apps/web/src/features/inbox/inbox-pane.tsx:200` (`<Composer docked …>`)
 - Create: `apps/web/src/components/ui/toaster.tsx`, `apps/web/src/lib/composer-height.ts`
 - Test: `apps/web/src/components/ui/toaster.test.tsx`, `apps/web/src/lib/composer-height.test.ts`
@@ -292,7 +292,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
   ```
 
 - [ ] **Step 1: Record the policy:** `pnpm --version` (expect 12.21.0), `pnpm config get minimumReleaseAge`, `npm view sonner@2.0.8 time --json | grep '"2.0.8"'`. Save the three lines for the PR body.
-- [ ] **Step 2: Install:** `pnpm --filter @open-factory/web add --save-exact sonner@2.0.8`. If blocked: stop and report to `main`. Check `apps/web/package.json` shows `"sonner": "2.0.8"` (no caret).
+- [ ] **Step 2: Install:** `pnpm --filter @brownie/web add --save-exact sonner@2.0.8`. If blocked: stop and report to `main`. Check `apps/web/package.json` shows `"sonner": "2.0.8"` (no caret).
 - [ ] **Step 3: Failing tests:** `notify` shows text and an Undo that runs once (second click ignored); a failing undo shows the server message; with an open modal (`<div role="dialog" data-state="open">`) a toast is held and appears after the modal is removed; duration for a 120-char text is 7200ms; two registered elements of 80 and 120px (stubbed `ResizeObserver`) → `--composer-h: 120px`, unregister b → 80px, unregister a → 0px, and a resize that keeps the max writes nothing. (No grep or guard test: the version is exact-pinned and the CSS block's comment says to re-check on upgrade; which outcomes toast is enforced in review against spec §10.2.)
 - [ ] **Step 4–5:** Implement; PASS.
 - [ ] **Step 6:** Commit `feat(web): toasts through Sonner, held under modals and above composers`.
@@ -513,7 +513,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 - Test: `apps/web/src/features/agents/derive-slug.test.ts`
 
 **Interfaces:**
-- Produces: `foldLetters(s: string): string`; `deriveSlug(name: string, taken: ReadonlySet<string>): string`; `useTakenNames(enabled: boolean): ReadonlySet<string> | undefined` (agent slugs active + archived — today's `useTakenSlugs` at `agent-form.tsx:92-103`, moved here — plus human handles from the people source U3's `@` completion loads (`components/composer/mentions.ts`), plus `RESERVED_SLUGS` from `@open-factory/shared`; `undefined` until all lists answered; memoized on the three `data` references).
+- Produces: `foldLetters(s: string): string`; `deriveSlug(name: string, taken: ReadonlySet<string>): string`; `useTakenNames(enabled: boolean): ReadonlySet<string> | undefined` (agent slugs active + archived — today's `useTakenSlugs` at `agent-form.tsx:92-103`, moved here — plus human handles from the people source U3's `@` completion loads (`components/composer/mentions.ts`), plus `RESERVED_SLUGS` from `@brownie/shared`; `undefined` until all lists answered; memoized on the three `data` references).
 
 - [ ] **Step 1: Failing tests:**
 
@@ -914,7 +914,7 @@ Implements §12.1. A: 10.
 **Files:** `apps/web/package.json`, `pnpm-lock.yaml`
 
 - [ ] **Step 1: Record the policy, then pin the listed versions:** `pnpm --version`; `pnpm config get minimumReleaseAge` (`undefined` → pnpm 12.21.0's default of 1440 minutes). The listed versions: `@codemirror/state@6.7.6 @codemirror/view@6.43.15 @codemirror/language@6.13.1 @codemirror/commands@6.11.1 @codemirror/lang-yaml@6.1.3 @codemirror/lang-json@6.0.2 @codemirror/lang-markdown@6.5.2 @codemirror/lint@6.9.8 @lezer/highlight@1.2.5`; record each one's publish date (`npm view <pkg> time --json`). Pin the listed versions. If one is younger than the policy's 1440 minutes at install time, use the newest version that satisfies the policy, record it, and never bypass the policy.
-- [ ] **Step 2:** `pnpm --filter @open-factory/web add --save-exact <the nine>`. If blocked by the policy: stop and report to `main`. Check every entry in `apps/web/package.json` has no caret.
+- [ ] **Step 2:** `pnpm --filter @brownie/web add --save-exact <the nine>`. If blocked by the policy: stop and report to `main`. Check every entry in `apps/web/package.json` has no caret.
 - [ ] **Step 3:** Commit `chore(web): add the official CodeMirror 6 packages, exact-pinned`.
 
 ### Task 39: Syntax colour tokens

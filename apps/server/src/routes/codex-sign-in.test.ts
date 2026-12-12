@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
-import { schema } from "@open-factory/db";
-import { createFakeCodex } from "@open-factory/harness/testing";
-import { MSG } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { createFakeCodex } from "@brownie/harness/testing";
+import { MSG } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";

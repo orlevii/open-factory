@@ -1,4 +1,4 @@
-import type { Envelope } from "@open-factory/shared";
+import type { Envelope } from "@brownie/shared";
 import { Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { QuietLine } from "./quiet-line";

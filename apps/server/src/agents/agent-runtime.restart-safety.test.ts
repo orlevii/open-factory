@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 // resumes its session. Ambient tasks don't keep the agent busy; a crash mid-turn recovers on the same session.
 // Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn by itself, so every stop that cut
 // a turn short is followed by one fixed `turn_cut_off` nudge; a restart never leaves the agent believing a watch runs.
-import { type ConfigSnapshot, describeChanges } from "@open-factory/shared";
+import { type ConfigSnapshot, describeChanges } from "@brownie/shared";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import type { MountCheckContext } from "../workspace/mounts.ts";
 import type { DockerDeps } from "./agent-runtime.ts";

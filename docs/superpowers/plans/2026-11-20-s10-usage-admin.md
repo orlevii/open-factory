@@ -42,7 +42,7 @@
   - migrations: `pnpm db:generate`.
 
   Every task's last step runs its file(s), then `pnpm typecheck` and `pnpm lint`.
-- **Dependencies:** add only `tar-stream@2.2.0` and `@balena/dockerignore@1.0.2`, with `pnpm --filter @open-factory/server add --save-exact …`. Both are already resolved in `pnpm-lock.yaml` through dockerode, so no new release enters the tree; check that the lockfile shows no other change. **Never loosen any pnpm supply-chain setting**, and add no overrides or exceptions. No chart library and no new shadcn components.
+- **Dependencies:** add only `tar-stream@2.2.0` and `@balena/dockerignore@1.0.2`, with `pnpm --filter @brownie/server add --save-exact …`. Both are already resolved in `pnpm-lock.yaml` through dockerode, so no new release enters the tree; check that the lockfile shows no other change. **Never loosen any pnpm supply-chain setting**, and add no overrides or exceptions. No chart library and no new shadcn components.
 - **Layout rules:**
   - `dockerode` is imported only by `apps/server/src/runtime/docker/client.ts` (its existing rule);
   - `tar-stream` and `@balena/dockerignore` only by `apps/server/src/images/context.ts`;
@@ -718,7 +718,7 @@ export function resolveImage(templateImage: string | undefined, defaultImage: st
 Spec §10.2, R8. Add the two dependencies here.
 
 **Files:**
-- Modify: `apps/server/package.json` (`pnpm --filter @open-factory/server add --save-exact tar-stream@2.2.0 @balena/dockerignore@1.0.2`; if `@types/tar-stream` is needed, add the version already in the lockfile or write a minimal `declare module` in `images/tar-stream.d.ts`)
+- Modify: `apps/server/package.json` (`pnpm --filter @brownie/server add --save-exact tar-stream@2.2.0 @balena/dockerignore@1.0.2`; if `@types/tar-stream` is needed, add the version already in the lockfile or write a minimal `declare module` in `images/tar-stream.d.ts`)
 - Create: `apps/server/src/images/context.ts`, `context.test.ts`
 
 **Interfaces — Produces:**
@@ -940,7 +940,7 @@ Spec §12.3 (U4–U10, U18).
 **Files:**
 - Create: `apps/web/src/routes/_app/agents.$slug_.usage.tsx`, `apps/web/src/features/usage/range-filter.tsx` (a native radio group with legend "Range", modelled on the Ended filter in `agents.index.tsx`), `usage-totals.tsx` (`<dl>`), `estimate-line.tsx`, `usage-tables.tsx` (by model, by task, spawned)
 - Test: `apps/web/src/test/agent-usage.test.tsx`
-- Generated: `apps/web/src/routeTree.gen.ts` (by the router plugin on `pnpm --filter @open-factory/web build` or dev)
+- Generated: `apps/web/src/routeTree.gen.ts` (by the router plugin on `pnpm --filter @brownie/web build` or dev)
 
 - [ ] **Step 1: Failing tests** (`render-in-router` + `mock-api`):
   - `?days` defaults to 30; switching to 7 updates the URL and keeps the previous data while loading;

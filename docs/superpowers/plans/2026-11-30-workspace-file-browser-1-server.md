@@ -4,7 +4,7 @@
 
 **Goal (part 1):** the shared schemas and the four server routes, behind a signed-in session, that follow links by design (spec §4, §6). Part 2 (`2026-11-30-workspace-file-browser-2-web.md`) builds the web page on top. **Whole feature:** a Files page per agent at `/agents/<ref>/files/<path>`: browse the workspace tree (following every link), view text, preview images, edit and save text with the base-hash conflict check, and download any file.
 
-**Architecture:** A new server module `apps/server/src/files/` (plain `fs` that follows links, by design) behind four signed-in-human routes under `/api/agents/:ref/files` (`list`, `file`, `raw`, `PUT file`). Zod schemas and the 1 MiB text cap live in `@open-factory/shared`. The web gets one splat route `agents.$ref_.files.$.tsx`, a `features/files/` folder (tree, listing, path strip, open-file views, a draft hook), a shared conflict block extracted from the profile editor, and small changes to the shared code editor (wrapping, special-character tokens, a lazy language by file name).
+**Architecture:** A new server module `apps/server/src/files/` (plain `fs` that follows links, by design) behind four signed-in-human routes under `/api/agents/:ref/files` (`list`, `file`, `raw`, `PUT file`). Zod schemas and the 1 MiB text cap live in `@brownie/shared`. The web gets one splat route `agents.$ref_.files.$.tsx`, a `features/files/` folder (tree, listing, path strip, open-file views, a draft hook), a shared conflict block extracted from the profile editor, and small changes to the shared code editor (wrapping, special-character tokens, a lazy language by file name).
 
 **Tech Stack:** TypeScript, Fastify + fastify-type-provider-zod, Zod, Postgres (tests only), React 19, TanStack Router/Query, CodeMirror 6 (`@codemirror/language-data` new), Tailwind 4 container queries, Vitest + Testing Library, Biome.
 
@@ -230,7 +230,7 @@ Save algorithm, under `KeyLock` (`profiles/key-lock.ts`, one instance per `Works
 
 ### Task 8: Server wrap-up check
 
-- [ ] **Step 1:** `pnpm --filter @open-factory/server exec tsc --noEmit` → clean. `pnpm biome check apps/server/src/files apps/server/src/routes/files.ts apps/server/src/http` → no new warnings.
+- [ ] **Step 1:** `pnpm --filter @brownie/server exec tsc --noEmit` → clean. `pnpm biome check apps/server/src/files apps/server/src/routes/files.ts apps/server/src/http` → no new warnings.
 - [ ] **Step 2:** `git diff spec/files-file-browser -- apps/server/src/workspace apps/server/src/kits apps/server/src/profiles apps/server/src/mcp` → only `apps/server/src/workspace/files.ts`'s `writeAtomic` (the optional mode and its doc comment). Everything else is untouched (the hardened paths).
 - [ ] **Step 3:** commit fixes, if any.
 

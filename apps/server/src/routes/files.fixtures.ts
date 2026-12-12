@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { MAX_TEXT_BYTES } from "@open-factory/shared";
+import { MAX_TEXT_BYTES } from "@brownie/shared";
 import { png } from "../uploads/fixtures.ts";
 
 /** Writes the workspace tree the file routes' tests share; `outside` points at a folder beyond the factory home. */

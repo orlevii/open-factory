@@ -1,4 +1,4 @@
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { folderQuery, openFileQuery } from "@/features/files/api";
 import { ancestorsOf } from "@/features/files/paths";

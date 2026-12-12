@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { type FactoryMessage, renderEnvelopes } from "@open-factory/harness";
-import type { Actor, ChatPage } from "@open-factory/shared";
+import { type FactoryMessage, renderEnvelopes } from "@brownie/harness";
+import type { Actor, ChatPage } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
 import { notices } from "../agents/notices.ts";

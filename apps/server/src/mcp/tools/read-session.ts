@@ -1,6 +1,6 @@
-import { quoteReported } from "@open-factory/harness";
-import { type AgentStatus, readSessionToolSchema } from "@open-factory/shared";
-import { agentMentionOf } from "@open-factory/shared/mentions";
+import { quoteReported } from "@brownie/harness";
+import { type AgentStatus, readSessionToolSchema } from "@brownie/shared";
+import { agentMentionOf } from "@brownie/shared/mentions";
 import type { EventStore } from "../../agents/event-store.ts";
 import { type DigestEntry, readDigestPage } from "../../agents/session-digest.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";

@@ -4,7 +4,7 @@ import {
   HARNESS_NOT_INSTALLED_NOTE,
   HARNESSES,
   type HarnessId,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlert, Plus } from "lucide-react";

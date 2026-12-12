@@ -1,4 +1,4 @@
-import { type AgentSummary, ApiError, type CreateAgentBody } from "@open-factory/shared";
+import { type AgentSummary, ApiError, type CreateAgentBody } from "@brownie/shared";
 import { useQueryClient, useSuspenseQueries } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useRef } from "react";

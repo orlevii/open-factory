@@ -2,10 +2,10 @@ import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypt
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createDb, type Db, schema } from "@open-factory/db";
-import { createMigratedTestDatabase } from "@open-factory/db/testing";
-import { createFakeClaude } from "@open-factory/harness/testing";
-import { HARNESSES, type HarnessId, type Me, type SignUpInput } from "@open-factory/shared";
+import { createDb, type Db, schema } from "@brownie/db";
+import { createMigratedTestDatabase } from "@brownie/db/testing";
+import { createFakeClaude } from "@brownie/harness/testing";
+import { HARNESSES, type HarnessId, type Me, type SignUpInput } from "@brownie/shared";
 import type { FastifyInstance } from "fastify";
 import { AgentConfigStore } from "../agents/config-store.ts";
 import { type AppDeps, buildApp, loggerOptions } from "../app.ts";

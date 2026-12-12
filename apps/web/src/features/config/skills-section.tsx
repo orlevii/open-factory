@@ -1,4 +1,4 @@
-import type { RowState as RowStateName, SkillGroupsResponse } from "@open-factory/shared";
+import type { RowState as RowStateName, SkillGroupsResponse } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { memo, type ReactNode, useCallback, useMemo } from "react";

@@ -1,4 +1,4 @@
-import type { LayerSource } from "@open-factory/shared";
+import type { LayerSource } from "@brownie/shared";
 import { ChevronRight } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { cn } from "@/lib/utils";

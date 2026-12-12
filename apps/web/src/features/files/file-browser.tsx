@@ -1,4 +1,4 @@
-import { ApiError, type OpenFile as Opened } from "@open-factory/shared";
+import { ApiError, type OpenFile as Opened } from "@brownie/shared";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { Diag } from "@/components/code-editor/code-editor-setup";

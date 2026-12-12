@@ -1,4 +1,4 @@
-import type { FactorySettingsDto, ServerMessage } from "@open-factory/shared";
+import type { FactorySettingsDto, ServerMessage } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { makeTestApp, signUp } from "../test/helpers.ts";

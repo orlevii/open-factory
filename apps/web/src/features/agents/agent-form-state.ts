@@ -1,4 +1,4 @@
-import type { CreateAgentBody, HarnessId } from "@open-factory/shared";
+import type { CreateAgentBody, HarnessId } from "@brownie/shared";
 import { deriveHandle } from "./derive-handle";
 
 /** The model, effort and credential the user picked for one harness. Each harness keeps its own (the memory). */

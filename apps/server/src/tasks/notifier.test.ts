@@ -1,4 +1,4 @@
-import type { TaskStatus } from "@open-factory/shared";
+import type { TaskStatus } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { type PlanInput, type PlannedRow, plan } from "./notifier.ts";
 import type { Actor } from "./permission.ts";

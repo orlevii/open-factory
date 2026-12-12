@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { HarnessEvent } from "@open-factory/shared";
+import type { HarnessEvent } from "@brownie/shared";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { createFakeCodex, FakeTransport } from "../../testing/index.ts";
 import { renderEnvelopes } from "../envelope.ts";

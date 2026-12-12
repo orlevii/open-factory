@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import {
   pushDeviceSchema,
   pushDevicesSchema,
@@ -7,7 +7,7 @@ import {
   pushKeySchema,
   pushSubscribeBodySchema,
   pushTestBodySchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { and, desc, eq, gt } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";

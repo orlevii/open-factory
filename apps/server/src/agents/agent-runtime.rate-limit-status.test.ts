@@ -1,4 +1,4 @@
-import type { HarnessEvent } from "@open-factory/shared";
+import type { HarnessEvent } from "@brownie/shared";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { CredentialPause } from "../supervisor/slots.ts";
 import { ev } from "./testing/fake-driver.ts";

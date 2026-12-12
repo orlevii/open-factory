@@ -1,4 +1,4 @@
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { FormOutcome, useOutcome } from "@/components/forms/form-outcome";
 import {

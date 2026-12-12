@@ -1,4 +1,4 @@
-import type { AgentSummary, QueueItem } from "@open-factory/shared";
+import type { AgentSummary, QueueItem } from "@brownie/shared";
 import { Clock } from "lucide-react";
 import { memo, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { InlineOutcome } from "@/components/inline-outcome";

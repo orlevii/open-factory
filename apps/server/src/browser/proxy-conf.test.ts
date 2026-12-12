@@ -2,7 +2,7 @@ import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { PROXY_PASSWORD_REFUSED } from "@open-factory/shared";
+import { PROXY_PASSWORD_REFUSED } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import {
   ProxyConfError,

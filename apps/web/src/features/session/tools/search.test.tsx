@@ -1,4 +1,4 @@
-import type { SearchResult, ToolDetail } from "@open-factory/shared";
+import type { SearchResult, ToolDetail } from "@brownie/shared";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";

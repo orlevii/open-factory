@@ -1,4 +1,4 @@
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { z } from "zod";
 import { PageBody } from "@/components/page-header";

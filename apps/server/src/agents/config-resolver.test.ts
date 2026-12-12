@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { capabilityChanges, describeChanges } from "@open-factory/shared";
+import { capabilityChanges, describeChanges } from "@brownie/shared";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { skillDirsInUse } from "../library/library-sweep.ts";

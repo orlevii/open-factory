@@ -1,4 +1,4 @@
-import type { TaskCommentResponse } from "@open-factory/shared";
+import type { TaskCommentResponse } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { type Ref, useCallback, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { Composer, type ComposerHandle, SubmitError } from "@/components/composer/composer";

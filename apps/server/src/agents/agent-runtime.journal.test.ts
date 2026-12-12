@@ -1,4 +1,4 @@
-import type { RuntimeJournal } from "@open-factory/db";
+import type { RuntimeJournal } from "@brownie/db";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { ProcessJournal } from "../runtime/local/journal.ts";
 import { WorkspaceHosts } from "../runtime/workspace-host.ts";

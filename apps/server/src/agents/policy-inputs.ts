@@ -1,4 +1,4 @@
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import { inArray } from "drizzle-orm";
 
 export type RuntimeName = "docker" | "local";

@@ -5,7 +5,7 @@ import net, { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import {
   createFakeClaude,
   type FakeClaude,
@@ -14,8 +14,8 @@ import {
   fakeClaudeIn,
   installFakeClaude,
   type WorkdirFakeClaude,
-} from "@open-factory/harness/testing";
-import type { AnyEvent } from "@open-factory/shared";
+} from "@brownie/harness/testing";
+import type { AnyEvent } from "@brownie/shared";
 import Docker from "dockerode";
 import { eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";

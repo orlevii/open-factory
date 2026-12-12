@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { AVATAR_CHROMA, AVATAR_HUES, avatarL, oklchDistance } from "@open-factory/shared";
+import { AVATAR_CHROMA, AVATAR_HUES, avatarL, oklchDistance } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { SRC } from "../test/ui-contract-files";
 import { botParts, fnv1a32 } from "./factory-bot";

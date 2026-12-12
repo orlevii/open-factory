@@ -8,7 +8,7 @@ import {
   type DockerInsideState,
   summarizeChanges,
   type UserAdminItem,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Copy, Info, RotateCw, X } from "lucide-react";

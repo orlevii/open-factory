@@ -23,7 +23,7 @@
  * `statusOf`, `deliver`).
  */
 import { randomUUID } from "node:crypto";
-import { type ScheduleRow, schema } from "@open-factory/db";
+import { type ScheduleRow, schema } from "@brownie/db";
 import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Exec } from "../agents/event-store.ts";

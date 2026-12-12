@@ -1,4 +1,4 @@
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import { and, eq, isNotNull, isNull, lte } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";

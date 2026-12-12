@@ -19,11 +19,11 @@ The four spec self-contradictions found while planning (§2.3, §12.4, §12.5, �
 - **React rule:** every task that touches `apps/web` says "Implementer and reviewer invoke `vercel-react-best-practices` and follow it". This is binding (React + Vite + TanStack, not Next.js: skip server-component and Next-only rules).
 - **TDD:** each task writes the failing test first, runs it red, implements, runs it green, then runs `pnpm typecheck` and `pnpm lint` before committing.
 - **Commands** (from the worktree root):
-  - one web file: `pnpm --filter @open-factory/web exec vitest run <path relative to apps/web>`;
+  - one web file: `pnpm --filter @brownie/web exec vitest run <path relative to apps/web>`;
   - one server file: `pnpm vitest run apps/server/src/<file>.test.ts`;
   - all tests: `pnpm test`; types: `pnpm typecheck`; lint: `pnpm lint` (`pnpm lint:fix` formats); at the end `pnpm lint:ci` and `pnpm build`.
 - **Commits:** conventional message, ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (or the model the implementer actually runs as). The PR body ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
-- **Dependencies:** only `vaul@1.1.2`, added with `pnpm --filter @open-factory/web add --save-exact vaul@1.1.2`. Its `@radix-ui/react-dialog ^1.1.1` resolves to the `1.3.1` already in `pnpm-lock.yaml`. **Never loosen any pnpm supply-chain setting**, no overrides, no exceptions. No `cmdk`, no Sonner, no new shadcn components beyond those written here.
+- **Dependencies:** only `vaul@1.1.2`, added with `pnpm --filter @brownie/web add --save-exact vaul@1.1.2`. Its `@radix-ui/react-dialog ^1.1.1` resolves to the `1.3.1` already in `pnpm-lock.yaml`. **Never loosen any pnpm supply-chain setting**, no overrides, no exceptions. No `cmdk`, no Sonner, no new shadcn components beyond those written here.
 - **Tokens and copy (verbatim from the spec):**
   - `--float-edge`: light `oklch(0.80 0.006 255)`, dark `oklch(0.38 0.008 255)`, increased contrast = `var(--input)`.
   - Avatars: `oklch(0.62 0.07 H)` light / `oklch(0.70 0.07 H)` dark, H = 120, 180, 205, 230, 270, 295, 320, 345.
@@ -91,7 +91,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 
 ```ts
 // apps/web/src/lib/query-client.test.ts
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { z } from "zod";
 import { createQueryClient, shouldRetry } from "./query-client";
@@ -125,13 +125,13 @@ test("production defaults, overridable for tests", () => {
 });
 ```
 
-- [ ] **Step 2: Red** (`pnpm --filter @open-factory/web exec vitest run src/lib/query-client.test.ts`: module not found).
+- [ ] **Step 2: Red** (`pnpm --filter @brownie/web exec vitest run src/lib/query-client.test.ts`: module not found).
 
 - [ ] **Step 3: Implement.**
 
 ```ts
 // apps/web/src/lib/query-client.ts
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { type DefaultOptions, QueryClient } from "@tanstack/react-query";
 import { ZodError } from "zod";
 
@@ -158,7 +158,7 @@ export function createQueryClient(overrides?: DefaultOptions): QueryClient {
 ```
   `main.tsx`: `const queryClient = createQueryClient();` (drop the inline client and the `ApiError` import). `render-app.tsx:16`: `const queryClient = createQueryClient({ queries: { retry: false } });`.
 
-- [ ] **Step 4: Green**, then the whole web suite: `pnpm --filter @open-factory/web exec vitest run`. Tests that now fail because data stays fresh for 30s are fixed by asserting the real behaviour (an explicit `invalidateQueries`, or seeding the cache), **never** by overriding `staleTime` back to 0. Then `pnpm typecheck`, `pnpm lint`.
+- [ ] **Step 4: Green**, then the whole web suite: `pnpm --filter @brownie/web exec vitest run`. Tests that now fail because data stays fresh for 30s are fixed by asserting the real behaviour (an explicit `invalidateQueries`, or seeding the cache), **never** by overriding `staleTime` back to 0. Then `pnpm typecheck`, `pnpm lint`.
 
 - [ ] **Step 5: Commit** `fix(web): one query client for the app and tests; retry 408/429, never schema errors`.
 
@@ -394,7 +394,7 @@ describe("styles.css", () => {
 });
 ```
 
-- [ ] **Step 2: Run red.** `pnpm --filter @open-factory/web exec vitest run src/test/ui-contract.test.ts` → FAIL.
+- [ ] **Step 2: Run red.** `pnpm --filter @brownie/web exec vitest run src/test/ui-contract.test.ts` → FAIL.
 
 - [ ] **Step 3: Edit `styles.css`.**
   - `@theme inline`: add `--color-float-edge: var(--float-edge);` and `--color-avatar-1` … `--color-avatar-8: var(--avatar-N);`.
@@ -443,7 +443,7 @@ describe("styles.css", () => {
     }
     ```
 
-- [ ] **Step 4: Run green**, plus `pnpm --filter @open-factory/web exec vitest run` (the whole web suite still passes), `pnpm typecheck`, `pnpm lint`. The reviewer checks the token, prose, row and status-dot edits against spec §5.2, §6.8, §7.2, §8.3 by reading the diff.
+- [ ] **Step 4: Run green**, plus `pnpm --filter @brownie/web exec vitest run` (the whole web suite still passes), `pnpm typecheck`, `pnpm lint`. The reviewer checks the token, prose, row and status-dot edits against spec §5.2, §6.8, §7.2, §8.3 by reading the diff.
 
 - [ ] **Step 5: Commit** `feat(web): U1 tokens, loading mark, prose wrapping and row recipe`.
 
@@ -932,7 +932,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 **Interfaces:**
 - Produces: `Drawer` (`direction?: "bottom" | "left"`, `autoFocus` default `true`, plus Vaul Root props), `DrawerContent`, `DrawerHeader`, `DrawerTitle`, `DrawerDescription`, `DrawerBody`, `DrawerFooter`, `DrawerClose`.
 
-- [ ] **Step 1: Add the dependency.** `pnpm --filter @open-factory/web add --save-exact vaul@1.1.2`. Check `git diff pnpm-lock.yaml`: only `vaul@1.1.2` is new (its `@radix-ui/react-dialog` resolves to the existing `1.3.1`). If anything else changes, stop and report. Never touch supply-chain settings.
+- [ ] **Step 1: Add the dependency.** `pnpm --filter @brownie/web add --save-exact vaul@1.1.2`. Check `git diff pnpm-lock.yaml`: only `vaul@1.1.2` is new (its `@radix-ui/react-dialog` resolves to the existing `1.3.1`). If anything else changes, stop and report. Never touch supply-chain settings.
 
 - [ ] **Step 2: Failing test.**
 
@@ -1590,7 +1590,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 - [ ] **Step 2: Red** (`pnpm vitest run apps/server/src/errors.test.ts`; web file).
 - [ ] **Step 3: Implement.**
   - `errors.ts`: `const first = err.validation?.[0]?.message; … message: first ?? "Invalid request"`.
-  - `composer.tsx`: `import { MAX_BODY_BYTES } from "@open-factory/shared";` (export it from the package index if it isn't); in `send()`, before `setSending(true)`: `const bytes = new TextEncoder().encode(sent.trim()).length; if (bytes > MAX_BODY_BYTES) { setError(\`This message is ${Math.ceil(bytes / 1024)} KB; the limit is 64 KB. Shorten it to send.\`); return; }`. Labels: `const urgentNow = urgent && agent.turnOpen;` the button contains `<span className="grid"><span className={cn("[grid-area:1/1]", urgentNow && "invisible")}>Send</span><span className={cn("[grid-area:1/1]", !urgentNow && "invisible")} aria-hidden={!urgentNow}>Send urgent</span></span>` with `aria-label={urgentNow ? "Send urgent" : "Send"}`; the hint `<p>` renders whenever `urgent` (reserving the line) and its text only when `agent.turnOpen`.
+  - `composer.tsx`: `import { MAX_BODY_BYTES } from "@brownie/shared";` (export it from the package index if it isn't); in `send()`, before `setSending(true)`: `const bytes = new TextEncoder().encode(sent.trim()).length; if (bytes > MAX_BODY_BYTES) { setError(\`This message is ${Math.ceil(bytes / 1024)} KB; the limit is 64 KB. Shorten it to send.\`); return; }`. Labels: `const urgentNow = urgent && agent.turnOpen;` the button contains `<span className="grid"><span className={cn("[grid-area:1/1]", urgentNow && "invisible")}>Send</span><span className={cn("[grid-area:1/1]", !urgentNow && "invisible")} aria-hidden={!urgentNow}>Send urgent</span></span>` with `aria-label={urgentNow ? "Send urgent" : "Send"}`; the hint `<p>` renders whenever `urgent` (reserving the line) and its text only when `agent.turnOpen`.
 - [ ] **Step 4: Green**, `pnpm test` for both files, typecheck, lint. **Step 5: Commit** `fix: composer copy, a 64 KB check before sending, validation messages without schema paths`.
 
 ---

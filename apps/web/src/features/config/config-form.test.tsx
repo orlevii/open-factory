@@ -1,4 +1,4 @@
-import type { ProfileIssue } from "@open-factory/shared";
+import type { ProfileIssue } from "@brownie/shared";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

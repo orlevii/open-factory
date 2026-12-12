@@ -1,4 +1,4 @@
-import { mentionOf } from "@open-factory/shared/mentions";
+import { mentionOf } from "@brownie/shared/mentions";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   AgentArchivedError,

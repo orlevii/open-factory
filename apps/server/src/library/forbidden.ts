@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { MSG } from "@open-factory/shared";
+import { MSG } from "@brownie/shared";
 import { FieldError } from "../errors.ts";
 
 export interface ForbiddenContext {

@@ -1,4 +1,4 @@
-import type { KitSummary } from "@open-factory/shared";
+import type { KitSummary } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Ellipsis, Lock, Plus } from "lucide-react";

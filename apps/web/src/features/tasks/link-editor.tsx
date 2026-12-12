@@ -1,4 +1,4 @@
-import { type LinkInput, MSG } from "@open-factory/shared";
+import { type LinkInput, MSG } from "@brownie/shared";
 import { Plus, X } from "lucide-react";
 import { type FocusEvent, type ReactNode, useRef } from "react";
 import { FieldNote, noteDescribedBy } from "@/components/field-note";

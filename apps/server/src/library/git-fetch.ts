@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { chmod, copyFile, lstat, mkdir, readdir, realpath, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { checkBranchName } from "@open-factory/shared";
+import { checkBranchName } from "@brownie/shared";
 import { CHECKOUT_MAX_ENTRIES, COMMIT_PATTERN as SHA } from "./common.ts";
 import { GitError, runGit } from "./git.ts";
 

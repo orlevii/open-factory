@@ -1,4 +1,4 @@
-import { type Db, type ScheduleRow, schema } from "@open-factory/db";
+import { type Db, type ScheduleRow, schema } from "@brownie/db";
 import {
   formatKey,
   formatOffsetIso,
@@ -11,8 +11,8 @@ import {
   SCHEDULE_BODY_MAX,
   type ScheduleItem,
   validateCron,
-} from "@open-factory/shared";
-import { unknownRefError } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { unknownRefError } from "@brownie/shared/mentions";
 import { and, eq, or } from "drizzle-orm";
 import type { EventStore, Exec } from "../agents/event-store.ts";
 import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";

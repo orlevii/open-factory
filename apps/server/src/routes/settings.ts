@@ -1,9 +1,9 @@
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type FactorySettingsDto,
   type FactorySettingsValues,
   factorySettingsSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";

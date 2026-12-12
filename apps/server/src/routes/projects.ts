@@ -4,7 +4,7 @@ import {
   patchProjectBodySchema,
   projectResponseSchema,
   projectsListSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { signedInActor } from "../auth/scope.ts";

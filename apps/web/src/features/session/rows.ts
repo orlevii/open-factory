@@ -4,7 +4,7 @@ import {
   type FactCode,
   isFactEnvelope,
   type SessionEvent,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { childrenOf } from "./display-passes";
 import { sameWho } from "./who";
 

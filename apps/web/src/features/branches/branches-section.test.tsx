@@ -1,4 +1,4 @@
-import type { AgentSummary, BranchList, BranchRow } from "@open-factory/shared";
+import type { AgentSummary, BranchList, BranchRow } from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,

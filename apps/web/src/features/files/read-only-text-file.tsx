@@ -1,5 +1,5 @@
+import type { OpenFile } from "@brownie/shared";
 import type { EditorState } from "@codemirror/state";
-import type { OpenFile } from "@open-factory/shared";
 import { type ReactNode, useId, useRef } from "react";
 import type { Diag } from "@/components/code-editor/code-editor-setup";
 import { CodeSurface } from "@/components/code-editor/code-surface";

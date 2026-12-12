@@ -1,4 +1,4 @@
-import type { ViewportInput } from "@open-factory/shared";
+import type { ViewportInput } from "@brownie/shared";
 import { KeyboardIcon } from "lucide-react";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";

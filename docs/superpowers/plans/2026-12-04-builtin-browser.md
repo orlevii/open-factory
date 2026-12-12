@@ -31,7 +31,7 @@
   `DATABASE_URL=postgres://postgres:password@localhost:5471/factory pnpm vitest run <files>`
   (`createMigratedTestDatabase` copies per-test databases on that server). Never port 5432: it's live.
 - **Never the full suite** (2 vCPUs). Name the changed test files and their callers' test files.
-- **Typecheck, scoped:** `pnpm --filter @open-factory/server exec tsc --noEmit --checkers 1`, the same for `@open-factory/shared`, `@open-factory/web` and `@open-factory/db`.
+- **Typecheck, scoped:** `pnpm --filter @brownie/server exec tsc --noEmit --checkers 1`, the same for `@brownie/shared`, `@brownie/web` and `@brownie/db`.
 - **Lint, scoped:** `pnpm exec biome check <changed paths>`.
 - **Migrations:** `pnpm db:generate` after a schema change; commit the generated SQL and `meta/`.
 - **Smoke runs:** `PORT=3171` (the agent listener defaults to 3172) with `FACTORY_HOME=$(mktemp -d)` and the pinned `DATABASE_URL`. Never 3000 or 3001.
@@ -769,7 +769,7 @@ export class PageRead {               // isolated world per frame, cached by fra
   - ⌘L in the frame focuses the address field and sends no key;
   - "a title with RLO renders inside a bidi isolate and the host is shown as xn--" (Review Focus 4);
   - phone: "3 tabs" opens the "Tabs" drawer; a row press activates and closes it; × keeps it open.
-- [ ] **Step 2: Run, implement, run.** Expected: FAIL, then PASS. Use the shared `normalizeBrowserUrl` from `@open-factory/shared/browser-config` (a direct import, not the barrel).
+- [ ] **Step 2: Run, implement, run.** Expected: FAIL, then PASS. Use the shared `normalizeBrowserUrl` from `@brownie/shared/browser-config` (a direct import, not the barrel).
 - [ ] **Step 3: Commit** `feat(web): tab row and address row`.
 
 ### Task 4.8: Web: the Browser setting form, Agent details, help line, DESIGN.md and docs

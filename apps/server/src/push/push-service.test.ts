@@ -1,4 +1,4 @@
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import { desc, eq, isNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { callTool } from "../mcp/testing/mcp-client.ts";

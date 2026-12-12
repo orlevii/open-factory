@@ -2,8 +2,8 @@ import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "n
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import type { ServerMessage } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import type { ServerMessage } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { makeFixtureRepo } from "../library/testing/fixture-repo.ts";

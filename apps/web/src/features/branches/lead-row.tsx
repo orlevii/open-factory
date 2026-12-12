@@ -1,4 +1,4 @@
-import type { AgentSummary, VisiblePrincipalItem } from "@open-factory/shared";
+import type { AgentSummary, VisiblePrincipalItem } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";

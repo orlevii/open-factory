@@ -10,7 +10,7 @@ import {
   imageRefSchema,
   MSG,
   type ProfileConfig,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { useOutcome } from "@/components/forms/form-outcome";

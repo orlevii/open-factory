@@ -1,4 +1,4 @@
-import type { ChatEntry } from "@open-factory/shared";
+import type { ChatEntry } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { Check, CircleAlert, Square } from "lucide-react";
 import { memo, useState } from "react";

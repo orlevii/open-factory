@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { boundVersion, type Command, type HarnessEvent } from "@open-factory/shared";
+import { boundVersion, type Command, type HarnessEvent } from "@brownie/shared";
 import { AsyncQueue } from "../async-queue.ts";
 import { renderEnvelopes } from "../envelope.ts";
 import type { LiveEvent } from "../live.ts";

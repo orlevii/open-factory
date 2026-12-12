@@ -1,4 +1,4 @@
-import { CONFIG_MSG, isStrictEnvDisplayName, MODEL_MSG } from "@open-factory/shared";
+import { CONFIG_MSG, isStrictEnvDisplayName, MODEL_MSG } from "@brownie/shared";
 
 /** Field notes of the Configuration form (I4 rules: at most 40 characters, no interpolated value). */
 export const CONFIG_FIELD_MSG = {

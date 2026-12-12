@@ -1,4 +1,4 @@
-import { MSG } from "@open-factory/shared";
+import { MSG } from "@brownie/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIELD_MSG } from "../../field-messages.ts";
 import type { VerifyResult } from "../../harnesses/types.ts";

@@ -3,7 +3,7 @@ import {
   apiFetch,
   codexAttemptResponseSchema,
   codexSignInStatusSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 

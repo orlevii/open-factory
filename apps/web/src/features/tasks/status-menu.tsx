@@ -1,4 +1,4 @@
-import { TASK_STATUSES, type TaskStatus } from "@open-factory/shared";
+import { TASK_STATUSES, type TaskStatus } from "@brownie/shared";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";

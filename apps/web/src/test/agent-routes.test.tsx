@@ -1,5 +1,5 @@
-import type { AgentSummary } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import type { AgentSummary } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

@@ -24,7 +24,7 @@
 - **Smoke runs:** `PORT=3181` and `FACTORY_HOME=/tmp/docker-inside-home-pN`. Never 3000 or 3001. Stop the server by its own pid file or port, never `pkill -f`.
 - **Commands:** never run the full suite (2 vCPUs), and no `vitest related` on shared modules. Per task, run:
   - the named test files: `pnpm vitest run <files>`;
-  - a scoped typecheck: `pnpm --filter @open-factory/<server|web|shared|db> exec tsc --noEmit`;
+  - a scoped typecheck: `pnpm --filter @brownie/<server|web|shared|db> exec tsc --noEmit`;
   - lint: `pnpm biome check <changed paths>`.
 
   CI is the gate.
@@ -105,7 +105,7 @@
   - `approvingGives("browser")` equals the three spec strings.
 - [ ] **Step 2: Run** `pnpm vitest run packages/shared/src/access-requests.test.ts`; they fail.
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run; they pass.** Then `pnpm --filter @open-factory/shared exec tsc --noEmit`.
+- [ ] **Step 4: Run; they pass.** Then `pnpm --filter @brownie/shared exec tsc --noEmit`.
 - [ ] **Step 5: Commit:** `feat(shared): access request schemas and copy`.
 
 ### Task 1.2: Schema: `kind`, `capability`, one open request per capability
@@ -288,7 +288,7 @@ Apply `react-best-practices` and `composition-patterns`.
   - "form-row: 'Asked for the Browser', then 'Approved · 11:53'".
 - [ ] **Step 2: Run; they fail.**
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run, plus `apps/web/src/features/forms/form-request.test.tsx`; they pass.** Then `pnpm --filter @open-factory/web exec tsc --noEmit`.
+- [ ] **Step 4: Run, plus `apps/web/src/features/forms/form-request.test.tsx`; they pass.** Then `pnpm --filter @brownie/web exec tsc --noEmit`.
 - [ ] **Step 5: Commit:** `feat(web): the access request card`.
 
 ### Task 1.8: Web: the Session line of a requested grant
@@ -314,7 +314,7 @@ Apply `react-best-practices` and `composition-patterns`.
 - Modify: `apps/docs/src/content/docs/concepts/form-requests.md` (a "Requesting access" section: the tool, its refusals, approve and decline) and `apps/docs/src/content/docs/self-hosting/browser.md` (agents can ask with `request_access`).
 
 - [ ] **Step 1: Edit, using the spec's exact wording; DESIGN.md is ASD-STE-style prose, as around it.**
-- [ ] **Step 2:** `pnpm --filter @open-factory/docs build` passes.
+- [ ] **Step 2:** `pnpm --filter @brownie/docs build` passes.
 - [ ] **Step 3: Commit:** `docs: access requests (DESIGN.md amendments A, B, G, H)`.
 
 ### Task 1.10: PR 1 wrap-up
@@ -672,7 +672,7 @@ Apply `react-best-practices` and `composition-patterns`:
   - the known limits.
 
   Add it to the docs sidebar config next to `browser.md`. Link it from `docker-runtime.md` and `limitations.md`. This page is the section's docs link (`/self-hosting/docker-inside/`).
-- [ ] **Step 1: Edit.** **Step 2:** `pnpm --filter @open-factory/docs build`. **Step 3: Commit:** `docs: Docker inside (DESIGN.md amendments C–F)`.
+- [ ] **Step 1: Edit.** **Step 2:** `pnpm --filter @brownie/docs build`. **Step 3: Commit:** `docs: Docker inside (DESIGN.md amendments C–F)`.
 
 ### Task 4.5: PR 4 wrap-up
 - [ ] Whole-branch review.

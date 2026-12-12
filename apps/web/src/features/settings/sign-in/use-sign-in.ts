@@ -5,7 +5,7 @@ import {
   type CredentialSummary,
   MSG,
   type SignInState,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { useOutcome } from "@/components/forms/form-outcome";

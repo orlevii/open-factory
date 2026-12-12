@@ -1,6 +1,6 @@
-import { type Db, schema } from "@open-factory/db";
-import { parseTaskKey, type TaskStatus, taskKey } from "@open-factory/shared";
-import { unknownRefError } from "@open-factory/shared/mentions";
+import { type Db, schema } from "@brownie/db";
+import { parseTaskKey, type TaskStatus, taskKey } from "@brownie/shared";
+import { unknownRefError } from "@brownie/shared/mentions";
 import { and, asc, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { resolveArg } from "../principals/principal-args.ts";

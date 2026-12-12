@@ -3,7 +3,7 @@ import {
   type AgentConfigFile,
   canonicalJson,
   type ProfileIssue,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { IdentityKey } from "./identity";
 import {
   BROWSER_SETTING_COPY,

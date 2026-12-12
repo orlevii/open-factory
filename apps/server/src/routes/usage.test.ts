@@ -1,11 +1,11 @@
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import type {
   AgentsUsage,
   AgentUsage,
   CredentialsUsage,
   DailyUsage,
   TaskDetail,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";

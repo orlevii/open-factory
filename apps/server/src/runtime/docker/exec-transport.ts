@@ -6,8 +6,8 @@ import {
   type Transport,
   type TransportExit,
   type TransportFactory,
-} from "@open-factory/harness";
-import type { HarnessId } from "@open-factory/shared";
+} from "@brownie/harness";
+import type { HarnessId } from "@brownie/shared";
 import type { WorkspaceHosts } from "../workspace-host.ts";
 import type { DockerClient, ExecStream } from "./client.ts";
 import { type ContainerManager, ROOT_EXEC_ENV } from "./containers.ts";

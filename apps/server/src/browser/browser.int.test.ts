@@ -5,11 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import {
-  type BrowserConfig,
-  droppedShortcut,
-  type ViewportServerMessage,
-} from "@open-factory/shared";
+import { type BrowserConfig, droppedShortcut, type ViewportServerMessage } from "@brownie/shared";
 import Docker from "dockerode";
 import Fastify from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";

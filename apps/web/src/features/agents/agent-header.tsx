@@ -1,5 +1,5 @@
-import { type AgentSummary, backgroundCounts } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { type AgentSummary, backgroundCounts } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Lock, PanelRight, SlidersHorizontal } from "lucide-react";

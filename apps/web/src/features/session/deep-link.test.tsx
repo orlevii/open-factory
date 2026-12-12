@@ -1,4 +1,4 @@
-import type { AnyEvent } from "@open-factory/shared";
+import type { AnyEvent } from "@brownie/shared";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { refFor } from "@/test/refs";

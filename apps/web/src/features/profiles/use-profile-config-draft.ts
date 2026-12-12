@@ -11,7 +11,7 @@ import {
   type ProfileIssue,
   type PutProfileConfigBody,
   profileIssueSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { stringify as stringifyToml } from "smol-toml";

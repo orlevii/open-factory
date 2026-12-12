@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { MSG } from "@open-factory/shared";
+import { MSG } from "@brownie/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { FieldError } from "../errors.ts";
 import { checkSkillFolder, forbiddenSet } from "./forbidden.ts";

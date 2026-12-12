@@ -1,4 +1,4 @@
-import { normaliseRef } from "@open-factory/shared";
+import { normaliseRef } from "@brownie/shared";
 
 /** A mention-looking token in text: `<@ref>` or `<@ref|label>` (the label is ignored). Whether the ref is real is `normaliseRef`'s call. */
 const MENTION = /<@([0-9A-Za-z]{8})(?:\|[^<>\n]*)?>/g;

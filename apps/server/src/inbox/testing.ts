@@ -1,4 +1,4 @@
-import type { Db } from "@open-factory/db";
+import type { Db } from "@brownie/db";
 import { EventBus } from "../agents/event-bus.ts";
 import type { EventStore } from "../agents/event-store.ts";
 import { InboxStore } from "./inbox-store.ts";

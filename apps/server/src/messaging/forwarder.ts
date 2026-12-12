@@ -1,5 +1,5 @@
-import { quoteReported } from "@open-factory/harness";
-import type { FactCode } from "@open-factory/shared";
+import { quoteReported } from "@brownie/harness";
+import type { FactCode } from "@brownie/shared";
 
 /**
  * One fact a report forwards to its manager (spec §9.1): a factory fact about the report, sent as `@factory` with

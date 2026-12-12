@@ -1,6 +1,6 @@
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
-import type { Mount } from "@open-factory/harness";
+import type { Mount } from "@brownie/harness";
 import { ACCOUNT_FILE_MISSING, isAccountId } from "../harnesses/codex/sign-in/accounts.ts";
 import { canon, forbiddenSet, isUnder } from "../library/forbidden.ts";
 import { workspaceKeysDir, workspaceKeysMount } from "./paths.ts";

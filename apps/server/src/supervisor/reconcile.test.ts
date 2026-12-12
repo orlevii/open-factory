@@ -1,7 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import type { RuntimeJournal } from "@open-factory/db";
-import type { AnyEvent } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import type { RuntimeJournal } from "@brownie/db";
+import type { AnyEvent } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { AgentRuntime } from "../agents/agent-runtime.ts";
 import { EventBus } from "../agents/event-bus.ts";

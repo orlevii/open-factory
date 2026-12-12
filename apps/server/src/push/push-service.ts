@@ -1,5 +1,5 @@
-import { type Db, schema } from "@open-factory/db";
-import { type Burst, burstsOf, burstUrl, viewShows } from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import { type Burst, burstsOf, burstUrl, viewShows } from "@brownie/shared";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or } from "drizzle-orm";
 import type { AgentService } from "../agents/agent-service.ts";
 import type { EventBus } from "../agents/event-bus.ts";

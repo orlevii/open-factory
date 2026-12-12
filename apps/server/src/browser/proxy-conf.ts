@@ -1,10 +1,6 @@
 import { chmod, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import {
-  BROWSER_PROXY_MSG,
-  PROXY_PASSWORD_REFUSED,
-  proxyPasswordValueOk,
-} from "@open-factory/shared";
+import { BROWSER_PROXY_MSG, PROXY_PASSWORD_REFUSED, proxyPasswordValueOk } from "@brownie/shared";
 import { ensureRunDir } from "./forwarder-token.ts";
 
 /** tinyproxy's config in `browser-run/`, mounted at `/run/browser/proxy.conf` (spec §10). */

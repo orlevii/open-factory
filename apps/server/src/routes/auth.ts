@@ -1,4 +1,4 @@
-import type { Db } from "@open-factory/db";
+import type { Db } from "@brownie/db";
 import { fromNodeHeaders } from "better-auth/node";
 import type { FastifyInstance } from "fastify";
 import { handleSignUp } from "../users/sign-up-gate.ts";

@@ -1,4 +1,4 @@
-import type { PushView } from "@open-factory/shared";
+import type { PushView } from "@brownie/shared";
 
 /** A visible report counts this long; windows refresh it while they stay visible. */
 export const VISIBLE_TTL_MS = 60_000;

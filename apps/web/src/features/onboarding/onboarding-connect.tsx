@@ -1,4 +1,4 @@
-import { type CredentialSummary, type HarnessId, nameSchema } from "@open-factory/shared";
+import { type CredentialSummary, type HarnessId, nameSchema } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { CircleAlert } from "lucide-react";

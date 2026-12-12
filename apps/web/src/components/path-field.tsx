@@ -1,4 +1,4 @@
-import { isHostPathShape, MSG } from "@open-factory/shared";
+import { isHostPathShape, MSG } from "@brownie/shared";
 import type { ComponentProps } from "react";
 import { FormField } from "@/components/form-field";
 import { PathHelp } from "@/components/path-help";

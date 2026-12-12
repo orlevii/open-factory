@@ -1,4 +1,4 @@
-import type { SecretSummary } from "@open-factory/shared";
+import type { SecretSummary } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";

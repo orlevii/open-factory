@@ -1,4 +1,4 @@
-import type { Hunk, ToolArgs, ToolDetail } from "@open-factory/shared";
+import type { Hunk, ToolArgs, ToolDetail } from "@brownie/shared";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";

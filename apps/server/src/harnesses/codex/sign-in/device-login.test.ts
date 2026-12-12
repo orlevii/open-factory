@@ -10,12 +10,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  createFakeCodex,
-  type FakeCodex,
-  type FakeCodexScenario,
-} from "@open-factory/harness/testing";
-import { MSG } from "@open-factory/shared";
+import { createFakeCodex, type FakeCodex, type FakeCodexScenario } from "@brownie/harness/testing";
+import { MSG } from "@brownie/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../errors.ts";
 import { CODEX_LOGIN_TTL_MS, CodexDeviceLogin } from "./device-login.ts";

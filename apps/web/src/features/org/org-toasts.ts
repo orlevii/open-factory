@@ -1,4 +1,4 @@
-import { type ServerMessage, TASK_STATUSES, type TaskStatus } from "@open-factory/shared";
+import { type ServerMessage, TASK_STATUSES, type TaskStatus } from "@brownie/shared";
 import type { notify } from "@/components/ui/toaster";
 import { visibleControls } from "@/components/untrusted-text";
 import { ACTION_COPY, lowerFirst, subjectPath } from "@/features/chat/action-copy";

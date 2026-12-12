@@ -12,8 +12,8 @@ import {
 import { rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createFakeClaude, type FakeClaude } from "@open-factory/harness/testing";
-import { profileYamlSchema, resolveCapabilities } from "@open-factory/shared";
+import { createFakeClaude, type FakeClaude } from "@brownie/harness/testing";
+import { profileYamlSchema, resolveCapabilities } from "@brownie/shared";
 import { beforeEach, expect, test } from "vitest";
 import type { AgentRunConfig } from "../agents/config-resolver.ts";
 import { ownCapabilities } from "../agents/testing/capabilities.ts";

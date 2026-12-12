@@ -1,4 +1,4 @@
-import type { Mount } from "@open-factory/harness";
+import type { Mount } from "@brownie/harness";
 import { expect, test } from "vitest";
 import { CLI_BUNDLE_TARGET } from "../../workspace/mounts.ts";
 import { containerSpec, specHash } from "./spec-hash.ts";

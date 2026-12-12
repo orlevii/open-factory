@@ -1,4 +1,4 @@
-import type { AgentStatus } from "@open-factory/shared";
+import type { AgentStatus } from "@brownie/shared";
 
 /**
  * How an agent is told a peer's status. `paused` only comes from a takeover (rate limits are `rate_limited`),

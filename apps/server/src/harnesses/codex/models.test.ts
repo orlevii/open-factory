@@ -1,7 +1,7 @@
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createFakeCodex } from "@open-factory/harness/testing";
+import { createFakeCodex } from "@brownie/harness/testing";
 import { expect, onTestFinished, test } from "vitest";
 import { codexModelHooks } from "./adapter.ts";
 import { codexModels } from "./models.ts";

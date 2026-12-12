@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type AgentRow, type Db, schema } from "@open-factory/db";
+import { type AgentRow, type Db, schema } from "@brownie/db";
 import {
   type Actor,
   type AgentConfigFile,
@@ -26,8 +26,8 @@ import {
   type ReportsTo,
   touchesLocalRuntime,
   treeOrder,
-} from "@open-factory/shared";
-import { agentMentionOf, unknownRefError } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { agentMentionOf, unknownRefError } from "@brownie/shared/mentions";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { briefLine } from "../branching/brief-line.ts";
 import { branchDisplayName } from "../branching/handle.ts";

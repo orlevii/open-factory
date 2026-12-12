@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@open-factory/shared";
+import type { AgentSummary } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { agentsQueryOptions } from "@/features/session/api";
 

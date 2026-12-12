@@ -14,7 +14,7 @@
 
 - **Versions rule:** add every dependency with `pnpm add <pkg>@latest` (or `pnpm add -D <pkg>@latest`), and verify with `npm view <pkg> version` that the lockfile has the latest. Never hand-pin versions. The only pinned version is the Docker image `postgres:18` (compose and CI).
 - **API drift:** the code in this plan targets the versions current on 2026-11-18 (fastify 5.12, better-auth 1.7.25, drizzle-orm 0.45, zod 4.6, vite 8, vitest 5.1, @tanstack/react-router 1.170, tailwindcss 4.3, typescript 7.0). If a snippet doesn't compile against the installed latest, check the library docs (context7 `query-docs`) and adapt it. Keep the behavior; don't change the design.
-- All packages are ESM (`"type": "module"`), `engines.node >= 24`. Package scope: `@open-factory/*`.
+- All packages are ESM (`"type": "module"`), `engines.node >= 24`. Package scope: `@brownie/*`.
 - `packages/*` have no build step. `exports` point at `.ts` source.
 - Biome is the only lint/format tool. No ESLint or Prettier.
 - No dotenv. Node `--env-file-if-exists=.env` loads env.
@@ -115,7 +115,7 @@ apps/cli/
 
 **Interfaces:**
 
-- Produces: root scripts `typecheck`, `lint`, `lint:fix`, `lint:ci`, `test`. Package names `@open-factory/shared`, `@open-factory/db`, `@open-factory/harness`, `@open-factory/server`, `@open-factory/cli`.
+- Produces: root scripts `typecheck`, `lint`, `lint:fix`, `lint:ci`, `test`. Package names `@brownie/shared`, `@brownie/db`, `@brownie/harness`, `@brownie/server`, `@brownie/cli`.
 
 - [ ] **Step 1: Root files**
 
@@ -129,7 +129,7 @@ apps/cli/
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {
-    "dev": "pnpm --parallel --filter @open-factory/server --filter @open-factory/web dev",
+    "dev": "pnpm --parallel --filter @brownie/server --filter @brownie/web dev",
     "build": "node scripts/build.mjs",
     "start": "node --env-file-if-exists=.env apps/server/dist/index.js",
     "test": "vitest run",
@@ -137,7 +137,7 @@ apps/cli/
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "lint:ci": "biome ci .",
-    "db:generate": "pnpm --filter @open-factory/db generate"
+    "db:generate": "pnpm --filter @brownie/db generate"
   }
 }
 ```
@@ -225,7 +225,7 @@ Each `packages/<name>/package.json`, here `shared` (same shape for `db`, `harnes
 
 ```json
 {
-  "name": "@open-factory/shared",
+  "name": "@brownie/shared",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -242,7 +242,7 @@ Each package `tsconfig.json` (non-web):
 }
 ```
 `packages/harness/src/index.ts`: `export {};`. `packages/shared/src/index.ts` and `packages/db/src/index.ts`: `export {};` for now.
-`apps/server/package.json` and `apps/cli/package.json`: same shape with name `@open-factory/server` / `@open-factory/cli`, without `exports`, `src/index.ts` = `export {};`.
+`apps/server/package.json` and `apps/cli/package.json`: same shape with name `@brownie/server` / `@brownie/cli`, without `exports`, `src/index.ts` = `export {};`.
 
 - [ ] **Step 3: Install toolchain at latest**
 
@@ -343,7 +343,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 - [ ] **Step 1: Install zod**
 
-`pnpm --filter @open-factory/shared add zod@latest && npm view zod version`
+`pnpm --filter @brownie/shared add zod@latest && npm view zod version`
 
 - [ ] **Step 2: Failing tests**
 
@@ -601,13 +601,13 @@ export * from "./ws.ts";
   - `createDb(url: string): { db: Db; sql: postgres.Sql; close(): Promise<void> }`, `type Db = PostgresJsDatabase<typeof schema>`
   - `migrate(url: string, migrationsFolder: string): Promise<void>`
   - `MIGRATIONS_DIR: string` (absolute path to `packages/db/migrations`, valid when running from source)
-  - `createTestDatabase(): Promise<{ url: string; drop(): Promise<void> }>` from `@open-factory/db/testing` (reads `process.env.DATABASE_URL`, default `postgres://factory:factory@localhost:5432/factory`)
+  - `createTestDatabase(): Promise<{ url: string; drop(): Promise<void> }>` from `@brownie/db/testing` (reads `process.env.DATABASE_URL`, default `postgres://factory:factory@localhost:5432/factory`)
 
 - [ ] **Step 1: Install**
 
 ```bash
-pnpm --filter @open-factory/db add drizzle-orm@latest postgres@latest
-pnpm --filter @open-factory/db add -D drizzle-kit@latest
+pnpm --filter @brownie/db add drizzle-orm@latest postgres@latest
+pnpm --filter @brownie/db add -D drizzle-kit@latest
 npm view drizzle-orm version && npm view drizzle-kit version && npm view postgres version
 ```
 `packages/db/package.json` gets:
@@ -860,7 +860,7 @@ export * as schema from "./schema/index.ts";
   - `deriveKey(root: string, purpose: "better-auth" | "secret-encryption"): Buffer` (32 bytes), `authSecret(root: string): string` (base64url of the `"better-auth"` key)
   - `FACTORY_VERSION: string`
 
-- [ ] **Step 1: Install**: `pnpm --filter @open-factory/server add zod@latest`
+- [ ] **Step 1: Install**: `pnpm --filter @brownie/server add zod@latest`
 
 - [ ] **Step 2: Failing tests**
 
@@ -1078,8 +1078,8 @@ export const FACTORY_VERSION: string =
 - [ ] **Step 1: Install**
 
 ```bash
-pnpm --filter @open-factory/server add fastify@latest better-auth@latest fastify-type-provider-zod@latest drizzle-orm@latest postgres@latest "@open-factory/shared@workspace:*" "@open-factory/db@workspace:*"
-pnpm --filter @open-factory/server add -D pino-pretty@latest
+pnpm --filter @brownie/server add fastify@latest better-auth@latest fastify-type-provider-zod@latest drizzle-orm@latest postgres@latest "@brownie/shared@workspace:*" "@brownie/db@workspace:*"
+pnpm --filter @brownie/server add -D pino-pretty@latest
 npm view fastify version && npm view better-auth version && npm view fastify-type-provider-zod version
 ```
 `drizzle-orm`, `postgres` and `zod` are direct server deps on purpose: the bundle keeps them external (spec §3). Accept pnpm's peer auto-install or warnings for `@fastify/swagger`/`openapi-types` (spec §14 note). Do not use them.
@@ -1089,9 +1089,9 @@ npm view fastify version && npm view better-auth version && npm view fastify-typ
 `apps/server/src/test/helpers.ts`:
 
 ```ts
-import { createDb, migrate, MIGRATIONS_DIR } from "@open-factory/db";
-import { createTestDatabase } from "@open-factory/db/testing";
-import type { Me, SignUpInput } from "@open-factory/shared";
+import { createDb, migrate, MIGRATIONS_DIR } from "@brownie/db";
+import { createTestDatabase } from "@brownie/db/testing";
+import type { Me, SignUpInput } from "@brownie/shared";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../app.ts";
 import { loadConfig } from "../config.ts";
@@ -1279,7 +1279,7 @@ describe("sign-up and /api/me", () => {
 `apps/server/src/auth/options.ts` (pure, so better-auth's schema generator can import it without env):
 
 ```ts
-import { handleSchema } from "@open-factory/shared";
+import { handleSchema } from "@brownie/shared";
 import { APIError, type BetterAuthOptions } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
 import { bearer } from "better-auth/plugins";
@@ -1332,7 +1332,7 @@ If the installed better-auth's `APIError` doesn't accept a custom `code` in the 
 `apps/server/src/auth/auth.ts`:
 
 ```ts
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { eq } from "drizzle-orm";
@@ -1432,7 +1432,7 @@ export const notFoundBody = { error: { code: "not_found", message: "Not found" }
 `apps/server/src/routes/status.ts`:
 
 ```ts
-import { statusSchema } from "@open-factory/shared";
+import { statusSchema } from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import type postgres from "postgres";
 import { FACTORY_VERSION } from "../version.ts";
@@ -1453,7 +1453,7 @@ export const statusRoutes: FastifyPluginAsyncZod<{ sql: postgres.Sql }> = async 
 `apps/server/src/routes/me.ts`:
 
 ```ts
-import { meSchema } from "@open-factory/shared";
+import { meSchema } from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { requireUser } from "../auth/require-user.ts";
 
@@ -1501,7 +1501,7 @@ export async function authRoutes(app: FastifyInstance) {
 `apps/server/src/app.ts`:
 
 ```ts
-import type { Db } from "@open-factory/db";
+import type { Db } from "@brownie/db";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
   serializerCompiler,
@@ -1586,7 +1586,7 @@ Fastify's default logger does not log request bodies. Keep it that way.
 - Consumes: `getUser` (Task 5), `clientMessageSchema`, `ServerMessage` (Task 2), `app.config`.
 - Produces: `wsRoutes(app)`. (No socket registry and no heartbeat in S1. Both are deferred to S3.)
 
-- [ ] **Step 1: Install**: `pnpm --filter @open-factory/server add @fastify/websocket@latest && pnpm --filter @open-factory/server add -D ws@latest @types/ws@latest`
+- [ ] **Step 1: Install**: `pnpm --filter @brownie/server add @fastify/websocket@latest && pnpm --filter @brownie/server add -D ws@latest @types/ws@latest`
 
 - [ ] **Step 2: Failing test** `apps/server/src/ws/ws.test.ts`:
 ```ts
@@ -1654,7 +1654,7 @@ test.each([
 
 ```ts
 import websocket from "@fastify/websocket";
-import { clientMessageSchema, type ServerMessage } from "@open-factory/shared";
+import { clientMessageSchema, type ServerMessage } from "@brownie/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { getUser } from "../auth/require-user.ts";
 
@@ -1716,7 +1716,7 @@ In `app.ts`, register `await app.register(wsRoutes);` after `meRoutes`, and remo
 - Consumes: `buildApp`, `loadConfig`, `ConfigError`, `migrate`, `createDb`.
 - Produces: `registerStatic(app, webRoot: string | undefined)`; build outputs `apps/server/dist/index.js`, `apps/server/dist/migrations/`, `apps/server/dist/public/`; root `pnpm build` = `node scripts/build.mjs`; `apps/server` `dev` script.
 
-- [ ] **Step 1: Install**: `pnpm --filter @open-factory/server add @fastify/static@latest`
+- [ ] **Step 1: Install**: `pnpm --filter @brownie/server add @fastify/static@latest`
 
 - [ ] **Step 2: Failing test** `apps/server/src/static.test.ts`:
 ```ts
@@ -1786,7 +1786,7 @@ In `app.ts`, replace the trailing `app.setNotFoundHandler(...)` with `await regi
 
 ```ts
 import { fileURLToPath } from "node:url";
-import { createDb, MIGRATIONS_DIR, migrate } from "@open-factory/db";
+import { createDb, MIGRATIONS_DIR, migrate } from "@brownie/db";
 import { buildApp } from "./app.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 
@@ -1872,9 +1872,9 @@ import { cpSync, existsSync, rmSync } from "node:fs";
 
 const run = (cmd) => execSync(cmd, { stdio: "inherit" });
 rmSync("apps/server/dist", { recursive: true, force: true });
-run("pnpm --filter @open-factory/server build");
-run("pnpm --filter @open-factory/cli build");
-if (existsSync("apps/web/package.json")) run("pnpm --filter @open-factory/web build");
+run("pnpm --filter @brownie/server build");
+run("pnpm --filter @brownie/cli build");
+if (existsSync("apps/web/package.json")) run("pnpm --filter @brownie/web build");
 cpSync("packages/db/migrations", "apps/server/dist/migrations", { recursive: true });
 if (existsSync("apps/web/dist"))
   cpSync("apps/web/dist", "apps/server/dist/public", { recursive: true });
@@ -1915,8 +1915,8 @@ Expected: `{"version":"0.1.0","db":"ok"}`. Then check the placeholder rejection:
 
 ```bash
 mkdir -p apps/web && cd apps/web
-pnpm init   # then set name "@open-factory/web", private, type module, version 0.1.0
-pnpm add react@latest react-dom@latest @tanstack/react-router@latest @tanstack/react-query@latest better-auth@latest zod@latest "@open-factory/shared@workspace:*"
+pnpm init   # then set name "@brownie/web", private, type module, version 0.1.0
+pnpm add react@latest react-dom@latest @tanstack/react-router@latest @tanstack/react-query@latest better-auth@latest zod@latest "@brownie/shared@workspace:*"
 pnpm add -D vite@latest @vitejs/plugin-react@latest @tanstack/router-plugin@latest tailwindcss@latest @tailwindcss/vite@latest @types/react@latest @types/react-dom@latest jsdom@latest @testing-library/react@latest @testing-library/user-event@latest @testing-library/jest-dom@latest
 npm view vite version && npm view @tanstack/react-router version && npm view tailwindcss version
 ```
@@ -2080,7 +2080,7 @@ test("on close with a session it reconnects with backoff", async () => {
 Implement `apps/web/src/lib/ws.ts`:
 
 ```ts
-import { type ServerMessage, serverMessageSchema } from "@open-factory/shared";
+import { type ServerMessage, serverMessageSchema } from "@brownie/shared";
 
 export interface WsOptions {
   onUnauthenticated(): void;
@@ -2261,7 +2261,7 @@ It links to `/sign-in`. `src/routes/sign-in.tsx` follows the same pattern with e
 - [ ] **Step 5: Generate and commit the route tree, then verify**
 
 ```bash
-pnpm --filter @open-factory/web build          # generates src/routeTree.gen.ts and dist/
+pnpm --filter @brownie/web build          # generates src/routeTree.gen.ts and dist/
 git add apps/web/src/routeTree.gen.ts
 pnpm typecheck && pnpm lint && pnpm vitest run apps/web
 pnpm build                                     # root build now copies web dist to apps/server/dist/public
@@ -2284,7 +2284,7 @@ Manual smoke check: run `npm start`, open http://localhost:3000. You're redirect
 
 - Produces: `<Markdown source: string />`, `<MarkdownEditor value: string onChange(v: string) />`. Not mounted on any route (Q12).
 
-- [ ] **Step 1: Install**: `pnpm --filter @open-factory/web add react-markdown@latest remark-gfm@latest shiki@latest mermaid@latest && pnpm --filter @open-factory/web add -D @tailwindcss/typography@latest`, then add `@plugin "@tailwindcss/typography";` to `src/styles.css`.
+- [ ] **Step 1: Install**: `pnpm --filter @brownie/web add react-markdown@latest remark-gfm@latest shiki@latest mermaid@latest && pnpm --filter @brownie/web add -D @tailwindcss/typography@latest`, then add `@plugin "@tailwindcss/typography";` to `src/styles.css`.
 
 - [ ] **Step 2: Failing tests**
 
@@ -2572,7 +2572,7 @@ Biome flags `dangerouslySetInnerHTML`. Add a `// biome-ignore lint/security/noDa
   - `run(argv: string[], io: Io): Promise<number>` (exit code)
   - `CLI_VERSION`
 
-- [ ] **Step 1: Package setup**: `pnpm --filter @open-factory/cli add "@open-factory/shared@workspace:*"`. Scripts: `"build": "node build.mjs"`. Add `"bin": { "open-factory": "./dist/open-factory.js" }`.
+- [ ] **Step 1: Package setup**: `pnpm --filter @brownie/cli add "@brownie/shared@workspace:*"`. Scripts: `"build": "node build.mjs"`. Add `"bin": { "open-factory": "./dist/open-factory.js" }`.
 
 - [ ] **Step 2: Failing tests**
 
@@ -2762,7 +2762,7 @@ export function resolveTarget(
 `apps/cli/src/client.ts`:
 
 ```ts
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 
 export class UnreachableError extends Error {}
 
@@ -2906,7 +2906,7 @@ export function help(io: Io): number {
 
 ```ts
 import { parseArgs } from "node:util";
-import { ApiError, apiFetch, meSchema } from "@open-factory/shared";
+import { ApiError, apiFetch, meSchema } from "@brownie/shared";
 import { guardedFetch } from "../client.ts";
 import type { Io } from "../commands.ts";
 import { readConfig, resolveTarget, writeConfig } from "../config-store.ts";
@@ -2983,7 +2983,7 @@ export async function logout(_args: string[], io: Io): Promise<number> {
 `apps/cli/src/commands/status.ts`:
 
 ```ts
-import { apiFetch, meSchema, statusSchema } from "@open-factory/shared";
+import { apiFetch, meSchema, statusSchema } from "@brownie/shared";
 import { guardedFetch, isUnauthorized } from "../client.ts";
 import { CLI_VERSION, type Io } from "../commands.ts";
 import { readConfig, resolveTarget } from "../config-store.ts";

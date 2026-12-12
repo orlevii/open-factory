@@ -1,5 +1,5 @@
-import { normaliseRef } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { normaliseRef } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { CircleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { z } from "zod";

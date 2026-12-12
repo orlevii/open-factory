@@ -1,4 +1,4 @@
-import type { Hunk, ToolDetail } from "@open-factory/shared";
+import type { Hunk, ToolDetail } from "@brownie/shared";
 import { Fragment, useMemo, useState } from "react";
 import { MiddleTruncate } from "@/components/middle-truncate";
 import { CodePlate } from "../quiet-line";

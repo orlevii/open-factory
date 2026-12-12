@@ -1,4 +1,4 @@
-import type { OpenFile as Opened } from "@open-factory/shared";
+import type { OpenFile as Opened } from "@brownie/shared";
 import { DownloadCard } from "@/features/files/download-card";
 import { FileStrip } from "@/features/files/file-strip";
 import { ImageFile } from "@/features/files/image-file";

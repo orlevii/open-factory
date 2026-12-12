@@ -1,4 +1,4 @@
-import type { HarnessCapabilities } from "@open-factory/shared";
+import type { HarnessCapabilities } from "@brownie/shared";
 
 /**
  * A Chief of Staff's built-in instructions (spec §3.4). Not a file: rendered at every start, so a factory upgrade

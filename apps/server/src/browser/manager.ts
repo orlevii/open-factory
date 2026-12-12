@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import type { BrowserConfig } from "@open-factory/shared";
+import type { BrowserConfig } from "@brownie/shared";
 import type { FastifyBaseLogger } from "fastify";
 import type { Config } from "../config.ts";
 import type { ContainerInfo, DockerClient } from "../runtime/docker/client.ts";

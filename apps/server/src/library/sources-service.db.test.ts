@@ -1,6 +1,6 @@
 // CI only: needs Postgres (createTestDb).
 import { randomUUID } from "node:crypto";
-import type { SkillSourceRow } from "@open-factory/db";
+import type { SkillSourceRow } from "@brownie/db";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";

@@ -1,4 +1,4 @@
-import type { FactorySettingsDto, ServerMessage } from "@open-factory/shared";
+import type { FactorySettingsDto, ServerMessage } from "@brownie/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

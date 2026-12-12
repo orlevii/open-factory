@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { schema } from "@open-factory/db";
-import type { ServerMessage } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { schema } from "@brownie/db";
+import type { ServerMessage } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Tx } from "../agents/event-store.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";

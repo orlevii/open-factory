@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { HarnessDriver } from "@open-factory/harness";
+import type { HarnessDriver } from "@brownie/harness";
 import { FIELD_MSG } from "../../field-messages.ts";
 import type { VerifyResult } from "../types.ts";
 

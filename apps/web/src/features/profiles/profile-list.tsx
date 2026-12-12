@@ -1,4 +1,4 @@
-import { HARNESSES, isReservedProfileName, type profileSummarySchema } from "@open-factory/shared";
+import { HARNESSES, isReservedProfileName, type profileSummarySchema } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, MoreHorizontal, TriangleAlert } from "lucide-react";
 import { useRef } from "react";

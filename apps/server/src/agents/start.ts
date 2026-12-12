@@ -1,8 +1,8 @@
 import { stat } from "node:fs/promises";
-import { type Db, schema } from "@open-factory/db";
-import type { AgentRuntimeSpec } from "@open-factory/harness";
-import type { SysboxSupport } from "@open-factory/shared";
-import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
+import { type Db, schema } from "@brownie/db";
+import type { AgentRuntimeSpec } from "@brownie/harness";
+import type { SysboxSupport } from "@brownie/shared";
+import { type MentionPrincipal, mentionOf, renderMentions } from "@brownie/shared/mentions";
 import { asc, eq, inArray } from "drizzle-orm";
 import {
   AGENT_BROWSER_VERSION,

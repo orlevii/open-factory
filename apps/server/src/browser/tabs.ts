@@ -4,7 +4,7 @@ import {
   VIEWPORT_TABS_MORE_MAX,
   VIEWPORT_TITLE_MAX,
   VIEWPORT_URL_MAX,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { SessionClock } from "../viewports/sessions.ts";
 import type { CdpClient } from "./cdp-client.ts";
 import { type PageRead, within } from "./page-read.ts";

@@ -1,4 +1,4 @@
-import type { ChatPage } from "@open-factory/shared";
+import type { ChatPage } from "@brownie/shared";
 import { useId } from "react";
 import { fillComposer } from "@/features/session/session-commands";
 

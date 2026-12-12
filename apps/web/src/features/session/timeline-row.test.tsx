@@ -3,7 +3,7 @@ import {
   BROWSER_TURNED_ON,
   DOCKER_TURNED_ON,
   type SessionEvent,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,

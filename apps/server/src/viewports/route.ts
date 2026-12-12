@@ -5,7 +5,7 @@ import {
   type ViewportServerMessage,
   viewportClientMessageSchema,
   viewportServerMessageSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { CAPTURE } from "../browser/capture.ts";

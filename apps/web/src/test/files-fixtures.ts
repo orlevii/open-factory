@@ -1,4 +1,4 @@
-import type { FileEntry, FolderListing, OpenFile } from "@open-factory/shared";
+import type { FileEntry, FolderListing, OpenFile } from "@brownie/shared";
 import { type Handler, json } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 

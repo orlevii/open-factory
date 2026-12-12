@@ -1,4 +1,4 @@
-import type { MessageAttachment } from "@open-factory/shared";
+import type { MessageAttachment } from "@brownie/shared";
 import { File, FileText, Image as ImageIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { displayName } from "@/components/composer/attachments";

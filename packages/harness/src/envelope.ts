@@ -1,5 +1,5 @@
-import type { Envelope, MessageKind } from "@open-factory/shared";
-import { MENTION_SHAPE } from "@open-factory/shared/mentions";
+import type { Envelope, MessageKind } from "@brownie/shared";
+import { MENTION_SHAPE } from "@brownie/shared/mentions";
 import type { FactoryMessage } from "./types.ts";
 
 const escapeAttr = (s: string) =>

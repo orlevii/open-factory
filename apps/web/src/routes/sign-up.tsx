@@ -1,4 +1,4 @@
-import { signUpSchema } from "@open-factory/shared";
+import { signUpSchema } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";

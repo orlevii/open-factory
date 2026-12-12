@@ -1,4 +1,4 @@
-import type { AnyEvent } from "@open-factory/shared";
+import type { AnyEvent } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { EventStore } from "../../agents/event-store.ts";
 import { makeTestApp, signUp } from "../../test/helpers.ts";

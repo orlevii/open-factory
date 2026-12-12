@@ -1,10 +1,5 @@
-import {
-  type AgentSummary,
-  HARNESSES,
-  type QueueItem,
-  type SessionEvent,
-} from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { type AgentSummary, HARNESSES, type QueueItem, type SessionEvent } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,

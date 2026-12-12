@@ -1,4 +1,4 @@
-import { BROWSER_PROXY_MSG, type ProfileIssue, type SecretSummary } from "@open-factory/shared";
+import { BROWSER_PROXY_MSG, type ProfileIssue, type SecretSummary } from "@brownie/shared";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

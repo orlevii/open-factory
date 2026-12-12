@@ -1,4 +1,4 @@
-import { ANSWER_VALUE_MAX } from "@open-factory/shared";
+import { ANSWER_VALUE_MAX } from "@brownie/shared";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { parse } from "yaml";
 import { callTool } from "../mcp/testing/mcp-client.ts";

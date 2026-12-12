@@ -1,4 +1,4 @@
-import type { SubagentProgress } from "@open-factory/shared";
+import type { SubagentProgress } from "@brownie/shared";
 import { memo } from "react";
 import { visibleControls } from "@/components/untrusted-text";
 import { formatTarget } from "./activity";

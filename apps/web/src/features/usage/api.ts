@@ -5,7 +5,7 @@ import {
   credentialsUsageSchema,
   dailyUsageSchema,
   type UsageDays,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 
 /** Every key starts with "usage": one invalidation refreshes all views. */

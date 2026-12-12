@@ -1,4 +1,4 @@
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type AccessCapability,
   type Actor,
@@ -13,7 +13,7 @@ import {
   describeDocChanges,
   isBrowserProxyChange,
   type Library,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import {
   type ConfigSide,

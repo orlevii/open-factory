@@ -1,4 +1,4 @@
-import type { Op, ToolArgs } from "@open-factory/shared";
+import type { Op, ToolArgs } from "@brownie/shared";
 import type { ComponentType } from "react";
 import type { ToolRow } from "../rows";
 import { bashRenderer } from "./bash";

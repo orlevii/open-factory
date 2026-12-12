@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { schema } from "@open-factory/db";
-import type { ChatAction } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import type { ChatAction } from "@brownie/shared";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { callTool } from "../mcp/testing/mcp-client.ts";

@@ -1,4 +1,4 @@
-import { type AgentSummary, ApiError, type ProjectSummary } from "@open-factory/shared";
+import { type AgentSummary, ApiError, type ProjectSummary } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";

@@ -11,7 +11,7 @@
 - The spawn-time permission inheritance (deny union, the bypass refusal, `spawnerHolds`' mode and deny parts) is deleted.
 - No event schema changes in this PR: PR 3 changes the events, against the goldens recorded in Task 1.
 
-**Tech Stack:** TypeScript, Zod (`@open-factory/shared`), Fastify, Drizzle/Postgres, Vitest (server tests on a real Postgres), React 19 + Testing Library, Biome.
+**Tech Stack:** TypeScript, Zod (`@brownie/shared`), Fastify, Drizzle/Postgres, Vitest (server tests on a real Postgres), React 19 + Testing Library, Biome.
 
 **Spec:** `docs/superpowers/specs/2026-11-30-harness-pluggable-design.md`: §6, §8.1–8.2 (data only), §9.1–9.3, §12.7, §15, §16 (`harness` key), §17.0/§17.1/§17.2 (the one-harness read-only lines), §18.2 and the PR 2 row of §20.2. This plan stacks on PR 1 (`2026-11-30-harness-1-defaults.md`), so factory defaults are already gone.
 

@@ -1,4 +1,4 @@
-import { normaliseRef } from "@open-factory/shared";
+import { normaliseRef } from "@brownie/shared";
 
 /**
  * The `$ref` path param of an agent route: a ref typed or copied with a different case (or an i, l or o for a 1 or 0)

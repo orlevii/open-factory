@@ -1,4 +1,4 @@
-import type { AgentSummary, HandoffLive } from "@open-factory/shared";
+import type { AgentSummary, HandoffLive } from "@brownie/shared";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { Isolated, visibleControls } from "@/components/untrusted-text";
 import { useAgentSummary } from "@/features/agents/use-agent-summary";

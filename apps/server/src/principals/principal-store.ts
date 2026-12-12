@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { type AgentRow, type Db, schema } from "@open-factory/db";
-import { refOf } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { type AgentRow, type Db, schema } from "@brownie/db";
+import { refOf } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import {
   type AnyColumn,
   and,

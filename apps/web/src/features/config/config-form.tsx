@@ -1,4 +1,4 @@
-import type { HarnessId, ProfileIssue } from "@open-factory/shared";
+import type { HarnessId, ProfileIssue } from "@brownie/shared";
 import { Fragment, memo, type ReactNode, useId, useMemo } from "react";
 import { IssueIcon, sortIssues } from "@/components/code-editor/issue-list";
 import { CodeText } from "@/components/code-text";

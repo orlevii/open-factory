@@ -1,4 +1,4 @@
-import type { ChatRow } from "@open-factory/shared";
+import type { ChatRow } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { type MouseEvent, memo } from "react";
 import { AgentChip } from "@/components/agent-chip";

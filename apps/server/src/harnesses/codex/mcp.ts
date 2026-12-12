@@ -1,4 +1,4 @@
-import type { Capabilities, LayerSource } from "@open-factory/shared";
+import type { Capabilities, LayerSource } from "@brownie/shared";
 
 /** The effective MCP servers (spec §7.2): the winners of the default kit, the kits and the agent's own mcp.json. */
 export type EffectiveMcp = Capabilities["mcpServers"];

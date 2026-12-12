@@ -1,5 +1,5 @@
+import type { AgentConfigFile, ProfileIssue } from "@brownie/shared";
 import type { EditorState } from "@codemirror/state";
-import type { AgentConfigFile, ProfileIssue } from "@open-factory/shared";
 import { type Ref, useMemo } from "react";
 import type { CodeEditorHandle } from "@/components/code-editor/code-editor";
 import type { Diag, Lang } from "@/components/code-editor/code-editor-setup";

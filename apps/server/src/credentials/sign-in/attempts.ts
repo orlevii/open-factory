@@ -6,7 +6,7 @@ import {
   nameSchema,
   normalizeSignInCode,
   type SignInState,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { ApiError, FieldError } from "../../errors.ts";
 import { FIELD_MSG } from "../../field-messages.ts";
 import type { VerifyResult } from "../../harnesses/types.ts";

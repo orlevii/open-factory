@@ -1,4 +1,4 @@
-import type { AnyEvent, Envelope, SessionEvent } from "@open-factory/shared";
+import type { AnyEvent, Envelope, SessionEvent } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { digest, readDigestPage, toolLine } from "./session-digest.ts";
 

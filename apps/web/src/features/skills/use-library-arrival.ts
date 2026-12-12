@@ -1,4 +1,4 @@
-import type { SkillGroupsResponse } from "@open-factory/shared";
+import type { SkillGroupsResponse } from "@brownie/shared";
 import { type UseQueryOptions, useQuery } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";

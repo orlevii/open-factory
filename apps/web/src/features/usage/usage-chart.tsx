@@ -1,4 +1,4 @@
-import type { DayUsage, UsageDays } from "@open-factory/shared";
+import type { DayUsage, UsageDays } from "@brownie/shared";
 import { type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { formatCost, formatCostTotal, formatDayShort, niceMax } from "./format";

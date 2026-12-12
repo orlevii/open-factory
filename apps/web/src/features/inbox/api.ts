@@ -10,7 +10,7 @@ import {
   resumeLoopHoldResponseSchema,
   undoReadAllResponseSchema,
   unreadCountSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import {
   type InfiniteData,
   infiniteQueryOptions,

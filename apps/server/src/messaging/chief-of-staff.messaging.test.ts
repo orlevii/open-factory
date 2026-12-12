@@ -1,4 +1,4 @@
-import { unknownRefError } from "@open-factory/shared/mentions";
+import { unknownRefError } from "@brownie/shared/mentions";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { callTool } from "../mcp/testing/mcp-client.ts";

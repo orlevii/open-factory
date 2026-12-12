@@ -1,4 +1,4 @@
-import type { AgentUsage, Totals } from "@open-factory/shared";
+import type { AgentUsage, Totals } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
 import { DeletedName } from "@/features/branches/deleted-name";

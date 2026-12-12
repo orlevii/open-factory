@@ -6,8 +6,8 @@ import type {
   EventsPage,
   HarnessCapabilities,
   SessionEvent,
-} from "@open-factory/shared";
-import { HARNESSES } from "@open-factory/shared";
+} from "@brownie/shared";
+import { HARNESSES } from "@brownie/shared";
 import { refFor } from "@/test/refs";
 
 let seq = 0;

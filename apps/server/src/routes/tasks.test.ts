@@ -1,5 +1,5 @@
 import type { AddressInfo } from "node:net";
-import type { TaskDetail, TaskPage } from "@open-factory/shared";
+import type { TaskDetail, TaskPage } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import WebSocket from "ws";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";

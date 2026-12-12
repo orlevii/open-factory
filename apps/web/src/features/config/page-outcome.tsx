@@ -1,4 +1,4 @@
-import type { CapabilityView } from "@open-factory/shared";
+import type { CapabilityView } from "@brownie/shared";
 import { useCallback, useMemo, useState } from "react";
 import type { SaveBarOutcome } from "@/components/save-bar";
 import { kitNames, kitReorderChanges, reorderSentence } from "./kit-order";

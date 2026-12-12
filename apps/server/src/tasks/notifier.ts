@@ -1,4 +1,4 @@
-import type { TaskNotice, TaskStatus } from "@open-factory/shared";
+import type { TaskNotice, TaskStatus } from "@brownie/shared";
 import { taskAssignedBody, taskUpdateBody, type UpdateLine } from "./bodies.ts";
 import type { Actor } from "./permission.ts";
 

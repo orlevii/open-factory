@@ -1,4 +1,4 @@
-import type { Actor, AnyEvent, ConfigDoc } from "@open-factory/shared";
+import type { Actor, AnyEvent, ConfigDoc } from "@brownie/shared";
 import { expect, test } from "vitest";
 import type { OrgAction } from "../chief-of-staff/org-actions.ts";
 import { noKitSaves } from "../kits/testing/fake-kits.ts";

@@ -1,4 +1,4 @@
-import { type AgentDetail, type AgentSummary, treeOrder } from "@open-factory/shared";
+import { type AgentDetail, type AgentSummary, treeOrder } from "@brownie/shared";
 import {
   keepPreviousData,
   type QueryClient,

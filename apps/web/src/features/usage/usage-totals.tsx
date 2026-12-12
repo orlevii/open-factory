@@ -1,4 +1,4 @@
-import type { Totals } from "@open-factory/shared";
+import type { Totals } from "@brownie/shared";
 import type { ReactNode } from "react";
 import { formatTokens } from "@/features/session/format";
 import { formatCostTotal } from "./format";

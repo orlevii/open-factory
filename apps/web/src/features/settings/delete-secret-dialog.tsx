@@ -1,4 +1,4 @@
-import type { SecretSummary } from "@open-factory/shared";
+import type { SecretSummary } from "@brownie/shared";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SecretUsersList } from "./secret-users-peek";
 

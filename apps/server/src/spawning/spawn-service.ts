@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type AgentConfigFile,
   agentText,
@@ -8,7 +8,7 @@ import {
   refOf,
   sendMessagesBodySchema,
   spawnCheck,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import {

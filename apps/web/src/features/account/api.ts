@@ -1,4 +1,4 @@
-import { ApiError, apiFetch, type Me, meSchema, type PatchMeBody } from "@open-factory/shared";
+import { ApiError, apiFetch, type Me, meSchema, type PatchMeBody } from "@brownie/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { type Session, sessionQueryOptions } from "@/lib/session";
 

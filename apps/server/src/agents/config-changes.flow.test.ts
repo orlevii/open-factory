@@ -5,8 +5,8 @@ import type {
   ConfigSnapshot,
   Layer,
   ServerMessage,
-} from "@open-factory/shared";
-import { resolveCapabilities } from "@open-factory/shared";
+} from "@brownie/shared";
+import { resolveCapabilities } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { testRef } from "../test/principals.ts";

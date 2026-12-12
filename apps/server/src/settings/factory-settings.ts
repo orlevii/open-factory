@@ -1,10 +1,10 @@
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type Actor,
   type FactorySettingsValues,
   patchFactorySettingsSchema,
   readFactorySettingsValues,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { eq, sql } from "drizzle-orm";
 import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { ApiError } from "../errors.ts";

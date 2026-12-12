@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { createFakeClaude } from "@open-factory/harness/testing";
+import { schema } from "@brownie/db";
+import { createFakeClaude } from "@brownie/harness/testing";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { makeTestApp } from "../test/helpers.ts";
 import { agentConfigDir } from "../workspace/paths.ts";

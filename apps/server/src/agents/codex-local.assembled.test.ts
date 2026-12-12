@@ -9,8 +9,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createFakeCodex, type FakeCodexLogEntry } from "@open-factory/harness/testing";
-import type { Actor } from "@open-factory/shared";
+import { createFakeCodex, type FakeCodexLogEntry } from "@brownie/harness/testing";
+import type { Actor } from "@brownie/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SYSTEM } from "../principals/viewer.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";

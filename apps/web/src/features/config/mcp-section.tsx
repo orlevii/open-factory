@@ -1,4 +1,4 @@
-import { CONFIG_LIMITS, type LayerSource, type McpViewValue } from "@open-factory/shared";
+import { CONFIG_LIMITS, type LayerSource, type McpViewValue } from "@brownie/shared";
 import { Plus, X } from "lucide-react";
 import {
   memo,

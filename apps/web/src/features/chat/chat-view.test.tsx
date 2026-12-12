@@ -1,4 +1,4 @@
-import type { ChatEntry, ServerMessage } from "@open-factory/shared";
+import type { ChatEntry, ServerMessage } from "@brownie/shared";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -594,7 +594,7 @@ test("stick to the bottom; a reader who looked up gets Jump to latest with the c
 });
 
 // Spec §6.2–§6.3: a Chief of Staff's action rows, one muted line per org write, placed by the server.
-type ActionEntry = Extract<import("@open-factory/shared").ChatEntry, { kind: "action" }>;
+type ActionEntry = Extract<import("@brownie/shared").ChatEntry, { kind: "action" }>;
 const AT = (s: number) => new Date(Date.UTC(2026, 10, 23, 9, 0, s)).toISOString();
 const action = (id: string, over: Partial<ActionEntry> = {}): ActionEntry => ({
   kind: "action",
@@ -626,8 +626,8 @@ const lineOf = (el: Element) => {
 };
 const actionLines = () => [...document.querySelectorAll("[data-action-row]")].map(lineOf);
 const renderActions = async (
-  entries: import("@open-factory/shared").ChatEntry[],
-  principals: import("@open-factory/shared").VisiblePrincipalItem[] = [principal(QA_REF, "qa")],
+  entries: import("@brownie/shared").ChatEntry[],
+  principals: import("@brownie/shared").VisiblePrincipalItem[] = [principal(QA_REF, "qa")],
 ) => {
   stubChatApi({
     principals: [...principals, principal(refFor("ops"), "ops")],
@@ -663,7 +663,7 @@ test("a group past five of mixed kinds shows the rest in place from 'and N more'
 /** A sensitive row as the server stores it: its sentence, its Review section and its parts. */
 const sensitive = (
   id: string,
-  change: import("@open-factory/shared").SensitiveVerb,
+  change: import("@brownie/shared").SensitiveVerb,
   effect: string,
   over: Partial<ActionEntry> = {},
 ) =>
@@ -937,7 +937,7 @@ test("another human's Chief of Staff reads as its owner label, never its handle"
         ref: hidden,
         kind: "agent",
         private: { ownerLabel: "Bea's Chief of Staff" },
-      } as unknown as import("@open-factory/shared").VisiblePrincipalItem,
+      } as unknown as import("@brownie/shared").VisiblePrincipalItem,
     ],
   );
   await waitFor(() => expect(actionLines()).toEqual(["Updated Bea's Chief of Staff"]));
@@ -1225,10 +1225,7 @@ test("a live message arriving after two rows renders above them, and the rows ke
     action("a", { placedAt: null, rank: 2, createdAt: AT(2) }),
     action("b", { placedAt: null, rank: 2, createdAt: AT(3), verb: "agent_restarted" }),
   ];
-  let thread: import("@open-factory/shared").ChatEntry[] = [
-    mine(1, { body: "Set it up" }),
-    ...waiting,
-  ];
+  let thread: import("@brownie/shared").ChatEntry[] = [mine(1, { body: "Set it up" }), ...waiting];
   stubChatApi({
     principals: [principal(QA_REF, "qa")],
     chat: () => page(thread, { working: { key: "m1", since } }),
@@ -1259,10 +1256,7 @@ test("a live message arriving after two rows renders above them, and the rows ke
 });
 
 test("an action row that arrives live fades in; one loaded with the chat does not", async () => {
-  let thread: import("@open-factory/shared").ChatEntry[] = [
-    chatMsg(2, { body: "Done" }),
-    action("a"),
-  ];
+  let thread: import("@brownie/shared").ChatEntry[] = [chatMsg(2, { body: "Done" }), action("a")];
   stubChatApi({ principals: [principal(QA_REF, "qa")], chat: () => page(thread) });
   const { queryClient } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
   await waitFor(() => expect(actionLines()).toHaveLength(1));

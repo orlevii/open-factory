@@ -25,9 +25,9 @@
 - **Dependencies:**
   - Add a dependency with `pnpm --filter <pkg> add <name>@latest`, then check `npm view <name> version`. Never hand-pin.
   - **Never loosen the pnpm supply-chain policy** (`minimumReleaseAge` and friends). If an install is blocked by it, pick an older release that passes, or stop and report.
-  - Never `pnpm dlx <tool>@latest`. shadcn components are added with the locked CLI: `pnpm --filter @open-factory/web exec shadcn add <component>`.
+  - Never `pnpm dlx <tool>@latest`. shadcn components are added with the locked CLI: `pnpm --filter @brownie/web exec shadcn add <component>`.
 - **Package layout:**
-  - All packages are ESM, Node >= 24, scope `@open-factory/*`.
+  - All packages are ESM, Node >= 24, scope `@brownie/*`.
   - `packages/*` have no build step; `exports` point at `.ts` source.
   - Biome is the only lint and format tool (`pnpm lint`, `pnpm lint:fix`, `pnpm lint:ci`).
 - **Error shape:** `{ error: { code, message, fields? } }`. Codes added in S4:
@@ -545,7 +545,7 @@ In `packages/shared/src/index.ts`, re-export `names.ts`, `templates.ts`, `settin
 
 - [ ] **Step 4: Run the tests and typecheck**
 
-Run: `pnpm vitest run packages/shared && pnpm -r --filter @open-factory/shared exec tsc --noEmit`
+Run: `pnpm vitest run packages/shared && pnpm -r --filter @brownie/shared exec tsc --noEmit`
 Expected: PASS. The server and web won't typecheck yet (the new `AgentSummary` fields); later tasks fix that. Don't run the root typecheck until Task 13.
 
 - [ ] **Step 5: Commit**
@@ -850,7 +850,7 @@ Expected: FAIL (there's no third migration and the tables are missing).
 
 ```ts
 import { boolean, customType, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
-import type { TemplateConfig, TemplateIssue } from "@open-factory/shared";
+import type { TemplateConfig, TemplateIssue } from "@brownie/shared";
 import { agents } from "./agents.ts";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
@@ -907,7 +907,7 @@ export type CredentialRow = typeof credentials.$inferSelect;
 export type SecretRow = typeof secrets.$inferSelect;
 ```
 
-`packages/db` needs `@open-factory/shared` as a dependency for the two types. Add it with `pnpm --filter @open-factory/db add @open-factory/shared@workspace:*`.
+`packages/db` needs `@brownie/shared` as a dependency for the two types. Add it with `pnpm --filter @brownie/db add @brownie/shared@workspace:*`.
 
 In `agents.ts`, add to `agents`:
 
@@ -1151,7 +1151,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 **Files:**
 - Create: `apps/server/src/templates/parse.ts`, `apps/server/src/templates/validate.ts`
 - Test: `apps/server/src/templates/parse.test.ts`, `apps/server/src/templates/validate.test.ts`
-- Dependency: `pnpm --filter @open-factory/server add yaml@latest`
+- Dependency: `pnpm --filter @brownie/server add yaml@latest`
 
 **Interfaces:**
 - Produces:
@@ -1850,13 +1850,13 @@ test("projects: created, retargeted, revoked removed; missing folder fails; chec
 });
 ```
 
-`plugins.test.ts` (uses `createFakeClaude` from `@open-factory/harness/testing`):
+`plugins.test.ts` (uses `createFakeClaude` from `@brownie/harness/testing`):
 
 ```ts
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createFakeClaude } from "@open-factory/harness/testing";
+import { createFakeClaude } from "@brownie/harness/testing";
 import { expect, test } from "vitest";
 import { installPlugins, marketplaceSourceArg, PluginInstallError, redactOutput } from "./plugins.ts";
 
@@ -2029,8 +2029,8 @@ PLAN DECISION: the lock key is the slug, which is unique and immutable, so it ca
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createFakeClaude } from "@open-factory/harness/testing";
-import { templateYamlSchema } from "@open-factory/shared";
+import { createFakeClaude } from "@brownie/harness/testing";
+import { templateYamlSchema } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { FieldError } from "../errors.ts";
 import { KeyedMutex } from "./lock.ts";
@@ -2181,7 +2181,7 @@ Replace `runtime-spec.test.ts` with:
 
 ```ts
 import { expect, test } from "vitest";
-import { templateYamlSchema } from "@open-factory/shared";
+import { templateYamlSchema } from "@brownie/shared";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
 
 const serverEnv = {
@@ -3218,7 +3218,7 @@ export const projectsQueryOptions, createProject, updateProject, deleteProject;
 
 - [ ] **Step 1: Add alert-dialog**
 
-Run: `pnpm --filter @open-factory/web exec shadcn add alert-dialog`
+Run: `pnpm --filter @brownie/web exec shadcn add alert-dialog`
 Expected: it creates `src/components/ui/alert-dialog.tsx` importing from `radix-ui`. If the CLI tries to add a new npm dependency, stop: Radix is already present through `radix-ui`, so edit the generated imports to use it.
 
 - [ ] **Step 2: Write the test helper and the failing tests**
@@ -3333,7 +3333,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
   - `apps/web/src/routes/_app/templates.index.tsx`, `templates.new.tsx`, `templates.$name.tsx`;
   - `apps/web/src/features/templates/template-list.tsx`, `template-editor.tsx`, `code-textarea.tsx`, `issue-list.tsx`.
 - Test: `apps/web/src/test/templates.test.tsx`
-- Regenerate: `apps/web/src/routeTree.gen.ts` (the router plugin regenerates it on `vite build` or dev; run `pnpm --filter @open-factory/web build` once and commit the file)
+- Regenerate: `apps/web/src/routeTree.gen.ts` (the router plugin regenerates it on `vite build` or dev; run `pnpm --filter @brownie/web build` once and commit the file)
 
 **Interfaces:**
 - Consumes: Task 18 clients and components.
@@ -3498,7 +3498,7 @@ function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
 
 - [ ] **Step 4: Run the web tests and build**
 
-Run: `pnpm vitest run apps/web && pnpm --filter @open-factory/web build`
+Run: `pnpm vitest run apps/web && pnpm --filter @brownie/web build`
 Expected: PASS and a successful build (the route tree regenerates).
 
 - [ ] **Step 5: Commit**

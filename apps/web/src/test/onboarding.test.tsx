@@ -5,7 +5,7 @@ import {
   HARNESSES,
   nameSchema,
   type Onboarding,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";

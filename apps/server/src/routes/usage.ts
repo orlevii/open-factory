@@ -4,7 +4,7 @@ import {
   dailyUsageSchema,
   type UsageDays,
   usageDaysSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { ApiError } from "../errors.ts";
 import type { UsageWindow } from "../usage/usage-service.ts";

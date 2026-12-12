@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { type Db, schema } from "@brownie/db";
+import type { HarnessId, SysboxSupport } from "@brownie/shared";
 import websocket from "@fastify/websocket";
-import { type Db, schema } from "@open-factory/db";
-import type { HarnessId, SysboxSupport } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import Fastify, { type FastifyInstance } from "fastify";
 import {

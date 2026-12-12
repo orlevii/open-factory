@@ -5,8 +5,8 @@ import {
   type TaskSummary,
   taskBodySchema,
   taskTitleSchema,
-} from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {

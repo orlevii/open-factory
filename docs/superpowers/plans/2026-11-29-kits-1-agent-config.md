@@ -6,13 +6,13 @@
 
 **Architecture:** A new `AgentConfigStore` owns the files under `config/` (read, hashed write, list) and is the config read model. `ConfigResolver.effective` reads it plus factory defaults (and, for a spawned agent, its spawner) and returns the effective doc the start, Configure, `get_agent` and the restart diff all use. Templates stay as the copy source (renamed to profiles in PR 2); secrets keep today's name-is-the-env-var list (PR 3); kits don't exist yet (PR 4).
 
-**Tech Stack:** TypeScript, Fastify, Drizzle/Postgres, Zod (`@open-factory/shared`), React 19 + TanStack Router/Query (`apps/web`), Vitest, Biome.
+**Tech Stack:** TypeScript, Fastify, Drizzle/Postgres, Zod (`@brownie/shared`), React 19 + TanStack Router/Query (`apps/web`), Vitest, Biome.
 
 **Spec:** `docs/superpowers/specs/2026-11-28-profiles-and-kits-design.md`, §17 row 1. Sections in scope: §4, §5.1/§5.4/§5.5 (agents and factory settings only), §7.1, §7.3, §7.5, §8 (incl. §8.3 restart safety), §9 (`may_spawn` only), §10.1–§10.4, §11 (agent tools only), §13.0, §13.2, §13.3 (no Kits section, no "From kits" group), §15.
 
 ## Global Constraints
 
-- **No backward compatibility (ADR 0028, Or 2026-11-28):** no shims, aliases, fallbacks for old shapes, or flags. Delete the overlay, `mergeConfig`, `overlayVersion`, the template change flow, Reset persona, `can_spawn`, `agent_project_grants`, `agents.template`, `agents.config`, `agents.runtime`, and `PATCH runtime`. Schema changes ship as the **generated** migration only (`pnpm --filter @open-factory/db generate`); no data migration.
+- **No backward compatibility (ADR 0028, Or 2026-11-28):** no shims, aliases, fallbacks for old shapes, or flags. Delete the overlay, `mergeConfig`, `overlayVersion`, the template change flow, Reset persona, `can_spawn`, `agent_project_grants`, `agents.template`, `agents.config`, `agents.runtime`, and `PATCH runtime`. Schema changes ship as the **generated** migration only (`pnpm --filter @brownie/db generate`); no data migration.
 - **Reset step (PR body):** drop the database and delete `FACTORY_HOME/agents`.
 - **Commits:** `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL git commit …`, **no Co-Authored-By trailer**, one commit per task.
 - **Out of this PR:** kits (`kits:`, the `default` kit, sources "kit x", collisions), profiles (`profiles/`, `profile.yaml`, required description), `secrets: { ENV: key }` and secret display names, fast create without a template, Save as profile, Your account. Don't build any of it.
@@ -92,7 +92,7 @@ Task 15b fixes that gap. Task 15 stays as written (§8.3).
   - `settingsEnvRefused({ env: {} })` is true; `settingsEnvRefused({ permissions: {} })` false.
 - [ ] **Step 2:** `pnpm vitest run packages/shared/src/agent-config.test.ts packages/shared/src/templates.test.ts` → FAIL.
 - [ ] **Step 3:** Implement. Delete the overlay schema and merge code; fix compile errors in `packages/shared` only (server/web are fixed in their tasks; `tsc` for those packages may fail until then — that's expected in this phase).
-- [ ] **Step 4:** Re-run the tests → PASS. `pnpm --filter @open-factory/shared exec tsc --noEmit` → clean.
+- [ ] **Step 4:** Re-run the tests → PASS. `pnpm --filter @brownie/shared exec tsc --noEmit` → clean.
 - [ ] **Step 5:** Commit `feat(shared): agent.yaml schema; drop the overlay, can_spawn and settings env`.
 
 ### Task 2: Factory defaults and the run-settings chain
@@ -135,14 +135,14 @@ Task 15b fixes that gap. Task 15 stays as written (§8.3).
 
 **Files:**
 - Modify: `packages/db/src/schema/agents.ts`, `packages/db/src/schema/factory.ts`
-- Create: the generated migration (`pnpm --filter @open-factory/db generate`)
+- Create: the generated migration (`pnpm --filter @brownie/db generate`)
 - Test: `packages/db/src/schema.constraints.test.ts`
 
 **Interfaces:**
 - Produces: `agents` without `template`, `config`, `runtime`; `credentialId` renamed `startedCredentialId` (`started_credential_id`, nullable, FK `credentials.id` on delete set null) with a doc comment "run state: the credential the current or last process started on; what it *should* use is agent.yaml or the factory default"; the `agents_live_credential` CHECK deleted; the `manageOrg` comment (Global Constraints). `agentProjectGrants` table deleted. `turns.credentialId` unchanged.
 
 - [ ] **Step 1:** Update `schema.constraints.test.ts`: delete the live-credential CHECK test; add "an agent row inserts with no credential".
-- [ ] **Step 2:** Edit the schema; run `pnpm --filter @open-factory/db generate`; inspect the SQL: only drops/renames, no data statements.
+- [ ] **Step 2:** Edit the schema; run `pnpm --filter @brownie/db generate`; inspect the SQL: only drops/renames, no data statements.
 - [ ] **Step 3:** `pnpm vitest run packages/db` → PASS.
 - [ ] **Step 4:** Commit `feat(db)!: agent config leaves the database (reset: drop DB)`.
 
@@ -316,7 +316,7 @@ Task 15b fixes that gap. Task 15 stays as written (§8.3).
 ### Task 15: Restart safety (assembled)
 
 **Files:**
-- Create: `apps/server/src/agents/agent-runtime.restart-safety.test.ts` (uses `agents/testing/runtime-harness.ts` and the fake Claude from `@open-factory/harness/testing`)
+- Create: `apps/server/src/agents/agent-runtime.restart-safety.test.ts` (uses `agents/testing/runtime-harness.ts` and the fake Claude from `@brownie/harness/testing`)
 - Modify (only if a test fails): `apps/server/src/agents/agent-runtime.ts` (`busy`, `maybeRestart`)
 
 **Interfaces:**

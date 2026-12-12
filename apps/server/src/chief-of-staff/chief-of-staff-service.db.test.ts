@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { schema } from "@open-factory/db";
-import type { AgentSummary, HarnessId } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import type { AgentSummary, HarnessId } from "@brownie/shared";
 import { afterEach, expect, test } from "vitest";
 import { makeTestApp } from "../test/helpers.ts";
 import { KeyedMutex } from "../workspace/lock.ts";

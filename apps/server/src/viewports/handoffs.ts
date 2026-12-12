@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { type Db, schema } from "@open-factory/db";
-import { HANDOFF_TTL_MS, type HandoffLive } from "@open-factory/shared";
-import { mentionOf, scanMentions } from "@open-factory/shared/mentions";
+import { type Db, schema } from "@brownie/db";
+import { HANDOFF_TTL_MS, type HandoffLive } from "@brownie/shared";
+import { mentionOf, scanMentions } from "@brownie/shared/mentions";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { AgentRuntime, RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventStore, Exec } from "../agents/event-store.ts";

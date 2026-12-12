@@ -1,4 +1,4 @@
-import type { Me } from "@open-factory/shared";
+import type { Me } from "@brownie/shared";
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import type { UseNavigateResult } from "@tanstack/react-router";
 import { type Session, sessionQueryOptions } from "@/lib/session";

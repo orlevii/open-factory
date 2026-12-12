@@ -4,7 +4,7 @@ import {
   createAgentBodySchema,
   handleSchema,
   MSG,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { ManagerRef } from "@/features/agents/identity";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 

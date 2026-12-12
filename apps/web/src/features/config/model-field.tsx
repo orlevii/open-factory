@@ -1,4 +1,4 @@
-import { type HarnessModel, MODEL_MSG } from "@open-factory/shared";
+import { type HarnessModel, MODEL_MSG } from "@brownie/shared";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FieldShell } from "@/components/field-shell";

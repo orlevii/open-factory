@@ -1,5 +1,5 @@
-import type { TaskActivity } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import type { TaskActivity } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { PrincipalChip } from "@/components/agent-chip";
 import { Button } from "@/components/ui/button";
 import { deletedName } from "@/features/branches/copy";

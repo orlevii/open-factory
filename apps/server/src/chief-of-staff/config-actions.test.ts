@@ -1,4 +1,4 @@
-import type { ConfigDoc } from "@open-factory/shared";
+import type { ConfigDoc } from "@brownie/shared";
 import { expect, test } from "vitest";
 import {
   type ConfigSide,

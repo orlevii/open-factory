@@ -1,5 +1,5 @@
-import type { ChatEntry, SensitiveVerb, TaskStatus } from "@open-factory/shared";
-import { TASK_STATUSES } from "@open-factory/shared";
+import type { ChatEntry, SensitiveVerb, TaskStatus } from "@brownie/shared";
+import { TASK_STATUSES } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CircleAlert, type LucideIcon } from "lucide-react";
 import { memo, type ReactNode, useState } from "react";

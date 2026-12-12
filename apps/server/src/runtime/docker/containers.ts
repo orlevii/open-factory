@@ -1,6 +1,6 @@
 import { chmod, mkdir } from "node:fs/promises";
-import type { Mount } from "@open-factory/harness";
-import type { HarnessId } from "@open-factory/shared";
+import type { Mount } from "@brownie/harness";
+import type { HarnessId } from "@brownie/shared";
 import type { RuntimeLog } from "../../agents/agent-runtime.ts";
 import { AgentStartError } from "../../agents/errors.ts";
 import { withTimeout } from "../../with-timeout.ts";

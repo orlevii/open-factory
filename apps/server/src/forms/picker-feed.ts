@@ -5,7 +5,7 @@ import {
   matchExistingSecret,
   type SecretSummary,
   secretKeyFor,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 
 /**
  * Key → the env name `yaml`'s own `secrets:` map grants it as (what a form's grant writes, spec §9.6 step 3). When

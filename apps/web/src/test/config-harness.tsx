@@ -3,7 +3,7 @@ import type {
   AgentConfigResponse,
   ProfileIssue,
   SysboxSupport,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,

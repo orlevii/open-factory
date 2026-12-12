@@ -1,4 +1,4 @@
-import * as harness from "@open-factory/harness";
+import * as harness from "@brownie/harness";
 import { beforeEach, expect, test, vi } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import * as claudeModule from "./claude/index.ts";
@@ -6,8 +6,8 @@ import { buildHarnessRegistry } from "./index.ts";
 
 const created: { log?: unknown; transports: Record<string, unknown> }[] = [];
 const drivers: unknown[] = [];
-vi.mock("@open-factory/harness", async (orig) => {
-  const real = await orig<typeof import("@open-factory/harness")>();
+vi.mock("@brownie/harness", async (orig) => {
+  const real = await orig<typeof import("@brownie/harness")>();
   return {
     ...real,
     createClaudeDriver: (o: { log?: unknown; transports: Record<string, unknown> }) => {

@@ -1,6 +1,6 @@
-import type { ViewportInput } from "@open-factory/shared";
-import { VIEWPORT_CODE_MAX, VIEWPORT_KEY_MAX, VIEWPORT_TEXT_MAX } from "@open-factory/shared";
-import { droppedShortcut } from "@open-factory/shared/browser-shortcuts";
+import type { ViewportInput } from "@brownie/shared";
+import { VIEWPORT_CODE_MAX, VIEWPORT_KEY_MAX, VIEWPORT_TEXT_MAX } from "@brownie/shared";
+import { droppedShortcut } from "@brownie/shared/browser-shortcuts";
 import { useEffect, useRef } from "react";
 import { useMedia } from "@/lib/breakpoints";
 import { clampCoord, mapPoint } from "./map-point";

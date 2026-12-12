@@ -1,4 +1,4 @@
-import type { SkillGroupsResponse } from "@open-factory/shared";
+import type { SkillGroupsResponse } from "@brownie/shared";
 import { focusManager, QueryClient } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";

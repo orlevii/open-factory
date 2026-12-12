@@ -1,4 +1,4 @@
-import { type RequestFormArgs, requestFormArgsSchema } from "@open-factory/shared";
+import { type RequestFormArgs, requestFormArgsSchema } from "@brownie/shared";
 import { FormRefusedError, type FormService } from "../../forms/form-service.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import type { Viewer } from "../../principals/viewer.ts";

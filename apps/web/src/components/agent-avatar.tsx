@@ -1,4 +1,4 @@
-import type { AgentStatus } from "@open-factory/shared";
+import type { AgentStatus } from "@brownie/shared";
 import { CircleAlert } from "lucide-react";
 import { type CSSProperties, memo, useState } from "react";
 import { useAvatarSeed } from "@/features/agents/use-agent-index";

@@ -1,4 +1,4 @@
-import { type HarnessId, harnessIdSchema } from "@open-factory/shared";
+import { type HarnessId, harnessIdSchema } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { credentialsQueryOptions, harnessesQueryOptions } from "@/features/settings/api";

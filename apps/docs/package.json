@@ -1,5 +1,5 @@
 {
-  "name": "@open-factory/docs",
+  "name": "@brownie/docs",
   "private": true,
   "type": "module",
   "scripts": {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Db, type RuntimeJournal, schema } from "@open-factory/db";
+import { type Db, type RuntimeJournal, schema } from "@brownie/db";
 import {
   type AnyEvent,
   anyEventSchema,
@@ -14,8 +14,8 @@ import {
   parseCommands,
   type SessionEvent,
   type TaskNotice,
-} from "@open-factory/shared";
-import { agentMentionOf, mentionOf } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { agentMentionOf, mentionOf } from "@brownie/shared/mentions";
 import {
   and,
   asc,

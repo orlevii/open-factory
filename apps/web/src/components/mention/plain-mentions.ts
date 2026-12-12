@@ -1,4 +1,4 @@
-import { type MentionPrincipal, renderMentions } from "@open-factory/shared/mentions";
+import { type MentionPrincipal, renderMentions } from "@brownie/shared/mentions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
 import {

@@ -1,6 +1,6 @@
-import type { ChatEntry } from "@open-factory/shared";
-import { ApiError } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import type { ChatEntry } from "@brownie/shared";
+import { ApiError } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";

@@ -1,4 +1,4 @@
-import { type AgentStatus, agentStatusSchema } from "@open-factory/shared";
+import { type AgentStatus, agentStatusSchema } from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render } from "@testing-library/react";
 import { expect, test, vi } from "vitest";

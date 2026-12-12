@@ -927,7 +927,7 @@ Implements §9 (layout, children); DESIGN.md §16.3 Sub-navigation [PR3], §16.8
 **Files:**
 - Modify: `apps/web/src/routes/_app/settings.tsx` (layout + sub-nav + `<Outlet/>`; remove "On this page", hash plumbing, `hashchange`)
 - Create: `apps/web/src/routes/_app/settings.credentials.tsx`, `settings.secrets.tsx` (`validateSearch: { addSecret?: string }`), `settings.projects.tsx`, `settings.users.tsx`, `settings.factory.tsx`
-- Regenerate: `apps/web/src/routeTree.gen.ts` (the Vite plugin / `pnpm --filter @open-factory/web build` regenerates it; commit the result)
+- Regenerate: `apps/web/src/routeTree.gen.ts` (the Vite plugin / `pnpm --filter @brownie/web build` regenerates it; commit the result)
 - Test: `apps/web/src/test/settings.test.tsx` (rewrite), `settings-users.test.tsx`, `settings-factory.test.tsx`
 
 - [ ] **Step 1: Failing tests**
@@ -1039,7 +1039,7 @@ Implements §10.1, §10.4 (primitive); DESIGN.md §16.5 Combobox [PR4].
 **React review changes (M9):** hoist the cmdk `filter` function to module scope (it treats `fixed` options via a lookup on the option value, not a closure over props).
 
 **Files:**
-- Modify: `apps/web/package.json`, `pnpm-lock.yaml` (`pnpm --filter @open-factory/web add --save-exact cmdk@1.1.1`)
+- Modify: `apps/web/package.json`, `pnpm-lock.yaml` (`pnpm --filter @brownie/web add --save-exact cmdk@1.1.1`)
 - Create: `apps/web/src/components/ui/combobox.tsx`
 - Modify: `apps/web/src/test/ui-contract-files.ts` (add the file if the contract lists primitives)
 - Test: `apps/web/src/components/ui/combobox.test.tsx`

@@ -1,4 +1,4 @@
-import { agentYamlSchema } from "@open-factory/shared";
+import { agentYamlSchema } from "@brownie/shared";
 import { expect, test } from "vitest";
 import type { Effective } from "../agents/config-resolver.ts";
 import {

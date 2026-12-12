@@ -12,8 +12,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { createFakeCodex } from "@open-factory/harness/testing";
+import { schema } from "@brownie/db";
+import { createFakeCodex } from "@brownie/harness/testing";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import { parse } from "yaml";

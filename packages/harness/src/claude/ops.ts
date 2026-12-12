@@ -6,8 +6,8 @@ import type {
   TaskKind,
   ToolArgs,
   ToolDetail,
-} from "@open-factory/shared";
-import { toolDetailSchema } from "@open-factory/shared";
+} from "@brownie/shared";
+import { toolDetailSchema } from "@brownie/shared";
 import {
   boundedHunk,
   boundedHunks,

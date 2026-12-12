@@ -1,4 +1,4 @@
-import type { MessageAttachment } from "@open-factory/shared";
+import type { MessageAttachment } from "@brownie/shared";
 import { RotateCw, X } from "lucide-react";
 import { memo, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {

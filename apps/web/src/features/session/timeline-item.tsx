@@ -1,4 +1,4 @@
-import type { SubagentProgress } from "@open-factory/shared";
+import type { SubagentProgress } from "@brownie/shared";
 import { memo, type RefObject, type TransitionEvent, useCallback } from "react";
 import type { Arrival } from "@/lib/use-arrival";
 import { childrenOf } from "./display-passes";

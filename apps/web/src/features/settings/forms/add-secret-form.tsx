@@ -1,4 +1,4 @@
-import { ApiError, type SecretSummary, secretKeySchema } from "@open-factory/shared";
+import { ApiError, type SecretSummary, secretKeySchema } from "@brownie/shared";
 import { type ChangeEvent, useRef, useState } from "react";
 import { FieldNote, noteDescribedBy } from "@/components/field-note";
 import { FormField } from "@/components/form-field";

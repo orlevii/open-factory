@@ -1,5 +1,5 @@
-import type { AgentSummary } from "@open-factory/shared";
-import { scanMentions } from "@open-factory/shared/mentions";
+import type { AgentSummary } from "@brownie/shared";
+import { scanMentions } from "@brownie/shared/mentions";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import {

@@ -8,7 +8,6 @@ import {
   pushSubscribeBodySchema,
   pushTestBodySchema,
 } from "@open-factory/shared";
-import { fromNodeHeaders } from "better-auth/node";
 import { and, desc, eq, gt } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
@@ -47,15 +46,16 @@ export const pushRoutes: FastifyPluginAsyncZod = async (app) => {
     { schema: { body: pushSubscribeBodySchema, response: { 201: pushDeviceSchema } } },
     async (req, reply) => {
       const userId = userOf(req);
-      const session = await app.auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
-      if (!session) throw new ApiError(401, "unauthorized", "Not signed in");
+      // The session requireUser found: a subscription belongs to it, so signing out of it stops the pushes.
+      const { sessionId } = req;
+      if (!sessionId) throw new Error("no session id: this route is outside the auth scope");
       const b = req.body;
       // What is unread now counts as seen BEFORE the row exists: a change in between must never push the
       // waiting items to the new device.
       await app.push.baseline(userId);
       const values = {
         userId,
-        sessionId: session.session.id,
+        sessionId,
         endpoint: b.endpoint,
         p256dh: b.keys.p256dh,
         auth: b.keys.auth,

@@ -26,7 +26,7 @@ export type DayUsage = z.infer<typeof dayUsageSchema>;
 export const dailyUsageSchema = z.object({ timezone: z.string(), days: z.array(dayUsageSchema) });
 export type DailyUsage = z.infer<typeof dailyUsageSchema>;
 
-const agentKind = z.enum(["persistent", "ephemeral"]);
+const agentKind = z.enum(["persistent", "ephemeral", "branch"]);
 export const agentUsageRowSchema = z.object({
   ref: z.string(),
   handle: z.string(),

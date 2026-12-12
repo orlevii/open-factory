@@ -49,6 +49,7 @@ export const agentSummary = (over: Partial<AgentSummary> = {}): AgentSummary => 
   chiefOfStaff: false,
   reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },
   reports: 0,
+  branchCount: 0,
   openTasks: 0,
   credential: "work",
   projects: [],

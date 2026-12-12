@@ -55,13 +55,14 @@ export class ClaudeProcess implements HarnessProcess {
 
   constructor(
     spec: AgentRuntimeSpec,
-    opts: { resumeSessionId?: string },
+    opts: { resumeSessionId?: string; fork?: true },
     private readonly transport: Transport,
     private readonly log: DriverLog = silent,
   ) {
     const ctx = { agent: spec.ref };
     this.mapper = createMapperState({
-      resumed: Boolean(opts.resumeSessionId),
+      // A fork's failure is a start failure: there is no session of the agent's own to call unrecoverable.
+      resumed: Boolean(opts.resumeSessionId) && !opts.fork,
       onUnmapped: (kind) => log.warn({ ...ctx, kind }, "unmapped stream-json line"),
     });
     const pumpStdout = async () => {

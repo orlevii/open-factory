@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   Clock,
+  GitBranch,
   KeyRound,
   type LucideIcon,
   Pencil,
@@ -74,6 +75,8 @@ export const ACTION_COPY: Readonly<Record<ActionVerb, ActionCopy>> = {
     "Loosened permissions for",
     "loosen permissions for",
   ),
+  // B2: the row's own wording by actor (design §2.6) comes with B4's chat rows.
+  branch_started: copy(GitBranch, "Started branch", "start branch"),
 };
 
 /** The glyph of a row that names a secret or a credential (a kit's grant keeps `kit_updated` but is a key). */

@@ -13,6 +13,7 @@ import { makeTestApp } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { asRunning } from "../test/running.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
+import { dbConfigChangeAgents } from "./config-changes.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
 
 type T = Awaited<ReturnType<typeof makeTestApp>>;
@@ -242,4 +243,45 @@ test("a spawned child's agent.yaml is a profile copy without projects or credent
     y.replace("credential: work", "credential: spare").replace(/projects:\n(\s+- \w+\n)+/, ""),
   );
   expect((await effective()).config).toMatchObject({ credential: "spare", projects: [] });
+});
+
+test("an agent a branch spawned shows, and follows, the branch's parent's credential and projects (I3)", async () => {
+  const { t } = await setup();
+  await t.app.agents.create(
+    {
+      profile: "lead",
+      handle: "lead",
+      displayName: "Lead",
+      description: "",
+      reportsTo: "or",
+      credential: "work",
+      projects: ["app", "docs"],
+      maySpawn: ["dev"],
+    },
+    HUMAN,
+  );
+  const lead = await row(t, "lead");
+  await asRunning(t.app, lead);
+  const spawn = async (suffix: string) => {
+    const r = await t.app.spawner.spawn(
+      lead.id,
+      { profile: "dev", description: "Does the work", prompt: "Do it", suffix },
+      null,
+    );
+    if (!r.ok) throw new Error(r.message);
+    return row(t, r.handle);
+  };
+  // A branch of lead (it has no config of its own), and a child it spawned.
+  const branch = await spawn("b1");
+  await t.sql`update agents set kind = 'branch' where id = ${branch.id}`;
+  const child = await spawn("c1");
+  await t.sql`update agents set reports_to = ${branch.id} where id = ${child.id}`;
+  expect(await t.app.agents.summary(child.ref, SYSTEM)).toMatchObject({
+    credential: "work",
+    projects: ["app", "docs"],
+  });
+  // A change to lead's credential or projects reaches it like lead's own children.
+  const changes = dbConfigChangeAgents(t.db, t.app.resolver, t.app.configStore);
+  expect(await changes.liveChildren(lead.id)).toContain(child.id);
+  expect(await changes.liveChildren(lead.id, { followingCredential: true })).toContain(child.id);
 });

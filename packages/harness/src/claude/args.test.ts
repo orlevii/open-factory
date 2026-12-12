@@ -1,6 +1,8 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { FakeTransport } from "../../testing/index.ts";
 import type { AgentRuntimeSpec } from "../types.ts";
 import { buildClaudeArgs } from "./args.ts";
+import { createClaudeDriver } from "./driver.ts";
 
 const spec = (p: Partial<AgentRuntimeSpec> = {}): AgentRuntimeSpec => ({
   agentId: "a",
@@ -53,4 +55,30 @@ test("bypass uses --dangerously-skip-permissions and no --permission-mode", () =
   expect(a).toContain("--dangerously-skip-permissions");
   expect(a).not.toContain("--permission-mode");
   expect(a).toContain("--include-partial-messages");
+});
+
+test("a fork start passes --resume <snapshot> --fork-session", () => {
+  const a = buildClaudeArgs(spec({ model: "haiku" }), { resumeSessionId: "snap-1", fork: true });
+  expect(a.slice(a.indexOf("--resume"))).toEqual([
+    "--resume",
+    "snap-1",
+    "--fork-session",
+    "--model",
+    "haiku",
+  ]);
+  // A plain resume never forks.
+  expect(buildClaudeArgs(spec(), { resumeSessionId: "s1" })).not.toContain("--fork-session");
+  // The driver turns a snapshot fork point into those flags.
+  const factory = vi.fn((_s: AgentRuntimeSpec, _args: string[]) => new FakeTransport());
+  createClaudeDriver({ transports: { local: factory } }).start(spec(), {
+    fork: { snapshotId: "snap-2" },
+  });
+  const args = factory.mock.calls[0]?.[1] ?? [];
+  expect(args.slice(args.indexOf("--resume"))).toEqual(["--resume", "snap-2", "--fork-session"]);
+  // A Codex fork point isn't Claude's to start.
+  expect(() =>
+    createClaudeDriver({ transports: { local: factory } }).start(spec(), {
+      fork: { threadId: "t", lastTurnId: "u" },
+    }),
+  ).toThrow(/Claude Code forks from a snapshot/);
 });

@@ -5,6 +5,7 @@ import {
   type FactoryMessage,
   type HarnessDriver,
   type HarnessProcess,
+  type HarnessStartOptions,
   type LiveEvent,
   ProcessNotRunningError,
 } from "@open-factory/harness";
@@ -31,7 +32,7 @@ export class FakeProcess implements HarnessProcess {
   readonly pid = 4242;
   constructor(
     readonly spec: AgentRuntimeSpec,
-    readonly opts: { resumeSessionId?: string },
+    readonly opts: HarnessStartOptions,
   ) {}
 
   get sent() {
@@ -158,7 +159,7 @@ export class FakeDriver implements HarnessDriver {
   commandList: Command[] | undefined;
   /** New processes end an end-of-loop reminder's turn themselves; false for a test that drives that turn. */
   autoEndReminder = true;
-  start(spec: AgentRuntimeSpec, opts: { resumeSessionId?: string }) {
+  start(spec: AgentRuntimeSpec, opts: HarnessStartOptions) {
     const p = new FakeProcess(spec, opts);
     p.commandList = this.commandList;
     p.autoEndReminder = this.autoEndReminder;

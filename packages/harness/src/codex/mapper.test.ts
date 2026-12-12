@@ -769,6 +769,41 @@ describe("errors and retries (F13, F14, §8.3)", () => {
     expect(m.state.activeTurnId).toBeUndefined();
   });
 
+  test("a turn end records the turn id as end_entry_id", () => {
+    const { m } = mapper();
+    m.setThread(T);
+    const { events } = run(m, at([turnStarted(), turnCompleted("completed")]));
+    expect(ofType(events, "turn_end")).toEqual([
+      { type: "turn_end", isError: false, endEntryId: TURN },
+    ]);
+  });
+
+  test("an interrupted turn records no anchor; the fork uses the turn before it", () => {
+    const { m } = mapper();
+    m.setThread(T);
+    const started = (id: string) =>
+      note("turn/started", { threadId: T, turn: turn("inProgress", { id, rootTurnId: id }) });
+    const ended = (id: string, status: string) =>
+      note("turn/completed", { threadId: T, turn: turn(status, { id, rootTurnId: id }) });
+    const ends = [
+      ...run(m, at([started("turn-a"), ended("turn-a", "completed")])).events,
+      ...run(m, at([started("turn-b"), ended("turn-b", "interrupted")])).events,
+      ...run(m, at([started("turn-c"), ended("turn-c", "failed")])).events,
+      // A turn the driver closes itself (an interrupt it gave up waiting on, or a stop).
+      ...run(m, at([started("turn-d")])).events,
+      ...m.closeTurn("interrupted"),
+      // A turn that never reported its end, closed by the next one's start.
+      ...run(m, at([started("turn-e"), started("turn-f")])).events,
+    ].filter((e) => e.type === "turn_end");
+    expect(ends.map((e) => (e.type === "turn_end" ? e.endEntryId : "?"))).toEqual([
+      "turn-a",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("rate limit on an API key: rate_limited with no reset time, and the error", () => {
     const { m } = mapper();
     const { events } = run(m, slice("synthetic/rate-limit", 1, 7));
@@ -901,10 +936,12 @@ describe("compaction", () => {
     m.markCompactPending();
     const manual = run(m, slice("synthetic/compact", 1, 8));
     expect(ofType(manual.events, "turn_end")).toEqual([
-      { type: "turn_end", isError: false, command: "compact" },
+      { type: "turn_end", isError: false, command: "compact", endEntryId: SYNTH_TURN },
     ]);
     const auto = run(mapper().m, slice("synthetic/compact", 1, 8));
-    expect(ofType(auto.events, "turn_end")).toEqual([{ type: "turn_end", isError: false }]);
+    expect(ofType(auto.events, "turn_end")).toEqual([
+      { type: "turn_end", isError: false, endEntryId: SYNTH_TURN },
+    ]);
   });
 
   test("a flag whose turn ended with no compaction doesn't make a later automatic one manual", () => {
@@ -921,7 +958,9 @@ describe("compaction", () => {
     m.clearCompactPending();
     const got = run(m, slice("synthetic/compact", 1, 8));
     expect(ofType(got.events, "compacted")).toMatchObject([{ trigger: "auto" }]);
-    expect(ofType(got.events, "turn_end")).toEqual([{ type: "turn_end", isError: false }]);
+    expect(ofType(got.events, "turn_end")).toEqual([
+      { type: "turn_end", isError: false, endEntryId: SYNTH_TURN },
+    ]);
   });
 
   test("its token counts come from the reports around it", () => {

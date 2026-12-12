@@ -184,8 +184,19 @@ export class ConfigResolver {
       serverImage: string;
       /** The factory's warm window, read on every resolve so a change reaches the next one. */
       warmWindowMinutes: () => number;
+      /** A branch's parent (the row whose config a branch runs on); the app supplies it, a resolver for persistent agents alone needs none. */
+      parentOf?: (branch: AgentRecord) => Promise<AgentRecord | undefined>;
     },
   ) {}
+
+  /** A branch has no config of its own: it resolves as its parent (spec §5). Any other agent is itself. */
+  private async subject(agent: AgentRecord): Promise<AgentRecord> {
+    if (agent.kind !== "branch") return agent;
+    const parent = await this.d.parentOf?.(agent);
+    if (!parent)
+      throw new Error(`Branch @${agent.handle} has no parent to resolve its config from.`);
+    return parent;
+  }
 
   /**
    * What the Library resolves these skill names to (spec §8.1): the ref of each one that resolves, "missing" for one
@@ -245,6 +256,7 @@ export class ConfigResolver {
     spawner?: AgentRecord,
     o: { kits?: Pick<KitIndex, "layerOf"> } = {},
   ): Promise<Effective> {
+    if (agent.kind === "branch") return this.effective(await this.subject(agent), undefined, o);
     const kits = o.kits ?? this.d.kits;
     const parsed = await this.d.configs.parsed(agent.ref);
     if ("issues" in parsed) {
@@ -343,6 +355,7 @@ export class ConfigResolver {
     agent: AgentRecord,
     spawner?: AgentRecord,
   ): Promise<{ kits: CapabilityViewKit[]; capabilities: Capabilities } | null> {
+    if (agent.kind === "branch") return this.viewOf(await this.subject(agent));
     const parsed = await this.d.configs.parsed(agent.ref);
     if ("issues" in parsed) return null;
     let projects = parsed.yaml.projects;
@@ -367,7 +380,9 @@ export class ConfigResolver {
     started: Effective | undefined,
   ): Promise<HarnessId | undefined> {
     if (started) return started.config.harness;
-    const parsed = await this.d.configs.parsed(agent.ref).catch(() => undefined);
+    const parsed = await this.subject(agent)
+      .then((a) => this.d.configs.parsed(a.ref))
+      .catch(() => undefined);
     return parsed && "yaml" in parsed ? parsed.yaml.harness : undefined;
   }
 

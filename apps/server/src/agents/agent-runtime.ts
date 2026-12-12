@@ -5,6 +5,9 @@ import {
   type BatchRow,
   type ExitInfo,
   type FactoryMessage,
+  type ForkCheck,
+  type ForkFrom,
+  type ForkPoint,
   groupEnvelopes,
   type HarnessProcess,
   type LiveEvent,
@@ -182,7 +185,26 @@ export interface RuntimeDeps {
    * write (§16). Only the hand-off to the manager is deferred. Tests that don't look at it pass `noForward`.
    */
   forward: (f: Forward) => Promise<void>;
+  /**
+   * B2 §7.5 step 5: reads a forked branch's own session file once, after its first turn, and says whether anything of
+   * another session follows the anchor. Absent: no check (tests that don't look at it).
+   */
+  forkGuard?: (i: {
+    agent: AgentRecord;
+    harness: HarnessId;
+    sessionId: string;
+    anchor: string;
+  }) => Promise<ForkCheck>;
 }
+
+/** B2 Q90: the branch's start refusal when it has no session of its own and no fork to take. */
+export const FORK_LOST =
+  "This branch has no session and no fork to start from. Restart it to fork the parent's session again.";
+/** Spec §7.5 step 5 (D49). */
+export const FORK_CARRIED = "The fork carried the parent's in-flight turn.";
+/** D60 (the CPO's copy): "Start a new session" on a branch. */
+export const BRANCH_RESET_REFUSED =
+  "A branch can't start a new session. To start fresh, end it and start a new branch.";
 
 export interface DockerDeps {
   containers: Pick<ContainerManager, "ensure" | "stopIfRunning" | "forceRemove" | "remove">;
@@ -790,6 +812,13 @@ export class AgentRuntime {
   private stopsInProgress = 0; // stop() calls not yet returned: no process may be spawned meanwhile
   private afterExit: AfterExit | undefined; // the intent of the stop in progress, consumed by the `exited` job
   private noStart = false; // the closing latch (spec §5.6): never launch again
+  /**
+   * Spec §7.5: a branch's fork, set by `forkOnStart` before its first wake. Each start of an agent with no session of
+   * its own forks from it; the `session_started` that stores the branch's session id spends it.
+   */
+  private pendingFork: ForkFrom | undefined;
+  /** Spec §7.5 step 5: the anchor a fork started from, checked once at the branch's first turn end on its own session. */
+  private forkCheck: { anchor: string } | undefined;
   /** A Chief of Staff whose owner is disabled: it acts for them, so nothing starts (its queue is kept). */
   private ownerDisabled = false;
   // The runtime of the last launched process (or of a container a start left that couldn't be stopped): its exit and
@@ -2491,6 +2520,9 @@ export class AgentRuntime {
     return this.apiJob(async () => {
       this.refuseTerminated();
       if (this.archived) throw new AgentArchivedError(this.agent.handle);
+      // D60: a branch's session is its fork of the parent's; a blank one would lose that context.
+      if (this.agent.kind === "branch")
+        throw new RecoveryRefusedError("reset_not_allowed", BRANCH_RESET_REFUSED);
       this.refuseWhileTakenOver();
       this.refuseRecoveryWhileAttempting();
       if (
@@ -2770,8 +2802,12 @@ export class AgentRuntime {
         if (!this.d.docker) throw new Error("the Docker runtime isn't configured");
         // B1: the workspace owner's container, removed only once no other process of the workspace runs in it.
         if (this.leaveWorkspace() === 0) {
+          const docker = this.d.docker;
           const owner = await this.owner();
-          const removed = await this.d.docker.containers.remove(owner.id, owner.ref);
+          // Q72: skipped (undefined) if a sibling acquired before the remove ran.
+          const removed = await this.hosts().containerStop(owner.id, this.agent.id, () =>
+            docker.containers.remove(owner.id, owner.ref),
+          );
           if (removed) done = { ...done, container: "removed" };
         }
       }
@@ -2899,7 +2935,9 @@ export class AgentRuntime {
     if (this.terminated || this.archived || this.noStart || this.ownerDisabled) return false;
     if (this.attempting) return reason === this.attemptReason;
     if (!this.errored) return true;
-    if (this.errorKind === "stop_failed") return reason === "restart";
+    // A failed fork (Q90) is never retried by itself: only a Restart, which forks again, starts it.
+    if (this.errorKind === "stop_failed" || this.errorKind === "fork_failed")
+      return reason === "restart";
     if (this.errorKind === "resume_unrecoverable") return reason === "reset";
     return ERRORED_WAKES.has(reason);
   }
@@ -3699,7 +3737,8 @@ export class AgentRuntime {
       this.errored &&
       !this.attempting &&
       this.errorKind !== "resume_unrecoverable" &&
-      this.errorKind !== "stop_failed"
+      this.errorKind !== "stop_failed" &&
+      this.errorKind !== "fork_failed"
     );
   }
 
@@ -3819,6 +3858,92 @@ export class AgentRuntime {
     return this.slots.requestWake(this.agent.id, reason, inline);
   }
 
+  /**
+   * Spec §7.5: the next start of this agent (a new branch, no session yet) forks from `from` instead of starting fresh.
+   * Call before the wake that delivers the brief; a stored session id always wins over it.
+   */
+  forkOnStart(from: ForkFrom): void {
+    this.pendingFork = from;
+  }
+
+  /**
+   * B2 §7.5: a branch whose fork couldn't be taken (no anchor in the source's session file). A start failure like any
+   * other (D26): the reason is stored and shown, and its parent gets the `errored` fact.
+   */
+  forkFailed(message: string): Promise<void> {
+    return this.run(async () => {
+      if (this.proc || this.starting || this.terminated) return;
+      await this.failFork(message);
+    });
+  }
+
+  /**
+   * Spec §7.5 step 5 (D49), once, at a fork's first turn end: one read of the branch's own session file. Anything of
+   * another session after the anchor errors the branch (`fork_failed`) and stops its process. A file the check can't
+   * read, or one without the anchor, is logged and let through (Task 6 checks the live shape).
+   */
+  private async forkCarried(proc: HarnessProcess): Promise<boolean> {
+    const check = this.forkCheck;
+    this.forkCheck = undefined;
+    if (!check || !this.d.forkGuard || this.procHarness === undefined) return false;
+    let found: ForkCheck;
+    try {
+      const row = await this.d.store.agentByIdSystem(this.agent.id);
+      if (!row?.sessionId) return false;
+      found = await this.d.forkGuard({
+        agent: this.agent,
+        harness: this.procHarness,
+        sessionId: row.sessionId,
+        anchor: check.anchor,
+      });
+    } catch (err) {
+      this.d.log.error({ err, agent: this.agent.handle }, "checking a branch's fork failed");
+      return false;
+    }
+    if (found === "unverifiable")
+      this.d.log.warn({ agent: this.agent.handle }, "a branch's fork couldn't be checked");
+    if (found !== "foreign") return false;
+    await this.failFork(FORK_CARRIED);
+    this.stopFailing(proc);
+    return true;
+  }
+
+  /**
+   * The `error` event and errored `fork_failed` (Q90): nothing retries it but a Restart, which forks again. The branch's
+   * session is dropped (D62: a §7.5 failure's session carried the parent's turn), so it has no session and no fork:
+   * the one state a Restart forks again from.
+   */
+  private async failFork(message: string) {
+    this.pendingFork = undefined;
+    this.forkCheck = undefined;
+    await this.d.store.setSessionId(this.agent.id, null);
+    await this.append(null, { type: "error", source: "spawn", message });
+    await this.setErrored(message, "fork_failed");
+    this.publishStatus();
+  }
+
+  /**
+   * Q90, D62: whether a Restart of this branch must fork again first: only when it has no session of its own
+   * (`sessionId`, read fresh) and no fork to take, which is where a failed fork leaves it. A branch with a session
+   * resumes it, never forks again. Never while a process, a start or an attempt is under way.
+   */
+  needsFork(sessionId: string | null): boolean {
+    if (this.agent.kind !== "branch" || this.proc || this.starting || this.attempting) return false;
+    return !sessionId && !this.pendingFork;
+  }
+
+  /** Q90: a Restart's new fork, taken by the next start. Call before `restartNow`. */
+  refork(from: ForkFrom): Promise<void> {
+    return this.run(async () => {
+      this.pendingFork = from;
+    });
+  }
+
+  /** B2 §10 (Q79): when the open end-of-loop window began (the agent went working); undefined while it is idle. */
+  loopStartedAt(): Date | undefined {
+    return this.loop?.startedAt;
+  }
+
   /** True while a process exists or a start is under way (prepare to spawn): host writes to the workdir must be staged. */
   hasProcess(): boolean {
     return Boolean(this.proc) || this.starting;
@@ -3918,6 +4043,14 @@ export class AgentRuntime {
   ): Promise<boolean> {
     // prepareStart takes the workspace owner's ref lock (KeyedMutex is not re-entrant). The runtime never holds that
     // lock: it has no handle to it, and its own serialization is the job queue.
+    // Q90: a branch never starts a blank session. With no session of its own and no fork to take, it refuses.
+    if (this.agent.kind === "branch" && !this.pendingFork) {
+      const own = await this.d.store.agentByIdSystem(this.agent.id);
+      if (!own?.sessionId) {
+        await this.failFork(FORK_LOST);
+        throw new AgentStartError(FORK_LOST);
+      }
+    }
     // I2 §7.3: stamped before the prepare reads the config, so a change landing during the prepare is held for the next
     // process (the start may have read the config before it).
     const procStartedAt = this.d.store.clock();
@@ -3974,10 +4107,12 @@ export class AgentRuntime {
       };
     }
     let resumeSessionId: string | undefined;
+    let fork: ForkPoint | undefined;
     let dockerNotified: string | null = null;
     try {
       const row = await this.d.store.agentByIdSystem(this.agent.id);
       resumeSessionId = row?.sessionId ?? undefined;
+      fork = resumeSessionId ? undefined : forkPointOf(this.pendingFork);
       dockerNotified = row?.dockerInsideNotified ?? null;
       if (spec.runtime === "local") await this.reapBeforeLocalStart(row?.runtimeJournal ?? null);
       // Right before the launch: a stop(), archive or the closing latch that arrived during prepare must not be outrun.
@@ -4040,7 +4175,7 @@ export class AgentRuntime {
     try {
       proc = this.d.harnesses
         .get(spec.harness.id)
-        .driver.start(spec, resumeSessionId ? { resumeSessionId } : {});
+        .driver.start(spec, resumeSessionId ? { resumeSessionId } : fork ? { fork } : {});
     } catch (err) {
       this.leaveWorkspace(); // no process was launched: its count in the workspace goes
       throw err;
@@ -4210,18 +4345,22 @@ export class AgentRuntime {
     if (!launch) throw new Error("a Docker start was prepared without its launch");
     try {
       const owner = await this.owner();
-      const r = await docker.containers.ensure({
-        agentId: owner.id,
-        ref: owner.ref,
-        // Tech-lead ruling Q66: a spec change waits while another process of the workspace runs in the container.
-        othersLive: this.hosts().othersLive(owner.id, this.agent.id),
-        image: launch.image,
-        mounts: spec.mounts,
-        mountCheck: launch.mountCheck,
-        toolsDir: launch.toolsDir,
-        dockerInside: launch.dockerInside,
-        dockerDataDir: launch.dockerDataDir,
-      });
+      const hosts = this.hosts();
+      // Q72: in the owner's container chain, so no stop or remove of the workspace's container runs beside it.
+      const r = await hosts.containerOp(owner.id, () =>
+        docker.containers.ensure({
+          agentId: owner.id,
+          ref: owner.ref,
+          // Tech-lead ruling Q66: a spec change waits while another process of the workspace runs in the container.
+          othersLive: hosts.othersLive(owner.id, this.agent.id),
+          image: launch.image,
+          mounts: spec.mounts,
+          mountCheck: launch.mountCheck,
+          toolsDir: launch.toolsDir,
+          dockerInside: launch.dockerInside,
+          dockerDataDir: launch.dockerDataDir,
+        }),
+      );
       return { ...r, image: r.image ?? launch.image };
     } catch (err) {
       // Removed after the pull check (spec §11.2): the start fails, and the image is forgotten so the next wake
@@ -4250,8 +4389,13 @@ export class AgentRuntime {
   private async stopUnlaunchedContainer(): Promise<boolean> {
     try {
       if (this.leaveWorkspace() > 0) return true;
+      const docker = this.d.docker;
+      if (!docker) return true;
       const owner = await this.owner();
-      await this.d.docker?.containers.stopIfRunning(owner.id, owner.ref);
+      // Q72: skipped if a sibling acquired before the stop ran.
+      await this.hosts().containerStop(owner.id, this.agent.id, () =>
+        docker.containers.stopIfRunning(owner.id, owner.ref),
+      );
       return true;
     } catch (err) {
       this.d.log.error(
@@ -4283,10 +4427,20 @@ export class AgentRuntime {
       );
       return false;
     }
+    const docker = this.d.docker;
     try {
       const owner = await this.owner();
-      await this.d.docker.containers.forceRemove(owner.id, owner.ref);
-      return true;
+      // Q72: a sibling that acquired before the remove ran keeps the container.
+      const removed = await this.hosts().containerStop(owner.id, this.agent.id, async () => {
+        await docker.containers.forceRemove(owner.id, owner.ref);
+        return true;
+      });
+      if (removed) return true;
+      this.d.log.error(
+        { agent: this.agent.handle },
+        "the container wasn't removed: another process of the workspace runs in it",
+      );
+      return false;
     } catch (err) {
       this.d.log.error({ err, agent: this.agent.handle }, "removing the container failed");
       return false;
@@ -4494,8 +4648,12 @@ export class AgentRuntime {
       case "session_started": {
         this.sessionStarted = true;
         const row = await this.d.store.agentByIdSystem(this.agent.id);
-        if (!row?.sessionId) await this.d.store.setSessionId(this.agent.id, e.sessionId);
-        else if (row.sessionId !== e.sessionId)
+        if (!row?.sessionId) {
+          await this.d.store.setSessionId(this.agent.id, e.sessionId);
+          // A branch's fork: every later start resumes its own session; its first turn end checks the copy (§7.5).
+          if (this.pendingFork?.anchor) this.forkCheck = { anchor: this.pendingFork.anchor };
+          this.pendingFork = undefined;
+        } else if (row.sessionId !== e.sessionId)
           this.d.log.error(
             { agent: this.agent.handle, stored: row.sessionId, got: e.sessionId },
             "session id changed",
@@ -4602,6 +4760,7 @@ export class AgentRuntime {
             isError: e.isError,
             terminalReason: e.terminalReason,
             originKind: e.originKind,
+            endEntryId: e.endEntryId,
             usage: this.lastUsage,
           };
           // S10 §5.2 (F1): the turn stamps the batches written before it began before the close, in the close's
@@ -4649,7 +4808,9 @@ export class AgentRuntime {
           this.owedNotifications = Math.max(0, this.owedNotifications - 1);
         this.armOwedBound();
         if (e.originKind === "cron") await this.dropFiredOneShots();
+        const carried = this.forkCheck ? await this.forkCarried(proc) : false;
         this.releaseHold();
+        if (carried) break; // errored and stopping: nothing more goes to this process
         if (this.restartNowPending) await this.beginRestartNowStop();
         else await this.flush();
         this.maybeRestart();
@@ -6095,4 +6256,12 @@ function dockerFallbackOf(
   return s === "no_sysbox" || s === "unknown" || s === "no_engine" || s === "failed"
     ? s
     : undefined;
+}
+
+/** The driver's part of a pending fork: the point, without the context size the server keeps for compaction. */
+function forkPointOf(from: ForkFrom | undefined): ForkPoint | undefined {
+  if (!from) return undefined;
+  return "snapshotId" in from
+    ? { snapshotId: from.snapshotId }
+    : { threadId: from.threadId, lastTurnId: from.lastTurnId };
 }

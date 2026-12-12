@@ -3,6 +3,7 @@ import { z } from "zod";
 /**
  * A Chief of Staff's org writes, as its chat shows them (spec §6.2): one verb per kind of change. The sensitive ones
  * (`browser_on` … `permissions_loosened`) come from config writes and carry an effect sentence and a Review link.
+ * `branch_started` is a branch's start, shown in its parent's Chat (B2 §10).
  */
 export const ACTION_VERBS = [
   "agent_created",
@@ -41,6 +42,7 @@ export const ACTION_VERBS = [
   "docker_off",
   "unsandboxed",
   "permissions_loosened",
+  "branch_started",
 ] as const;
 export type ActionVerb = (typeof ACTION_VERBS)[number];
 
@@ -103,6 +105,16 @@ export const actionPartsSchema = z.object({
 export type ActionParts = z.infer<typeof actionPartsSchema>;
 
 /**
+ * Who acted, on a branch's rows in its parent's Chat (B2 §10, Q80): a human (with the name), an agent, or the factory
+ * (the idle end). The web picks the row's wording from it; a Chief of Staff's rows carry none.
+ */
+export const chatActionActorSchema = z.object({
+  kind: z.enum(["human", "agent", "factory"]),
+  name: z.string().optional(),
+});
+export type ChatActionActor = z.infer<typeof chatActionActorSchema>;
+
+/**
  * A `chat_action` row's payload (spec §6.2). `subject` is a reference or a name, never a value: an agent's ref, a
  * profile's, kit's, project's or credential's name, a source's repo (or name), a secret's display name, a schedule's
  * or task's key. `effect` is a sensitive change's sentence. `detail` is the second name a sentence needs, never a
@@ -125,5 +137,6 @@ export const chatActionSchema = actionPartsSchema.extend({
   failed: z.boolean(),
   reason: z.string().nullable(),
   turnId: z.string().nullable(),
+  actor: chatActionActorSchema.optional(),
 });
 export type ChatAction = z.infer<typeof chatActionSchema>;

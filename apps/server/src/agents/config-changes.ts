@@ -14,7 +14,7 @@ import {
   isBrowserProxyChange,
   type Library,
 } from "@open-factory/shared";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import {
   type ConfigSide,
   type SensitiveChange,
@@ -105,7 +105,19 @@ export function dbConfigChangeAgents(
         db,
         SYSTEM,
         and(
-          eq(schema.agents.reportsTo, spawnerId),
+          // Its own spawned agents, and those its branches spawned: a branch runs on its parent's config (I3).
+          or(
+            eq(schema.agents.reportsTo, spawnerId),
+            inArray(
+              schema.agents.reportsTo,
+              db
+                .select({ id: schema.agents.id })
+                .from(schema.agents)
+                .where(
+                  and(eq(schema.agents.reportsTo, spawnerId), eq(schema.agents.kind, "branch")),
+                ),
+            ),
+          ),
           eq(schema.agents.kind, "ephemeral"),
           isNull(schema.agents.terminatedAt),
         ),

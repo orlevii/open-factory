@@ -5,6 +5,9 @@ export interface TreeRow {
   handle: string;
   displayName: string;
   reportsTo: ReportsTo;
+  kind: "persistent" | "ephemeral" | "branch";
+  /** A branch's start, ISO: branches sort by it, oldest first. */
+  startedAt?: string;
 }
 
 /**
@@ -21,9 +24,15 @@ export function treeOrder(rows: TreeRow[]): { ref: string; depth: number }[] {
   }
   const out: { ref: string; depth: number }[] = [];
   const walk = (parent: string | null, depth: number) => {
-    const kids = [...(children.get(parent) ?? [])].sort(
-      (a, b) => a.displayName.localeCompare(b.displayName) || a.handle.localeCompare(b.handle),
-    );
+    const kids = [...(children.get(parent) ?? [])].sort((a, b) => {
+      const branches = Number(a.kind === "branch") - Number(b.kind === "branch");
+      if (branches) return branches;
+      if (a.kind === "branch") {
+        const [x, y] = [a.startedAt ?? "", b.startedAt ?? ""];
+        if (x !== y) return x < y ? -1 : 1;
+      }
+      return a.displayName.localeCompare(b.displayName) || a.handle.localeCompare(b.handle);
+    });
     for (const k of kids) {
       out.push({ ref: k.ref, depth });
       walk(k.ref, depth + 1);

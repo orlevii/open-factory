@@ -511,9 +511,15 @@ export function createCodexMapper(opts: { onUnmapped?: (type: string) => void } 
     // The requested compaction's turn is over: a flag still set (it reported no compaction) can't leak onward.
     if (compactTurnId !== undefined) compactPending = false;
     compactTurnId = undefined;
+    // Spec §7.5 (Q89): the fork anchor is the turn id, and only a completed turn is one (its rollout has the
+    // `task_complete` the Codex cut keys on). An interrupted or failed turn records none.
+    const anchor =
+      reason === "completed" && state.activeTurnId !== undefined
+        ? { endEntryId: state.activeTurnId }
+        : {};
     out.push(
       reason === "completed"
-        ? { type: "turn_end", isError: false, ...command }
+        ? { type: "turn_end", isError: false, ...command, ...anchor }
         : reason === "interrupted"
           ? { type: "turn_end", isError: true, terminalReason: "aborted", ...command }
           : { type: "turn_end", isError: true, ...command },

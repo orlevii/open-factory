@@ -65,7 +65,9 @@ test("a spawner lists the spawn tools only while its process runs with them", as
   );
   expect(await names("lead")).toEqual(base);
   await asRunning(h.app, lead);
-  expect(await names("lead")).toEqual([...base, "spawn_agent", "terminate_agent"].sort());
+  expect(await names("lead")).toEqual(
+    [...base, "spawn_agent", "start_branch", "terminate_agent"].sort(),
+  );
 });
 
 test("create_task acts as the token's agent; me assigns the caller and sends it nothing", async () => {

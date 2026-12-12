@@ -8,6 +8,7 @@ import {
   type ActionVerb,
   type Actor,
   type ChatAction,
+  type ChatActionActor,
   formatKey,
   HANDLE_PATTERN,
   NAME_PATTERN,
@@ -466,14 +467,64 @@ export class OrgActions {
   ): Promise<void> {
     const owner = (chief ?? (await this.chiefOf(actor)))?.owner;
     if (!owner) return;
-    const { db } = this.d;
     // The turn the write happened in: the agent's open one (a tool call runs inside a turn).
-    const [turn] = await db
-      .select({ id: schema.turns.id })
-      .from(schema.turns)
-      .where(and(eq(schema.turns.agentId, actor.id), isNull(schema.turns.endedAt)))
-      .orderBy(desc(schema.turns.startedAt))
-      .limit(1);
+    await this.storeRow(actor.id, owner, action, at, { turnOf: actor.id });
+  }
+
+  /**
+   * B2 §10 (Q79): an action shown in an agent's own Chat with each of `humans` (a branch's start, in its parent's
+   * Chat): one `chat_action` row from `from` to each, carrying who acted, then that human's Chat is told. No frame and
+   * no Inbox item. `turnOf` is the agent whose open turn the action happened in, when an agent acted. Never throws.
+   */
+  async chatRows(
+    from: { id: string; ref: string },
+    humans: string[],
+    action: OrgAction,
+    o: { actor: ChatActionActor; turnOf?: string },
+  ): Promise<void> {
+    const at = this.stamp();
+    for (const human of new Set(humans)) {
+      try {
+        await this.storeRow(
+          from.id,
+          human,
+          { ...action, subject: stripUnsafeText(action.subject) },
+          at,
+          {
+            actor: o.actor,
+            ...(o.turnOf ? { turnOf: o.turnOf } : {}),
+          },
+        );
+        this.d.bus.publishToUser(human, { type: "chat_changed", agent: from.ref });
+      } catch (err) {
+        this.d.log.error(
+          { ...errorClass(err), verb: action.verb, agent: from.id },
+          "Recording an action in an agent's chat failed",
+        );
+      }
+    }
+  }
+
+  /**
+   * One delivered `chat_action` row from the agent `fromId` to the human `owner`. Agent handles are snapshotted as
+   * `owner` sees them; `turnOf`'s open turn, if any, is the row's turn.
+   */
+  private async storeRow(
+    fromId: string,
+    owner: string,
+    action: OrgAction,
+    at: Date,
+    o: { turnOf?: string; actor?: ChatActionActor },
+  ): Promise<void> {
+    const { db } = this.d;
+    const [turn] = o.turnOf
+      ? await db
+          .select({ id: schema.turns.id })
+          .from(schema.turns)
+          .where(and(eq(schema.turns.agentId, o.turnOf), isNull(schema.turns.endedAt)))
+          .orderBy(desc(schema.turns.startedAt))
+          .limit(1)
+      : [];
     const given = action.parts?.target ?? null;
     const handles = await this.handlesSeenBy(owner, [
       ...(agentSubject(action) ? [action.subject] : []),
@@ -497,12 +548,13 @@ export class OrgActions {
       failed: action.failed ?? false,
       reason: action.reason ?? null,
       turnId: turn?.id ?? null,
+      ...(o.actor ? { actor: o.actor } : {}),
     };
     await db.insert(schema.messages).values({
       id: randomUUID(),
       kind: "system",
       notice: "chat_action",
-      fromId: actor.id,
+      fromId,
       toId: owner,
       body: "",
       state: "delivered",

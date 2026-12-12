@@ -375,6 +375,59 @@ describe("list_peers filters", () => {
     expect(out.peers.some((p: { kind: string }) => p.kind === "human")).toBe(false);
   });
 
+  test("list_peers shows a branch with relation branch, its name and the brief's first line; reports includes it; a branch sees its siblings as branch", async () => {
+    await insertAgent(t.sql, { id: "bp", handle: "bp", displayName: "BP" });
+    await insertAgent(t.sql, { id: "bpr", handle: "bpr", displayName: "BPR", reportsTo: "bp" });
+    for (const [id, name] of [
+      ["bp1", "pricing"],
+      ["bp2", "launch"],
+    ] as const) {
+      await insertAgent(t.sql, {
+        id,
+        handle: `bp-${name}`,
+        displayName: `BP · ${name}`,
+        reportsTo: "bp",
+        kind: "branch",
+        branchName: name,
+        brief: `Own ${name}.\nSecond line.`,
+      });
+    }
+    const row = (handle: string, relation: string) => expect.objectContaining({ handle, relation });
+    const parent = await callOf(tools(), "list_peers", {}, "bp");
+    expect(parent.peers).toContainEqual(
+      expect.objectContaining({
+        handle: "@bp-pricing",
+        relation: "branch",
+        displayName: "BP · pricing",
+        branchName: "pricing",
+        briefLine: "Own pricing.",
+      }),
+    );
+    expect(parent.peers).toContainEqual(row("@bpr", "report"));
+    const reports = await callOf(tools(), "list_peers", { relation: "reports" }, "bp");
+    expect(reports.peers.map((p: { handle: string }) => p.handle).sort()).toEqual([
+      "@bp-launch",
+      "@bp-pricing",
+      "@bpr",
+    ]);
+    const below = await callOf(tools(), "list_peers", { relation: "below" }, "bp");
+    expect(below.peers).toContainEqual(row("@bp-launch", "branch"));
+    expect(below.peers).toContainEqual(row("@bpr", "report"));
+    const mine = await callOf(tools(), "list_peers", {}, "bp1");
+    expect(mine.peers).toContainEqual(row("@bp", "manager"));
+    expect(mine.peers).toContainEqual(
+      expect.objectContaining({ handle: "@bp-launch", relation: "branch", branchName: "launch" }),
+    );
+    expect(mine.peers).toContainEqual(row("@bpr", "peer"));
+    const peers = await callOf(tools(), "list_peers", { relation: "peers" }, "bp1");
+    expect(peers.peers.map((p: { handle: string }) => p.handle).sort()).toEqual([
+      "@bp-launch",
+      "@bpr",
+    ]);
+    const rep = await callOf(tools(), "list_peers", { relation: "reports" }, "bp1");
+    expect(rep.peers).toEqual([]);
+  });
+
   test("list_peers relation manager returns only the manager", async () => {
     const out = await callOf(tools(), "list_peers", { relation: "manager" }, "a");
     expect(out.peers.map((p: { handle: string }) => p.handle)).toEqual(["@boss"]);

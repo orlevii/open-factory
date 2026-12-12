@@ -1,0 +1,24 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
+import { lastCompletedTurn } from "./fork-cut.ts";
+
+// Real rollouts recorded from codex-cli 0.172.0 (gpt-6-luna) under the factory (B2 Task 6), scrubbed: long instruction and
+// tool texts elided, reasoning content dropped. rollout-inflight is the parent's rollout as the factory read it for a
+// fork: turn 1 completed (its last token_count has last_token_usage.total_tokens 14190), turn 2 still running in a
+// gated shell call with a second message (MANGO) steered into it. rollout-no-complete was copied while turn 1 ran.
+const fixture = (name: string) =>
+  readFileSync(new URL(`./__fixtures__/${name}.jsonl`, import.meta.url), "utf8");
+
+describe("lastCompletedTurn", () => {
+  test("the last task_complete turn is the cut; an in-flight turn after it is ignored", () => {
+    expect(lastCompletedTurn(fixture("rollout-inflight"))).toEqual({
+      turnId: "01a26084-29a9-7c80-a983-0f7163584595",
+      contextTokens: 14190,
+    });
+  });
+
+  test("no completed turn gives undefined", () => {
+    expect(lastCompletedTurn(fixture("rollout-no-complete"))).toBeUndefined();
+    expect(lastCompletedTurn("")).toBeUndefined();
+  });
+});

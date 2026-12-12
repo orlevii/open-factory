@@ -62,6 +62,10 @@ export const agents = pgTable(
     /** Only 'hibernated' | 'errored' are stored; working/idle are derived in memory. */
     status: text("status").notNull().default("hibernated"),
     kind: text("kind").notNull().default("persistent"),
+    /** A branch's name as given or generated (at most 24 characters); null for any other kind and for an unnamed branch. */
+    branchName: text("branch_name"),
+    /** A branch's full brief, for "Show brief" and the tooltip; null for any other kind. */
+    brief: text("brief"),
     /** The manager: a human or an agent principal. An ephemeral agent's is its spawner (an agent, app-enforced). */
     reportsTo: text("reports_to")
       .notNull()
@@ -114,7 +118,7 @@ export const agents = pgTable(
   (t) => [
     // The literal 1..12 mirrors AVATAR_COUNT (packages/shared/src/avatar.ts); a SQL CHECK can't import it.
     check("agents_color", sql`${t.color} IS NULL OR ${t.color} BETWEEN 1 AND 12`),
-    check("agents_kind", sql`${t.kind} IN ('persistent','ephemeral')`),
+    check("agents_kind", sql`${t.kind} IN ('persistent','ephemeral','branch')`),
     check(
       "agents_terminated_ephemeral",
       sql`${t.kind} = 'ephemeral' OR (${t.terminatedAt} IS NULL AND ${t.terminatedBy} IS NULL)`,
@@ -168,6 +172,8 @@ export const turns = pgTable(
     terminalReason: text("terminal_reason"),
     // I1 §6.3: the seq of the turn's last event (its `turn_end` for a normal close); null when it has none.
     endEventSeq: integer("end_event_seq"),
+    // B2 §7.5: the id of the harness's last entry of the turn (the fork cut's anchor); null for a turn that didn't close normally.
+    endEntryId: text("end_entry_id"),
     taskId: text("task_id").references(() => tasks.id, { onDelete: "set null" }),
     credentialId: text("credential_id").references(() => credentials.id, { onDelete: "set null" }),
   },

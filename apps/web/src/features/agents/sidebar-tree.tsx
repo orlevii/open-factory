@@ -65,16 +65,36 @@ function parseStored(raw: string): Record<string, boolean> | undefined {
  *  equal, so the tree re-renders only when an agent is added, removed, renamed or moved. The Chief of Staff (listed
  *  to its owner only) is marked: it leads the tree. */
 const shapeKeyOf = (list: AgentSummary[]) =>
-  JSON.stringify(list.map((a) => [a.ref, a.handle, a.displayName, a.reportsTo, a.chiefOfStaff]));
+  JSON.stringify(
+    list.map((a) => [
+      a.ref,
+      a.handle,
+      a.displayName,
+      a.reportsTo,
+      a.chiefOfStaff,
+      a.kind,
+      a.branch?.startedAt,
+    ]),
+  );
 
 function parseShape(key: string): { rows: TreeRow[]; chiefRef: string | undefined } {
-  const parsed = JSON.parse(key) as [string, string, string, TreeRow["reportsTo"], boolean][];
+  const parsed = JSON.parse(key) as [
+    string,
+    string,
+    string,
+    TreeRow["reportsTo"],
+    boolean,
+    TreeRow["kind"],
+    string | undefined,
+  ][];
   return {
-    rows: parsed.map(([ref, handle, displayName, reportsTo]) => ({
+    rows: parsed.map(([ref, handle, displayName, reportsTo, , kind, startedAt]) => ({
       ref,
       handle,
       displayName,
       reportsTo,
+      kind,
+      ...(startedAt ? { startedAt } : {}),
     })),
     chiefRef: parsed.find((r) => r[4])?.[0],
   };

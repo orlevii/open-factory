@@ -191,6 +191,7 @@ describe("row 4 and 25: every agent page and API", () => {
       };
     const bodies: Record<string, object> = {
       "POST /api/agents/:ref/input": { text: "hi", clientMessageId: randomUUID() },
+      "POST /api/agents/:ref/branches": { brief: "look into it" },
       "PUT /api/agents/:ref/configure": {
         files: { "AGENTS.md": { content: "# x\n", baseHash: "none" } },
       },

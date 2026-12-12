@@ -47,6 +47,8 @@ export const errorKindSchema = z.enum([
   "crash",
   "stop_failed",
   "internal",
+  /** B2 Q90: a branch's fork couldn't be taken (or was lost, or carried the parent's turn); only a Restart forks again. */
+  "fork_failed",
 ]);
 export type ErrorKind = z.infer<typeof errorKindSchema>;
 
@@ -156,7 +158,7 @@ export const agentSummarySchema = z.object({
   harness: harnessIdSchema.nullable(),
   harnessCapabilities: harnessCapabilitiesSchema.nullable(),
   lastError: z.string().optional(),
-  kind: z.enum(["persistent", "ephemeral"]),
+  kind: z.enum(["persistent", "ephemeral", "branch"]),
   /** A human's private personal agent: always reports to its owner, can't be archived, manages no agents. */
   chiefOfStaff: z.boolean(),
   reportsTo: reportsToSchema,
@@ -164,7 +166,21 @@ export const agentSummarySchema = z.object({
   model: z.string().nullable(),
   /** The agent's own effort (agent.yaml); null = Claude Code's default. */
   effort: z.string().nullable(),
+  /** Direct reports, as the Org count: a branch isn't one. */
   reports: z.number().int().nonnegative().default(0),
+  /** B2 §5: the agent's branches, live and archived (the web fetches the branch list only when there is one). */
+  branchCount: z.number().int().nonnegative().default(0),
+  /** A branch only: its name (null = unnamed), the brief's first line, its parent's ref and when it started. */
+  branch: z
+    .object({
+      name: z.string().nullable(),
+      briefLine: z.string(),
+      parentRef: z.string(),
+      startedAt: z.string(),
+    })
+    .optional(),
+  /** Whether the Branch button is drawn: absent = not drawn (Chief of Staff, spawned, archived, terminated), "offered" (a live branch too: it starts a sibling), "unavailable" = the harness can't branch. */
+  branching: z.enum(["offered", "unavailable"]).optional(),
   /** S8: open and in-progress tasks assigned to it (the session strip's link). */
   openTasks: z.number().int().nonnegative().default(0),
   /** U2: the version of the agent's `config/avatar.svg` (cache-busting), null when it has none. */
@@ -523,3 +539,53 @@ export const configureAgentResponseSchema = z.object({
   restart: z.object({ self: z.boolean(), reports: z.number().int().nonnegative() }),
 });
 export type ConfigureAgentResponse = z.infer<typeof configureAgentResponseSchema>;
+
+/** `GET /api/agents/:ref/branches/handle?name=`: the handle a branch name gives, the real name limit, and who holds that handle. */
+export const branchHandleCheckSchema = z.object({
+  handle: z.string(),
+  nameLimit: z.number().int().nonnegative(),
+  conflict: z.object({ state: z.enum(["live", "archived"]), ref: z.string() }).optional(),
+});
+export type BranchHandleCheck = z.infer<typeof branchHandleCheckSchema>;
+
+/** B2 §5: a brief is 1 to 20,000 characters; a tool's name 1 to 24 (the real limit can be lower, spec §5). */
+export const BRIEF_MAX = 20_000;
+const briefSchema = z
+  .string()
+  .refine((s) => s.trim().length > 0, "Write a brief.")
+  .refine((s) => s.length <= BRIEF_MAX, `A brief can be at most ${BRIEF_MAX} characters.`);
+
+/** B2 §7.2: `start_branch(name, brief)`. */
+export const startBranchToolSchema = z.strictObject({
+  name: z
+    .string()
+    .min(1)
+    .max(24)
+    .describe("The topic in a word or two; the branch's handle is yours plus this name"),
+  brief: briefSchema.describe(
+    "Its first message: what the topic is and what you want back. It already knows what you knew before this turn.",
+  ),
+});
+
+/** B2 §7.2: `POST /api/agents/:ref/branches`; the brief becomes the human's message to the branch. */
+export const startBranchBodySchema = z.object({
+  brief: briefSchema,
+  name: z.string().max(200).optional(),
+});
+
+/**
+ * `GET /api/agents/:ref/branch-info` (a branch only): its brief, who started it and when. `startedBy` is the sender of
+ * its first message (the brief); null, with `firstMessageId`, when its start failed before the brief was sent.
+ */
+export const branchInfoSchema = z.object({
+  brief: z.string(),
+  startedBy: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("human"), name: z.string() }),
+      z.object({ kind: z.literal("agent"), ref: z.string(), handle: z.string() }),
+    ])
+    .nullable(),
+  startedAt: z.string(),
+  firstMessageId: z.string().nullable(),
+});
+export type BranchInfo = z.infer<typeof branchInfoSchema>;

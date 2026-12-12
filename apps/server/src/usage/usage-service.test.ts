@@ -44,7 +44,7 @@ type AgentFixture = {
   id: string;
   handle: string;
   displayName: string;
-  kind: "persistent" | "ephemeral";
+  kind: "persistent" | "ephemeral" | "branch";
   reportsTo?: string;
   archived?: boolean;
   terminated?: boolean;
@@ -59,6 +59,21 @@ const AGENTS: AgentFixture[] = [
     kind: "ephemeral",
     reportsTo: "a-lead",
     terminated: true,
+  },
+  {
+    id: "a-br1",
+    handle: "lead-pricing",
+    displayName: "Lead · pricing",
+    kind: "branch",
+    reportsTo: "a-lead",
+  },
+  // spawned by the branch: it rolls into lead's total too (I2)
+  {
+    id: "a-brkid",
+    handle: "brkid",
+    displayName: "Branch kid",
+    kind: "ephemeral",
+    reportsTo: "a-br1",
   },
   { id: "a-dev", handle: "dev", displayName: "Dev", kind: "persistent", reportsTo: "a-lead" },
   { id: "a-w1", handle: "w1", displayName: "Busy", kind: "persistent" },
@@ -132,6 +147,9 @@ turn("a-lead", "2026-07-01T10:00:00Z", 1_000_000);
 turn("a-kid1", "2026-11-19T12:00:00Z", 2_000_000, { task: "task1" });
 turn("a-kid1", "2026-11-05T12:00:00Z", 400_000, { cred: "c-b", model: "claude-sonnet" });
 turn("a-kid2", "2026-11-10T12:00:00Z", 3_000_000, { task: "task1" });
+// a branch of lead: its usage names lead as its spawner and rolls into lead's total (Q77)
+turn("a-br1", "2026-11-19T14:00:00Z", 1_250_000);
+turn("a-brkid", "2026-11-19T15:00:00Z", 650_000);
 turn("a-dev", "2026-11-19T13:00:00Z", 5_000_000, { task: "task2" });
 turn("a-dev", "2026-11-15T13:00:00Z", 300_000, { cred: null });
 // w1 works on 22 tasks (byTask keeps the top 20); w2–w4 make c-a have more than 5 agents
@@ -219,8 +237,14 @@ function windowDays(days: UsageDays): string[] {
   );
 }
 const byId = new Map(AGENTS.map((a) => [a.id, a]));
-const childrenOf = (id: string) =>
-  AGENTS.filter((a) => a.kind === "ephemeral" && a.reportsTo === id).map((a) => a.id);
+/** A persistent agent's spawned agents and branches, and those its branches spawned (I2). */
+const childrenOf = (id: string): string[] => {
+  const direct = AGENTS.filter((a) => a.kind !== "persistent" && a.reportsTo === id);
+  const viaBranch = AGENTS.filter((a) =>
+    direct.some((d) => d.kind === "branch" && a.kind !== "persistent" && a.reportsTo === d.id),
+  );
+  return [...direct, ...viaBranch].map((a) => a.id);
+};
 const scopeOf = (id: string) =>
   byId.get(id)?.kind === "persistent" ? [id, ...childrenOf(id)] : [id];
 
@@ -330,7 +354,7 @@ function expectedAgents(pred: (s: Seed) => boolean) {
         handle: a.handle,
         displayName: a.displayName,
         kind: a.kind,
-        ...(a.kind === "ephemeral" && a.reportsTo
+        ...(a.kind !== "persistent" && a.reportsTo
           ? { spawner: { ref: testRef(a.reportsTo), handle: byId.get(a.reportsTo)?.handle } }
           : {}),
         archived: a.archived ?? false,
@@ -365,7 +389,7 @@ test("a spawner's total is own plus spawned and excludes its persistent reports"
   const dev = r.agents.find((a) => a.handle === "dev");
   expect(lead?.total).toEqual(add(lead?.own ?? zero(), lead?.spawned ?? zero()));
   expect(lead?.spawned).toEqual(
-    reference((s) => inCal(30)(s) && ["a-kid1", "a-kid2"].includes(s.agentId)),
+    reference((s) => inCal(30)(s) && ["a-kid1", "a-kid2", "a-br1", "a-brkid"].includes(s.agentId)),
   );
   expect(dev?.total.turns).toBeGreaterThan(0);
   expect(lead?.total).toEqual(
@@ -375,6 +399,14 @@ test("a spawner's total is own plus spawned and excludes its persistent reports"
   expect(r.agents.find((a) => a.handle === "idle")?.total).toEqual(zero());
   expect(r.agents.find((a) => a.handle === "old")).toBeUndefined();
   expect(r.agents.find((a) => a.handle === "gone")?.archived).toBe(true);
+});
+
+test("the top-level rows' totals add up to the factory total, an agent spawned by a branch included (I2)", async () => {
+  for (const days of [7, 30, 90] as const) {
+    const r = await usage.agents({ kind: "calendar", days }, SYSTEM);
+    const tops = r.agents.filter((a) => a.kind === "persistent" || !a.spawner);
+    expect(tops.map((a) => a.total).reduce(add, zero())).toEqual(reference(inCal(days)));
+  }
 });
 
 test("credentials(30): totals, top 5 agents by cost, rate-limit state and unattributed", async () => {
@@ -508,7 +540,35 @@ test("agent(lead, 30): spawner scope, by model, by task, spawned", async () => {
       terminated: false,
       ...reference((s) => pred(s) && s.agentId === "a-kid1"),
     },
+    {
+      ref: testRef("a-br1"),
+      handle: "lead-pricing",
+      displayName: "Lead · pricing",
+      terminated: false,
+      ...reference((s) => pred(s) && s.agentId === "a-br1"),
+    },
+    {
+      ref: testRef("a-brkid"),
+      handle: "brkid",
+      displayName: "Branch kid",
+      terminated: false,
+      ...reference((s) => pred(s) && s.agentId === "a-brkid"),
+    },
   ]);
+});
+
+test("a branch's usage row is kind branch and names its parent as spawner, and its page's kind is branch", async () => {
+  const r = await usage.agents({ kind: "calendar", days: 30 }, SYSTEM);
+  const br = r.agents.find((a) => a.handle === "lead-pricing");
+  expect(br).toMatchObject({
+    kind: "branch",
+    spawner: { ref: testRef("a-lead"), handle: "lead" },
+    own: { turns: 1, costUsd: 1.25 },
+  });
+  expect(br?.spawned).toBeUndefined();
+  const page = await usage.agent(await refOfHandle(t.db, "lead-pricing"), 30);
+  expect(page?.agent.kind).toBe("branch");
+  expect(page?.total.turns).toBe(1);
 });
 
 test("agent(): a spawned agent's figure is its own; byTask holds the top 20; unknown handle", async () => {

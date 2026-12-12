@@ -188,7 +188,7 @@ async function setup(o: {
   writeProfile(
     home,
     "dock",
-    "harness: claude\nruntime: docker\nsecrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n",
+    "runtime: docker\nsecrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n",
   );
   const credId = crypto.randomUUID();
   await t.db.insert(schema.credentials).values({
@@ -270,9 +270,11 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   expect(fake.bin).toBe(env.FACTORY_DOCKER_CLAUDE_BIN);
   const secrets =
     "secrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n";
-  writeProfile(home, "lead", `harness: claude\nruntime: docker\n${secrets}`);
+  writeProfile(home, "lead", `runtime: docker\n${secrets}`);
   // The kid lists no projects: a spawned agent takes its spawner's.
-  writeProfile(home, "kid", `harness: claude\nruntime: docker\n${secrets}`);
+  writeProfile(home, "kid", `runtime: docker\n${secrets}`);
+  // may_spawn names only profiles the index holds as valid, and the index reads the folder on a scan.
+  await t.app.profiles.scan();
   const credId = crypto.randomUUID();
   await t.db.insert(schema.credentials).values({
     id: credId,
@@ -478,15 +480,23 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     const w = await setup({ scenario: "reply" });
     await idle(w, "hello");
 
-    const stdin = w.fake
+    // The end-of-loop reminder (a factory system note) also reaches stdin as a user turn; only the human envelope counts here.
+    const humanEnvelope =
+      /^<factory-message from="<@[0-9a-z]{8}\|or>" from_kind="human" kind="message" to="<@[0-9a-z]{8}\|[a-z0-9-]+>" urgent="false" id="[0-9a-f-]+">\nhello\n<\/factory-message>$/;
+    const reminder =
+      /^<factory-message from="@factory" from_kind="factory" kind="system" urgent="false" id="[0-9a-f-]+">\nBefore you go idle: <@[0-9a-z]{8}\|or> hasn't had a reply\. [^\n]+\n<\/factory-message>$/;
+    const user: unknown[] = w.fake
       .log()
       .flatMap((e) =>
-        e.kind === "stdin" && JSON.parse(e.line).type === "user" ? [JSON.parse(e.line)] : [],
+        e.kind === "stdin" && JSON.parse(e.line).type === "user"
+          ? [JSON.parse(e.line).message.content]
+          : [],
       );
-    expect(stdin).toHaveLength(1);
-    expect(stdin[0].message.content).toMatch(
-      /^<factory-message from="<@[0-9a-z]{8}\|or>" from_kind="human" kind="message" to="<@[0-9a-z]{8}\|[a-z0-9-]+>" urgent="false" id="[0-9a-f-]+">\nhello\n<\/factory-message>$/,
-    );
+    // The human envelope once, and every other user line is exactly the reminder (M7: not a filter that can't fail).
+    expect(user.filter((c) => typeof c === "string" && humanEnvelope.test(c))).toHaveLength(1);
+    expect(user.filter((c) => !(typeof c === "string" && humanEnvelope.test(c)))).toEqual([
+      expect.stringMatching(reminder),
+    ]);
     const types = (await events(w)).map((e) => e.type);
     expect(types).toEqual([
       "container",
@@ -498,6 +508,11 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
       "mcp_unavailable",
       "turn_started",
       "assistant_text",
+      "usage",
+      "turn_end",
+      // The end-of-loop reminder arrives as its own message and runs one more turn before the half-close.
+      "message_in",
+      "turn_started",
       "usage",
       "turn_end",
     ]);
@@ -784,7 +799,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     const local = createFakeClaude({ scenario: LONG });
     hostFakes.push(local);
     const w = await setup({ scenario: LONG, local });
-    writeProfile(w.home, "loc", "harness: claude\nruntime: local\n");
+    writeProfile(w.home, "loc", "runtime: local\n");
     await w.app.agents.create(
       {
         profile: "loc",

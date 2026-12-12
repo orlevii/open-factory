@@ -28,7 +28,14 @@ import { DockerData } from "../runtime/docker/docker-data.ts";
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { KeyedMutex } from "./lock.ts";
-import { agentStateDir, agentWorkdir, dockerDataDir, toolsDir, workspaceKeysDir } from "./paths.ts";
+import {
+  agentStateDir,
+  agentWorkdir,
+  claudeConfigDir,
+  dockerDataDir,
+  toolsDir,
+  workspaceKeysDir,
+} from "./paths.ts";
 import { Workspace } from "./workspace.ts";
 
 function setup(fakeEnv: Record<string, string> = {}) {
@@ -111,6 +118,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
   const prep = {
     ...seed,
     ref: "lead",
+    processDir: claudeConfigDir(ws.workdir("lead")),
     self: { ref: "p3dh8vcn", handle: "lead" },
     effective,
     peers: [],

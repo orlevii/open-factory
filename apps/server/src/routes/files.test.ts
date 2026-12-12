@@ -600,9 +600,14 @@ describe("a Docker Codex agent's key and the file browser", () => {
 
   test("every operation on .codex-home/auth.json returns nothing of the key", async () => {
     const { key } = await dockerWorkspace();
-    for (const [, run] of every(".codex-home/auth.json")) {
+    // The link points at the empty mount point in the workspace (what the container mounts the key over), so on the
+    // host nothing is there: reads are 404, a save can't create through it. The 403 for the key itself is the
+    // planted-link test below.
+    const pinned = { open: 404, raw: 404, download: 404, save: 422 } as const;
+    for (const [op, run] of every(".codex-home/auth.json")) {
       const res = await run();
-      expect(res.body).not.toContain(FAKE);
+      expect(res.body, op).not.toContain(FAKE);
+      expect(res.statusCode, op).toBe(pinned[op]);
     }
     const opened = await call("GET", url("dcx", "file?path=.codex-home%2Fauth.json"));
     expect(JSON.stringify(opened.json())).not.toContain("OPENAI_API_KEY");

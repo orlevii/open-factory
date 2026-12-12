@@ -57,6 +57,8 @@ export async function makeAgentServiceHarness() {
     allowLocal: true,
     /** Whether the boot probe found Claude Code. */
     claudeInstalled: true,
+    /** Whether the harness can start agent branches (`caps.branches`). */
+    branches: true,
   };
   const runtimes = {
     get: vi.fn(async (_id: string) => undefined),
@@ -95,7 +97,12 @@ export async function makeAgentServiceHarness() {
     publishPrincipal,
     localRuntimeAllowed: () => defaults.allowLocal,
     harnesses: {
-      get: (id) => claude.get(id),
+      get: (id) => {
+        const a = claude.get(id);
+        return defaults.branches
+          ? a
+          : { ...a, harnessCapabilities: { ...a.harnessCapabilities, branches: false } };
+      },
       installed: () => defaults.claudeInstalled,
     },
   });

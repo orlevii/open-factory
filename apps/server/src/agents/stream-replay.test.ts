@@ -54,7 +54,9 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
 
 /**
  * Makes frames stable across runs: per-run ids (uuids, the agent's handle, seqs from a shared test DB) become stable
- * placeholders in order of appearance, and timestamps a fixed one.
+ * placeholders in order of appearance, and timestamps a fixed one. A turn end's `endEntryId` (the fork anchor, spec §7.5,
+ * a session line uuid pinned by its own tests) is dropped, as the harness mapper digest does: it is not a live-stream
+ * field, and as a placeholder it would renumber every later id in the checked-in fixtures.
  */
 function normalizer(handle: string) {
   const ids = new Map<string, string>();
@@ -71,7 +73,11 @@ function normalizer(handle: string) {
     }
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === "object")
-      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+      return Object.fromEntries(
+        Object.entries(v)
+          .filter(([k]) => k !== "endEntryId")
+          .map(([k, x]) => [k, walk(x)]),
+      );
     return v;
   };
   return <T extends ServerMessage>(m: T): T => {

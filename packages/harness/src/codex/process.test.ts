@@ -8,7 +8,12 @@ import { createFakeCodex, FakeTransport } from "../../testing/index.ts";
 import { renderEnvelopes } from "../envelope.ts";
 import type { DriverLog } from "../process-support.ts";
 import { localTransport } from "../transport/local.ts";
-import { type AgentRuntimeSpec, type FactoryMessage, ProcessNotRunningError } from "../types.ts";
+import {
+  type AgentRuntimeSpec,
+  type FactoryMessage,
+  type HarnessStartOptions,
+  ProcessNotRunningError,
+} from "../types.ts";
 import { CODEX_APP_SERVER_ARGS, createCodexDriver, isCodexResumeUnrecoverable } from "./driver.ts";
 import type { CodexProcess } from "./process.ts";
 import { RpcClient, RpcError } from "./rpc.ts";
@@ -22,6 +27,8 @@ const SUB_TURN = "01a22d77-b9cb-7691-8465-790a43e34bd1";
 const SYNTH_THREAD = "00000000-0000-7000-8000-000000000001";
 const SYNTH_TURN = "00000000-0000-7000-8000-0000000000a1";
 const COMPACT_TURN = "00000000-0000-7000-8000-0000000000c1";
+/** The thread a `thread/fork` answers with. */
+const FORK = "00000000-0000-7000-8000-0000000000f1";
 
 const ANSWER = "No one can answer here. Use send_message to ask your manager, or decide yourself.";
 
@@ -113,6 +120,9 @@ class Server {
       result: JSON.parse(JSON.stringify(message("main", 14).result).replaceAll(EPHEMERAL, OWN)),
     }),
     "thread/resume": () => ({ result: message("resume", 10).result }),
+    "thread/fork": () => ({
+      result: JSON.parse(JSON.stringify(message("main", 14).result).replaceAll(EPHEMERAL, FORK)),
+    }),
     "turn/start": () => ({
       result: { turn: { id: this.turnIds.shift() ?? HELLO_TURN, status: "inProgress" } },
     }),
@@ -156,7 +166,7 @@ const quiet = (): DriverLog & { warns: unknown[][] } => {
   return { debug() {}, warn: (...a) => warns.push(a), error() {}, warns };
 };
 
-function start(server: Server, opts: { resumeSessionId?: string } = {}, s = spec()) {
+function start(server: Server, opts: HarnessStartOptions = {}, s = spec()) {
   const log = quiet();
   const factory = vi.fn(() => server.t);
   const p = createCodexDriver({ log, transports: { docker: factory } }).start(
@@ -306,6 +316,48 @@ test("a resume sends thread/resume and emits session_started at its answer", asy
       harnessVersion: "0.172.0",
     },
   ]);
+});
+
+test("a Codex fork start sends thread/fork with the cut turn id and stores the returned thread id", async () => {
+  const server = new Server();
+  const { p, events } = start(
+    server,
+    { fork: { threadId: OWN, lastTurnId: HELLO_TURN } },
+    spec({ model: "gpt-6-luna" }),
+  );
+  // The forked thread is on disk already: its session starts at the answer, before any turn (like a resume).
+  await until(() => events.length);
+  expect(server.requested("thread/start")).toEqual([]);
+  expect(server.requested("thread/resume")).toEqual([]);
+  expect(server.requested("thread/fork")[0]?.params).toEqual({
+    threadId: OWN,
+    lastTurnId: HELLO_TURN,
+    cwd: "/workspace",
+    approvalPolicy: "never",
+    sandbox: "danger-full-access",
+    model: "gpt-6-luna",
+  });
+  expect(events[0]).toMatchObject({ type: "session_started", sessionId: FORK });
+  // Turns go to the fork, not the source.
+  await p.send([human("m1", "hi")]);
+  expect(server.requested("turn/start")[0]?.params.threadId).toBe(FORK);
+});
+
+test("a failed fork is a start failure, not a resume one", async () => {
+  const server = new Server({
+    "thread/fork": (p) => ({
+      error: { code: -32600, message: `no rollout found for thread id ${p.threadId}` },
+    }),
+  });
+  const { events } = start(server, { fork: { threadId: OWN, lastTurnId: HELLO_TURN } });
+  await until(() => events.length);
+  expect(events[0]).toMatchObject({ type: "error", source: "spawn", code: "-32600" });
+});
+
+test("a Claude snapshot isn't a Codex fork point", () => {
+  expect(() => start(new Server(), { fork: { snapshotId: "s" } })).toThrow(
+    /Codex forks from a thread/,
+  );
 });
 
 test("a resume of a thread with no rollout is an unrecoverable resume error; sends are refused", async () => {

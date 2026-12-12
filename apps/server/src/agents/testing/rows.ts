@@ -24,7 +24,10 @@ export async function insertAgent(
     /** A terminated agent is ephemeral (a DB check): it needs a `reportsTo`. */
     terminatedAt?: Date | string | null;
     /** Defaults to ephemeral when terminated, else persistent. An ephemeral agent needs a `reportsTo`. */
-    kind?: "persistent" | "ephemeral";
+    kind?: "persistent" | "ephemeral" | "branch";
+    /** A branch's name (null = unnamed) and brief. */
+    branchName?: string | null;
+    brief?: string | null;
   },
 ): Promise<void> {
   const credId = `cred-${a.id}`;
@@ -34,9 +37,9 @@ export async function insertAgent(
   const kind = a.kind ?? (a.terminatedAt ? "ephemeral" : "persistent");
   const reportsTo = a.reportsTo ?? (await testManagerUserIdSql(sql));
   const started = a.startedCredentialId === undefined ? credId : a.startedCredentialId;
-  await sql`insert into agents (id, display_name, session_id, status, started_credential_id, reports_to, archived_at, error_kind, kind, terminated_at, terminated_by)
+  await sql`insert into agents (id, display_name, session_id, status, started_credential_id, reports_to, archived_at, error_kind, kind, terminated_at, terminated_by, branch_name, brief)
             values (${a.id}, ${a.displayName ?? "Dev agent"}, ${a.sessionId ?? null}, ${a.status ?? "hibernated"}, ${started},
-                    ${reportsTo}, ${a.archivedAt ? new Date(a.archivedAt).toISOString() : a.archived ? new Date().toISOString() : null}, ${a.errorKind ?? null}, ${kind}, ${a.terminatedAt ? new Date(a.terminatedAt).toISOString() : null}, null)`;
+                    ${reportsTo}, ${a.archivedAt ? new Date(a.archivedAt).toISOString() : a.archived ? new Date().toISOString() : null}, ${a.errorKind ?? null}, ${kind}, ${a.terminatedAt ? new Date(a.terminatedAt).toISOString() : null}, null, ${a.branchName ?? null}, ${a.brief ?? null})`;
 }
 
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);

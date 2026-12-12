@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { type PeerBodyEvent, peerBody, peerLeftOf } from "./peer-body.ts";
+import {
+  type BranchStarter,
+  branchedBody,
+  type PeerBodyEvent,
+  peerBody,
+  peerLeftOf,
+} from "./peer-body.ts";
 
 const dev = { ref: "k7x2m9qd", displayName: "Developer" };
 const LEAD = "p2n4m6k8";
@@ -106,4 +112,16 @@ test.each<PeerBodyEvent & { kind: "peer_left" }>([
   { kind: "peer_left", left: { reason: "moved", to: mention("q1q1q1q1") }, by: mention(HR) },
 ])("peerLeftOf reads back a body with the actor suffix, unchanged: %j", (change) => {
   expect(peerLeftOf(peerBody(dev, "peer", change, LEAD))).toEqual(change.left);
+});
+
+test("a branch's note to its parent names who started it (B2 §7.3), and is never read as a left body", () => {
+  const branched = (startedBy: BranchStarter) => branchedBody(dev.ref, startedBy);
+  expect(branched({ kind: "human", name: "Or" })).toBe(
+    "<@k7x2m9qd> joined as your branch, started by Or.",
+  );
+  expect(branched({ kind: "branch", mention: mention(HR) })).toBe(
+    "<@k7x2m9qd> joined as your branch, started by <@h4r5r6r7> from its session.",
+  );
+  expect(branched({ kind: "parent" })).toBe("<@k7x2m9qd> joined as your branch.");
+  expect(peerLeftOf(branched({ kind: "human", name: "Or" }))).toBeUndefined();
 });

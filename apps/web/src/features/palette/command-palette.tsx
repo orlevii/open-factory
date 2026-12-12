@@ -123,7 +123,9 @@ const treeOrders = new WeakMap<AgentSummary[], string[]>();
 function treeOrderOf(live: AgentSummary[]): string[] {
   let order = treeOrders.get(live);
   if (!order) {
-    order = treeOrder(live).map((r) => r.ref);
+    order = treeOrder(live.map((a) => ({ ...a, startedAt: a.branch?.startedAt }))).map(
+      (r) => r.ref,
+    );
     treeOrders.set(live, order);
   }
   return order;

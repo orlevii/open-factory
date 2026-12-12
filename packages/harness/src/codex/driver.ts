@@ -38,6 +38,8 @@ export function createCodexDriver(d: {
     start(spec, opts) {
       const factory = d.transports[spec.runtime];
       if (!factory) throw new Error(`No ${spec.runtime} transport configured`);
+      if (opts.fork && !("threadId" in opts.fork))
+        throw new Error("Codex forks from a thread, not a Claude Code snapshot");
       return new CodexProcess(spec, opts, factory(spec, [...CODEX_APP_SERVER_ARGS]), d.log);
     },
   };

@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
@@ -67,4 +68,21 @@ test("agentsListing reads each agent's own file, spawned ones included", async (
       (u) => u.handle,
     ),
   ).toEqual(["lead", "lead-kid"]);
+});
+
+test("a branch has no config: it is no user, and no agent the read model lists", async () => {
+  const parent = await seedConfigAgent(t.db, home, {
+    handle: "bparent",
+    yaml: "harness: claude\nruntime: docker\ncredential: bteam\n",
+  });
+  const branch = await seedConfigAgent(t.db, home, {
+    handle: "bparent-x",
+    kind: "branch",
+    reportsTo: parent.id,
+    yaml: null,
+  });
+  expect((await model.agents(SYSTEM)).map((a) => a.id)).not.toContain(branch.id);
+  expect(await model.agentsUsing(usesCredential("bteam"))).toEqual([
+    { id: parent.id, handle: "bparent", archived: false },
+  ]);
 });

@@ -29,6 +29,16 @@ const resolver = (kits = fakeKits()) =>
     serverImage: "img:1",
     warmWindowMinutes: () => warm,
   });
+const BRANCH_PARENT = "boss";
+const branchResolver = (kits = fakeKits()) =>
+  new ConfigResolver({
+    configs: store,
+    library,
+    kits,
+    serverImage: "img:1",
+    warmWindowMinutes: () => warm,
+    parentOf: async (b) => (b.reportsTo === BRANCH_PARENT ? rec(BRANCH_PARENT) : undefined),
+  });
 const rec = (ref: string, over: Partial<AgentRecord> = {}) =>
   ({ id: ref, ref, handle: ref, kind: "persistent", ...over }) as AgentRecord;
 
@@ -339,6 +349,46 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
       ["tdd", { kind: "library" }],
     ]);
     expect(e.capabilities.projects.map((x) => x.key)).toEqual(["shared", "app"]);
+  });
+
+  test("a branch resolves its parent's config, credential and projects, and has no config of its own", async () => {
+    const parentFiles =
+      "harness: claude\nruntime: docker\ncredential: boss-cred\nprojects: [p1]\nenv:\n  LOG: debug\nskills: [tdd]\nmodel: sonnet\n";
+    await store.create("boss", { "agent.yaml": parentFiles });
+    const skillDir = path.join(home, "agents", "boss", "config", "skills", "mine");
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(path.join(skillDir, "SKILL.md"), "x");
+    const branch = rec("br-1", { kind: "branch", reportsTo: BRANCH_PARENT });
+    const r = branchResolver();
+    const own = await r.effective(rec("boss"));
+    const e = await r.effective(branch);
+    expect(e.config).toMatchObject({
+      harness: "claude",
+      credential: "boss-cred",
+      projects: ["p1"],
+      model: "sonnet",
+    });
+    expect(effectiveHash(e)).toBe(effectiveHash(own));
+    expect(e.capabilities.skills.map((x) => [x.key, x.value])).toEqual([
+      ["mine", { kind: "bundled", dir: skillDir }],
+      ["tdd", { kind: "library" }],
+    ]);
+    // The view Configure draws, the harness and the skills follow the parent too; a changed parent applies at the next resolve.
+    expect(await r.harnessOf(branch, undefined)).toBe("claude");
+    expect((await r.viewOf(branch))?.capabilities.projects.map((x) => x.key)).toEqual(["p1"]);
+    expect(await r.skillsOf(branch, undefined)).toEqual(await r.skillsOf(rec("boss"), undefined));
+  });
+
+  test("a branch whose parent can't be found fails loudly rather than resolving its own (missing) config", async () => {
+    await expect(
+      branchResolver().effective(rec("br-2", { kind: "branch", reportsTo: "nobody" })),
+    ).rejects.toThrow(/no parent/);
+    expect(
+      await branchResolver().harnessOf(
+        rec("br-2", { kind: "branch", reportsTo: "nobody" }),
+        undefined,
+      ),
+    ).toBeUndefined();
   });
 
   test("a spawned agent's projects are its spawner's, even when its kit lists acme-web", async () => {

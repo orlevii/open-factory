@@ -96,7 +96,7 @@ export function dockerTransport(d: {
    * The live processes of each workspace (B1). A process that joined a workspace another process was already live in
    * skips the home scrub: that home is in use. Absent: every start scrubs.
    */
-  hosts?: Pick<WorkspaceHosts, "joined" | "othersLive">;
+  hosts?: Pick<WorkspaceHosts, "joined" | "othersLive" | "containerStop">;
 }): TransportFactory {
   return (spec, args): Transport => {
     const stdout = new AsyncQueue<string>();
@@ -337,8 +337,10 @@ export function dockerTransport(d: {
         // Another process of the workspace runs in this container: it stays up.
         if (d.hosts?.othersLive(owner.id, spec.agentId)) return;
         // `container.stop({t: 5})`: Docker SIGTERMs tini, and the namespace goes with it (V8). The container is the
-        // workspace owner's: found by its name and agent-id label.
-        await d.containers.stop(owner.id, owner.ref);
+        // workspace owner's: found by its name and agent-id label. Q72: in the owner's container chain, skipped if
+        // another process acquired before it ran.
+        const stop = () => d.containers.stop(owner.id, owner.ref);
+        await (d.hosts ? d.hosts.containerStop(owner.id, spec.agentId, stop) : stop());
       },
     };
   };

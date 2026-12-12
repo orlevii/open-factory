@@ -536,7 +536,7 @@ The original gets the passive `peer_joined` note naming both (Q5a). A branch's `
    - **The cut** keeps the JSONL entries up to and including the entry whose `uuid` equals the source's last closed turn's `end_entry_id`, then drops trailing bookkeeping lines (`queue-operation`, `api-request-route`, `atis-latch`, `cost-state`, `last-prompt`).
    - **Fail loudly.** A missing anchor (no `end_entry_id`, or no entry with that uuid in the JSONL) fails the branch start: the branch is errored with a clear reason ("couldn't find the parent's last completed turn in its session file"). There is no fallback rule and no warning-and-continue.
    - Why: the factory's own id for the turn's end is exact. Comparing timestamps written by two processes on two clocks is not, and envelopes the factory writes mid-turn look like user prompts.
-   - **To verify first (B2 Task 1):** that the pinned Claude CLI's stream-json carries a per-message `uuid` equal to the JSONL entry's `uuid` (`packages/harness/src/claude` doesn't parse it today). If it doesn't, B2 stops and the tech lead picks another anchor.
+   - **Verified (2026-12-10, B2 step 0):** on the pinned Claude CLI (2.1.331), every stream-json `assistant` message carries a `uuid` equal to its JSONL entry's `uuid`, in order; the lines after the last one were only bookkeeping (`last-prompt`, `cost-state`).
    - **If the source has no completed turn,** `start_branch` is refused with "You can branch once this turn ends."
 3. **Write** the copy as `<branch cfg>/projects/<encoded workdir>/<snapshot uuid>.jsonl`. Copy the sidecar folder `<source sid>/` to `<snapshot uuid>/` if present. The spike didn't see one; B2 tests a session with subagents.
 4. **Start** with `--resume <snapshot uuid> --fork-session`. The `session_started` event gives the branch's own session id, which becomes `agents.session_id`. Keep the snapshot file until the branch is deleted.
@@ -712,7 +712,9 @@ The spike passed Codex only against a mock Responses endpoint. Unverified:
 - B0 re-runs the spike's Codex items against the real backend early in stack B, before B2's Codex-specific code. Each run is short and cheap, and the CTO approves the plan and its expected cost first.
 - The results, with the real cost, are recorded in the spike doc.
 
-**If B0 fails:**
+**B0 passed (2026-12-10).** Every check passed against the real backend, locally and in Docker (spike doc, "Real backend"). Codex branches ship in v1: `caps.branches = true` for Codex in B2.
+
+**If B0 had failed:**
 - Codex branching ships **off**: `start_branch` isn't listed for Codex agents, and the Branch button is disabled with "Branching isn't available for Codex agents yet."
 - The Codex code paths still ship, with their fake-Codex tests.
 

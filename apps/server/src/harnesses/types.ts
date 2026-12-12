@@ -110,7 +110,7 @@ export interface HarnessAdapter {
     /** The path in the image (`FACTORY_DOCKER_CLAUDE_BIN`, `FACTORY_DOCKER_CODEX_BIN`). */
     docker: string;
     /** The image label that carries the harness's version. */
-    imageLabel: "io.open-factory.claude.version" | "io.open-factory.codex.version";
+    imageLabel: "io.brownie.claude.version" | "io.brownie.codex.version";
   };
   harnessCapabilities: HarnessCapabilities;
   runtimes: readonly ("docker" | "local")[];

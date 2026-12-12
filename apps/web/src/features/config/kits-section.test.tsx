@@ -295,7 +295,7 @@ describe("KitsSection", () => {
 const YAML = "runtime: docker\nkits:\n  - github\n  - acme\n";
 const file = (content: string | null, hash: string | null) => ({ content, hash });
 const cfg = (): AgentConfigResponse => ({
-  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
+  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/brownie/base:main" },
   files: {
     "agent.yaml": file(YAML, "h-yaml"),
     "AGENTS.md": file("", "h-md"),

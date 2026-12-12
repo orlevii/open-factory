@@ -72,7 +72,7 @@ export function createClaudeAdapter(o: {
       name: "claude",
       host: o.bins.host,
       docker: o.bins.docker,
-      imageLabel: "io.open-factory.claude.version",
+      imageLabel: "io.brownie.claude.version",
     },
     harnessCapabilities: meta.capabilities,
     runtimes: meta.runtimes,

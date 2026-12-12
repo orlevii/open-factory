@@ -31,7 +31,7 @@ import { BrowserViews } from "./view.ts";
  * The real-browser smoke tests (spec §16 items 1, 2, 3 and 5, and §5.1's measurements): the real browser image, the real BrowserManager on the
  * local Docker, the real relay on an agent listener, and stock agent-browser (on PATH, or AGENT_BROWSER_BIN) driving
  * it through AGENT_BROWSER_CDP and AGENT_BROWSER_CDP_HEADERS as an agent does. Each test has its own agent, so its
- * own container (`open-factory-browser-browser-t-*`), profile and workspace. No boot reconcile runs here: the
+ * own container (`brownie-browser-browser-t-*`), profile and workspace. No boot reconcile runs here: the
  * Docker host may carry another factory's containers, and every lookup and removal is scoped to this file's agents.
  * Gated: `FACTORY_BROWSER_TESTS=1`, with `FACTORY_BROWSER_IMAGE` naming a built browser image.
  */
@@ -39,7 +39,7 @@ import { BrowserViews } from "./view.ts";
 const enabled = process.env.FACTORY_BROWSER_TESTS === "1";
 const suite = enabled ? describe : describe.skip;
 
-const IMAGE = process.env.FACTORY_BROWSER_IMAGE ?? "open-factory-browser:test";
+const IMAGE = process.env.FACTORY_BROWSER_IMAGE ?? "brownie-browser:test";
 const AGENT_BROWSER = process.env.AGENT_BROWSER_BIN ?? "agent-browser";
 /** One agent-browser command; the first one also starts the browser (and a slow start answers 504). */
 const COMMAND_MS = 60_000;

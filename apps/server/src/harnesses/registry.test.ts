@@ -34,7 +34,7 @@ test("the Claude adapter's fixed values", async () => {
     name: "claude",
     host: "claude",
     docker: "/usr/local/bin/claude",
-    imageLabel: "io.open-factory.claude.version",
+    imageLabel: "io.brownie.claude.version",
   });
   expect(a.contextFile("/w/a/.claude-config")).toBe("/w/a/.claude-config/CLAUDE.md");
   expect(

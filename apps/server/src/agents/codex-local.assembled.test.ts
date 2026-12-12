@@ -335,8 +335,8 @@ describe("a runtime change keeps the Codex thread", () => {
       docker.images.set(d.config.defaultImage, {
         id: "sha256:img1",
         labels: {
-          "io.open-factory.claude.version": "2.1.327",
-          "io.open-factory.codex.version": "0.172.0",
+          "io.brownie.claude.version": "2.1.327",
+          "io.brownie.codex.version": "0.172.0",
         },
       });
       const who = await d.signUpUser({ handle: "or" });

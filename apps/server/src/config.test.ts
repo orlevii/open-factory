@@ -16,7 +16,7 @@ describe("loadConfig", () => {
       publicOrigin: "http://localhost:3000",
       devWebOrigin: "http://localhost:5173",
       isProduction: false,
-      factoryHome: path.join(os.homedir(), "open-factory"),
+      factoryHome: path.join(os.homedir(), "brownie"),
     });
   });
   test("PUBLIC_URL defaults follow PORT; FACTORY_HOME expands ~ and resolves", () => {
@@ -27,8 +27,8 @@ describe("loadConfig", () => {
   test("S5 defaults", () => {
     const c = loadConfig(ok);
     expect(c.allowLocalRuntime).toBe(false);
-    expect(c.defaultImage).toBe("ghcr.io/orlevii/open-factory/base:main");
-    expect(c.browserImage).toBe("ghcr.io/orlevii/open-factory/browser:main");
+    expect(c.defaultImage).toBe("ghcr.io/orlevii/brownie/base:main");
+    expect(c.browserImage).toBe("ghcr.io/orlevii/brownie/browser:main");
     expect(c.harnessBins.claude).toEqual({ host: "claude", docker: "claude" });
     expect(c.agentUrl).toBe("http://host.docker.internal:3001");
     expect(c.cliBundle).toMatch(/apps\/cli\/dist\/bwn\.js$/);
@@ -102,7 +102,7 @@ describe("loadConfig", () => {
       host: "127.0.0.1",
       logLevel: "info",
       devWebOrigin: "http://localhost:5173",
-      factoryHome: path.join(os.homedir(), "open-factory"),
+      factoryHome: path.join(os.homedir(), "brownie"),
       isProduction: false,
     });
     expect(() => loadConfig({ ...ok, DATABASE_URL: "" })).toThrow(/DATABASE_URL is required/);

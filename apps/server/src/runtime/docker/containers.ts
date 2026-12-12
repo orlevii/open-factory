@@ -10,11 +10,11 @@ import { containerSpec, type DockerInsideMode, specHash } from "./spec-hash.ts";
 
 export { specHash };
 
-export const LABEL_AGENT_ID = "io.open-factory.agent-id";
-export const LABEL_SPEC_HASH = "io.open-factory.spec-hash";
-export const LABEL_IMAGE_ID = "io.open-factory.image-id";
+export const LABEL_AGENT_ID = "io.brownie.agent-id";
+export const LABEL_SPEC_HASH = "io.brownie.spec-hash";
+export const LABEL_IMAGE_ID = "io.brownie.image-id";
 /** The image reference the agent asked for; the container runs the image by id. */
-export const LABEL_IMAGE = "io.open-factory.image";
+export const LABEL_IMAGE = "io.brownie.image";
 
 /** Spec §5/§11 timings. */
 export const STOP_T_SECONDS = 5;
@@ -26,7 +26,7 @@ export const READY_TIMEOUT_MS = 30_000;
 export const DOCKER_INSIDE_READY_TIMEOUT_MS = 60_000;
 export const READY_MARKER = "/run/open-factory/ready";
 /** The image label of an image that carries Docker Engine (T-11 spec §6.7; PR 2 writes it). */
-export const DOCKER_ENGINE_LABEL = "io.open-factory.docker-engine";
+export const DOCKER_ENGINE_LABEL = "io.brownie.docker-engine";
 /** Written by the entrypoint when dockerd doesn't come up; the container is ready all the same (T-11 proxy C1). */
 export const DOCKER_FAILED_MARKER = "/run/open-factory/docker-failed";
 /**
@@ -57,7 +57,7 @@ export class ImageMissingError extends AgentStartError {
 }
 
 export function containerName(ref: string): string {
-  return `open-factory-${ref}`;
+  return `brownie-${ref}`;
 }
 
 /**

@@ -291,7 +291,7 @@ export class CodexProcess implements HarnessProcess {
       init = await this.rpc.request(
         "initialize",
         {
-          clientInfo: { name: "open-factory", title: "Open Factory", version: "1" },
+          clientInfo: { name: "brownie", title: "Brownie", version: "1" },
           capabilities: { experimentalApi: false },
         },
         REQUEST_TIMEOUT_MS,

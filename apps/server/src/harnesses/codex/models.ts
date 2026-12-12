@@ -84,7 +84,7 @@ async function listModels(bin: string): Promise<ModelInfo[]> {
       return Promise.race([answer, gone]);
     };
     await call("initialize", {
-      clientInfo: { name: "open-factory", title: "Open Factory", version: "1" },
+      clientInfo: { name: "brownie", title: "Brownie", version: "1" },
       capabilities: { experimentalApi: false },
     });
     child.stdin.write(`${JSON.stringify({ method: "initialized", params: {} })}\n`);

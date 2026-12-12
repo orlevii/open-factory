@@ -76,7 +76,7 @@ describe("GET", () => {
   test("carries the host's Sysbox support, read from the daemon", async () => {
     expect((await get()).json().host).toEqual({
       sysbox: "present",
-      defaultImage: expect.stringMatching(/^ghcr\.io\/orlevii\/open-factory\/base:/),
+      defaultImage: expect.stringMatching(/^ghcr\.io\/orlevii\/brownie\/base:/),
     });
   });
 

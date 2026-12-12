@@ -190,7 +190,7 @@ async function setup(
   const docker = new FakeDockerClient();
   docker.images.set(IMAGE, {
     id: "sha256:img1",
-    labels: { "io.open-factory.claude.version": "2.1.327" },
+    labels: { "io.brownie.claude.version": "2.1.327" },
   });
   // A non-root host user whatever runs the tests.
   const containers = new ContainerManager({
@@ -517,7 +517,7 @@ test("the closing latch aborts an in-flight pull; nothing starts", async () => {
 async function leaveContainerFrom(w: World, image: string) {
   await w.docker.create({
     name: containerName(w.ref),
-    Labels: { [LABEL_AGENT_ID]: w.agent.id, "io.open-factory.image": image },
+    Labels: { [LABEL_AGENT_ID]: w.agent.id, "io.brownie.image": image },
   });
 }
 const imageNotices = (w: World) =>

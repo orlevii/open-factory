@@ -222,7 +222,7 @@ test("a fresh start: initialize, initialized, thread/start; session_started wait
   await until(() => server.requested("thread/start").length);
   expect(server.requests[0]).toMatchObject({
     method: "initialize",
-    params: { clientInfo: { name: "open-factory" }, capabilities: { experimentalApi: false } },
+    params: { clientInfo: { name: "brownie" }, capabilities: { experimentalApi: false } },
   });
   expect(server.notifications).toEqual([{ method: "initialized", params: {} }]);
   const [threadStart] = server.requested("thread/start");

@@ -20,7 +20,7 @@ const PLAIN_REF = /^[A-Za-z0-9_-]+$/;
  */
 export const harnessPidFile = (ref: string): string => {
   if (!PLAIN_REF.test(ref)) throw new Error("Not a plain ref for a pid file.");
-  return `/tmp/open-factory-harness-${ref}.pid`;
+  return `/tmp/brownie-harness-${ref}.pid`;
 };
 /**
  * A fixed script (spec §11.3): the harness path and its arguments are argv entries (`$0`, `$@`), never interpolated;

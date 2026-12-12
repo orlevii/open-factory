@@ -66,7 +66,7 @@ beforeEach(() => {
   docker = new FakeDockerClient();
   docker.images.set(IMAGE, {
     id: "sha256:img1",
-    labels: { "io.open-factory.claude.version": "2.1.327" },
+    labels: { "io.brownie.claude.version": "2.1.327" },
   });
   mgr = new ContainerManager({ docker, log, uid: 501, gid: 20, imageLabels: testImageLabels });
 });
@@ -82,7 +82,7 @@ const until = async (cond: () => boolean) => {
 };
 
 const inputs = {
-  name: "open-factory-p3dh8vcn",
+  name: "brownie-p3dh8vcn",
   image: IMAGE,
   imageId: "sha256:img1",
   mounts: [
@@ -96,20 +96,20 @@ const inputs = {
   toolsDir: "/t",
 };
 
-test("a container is named open-factory-<ref>", () => {
-  expect(containerName("p3dh8vcn")).toBe("open-factory-p3dh8vcn");
+test("a container is named brownie-<ref>", () => {
+  expect(containerName("p3dh8vcn")).toBe("brownie-p3dh8vcn");
 });
 
 test("pinned create options and spec hash (changed? check the hardening, then update the pins)", () => {
   expect(createOptions(inputs)).toEqual({
-    name: "open-factory-p3dh8vcn",
+    name: "brownie-p3dh8vcn",
     Image: "sha256:img1", // the hashed id, never the (retaggable) ref
     Env: ["HOST_UID=501", "HOST_GID=20"],
     Labels: {
-      "io.open-factory.agent-id": AGENT,
-      "io.open-factory.spec-hash": "abc123",
-      "io.open-factory.image-id": "sha256:img1",
-      "io.open-factory.image": IMAGE,
+      "io.brownie.agent-id": AGENT,
+      "io.brownie.spec-hash": "abc123",
+      "io.brownie.image-id": "sha256:img1",
+      "io.brownie.image": IMAGE,
     },
     HostConfig: {
       Mounts: [
@@ -192,7 +192,7 @@ test("first ensure creates with the checked mounts, starts and waits for the rea
     harnessVersions: { claude: "2.1.327" },
   });
   const create = docker.calls.find((c) => c.op === "create")?.args[0] as ContainerCreateOptions;
-  expect(create.name).toBe("open-factory-p3dh8vcn");
+  expect(create.name).toBe("brownie-p3dh8vcn");
   expect(create.Image).toBe("sha256:img1");
   expect(create.HostConfig?.Mounts?.map((m) => [m.Source, m.Target, m.ReadOnly]).sort()).toEqual(
     [
@@ -234,7 +234,7 @@ test("every root exec names its binary by absolute path and brings a system-only
 test("the Docker inside probe is a root exec with an absolute binary and a system-only PATH", async () => {
   docker.images.set(IMAGE, {
     id: "sha256:img1",
-    labels: { "io.open-factory.claude.version": "2.1.327", [DOCKER_ENGINE_LABEL]: "27.0.1" },
+    labels: { "io.brownie.claude.version": "2.1.327", [DOCKER_ENGINE_LABEL]: "27.0.1" },
   });
   const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
   await mgr.ensure({
@@ -351,7 +351,7 @@ test("a spec-hash change while another process runs keeps the running container;
   expect(docker.ops()).not.toContain("stop");
   expect(docker.ops()).not.toContain("remove");
   expect(docker.ops()).not.toContain("create");
-  expect(docker.containers.get("open-factory-p3dh8vcn")?.running).toBe(true);
+  expect(docker.containers.get("brownie-p3dh8vcn")?.running).toBe(true);
   expect(logged).toContain(
     "container spec changed; another process of the workspace runs, so the running container is kept",
   );
@@ -556,7 +556,7 @@ test("stop, stopIfRunning, isRunning and listOurs", async () => {
   await mgr.stop(AGENT, "p3dh8vcn"); // a stopped container: no error
   await mgr.stop("ffffffff-none", "ghost"); // no container: no error
   expect(docker.calls.filter((c) => c.op === "listByLabel").map((c) => c.args[0])).toEqual([
-    "io.open-factory.agent-id",
+    "io.brownie.agent-id",
   ]);
 });
 
@@ -602,13 +602,13 @@ test("a ready check the daemon never answers can't outlast the 30 s deadline", a
 
 test("a container with the agent's name that the factory didn't create is never reused, stopped or removed", async () => {
   const name = containerName("p3dh8vcn");
-  const foreign: Record<string, string>[] = [{}, { "io.open-factory.agent-id": "someone-else" }];
+  const foreign: Record<string, string>[] = [{}, { "io.brownie.agent-id": "someone-else" }];
   for (const labels of foreign) {
     docker.containers.set(name, {
       id: "foreign",
       name,
       running: true,
-      labels: { ...labels, "io.open-factory.spec-hash": "copied" },
+      labels: { ...labels, "io.brownie.spec-hash": "copied" },
       opts: {},
     });
     docker.calls = [];

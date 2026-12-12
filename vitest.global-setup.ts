@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-const PREFIX = "of-vitest-";
+const PREFIX = "bwn-vitest-";
 
 const alive = (pid: number) => {
   try {

@@ -15,7 +15,7 @@ const LIST_BOUND_MS = 10_000;
  * Every helper container carries this label, its value the factory's home, so one a crash left behind is found and
  * removed by its own factory, never by another factory on the same daemon.
  */
-export const LABEL_HELPER = "io.open-factory.helper";
+export const LABEL_HELPER = "io.brownie.helper";
 
 export type DockerDataUsage = { bytes: number } | { bytes: null } | null;
 

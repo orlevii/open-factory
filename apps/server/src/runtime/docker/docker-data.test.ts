@@ -187,7 +187,7 @@ describe("leftover helpers", () => {
     const other = await docker.create({ Image: IMAGE, Labels: { [LABEL_HELPER]: "/srv/other" } });
     const agent = await docker.create({
       Image: IMAGE,
-      Labels: { "io.open-factory.agent-id": "a1" },
+      Labels: { "io.brownie.agent-id": "a1" },
     });
     await docker.start(helper);
     await data.removeLeftovers();

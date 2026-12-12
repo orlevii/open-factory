@@ -56,7 +56,7 @@ summary of agent messages; the deltas and `item/*` events carry the live text. C
 
 ## End-to-end files (`e2e-*`)
 
-Recorded through the factory itself (T-8 Task 15): a Docker Codex agent on `of-base:codex`, model `gpt-6-luna`, effort
+Recorded through the factory itself (T-8 Task 15): a Docker Codex agent on `brownie-base:codex`, model `gpt-6-luna`, effort
 `low`, driven from the web UI, with a throwaway tee wrapper as the container's codex binary. `>>` lines are exactly what
 the factory's driver wrote. Scrubbed: the workspace became `/workspace` (and `/workspace/.codex-home`), the container
 id in `remoteControl/status/changed` became `<host>`, the installation id became zeros, the OS in `userAgent` became

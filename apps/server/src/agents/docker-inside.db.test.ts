@@ -55,7 +55,7 @@ import { noForward, noopTokens, sendAs, silentLog } from "./testing/runtime-harn
 
 const KEY = "k".repeat(40);
 const IMAGE = "open-factory-base:dev";
-const CLAUDE_LABEL = "io.open-factory.claude.version";
+const CLAUDE_LABEL = "io.brownie.claude.version";
 const vault = new Vault(KEY);
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let store: EventStore;

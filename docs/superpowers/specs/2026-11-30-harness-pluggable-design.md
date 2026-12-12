@@ -479,7 +479,7 @@ Kits and agents keep the `mcp.json` shape (`mcpServers`). The adapter translates
   - Stdio servers otherwise get only Codex's small default env, so the factory always lists the env names the entry references, and nothing more.
 - http `url` with `headers` → `bearer_token_env_var` when the header is exactly `Authorization: Bearer ${VAR}`, and `env_http_headers` when a header's value is exactly `${VAR}`.
 
-An entry Codex can't express (a header mixing text and a variable, an unsupported type) fails the start: "MCP server sentry in kit monitoring uses a header Codex can't express." Configure shows that as an issue on Codex agents only. The factory server is `url` + `bearer_token_env_var = "OPEN_FACTORY_AGENT_TOKEN"`.
+An entry Codex can't express (a header mixing text and a variable, an unsupported type) fails the start: "MCP server sentry in kit monitoring uses a header Codex can't express." Configure shows that as an issue on Codex agents only. The factory server is `url` + `bearer_token_env_var = "BROWNIE_AGENT_TOKEN"`.
 
 ### 13.5 Image
 

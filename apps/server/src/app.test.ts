@@ -60,7 +60,7 @@ async function startIdle(
   if (!p) throw new Error(`${handle} not started`);
   p.emit(...ev.fullTurn());
   await (await runtimeOf(t.app, handle))?.settled();
-  return { proc: p, token: p.spec.env.OPEN_FACTORY_AGENT_TOKEN as string };
+  return { proc: p, token: p.spec.env.BROWNIE_AGENT_TOKEN as string };
 }
 
 /** Every agent's tools: messaging (S6) and tasks (S8 §9). */
@@ -147,7 +147,7 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
     const p = driver.startsOf(child).at(-1);
     p?.emit(...ev.fullTurn());
     await (await runtimeOf(t.app, child))?.settled();
-    const r = await mcpCall(url, p?.spec.env.OPEN_FACTORY_AGENT_TOKEN as string, "tools/list", {});
+    const r = await mcpCall(url, p?.spec.env.BROWNIE_AGENT_TOKEN as string, "tools/list", {});
     expect((r.json.result.tools as { name: string }[]).map((x) => x.name).sort()).toEqual(
       BASE_TOOLS,
     );

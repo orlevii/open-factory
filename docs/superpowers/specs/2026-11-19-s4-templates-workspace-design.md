@@ -438,7 +438,7 @@ S3's allowlist, unchanged: `PATH`, `HOME`, `USER`, `SHELL`, `LANG`, `LC_ALL`, `L
 - the credential var (one of `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`);
 - each snapshot secret by name;
 - `GIT_AUTHOR_NAME`, `GIT_COMMITTER_NAME` = `<slug>`;
-- `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_EMAIL` = `<slug>@open-factory.local`.
+- `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_EMAIL` = `<slug>@brownie.local`.
 
 Nothing is spread from `process.env`. A test asserts that `DATABASE_URL`, `FACTORY_SECRET_KEY`, the server's own `ANTHROPIC_*` / `CLAUDE_*` and an unknown var never reach an agent or a verification run, and that two agents with different credentials get their own values. In the local runtime `HOME` is the host user's, so the host's `~/.gitconfig` and git credential helpers apply (only the name and email are overridden). `SSH_AUTH_SOCK` is deliberately **not** passed (decision R4): the host's ssh-agent would hand every local agent all of the host's keys. Agents push over HTTPS with a token secret (e.g. `GH_TOKEN`), an explicit per-template grant. Both points are documented.
 

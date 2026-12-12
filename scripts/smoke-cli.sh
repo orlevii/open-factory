@@ -78,7 +78,7 @@ done
 
 export XDG_CONFIG_HOME="$cfg"
 
-out="$(OPEN_FACTORY_URL="$BASE" $CLI status)" || fail "status failed"
+out="$(BROWNIE_URL="$BASE" $CLI status)" || fail "status failed"
 echo "$out"
 echo "$out" | grep -qx "Server version: ${expected}" || fail "server version line mismatch"
 

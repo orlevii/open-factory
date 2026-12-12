@@ -118,7 +118,7 @@ async function toolsOf(app: T, driver: FakeDriver, handle: string, cookie: strin
   await rt?.settled();
   const r = await mcpCall(
     `http://127.0.0.1:${app.app.agentListener.port}`,
-    p.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
+    p.spec.env.BROWNIE_AGENT_TOKEN as string,
     "tools/list",
     {},
   );

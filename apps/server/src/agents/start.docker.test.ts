@@ -350,7 +350,7 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   const env = Object.fromEntries(o.env.map((kv) => kv.split(/=(.*)/s).slice(0, 2)));
   expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-1");
   expect(env.CLAUDE_CONFIG_DIR).toBe(path.join(w.workdir, ".claude-config"));
-  expect(env.OPEN_FACTORY_URL).toMatch(/^http:\/\/host\.docker\.internal:/);
+  expect(env.BROWNIE_URL).toMatch(/^http:\/\/host\.docker\.internal:/);
   // HOME is the explicit identity value, never the server's own.
   expect(env.HOME).toBe("/home/agent");
   for (const k of ["PATH", "DATABASE_URL", "FACTORY_SECRET_KEY"]) expect(env).not.toHaveProperty(k);

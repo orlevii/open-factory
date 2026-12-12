@@ -382,15 +382,15 @@ The local runtime is not a boundary (the agent runs as the host user and can wri
 
 `buildAgentEnv(serverEnv, extra, runtime)`:
 - **local:** S4 unchanged (the allowlist plus the factory vars).
-- **docker:** only the factory vars: `CLAUDE_CONFIG_DIR`, the one credential var, the secrets, the git identity, and `OPEN_FACTORY_URL` (§11.6). The image provides `PATH`, `HOME` (Docker sets it from `-u agent`), `USER`, `SHELL`, `LANG` (V2: passing `Env` on an exec keeps the image's `PATH`).
+- **docker:** only the factory vars: `CLAUDE_CONFIG_DIR`, the one credential var, the secrets, the git identity, and `BROWNIE_URL` (§11.6). The image provides `PATH`, `HOME` (Docker sets it from `-u agent`), `USER`, `SHELL`, `LANG` (V2: passing `Env` on an exec keeps the image's `PATH`).
 
 S4's negative test runs for both runtimes: `DATABASE_URL`, `FACTORY_SECRET_KEY`, the server's own `ANTHROPIC_*`/`CLAUDE_*` and an unknown var are absent, and for Docker no host `PATH` or `HOME` appears.
 
 ### 11.6 Reaching the factory (decision Q14)
 
-Containers get `ExtraHosts host.docker.internal:host-gateway` and the CLI bundle (`apps/cli/dist/open-factory.js`, path from `FACTORY_CLI_BUNDLE`, default resolved next to the server build) mounted read-only at `/opt/factory/bin/open-factory`. `OPEN_FACTORY_URL` = `FACTORY_AGENT_URL` (default `http://host.docker.internal:<PORT>`). It carries no credential: agent auth is S6. A missing CLI bundle fails Docker starts with "Build the CLI first (pnpm build)."
+Containers get `ExtraHosts host.docker.internal:host-gateway` and the CLI bundle (`apps/cli/dist/open-factory.js`, path from `FACTORY_CLI_BUNDLE`, default resolved next to the server build) mounted read-only at `/opt/factory/bin/open-factory`. `BROWNIE_URL` = `FACTORY_AGENT_URL` (default `http://host.docker.internal:<PORT>`). It carries no credential: agent auth is S6. A missing CLI bundle fails Docker starts with "Build the CLI first (pnpm build)."
 
-On Docker Desktop a server on host `127.0.0.1` is reachable at `host.docker.internal` (V3). On plain Linux it isn't: the README says to bind the factory to the Docker bridge gateway address (e.g. `HOST=172.17.0.1`) or run it on a compose network with the containers, and names `HOST=0.0.0.0` as the less safe fallback (it exposes the factory to the LAN). The live check (§18.5) runs `curl $OPEN_FACTORY_URL/api/status` from a container.
+On Docker Desktop a server on host `127.0.0.1` is reachable at `host.docker.internal` (V3). On plain Linux it isn't: the README says to bind the factory to the Docker bridge gateway address (e.g. `HOST=172.17.0.1`) or run it on a compose network with the containers, and names `HOST=0.0.0.0` as the less safe fallback (it exposes the factory to the LAN). The live check (§18.5) runs `curl $BROWNIE_URL/api/status` from a container.
 
 ### 11.7 Plugins in a factory-owned dir (blocker R1)
 
@@ -512,7 +512,7 @@ Uses the local `open-factory-base:dev` image and the **fake claude** mounted int
 
 ### 18.5 Live check (`pnpm smoke:docker`, not part of `pnpm test`)
 
-Real `claude` in `open-factory-base:dev`, the token file read into the environment at run time (never printed), `--model haiku`, a throwaway DB and `FACTORY_HOME`, one granted temp git repo and one directory-marketplace plugin. Steps, each asserted and printed: a Docker agent remembers a word and lists its plugin's skill → it hibernates (warm window 1 minute in its template) and the container is stopped → a message wakes it and it recalls the word (AC1); it writes a file in the repo and creates a worktree: host-side `stat` owner and `git worktree list` match on both sides (AC5); a background `sleep 600` keeps it awake past the window (AC2); `curl $OPEN_FACTORY_URL/api/status` from the container answers (§11.6); `sudo -n true` fails in the container (Q11b); `kill -KILL` of Claude in the container → container stopped, the `sleep` gone, one notice-led resume (AC4). The PR records the output.
+Real `claude` in `open-factory-base:dev`, the token file read into the environment at run time (never printed), `--model haiku`, a throwaway DB and `FACTORY_HOME`, one granted temp git repo and one directory-marketplace plugin. Steps, each asserted and printed: a Docker agent remembers a word and lists its plugin's skill → it hibernates (warm window 1 minute in its template) and the container is stopped → a message wakes it and it recalls the word (AC1); it writes a file in the repo and creates a worktree: host-side `stat` owner and `git worktree list` match on both sides (AC5); a background `sleep 600` keeps it awake past the window (AC2); `curl $BROWNIE_URL/api/status` from the container answers (§11.6); `sudo -n true` fails in the container (Q11b); `kill -KILL` of Claude in the container → container stopped, the `sleep` gone, one notice-led resume (AC4). The PR records the output.
 
 ### 18.6 Web
 

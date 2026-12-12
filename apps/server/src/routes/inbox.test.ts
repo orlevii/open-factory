@@ -30,7 +30,7 @@ beforeEach(async () => {
   });
   driver.last.emit(...ev.fullTurn("sess-a"));
   await (await runtimeOf(h.app, "ada"))?.settled();
-  tokA = driver.last.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+  tokA = driver.last.spec.env.BROWNIE_AGENT_TOKEN as string;
 });
 afterEach(() => h.close());
 
@@ -101,7 +101,7 @@ test("chats lists every agent with unread messages, newest first; ?unread=true i
   });
   procOf("bob").emit(...ev.fullTurn("sess-b"));
   await (await runtimeOf(h.app, "bob"))?.settled();
-  const tokB = procOf("bob").spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+  const tokB = procOf("bob").spec.env.BROWNIE_AGENT_TOKEN as string;
   await callTool(url, tokB, "send_message", { to: ["@or"], body: "from bob" });
   await callTool(url, tokB, "send_message", { to: ["@or"], body: "bob again" });
   for (const path of ["/api/inbox", "/api/inbox?unread=true&limit=5"]) {

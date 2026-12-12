@@ -202,7 +202,7 @@ Root `package.json` `version` (0.1.0) is the single source. esbuild `define` inj
   - `open-factory logout`: calls `POST /api/auth/sign-out` with the bearer token and body `{}` (revokes the server session), then removes the token from the config file. Succeeds (with a note) if the server is unreachable — the local token is still removed.
   - `open-factory status`: prints server URL, server version (`/api/status`), DB state, CLI version, and `Logged in as @handle` (via `/api/me`) or `Not logged in`. Not logged in → exit 0. Server unreachable → plain message, exit 1.
 - Config file: `${XDG_CONFIG_HOME:-~/.config}/open-factory/cli.json` = `{ url, token }`, written with mode `0600` (dir `0700`).
-- Env overrides `OPEN_FACTORY_URL` and `OPEN_FACTORY_TOKEN` take precedence over the file.
+- Env overrides `BROWNIE_URL` and `BROWNIE_TOKEN` take precedence over the file.
 
 ## 11. Testing
 

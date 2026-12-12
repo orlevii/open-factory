@@ -75,7 +75,7 @@ const mk = (h, proc, tok) => {
   const cx = new Cx(h, {
     container: C,
     cwd: CWD,
-    env: { PROC: proc, OPEN_FACTORY_AGENT_TOKEN: tok },
+    env: { PROC: proc, BROWNIE_AGENT_TOKEN: tok },
   });
   track(cx, proc);
   return cx;

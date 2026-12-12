@@ -233,7 +233,7 @@ export type RowState = "adding" | "installing" | "checking" | "add_failed" | "in
 export const skillSourcePreviewBodySchema, skillSourceAddBodySchema, skillGroupsResponseSchema, skillDetailSchema, sourceDetailSchema;  // spec §9.1–§9.2
 // settings-keys.ts
 export const RESERVED_SETTINGS_KEYS: readonly string[];  // dotted paths, spec §7.10
-export function reservedKeysIn(settings: unknown): string[];  // the dotted keys set, plus "env.<NAME>" for every name isFactoryEnvName (./config.ts) accepts: the list or the OPEN_FACTORY_ prefix
+export function reservedKeysIn(settings: unknown): string[];  // the dotted keys set, plus "env.<NAME>" for every name isFactoryEnvName (./config.ts) accepts: the list or the BROWNIE_ prefix
 ```
 
 - [ ] **Step 1: Write failing tests.** In `library.test.ts`:
@@ -247,7 +247,7 @@ export function reservedKeysIn(settings: unknown): string[];  // the dotted keys
 
   In `settings-keys.test.ts`:
   - `test.each` over the spec §7.10 keys: a settings object setting that key is reported by `reservedKeysIn`, and a harmless sibling key (`permissions.allow`) is not;
-  - `reservedKeysIn({ hooks: {}, permissions: { defaultMode: "x" }, env: { OPEN_FACTORY_URL: "/x", FOO: "1" } })` returns `["env.OPEN_FACTORY_URL", "hooks", "permissions.defaultMode"]` (sorted), and an `env` name from `FACTORY_ENV_NAMES` is reported too. (The plugin env names join `FACTORY_ENV_NAMES` in B7.)
+  - `reservedKeysIn({ hooks: {}, permissions: { defaultMode: "x" }, env: { BROWNIE_URL: "/x", FOO: "1" } })` returns `["env.BROWNIE_URL", "hooks", "permissions.defaultMode"]` (sorted), and an `env` name from `FACTORY_ENV_NAMES` is reported too. (The plugin env names join `FACTORY_ENV_NAMES` in B7.)
 
   In `ws.test.ts`: `serverMessageSchema` accepts `{ type: "library_changed" }` and refuses an unknown frame type.
 - [ ] **Step 2: Run** `pnpm vitest run packages/shared/src/library.test.ts packages/shared/src/settings-keys.test.ts packages/shared/src/ws.test.ts`. Expected: FAIL (modules missing).
@@ -552,7 +552,7 @@ Every current caller of `describeChanges(ConfigDoc, ConfigDoc)` moves: `agents/a
   - `agent-folders.test.ts`:
     - `settings.local.json` with `{ "hooks": {} }` fails with "….claude/settings.local.json sets hooks, which agents can't set; remove it.";
     - the test iterates **every** key in `RESERVED_SETTINGS_KEYS` for both files;
-    - `env.OPEN_FACTORY_URL` and a `FACTORY_ENV_NAMES` entry fail, and `env.FOO` passes;
+    - `env.BROWNIE_URL` and a `FACTORY_ENV_NAMES` entry fail, and `env.FOO` passes;
     - a link at `.claude/settings.json` fails;
     - an agent-written skill folder whose `SKILL.md` declares `hooks` fails, while a factory link to a Library skill with hooks passes;
     - `.claude/agents/a.md` with `hooks` fails, and so does one with `mcpServers`;

@@ -143,7 +143,7 @@ A server helper, `principals.resolveText(db, text, { writer })`, wraps scan → 
 
 - workdir `~/open-factory/agents/<ref>/`, so Claude's cwd-derived session path survives a rename
 - containers `open-factory-<ref>` (today `open-factory-<slug>-<id8>`)
-- the agent's git identity: name = its handle at start, email = `<ref>@open-factory.local`
+- the agent's git identity: name = its handle at start, email = `<ref>@brownie.local`
 - per-agent event channels keyed by agent id; WebSocket messages name the agent by ref
 - REST `/api/agents/:ref/…` (lookup through `normaliseRef` and the `ref` index)
 - message and recipient REST bodies take refs

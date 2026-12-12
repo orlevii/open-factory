@@ -45,7 +45,7 @@
   - effort `low|medium|high|xhigh|max`.
 - **Child env is an allowlist. This is a blocking requirement.**
   - Copied from the server env if set: `PATH HOME USER SHELL LANG LC_ALL LC_CTYPE TERM TMPDIR`.
-  - Set by the factory: `CLAUDE_CONFIG_DIR`, exactly one of `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY`, each snapshot secret, and `GIT_AUTHOR_NAME`, `GIT_COMMITTER_NAME` = slug, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_EMAIL` = `<slug>@open-factory.local`.
+  - Set by the factory: `CLAUDE_CONFIG_DIR`, exactly one of `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY`, each snapshot secret, and `GIT_AUTHOR_NAME`, `GIT_COMMITTER_NAME` = slug, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_EMAIL` = `<slug>@brownie.local`.
   - Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `FACTORY_SECRET_KEY`, or the server's own `ANTHROPIC_*` / `CLAUDE_*`.
   - Plugin CLI env: exactly `PATH HOME CLAUDE_CONFIG_DIR`.
   - Verification env: exactly `PATH HOME CLAUDE_CONFIG_DIR` plus the credential var.
@@ -2199,7 +2199,7 @@ test("env is the allowlist plus config dir, credential, secrets and git identity
     PATH: "/usr/bin", HOME: "/home/u", USER: "u", SHELL: "/bin/zsh", LANG: "en_US.UTF-8", TERM: "xterm", TMPDIR: "/tmp",
     CLAUDE_CONFIG_DIR: "/w/.claude-config", CLAUDE_CODE_OAUTH_TOKEN: "agent-token", GH_TOKEN: "gh",
     GIT_AUTHOR_NAME: "lead", GIT_COMMITTER_NAME: "lead",
-    GIT_AUTHOR_EMAIL: "lead@open-factory.local", GIT_COMMITTER_EMAIL: "lead@open-factory.local",
+    GIT_AUTHOR_EMAIL: "lead@brownie.local", GIT_COMMITTER_EMAIL: "lead@brownie.local",
   });
 });
 test("api_key credentials set ANTHROPIC_API_KEY and never the OAuth var", () => {
@@ -2262,7 +2262,7 @@ Expected: FAIL.
   env[extra.credential.kind === "api_key" ? "ANTHROPIC_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"] = extra.credential.value;
   for (const [k, v] of Object.entries(extra.secrets)) env[k] = v;
   env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = extra.slug;
-  env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = `${extra.slug}@open-factory.local`;
+  env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = `${extra.slug}@brownie.local`;
 ```
 
 Delete `resolveClaudeToken`, `agentWorkdir` and `agentConfigDir` from this file (Task 8 moved the path helpers to `workspace/paths.ts`). Callers import from there.

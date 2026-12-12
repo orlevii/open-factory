@@ -316,7 +316,7 @@ test("a name set in both env: and secrets: of one agent.yaml fails with the inva
   });
 });
 
-test.each(["OPEN_FACTORY_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "LD_PRELOAD"])(
+test.each(["BROWNIE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "LD_PRELOAD"])(
   "a hand-edited yaml env naming %s fails the start with the invalid-config copy",
   async (name) => {
     writeConfig(agent, "agent.yaml", `${LEAD_YAML}env:\n  ${name}: evil\n`);

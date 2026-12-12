@@ -75,7 +75,7 @@ test("an agent renamed between two starts keeps its workdir and resumes its sess
   expect(first?.env.GIT_AUTHOR_NAME).toBe("dev");
   expect(second?.env.GIT_AUTHOR_NAME).toBe("dev-renamed");
   expect([first?.env.GIT_AUTHOR_EMAIL, second?.env.GIT_AUTHOR_EMAIL]).toEqual([
-    `${ref}@open-factory.local`,
-    `${ref}@open-factory.local`,
+    `${ref}@brownie.local`,
+    `${ref}@brownie.local`,
   ]);
 });

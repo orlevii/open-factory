@@ -16,7 +16,7 @@ describe("env names (spec §7.4)", () => {
       "ANTHROPIC_API_KEY",
       "GIT_AUTHOR_NAME",
       "DISABLE_AUTOUPDATER",
-      "OPEN_FACTORY_URL",
+      "BROWNIE_URL",
       "PATH",
       "HOME",
       "USER",
@@ -56,6 +56,11 @@ describe("env names (spec §7.4)", () => {
     }
   });
 
+  test("a BROWNIE_ name is reserved, an unrelated one isn't", () => {
+    expect(isFactoryEnvName("BROWNIE_ANYTHING")).toBe(true);
+    expect(isFactoryEnvName("MY_VAR")).toBe(false);
+  });
+
   test("the factory names and the syntax live here; the secret-name rule is gone", async () => {
     expect(isFactoryEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
     expect(isFactoryEnvName("GH_TOKEN")).toBe(false);
@@ -73,7 +78,7 @@ describe("env names (spec §7.4)", () => {
       "TMPDIR",
       "LD_PRELOAD",
       "DYLD_LIBRARY_PATH",
-      "OPEN_FACTORY_AGENT_TOKEN",
+      "BROWNIE_AGENT_TOKEN",
       "CLAUDE_CONFIG_DIR",
       "CLAUDE_CODE_OAUTH_TOKEN",
       "ANTHROPIC_API_KEY",

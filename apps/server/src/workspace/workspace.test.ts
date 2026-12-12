@@ -168,7 +168,7 @@ test("seedWorkspace then prepare: the full layout", async () => {
       factory: {
         type: "http",
         url: "http://127.0.0.1:3001/mcp",
-        headers: { Authorization: "Bearer ${OPEN_FACTORY_AGENT_TOKEN}" },
+        headers: { Authorization: "Bearer ${BROWNIE_AGENT_TOKEN}" },
       },
     },
   });
@@ -286,7 +286,7 @@ test(".mcp.json gets the factory server with an env-expanded header and no secre
   expect(JSON.parse(raw).mcpServers.factory).toEqual({
     type: "http",
     url: "http://host.docker.internal:3001/mcp",
-    headers: { Authorization: "Bearer ${OPEN_FACTORY_AGENT_TOKEN}" },
+    headers: { Authorization: "Bearer ${BROWNIE_AGENT_TOKEN}" },
   });
 });
 

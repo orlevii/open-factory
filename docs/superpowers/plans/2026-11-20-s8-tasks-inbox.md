@@ -325,13 +325,13 @@ process.on("SIGTERM", () => { console.error("SEEN", JSON.stringify(seen)); proce
 ```bash
 G=$(mktemp -d)/s8-gate; mkdir -p $G/a $G/cfg
 cat > $G/a/.mcp.json <<'EOF'
-{"mcpServers":{"factory":{"type":"http","url":"http://127.0.0.1:47814/mcp","headers":{"Authorization":"Bearer ${OPEN_FACTORY_AGENT_TOKEN}"}}}}
+{"mcpServers":{"factory":{"type":"http","url":"http://127.0.0.1:47814/mcp","headers":{"Authorization":"Bearer ${BROWNIE_AGENT_TOKEN}"}}}}
 EOF
 (cd apps/server && node --import tsx $G/probe.mjs 2> $G/server.log &) ; sleep 1
 P='Use the factory tools in this order: create_task with title "Probe", assignee "dev", depends_on ["T-7","T-8"] and links [{"kind":"pr","target":"https://github.com/a/b/pull/1"}]; get_task id "T-1"; comment_task id "T-1" body "@or done?"; update_task id "T-1" with assignee null and status "done"; list_tasks with status ["done"]. Then reply "finished".'
 cd $G/a && printf '%s\n' "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$P")}}" \
  | env -i PATH="$PATH" HOME="$HOME" CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" \
-   CLAUDE_CONFIG_DIR=$G/cfg OPEN_FACTORY_AGENT_TOKEN=tok-probe \
+   CLAUDE_CONFIG_DIR=$G/cfg BROWNIE_AGENT_TOKEN=tok-probe \
    claude -p --input-format stream-json --output-format stream-json --verbose --model haiku --permission-mode auto > $G/run.jsonl; cd - >/dev/null
 pkill -TERM -f "$G/probe.mjs"; sleep 1
 grep -o '"tools":\[[^]]*\]' $G/run.jsonl | head -1 | tr ',' '\n' | grep mcp__factory

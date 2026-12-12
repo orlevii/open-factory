@@ -17,7 +17,7 @@ describe("renderConfigToml", () => {
   it("renders exactly the generated config", () => {
     const mcp = {
       gh: { command: "node", args: ["s.js"], env: { LEVEL: "debug" }, env_vars: ["GH_TOKEN"] },
-      factory: { url: "http://host/mcp", bearer_token_env_var: "OPEN_FACTORY_AGENT_TOKEN" },
+      factory: { url: "http://host/mcp", bearer_token_env_var: "BROWNIE_AGENT_TOKEN" },
     };
     expect(parse(renderConfigToml({ webSearch: "live", mcp }))).toEqual({
       approval_policy: "never",

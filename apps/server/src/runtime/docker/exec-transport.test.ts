@@ -96,7 +96,7 @@ const spec: AgentRuntimeSpec = {
   agentId: "a1",
   ref: "dev",
   cwd: "/home/agent/workspace",
-  env: { CLAUDE_CONFIG_DIR: "/home/agent/workspace/.claude-config", OPEN_FACTORY_URL: "http://x" },
+  env: { CLAUDE_CONFIG_DIR: "/home/agent/workspace/.claude-config", BROWNIE_URL: "http://x" },
   bin: "/usr/local/bin/claude",
   runtime: "docker",
   harness: { id: "claude", permissionMode: "auto" },
@@ -110,7 +110,7 @@ const IDENTITY_ENV = ["HOME=/home/agent", "USER=agent", "LOGNAME=agent", "SHELL=
 const RUN_ENV = [...ROOT_EXEC_ENV, ...IDENTITY_ENV];
 const ALL_AGENT_ENV = [
   "CLAUDE_CONFIG_DIR=/home/agent/workspace/.claude-config",
-  "OPEN_FACTORY_URL=http://x",
+  "BROWNIE_URL=http://x",
   ...IDENTITY_ENV,
 ];
 
@@ -526,7 +526,7 @@ test("exec Cmd uses the fixed wrapper and argv args; Env is the spec env", async
       workdir: "/home/agent/workspace",
       env: [
         "CLAUDE_CONFIG_DIR=/home/agent/workspace/.claude-config",
-        "OPEN_FACTORY_URL=http://x",
+        "BROWNIE_URL=http://x",
         ...IDENTITY_ENV,
       ],
     },

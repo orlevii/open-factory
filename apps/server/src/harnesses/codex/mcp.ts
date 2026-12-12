@@ -118,6 +118,6 @@ export function toCodexMcp(
     }
   }
   if (issues.length) return { ok: false, issues };
-  tables.factory = { url: factory.url, bearer_token_env_var: "OPEN_FACTORY_AGENT_TOKEN" };
+  tables.factory = { url: factory.url, bearer_token_env_var: "BROWNIE_AGENT_TOKEN" };
   return { ok: true, tables };
 }

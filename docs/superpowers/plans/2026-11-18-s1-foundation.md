@@ -24,7 +24,7 @@
 - Handles: 2–32 chars, `^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`, not in `RESERVED_HANDLES = ["humans", "me", "scheduler"]`, synchronous schema only.
 - better-auth tables are plural (`usePlural: true`): `users`, `sessions`, `accounts`, `verifications`. `users.handle` is `text not null` with a unique index.
 - Empty-state copy (exact): Inbox "Nothing in your inbox.", Agents "No agents yet.", Tasks "No tasks yet.", Templates "No templates yet.", Schedules "No schedules yet.", Settings "Nothing to configure yet."
-- CLI config: `${XDG_CONFIG_HOME:-~/.config}/open-factory/cli.json`, file mode 0600, dir 0700. `OPEN_FACTORY_URL` and `OPEN_FACTORY_TOKEN` override the file.
+- CLI config: `${XDG_CONFIG_HOME:-~/.config}/open-factory/cli.json`, file mode 0600, dir 0700. `BROWNIE_URL` and `BROWNIE_TOKEN` override the file.
 - Out of scope: invites, closing sign-up, password reset, WS topics/subscriptions, agent tokens, Playwright, OpenAPI, a `db:migrate` script, creating `FACTORY_HOME`, a dev route for markdown.
 - Commit after every task with a conventional message ending in `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
@@ -2567,7 +2567,7 @@ Biome flags `dangerouslySetInnerHTML`. Add a `// biome-ignore lint/security/noDa
 - Consumes: `apiFetch`, `ApiError`, `meSchema`, `statusSchema` (Task 2); server routes.
 - Produces:
   - `configPath(env): string`; `readConfig(env): Promise<CliConfig>`; `writeConfig(env, c: CliConfig): Promise<void>` where `CliConfig = { url?: string; token?: string }`
-  - `resolveTarget(env, cfg): { url: string; token?: string }` (`OPEN_FACTORY_URL`/`OPEN_FACTORY_TOKEN` win, then the file, then `http://localhost:3000`)
+  - `resolveTarget(env, cfg): { url: string; token?: string }` (`BROWNIE_URL`/`BROWNIE_TOKEN` win, then the file, then `http://localhost:3000`)
   - `interface Io { out(s: string): void; err(s: string): void; ask(q: string, def?: string): Promise<string>; askHidden(q: string): Promise<string>; env: NodeJS.ProcessEnv; fetch: typeof fetch }`
   - `run(argv: string[], io: Io): Promise<number>` (exit code)
   - `CLI_VERSION`
@@ -2603,7 +2603,7 @@ test("defaults to ~/.config without XDG_CONFIG_HOME", () => {
 test("env overrides win over the file", () => {
   expect(
     resolveTarget(
-      { OPEN_FACTORY_URL: "http://e", OPEN_FACTORY_TOKEN: "et" },
+      { BROWNIE_URL: "http://e", BROWNIE_TOKEN: "et" },
       { url: "http://f", token: "ft" },
     ),
   ).toEqual({ url: "http://e", token: "et" });
@@ -2661,7 +2661,7 @@ function io(answers: string[] = [], extraEnv: Record<string, string> = {}) {
 }
 
 test("status before login: server version, not logged in, exit 0", async () => {
-  const h = io([], { OPEN_FACTORY_URL: url });
+  const h = io([], { BROWNIE_URL: url });
   expect(await run(["status"], h.io)).toBe(0);
   const text = h.out.join("\n");
   expect(text).toMatch(/^Server version: 0\.1\.0$/m);
@@ -2695,7 +2695,7 @@ test("login with a wrong password fails with exit 1", async () => {
 });
 
 test("unreachable server: status exits 1 with a plain message; logout still clears the token", async () => {
-  const h = io([], { OPEN_FACTORY_URL: "http://127.0.0.1:1" });
+  const h = io([], { BROWNIE_URL: "http://127.0.0.1:1" });
   expect(await run(["status"], h.io)).toBe(1);
   expect(h.err.join("\n")).toMatch(/Cannot reach server at http:\/\/127\.0\.0\.1:1/);
   expect(await run(["logout"], h.io)).toBe(0);
@@ -2753,8 +2753,8 @@ export function resolveTarget(
   cfg: CliConfig,
 ): { url: string; token: string | undefined } {
   return {
-    url: (env.OPEN_FACTORY_URL || cfg.url || "http://localhost:3000").replace(/\/$/, ""),
-    token: env.OPEN_FACTORY_TOKEN || cfg.token || undefined,
+    url: (env.BROWNIE_URL || cfg.url || "http://localhost:3000").replace(/\/$/, ""),
+    token: env.BROWNIE_TOKEN || cfg.token || undefined,
   };
 }
 ```
@@ -2897,7 +2897,7 @@ import { COMMANDS, type Io } from "../commands.ts";
 export function help(io: Io): number {
   io.out("Usage: of <command> [options]\n\nCommands:");
   for (const c of COMMANDS) io.out(`  ${c.name.padEnd(8)} ${c.summary}`);
-  io.out("\nEnvironment: OPEN_FACTORY_URL, OPEN_FACTORY_TOKEN override the stored config.");
+  io.out("\nEnvironment: BROWNIE_URL, BROWNIE_TOKEN override the stored config.");
   return 0;
 }
 ```
@@ -3079,7 +3079,7 @@ for _ in $(seq 1 60); do
   curl -sf "http://127.0.0.1:${PORT:-3000}/api/status" > /dev/null && break
   sleep 0.5
 done
-out="$(OPEN_FACTORY_URL="http://127.0.0.1:${PORT:-3000}" node apps/cli/dist/open-factory.js status)"
+out="$(BROWNIE_URL="http://127.0.0.1:${PORT:-3000}" node apps/cli/dist/open-factory.js status)"
 echo "$out"
 echo "$out" | grep -qx "Server version: ${expected}" || { echo "server version line mismatch"; cat /tmp/of-server.log; exit 1; }
 ```
@@ -3143,7 +3143,7 @@ Use the latest major tags of the actions (check each action's README). `pnpm/act
   5. Running on a server: set `HOST=0.0.0.0` **and** `PUBLIC_URL=https://your.host`, put TLS in front, and open the app at exactly `PUBLIC_URL` (`localhost` ≠ `127.0.0.1`). Sign-up is open in this version (see #1).
   6. Secret key: `FACTORY_SECRET_KEY` derives the session-signing key and the future secret-encryption key. Rotating it signs everyone out and requires re-encrypting stored secrets.
   7. Development: `pnpm dev` (server on :3000, Vite on :5173 with proxy; open :5173), `pnpm test` (needs the compose Postgres), `pnpm typecheck`, `pnpm lint` / `lint:fix`, `pnpm db:generate` after schema changes.
-  8. CLI: `node apps/cli/dist/open-factory.js login|status|logout|help`, the config path, and `OPEN_FACTORY_URL`/`OPEN_FACTORY_TOKEN`.
+  8. CLI: `node apps/cli/dist/open-factory.js login|status|logout|help`, the config path, and `BROWNIE_URL`/`BROWNIE_TOKEN`.
   9. Limitations: no password reset (#2).
 
 - [ ] **Step 4: Verify everything locally the way CI does**: `pnpm install --frozen-lockfile && pnpm lint:ci && pnpm typecheck && pnpm test && pnpm build && scripts/smoke-cli.sh`

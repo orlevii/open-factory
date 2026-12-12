@@ -242,7 +242,7 @@ These are about the CLIs we run, not our own old versions. The pinned versions a
 
 **E16.** Each of these looks hyper-defensive but protects a boundary. **Recommendation: keep all. Certainty 5.**
 - Env:
-  - `apps/server/src/agents/runtime-spec.ts:42-49`: reserved env names (`LD_PRELOAD`, `OPEN_FACTORY_*`, credential vars) are filtered again after the resolver refused them. A bypassed check can't reach the process.
+  - `apps/server/src/agents/runtime-spec.ts:42-49`: reserved env names (`LD_PRELOAD`, `BROWNIE_*`, credential vars) are filtered again after the resolver refused them. A bypassed check can't reach the process.
   - `config-resolver.ts:257-263`: the same refusal at start, for hand-edited files.
 - Symlinks and path escape out of an agent-controlled workdir:
   - `workspace/safe-fs.ts` (minus L2's dead methods), `workspace/agent-folders.ts`, `workspace/mounts.ts` and `files/workspace-files.ts` (`O_NONBLOCK` so a FIFO can't hang a read).

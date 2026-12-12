@@ -66,7 +66,7 @@ Not run (UNVERIFIED): `--resume <parent> --fork-session` directly, with no trunc
 
 ### 3. Per-branch MCP identity
 
-The factory writes one `.mcp.json` with `"headers":{"Authorization":"Bearer ${OPEN_FACTORY_AGENT_TOKEN}"}` (`apps/server/src/workspace/mcp.ts`), and the token goes in each process's env (`buildAgentEnv`). Claude expands the variable per process. So **the shared `.mcp.json` need not differ**; only the env does.
+The factory writes one `.mcp.json` with `"headers":{"Authorization":"Bearer ${BROWNIE_AGENT_TOKEN}"}` (`apps/server/src/workspace/mcp.ts`), and the token goes in each process's env (`buildAgentEnv`). Claude expands the variable per process. So **the shared `.mcp.json` need not differ**; only the env does.
 
 Evidence (stub MCP server logging the `Authorization` header, two processes sharing one workspace and one `.mcp.json`, local and in the container):
 
@@ -140,7 +140,7 @@ Codex:
 1. Copy the parent rollout (`sessions/Y/M/D/rollout-*-<threadId>.jsonl`) into the branch's `CODEX_HOME` (or share the home; both worked).
 2. Start `codex app-server`, then `thread/fork {threadId, lastTurnId: <last task_complete turn_id>, cwd, approvalPolicy, sandbox}`. Store the returned thread id. Put the brief in the first user turn.
 
-Both: each process gets its own config dir, pid file and credential file (table above); `OPEN_FACTORY_AGENT_TOKEN` per process; one container, stopped by the last process.
+Both: each process gets its own config dir, pid file and credential file (table above); `BROWNIE_AGENT_TOKEN` per process; one container, stopped by the last process.
 
 ## Risks
 
@@ -169,7 +169,7 @@ T-13 stack B, check B0 (spec §9.2). The spike's Codex items re-run against the 
 
 - **Harness and model:** codex-cli 0.172.0 (host and `ghcr.io/orlevii/open-factory/base:main`), model `gpt-6-luna` at `low` effort (`model/list` offered it), prompts of one sentence in and one word out.
 - **Credential:** the key reached Codex only as the factory delivers it: one key file per process (`{"auth_mode":"apikey",…}`, mode 0600, under `/tmp/branches-b0/keys/`), with each `CODEX_HOME/auth.json` a symlink to its own file. In Docker the `keys/` folder was mounted read-only. It was never in argv or output, and it was deleted at the end, with the containers.
-- **Layout:** one workspace `ws/`, the parent's `CODEX_HOME` at `ws/.codex-home` and the branch's at `ws/.codex-home-branch` (spec §5). The factory MCP server was the spike's `mcp-stub.mjs`, with `bearer_token_env_var = "OPEN_FACTORY_AGENT_TOKEN"` and a different token per process.
+- **Layout:** one workspace `ws/`, the parent's `CODEX_HOME` at `ws/.codex-home` and the branch's at `ws/.codex-home-branch` (spec §5). The factory MCP server was the spike's `mcp-stub.mjs`, with `bearer_token_env_var = "BROWNIE_AGENT_TOKEN"` and a different token per process.
 - **Scripts:** `b0-run.mjs` (`node b0-run.mjs local|docker`), `b0-lib.mjs`, `b0-home.sh`, `b0-keys.mjs`.
 
 | Check | Local | Docker (one container) |

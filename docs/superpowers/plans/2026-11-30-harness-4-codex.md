@@ -245,7 +245,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
   - stdio: `{command:"node", args:["s.js"], env:{GH_TOKEN:"${GH_TOKEN}", LEVEL:"debug"}}` → `{command:"node", args:["s.js"], env:{LEVEL:"debug"}, env_vars:["GH_TOKEN"]}`.
   - Refusals (`test.each`): `env:{FOO:"${BAR}"}`, `args:["--t","${T}"]` and `env:{A:"x${B}"}` → the issue `MCP server sentry in kit monitoring uses a header Codex can't express.` (the server and layer from the source).
   - http: `headers:{Authorization:"Bearer ${TOK}"}` → `bearer_token_env_var:"TOK"`. `headers:{"X-Key":"${K}"}` → `env_http_headers:{"X-Key":"K"}`. `headers:{"X-Key":"pre-${K}"}` → refused.
-  - factory: `{url, bearer_token_env_var:"OPEN_FACTORY_AGENT_TOKEN"}`, always present.
+  - factory: `{url, bearer_token_env_var:"BROWNIE_AGENT_TOKEN"}`, always present.
   - `renderConfigToml` output parsed back with a TOML parser equals the Global Constraints object exactly (approval, sandbox, store, history, shell policy, features, web_search, mcp). A value-like secret never appears: render with env containing `sk-test-SECRET` and assert the string is absent.
   - `renderRules([["git","push","--force"],["rm","-rf","/"]])` → two `prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")` lines with JSON-quoted tokens. A token with `"` and `\` is escaped. Check with `codex execpolicy check --rules <file> git push --force` → `"decision":"forbidden"` (free, local) in a test gated on `FACTORY_CODEX_BIN` being present.
 - [ ] **Step 2:** Run `pnpm vitest run apps/server/src/harnesses/codex`. Expected: FAIL.

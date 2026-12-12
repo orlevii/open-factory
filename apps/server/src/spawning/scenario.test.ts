@@ -106,7 +106,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
     if (!p) throw new Error(`${handle} not started`);
     return p;
   };
-  const tokenOf = (handle: string) => procOf(handle).spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+  const tokenOf = (handle: string) => procOf(handle).spec.env.BROWNIE_AGENT_TOKEN as string;
   const settle = async (handle: string) => void (await (await runtimeOf(h.app, handle))?.settled());
   const call = async (handle: string, name: string, args: object) => {
     const r = await callTool(url, tokenOf(handle), name, args);
@@ -354,7 +354,7 @@ test("spawn grants kit and default secrets and lists the profile's kits: the chi
   if (!ctoProc) throw new Error("cto not started");
   const listed = await mcpCall(
     url,
-    ctoProc.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
+    ctoProc.spec.env.BROWNIE_AGENT_TOKEN as string,
     "tools/list",
     {},
   );
@@ -365,17 +365,12 @@ test("spawn grants kit and default secrets and lists the profile's kits: the chi
     "- designer (Claude Code): The designer. Skills: figma. Kits: design",
   );
   expect(spawnTool?.description).not.toContain("KIT_TOKEN");
-  const r = await callTool(
-    url,
-    ctoProc.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
-    "spawn_agent",
-    {
-      profile: "designer",
-      suffix: "d1",
-      description: "Designs",
-      prompt: "Design it",
-    },
-  );
+  const r = await callTool(url, ctoProc.spec.env.BROWNIE_AGENT_TOKEN as string, "spawn_agent", {
+    profile: "designer",
+    suffix: "d1",
+    description: "Designs",
+    prompt: "Design it",
+  });
   const out = JSON.parse(r.content[0]?.text ?? "null");
   expect(r.isError ?? false).toBe(false);
   await (await runtimeOf(h.app, out.handle))?.settled();
@@ -441,7 +436,7 @@ const startCto = async (h: NonNullable<typeof t>, driver: FakeDriver, projects: 
 const spawnDesigner = async (h: NonNullable<typeof t>, driver: FakeDriver, cto: FakeProcess) => {
   const r = await callTool(
     `http://127.0.0.1:${h.app.agentListener.port}`,
-    cto.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
+    cto.spec.env.BROWNIE_AGENT_TOKEN as string,
     "spawn_agent",
     { profile: "designer", suffix: "d1", description: "Designs", prompt: "Design it" },
   );
@@ -615,7 +610,7 @@ async function startLead(
   const proc = drivers[leadHarness].startsOf("lead").at(-1);
   if (!proc) throw new Error("lead not started");
   proc.emit(ev.session("sess-lead"), ev.turn());
-  const token = proc.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+  const token = proc.spec.env.BROWNIE_AGENT_TOKEN as string;
   const spawn = async () => {
     const r = await callTool(url, token, "spawn_agent", {
       profile: "cross",

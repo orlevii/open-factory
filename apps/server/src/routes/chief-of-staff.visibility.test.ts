@@ -505,7 +505,7 @@ describe("rows 20, 22, 24b: holds, org toasts, the Inbox, and notices about the 
     });
     driver.last.emit(...ev.fullTurn("sess-c"));
     await (await runtimeOf(w.app, "or-chief-of-staff"))?.settled();
-    chiefToken = driver.last.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+    chiefToken = driver.last.spec.env.BROWNIE_AGENT_TOKEN as string;
     await w.app.listen({ port: 0, host: "127.0.0.1" });
     wsBase = `ws://127.0.0.1:${(w.app.server.address() as AddressInfo).port}`;
   });

@@ -26,7 +26,7 @@
   - value ≤ 32 KB;
   - ≤ 200 items per list;
   - ≤ 50 MCP servers.
-- **`FACTORY_ENV_NAMES`:** `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, plus the prefix `OPEN_FACTORY_`.
+- **`FACTORY_ENV_NAMES`:** `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, plus the prefix `BROWNIE_`.
 - **I5 owns the `enabledPlugins` rule (S1).** I2 keeps it a warning: it is ignored and derived from `plugins`. Only `permissions.defaultMode` becomes an error.
 - **I7 inputs (spec §19).** These are recorded, not built:
   - the `agent` caller policy for `validateEffective`: deny rules add-only, and a default-deny key list (`hooks`, `apiKeyHelper`, `additionalDirectories`, `statusLine`-style commands; unknown keys refused until allowed);
@@ -137,7 +137,7 @@ Implements spec §5.1 and §10 (schemas only).
   - `type ConfigDoc = { template: Record<string, unknown>; settings: Record<string, unknown>; mcp: { mcpServers: Record<string, unknown> } }`;
   - `OVERLAY_LIMITS = { bytes: 256*1024, item: 1000, value: 32*1024, listItems: 200, mcpServers: 50 }`;
   - `ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/`;
-  - `FACTORY_ENV_NAMES: readonly string[]` and `isFactoryEnvName(name): boolean` (true for the listed names and any `OPEN_FACTORY_*`);
+  - `FACTORY_ENV_NAMES: readonly string[]` and `isFactoryEnvName(name): boolean` (true for the listed names and any `BROWNIE_*`);
   - `MODEL_ALIASES`, `MODEL_IDS`, `modelSchema`.
 
 - [ ] **Step 1: Write failing tests** in `config.test.ts`:
@@ -172,7 +172,7 @@ describe("agentOverlaySchema", () => {
   });
   it("refuses factory env names in settings.env and secrets", () => {
     expect(agentOverlaySchema.safeParse({ settings: { env: { ANTHROPIC_API_KEY: "x" } } }).success).toBe(false);
-    expect(agentOverlaySchema.safeParse({ template: { secrets: ["OPEN_FACTORY_X"] } }).success).toBe(false);
+    expect(agentOverlaySchema.safeParse({ template: { secrets: ["BROWNIE_X"] } }).success).toBe(false);
   });
   it("refuses an MCP server named factory and more than 50 servers", () => {
     expect(agentOverlaySchema.safeParse({ mcp: { mcpServers: { factory: {} } } }).success).toBe(false);
@@ -181,7 +181,7 @@ describe("agentOverlaySchema", () => {
   });
   it("isFactoryEnvName", () => {
     expect(isFactoryEnvName("CLAUDE_CONFIG_DIR")).toBe(true);
-    expect(isFactoryEnvName("OPEN_FACTORY_URL")).toBe(true);
+    expect(isFactoryEnvName("BROWNIE_URL")).toBe(true);
     expect(isFactoryEnvName("GH_TOKEN")).toBe(false);
   });
 });
@@ -369,7 +369,7 @@ Implements spec §5.3.
   - `permissions.defaultMode` in a template's settings.json is now an **error**;
   - `enabledPlugins` stays a warning;
   - `settings.env.ANTHROPIC_API_KEY` is an error ("ANTHROPIC_API_KEY is set by the factory.", ≤ 40 characters with a short name; the constant lives in `FIELD_MSG`);
-  - a `secrets` entry `OPEN_FACTORY_X` is an error;
+  - a `secrets` entry `BROWNIE_X` is an error;
   - a symlinked `skills/x` is an error ("skills/x must be a folder, not a link.");
   - a symlinked `skills/` folder is an error;
   - `${X}` in an MCP env with X not in secrets or env gives a warning;

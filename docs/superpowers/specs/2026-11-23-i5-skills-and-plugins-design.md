@@ -542,7 +542,7 @@ The result is cached in memory by checkout path, which is immutable per commit.
 - **Running commands** (every key the settings reference marks "Any file" and describes as running a command or executable, checked against the shipped version's settings reference):
   - `hooks`, `statusLine`, `fileSuggestion`;
   - `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper`.
-- **`env`:** any entry whose name `isFactoryEnvName` accepts (`FACTORY_ENV_NAMES` or the `OPEN_FACTORY_` prefix), so a project `env` can't redirect `CLAUDE_CODE_PLUGIN_CACHE_DIR` or change the auto-update rules.
+- **`env`:** any entry whose name `isFactoryEnvName` accepts (`FACTORY_ENV_NAMES` or the `BROWNIE_` prefix), so a project `env` can't redirect `CLAUDE_CODE_PLUGIN_CACHE_DIR` or change the auto-update rules.
 
 Templates and overlays keep I2's rules (templates are trusted operator input; overlays refuse the factory keys). The start check (§7.3) refuses **every** key in this list in agent-writable project and local settings. The plan's first PR 1 task re-reads the shipped version's settings reference and updates the list, and a test pins it.
 

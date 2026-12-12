@@ -195,7 +195,7 @@ test("validation never echoes a secret value, key or url", async () => {
     expect(r.body).not.toContain("hunter2");
   };
   await leaks((d) => {
-    d.settings = { env: { [`${SECRET}`]: "hunter2", OPEN_FACTORY_X: SECRET } };
+    d.settings = { env: { [`${SECRET}`]: "hunter2", BROWNIE_X: SECRET } };
   });
   await leaks((d) => {
     d.mcp.mcpServers = {

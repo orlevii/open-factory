@@ -57,7 +57,7 @@ async function startIdle(handle: string) {
   if (!p) throw new Error(`${handle} not started: ${res.statusCode} ${res.body}`);
   p.emit(...ev.fullTurn(`sess-${handle}`));
   await settle(handle);
-  return p.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+  return p.spec.env.BROWNIE_AGENT_TOKEN as string;
 }
 /** Results name principals by mention; most tests read them by `@handle` (one test below asserts the mention shape). */
 const MENTION_TEXT = /<@[0-9a-z]{8}\|([a-z0-9-]+)>/g;

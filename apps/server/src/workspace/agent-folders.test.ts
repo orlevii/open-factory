@@ -63,7 +63,7 @@ describe("checkProjectSettings", () => {
     );
   });
 
-  test.each(["OPEN_FACTORY_URL", ...FACTORY_ENV_NAMES])("env.%s fails", async (name) => {
+  test.each(["BROWNIE_URL", ...FACTORY_ENV_NAMES])("env.%s fails", async (name) => {
     put(".claude/settings.json", JSON.stringify({ env: { [name]: "x" } }));
     await expect(checkProjectSettings(wd)).rejects.toThrow(`sets env.${name}, which`);
   });

@@ -48,7 +48,7 @@ test("defaults to ~/.config without XDG_CONFIG_HOME", () => {
 test("env overrides win over the file", () => {
   expect(
     resolveTarget(
-      { OPEN_FACTORY_URL: "http://e", OPEN_FACTORY_TOKEN: "et" },
+      { BROWNIE_URL: "http://e", BROWNIE_TOKEN: "et" },
       { url: "http://f", token: "ft" },
     ),
   ).toEqual({ url: "http://e", token: "et" });

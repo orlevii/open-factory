@@ -51,7 +51,7 @@ beforeEach(async () => {
 afterEach(() => t.close());
 
 const human = (): Actor => ({ kind: "human", ref: or.ref, handle: "or" });
-const tokenOf = (p: FakeProcess) => p.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+const tokenOf = (p: FakeProcess) => p.spec.env.BROWNIE_AGENT_TOKEN as string;
 const procOf = async (handle: string) => {
   await vi.waitFor(() => {
     if (!driver.startsOf(handle).length) throw new Error(`${handle} not started`);

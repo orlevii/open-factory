@@ -210,7 +210,7 @@ describe("I1 §5.1: raw session input", () => {
         })
       ).statusCode,
     ).toBe(401);
-    const token = drv.last.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+    const token = drv.last.spec.env.BROWNIE_AGENT_TOKEN as string;
     const res = await call(
       undefined,
       "POST",

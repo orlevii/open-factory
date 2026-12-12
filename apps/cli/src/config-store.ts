@@ -57,13 +57,13 @@ export async function writeConfig(env: Env, c: CliConfig): Promise<void> {
   }
 }
 
-/** OPEN_FACTORY_URL / OPEN_FACTORY_TOKEN win, then the config file, then the default URL. */
+/** BROWNIE_URL / BROWNIE_TOKEN win, then the config file, then the default URL. */
 export function resolveTarget(
   env: Env,
   cfg: CliConfig,
 ): { url: string; token: string | undefined } {
   return {
-    url: (env.OPEN_FACTORY_URL || cfg.url || DEFAULT_URL).replace(/\/$/, ""),
-    token: env.OPEN_FACTORY_TOKEN || cfg.token || undefined,
+    url: (env.BROWNIE_URL || cfg.url || DEFAULT_URL).replace(/\/$/, ""),
+    token: env.BROWNIE_TOKEN || cfg.token || undefined,
   };
 }

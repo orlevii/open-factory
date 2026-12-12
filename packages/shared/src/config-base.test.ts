@@ -19,7 +19,7 @@ describe("config-base", () => {
   });
   it("isFactoryEnvName", () => {
     expect(isFactoryEnvName("CLAUDE_CONFIG_DIR")).toBe(true);
-    expect(isFactoryEnvName("OPEN_FACTORY_URL")).toBe(true);
+    expect(isFactoryEnvName("BROWNIE_URL")).toBe(true);
     expect(isFactoryEnvName("GH_TOKEN")).toBe(false);
     expect(isFactoryEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
   });

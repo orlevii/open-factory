@@ -37,7 +37,7 @@ beforeEach(async () => {
   });
   driver.last.emit(...ev.fullTurn("sess-a"));
   await (await runtimeOf(h.app, "ada"))?.settled();
-  agentToken = driver.last.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+  agentToken = driver.last.spec.env.BROWNIE_AGENT_TOKEN as string;
 });
 afterEach(() => {
   vi.restoreAllMocks();

@@ -30,8 +30,8 @@
 - **Package layout:** ESM, Node >= 24, `@brownie/*`; `packages/*` export `.ts` source; Biome only (`pnpm lint`, `pnpm lint:fix`, `pnpm lint:ci`). Nothing outside `apps/server/src/mcp/` imports the MCP SDK; nothing outside `packages/harness/src/claude/` knows a stream-json field name.
 - **Error shape:** `{ error: { code, message, fields? } }`. New codes: `404 message_not_found`, `401 unauthorized` (agent listener only), `403 forbidden_origin` (agent listener only). MCP tool failures are `isError: true` results with one plain sentence (spec §7.2).
 - **Config (env, `apps/server/src/config.ts`):** `FACTORY_AGENT_PORT` (default `PORT + 1`, `0` allowed), `FACTORY_AGENT_HOST` (comma list, replaces the default bind list), `FACTORY_AGENT_URL` (default `http://host.docker.internal:<agent port>`), `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS` (default 30, min 0). The default bind list never contains `0.0.0.0` or `::`. With `FACTORY_ALLOW_LOCAL_RUNTIME=true` the bind list must contain a loopback address (config error otherwise).
-- **Child env:** S5's `buildAgentEnv` plus exactly one variable, `OPEN_FACTORY_AGENT_TOKEN`, set after the secrets for both runtimes. `OPEN_FACTORY_` joins the reserved secret-name prefixes. Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `FACTORY_SECRET_KEY`.
-- **Tokens:** 32 random bytes base64url; stored only as `sha256` in memory; compared with `crypto.timingSafeEqual`; never logged, evented, persisted or put in an error. `.mcp.json` holds the literal `${OPEN_FACTORY_AGENT_TOKEN}`.
+- **Child env:** S5's `buildAgentEnv` plus exactly one variable, `BROWNIE_AGENT_TOKEN`, set after the secrets for both runtimes. `BROWNIE_` joins the reserved secret-name prefixes. Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `FACTORY_SECRET_KEY`.
+- **Tokens:** 32 random bytes base64url; stored only as `sha256` in memory; compared with `crypto.timingSafeEqual`; never logged, evented, persisted or put in an error. `.mcp.json` holds the literal `${BROWNIE_AGENT_TOKEN}`.
 - **Agent listener:** routes `POST /mcp`, `GET|DELETE /mcp` → 405, `GET /api/status` (`{version}`, no DB). Hook order: remote address (loopback or bridge subnet, else close) → `Origin` present → 403 → token (on `/mcp`) → 401. `bodyLimit` 512 KiB. Logs redact `req.headers.authorization`.
 - **Names:** agents are bare slugs **only** in the envelope `from=` attribute and `send_message`'s resolved `to`; everywhere else (prose, UI, CLAUDE.md, tool sentences, factory fact bodies) agents are `@slug` (decision R6). `@` is optional when addressing. `RESERVED_HANDLES` gains `all` and `system`.
 - **Held rows:** `member_update`, `peer_joined`, `peer_left`. Never written while a turn is open (spec §8.1 definition). Batch order: notices, direct messages, update groups, peer events. Merged envelopes use `ids="…"`; single rows `id="…"`.
@@ -46,7 +46,7 @@
 ```
 packages/shared/src/
   handle.ts         (modify) RESERVED_HANDLES + all, system
-  names.ts          (modify) OPEN_FACTORY_ secret prefix
+  names.ts          (modify) BROWNIE_ secret prefix
   events.ts         (modify) message_in kinds/ids/about/parts/fact/subject; session_started.mcpServers;
                              mcp_unavailable; process_started.reason + member_updates, agent_message
   agents.ts         (modify) QueueItem kind "held"; AgentSummary.reports; send/list_peers tool schemas
@@ -174,12 +174,12 @@ process.on("SIGTERM", () => { console.error("SEEN", JSON.stringify(seen)); proce
 ```bash
 G=$(mktemp -d)/s6-gate; mkdir -p $G/work $G/cfg
 cat > $G/work/.mcp.json <<'EOF'
-{"mcpServers":{"factory":{"type":"http","url":"http://127.0.0.1:47812/mcp","headers":{"Authorization":"Bearer ${OPEN_FACTORY_AGENT_TOKEN}"}}}}
+{"mcpServers":{"factory":{"type":"http","url":"http://127.0.0.1:47812/mcp","headers":{"Authorization":"Bearer ${BROWNIE_AGENT_TOKEN}"}}}}
 EOF
 (cd apps/server && node $G/probe.mjs 2> $G/server.log &) ; sleep 1
 cd $G/work && printf '%s\n' '{"type":"user","message":{"role":"user","content":"Call the whoami tool from the factory MCP server and reply with exactly what it returned."}}' \
  | env -i PATH="$PATH" HOME="$HOME" CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" \
-   CLAUDE_CONFIG_DIR=$G/cfg OPEN_FACTORY_AGENT_TOKEN=tok-gate \
+   CLAUDE_CONFIG_DIR=$G/cfg BROWNIE_AGENT_TOKEN=tok-gate \
    claude -p --input-format stream-json --output-format stream-json --verbose --model haiku --permission-mode auto > $G/out.jsonl
 pkill -TERM -f "$G/probe.mjs"; sleep 1
 grep -o '"mcp_servers":\[[^]]*\]' $G/out.jsonl; grep -o '"result":"[^"]*"' $G/out.jsonl; cat $G/server.log
@@ -261,10 +261,10 @@ test("held queue items and the inbox frame parse", () => {
   expect(serverMessageSchema.parse({ type: "inbox_changed" })).toEqual({ type: "inbox_changed" });
 });
 
-test("all and system are reserved handles; OPEN_FACTORY_ secrets are reserved", () => {
+test("all and system are reserved handles; BROWNIE_ secrets are reserved", () => {
   expect(RESERVED_HANDLES).toEqual(expect.arrayContaining(["all", "system"]));
   expect(handleSchema.safeParse("system").success).toBe(false);
-  expect(isReservedSecretName("OPEN_FACTORY_AGENT_TOKEN")).toBe(true);
+  expect(isReservedSecretName("BROWNIE_AGENT_TOKEN")).toBe(true);
 });
 
 test("process_started accepts the S6 wake reasons; mcp_unavailable parses", () => {
@@ -281,7 +281,7 @@ Expected: FAIL (unknown kinds/fields, `inbox_changed` not in the union, `system`
 
 - [ ] **Step 3: Implement**
 
-- `handle.ts`: `export const RESERVED_HANDLES = ["humans", "me", "scheduler", "factory", "all", "system"] as const;` and update the doc comment. `names.ts`: `RESERVED_SLUGS = [...RESERVED_HANDLES] as const` (the two extra entries are now in the shared list) and add `"OPEN_FACTORY_"` to `RESERVED_SECRET_PREFIXES`.
+- `handle.ts`: `export const RESERVED_HANDLES = ["humans", "me", "scheduler", "factory", "all", "system"] as const;` and update the doc comment. `names.ts`: `RESERVED_SLUGS = [...RESERVED_HANDLES] as const` (the two extra entries are now in the shared list) and add `"BROWNIE_"` to `RESERVED_SECRET_PREFIXES`.
 - `messaging.ts`:
 
 ```ts
@@ -1076,7 +1076,7 @@ test("markPending clears delivered_event_seq; rejected is a state", async () => 
 **Interfaces:**
 - Consumes: `AgentTokens` (Task 6).
 - Produces:
-  - `buildAgentEnv(serverEnv, extra & { agentToken: string }, runtime)` sets `OPEN_FACTORY_AGENT_TOKEN` after the secrets.
+  - `buildAgentEnv(serverEnv, extra & { agentToken: string }, runtime)` sets `BROWNIE_AGENT_TOKEN` after the secrets.
   - `type PrepareStart = (agent: AgentRow, extra: { agentToken: string }) => Promise<AgentRuntimeSpec>`
   - `RuntimeDeps.tokens: Pick<AgentTokens, "mint" | "revoke">`
   - `buildMcpJson(tplMcp, factory: { url: string })` adds the `factory` server.
@@ -1094,12 +1094,12 @@ test("the agent token is the one variable S6 adds, and a secret can't override i
         configDir: "/w/.claude-config",
         slug: "dev",
         credential: { kind: "oauth_token", value: "cred" },
-        secrets: { OPEN_FACTORY_AGENT_TOKEN: "evil" },
+        secrets: { BROWNIE_AGENT_TOKEN: "evil" },
         agentToken: "tok",
       },
       runtime,
     );
-    expect(env.OPEN_FACTORY_AGENT_TOKEN).toBe("tok");
+    expect(env.BROWNIE_AGENT_TOKEN).toBe("tok");
   }
 });
 // workspace.test.ts
@@ -1110,11 +1110,11 @@ test(".mcp.json gets the factory server with an env-expanded header and no secre
   const j = JSON.parse(readFileSync(path.join(ws.workdir("lead"), ".mcp.json"), "utf8"));
   expect(j.mcpServers).toEqual({
     x: { command: "x" },
-    factory: { type: "http", url: "http://127.0.0.1:3001/mcp", headers: { Authorization: "Bearer ${OPEN_FACTORY_AGENT_TOKEN}" } },
+    factory: { type: "http", url: "http://127.0.0.1:3001/mcp", headers: { Authorization: "Bearer ${BROWNIE_AGENT_TOKEN}" } },
   });
 });
   const j = JSON.parse(await readFile(path.join(workdir, ".mcp.json"), "utf8"));
-  expect(j.mcpServers.factory).toEqual({ type: "http", url: "http://127.0.0.1:3001/mcp", headers: { Authorization: "Bearer ${OPEN_FACTORY_AGENT_TOKEN}" } });
+  expect(j.mcpServers.factory).toEqual({ type: "http", url: "http://127.0.0.1:3001/mcp", headers: { Authorization: "Bearer ${BROWNIE_AGENT_TOKEN}" } });
 });
 // agent-runtime.tokens.test.ts
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -1510,7 +1510,7 @@ async function startIdle(slug: string) {
   if (!p) throw new Error(`${slug} not started`);
   p.emit(...ev.fullTurn(`sess-${slug}`));
   await settle(slug);
-  return p.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+  return p.spec.env.BROWNIE_AGENT_TOKEN as string;
 }
 const text = (r: { content: { text: string }[] }) => r.content[0]?.text ?? "";
 const pendingOf = (slug: string) =>
@@ -2126,7 +2126,7 @@ test("the token never appears in captured logs during MCP calls", async () => {
   await h.app.inject({ method: "POST", url: "/api/agents/a/messages", headers: { cookie }, payload: { body: "hi" } });
   driver.last.emit(...ev.fullTurn("sess-a"));
   await (await h.app.runtimes.bySlug("a"))?.settled();
-  const token = driver.last.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+  const token = driver.last.spec.env.BROWNIE_AGENT_TOKEN as string;
   const url = `http://127.0.0.1:${h.app.agentListener.port}`;
   await callTool(url, token, "list_peers", {});
   await callTool(url, "wrong-token", "list_peers", {}).catch(() => {});
@@ -2157,7 +2157,7 @@ beforeEach(async () => {
   await h.app.inject({ method: "POST", url: "/api/agents/a/messages", headers: { cookie }, payload: { body: "hi" } });
   driver.last.emit(...ev.fullTurn("sess-a"));
   await (await h.app.runtimes.bySlug("a"))?.settled();
-  tokA = driver.last.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+  tokA = driver.last.spec.env.BROWNIE_AGENT_TOKEN as string;
 });
 afterEach(() => h.close());
 

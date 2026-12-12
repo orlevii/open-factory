@@ -470,7 +470,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
       CLAUDE_CONFIG_DIR: path.join(w.workdir, ".claude-config"),
       FAKE_CLAUDE_DIR: w.fake.dir,
       // The agent listener's port: the OS chooses it for the test app.
-      OPEN_FACTORY_URL: `http://host.docker.internal:${w.app.agentListener.port}`,
+      BROWNIE_URL: `http://host.docker.internal:${w.app.agentListener.port}`,
     });
     for (const k of ["DATABASE_URL", "FACTORY_SECRET_KEY", "FACTORY_HOME"])
       expect(start?.env).not.toHaveProperty(k);

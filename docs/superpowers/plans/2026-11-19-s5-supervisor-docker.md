@@ -33,7 +33,7 @@
 - **Package layout:** ESM, Node >= 24, `@brownie/*`; `packages/*` export `.ts` source; Biome only (`pnpm lint`, `pnpm lint:fix`, `pnpm lint:ci`).
 - **Error shape:** `{ error: { code, message, fields? } }`. Codes added in S5: `409 not_errored`, `409 attempt_in_progress`, `409 resume_unrecoverable`, `409 runtime_disabled`, `409 reset_not_allowed`. S3's `503 agent_start_failed` is reused for immediate start failures.
 - **Config (env, one module `apps/server/src/config.ts`):** `FACTORY_MAX_RUNNING_AGENTS` (default 8, min 1), `FACTORY_ALLOW_LOCAL_RUNTIME` (default false), `FACTORY_DEFAULT_IMAGE` (default `ghcr.io/orlevii/open-factory/base:latest`), `FACTORY_DOCKER_CLAUDE_BIN` (default `claude`), `FACTORY_CLI_BUNDLE` (default `apps/cli/dist/open-factory.js` resolved from the repo root), `FACTORY_AGENT_URL` (default `http://host.docker.internal:<PORT>`). `FACTORY_HOME` is canonicalized with `realpath` after it is created.
-- **Child env:** local = S4's allowlist plus the factory vars (unchanged). Docker = only `CLAUDE_CONFIG_DIR`, the one credential var, the secrets, the git identity and `OPEN_FACTORY_URL`. Plugin CLI env = exactly `PATH`, the host `HOME`, `CLAUDE_CONFIG_DIR=<factory-owned plugins-config>`, cwd an empty factory temp dir. Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `FACTORY_SECRET_KEY`, the server's `ANTHROPIC_*`/`CLAUDE_*`.
+- **Child env:** local = S4's allowlist plus the factory vars (unchanged). Docker = only `CLAUDE_CONFIG_DIR`, the one credential var, the secrets, the git identity and `BROWNIE_URL`. Plugin CLI env = exactly `PATH`, the host `HOME`, `CLAUDE_CONFIG_DIR=<factory-owned plugins-config>`, cwd an empty factory temp dir. Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `FACTORY_SECRET_KEY`, the server's `ANTHROPIC_*`/`CLAUDE_*`.
 - **Timings:** stop = close stdin, `graceMs` 3000, SIGTERM, `termWaitMs` 10000; owed-notification bound 30 s; journal snapshot 10 s; reap SIGTERM → 3 s → SIGKILL; container stop `t: 5`; ready-marker poll 200 ms, timeout 30 s; rate-limit fallback 30 min; warm window from the snapshot (default 70 min). S3's 20 s shutdown force-exit is unchanged.
 - **Docker create options (asserted by a test):** `HostConfig.SecurityOpt: ["no-new-privileges:true"]`, `Tmpfs {"/run/open-factory": ""}`, `ExtraHosts ["host.docker.internal:host-gateway"]`, never `Privileged`, no `CapAdd`, never host network or host pid, `Env` only `HOST_UID`/`HOST_GID`, mounts only from `checkMounts`.
 - **Claude in a container:** `exec -u agent -w <workdir>`, `Cmd = ["sh","-c","echo $$ > /tmp/open-factory-claude.pid && exec \"$0\" \"$@\"", <claude path>, ...args]`. terminate: `cat` the pid file, parse `/^[1-9][0-9]{0,9}$/`, `cat /proc/<pid>/comm` must equal `claude`, `["kill","-TERM",pid]` as `agent`. Argv arrays only.
@@ -752,15 +752,15 @@ test.each(["local", "docker"] as const)("%s: server-only vars never leak", (rt) 
   const env = buildAgentEnv({ ...serverEnv, DATABASE_URL: "x", FACTORY_SECRET_KEY: "y", ANTHROPIC_API_KEY: "z", CLAUDE_FOO: "w", RANDOM_VAR: "v" }, extra, rt);
   for (const k of ["DATABASE_URL", "FACTORY_SECRET_KEY", "CLAUDE_FOO", "RANDOM_VAR", "SSH_AUTH_SOCK"]) expect(env).not.toHaveProperty(k);
 });
-test("docker: no host PATH/HOME/USER/SHELL; OPEN_FACTORY_URL set", () => {
+test("docker: no host PATH/HOME/USER/SHELL; BROWNIE_URL set", () => {
   const env = buildAgentEnv(serverEnv, { ...extra, agentUrl: "http://host.docker.internal:3000" }, "docker");
   for (const k of ["PATH", "HOME", "USER", "SHELL", "TMPDIR", "LANG", "TERM"]) expect(env).not.toHaveProperty(k);
-  expect(env.OPEN_FACTORY_URL).toBe("http://host.docker.internal:3000");
+  expect(env.BROWNIE_URL).toBe("http://host.docker.internal:3000");
   expect(env.CLAUDE_CONFIG_DIR).toBe(extra.configDir);
 });
 ```
 
-- [ ] **Step 2: Run** → FAIL. **Step 3: Implement** (skip the allowlist copy for `docker`; add `OPEN_FACTORY_URL` for `docker`). **Step 4: Run** → PASS.
+- [ ] **Step 2: Run** → FAIL. **Step 3: Implement** (skip the allowlist copy for `docker`; add `BROWNIE_URL` for `docker`). **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(server): runtime-aware agent env`.
 
 ---
@@ -1534,7 +1534,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", () => {
 - Create: `apps/server/scripts/smoke-docker.ts`
 - Modify: root `package.json` (`"smoke:docker": "node --env-file-if-exists=.env --import tsx apps/server/scripts/smoke-docker.ts"`)
 
-- [ ] **Step 1: Write the script** following `smoke-workspace.ts`: a throwaway DB and `FACTORY_HOME`, the token read from `~/.open-factory-spike/oauth-token` into a credential at run time (never printed), a `runtime: docker` template with `model: haiku`, `warm_window_minutes: 1`, one directory-marketplace plugin, one granted temp git repo (created under a canonical path). Steps, each asserted and printed (spec §18.5): remember a word and list the plugin skill → hibernate, container stopped → wake, recall the word (AC1) → write a file and create a worktree; host `stat` owner = `id -u`; `git worktree list` equal on both sides (AC5) → background `sleep 600` keeps it awake past the window (AC2) → `curl -s $OPEN_FACTORY_URL/api/status` from the container answers (on Linux, set `HOST` per the README) → `sudo -n true` fails in the container → `docker exec … pkill -KILL -x claude` → container stopped, the sleep gone, one notice-led resume (AC4).
+- [ ] **Step 1: Write the script** following `smoke-workspace.ts`: a throwaway DB and `FACTORY_HOME`, the token read from `~/.open-factory-spike/oauth-token` into a credential at run time (never printed), a `runtime: docker` template with `model: haiku`, `warm_window_minutes: 1`, one directory-marketplace plugin, one granted temp git repo (created under a canonical path). Steps, each asserted and printed (spec §18.5): remember a word and list the plugin skill → hibernate, container stopped → wake, recall the word (AC1) → write a file and create a worktree; host `stat` owner = `id -u`; `git worktree list` equal on both sides (AC5) → background `sleep 600` keeps it awake past the window (AC2) → `curl -s $BROWNIE_URL/api/status` from the container answers (on Linux, set `HOST` per the README) → `sudo -n true` fails in the container → `docker exec … pkill -KILL -x claude` → container stopped, the sleep gone, one notice-led resume (AC4).
 - [ ] **Step 2: Run** `pnpm smoke:docker` → all steps PASS; keep the output for the PR.
 - [ ] **Step 3: Commit** `chore(server): live Docker smoke check`.
 

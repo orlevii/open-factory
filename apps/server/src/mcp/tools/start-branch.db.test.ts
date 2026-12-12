@@ -39,7 +39,7 @@ beforeEach(async () => {
 });
 afterEach(() => t.close());
 
-const tokenOf = (p: FakeProcess) => p.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+const tokenOf = (p: FakeProcess) => p.spec.env.BROWNIE_AGENT_TOKEN as string;
 const toolNames = async (token: string) =>
   ((await mcpCall(url, token, "tools/list", {})).json.result.tools as { name: string }[]).map(
     (x) => x.name,

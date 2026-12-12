@@ -182,7 +182,7 @@ export const AGENT_EDITABLE: {
 export const ADD_ONLY: readonly string[]; // permissions.deny, permissions.ask, autoMode.soft_deny, autoMode.hard_deny
 export const AGENT_REFUSED_ENV: {
   names: readonly string[];      // proxy/TLS ∪ loaders (spec §6.2 rule 4), compared upper-cased
-  prefixes: readonly string[];   // "ANTHROPIC_", "CLAUDE_CODE_", "OPEN_FACTORY_"
+  prefixes: readonly string[];   // "ANTHROPIC_", "CLAUDE_CODE_", "BROWNIE_"
   suffixes: readonly string[];   // "_HELPER"
 };
 export function isRefusedEnv(name: string): boolean;                 // case-insensitive; also isFactoryEnvName(name.toUpperCase())
@@ -221,7 +221,7 @@ export const LOCAL_RUNTIME_REFUSAL = "Local-runtime agents and templates can onl
     - `GIT_ASKPASS_HELPER`;
     - `NODE_OPTIONS`;
     - `PATH`;
-    - `OPEN_FACTORY_AGENT_TOKEN`.
+    - `BROWNIE_AGENT_TOKEN`.
     
     `LOG_LEVEL` passes.
     

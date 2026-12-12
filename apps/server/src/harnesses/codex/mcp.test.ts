@@ -5,7 +5,7 @@ import { toCodexMcp } from "./mcp.ts";
 const entry = (key: string, value: unknown, source: Entry<unknown>["source"] = { kind: "own" }) =>
   ({ key, value, source, overridden: [] }) as Entry<unknown>;
 const factory = { url: "http://host/mcp" };
-const FACTORY = { url: "http://host/mcp", bearer_token_env_var: "OPEN_FACTORY_AGENT_TOKEN" };
+const FACTORY = { url: "http://host/mcp", bearer_token_env_var: "BROWNIE_AGENT_TOKEN" };
 const refusal = (server: string, layer: string) => ({
   ok: false,
   issues: [

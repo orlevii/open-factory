@@ -96,7 +96,7 @@ Every part is optional, and `{}` means "exactly the template". The Zod schemas l
   - `extraKnownMarketplaces` is an error in an overlay (S2): no overlay-driven mounts or marketplace redirects;
   - `permissions.defaultMode` is an error in templates and overlays (Q3b);
   - `enabledPlugins` stays a warning, ignored and derived from `plugins` (S1). I5 owns this rule once it starts writing that key.
-  - **Factory-owned env names** are errors in `settings.env` and in `secrets` names, in templates and overlays alike, for any caller (S2). The names are `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, and any name starting `OPEN_FACTORY_`. They live in one exported constant, `FACTORY_ENV_NAMES`, next to `buildAgentEnv` (`runtime-spec.ts`), which also reads it, so the list can't drift. Message: "GH_X is set by the factory." An overlay can never override a credential, the factory token or the agent's identity.
+  - **Factory-owned env names** are errors in `settings.env` and in `secrets` names, in templates and overlays alike, for any caller (S2). The names are `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, and any name starting `BROWNIE_`. They live in one exported constant, `FACTORY_ENV_NAMES`, next to `buildAgentEnv` (`runtime-spec.ts`), which also reads it, so the list can't drift. Message: "GH_X is set by the factory." An overlay can never override a credential, the factory token or the agent's identity.
 - **`mcp`.** `strictObject({ mcpServers: record })`, the only key. A server named `factory` is an error.
 - **Limits.** Overlay JSON at most 256 KB. A list item (rule, note, skill, plugin) at most 1,000 characters. An env name matches `^[A-Za-z_][A-Za-z0-9_]*$`. A value at most 32 KB. At most 200 items per list and 50 MCP servers. Templates get the same limits on these keys.
 - **Model.** For templates and overlays: 1–100 characters of `[A-Za-z0-9._\[\]:-]`, not starting with `-` (it goes on a command line).
@@ -171,7 +171,7 @@ The merged document holds references, never values: `${GH_TOKEN}` stays literall
 
 - **Env from a secret.** The secret's name is in `template.secrets` (template or overlay, unioned), and the env var carries the secret's name (today's rule, `start.ts:199`).
 - **Plain env vars** live in `settings.env`. They are written to `settings.json` and visible as text, so they are never for secrets.
-- **MCP env and headers** reference a secret as `${NAME}`, and the form adds `NAME` to `template.secrets` in the same edit. The generated `.mcp.json` keeps the reference, and Claude expands it from the process env, which already holds the secret (verified in S6 for `OPEN_FACTORY_AGENT_TOKEN`).
+- **MCP env and headers** reference a secret as `${NAME}`, and the form adds `NAME` to `template.secrets` in the same edit. The generated `.mcp.json` keeps the reference, and Claude expands it from the process env, which already holds the secret (verified in S6 for `BROWNIE_AGENT_TOKEN`).
 
 ## 6. Effective config at runtime
 

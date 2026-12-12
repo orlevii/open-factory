@@ -429,7 +429,7 @@ Live append and subscribe seq, deep-link windowing, reconnect and resync recover
 ### Consolidated
 - `shared/claude-sign-in.test.ts`, "sign-in messages %s <= 40 chars": into `messages.test.ts` "every field message is at most 40 characters".
 - `shared/schemas.test.ts`, "the limits are 80 and 254": into the 80/81 and 254/255 boundary tests.
-- `shared/messaging.test.ts`, "all and system are reserved handles; OPEN_FACTORY_ secrets...": into `handle.test.ts` and `names.test.ts`.
+- `shared/messaging.test.ts`, "all and system are reserved handles; BROWNIE_ secrets...": into `handle.test.ts` and `names.test.ts`.
 - `shared/events.test.ts`: "factory is a reserved handle" into `handle.test.ts`; "S4 additions", "message_in accepts system notices...", "S7 events parse; old rows still parse", "S10 harness events", "interrupt_unconfirmed is a factory event": into the samples table in "accepts every harness and factory event type" (round-trip `toEqual`, stricter).
 - `shared/config.test.ts`: "exports the limits and names" dropped; describe "modelSchema" moved to `models.test.ts`.
 - `shared/commands.test.ts`: "the reason names the command as typed" into "/%s has its exact reason"; "a known multi-line command is flagged" into the multiline `.each`.

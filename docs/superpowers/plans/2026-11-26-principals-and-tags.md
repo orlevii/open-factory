@@ -777,7 +777,7 @@ export async function tagLookupFor(tx: Tx, texts: readonly string[]): Promise<(r
 - `agents/agent-service.ts`, `spawning/spawn-service.ts`. **Order:** open the transaction → `createPrincipal` → `materialize(ref)` under `lock.run(ref)` → insert → commit. On failure, `discard(ref)`; the transaction rollback removes the principal.
 - `spawning/reaper.ts`, `agents/start.ts`, `uploads/service.ts`, `routes/agents.ts` (pin).
 - `runtime/docker/containers.ts`: `containerName(ref) = \`open-factory-${ref}\``; drop `LABEL_SLUG`; methods take `(agentId, ref)`; `ours()` checks the agent-id label. Also `exec-transport.ts`, `agents/runtimes.ts`, `agents/agent-runtime.ts` (1876, 2905, 2938, 2961), and both calls in `agents/start.ts` (`stopIfRunning` and, since #209, `remove` for a local start).
-- `agents/runtime-spec.ts`: `GIT_*_NAME` = handle; email `${ref}@open-factory.local`; `AgentRuntimeSpec.slug` → `ref` (`packages/harness/src/types.ts:12` and the log ctx).
+- `agents/runtime-spec.ts`: `GIT_*_NAME` = handle; email `${ref}@brownie.local`; `AgentRuntimeSpec.slug` → `ref` (`packages/harness/src/types.ts:12` and the log ctx).
 - `workspace/settings.ts`: the system prompt names the handle.
 - `agents/event-bus.ts`: per-agent channels keyed by agent id (the WS protocol is unchanged here; Task 5.2 moves it to refs).
 - `test/helpers.ts`.

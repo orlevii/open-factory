@@ -11,7 +11,7 @@ export function buildMcpJson(
       factory: {
         type: "http",
         url: factory.url,
-        headers: { Authorization: "Bearer ${OPEN_FACTORY_AGENT_TOKEN}" },
+        headers: { Authorization: "Bearer ${BROWNIE_AGENT_TOKEN}" },
       },
     },
   };

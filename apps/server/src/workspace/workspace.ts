@@ -118,7 +118,7 @@ export class Workspace {
 
   constructor(
     private readonly d: {
-      factoryHome: string;
+      brownieHome: string;
       /** Every listed skill resolves through the Library at a start (spec §6.4). */
       library: Pick<LibraryIndex, "resolveSkill" | "linkPrefixes">;
       /** The adapters: each writes its harness's part of a workspace. */
@@ -142,12 +142,12 @@ export class Workspace {
     return [
       ...(await this.d.library.linkPrefixes()),
       path.join(await canon(agentConfig), "skills"),
-      await canon(kitsDir(this.d.factoryHome)),
+      await canon(kitsDir(this.d.brownieHome)),
     ];
   }
 
   workdir(ref: string): string {
-    return agentWorkdir(this.d.factoryHome, ref);
+    return agentWorkdir(this.d.brownieHome, ref);
   }
 
   /**
@@ -184,7 +184,7 @@ export class Workspace {
     await safe.mkdirp(path.relative(workdir, processDir));
     // The agent's own skills; its kits' are resolved and linked at each start (spec §7.2).
     const skills = await resolveSkills(this.d.library, check.config.skills);
-    const agentConfig = agentConfigDir(this.d.factoryHome, ref);
+    const agentConfig = agentConfigDir(this.d.brownieHome, ref);
     const bundled = await scanBundledSkills(agentConfig);
     refuseOwnClash(check.config.skills, bundled);
     await adapter.prepareWorkspace({
@@ -225,10 +225,10 @@ export class Workspace {
       if (this.d.dockerData && (await this.d.dockerData.hasFolder(ref)))
         await this.d.dockerData.emptyAgentFolders(ref);
       // B1: the workspace's own state folder (its Codex `keys/`) goes with it.
-      const workspaceState = path.dirname(workspaceKeysDir(this.d.factoryHome, ref));
+      const workspaceState = path.dirname(workspaceKeysDir(this.d.brownieHome, ref));
       for (const dir of [
         this.workdir(ref),
-        agentStateDir(this.d.factoryHome, ref),
+        agentStateDir(this.d.brownieHome, ref),
         workspaceState,
       ]) {
         try {
@@ -260,7 +260,7 @@ export class Workspace {
       codexHomeOf(workdir, branchRef, false),
     ])
       await safe.remove(path.relative(workdir, dir));
-    await new SafeFs(workspaceKeysDir(this.d.factoryHome, ownerRef)).remove(`${branchRef}.json`);
+    await new SafeFs(workspaceKeysDir(this.d.brownieHome, ownerRef)).remove(`${branchRef}.json`);
   }
 
   /**
@@ -282,7 +282,7 @@ export class Workspace {
     // Spec 7.3 step 3, in this order: link the skills, then check and scrub the agent's own folders.
     // The skills are the effective map's winners (spec §7.2: default kit, kits as listed, own; the last layer wins
     // per name), so a bundled skill that lost to a later layer's Library skill is neither linked nor mounted.
-    const agentConfig = agentConfigDir(this.d.factoryHome, i.ref);
+    const agentConfig = agentConfigDir(this.d.brownieHome, i.ref);
     // The agent's own config/ layout is checked first (a link in it names its own error), as is a clash inside it.
     refuseOwnClash(config.skills, await scanBundledSkills(agentConfig));
     const winners = i.effective.capabilities.skills;
@@ -292,7 +292,7 @@ export class Workspace {
     );
     // Review Focus 4: every bundled winner is re-checked now (lstat + realpath), not trusted from the scan.
     const bundled = await resolveBundledSkills(
-      this.d.factoryHome,
+      this.d.brownieHome,
       i.ref,
       winners.flatMap((e) =>
         e.value.kind === "bundled" && e.value.dir !== undefined
@@ -377,7 +377,7 @@ export class Workspace {
         credentialFiles,
         configDir: agentConfig,
         kits: ["default", ...config.kits],
-        factoryHome: this.d.factoryHome,
+        brownieHome: this.d.brownieHome,
         home,
         dockerSockets: dockerSocketPaths(this.serverEnv, home),
       };

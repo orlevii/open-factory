@@ -65,7 +65,7 @@ beforeEach(async () => {
   const cliBundle = path.join(tmp("cli-"), "bwn.js");
   writeFileSync(cliBundle, "//");
   ws = new Workspace({
-    factoryHome: home,
+    brownieHome: home,
     library: hostOnlyLibrary(claude, home),
     harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
@@ -219,7 +219,7 @@ test("a Docker start's mounts pass checkMounts: the workdir writable, the CLI bu
   });
 });
 
-test("a granted project inside FACTORY_HOME fails the Docker start", async () => {
+test("a granted project inside BROWNIE_HOME fails the Docker start", async () => {
   const other = path.join(home, "agents/other");
   mkdirSync(other, { recursive: true });
   prep = { ...prep, grants: [{ name: "app", hostPath: other }] };
@@ -227,7 +227,7 @@ test("a granted project inside FACTORY_HOME fails the Docker start", async () =>
   asDocker();
   await expect(prepareAgent()).rejects.toBeInstanceOf(MountRefusedError);
   await expect(prepareAgent()).rejects.toThrow(
-    `Mount ${other} isn't allowed: it is inside FACTORY_HOME and isn't this agent's workdir or a registered skill.`,
+    `Mount ${other} isn't allowed: it is inside BROWNIE_HOME and isn't this agent's workdir or a registered skill.`,
   );
 });
 
@@ -243,12 +243,12 @@ test("a Docker prepare returns the realpath of a symlinked granted project", asy
   expect(mountCheck?.grantedPaths).toEqual([link]);
 });
 
-test("a granted project that contains FACTORY_HOME fails the Docker start", async () => {
+test("a granted project that contains BROWNIE_HOME fails the Docker start", async () => {
   const parent = path.dirname(home);
   prep = { ...prep, grants: [{ name: "app", hostPath: parent }] };
   asDocker();
   await expect(prepareAgent()).rejects.toThrow(
-    `Mount ${parent} isn't allowed: it contains FACTORY_HOME.`,
+    `Mount ${parent} isn't allowed: it contains BROWNIE_HOME.`,
   );
 });
 
@@ -329,7 +329,7 @@ test("kits/, a kit folder or its skills/, granted or declared, fail the Docker s
   for (const p of [path.join(home, "kits"), path.join(home, "kits/github"), path.dirname(gh)]) {
     prep = { ...prep, grants: [{ name: "app", hostPath: p }] };
     await expect(prepareAgent()).rejects.toThrow(
-      `Mount ${p} isn't allowed: it is inside FACTORY_HOME/kits.`,
+      `Mount ${p} isn't allowed: it is inside BROWNIE_HOME/kits.`,
     );
   }
 });

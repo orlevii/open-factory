@@ -20,7 +20,7 @@ beforeAll(async () => {
   home = mkdtempSync(path.join(tmpdir(), "read-model-"));
   model = new ConfigReadModel({
     db: t.db,
-    configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
+    configs: new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() }),
   });
 });
 afterAll(() => t.close());

@@ -129,7 +129,7 @@ test.each([
         (_, el) =>
           el?.tagName === "P" &&
           el.textContent ===
-            "Set FACTORY_ALLOW_LOCAL_RUNTIME on the server and restart to change it.",
+            "Set BROWNIE_ALLOW_LOCAL_RUNTIME on the server and restart to change it.",
       ),
     ).toBeInTheDocument();
   },

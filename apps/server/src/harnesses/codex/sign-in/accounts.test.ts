@@ -16,7 +16,7 @@ let home: string;
 let accounts: ChatgptAccounts;
 beforeEach(() => {
   home = mkdtempSync(path.join(tmpdir(), "accounts-"));
-  accounts = new ChatgptAccounts({ factoryHome: home });
+  accounts = new ChatgptAccounts({ brownieHome: home });
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 

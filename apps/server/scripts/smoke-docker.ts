@@ -3,7 +3,7 @@
 // host PATH (credential verification runs there), the CLI bundle (pnpm build) and the
 // OAuth token in ~/.brownie-spike/oauth-token. The token is read from that file at run time into a factory
 // credential and is never printed: everything this script prints goes through `redact`.
-// Uses a throwaway database, a temp FACTORY_HOME, a temp git repo and a host skill; the server
+// Uses a throwaway database, a temp BROWNIE_HOME, a temp git repo and a host skill; the server
 // listens on 127.0.0.1 (Docker Desktop reaches it at host.docker.internal; on plain Linux set HOST per the README).
 // Model: haiku. Warm window: 1 minute.
 import { execFileSync } from "node:child_process";
@@ -85,7 +85,7 @@ const must = (name: string, cond: boolean, detail?: string) => {
 // ---------- temp dirs ----------
 // realpath: macOS tmpdir is a /var symlink; the factory works with canonical paths (spec §10).
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-docker-")));
-const factoryHome = path.join(root, "home");
+const brownieHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
 const hostSkillsDir = path.join(hostClaudeDir, "skills");
 const repoDir = path.join(root, "smoke-repo");
@@ -297,7 +297,7 @@ async function procs() {
 }
 
 function writeProfile(name: string, files: Record<string, string>) {
-  const dir = path.join(factoryHome, "profiles", name);
+  const dir = path.join(brownieHome, "profiles", name);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
@@ -312,10 +312,10 @@ try {
   const config = loadConfig({
     ...process.env,
     DATABASE_URL: tdb.url,
-    FACTORY_SECRET_KEY: "s".repeat(40),
-    FACTORY_HOME: factoryHome,
-    FACTORY_HOST_CLAUDE_DIR: hostClaudeDir,
-    FACTORY_DEFAULT_IMAGE: IMAGE,
+    BROWNIE_SECRET_KEY: "s".repeat(40),
+    BROWNIE_HOME: brownieHome,
+    BROWNIE_HOST_CLAUDE_DIR: hostClaudeDir,
+    BROWNIE_DEFAULT_IMAGE: IMAGE,
     HOST: process.env.HOST ?? "127.0.0.1",
     PORT: String(port),
     NODE_ENV: "development",
@@ -405,7 +405,7 @@ try {
       await conn.sql`select a.id from agents a join principals p on p.id = a.id where p.handle = ${HANDLE}`
     )[0]?.id ?? "",
   );
-  const workdir = agentWorkdir(config.factoryHome, refOf(agentId));
+  const workdir = agentWorkdir(config.brownieHome, refOf(agentId));
 
   // 1. Remember a word, use the skill.
   const t1 = await step("1. first turn (container created, real claude in it) completes", () =>
@@ -463,7 +463,7 @@ try {
   // To see this step fail (once, by hand): in src/workspace/mounts.ts add
   // `{ source: path.join(path.dirname(i.workdir), "config"), target: path.join(path.dirname(i.workdir), "config"),
   // readOnly: true }` to `buildMounts` and make `checkMounts` return `mounts` as its first line; run, then revert.
-  const configDir = agentConfigDir(config.factoryHome, refOf(agentId));
+  const configDir = agentConfigDir(config.brownieHome, refOf(agentId));
   const STEP_1B = "1b. config/ is not visible in the container";
   must(
     `${STEP_1B}: config/AGENTS.md exists on the host`,

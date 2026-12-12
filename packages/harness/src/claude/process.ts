@@ -104,7 +104,7 @@ export class ClaudeProcess implements HarnessProcess {
       if (x.spawnError) {
         const message =
           x.spawnError.code === "ENOENT" || x.spawnError.code === "EACCES"
-            ? "Claude Code not found: set FACTORY_CLAUDE_BIN or put claude on PATH"
+            ? "Claude Code not found: set BROWNIE_CLAUDE_BIN or put claude on PATH"
             : `Could not start Claude Code: ${x.spawnError.message}`;
         this.push({ type: "error", source: "spawn", message }, exitLine);
       }

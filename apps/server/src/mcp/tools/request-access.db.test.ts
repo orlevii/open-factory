@@ -238,7 +238,7 @@ test("the Browser already on in the saved config, while the running process star
   const p = driver.starts.filter((s) => s.spec.agentId === ids.late).at(-1);
   p?.emit(...ev.fullTurn("sess-1"));
   await rt.settled();
-  const file = `${agentConfigDir(h.app.config.factoryHome, refs.late as string)}/agent.yaml`;
+  const file = `${agentConfigDir(h.app.config.brownieHome, refs.late as string)}/agent.yaml`;
   writeFileSync(
     file,
     JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), browser: { enabled: true } }),

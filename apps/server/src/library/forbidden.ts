@@ -6,7 +6,7 @@ import { FieldError } from "../errors.ts";
 
 export interface ForbiddenContext {
   home: string;
-  factoryHome: string;
+  brownieHome: string;
   dockerSockets: string[];
 }
 
@@ -43,7 +43,7 @@ function userDbHome(): string | undefined {
 }
 
 /** Spec §6.1 and §6.5, one list for the skill folder check and `checkMounts` so they can't drift:
- *  the host home (`$HOME` and the user-db home), FACTORY_HOME, its state directory and each Docker
+ *  the host home (`$HOME` and the user-db home), BROWNIE_HOME, its state directory and each Docker
  *  socket. A source may be none of them, and may contain none of them. */
 export async function forbiddenSet(ctx: ForbiddenContext): Promise<Forbidden[]> {
   const forbidden: Forbidden[] = [];
@@ -53,13 +53,13 @@ export async function forbiddenSet(ctx: ForbiddenContext): Promise<Forbidden[]> 
   };
   for (const h of new Set([ctx.home, userDbHome()]))
     if (h) await forbid(h, "the host home directory");
-  await forbid(ctx.factoryHome, "FACTORY_HOME");
-  await forbid(path.join(ctx.factoryHome, "state"), "the factory state directory");
+  await forbid(ctx.brownieHome, "BROWNIE_HOME");
+  await forbid(path.join(ctx.brownieHome, "state"), "the factory state directory");
   for (const s of ctx.dockerSockets) await forbid(s, "a Docker socket");
   return forbidden;
 }
 
-/** Spec §6.1: refuses `/`, the home and its ancestors, FACTORY_HOME, anything under it and its
+/** Spec §6.1: refuses `/`, the home and its ancestors, BROWNIE_HOME, anything under it and its
  *  ancestors, and a Docker socket and its ancestors. `real` is the realpath of an existing folder. */
 export async function checkSkillFolder(real: string, ctx: ForbiddenContext): Promise<void> {
   if (real === path.parse(real).root) throw new FieldError("path", MSG.folderShare);
@@ -67,7 +67,7 @@ export async function checkSkillFolder(real: string, ctx: ForbiddenContext): Pro
     const hit =
       real === f.path ||
       isUnder(f.path, real) ||
-      (f.name === "FACTORY_HOME" && isUnder(real, f.path));
+      (f.name === "BROWNIE_HOME" && isUnder(real, f.path));
     if (!hit) continue;
     throw new FieldError(
       "path",

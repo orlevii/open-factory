@@ -57,17 +57,17 @@ export function fakeKitRefs(
   };
 }
 
-/** A real `KitIndex` over a test database and `FACTORY_HOME` (no kits but `default`, created on its first read). */
+/** A real `KitIndex` over a test database and `BROWNIE_HOME` (no kits but `default`, created on its first read). */
 export function testKitIndex(d: {
   db: Db;
-  factoryHome: string;
+  brownieHome: string;
   library: Pick<LibraryIndex, "resolveSkill">;
   configs: Pick<AgentConfigStore, "all">;
   policy?: Pick<PolicyInputs, "runtimeOf">;
 }): KitIndex {
   return new KitIndex({
     db: d.db,
-    factoryHome: d.factoryHome,
+    brownieHome: d.brownieHome,
     library: d.library,
     readModel: new ConfigReadModel({ db: d.db, configs: d.configs }),
     policy: d.policy ?? new PolicyInputs({ db: d.db }),

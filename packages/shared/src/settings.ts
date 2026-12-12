@@ -105,7 +105,7 @@ export const createProjectBodySchema = z.object({
 export const patchProjectBodySchema = z.object({ hostPath: z.string().trim().min(1) });
 export const projectResponseSchema = z.object({ project: projectSummarySchema });
 
-export const FACTORY_BOUNDS = {
+export const TEAM_BOUNDS = {
   warmWindowMinutes: [1, 1440],
   loopGuardMessages: [2, 1000],
   loopGuardWindowMinutes: [1, 1440],
@@ -119,9 +119,9 @@ const bounded = ([lo, hi]: readonly [number, number]) => {
 
 /** The values stored in `factory_settings.settings`; a missing key reads as its default. */
 export const factorySettingsValuesSchema = z.object({
-  warmWindowMinutes: bounded(FACTORY_BOUNDS.warmWindowMinutes).default(70),
-  loopGuardMessages: bounded(FACTORY_BOUNDS.loopGuardMessages).default(10),
-  loopGuardWindowMinutes: bounded(FACTORY_BOUNDS.loopGuardWindowMinutes).default(10),
+  warmWindowMinutes: bounded(TEAM_BOUNDS.warmWindowMinutes).default(70),
+  loopGuardMessages: bounded(TEAM_BOUNDS.loopGuardMessages).default(10),
+  loopGuardWindowMinutes: bounded(TEAM_BOUNDS.loopGuardWindowMinutes).default(10),
 });
 export type FactorySettingsValues = z.infer<typeof factorySettingsValuesSchema>;
 
@@ -156,8 +156,8 @@ export type FactorySettingsDto = z.infer<typeof factorySettingsSchema>;
 
 /** Strict: an unknown field is refused. */
 export const patchFactorySettingsSchema = z.strictObject({
-  warmWindowMinutes: bounded(FACTORY_BOUNDS.warmWindowMinutes).optional(),
-  loopGuardMessages: bounded(FACTORY_BOUNDS.loopGuardMessages).optional(),
-  loopGuardWindowMinutes: bounded(FACTORY_BOUNDS.loopGuardWindowMinutes).optional(),
+  warmWindowMinutes: bounded(TEAM_BOUNDS.warmWindowMinutes).optional(),
+  loopGuardMessages: bounded(TEAM_BOUNDS.loopGuardMessages).optional(),
+  loopGuardWindowMinutes: bounded(TEAM_BOUNDS.loopGuardWindowMinutes).optional(),
 });
 export type PatchFactorySettings = z.infer<typeof patchFactorySettingsSchema>;

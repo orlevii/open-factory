@@ -1011,7 +1011,7 @@ test("a human deletes an archived branch: its own data and config dir go, every 
   // Its own: a loop hold with its parent, and a key file next to the owner's.
   const [lo, hi] = [branch.id, cpo.id].sort();
   await t.sql`insert into loop_holds (id, agent_a, agent_b, opened_at) values ('hold-1', ${lo ?? ""}, ${hi ?? ""}, now())`;
-  const keys = workspaceKeysDir(t.factoryHome, cpo.ref);
+  const keys = workspaceKeysDir(t.brownieHome, cpo.ref);
   writeFile(path.join(keys, `${branch.ref}.json`), "{}");
   writeFile(path.join(keys, `${cpo.ref}.json`), "{}");
   const workdir = t.seededWorkdir("cpo");

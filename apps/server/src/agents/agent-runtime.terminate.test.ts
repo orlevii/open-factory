@@ -471,7 +471,7 @@ const MOUNT_CHECK: MountCheckContext = {
   configDir: "/nonexistent/of-test/home/agents/a/config",
   kits: [],
   cliBundle: "/nonexistent/of-test/cli.mjs",
-  factoryHome: "/nonexistent/of-test/home",
+  brownieHome: "/nonexistent/of-test/home",
   home: "/nonexistent/of-test/user",
   dockerSockets: [],
 };

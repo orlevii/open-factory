@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { makeTestApp, signUp } from "../../server/src/test/helpers.ts";
-import { FACTORY_VERSION } from "../../server/src/version.ts";
+import { BROWNIE_VERSION } from "../../server/src/version.ts";
 import { CLI_VERSION, run } from "./commands.ts";
 import { readConfig, writeConfig } from "./config-store.ts";
 
@@ -45,7 +45,7 @@ test("status before login: server version, not logged in, exit 0", async () => {
   const h = io([], { BROWNIE_URL: url });
   expect(await run(["status"], h.io)).toBe(0);
   const text = h.out.join("\n");
-  expect(text).toContain(`Server version: ${FACTORY_VERSION}`);
+  expect(text).toContain(`Server version: ${BROWNIE_VERSION}`);
   expect(text).toMatch(/^Database: ok$/m);
   expect(text).toContain(`CLI version: ${CLI_VERSION}`);
   expect(text).toMatch(/^Not logged in$/m);

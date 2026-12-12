@@ -2,9 +2,9 @@
 // Needs Postgres (pnpm compose up -d), a real `claude` on the host PATH (credential verification runs there), the OAuth
 // token in ~/.brownie-spike/oauth-token and, for Docker agents (the default), Docker with the local image
 // brownie-base:dev and the CLI bundle (pnpm build). `--local` runs the agents on the host instead
-// (FACTORY_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a factory
+// (BROWNIE_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a factory
 // credential and is never printed: everything this script prints goes through `redact`.
-// Uses a throwaway database and a temp FACTORY_HOME; the human server and the agent listener listen on loopback
+// Uses a throwaway database and a temp BROWNIE_HOME; the human server and the agent listener listen on loopback
 // (Docker Desktop reaches loopback at host.docker.internal; on plain Linux the listener adds the bridge gateway).
 // Model: haiku.
 // Org: `lead` (top) with reports `ada` and `bob`; humans `or` and `sam`.
@@ -93,7 +93,7 @@ async function soft<T>(name: string, fn: () => Promise<T>): Promise<T | undefine
 // ---------- temp dirs ----------
 // realpath: macOS tmpdir is a /var symlink; the factory works with canonical paths.
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-msg-")));
-const factoryHome = path.join(root, "home");
+const brownieHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
 const hostSkillsDir = path.join(hostClaudeDir, "skills");
 const WORD = `KESTREL-${randomBytes(3).toString("hex").toUpperCase()}`;
@@ -440,7 +440,7 @@ async function finalChecks() {
 }
 
 function writeProfile(name: string, files: Record<string, string>) {
-  const dir = path.join(factoryHome, "profiles", name);
+  const dir = path.join(brownieHome, "profiles", name);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
@@ -495,18 +495,18 @@ try {
   const config = loadConfig({
     ...process.env,
     DATABASE_URL: tdb.url,
-    FACTORY_SECRET_KEY: "s".repeat(40),
-    FACTORY_HOME: factoryHome,
-    FACTORY_HOST_CLAUDE_DIR: hostClaudeDir,
-    FACTORY_DEFAULT_IMAGE: IMAGE,
-    FACTORY_ALLOW_LOCAL_RUNTIME: LOCAL ? "true" : "false",
+    BROWNIE_SECRET_KEY: "s".repeat(40),
+    BROWNIE_HOME: brownieHome,
+    BROWNIE_HOST_CLAUDE_DIR: hostClaudeDir,
+    BROWNIE_DEFAULT_IMAGE: IMAGE,
+    BROWNIE_ALLOW_LOCAL_RUNTIME: LOCAL ? "true" : "false",
     HOST: "127.0.0.1",
     PORT: String(port),
-    FACTORY_AGENT_PORT: String(agentPort),
+    BROWNIE_AGENT_PORT: String(agentPort),
     NODE_ENV: "development",
   });
   say(
-    `mode: ${LOCAL ? "local agents (FACTORY_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku`,
+    `mode: ${LOCAL ? "local agents (BROWNIE_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku`,
   );
   await step("0. setup: prerequisites", async () => {
     mkdirSync(hostSkillsDir, { recursive: true });

@@ -1,4 +1,4 @@
-import { isFactoryEnvName } from "../env-names.ts";
+import { isBrownieEnvName } from "../env-names.ts";
 
 /**
  * Claude Code's `settings.json` keys that are factory-owned or that run a command (spec §7.10). The start check refuses them in
@@ -37,14 +37,14 @@ const hasDottedKey = (settings: Record<string, unknown>, dotted: string): boolea
 
 /**
  * The reserved keys a settings object sets, as dotted paths, sorted. An `env` entry counts as
- * `env.<NAME>` when `isFactoryEnvName` accepts its name.
+ * `env.<NAME>` when `isBrownieEnvName` accepts its name.
  */
 export function reservedKeysIn(settings: unknown): string[] {
   if (!isRecord(settings)) return [];
   const keys = RESERVED_SETTINGS_KEYS.filter((k) => hasDottedKey(settings, k));
   const env = isRecord(settings.env)
     ? Object.keys(settings.env)
-        .filter(isFactoryEnvName)
+        .filter(isBrownieEnvName)
         .map((name) => `env.${name}`)
     : [];
   return [...keys, ...env].sort();

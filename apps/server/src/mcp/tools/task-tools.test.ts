@@ -51,14 +51,14 @@ const names = async (who: string) =>
 test("a spawner lists the spawn tools only while its process runs with them", async () => {
   const base = await names("qa"); // the full base list is asserted in app.test.ts
   // I2 §6.2: the spawn tools follow the config the running process started with.
-  const tpl = path.join(h.factoryHome, "profiles", "test");
+  const tpl = path.join(h.brownieHome, "profiles", "test");
   mkdirSync(tpl, { recursive: true });
   writeFileSync(path.join(tpl, "profile.yaml"), TEST_PROFILE_YAML);
   writeFileSync(path.join(tpl, "AGENTS.md"), "# Test\n");
   await h.app.profiles.scan();
   const lead = await agentRowOf(h.app, "lead");
   if (!lead) throw new Error("no lead");
-  const file = path.join(agentConfigDir(h.factoryHome, lead.ref), "agent.yaml");
+  const file = path.join(agentConfigDir(h.brownieHome, lead.ref), "agent.yaml");
   writeFileSync(
     file,
     JSON.stringify({ ...parse(readFileSync(file, "utf8")), may_spawn: ["test"] }),

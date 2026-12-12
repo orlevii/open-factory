@@ -63,8 +63,8 @@ beforeAll(async () => {
   ghTmp = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-parity-gh-")));
   t = await makeTestApp({
     env: {
-      FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin,
-      FACTORY_GITHUB_URL: `file://${ghTmp}/gh`,
+      BROWNIE_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin,
+      BROWNIE_GITHUB_URL: `file://${ghTmp}/gh`,
     },
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;
@@ -684,7 +684,7 @@ describe("no tool can set a secret value", () => {
         (await as("owner", "POST", "/api/secrets", { key, displayName: `S ${key}`, value: BASE }))
           .statusCode,
       ).toBe(201);
-    const prof = path.join(t.factoryHome, "profiles", "real-prof");
+    const prof = path.join(t.brownieHome, "profiles", "real-prof");
     mkdirSync(prof, { recursive: true });
     writeFileSync(
       path.join(prof, "profile.yaml"),
@@ -692,7 +692,7 @@ describe("no tool can set a secret value", () => {
     );
     writeFileSync(path.join(prof, "AGENTS.md"), "# real\n");
     await t.app.profiles.scan();
-    const kit = path.join(t.factoryHome, "kits", "real-kit");
+    const kit = path.join(t.brownieHome, "kits", "real-kit");
     mkdirSync(kit, { recursive: true });
     writeFileSync(path.join(kit, "kit.yaml"), "description: Real.\nsecrets: { TOK2: s-two }\n");
     await t.app.kits.scan();

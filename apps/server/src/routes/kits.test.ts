@@ -48,7 +48,7 @@ const call = async (
   bodies.push(r.body);
   return r;
 };
-const kitDir = (name: string) => path.join(t.factoryHome, "kits", name);
+const kitDir = (name: string) => path.join(t.brownieHome, "kits", name);
 const hashes = async (name: string): Promise<Record<string, string | null>> =>
   Object.fromEntries(
     (await call("GET", `/api/kits/${name}`))
@@ -319,9 +319,9 @@ test("the profile detail carries the same view, with the default kit as its firs
   await kit("prof-kit", "secrets:\n  GH_TOKEN: personal-token\n");
   writeFileSync(
     path.join(kitDir("default"), "kit.yaml"),
-    "description: Every agent carries this kit first.\nenv:\n  FACTORY_WIDE: enabled\n",
+    "description: Every agent carries this kit first.\nenv:\n  TEAM_WIDE: enabled\n",
   );
-  const dir = path.join(t.factoryHome, "profiles/reviewer");
+  const dir = path.join(t.brownieHome, "profiles/reviewer");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     path.join(dir, "profile.yaml"),
@@ -333,7 +333,7 @@ test("the profile detail carries the same view, with the default kit as its firs
   const caps = r.json().profile.capabilities;
   expect(caps.kits.map((k: { name: string }) => k.name)).toEqual(["default", "prof-kit"]);
   const env = caps.env as EnvEntry[];
-  expect(env.find((e) => e.key === "FACTORY_WIDE")).toMatchObject({
+  expect(env.find((e) => e.key === "TEAM_WIDE")).toMatchObject({
     source: { kind: "default" },
   });
   expect(env.find((e) => e.key === "GH_TOKEN")).toMatchObject({

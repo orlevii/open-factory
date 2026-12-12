@@ -77,19 +77,19 @@ test("the database store reads live sources, live agents and indexed profiles; b
   );
   // A profile whose listed skill resolves nowhere is invalid, but it still lists the name.
   profile("ops", "harness: claude\ndescription: Operates.\nskills: [other]\n");
-  const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
+  const configs = new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() });
   const idx: LibraryIndex = new LibraryIndex({
     db,
     readModel: new ConfigReadModel({ db, configs }),
     hostClaudeDir: "/nonexistent",
-    factoryHome: home,
+    brownieHome: home,
     profiles: () => profiles,
     kits: () => kits,
   });
   const policy = new PolicyInputs({ db });
   const kits = new KitIndex({
     db,
-    factoryHome: home,
+    brownieHome: home,
     library: idx,
     readModel: new ConfigReadModel({ db, configs }),
     policy,
@@ -98,8 +98,8 @@ test("the database store reads live sources, live agents and indexed profiles; b
     db,
     config: loadConfig({
       DATABASE_URL: tdb.url,
-      FACTORY_SECRET_KEY: "k".repeat(40),
-      FACTORY_HOME: home,
+      BROWNIE_SECRET_KEY: "k".repeat(40),
+      BROWNIE_HOME: home,
     }),
     library: idx,
     policy,

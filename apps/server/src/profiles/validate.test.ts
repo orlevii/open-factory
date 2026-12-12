@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { emptyDoc, FACTORY_ENV_NAMES } from "@brownie/shared";
+import { emptyDoc, BROWNIE_ENV_NAMES } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import {
@@ -426,11 +426,11 @@ test("validateEffective never echoes an env name that fails the name rule", asyn
 });
 
 // Claude Code's update switches are the factory's. No profile can set them (a project's own settings `env` is refused
-// at the start: workspace/agent-folders.test.ts runs every name in FACTORY_ENV_NAMES).
+// at the start: workspace/agent-folders.test.ts runs every name in BROWNIE_ENV_NAMES).
 test.each(["DISABLE_AUTOUPDATER", "DISABLE_UPDATES"])(
   "%s is a factory env name no profile can set",
   async (name) => {
-    expect(FACTORY_ENV_NAMES).toContain(name);
+    expect(BROWNIE_ENV_NAMES).toContain(name);
     const issues = await validateEffective(
       { ...baseDoc(), yaml: { ...baseDoc().yaml, env: { [name]: "1" } } },
       ctx,

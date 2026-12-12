@@ -42,7 +42,7 @@ let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
 let orRef: string;
 beforeAll(async () => {
-  t = await makeTestApp({ env: { FACTORY_CODEX_BIN: fake.bin } });
+  t = await makeTestApp({ env: { BROWNIE_CODEX_BIN: fake.bin } });
   const user = await t.signUpUser({ handle: "or" });
   cookie = user.cookie;
   orRef = (await t.sql`select ref from principals where handle = 'or'`)[0]?.ref as string;
@@ -92,7 +92,7 @@ const statusOf = async (ref: string) =>
   (await t.app.inject({ method: "GET", url: `/api/agents/${ref}`, headers: { cookie } })).json()
     .agent.status;
 const stateFile = (ref: string) =>
-  path.join(t.factoryHome, "state", "workspaces", ref, "keys", `${ref}.json`);
+  path.join(t.brownieHome, "state", "workspaces", ref, "keys", `${ref}.json`);
 
 describe("a local Codex agent", () => {
   test("starts through the local transport; auth.json links to the 0600 state file, emptied at stop on the same inode", async () => {
@@ -149,7 +149,7 @@ describe("a local Codex agent", () => {
   test("a forbidden command from codex.toml is rendered into the rules", async () => {
     const a = await seed("cxl-rules");
     const workdir = t.seededWorkdir("cxl-rules");
-    const toml = path.join(t.factoryHome, "agents", a.ref, "config", "codex.toml");
+    const toml = path.join(t.brownieHome, "agents", a.ref, "config", "codex.toml");
     writeFileSync(toml, 'forbidden_commands = [["git", "push", "--force"]]\n');
     await send(a.ref, "hello");
     await until(async () => (await sessionId(a.id)) !== null);
@@ -191,7 +191,7 @@ describe("the acknowledgement (spec §13.1)", () => {
     const ok = await create("cx-ack-b", { acknowledgedRisk: "codex-local" });
     expect(ok.statusCode).toBe(201);
     const yaml = readFileSync(
-      path.join(t.factoryHome, "agents", ok.json().agent.ref, "config", "agent.yaml"),
+      path.join(t.brownieHome, "agents", ok.json().agent.ref, "config", "agent.yaml"),
       "utf8",
     );
     expect(yaml).toContain("runtime: local");
@@ -227,12 +227,12 @@ describe("the acknowledgement (spec §13.1)", () => {
     expect(refused.statusCode).toBe(400);
     expect(refused.body).toContain(ACK);
     expect(
-      readFileSync(path.join(t.factoryHome, "agents", a.ref, "config", "agent.yaml"), "utf8"),
+      readFileSync(path.join(t.brownieHome, "agents", a.ref, "config", "agent.yaml"), "utf8"),
     ).toContain(DOCKER);
 
     expect((await put(local, f1.hash, { acknowledgedRisk: "codex-local" })).statusCode).toBe(200);
     const stored = readFileSync(
-      path.join(t.factoryHome, "agents", a.ref, "config", "agent.yaml"),
+      path.join(t.brownieHome, "agents", a.ref, "config", "agent.yaml"),
       "utf8",
     );
     expect(stored).toContain(LOCAL);
@@ -289,7 +289,7 @@ describe("the acknowledgement (spec §13.1)", () => {
 
   test("local turned off by the factory is refused as today", async () => {
     const off = await makeTestApp({
-      env: { FACTORY_CODEX_BIN: fake.bin, FACTORY_ALLOW_LOCAL_RUNTIME: "false" },
+      env: { BROWNIE_CODEX_BIN: fake.bin, BROWNIE_ALLOW_LOCAL_RUNTIME: "false" },
     });
     try {
       const who = await off.signUpUser({ handle: "or" });
@@ -326,9 +326,9 @@ describe("a runtime change keeps the Codex thread", () => {
     const d = await makeTestApp({
       docker,
       env: {
-        FACTORY_CODEX_BIN: fake.bin,
-        FACTORY_DOCKER_CODEX_BIN: fake.bin,
-        FACTORY_CLI_BUNDLE: cli,
+        BROWNIE_CODEX_BIN: fake.bin,
+        BROWNIE_DOCKER_CODEX_BIN: fake.bin,
+        BROWNIE_CLI_BUNDLE: cli,
       },
     });
     try {
@@ -402,7 +402,7 @@ describe("a runtime change keeps the Codex thread", () => {
       const linkOf = (to: "local" | "docker") =>
         to === "docker"
           ? path.join(d.seededWorkdir("cx-rt"), ".bwn-keys", `${ref}.json`)
-          : path.join(d.factoryHome, "state", "workspaces", ref, "keys", `${ref}.json`);
+          : path.join(d.brownieHome, "state", "workspaces", ref, "keys", `${ref}.json`);
       expect(readlinkSync(path.join(dockerEnvHome, "auth.json"))).toBe(linkOf("docker"));
 
       for (const to of ["local", "docker"] as const) {

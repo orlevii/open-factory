@@ -81,7 +81,7 @@ const credential = async (name: string) => {
 
 beforeAll(async () => {
   t = await makeTestApp({
-    env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
+    env: { BROWNIE_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
     logStream: { write: (s: string) => void logs.push(s) },
     logLevel: "debug",
   });

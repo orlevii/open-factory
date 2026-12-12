@@ -206,7 +206,7 @@ test("a branch start sends peer_joined to the parent only, and a branch_started 
 test("the parent's instruction file and config dirs are unchanged by a branch start", async () => {
   await parentRan();
   const own = tree(cfgOf());
-  const config = tree(agentConfigDir(t.factoryHome, t.seededRef("cpo")));
+  const config = tree(agentConfigDir(t.brownieHome, t.seededRef("cpo")));
   expect(Object.keys(own)).toContain("CLAUDE.md");
   await (await start()).started;
   const p = await procOf("cpo-pricing");
@@ -216,7 +216,7 @@ test("the parent's instruction file and config dirs are unchanged by a branch st
   const memory = path.relative(cfgOf(), path.join(claudeProjectDir(cfgOf(), workdir), "memory"));
   expect(own).not.toHaveProperty(memory);
   expect(tree(cfgOf())).toEqual({ ...own, [memory]: "<dir>" });
-  expect(tree(agentConfigDir(t.factoryHome, t.seededRef("cpo")))).toEqual(config);
+  expect(tree(agentConfigDir(t.brownieHome, t.seededRef("cpo")))).toEqual(config);
 });
 
 test("the branch shares the parent's memory folder, and gets a copy of the session's sidecar folder", async () => {
@@ -440,7 +440,7 @@ test("a Chief of Staff, a spawned agent, or a Codex agent with branching off can
 test("a Codex branch copies the rollout into its own CODEX_HOME and forks the source thread at the cut turn", async () => {
   await t.seedAgent({ handle: "cx", harness: "codex" });
   const cx = (await agentRowOf(t.app, "cx")) as AgentRecord;
-  const cxDir = agentWorkdir(t.factoryHome, cx.ref);
+  const cxDir = agentWorkdir(t.brownieHome, cx.ref);
   await completeTurn(t, driver, {
     handle: "cx",
     ref: cx.ref,
@@ -483,7 +483,7 @@ test("a missing anchor errors the branch with a clear reason and tells the paren
   });
   writeFile(
     path.join(
-      agentWorkdir(t.factoryHome, cx.ref),
+      agentWorkdir(t.brownieHome, cx.ref),
       ".codex-home",
       "sessions",
       "2026",
@@ -513,7 +513,7 @@ test("a missing anchor errors the branch with a clear reason and tells the paren
 test("a Codex rollout is found only through real folders: a sessions folder or level that is a link isn't listed (I1)", async () => {
   await t.seedAgent({ handle: "cx", harness: "codex" });
   const cx = (await agentRowOf(t.app, "cx")) as AgentRecord;
-  const cxDir = agentWorkdir(t.factoryHome, cx.ref);
+  const cxDir = agentWorkdir(t.brownieHome, cx.ref);
   await completeTurn(t, driver, {
     handle: "cx",
     ref: cx.ref,
@@ -522,7 +522,7 @@ test("a Codex rollout is found only through real folders: a sessions folder or l
     endEntryId: "turn-1",
   });
   // The rollout sits in a tree outside the workdir; the agent links its sessions folder (then a level) to it.
-  const outside = path.join(t.factoryHome, "planted");
+  const outside = path.join(t.brownieHome, "planted");
   writeFile(
     path.join(outside, "2026", "12", "10", "rollout-2026-12-10T10-00-00-thread-1.jsonl"),
     codexRollout("turn-1"),

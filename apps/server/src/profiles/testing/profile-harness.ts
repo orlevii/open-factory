@@ -42,7 +42,7 @@ export async function seedAgentActors(db: Db, home: string) {
 }
 
 /**
- * A `ProfileIndex` over a fresh test database and a tmp `FACTORY_HOME`, with host skills `tdd` and `release`.
+ * A `ProfileIndex` over a fresh test database and a tmp `BROWNIE_HOME`, with host skills `tdd` and `release`.
  */
 export async function makeProfileHarness() {
   const t = await createTestDb();
@@ -51,14 +51,14 @@ export async function makeProfileHarness() {
   for (const n of ["tdd", "release"]) writeHostSkill(hostClaude, n);
   const config = loadConfig({
     DATABASE_URL: t.url,
-    FACTORY_SECRET_KEY: "k".repeat(40),
-    FACTORY_HOME: home,
-    FACTORY_HOST_CLAUDE_DIR: hostClaude,
+    BROWNIE_SECRET_KEY: "k".repeat(40),
+    BROWNIE_HOME: home,
+    BROWNIE_HOST_CLAUDE_DIR: hostClaude,
   });
   const policy = new PolicyInputs({ db: t.db });
-  const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
+  const configs = new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() });
   const library = hostOnlyLibrary(hostClaude, home);
-  const kits = testKitIndex({ db: t.db, factoryHome: home, library, configs, policy });
+  const kits = testKitIndex({ db: t.db, brownieHome: home, library, configs, policy });
   /** The vault's secret values by key, as the proxy password's value check reads them (browser spec §8.7). */
   const secretValues = new Map<string, string>();
   const idx = new ProfileIndex({

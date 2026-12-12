@@ -14,7 +14,7 @@ let frames: ServerMessage[];
 beforeEach(async () => {
   h = await makeTestApp();
   or = await signUp(h.app, { handle: "or" });
-  const dir = path.join(h.factoryHome, "profiles/lead");
+  const dir = path.join(h.brownieHome, "profiles/lead");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     path.join(dir, "profile.yaml"),

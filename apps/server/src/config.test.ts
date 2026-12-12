@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { ConfigError, loadConfig, PLACEHOLDER_SECRET } from "./config.ts";
 
-const ok = { DATABASE_URL: "postgres://u:p@localhost:5432/db", FACTORY_SECRET_KEY: "x".repeat(32) };
+const ok = { DATABASE_URL: "postgres://u:p@localhost:5432/db", BROWNIE_SECRET_KEY: "x".repeat(32) };
 
 describe("loadConfig", () => {
   test("applies defaults", () => {
@@ -16,13 +16,20 @@ describe("loadConfig", () => {
       publicOrigin: "http://localhost:3000",
       devWebOrigin: "http://localhost:5173",
       isProduction: false,
-      factoryHome: path.join(os.homedir(), "brownie"),
+      brownieHome: path.join(os.homedir(), "brownie"),
     });
   });
-  test("PUBLIC_URL defaults follow PORT; FACTORY_HOME expands ~ and resolves", () => {
-    const c = loadConfig({ ...ok, PORT: "4000", FACTORY_HOME: "~/x/../y" });
+  test("PUBLIC_URL defaults follow PORT; BROWNIE_HOME expands ~ and resolves", () => {
+    const c = loadConfig({ ...ok, PORT: "4000", BROWNIE_HOME: "~/x/../y" });
     expect(c.publicUrl).toBe("http://localhost:4000");
-    expect(c.factoryHome).toBe(path.join(os.homedir(), "y"));
+    expect(c.brownieHome).toBe(path.join(os.homedir(), "y"));
+  });
+  test("BROWNIE_SECRET_KEY is required", () => {
+    const { BROWNIE_SECRET_KEY: _omit, ...okWithout } = ok;
+    expect(() => loadConfig(okWithout)).toThrow(/BROWNIE_SECRET_KEY/);
+  });
+  test("BROWNIE_HOME defaults to ~/brownie", () => {
+    expect(loadConfig(ok).brownieHome).toBe(path.join(os.homedir(), "brownie"));
   });
   test("S5 defaults", () => {
     const c = loadConfig(ok);
@@ -35,10 +42,10 @@ describe("loadConfig", () => {
     expect(path.isAbsolute(c.cliBundle)).toBe(true);
     expect(loadConfig({ ...ok, PORT: "4000" }).agentUrl).toBe("http://host.docker.internal:4001");
   });
-  test("PORT=65535 without FACTORY_AGENT_PORT, and hostnames in FACTORY_AGENT_HOST, are config errors", () => {
-    expect(() => loadConfig({ ...ok, PORT: "65535" })).toThrow(/FACTORY_AGENT_PORT/);
-    expect(loadConfig({ ...ok, PORT: "65535", FACTORY_AGENT_PORT: "65000" }).agentPort).toBe(65000);
-    expect(() => loadConfig({ ...ok, FACTORY_AGENT_HOST: "127.0.0.1,my-host" })).toThrow(
+  test("PORT=65535 without BROWNIE_AGENT_PORT, and hostnames in BROWNIE_AGENT_HOST, are config errors", () => {
+    expect(() => loadConfig({ ...ok, PORT: "65535" })).toThrow(/BROWNIE_AGENT_PORT/);
+    expect(loadConfig({ ...ok, PORT: "65535", BROWNIE_AGENT_PORT: "65000" }).agentPort).toBe(65000);
+    expect(() => loadConfig({ ...ok, BROWNIE_AGENT_HOST: "127.0.0.1,my-host" })).toThrow(
       /must be an IP address/,
     );
   });
@@ -48,40 +55,40 @@ describe("loadConfig", () => {
     expect(c.agentHosts).toBeUndefined();
     const o = loadConfig({
       ...ok,
-      FACTORY_AGENT_PORT: "0",
-      FACTORY_AGENT_HOST: "127.0.0.1, 10.0.0.5",
-      FACTORY_AGENT_URL: "http://factory:9000/",
+      BROWNIE_AGENT_PORT: "0",
+      BROWNIE_AGENT_HOST: "127.0.0.1, 10.0.0.5",
+      BROWNIE_AGENT_URL: "http://factory:9000/",
     });
     expect(o.agentPort).toBe(0);
     expect(o.agentHosts).toEqual(["127.0.0.1", "10.0.0.5"]);
     expect(o.agentUrl).toBe("http://factory:9000");
   });
-  test("FACTORY_AGENT_PORT can't be PORT (unless 0, any free port)", () => {
-    expect(() => loadConfig({ ...ok, PORT: "4000", FACTORY_AGENT_PORT: "4000" })).toThrow(
-      /FACTORY_AGENT_PORT must differ from PORT/,
+  test("BROWNIE_AGENT_PORT can't be PORT (unless 0, any free port)", () => {
+    expect(() => loadConfig({ ...ok, PORT: "4000", BROWNIE_AGENT_PORT: "4000" })).toThrow(
+      /BROWNIE_AGENT_PORT must differ from PORT/,
     );
-    expect(loadConfig({ ...ok, PORT: "4000", FACTORY_AGENT_PORT: "0" }).agentPort).toBe(0);
+    expect(loadConfig({ ...ok, PORT: "4000", BROWNIE_AGENT_PORT: "0" }).agentPort).toBe(0);
   });
-  test("FACTORY_ALLOW_LOCAL_RUNTIME only accepts true/false", () => {
-    expect(loadConfig({ ...ok, FACTORY_ALLOW_LOCAL_RUNTIME: "true" }).allowLocalRuntime).toBe(true);
-    expect(() => loadConfig({ ...ok, FACTORY_ALLOW_LOCAL_RUNTIME: "yes" })).toThrow(ConfigError);
+  test("BROWNIE_ALLOW_LOCAL_RUNTIME only accepts true/false", () => {
+    expect(loadConfig({ ...ok, BROWNIE_ALLOW_LOCAL_RUNTIME: "true" }).allowLocalRuntime).toBe(true);
+    expect(() => loadConfig({ ...ok, BROWNIE_ALLOW_LOCAL_RUNTIME: "yes" })).toThrow(ConfigError);
   });
   test("reports every problem at once", () => {
     let err: unknown;
     try {
-      loadConfig({ FACTORY_SECRET_KEY: "short", PORT: "nope", PUBLIC_URL: "ftp://x" });
+      loadConfig({ BROWNIE_SECRET_KEY: "short", PORT: "nope", PUBLIC_URL: "ftp://x" });
     } catch (e) {
       err = e;
     }
     expect(err).toBeInstanceOf(ConfigError);
     const msg = (err as ConfigError).issues.join("\n");
     expect(msg).toMatch(/DATABASE_URL/);
-    expect(msg).toMatch(/FACTORY_SECRET_KEY/);
+    expect(msg).toMatch(/BROWNIE_SECRET_KEY/);
     expect(msg).toMatch(/PORT/);
     expect(msg).toMatch(/PUBLIC_URL/);
   });
   test("rejects the .env.example placeholder with a hint", () => {
-    expect(() => loadConfig({ ...ok, FACTORY_SECRET_KEY: PLACEHOLDER_SECRET })).toThrow(
+    expect(() => loadConfig({ ...ok, BROWNIE_SECRET_KEY: PLACEHOLDER_SECRET })).toThrow(
       /openssl rand -base64 32/,
     );
   });
@@ -92,7 +99,7 @@ describe("loadConfig", () => {
       PUBLIC_URL: "",
       HOST: "",
       LOG_LEVEL: "",
-      FACTORY_HOME: "",
+      BROWNIE_HOME: "",
       DEV_WEB_ORIGIN: "",
       NODE_ENV: "",
     });
@@ -102,7 +109,7 @@ describe("loadConfig", () => {
       host: "127.0.0.1",
       logLevel: "info",
       devWebOrigin: "http://localhost:5173",
-      factoryHome: path.join(os.homedir(), "brownie"),
+      brownieHome: path.join(os.homedir(), "brownie"),
       isProduction: false,
     });
     expect(() => loadConfig({ ...ok, DATABASE_URL: "" })).toThrow(/DATABASE_URL is required/);
@@ -116,55 +123,55 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...ok, NODE_ENV: "production" }).isProduction).toBe(true);
   });
   test("host Claude dir defaults to ~/.claude and expands ~", () => {
-    const c = loadConfig({ DATABASE_URL: "x", FACTORY_SECRET_KEY: "k".repeat(40) });
+    const c = loadConfig({ DATABASE_URL: "x", BROWNIE_SECRET_KEY: "k".repeat(40) });
     expect(c.hostClaudeDir).toBe(path.join(os.homedir(), ".claude"));
     expect(
       loadConfig({
         DATABASE_URL: "x",
-        FACTORY_SECRET_KEY: "k".repeat(40),
-        FACTORY_HOST_CLAUDE_DIR: "~/c",
+        BROWNIE_SECRET_KEY: "k".repeat(40),
+        BROWNIE_HOST_CLAUDE_DIR: "~/c",
       }).hostClaudeDir,
     ).toBe(path.join(os.homedir(), "c"));
     expect("claudeToken" in c).toBe(false);
   });
   test("GitHub base URL defaults to github.com; a file:// fixture is accepted", () => {
     expect(loadConfig(ok).githubUrl).toBe("https://github.com");
-    expect(loadConfig({ ...ok, FACTORY_GITHUB_URL: "file:///tmp/fixtures/" }).githubUrl).toBe(
+    expect(loadConfig({ ...ok, BROWNIE_GITHUB_URL: "file:///tmp/fixtures/" }).githubUrl).toBe(
       "file:///tmp/fixtures",
     );
-    expect(() => loadConfig({ ...ok, FACTORY_GITHUB_URL: "ftp://x" })).toThrow(
-      /FACTORY_GITHUB_URL/,
+    expect(() => loadConfig({ ...ok, BROWNIE_GITHUB_URL: "ftp://x" })).toThrow(
+      /BROWNIE_GITHUB_URL/,
     );
   });
   test.each(["https://u:tok@github.com", "https://tok@github.com"])(
     "a GitHub base URL with credentials (%s) is refused at boot",
     (url) => {
-      expect(() => loadConfig({ ...ok, FACTORY_GITHUB_URL: url })).toThrow(
-        /FACTORY_GITHUB_URL.*username or password/s,
+      expect(() => loadConfig({ ...ok, BROWNIE_GITHUB_URL: url })).toThrow(
+        /BROWNIE_GITHUB_URL.*username or password/s,
       );
     },
   );
 });
 
-describe("FACTORY_TIMEZONE", () => {
+describe("BROWNIE_TIMEZONE", () => {
   test("unset: the server's resolved zone, or UTC", () => {
-    expect(loadConfig(ok).factoryTimezone).toBe(
+    expect(loadConfig(ok).teamTimezone).toBe(
       new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
     );
   });
   test("a valid IANA name is used", () => {
-    expect(loadConfig({ ...ok, FACTORY_TIMEZONE: "Europe/Berlin" }).factoryTimezone).toBe(
+    expect(loadConfig({ ...ok, BROWNIE_TIMEZONE: "Europe/Berlin" }).teamTimezone).toBe(
       "Europe/Berlin",
     );
   });
   test("an unknown zone is a boot error with the zone sentence", () => {
-    expect(() => loadConfig({ ...ok, FACTORY_TIMEZONE: "Mars/Base" })).toThrow(
-      /FACTORY_TIMEZONE Unknown time zone 'Mars\/Base'; use an IANA name such as Europe\/Berlin\./,
+    expect(() => loadConfig({ ...ok, BROWNIE_TIMEZONE: "Mars/Base" })).toThrow(
+      /BROWNIE_TIMEZONE Unknown time zone 'Mars\/Base'; use an IANA name such as Europe\/Berlin\./,
     );
   });
   test("empty means not set", () => {
-    expect(loadConfig({ ...ok, FACTORY_TIMEZONE: "" }).factoryTimezone).toBe(
-      loadConfig(ok).factoryTimezone,
+    expect(loadConfig({ ...ok, BROWNIE_TIMEZONE: "" }).teamTimezone).toBe(
+      loadConfig(ok).teamTimezone,
     );
   });
 });

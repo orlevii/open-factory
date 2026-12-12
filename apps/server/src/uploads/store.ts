@@ -87,7 +87,7 @@ export class UploadStore {
   }
 
   /**
-   * The store over the workdir's real path: its parent is resolved with `realpath` (a symlinked FACTORY_HOME is fine),
+   * The store over the workdir's real path: its parent is resolved with `realpath` (a symlinked BROWNIE_HOME is fine),
    * the workdir entry itself must be a real folder. Nothing is created here; a missing workdir throws ENOENT.
    */
   static async open(workdir: string, hooks: StoreHooks = {}): Promise<UploadStore> {

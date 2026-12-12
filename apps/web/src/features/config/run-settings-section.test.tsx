@@ -270,7 +270,7 @@ test("Local is unavailable, with the reason, while the factory refuses it", asyn
   expect(local).toHaveAttribute("aria-disabled", "true");
   await userEvent.click(local);
   expect(onYaml).not.toHaveBeenCalled();
-  expect(screen.getByText(/FACTORY_ALLOW_LOCAL_RUNTIME/)).toBeInTheDocument();
+  expect(screen.getByText(/BROWNIE_ALLOW_LOCAL_RUNTIME/)).toBeInTheDocument();
 });
 
 test("a read-only config (a spawned agent) shows the runtime and no Change", async () => {

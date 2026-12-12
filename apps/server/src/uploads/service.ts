@@ -67,7 +67,7 @@ export class UploadAgentEndedError extends Error {
 
 export interface UploadServiceDeps {
   db: Db;
-  factoryHome: string;
+  brownieHome: string;
   /** The workspace lock: a terminated agent's workspace is deleted under it. */
   lock: KeyedMutex;
   log: RuntimeLog;
@@ -103,7 +103,7 @@ export class UploadService {
     return ownerRef(this.d.db, a);
   }
   private async workdir(agentId: string) {
-    return agentWorkdir(this.d.factoryHome, await this.ref(agentId));
+    return agentWorkdir(this.d.brownieHome, await this.ref(agentId));
   }
 
   /**

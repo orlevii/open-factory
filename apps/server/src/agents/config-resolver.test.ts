@@ -44,7 +44,7 @@ const rec = (ref: string, over: Partial<AgentRecord> = {}) =>
 
 beforeEach(() => {
   home = realpathSync(mkdtempSync(path.join(tmpdir(), "cfg-res-")));
-  store = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
+  store = new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() });
   warm = 70;
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));

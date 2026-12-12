@@ -73,7 +73,7 @@ const chief = async (handle: string, ownerId: string) => {
 
 beforeAll(async () => {
   t = await makeTestApp({
-    env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
+    env: { BROWNIE_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;
   const o = await t.signUpUser({ handle: "or", name: "Or Levi" });

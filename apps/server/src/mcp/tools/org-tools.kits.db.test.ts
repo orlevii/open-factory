@@ -37,7 +37,7 @@ const row = async (handle: string) => {
   if (!r) throw new Error(`no agent ${handle}`);
   return r;
 };
-const kitFile = (name: string, file = "kit.yaml") => path.join(t.factoryHome, "kits", name, file);
+const kitFile = (name: string, file = "kit.yaml") => path.join(t.brownieHome, "kits", name, file);
 const call = async (who: string, name: string, args: object) => {
   const r = await callTool(url, tok[who] as string, name, args);
   const text = r.content[0]?.text ?? "";
@@ -78,7 +78,7 @@ beforeAll(async () => {
     ["personal-token", "Personal", PERSONAL_VALUE],
   ] as const)
     await t.app.secrets.create({ key, displayName, value }, SYSTEM);
-  const dev = path.join(t.factoryHome, "profiles", "dev");
+  const dev = path.join(t.brownieHome, "profiles", "dev");
   mkdirSync(dev, { recursive: true });
   writeFileSync(
     path.join(dev, "profile.yaml"),
@@ -195,7 +195,7 @@ test("a Chief of Staff creates kit design and maps FIGMA_TOKEN to a vault secret
     carried_by: { agents: [], profiles: [] },
   });
   expect(got.json).not.toHaveProperty("path");
-  expect(got.text).not.toContain(t.factoryHome);
+  expect(got.text).not.toContain(t.brownieHome);
 
   // The secret's used_by now counts the kit mapping it.
   const res = await call("hr-bot", "list_org_resources", {});
@@ -252,7 +252,7 @@ test("delete_kit default is refused; a carried kit names its carriers; a free ki
   });
 
   // A kit a docker profile carries: refused, naming the profile.
-  const prof = path.join(t.factoryHome, "profiles", "designer");
+  const prof = path.join(t.brownieHome, "profiles", "designer");
   mkdirSync(prof, { recursive: true });
   writeFileSync(
     path.join(prof, "profile.yaml"),
@@ -278,7 +278,7 @@ test("Review Focus 5: with a local agent present, an agent's write_kit_file to d
   const r = await call("hr-bot", "write_kit_file", {
     name: "default",
     file: "kit.yaml",
-    content: `${before}env:\n  FACTORY_WIDE: "1"\n`,
+    content: `${before}env:\n  TEAM_WIDE: "1"\n`,
     base_hash: base,
   });
   expect(r).toMatchObject({
@@ -290,12 +290,12 @@ test("Review Focus 5: with a local agent present, an agent's write_kit_file to d
   const ok = await t.app.kits.writeFile(
     "default",
     "kit.yaml",
-    `${before}env:\n  FACTORY_WIDE: "1"\n`,
+    `${before}env:\n  TEAM_WIDE: "1"\n`,
     base ?? null,
     human,
   );
   expect(ok.issues.filter((i) => i.severity === "error")).toEqual([]);
-  expect(readFileSync(kitFile("default"), "utf8")).toContain("FACTORY_WIDE");
+  expect(readFileSync(kitFile("default"), "utf8")).toContain("TEAM_WIDE");
 });
 
 test("get_agent shows each capability's source and the collision of two kits setting GH_TOKEN", async () => {
@@ -360,7 +360,7 @@ test("the value scan: no kit tool result holds a secret value, a credential toke
     await call("hr-bot", name, args);
   expect(results.length).toBeGreaterThan(25);
   for (const r of results)
-    for (const bad of [...VALUES, t.factoryHome, homedir()])
+    for (const bad of [...VALUES, t.brownieHome, homedir()])
       expect(r.text, `${r.name} leaked ${bad}`).not.toContain(bad);
 });
 
@@ -424,7 +424,7 @@ test.each(kitWriters)(
 test("vis row 18: delete_kit by an agent that can't see the Chief of Staff carrying it is refused, naming it by its owner's label", async () => {
   await humanKit("private-kit", "description: Carried by one Chief of Staff.\n");
   const cos = await row("cos");
-  const file = path.join(t.factoryHome, "agents", cos.ref, "config", "agent.yaml");
+  const file = path.join(t.brownieHome, "agents", cos.ref, "config", "agent.yaml");
   // JSON is YAML: the kit is added to its kits list and written back as JSON.
   const doc = parse(readFileSync(file, "utf8")) as { kits?: string[] };
   writeFileSync(file, JSON.stringify({ ...doc, kits: [...(doc.kits ?? []), "private-kit"] }));

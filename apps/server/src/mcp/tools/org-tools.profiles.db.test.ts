@@ -34,7 +34,7 @@ const row = async (handle: string) => {
   if (!r) throw new Error(`no agent ${handle}`);
   return r;
 };
-const dirOf = (name: string) => path.join(t.factoryHome, "profiles", name);
+const dirOf = (name: string) => path.join(t.brownieHome, "profiles", name);
 const read = (name: string, file: string) => readFileSync(path.join(dirOf(name), file), "utf8");
 const call = async (who: string, name: string, args: object) => {
   const r = await callTool(url, tok[who] as string, name, args);
@@ -57,7 +57,7 @@ const writeProfile = (name: string, yaml: string) => {
   writeFileSync(path.join(dirOf(name), "profile.yaml"), yaml);
   writeFileSync(path.join(dirOf(name), "AGENTS.md"), `# ${name}\n`);
 };
-const leaks = () => [TOKEN, SECRET, t.factoryHome, t.config.hostClaudeDir, homedir(), repo];
+const leaks = () => [TOKEN, SECRET, t.brownieHome, t.config.hostClaudeDir, homedir(), repo];
 
 beforeAll(async () => {
   t = await makeTestApp();
@@ -555,7 +555,7 @@ test("no profile tool result holds a secret value, a credential token or a host 
 
 test("create_profile from_agent by an agent leaves the agent's browser key out of the profile", async () => {
   const ref = await t.refOf("seasoned");
-  const file = path.join(agentConfigDir(t.factoryHome, ref), "agent.yaml");
+  const file = path.join(agentConfigDir(t.brownieHome, ref), "agent.yaml");
   const original = readFileSync(file, "utf8");
   writeFileSync(file, `${original}browser:\n  enabled: true\n`);
   try {
@@ -791,7 +791,7 @@ test.each(writers)("create_profile from a local Codex agent: %s", async (_who, c
     },
     human,
   );
-  const config = agentConfigDir(t.factoryHome, await t.refOf(handle));
+  const config = agentConfigDir(t.brownieHome, await t.refOf(handle));
   writeFileSync(
     path.join(config, "agent.yaml"),
     "harness: codex\nruntime: local\ncredential: team-key\n",

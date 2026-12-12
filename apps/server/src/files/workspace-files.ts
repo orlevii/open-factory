@@ -74,7 +74,7 @@ export interface RawFile {
 export class WorkspaceFiles {
   private readonly locks = new KeyLock();
 
-  constructor(private readonly factoryHome: string) {}
+  constructor(private readonly brownieHome: string) {}
 
   /**
    * Refuses a path whose real location is under `<factory home>/state`, where the factory keeps credentials (a local
@@ -87,7 +87,7 @@ export class WorkspaceFiles {
       (await realpath(file).catch(() => undefined)) ??
       (await realpath(path.dirname(file)).catch(() => undefined));
     if (real === undefined) return;
-    const state = await realpath(path.join(this.factoryHome, "state")).catch(() => undefined);
+    const state = await realpath(path.join(this.brownieHome, "state")).catch(() => undefined);
     if (state === undefined) return;
     if (real === state || real.startsWith(state + path.sep))
       throw new ApiError(403, "credential_protected", CREDENTIAL_MESSAGE);
@@ -95,7 +95,7 @@ export class WorkspaceFiles {
 
   /** Throws 404 workspace_deleted when agents/<ref>/workspace isn't a folder. */
   async root(ref: string): Promise<string> {
-    const dir = agentWorkdir(this.factoryHome, ref);
+    const dir = agentWorkdir(this.brownieHome, ref);
     const isFolder = await stat(dir).then(
       (s) => s.isDirectory(),
       () => false,

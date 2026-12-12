@@ -49,7 +49,7 @@ export type FakeCodexLogEntry =
   | { kind: "exit"; code: number };
 
 export interface FakeCodex {
-  /** An executable to pass as the spec's bin / FACTORY_CODEX_BIN. */
+  /** An executable to pass as the spec's bin / BROWNIE_CODEX_BIN. */
   bin: string;
   dir: string;
   /** What `initialize` answers as `codexHome`: the child's `CODEX_HOME` when it has one, else a path under `dir`. */

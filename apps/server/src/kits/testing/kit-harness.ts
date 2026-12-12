@@ -22,7 +22,7 @@ export const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 export const agent: Actor = { kind: "agent", id: "id-hr", ref: "h4r7b0tq", handle: "hr-bot" };
 
 /**
- * A `KitIndex` over a fresh test database and a tmp `FACTORY_HOME`, with host skills `tdd` and `gh`, a `ProfileIndex`
+ * A `KitIndex` over a fresh test database and a tmp `BROWNIE_HOME`, with host skills `tdd` and `gh`, a `ProfileIndex`
  * (profile carriers) and helpers to seed agents, secrets and projects. `default` is ensured, as at boot. Given
  * `changes`, kit writes go through its `kitSaved`, as in the app.
  */
@@ -34,17 +34,17 @@ export async function makeKitHarness(o: { changes?: () => Pick<ConfigChanges, "k
   for (const n of ["tdd", "gh"]) writeHostSkill(hostClaude, n);
   const config = loadConfig({
     DATABASE_URL: t.url,
-    FACTORY_SECRET_KEY: "k".repeat(40),
-    FACTORY_HOME: home,
-    FACTORY_HOST_CLAUDE_DIR: hostClaude,
+    BROWNIE_SECRET_KEY: "k".repeat(40),
+    BROWNIE_HOME: home,
+    BROWNIE_HOST_CLAUDE_DIR: hostClaude,
   });
   const policy = new PolicyInputs({ db: t.db });
-  const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
+  const configs = new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() });
   const library = hostOnlyLibrary(hostClaude, home);
   const readModel = new ConfigReadModel({ db: t.db, configs });
   const idx = new KitIndex({
     db: t.db,
-    factoryHome: home,
+    brownieHome: home,
     library,
     readModel,
     policy,

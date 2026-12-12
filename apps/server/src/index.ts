@@ -45,7 +45,7 @@ async function main() {
     },
     (message) => console.error(message),
   );
-  // A factory on the `main` tag (a build off a release tag, or FACTORY_IMAGE_TAG=main) tracks the moving `:main` images;
+  // A factory on the `main` tag (a build off a release tag, or BROWNIE_IMAGE_TAG=main) tracks the moving `:main` images;
   // refresh them in the background, never blocking.
   if (config.imageTag === "main")
     void refreshMainImages(app.containers, [config.defaultImage, config.browserImage], app.log);

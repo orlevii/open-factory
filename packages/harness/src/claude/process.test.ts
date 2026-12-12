@@ -229,7 +229,7 @@ test("a missing binary is a spawn error followed by exited", async () => {
   expect(events.map((e) => e.type)).toEqual(["error", "exited"]);
   expect(events[0]).toMatchObject({
     source: "spawn",
-    message: "Claude Code not found: set FACTORY_CLAUDE_BIN or put claude on PATH",
+    message: "Claude Code not found: set BROWNIE_CLAUDE_BIN or put claude on PATH",
   });
   expect(events[1]).toMatchObject({ expected: false });
 });

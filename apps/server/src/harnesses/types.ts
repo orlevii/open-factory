@@ -105,9 +105,9 @@ export interface HarnessAdapter {
   binary: {
     /** The executable's name: what `/proc/<pid>/comm` must read before terminate signals a pid. */
     name: "claude" | "codex";
-    /** The path on the host (`FACTORY_CLAUDE_BIN`, `FACTORY_CODEX_BIN`). */
+    /** The path on the host (`BROWNIE_CLAUDE_BIN`, `BROWNIE_CODEX_BIN`). */
     host: string;
-    /** The path in the image (`FACTORY_DOCKER_CLAUDE_BIN`, `FACTORY_DOCKER_CODEX_BIN`). */
+    /** The path in the image (`BROWNIE_DOCKER_CLAUDE_BIN`, `BROWNIE_DOCKER_CODEX_BIN`). */
     docker: string;
     /** The image label that carries the harness's version. */
     imageLabel: "io.brownie.claude.version" | "io.brownie.codex.version";

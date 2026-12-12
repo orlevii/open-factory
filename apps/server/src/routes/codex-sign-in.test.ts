@@ -25,7 +25,7 @@ async function boot(scenario = "codex-login-ok") {
   const fake = createFakeCodex({ scenario });
   fakeDir = fake.dir;
   t = await makeTestApp({
-    env: { FACTORY_CODEX_BIN: fake.bin },
+    env: { BROWNIE_CODEX_BIN: fake.bin },
     harnesses: { claude: { driver: new FakeDriver() } },
     codexReadAuth: async () => ({ ok: true, accountId: account, bytes: bytes(account) }),
   });

@@ -28,7 +28,7 @@ describe("renderRules", () => {
     expect(renderRules([])).toBe("");
   });
 
-  const bin = process.env.FACTORY_CODEX_BIN;
+  const bin = process.env.BROWNIE_CODEX_BIN;
   it.skipIf(!bin)("is accepted by codex execpolicy", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "rules-"));
     try {

@@ -342,7 +342,7 @@ test("an idle report: the restart notice comes before the note on the next proce
   p?.emit(...ev.fullTurn());
   await (await runtimeOf(h.app, "dev"))?.settled();
   // A hand edit of agent.yaml (seeded as JSON, which is YAML) changes the model the next start uses.
-  const file = path.join(agentConfigDir(h.factoryHome, h.seededRef("dev")), "agent.yaml");
+  const file = path.join(agentConfigDir(h.brownieHome, h.seededRef("dev")), "agent.yaml");
   writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), model: "opus" }));
   const r = await call("lead", { target: "dev", note: "Pick up the new model." });
   expect(r.json).toMatchObject({ status: "restarted_idle" });

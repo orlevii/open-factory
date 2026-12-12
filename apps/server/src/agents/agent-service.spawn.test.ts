@@ -64,22 +64,22 @@ async function setup() {
     });
   }
   writeProfile(
-    app.factoryHome,
+    app.brownieHome,
     "lead",
     "display_name: Lead\ndescription: Leads.\nharness: claude\nruntime: local\n",
   );
   writeProfile(
-    app.factoryHome,
+    app.brownieHome,
     "dev",
     "display_name: Dev\ndescription: Builds.\nharness: claude\nruntime: local\n",
   );
   writeProfile(
-    app.factoryHome,
+    app.brownieHome,
     "designer",
     "display_name: Designer\ndescription: Reviews\n  UI.\nharness: claude\nruntime: local\n",
     { "skills/frontend-design/SKILL.md": "---\nname: frontend-design\ndescription: x\n---\n" },
   );
-  writeProfile(app.factoryHome, "ghost", "description: Haunts.\nharness: claude\nruntime: local\n");
+  writeProfile(app.brownieHome, "ghost", "description: Haunts.\nharness: claude\nruntime: local\n");
   await app.app.profiles.scan();
   return { t: app, driver };
 }
@@ -146,7 +146,7 @@ test("done-when 4: a new agent has no spawn_agent; after a human saves may_spawn
   );
   const ref = await t.refOf("lead");
   expect(
-    parse(readFileSync(path.join(agentConfigDir(t.factoryHome, ref), "agent.yaml"), "utf8")),
+    parse(readFileSync(path.join(agentConfigDir(t.brownieHome, ref), "agent.yaml"), "utf8")),
   ).not.toHaveProperty("may_spawn");
   const { cookie } = await t.signUpUser();
   const first = await toolsOf(t, driver, "lead", cookie);
@@ -178,7 +178,7 @@ test("Review Focus 4: may_spawn names a profile that is deleted by hand: the enu
     },
     HUMAN,
   );
-  rmSync(path.join(t.factoryHome, "profiles", "ghost"), { recursive: true });
+  rmSync(path.join(t.brownieHome, "profiles", "ghost"), { recursive: true });
   await t.app.profiles.scan();
   const { cookie } = await t.signUpUser();
   const { tools } = await toolsOf(t, driver, "lead", cookie);
@@ -228,7 +228,7 @@ test("a spawned child's agent.yaml is a profile copy without projects or credent
   );
   if (!r.ok) throw new Error(r.message);
   const child = await row(t, r.handle);
-  const dir = agentConfigDir(t.factoryHome, child.ref);
+  const dir = agentConfigDir(t.brownieHome, child.ref);
   const yaml = parse(readFileSync(path.join(dir, "agent.yaml"), "utf8"));
   expect(yaml).toEqual({ harness: "claude", runtime: "local" });
   expect(readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toBe("# dev\n");

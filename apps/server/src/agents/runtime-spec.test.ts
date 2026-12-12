@@ -1,4 +1,4 @@
-import { isFactoryEnvName } from "@brownie/shared";
+import { isBrownieEnvName } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { deliverClaudeCredential } from "../harnesses/claude/credentials.ts";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
@@ -14,7 +14,7 @@ const serverEnv = {
   TERM: "xterm",
   TMPDIR: "/tmp",
   DATABASE_URL: "postgres://secret",
-  FACTORY_SECRET_KEY: "s".repeat(40),
+  BROWNIE_SECRET_KEY: "s".repeat(40),
   ANTHROPIC_API_KEY: "server-own",
   CLAUDE_CODE_OAUTH_TOKEN: "server-own",
   CLAUDE_CONFIG_DIR: "/home/u/.claude",
@@ -109,7 +109,7 @@ test("api_key credentials set ANTHROPIC_API_KEY and never the OAuth var", () => 
   );
   expect(env.ANTHROPIC_API_KEY).toBe("k");
   expect(env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
-  for (const k of ["DATABASE_URL", "FACTORY_SECRET_KEY", "SSH_AUTH_SOCK", "RANDOM_NEW_VAR"])
+  for (const k of ["DATABASE_URL", "BROWNIE_SECRET_KEY", "SSH_AUTH_SOCK", "RANDOM_NEW_VAR"])
     expect(env).not.toHaveProperty(k);
 });
 
@@ -182,7 +182,7 @@ test.each(["local", "docker"] as const)("%s: server-only vars never leak", (rt) 
     {
       ...serverEnv,
       DATABASE_URL: "x",
-      FACTORY_SECRET_KEY: "y",
+      BROWNIE_SECRET_KEY: "y",
       ANTHROPIC_API_KEY: "z",
       CLAUDE_FOO: "w",
       RANDOM_VAR: "v",
@@ -192,7 +192,7 @@ test.each(["local", "docker"] as const)("%s: server-only vars never leak", (rt) 
   );
   for (const k of [
     "DATABASE_URL",
-    "FACTORY_SECRET_KEY",
+    "BROWNIE_SECRET_KEY",
     "CLAUDE_FOO",
     "RANDOM_VAR",
     "SSH_AUTH_SOCK",
@@ -347,9 +347,9 @@ test.each([
     runtime,
   );
   for (const k of ["CLAUDE_CONFIG_DIR", "GIT_AUTHOR_NAME", "BROWNIE_AGENT_TOKEN"])
-    expect(isFactoryEnvName(k), k).toBe(true);
+    expect(isBrownieEnvName(k), k).toBe(true);
   for (const k of Object.keys(env).filter((k) => k !== "GH_TOKEN" && !(k in serverEnv)))
-    expect(isFactoryEnvName(k), k).toBe(true);
+    expect(isBrownieEnvName(k), k).toBe(true);
 });
 
 test("a credential delivery's files never reach the env: the workspace prepare mounts or links them", () => {

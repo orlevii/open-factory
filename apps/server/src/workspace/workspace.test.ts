@@ -81,7 +81,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
   const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "bwn.js");
   writeFileSync(cliBundle, "//");
   const ws = new Workspace({
-    factoryHome: home,
+    brownieHome: home,
     library: hostOnlyLibrary(claude, home),
     harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
@@ -528,12 +528,12 @@ function deletionSetup() {
   const dockerData = new DockerData({
     docker,
     containers: new ContainerManager({ docker, log, imageLabels: testImageLabels }),
-    factoryHome: home,
+    brownieHome: home,
     image: "img",
     log,
   });
   const ws = new Workspace({
-    factoryHome: home,
+    brownieHome: home,
     library: hostOnlyLibrary(claude, home),
     harnesses: testHarnesses(new FakeDriver()),
     cliBundle: path.join(home, "bwn.js"),

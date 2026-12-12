@@ -41,7 +41,7 @@ async function setup() {
     hostPath: mkdtempSync(path.join(tmpdir(), "bwn-app-")),
   });
   writeProfile(
-    app.factoryHome,
+    app.brownieHome,
     "dev",
     "display_name: Dev\ndescription: Builds.\nharness: claude\nruntime: local\n",
   );

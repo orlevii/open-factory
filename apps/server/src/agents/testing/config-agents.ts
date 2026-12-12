@@ -6,12 +6,12 @@ import { seedTestPrincipal, testManagerUserId } from "../../test/principals.ts";
 import { agentConfigDir } from "../../workspace/paths.ts";
 
 /**
- * An agent row and its `config/agent.yaml` under `factoryHome`, for tests of what reads agent config files. Given a
+ * An agent row and its `config/agent.yaml` under `brownieHome`, for tests of what reads agent config files. Given a
  * `reportsTo` (its spawner) or terminated, the agent is a spawned one.
  */
 export async function seedConfigAgent(
   db: Db,
-  factoryHome: string,
+  brownieHome: string,
   a: {
     handle: string;
     /** The agent.yaml text (default `harness: claude\nruntime: local`); `null` writes no file. */
@@ -34,7 +34,7 @@ export async function seedConfigAgent(
     terminatedAt: a.terminated ? new Date() : null,
   });
   const yaml = a.yaml === undefined ? "harness: claude\nruntime: local\n" : a.yaml;
-  const dir = agentConfigDir(factoryHome, ref);
+  const dir = agentConfigDir(brownieHome, ref);
   mkdirSync(dir, { recursive: true });
   if (yaml !== null) writeFileSync(path.join(dir, "agent.yaml"), yaml);
   return { id, ref, handle: a.handle };

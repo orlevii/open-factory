@@ -17,7 +17,7 @@ let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
 beforeAll(async () => {
   // no harness overrides: the real Claude driver, pointed at the fake executable
-  t = await makeTestApp({ env: { FACTORY_CLAUDE_BIN: fake.bin } });
+  t = await makeTestApp({ env: { BROWNIE_CLAUDE_BIN: fake.bin } });
   await t.seedAgent();
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });
@@ -131,7 +131,7 @@ test("server restart: graceful stop, then the next message resumes the same sess
       .at(-1),
   ).toMatchObject({ code: 0 });
 
-  const next = await t.reopen({ env: { FACTORY_CLAUDE_BIN: fake.bin } });
+  const next = await t.reopen({ env: { BROWNIE_CLAUDE_BIN: fake.bin } });
   // the session cookie is still valid: sessions live in the same DB and the secret is the same
   const res = await next.app.inject({
     method: "POST",
@@ -177,7 +177,7 @@ const post = async (app: FastifyInstance, c: string, body: string) =>
 
 test("assembled: app.close() with a live agent, reopen(): exactly one claude process per agent", async () => {
   const f = createFakeClaude({ scenario: "reply" });
-  const env = { FACTORY_CLAUDE_BIN: f.bin };
+  const env = { BROWNIE_CLAUDE_BIN: f.bin };
   const w = await makeTestApp({ env });
   try {
     await w.seedAgent();
@@ -203,7 +203,7 @@ test("assembled: app.close() with a live agent, reopen(): exactly one claude pro
 
 test("assembled: a server that died mid-turn: the next boot reaps the leftover claude and resumes once", async () => {
   const f = createFakeClaude({ scenario: "reply" });
-  const env = { FACTORY_CLAUDE_BIN: f.bin };
+  const env = { BROWNIE_CLAUDE_BIN: f.bin };
   const w = await makeTestApp({ env });
   const leftover = spawn(f.bin, ["-p"], { stdio: ["pipe", "ignore", "ignore"] });
   try {
@@ -260,7 +260,7 @@ test("assembled: graceful shutdown mid-turn → next boot delivers the turn_cut_
       ],
     },
   });
-  const env = { FACTORY_CLAUDE_BIN: f.bin };
+  const env = { BROWNIE_CLAUDE_BIN: f.bin };
   const w = await makeTestApp({ env });
   try {
     await w.seedAgent();
@@ -309,7 +309,7 @@ test("assembled: graceful shutdown mid-turn → next boot delivers the turn_cut_
 
     // Delivered once: a further restart has nothing to resume.
     await next.app.close();
-    const third = await w.reopen({ env: { FACTORY_CLAUDE_BIN: f.bin } });
+    const third = await w.reopen({ env: { BROWNIE_CLAUDE_BIN: f.bin } });
     expect(await statusOf(third.app, c)).toBe("hibernated");
     expect(startsOf(f)).toHaveLength(2);
   } finally {
@@ -319,7 +319,7 @@ test("assembled: graceful shutdown mid-turn → next boot delivers the turn_cut_
 
 test("assembled: a listen that fails after the boot woke an agent closes the app; no claude process is left", async () => {
   const f = createFakeClaude({ scenario: "reply" });
-  const env = { FACTORY_CLAUDE_BIN: f.bin };
+  const env = { BROWNIE_CLAUDE_BIN: f.bin };
   const w = await makeTestApp({ env });
   const taken = net.createServer();
   await new Promise<void>((r) => taken.listen(0, "127.0.0.1", r));
@@ -356,7 +356,7 @@ const GH_PERSONAL = "fake-personal-value";
 
 test("assembled secrets: two GitHub tokens reach the process under their own env names; a display-name edit restarts nothing and changes no env", async () => {
   const f = createFakeClaude({ scenario: "reply" });
-  const env = { FACTORY_CLAUDE_BIN: f.bin };
+  const env = { BROWNIE_CLAUDE_BIN: f.bin };
   const w = await makeTestApp({ env });
   try {
     await w.seedAgent({
@@ -455,7 +455,7 @@ const createSecret = async (app: FastifyInstance, c: string, key: string, value:
 
 test("assembled kits: kit secret reaches carriers: a human adds NEW_TOKEN to kit github; the live carriers restart when idle and start with it, the archived one never starts", async () => {
   const f = createFakeClaude({ scenario: "reply" });
-  const env = { FACTORY_CLAUDE_BIN: f.bin };
+  const env = { BROWNIE_CLAUDE_BIN: f.bin };
   const w = await makeTestApp({ env });
   try {
     const c = (await w.signUpUser({ handle: "or" })).cookie;
@@ -564,7 +564,7 @@ test("assembled kits: sources and collisions: kits github then acme both set GH_
 test("fast create answers: a handle and a manager make an agent that starts with the only credential and passes no model, and its reply reaches the human", async () => {
   const f = createFakeClaude({ scenario: "reply" });
   const w = await makeTestApp({
-    env: { FACTORY_CLAUDE_BIN: f.bin },
+    env: { BROWNIE_CLAUDE_BIN: f.bin },
   });
   try {
     const c = (await w.signUpUser({ handle: "or" })).cookie;
@@ -607,7 +607,7 @@ test("fast create answers: a handle and a manager make an agent that starts with
     });
     expect(sent.statusCode).toBe(202);
     // The credential's own verification also ran the fake (`--model haiku`): pick the agent's session by its config dir.
-    const dir = path.join(agentWorkdir(w.factoryHome, ref), ".claude-config");
+    const dir = path.join(agentWorkdir(w.brownieHome, ref), ".claude-config");
     const sessionStart = () => startsOf(f).find((s) => s.env.CLAUDE_CONFIG_DIR === dir);
     await until(async () => sessionStart() !== undefined);
     const start = sessionStart();
@@ -637,7 +637,7 @@ test("fast create answers: a handle and a manager make an agent that starts with
 test("save as profile and re-create: the copy keeps persona, settings, kits and secrets, and drops credential, projects, may_spawn and workspace files; it starts", async () => {
   const f = createFakeClaude({ scenario: "reply" });
   const w = await makeTestApp({
-    env: { FACTORY_CLAUDE_BIN: f.bin },
+    env: { BROWNIE_CLAUDE_BIN: f.bin },
   });
   try {
     const c = (await w.signUpUser({ handle: "or" })).cookie;
@@ -653,7 +653,7 @@ test("save as profile and re-create: the copy keeps persona, settings, kits and 
         model: "opus",
       },
     });
-    const leadCfg = agentConfigDir(w.factoryHome, lead.ref);
+    const leadCfg = agentConfigDir(w.brownieHome, lead.ref);
     writeFileSync(path.join(leadCfg, "AGENTS.md"), "# Lead\nYou lead a team.\n");
     writeFileSync(path.join(leadCfg, "settings.json"), '{"permissions":{"allow":["Read"]}}\n');
     const leadWork = w.seededWorkdir("lead");
@@ -676,7 +676,7 @@ test("save as profile and re-create: the copy keeps persona, settings, kits and 
     });
     expect(created.statusCode).toBe(201);
     const ref2 = created.json().agent.ref as string;
-    const cfg2 = agentConfigDir(w.factoryHome, ref2);
+    const cfg2 = agentConfigDir(w.brownieHome, ref2);
 
     expect(readdirSync(cfg2).sort()).toEqual(readdirSync(leadCfg).sort());
     for (const file of ["AGENTS.md", "settings.json"])
@@ -695,7 +695,7 @@ test("save as profile and re-create: the copy keeps persona, settings, kits and 
     expect(copy).toEqual(kept);
     expect(copy).toMatchObject({ kits: ["github"], secrets: { GH_TOKEN: "bot" } });
 
-    const work2 = agentWorkdir(w.factoryHome, ref2);
+    const work2 = agentWorkdir(w.brownieHome, ref2);
     expect(readdirSync(work2)).not.toContain("notes.txt");
 
     const sent = await w.app.inject({
@@ -705,7 +705,7 @@ test("save as profile and re-create: the copy keeps persona, settings, kits and 
       payload: { to: [ref2], body: "hello", urgent: false },
     });
     expect(sent.statusCode).toBe(202);
-    const dir2 = path.join(agentWorkdir(w.factoryHome, ref2), ".claude-config");
+    const dir2 = path.join(agentWorkdir(w.brownieHome, ref2), ".claude-config");
     const start2 = () => startsOf(f).find((s) => s.env.CLAUDE_CONFIG_DIR === dir2);
     await until(async () => start2() !== undefined);
     expect(start2()?.env.GH_TOKEN).toBe("fake-bot-token-value-q9");

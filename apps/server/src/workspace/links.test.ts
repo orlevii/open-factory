@@ -161,7 +161,7 @@ test("links: an unnormalized prefix, symlinked or file parents, bad project name
   ).rejects.toBeInstanceOf(WorkspaceError);
 });
 
-// Spec §10.3. The default layout puts FACTORY_HOME under the host home.
+// Spec §10.3. The default layout puts BROWNIE_HOME under the host home.
 function cfgLayout() {
   const home = realpathSync(tmp("home-"));
   const factory = path.join(home, "brownie");

@@ -20,7 +20,7 @@ import { NO_AGENT_AT_REF, refParams } from "./ref-params.ts";
  * workspace: the one place in the server that does.
  */
 export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
-  const files = new WorkspaceFiles(app.config.factoryHome);
+  const files = new WorkspaceFiles(app.config.brownieHome);
 
   /** Any agent at the ref, terminated or not; its workspace stays readable. */
   const agentRef = async (ref: string, viewer: Viewer): Promise<string> => {

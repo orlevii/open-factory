@@ -85,7 +85,7 @@ const call = (id: string, action: string, who: { cookie: string } = sam, payload
   });
 const approve = (id: string, who: { cookie: string } = sam) => call(id, "approve", who);
 const yamlFile = (who: string) =>
-  `${agentConfigDir(h.app.config.factoryHome, refs[who] as string)}/agent.yaml`;
+  `${agentConfigDir(h.app.config.brownieHome, refs[who] as string)}/agent.yaml`;
 const rowOf = async (id: string) =>
   (
     await h.sql<{ state: string; answers: unknown; resolved_by: string | null }[]>`
@@ -385,7 +385,7 @@ test("a Chief of Staff's open request: approve is 409 cannot_approve with the co
   const id = randomUUID();
   await h.sql`insert into form_requests (id, agent_id, user_id, kind, capability, reason, fields, created_at)
     values (${id}, ${cos.id}, ${sam.user.id}, 'access', 'browser', 'Log in', '[]'::jsonb, now())`;
-  const file = `${agentConfigDir(h.app.config.factoryHome, cos.ref)}/agent.yaml`;
+  const file = `${agentConfigDir(h.app.config.brownieHome, cos.ref)}/agent.yaml`;
   const before = existsSync(file) ? readFileSync(file, "utf8") : null;
   const r = await approve(id);
   expect(r.statusCode).toBe(409);
@@ -408,7 +408,7 @@ test("approve on Docker inside when the Chief of Staff's write is built in: 409 
   const id = randomUUID();
   await h.sql`insert into form_requests (id, agent_id, user_id, kind, capability, reason, fields, created_at)
     values (${id}, ${cos.id}, ${sam.user.id}, 'access', 'docker', 'Run tests', '[]'::jsonb, now())`;
-  const file = `${agentConfigDir(h.app.config.factoryHome, cos.ref)}/agent.yaml`;
+  const file = `${agentConfigDir(h.app.config.brownieHome, cos.ref)}/agent.yaml`;
   const before = readFileSync(file, "utf8");
   const r = await approve(id);
   expect(r.statusCode).toBe(409);

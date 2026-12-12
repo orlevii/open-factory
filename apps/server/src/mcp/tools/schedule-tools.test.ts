@@ -14,7 +14,7 @@ beforeEach(async () => {
   clock = new Date("2026-11-20T10:00:00Z");
   h = await makeTestApp({
     harnesses: { claude: { driver: new FakeDriver() } },
-    env: { FACTORY_TIMEZONE: "Europe/Berlin" },
+    env: { BROWNIE_TIMEZONE: "Europe/Berlin" },
     clock: () => clock,
   });
   url = `http://127.0.0.1:${h.app.agentListener.port}`;

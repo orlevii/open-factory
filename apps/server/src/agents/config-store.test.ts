@@ -24,7 +24,7 @@ const dir = (ref: string) => agentConfigDir(home, ref);
 
 beforeEach(() => {
   home = mkdtempSync(path.join(tmpdir(), "cfg-store-"));
-  store = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
+  store = new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() });
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
@@ -257,7 +257,7 @@ test("all lists every agent folder, an invalid one as yaml null", async () => {
   expect(all.find((a) => a.ref === "good")?.yaml).toMatchObject({ runtime: "docker" });
   expect(
     await new AgentConfigStore({
-      factoryHome: path.join(home, "none"),
+      brownieHome: path.join(home, "none"),
       lock: new KeyedMutex(),
     }).all(),
   ).toEqual([]);

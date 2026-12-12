@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { makeTestApp } from "../test/helpers.ts";
-import { FACTORY_VERSION } from "../version.ts";
+import { BROWNIE_VERSION } from "../version.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 beforeAll(async () => {
@@ -13,7 +13,7 @@ afterAll(async () => {
 test("GET /api/status is public and reports version + db", async () => {
   const res = await t.app.inject({ method: "GET", url: "/api/status" });
   expect(res.statusCode).toBe(200);
-  expect(res.json()).toEqual({ version: FACTORY_VERSION, db: "ok" });
+  expect(res.json()).toEqual({ version: BROWNIE_VERSION, db: "ok" });
 });
 
 test("unknown /api path is a JSON 404", async () => {

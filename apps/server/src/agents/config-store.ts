@@ -89,10 +89,10 @@ export function storedRuntime(yamlText: string | null): "docker" | "local" | nul
 
 /** `agents/<ref>/config/`: the agent's configuration as files (spec §5). Every access goes through `SafeFs`. */
 export class AgentConfigStore {
-  constructor(private readonly d: { factoryHome: string; lock: KeyedMutex }) {}
+  constructor(private readonly d: { brownieHome: string; lock: KeyedMutex }) {}
 
   private root(ref: string) {
-    return agentConfigDir(this.d.factoryHome, ref);
+    return agentConfigDir(this.d.brownieHome, ref);
   }
 
   /**
@@ -100,7 +100,7 @@ export class AgentConfigStore {
    * be a link: through a linked `agents/<ref>`, `config/` would be a real folder outside `agents/`.
    */
   private async safe(ref: string): Promise<SafeFs> {
-    const own = agentDir(this.d.factoryHome, ref);
+    const own = agentDir(this.d.brownieHome, ref);
     const st = await lstat(own).catch((err: NodeJS.ErrnoException) => {
       if (err.code === "ENOENT") return null;
       throw err;
@@ -217,7 +217,7 @@ export class AgentConfigStore {
     skillsFrom?: string,
     avatar?: Buffer,
   ): Promise<void> {
-    await mkdir(agentDir(this.d.factoryHome, ref), { recursive: true });
+    await mkdir(agentDir(this.d.brownieHome, ref), { recursive: true });
     const safe = await this.safe(ref);
     try {
       await mkdir(this.root(ref));
@@ -243,7 +243,7 @@ export class AgentConfigStore {
    */
   async discard(ref: string): Promise<void> {
     await (await this.safe(ref)).removeAll();
-    await rmdir(agentDir(this.d.factoryHome, ref)).catch(() => {});
+    await rmdir(agentDir(this.d.brownieHome, ref)).catch(() => {});
   }
 
   /**
@@ -260,7 +260,7 @@ export class AgentConfigStore {
   }
 
   private agentsRoot() {
-    return path.join(this.d.factoryHome, "agents");
+    return path.join(this.d.brownieHome, "agents");
   }
 
   /** `parse` over the files on disk. */
@@ -349,7 +349,7 @@ export class AgentConfigStore {
   async all(): Promise<{ ref: string; yaml: AgentYaml | null }[]> {
     let names: string[];
     try {
-      names = await readdir(path.join(this.d.factoryHome, "agents"));
+      names = await readdir(path.join(this.d.brownieHome, "agents"));
     } catch {
       return [];
     }
@@ -371,7 +371,7 @@ export class AgentConfigStore {
   async maySpawns(): Promise<{ ref: string; maySpawn: string[] }[]> {
     let names: string[];
     try {
-      names = await readdir(path.join(this.d.factoryHome, "agents"));
+      names = await readdir(path.join(this.d.brownieHome, "agents"));
     } catch {
       return [];
     }

@@ -57,7 +57,7 @@ async function setup() {
   t = await makeTestApp({ harnesses: { claude: { driver } } });
   const app = t;
   writeProfile(
-    app.factoryHome,
+    app.brownieHome,
     "dev",
     "display_name: Dev\ndescription: Builds.\nharness: claude\nruntime: local\n",
   );
@@ -388,7 +388,7 @@ test("workspace deleted after the grace, not when pinned; unpin after grace dele
   writeFileSync(path.join(outside, "keep.txt"), "not the agent's");
   symlinkSync(outside, path.join(ws.workdir(a.ref), "planted"));
   // The factory-owned state folder (persona backups live there once a reset happened).
-  const stateA = agentStateDir(s.t.factoryHome, a.ref);
+  const stateA = agentStateDir(s.t.brownieHome, a.ref);
   mkdirSync(path.join(stateA, "persona"), { recursive: true });
   await s.t.app.store.setWorkspacePinned(b.id, true);
 
@@ -418,7 +418,7 @@ test("a pin that lands after the candidate was read unpinned keeps the workspace
   await s.t.app.terminator.terminate(c.id, await seedTestUser(s.t.db, "or"));
   await c.rt.settled();
   const ws = s.t.app.workspace;
-  mkdirSync(path.join(agentStateDir(s.t.factoryHome, c.ref), "persona"), { recursive: true });
+  mkdirSync(path.join(agentStateDir(s.t.brownieHome, c.ref), "persona"), { recursive: true });
   const observed: boolean[] = [];
   const original = ws.deleteWorkspace.bind(ws);
   vi.spyOn(ws, "deleteWorkspace").mockImplementation(async (ref, stillUnpinned, markDeleted) => {
@@ -440,7 +440,7 @@ test("a pin that lands after the candidate was read unpinned keeps the workspace
   await s.reaper.run();
   expect(observed).toEqual([true, false]);
   expect(existsSync(ws.workdir(c.ref))).toBe(true);
-  expect(existsSync(agentStateDir(s.t.factoryHome, c.ref))).toBe(true);
+  expect(existsSync(agentStateDir(s.t.brownieHome, c.ref))).toBe(true);
   expect((await s.row(c.id)).workspaceDeletedAt).toBeNull();
 });
 

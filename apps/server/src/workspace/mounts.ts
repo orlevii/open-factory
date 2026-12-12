@@ -65,12 +65,12 @@ export interface MountCheckContext {
   grantedPaths: string[];
   skillPaths: string[];
   bundledSkillPaths: string[];
-  /** `<FACTORY_HOME>/agents/<ref>/config`: never mounted; only its exact `skills/<name>` folders may be (spec §10.3). */
+  /** `<BROWNIE_HOME>/agents/<ref>/config`: never mounted; only its exact `skills/<name>` folders may be (spec §10.3). */
   configDir: string;
   /** The kits the agent carries (`default` first): only their exact `kits/<kit>/skills/<name>` folders may be mounted. */
   kits: string[];
   cliBundle: string;
-  factoryHome: string;
+  brownieHome: string;
   home: string;
   dockerSockets: string[];
   /** Spec §8.1: the files a harness's credential lives in (`state/agents/<ref>/…`, or a Codex workspace's
@@ -88,10 +88,10 @@ const isRealDir = async (p: string) => (await lstat(p).catch(() => undefined))?.
 
 /** Spec §10.3: the bundled-skill exemption, by exact location. A declared path counts only when `config/`, `skills/`
  *  and the entry are real folders (`lstat`, so a link fails), `realpath(config)` is exactly
- *  `realpath(FACTORY_HOME)/agents/<ref>/config` (no link on the way down either) and the path equals
+ *  `realpath(BROWNIE_HOME)/agents/<ref>/config` (no link on the way down either) and the path equals
  *  `realpath(config)/skills/<name>`. Anything else is not allowed. */
 async function validOwnSkills(
-  factoryHome: string,
+  brownieHome: string,
   configDir: string,
   declared: string[],
 ): Promise<string[]> {
@@ -101,7 +101,7 @@ async function validOwnSkills(
   let realSkills: string;
   try {
     const realConfig = await realpath(configDir);
-    if (realConfig !== path.join(factoryHome, "agents", ref, "config")) return [];
+    if (realConfig !== path.join(brownieHome, "agents", ref, "config")) return [];
     realSkills = path.join(realConfig, "skills");
     if ((await realpath(skills)) !== realSkills) return [];
   } catch {
@@ -116,11 +116,11 @@ async function validOwnSkills(
 }
 
 /** The kit side of the exemption: a declared path counts only when it is exactly
- *  `realpath(FACTORY_HOME)/kits/<kit>/skills/<name>` for a carried kit, with `kits/<kit>`, its `skills/` and the entry
+ *  `realpath(BROWNIE_HOME)/kits/<kit>/skills/<name>` for a carried kit, with `kits/<kit>`, its `skills/` and the entry
  *  real folders (`lstat`) whose realpaths are those same paths (no link anywhere on the way). `kits/<kit>` itself,
- *  its `skills/`, a deeper path or another kit's skill never count. `factoryHome` is canonical. */
+ *  its `skills/`, a deeper path or another kit's skill never count. `brownieHome` is canonical. */
 async function validKitSkills(
-  factoryHome: string,
+  brownieHome: string,
   kits: string[],
   declared: string[],
 ): Promise<string[]> {
@@ -128,7 +128,7 @@ async function validKitSkills(
   const roots: string[] = [];
   for (const k of new Set(kits)) {
     if (!k || k !== path.basename(k) || k.startsWith(".")) continue;
-    const dir = path.join(factoryHome, "kits", k);
+    const dir = path.join(brownieHome, "kits", k);
     const skills = path.join(dir, "skills");
     if (!(await isRealDir(dir)) || !(await isRealDir(skills))) continue;
     try {
@@ -153,21 +153,21 @@ async function validKitSkills(
   return out;
 }
 
-const NOT_ALLOWED_IN_FACTORY_HOME =
-  "it is inside FACTORY_HOME and isn't this agent's workdir or a registered skill";
+const NOT_ALLOWED_IN_BROWNIE_HOME =
+  "it is inside BROWNIE_HOME and isn't this agent's workdir or a registered skill";
 
 /** Spec §6.5: the GitHub skill class. `real` equals `join(realpath(<FH>/state/library/github), <id>,
  *  <sha>[, <name>])`, with every component from `<FH>/state` down a real directory (`lstat`, so a
- *  link fails). `factoryHome` is canonical. */
-async function isGithubSkill(factoryHome: string, real: string): Promise<boolean> {
-  const github = path.join(factoryHome, "state/library/github");
+ *  link fails). `brownieHome` is canonical. */
+async function isGithubSkill(brownieHome: string, real: string): Promise<boolean> {
+  const github = path.join(brownieHome, "state/library/github");
   const rel = path.relative(github, real);
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return false;
   const parts = rel.split(path.sep);
   if (parts.length < 2 || parts.length > 3) return false;
   try {
     if ((await realpath(github)) !== github) return false;
-    let dir = path.join(factoryHome, "state");
+    let dir = path.join(brownieHome, "state");
     for (const part of [undefined, "library", "github", ...parts]) {
       dir = part ? path.join(dir, part) : dir;
       if (!(await lstat(dir)).isDirectory()) return false;
@@ -179,10 +179,10 @@ async function isGithubSkill(factoryHome: string, real: string): Promise<boolean
 }
 
 /** Spec §8.1: the one exemption in `state/`. The file must be a real file (`lstat`, so a link fails) at exactly
- *  `realpath(FACTORY_HOME)/state/agents/<this agent's ref>/<name>`, and its target a path inside the agent's workdir. */
+ *  `realpath(BROWNIE_HOME)/state/agents/<this agent's ref>/<name>`, and its target a path inside the agent's workdir. */
 async function validCredentialFile(
   ctx: MountCheckContext,
-  factoryHome: string,
+  brownieHome: string,
   workdir: string,
   m: Mount,
   real: string,
@@ -191,16 +191,16 @@ async function validCredentialFile(
   const name = path.basename(m.source);
   if (!ref || !name || name.startsWith(".")) return false;
   if (!isUnder(await canon(m.target), workdir)) return false;
-  if (real !== path.join(factoryHome, "state", "agents", ref, name)) return false;
+  if (real !== path.join(brownieHome, "state", "agents", ref, name)) return false;
   return Boolean((await lstat(m.source).catch(() => undefined))?.isFile());
 }
 
 /** B1: a Codex workspace's key folder, one file per process, mounted once. It must be a real folder (`lstat`, so a link
- *  fails) at exactly `realpath(FACTORY_HOME)/state/workspaces/<the workspace owner's ref>/keys`, read-only, at exactly
+ *  fails) at exactly `realpath(BROWNIE_HOME)/state/workspaces/<the workspace owner's ref>/keys`, read-only, at exactly
  *  `<workdir>/.bwn-keys`. The owner is the one whose `config/` this check is for; `keys/`'s parent never counts. */
 async function validKeysDir(
   ctx: MountCheckContext,
-  factoryHome: string,
+  brownieHome: string,
   workdir: string,
   m: Mount,
   real: string,
@@ -208,15 +208,15 @@ async function validKeysDir(
   const owner = path.basename(path.dirname(ctx.configDir));
   if (!owner || owner.startsWith(".") || !m.readOnly) return false;
   if ((await canon(m.target)) !== workspaceKeysMount(workdir)) return false;
-  if (real !== workspaceKeysDir(factoryHome, owner)) return false;
+  if (real !== workspaceKeysDir(brownieHome, owner)) return false;
   return Boolean((await lstat(m.source).catch(() => undefined))?.isDirectory());
 }
 
 /** A ChatGPT account's one `auth.json`: a real file (`lstat`, so a link fails) at exactly
- *  `realpath(FACTORY_HOME)/state/credentials/codex/<account id>/auth.json`, the id a valid account id, and its target a
+ *  `realpath(BROWNIE_HOME)/state/credentials/codex/<account id>/auth.json`, the id a valid account id, and its target a
  *  path inside the agent's workdir. The account directory, or anything else beside it, never counts. */
 async function validAccountFile(
-  factoryHome: string,
+  brownieHome: string,
   workdir: string,
   m: Mount,
   real: string,
@@ -226,7 +226,7 @@ async function validAccountFile(
   // Pinned to the declared hostPath's id: another account's file is never this credential's.
   const id = path.basename(path.dirname(hostPath));
   if (!isAccountId(id) || path.basename(real) !== "auth.json") return false;
-  if (real !== path.join(factoryHome, "state", "credentials", "codex", id, "auth.json"))
+  if (real !== path.join(brownieHome, "state", "credentials", "codex", id, "auth.json"))
     return false;
   if (!isUnder(await canon(m.target), workdir)) return false;
   return Boolean((await lstat(m.source).catch(() => undefined))?.isFile());
@@ -234,12 +234,12 @@ async function validAccountFile(
 
 /**
  * Spec §11.4 and §10.3 (defence in depth): `realpath`s each source and refuses `/`, the host home,
- * FACTORY_HOME, FACTORY_HOME/state, a Docker socket, or an ancestor of any of them; anything under
- * FACTORY_HOME/state (except a GitHub skill checkout, read-only, at exactly
- * `<FH>/state/library/github/<id>/<sha>[/<name>]`) or FACTORY_HOME/profiles; anything under FACTORY_HOME/kits
+ * BROWNIE_HOME, BROWNIE_HOME/state, a Docker socket, or an ancestor of any of them; anything under
+ * BROWNIE_HOME/state (except a GitHub skill checkout, read-only, at exactly
+ * `<FH>/state/library/github/<id>/<sha>[/<name>]`) or BROWNIE_HOME/profiles; anything under BROWNIE_HOME/kits
  * except (read-only) a carried kit's real skill folder at exactly `realpath(kits/<kit>/skills)/<name>`; this agent's `config/`,
  * anything that contains it, and anything in it except (read-only) a real bundled skill folder at exactly `<config>/skills/<name>`;
- * anything else under FACTORY_HOME except this agent's workdir; and anything that isn't exactly one
+ * anything else under BROWNIE_HOME except this agent's workdir; and anything that isn't exactly one
  * of the allowed kinds with the expected read-only flag and target.
  *
  * Returns the checked mounts with each source replaced by its realpath (and parity targets by the
@@ -249,27 +249,27 @@ async function validAccountFile(
  * container create or start, including when it reuses an existing container.
  */
 export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Promise<Mount[]> {
-  const factoryHome = await canon(ctx.factoryHome);
+  const brownieHome = await canon(ctx.brownieHome);
   const forbidden = await forbiddenSet(ctx);
 
   const githubRoots = [
     ...new Set([
-      path.join(path.resolve(ctx.factoryHome), "state/library/github"),
-      path.join(factoryHome, "state/library/github"),
+      path.join(path.resolve(ctx.brownieHome), "state/library/github"),
+      path.join(brownieHome, "state/library/github"),
     ]),
   ];
   const workdir = await canon(ctx.workdir);
   const kind = async (paths: string[], readOnly: boolean, parity = true) =>
     (await Promise.all(paths.map(canon))).map((p) => ({ path: p, readOnly, parity }));
   const bundledSkills = [
-    ...(await validOwnSkills(factoryHome, ctx.configDir, ctx.bundledSkillPaths)),
-    ...(await validKitSkills(factoryHome, ctx.kits, ctx.bundledSkillPaths)),
+    ...(await validOwnSkills(brownieHome, ctx.configDir, ctx.bundledSkillPaths)),
+    ...(await validKitSkills(brownieHome, ctx.kits, ctx.bundledSkillPaths)),
   ];
   // Forbidden roots (spec §10.3), both spellings like `forbiddenSet`: a linked config/ makes its target count too.
   const rootsOf = async (p: string) => [...new Set([path.resolve(p), await canon(p)])];
-  const stateRoots = await rootsOf(path.join(ctx.factoryHome, "state"));
-  const profileRoots = await rootsOf(path.join(ctx.factoryHome, "profiles"));
-  const kitRoots = await rootsOf(path.join(ctx.factoryHome, "kits"));
+  const stateRoots = await rootsOf(path.join(ctx.brownieHome, "state"));
+  const profileRoots = await rootsOf(path.join(ctx.brownieHome, "profiles"));
+  const kitRoots = await rootsOf(path.join(ctx.brownieHome, "kits"));
   const configRoots = await rootsOf(ctx.configDir);
   const allowed = [
     ...(await kind([ctx.workdir], false)),
@@ -280,7 +280,7 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
   ];
 
   // A declared credential file is named by the path it was written at; `checkMounts` run again on its own output
-  // names it by its real path (a FACTORY_HOME behind a link), so both spellings count.
+  // names it by its real path (a BROWNIE_HOME behind a link), so both spellings count.
   const credentialFiles = await Promise.all(
     (ctx.credentialFiles ?? []).map(async (f) => ({
       ...f,
@@ -310,19 +310,19 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
       if (m.readOnly !== declared.readOnly)
         throw refuseDeclared(`it must be ${declared.readOnly ? "read-only" : "writable"}`);
       const ok = declared.account
-        ? await validAccountFile(factoryHome, workdir, m, real, declared.hostPath)
+        ? await validAccountFile(brownieHome, workdir, m, real, declared.hostPath)
         : declared.keys
-          ? await validKeysDir(ctx, factoryHome, workdir, m, real)
-          : await validCredentialFile(ctx, factoryHome, workdir, m, real);
+          ? await validKeysDir(ctx, brownieHome, workdir, m, real)
+          : await validCredentialFile(ctx, brownieHome, workdir, m, real);
       if (!ok) throw refuseDeclared("it isn't this agent's credential file");
       checked.push({ source: real, target: m.target, readOnly: declared.readOnly });
       continue;
     }
     // A source named inside the GitHub store must still be a checkout there once resolved: a link
     // swapped in for the store, an id or a sha resolves elsewhere and a declared path alone can't excuse it.
-    const isGithub = m.readOnly && (await isGithubSkill(factoryHome, real));
+    const isGithub = m.readOnly && (await isGithubSkill(brownieHome, real));
     if (githubRoots.some((r) => m.source === r || isUnder(m.source, r)) && !isGithub)
-      throw refuse(NOT_ALLOWED_IN_FACTORY_HOME);
+      throw refuse(NOT_ALLOWED_IN_BROWNIE_HOME);
     for (const f of forbidden) {
       if (real === f.path) throw refuse(`it is ${f.name}`);
       if (isUnder(f.path, real)) throw refuse(`it contains ${f.name}`);
@@ -330,18 +330,18 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
     if (!isGithub && stateRoots.some((r) => isUnder(real, r)))
       throw refuse("it is inside the factory state directory");
     if (profileRoots.some((r) => real === r || isUnder(real, r)))
-      throw refuse("it is inside FACTORY_HOME/profiles");
+      throw refuse("it is inside BROWNIE_HOME/profiles");
     const bundled = m.readOnly && bundledSkills.includes(real);
     // Spec §5.1, §10.3: kits/ is never mounted; only a carried kit's exact skill folder, read-only.
     if (!bundled && kitRoots.some((r) => real === r || isUnder(real, r)))
-      throw refuse("it is inside FACTORY_HOME/kits");
+      throw refuse("it is inside BROWNIE_HOME/kits");
     if (configRoots.includes(real)) throw refuse("it is this agent's configuration");
     if (configRoots.some((r) => isUnder(r, real)))
       throw refuse("it contains this agent's configuration");
     if (!bundled && configRoots.some((r) => isUnder(real, r)))
       throw refuse("it is inside this agent's configuration");
-    if (!bundled && isUnder(real, factoryHome) && real !== workdir && !isGithub)
-      throw refuse(NOT_ALLOWED_IN_FACTORY_HOME);
+    if (!bundled && isUnder(real, brownieHome) && real !== workdir && !isGithub)
+      throw refuse(NOT_ALLOWED_IN_BROWNIE_HOME);
     const kinds = allowed.filter((a) => a.path === real);
     if (!kinds.length) throw refuse("it isn't one of the agent's allowed mounts");
     const sameFlag = kinds.filter((a) => a.readOnly === m.readOnly);

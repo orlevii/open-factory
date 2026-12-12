@@ -38,7 +38,7 @@ beforeAll(async () => {
   await t.db.update(schema.agents).set({ chiefOfStaff: true }).where(eq(schema.agents.id, c.id));
   cRef = c.ref;
   // The owner's avatar request finds a file (an absent one is 404 for anyone).
-  writeFileSync(path.join(agentConfigDir(t.factoryHome, cRef), "avatar.svg"), "<svg/>");
+  writeFileSync(path.join(agentConfigDir(t.brownieHome, cRef), "avatar.svg"), "<svg/>");
   const bAgent = await t.seedAgent({ handle: "bea-dev", reportsTo: b.user.id });
   bAgentRef = bAgent.ref;
 });

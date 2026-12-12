@@ -175,7 +175,7 @@ export default {
     const lib = (await s.api("GET", "/api/library/skills")).json;
     const hostSkills = path.join(lib.hostDir, "skills");
     // The runner's home holds the host dir and the factory home side by side.
-    const factoryHome = path.join(path.dirname(lib.hostDir), "factory");
+    const brownieHome = path.join(path.dirname(lib.hostDir), "factory");
 
     // Host skills.
     const tdd = path.join(hostSkills, "tdd");
@@ -258,7 +258,7 @@ export default {
       },
     });
     // A workspace file: the files API can't make a folder, so notes/ is made on disk; it saves the text as text/plain.
-    mkdirSync(path.join(factoryHome, "agents", s.refs.ada, "workspace", "notes"), {
+    mkdirSync(path.join(brownieHome, "agents", s.refs.ada, "workspace", "notes"), {
       recursive: true,
     });
     const put = await fetch(
@@ -277,7 +277,7 @@ export default {
       description: "Everyday development.",
     });
     writeFile(
-      path.join(factoryHome, "profiles/dev/skills/lint/SKILL.md"),
+      path.join(brownieHome, "profiles/dev/skills/lint/SKILL.md"),
       "---\nname: lint\ndescription: Run the linter and fix what it reports.\n---\n\n# Lint\n",
     );
     const pc = (await s.api("GET", "/api/profiles/dev/config")).json;

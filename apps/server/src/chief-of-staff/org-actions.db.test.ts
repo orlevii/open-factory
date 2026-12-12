@@ -70,8 +70,8 @@ beforeAll(async () => {
   ghTmp = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-actions-gh-")));
   t = await makeTestApp({
     env: {
-      FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin,
-      FACTORY_GITHUB_URL: `file://${ghTmp}/gh`,
+      BROWNIE_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin,
+      BROWNIE_GITHUB_URL: `file://${ghTmp}/gh`,
     },
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;

@@ -18,7 +18,7 @@ import { hostSkillSchema, nameSchema } from "./names.ts";
 import { profileYamlShape } from "./profiles.ts";
 
 /**
- * The files an agent's configuration lives in, under `FACTORY_HOME/agents/<ref>/config/` (spec §5). Of the
+ * The files an agent's configuration lives in, under `BROWNIE_HOME/agents/<ref>/config/` (spec §5). Of the
  * harness-owned files (`settings.json`, `codex.toml`) a config holds only its own harness's (spec §9.1).
  */
 export const AGENT_CONFIG_FILES = [

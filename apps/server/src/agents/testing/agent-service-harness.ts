@@ -24,7 +24,7 @@ import { testHarnesses } from "./harnesses.ts";
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
 /**
- * An `AgentService` over a fresh test database and `FACTORY_HOME`, with the real profile index, workspace and config
+ * An `AgentService` over a fresh test database and `BROWNIE_HOME`, with the real profile index, workspace and config
  * store, and recording stand-ins for the runtimes, the router and the bus (no process ever starts). The factory's
  * local-runtime gate is the mutable `defaults.allowLocal`.
  */
@@ -34,19 +34,19 @@ export async function makeAgentServiceHarness() {
   const hostClaude = mkdtempSync(path.join(tmpdir(), "agent-svc-host-"));
   const config = loadConfig({
     DATABASE_URL: t.url,
-    FACTORY_SECRET_KEY: "k".repeat(40),
-    FACTORY_HOME: home,
-    FACTORY_HOST_CLAUDE_DIR: hostClaude,
+    BROWNIE_SECRET_KEY: "k".repeat(40),
+    BROWNIE_HOME: home,
+    BROWNIE_HOST_CLAUDE_DIR: hostClaude,
   });
   const library = hostOnlyLibrary(hostClaude, home);
   const lock = new KeyedMutex();
   const policy = new PolicyInputs({ db: t.db });
-  const configs = new AgentConfigStore({ factoryHome: home, lock });
-  const kits = testKitIndex({ db: t.db, factoryHome: home, library, configs, policy });
+  const configs = new AgentConfigStore({ brownieHome: home, lock });
+  const kits = testKitIndex({ db: t.db, brownieHome: home, library, configs, policy });
   const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs, kits });
   const claude = testHarnesses(new FakeDriver());
   const workspace = new Workspace({
-    factoryHome: home,
+    brownieHome: home,
     library,
     harnesses: claude,
     cliBundle: home,

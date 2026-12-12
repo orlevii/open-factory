@@ -212,7 +212,7 @@ function FactoryForm({ server }: { server: FactorySettingsDto }) {
             {`Local runtime: ${server.allowLocalRuntime ? "Allowed" : "Not allowed"}`}
           </p>
           <p className={`${smallClass} text-muted-foreground`}>
-            <CodeText text="Set `FACTORY_ALLOW_LOCAL_RUNTIME` on the server and restart to change it." />
+            <CodeText text="Set `BROWNIE_ALLOW_LOCAL_RUNTIME` on the server and restart to change it." />
           </p>
         </div>
       </fieldset>

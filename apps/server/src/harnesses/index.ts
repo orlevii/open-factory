@@ -18,7 +18,7 @@ import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./types.ts"
 export function buildHarnessRegistry(o: {
   bins: Record<HarnessId, { host: string; docker: string }>;
   log?: DriverLog;
-  /** `<FACTORY_HOME>/state`: where a file-delivered credential lives (Codex's key, spec §8.1). */
+  /** `<BROWNIE_HOME>/state`: where a file-delivered credential lives (Codex's key, spec §8.1). */
   stateDir: string;
   /** The Docker transport (the exec transport over the one ContainerManager). */
   dockerTransport: TransportFactory;

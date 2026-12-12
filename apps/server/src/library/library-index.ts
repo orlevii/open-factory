@@ -149,7 +149,7 @@ export class LibraryIndex {
   private readonly walks = new Map<string, { at: number; walk: Promise<SkillWalk> }>();
   private readonly store: LibraryStore;
   private readonly hostSkillsDir: string;
-  private readonly factoryHome: string;
+  private readonly brownieHome: string;
   private readonly profiles: () => ProfilesPort;
   private readonly kits: () => KitsPort;
   private readonly checkingSince: (id: string) => string | undefined;
@@ -162,7 +162,7 @@ export class LibraryIndex {
     /** Test seam: the database reads; `dbStore(db, readModel)` when absent. */
     store?: LibraryStore;
     hostClaudeDir: string;
-    factoryHome: string;
+    brownieHome: string;
     profiles: () => ProfilesPort;
     /** The kits that list or bundle skills; none when absent (tests of the Library alone). */
     kits?: () => KitsPort;
@@ -172,7 +172,7 @@ export class LibraryIndex {
     this.db = d.db;
     this.store = d.store ?? dbStore(d.db, d.readModel);
     this.hostSkillsDir = hostSkillsDirOf(d);
-    this.factoryHome = d.factoryHome;
+    this.brownieHome = d.brownieHome;
     this.profiles = d.profiles;
     this.kits = d.kits ?? (() => noKits);
     this.checkingSince = d.checkingSince ?? (() => undefined);
@@ -180,12 +180,12 @@ export class LibraryIndex {
 
   /** Where profile `profile` bundles skill `name`. */
   private bundledDir(profile: string, name: string): string {
-    return path.join(this.factoryHome, "profiles", profile, "skills", name);
+    return path.join(this.brownieHome, "profiles", profile, "skills", name);
   }
 
   /** Where kit `kit` bundles skill `name`. */
   private kitBundledDir(kit: string, name: string): string {
-    return path.join(this.factoryHome, "kits", kit, "skills", name);
+    return path.join(this.brownieHome, "kits", kit, "skills", name);
   }
 
   /** The host skills: directories (links followed) with a SKILL.md and a valid name, sorted. */
@@ -220,7 +220,7 @@ export class LibraryIndex {
       return { ...(await inspect(name, dir)), ref: "folder" };
     }
     const sha = s.commit ?? "";
-    const root = path.join(this.factoryHome, "state", "library", "github", s.id, sha);
+    const root = path.join(this.brownieHome, "state", "library", "github", s.id, sha);
     const ref = `github:${sha}`;
     if (!(await isDir(root))) {
       return {
@@ -271,7 +271,7 @@ export class LibraryIndex {
     for (const n of await this.hostNames()) await add(path.join(this.hostSkillsDir, n));
     for (const s of await this.store.sources())
       if (s.kind === "folder" && s.path) await add(s.path);
-    out.add(path.join(this.factoryHome, "state", "library", "github"));
+    out.add(path.join(this.brownieHome, "state", "library", "github"));
     return [...out];
   }
 

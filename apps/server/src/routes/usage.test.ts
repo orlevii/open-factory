@@ -23,7 +23,7 @@ beforeEach(async () => {
   h = await makeTestApp({
     harnesses: { claude: { driver: new FakeDriver() } },
     clock: () => clock,
-    env: { FACTORY_TIMEZONE: "UTC" },
+    env: { BROWNIE_TIMEZONE: "UTC" },
   });
   or = await signUp(h.app, { handle: "or" });
   leadId = (await h.seedAgent({ handle: "lead" })).id;
@@ -132,7 +132,7 @@ test.each([
   expect(r.json().error.code).toBe("invalid_window");
 });
 
-test("the days follow FACTORY_TIMEZONE, not UTC", async () => {
+test("the days follow BROWNIE_TIMEZONE, not UTC", async () => {
   await seedTurns();
   // 05:00 on Nov 20 in Tokyo, still Nov 19 in UTC
   await insertTurn(h.sql, {
@@ -145,7 +145,7 @@ test("the days follow FACTORY_TIMEZONE, not UTC", async () => {
   const tokyo = await h.reopen({
     harnesses: { claude: { driver: new FakeDriver() } },
     clock: () => clock,
-    env: { FACTORY_TIMEZONE: "Asia/Tokyo" },
+    env: { BROWNIE_TIMEZONE: "Asia/Tokyo" },
   });
   const body = (
     await tokyo.app.inject({

@@ -50,25 +50,25 @@ const { db, sql, close } = createDb(tdb.url);
 const config = loadConfig({
   ...process.env,
   DATABASE_URL: tdb.url,
-  FACTORY_SECRET_KEY: "s".repeat(40),
-  FACTORY_HOME: mkdtempSync(path.join(tmpdir(), "bwn-smoke-")),
+  BROWNIE_SECRET_KEY: "s".repeat(40),
+  BROWNIE_HOME: mkdtempSync(path.join(tmpdir(), "bwn-smoke-")),
 });
 await sql.unsafe(principalSql("smoke", "human", "smoke"));
 await sql`insert into users (id, name, email) values ('smoke', 'Smoke', 'smoke@example.invalid')`;
 const vault = new Vault(config.secretKey);
 const lock = new KeyedMutex();
-const configs = new AgentConfigStore({ factoryHome: config.factoryHome, lock });
+const configs = new AgentConfigStore({ brownieHome: config.brownieHome, lock });
 const library = new LibraryIndex({
   db,
   readModel: new ConfigReadModel({ db, configs }),
   hostClaudeDir: config.hostClaudeDir,
-  factoryHome: config.factoryHome,
+  brownieHome: config.brownieHome,
   profiles: () => profiles,
 });
 const policy = new PolicyInputs({ db });
 const kits = new KitIndex({
   db,
-  factoryHome: config.factoryHome,
+  brownieHome: config.brownieHome,
   library,
   readModel: new ConfigReadModel({ db, configs }),
   policy,
@@ -107,7 +107,7 @@ const harnesses = createHarnessRegistry([
   }),
 ]);
 const workspace = new Workspace({
-  factoryHome: config.factoryHome,
+  brownieHome: config.brownieHome,
   library,
   harnesses,
   cliBundle: config.cliBundle,

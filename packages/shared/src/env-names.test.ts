@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   ENV_NAME,
-  isFactoryEnvName,
+  isBrownieEnvName,
   isRefusedEnv,
   isReservedEnvName,
   isStrictEnvDisplayName,
@@ -57,13 +57,13 @@ describe("env names (spec §7.4)", () => {
   });
 
   test("a BROWNIE_ name is reserved, an unrelated one isn't", () => {
-    expect(isFactoryEnvName("BROWNIE_ANYTHING")).toBe(true);
-    expect(isFactoryEnvName("MY_VAR")).toBe(false);
+    expect(isBrownieEnvName("BROWNIE_ANYTHING")).toBe(true);
+    expect(isBrownieEnvName("MY_VAR")).toBe(false);
   });
 
   test("the factory names and the syntax live here; the secret-name rule is gone", async () => {
-    expect(isFactoryEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
-    expect(isFactoryEnvName("GH_TOKEN")).toBe(false);
+    expect(isBrownieEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
+    expect(isBrownieEnvName("GH_TOKEN")).toBe(false);
     expect(ENV_NAME.test("A_1")).toBe(true);
     expect("isReservedSecretName" in (await import("./env-names.ts"))).toBe(false);
   });

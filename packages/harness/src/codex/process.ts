@@ -125,7 +125,7 @@ export class CodexProcess implements HarnessProcess {
         if (x.spawnError) {
           const message =
             x.spawnError.code === "ENOENT" || x.spawnError.code === "EACCES"
-              ? "Codex not found: set FACTORY_CODEX_BIN or put codex on PATH"
+              ? "Codex not found: set BROWNIE_CODEX_BIN or put codex on PATH"
               : `Could not start Codex: ${x.spawnError.message}`;
           this.push({ type: "error", source: "spawn", message }, exitLine);
         }

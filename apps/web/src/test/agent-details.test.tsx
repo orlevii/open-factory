@@ -821,7 +821,7 @@ test("Runtime: a disabled local runtime explains itself in a Why popover (distin
   await userEvent.click(rt.getByRole("button", { name: "Why is the local runtime disabled?" }));
   const pop = await screen.findByText(/An operator has to allow unsandboxed agents/);
   expect(pop.textContent).toBe(
-    "An operator has to allow unsandboxed agents by setting FACTORY_ALLOW_LOCAL_RUNTIME=true. Until then this agent can't start.",
+    "An operator has to allow unsandboxed agents by setting BROWNIE_ALLOW_LOCAL_RUNTIME=true. Until then this agent can't start.",
   );
   expect(pop.tagName).toBe("P");
   expect(pop.parentElement?.children).toHaveLength(1);

@@ -104,7 +104,7 @@ export class BranchService {
       runtimes: Pick<AgentRuntimes, "startedOf" | "load" | "byId">;
       router: Pick<Router, "persistPeerEvents" | "handOffRows" | "send">;
       actions: Pick<OrgActions, "chatRows">;
-      factoryHome: string;
+      brownieHome: string;
       log: RuntimeLog;
       publishPrincipal: PublishPrincipal;
       closing(): boolean;
@@ -282,7 +282,7 @@ export class BranchService {
     harness: HarnessId,
   ): Promise<Prepared["fork"] | undefined> {
     if (harness !== "claude") return undefined;
-    const workdir = agentWorkdir(this.d.factoryHome, parent.ref);
+    const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
     const branchDir = this.d.harnesses.get(harness).processDir(workdir, branch.ref, false);
     const file = path.join(
       branchDir,
@@ -313,7 +313,7 @@ export class BranchService {
       ? await this.d.store.agentByIdSystem(i.agent.reportsTo)
       : undefined;
     if (!parent) return "unverifiable";
-    const workdir = agentWorkdir(this.d.factoryHome, parent.ref);
+    const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
     const branchDir = this.d.harnesses.get(i.harness).processDir(workdir, i.agent.ref, false);
     const file = path.join(
       branchDir,
@@ -363,7 +363,7 @@ export class BranchService {
     const source = turn ? await this.d.store.agentByIdSystem(turn.agentId) : undefined;
     if (!source?.sessionId || !(source.id === parent.id || source.reportsTo === parent.id))
       return undefined;
-    const workdir = agentWorkdir(this.d.factoryHome, parent.ref);
+    const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
     const dir = this.d.harnesses
       .get(harness)
       .processDir(workdir, source.ref, source.id === parent.id);
@@ -439,7 +439,7 @@ export class BranchService {
     harness: HarnessId,
   ): Promise<Prepared["fork"]> {
     const adapter = this.d.harnesses.get(harness);
-    const workdir = agentWorkdir(this.d.factoryHome, parent.ref);
+    const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
     const safe = new SafeFs(workdir);
     const sourceDir = adapter.processDir(workdir, source.ref, source.id === parent.id);
     const branchDir = adapter.processDir(workdir, branch.ref, false);

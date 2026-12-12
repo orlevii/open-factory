@@ -108,12 +108,12 @@ beforeEach(async () => {
   });
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-start-cred-")));
   const lock = new KeyedMutex();
-  configs = new AgentConfigStore({ factoryHome: home, lock });
+  configs = new AgentConfigStore({ brownieHome: home, lock });
   const config = loadConfig({
     DATABASE_URL: t.url,
-    FACTORY_SECRET_KEY: KEY,
-    FACTORY_HOME: home,
-    FACTORY_ALLOW_LOCAL_RUNTIME: "true",
+    BROWNIE_SECRET_KEY: KEY,
+    BROWNIE_HOME: home,
+    BROWNIE_ALLOW_LOCAL_RUNTIME: "true",
     LOG_LEVEL: "silent",
   });
   const prepare = createPrepareStart({

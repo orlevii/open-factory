@@ -13,9 +13,9 @@ let h: Awaited<ReturnType<typeof makeTestApp>>;
 beforeEach(async () => {
   h = await makeTestApp({
     harnesses: { claude: { driver: new FakeDriver() } },
-    env: { FACTORY_AGENT_PORT: "0" },
+    env: { BROWNIE_AGENT_PORT: "0" },
   });
-  const d = path.join(h.factoryHome, "profiles", "lead");
+  const d = path.join(h.brownieHome, "profiles", "lead");
   mkdirSync(d, { recursive: true });
   writeFileSync(
     path.join(d, "profile.yaml"),

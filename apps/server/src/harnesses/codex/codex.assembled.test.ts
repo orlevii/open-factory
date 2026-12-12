@@ -21,7 +21,7 @@ const scenario = (s: FakeCodexScenario) =>
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
 beforeAll(async () => {
-  t = await makeTestApp({ env: { FACTORY_CODEX_BIN: fake.bin } });
+  t = await makeTestApp({ env: { BROWNIE_CODEX_BIN: fake.bin } });
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });
 afterAll(async () => {
@@ -68,7 +68,7 @@ const statusOf = async (ref: string) =>
   (await t.app.inject({ method: "GET", url: `/api/agents/${ref}`, headers: { cookie } })).json()
     .agent.status;
 
-test("the harness list reports Codex installed when FACTORY_CODEX_BIN answers", async () => {
+test("the harness list reports Codex installed when BROWNIE_CODEX_BIN answers", async () => {
   const res = await t.app.inject({ method: "GET", url: "/api/harnesses", headers: { cookie } });
   expect(
     res.json().harnesses.map((h: { id: string; installed: boolean }) => [h.id, h.installed]),
@@ -318,9 +318,9 @@ describe("through the routes", () => {
   });
 });
 
-describe("FACTORY_CODEX_BIN pointing at a missing file", () => {
+describe("BROWNIE_CODEX_BIN pointing at a missing file", () => {
   test("the harness list reports Codex unavailable, and a Codex create is refused", async () => {
-    // The test default: FACTORY_CODEX_BIN names a file that doesn't exist.
+    // The test default: BROWNIE_CODEX_BIN names a file that doesn't exist.
     const w = await makeTestApp();
     try {
       const c = (await w.signUpUser({ handle: "or" })).cookie;

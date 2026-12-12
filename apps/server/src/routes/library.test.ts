@@ -21,7 +21,7 @@ const md = (name: string, extra = "") =>
 
 beforeEach(async () => {
   tmp = mkdtempSync(path.join(tmpdir(), "bwn-libroutes-"));
-  h = await makeTestApp({ env: { FACTORY_GITHUB_URL: `file://${tmp}/gh` } });
+  h = await makeTestApp({ env: { BROWNIE_GITHUB_URL: `file://${tmp}/gh` } });
   or = await signUp(h.app, { handle: "or" });
   frames = [];
   h.app.bus.subscribeAll((m) => frames.push(m));
@@ -391,7 +391,7 @@ test("adding a folder source lists it, publishes library_changed and survives a 
 test("a folder that is the factory's own is refused with a field error", async () => {
   const r = await call("POST", "/api/library/sources/preview", {
     kind: "folder",
-    path: h.factoryHome,
+    path: h.brownieHome,
   });
   expect(r.statusCode).toBe(400);
   expect(r.json().error.fields.path).toEqual(expect.any(String));
@@ -556,7 +556,7 @@ test("a failed background GitHub add removes the row and the frame names the rep
   const p = await call("POST", "/api/library/sources/preview", { kind: "github", repo: "acme/y" });
   const previewId = p.json().previewId as string;
   // A swept preview makes the add re-fetch in the background; the repo is gone by then.
-  await rm(path.join(h.factoryHome, "state", "library", "preview", previewId), {
+  await rm(path.join(h.brownieHome, "state", "library", "preview", previewId), {
     recursive: true,
     force: true,
   });

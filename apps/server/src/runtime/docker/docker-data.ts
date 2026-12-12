@@ -49,7 +49,7 @@ export class DockerData {
     private readonly d: {
       docker: DockerClient;
       containers: Pick<ContainerManager, "ensureImage">;
-      factoryHome: string;
+      brownieHome: string;
       /** The helper's image: `config.defaultImage`, which carries `du` and `find`. */
       image: string;
       log: { warn: (o: object, msg: string) => void };
@@ -58,7 +58,7 @@ export class DockerData {
 
   /** The agent has a Docker data folder (a Docker inside start creates it; an agent without Docker inside has none). */
   async hasFolder(ref: string): Promise<boolean> {
-    return isRealDir(dockerDataDir(this.d.factoryHome, ref));
+    return isRealDir(dockerDataDir(this.d.brownieHome, ref));
   }
 
   /**
@@ -66,12 +66,12 @@ export class DockerData {
    * folder; `bytes: null` when it wasn't measured in time or the helper failed.
    */
   async usage(ref: string): Promise<DockerDataUsage> {
-    return this.measure(ref, dockerDataDir(this.d.factoryHome, ref), "the Docker data folder");
+    return this.measure(ref, dockerDataDir(this.d.brownieHome, ref), "the Docker data folder");
   }
 
   /** The bytes of the agent's tools folder (T-12), measured like the Docker data folder. */
   async toolsUsage(ref: string): Promise<DockerDataUsage> {
-    return this.measure(ref, toolsDir(this.d.factoryHome, ref), "the tools folder");
+    return this.measure(ref, toolsDir(this.d.brownieHome, ref), "the tools folder");
   }
 
   private async measure(ref: string, dir: string, what: string): Promise<DockerDataUsage> {
@@ -104,8 +104,8 @@ export class DockerData {
   async emptyAgentFolders(ref: string): Promise<void> {
     const mounts: { target: string; source: string }[] = [];
     for (const [target, source] of [
-      ["/w", agentWorkdir(this.d.factoryHome, ref)],
-      ["/s", agentStateDir(this.d.factoryHome, ref)],
+      ["/w", agentWorkdir(this.d.brownieHome, ref)],
+      ["/s", agentStateDir(this.d.brownieHome, ref)],
     ] as const) {
       if (await isRealDir(source)) mounts.push({ target, source });
     }
@@ -134,7 +134,7 @@ export class DockerData {
         LIST_BOUND_MS,
         `Listing helper containers didn't finish within ${LIST_BOUND_MS / 1000} s.`,
       );
-      const left = listed.filter((c) => c.labels[LABEL_HELPER] === this.d.factoryHome);
+      const left = listed.filter((c) => c.labels[LABEL_HELPER] === this.d.brownieHome);
       for (const c of left)
         await this.d.docker
           .remove(c.id, { force: true })
@@ -159,7 +159,7 @@ export class DockerData {
     const timer = setTimeout(() => ac.abort(), budgetMs);
     const options: ContainerCreateOptions = {
       Image: this.d.image,
-      Labels: { [LABEL_HELPER]: this.d.factoryHome },
+      Labels: { [LABEL_HELPER]: this.d.brownieHome },
       Entrypoint: [job.entrypoint],
       Cmd: job.args,
       // Root with only the file-access capabilities `du` and `find -delete` need: the image's own USER may be non-root.

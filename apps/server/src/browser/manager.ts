@@ -147,7 +147,7 @@ type Entry = {
 
 export type BrowserManagerDeps = {
   docker: DockerClient;
-  config: Pick<Config, "factoryHome" | "browserImage" | "factoryTimezone">;
+  config: Pick<Config, "brownieHome" | "browserImage" | "teamTimezone">;
   uid: number;
   gid: number;
   holds: BrowserHolds;
@@ -340,7 +340,7 @@ export class BrowserManager {
   private async dropProxyConf(agentId: string): Promise<void> {
     try {
       const agent = await this.d.agentOf(agentId);
-      if (agent) await removeProxyConf(browserRunDir(this.d.config.factoryHome, agent.ref));
+      if (agent) await removeProxyConf(browserRunDir(this.d.config.brownieHome, agent.ref));
     } catch (err) {
       this.d.log.warn(
         { agent: agentId, code: browserErrorCode(err) },
@@ -547,8 +547,8 @@ export class BrowserManager {
     step();
     await this.docker("network", docker.ensureNetwork(BROWSER_NETWORK, { iccOff: true }));
 
-    const profileDir = browserProfileDir(config.factoryHome, agent.ref);
-    const runDir = browserRunDir(config.factoryHome, agent.ref);
+    const profileDir = browserProfileDir(config.brownieHome, agent.ref);
+    const runDir = browserRunDir(config.brownieHome, agent.ref);
     const downloadsDir = path.join(agent.workdir, "downloads");
     await mkdir(profileDir, { recursive: true, mode: 0o700 });
     await mkdir(downloadsDir, { recursive: true });
@@ -563,7 +563,7 @@ export class BrowserManager {
       runDir,
       uid: this.d.uid,
       gid: this.d.gid,
-      tz: config.factoryTimezone,
+      tz: config.teamTimezone,
       lang: LANG,
       ...(proxy ? { proxy: { type: proxy.scheme } } : {}),
     });
@@ -742,7 +742,7 @@ export class BrowserManager {
     try {
       const agent = await this.d.agentOf(agentId);
       if (!agent) return undefined;
-      const token = await readForwarderToken(browserRunDir(this.d.config.factoryHome, agent.ref));
+      const token = await readForwarderToken(browserRunDir(this.d.config.brownieHome, agent.ref));
       const port = await this.docker("inspect", this.d.docker.hostPort(containerId, BROWSER_PORT));
       if (!token || port === undefined) return undefined;
       const wsPath = await versionPath(port, token);

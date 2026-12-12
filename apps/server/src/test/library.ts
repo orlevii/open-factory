@@ -36,7 +36,7 @@ export function folderSource(dir: string, skills: string[]): SkillSourceRow {
  */
 export function hostOnlyLibrary(
   hostClaudeDir: string,
-  factoryHome: string,
+  brownieHome: string,
   sources: SkillSourceRow[] = [],
 ): LibraryIndex {
   return new LibraryIndex({
@@ -47,7 +47,7 @@ export function hostOnlyLibrary(
       agents: async () => [],
     },
     hostClaudeDir,
-    factoryHome,
+    brownieHome,
     profiles: () => ({
       names: async () => [],
       bundledSkillsOf: async () => [],

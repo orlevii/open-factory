@@ -28,7 +28,7 @@ jobs:
           --health-interval 2s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgres://brownie:brownie@localhost:5432/brownie
-      FACTORY_SECRET_KEY: ci-only-secret-key-that-is-long-enough-123
+      BROWNIE_SECRET_KEY: ci-only-secret-key-that-is-long-enough-123
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -64,7 +64,7 @@ jobs:
           --health-interval 2s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgres://brownie:brownie@localhost:5432/brownie
-      FACTORY_SECRET_KEY: ci-only-secret-key-that-is-long-enough-123
+      BROWNIE_SECRET_KEY: ci-only-secret-key-that-is-long-enough-123
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -87,7 +87,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm vitest run apps/server/src/mcp/linux-reach.test.ts
         env:
-          FACTORY_LINUX_REACH_TEST: "1"
+          BROWNIE_LINUX_REACH_TEST: "1"
 
   # The real-browser smoke tests: the browser image built here, stock agent-browser at the pinned version.
   browser-int:
@@ -107,8 +107,8 @@ jobs:
       - run: npm i -g --ignore-scripts agent-browser@$(cat images/base/agent-browser-version)
       - run: pnpm vitest run apps/server/src/browser/browser.int.test.ts
         env:
-          FACTORY_BROWSER_TESTS: "1"
-          FACTORY_BROWSER_IMAGE: brownie-browser:test
+          BROWNIE_BROWSER_TESTS: "1"
+          BROWNIE_BROWSER_IMAGE: brownie-browser:test
 
   # The vendored Codex protocol types must match the pinned Codex version.
   codex-protocol:

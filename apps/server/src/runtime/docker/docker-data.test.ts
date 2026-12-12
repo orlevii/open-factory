@@ -23,7 +23,7 @@ function setup() {
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-docker-data-")));
   const docker = new FakeDockerClient();
   const containers = new ContainerManager({ docker, log, imageLabels: testImageLabels });
-  const data = new DockerData({ docker, containers, factoryHome: home, image: IMAGE, log });
+  const data = new DockerData({ docker, containers, brownieHome: home, image: IMAGE, log });
   /** The helper runs for the test: the fake's `runToExit` calls, with their create options. */
   const helperCalls = () =>
     docker.calls

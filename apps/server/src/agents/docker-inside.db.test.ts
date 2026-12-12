@@ -146,23 +146,23 @@ async function setup(o: {
   const fake = createFakeClaude({ scenario: "reply" });
   const library = hostOnlyLibrary(hs, home);
   const workspace = new Workspace({
-    factoryHome: home,
+    brownieHome: home,
     library,
     harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
     lock,
   });
-  const configs = new AgentConfigStore({ factoryHome: home, lock });
+  const configs = new AgentConfigStore({ brownieHome: home, lock });
   await configs.create(ref, { "agent.yaml": o.yaml, "AGENTS.md": "# Inside\n" });
   mkdirSync(claudeConfigDir(workspace.workdir(ref)), { recursive: true });
   const factoryConfig = loadConfig({
     DATABASE_URL: t.url,
-    FACTORY_SECRET_KEY: KEY,
-    FACTORY_HOME: home,
-    FACTORY_DEFAULT_IMAGE: IMAGE,
-    FACTORY_DOCKER_CLAUDE_BIN: fake.bin,
-    FACTORY_CLI_BUNDLE: cliBundle,
-    FACTORY_CLAUDE_BIN: fake.bin,
+    BROWNIE_SECRET_KEY: KEY,
+    BROWNIE_HOME: home,
+    BROWNIE_DEFAULT_IMAGE: IMAGE,
+    BROWNIE_DOCKER_CLAUDE_BIN: fake.bin,
+    BROWNIE_CLI_BUNDLE: cliBundle,
+    BROWNIE_CLAUDE_BIN: fake.bin,
     LOG_LEVEL: "silent",
     ...o.env,
   });
@@ -364,7 +364,7 @@ test.each([
   ["on", { yaml: DOCKER_ON, sysbox: "present" as const }, "on"],
   [
     "local",
-    { yaml: LOCAL_ON, sysbox: "absent" as const, env: { FACTORY_ALLOW_LOCAL_RUNTIME: "true" } },
+    { yaml: LOCAL_ON, sysbox: "absent" as const, env: { BROWNIE_ALLOW_LOCAL_RUNTIME: "true" } },
     "local",
   ],
   [
@@ -377,7 +377,7 @@ test.each([
     {
       yaml: "harness: claude\nruntime: local\ncredential: work\n",
       sysbox: "present" as const,
-      env: { FACTORY_ALLOW_LOCAL_RUNTIME: "true" },
+      env: { BROWNIE_ALLOW_LOCAL_RUNTIME: "true" },
     },
     "off",
   ],
@@ -536,7 +536,7 @@ test.each([
   const w = await setup({
     yaml,
     sysbox: "present",
-    env: { FACTORY_ALLOW_LOCAL_RUNTIME: "true" },
+    env: { BROWNIE_ALLOW_LOCAL_RUNTIME: "true" },
   });
 
   expect(w.rt.live().dockerInside).toBe(state);

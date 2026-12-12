@@ -312,7 +312,7 @@ test("ensureDir refuses a .factory/uploads swapped for a link after its mkdir", 
   expect(readdirSync(outside)).toEqual([]);
 });
 
-// Review I3: the spec resolves the workdir with realpath; a symlinked FACTORY_HOME must work.
+// Review I3: the spec resolves the workdir with realpath; a symlinked BROWNIE_HOME must work.
 test("a workdir reached through a symlinked parent is resolved and used at its real path", async () => {
   const home = tmp("home-");
   mkdirSync(path.join(home, "agents/dev"), { recursive: true });

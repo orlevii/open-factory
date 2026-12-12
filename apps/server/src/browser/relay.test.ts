@@ -80,7 +80,7 @@ afterEach(async () => {
 function manager(over: Partial<ConstructorParameters<typeof BrowserManager>[0]> = {}) {
   return new BrowserManager({
     docker,
-    config: { factoryHome: home, browserImage: IMAGE, factoryTimezone: "Europe/Paris" },
+    config: { brownieHome: home, browserImage: IMAGE, teamTimezone: "Europe/Paris" },
     uid: 1000,
     gid: 1000,
     holds: { agentAwake: () => false, takenOver: () => false, requestOpen: () => false },

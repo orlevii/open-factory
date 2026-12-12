@@ -103,7 +103,7 @@ export interface InstructionsInput {
   /** Set only for an agent that holds the spawn tools (S7 §11.3). */
   spawning: boolean;
   /**
-   * S9 §10.5: set for a persistent agent (it holds the schedule tools); the zone (`FACTORY_TIMEZONE`) and the limits
+   * S9 §10.5: set for a persistent agent (it holds the schedule tools); the zone (`BROWNIE_TIMEZONE`) and the limits
    * come from config and constants, so the file stays deterministic. A spawned agent has none.
    */
   scheduling: { zone: string; maxSchedules: number; minGapMinutes: number } | null;

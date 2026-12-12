@@ -144,25 +144,25 @@ beforeEach(async () => {
   writeFileSync(cliBundle, "//");
   const library = hostOnlyLibrary(hs, home);
   workspace = new Workspace({
-    factoryHome: home,
+    brownieHome: home,
     library,
     harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
     lock,
   });
-  configs = new AgentConfigStore({ factoryHome: home, lock });
+  configs = new AgentConfigStore({ brownieHome: home, lock });
   factoryConfig = loadConfig({
     DATABASE_URL: t.url,
-    FACTORY_SECRET_KEY: KEY,
-    FACTORY_HOME: home,
-    FACTORY_ALLOW_LOCAL_RUNTIME: "true",
-    FACTORY_CLI_BUNDLE: cliBundle,
+    BROWNIE_SECRET_KEY: KEY,
+    BROWNIE_HOME: home,
+    BROWNIE_ALLOW_LOCAL_RUNTIME: "true",
+    BROWNIE_CLI_BUNDLE: cliBundle,
     LOG_LEVEL: "silent",
   });
   factoryConfig.cliBundle = cliBundle;
   kits = new KitIndex({
     db: t.db,
-    factoryHome: home,
+    brownieHome: home,
     library,
     readModel: new ConfigReadModel({ db: t.db, configs }),
     policy: new PolicyInputs({ db: t.db }),
@@ -188,7 +188,7 @@ beforeEach(async () => {
       PATH: "/usr/bin",
       HOME: "/home/u",
       DATABASE_URL: "postgres://server-only",
-      FACTORY_SECRET_KEY: KEY,
+      BROWNIE_SECRET_KEY: KEY,
       SSH_AUTH_SOCK: "/tmp/ssh",
       ANTHROPIC_API_KEY: "server-own-key",
       CLAUDE_CODE_OAUTH_TOKEN: "server-own-token",
@@ -284,7 +284,7 @@ test("the agent's env switches Claude Code's self-update off", async () => {
 
 test("the child env is an allowlist: server secrets and own credentials never reach the agent", async () => {
   const { env } = await prepareStart(agent, { agentToken: "tok" });
-  for (const k of ["DATABASE_URL", "FACTORY_SECRET_KEY", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY"])
+  for (const k of ["DATABASE_URL", "BROWNIE_SECRET_KEY", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY"])
     expect(env).not.toHaveProperty(k);
   expect(Object.values(env)).not.toContain("server-own-key");
   expect(Object.values(env)).not.toContain("server-own-token");
@@ -667,13 +667,13 @@ test.each([
   [
     "bad key",
     async () => t.sql`update credentials set value_enc = ${Buffer.from([1, 2, 3])}`,
-    "Can't decrypt credential work. Was FACTORY_SECRET_KEY changed?",
+    "Can't decrypt credential work. Was BROWNIE_SECRET_KEY changed?",
     "credentials",
   ],
   [
     "bad secret blob",
     async () => t.sql`update secrets set value_enc = ${Buffer.from([1, 2, 3])}`,
-    "Can't decrypt the secret for GH_TOKEN. Was FACTORY_SECRET_KEY changed?",
+    "Can't decrypt the secret for GH_TOKEN. Was BROWNIE_SECRET_KEY changed?",
     "secrets",
   ],
   [
@@ -791,7 +791,7 @@ test("the decrypt failure names the env var, never the key", async () => {
   await t.sql`update secrets set value_enc = ${Buffer.from([1, 2, 3])} where key = 'gh-work'`;
   const e = await failure(agent);
   expect(e).toMatchObject({
-    message: "Can't decrypt the secret for GH_TOKEN. Was FACTORY_SECRET_KEY changed?",
+    message: "Can't decrypt the secret for GH_TOKEN. Was BROWNIE_SECRET_KEY changed?",
     fix: "secrets",
   });
   expect(carried(e)).not.toContain("gh-work");
@@ -872,7 +872,7 @@ test("gate off: local start fails closed with fix=runtime, before prepare; nothi
     await expect(prepareStart(agent, { agentToken: "tok" })).rejects.toMatchObject({
       name: "AgentStartError",
       message:
-        "The local runtime is disabled on this factory. Set FACTORY_ALLOW_LOCAL_RUNTIME=true to run agents unsandboxed.",
+        "The local runtime is disabled on this factory. Set BROWNIE_ALLOW_LOCAL_RUNTIME=true to run agents unsandboxed.",
       fix: "runtime",
     });
     expect(prepare).not.toHaveBeenCalled();

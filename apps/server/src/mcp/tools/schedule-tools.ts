@@ -21,7 +21,7 @@ import { recordRefusal, refusedCall, type Write } from "./org-errors.ts";
 
 type ScheduleTools = {
   schedules: ScheduleService;
-  /** The zone an agent's schedule gets when it passes none (`FACTORY_TIMEZONE`, spec §7.1). */
+  /** The zone an agent's schedule gets when it passes none (`BROWNIE_TIMEZONE`, spec §7.1). */
   factoryZone: string;
   /** The calling agent, from the token (never from an argument). */
   loadAgent(id: string): Promise<AgentRecord | undefined>;

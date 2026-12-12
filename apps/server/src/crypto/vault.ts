@@ -3,7 +3,7 @@ import { deriveKey } from "./keys.ts";
 
 const VERSION = 1;
 export class VaultError extends Error {
-  constructor(message = "Can't decrypt this value. Was FACTORY_SECRET_KEY changed?") {
+  constructor(message = "Can't decrypt this value. Was BROWNIE_SECRET_KEY changed?") {
     super(message);
     this.name = "VaultError";
   }

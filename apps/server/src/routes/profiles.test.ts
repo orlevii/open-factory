@@ -29,11 +29,11 @@ const post = (url: string, payload: object) => call("POST", url, payload);
 const del = (url: string) => call("DELETE", url);
 
 test("list rescans; summaries carry counts and optional fields for unparseable profiles", async () => {
-  mkdirSync(path.join(h.factoryHome, "profiles/broken"), { recursive: true });
-  writeFileSync(path.join(h.factoryHome, "profiles/broken/profile.yaml"), "name: [");
+  mkdirSync(path.join(h.brownieHome, "profiles/broken"), { recursive: true });
+  writeFileSync(path.join(h.brownieHome, "profiles/broken/profile.yaml"), "name: [");
   const r = await get("/api/profiles");
   expect(r.statusCode).toBe(200);
-  expect(r.json().dir).toBe(path.join(h.factoryHome, "profiles"));
+  expect(r.json().dir).toBe(path.join(h.brownieHome, "profiles"));
   expect(r.json().profiles.find((t: { name: string }) => t.name === "broken")).toMatchObject({
     errors: 2,
     warnings: 0,
@@ -41,7 +41,7 @@ test("list rescans; summaries carry counts and optional fields for unparseable p
 });
 
 test("summaries carry secretEnvNames: the sorted env names of the profile's own secrets map", async () => {
-  const dir = path.join(h.factoryHome, "profiles/designer");
+  const dir = path.join(h.brownieHome, "profiles/designer");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     path.join(dir, "profile.yaml"),
@@ -60,7 +60,7 @@ test("summaries carry secretEnvNames: the sorted env names of the profile's own 
 });
 
 test("summaries carry the profile's harness (absent for one that doesn't parse)", async () => {
-  const dir = path.join(h.factoryHome, "profiles/hsummary");
+  const dir = path.join(h.brownieHome, "profiles/hsummary");
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "profile.yaml"), "description: H.\nharness: claude\n");
   const rows = (await get("/api/profiles")).json().profiles as { name: string; harness?: string }[];
@@ -69,7 +69,7 @@ test("summaries carry the profile's harness (absent for one that doesn't parse)"
 });
 
 test("secretEnvNames adds the env names of the profile's kits; the default kit's aren't among them (its kits: can't list default)", async () => {
-  const kitDir = (n: string) => path.join(h.factoryHome, "kits", n);
+  const kitDir = (n: string) => path.join(h.brownieHome, "kits", n);
   for (const [n, yaml] of [
     ["design", "description: Design.\nsecrets:\n  FIGMA_TOKEN: figma-bot-token\n"],
     ["default", "secrets:\n  DEFAULT_ONLY: default-key\n"],
@@ -78,7 +78,7 @@ test("secretEnvNames adds the env names of the profile's kits; the default kit's
     writeFileSync(path.join(kitDir(n), "kit.yaml"), yaml);
   }
   expect((await get("/api/kits")).statusCode).toBe(200);
-  const dir = path.join(h.factoryHome, "profiles/kitted");
+  const dir = path.join(h.brownieHome, "profiles/kitted");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     path.join(dir, "profile.yaml"),
@@ -131,7 +131,7 @@ test("save conflict returns currentHash; create conflict 409", async () => {
   ).toBe(201);
   const d = (await get("/api/profiles/lead")).json().profile;
   const agentsMd = d.files.find((f: { file: string }) => f.file === "AGENTS.md");
-  writeFileSync(path.join(h.factoryHome, "profiles/lead/AGENTS.md"), "# Changed on disk\n");
+  writeFileSync(path.join(h.brownieHome, "profiles/lead/AGENTS.md"), "# Changed on disk\n");
   const r = await put("/api/profiles/lead/files/AGENTS.md", {
     content: "# Mine\n",
     baseHash: agentsMd.hash,
@@ -170,7 +170,7 @@ test("validate reports a YAML syntax error with its file and line and writes not
       })
     ).statusCode,
   ).toBe(201);
-  const dir = path.join(h.factoryHome, "profiles/vdel");
+  const dir = path.join(h.brownieHome, "profiles/vdel");
   const before = readFileSync(path.join(dir, "profile.yaml"), "utf8");
   const v = await post("/api/profiles/vdel/validate", {
     file: "profile.yaml",
@@ -209,9 +209,9 @@ test("the names the web routes use are reserved: POST rejects them; a folder on 
   }
   // Made on disk (an agent, a shell): the list and its detail don't crash on it.
   for (const name of ["new"]) {
-    mkdirSync(path.join(h.factoryHome, `profiles/${name}`), { recursive: true });
+    mkdirSync(path.join(h.brownieHome, `profiles/${name}`), { recursive: true });
     writeFileSync(
-      path.join(h.factoryHome, `profiles/${name}/profile.yaml`),
+      path.join(h.brownieHome, `profiles/${name}/profile.yaml`),
       "harness: claude\ndisplay_name: X\ndescription: X.\n",
     );
   }
@@ -221,7 +221,7 @@ test("the names the web routes use are reserved: POST rejects them; a folder on 
   expect(names).toEqual(expect.arrayContaining(["new"]));
   expect((await get("/api/profiles/new")).statusCode).toBe(200);
   for (const name of ["new"])
-    rmSync(path.join(h.factoryHome, `profiles/${name}`), { recursive: true, force: true });
+    rmSync(path.join(h.brownieHome, `profiles/${name}`), { recursive: true, force: true });
 });
 
 test.each([
@@ -244,7 +244,7 @@ test("avatar route: headers, 404 when absent, 400 invalid name, 404 unknown", as
       })
     ).statusCode,
   ).toBe(201);
-  const profileDir = path.join(h.factoryHome, "profiles/test");
+  const profileDir = path.join(h.brownieHome, "profiles/test");
   expect((await get("/api/profiles/test/avatar.svg")).statusCode).toBe(404);
   expect((await get("/api/profiles/test")).json().profile.avatar).toEqual({
     version: null,
@@ -352,7 +352,7 @@ test("DELETE of a profile an agent may spawn is 409 profile_in_use with the agen
     message: `Can't delete held: <@${lead.ref}|holder> may spawn it. Remove it from their Spawning first.`,
     agents: [{ ref: lead.ref, handle: "holder", archived: false }],
   });
-  expect(existsSync(path.join(h.factoryHome, "profiles/held"))).toBe(true);
+  expect(existsSync(path.join(h.brownieHome, "profiles/held"))).toBe(true);
 });
 
 test("POST with from copies a profile; with fromAgent saves an agent as a profile", async () => {
@@ -379,7 +379,7 @@ test("POST with from copies a profile; with fromAgent saves an agent as a profil
     name: "from-saved",
     config: { description: "Saved from an agent.", model: "opus", runtime: "docker" },
   });
-  const yaml = readFileSync(path.join(h.factoryHome, "profiles/from-saved/profile.yaml"), "utf8");
+  const yaml = readFileSync(path.join(h.brownieHome, "profiles/from-saved/profile.yaml"), "utf8");
   expect(yaml).not.toMatch(/^credential:/m);
 
   const both = await post("/api/profiles", {

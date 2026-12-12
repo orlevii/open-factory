@@ -17,7 +17,7 @@ description: keep me
 
 let h: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
-const dir = () => path.join(h.factoryHome, "profiles/dev");
+const dir = () => path.join(h.brownieHome, "profiles/dev");
 const file = (f: string) => path.join(dir(), f);
 const read = (f: string) => readFileSync(file(f), "utf8");
 const frames: ServerMessage[] = [];

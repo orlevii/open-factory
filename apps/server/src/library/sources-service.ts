@@ -101,7 +101,7 @@ export interface UpdateView {
   to: string;
   committedAt: string | null;
   subject: string | null;
-  /** Only when `FACTORY_GITHUB_URL` is the default. */
+  /** Only when `BROWNIE_GITHUB_URL` is the default. */
   compareUrl?: string;
   /** Picked skills whose tree changed; the ones that run code differently come first. */
   changed: Array<{
@@ -164,12 +164,12 @@ export interface SourcesDeps {
     names: string[],
     viewer: Viewer,
   ): Promise<{ kits: string[]; profiles: string[]; agents: string[]; chiefsOfStaff: string[] }>;
-  factoryHome: string;
+  brownieHome: string;
   hostClaudeDir: string;
   /** For `resolveHostFolder`; defaults to `os.homedir()`. */
   home?: string;
   forbidden: ForbiddenContext;
-  /** `FACTORY_GITHUB_URL`. */
+  /** `BROWNIE_GITHUB_URL`. */
   githubUrl: string;
   now?: () => Date;
   gitBin?: string;
@@ -308,11 +308,11 @@ export class SourcesService {
   // Paths ---------------------------------------------------------------------------------
 
   get previewRoot(): string {
-    return path.join(this.d.factoryHome, "state", "library", "preview");
+    return path.join(this.d.brownieHome, "state", "library", "preview");
   }
 
   get githubRoot(): string {
-    return path.join(this.d.factoryHome, "state", "library", "github");
+    return path.join(this.d.brownieHome, "state", "library", "github");
   }
 
   private cacheDir(id: string, commit: string): string {

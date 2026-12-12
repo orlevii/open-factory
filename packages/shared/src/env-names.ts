@@ -15,7 +15,7 @@ export const isStrictEnvDisplayName = (name: string): boolean =>
   /^[A-Z_][A-Z0-9_]{0,63}$/.test(name);
 
 /** Env names the factory sets itself: no config file can override them (spec §5.1). */
-export const FACTORY_ENV_NAMES: readonly string[] = [
+export const BROWNIE_ENV_NAMES: readonly string[] = [
   "CLAUDE_CONFIG_DIR",
   "CODEX_HOME",
   "CLAUDE_CODE_OAUTH_TOKEN",
@@ -30,9 +30,9 @@ export const FACTORY_ENV_NAMES: readonly string[] = [
   "AGENT_BROWSER_CDP",
   "AGENT_BROWSER_CDP_HEADERS",
 ];
-const FACTORY_ENV_PREFIX = "BROWNIE_";
-export const isFactoryEnvName = (name: string): boolean =>
-  FACTORY_ENV_NAMES.includes(name) || name.startsWith(FACTORY_ENV_PREFIX);
+const BROWNIE_ENV_PREFIX = "BROWNIE_";
+export const isBrownieEnvName = (name: string): boolean =>
+  BROWNIE_ENV_NAMES.includes(name) || name.startsWith(BROWNIE_ENV_PREFIX);
 
 /** Names a process can't run without as the factory set them. */
 const PROCESS_CRITICAL_ENV = {
@@ -44,7 +44,7 @@ const PROCESS_CRITICAL_ENV = {
 export function isReservedEnvName(name: string): boolean {
   return (
     !ENV_NAME.test(name) ||
-    isFactoryEnvName(name) ||
+    isBrownieEnvName(name) ||
     (PROCESS_CRITICAL_ENV.names as readonly string[]).includes(name) ||
     PROCESS_CRITICAL_ENV.prefixes.some((p) => name.startsWith(p))
   );
@@ -83,7 +83,7 @@ export function tier1EnvIssues(layer: {
         message:
           !named || !plain
             ? MSG.reservedEnv
-            : isFactoryEnvName(name)
+            : isBrownieEnvName(name)
               ? `${name} is set by the factory.`
               : `${name} can't be set in a configuration.`,
       });

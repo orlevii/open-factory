@@ -75,7 +75,7 @@ const as = (method: "POST" | "PUT", path: string, payload?: object) =>
 const decline = (id: string, payload: object = {}) =>
   as("POST", `/api/form-requests/${id}/decline`, payload);
 const yamlFile = (who: string) =>
-  `${agentConfigDir(h.app.config.factoryHome, refs[who] as string)}/agent.yaml`;
+  `${agentConfigDir(h.app.config.brownieHome, refs[who] as string)}/agent.yaml`;
 const rowOf = async (id: string) =>
   (
     await h.sql<

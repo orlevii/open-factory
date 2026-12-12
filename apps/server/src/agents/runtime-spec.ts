@@ -1,5 +1,5 @@
 import type { AgentRuntimeSpec, Mount } from "@brownie/harness";
-import { isFactoryEnvName, isReservedEnvName } from "@brownie/shared";
+import { isBrownieEnvName, isReservedEnvName } from "@brownie/shared";
 import type { CredentialDelivery } from "../harnesses/types.ts";
 import type { AgentRunConfig } from "./config-resolver.ts";
 
@@ -82,9 +82,9 @@ export function buildAgentEnv(
       !(k in secretEnv) &&
       !(k in yamlEnv) &&
       !(ENV_ALLOWLIST as readonly string[]).includes(k) &&
-      !isFactoryEnvName(k)
+      !isBrownieEnvName(k)
     )
-      throw new Error(`buildAgentEnv set ${k}, which is not in FACTORY_ENV_NAMES.`);
+      throw new Error(`buildAgentEnv set ${k}, which is not in BROWNIE_ENV_NAMES.`);
   return env;
 }
 

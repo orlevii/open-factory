@@ -9,7 +9,7 @@ let t: Awaited<ReturnType<typeof makeTestApp>>;
 let policy: PolicyInputs;
 
 const writeProfile = (name: string, yaml: string) => {
-  const d = path.join(t.factoryHome, "profiles", name);
+  const d = path.join(t.brownieHome, "profiles", name);
   mkdirSync(d, { recursive: true });
   writeFileSync(path.join(d, "profile.yaml"), yaml);
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);

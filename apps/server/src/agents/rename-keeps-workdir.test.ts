@@ -9,7 +9,7 @@ let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
 beforeAll(async () => {
   // No harness overrides: the real Claude driver, pointed at the fake executable.
-  t = await makeTestApp({ env: { FACTORY_CLAUDE_BIN: fake.bin } });
+  t = await makeTestApp({ env: { BROWNIE_CLAUDE_BIN: fake.bin } });
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });
 afterAll(() => t.close());
@@ -52,7 +52,7 @@ test("an agent renamed between two starts keeps its workdir and resumes its sess
   // A rename changes the principal's handle only; the ref names the agent, so the next message still reaches it.
   await t.sql`update principals set handle = 'dev-renamed' where id = ${agent.id}`;
   await t.app.close(); // a graceful stop: the next message starts a new process
-  const next = await t.reopen({ env: { FACTORY_CLAUDE_BIN: fake.bin } });
+  const next = await t.reopen({ env: { BROWNIE_CLAUDE_BIN: fake.bin } });
   expect(
     (
       await next.app.inject({
@@ -66,7 +66,7 @@ test("an agent renamed between two starts keeps its workdir and resumes its sess
   await until(() => sessionStarts().length === 2);
 
   const [first, second] = sessionStarts();
-  const workdir = path.join(t.factoryHome, "agents", ref, "workspace");
+  const workdir = path.join(t.brownieHome, "agents", ref, "workspace");
   expect(first?.env.CLAUDE_CONFIG_DIR).toBe(path.join(workdir, ".claude-config"));
   // The same folder, so the cwd-derived session path is the one that holds the session.
   expect(second?.env.CLAUDE_CONFIG_DIR).toBe(first?.env.CLAUDE_CONFIG_DIR);

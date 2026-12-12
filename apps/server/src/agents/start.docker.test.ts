@@ -163,14 +163,14 @@ async function setup(
   const fake = createFakeClaude({ scenario });
   const library = hostOnlyLibrary(hs, home);
   const workspace = new Workspace({
-    factoryHome: home,
+    brownieHome: home,
     library,
     harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
     lock,
   });
   // What a create leaves behind: the agent's config files and an empty workspace.
-  const configs = new AgentConfigStore({ factoryHome: home, lock });
+  const configs = new AgentConfigStore({ brownieHome: home, lock });
   await configs.create(ref, {
     "agent.yaml": `harness: claude\nruntime: docker\ncredential: work\n${image ? `image: ${image}\n` : ""}`,
     "AGENTS.md": "# Dock\n",
@@ -178,12 +178,12 @@ async function setup(
   mkdirSync(claudeConfigDir(workspace.workdir(ref)), { recursive: true });
   const factoryConfig = loadConfig({
     DATABASE_URL: t.url,
-    FACTORY_SECRET_KEY: KEY,
-    FACTORY_HOME: home,
-    FACTORY_DEFAULT_IMAGE: IMAGE,
-    FACTORY_DOCKER_CLAUDE_BIN: fake.bin,
-    FACTORY_CLI_BUNDLE: cliBundle,
-    FACTORY_CLAUDE_BIN: fake.bin,
+    BROWNIE_SECRET_KEY: KEY,
+    BROWNIE_HOME: home,
+    BROWNIE_DEFAULT_IMAGE: IMAGE,
+    BROWNIE_DOCKER_CLAUDE_BIN: fake.bin,
+    BROWNIE_CLI_BUNDLE: cliBundle,
+    BROWNIE_CLAUDE_BIN: fake.bin,
     LOG_LEVEL: "silent",
     ...env,
   });
@@ -353,7 +353,7 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   expect(env.BROWNIE_URL).toMatch(/^http:\/\/host\.docker\.internal:/);
   // HOME is the explicit identity value, never the server's own.
   expect(env.HOME).toBe("/home/agent");
-  for (const k of ["PATH", "DATABASE_URL", "FACTORY_SECRET_KEY"]) expect(env).not.toHaveProperty(k);
+  for (const k of ["PATH", "DATABASE_URL", "BROWNIE_SECRET_KEY"]) expect(env).not.toHaveProperty(k);
 
   // Only checkMounts' mounts, and the factory-owned tools folder, reach the container.
   const mounts = (container(w)?.opts.HostConfig?.Mounts ?? []).map((m) => m.Source);
@@ -364,7 +364,7 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
 });
 
 test("an agent.yaml hand-edited from Docker to local: its next start removes the old container and runs Claude on the host", async () => {
-  const w = await setup("reply", undefined, { FACTORY_ALLOW_LOCAL_RUNTIME: "true" });
+  const w = await setup("reply", undefined, { BROWNIE_ALLOW_LOCAL_RUNTIME: "true" });
   await idleAgent(w);
   expect(container(w)).toBeDefined();
   const execsBefore = execs(w).length;
@@ -383,7 +383,7 @@ test("an agent.yaml hand-edited from Docker to local: its next start removes the
 });
 
 test("a local start with Docker unreachable still starts: nothing can run in a daemon that is down", async () => {
-  const w = await setup("reply", undefined, { FACTORY_ALLOW_LOCAL_RUNTIME: "true" });
+  const w = await setup("reply", undefined, { BROWNIE_ALLOW_LOCAL_RUNTIME: "true" });
   handEditRuntime(w, "local");
   w.docker.down = Object.assign(new Error("connect ENOENT /var/run/docker.sock"), {
     code: "ENOENT",

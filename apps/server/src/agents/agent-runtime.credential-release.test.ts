@@ -21,7 +21,7 @@ const h = new RuntimeHarness();
 let stateDir: string;
 beforeAll(async () => {
   await h.setup();
-  // `<FACTORY_HOME>/state`: the keys sit at `<FACTORY_HOME>/state/workspaces/<owner>/keys`.
+  // `<BROWNIE_HOME>/state`: the keys sit at `<BROWNIE_HOME>/state/workspaces/<owner>/keys`.
   stateDir = path.join(mkdtempSync(path.join(tmpdir(), "codex-release-home-")), "state");
 });
 afterAll(() => h.close());

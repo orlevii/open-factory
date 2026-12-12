@@ -64,7 +64,7 @@ const library = {
 };
 
 const YAML = "harness: claude\nruntime: docker\ncredential: work\n";
-/** The factory's local-runtime gate (`FACTORY_ALLOW_LOCAL_RUNTIME`). */
+/** The factory's local-runtime gate (`BROWNIE_ALLOW_LOCAL_RUNTIME`). */
 let localAllowed = true;
 const configFile = (f: string) => path.join(agentConfigDir(home, ref), f);
 const events = async () => {
@@ -115,8 +115,8 @@ beforeAll(async () => {
 
   home = mkdtempSync(path.join(tmpdir(), "cfg-svc-"));
   const lock = new KeyedMutex();
-  store = new AgentConfigStore({ factoryHome: home, lock });
-  kits = testKitIndex({ db: t.db, factoryHome: home, library, configs: store });
+  store = new AgentConfigStore({ brownieHome: home, lock });
+  kits = testKitIndex({ db: t.db, brownieHome: home, library, configs: store });
   resolver = new ConfigResolver({
     configs: store,
     library,

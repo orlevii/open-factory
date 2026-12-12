@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { FACTORY_ENV_NAMES, RESERVED_SETTINGS_KEYS } from "@brownie/shared";
+import { BROWNIE_ENV_NAMES, RESERVED_SETTINGS_KEYS } from "@brownie/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { checkAgentFrontmatter, checkProjectSettings, scrubAgentFolders } from "./agent-folders.ts";
 
@@ -63,7 +63,7 @@ describe("checkProjectSettings", () => {
     );
   });
 
-  test.each(["BROWNIE_URL", ...FACTORY_ENV_NAMES])("env.%s fails", async (name) => {
+  test.each(["BROWNIE_URL", ...BROWNIE_ENV_NAMES])("env.%s fails", async (name) => {
     put(".claude/settings.json", JSON.stringify({ env: { [name]: "x" } }));
     await expect(checkProjectSettings(wd)).rejects.toThrow(`sets env.${name}, which`);
   });

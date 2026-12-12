@@ -70,7 +70,7 @@ test("a public gateway, or no usable private subnet, warns once and stays on loo
       allowedSources: ["127.0.0.0/8", "::1/128"],
     });
     expect(warn).toHaveLength(1);
-    expect(warn[0]).toContain("set FACTORY_AGENT_HOST");
+    expect(warn[0]).toContain("set BROWNIE_AGENT_HOST");
   }
 });
 test("macOS uses loopback only, without a warning; never 0.0.0.0 by default", () => {
@@ -200,7 +200,7 @@ test("a wildcard next to another address, or a duplicate, is a config error", ()
   ]) {
     expect(() =>
       resolveAgentBindHosts({ ...base, platform: "linux", override, interfaces: ifaces() }),
-    ).toThrow(/FACTORY_AGENT_HOST/);
+    ).toThrow(/BROWNIE_AGENT_HOST/);
   }
 });
 test("inCidr handles IPv4-mapped addresses and rejects dotted-tail lookalikes", () => {

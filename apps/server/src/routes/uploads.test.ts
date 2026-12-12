@@ -248,7 +248,7 @@ test("a symlinked .factory refuses the upload and nothing is written outside the
       "The agent's .factory folder is a link or isn't a folder; the factory won't write through it.",
   });
   // Finding D16: no server path in what the chip shows.
-  expect(res.body).not.toContain(t.factoryHome);
+  expect(res.body).not.toContain(t.brownieHome);
   expect(readdirSync(outside)).toEqual([]);
   expect(
     await t.db.select().from(schema.uploads).where(eq(schema.uploads.originalName, "a.txt")),
@@ -431,7 +431,7 @@ test("review M1: a project an agent's kit carries (or its spawner's kit) bounds 
   await t.db
     .insert(schema.projects)
     .values({ id: randomUUID(), name: "uplkitproj", hostPath: repo });
-  const kitDir = path.join(t.factoryHome, "kits", "uplkit");
+  const kitDir = path.join(t.brownieHome, "kits", "uplkit");
   mkdirSync(kitDir, { recursive: true });
   writeFileSync(path.join(kitDir, "kit.yaml"), "projects: [uplkitproj]\n");
   const lead = await t.seedAgent({ handle: "wtkit", yaml: { kits: ["uplkit"] } });
@@ -550,14 +550,14 @@ describe("security review fixes", () => {
     ).toEqual([]);
   });
 
-  test("I3: a FACTORY_HOME reached through a symlink works, and info/exclude is written", async () => {
+  test("I3: a BROWNIE_HOME reached through a symlink works, and info/exclude is written", async () => {
     await t.seedAgent({ handle: "aliased" });
     execFileSync("git", ["init", "-q"], { cwd: wd("aliased") });
     const alias = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "alias-"))), "home");
-    symlinkSync(t.factoryHome, alias);
+    symlinkSync(t.brownieHome, alias);
     const svc = new UploadService({
       db: t.db,
-      factoryHome: alias,
+      brownieHome: alias,
       lock: t.app.workspaceLock,
       log: { debug() {}, info() {}, warn() {}, error() {} },
       configs: t.app.configStore,

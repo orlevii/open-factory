@@ -5,7 +5,7 @@ import { factoryArgs, type ToolRow } from "../rows";
 import { genericRenderer } from "./generic";
 
 /** The factory's task and schedule tools, by their tool name: their quiet line's label, and which badge. */
-const FACTORY_TOOLS = {
+const BROWNIE_TOOLS = {
   create_task: { label: "Create task", badge: "task" },
   update_task: { label: "Update task", badge: "task" },
   get_task: { label: "Read task", badge: "task" },
@@ -17,11 +17,11 @@ const FACTORY_TOOLS = {
 } as const satisfies Record<string, { label: string; badge: "task" | "schedule" | null }>;
 
 /** Whether this factory tool has its own quiet line (the others read as any MCP tool). */
-export const isListedFactoryTool = (tool: string) => Object.hasOwn(FACTORY_TOOLS, tool);
+export const isListedFactoryTool = (tool: string) => Object.hasOwn(BROWNIE_TOOLS, tool);
 
 function toolOf(tool: string): { label: string; badge: "task" | "schedule" | null } {
-  return Object.hasOwn(FACTORY_TOOLS, tool)
-    ? FACTORY_TOOLS[tool as keyof typeof FACTORY_TOOLS]
+  return Object.hasOwn(BROWNIE_TOOLS, tool)
+    ? BROWNIE_TOOLS[tool as keyof typeof BROWNIE_TOOLS]
     : { label: tool, badge: null };
 }
 

@@ -36,7 +36,14 @@ export function FieldNote({
   warning,
   helpLink,
   warningLink,
-}: { id: string; helpLink?: HelpLink; warningLink?: InlineLink } & Note) {
+  errorAction,
+}: {
+  id: string;
+  helpLink?: HelpLink;
+  warningLink?: InlineLink;
+  /** A control right after the error or warning, on its line ("Restore it"); drawn only while a message shows. */
+  errorAction?: ReactNode;
+} & Note) {
   const message = error ?? warning;
   const tone = error ? "error" : "warning";
   // The hidden layer keeps the last message, so a fixed two-line error keeps the slot's height (D2).
@@ -87,6 +94,7 @@ export function FieldNote({
             text={last.text}
             inline={last.tone === "warning" ? warningLink : undefined}
           />
+          {message && errorAction ? <> {errorAction}</> : null}
         </span>
       </p>
     </div>

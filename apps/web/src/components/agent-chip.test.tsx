@@ -163,3 +163,20 @@ test("with the handle shown, the name's tooltip carries it too (kept when the ha
   await userEvent.hover(screen.getByText("Team Lead").closest("span.flex") as HTMLElement);
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Team Lead @lead");
 });
+
+test("PrincipalChip draws a deleted branch as its marked name: no @, no link", () => {
+  const { container } = wrap(
+    <PrincipalChip
+      principal={{
+        kind: "agent",
+        ref: refFor("gone"),
+        handle: "Factory CPO · pricing",
+        deleted: true,
+      }}
+      link
+    />,
+  );
+  expect(container).toHaveTextContent(/^Factory CPO · pricing \(deleted\)$/);
+  expect(container.textContent).not.toContain("@");
+  expect(container.querySelector("a")).toBeNull();
+});

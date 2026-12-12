@@ -343,3 +343,28 @@ test("a task title with a mention shows the mention's current handle in the row 
   expect(within(row).getByText("Review @builder output")).toBeInTheDocument();
   expect(row.querySelector("a")).toBeNull();
 });
+
+test("a deleted assignee reads 'name (deleted)' with no @, in the row and its name", async () => {
+  mockApi({
+    "GET /api/agents?": agents,
+    "GET /api/tasks?": () =>
+      json(
+        page([
+          task(40, {
+            assignee: {
+              ref: refFor("gone"),
+              handle: "Factory CPO · pricing",
+              displayName: "Factory CPO · pricing",
+              deleted: true,
+            },
+          }),
+        ]),
+      ),
+  });
+  renderApp("/tasks", alice);
+  const row = await screen.findByRole("link", {
+    name: "T-40, Task 40, Open, assigned to Factory CPO · pricing (deleted)",
+  });
+  expect(within(row).getByTitle("Factory CPO · pricing (deleted)")).toBeInTheDocument();
+  expect(row.textContent).not.toContain("@Factory");
+});

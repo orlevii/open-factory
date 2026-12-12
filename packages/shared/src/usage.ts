@@ -30,9 +30,13 @@ const agentKind = z.enum(["persistent", "ephemeral", "branch"]);
 export const agentUsageRowSchema = z.object({
   ref: z.string(),
   handle: z.string(),
+  /** B4 Q117: a deleted branch; `handle` is then its stored display name, which the web marks. */
+  deleted: z.literal(true).optional(),
   displayName: z.string(),
   kind: agentKind,
-  spawner: z.object({ ref: z.string(), handle: z.string() }).optional(),
+  spawner: z
+    .object({ ref: z.string(), handle: z.string(), deleted: z.literal(true).optional() })
+    .optional(),
   archived: z.boolean(),
   terminated: z.boolean(),
   own: totalsSchema,
@@ -71,7 +75,12 @@ export const credentialUsageRowSchema = z.object({
   kind: z.enum(["oauth_token", "api_key", "chatgpt"]),
   totals: totalsSchema,
   agents: z.array(
-    z.object({ ref: z.string(), handle: z.string(), costUsd: z.number().nullable() }),
+    z.object({
+      ref: z.string(),
+      handle: z.string(),
+      deleted: z.literal(true).optional(),
+      costUsd: z.number().nullable(),
+    }),
   ),
   /** The hidden Chiefs of Staff's spend on this credential (vis §8), present when there is any. */
   chiefsOfStaff: z.strictObject({ label: chiefsLabel, costUsd: z.number().nullable() }).optional(),
@@ -90,6 +99,8 @@ export const agentUsageSchema = z.object({
   agent: z.object({
     ref: z.string(),
     handle: z.string(),
+    /** B4 Q117: a deleted branch; `handle` is then its stored display name, which the web marks. */
+    deleted: z.literal(true).optional(),
     displayName: z.string(),
     kind: agentKind,
   }),
@@ -104,6 +115,8 @@ export const agentUsageSchema = z.object({
     totalsSchema.extend({
       ref: z.string(),
       handle: z.string(),
+      /** B4 Q117: a deleted branch; `handle` is then its stored display name, which the web marks. */
+      deleted: z.literal(true).optional(),
       displayName: z.string(),
       terminated: z.boolean(),
     }),

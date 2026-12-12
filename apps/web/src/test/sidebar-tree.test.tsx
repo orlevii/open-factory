@@ -663,3 +663,125 @@ test("phone: closing a long-pressed row's drawer returns focus to that row, not 
     window.matchMedia = original;
   }
 });
+
+// Branch rows.
+const branchOf = (parent: string, name: string, over: Partial<AgentSummary> = {}) =>
+  agentSummary({
+    handle: `${parent}-${name}`,
+    displayName: `Alpha · ${name}`,
+    kind: "branch",
+    reportsTo: { kind: "agent", ref: refFor(parent), handle: parent },
+    branch: {
+      name,
+      briefLine: `Look into ${name}…`,
+      parentRef: refFor(parent),
+      startedAt: "2026-12-10T10:00:00.000Z",
+      parentArchived: false,
+    },
+    ...over,
+  });
+
+test("a branch row shows the branch glyph in the chevron slot, hidden from screen readers", async () => {
+  setup({ list: [...agents(), branchOf("a", "pricing")] });
+  await screen.findByRole("tree");
+  const el = rowEl("a-pricing") as HTMLElement;
+  const glyph = el.querySelector("[data-branch-glyph]");
+  expect(glyph).toHaveAttribute("aria-hidden", "true");
+  expect(el.querySelector('[role="img"]')).toBeNull();
+  expect(rowEl("b")?.querySelector("[data-branch-glyph]")).toBeNull();
+});
+
+test("a branch row wears its parent's face; its own summary carries the colour and image the server mirrors", async () => {
+  const [a, ...rest] = agents();
+  // Auto colour and no image on both: the face alone is seeded from a ref, so equal faces mean the parent's seed.
+  const parent = { ...a, color: null, avatarVersion: null } as AgentSummary;
+  setup({
+    list: [parent, ...rest, branchOf("a", "pricing", { color: null, avatarVersion: null })],
+  });
+  await screen.findByRole("tree");
+  const faceOf = (r: string) => rowEl(r)?.querySelector("[data-agent-avatar] svg")?.outerHTML;
+  expect(faceOf("a")).toBeDefined();
+  expect(faceOf("a-pricing")).toBe(faceOf("a"));
+  // a different agent's face differs, so the comparison means something
+  expect(faceOf("b")).not.toBe(faceOf("a"));
+});
+
+test("a branch row's image is its own URL (the server serves the parent's file there)", async () => {
+  setup({ list: [...agents(), branchOf("a", "pricing", { color: 5, avatarVersion: "v7" })] });
+  await screen.findByRole("tree");
+  expect(rowEl("a-pricing")?.querySelector("[data-agent-avatar] img")?.getAttribute("src")).toBe(
+    `/api/agents/${encodeURIComponent(refFor("a-pricing"))}/avatar.svg?v=v7`,
+  );
+});
+
+test("a branch with a spawned worker keeps its glyph: the chevron takes the slot, the glyph follows the name", async () => {
+  const worker = agentSummary({
+    handle: "worker-ab12c",
+    displayName: "worker-ab12c",
+    kind: "ephemeral",
+    reportsTo: { kind: "agent", ref: refFor("a-pricing"), handle: "a-pricing" },
+  });
+  setup({ list: [...agents(), branchOf("a", "pricing"), worker] });
+  await screen.findByRole("tree");
+  const el = rowEl("a-pricing") as HTMLElement;
+  expect(el).toHaveAttribute("aria-expanded");
+  expect(el.querySelector("[data-chevron]")).not.toBeNull();
+  const glyph = el.querySelector("[data-branch-glyph]");
+  expect(glyph).toHaveAttribute("aria-hidden", "true");
+  // after the name, not in the slot: the avatar stays the row's second item, as on its siblings
+  expect(el.querySelector("[data-name-line]")?.contains(glyph)).toBe(true);
+  // a parent with children has a chevron and no glyph
+  expect(rowEl("a")?.querySelector("[data-branch-glyph]")).toBeNull();
+});
+
+test("a branch row's screen-reader text says branch of Alpha once", async () => {
+  setup({ list: [...agents(), branchOf("a", "pricing")] });
+  await screen.findByRole("tree");
+  const el = rowEl("a-pricing") as HTMLElement;
+  expect(el.textContent?.match(/branch of Alpha/g)).toHaveLength(1);
+});
+
+test("a parent's branches come after its reports, oldest first, whatever their names", async () => {
+  const at = (name: string, startedAt: string) => {
+    const b = branchOf("a", name);
+    return { ...b, branch: b.branch && { ...b.branch, startedAt } };
+  };
+  const late = at("aaa", "2026-12-10T12:00:00.000Z");
+  const early = at("zzz", "2026-12-10T09:00:00.000Z");
+  setup({ list: [...agents(), late, early], activeRef: undefined });
+  await screen.findByRole("tree");
+  const order = [...document.querySelectorAll("[data-agent-row]")].map((e) =>
+    e.getAttribute("data-agent-row"),
+  );
+  expect(order.indexOf(refFor("b"))).toBeLessThan(order.indexOf(refFor("a-zzz")));
+  expect(order.indexOf(refFor("a-zzz"))).toBeLessThan(order.indexOf(refFor("a-aaa")));
+});
+
+test("a branch's tooltip drops reports-to and adds the brief line as the server sent it", async () => {
+  setup({ list: [...agents(), branchOf("a", "pricing", { handle: "a-pricing" })] });
+  await screen.findByRole("tree");
+  await userEvent.hover(
+    within(rowEl("a-pricing") as HTMLElement).getByText("Alpha", {
+      exact: false,
+      selector: "span:not(.sr-only)",
+    }),
+  );
+  const tip = await screen.findByRole("tooltip");
+  expect(tip).toHaveTextContent("“Look into pricing…”");
+  expect(tip.textContent).not.toMatch(/reports to/);
+  expect(tip.textContent).not.toMatch(/…”…|……/);
+});
+
+test("a branch's name keeps its tail: the head truncates", async () => {
+  setup({ list: [...agents(), branchOf("a", "pricing")] });
+  await screen.findByRole("tree");
+  const name = within(rowEl("a-pricing") as HTMLElement).getByText("Alpha", {
+    selector: "span.truncate",
+  });
+  expect(name).toBeInTheDocument();
+  expect(
+    within(rowEl("a-pricing") as HTMLElement).getByText("· pricing", {
+      selector: "span.shrink-0",
+    }),
+  ).toBeInTheDocument();
+});

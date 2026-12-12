@@ -5,10 +5,12 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentChip } from "@/components/agent-chip";
 import { Button } from "@/components/ui/button";
 import { AgentMenu } from "@/features/agents/agent-menu";
+import { BranchGlyph, isBranch } from "@/features/branches/branch-glyph";
+import { branchOfSr } from "@/features/branches/copy";
 import { ChiefStar } from "@/features/chief-of-staff/chief-star";
 import { whoText } from "@/features/principals/who-text";
 import { formatDay } from "@/features/session/format";
-import { resetPhrase, StatusBadge } from "@/features/session/status-badge";
+import { ArchivedBadge, resetPhrase, StatusBadge } from "@/features/session/status-badge";
 import { UnsandboxedBadge } from "@/features/session/unsandboxed-badge";
 import { formatCostTotal } from "@/features/usage/format";
 import { useLongPress } from "@/hooks/use-long-press";
@@ -75,19 +77,23 @@ function endedNote(a: AgentSummary, now: Date): string | null {
   return a.archivedAt ? `Archived ${day(a.archivedAt)}` : null;
 }
 
-/** The display name; a spawned agent's " · ab12" tail never truncates (S7 UI design §3), since it is
+/** The display name; a spawned agent's or branch's " · ab12" tail never truncates (S7 UI design §3), since it is
  *  what tells siblings apart: the head gives way first. */
 export function AgentName({ agent }: { agent: Pick<AgentSummary, "displayName" | "kind"> }) {
-  const i = agent.kind === "ephemeral" ? agent.displayName.lastIndexOf(" · ") : -1;
+  const i =
+    agent.kind === "ephemeral" || agent.kind === "branch"
+      ? agent.displayName.lastIndexOf(" · ")
+      : -1;
   if (i <= 0) return <span className="block min-w-0 truncate">{agent.displayName}</span>;
+  // A trailing space belongs to the tail: in the truncated head it would widen the gap before " · ".
+  const head = agent.displayName.slice(0, i).trimEnd();
   return (
     <span className="flex min-w-0">
       <span aria-hidden="true" className="min-w-0 truncate">
-        {agent.displayName.slice(0, i)}
+        {head}
       </span>
       <span aria-hidden="true" className="shrink-0 whitespace-pre">
-        {" "}
-        {agent.displayName.slice(i + 1)}
+        {agent.displayName.slice(head.length)}
       </span>
       <span className="sr-only">{agent.displayName}</span>
     </span>
@@ -101,6 +107,7 @@ function usageCell(row: AgentUsageRow | undefined, own: boolean) {
   // The response holds only agents with turns in the window (plus live persistent ones): a loaded
   // response without this agent means no turns.
   if (!row) return { text: "—", sr: `${lead}: none` };
+  // A branch shows its total, like a persistent agent (it may spawn).
   const t = own || row.kind === "ephemeral" ? row.own : row.total;
   const text = formatCostTotal(t);
   const sr =
@@ -146,6 +153,7 @@ const AgentTreeRow = memo(function AgentTreeRow({
   const press = useLongPress(onLongPress);
   const depth = Math.min(level, cap);
   const beyond = level > cap;
+  const branch = isBranch(a);
   const ended = a.archivedAt !== null || a.status === "terminated";
   // Empty while usage is loading or failed; a dash once loaded without a row for this agent.
   const cost = usageLoaded ? usageCell(usageRow, flat) : null;
@@ -173,11 +181,7 @@ const AgentTreeRow = memo(function AgentTreeRow({
             column left a deep row's name cell about 8px at 320, so its avatar ran under the ⋯. */}
         <span data-status-cell className="flex shrink-0 items-center gap-1.5 md:w-28">
           {a.archivedAt && a.status !== "terminated" ? (
-            <span className="inline-flex items-center gap-1.5 text-[0.8125rem] leading-[1.125rem]">
-              {/* The empty dot slot keeps the label aligned with the live statuses. */}
-              <span aria-hidden="true" className="size-3" />
-              <span className="max-md:sr-only">Archived</span>
-            </span>
+            <ArchivedBadge labelClassName="max-md:sr-only" />
           ) : (
             <StatusBadge status={a.status} size="short" labelClassName="max-md:sr-only" />
           )}
@@ -215,9 +219,19 @@ const AgentTreeRow = memo(function AgentTreeRow({
               // The └ elbow: a 1px rule corner drawn just before a nested name.
               level > 0 &&
                 !beyond &&
-                "pl-3.5 before:absolute before:top-0 before:left-0.5 before:h-[0.6875rem] before:w-2 before:border-b before:border-l before:border-border",
+                (branch
+                  ? "pl-3.5"
+                  : "pl-3.5 before:absolute before:top-0 before:left-0.5 before:h-[0.6875rem] before:w-2 before:border-b before:border-l before:border-border"),
             )}
           >
+            {branch &&
+              (level > 0 && !beyond ? (
+                // In the elbow's 14px slot, so the name keeps its siblings' x.
+                <BranchGlyph className="absolute top-0 left-0 size-3.5 [&>svg]:size-3" />
+              ) : (
+                // At the top level or past the indent cap there is no elbow slot: inline, before the name.
+                <BranchGlyph className="size-3.5 [&>svg]:size-3" />
+              ))}
             {beyond && (
               // A no-break space and no shrinking: the marker never wraps under the elbow.
               <span
@@ -249,7 +263,10 @@ const AgentTreeRow = memo(function AgentTreeRow({
               </span>
             )}
           </span>
-          {a.reportsTo.kind === "agent" && (
+          {branch && a.reportsTo.kind === "agent" && (
+            <span className="sr-only">{branchOfSr(managerName ?? `@${a.reportsTo.handle}`)}</span>
+          )}
+          {!branch && a.reportsTo.kind === "agent" && (
             <span className="sr-only">
               {" "}
               {managerName

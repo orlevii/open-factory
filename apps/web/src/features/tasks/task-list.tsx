@@ -8,6 +8,8 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorLine } from "@/components/error-line";
 import { usePlainMentions } from "@/components/mention/plain-mentions";
 import { Button } from "@/components/ui/button";
+import { deletedName } from "@/features/branches/copy";
+import { DeletedName } from "@/features/branches/deleted-name";
 import { formatInboxTime } from "@/features/session/format";
 import { onRowKeyDown, skipFocusPreload } from "@/lib/row-nav";
 import { runInstantOn } from "@/lib/run-instant";
@@ -29,7 +31,12 @@ function Assignee({ t }: { t: TaskSummary }) {
         />
       </span>
     );
-  const chip = <AgentChip agentRef={t.assignee.ref} name={t.assignee.displayName} size={20} />;
+  // A deleted branch: its marked name, no chip (no avatar, no link).
+  const chip = t.assignee.deleted ? (
+    <DeletedName name={t.assignee.handle} />
+  ) : (
+    <AgentChip agentRef={t.assignee.ref} name={t.assignee.displayName} size={20} />
+  );
   if (t.assignee.ended)
     return (
       <span data-assignee className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
@@ -51,7 +58,7 @@ function label(t: TaskSummary, title: string) {
     ? "unassigned"
     : "private" in t.assignee
       ? `assigned to ${t.assignee.private.ownerLabel}`
-      : `assigned to @${t.assignee.handle}${t.assignee.ended ? ` (${t.assignee.ended})` : ""}`;
+      : `assigned to ${t.assignee.deleted ? deletedName(t.assignee.handle) : `@${t.assignee.handle}`}${t.assignee.ended ? ` (${t.assignee.ended})` : ""}`;
   const blocked = t.blockedBy.length
     ? `, blocked by ${t.blockedBy.slice(0, BLOCKERS_SHOWN).join(", ")}${
         t.blockedBy.length > BLOCKERS_SHOWN

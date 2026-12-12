@@ -15,6 +15,8 @@ type Props = {
   legend?: boolean;
   /** A control at the end of the label row (a ghost "Add credential"); single-input fields only. */
   action?: ReactNode;
+  /** A control right after the error or warning on the note line (New branch's "Restore it"). */
+  noteAction?: ReactNode;
   /**
    * A control at the end of a group's legend row (profile mode's "Add skill"). Takes the same wiring as `children`;
    * the group is still named by the label alone.
@@ -42,6 +44,7 @@ export function FieldShell({
   warning,
   legend,
   action,
+  noteAction,
   legendAction,
   below,
   describedBy: extra,
@@ -55,7 +58,7 @@ export function FieldShell({
   const body = children({ id, describedBy, invalid: Boolean(error) });
   const tail = (
     <>
-      <FieldNote id={id} help={help} error={error} warning={warning} />
+      <FieldNote id={id} help={help} error={error} warning={warning} errorAction={noteAction} />
       {below}
     </>
   );

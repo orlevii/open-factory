@@ -5,6 +5,7 @@ import { AgentAvatar } from "@/components/agent-avatar";
 import { AttributedSender, type AttributedSize } from "@/components/attributed-sender";
 import { HumanAvatar } from "@/components/human-avatar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { DeletedName } from "@/features/branches/deleted-name";
 import { useOwnerLabel, usePrincipal } from "@/features/principals/use-principal";
 import { cn } from "@/lib/utils";
 
@@ -14,9 +15,9 @@ export const InsideLinkContext = createContext(false);
 const ENDED = { archived: "Archived", terminated: "Terminated", disabled: "Disabled" } as const;
 const NOBODY = "This mention doesn't match anyone in this factory";
 
-const CHIP =
+export const CHIP =
   "inline rounded-[4px] bg-muted px-px font-medium dark:bg-selected [&_[data-agent-avatar]]:align-[-0.2em] [&_[data-human-avatar]]:align-[-0.2em]";
-const HOVER =
+export const HOVER =
   "rounded-[4px] [@media(hover:hover)_and_(pointer:fine)]:transition-colors [@media(hover:hover)_and_(pointer:fine)]:duration-150 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent dark:[@media(hover:hover)_and_(pointer:fine)]:hover:bg-[color-mix(in_oklch,var(--selected),var(--foreground)_6%)]";
 const Sr = ({ children }: { children: ReactNode }) => <span className="sr-only">{children}</span>;
 
@@ -100,6 +101,9 @@ export function Mention({
 }) {
   const found = usePrincipal(principalRef);
   const ownerLabel = useOwnerLabel(principalRef);
+  // B4 Q117: a deleted branch has no page: its stored name, marked, with no "@" and no link.
+  if (found.status === "found" && found.principal.deleted)
+    return <DeletedName name={found.principal.name} />;
   if (found.status === "found")
     return <FoundMention p={found.principal} interactive={interactive} />;
   if (ownerLabel !== undefined)
@@ -128,6 +132,26 @@ export function Mention({
       <TooltipTrigger asChild>{unknown}</TooltipTrigger>
       <TooltipContent>{NOBODY}</TooltipContent>
     </Tooltip>
+  );
+}
+
+/**
+ * An agent a server list names by handle: its Mention chip once the principals cache knows `principalRef`, and until
+ * then (or with no ref at all) the same chip's look with the handle alone, never "@…".
+ */
+export function HandleMention({
+  principalRef,
+  handle,
+}: {
+  principalRef: string | undefined;
+  handle: string;
+}) {
+  const found = usePrincipal(principalRef ?? "").status === "found";
+  if (principalRef && found) return <Mention principalRef={principalRef} />;
+  return (
+    <span className={CHIP} data-handle={handle}>
+      @{handle}
+    </span>
   );
 }
 

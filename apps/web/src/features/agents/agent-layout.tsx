@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { PageHeader } from "@/components/page-header";
 import { useHandle } from "@/features/agents/use-agent-index";
+import { BranchLeadRow } from "@/features/branches/lead-row";
 import { rememberAgent } from "@/features/palette/recent";
 import {
   AGENT_DETAILS_ID,
@@ -195,6 +196,7 @@ export function AgentLayout({
               ) : (
                 <PageHeader title={`@${handle}`} />
               )}
+              {agent?.kind === "branch" && view !== "browser" && <BranchLeadRow agent={agent} />}
               {terminated && (
                 // Mounted while terminated (before it fills) so the outcome is announced.
                 <div className="shrink-0 px-4 md:px-6">

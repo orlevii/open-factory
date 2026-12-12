@@ -133,6 +133,7 @@ export type ActionKind =
   | "open-sheet"
   | "agent-details"
   | "configure"
+  | "branch"
   | "save-as-profile"
   | "files"
   | "switch-view"
@@ -161,6 +162,8 @@ export const ACTIONS: readonly ActionItem[] = [
   { id: "agent-details", label: "Agent details", kind: "agent-details", on: "agent" },
   // Shown as "Configure @dev" (the page's agent); never for a terminated agent (its configuration is gone).
   { id: "configure", label: "Configure", kind: "configure", on: "agent" },
+  // Shown as "Branch @dev…" on the open agent when it is offered.
+  { id: "branch", label: "Branch…", kind: "branch", on: "agent" },
   // Shown as "Save @dev as profile"; on the Chat, the Session and the Configure page, never for a terminated agent or
   // a Chief of Staff (its role is built in).
   { id: "save-as-profile", label: "Save as profile", kind: "save-as-profile", on: "agent-page" },

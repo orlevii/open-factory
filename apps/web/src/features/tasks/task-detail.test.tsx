@@ -1337,3 +1337,59 @@ test("the task view has no viewport breakpoints, and the route owns the page pad
   // The page keeps its padding: the route wraps the view.
   expect(taskRouteSource).toMatch(/<PageBody>\s*(\{\/\*[\s\S]*?\*\/\}\s*)?<TaskDetailView/);
 });
+
+test("a deleted assignee is muted above 'Choose an agent…', the history marks it, and the composer promises no delivery", async () => {
+  world(() =>
+    detail({
+      assignee: {
+        ref: refFor("gone"),
+        handle: "Factory CPO · pricing",
+        displayName: "Factory CPO · pricing",
+        deleted: true,
+      },
+      activity: [
+        {
+          type: "event",
+          id: "e2",
+          actor: { kind: "human", ref: refFor("or"), handle: "or" },
+          event: "assignee",
+          from: null,
+          to: "Factory CPO · pricing",
+          toDeleted: true,
+          at: at(9, 10),
+        },
+      ],
+    }),
+  );
+  renderApp("/tasks/T-42", alice);
+  expect(
+    await screen.findByRole("combobox", { name: "Assignee: Choose an agent…" }),
+  ).toBeInTheDocument();
+  // The side panel and the history line both say it, never with an "@".
+  expect(screen.getAllByTitle("Factory CPO · pricing (deleted)")).toHaveLength(2);
+  expect(screen.queryByText(/@Factory CPO/)).toBeNull();
+  expect(screen.queryByText(/^Goes to @/)).toBeNull();
+});
+
+test("a deleted agent link reads as its marked name, with no @ and no link", async () => {
+  world(() =>
+    detail({
+      links: [
+        {
+          kind: "agent",
+          agent: {
+            ref: refFor("gone"),
+            handle: "Factory CPO · pricing",
+            displayName: "Factory CPO · pricing",
+            deleted: true,
+          },
+        },
+      ],
+    }),
+  );
+  renderApp("/tasks/T-42", alice);
+  const name = await within(await screen.findByRole("list", { name: "Links" })).findByTitle(
+    "Factory CPO · pricing (deleted)",
+  );
+  expect(name.closest("a")).toBeNull();
+});

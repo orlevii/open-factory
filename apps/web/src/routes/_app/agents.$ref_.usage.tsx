@@ -64,7 +64,11 @@ function AgentUsagePage() {
       <PageBody>
         <div className="grid gap-6">
           <div className="grid gap-3">
-            <BackToAgent agentRef={agentRef} handle={data?.agent.handle} />
+            <BackToAgent
+              agentRef={agentRef}
+              handle={data?.agent.handle}
+              deleted={data?.agent.deleted}
+            />
             <RangeFilter
               value={days}
               onChange={(d) =>

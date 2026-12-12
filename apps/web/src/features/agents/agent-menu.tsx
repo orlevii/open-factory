@@ -16,6 +16,14 @@ import { Kbd } from "@/components/ui/kbd";
 import { archiveAgent, restartAgentNow, restoreAgent } from "@/features/agents/lifecycle";
 import type { AgentView } from "@/features/agents/view-memory";
 import { otherViews } from "@/features/agents/view-switch";
+import {
+  BRANCHING_UNAVAILABLE,
+  DELETE_BRANCH,
+  END_BRANCH_LABEL,
+  NEW_BRANCH_ITEM,
+} from "@/features/branches/copy";
+import { showDeleteConfirm } from "@/features/branches/delete-confirm";
+import { endBranch } from "@/features/branches/lifecycle";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 import { cn } from "@/lib/utils";
@@ -24,7 +32,7 @@ import type { StopCrons } from "../session/stop-crons";
 import { TerminateButton } from "../session/terminate-button";
 import { isTerminated } from "./is-terminated";
 import { useRestartHold } from "./restart-hold";
-import { isRunning } from "./use-agent-index";
+import { isRunning, useAgent, useEndedAgent } from "./use-agent-index";
 
 const newTaskIntent = sheetIntent("new-task");
 const newScheduleIntent = sheetIntent("new-schedule");
@@ -86,18 +94,25 @@ export function AgentMenu({
   const handoff = useRef<(() => void) | null>(null);
   const [terminateOpen, setTerminateOpen] = useState(false);
   const qc = useQueryClient();
+  // A store read, no request: the menu is on every list row.
+  const parent = useAgent(agent.branch?.parentRef ?? agentRef);
+  const endedParent = useEndedAgent(agent.branch?.parentRef ?? agentRef);
+  // Never the branch's own handle: a parent in neither list leaves a branch with no sibling action.
+  const parentHandle = agent.kind === "branch" ? (parent ?? endedParent)?.handle : agent.handle;
   const session = context === "session";
   const archived = agent.archivedAt !== null;
   const terminated = isTerminated(agent);
   const live = !archived && !terminated;
   const spawned = agent.kind === "ephemeral";
+  const branch = agent.kind === "branch";
   // On the Agents page a terminated agent, or an ended spawned one, has only Usage, Files and Open tasks.
   const endedInList = context === "list" && (terminated || (spawned && !live));
   const canCompact =
     session && live && agent.status !== "errored" && agent.harnessCapabilities?.compaction;
   // Configure is the one way to change an agent. Archived and spawned agents open it read-only;
   // a terminated agent has no entry point (its configuration is gone).
-  const canConfigure = !terminated && !endedInList;
+  // A branch has none: its parent's Configure is the one (palette and tree open it there).
+  const canConfigure = !terminated && !endedInList && !branch;
   // A live session to restart: not hibernated, queued or errored (an errored agent has the header's Restart).
   const canRestart = isRunning(agent) && !archived;
   // A taken-over agent can't restart until the browser is handed back: the item stays, held, with the reason.
@@ -106,8 +121,11 @@ export function AgentMenu({
     session && stop !== undefined && agent.harnessCapabilities?.crons && agent.crons.length > 0;
   const canTerminate = session && spawned && live;
   // A Chief of Staff is never archived from the web (spec §3.2, design §8).
-  const canArchive = !spawned && live && !agent.chiefOfStaff;
+  const canArchive = !spawned && !branch && live && !agent.chiefOfStaff;
+  const canEndBranch = branch && live;
   const canRestore = archived && !terminated && !endedInList;
+  // Only an ended branch is deleted, and only from a menu, never from its notice (design §5.5).
+  const canDeleteBranch = branch && archived && !terminated;
 
   // An item that opens a sheet hands over once the menu has gone, as Compact… does. Focus goes back
   // to the ⋯ (or the row) first, so the sheet returns it there when it closes.
@@ -121,6 +139,40 @@ export function AgentMenu({
 
   const create: ReactElement[] = live
     ? [
+        ...(agent.branching && parentHandle !== undefined
+          ? [
+              <AdaptiveMenuItem
+                key="new-branch"
+                opensOverlay
+                disabled={agent.branching === "unavailable"}
+                onSelect={() =>
+                  openAfterClose(() =>
+                    openSheet({
+                      kind: "new-branch",
+                      sourceRef: agentRef,
+                      sourceHandle: agent.handle,
+                      parentRef: agent.branch?.parentRef ?? agentRef,
+                      parentHandle,
+                    }),
+                  )
+                }
+              >
+                {/* The reason goes under the label, never beside it: on a phone's sheet a row beside it would squeeze
+                    the label into a column of its own. The space between them is for the accessible name only. */}
+                <span className="flex min-w-0 flex-col">
+                  <span className="whitespace-nowrap">{NEW_BRANCH_ITEM}</span>
+                  {agent.branching === "unavailable" && (
+                    <>
+                      {" "}
+                      <span data-menu-reason="" className="text-[0.8125rem] text-muted-foreground">
+                        {BRANCHING_UNAVAILABLE}
+                      </span>
+                    </>
+                  )}
+                </span>
+              </AdaptiveMenuItem>,
+            ]
+          : []),
         <AdaptiveMenuItem
           key="new-task"
           opensOverlay
@@ -139,8 +191,9 @@ export function AgentMenu({
         >
           New schedule
         </AdaptiveMenuItem>,
-        // Only a persistent agent can manage (a spawned one reports to nobody); a Chief of Staff manages no agents.
-        ...(spawned || agent.chiefOfStaff
+        // Only a persistent agent can manage (a spawned one reports to nobody); a Chief of Staff manages no agents; a
+        // branch is one level deep, so it can't have a persistent report (the server refuses it too).
+        ...(spawned || agent.chiefOfStaff || agent.kind === "branch"
           ? []
           : [
               <AdaptiveMenuItem
@@ -254,6 +307,16 @@ export function AgentMenu({
         Archive…
       </AdaptiveMenuItem>,
     );
+  if (canEndBranch)
+    lifecycle.push(
+      <AdaptiveMenuItem
+        key="end-branch"
+        variant="destructive"
+        onSelect={() => void endBranch(agent, qc, { onChanged: onLifecycle })}
+      >
+        {END_BRANCH_LABEL}
+      </AdaptiveMenuItem>,
+    );
   if (canRestore)
     lifecycle.push(
       <AdaptiveMenuItem
@@ -261,6 +324,17 @@ export function AgentMenu({
         onSelect={() => void restoreAgent(agent, qc, { onChanged: onLifecycle })}
       >
         Restore
+      </AdaptiveMenuItem>,
+    );
+  if (canDeleteBranch)
+    lifecycle.push(
+      <AdaptiveMenuItem
+        key="delete-branch"
+        variant="destructive"
+        opensOverlay
+        onSelect={() => openAfterClose(() => showDeleteConfirm(agent))}
+      >
+        {DELETE_BRANCH.item}
       </AdaptiveMenuItem>,
     );
   if (canTerminate)

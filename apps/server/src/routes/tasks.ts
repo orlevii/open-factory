@@ -39,6 +39,8 @@ function toDetail(d: Detail, usage: TaskDetail["usage"]): TaskDetail {
       event: e.event,
       ...("from" in e && e.from !== undefined ? { from: e.from } : {}),
       ...("to" in e && e.to !== undefined ? { to: e.to } : {}),
+      ...("fromDeleted" in e && e.fromDeleted ? { fromDeleted: true as const } : {}),
+      ...("toDeleted" in e && e.toDeleted ? { toDeleted: true as const } : {}),
       at: e.at.toISOString(),
     })),
   ].sort((a, b) => a.at.localeCompare(b.at));

@@ -37,14 +37,31 @@ export const agentRecords = (tx: Tx, viewer: Viewer, where?: SQL) =>
     .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
     .where(and(visibleAgents(viewer), where));
 
+/** What `shownHandle` adds to a deleted branch's stored name. */
+const DELETED_SUFFIX = " (deleted)";
 /**
- * B3 §8.5 (Q112): the handle a reader shows for a principal (`principals` or an alias of it). A deleted branch's handle
+ * B3 §8.5 (Q112): the handle an agent reads for a principal (`principals` or an alias of it). A deleted branch's handle
  * is `~<ref>`, freed for a new branch and never shown: it reads as its stored display name with " (deleted)".
  */
 export const shownHandle = (p: { id: AnyColumn; handle: AnyColumn }) =>
-  sql<string>`case when left(${p.handle}, 1) = '~' then coalesce((select d.display_name || ' (deleted)' from agents d where d.id = ${p.id} and d.deleted_at is not null), ${p.handle}) else ${p.handle} end`;
+  sql<string>`case when left(${p.handle}, 1) = '~' then coalesce((select d.display_name || ${DELETED_SUFFIX} from agents d where d.id = ${p.id} and d.deleted_at is not null), ${p.handle}) else ${p.handle} end`;
+/**
+ * B4 Q117: the handle a web DTO carries for a principal. A deleted branch's is its stored display name, bare: the DTO
+ * flags it with `deleted: true` (`isDeleted`) and the web marks it. Agent-facing text reads `shownHandle`.
+ */
+export const plainHandle = (p: { id: AnyColumn; handle: AnyColumn }) =>
+  sql<string>`case when left(${p.handle}, 1) = '~' then coalesce((select d.display_name from agents d where d.id = ${p.id} and d.deleted_at is not null), ${p.handle}) else ${p.handle} end`;
 /** Whether the principal is a deleted branch's tombstone (its `~<ref>` handle). */
-const isDeleted = (p: { handle: AnyColumn }) => sql<boolean>`left(${p.handle}, 1) = '~'`;
+export const isDeleted = (p: { handle: AnyColumn }) =>
+  sql<boolean>`coalesce(left(${p.handle}, 1) = '~', false)`;
+/** A `Principal`'s handle as a web DTO carries it (`plainHandle`): a deleted branch's shown label without the mark. */
+export const webHandle = (p: { handle: string; deleted?: true }) =>
+  p.deleted && p.handle.endsWith(DELETED_SUFFIX)
+    ? p.handle.slice(0, -DELETED_SUFFIX.length)
+    : p.handle;
+/** `{ deleted: true }` for a deleted branch, nothing otherwise: what a web DTO spreads beside the handle. */
+export const deletedFlag = (deleted: boolean | null | undefined): { deleted?: true } =>
+  deleted ? { deleted: true } : {};
 
 /** A database or a transaction on it. */
 export type Tx = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];

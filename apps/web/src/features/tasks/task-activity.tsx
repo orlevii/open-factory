@@ -1,6 +1,7 @@
 import type { TaskActivity as Activity, TaskPrincipal } from "@open-factory/shared";
 import { memo } from "react";
 import { AttributedSender } from "@/components/attributed-sender";
+import { DeletedName } from "@/features/branches/deleted-name";
 import { formatInboxTime } from "@/features/session/format";
 import { AgentLink } from "@/features/session/message-block";
 import { QuietLine } from "@/features/session/quiet-line";
@@ -12,11 +13,16 @@ type Event = Extract<Activity, { type: "event" }>;
 const Who = ({ p }: { p: TaskPrincipal }) =>
   "private" in p ? (
     <AttributedSender principalRef={p.ref} ownerLabel={p.private.ownerLabel} size="inline" />
+  ) : p.deleted ? (
+    <DeletedName name={p.handle} />
   ) : p.kind === "agent" ? (
     <AgentLink agentRef={p.ref} />
   ) : (
     <span className="font-mono">@{p.handle}</span>
   );
+
+const Assignee = ({ name, deleted }: { name: string; deleted?: true | undefined }) =>
+  deleted ? <DeletedName name={name} /> : <span className="font-mono">@{name}</span>;
 
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
@@ -31,11 +37,11 @@ function EventText({ e }: { e: Event }) {
     case "assignee":
       return typeof to === "string" ? (
         <>
-          assigned <span className="font-mono">@{to}</span>
+          assigned <Assignee name={to} deleted={e.toDeleted} />
         </>
       ) : (
         <>
-          unassigned <span className="font-mono">@{String(from)}</span>
+          unassigned <Assignee name={String(from)} deleted={e.fromDeleted} />
         </>
       );
     case "status": {

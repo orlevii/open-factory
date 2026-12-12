@@ -8,14 +8,33 @@ import {
   plainPreview,
   taskKey,
 } from "@open-factory/shared";
-import { and, asc, count, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  type AnyColumn,
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { InvalidCursorError } from "../agents/errors.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import { type EventStore, type Exec, isCursorInstant } from "../agents/event-store.ts";
 import { effective } from "../forms/form-view.ts";
 import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
-import { redactedByRefs, shownHandle } from "../principals/principal-store.ts";
+import {
+  deletedFlag,
+  isDeleted,
+  plainHandle,
+  redactedByRefs,
+  shownHandle,
+} from "../principals/principal-store.ts";
 
 const {
   agents,
@@ -45,6 +64,12 @@ const ITEM_KINDS: (typeof inboxItems.$inferSelect.kind)[] = [
 ];
 const knownRows = () =>
   and(inArray(inboxItems.kind, ITEM_KINDS), inArray(messages.kind, [...MESSAGE_KINDS]));
+
+/** B4 Q132: a deleted branch's parent's ref (null for any other principal): where its Inbox rows open. */
+const parentRefOf = (p: { id: AnyColumn; handle: AnyColumn }) =>
+  sql<
+    string | null
+  >`case when left(${p.handle}, 1) = '~' then (select pp.ref from agents d join principals pp on pp.id = d.reports_to where d.id = ${p.id} and d.deleted_at is not null) end`;
 
 /** How much of a message body `plainPreview` reads: generous, so a fence or link closing late still renders. */
 const PREVIEW_PREFIX = 20_000;
@@ -274,11 +299,16 @@ export class InboxStore {
       .select({
         item: inboxItems,
         m: messages,
-        fromHandle: shownHandle(fu),
+        // B4 Q117: a deleted branch's stored name, bare, with its flag; Q132: its parent, which the web opens instead.
+        fromHandle: plainHandle(fu),
         fromRef: fu.ref,
         fromKind: fu.kind,
-        subjectHandle: shownHandle(sp),
+        fromDeleted: isDeleted(fu),
+        fromParentRef: parentRefOf(fu),
+        subjectHandle: plainHandle(sp),
         subjectRef: sp.ref,
+        subjectDeleted: isDeleted(sp),
+        subjectParentRef: parentRefOf(sp),
         toHandle: shownHandle(tu),
         credName: credentials.name,
         credExpiresAt: credentials.expiresAt,
@@ -312,6 +342,8 @@ export class InboxStore {
           page.flatMap((r) => [
             ...(r.fromKind === "agent" && r.fromRef ? [r.fromRef] : []),
             ...(r.subjectRef ? [r.subjectRef] : []),
+            ...(r.fromParentRef ? [r.fromParentRef] : []),
+            ...(r.subjectParentRef ? [r.subjectParentRef] : []),
           ]),
           { kind: "human", userId },
         )
@@ -361,6 +393,11 @@ export class InboxStore {
       const fromAgent = r.fromKind === "agent" ? r.fromRef : null;
       const agentRef =
         sender?.agentRef ?? (factory ? r.subjectRef : fromAgent) ?? r.subjectRef ?? "";
+      // Q132: the item's agent (its sender, or the subject of a factory notice) is a deleted branch: the web opens its
+      // parent's Chat, or nothing when the viewer can't see the parent.
+      const fromItsAgent = !factory && fromAgent !== null;
+      const gone = fromItsAgent ? r.fromDeleted : r.subjectRef !== null && r.subjectDeleted;
+      const parentRef = fromItsAgent ? r.fromParentRef : r.subjectParentRef;
       const task =
         r.taskNumber !== null && r.taskTitle !== null
           ? { key: taskKey(r.taskNumber), title: r.taskTitle }
@@ -379,7 +416,12 @@ export class InboxStore {
             ? { kind: "factory" }
             : fromHidden
               ? { kind: "agent", ref: r.fromRef, private: fromHidden }
-              : { kind: r.fromKind, ref: r.fromRef, handle: r.fromHandle },
+              : {
+                  kind: r.fromKind,
+                  ref: r.fromRef,
+                  handle: r.fromHandle,
+                  ...deletedFlag(r.fromDeleted),
+                },
         ...(r.subjectHandle
           ? {
               about:
@@ -392,6 +434,12 @@ export class InboxStore {
         preview: r.preview,
         urgent: r.m.urgent,
         createdAt: r.item.createdAt.toISOString(),
+        ...(gone
+          ? {
+              deleted: true as const,
+              ...(parentRef && !hidden.has(parentRef) ? { parentRef } : {}),
+            }
+          : {}),
         ...(task ? { task } : {}),
         ...(fact ? { fact } : {}),
         ...(r.m.kind === "system" && r.m.notice ? { notice: r.m.notice } : {}),

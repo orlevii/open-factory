@@ -97,11 +97,11 @@ test("an agent can't unarchive a Chief of Staff (to it, ana's is not found); its
   expect(await h.svc.unarchive(await refOf("boss"), owner)).toMatchObject({ archivedAt: null });
 });
 
-test("a Chief of Staff can archive and unarchive an agent that isn't a Chief of Staff; another agent can't do either", async () => {
+test("a Chief of Staff can archive and unarchive an agent that isn't a Chief of Staff; a plain agent archiving or restoring another agent gets the CPO's text", async () => {
   await h.svc.create(body("plain"), human);
   await expect(h.svc.archive(await refOf("plain"), hr)).rejects.toThrow(
     new OrgRefusedError(
-      "You can archive only yourself as a branch, or your own branches; ask a human to archive @plain.",
+      "You can archive only your own branches, or yourself if you are a branch. Ask a human to archive @plain.",
     ),
   );
   expect(await h.svc.archive(await refOf("plain"), chief)).toMatchObject({
@@ -109,9 +109,7 @@ test("a Chief of Staff can archive and unarchive an agent that isn't a Chief of 
   });
   // B3 §8.2: a non-Chief-of-Staff agent may unarchive only its own branches.
   await expect(h.svc.unarchive(await refOf("plain"), hr)).rejects.toThrow(
-    new OrgRefusedError(
-      "You can unarchive only your own branches; ask a human to unarchive @plain.",
-    ),
+    new OrgRefusedError("You can restore only your own branches. Ask a human to restore @plain."),
   );
   expect((await rowOf("plain"))?.archivedAt).not.toBeNull();
   expect(await h.svc.unarchive(await refOf("plain"), chief)).toMatchObject({ archivedAt: null });
@@ -213,7 +211,7 @@ test.each(actors)("unarchive a local-runtime agent: %s", async (_n, who, allowed
     await expect(h.svc.unarchive(ref, actor)).rejects.toThrow(
       new OrgRefusedError(
         who === "hr-bot"
-          ? "You can unarchive only your own branches; ask a human to unarchive @loc."
+          ? "You can restore only your own branches. Ask a human to restore @loc."
           : LOCAL_RUNTIME_REFUSAL,
       ),
     );
@@ -507,6 +505,33 @@ test("a branch's summary names its branch, and its parent counts it in branchCou
     },
   });
   expect(branch?.branch?.startedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+});
+
+test("a branch's summary carries its parent's colour and avatar version, and its avatar route serves the parent's", async () => {
+  await h.svc.create(body("av-parent"), human);
+  await addBranch("av-parent", "av-parent-pricing", "pricing", "Dev agent · pricing");
+  const parentRef = await refOf("av-parent");
+  const branchRef = await refOf("av-parent-pricing");
+  await h.sql`update agents set color = 5 where id = ${(await rowOf("av-parent"))?.id ?? ""}`;
+  writeFileSync(path.join(h.configDir(parentRef), "avatar.svg"), "<svg/>");
+  const [parent, branch] = await h.svc.summaries([parentRef, branchRef], SYSTEM);
+  expect(parent?.color).toBe(5);
+  expect(parent?.avatarVersion).toMatch(/^\d+-6$/);
+  expect(branch?.color).toBe(5);
+  expect(branch?.avatarVersion).toBe(parent?.avatarVersion);
+  expect((await h.svc.avatar(branchRef, SYSTEM))?.body.toString()).toBe("<svg/>");
+});
+
+test("changing a parent's colour republishes its branches' principals too", async () => {
+  await h.svc.create(body("co-parent"), human);
+  await addBranch("co-parent", "co-parent-pricing", "pricing", "Dev agent · pricing");
+  const parentId = (await rowOf("co-parent"))?.id ?? "";
+  const branchId = (await rowOf("co-parent-pricing"))?.id ?? "";
+  h.publishPrincipal.mockClear();
+  await updateIdentity(h.svc, await refOf("co-parent"), { color: 4 }, human);
+  const ids = h.publishPrincipal.mock.calls.map((c) => c[0]);
+  expect(ids).toContain(parentId);
+  expect(ids).toContain(branchId);
 });
 
 test("branching is unavailable on a harness that can't start branches", async () => {

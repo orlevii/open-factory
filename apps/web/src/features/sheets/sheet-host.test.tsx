@@ -381,3 +381,46 @@ test("a top-level sheet shows its entry's description", async () => {
   const description = within(panel).getByText("work");
   expect(description).toHaveAttribute("data-slot", "sheet-description");
 });
+
+test("a description may be a node: an inline chip sits inside the description paragraph", async () => {
+  await shell();
+  sheetBodies["new-task"] = {
+    ...sheetBodies["new-task"]!,
+    description: () => (
+      <>
+        for <span data-testid="chip">@of-cpo</span> only
+      </>
+    ),
+  };
+  act(() => openSheet({ kind: "new-task" }));
+  const panel = await screen.findByRole("dialog", { name: "New task" });
+  const chip = within(panel).getByTestId("chip");
+  expect(chip.closest("[data-slot=sheet-description]")?.tagName).toBe("P");
+  expect(chip.parentElement?.textContent).toBe("for @of-cpo only");
+});
+
+test.each([
+  ["the side sheet", false],
+  ["the phone drawer", true],
+])(
+  "in %s the title comes first and the description sits under it, both in one column",
+  async (_, phone) => {
+    fakeMatchMedia.install(phone);
+    await shell();
+    sheetBodies["new-task"] = {
+      ...sheetBodies["new-task"]!,
+      description: () => "A branch of @of-cpo for one topic, long enough to fill the header's row.",
+    };
+    act(() => openSheet({ kind: "new-task" }));
+    const panel = await screen.findByRole("dialog", { name: "New task" });
+    const heading = panel.querySelector("[data-sheet-heading]") as HTMLElement;
+    const [title, description] = [...heading.children];
+    expect(title).toHaveTextContent("New task");
+    expect(title?.getAttribute("data-slot")).toMatch(/-title$/);
+    // Not the row's flexible item any more: the column is, and the title keeps its own height in it.
+    expect(title).toHaveClass("flex-none");
+    expect(title).not.toHaveClass("flex-1");
+    expect(description?.getAttribute("data-slot")).toMatch(/-description$/);
+    expect(heading).toHaveClass("flex-col", "flex-1", "min-w-0");
+  },
+);

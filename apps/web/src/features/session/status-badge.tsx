@@ -124,6 +124,24 @@ export function StatusBadge({
   );
 }
 
+/** An archived agent's end state in place of its status: no dot (its empty slot keeps the label in line with the live
+ *  statuses), like `terminated`. */
+export function ArchivedBadge({ labelClassName }: { labelClassName?: string }) {
+  return (
+    <span
+      data-archived-badge
+      className="inline-flex shrink-0 items-center gap-1.5 text-[0.8125rem] leading-[1.125rem] whitespace-nowrap"
+    >
+      {/* The live badges' slot, its dot left out: built the same way, so it sits on the same baseline in the header. */}
+      <span aria-hidden="true" className="inline-flex size-3 items-center justify-center">
+        <span className="size-1.5" />
+      </span>
+      {labelClassName ? <span className={labelClassName}>{ARCHIVED_LABEL}</span> : ARCHIVED_LABEL}
+    </span>
+  );
+}
+export const ARCHIVED_LABEL = "Archived";
+
 /** The background tasks trigger (spec §5.2): ONE button, one tab stop and one hit area. It holds the badge
  *  and, when the header line shows the tasks fact (from 640px), that line too. It has no aria-label: the
  *  name comes from its content (the badge word, then the line's text; below 640px the line is display:none

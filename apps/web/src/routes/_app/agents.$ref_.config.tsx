@@ -7,7 +7,7 @@ import { AgentConfigPage } from "@/features/config/config-page";
 import { NO_AGENT_LINE } from "@/features/config/messages";
 import { isSectionId, type SectionId } from "@/features/config/sections";
 import { profilesQueryOptions } from "@/features/profiles/api";
-import { agentDetailQueryOptions } from "@/features/session/api";
+import { agentDetailQueryOptions, summaryFromAgentsList } from "@/features/session/api";
 import {
   credentialsQueryOptions,
   factorySettingsQueryOptions,
@@ -30,11 +30,16 @@ export const Route = createFileRoute("/_app/agents/$ref_/config")({
       // In parallel: the agent, its config and the factory settings (a prefetch never
       // throws, so the settings failing to load never stops the page).
       // Only the agent decides not-found: a terminated agent's config is gone, and its page says so.
-      await Promise.all([
-        qc.ensureQueryData(agentDetailQueryOptions(params.ref)),
-        qc.prefetchQuery(agentConfigQueryOptions(params.ref)),
-        qc.prefetchQuery(factorySettingsQueryOptions),
-      ]);
+      // A branch has no config of its own (the server answers 409; its page points to the parent's), so it is never
+      // asked for: a branch the cached lists know skips it; an agent they don't know is prefetched in parallel with its detail
+      // (a cold load of a branch costs one ignored 409, a prefetch never throws).
+      const known = summaryFromAgentsList(qc, params.ref);
+      const detail = qc.ensureQueryData(agentDetailQueryOptions(params.ref));
+      const config =
+        known?.kind === "branch"
+          ? undefined
+          : qc.prefetchQuery(agentConfigQueryOptions(params.ref));
+      await Promise.all([detail, config, qc.prefetchQuery(factorySettingsQueryOptions)]);
     } catch (e) {
       if (e instanceof ApiError && e.code === "agent_not_found") throw notFound();
       // Anything else: the page shows the error line.

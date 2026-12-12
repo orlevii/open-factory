@@ -69,3 +69,17 @@ test("keep: the kept range stays whole; what is before it cuts from its start an
   expect(parts[1]?.className).toContain("shrink-0");
   expect(screen.getByText(text)).toHaveClass("sr-only");
 });
+
+test.each([
+  ["Factory CPO · pricing", ["Factory CPO", " · pricing"]],
+  ["Factory CPO · copy-review", ["Factory CPO ·", " copy-review"]],
+])("a cut at a space keeps it: %s", (text, expected) => {
+  const { container } = render(<MiddleTruncate text={text} />);
+  const parts = [...container.querySelectorAll<HTMLElement>("[aria-hidden=true]")];
+  expect(parts.map((p) => p.textContent)).toEqual(expected);
+  for (const p of parts) {
+    // `nowrap` (truncate) strips a part's edge space in a flex row; `pre` keeps it and still never wraps.
+    expect(p).toHaveClass("whitespace-pre", "overflow-hidden", "text-ellipsis");
+    expect(p).not.toHaveClass("truncate");
+  }
+});

@@ -10,6 +10,8 @@ import { z } from "zod";
 import { notify } from "@/components/ui/toaster";
 import * as api from "@/features/agents/api";
 import { restartOutcomeText, showRestartConfirm } from "@/features/agents/restart-confirm";
+import { showArchiveConfirm } from "@/features/branches/archive-confirm";
+import { endedToast } from "@/features/branches/copy";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { agentDetailQueryOptions, postRestart } from "@/features/session/api";
 
@@ -58,45 +60,99 @@ async function pendingNote(qc: QueryClient, ref: string): Promise<string> {
   }
 }
 
+/** What an archive is, for its confirm and toast. */
+export type ArchiveAs =
+  /** An agent, which may have branches: the parent confirm and "Archived @handle.". */
+  | { kind: "agent" }
+  /** A live branch being ended: its own confirm and "Ended <name>" (its name, not the handle). */
+  | { kind: "branch"; name: string };
+const AS_AGENT: ArchiveAs = { kind: "agent" };
+
+const confirmData = z.object({ branches: z.array(z.string()), working: z.array(z.string()) });
+
 /**
  * Archives the agent and toasts "Archived @handle." with Undo. Today's behaviour has no confirmation;
- * `confirm`, when given, is asked first and a false answer cancels.
+ * `confirm`, when given, is asked first and a false answer cancels. A 409 `confirm_required` (the archive would
+ * end live branches or working spawned agents too) opens the lost-work confirm; its button re-posts with
+ * `confirm: true`. `as` says which confirm and toast: an agent (the parent confirm, which names its branches) by
+ * default, or a live branch being ended (its own confirm, "Ended <name>").
  */
 export async function archiveAgent(
-  agent: AgentKey,
+  agent: AgentKey & { displayName?: string },
   qc: QueryClient,
   {
     confirm,
     onChanged,
+    as = AS_AGENT,
+    onArchived,
   }: {
     confirm?: () => boolean | Promise<boolean>;
     /** After the archive and after its Undo: for a view holding its own copy of the agent. */
     onChanged?: () => void;
+    as?: ArchiveAs;
+    /** As the archive succeeds (the first post or the confirmed one), before the toast. */
+    onArchived?: () => void;
   } = {},
 ): Promise<void> {
   const { ref, handle } = agent;
   if (confirm && !(await confirm())) return;
-  await once(`archive:${ref}`, async () => {
+  const archive = (body?: { confirm: true }) =>
+    once(`archive:${ref}`, async () => {
+      await api.archiveAgent(ref, body);
+      void refresh(qc, ref);
+      onArchived?.();
+      onChanged?.();
+      notify({
+        text: as.kind === "branch" ? endedToast(as.name) : `Archived @${handle}.`,
+        // A failure throws to the toaster, which toasts the server's message.
+        undo: async () => {
+          await api.unarchiveAgent(ref);
+          await refresh(qc, ref);
+          onChanged?.();
+        },
+      });
+    });
+  const asked = (err: unknown) =>
+    err instanceof ApiError && err.code === "confirm_required"
+      ? confirmData.safeParse(err.body)
+      : undefined;
+  // `fresh` (the ask follows an automatic retry): the lists came from the server a moment ago, so the dialog shows
+  // them as they are instead of pruning them by a cache that may lag (which would close it and retry in a loop).
+  const ask = (lists: z.infer<typeof confirmData>, fresh = false) =>
+    showArchiveConfirm({
+      ref,
+      handle,
+      name: as.kind === "branch" ? as.name : (agent.displayName ?? handle),
+      kind: as.kind === "branch" ? "branch" : "parent",
+      ...lists,
+      fresh,
+      confirm: async () => {
+        try {
+          await archive({ confirm: true });
+        } catch (err) {
+          // Something started meanwhile: ask again with the new lists, not the server's agent-addressed sentence.
+          const again = asked(err);
+          if (!again?.success) throw err;
+          ask(again.data);
+        }
+      },
+      retry: () => run(true),
+    });
+  const run = async (retried = false): Promise<void> => {
     try {
-      await api.archiveAgent(ref);
+      await archive();
     } catch (err) {
+      const data = asked(err);
+      if (data?.success) {
+        ask(data.data, retried);
+        return;
+      }
       // The server's message, whatever the blocker: reports to move, or live spawned agents to
       // terminate (both `has_reports`), each with its own advice.
       notify({ text: `Couldn't archive @${handle}: ${reason(err)}` });
-      return;
     }
-    void refresh(qc, ref);
-    onChanged?.();
-    notify({
-      text: `Archived @${handle}.`,
-      // A failure throws to the toaster, which toasts the server's message.
-      undo: async () => {
-        await api.unarchiveAgent(ref);
-        await refresh(qc, ref);
-        onChanged?.();
-      },
-    });
-  });
+  };
+  await run();
 }
 
 /**
@@ -107,12 +163,25 @@ export async function archiveAgent(
 export async function restoreAgent(
   agent: AgentKey,
   qc: QueryClient,
-  { inline = false, onChanged }: { inline?: boolean; onChanged?: () => void } = {},
+  {
+    inline = false,
+    onChanged,
+    onParentArchived,
+  }: {
+    inline?: boolean;
+    onChanged?: () => void;
+    /** An inline Restore of a branch whose parent was archived meanwhile (409 `parent_archived`): the view says it itself. */
+    onParentArchived?: (parentRef: string) => void;
+  } = {},
 ): Promise<string | undefined> {
   return once(`restore:${agent.ref}`, async () => {
     try {
       await api.unarchiveAgent(agent.ref);
     } catch (err) {
+      if (inline && onParentArchived && err instanceof ApiError && err.code === "parent_archived") {
+        const parentRef = err.body.parentRef;
+        if (typeof parentRef === "string") onParentArchived(parentRef);
+      }
       const text = `Couldn't restore @${agent.handle}: ${reason(err)}`;
       if (!inline) notify({ text });
       return text;

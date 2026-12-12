@@ -1,8 +1,8 @@
 import type { AgentSummary } from "@open-factory/shared";
-import { useQuery } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { type QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
+import { useCallback, useContext, useSyncExternalStore } from "react";
 import { usePrincipal } from "@/features/principals/use-principal";
-import { agentsListQueryOptions } from "@/features/session/api";
+import { agentDetailQueryOptions, agentsListQueryOptions } from "@/features/session/api";
 
 /** A ref index per list-data identity: a status frame costs one O(n) build, however many chips
  *  select from it. Read it inside a `select`, never return it from one: a `Map` returned from a
@@ -36,12 +36,92 @@ export function useEndedAgent(ref: string): AgentSummary | undefined {
   return useQuery({ ...agentsListQueryOptions("only"), enabled: false, select }).data;
 }
 
-/** The agent's current handle for text: the principals cache (a rename patches it at once), else the lists; "…" while neither knows it. */
-export function useHandle(ref: string): string {
+/** The agent's current handle: the principals cache (a rename patches it at once), else the lists; undefined while
+ *  neither knows it (a cold cache). For an action that carries the handle, which must wait for it. */
+export function useKnownHandle(ref: string): string | undefined {
   const p = usePrincipal(ref).principal;
   const live = useAgent(ref);
   const ended = useEndedAgent(ref);
-  return p?.handle ?? (live ?? ended)?.handle ?? "…";
+  return p?.handle ?? (live ?? ended)?.handle;
+}
+
+/** The agent's current handle for text; "…" while nothing knows it. */
+export function useHandle(ref: string): string {
+  return useKnownHandle(ref) ?? "…";
+}
+
+const LIVE_KEY = agentsListQueryOptions("exclude").queryKey;
+const ENDED_KEY = agentsListQueryOptions("only").queryKey;
+
+/** branch ref -> parent ref, derived once per list-data identity (branches only). */
+const PARENTS = new WeakMap<AgentSummary[], Map<string, string>>();
+function parentMap(list: AgentSummary[]): Map<string, string> {
+  let m = PARENTS.get(list);
+  if (!m) {
+    m = new Map();
+    for (const a of list) if (a.branch?.parentRef) m.set(a.ref, a.branch.parentRef);
+    PARENTS.set(list, m);
+  }
+  return m;
+}
+
+/** One store per QueryClient: a single QueryCache subscription shared by every avatar. */
+interface SeedStore {
+  subscribe: (cb: () => void) => () => void;
+  seed: (ref: string) => string;
+}
+const STORES = new WeakMap<QueryClient, SeedStore>();
+const NO_SUBSCRIBE = () => () => {};
+
+function seedStore(qc: QueryClient): SeedStore {
+  let store = STORES.get(qc);
+  if (store) return store;
+  const listeners = new Set<() => void>();
+  let unsub: (() => void) | undefined;
+  store = {
+    subscribe(cb) {
+      listeners.add(cb);
+      // Only data changes matter ("updated"), and only for the agent lists and agent details.
+      unsub ??= qc.getQueryCache().subscribe((event) => {
+        if (event.type !== "updated") return;
+        const k = event.query.queryKey[0];
+        if (k === LIVE_KEY[0] || k === "agent") for (const l of listeners) l();
+      });
+      return () => {
+        listeners.delete(cb);
+        if (listeners.size === 0) {
+          unsub?.();
+          unsub = undefined;
+        }
+      };
+    },
+    seed(ref) {
+      const live = qc.getQueryData<AgentSummary[]>(LIVE_KEY);
+      const ended = qc.getQueryData<AgentSummary[]>(ENDED_KEY);
+      return (
+        (live && parentMap(live).get(ref)) ||
+        (ended && parentMap(ended).get(ref)) ||
+        qc.getQueryData(agentDetailQueryOptions(ref).queryKey)?.agent.branch?.parentRef ||
+        ref
+      );
+    },
+  };
+  STORES.set(qc, store);
+  return store;
+}
+
+/**
+ * The ref an avatar's generated face is seeded from. A branch wears its parent's face (design §2.1): the server mirrors
+ * the parent's avatar image and colour on the branch, but the face itself is drawn here from a ref, so a branch known
+ * to the live list, the ended list or its own detail (an ended branch's page) resolves to its parent's ref; anything
+ * else is itself. A plain cache read (it never fetches) off one shared cache subscription, re-rendering only when the
+ * resolved ref changes; outside a QueryClient (a bare avatar) every ref is itself.
+ */
+export function useAvatarSeed(ref: string): string {
+  const qc = useContext(QueryClientContext);
+  const store = qc ? seedStore(qc) : undefined;
+  const get = useCallback(() => (store ? store.seed(ref) : ref), [store, ref]);
+  return useSyncExternalStore(store ? store.subscribe : NO_SUBSCRIBE, get, get);
 }
 
 /**

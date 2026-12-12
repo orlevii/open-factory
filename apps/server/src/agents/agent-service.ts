@@ -651,6 +651,15 @@ export class AgentService {
     const configOwners = await this.branchParentRefs(
       rows.filter((r) => r.kind === "ephemeral").map((r) => r.reportsTo),
     );
+    // A branch looks like its parent: the colour is the parent's own (the avatar follows `configRef` below).
+    const parentColor = new Map<string, number | null>();
+    const parentIds = [...new Set(rows.filter((r) => r.kind === "branch").map((r) => r.reportsTo))];
+    if (parentIds.length > 0)
+      for (const p of await db
+        .select({ id: schema.agents.id, color: schema.agents.color })
+        .from(schema.agents)
+        .where(inArray(schema.agents.id, parentIds)))
+        parentColor.set(p.id, p.color);
     const liveIds = rows.filter((r) => !r.archivedAt && !r.terminatedAt).map((r) => r.id);
     const reportCount = new Map<string, number>();
     if (liveIds.length > 0)
@@ -776,8 +785,8 @@ export class AgentService {
           openTasks: openTasks.get(r.id) ?? 0,
           scheduleCount: scheduleCount.get(r.id) ?? 0,
           // U2 §15.3: the agent's own copy, checked live from disk (never cached across responses).
-          avatarVersion: await this.d.configs.avatarVersion(ref),
-          color: r.color,
+          avatarVersion: await this.d.configs.avatarVersion(configRef),
+          color: r.kind === "branch" ? (parentColor.get(r.reportsTo) ?? null) : r.color,
           credential: owner?.credential ?? null,
           projects: [...(owner?.projects ?? [])].sort(),
           depth,
@@ -912,7 +921,12 @@ export class AgentService {
 
   /** The agent's own `config/avatar.svg` (U2 §15.3 link checks), or null; 404 for an unknown ref. */
   async avatar(ref: string, viewer: Viewer): Promise<{ version: string; body: Buffer } | null> {
-    await this.rowByRef(ref, viewer);
+    const row = await this.rowByRef(ref, viewer);
+    // A branch has no config of its own: it shows its parent's avatar.
+    if (row.kind === "branch") {
+      const parent = (await this.branchParentRefs([row.id])).get(row.id);
+      return parent ? this.d.configs.avatar(parent) : null;
+    }
     return this.d.configs.avatar(ref);
   }
 
@@ -1485,6 +1499,13 @@ export class AgentService {
         await runtimes.refresh(row.id);
         if (renamed !== undefined || set.displayName !== undefined || set.color !== undefined)
           await this.d.publishPrincipal(row.id);
+        // A branch wears its parent's colour: its principal item (mention chips) is republished with it.
+        if (set.color !== undefined)
+          for (const b of await this.d.db
+            .select({ id: schema.agents.id })
+            .from(schema.agents)
+            .where(and(eq(schema.agents.reportsTo, row.id), eq(schema.agents.kind, "branch"))))
+            await this.d.publishPrincipal(b.id);
         if (moved && before)
           await this.peerEvents(
             row.id,
@@ -1597,7 +1618,7 @@ export class AgentService {
       if (actor.id === row.id) throw new OrgRefusedError("Ask a human to archive you.");
       if (!(await this.isChief(actor.id)))
         throw new OrgRefusedError(
-          `You can archive only yourself as a branch, or your own branches; ask a human to archive @${await this.handleOfId(row.id)}.`,
+          `You can archive only your own branches, or yourself if you are a branch. Ask a human to archive @${await this.handleOfId(row.id)}.`,
         );
     }
     // A branch has no config of its own: the local-runtime rule reads its parent's. Its own end, or its parent's, is not
@@ -1875,7 +1896,7 @@ export class AgentService {
     const own = actor.kind === "agent" && isBranch && actor.id === row.reportsTo;
     if (actor.kind === "agent" && !own && !(await this.isChief(actor.id)))
       throw new OrgRefusedError(
-        `You can unarchive only your own branches; ask a human to unarchive @${await this.handleOfId(row.id)}.`,
+        `You can restore only your own branches. Ask a human to restore @${await this.handleOfId(row.id)}.`,
       );
     // As for the archive: a branch's local-runtime rule reads its parent's config, and its parent's own act isn't that
     // rule's.

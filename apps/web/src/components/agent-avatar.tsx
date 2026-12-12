@@ -1,6 +1,7 @@
 import type { AgentStatus } from "@open-factory/shared";
 import { CircleAlert } from "lucide-react";
 import { type CSSProperties, memo, useState } from "react";
+import { useAvatarSeed } from "@/features/agents/use-agent-index";
 import { type BotParts, botParts } from "../lib/factory-bot";
 
 /** Parts are a pure function of the agent's ref (stable across renames), so one result serves every avatar of that agent. */
@@ -230,11 +231,14 @@ export const AgentAvatar = memo(function AgentAvatar({
   agentRef: string;
   /** The version of the agent's own `config/avatar.svg`, null when it has none (the generated bot shows). */
   avatarVersion?: string | null;
-  /** The chosen identity colour 1..12, null for Auto (seeded from the agentRef). Required so no call site forgets it. */
+  /** The chosen identity colour 1..12, null for Auto (seeded from the agentRef, a branch's parent's). Required so no call site forgets it. */
   color: number | null;
   size: 16 | 20 | 24 | 48;
   status?: AgentStatus;
 }) {
+  // A branch's face is its parent's: every site that draws one (header, chips, mentions, rows) gets it from here. The
+  // image keeps the branch's own URL: the server serves the parent's file there, after checking the branch.
+  const seed = useAvatarSeed(agentRef);
   const src = avatarVersion
     ? `/api/agents/${encodeURIComponent(agentRef)}/avatar.svg?v=${encodeURIComponent(avatarVersion)}`
     : null;
@@ -254,7 +258,7 @@ export const AgentAvatar = memo(function AgentAvatar({
             : undefined
         }
       >
-        <BotSvg agentRef={agentRef} color={color} size={size} />
+        <BotSvg agentRef={seed} color={color} size={size} />
         {src ? <OverrideImg key={src} src={src} /> : null}
       </span>
       {status && badge ? (

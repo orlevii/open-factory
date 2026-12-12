@@ -30,9 +30,11 @@ const listNote = (limit: number) =>
     ? "Showing the 200 most recently updated; narrow the filter."
     : `Showing the ${limit} most recently updated; pass a larger limit (max 200) or narrow the filter.`;
 
-/** A principal as an agent reads it: `<@ref|handle>`; a Chief of Staff it can't see, its plain owner label (vis §5.1). */
-const principal = (p: { ref: string; handle: string } | { private: { ownerLabel: string } }) =>
-  "private" in p ? p.private.ownerLabel : agentMentionOf(p);
+/** A principal as an agent reads it: a mention; a deleted branch its stored name marked " (deleted)", bare (B4 Q117). */
+const principal = (
+  p: { ref: string; handle: string; deleted?: true } | { private: { ownerLabel: string } },
+) =>
+  "private" in p ? p.private.ownerLabel : p.deleted ? `${p.handle} (deleted)` : agentMentionOf(p);
 
 type AgentActor = Extract<Actor, { kind: "agent" }>;
 

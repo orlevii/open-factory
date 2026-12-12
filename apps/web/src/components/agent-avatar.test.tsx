@@ -1,7 +1,9 @@
 import { type AgentStatus, agentStatusSchema } from "@open-factory/shared";
-import { fireEvent, render } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { refFor } from "@/test/refs";
+import { agentSummary } from "@/test/session-fixtures";
 import { AgentAvatar } from "./agent-avatar";
 
 test("draws the generated face, aria-hidden", () => {
@@ -136,4 +138,102 @@ test("its avatar.svg still lies over the colour", () => {
     <AgentAvatar color={5} agentRef={refFor("a")} avatarVersion="1-6" size={20} />,
   );
   expect(container.querySelector("img")).not.toBeNull();
+});
+
+test("a branch draws its parent's face wherever it is drawn: the cached lists resolve its seed, live or ended", () => {
+  const branch = agentSummary({
+    ref: refFor("p-pricing"),
+    handle: "p-pricing",
+    kind: "branch",
+    branch: {
+      name: "pricing",
+      briefLine: "x",
+      parentRef: refFor("p"),
+      startedAt: "2026-12-10T10:00:00.000Z",
+      parentArchived: false,
+    },
+  });
+  const qc = new QueryClient();
+  const face = (ref: string) => {
+    const { container, unmount } = render(
+      <QueryClientProvider client={qc}>
+        <AgentAvatar color={null} agentRef={ref} size={20} />
+      </QueryClientProvider>,
+    );
+    const html = container.querySelector("svg")?.outerHTML;
+    unmount();
+    return html;
+  };
+  const parentFace = face(refFor("p"));
+  // Not cached yet: the branch is itself.
+  expect(face(refFor("p-pricing"))).not.toBe(parentFace);
+  qc.setQueryData(["agents", "only"], [branch]);
+  expect(face(refFor("p-pricing"))).toBe(parentFace);
+  // It follows the cache: a list arriving after the first draw re-seeds it.
+  const qc2 = new QueryClient();
+  const { container } = render(
+    <QueryClientProvider client={qc2}>
+      <AgentAvatar color={null} agentRef={refFor("p-pricing")} size={20} />
+    </QueryClientProvider>,
+  );
+  expect(container.querySelector("svg")?.outerHTML).not.toBe(parentFace);
+  act(() => qc2.setQueryData(["agents", "exclude"], [branch]));
+  expect(container.querySelector("svg")?.outerHTML).toBe(parentFace);
+});
+
+test("an ended branch known only by its own detail (its page) wears its parent's face too", () => {
+  const branch = agentSummary({
+    ref: refFor("p-launch"),
+    handle: "p-launch",
+    kind: "branch",
+    archivedAt: "2026-12-10T10:00:00.000Z",
+    branch: {
+      name: "launch",
+      briefLine: "x",
+      parentRef: refFor("p"),
+      startedAt: "2026-12-10T09:00:00.000Z",
+      parentArchived: true,
+    },
+  });
+  const qc = new QueryClient();
+  const draw = (ref: string) =>
+    render(
+      <QueryClientProvider client={qc}>
+        <AgentAvatar color={null} agentRef={ref} size={24} />
+      </QueryClientProvider>,
+    ).container.querySelector("svg")?.outerHTML;
+  const parentFace = draw(refFor("p"));
+  qc.setQueryData(["agent", branch.ref], { agent: branch, queue: [], lastSeq: 0 });
+  expect(draw(branch.ref)).toBe(parentFace);
+});
+
+test("N avatars share one cache subscription, and an unrelated cache event does no seed work", () => {
+  const qc = new QueryClient();
+  const cache = qc.getQueryCache();
+  const subscribe = vi.spyOn(cache, "subscribe");
+  const { unmount } = render(
+    <QueryClientProvider client={qc}>
+      {Array.from({ length: 25 }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list
+        <AgentAvatar key={i} color={null} agentRef={refFor(`a${i}`)} size={20} />
+      ))}
+    </QueryClientProvider>,
+  );
+  expect(subscribe).toHaveBeenCalledTimes(1);
+  const read = vi.spyOn(qc, "getQueryData");
+  act(() => qc.setQueryData(["principals"], { byRef: new Map(), unknown: new Set() }));
+  act(() => qc.setQueryData(["tasks"], []));
+  expect(read).not.toHaveBeenCalled();
+  // The agents list does reach them.
+  act(() => qc.setQueryData(["agents", "exclude"], []));
+  expect(read).toHaveBeenCalled();
+  unmount();
+  // The last avatar leaving drops the subscription.
+  subscribe.mockClear();
+  render(
+    <QueryClientProvider client={qc}>
+      <AgentAvatar color={null} agentRef={refFor("z")} size={20} />
+    </QueryClientProvider>,
+  );
+  expect(subscribe).toHaveBeenCalledTimes(1);
 });

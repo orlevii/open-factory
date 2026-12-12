@@ -1,6 +1,7 @@
 import type { AgentUsage, Totals } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
+import { DeletedName } from "@/features/branches/deleted-name";
 import { formatTokens } from "@/features/session/format";
 import { LINK_CLASS } from "@/features/session/message-block";
 import { formatCostTotal } from "./format";
@@ -131,14 +132,18 @@ export function SpawnedTable({ rows }: { rows: AgentUsage["spawned"] }) {
       {rows.map((r) => (
         <tr key={r.ref}>
           <td className={td}>
-            <Link
-              to="/agents/$ref/usage"
-              params={{ ref: r.ref }}
-              search={{}}
-              className={`${linkClass} font-mono text-[0.8125rem]`}
-            >
-              @{r.handle}
-            </Link>
+            {r.deleted ? (
+              <DeletedName name={r.handle} className="text-[0.8125rem]" />
+            ) : (
+              <Link
+                to="/agents/$ref/usage"
+                params={{ ref: r.ref }}
+                search={{}}
+                className={`${linkClass} font-mono text-[0.8125rem]`}
+              >
+                @{r.handle}
+              </Link>
+            )}
             {r.terminated && (
               <span className="ml-2 text-[0.8125rem] text-muted-foreground">Ended</span>
             )}

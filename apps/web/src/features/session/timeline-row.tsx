@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Isolated, UntrustedReason } from "@/components/untrusted-text";
+import { RESTORED_WAKE } from "@/features/branches/copy";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { LocalRuntimeWhy } from "./agent-details";
@@ -63,6 +64,7 @@ function startedText(e: Extract<AnyEvent, { type: "process_started" }>): string 
   if (e.reason === "crash_recovery") return "Resumed after a crash";
   if (e.reason === "restart" || e.reason === "auth_retry") return "Restarted";
   if (e.reason === "boot_resume") return "Resumed after the server restarted";
+  if (e.reason === "unarchived") return RESTORED_WAKE;
   return e.resumed ? "Woke up" : "Started a new session";
 }
 

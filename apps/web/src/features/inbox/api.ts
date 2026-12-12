@@ -293,6 +293,15 @@ export const FULL_WIDTH_NOTICES: readonly string[] = [
   "handoff_requested",
   "form_requested",
 ];
+/**
+ * B4 Q132: where an item opens. A deleted branch's session link opens its parent's Chat instead, or nothing (null) when
+ * the item has no `parentRef`: never the branch's own page, which is gone. Every other link is the item's own.
+ */
+export function targetOf(item: InboxItem): InboxItem["link"] | null {
+  if (!item.deleted || item.link.kind !== "session") return item.link;
+  return item.parentRef ? { kind: "session", agentRef: item.parentRef } : null;
+}
+
 export const isFullWidthNotice = (item: InboxItem): boolean =>
   item.notice !== undefined && FULL_WIDTH_NOTICES.includes(item.notice);
 

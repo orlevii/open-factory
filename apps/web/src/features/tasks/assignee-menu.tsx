@@ -2,6 +2,7 @@ import type { TaskAgent } from "@open-factory/shared";
 import { AttributedSender } from "@/components/attributed-sender";
 import type { ComboOption } from "@/components/ui/combobox";
 import { AgentCombobox } from "@/features/agents/agent-combobox";
+import { DeletedName } from "@/features/branches/deleted-name";
 
 /** Never an agent's ref (refs are 8 base32 characters), so it matches no option: nothing is checked. */
 const ENDED = "\u0000ended";
@@ -26,7 +27,9 @@ export function AssigneeMenu({
   /** The last pick is saving: the picker won't open again yet, but keeps focus. */
   pending?: boolean;
 }) {
-  const ended = value?.ended;
+  // A deleted branch is as gone as a terminated one: nothing to keep as the live value.
+  const gone = !!value && !("private" in value) && !!value.deleted;
+  const ended = value?.ended ?? (gone ? "deleted" : undefined);
   const current = value && !ended ? value.ref : null;
   const text = ended
     ? "Choose an agent…"
@@ -52,7 +55,13 @@ export function AssigneeMenu({
     <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
       {value && ended && (
         <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
-          <span className="font-mono">@{value.handle}</span> · {ended}
+          {gone && value.handle ? (
+            <DeletedName name={value.handle} />
+          ) : (
+            <>
+              <span className="font-mono">@{value.handle}</span> · {ended}
+            </>
+          )}
         </p>
       )}
       <AgentCombobox

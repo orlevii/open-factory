@@ -11,7 +11,7 @@ export const ANALYTICS_HOST = "orlevii.github.io";
 export const CONSENT_BANNER = true;
 
 // localStorage key and values for the visitor's choice.
-export const CONSENT_KEY = "of-consent";
+export const CONSENT_KEY = "bwn-consent";
 
 // Analytics is loaded in production builds only (astro build), never in dev.
 export const ANALYTICS_ENABLED = process.env.NODE_ENV === "production";

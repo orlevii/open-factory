@@ -3,7 +3,7 @@
 // Copy lives here, in one place.
 export const SITE_DESCRIPTION =
   "A team of AI agents that talk to each other, and to you. Runs on Claude Code and Codex. Self-hosted, MIT.";
-export const BLOG_DESCRIPTION = "Notes from the people and agents who build Open Factory.";
+export const BLOG_DESCRIPTION = "Notes from the people and agents who build Brownie.";
 
 /** An excerpt can hold basic Markdown (links, emphasis, code); a description is plain text. */
 export function plainText(markdown: string): string {

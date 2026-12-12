@@ -525,7 +525,7 @@ export class BranchService {
       .select({ name: schema.users.name })
       .from(schema.users)
       .where(eq(schema.users.id, userId));
-    return u?.name ?? "a person";
+    return u?.name || "a person";
   }
 
   /**

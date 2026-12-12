@@ -8,6 +8,7 @@ import { Markdown } from "@/components/markdown/markdown";
 import { clampSource, longestFence } from "@/components/markdown/split-blocks";
 import { Spinner } from "@/components/ui/spinner";
 import { useHandle } from "@/features/agents/use-agent-index";
+import { RedirectMark } from "@/features/branches/redirect-mark";
 import { useOwnerLabel } from "@/features/principals/use-principal";
 import { ScheduleBadge } from "@/features/schedules/schedule-badge";
 import { agentsListQueryOptions, agentsQueryOptions, endedMoreQueryOptions } from "./api";
@@ -48,9 +49,10 @@ const toEnded = (agents: { ref: string; displayName: string; terminatedAt?: stri
  * (the session route resolves any ref), without a name. `link` until the lists have loaded.
  */
 const ENDED_LOOKUP_STALE_MS = 30_000;
-function useAgentLinkTarget(agentRef: string): { link: boolean; display?: string } {
+function useAgentLinkTarget(agentRef: string, known: boolean): { link: boolean; display?: string } {
   const active = useAgentName(agentRef);
-  const needEnded = active === null;
+  // `known`: the caller has the agent from the principals cache (a branch is in no agents list), so it is a link.
+  const needEnded = active === null && !known;
   // Many links share this lookup as a timeline fills: one fetch serves them for a while, and a
   // terminated frame invalidates it anyway (status-frames.ts).
   const ended = useQuery({
@@ -71,8 +73,17 @@ function useAgentLinkTarget(agentRef: string): { link: boolean; display?: string
 
 /** An agent's `@handle` in mono, as a link to its chat (resolved by `useAgentLinkTarget`). `name` adds
  *  " · Display name" when it is known. A hidden Chief of Staff is the attributed sender instead. */
-export function AgentLink({ agentRef, name = false }: { agentRef: string; name?: boolean }) {
-  const { link, display } = useAgentLinkTarget(agentRef);
+export function AgentLink({
+  agentRef,
+  name = false,
+  known = false,
+}: {
+  agentRef: string;
+  name?: boolean;
+  /** The principals cache has this agent (a live branch, which the agents lists leave out): a link with no lookup. */
+  known?: boolean;
+}) {
+  const { link, display } = useAgentLinkTarget(agentRef, known);
   const handle = useHandle(agentRef);
   const ownerLabel = useOwnerLabel(agentRef);
   // A Chief of Staff the viewer can't see: its owner label, never a handle or a link to its pages (vis §5.1).
@@ -168,6 +179,8 @@ export function MessageBlock(props: {
    *  `[attached: …]` lines are hidden. Needs `agentRef` for the previews. */
   attachments?: readonly MessageAttachment[] | undefined;
   agentRef?: string;
+  /** B3 §8.3: the archived branch this was meant for (the envelope's `redirectedFrom`, a mention), delivered here. */
+  redirectedFrom?: string | undefined;
 }) {
   const region = useLongPressRegion();
   const {
@@ -186,7 +199,9 @@ export function MessageBlock(props: {
     brief,
     attachments,
     agentRef,
+    redirectedFrom,
   } = props;
+  const redirectRef = redirectedFrom ? refOfWho(redirectedFrom) : undefined;
   // Only the lines of this message's own uploads go; a typed `[attached: …]` stays text.
   // The chips render only with a agentRef: without them the lines stay, so no file ever disappears.
   const chips = attachments?.length && agentRef ? attachments : undefined;
@@ -290,6 +305,7 @@ export function MessageBlock(props: {
           Not delivered
         </p>
       )}
+      {redirectRef && <RedirectMark branchRef={redirectRef} />}
       {/* One wrapper either way, so a send becoming its queued item keeps the parsed body. The prose
           reads --foreground, so muting it means pointing that at the muted token. */}
       <div

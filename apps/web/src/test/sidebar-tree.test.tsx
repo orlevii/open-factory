@@ -785,3 +785,17 @@ test("a branch's name keeps its tail: the head truncates", async () => {
     }),
   ).toBeInTheDocument();
 });
+
+test("a branch with unread shows in the rail as an avatar with no glyph", async () => {
+  const b = branchOf("a", "pricing");
+  setup({
+    list: [...agents(), b],
+    byAgent: { [b.ref]: 1 },
+    collapsedRail: true,
+  });
+  const rail = await screen.findByRole("navigation", { name: "Agents" });
+  const link = within(rail).getByRole("link", { name: /Alpha · pricing/ });
+  expect(link).toHaveAttribute("href", `/agents/${b.ref}/chat`);
+  expect(link.querySelector("[data-branch-glyph]")).toBeNull();
+  expect(link.querySelector("img, svg, [data-avatar]")).not.toBeNull();
+});

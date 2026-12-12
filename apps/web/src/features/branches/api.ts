@@ -5,6 +5,7 @@ import {
   type BranchHandleCheck,
   branchHandleCheckSchema,
   branchInfoSchema,
+  branchListSchema,
 } from "@open-factory/shared";
 import { queryOptions } from "@tanstack/react-query";
 
@@ -33,4 +34,15 @@ export const branchInfoQueryOptions = (ref: string) =>
     queryFn: () =>
       apiFetch(`/api/agents/${encodeURIComponent(ref)}/branch-info`, { schema: branchInfoSchema }),
     staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** A parent's Branches section (`GET /api/agents/:ref/branches`): live by latest activity, archived newest end first. */
+export const branchesQueryKey = (parentRef: string) => ["branches", parentRef] as const;
+export const branchesQueryOptions = (parentRef: string) =>
+  queryOptions({
+    queryKey: branchesQueryKey(parentRef),
+    queryFn: () =>
+      apiFetch(`/api/agents/${encodeURIComponent(parentRef)}/branches`, {
+        schema: branchListSchema,
+      }),
   });

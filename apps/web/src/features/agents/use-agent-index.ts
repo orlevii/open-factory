@@ -115,12 +115,16 @@ function seedStore(qc: QueryClient): SeedStore {
  * the parent's avatar image and colour on the branch, but the face itself is drawn here from a ref, so a branch known
  * to the live list, the ended list or its own detail (an ended branch's page) resolves to its parent's ref; anything
  * else is itself. A plain cache read (it never fetches) off one shared cache subscription, re-rendering only when the
- * resolved ref changes; outside a QueryClient (a bare avatar) every ref is itself.
+ * resolved ref changes; outside a QueryClient (a bare avatar) every ref is itself. A caller that already knows the
+ * parent (`parentRef`, from a branch's principal item) passes it, and no cache is read or subscribed to.
  */
-export function useAvatarSeed(ref: string): string {
+export function useAvatarSeed(ref: string, parentRef?: string): string {
   const qc = useContext(QueryClientContext);
-  const store = qc ? seedStore(qc) : undefined;
-  const get = useCallback(() => (store ? store.seed(ref) : ref), [store, ref]);
+  const store = qc && !parentRef ? seedStore(qc) : undefined;
+  const get = useCallback(
+    () => parentRef ?? (store ? store.seed(ref) : ref),
+    [parentRef, store, ref],
+  );
   return useSyncExternalStore(store ? store.subscribe : NO_SUBSCRIBE, get, get);
 }
 

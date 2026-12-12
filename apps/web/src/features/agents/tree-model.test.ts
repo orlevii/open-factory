@@ -114,6 +114,13 @@ test("rail keeps active, unread and badge-worthy agents in tree order", () => {
   );
 });
 
+test("a branch with unread is in the rail, like any agent", () => {
+  const n = buildTree([...rows, { ...row("br", "A · pricing", "a"), kind: "branch" as const }]);
+  expect(
+    railRefs(n, { active: null, unread: (s) => (s === "br" ? 1 : 0), statusOf: () => "idle" }),
+  ).toEqual(["br"]);
+});
+
 test("a paused agent stays in the collapsed rail", () => {
   const n = buildTree(rows);
   const status = (s: string) => (s === "b" ? "paused" : undefined) as AgentStatus | undefined;

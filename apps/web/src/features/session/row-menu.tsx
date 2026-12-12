@@ -120,7 +120,7 @@ export function rowMenuItems(
     const body = (factoryArgs(row.call) as { body?: unknown }).body;
     if (typeof body === "string") items.push({ kind: "copy", label: "Copy text", text: body });
   }
-  if (row.kind === "outgoing" || row.kind === "spawn")
+  if (row.kind === "outgoing" || row.kind === "spawn" || row.kind === "branch")
     items.push({ kind: "call", label: "View tool call" });
   if (row.kind === "notice") {
     items.push({ kind: "copy", label: "Copy text", text: row.event.text });
@@ -187,6 +187,8 @@ export function rowMenuTitle(row: Row, handle: string, handleOf?: HandleOf): str
     }
     case "spawn":
       return at("Spawn", row.at);
+    case "branch":
+      return at("Start branch", row.at);
     case "terminate":
       return at("Terminate", row.at);
     case "tool":

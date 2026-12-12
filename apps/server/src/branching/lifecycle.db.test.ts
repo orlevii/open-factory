@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { type FactoryMessage, renderEnvelopes } from "@open-factory/harness";
-import type { Actor } from "@open-factory/shared";
+import type { Actor, ChatPage } from "@open-factory/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
 import { notices } from "../agents/notices.ts";
@@ -172,6 +172,24 @@ test("a Chief of Staff ends a branch for its owner: the summary and the branch_e
         actor: { kind: "human", name: "Or" },
       }),
     },
+  ]);
+});
+
+test("the parent's Chat carries each branch row's actor: Or's start reads as Or's, the parent's end as an agent's", async () => {
+  const { branch } = await startBranch("pricing");
+  await t.app.agents.archive(branch.ref, await agentActor(t.app.db, cpo.id));
+  const chat = await t.app.inject({
+    method: "GET",
+    url: `/api/agents/${cpo.ref}/chat`,
+    headers: { cookie },
+  });
+  expect(chat.statusCode).toBe(200);
+  const rows = (chat.json() as ChatPage).entries.flatMap((e) =>
+    e.kind === "action" && e.subject === branch.ref ? [[e.verb, e.actor]] : [],
+  );
+  expect(rows).toEqual([
+    ["branch_started", { kind: "human", name: "Or" }],
+    ["branch_ended", { kind: "agent" }],
   ]);
 });
 
@@ -703,6 +721,68 @@ test("unarchive resumes the same session and its first input says how long it wa
       }),
     },
   ]);
+});
+
+/** The parent's passive `peer_joined` notes about `subjectId`, oldest first. */
+const joinedNotes = (subjectId: string) =>
+  t.sql<{ body: string }[]>`
+    select body from messages where kind = 'peer_joined' and to_id = ${cpo.id}
+      and subject_agent_id = ${subjectId} order by created_at`;
+
+test("restoring a branch notes its parent: is back as your branch, restored by the human's name", async () => {
+  const { branch } = await archivedBranch();
+  await t.app.agents.unarchive(branch.ref, human());
+  const bodies = (await joinedNotes(branch.id)).map((r) => r.body);
+  expect(bodies.at(-1)).toBe(`<@${branch.ref}> is back as your branch, restored by Or.`);
+  expect(bodies).toHaveLength(2);
+});
+
+test("a person with an empty name is restored by 'a person'", async () => {
+  const { branch } = await archivedBranch();
+  await t.sql`update users set name = '' where id = ${or.id}`;
+  await t.app.agents.unarchive(branch.ref, human());
+  expect((await joinedNotes(branch.id)).at(-1)?.body).toBe(
+    `<@${branch.ref}> is back as your branch, restored by a person.`,
+  );
+});
+
+test("a failed lookup of who restored still unarchives the branch, its note naming nobody", async () => {
+  const { branch } = await archivedBranch();
+  const svc = t.app.agents as unknown as { restorerOf(): Promise<unknown> };
+  vi.spyOn(svc, "restorerOf").mockRejectedValue(new Error("db down"));
+  const summary = await t.app.agents.unarchive(branch.ref, human());
+  expect(summary.archivedAt).toBeNull();
+  expect((await joinedNotes(branch.id)).at(-1)?.body).toBe(
+    `<@${branch.ref}> is back as your branch.`,
+  );
+});
+
+test("a Chief of Staff restoring a branch is named by mention in the parent's note", async () => {
+  const { branch } = await archivedBranch();
+  await t.seedAgent({ handle: "chief" });
+  await t.sql`update agents set chief_of_staff = true, reports_to = ${or.id}
+    where id = (select id from principals where handle = 'chief')`;
+  const chiefRow = await agentRowOf(t.app, "chief");
+  const chief = await agentActor(t.app.db, chiefRow?.id ?? "");
+  await t.app.agents.unarchive(branch.ref, chief);
+  const bodies = (await joinedNotes(branch.id)).map((r) => r.body);
+  expect(bodies.at(-1)).toBe(
+    `<@${branch.ref}> is back as your branch, restored by <@${t.seededRef("chief")}>.`,
+  );
+});
+
+test("a parent restoring its own branch is told no name; a non-branch agent keeps 'joined as your report'", async () => {
+  const { branch } = await archivedBranch();
+  await t.app.agents.unarchive(branch.ref, await agentActor(t.app.db, cpo.id));
+  expect((await joinedNotes(branch.id)).at(-1)?.body).toBe(
+    `<@${branch.ref}> is back as your branch.`,
+  );
+  await t.seedAgent({ handle: "dev", reportsTo: cpo.id });
+  const dev = (await agentRowOf(t.app, "dev")) as AgentRecord;
+  await t.app.agents.archive(t.seededRef("dev"), human());
+  await t.app.agents.unarchive(t.seededRef("dev"), human());
+  const bodies = (await joinedNotes(dev.id)).map((r) => r.body);
+  expect(bodies.at(-1)).toBe(`<@${t.seededRef("dev")}> (Test agent) joined as your report.`);
 });
 
 test("the restore notice leads its batch, ahead of an older notice left pending at archive time", async () => {

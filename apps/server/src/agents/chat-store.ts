@@ -315,6 +315,7 @@ export class ChatStore {
         effect: r.action.effect,
         detail: r.action.detail ?? null,
         ...(r.action.carrierRef ? { carrierRef: r.action.carrierRef } : {}),
+        ...(r.action.actor ? { actor: r.action.actor } : {}),
         // A row stored before the handle snapshots has none.
         handle: r.action.handle ?? null,
         change: r.action.change ?? null,

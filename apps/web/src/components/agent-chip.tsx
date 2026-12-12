@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 export type AgentChipAgent = Pick<
   AgentSummary,
-  "ref" | "handle" | "displayName" | "status" | "kind" | "avatarVersion" | "color"
+  "ref" | "handle" | "displayName" | "status" | "kind" | "avatarVersion" | "color" | "branch"
 >;
 
 type Size = 16 | 20 | 24;
@@ -90,6 +90,8 @@ export type ChipAgent = {
   status?: AgentSummary["status"];
   /** The name is the `@handle` stand-in: never repeat it as the handle. */
   stub?: boolean;
+  /** A branch's parent: its face is the parent's, with no cache read (a list no cache holds: archived branches). */
+  branch?: { parentRef: string };
 };
 
 /** The chip's handle is hidden (a narrow speaker line hides it below 20rem): the name's tooltip
@@ -139,6 +141,7 @@ function ChipView({
       <span className="flex min-w-0 max-w-full items-center gap-1.5">
         <AgentAvatar
           agentRef={a.ref}
+          parentRef={a.branch?.parentRef}
           avatarVersion={a.avatarVersion}
           color={a.color ?? null}
           size={size}

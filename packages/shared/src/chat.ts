@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { ACTION_SUBJECT_KINDS, ACTION_VERBS, actionPartsSchema } from "./chat-actions.ts";
+import {
+  ACTION_SUBJECT_KINDS,
+  ACTION_VERBS,
+  actionPartsSchema,
+  chatActionActorSchema,
+} from "./chat-actions.ts";
 import { formRequestViewSchema } from "./form-requests.ts";
 import { messageAttachmentSchema } from "./messaging.ts";
 
@@ -50,6 +55,8 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     effect: z.string().nullable(),
     detail: z.string().nullable(),
     carrierRef: z.string().nullable().optional(),
+    /** Who acted, on a branch's rows (`ChatAction.actor`); absent on every other row. */
+    actor: chatActionActorSchema.optional(),
     failed: z.boolean(),
     reason: z.string().nullable(),
     createdAt: z.string(),

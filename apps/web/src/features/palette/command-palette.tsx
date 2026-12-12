@@ -82,6 +82,7 @@ export function openPalette(returnFocus?: () => HTMLElement | null) {
  *  cache's staleTime, so repeated hovers fetch nothing. */
 export function prefetchPaletteData(qc: QueryClient) {
   void qc.prefetchQuery(agentsListQueryOptions("only"));
+  void qc.prefetchQuery(agentsListQueryOptions("branches"));
   void qc.prefetchQuery(libraryQueryOptions);
 }
 
@@ -141,11 +142,27 @@ function rankFromCache(qc: QueryClient, query: string, recent: string[]): AgentR
   const cached = qc.getQueryData<AgentSummary[]>(agentsListQueryOptions("exclude").queryKey) ?? [];
   const live = cached.filter(isLive);
   const ended = qc.getQueryData<AgentSummary[]>(agentsListQueryOptions("only").queryKey) ?? [];
-  const ranked = rankAgents(query, live, ended, recent, treeOrderOf(cached));
+  const branches =
+    qc.getQueryData<AgentSummary[]>(agentsListQueryOptions("branches").queryKey) ?? [];
+  const ranked = rankAgents(query, live, ended, recent, treeOrderOf(cached), branches);
   if (ranked.length <= AGENT_ROWS) return { rows: ranked, cut: false };
   let room = AGENT_ROWS - ranked.filter((r) => r.strong).length;
   const rows = ranked.filter((r) => r.strong || room-- > 0);
   return { rows, cut: true };
+}
+
+/** The parent's display name for an archived branch's subtitle: from the caches, else the head of the branch's own
+ *  "<parent> · <name>" display name. */
+function parentNameOf(qc: QueryClient, branch: AgentSummary): string {
+  const parentRef = branch.branch?.parentRef;
+  for (const ended of ["exclude", "only"] as const) {
+    const hit = qc
+      .getQueryData<AgentSummary[]>(agentsListQueryOptions(ended).queryKey)
+      ?.find((a) => a.ref === parentRef);
+    if (hit) return hit.displayName;
+  }
+  const at = branch.displayName.lastIndexOf(" · ");
+  return at > 0 ? branch.displayName.slice(0, at) : branch.displayName;
 }
 
 const matches = (label: string, q: string) => q === "" || label.toLowerCase().includes(q);
@@ -269,16 +286,17 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
   const shift = useRef(false);
 
   useEffect(() => () => clearTimeout(timer.current), []);
-  // The ended list is usually warm (prefetched on ⌘K or the Search row); if it wasn't, rank again
-  // once when it lands.
+  // The ended and archived-branch lists are usually warm (prefetched on ⌘K or the Search row); if one wasn't, rank
+  // again once when it lands.
   useEffect(() => {
-    const opts = agentsListQueryOptions("only");
-    if (qc.getQueryData(opts.queryKey)) return;
     let live = true;
-    qc.ensureQueryData(opts).then(
-      () => live && setAgents(rankFromCache(qc, latestQuery.current, recent)),
-      () => {},
-    );
+    for (const opts of [agentsListQueryOptions("only"), agentsListQueryOptions("branches")]) {
+      if (qc.getQueryData(opts.queryKey)) continue;
+      qc.ensureQueryData(opts).then(
+        () => live && setAgents(rankFromCache(qc, latestQuery.current, recent)),
+        () => {},
+      );
+    }
     return () => {
       live = false;
     };
@@ -332,7 +350,9 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
     [library, q],
   );
 
-  const endedMore = agents.some((a) => a.ended) && qc.getQueryData<boolean>(endedMoreQueryKey);
+  const agentRows = agents.filter((a) => !a.archivedBranch);
+  const archivedRows = agents.filter((a) => a.archivedBranch);
+  const endedMore = agentRows.some((a) => a.ended) && qc.getQueryData<boolean>(endedMoreQueryKey);
   const goTo = GO_TO.filter((g) => matches(g.label, lower));
   // The human's own Chief of Staff heads Go to, as its row heads the Agents tree; with none it offers step 2.
   const chief = useChiefOfStaff();
@@ -460,9 +480,9 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
         <Command.Empty className="py-6 text-center text-sm text-muted-foreground">
           No results.
         </Command.Empty>
-        {agents.length > 0 && (
+        {agentRows.length > 0 && (
           <Command.Group heading="Agents" className={groupClass}>
-            {agents.map(({ agent, ended }) => (
+            {agentRows.map(({ agent, ended }) => (
               <Command.Item
                 key={agent.ref}
                 value={`agent:${agent.ref}`}
@@ -471,6 +491,28 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
               >
                 <AgentChip agent={agent} size={16} showHandle className="min-w-0 flex-1" />
                 {ended && <span className="shrink-0 text-xs text-muted-foreground">Ended</span>}
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
+        {archivedRows.length > 0 && (
+          <Command.Group heading="Archived" className={groupClass}>
+            {archivedRows.map(({ agent }) => (
+              <Command.Item
+                key={agent.ref}
+                value={`agent:${agent.ref}`}
+                onSelect={() => openAgent(agent.ref)}
+                className={itemClass}
+              >
+                {/* Ended, as an ended Mention chip is: muted ink, the face (the parent's) at 50%. */}
+                <AgentChip
+                  agent={agent}
+                  size={16}
+                  className="min-w-0 flex-1 text-muted-foreground [&_[data-agent-avatar]]:opacity-50"
+                />
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  Archived · {parentNameOf(qc, agent)}
+                </span>
               </Command.Item>
             ))}
           </Command.Group>

@@ -3,7 +3,15 @@ import { mentionOf } from "@open-factory/shared/mentions";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Lock, PanelRight, SlidersHorizontal } from "lucide-react";
-import { memo, type ReactNode, useCallback, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  memo,
+  type ReactNode,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -13,7 +21,7 @@ import { AgentName } from "@/features/agents/agent-tree";
 import { LocalFullAccessBadge, useLocalRiskLabel } from "@/features/agents/local-risk";
 import { BranchButton, EndButton } from "@/features/branches/branch-button";
 import { BranchMark } from "@/features/branches/branch-glyph";
-import { branchTooltip } from "@/features/branches/copy";
+import { branchOf, branchTooltip } from "@/features/branches/copy";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import {
   AGENT_DETAILS_ID,
@@ -266,26 +274,40 @@ export const AgentHeader = memo(function AgentHeader({
 const LOCK_LABEL = "Only you can message this agent";
 
 /**
+ * A header tag's tooltip trigger: keyboard focus opens the tooltip (Radix), Escape closes it, and a tap opens it on
+ * touch (the trigger's own click would close it). The trigger is a tab stop with the focus ring.
+ */
+function useTagTip() {
+  const [open, setOpen] = useState(false);
+  const trigger = {
+    tabIndex: 0,
+    onClick: (e: MouseEvent) => {
+      e.preventDefault();
+      setOpen(true);
+    },
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key === "Escape" && open) setOpen(false);
+    },
+  };
+  return { open, setOpen, trigger };
+}
+
+/**
  * Design §5.3: your Chief of Staff's 12px muted lock right after its name, saying why nobody else is in its chat. The tooltip shows on
- * hover on fine pointers; on touch a tap shows it (a 40px hit area), as touch has no hover.
+ * hover on fine pointers or keyboard focus; on touch a tap shows it (a 40px hit area), as touch has no hover.
  */
 function ChiefLock() {
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, trigger } = useTagTip();
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
       <TooltipTrigger asChild>
-        {/* biome-ignore lint/a11y/useKeyWithClickEvents: a touch tap target; the label is already its accessible name */}
         <span
           role="img"
           aria-label={LOCK_LABEL}
           data-chief-lock
           // Close to the name it qualifies, set apart from the status that follows.
-          className="hit-40 relative -ml-1 mr-1 inline-flex shrink-0 items-center text-muted-foreground"
-          // The trigger's own click closes the tooltip: a tap opens it instead.
-          onClick={(e) => {
-            e.preventDefault();
-            setOpen(true);
-          }}
+          className="hit-40 relative ml-1.5 mr-1.5 inline-flex shrink-0 items-center rounded-sm text-muted-foreground"
+          {...trigger}
         >
           <Lock aria-hidden="true" className="size-3" />
         </span>
@@ -297,28 +319,29 @@ function ChiefLock() {
 
 /**
  * A branch's glyph right after its name (design §2.5): an image named "Branch of <parent>", the tooltip "Branch of
- * @<handle>". On hover on fine pointers; on touch a tap shows it, as ChiefLock does.
+ * @<handle>". On hover on fine pointers or keyboard focus; on touch a tap shows it, as ChiefLock does.
  */
 function BranchTag({ parentRef }: { parentRef: string }) {
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, trigger } = useTagTip();
   const handle = useHandle(parentRef);
   const live = useAgent(parentRef);
   const ended = useEndedAgent(parentRef);
-  const parent = live ?? ended;
+  const parentName = (live ?? ended)?.displayName ?? `@${handle}`;
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
       <TooltipTrigger asChild>
-        {/* biome-ignore lint/a11y/useKeyWithClickEvents: a touch tap target; the glyph's label is already its accessible name */}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: as above; the glyph inside is the image */}
+        {/* The focusable tag is the image itself, named as ChiefLock is; the mark inside is hidden (no image nested
+            in an image). */}
         <span
+          role="img"
+          aria-label={branchOf(parentName)}
           data-branch-tag
-          className="hit-40 relative -ml-1 mr-1 inline-flex shrink-0 items-center"
-          onClick={(e) => {
-            e.preventDefault();
-            setOpen(true);
-          }}
+          className="hit-40 relative ml-1.5 mr-1.5 inline-flex shrink-0 items-center rounded-sm"
+          {...trigger}
         >
-          <BranchMark parentName={parent?.displayName ?? `@${handle}`} />
+          <span aria-hidden="true" className="contents">
+            <BranchMark parentName={parentName} />
+          </span>
         </span>
       </TooltipTrigger>
       <TooltipContent>{branchTooltip(handle)}</TooltipContent>

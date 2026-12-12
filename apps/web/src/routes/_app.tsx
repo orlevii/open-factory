@@ -207,6 +207,7 @@ function AppLayout() {
             );
           else if (m.subjectKind === "agent") {
             void qc.invalidateQueries({ queryKey: ["agents"] });
+            void qc.invalidateQueries({ queryKey: ["branches"] });
             void qc.invalidateQueries({ queryKey: ["agent", m.subject] });
           }
         }

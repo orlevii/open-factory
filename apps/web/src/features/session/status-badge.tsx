@@ -80,6 +80,23 @@ export function statusAnnouncement(
   return `${name} is ${status}`;
 }
 
+/** The badge's 12px slot and its shape: the one glyph a status has everywhere (a row of the Branches section draws it too). */
+export function StatusGlyph({ status }: { status: AgentStatus }) {
+  return (
+    <span aria-hidden="true" className="inline-flex size-3 shrink-0 items-center justify-center">
+      {status === "terminated" ? null : TOKEN_REST.has(status) ? (
+        <span
+          data-status-dot
+          className="size-1.5 rounded-full"
+          style={{ background: `var(--status-${TOKEN[status as keyof typeof TOKEN]})` }}
+        />
+      ) : (
+        <StatusMark status={status} size={6} />
+      )}
+    </span>
+  );
+}
+
 /** Shape + label, never colour alone. `working` is the tooth and never a dot (DESIGN.md → The pitch);
  *  `terminated` keeps the empty 12px slot, so its label lines up with the live statuses. */
 export function StatusBadge({
@@ -108,17 +125,7 @@ export function StatusBadge({
         className,
       )}
     >
-      <span aria-hidden="true" className="inline-flex size-3 items-center justify-center">
-        {status === "terminated" ? null : TOKEN_REST.has(status) ? (
-          <span
-            data-status-dot
-            className="size-1.5 rounded-full"
-            style={{ background: `var(--status-${TOKEN[status as keyof typeof TOKEN]})` }}
-          />
-        ) : (
-          <StatusMark status={status} size={6} />
-        )}
-      </span>
+      <StatusGlyph status={status} />
       {labelClassName ? <span className={labelClassName}>{label}</span> : label}
     </span>
   );

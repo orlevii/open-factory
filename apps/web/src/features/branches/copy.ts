@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@open-factory/shared";
+import type { AgentSummary, BranchEndedHow } from "@open-factory/shared";
 
 /**
  * Branches UI copy (design §9), word for word. Every string is confirmed by the CPO (2026-12-10); a later rename comes
@@ -224,3 +224,62 @@ export const DELETE_BRANCH = {
 
 /** The Session timeline's line for a wake by Restore. */
 export const RESTORED_WAKE = "Restored";
+
+/** A parent's Branches section (design §6; every string confirmed by the CPO). */
+export const BRANCHES_SECTION = {
+  title: (liveCount: number) => (liveCount > 0 ? `Branches · ${liveCount}` : "Branches"),
+  noMessage: (parentHandle: string) => `No message to @${parentHandle} yet.`,
+  loadFailed: "Couldn't load branches.",
+  retry: "Try again.",
+  showMore: (n: number) => `Show ${n} more`,
+  archived: (n: number) => `Archived branches · ${n}`,
+  restore: "Restore",
+  restoring: "Restoring…",
+  restoreFailed: "Couldn't restore. Try again.",
+  /** "Ended 3 Dec · handed back" (design §9); `how` is `shortHow`. */
+  ended: (day: string, how: string) => (how ? `Ended ${day} · ${how}` : `Ended ${day}`),
+} as const;
+
+/** How an archived row says it ended, short (design §9): "handed back", "ended by Or", "archived with @of-cpo". */
+export function shortHow(
+  row: { endedHow?: BranchEndedHow; endedByName?: string },
+  parentHandle: string,
+): string {
+  switch (row.endedHow) {
+    case "handed_back":
+      return "handed back";
+    case "human":
+      return ENDED_NOTICE.how.human(row.endedByName);
+    case "parent":
+      return ENDED_NOTICE.how.parent(parentHandle);
+    case "with_parent":
+      return ENDED_NOTICE.how.with_parent(parentHandle);
+    case "idle":
+      return ENDED_NOTICE.how.idle();
+    default:
+      // The server said nothing of how: no claim, the row says only the day.
+      return "";
+  }
+}
+
+/** A branch's name, or for an unnamed one the handle's last segment ("of-cpo-k7x2m" is "k7x2m"). */
+export const branchName = (b: { name: string | null; handle: string }): string =>
+  b.name ?? b.handle.slice(b.handle.lastIndexOf("-") + 1);
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "3 Dec": the day an archived row ended. */
+export function shortDay(iso: string): string {
+  const at = new Date(iso);
+  return `${at.getDate()} ${MONTHS[at.getMonth()]}`;
+}
+
+/** A row's time at the right, short and muted: "now", "2m", "1h", then the day ("Dec 9", with the year when it differs). */
+export function shortAgo(iso: string, now: number = Date.now()): string {
+  const at = new Date(iso);
+  const s = Math.max(0, Math.round((now - at.getTime()) / 1000));
+  if (s < 45) return "now";
+  if (s < 3_600) return `${Math.max(1, Math.round(s / 60))}m`;
+  if (s < 86_400) return `${Math.round(s / 3_600)}h`;
+  const day = `${MONTHS[at.getMonth()]} ${at.getDate()}`;
+  return at.getFullYear() === new Date(now).getFullYear() ? day : `${day}, ${at.getFullYear()}`;
+}

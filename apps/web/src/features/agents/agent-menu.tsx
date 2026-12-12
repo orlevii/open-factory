@@ -20,6 +20,7 @@ import {
   BRANCHING_UNAVAILABLE,
   DELETE_BRANCH,
   END_BRANCH_LABEL,
+  ENDED_NOTICE,
   NEW_BRANCH_ITEM,
 } from "@/features/branches/copy";
 import { showDeleteConfirm } from "@/features/branches/delete-confirm";
@@ -68,7 +69,7 @@ export function AgentMenu({
   onTerminateStart?: () => void;
   onTerminated?: (a: AgentSummary, ok: boolean) => void;
   triggerClassName?: string;
-  /** After Archive, its Undo, or Restore: the session holds its own copy of the agent to refresh. */
+  /** After Archive, its Undo, Restore or Delete branch: the session holds its own copy of the agent to refresh. */
   onLifecycle?: () => void;
   /** The header's views, at the top of the menu: every view but the current one, Browser always
    *  among them (viewport spec §8.1). The current view. */
@@ -124,6 +125,13 @@ export function AgentMenu({
   const canArchive = !spawned && !branch && live && !agent.chiefOfStaff;
   const canEndBranch = branch && live;
   const canRestore = archived && !terminated && !endedInList;
+  // A branch whose parent is archived can't be restored until the parent is: the item stays, disabled, with the reason.
+  const held = agent.branch?.parentArchived === true;
+  // The parent's handle: the stores when they hold it, else the manager link a branch always carries. With none known
+  // the item is held all the same, with a generic reason.
+  const heldBy = held
+    ? (parentHandle ?? (agent.reportsTo?.kind === "agent" ? agent.reportsTo.handle : undefined))
+    : undefined;
   // Only an ended branch is deleted, and only from a menu, never from its notice (design §5.5).
   const canDeleteBranch = branch && archived && !terminated;
 
@@ -321,9 +329,21 @@ export function AgentMenu({
     lifecycle.push(
       <AdaptiveMenuItem
         key="restore"
+        disabled={held}
         onSelect={() => void restoreAgent(agent, qc, { onChanged: onLifecycle })}
       >
-        Restore
+        {held ? (
+          <span className="flex min-w-0 flex-col">
+            <span>Restore</span>{" "}
+            <span data-menu-reason="" className="text-[0.8125rem] text-muted-foreground">
+              {heldBy !== undefined
+                ? ENDED_NOTICE.restoreFirst(heldBy)
+                : "Restore its parent first."}
+            </span>
+          </span>
+        ) : (
+          "Restore"
+        )}
       </AdaptiveMenuItem>,
     );
   if (canDeleteBranch)
@@ -332,7 +352,7 @@ export function AgentMenu({
         key="delete-branch"
         variant="destructive"
         opensOverlay
-        onSelect={() => openAfterClose(() => showDeleteConfirm(agent))}
+        onSelect={() => openAfterClose(() => showDeleteConfirm(agent, { onDeleted: onLifecycle }))}
       >
         {DELETE_BRANCH.item}
       </AdaptiveMenuItem>,

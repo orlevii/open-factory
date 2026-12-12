@@ -35,6 +35,7 @@ function Handle({ p, ended }: { p: VisiblePrincipalItem; ended: boolean }) {
           ) : (
             <AgentAvatar
               agentRef={p.ref}
+              parentRef={p.parentRef}
               avatarVersion={p.avatar?.avatarVersion}
               color={p.avatar?.color ?? null}
               size={16}

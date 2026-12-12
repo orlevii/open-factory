@@ -44,6 +44,8 @@ export type AgentKey = Pick<AgentSummary, "ref" | "handle">;
 const refresh = (qc: QueryClient, ref: string) =>
   Promise.all([
     qc.invalidateQueries({ queryKey: ["agents"] }),
+    // A parent's Branches section (an ended or restored branch moves between its groups).
+    qc.invalidateQueries({ queryKey: ["branches"] }),
     qc.invalidateQueries({ queryKey: ["agent", ref] }),
     qc.invalidateQueries({ queryKey: agentConfigQueryOptions(ref).queryKey, exact: true }),
   ]);

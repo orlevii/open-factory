@@ -4,6 +4,8 @@ import type { SheetSpec } from "@/features/sheets/sheet-store";
 export interface RankedAgent {
   agent: AgentSummary;
   ended: boolean;
+  /** An archived branch: listed under "Archived", after the other ended agents. */
+  archivedBranch: boolean;
   /** An exact, prefix or recent match (or a recent agent for the empty query), never cut from a
    *  capped list; substring matches are. */
   strong: boolean;
@@ -24,6 +26,7 @@ const SUBSTRING = 4;
 interface Hit {
   agent: AgentSummary;
   ended: boolean;
+  archivedBranch: boolean;
   tier: number;
   order: number;
 }
@@ -49,6 +52,7 @@ export function rankAgents(
   ended: AgentSummary[],
   recent: string[],
   treeOrder: string[],
+  branches: AgentSummary[] = [],
 ): RankedAgent[] {
   let q = query.trim().toLowerCase();
   if (q.startsWith("@")) q = q.slice(1);
@@ -56,8 +60,12 @@ export function rankAgents(
   if (q === "") {
     if (recent.length === 0) return [];
     const byRef = new Map<string, RankedAgent>();
-    for (const agent of ended) byRef.set(agent.ref, { agent, ended: true, strong: true });
-    for (const agent of live) byRef.set(agent.ref, { agent, ended: false, strong: true });
+    for (const agent of branches)
+      byRef.set(agent.ref, { agent, ended: true, archivedBranch: true, strong: true });
+    for (const agent of ended)
+      byRef.set(agent.ref, { agent, ended: true, archivedBranch: false, strong: true });
+    for (const agent of live)
+      byRef.set(agent.ref, { agent, ended: false, archivedBranch: false, strong: true });
     const out: RankedAgent[] = [];
     const seen = new Set<string>();
     for (const agentRef of recent) {
@@ -76,7 +84,7 @@ export function rankAgents(
   const hits: Hit[] = [];
   let n = 0;
 
-  const collect = (list: AgentSummary[], isEnded: boolean) => {
+  const collect = (list: AgentSummary[], isEnded: boolean, isBranch = false) => {
     for (const agent of list) {
       if (seen.has(agent.ref)) continue;
       const handle = agent.handle.toLowerCase();
@@ -92,6 +100,7 @@ export function rankAgents(
       hits.push({
         agent,
         ended: isEnded,
+        archivedBranch: isBranch,
         tier,
         order: tree.get(agent.ref) ?? treeOrder.length + n,
       });
@@ -100,9 +109,21 @@ export function rankAgents(
   };
   collect(live, false);
   collect(ended, true);
+  collect(branches, true, true);
 
-  hits.sort((x, y) => Number(x.ended) - Number(y.ended) || x.tier - y.tier || x.order - y.order);
-  return hits.map(({ agent, ended, tier }) => ({ agent, ended, strong: tier < SUBSTRING }));
+  hits.sort(
+    (x, y) =>
+      Number(x.ended) - Number(y.ended) ||
+      Number(x.archivedBranch) - Number(y.archivedBranch) ||
+      x.tier - y.tier ||
+      x.order - y.order,
+  );
+  return hits.map(({ agent, ended, archivedBranch, tier }) => ({
+    agent,
+    ended,
+    archivedBranch,
+    strong: tier < SUBSTRING,
+  }));
 }
 
 export interface GoToItem {

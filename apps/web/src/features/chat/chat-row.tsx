@@ -6,6 +6,7 @@ import { Markdown } from "@/components/markdown/markdown";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useHandle } from "@/features/agents/use-agent-index";
+import { RedirectMark } from "@/features/branches/redirect-mark";
 import { handleText, principalsQueryOptions } from "@/features/principals/api";
 import { usePrincipal } from "@/features/principals/use-principal";
 import { AttachmentList } from "@/features/session/attachment-list";
@@ -222,6 +223,7 @@ export const ChatRow = memo(function ChatRow(p: ChatRowProps) {
                 </span>
               </p>
             )}
+            {entry.redirectedFrom && <RedirectMark branchRef={entry.redirectedFrom.ref} />}
             <div
               dir="auto"
               className={

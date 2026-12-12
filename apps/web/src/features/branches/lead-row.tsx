@@ -93,6 +93,7 @@ function ChipLink({ p }: { p: VisiblePrincipalItem }) {
         ) : (
           <AgentAvatar
             agentRef={p.ref}
+            parentRef={p.parentRef}
             avatarVersion={p.avatar?.avatarVersion}
             color={p.avatar?.color ?? null}
             size={16}

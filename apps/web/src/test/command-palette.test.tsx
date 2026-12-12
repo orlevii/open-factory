@@ -56,6 +56,8 @@ beforeEach(() => {
     "GET /api/library/skills": () => json(lib),
     "GET /api/agents?ended=exclude": () => json({ agents: live, running: { count: 0 } }),
     "GET /api/agents?ended=only": () => json({ agents: ended, more: false, running: { count: 0 } }),
+    "GET /api/agents?ended=branches": () =>
+      json({ agents: [], more: false, running: { count: 0 } }),
     "GET /api/tasks?": validQuery(taskListQuerySchema, (_b, url) => {
       const q = new URL(url, "http://x").searchParams;
       if (q.get("keys"))
@@ -750,4 +752,81 @@ test("Skills: a kit-bundled row is labelled 'kit k1'", async () => {
   await userEvent.type(input, "kitty");
   const group = await skillsGroup(dialog);
   expect(within(group).getByText("kit k1")).toBeInTheDocument();
+});
+
+test("the palette finds an archived branch under its name, under Archived, with the subtitle Archived · Factory CPO", async () => {
+  const parent = parentSummary();
+  const branch = agentSummary({
+    handle: "of-cpo-pricing",
+    displayName: "Factory CPO · pricing",
+    kind: "branch",
+    archivedAt: "2026-12-03T10:00:00.000Z",
+    branch: {
+      name: "pricing",
+      briefLine: "look at pricing",
+      parentRef: parent.ref,
+      startedAt: "2026-12-01T10:00:00.000Z",
+      parentArchived: false,
+      endedHow: "handed_back",
+    },
+  });
+  api.on("GET /api/agents?ended=exclude", () =>
+    json({ agents: [...live, parent], running: { count: 0 } }),
+  );
+  api.on("GET /api/agents?ended=branches", () =>
+    json({ agents: [branch], more: false, running: { count: 0 } }),
+  );
+  const { dialog, input } = await openFromInput();
+  await userEvent.type(input, "pricing");
+  await waitFor(() =>
+    expect(options(dialog)).toEqual([expect.stringContaining("Archived · Factory CPO")]),
+  );
+  expect(within(dialog).getByText("Archived", { selector: "[cmdk-group-heading]" })).toBeVisible();
+  expect(options(dialog)[0]).toContain("pricing");
+});
+
+test("an archived branch's row wears its parent's face, dimmed as an ended chip is", async () => {
+  const parent = parentSummary();
+  const branch = agentSummary({
+    handle: "of-cpo-pricing",
+    displayName: "Factory CPO · pricing",
+    kind: "branch",
+    archivedAt: "2026-12-03T10:00:00.000Z",
+    branch: {
+      name: "pricing",
+      briefLine: "look at pricing",
+      parentRef: parent.ref,
+      startedAt: "2026-12-01T10:00:00.000Z",
+      parentArchived: false,
+      endedHow: "handed_back",
+    },
+  });
+  api.on("GET /api/agents?ended=exclude", () =>
+    json({ agents: [...live, parent], running: { count: 0 } }),
+  );
+  api.on("GET /api/agents?ended=branches", () =>
+    json({ agents: [branch], more: false, running: { count: 0 } }),
+  );
+  const { dialog, input } = await openFromInput();
+  const face = (option: Element) => option.querySelector("[data-agent-avatar] svg")?.outerHTML;
+  await userEvent.type(input, "of-cpo");
+  const parentOption = await waitFor(() => {
+    const o = within(dialog)
+      .getAllByRole("option")
+      .find((x) => !x.textContent?.includes("Archived"));
+    expect(o).toBeDefined();
+    return o as HTMLElement;
+  });
+  const parentFace = face(parentOption);
+  expect(parentFace).toBeDefined();
+  await userEvent.clear(input);
+  await userEvent.type(input, "pricing");
+  const archived = await waitFor(() => {
+    const o = within(dialog).getByRole("option", { name: /Archived · Factory CPO/ });
+    return o;
+  });
+  expect(face(archived)).toBe(parentFace);
+  const chip = archived.querySelector("[data-chip]");
+  expect(chip).toHaveClass("text-muted-foreground");
+  expect(chip?.className).toContain("[&_[data-agent-avatar]]:opacity-50");
 });

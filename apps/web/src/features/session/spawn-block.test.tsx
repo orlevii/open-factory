@@ -73,11 +73,11 @@ const spawn = (over: Record<string, unknown> = {}, callId = "toolu_s"): AnyEvent
   toolCallEv({
     type: "tool_call",
     callId,
-    name: "mcp__factory__spawn_agent",
+    name: "mcp__brownie__spawn_agent",
     input: { profile: "tech-lead", description: "Writes the S8 spec", prompt: BRIEF, ...over },
     args: {
       op: "mcp",
-      server: "factory",
+      server: "brownie",
       tool: "spawn_agent",
       arguments: {
         profile: "tech-lead",
@@ -91,9 +91,9 @@ const terminate = (handle: string, callId = "toolu_t"): AnyEvent =>
   toolCallEv({
     type: "tool_call",
     callId,
-    name: "mcp__factory__terminate_agent",
+    name: "mcp__brownie__terminate_agent",
     input: { target: handle },
-    args: { op: "mcp", server: "factory", tool: "terminate_agent", arguments: { target: handle } },
+    args: { op: "mcp", server: "brownie", tool: "terminate_agent", arguments: { target: handle } },
   });
 const result = (content: string, isError = false, callId = "toolu_s"): AnyEvent => ({
   type: "tool_result",
@@ -138,7 +138,7 @@ test("a spawn renders as a block: GitFork sender line with the child's link and 
   expect(within(block).getByText("Spawned")).toBeInTheDocument();
   // Never an id.
   expect(block.textContent).not.toContain("0f9e-secret-id");
-  expect(screen.queryByTitle("factory · spawn_agent")).toBeNull();
+  expect(screen.queryByTitle("brownie · spawn_agent")).toBeNull();
   // The raw call is in the row menu (U3 §7.5), not a footer button.
   expect(within(block).queryByRole("button", { name: "Show tool call" })).toBeNull();
   const wrap = block.closest("[data-row-wrap]") as HTMLElement;
@@ -147,7 +147,7 @@ test("a spawn renders as a block: GitFork sender line with the child's link and 
     pointerType: "mouse",
   });
   await userEvent.click(await screen.findByRole("menuitem", { name: "View tool call" }));
-  expect(screen.getByTitle("factory · spawn_agent")).toBeInTheDocument();
+  expect(screen.getByTitle("brownie · spawn_agent")).toBeInTheDocument();
 });
 
 test("a description holding markup stays literal text", async () => {
@@ -270,7 +270,7 @@ test("a denied terminate is a quiet line with the denial sentence", async () => 
 test("malformed spawn_agent input falls back to the tool row", async () => {
   await open(
     [{ type: "turn_started" }, spawn({ prompt: 42 }), result("bad", true)],
-    /^spawn_agent$/, // the tool row reads "factory · spawn_agent": the tool is its own span (U3 §9.2)
+    /^spawn_agent$/, // the tool row reads "brownie · spawn_agent": the tool is its own span (U3 §9.2)
   );
   expect(screen.queryByRole("article", { name: /spawn/ })).toBeNull();
 });

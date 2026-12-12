@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { emptyDoc, BROWNIE_ENV_NAMES } from "@brownie/shared";
+import { BROWNIE_ENV_NAMES, emptyDoc } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import {
@@ -148,7 +148,7 @@ test.each([
     /^No such secret\.$/,
   ],
   ["mcp without mcpServers", { "mcp.json": "{}" }, /mcpServers/],
-  ["reserved mcp server", { "mcp.json": '{"mcpServers":{"factory":{}}}' }, /factory/],
+  ["reserved mcp server", { "mcp.json": '{"mcpServers":{"brownie":{}}}' }, /brownie/],
   ["reserved files entry", { "files/CLAUDE.md": "x" }, /files\/CLAUDE\.md/],
 ])("error: %s", async (_n, files, re) => {
   const dir = dirWith(
@@ -353,6 +353,17 @@ test("the real skill folders come back sorted, as bundledSkills", async () => {
   expect((await validateProfile(dirWith(base), "tech-lead", ctx)).bundledSkills).toEqual([]);
 });
 
+test("an MCP server named brownie is refused as reserved; one named factory is accepted", async () => {
+  const errorsOf = async (mcp: string) =>
+    (await validateProfile(dirWith({ ...base, "mcp.json": mcp }), "tech-lead", ctx)).issues
+      .filter((i) => i.severity === "error")
+      .map((i) => i.message);
+  expect(await errorsOf('{"mcpServers":{"brownie":{"command":"x"}}}')).toEqual([
+    'The MCP server name "brownie" is reserved.',
+  ]);
+  expect(await errorsOf('{"mcpServers":{"factory":{"command":"x"}}}')).toEqual([]);
+});
+
 const baseDoc = () => ({
   ...emptyDoc(),
   yaml: { harness: "claude", description: "Dev.", display_name: "Dev", runtime: "local" },
@@ -362,11 +373,11 @@ test("validateEffective roots paths at profile., settings. and mcp.", () => {
   const doc = {
     yaml: { harness: "claude", description: "Dev.", display_name: "Dev", skills: ["nope"] },
     settings: { permissions: { defaultMode: "x" } },
-    mcp: { mcpServers: { factory: {} } },
+    mcp: { mcpServers: { brownie: {} } },
   };
   return validateEffective(doc, ctx).then((issues) => {
     expect(issues.map((i) => i.path).sort()).toEqual([
-      "mcp.mcpServers.factory",
+      "mcp.mcpServers.brownie",
       "profile.skills.0",
       "settings.permissions.defaultMode",
     ]);

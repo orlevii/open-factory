@@ -4699,12 +4699,12 @@ export class AgentRuntime {
         await this.append(null, e);
         // `pending` is normal: init precedes the MCP connection. Only a missing entry or a failure is unavailable.
         if (e.mcpServers) {
-          const factory = e.mcpServers.find((m) => m.name === "factory");
-          if (!factory || (factory.status !== "connected" && factory.status !== "pending")) {
-            const status = factory?.status ?? "missing";
+          const brownie = e.mcpServers.find((m) => m.name === "brownie");
+          if (!brownie || (brownie.status !== "connected" && brownie.status !== "pending")) {
+            const status = brownie?.status ?? "missing";
             this.d.log.warn(
               { agent: this.agent.handle, status },
-              "the factory MCP server isn't connected",
+              "the Brownie MCP server isn't connected",
             );
             await this.append(null, { type: "mcp_unavailable", status });
           }

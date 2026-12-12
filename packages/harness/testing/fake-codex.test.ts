@@ -109,7 +109,7 @@ describe("fake codex app-server", () => {
         {
           notify: {
             method: "mcpServer/startupStatus/updated",
-            params: { threadId: "$THREAD", name: "factory", status: "failed" },
+            params: { threadId: "$THREAD", name: "brownie", status: "failed" },
           },
         },
       ],
@@ -118,7 +118,7 @@ describe("fake codex app-server", () => {
     const { result } = await c.request("thread/start", {});
     await c.request("turn/start", { threadId: result.thread.id, input: [] });
     const m = await c.until((x) => x.method === "mcpServer/startupStatus/updated");
-    expect(m.params).toEqual({ threadId: result.thread.id, name: "factory", status: "failed" });
+    expect(m.params).toEqual({ threadId: result.thread.id, name: "brownie", status: "failed" });
   });
 
   it("replays the scenario slice with the issued thread and turn ids on turn/start", async () => {

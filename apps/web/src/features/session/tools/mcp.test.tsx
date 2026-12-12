@@ -130,14 +130,14 @@ test("other factory tools (not task or schedule) render as MCP tools", () => {
   render(
     <RowHarness
       row={toolRow(
-        "mcp__factory__list_peers",
+        "mcp__brownie__list_peers",
         {},
-        { op: "mcp", server: "factory", tool: "list_peers", arguments: {} },
+        { op: "mcp", server: "brownie", tool: "list_peers", arguments: {} },
         { text: "[]" },
       )}
     />,
   );
-  expect(rowToggle()).toHaveTextContent(/^factory · list_peers$/);
+  expect(rowToggle()).toHaveTextContent(/^brownie · list_peers$/);
 });
 
 test("expanded: a text result is outside content: a mermaid fence stays code", async () => {

@@ -87,7 +87,7 @@ They have not been seen from a real binary, so replace them with recordings when
 | `spend-limit.jsonl` | 1-9 | two `error {willRetry: true}` (`responseStreamDisconnected`), then `error {willRetry: false, codexErrorInfo: "apiKeySpendLimitExceeded"}`, `turn/completed failed` with the same `error` |
 | `auth-failure.jsonl` | 1-9 | the observed bad-key sequence: two `error {willRetry: true}` (`responseStreamDisconnected` 401), `error {willRetry: false, codexErrorInfo: {httpConnectionFailed: {httpStatusCode: 401}}}`, `turn/completed failed` |
 | `rate-limit.jsonl` | 1-7 | the same with `codexErrorInfo: "rateLimitExceeded"` (no scenario uses it yet) |
-| `unknown-notification.jsonl` | 1-12 | `mcpServer/startupStatus/updated` for `factory` (`starting`, `ready`), a turn with `thread/goal/updated` between the user message and the reply |
+| `unknown-notification.jsonl` | 1-12 | `mcpServer/startupStatus/updated` for `brownie` (`starting`, `ready`), a turn with `thread/goal/updated` between the user message and the reply |
 | `subagent-tail.jsonl` | 1-5 | the parent's final `agentMessage` "4" and `turn/completed completed`, appended after `main` 178-200 |
 
 ## Scenarios

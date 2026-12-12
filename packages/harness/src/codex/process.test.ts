@@ -259,7 +259,7 @@ test("a fresh start: initialize, initialized, thread/start; session_started wait
     cwd: "/workspace",
     harness: "codex",
     harnessVersion: "0.172.0",
-    mcpServers: [{ name: "factory", status: "connected" }],
+    mcpServers: [{ name: "brownie", status: "connected" }],
   });
   expect(types(events)).toEqual([
     "session_started",

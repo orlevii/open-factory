@@ -77,7 +77,7 @@ export function toolLine(call: ToolCallEvent): string {
       break;
     case "mcp": {
       const to =
-        a.server === "factory" && a.tool === "send_message" ? mcpRecipient(a.arguments) : undefined;
+        a.server === "brownie" && a.tool === "send_message" ? mcpRecipient(a.arguments) : undefined;
       line = `mcp: ${a.server}.${a.tool}${to ? ` → ${to}` : ""}`;
       break;
     }

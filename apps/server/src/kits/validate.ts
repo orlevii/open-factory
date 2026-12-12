@@ -233,8 +233,8 @@ export async function validateKit(i: KitValidation): Promise<{
   for (const t of tier1EnvIssues({ ...config, mcpServers: mcp.mcpServers }))
     if (t.file === "mcp") at("mcp.json", "mcp", t.path, t.message);
     else at("kit.yaml", "kit", t.path, t.message);
-  if (Object.hasOwn(mcp.mcpServers, "factory"))
-    at("mcp.json", "mcp", ["mcpServers", "factory"], 'The MCP server name "factory" is reserved.');
+  if (Object.hasOwn(mcp.mcpServers, "brownie"))
+    at("mcp.json", "mcp", ["mcpServers", "brownie"], 'The MCP server name "brownie" is reserved.');
 
   // 5. References: secret keys (refused at a write, a warning at a scan), registered projects, Library skills.
   for (const [name, key] of Object.entries(config.secrets ?? {}))

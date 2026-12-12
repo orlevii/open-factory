@@ -153,7 +153,7 @@ export type EditorField = "mcp-name" | "mcp-command" | "mcp-url";
 export function checkName(name: string, taken: ReadonlySet<string>): string | undefined {
   const n = name.trim();
   if (!n) return CONFIG_FIELD_MSG.enterName;
-  if (n === "factory") return CONFIG_FIELD_MSG.factoryServer;
+  if (n === "brownie") return CONFIG_FIELD_MSG.brownieServer;
   if (taken.has(n)) return CONFIG_FIELD_MSG.duplicate;
   return undefined;
 }

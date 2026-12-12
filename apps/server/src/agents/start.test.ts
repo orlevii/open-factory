@@ -361,7 +361,7 @@ test("prepare writes the agent's own settings.json and mcp.json, beside the fact
   const spec = await prepareStart(agent, { agentToken: "tok" });
   expect(settingsOf(agent).permissions.deny).toContain("Bash(rm:*)");
   const mcp = JSON.parse(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8"));
-  expect(Object.keys(mcp.mcpServers)).toEqual(["a", "factory"]);
+  expect(Object.keys(mcp.mcpServers)).toEqual(["a", "brownie"]);
   expect(spec.effective.config.secrets).toEqual({ GH_TOKEN: "gh-work" });
 });
 
@@ -402,7 +402,7 @@ test("the default kit's env reaches every agent; its MCP servers and projects to
   const spec = await prepareStart(a, { agentToken: "tok" });
   expect(spec.env.TEAM).toBe("core");
   const mcp = JSON.parse(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8"));
-  expect(Object.keys(mcp.mcpServers)).toEqual(["linear", "factory"]);
+  expect(Object.keys(mcp.mcpServers)).toEqual(["linear", "brownie"]);
   expect(projectLink(a)).not.toBeNull();
 });
 

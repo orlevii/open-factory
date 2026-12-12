@@ -64,7 +64,7 @@ test("a loop that sent a message through the store gets no hint", async () => {
   await begin();
   await h.reply();
   h.driver.last.emit(
-    ev.toolCall("t1", { op: "mcp", server: "factory", tool: "send_message", arguments: {} }),
+    ev.toolCall("t1", { op: "mcp", server: "brownie", tool: "send_message", arguments: {} }),
     ev.usage(),
     ev.end(),
   );

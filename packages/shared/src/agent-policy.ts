@@ -269,12 +269,12 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
       }
   }
 
-  // Rule 5: the factory's own server.
+  // Rule 5: Brownie's own server.
   if (
-    Object.hasOwn(after.servers, "factory") &&
-    !same(own(before.servers, "factory"), own(after.servers, "factory"))
+    Object.hasOwn(after.servers, "brownie") &&
+    !same(own(before.servers, "brownie"), own(after.servers, "brownie"))
   )
-    add("mcp", ["mcp", "mcpServers", "factory"], CONFIG_MSG.factoryServer);
+    add("mcp", ["mcp", "mcpServers", "brownie"], CONFIG_MSG.brownieServer);
 
   return out;
 }

@@ -59,7 +59,7 @@ import { LibrarySweep, skillDirsInUse } from "./library/library-sweep.ts";
 import { dbSourcesStore, SourcesService } from "./library/sources-service.ts";
 import { bridgeInfo, resolveAgentBindHosts } from "./mcp/bind-hosts.ts";
 import { startAgentListener } from "./mcp/listener.ts";
-import { createFactoryMcp } from "./mcp/server.ts";
+import { createBrownieMcp } from "./mcp/server.ts";
 import { AgentTokens } from "./mcp/tokens.ts";
 import { listPeersTool } from "./mcp/tools/list-peers.ts";
 import { archiveTools, type OrgToolDeps, orgTools } from "./mcp/tools/org-tools.ts";
@@ -1191,9 +1191,9 @@ async function listenForAgents(
     localAllowed: config.allowLocalRuntime,
     warn: (msg) => d.log.warn(msg),
   });
-  const mcp = createFactoryMcp({
+  const mcp = createBrownieMcp({
     version: BROWNIE_VERSION,
-    onerror: (err) => d.log.error({ err }, "factory MCP request failed"),
+    onerror: (err) => d.log.error({ err }, "Brownie MCP request failed"),
     loadCaller: (id) => d.store.agentByIdSystem(id),
     tools: async (caller) => {
       // Vis §4.2: the caller as the viewer of every lookup its tools make, read fresh once per request.

@@ -87,18 +87,18 @@ function http(v: Record<string, unknown>): CodexMcpServer {
 
 /**
  * Translates the effective MCP servers into Codex's tables (spec §13.4). A header, arg or env value Codex can't express
- * (a `${VAR}` that isn't the whole value, or an env var renamed) refuses the whole set. The `factory` server is always
+ * (a `${VAR}` that isn't the whole value, or an env var renamed) refuses the whole set. The `brownie` server is always
  * present, authenticated by the agent token's env var; a server of that name from a kit is replaced.
  */
 export function toCodexMcp(
   servers: EffectiveMcp,
-  factory: { url: string },
+  brownie: { url: string },
 ): { ok: true; tables: Record<string, CodexMcpServer> } | { ok: false; issues: CodexMcpIssue[] } {
   // No prototype, so a server named `__proto__` is an ordinary key.
   const tables: Record<string, CodexMcpServer> = Object.create(null);
   const issues: CodexMcpIssue[] = [];
   for (const e of servers) {
-    if (e.key === "factory") continue;
+    if (e.key === "brownie") continue;
     const layer = layerName(e.source);
     try {
       if (!isObj(e.value)) throw new Refused();
@@ -118,6 +118,6 @@ export function toCodexMcp(
     }
   }
   if (issues.length) return { ok: false, issues };
-  tables.factory = { url: factory.url, bearer_token_env_var: "BROWNIE_AGENT_TOKEN" };
+  tables.brownie = { url: brownie.url, bearer_token_env_var: "BROWNIE_AGENT_TOKEN" };
   return { ok: true, tables };
 }

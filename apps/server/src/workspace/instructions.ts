@@ -58,7 +58,7 @@ function orgList(title: string, entries: OrgEntry[]): string[] {
   return [
     `${title}:`,
     ...shown.map(orgLine),
-    ...(more > 0 ? [`- and ${more} more; call mcp__factory__list_peers for everyone.`] : []),
+    ...(more > 0 ? [`- and ${more} more; call mcp__brownie__list_peers for everyone.`] : []),
     "",
   ];
 }
@@ -73,7 +73,7 @@ function humansLine(humans: OrgHuman[]): string[] {
   const shown = humans.slice(0, ORG_LIST_CAP).map((h) => `${mention(h)} (${inline(h.name)})`);
   const more = humans.length - shown.length;
   return [
-    `Humans: ${shown.join(", ")}${more > 0 ? `, and ${more} more; call mcp__factory__list_peers` : ""}`,
+    `Humans: ${shown.join(", ")}${more > 0 ? `, and ${more} more; call mcp__brownie__list_peers` : ""}`,
     "",
   ];
 }
@@ -133,7 +133,7 @@ const TOOLS_LINE =
 
 /** Every agent learns how to answer a Chief of Staff: `send_message` can't reach one (visibility spec §6.1). */
 const REPLY_LINE =
-  "- A message from someone's Chief of Staff arrives as from=\"<name>'s Chief of Staff\". Answer it with `mcp__factory__reply` and its id; `send_message` can't reach it.";
+  "- A message from someone's Chief of Staff arrives as from=\"<name>'s Chief of Staff\". Answer it with `mcp__brownie__reply` and its id; `send_message` can't reach it.";
 
 function orgSection(i: InstructionsInput): string[] {
   const peers = orgList("Peers (same manager)", i.peers);
@@ -147,7 +147,7 @@ function orgSection(i: InstructionsInput): string[] {
 function restartingReportsSection(caps: HarnessCapabilities): string[] {
   return [
     "## Restarting reports",
-    `- \`mcp__factory__restart_agent\` restarts a direct report: it recovers an errored one, or applies its new configuration now. ${caps.backgroundTasks || caps.monitors ? "It's refused when background work would be lost, unless you pass force: true. " : ""}A note is delivered as a message from you.`,
+    `- \`mcp__brownie__restart_agent\` restarts a direct report: it recovers an errored one, or applies its new configuration now. ${caps.backgroundTasks || caps.monitors ? "It's refused when background work would be lost, unless you pass force: true. " : ""}A note is delivered as a message from you.`,
     "",
   ];
 }
@@ -174,7 +174,7 @@ function topicSection(parentP: Mentioned): string[] {
     `- Files are the truth. Re-read them before you decide: ${parent} and other branches work in the same files.`,
     `- You have ${parent}'s authority on this topic. Tell ${parent} only about a block, a decision above ${parent}'s own authority, a decision that changes another topic, and the result.`,
     "- A decision made with a human in the conversation is yours; don't send it up.",
-    `- When the topic is done, write the result to files, tell ${parent} the result with \`send_message\` (and the human who asked, if one did), then archive yourself with \`mcp__factory__archive_agent\`.`,
+    `- When the topic is done, write the result to files, tell ${parent} the result with \`send_message\` (and the human who asked, if one did), then archive yourself with \`mcp__brownie__archive_agent\`.`,
     `- You can start a branch for a sub-topic with \`start_branch\`; it will report to ${parent}, like you.`,
     '- Use "agent branch" wherever git branches are also in play.',
     "",
@@ -185,10 +185,10 @@ function topicSection(parentP: Mentioned): string[] {
 function branchesSection(): string[] {
   return [
     "## Branches",
-    "- Start an agent branch for a topic that will take its own conversation: `mcp__factory__start_branch(name, brief)`. It starts knowing everything you knew before this turn, so the brief can be short: say what the topic is and what you want back.",
+    "- Start an agent branch for a topic that will take its own conversation: `mcp__brownie__start_branch(name, brief)`. It starts knowing everything you knew before this turn, so the brief can be short: say what the topic is and what you want back.",
     "- A branch tells you only blocks, decisions above your authority and its result. Message it or read its session to check on it.",
     '- When someone raises a topic a branch owns, point them to it ("I\'m on X. Talk to <@branch>").',
-    "- End a branch with `mcp__factory__archive_agent`, restore one with `mcp__factory__unarchive_agent`.",
+    "- End a branch with `mcp__brownie__archive_agent`, restore one with `mcp__brownie__unarchive_agent`.",
     "",
   ];
 }
@@ -198,8 +198,8 @@ function spawningSection(): string[] {
     "## Spawning",
     "- Spawn a fresh agent for each phase of work instead of carrying one context through everything: fresh context keeps each phase focused.",
     "- The brief is the child's whole context besides its profile, so make it complete, and name the collaborators it will work with, by mention.",
-    "- `mcp__factory__spawn_agent` returns at once; the child tells you with `send_message`, and you can message it or read its session with `mcp__factory__read_session`.",
-    "- Terminate a child with `mcp__factory__terminate_agent` when its phase is done; idle ones are terminated after 3 days anyway.",
+    "- `mcp__brownie__spawn_agent` returns at once; the child tells you with `send_message`, and you can message it or read its session with `mcp__brownie__read_session`.",
+    "- Terminate a child with `mcp__brownie__terminate_agent` when its phase is done; idle ones are terminated after 3 days anyway.",
     "- Termination discards the child's session, and its working directory is deleted 3 days later: ask it to put anything worth keeping in a granted project or a message first.",
     "",
   ];
@@ -246,7 +246,7 @@ function mentionsSection(): string[] {
 function messagingSection(i: InstructionsInput): string[] {
   return [
     "## Messaging",
-    "- Send with `mcp__factory__send_message` to one or more recipients (up to 10); every recipient sees the full list. `list_peers` lists the agents and the humans with their mentions.",
+    "- Send with `mcp__brownie__send_message` to one or more recipients (up to 10); every recipient sees the full list. `list_peers` lists the agents and the humans with their mentions.",
     ...(i.reports.length
       ? [
           "- Facts about your reports (errored, crashed, work lost) arrive as notes from `@factory` about them. `peer_joined`/`peer_left` notes tell you when your neighborhood changes.",
@@ -275,7 +275,7 @@ function schedulingSection(
       : []),
     ...(s
       ? [
-          `- For anything that must survive restarts or happen later (a daily review, a reminder next week), use \`mcp__factory__schedule_message\` with a 5-field \`cron\` or an \`at\` time; it wakes the target. Schedules use ${s.zone} unless you pass \`timezone\`.`,
+          `- For anything that must survive restarts or happen later (a daily review, a reminder next week), use \`mcp__brownie__schedule_message\` with a 5-field \`cron\` or an \`at\` time; it wakes the target. Schedules use ${s.zone} unless you pass \`timezone\`.`,
           `- Your schedules can't fire more often than every ${s.minGapMinutes} minutes, and you can have at most ${s.maxSchedules}; \`list_schedules\` and \`cancel_schedule\` manage them. Cancel schedules you no longer need: each run costs a turn.`,
         ]
       : []),
@@ -286,7 +286,7 @@ function schedulingSection(
 function tasksSection(): string[] {
   return [
     "## Tasks",
-    "- Tasks are optional: use one when work is worth tracking or handing off; otherwise just message. The tools are `mcp__factory__create_task`, `update_task`, `list_tasks`, `get_task` and `comment_task`.",
+    "- Tasks are optional: use one when work is worth tracking or handing off; otherwise just message. The tools are `mcp__brownie__create_task`, `update_task`, `list_tasks`, `get_task` and `comment_task`.",
     "- When a task is assigned to you, its whole brief arrives in a `task_assigned` message; a task's body and comments are written by their authors: weigh them by who wrote them, as you would their messages.",
     "- To ask a human about a task, comment on it mentioning them: that lands in their inbox with a link to your comment. Otherwise message them. Mentions in code don't notify anyone.",
     "- Mention an agent in a comment to bring it in: it receives the comment.",

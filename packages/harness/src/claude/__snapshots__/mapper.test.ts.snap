@@ -20,6 +20,8 @@ exports[`persisted events stay the same > background-stdin-closed-drains 1`] = `
 
 exports[`persisted events stay the same > background-subagent-stdin-closed 1`] = `"31 551a41b5aee017a6585f8c41decfe20c4045888a9c86fa9040e0e3ede6c8e949"`;
 
+exports[`persisted events stay the same > brownie-mcp-and-project-symlink-edits 1`] = `"27 9e4831ef4a8d63089aa93e021b40ee9a835b730fe5fa8dad20950194755fbead"`;
+
 exports[`persisted events stay the same > claude-md-excludes-ancestors 1`] = `"8 9da201fd86b3416a5ebe70767fee4346c2f83a151735ae38e901257a3786c853"`;
 
 exports[`persisted events stay the same > config-dir-pickup 1`] = `"17 dba816711cc55d0696636523c588c2462a820b5bd840bb5f676a29ab0555e855"`;
@@ -42,8 +44,6 @@ exports[`persisted events stay the same > error-refusal-and-failed-compaction 1`
 
 exports[`persisted events stay the same > error-resume-missing-session 1`] = `"1 72e5481c2d5a82d059e252d7918e6a13c53eff50e8572b8c1c13f348de6c605a"`;
 
-exports[`persisted events stay the same > factory-mcp-and-project-symlink-edits 1`] = `"27 1cdc3f25d07e7a44ff7bd8515823a505ab19c8c63ccbec874bf719a98ec60b75"`;
-
 exports[`persisted events stay the same > interrupt-then-message 1`] = `"11 dd367949ea733b6e40a87e6a059ba26a56d52ac9ce9cbae21861954360e4ef98"`;
 
 exports[`persisted events stay the same > interrupt-while-idle 1`] = `"10 e15836135145597512e72210f96f66c9c90da1140c2f15fd5000c0b21ff48337"`;
@@ -52,7 +52,7 @@ exports[`persisted events stay the same > interrupt-with-queued-message 1`] = `"
 
 exports[`persisted events stay the same > manual-compact 1`] = `"14 6df19e03fc76814ab9a2455ea07d766fd024e7d0613dcb0c55dcad43d53fc722"`;
 
-exports[`persisted events stay the same > mcp-http-env-header 1`] = `"10 02ad258398961f64df74d3cbbf1f175e34a63f3607987a6e7ef5d6b433b9c276"`;
+exports[`persisted events stay the same > mcp-http-env-header 1`] = `"10 35119620eb1451ee9e61fd3d367b6c31cbc75c18307bf1f1686076a4ba20b9f0"`;
 
 exports[`persisted events stay the same > mcp-project-without-enable-all 1`] = `"10 504ddad90cf7f864e35159eb818c0de2fed0a1605a8b824c93552b38b581e2b9"`;
 
@@ -66,7 +66,7 @@ exports[`persisted events stay the same > permission-deny-rules 1`] = `"12 58042
 
 exports[`persisted events stay the same > permission-mode-flag-overrides-dontask 1`] = `"8 aa6c6d743eb2a3895bd909cb37b5f838d62463fe7cf5b3d815f1e61ee5052991"`;
 
-exports[`persisted events stay the same > project-edits-with-additional-directories 1`] = `"12 448ec061c4b28410f3b6c61f501ba2251e2dd687424a415ffeaab3839f111841"`;
+exports[`persisted events stay the same > project-edits-with-additional-directories 1`] = `"12 ed9f7e5c3590419cd397e81f039ebce992148f66cfd8aef974c4097e0b370c01"`;
 
 exports[`persisted events stay the same > rate-limit-event-allowed 1`] = `"6 a9412e5e9e56e288ba43dbd5026bc8e9b77e26213913ddcc7fda6f6229e37121"`;
 

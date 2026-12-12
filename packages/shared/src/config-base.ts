@@ -16,7 +16,7 @@ export const CONFIG_MSG = {
   unknownField: "Unknown field.",
   envName: "Use letters, digits and underscores.",
   envValue: "Each value must be text.",
-  factoryServer: "That server name is reserved.",
+  brownieServer: "That server name is reserved.",
   tooManyServers: "At most 50 MCP servers.",
   tooManyItems: "At most 200 items.",
   valueTooLong: "At most 32 KB per value.",

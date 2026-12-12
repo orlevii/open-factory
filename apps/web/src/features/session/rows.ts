@@ -307,7 +307,7 @@ function endedTurns(events: SessionEvent[]) {
 
 /** The factory tool a call is, or undefined when it isn't a factory call. */
 const factoryTool = (e: Ev<"tool_call">): string | undefined =>
-  e.args.op === "mcp" && e.args.server === "factory" ? e.args.tool : undefined;
+  e.args.op === "mcp" && e.args.server === "brownie" ? e.args.tool : undefined;
 
 const isStr = (v: unknown) => typeof v === "string";
 /** The arguments of a factory block's call (`factoryKind` has checked their shape). */

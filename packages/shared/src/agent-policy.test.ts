@@ -6,6 +6,7 @@ import {
   touchesLocalRuntime,
 } from "./agent-policy.ts";
 import type { ConfigDoc } from "./config.ts";
+import { CONFIG_MSG } from "./config-base.ts";
 import { isRefusedEnv, isReservedEnvName } from "./env-names.ts";
 import { RESERVED_SETTINGS_KEYS } from "./harnesses/claude-settings-keys.ts";
 
@@ -408,15 +409,29 @@ describe("agent target (agent.yaml)", () => {
 });
 
 describe("rule 5: MCP servers", () => {
-  test("a server named factory is refused", () =>
-    expect(messages(edited((d) => (d.mcp.mcpServers.factory = { command: "x" })))).toEqual([
-      "That server name is reserved.",
+  test("a server named brownie is refused", () =>
+    expect(messages(edited((d) => (d.mcp.mcpServers.brownie = { command: "x" })))).toEqual([
+      CONFIG_MSG.brownieServer,
     ]));
 
-  test("a factory server a human already set is not re-flagged", () => {
-    const withFactory = edited((d) => (d.mcp.mcpServers.factory = { command: "x" }));
-    expect(messages(withFactory, {}, withFactory)).toEqual([]);
+  test("an edit that changes mcpServers.brownie is refused with CONFIG_MSG.brownieServer", () => {
+    const withBrownie = edited((d) => (d.mcp.mcpServers.brownie = { command: "x" }));
+    const changed = edited((d) => (d.mcp.mcpServers.brownie = { command: "y" }));
+    expect(issues(changed, {}, withBrownie)).toEqual([
+      expect.objectContaining({
+        path: "mcp.mcpServers.brownie",
+        message: CONFIG_MSG.brownieServer,
+      }),
+    ]);
   });
+
+  test("a brownie server a human already set is not re-flagged", () => {
+    const withBrownie = edited((d) => (d.mcp.mcpServers.brownie = { command: "x" }));
+    expect(messages(withBrownie, {}, withBrownie)).toEqual([]);
+  });
+
+  test("a server named factory is an ordinary server", () =>
+    expect(messages(edited((d) => (d.mcp.mcpServers.factory = { command: "x" })))).toEqual([]));
 
   test("adding, changing and removing another server passes", () => {
     expect(messages(edited((d) => (d.mcp.mcpServers.new = { url: "https://h" })))).toEqual([]);

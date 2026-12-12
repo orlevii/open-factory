@@ -46,9 +46,9 @@ async function aCalls(callId: string, input: object) {
   procOf("ada").emit(ev.turn(), {
     type: "tool_call",
     callId,
-    name: "mcp__factory__send_message",
+    name: "mcp__brownie__send_message",
     input,
-    args: { op: "mcp", server: "factory", tool: "send_message", arguments: input },
+    args: { op: "mcp", server: "brownie", tool: "send_message", arguments: input },
   });
   await (await runtimeOf(h.app, "ada"))?.settled();
   return callTool(url, tokA, "send_message", input, callId);

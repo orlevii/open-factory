@@ -409,7 +409,7 @@ async function finalChecks() {
       const init = starts.find((e) => e.seq > p.seq);
       const status =
         init?.event.type === "session_started"
-          ? init.event.mcpServers?.find((m) => m.name === "factory")?.status
+          ? init.event.mcpServers?.find((m) => m.name === "brownie")?.status
           : undefined;
       const window = mcpRequests.filter(
         (r) => r.method === "POST" && r.time >= t0 && r.time < t0 + 60_000,
@@ -420,8 +420,8 @@ async function finalChecks() {
         .join(", ");
       return `process start seq ${p.seq} at ${p.at}: system/init factory status ${status}; POST /mcp after it: ${list || "none"}`;
     });
-    const missing = calls(es, "mcp__factory__send_message")
-      .concat(calls(es, "mcp__factory__list_peers"))
+    const missing = calls(es, "mcp__brownie__send_message")
+      .concat(calls(es, "mcp__brownie__list_peers"))
       .filter((c) => /No such tool available/.test(resultOf(es, c.event.callId)?.text ?? ""));
     const searching = es.filter(
       (e) =>
@@ -561,7 +561,7 @@ try {
         "# Msg",
         "",
         "You are a smoke-test agent. Follow instructions literally and keep replies short.",
-        "When another agent sends you a message, reply to that agent with the mcp__factory__send_message tool.",
+        "When another agent sends you a message, reply to that agent with the mcp__brownie__send_message tool.",
         "",
       ].join("\n"),
     });
@@ -597,19 +597,19 @@ try {
     );
   }
 
-  // 2. AC1: ada → hibernated bob with mcp__factory__send_message; bob wakes and replies.
+  // 2. AC1: ada → hibernated bob with mcp__brownie__send_message; bob wakes and replies.
   const bobFrom = await lastSeq("bob");
   const bobStatus = (await byHandle(app, "bob"))?.live().status;
-  const t2 = await step("2. ada sends to bob with mcp__factory__send_message", () =>
+  const t2 = await step("2. ada sends to bob with mcp__brownie__send_message", () =>
     ask(
       "ada",
       [
-        "Use mcp__factory__send_message to ask bob for a random word.",
-        'Call the tool mcp__factory__send_message with to: ["bob"] and body: "Please reply with one random word." Then stop.',
-        'You must call mcp__factory__send_message now, exactly once, with to: ["bob"] and body: "Please reply with one random word.". Do not use any other tool.',
+        "Use mcp__brownie__send_message to ask bob for a random word.",
+        'Call the tool mcp__brownie__send_message with to: ["bob"] and body: "Please reply with one random word." Then stop.',
+        'You must call mcp__brownie__send_message now, exactly once, with to: ["bob"] and body: "Please reply with one random word.". Do not use any other tool.',
       ],
       (es) =>
-        okCalls(es, "mcp__factory__send_message").find((c) =>
+        okCalls(es, "mcp__brownie__send_message").find((c) =>
           /bob/.test(JSON.stringify(c.event.input)),
         ) ?? undefined,
     ),
@@ -623,13 +623,13 @@ try {
   );
   // Not a required step: when bob gives up, the rest of the run still exercises ACs 2–5 (and step 7 says why).
   const bobDone = await soft(
-    "2. bob wakes and replies to ada with mcp__factory__send_message",
+    "2. bob wakes and replies to ada with mcp__brownie__send_message",
     () =>
       until(
         "bob's reply",
         async () => {
           const es = await since("bob", bobFrom);
-          const reply = okCalls(es, "mcp__factory__send_message").find((c) =>
+          const reply = okCalls(es, "mcp__brownie__send_message").find((c) =>
             /ada/.test(JSON.stringify(c.event.input)),
           );
           if (!reply) {
@@ -695,9 +695,9 @@ try {
     (e) => e.event.type === "tool_call" && e.event.name === "SendMessage",
   );
   check(
-    "2. AC1: ada's session has a mcp__factory__send_message tool_call and none named SendMessage",
-    calls(adaAll, "mcp__factory__send_message").length > 0 && builtin.length === 0,
-    `send_message calls: ${calls(adaAll, "mcp__factory__send_message").length}; SendMessage calls: ${builtin.length}`,
+    "2. AC1: ada's session has a mcp__brownie__send_message tool_call and none named SendMessage",
+    calls(adaAll, "mcp__brownie__send_message").length > 0 && builtin.length === 0,
+    `send_message calls: ${calls(adaAll, "mcp__brownie__send_message").length}; SendMessage calls: ${builtin.length}`,
   );
 
   // ada and bob may still be thanking each other: let them go quiet so step 3's turn reads only its message.
@@ -735,12 +735,12 @@ try {
     ask(
       "ada",
       [
-        'Send an urgent message to lead: call mcp__factory__send_message with to: ["lead"], urgent: true and body: "Urgent: please stop and reply."',
-        'Call mcp__factory__send_message exactly once with to: ["lead"], body: "Urgent: please stop and reply." and urgent: true. Then stop.',
-        'You must call mcp__factory__send_message now with the arguments {"to": "lead", "body": "Urgent: please stop and reply.", "urgent": true}. No other tool.',
+        'Send an urgent message to lead: call mcp__brownie__send_message with to: ["lead"], urgent: true and body: "Urgent: please stop and reply."',
+        'Call mcp__brownie__send_message exactly once with to: ["lead"], body: "Urgent: please stop and reply." and urgent: true. Then stop.',
+        'You must call mcp__brownie__send_message now with the arguments {"to": "lead", "body": "Urgent: please stop and reply.", "urgent": true}. No other tool.',
       ],
       (es) =>
-        okCalls(es, "mcp__factory__send_message").find((c) => {
+        okCalls(es, "mcp__brownie__send_message").find((c) => {
           const i = c.event.input as { to?: unknown; urgent?: unknown };
           return /lead/.test(String(i.to)) && i.urgent === true;
         }) ?? undefined,
@@ -792,11 +792,11 @@ try {
     ask(
       "ada",
       [
-        "Call mcp__factory__list_peers and tell me who you can message.",
-        "Call the tool mcp__factory__list_peers with no arguments, then list the handles and relations it returned.",
-        "You must call mcp__factory__list_peers now, with no arguments. No other tool.",
+        "Call mcp__brownie__list_peers and tell me who you can message.",
+        "Call the tool mcp__brownie__list_peers with no arguments, then list the handles and relations it returned.",
+        "You must call mcp__brownie__list_peers now, with no arguments. No other tool.",
       ],
-      (es) => okCalls(es, "mcp__factory__list_peers")[0],
+      (es) => okCalls(es, "mcp__brownie__list_peers")[0],
     ),
   );
   const peersRaw = resultOf(t5.turn, t5.got.event.callId)?.text ?? "";
@@ -824,12 +824,12 @@ try {
     ask(
       "ada",
       [
-        `Use mcp__factory__send_message to tell @or and @sam: "Hello people, ${WORD}".`,
-        `Call mcp__factory__send_message with to: ["@or", "@sam"] and body: "Hello people, ${WORD}". Then stop.`,
-        `You must call mcp__factory__send_message now with {"to": ["@or", "@sam"], "body": "Hello people, ${WORD}"}. No other tool.`,
+        `Use mcp__brownie__send_message to tell @or and @sam: "Hello people, ${WORD}".`,
+        `Call mcp__brownie__send_message with to: ["@or", "@sam"] and body: "Hello people, ${WORD}". Then stop.`,
+        `You must call mcp__brownie__send_message now with {"to": ["@or", "@sam"], "body": "Hello people, ${WORD}"}. No other tool.`,
       ],
       (es) =>
-        okCalls(es, "mcp__factory__send_message").find((c) => {
+        okCalls(es, "mcp__brownie__send_message").find((c) => {
           const i = c.event.input as { to?: unknown; body?: unknown };
           return (
             /or/.test(String(i.to)) && /sam/.test(String(i.to)) && String(i.body).includes(WORD)

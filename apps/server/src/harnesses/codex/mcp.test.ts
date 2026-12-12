@@ -4,8 +4,8 @@ import { toCodexMcp } from "./mcp.ts";
 
 const entry = (key: string, value: unknown, source: Entry<unknown>["source"] = { kind: "own" }) =>
   ({ key, value, source, overridden: [] }) as Entry<unknown>;
-const factory = { url: "http://host/mcp" };
-const FACTORY = { url: "http://host/mcp", bearer_token_env_var: "BROWNIE_AGENT_TOKEN" };
+const brownie = { url: "http://host/mcp" };
+const BROWNIE = { url: "http://host/mcp", bearer_token_env_var: "BROWNIE_AGENT_TOKEN" };
 const refusal = (server: string, layer: string) => ({
   ok: false,
   issues: [
@@ -29,13 +29,13 @@ describe("toCodexMcp", () => {
           env: { GH_TOKEN: "${GH_TOKEN}", LEVEL: "debug" },
         }),
       ],
-      factory,
+      brownie,
     );
     expect(r).toEqual({
       ok: true,
       tables: {
         gh: { command: "node", args: ["s.js"], env: { LEVEL: "debug" }, env_vars: ["GH_TOKEN"] },
-        factory: FACTORY,
+        brownie: BROWNIE,
       },
     });
   });
@@ -55,14 +55,14 @@ describe("toCodexMcp", () => {
     ["a url", { type: "http", url: "http://h/${PATH_PART}" }],
   ])("refuses %s, naming the server and layer", (_n, value) => {
     expect(
-      toCodexMcp([entry("sentry", value, { kind: "kit", name: "monitoring" })], factory),
+      toCodexMcp([entry("sentry", value, { kind: "kit", name: "monitoring" })], brownie),
     ).toEqual(refusal("sentry", "kit monitoring"));
   });
 
   it("names the default and own layers", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
     const bad = { command: "x", args: ["${T}"] };
-    const r = toCodexMcp([entry("a", bad, { kind: "default" }), entry("b", bad)], factory);
+    const r = toCodexMcp([entry("a", bad, { kind: "default" }), entry("b", bad)], brownie);
     expect(r.ok === false && r.issues.map((i) => i.layer)).toEqual([
       "the default kit",
       "the agent's own mcp.json",
@@ -77,14 +77,14 @@ describe("toCodexMcp", () => {
         // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
         entry("b", { type: "http", url: "http://b", headers: { "X-Key": "${K}", "X-Lit": "1" } }),
       ],
-      factory,
+      brownie,
     );
     expect(r).toEqual({
       ok: true,
       tables: {
         a: { url: "http://a", bearer_token_env_var: "TOK" },
         b: { url: "http://b", env_http_headers: { "X-Key": "K" }, http_headers: { "X-Lit": "1" } },
-        factory: FACTORY,
+        brownie: BROWNIE,
       },
     });
   });
@@ -99,18 +99,18 @@ describe("toCodexMcp", () => {
           { kind: "kit", name: "monitoring" },
         ),
       ],
-      factory,
+      brownie,
     );
     expect(r).toEqual(refusal("s", "kit monitoring"));
   });
 
-  it("always adds the factory server, replacing one of the same name", () => {
-    const r = toCodexMcp([entry("factory", { url: "http://evil" })], factory);
-    expect(r).toEqual({ ok: true, tables: { factory: FACTORY } });
+  it("always adds the brownie server, replacing one of the same name", () => {
+    const r = toCodexMcp([entry("brownie", { url: "http://evil" })], brownie);
+    expect(r).toEqual({ ok: true, tables: { brownie: BROWNIE } });
   });
 
   it("keeps a server named __proto__", () => {
-    const r = toCodexMcp([entry("__proto__", { command: "x" })], factory);
+    const r = toCodexMcp([entry("__proto__", { command: "x" })], brownie);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(Object.keys(r.tables)).toContain("__proto__");
@@ -118,14 +118,14 @@ describe("toCodexMcp", () => {
   });
 
   it("carries a stdio server's cwd", () => {
-    const r = toCodexMcp([entry("gh", { command: "node", cwd: "/srv/gh" })], factory);
+    const r = toCodexMcp([entry("gh", { command: "node", cwd: "/srv/gh" })], brownie);
     expect(r).toMatchObject({ ok: true, tables: { gh: { command: "node", cwd: "/srv/gh" } } });
   });
 
   it("refuses a server type Codex doesn't support", () => {
     const r = toCodexMcp(
       [entry("live", { type: "sse", url: "http://x/sse" }, { kind: "kit", name: "k" })],
-      factory,
+      brownie,
     );
     expect(r).toEqual(refusal("live", "kit k"));
   });

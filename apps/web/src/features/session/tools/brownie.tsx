@@ -17,7 +17,7 @@ const BROWNIE_TOOLS = {
 } as const satisfies Record<string, { label: string; badge: "task" | "schedule" | null }>;
 
 /** Whether this factory tool has its own quiet line (the others read as any MCP tool). */
-export const isListedFactoryTool = (tool: string) => Object.hasOwn(BROWNIE_TOOLS, tool);
+export const isListedBrownieTool = (tool: string) => Object.hasOwn(BROWNIE_TOOLS, tool);
 
 function toolOf(tool: string): { label: string; badge: "task" | "schedule" | null } {
   return Object.hasOwn(BROWNIE_TOOLS, tool)

@@ -165,7 +165,7 @@ test("seedWorkspace then prepare: the full layout", async () => {
   expect(JSON.parse(readFileSync(path.join(wd, ".mcp.json"), "utf8"))).toEqual({
     mcpServers: {
       x: { command: "x" },
-      factory: {
+      brownie: {
         type: "http",
         url: "http://127.0.0.1:3001/mcp",
         headers: { Authorization: "Bearer ${BROWNIE_AGENT_TOKEN}" },
@@ -275,15 +275,15 @@ test("prepare writes the effective settings and mcp (the capabilities' MCP serve
   const s = JSON.parse(readFileSync(path.join(wd, ".claude-config/settings.json"), "utf8"));
   expect(s.permissions.deny).toEqual(["Bash(curl:*)", "Bash(rm:*)", "SendMessage", "ListAgents"]);
   const mcp = JSON.parse(readFileSync(path.join(wd, ".mcp.json"), "utf8"));
-  expect(Object.keys(mcp.mcpServers)).toEqual(["extra", "x", "factory"]);
+  expect(Object.keys(mcp.mcpServers)).toEqual(["extra", "x", "brownie"]);
 });
 
-test(".mcp.json gets the factory server with an env-expanded header and no secret", async () => {
+test(".mcp.json gets the brownie server with an env-expanded header and no secret", async () => {
   const { ws, tpl, seed, prep } = setup();
   await ws.seedWorkspace("lead", tpl, seed);
   await ws.prepare({ ...prep, mcpUrl: "http://host.docker.internal:3001/mcp" });
   const raw = readFileSync(path.join(ws.workdir("lead"), ".mcp.json"), "utf8");
-  expect(JSON.parse(raw).mcpServers.factory).toEqual({
+  expect(JSON.parse(raw).mcpServers.brownie).toEqual({
     type: "http",
     url: "http://host.docker.internal:3001/mcp",
     headers: { Authorization: "Bearer ${BROWNIE_AGENT_TOKEN}" },

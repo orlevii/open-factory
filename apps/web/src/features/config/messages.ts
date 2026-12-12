@@ -15,7 +15,7 @@ export const CONFIG_FIELD_MSG = {
   envSyntax: "Use A–Z, 0–9 and _.",
   alreadySetHere: "Already set here: pick one.",
   pickSecret: "Pick a secret.",
-  factoryServer: CONFIG_MSG.factoryServer,
+  brownieServer: CONFIG_MSG.brownieServer,
   tooManyServers: CONFIG_MSG.tooManyServers,
   enterName: "Enter a name.",
   enterCommand: "Enter a command.",

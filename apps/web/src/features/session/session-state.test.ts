@@ -723,11 +723,11 @@ test("a windowed view counts speech in newSpeech: messages, agent text and sends
         toolCallEv({
           type: "tool_call",
           callId: "t1",
-          name: "mcp__factory__send_message",
+          name: "mcp__brownie__send_message",
           input: { to: ["@or"], body: "done" },
           args: {
             op: "mcp",
-            server: "factory",
+            server: "brownie",
             tool: "send_message",
             arguments: { to: ["@or"], body: "done" },
           },

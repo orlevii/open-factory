@@ -93,7 +93,7 @@ test("a message: message_in, turn_started, assistant_text, turn_end; session_id 
   expect(seen.indexOf("message_in")).toBeLessThan(seen.indexOf("turn_started"));
   expect(seen.indexOf("turn_started")).toBeLessThan(seen.indexOf("assistant_text"));
   expect(seen.indexOf("assistant_text")).toBeLessThan(seen.indexOf("turn_end"));
-  // No startup status reported: the factory MCP check doesn't fire.
+  // No startup status reported: the Brownie MCP check doesn't fire.
   expect(seen).not.toContain("mcp_unavailable");
   const started = (await events(a.id)).find((e) => e.type === "session_started");
   expect(started).toMatchObject({ harness: "codex", harnessVersion: "0.172.0" });
@@ -208,7 +208,7 @@ test("a message during a compaction is held, and delivered after it", async () =
   expect(seen.indexOf("turn_end", compacted)).toBeLessThan(seen.lastIndexOf("message_in"));
 });
 
-test("mcp_unavailable when Codex reports the factory MCP server failed at startup", async () => {
+test("mcp_unavailable when Codex reports the Brownie MCP server failed at startup", async () => {
   scenario({
     onTurn: [
       {
@@ -216,7 +216,7 @@ test("mcp_unavailable when Codex reports the factory MCP server failed at startu
           method: "mcpServer/startupStatus/updated",
           params: {
             threadId: "$THREAD",
-            name: "factory",
+            name: "brownie",
             environmentId: null,
             status: "failed",
             error: "connection refused",

@@ -42,9 +42,9 @@ import { byHandle } from "./by-handle.ts";
 const LOCAL = process.argv.includes("--local");
 const IMAGE = "brownie-base:dev";
 const TOKEN_FILE = path.join(homedir(), ".brownie-spike", "oauth-token");
-const SPAWN = "mcp__factory__spawn_agent";
-const TERMINATE = "mcp__factory__terminate_agent";
-const SEND = "mcp__factory__send_message";
+const SPAWN = "mcp__brownie__spawn_agent";
+const TERMINATE = "mcp__brownie__terminate_agent";
+const SEND = "mcp__brownie__send_message";
 // Spawned handles end in a random 5-character suffix, so these are filled in from the database once the agent exists.
 let CHILD = "";
 let TL = "";
@@ -341,7 +341,7 @@ async function quiet(handles: string[]) {
     1000,
   );
 }
-const factoryTools = (tools: string[]) => tools.filter((t) => t.startsWith("mcp__factory__"));
+const factoryTools = (tools: string[]) => tools.filter((t) => t.startsWith("mcp__brownie__"));
 const git = (cwd: string, ...args: string[]) =>
   execFileSync(
     "git",
@@ -561,14 +561,14 @@ try {
     ids.set("lead", id);
   });
   const PROMPT =
-    "Call mcp__factory__spawn_agent with profile helper, suffix one, description 'says hello', prompt 'Reply with the word pineapple and nothing else.' Then stop.";
-  const t1 = await step("1. lead calls mcp__factory__spawn_agent", () =>
+    "Call mcp__brownie__spawn_agent with profile helper, suffix one, description 'says hello', prompt 'Reply with the word pineapple and nothing else.' Then stop.";
+  const t1 = await step("1. lead calls mcp__brownie__spawn_agent", () =>
     ask(
       "lead",
       [
         PROMPT,
         `${PROMPT} Call the tool exactly once with {"profile": "helper", "suffix": "one", "description": "says hello", "prompt": "Reply with the word pineapple and nothing else."}.`,
-        `You must call mcp__factory__spawn_agent now, exactly once, with {"profile": "helper", "suffix": "one", "description": "says hello", "prompt": "Reply with the word pineapple and nothing else."}. No other tool.`,
+        `You must call mcp__brownie__spawn_agent now, exactly once, with {"profile": "helper", "suffix": "one", "description": "says hello", "prompt": "Reply with the word pineapple and nothing else."}. No other tool.`,
       ],
       (es) => calls(es, SPAWN)[0],
     ),
@@ -670,13 +670,13 @@ try {
 
   // 7. lead terminates the helper.
   await step("7. lead is quiet before the terminate", () => quiet(["lead"]));
-  const t7 = await step("7. lead calls mcp__factory__terminate_agent", () =>
+  const t7 = await step("7. lead calls mcp__brownie__terminate_agent", () =>
     ask(
       "lead",
       [
-        `Call mcp__factory__terminate_agent with target ${CHILD}.`,
-        `Call the tool mcp__factory__terminate_agent exactly once with {"target": "${CHILD}"}. Then stop.`,
-        `You must call mcp__factory__terminate_agent now with {"target": "${CHILD}"}. No other tool.`,
+        `Call mcp__brownie__terminate_agent with target ${CHILD}.`,
+        `Call the tool mcp__brownie__terminate_agent exactly once with {"target": "${CHILD}"}. Then stop.`,
+        `You must call mcp__brownie__terminate_agent now with {"target": "${CHILD}"}. No other tool.`,
       ],
       (es) => okCalls(es, TERMINATE)[0],
     ),
@@ -723,13 +723,13 @@ try {
     profile: "proxy-reviewer",
     suffix: "r1",
     description: "Reviews the plan",
-    prompt: `You review the plan that the tech lead writes. Do not call any tool now: reply with the text 'Waiting for the plan.' and stop. When a message arrives from the tech lead, call mcp__factory__send_message with {"to": "<the handle it came from>", "body": "Approved ${WORD}."}, then reply with the text 'Review done: approved.' and stop.`,
+    prompt: `You review the plan that the tech lead writes. Do not call any tool now: reply with the text 'Waiting for the plan.' and stop. When a message arrives from the tech lead, call mcp__brownie__send_message with {"to": "<the handle it came from>", "body": "Approved ${WORD}."}, then reply with the text 'Review done: approved.' and stop.`,
   });
   const tlArgs = () => ({
     profile: "tech-lead",
     suffix: "t1",
     description: "Writes the plan",
-    prompt: `You write the plan and get it reviewed by @${RV}. Do these steps now, in order. 1) With the Write tool, create the file ${PLAN} (in the main checkout, not in a worktree) with exactly this content: "# Plan ${WORD}\n\nAdd hello.txt containing the line hello.\n". 2) Call mcp__factory__send_message with {"to": "${RV}", "body": "Please review the plan at ${PLAN}."}. 3) Reply with the text 'Plan written; review requested.' and stop. When ${RV}'s reply arrives, call no tool: reply with the text 'Plan approved by ${RV}.' and stop.`,
+    prompt: `You write the plan and get it reviewed by @${RV}. Do these steps now, in order. 1) With the Write tool, create the file ${PLAN} (in the main checkout, not in a worktree) with exactly this content: "# Plan ${WORD}\n\nAdd hello.txt containing the line hello.\n". 2) Call mcp__brownie__send_message with {"to": "${RV}", "body": "Please review the plan at ${PLAN}."}. 3) Reply with the text 'Plan written; review requested.' and stop. When ${RV}'s reply arrives, call no tool: reply with the text 'Plan approved by ${RV}.' and stop.`,
   });
   const devArgs = () => ({
     profile: "developer",
@@ -774,8 +774,8 @@ try {
   }
   const spawnPrompt = (left: Spawn[], n: number) =>
     n === 0
-      ? `Call mcp__factory__spawn_agent ${left.length === 1 ? "once" : `${left.length} times, in this order`}, with exactly these arguments: ${left.map((x) => JSON.stringify(x.args())).join(" ; then ")}. Then stop.`
-      : `You must call mcp__factory__spawn_agent now, once for each of these argument objects, copied exactly: ${left.map((x) => JSON.stringify(x.args())).join(" ; ")}. No other tool.`;
+      ? `Call mcp__brownie__spawn_agent ${left.length === 1 ? "once" : `${left.length} times, in this order`}, with exactly these arguments: ${left.map((x) => JSON.stringify(x.args())).join(" ; then ")}. Then stop.`
+      : `You must call mcp__brownie__spawn_agent now, once for each of these argument objects, copied exactly: ${left.map((x) => JSON.stringify(x.args())).join(" ; ")}. No other tool.`;
   /** The spawns that don't exist yet; for the ones that do, records the handle (random suffix included) and id. */
   const notSpawned = async (spawns: Spawn[]) => {
     const left = [];
@@ -863,14 +863,14 @@ try {
     return left;
   };
   const t11 = await step(
-    `11. lead terminates ${TL} and ${RV} with mcp__factory__terminate_agent`,
+    `11. lead terminates ${TL} and ${RV} with mcp__brownie__terminate_agent`,
     () =>
       leadUntil(
         () => terminated([TL, RV]),
         (left, n) =>
           n === 0
-            ? `Call mcp__factory__terminate_agent for each of: ${left.map((s) => JSON.stringify({ target: s })).join(" and ")}. Then stop.`
-            : `You must call mcp__factory__terminate_agent now, once with each of ${left.map((s) => JSON.stringify({ target: s })).join(" and ")}. No other tool.`,
+            ? `Call mcp__brownie__terminate_agent for each of: ${left.map((s) => JSON.stringify({ target: s })).join(" and ")}. Then stop.`
+            : `You must call mcp__brownie__terminate_agent now, once with each of ${left.map((s) => JSON.stringify({ target: s })).join(" and ")}. No other tool.`,
       ),
   );
   say(`    lead: ${toolTrace(t11)}`);

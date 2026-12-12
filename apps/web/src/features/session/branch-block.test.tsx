@@ -69,11 +69,11 @@ const startBranch = (over: Record<string, unknown> = {}, callId = "toolu_b"): An
   toolCallEv({
     type: "tool_call",
     callId,
-    name: "mcp__factory__start_branch",
+    name: "mcp__brownie__start_branch",
     input: { name: "pricing", brief: BRIEF, ...over },
     args: {
       op: "mcp",
-      server: "factory",
+      server: "brownie",
       tool: "start_branch",
       arguments: { name: "pricing", brief: BRIEF, ...over },
     },

@@ -6,7 +6,7 @@ import { Neighborhood } from "../messaging/neighborhood.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
-import { callerOf, callIdOf, createFactoryMcp } from "./server.ts";
+import { callerOf, callIdOf, createBrownieMcp } from "./server.ts";
 import { listPeersTool } from "./tools/list-peers.ts";
 import { sendMessageTool } from "./tools/send-message.ts";
 
@@ -36,7 +36,7 @@ function rpc(method: string, params: unknown, id = 1) {
 
 test("list_peers returns each peer's mention, relation and status for the authenticated caller", async () => {
   const errors: Error[] = [];
-  const mcp = createFactoryMcp({
+  const mcp = createBrownieMcp({
     version: "0.0.0",
     onerror: (e) => errors.push(e),
     loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),
@@ -110,7 +110,7 @@ test("a peer waiting on a shell and a monitor shows its counts, never the comman
       command: "tail -f /tmp/log",
     },
   ];
-  const mcp = createFactoryMcp({
+  const mcp = createBrownieMcp({
     version: "0.0.0",
     onerror: () => {},
     loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),
@@ -137,7 +137,7 @@ test("a peer waiting on a shell and a monitor shows its counts, never the comman
 });
 
 test("an idle peer kept only by crons has no background field", async () => {
-  const mcp = createFactoryMcp({
+  const mcp = createBrownieMcp({
     version: "0.0.0",
     onerror: () => {},
     loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),
@@ -164,7 +164,7 @@ test("an idle peer kept only by crons has no background field", async () => {
 });
 
 test("callerOf refuses a call without an authenticated agent", () => {
-  expect(() => callerOf({})).toThrow("factory MCP called without an authenticated agent");
+  expect(() => callerOf({})).toThrow("Brownie MCP called without an authenticated agent");
   expect(() => callerOf({ http: {} })).toThrow();
   expect(() => callerOf({ http: { authInfo: {} } })).toThrow();
   expect(callerOf({ http: { authInfo: { clientId: "dev" } } })).toBe("dev");
@@ -209,7 +209,7 @@ test("callIdOf reads a Codex caller's _meta.callId (its mcpToolCall item id), an
 });
 
 test("an agent id smuggled in the arguments is ignored: list_peers answers for the authenticated caller", async () => {
-  const mcp = createFactoryMcp({
+  const mcp = createBrownieMcp({
     version: "0.0.0",
     onerror: () => {},
     loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),
@@ -248,7 +248,7 @@ test("an agent id smuggled in the arguments is ignored: list_peers answers for t
 test("an unknown caller gets no server: the request fails and no tools are built", async () => {
   const errors: Error[] = [];
   let built = 0;
-  const mcp = createFactoryMcp({
+  const mcp = createBrownieMcp({
     version: "0.0.0",
     onerror: (e) => errors.push(e),
     loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),
@@ -268,7 +268,7 @@ test("an unknown caller gets no server: the request fails and no tools are built
   expect(res.ok).toBe(false);
   expect(await res.text()).not.toContain("list_peers");
   expect(built).toBe(0);
-  expect(errors.map((e) => e.message)).toContain("factory MCP request without a known caller");
+  expect(errors.map((e) => e.message)).toContain("Brownie MCP request without a known caller");
 });
 
 async function callOf(
@@ -277,7 +277,7 @@ async function callOf(
   args: unknown,
   agentId = "dev",
 ) {
-  const mcp = createFactoryMcp({
+  const mcp = createBrownieMcp({
     version: "0.0.0",
     onerror: () => {},
     loadCaller: (id) => new EventStore(t.db).agentByIdSystem(id),

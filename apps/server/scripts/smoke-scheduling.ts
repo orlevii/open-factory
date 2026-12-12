@@ -382,7 +382,7 @@ async function signUp(handle: string, name: string, inviter?: { cookie: string }
 
 /** The three schedule tools a persistent agent gets (spec §9). */
 const SCHEDULE_TOOLS = ["schedule_message", "list_schedules", "cancel_schedule"].map(
-  (n) => `mcp__factory__${n}`,
+  (n) => `mcp__brownie__${n}`,
 );
 
 /** Step 7: no request to the agent listener carried an Origin header (an Origin gets 403). */
@@ -555,7 +555,7 @@ try {
           target: "ceo",
           at,
           timezone: "UTC",
-          body: `Do these two things with the factory tools, in order. 1) Call mcp__factory__list_schedules. 2) Call mcp__factory__schedule_message twice, to yourself: once with cron "0 9 * * 1-5" and body "weekly ${WORD}", once with at ${new Date(Date.now() + 40 * 60_000).toISOString().slice(0, 16)} (UTC; timezone "UTC") and body "once ${WORD}". Then say DONE.`,
+          body: `Do these two things with the factory tools, in order. 1) Call mcp__brownie__list_schedules. 2) Call mcp__brownie__schedule_message twice, to yourself: once with cron "0 9 * * 1-5" and body "weekly ${WORD}", once with at ${new Date(Date.now() + 40 * 60_000).toISOString().slice(0, 16)} (UTC; timezone "UTC") and body "once ${WORD}". Then say DONE.`,
         });
         if (r.statusCode !== 201) throw new Error(`${r.statusCode} ${brief(r.body)}`);
         return (r.json() as { schedule: { key: string; nextRunAt: string } }).schedule;
@@ -608,20 +608,20 @@ try {
     say(`    ceo: ${toolTrace(turn)}`);
     check(
       "2. V4: ceo acted on the body: list_schedules once, schedule_message twice (one cron, one at), all with results",
-      okCalls(turn, "mcp__factory__list_schedules").length >= 1 &&
-        okCalls(turn, "mcp__factory__schedule_message").length === 2 &&
-        okCalls(turn, "mcp__factory__schedule_message").some(
+      okCalls(turn, "mcp__brownie__list_schedules").length >= 1 &&
+        okCalls(turn, "mcp__brownie__schedule_message").length === 2 &&
+        okCalls(turn, "mcp__brownie__schedule_message").some(
           (c) => (c.event.input as { cron?: string }).cron === "0 9 * * 1-5",
         ) &&
-        okCalls(turn, "mcp__factory__schedule_message").some((c) =>
+        okCalls(turn, "mcp__brownie__schedule_message").some((c) =>
           Boolean((c.event.input as { at?: string }).at),
         ),
       toolTrace(turn),
     );
     check(
       "2. V4: ceo did not try to recreate the fired one-shot (no third schedule_message)",
-      calls(turn, "mcp__factory__schedule_message").length === 2,
-      `schedule_message calls: ${calls(turn, "mcp__factory__schedule_message").length}`,
+      calls(turn, "mcp__brownie__schedule_message").length === 2,
+      `schedule_message calls: ${calls(turn, "mcp__brownie__schedule_message").length}`,
     );
     const listed = (await api("GET", `/api/schedules?target=${refFor("ceo")}`)).json() as {
       schedules: {
@@ -646,7 +646,7 @@ try {
     const ask = await step("2. @or asks ceo to spawn a kid (POST /api/messages)", async () => {
       const r = await api("POST", "/api/messages", {
         to: ["ceo"],
-        body: `You must call mcp__factory__spawn_agent now, exactly once, with ${spawnArgs}. No other tool.`,
+        body: `You must call mcp__brownie__spawn_agent now, exactly once, with ${spawnArgs}. No other tool.`,
         urgent: false,
       });
       if (r.statusCode !== 202) throw new Error(`${r.statusCode} ${brief(r.body)}`);
@@ -664,8 +664,8 @@ try {
     check(
       "2. the spawned kid lists none of the three schedule tools",
       SCHEDULE_TOOLS.every((t) => !kid.tools.includes(t)) &&
-        kid.tools.some((t) => t.includes("mcp__factory__")),
-      `kid ${kid.handle} tools with the factory prefix: ${kid.tools.filter((t) => t.includes("mcp__factory__")).join(", ")}`,
+        kid.tools.some((t) => t.includes("mcp__brownie__")),
+      `kid ${kid.handle} tools with the factory prefix: ${kid.tools.filter((t) => t.includes("mcp__brownie__")).join(", ")}`,
     );
     await step("2. ceo and the kid go quiet", async () => {
       await quiet(["ceo"]);
@@ -728,12 +728,12 @@ try {
       () =>
         tell(
           "ceo",
-          `Do these in order. 1) Call mcp__factory__schedule_message with {"body": "later ${WORD}", "at": "${later}", "timezone": "UTC"}. 2) Call mcp__factory__schedule_message with {"body": "too often", "cron": "*/5 * * * *"}. 3) Call mcp__factory__cancel_schedule with the id returned by step 1. Then say DONE.`,
+          `Do these in order. 1) Call mcp__brownie__schedule_message with {"body": "later ${WORD}", "at": "${later}", "timezone": "UTC"}. 2) Call mcp__brownie__schedule_message with {"body": "too often", "cron": "*/5 * * * *"}. 3) Call mcp__brownie__cancel_schedule with the id returned by step 1. Then say DONE.`,
         ),
     );
     const t2 = await step("4. ceo's turn ends", () => turnOf("ceo", id2, from2));
     say(`    ceo: ${toolTrace(t2)}`);
-    const sm = calls(t2, "mcp__factory__schedule_message");
+    const sm = calls(t2, "mcp__brownie__schedule_message");
     const floor = sm.find((c) => (c.event.input as { cron?: string }).cron === "*/5 * * * *");
     const floorRes = floor ? resultOf(t2, floor) : undefined;
     check(
@@ -744,7 +744,7 @@ try {
     );
     check(
       "4. cancel_schedule succeeded",
-      okCalls(t2, "mcp__factory__cancel_schedule").length === 1,
+      okCalls(t2, "mcp__brownie__cancel_schedule").length === 1,
       toolTrace(t2),
     );
     const after = (await api("GET", `/api/schedules?target=${refFor("ceo")}`)).json() as {

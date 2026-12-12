@@ -56,7 +56,8 @@ test("blank pairs and blank argument lines are dropped", () => {
 
 test("names, URLs and pairs are checked", () => {
   expect(checkName(" ", new Set())).toBe(CONFIG_FIELD_MSG.enterName);
-  expect(checkName("factory", new Set())).toBe(CONFIG_FIELD_MSG.factoryServer);
+  expect(checkName("brownie", new Set())).toBe(CONFIG_FIELD_MSG.brownieServer);
+  expect(checkName("factory", new Set())).toBeUndefined();
   expect(checkName("gh", new Set(["gh"]))).toBe(CONFIG_FIELD_MSG.duplicate);
   expect(checkUrl("ftp://x")).toBe(CONFIG_FIELD_MSG.urlScheme);
   expect(checkUrl(`https://\${HOST}/mcp`)).toBeUndefined();

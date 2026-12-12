@@ -220,8 +220,8 @@ export async function validateEffective(
     add("error", t.file === "mcp" ? "mcp" : "profile", t.path, t.message);
 
   const servers = doc.mcp.mcpServers;
-  if (Object.hasOwn(servers, "factory"))
-    add("error", "mcp", ["mcpServers", "factory"], 'The MCP server name "factory" is reserved.');
+  if (Object.hasOwn(servers, "brownie"))
+    add("error", "mcp", ["mcpServers", "brownie"], 'The MCP server name "brownie" is reserved.');
   const known = new Set<string>([
     ...Object.keys(isObj(doc.yaml.secrets) ? doc.yaml.secrets : {}),
     ...Object.keys(env),

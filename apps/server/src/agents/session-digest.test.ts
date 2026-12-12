@@ -108,12 +108,12 @@ test("a tool line names the operation and its target, capped at 200 characters",
     toolLine(
       call("c", {
         op: "mcp",
-        server: "factory",
+        server: "brownie",
         tool: "send_message",
         arguments: { to: "<@r|x>" },
       }),
     ),
-  ).toBe("mcp: factory.send_message → <@r|x>");
+  ).toBe("mcp: brownie.send_message → <@r|x>");
 });
 
 test("an input line shows the sender, kind and the first 120 characters", () => {

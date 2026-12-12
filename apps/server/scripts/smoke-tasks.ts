@@ -381,7 +381,7 @@ async function signUp(handle: string, name: string, inviter?: { cookie: string }
 
 /** The five task tools every agent gets (spec §9). */
 const TASK_TOOLS = ["create_task", "update_task", "list_tasks", "get_task", "comment_task"].map(
-  (n) => `mcp__factory__${n}`,
+  (n) => `mcp__brownie__${n}`,
 );
 
 /** Step 7: no request to the agent listener carried an Origin header (an Origin gets 403). */
@@ -561,8 +561,8 @@ try {
   say(`    dev: ${toolTrace(turn)}`);
   check(
     "2. dev called get_task and comment_task, both with a result",
-    okCalls(turn, "mcp__factory__get_task").length > 0 &&
-      okCalls(turn, "mcp__factory__comment_task").length > 0,
+    okCalls(turn, "mcp__brownie__get_task").length > 0 &&
+      okCalls(turn, "mcp__brownie__comment_task").length > 0,
     toolTrace(turn),
   );
   const inbox = (await api("GET", "/api/inbox")).json() as {
@@ -643,7 +643,7 @@ try {
     env2?.from === "@or" && env2.taskKey === "T-1" && env2.commentId === c.comment.id,
     env2 ? envBrief(env2) : "no task_comment envelope",
   );
-  const done = okCalls(turn2, "mcp__factory__update_task").find(
+  const done = okCalls(turn2, "mcp__brownie__update_task").find(
     (x) => (x.event.input as { status?: string }).status === "done",
   );
   check("4. dev called update_task with status done", Boolean(done), toolTrace(turn2));

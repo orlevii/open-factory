@@ -38,11 +38,11 @@ test("a start that fails before a process exists revokes its token", async () =>
   expect(h.tokenCalls).toContainEqual(["revoke", h.agentId, minted[0]?.[2]]);
 });
 
-test("a session whose factory MCP failed appends mcp_unavailable once", async () => {
+test("a session whose Brownie MCP failed appends mcp_unavailable once", async () => {
   await h.makeRuntime();
   await h.send("hi");
   h.driver.last.emit(
-    session([{ name: "factory", status: "failed" }]),
+    session([{ name: "brownie", status: "failed" }]),
     ev.turn(),
     ev.usage(),
     ev.end(),
@@ -51,7 +51,7 @@ test("a session whose factory MCP failed appends mcp_unavailable once", async ()
   expect((await types()).filter((x) => x === "mcp_unavailable")).toHaveLength(1);
 });
 
-test("a missing factory entry is unavailable too", async () => {
+test("a missing brownie entry is unavailable too", async () => {
   await h.makeRuntime();
   await h.send("hi");
   h.driver.last.emit(session([{ name: "x", status: "connected" }]));
@@ -63,7 +63,7 @@ test("connected and pending (init precedes the connection) are not failures", as
   for (const status of ["connected", "pending"]) {
     await h.makeRuntime();
     await h.send("hi");
-    h.driver.last.emit(session([{ name: "factory", status }]));
+    h.driver.last.emit(session([{ name: "brownie", status }]));
     await h.rt.settled();
     expect(await types()).not.toContain("mcp_unavailable");
   }

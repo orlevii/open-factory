@@ -8,7 +8,7 @@
       "cwd": "/spike/work/agent2",
       "mcpServers": [
         {
-          "name": "factory",
+          "name": "brownie",
           "status": "connected"
         }
       ],
@@ -53,7 +53,7 @@
     "event": {
       "callId": "toolu_01L4oFc9Z6P2SXb5KvYtnMi7",
       "isError": false,
-      "text": "[tool_reference mcp__factory__create_task]\n[tool_reference mcp__factory__send_message]",
+      "text": "[tool_reference mcp__brownie__create_task]\n[tool_reference mcp__brownie__send_message]",
       "type": "tool_result"
     },
     "seq": 4,
@@ -176,7 +176,7 @@
           "to": "@reviewer"
         },
         "op": "mcp",
-        "server": "factory",
+        "server": "brownie",
         "tool": "send_message"
       },
       "callId": "toolu_01NeCywxyx48zeBbrVR1NQEK",
@@ -185,7 +185,7 @@
         "to": "@reviewer"
       },
       "itemKey": "msg_011ChAqN7qY9kfKK3jd8WQD7:1",
-      "name": "mcp__factory__send_message",
+      "name": "mcp__brownie__send_message",
       "type": "tool_call"
     },
     "seq": 10,
@@ -424,7 +424,7 @@
           "title": "Review config change"
         },
         "op": "mcp",
-        "server": "factory",
+        "server": "brownie",
         "tool": "create_task"
       },
       "callId": "toolu_01UGcCXjxTkrMqNp71JiSEza",
@@ -432,7 +432,7 @@
         "title": "Review config change"
       },
       "itemKey": "msg_011ChAqNMCDKXpCK2usHke8j:4",
-      "name": "mcp__factory__create_task",
+      "name": "mcp__brownie__create_task",
       "type": "tool_call"
     },
     "seq": 21,

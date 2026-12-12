@@ -167,9 +167,9 @@ test("failed, denied, factory, subagent and error rows end a run", () => {
     call: toolCallEv({
       type: "tool_call",
       callId: "tu9",
-      name: "mcp__factory__send_message",
+      name: "mcp__brownie__send_message",
       input: {},
-      args: { op: "mcp", server: "factory", tool: "send_message", arguments: {} },
+      args: { op: "mcp", server: "brownie", tool: "send_message", arguments: {} },
     }),
     turnOpen: false,
     key: "9",

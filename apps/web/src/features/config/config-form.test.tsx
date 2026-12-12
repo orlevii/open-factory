@@ -16,7 +16,7 @@ let off = () => {};
 beforeEach(() => {
   off = installInputModality();
   api = mockApi({
-    "GET /api/settings/factory": () =>
+    "GET /api/settings/team": () =>
       json({
         warmWindowMinutes: 70,
         loopGuardMessages: 10,

@@ -74,7 +74,7 @@ beforeEach(() => {
     [`GET /api/agents/${ANA}`]: () => json(detail(agent)),
     [`GET /api/agents/${ANA}/config`]: () => json(config),
     [`PUT /api/agents/${ANA}/configure`]: (b, u) => put(b, u),
-    "GET /api/settings/factory": () =>
+    "GET /api/settings/team": () =>
       json({
         warmWindowMinutes: 70,
         loopGuardMessages: 10,

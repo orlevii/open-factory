@@ -32,7 +32,7 @@ afterEach(() => h.close());
 
 const guardOf = () =>
   new LoopGuard({
-    settings: h.app.factorySettings,
+    settings: h.app.teamSettings,
     store: h.app.store,
     inbox: h.app.inbox,
     runtimes: h.app.runtimes,
@@ -1065,7 +1065,7 @@ describe("loop guard on list sends", () => {
   beforeEach(async () => {
     const me = await signUp(h.app, { handle: "or" });
     orCookie = me.cookie;
-    await h.app.factorySettings.update({ loopGuardMessages: N }, me.user.id, A_HUMAN);
+    await h.app.teamSettings.update({ loopGuardMessages: N }, me.user.id, A_HUMAN);
     await h.seedAgent({ handle: "cy" });
   });
   const idOf = async (handle: string) => (await agentRowOf(h.app, handle))?.id ?? "";

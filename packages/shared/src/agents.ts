@@ -473,9 +473,9 @@ export const agentConfigResponseSchema = z.object({
         runtime: z.enum(["docker", "local"]),
       }),
       sources: z.object({
-        warmWindowMinutes: z.enum(["agent", "factory"]),
+        warmWindowMinutes: z.enum(["agent", "default"]),
         /** Whether the image is the agent's own or the server's default (what a start without one runs). */
-        image: z.enum(["agent", "factory"]),
+        image: z.enum(["agent", "default"]),
       }),
     })
     .nullable(),

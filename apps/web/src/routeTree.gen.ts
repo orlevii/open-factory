@@ -27,9 +27,9 @@ import { Route as AppProfilesNameRouteImport } from './routes/_app/profiles.$nam
 import { Route as AppSchedulesIndexRouteImport } from './routes/_app/schedules.index'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings.index'
 import { Route as AppSettingsCredentialsRouteImport } from './routes/_app/settings.credentials'
-import { Route as AppSettingsFactoryRouteImport } from './routes/_app/settings.factory'
 import { Route as AppSettingsProjectsRouteImport } from './routes/_app/settings.projects'
 import { Route as AppSettingsSecretsRouteImport } from './routes/_app/settings.secrets'
+import { Route as AppSettingsTeamRouteImport } from './routes/_app/settings.team'
 import { Route as AppSettingsUsersRouteImport } from './routes/_app/settings.users'
 import { Route as AppSkillsIndexRouteImport } from './routes/_app/skills.index'
 import { Route as AppTasksIndexRouteImport } from './routes/_app/tasks.index'
@@ -132,11 +132,6 @@ const AppSettingsCredentialsRoute = AppSettingsCredentialsRouteImport.update({
   path: '/credentials',
   getParentRoute: () => AppSettingsRoute,
 } as any)
-const AppSettingsFactoryRoute = AppSettingsFactoryRouteImport.update({
-  id: '/factory',
-  path: '/factory',
-  getParentRoute: () => AppSettingsRoute,
-} as any)
 const AppSettingsProjectsRoute = AppSettingsProjectsRouteImport.update({
   id: '/projects',
   path: '/projects',
@@ -145,6 +140,11 @@ const AppSettingsProjectsRoute = AppSettingsProjectsRouteImport.update({
 const AppSettingsSecretsRoute = AppSettingsSecretsRouteImport.update({
   id: '/secrets',
   path: '/secrets',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsTeamRoute = AppSettingsTeamRouteImport.update({
+  id: '/team',
+  path: '/team',
   getParentRoute: () => AppSettingsRoute,
 } as any)
 const AppSettingsUsersRoute = AppSettingsUsersRouteImport.update({
@@ -221,9 +221,9 @@ export interface FileRoutesByFullPath {
   '/kits/$name': typeof AppKitsNameRoute
   '/profiles/$name': typeof AppProfilesNameRoute
   '/settings/credentials': typeof AppSettingsCredentialsRoute
-  '/settings/factory': typeof AppSettingsFactoryRoute
   '/settings/projects': typeof AppSettingsProjectsRoute
   '/settings/secrets': typeof AppSettingsSecretsRoute
+  '/settings/team': typeof AppSettingsTeamRoute
   '/settings/users': typeof AppSettingsUsersRoute
   '/tasks/$key': typeof AppTasksKeyRoute
   '/agents/': typeof AppAgentsIndexRoute
@@ -252,9 +252,9 @@ export interface FileRoutesByTo {
   '/kits/$name': typeof AppKitsNameRoute
   '/profiles/$name': typeof AppProfilesNameRoute
   '/settings/credentials': typeof AppSettingsCredentialsRoute
-  '/settings/factory': typeof AppSettingsFactoryRoute
   '/settings/projects': typeof AppSettingsProjectsRoute
   '/settings/secrets': typeof AppSettingsSecretsRoute
+  '/settings/team': typeof AppSettingsTeamRoute
   '/settings/users': typeof AppSettingsUsersRoute
   '/tasks/$key': typeof AppTasksKeyRoute
   '/agents': typeof AppAgentsIndexRoute
@@ -288,9 +288,9 @@ export interface FileRoutesById {
   '/_app/kits/$name': typeof AppKitsNameRoute
   '/_app/profiles/$name': typeof AppProfilesNameRoute
   '/_app/settings/credentials': typeof AppSettingsCredentialsRoute
-  '/_app/settings/factory': typeof AppSettingsFactoryRoute
   '/_app/settings/projects': typeof AppSettingsProjectsRoute
   '/_app/settings/secrets': typeof AppSettingsSecretsRoute
+  '/_app/settings/team': typeof AppSettingsTeamRoute
   '/_app/settings/users': typeof AppSettingsUsersRoute
   '/_app/tasks/$key': typeof AppTasksKeyRoute
   '/_app/agents/': typeof AppAgentsIndexRoute
@@ -324,9 +324,9 @@ export interface FileRouteTypes {
     | '/kits/$name'
     | '/profiles/$name'
     | '/settings/credentials'
-    | '/settings/factory'
     | '/settings/projects'
     | '/settings/secrets'
+    | '/settings/team'
     | '/settings/users'
     | '/tasks/$key'
     | '/agents/'
@@ -355,9 +355,9 @@ export interface FileRouteTypes {
     | '/kits/$name'
     | '/profiles/$name'
     | '/settings/credentials'
-    | '/settings/factory'
     | '/settings/projects'
     | '/settings/secrets'
+    | '/settings/team'
     | '/settings/users'
     | '/tasks/$key'
     | '/agents'
@@ -390,9 +390,9 @@ export interface FileRouteTypes {
     | '/_app/kits/$name'
     | '/_app/profiles/$name'
     | '/_app/settings/credentials'
-    | '/_app/settings/factory'
     | '/_app/settings/projects'
     | '/_app/settings/secrets'
+    | '/_app/settings/team'
     | '/_app/settings/users'
     | '/_app/tasks/$key'
     | '/_app/agents/'
@@ -547,13 +547,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsCredentialsRouteImport
       parentRoute: typeof AppSettingsRoute
     }
-    '/_app/settings/factory': {
-      id: '/_app/settings/factory'
-      path: '/factory'
-      fullPath: '/settings/factory'
-      preLoaderRoute: typeof AppSettingsFactoryRouteImport
-      parentRoute: typeof AppSettingsRoute
-    }
     '/_app/settings/projects': {
       id: '/_app/settings/projects'
       path: '/projects'
@@ -566,6 +559,13 @@ declare module '@tanstack/react-router' {
       path: '/secrets'
       fullPath: '/settings/secrets'
       preLoaderRoute: typeof AppSettingsSecretsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/team': {
+      id: '/_app/settings/team'
+      path: '/team'
+      fullPath: '/settings/team'
+      preLoaderRoute: typeof AppSettingsTeamRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/users': {
@@ -657,18 +657,18 @@ declare module '@tanstack/react-router' {
 
 interface AppSettingsRouteChildren {
   AppSettingsCredentialsRoute: typeof AppSettingsCredentialsRoute
-  AppSettingsFactoryRoute: typeof AppSettingsFactoryRoute
   AppSettingsProjectsRoute: typeof AppSettingsProjectsRoute
   AppSettingsSecretsRoute: typeof AppSettingsSecretsRoute
+  AppSettingsTeamRoute: typeof AppSettingsTeamRoute
   AppSettingsUsersRoute: typeof AppSettingsUsersRoute
   AppSettingsIndexRoute: typeof AppSettingsIndexRoute
 }
 
 const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsCredentialsRoute: AppSettingsCredentialsRoute,
-  AppSettingsFactoryRoute: AppSettingsFactoryRoute,
   AppSettingsProjectsRoute: AppSettingsProjectsRoute,
   AppSettingsSecretsRoute: AppSettingsSecretsRoute,
+  AppSettingsTeamRoute: AppSettingsTeamRoute,
   AppSettingsUsersRoute: AppSettingsUsersRoute,
   AppSettingsIndexRoute: AppSettingsIndexRoute,
 }

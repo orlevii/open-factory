@@ -102,7 +102,7 @@ test("the owner's socket gets every verb; another human's gets agent_created but
   const created = await t.refOf("chief-made");
   const { key } = await call("create_task", { title: "Ship it" });
   await call("update_task", { id: key, status: "in_progress" });
-  await call("update_factory_settings", { patch: { warmWindowMinutes: 7 } });
+  await call("update_team_settings", { patch: { warmWindowMinutes: 7 } });
   await settled(mine, theirs);
 
   // Each verb once: the four broadcast kinds reach the owner through the broadcast, never a second time.
@@ -129,7 +129,7 @@ test("the owner's socket gets every verb; another human's gets agent_created but
       action: "settings_changed",
       subjectKind: "settings",
       by: chiefRef,
-      subject: "factory",
+      subject: "team",
     },
   ]);
   // The attributed sender: its ref (which resolves to the redacted principal for them), never its handle.
@@ -249,8 +249,8 @@ test.each([
   ["browser_on", "browser", "browser", "browser"],
   ["agent_created", "agent", "dev-x", "secret-detail"],
   ["profile_created", "profile", "dev", "secret-detail"],
-  ["settings_changed", "settings", "factory", "secret-detail"],
-  ["unlisted_future_verb", "settings", "factory", "secret-detail"],
+  ["settings_changed", "settings", "team", "secret-detail"],
+  ["unlisted_future_verb", "settings", "team", "secret-detail"],
 ] as const)(
   "%s sends no detail on any frame, owner's or another human's",
   async (verb, subjectKind, subject, detail) => {

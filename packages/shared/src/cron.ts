@@ -74,7 +74,7 @@ export function isValidZone(zone: string): boolean {
 }
 
 /** The server's resolved zone, or UTC when the runtime cannot tell. */
-export function factoryZoneDefault(): string {
+export function teamZoneDefault(): string {
   const z = new Intl.DateTimeFormat().resolvedOptions().timeZone;
   return z && isValidZone(z) ? z : "UTC";
 }

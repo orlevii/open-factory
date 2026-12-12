@@ -100,13 +100,13 @@ export function StepConnectBody({
   // the radios must not flash in before Connected (the sign-in's own fetch is what reports it).
   const [choosing] = useState(() => usableOnes.length > 0);
   // A sign-in this person left running opens on "Add my own", so its waiting state shows again (spec §7.4 Refresh).
-  const [choice, setChoice] = useState<"factory" | "own">(() => {
+  const [choice, setChoice] = useState<"shared" | "own">(() => {
     const claude = qc.getQueryData(signInQueryOptions.queryKey);
     const codex = qc.getQueryData(codexSignInQueryOptions.queryKey)?.attempt;
     const live =
       (claude !== undefined && isLiveCreate(claude)) ||
       (codex != null && codex.purpose === "create" && LIVE_STATES.has(codex.state));
-    return live ? "own" : "factory";
+    return live ? "own" : "shared";
   });
   const [picked, setPicked] = useState<string>();
   const selected =
@@ -153,7 +153,7 @@ export function StepConnectBody({
         <RadioGroup
           aria-label="AI account"
           value={choice}
-          onValueChange={(v) => setChoice(v as "factory" | "own")}
+          onValueChange={(v) => setChoice(v as "shared" | "own")}
           className="gap-3"
         >
           <div className="grid gap-1.5">
@@ -161,7 +161,7 @@ export function StepConnectBody({
               {/* "Added by" belongs to this radio: heard with it, though it sits under the Select. */}
               <RadioGroupItem
                 id={`${ids}-factory`}
-                value="factory"
+                value="shared"
                 aria-describedby={addedBy ? `${ids}-added-by` : undefined}
               />
               {factoryLabel}
@@ -172,7 +172,7 @@ export function StepConnectBody({
                   value={selected}
                   onValueChange={(v) => {
                     setPicked(v);
-                    setChoice("factory");
+                    setChoice("shared");
                   }}
                 >
                   <SelectTrigger aria-label="Factory account">

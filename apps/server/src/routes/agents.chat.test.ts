@@ -733,7 +733,7 @@ describe("I1 §6.3: the chat thread", () => {
         settings: await action(2.5, t1, {
           verb: "settings_changed",
           subjectKind: "settings",
-          subject: "factory",
+          subject: "team",
         }),
         // The settings always exist, whatever the row names them.
         settingsUnnamed: await action(2.55, t1, {

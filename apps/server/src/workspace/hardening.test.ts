@@ -97,8 +97,8 @@ beforeEach(async () => {
       doc: { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
       config,
       sources: {
-        warmWindowMinutes: "factory",
-        image: "factory",
+        warmWindowMinutes: "default",
+        image: "default",
       },
       persona: "# Lead\n",
       library: { skills: {} },

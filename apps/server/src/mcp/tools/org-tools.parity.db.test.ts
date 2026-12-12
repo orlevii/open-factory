@@ -24,8 +24,8 @@ const NEW_TOOLS = [
   "create_project",
   "update_project",
   "delete_project",
-  "get_factory_settings",
-  "update_factory_settings",
+  "get_team_settings",
+  "update_team_settings",
   "delete_credential",
   "add_skill_source",
   "update_skill_source",
@@ -167,31 +167,31 @@ describe("projects", () => {
 
 describe("factory settings", () => {
   test("get and update agree with the REST GET", async () => {
-    const r = await tool("update_factory_settings", {
+    const r = await tool("update_team_settings", {
       patch: { warmWindowMinutes: 91, loopGuardMessages: 12 },
     });
     expect(r.err).toBe(false);
-    const rest = (await as("owner", "GET", "/api/settings/factory")).json();
+    const rest = (await as("owner", "GET", "/api/settings/team")).json();
     expect(rest).toMatchObject({ warmWindowMinutes: 91, loopGuardMessages: 12 });
-    const got = await tool("get_factory_settings");
+    const got = await tool("get_team_settings");
     expect(got.json).toMatchObject({ warmWindowMinutes: 91, loopGuardMessages: 12 });
     expect(r.json).toMatchObject({ warmWindowMinutes: 91, loopGuardMessages: 12 });
   });
 
   test("an out-of-range value is refused with the REST range sentence and changes nothing", async () => {
-    const rest = await as("owner", "PATCH", "/api/settings/factory", { warmWindowMinutes: 0 });
+    const rest = await as("owner", "PATCH", "/api/settings/team", { warmWindowMinutes: 0 });
     expect(rest.statusCode).toBe(400);
-    const r = await tool("update_factory_settings", { patch: { warmWindowMinutes: 0 } });
+    const r = await tool("update_team_settings", { patch: { warmWindowMinutes: 0 } });
     expect(r.err).toBe(true);
     expect(r.text).toBe(rest.json().error.message);
     expect(r.text).toMatch(/^Enter a whole number from \d+ to \d+\.$/);
-    expect((await as("owner", "GET", "/api/settings/factory")).json().warmWindowMinutes).toBe(91);
+    expect((await as("owner", "GET", "/api/settings/team")).json().warmWindowMinutes).toBe(91);
   });
 
   test("an unknown key (allowLocalRuntime included) is refused with the REST sentence", async () => {
-    const rest = await as("owner", "PATCH", "/api/settings/factory", { allowLocalRuntime: true });
+    const rest = await as("owner", "PATCH", "/api/settings/team", { allowLocalRuntime: true });
     expect(rest.statusCode).toBe(400);
-    const r = await tool("update_factory_settings", { patch: { allowLocalRuntime: true } });
+    const r = await tool("update_team_settings", { patch: { allowLocalRuntime: true } });
     expect(r.err).toBe(true);
     expect(r.text).toBe(rest.json().error.message);
   });
@@ -200,21 +200,21 @@ describe("factory settings", () => {
     ["owner", `@${C_HANDLE}`],
     ["other human", LABEL],
   ] as const)("updatedBy for the %s after the Chief of Staff's change", async (who, label) => {
-    expect((await tool("update_factory_settings", { patch: { loopGuardMessages: 13 } })).err).toBe(
+    expect((await tool("update_team_settings", { patch: { loopGuardMessages: 13 } })).err).toBe(
       false,
     );
-    const res = await as(who, "GET", "/api/settings/factory");
+    const res = await as(who, "GET", "/api/settings/team");
     expect(res.json().updatedBy).toBe(label);
     if (who === "other human") expect(res.body).not.toContain(C_HANDLE);
   });
 
   test("a human's later change is stamped by the human for both viewers", async () => {
-    const res = await as("other human", "PATCH", "/api/settings/factory", {
+    const res = await as("other human", "PATCH", "/api/settings/team", {
       loopGuardMessages: 14,
     });
     expect(res.statusCode).toBe(200);
     for (const who of ["owner", "other human"] as const)
-      expect((await as(who, "GET", "/api/settings/factory")).json().updatedBy).toBe("@bea");
+      expect((await as(who, "GET", "/api/settings/team")).json().updatedBy).toBe("@bea");
   });
 });
 
@@ -255,7 +255,7 @@ describe("credentials", () => {
     for (const [n, a] of [
       ["create_project", { name: SENTINEL, host_path: dir }],
       ["update_project", { name: SENTINEL, host_path: folder() }],
-      ["get_factory_settings", {}],
+      ["get_team_settings", {}],
       ["delete_credential", { name: "nope" }],
       ["list_org_resources", {}],
     ] as const)

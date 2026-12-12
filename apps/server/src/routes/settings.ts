@@ -1,8 +1,8 @@
 import { type Db, schema } from "@brownie/db";
 import {
-  type FactorySettingsDto,
-  type FactorySettingsValues,
-  factorySettingsSchema,
+  type TeamSettingsDto,
+  type TeamSettingsValues,
+  teamSettingsSchema,
 } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -10,44 +10,44 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { signedInActor, signedInUser } from "../auth/scope.ts";
 import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
 import type { Viewer } from "../principals/viewer.ts";
-import { parseFactorySettingsPatch } from "../settings/factory-settings.ts";
+import { parseTeamSettingsPatch } from "../settings/team-settings.ts";
 
-/** S10 §8.3: the factory settings, human session only; the local runtime flag is env-only (Q7) and read-only here. */
+/** S10 §8.3: the team settings, human session only; the local runtime flag is env-only (Q7) and read-only here. */
 export const settingsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }) => {
   app.get(
-    "/api/settings/factory",
-    { schema: { response: { 200: factorySettingsSchema } } },
+    "/api/settings/team",
+    { schema: { response: { 200: teamSettingsSchema } } },
     async (req) => dto(app, db, req.viewer),
   );
 
   // The body is parsed here, not by a route schema, so every rejection is `invalid_settings` (strict: never ignored).
   app.patch(
-    "/api/settings/factory",
-    { schema: { response: { 200: factorySettingsSchema } } },
+    "/api/settings/team",
+    { schema: { response: { 200: teamSettingsSchema } } },
     async (req) => {
-      const patch = parseFactorySettingsPatch(req.body);
+      const patch = parseTeamSettingsPatch(req.body);
       // An empty patch changes nothing: no write, no editor stamp, no frame.
       if (Object.keys(patch).length === 0) return dto(app, db, req.viewer);
-      await applyFactorySettings(app, patch, signedInUser(req).id, signedInActor(req));
+      await applyTeamSettings(app, patch, signedInUser(req).id, signedInActor(req));
       return dto(app, db, req.viewer);
     },
   );
 };
 
 /** Saves a settings patch by a human and publishes `settings_changed`. Returns the keys whose value changed. */
-export async function applyFactorySettings(
+export async function applyTeamSettings(
   app: FastifyInstance,
-  patch: Partial<FactorySettingsValues>,
+  patch: Partial<TeamSettingsValues>,
   userId: string,
   actor: ReturnType<typeof signedInActor>,
-): Promise<(keyof FactorySettingsValues)[]> {
-  const { changed } = await app.factorySettings.update(patch, userId, actor);
+): Promise<(keyof TeamSettingsValues)[]> {
+  const { changed } = await app.teamSettings.update(patch, userId, actor);
   app.bus.publishAll({ type: "settings_changed" });
   return changed;
 }
 
-async function dto(app: FastifyInstance, db: Db, viewer: Viewer): Promise<FactorySettingsDto> {
-  const s = app.factorySettings.get();
+async function dto(app: FastifyInstance, db: Db, viewer: Viewer): Promise<TeamSettingsDto> {
+  const s = app.teamSettings.get();
   const [editor] = s.updatedBy
     ? await db
         .select({ handle: schema.principals.handle, kind: schema.principals.kind })

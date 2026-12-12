@@ -42,8 +42,8 @@ const ORG_TOOLS = [
   "create_project",
   "update_project",
   "delete_project",
-  "get_factory_settings",
-  "update_factory_settings",
+  "get_team_settings",
+  "update_team_settings",
   "delete_credential",
   "add_skill_source",
   "update_skill_source",
@@ -198,7 +198,7 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
     credentials: t.app.credentials,
     secrets: t.app.secrets,
     projects: t.app.projects,
-    settings: t.app.factorySettings,
+    settings: t.app.teamSettings,
     bus: t.app.bus,
   });
   let handler:
@@ -1188,8 +1188,8 @@ test.each([
   ["create_project", { name: "fresh", host_path: "/tmp" }],
   ["update_project", { name: "site", host_path: "/tmp" }],
   ["delete_project", { name: "site" }],
-  ["get_factory_settings", {}],
-  ["update_factory_settings", { patch: { warmWindowMinutes: 7 } }],
+  ["get_team_settings", {}],
+  ["update_team_settings", { patch: { warmWindowMinutes: 7 } }],
   ["delete_credential", { name: "openai" }],
   ["add_skill_source", { kind: "folder", path: "/tmp", skills: ["x"] }],
   ["update_skill_source", { id: "nope" }],
@@ -1202,7 +1202,7 @@ test.each([
     credentials: await t.sql`select name from credentials order by name`,
     secrets: await t.sql`select key, display_name from secrets order by key`,
     sources: await t.sql`select id from skill_sources order by id`,
-    settings: { ...t.app.factorySettings.get() },
+    settings: { ...t.app.teamSettings.get() },
   });
   const before = await snapshot();
   const r = await call("hr-bot", name, args);

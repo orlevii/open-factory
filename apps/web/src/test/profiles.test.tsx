@@ -8,7 +8,7 @@ import { CodeTextarea } from "@/components/code-editor/code-textarea";
 import { clearDraft } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
 import {
-  factorySettings,
+  teamSettings,
   harnessesBody,
   harnessesBothBody,
   mockWorld,
@@ -693,7 +693,7 @@ test("saving profile.yaml refreshes the header without touching what is being ty
 test("editor: the warm_window_minutes hint shows the live factory default", async () => {
   mockApi({
     "GET /api/profiles/lead": () => json(detail()),
-    "GET /api/settings/factory": () => json(factorySettings({ warmWindowMinutes: 45 })),
+    "GET /api/settings/team": () => json(teamSettings({ warmWindowMinutes: 45 })),
   });
   await openProfile();
   const hint = await screen.findByText("Omit to use the factory default (45 min).");

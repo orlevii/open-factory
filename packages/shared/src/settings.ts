@@ -117,27 +117,27 @@ const bounded = ([lo, hi]: readonly [number, number]) => {
   return z.number({ error: msg }).int(msg).min(lo, msg).max(hi, msg);
 };
 
-/** The values stored in `factory_settings.settings`; a missing key reads as its default. */
-export const factorySettingsValuesSchema = z.object({
+/** The values stored in `team_settings.settings`; a missing key reads as its default. */
+export const teamSettingsValuesSchema = z.object({
   warmWindowMinutes: bounded(TEAM_BOUNDS.warmWindowMinutes).default(70),
   loopGuardMessages: bounded(TEAM_BOUNDS.loopGuardMessages).default(10),
   loopGuardWindowMinutes: bounded(TEAM_BOUNDS.loopGuardWindowMinutes).default(10),
 });
-export type FactorySettingsValues = z.infer<typeof factorySettingsValuesSchema>;
+export type TeamSettingsValues = z.infer<typeof teamSettingsValuesSchema>;
 
 /**
  * Reads the stored object key by key: a missing, hand-edited or out-of-range key reads as its default, so one bad
  * key never stops the factory from booting. Unknown keys are ignored. (PATCH stays strict.)
  */
-export function readFactorySettingsValues(raw: unknown): FactorySettingsValues {
+export function readTeamSettingsValues(raw: unknown): TeamSettingsValues {
   const stored: Record<string, unknown> =
     typeof raw === "object" && raw !== null && !Array.isArray(raw)
       ? (raw as Record<string, unknown>)
       : {};
-  const defaults = factorySettingsValuesSchema.parse({});
-  const read = <K extends keyof FactorySettingsValues>(k: K): FactorySettingsValues[K] => {
-    const r = factorySettingsValuesSchema.shape[k].safeParse(stored[k]);
-    return (r.success ? r.data : defaults[k]) as FactorySettingsValues[K];
+  const defaults = teamSettingsValuesSchema.parse({});
+  const read = <K extends keyof TeamSettingsValues>(k: K): TeamSettingsValues[K] => {
+    const r = teamSettingsValuesSchema.shape[k].safeParse(stored[k]);
+    return (r.success ? r.data : defaults[k]) as TeamSettingsValues[K];
   };
   return {
     warmWindowMinutes: read("warmWindowMinutes"),
@@ -146,18 +146,18 @@ export function readFactorySettingsValues(raw: unknown): FactorySettingsValues {
   };
 }
 
-export const factorySettingsSchema = factorySettingsValuesSchema.extend({
+export const teamSettingsSchema = teamSettingsValuesSchema.extend({
   allowLocalRuntime: z.boolean(),
   updatedAt: z.string().nullable(),
   /** The @handle of the last editor. */
   updatedBy: z.string().nullable(),
 });
-export type FactorySettingsDto = z.infer<typeof factorySettingsSchema>;
+export type TeamSettingsDto = z.infer<typeof teamSettingsSchema>;
 
 /** Strict: an unknown field is refused. */
-export const patchFactorySettingsSchema = z.strictObject({
+export const patchTeamSettingsSchema = z.strictObject({
   warmWindowMinutes: bounded(TEAM_BOUNDS.warmWindowMinutes).optional(),
   loopGuardMessages: bounded(TEAM_BOUNDS.loopGuardMessages).optional(),
   loopGuardWindowMinutes: bounded(TEAM_BOUNDS.loopGuardWindowMinutes).optional(),
 });
-export type PatchFactorySettings = z.infer<typeof patchFactorySettingsSchema>;
+export type PatchTeamSettings = z.infer<typeof patchTeamSettingsSchema>;

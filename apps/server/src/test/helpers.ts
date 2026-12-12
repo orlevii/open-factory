@@ -15,7 +15,7 @@ import type { Vault } from "../crypto/vault.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { FakePushSender } from "../push/sender.ts";
-import type { FactorySettingsValues } from "../settings/factory-settings.ts";
+import type { TeamSettingsValues } from "../settings/team-settings.ts";
 import { hashToken } from "../users/invites.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentWorkdir, claudeConfigDir } from "../workspace/paths.ts";
@@ -54,8 +54,8 @@ export interface TestAppOptions {
   signInSpawn?: AppDeps["signInSpawn"];
   /** Tests only: stands in for reading the auth file a Codex sign-in wrote. */
   codexReadAuth?: AppDeps["codexReadAuth"];
-  /** Written to the `factory_settings` row before the first boot only, not on `reopen()` (S10 §8.1). */
-  factorySettings?: Partial<FactorySettingsValues>;
+  /** Written to the `team_settings` row before the first boot only, not on `reopen()` (S10 §8.1). */
+  teamSettings?: Partial<TeamSettingsValues>;
   /** Stands in for the Web Push service; a recording `FakePushSender` answering 201 when absent. */
   pushSender?: AppDeps["pushSender"];
 }
@@ -100,8 +100,8 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
       ...o.env,
     });
     const { db, sql, close: closeDb } = createDb(tdb.url);
-    if (o.factorySettings && Object.keys(o.factorySettings).length > 0) {
-      await db.update(schema.factorySettings).set({ settings: o.factorySettings });
+    if (o.teamSettings && Object.keys(o.teamSettings).length > 0) {
+      await db.update(schema.teamSettings).set({ settings: o.teamSettings });
     }
     const app = await buildApp(config, {
       db,
@@ -167,8 +167,8 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
     /** The ref of the agent or person with this handle: what routes and services address an agent by. */
     refOf: (handle: string) => refOfHandle(first.db, handle),
     /** A second app on the same DB and BROWNIE_HOME (the first should be closed first). */
-    /** Reopens over the same database; `factorySettings` is not re-applied (a PATCH before the restart persists). */
-    async reopen(o: TestAppOptions = { ...opts, factorySettings: undefined }) {
+    /** Reopens over the same database; `teamSettings` is not re-applied (a PATCH before the restart persists). */
+    async reopen(o: TestAppOptions = { ...opts, teamSettings: undefined }) {
       const next = await build(o);
       opened.push(next);
       return next;

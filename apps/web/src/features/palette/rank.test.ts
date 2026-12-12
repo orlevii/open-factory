@@ -125,7 +125,7 @@ describe("GO_TO", () => {
       "settings-secrets": "/settings/secrets",
       "settings-projects": "/settings/projects",
       "settings-users": "/settings/users",
-      "settings-factory": "/settings/factory",
+      "settings-team": "/settings/team",
     });
   });
 });

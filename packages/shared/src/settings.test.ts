@@ -3,10 +3,10 @@ import { HARNESSES } from "./harnesses/index.ts";
 import {
   createCredentialBodySchema,
   createSecretBodySchema,
-  factorySettingsValuesSchema,
-  patchFactorySettingsSchema,
+  teamSettingsValuesSchema,
+  patchTeamSettingsSchema,
   patchSecretBodySchema,
-  readFactorySettingsValues,
+  readTeamSettingsValues,
   replaceSecretValueBodySchema,
   secretKeyParamsSchema,
   secretSummarySchema,
@@ -18,39 +18,39 @@ test("a patch outside a bound or of the wrong type is refused with the range sen
     { warmWindowMinutes: 1441 },
     { warmWindowMinutes: 1.5 },
   ]) {
-    const r = patchFactorySettingsSchema.safeParse(bad);
+    const r = patchTeamSettingsSchema.safeParse(bad);
     expect(r.success).toBe(false);
     expect(r.error?.issues[0]?.message).toMatch(/^Enter a whole number from \d+ to \d+\.$/);
   }
 });
 
 test("a patch is partial and strict: allowLocalRuntime and unknown keys are refused", () => {
-  expect(patchFactorySettingsSchema.safeParse({}).success).toBe(true);
-  expect(patchFactorySettingsSchema.safeParse({ allowLocalRuntime: true }).success).toBe(false);
-  expect(patchFactorySettingsSchema.safeParse({ nope: 2 }).success).toBe(false);
+  expect(patchTeamSettingsSchema.safeParse({}).success).toBe(true);
+  expect(patchTeamSettingsSchema.safeParse({ allowLocalRuntime: true }).success).toBe(false);
+  expect(patchTeamSettingsSchema.safeParse({ nope: 2 }).success).toBe(false);
 });
 
 test("stored values read with a default for every missing key", () => {
-  expect(factorySettingsValuesSchema.parse({})).toEqual({
+  expect(teamSettingsValuesSchema.parse({})).toEqual({
     warmWindowMinutes: 70,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,
   });
-  expect(factorySettingsValuesSchema.parse({ warmWindowMinutes: 90 })).toEqual({
+  expect(teamSettingsValuesSchema.parse({ warmWindowMinutes: 90 })).toEqual({
     warmWindowMinutes: 90,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,
   });
 });
 
-test("patchFactorySettingsSchema bounds the loop guard fields", () => {
+test("patchTeamSettingsSchema bounds the loop guard fields", () => {
   const message = (body: object) =>
-    patchFactorySettingsSchema.safeParse(body).error?.issues[0]?.message;
+    patchTeamSettingsSchema.safeParse(body).error?.issues[0]?.message;
   for (const limit of [1, 1001]) {
     expect(message({ loopGuardMessages: limit })).toBe("Enter a whole number from 2 to 1000.");
   }
   for (const limit of [2, 1000]) {
-    expect(patchFactorySettingsSchema.safeParse({ loopGuardMessages: limit }).success).toBe(true);
+    expect(patchTeamSettingsSchema.safeParse({ loopGuardMessages: limit }).success).toBe(true);
   }
   for (const window of [0, 1441]) {
     expect(message({ loopGuardWindowMinutes: window })).toBe(
@@ -58,7 +58,7 @@ test("patchFactorySettingsSchema bounds the loop guard fields", () => {
     );
   }
   for (const window of [1, 1440]) {
-    expect(patchFactorySettingsSchema.safeParse({ loopGuardWindowMinutes: window }).success).toBe(
+    expect(patchTeamSettingsSchema.safeParse({ loopGuardWindowMinutes: window }).success).toBe(
       true,
     );
   }
@@ -66,7 +66,7 @@ test("patchFactorySettingsSchema bounds the loop guard fields", () => {
 
 test("an unknown stored key is ignored", () => {
   expect(
-    readFactorySettingsValues({
+    readTeamSettingsValues({
       warmWindowMinutes: 90,
       bogus: "x",
     }),
@@ -79,7 +79,7 @@ test("an unknown stored key is ignored", () => {
 
 test("a stored memberUpdateDebounceSeconds is ignored on read", () => {
   expect(
-    readFactorySettingsValues({ memberUpdateDebounceSeconds: 5, warmWindowMinutes: 9 }),
+    readTeamSettingsValues({ memberUpdateDebounceSeconds: 5, warmWindowMinutes: 9 }),
   ).toEqual({ warmWindowMinutes: 9, loopGuardMessages: 10, loopGuardWindowMinutes: 10 });
 });
 

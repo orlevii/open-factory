@@ -25,7 +25,7 @@ import {
   skillSourceAddBodySchema,
   skillSourcePreviewBodySchema,
   updateAgentToolSchema,
-  updateFactorySettingsToolSchema,
+  updateTeamSettingsToolSchema,
   updateProjectToolSchema,
   updateSkillSourceToolSchema,
   writeAgentFileToolSchema,
@@ -55,8 +55,8 @@ import type { Viewer } from "../../principals/viewer.ts";
 import type { ProfileIndex } from "../../profiles/profile-index.ts";
 import type { ProjectService } from "../../projects/project-service.ts";
 import type { SecretService } from "../../secrets/secret-service.ts";
-import type { FactorySettings } from "../../settings/factory-settings.ts";
-import { parseFactorySettingsPatch } from "../../settings/factory-settings.ts";
+import type { TeamSettings } from "../../settings/team-settings.ts";
+import { parseTeamSettingsPatch } from "../../settings/team-settings.ts";
 import {
   callerOf,
   type McpServer,
@@ -83,8 +83,8 @@ export type OrgToolDeps = {
   credentials: CredentialService;
   secrets: SecretService;
   projects: ProjectService;
-  settings: Pick<FactorySettings, "get" | "update">;
-  /** `update_factory_settings` tells the browsers here. */
+  settings: Pick<TeamSettings, "get" | "update">;
+  /** `update_team_settings` tells the browsers here. */
   bus: Pick<EventBus, "publishAll">;
   /** A refused write is recorded here (spec §6.2); the services record their own successes. */
   actions?: OrgActionsPort;
@@ -206,8 +206,8 @@ const OWNER_GATED_TOOLS: ReadonlySet<string> = new Set([
   "create_project",
   "update_project",
   "delete_project",
-  "get_factory_settings",
-  "update_factory_settings",
+  "get_team_settings",
+  "update_team_settings",
   "delete_credential",
   "add_skill_source",
   "update_skill_source",
@@ -797,17 +797,17 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       },
     ),
     tool(
-      "get_factory_settings",
+      "get_team_settings",
       "Read the factory settings: warmWindowMinutes, loopGuardMessages and loopGuardWindowMinutes.",
       noArgs,
       async () => settingsOf(d.settings.get()),
     ),
     tool(
-      "update_factory_settings",
+      "update_team_settings",
       "Change factory settings; keys you leave out stay as they are. A value out of range is refused with its range. Returns all the settings.",
-      updateFactorySettingsToolSchema,
+      updateTeamSettingsToolSchema,
       async ({ patch }, actor) => {
-        const values = parseFactorySettingsPatch(patch);
+        const values = parseTeamSettingsPatch(patch);
         if (Object.keys(values).length === 0) return settingsOf(d.settings.get());
         const { after } = await d.settings.update(values, actor.id, actor);
         d.bus.publishAll({ type: "settings_changed" });

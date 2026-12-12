@@ -60,7 +60,7 @@ const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
       credential: "work",
       runtime: "docker",
     },
-    sources: { warmWindowMinutes: "factory", image: "factory" },
+    sources: { warmWindowMinutes: "default", image: "default" },
   },
   status: null,
   changes: [],
@@ -97,7 +97,7 @@ beforeEach(() => {
     [`PUT /api/agents/${refFor("ana")}/configure`]: (b, u) => put(b, u),
     [`POST /api/agents/${refFor("ana")}/restart`]: () => json({ status: "restarting" }),
     "GET /api/harnesses/claude/models": () => json(claudeModelsBody),
-    "GET /api/settings/factory": () =>
+    "GET /api/settings/team": () =>
       json({
         warmWindowMinutes: 70,
         loopGuardMessages: 10,
@@ -755,7 +755,7 @@ function codexPage(yaml = CODEX_YAML, toml: string | null = 'web_search = "live"
         credential: "key",
         runtime: yaml.includes("local") ? "local" : "docker",
       },
-      sources: { warmWindowMinutes: "factory", image: "factory" },
+      sources: { warmWindowMinutes: "default", image: "default" },
     },
   });
   api.on("GET /api/harnesses", () => json(harnessesBothBody));

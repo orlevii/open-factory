@@ -29,7 +29,7 @@ import {
   type ErrorKind,
   errorKindSchema,
   type FactCode,
-  factoryZoneDefault,
+  teamZoneDefault,
   formatOffsetIso,
   type HandbackReason,
   type HandoffLive,
@@ -552,7 +552,7 @@ const DEFAULT_WARM_WINDOW_MINUTES = 70;
  * no `TZ`, and S9 passes none; follow-up #66), the server's resolved zone for a local agent.
  */
 export const cronZoneOf = (runtime: "local" | "docker") =>
-  runtime === "docker" ? "UTC" : factoryZoneDefault();
+  runtime === "docker" ? "UTC" : teamZoneDefault();
 
 type LiveCron = {
   recurring: boolean;
@@ -4201,7 +4201,7 @@ export class AgentRuntime {
     });
     // T-12: a re-create onto another tag of the factory's default image is told once; a custom image never is.
     const movedTo =
-      container?.previousImage && effective.sources.image === "factory"
+      container?.previousImage && effective.sources.image === "default"
         ? movedDefaultTag(container.previousImage, container.image)
         : undefined;
     if (movedTo)

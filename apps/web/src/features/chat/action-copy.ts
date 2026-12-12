@@ -143,7 +143,7 @@ export function listPath(kind: ActionSubjectKind): string {
     case "credential":
       return "/settings/credentials";
     case "settings":
-      return "/settings/factory";
+      return "/settings/team";
     case "schedule":
       return "/schedules";
     case "task":

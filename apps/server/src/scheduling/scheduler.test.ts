@@ -4,7 +4,7 @@ import { EventStore } from "../agents/event-store.ts";
 import { insertAgent, insertSchedule, insertScheduledMessage } from "../agents/testing/rows.ts";
 import { testInbox } from "../inbox/testing.ts";
 import { LoopGuard } from "../messaging/loop-guard.ts";
-import type { FactorySettings } from "../settings/factory-settings.ts";
+import type { TeamSettings } from "../settings/team-settings.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql } from "../test/principals.ts";
 import { ScheduleStore } from "./schedule-store.ts";
@@ -55,7 +55,7 @@ beforeEach(async () => {
       settings: {
         loopGuardMessages: () => 2,
         loopGuardWindowMs: () => 10 * 60_000,
-      } as FactorySettings,
+      } as TeamSettings,
       store: Object.assign(new EventStore(t.db), { clock: () => clock }),
       inbox: testInbox(t.db, new EventStore(t.db)),
       runtimes: { adoptNotice: async () => {} },

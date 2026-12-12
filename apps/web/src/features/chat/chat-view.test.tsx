@@ -766,11 +766,11 @@ test.each([
   [
     "settings_changed",
     "settings",
-    "factory",
+    "team",
     null,
     "Changed factory settings",
     "factory settings",
-    "/settings/factory",
+    "/settings/team",
   ],
   [
     "schedule_created",

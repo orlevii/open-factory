@@ -7,7 +7,7 @@ import { kitsQueryOptions } from "@/features/kits/api";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
-  factorySettingsQueryOptions,
+  teamSettingsQueryOptions,
   harnessesQueryOptions,
 } from "@/features/settings/api";
 import { clearDraft, clearInlineDrafts, hasDraft, resetDrafts } from "@/features/sheets/drafts";
@@ -75,7 +75,7 @@ const warm = (qc: QueryClient, profile?: string) =>
   Promise.all([
     qc.prefetchQuery(credentialsQueryOptions),
     qc.prefetchQuery(profilesQueryOptions),
-    qc.prefetchQuery(factorySettingsQueryOptions),
+    qc.prefetchQuery(teamSettingsQueryOptions),
     qc.prefetchQuery(kitsQueryOptions),
     qc.prefetchQuery(harnessesQueryOptions),
     profile ? qc.prefetchQuery(profileQueryOptions(profile)) : undefined,
@@ -372,13 +372,13 @@ test("a manager passed by the opener is the Manager and is sent", async () => {
 // --- Runtime ---
 
 test("Local is aria-disabled when the factory disallows it, and pickable when it allows it", async () => {
-  const first = await open({ factory: { allowLocalRuntime: false } });
+  const first = await open({ team: { allowLocalRuntime: false } });
   await openMore();
   expect(screen.getByRole("radio", { name: "Local" })).toHaveAttribute("aria-disabled", "true");
   act(() => closeSheet());
   first.unmount();
   clearDraft("new-agent");
-  await open({ factory: { allowLocalRuntime: true } });
+  await open({ team: { allowLocalRuntime: true } });
   await openMore();
   expect(screen.getByRole("radio", { name: "Local" })).not.toHaveAttribute("aria-disabled");
 });
@@ -675,7 +675,7 @@ test("the server's maySpawn field error lands on May spawn (R9)", async () => {
 
 test("the server's runtime field error lands on Runtime when it is shown, and on the outcome line when not (R9)", async () => {
   const first = await open({
-    factory: { allowLocalRuntime: true },
+    team: { allowLocalRuntime: true },
     extra: refuse({ code: "invalid_body", fields: { runtime: "Local runtime is disabled." } }),
   });
   await userEvent.type(displayName(), "dev");
@@ -686,7 +686,7 @@ test("the server's runtime field error lands on Runtime when it is shown, and on
   first.unmount();
   clearDraft("new-agent");
   await open({
-    factory: { allowLocalRuntime: false },
+    team: { allowLocalRuntime: false },
     extra: refuse({ code: "invalid_body", fields: { runtime: "Local runtime is disabled." } }),
   });
   await userEvent.type(displayName(), "dev2");
@@ -923,7 +923,7 @@ const bothHarnesses = { "GET /api/harnesses": () => json(harnessesBothBody) };
 /** Both harnesses installed, local allowed, a Claude credential and a Codex key. */
 const bothWorld = (over: World = {}): World => ({
   credentials: [credential("work"), codexKey()],
-  factory: { allowLocalRuntime: true },
+  team: { allowLocalRuntime: true },
   ...over,
   extra: { ...bothHarnesses, ...createdRoutes(), ...over.extra },
 });
@@ -1042,7 +1042,7 @@ test("creating from a local Codex profile preselects Local with the block open a
 });
 
 test("with local turned off, Local stays visible, aria-disabled, focusable and described", async () => {
-  await open(bothWorld({ factory: { allowLocalRuntime: false } }));
+  await open(bothWorld({ team: { allowLocalRuntime: false } }));
   await userEvent.click(radio("Codex"));
   await openMore();
   const local = radio("Local");
@@ -1510,7 +1510,7 @@ test("a profile whose harness isn't installed keeps its harness on the locked pi
 });
 
 test("Runtime is Docker | Local with Image under Docker, its help, and the runtime note", async () => {
-  await open({ factory: { allowLocalRuntime: true } });
+  await open({ team: { allowLocalRuntime: true } });
   expect(radio("Docker")).toBeChecked();
   expect(screen.getByRole("textbox", { name: "Image" })).toHaveClass("font-mono");
   expect(note("image")).toBe("Leave empty to use the factory image.");
@@ -1535,7 +1535,7 @@ test("Local shows the risk block in place of Image; with local turned off, Local
   act(() => closeSheet());
   first.unmount();
   clearDraft("new-agent");
-  await open(bothWorld({ factory: { allowLocalRuntime: false } }));
+  await open(bothWorld({ team: { allowLocalRuntime: false } }));
   expect(radio("Local")).toHaveAccessibleDescription(/Local is turned off for this factory\./);
 });
 

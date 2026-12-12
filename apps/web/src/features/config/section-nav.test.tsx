@@ -53,7 +53,7 @@ beforeEach(() => {
     [`GET /api/agents/${ANA}/config`]: () => json(config),
     "GET /api/agents?ended=exclude": () =>
       json({ agents: [agentSummary({ ref: ANA, handle: "ana" })], running: { count: 0 } }),
-    "GET /api/settings/factory": () =>
+    "GET /api/settings/team": () =>
       json({
         warmWindowMinutes: 70,
         loopGuardMessages: 10,

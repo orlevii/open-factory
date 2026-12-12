@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import {
   countRuns,
-  factoryZoneDefault,
+  teamZoneDefault,
   formatOffsetIso,
   isValidZone,
   latestAtOrBefore,
@@ -44,7 +44,7 @@ test("zones", () => {
   expect(isValidZone("UTC")).toBe(true);
   expect(isValidZone("Mars/Base")).toBe(false);
   expect(isValidZone("")).toBe(false);
-  expect(isValidZone(factoryZoneDefault())).toBe(true);
+  expect(isValidZone(teamZoneDefault())).toBe(true);
 });
 
 // DST pins (spec 7.2), 2026 transitions. Berlin: spring 29 Mar 02:00 -> 03:00, fall 25 Oct 03:00 -> 02:00.

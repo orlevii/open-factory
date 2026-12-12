@@ -24,7 +24,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { users } from "./auth.ts";
-import { credentials } from "./factory.ts";
+import { credentials } from "./team.ts";
 import { principals } from "./principals.ts";
 import { schedules } from "./schedules.ts";
 import { tasks } from "./tasks.ts";

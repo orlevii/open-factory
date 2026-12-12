@@ -1,41 +1,41 @@
 import { type Db, schema } from "@brownie/db";
 import {
   type Actor,
-  type FactorySettingsValues,
-  patchFactorySettingsSchema,
-  readFactorySettingsValues,
+  type TeamSettingsValues,
+  patchTeamSettingsSchema,
+  readTeamSettingsValues,
 } from "@brownie/shared";
 import { eq, sql } from "drizzle-orm";
 import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { ApiError } from "../errors.ts";
 
-export type { FactorySettingsValues };
+export type { TeamSettingsValues };
 
-type Current = FactorySettingsValues & {
+type Current = TeamSettingsValues & {
   updatedAt: Date | null;
   /** The principal (a human or an agent) that made the last change. */
   updatedBy: string | null;
 };
-type Listener = (prev: FactorySettingsValues, next: FactorySettingsValues) => void;
+type Listener = (prev: TeamSettingsValues, next: TeamSettingsValues) => void;
 type Log = { error: (obj: object, msg: string) => void };
 
 const ROW_ID = 1;
-type Row = typeof schema.factorySettings.$inferSelect;
+type Row = typeof schema.teamSettings.$inferSelect;
 /** The stored object read per key: a missing or invalid key reads as its default. */
 const fromRow = (r: Row): Current => ({
-  ...readFactorySettingsValues(r.settings),
+  ...readTeamSettingsValues(r.settings),
   updatedAt: r.updatedAt,
   updatedBy: r.updatedBy,
 });
-const values = ({ updatedAt: _at, updatedBy: _by, ...v }: Current): FactorySettingsValues => v;
+const values = ({ updatedAt: _at, updatedBy: _by, ...v }: Current): TeamSettingsValues => v;
 
 /**
  * A settings body as a patch, for the Settings page and the Chief of Staff's tool alike: every rejection is
  * `invalid_settings` (strict: a key is never ignored), with the first issue's sentence as its message. An absent key is
  * left alone.
  */
-export function parseFactorySettingsPatch(body: unknown): Partial<FactorySettingsValues> {
-  const r = patchFactorySettingsSchema.safeParse(body ?? {});
+export function parseTeamSettingsPatch(body: unknown): Partial<TeamSettingsValues> {
+  const r = patchTeamSettingsSchema.safeParse(body ?? {});
   if (!r.success) {
     const fields: Record<string, string> = {};
     for (const issue of r.error.issues) {
@@ -50,14 +50,14 @@ export function parseFactorySettingsPatch(body: unknown): Partial<FactorySetting
   }
   return Object.fromEntries(
     Object.entries(r.data).filter(([, v]) => v !== undefined),
-  ) as Partial<FactorySettingsValues>;
+  ) as Partial<TeamSettingsValues>;
 }
 
 /**
- * S10 §8.1–8.2: the single `factory_settings` row, loaded at boot with an in-memory copy (one process, ADR 0013).
+ * S10 §8.1–8.2: the single `team_settings` row, loaded at boot with an in-memory copy (one process, ADR 0013).
  * Consumers take the getters, never a value, so an update reaches them on their next read.
  */
-export class FactorySettings {
+export class TeamSettings {
   private listeners: Listener[] = [];
 
   private constructor(
@@ -72,13 +72,13 @@ export class FactorySettings {
     db: Db,
     log: Log = console,
     actions?: () => OrgActionsPort,
-  ): Promise<FactorySettings> {
+  ): Promise<TeamSettings> {
     const [row] = await db
       .select()
-      .from(schema.factorySettings)
-      .where(eq(schema.factorySettings.id, ROW_ID));
-    if (!row) throw new Error("factory_settings has no row; run the migrations");
-    return new FactorySettings(db, fromRow(row), log, actions);
+      .from(schema.teamSettings)
+      .where(eq(schema.teamSettings.id, ROW_ID));
+    if (!row) throw new Error("team_settings has no row; run the migrations");
+    return new TeamSettings(db, fromRow(row), log, actions);
   }
 
   get(): Current {
@@ -99,35 +99,35 @@ export class FactorySettings {
    * keys whose value changed, with the values before and after this statement.
    */
   async update(
-    patch: Partial<FactorySettingsValues>,
+    patch: Partial<TeamSettingsValues>,
     /** The editor's principal id: a human's user id, or the agent's id. */
     principalId: string,
     /** The editor as an actor, for the action record (spec §6.2; a human's records nothing). */
     actor: Actor,
   ): Promise<{
-    changed: (keyof FactorySettingsValues)[];
-    before: FactorySettingsValues;
-    after: FactorySettingsValues;
+    changed: (keyof TeamSettingsValues)[];
+    before: TeamSettingsValues;
+    after: TeamSettingsValues;
   }> {
     const cleared = Object.keys(patch).filter(
-      (k) => patch[k as keyof FactorySettingsValues] === undefined,
+      (k) => patch[k as keyof TeamSettingsValues] === undefined,
     );
     const base = cleared.length
-      ? sql`(${schema.factorySettings.settings} - array[${sql.join(
+      ? sql`(${schema.teamSettings.settings} - array[${sql.join(
           cleared.map((k) => sql`${k}`),
           sql`, `,
         )}]::text[])`
-      : sql`${schema.factorySettings.settings}`;
+      : sql`${schema.teamSettings.settings}`;
     const [row] = await this.db
-      .update(schema.factorySettings)
+      .update(schema.teamSettings)
       .set({
         settings: sql`${base} || ${JSON.stringify(patch)}::jsonb`,
         updatedAt: new Date(),
         updatedBy: principalId,
       })
-      .where(eq(schema.factorySettings.id, ROW_ID))
+      .where(eq(schema.teamSettings.id, ROW_ID))
       .returning();
-    if (!row) throw new Error("factory_settings has no row; run the migrations");
+    if (!row) throw new Error("team_settings has no row; run the migrations");
     const prev = values(this.current);
     this.current = fromRow(row);
     const next = values(this.current);
@@ -135,18 +135,18 @@ export class FactorySettings {
       try {
         fn(prev, next);
       } catch (err) {
-        this.log.error({ err }, "a factory settings listener failed");
+        this.log.error({ err }, "a team settings listener failed");
       }
     }
     const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<
-      keyof FactorySettingsValues
+      keyof TeamSettingsValues
     >;
     const changed = [...keys].filter((k) => prev[k] !== next[k]);
     if (changed.length)
       await this.actions?.().emit(actor, {
         verb: "settings_changed",
         subjectKind: "settings",
-        subject: "factory",
+        subject: "team",
       });
     return { changed, before: prev, after: next };
   }

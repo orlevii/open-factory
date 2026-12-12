@@ -10,7 +10,7 @@ import { useCreateAgentState } from "@/features/agents/use-create-agent-state";
 import { useHarnessOptions } from "@/features/harnesses/use-harness-options";
 import { profilesQueryOptions } from "@/features/profiles/api";
 import { requestComposerFocus } from "@/features/session/session-commands";
-import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
+import { credentialsQueryOptions, teamSettingsQueryOptions } from "@/features/settings/api";
 import {
   clearDraft,
   clearDraftIf,
@@ -35,7 +35,7 @@ const SHEET_CONTENT = "[data-slot=sheet-content], [data-slot=drawer-content]";
  */
 export default function NewAgentSheet(props: BodyProps<Spec>) {
   useSuspenseQueries({
-    queries: [credentialsQueryOptions, profilesQueryOptions, factorySettingsQueryOptions],
+    queries: [credentialsQueryOptions, profilesQueryOptions, teamSettingsQueryOptions],
   });
   return <NewAgentForm key={props.sheetId} {...props} />;
 }

@@ -392,11 +392,11 @@ test.each([
   ],
   ["delete_credential", { name: "spare" }, "credential_removed", "credential", "spare"],
   [
-    "update_factory_settings",
+    "update_team_settings",
     { patch: { warmWindowMinutes: 7 } },
     "settings_changed",
     "settings",
-    "factory",
+    "team",
   ],
 ])("a Chief of Staff's %s stores one %s row", async (tool, args, verb, subjectKind, named) => {
   const dir = folder();
@@ -615,7 +615,7 @@ test("a chat_action row makes no Inbox item and doesn't count as an unread chat"
  */
 const RECORDS_NO_ROW: Record<string, string> = {
   get_agent: "a read",
-  get_factory_settings: "a read",
+  get_team_settings: "a read",
   get_kit: "a read",
   get_profile: "a read",
   get_task: "a read",
@@ -661,10 +661,10 @@ test.each([
   ["update_agent", { target: "@ghost-agent", display_name: "G" }, "agent_updated", "", null],
   ["rename_secret", { key: "no-such-key", display_name: "X" }, "secret_renamed", "", null],
   [
-    "update_factory_settings",
+    "update_team_settings",
     { patch: { warmWindowMinutes: -5 } },
     "settings_changed",
-    "factory",
+    "team",
     null,
   ],
   // The task and schedule tools' own refusals, and restart_agent's.

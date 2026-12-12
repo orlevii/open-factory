@@ -25,7 +25,7 @@ beforeEach(() => {
     updatedBy: null,
   };
   mockApi({
-    "GET /api/settings/factory": () => json(factory),
+    "GET /api/settings/team": () => json(factory),
     "GET /api/harnesses/claude/models": () =>
       json({ models: ["opus", "sonnet", "haiku"].map((id) => ({ id })) }),
     "GET /api/credentials": () =>
@@ -65,7 +65,7 @@ const EFFECTIVE: NonNullable<AgentConfigResponse["effective"]> = {
     credential: "team-max",
     runtime: "docker",
   },
-  sources: { warmWindowMinutes: "factory", image: "factory" },
+  sources: { warmWindowMinutes: "default", image: "default" },
 };
 
 function show(
@@ -193,7 +193,7 @@ test("an inherited warm window shows the factory's value, 'Factory setting' link
   expect(await within(warm).findByText("70 minutes")).toBeInTheDocument();
   expect(within(warm).getByRole("link", { name: "Factory setting" })).toHaveAttribute(
     "href",
-    "/settings/factory",
+    "/settings/team",
   );
   expect(within(warm).getByRole("button", { name: "Override warm window" })).toBeInTheDocument();
 });
@@ -396,7 +396,7 @@ const codexModels = {
 };
 const withCodexModels = (route: () => Response | Promise<Response>) =>
   mockApi({
-    "GET /api/settings/factory": () => json(factory),
+    "GET /api/settings/team": () => json(factory),
     "GET /api/credentials": () => json({ credentials: [] }),
     "GET /api/harnesses/codex/models": route,
   });
@@ -472,7 +472,7 @@ const HARNESS_LIST = {
 };
 const withHarnesses = () =>
   mockApi({
-    "GET /api/settings/factory": () => json(factory),
+    "GET /api/settings/team": () => json(factory),
     "GET /api/credentials": () => json({ credentials: [] }),
     "GET /api/harnesses": () => json(HARNESS_LIST),
     "GET /api/harnesses/codex/models": () => json({ models: [] }),

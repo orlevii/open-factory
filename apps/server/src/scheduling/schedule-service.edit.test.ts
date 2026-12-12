@@ -40,7 +40,7 @@ beforeEach(async () => {
     store: new EventStore(t.db),
     schedules: new ScheduleStore(),
     now: () => clock,
-    factoryZone: "Europe/Berlin",
+    teamZone: "Europe/Berlin",
     onChanged: () => {
       changed += 1;
     },

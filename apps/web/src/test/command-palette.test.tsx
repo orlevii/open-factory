@@ -463,7 +463,7 @@ test("Go to includes Skills, Usage and each Settings page", async () => {
       "Settings: Secrets",
       "Settings: Projects",
       "Settings: Users",
-      "Settings: Factory",
+      "Settings: Team",
     ]),
   );
   expect(new Set(names).size).toBe(names.length);

@@ -484,7 +484,7 @@ test("getConfig resolves the run settings with their sources", async () => {
   expect(c.issues).toEqual([]);
   expect(c.effective).toEqual({
     values: { image: "img:1", warmWindowMinutes: 70, credential: "work", runtime: "docker" },
-    sources: { warmWindowMinutes: "factory", image: "factory" },
+    sources: { warmWindowMinutes: "default", image: "default" },
   });
 });
 

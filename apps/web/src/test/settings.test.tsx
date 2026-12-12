@@ -9,7 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { TOASTER_LABEL } from "@/components/ui/toaster";
 import { getSheetState, resetSheets } from "@/features/sheets/sheet-store";
-import { factorySettings } from "@/test/agent-screens-fixtures";
+import { teamSettings } from "@/test/agent-screens-fixtures";
 import { principal } from "@/test/chat-fixtures";
 import { endAnimation } from "@/test/end-animation";
 import { fakeMatchMedia } from "@/test/fake-match-media";
@@ -92,7 +92,7 @@ function world(w: World = {}) {
 const settingsCalls = (api: { calls: { method: string; url: string }[] }) =>
   api.calls
     .filter((c) =>
-      /^\/api\/(credentials|secrets|projects|users|invites|settings\/factory)$/.test(c.url),
+      /^\/api\/(credentials|secrets|projects|users|invites|settings\/team)$/.test(c.url),
     )
     .map((c) => `${c.method} ${c.url}`);
 const section = (name: string) => screen.findByRole("region", { name });
@@ -938,13 +938,13 @@ test.each([
   ["/settings/secrets", ["GET /api/secrets"]],
   ["/settings/projects", ["GET /api/projects"]],
   ["/settings/users", ["GET /api/users", "GET /api/invites"]],
-  ["/settings/factory", ["GET /api/settings/factory"]],
+  ["/settings/team", ["GET /api/settings/team"]],
 ])("%s loads only its own queries", async (path, expected) => {
   const { api } = world({
     extra: {
       "GET /api/users": () => json({ users: [] }),
       "GET /api/invites": () => json({ invites: [] }),
-      "GET /api/settings/factory": () => json(factorySettings({ warmWindowMinutes: 70 })),
+      "GET /api/settings/team": () => json(teamSettings({ warmWindowMinutes: 70 })),
     },
   });
   renderApp(path, alice);
@@ -976,7 +976,7 @@ test("sub-nav lists the five pages; the current one is aria-current", async () =
     "Secrets",
     "Projects",
     "Users",
-    "Factory",
+    "Team",
   ]);
   const current = links.filter((l) => l.getAttribute("aria-current") === "page");
   expect(current.map((l) => l.textContent)).toEqual(["Projects"]);

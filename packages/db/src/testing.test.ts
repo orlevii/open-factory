@@ -15,13 +15,13 @@ const open = async () => {
 /** Dirties a database the way a test would: rows, the seeded row changed, a sequence moved on. */
 async function dirty(sql: postgres.Sql) {
   await sql`insert into principals (id, kind, handle, ref) values ('p1', 'human', 'or', 'aaaaaaaa')`;
-  await sql`update factory_settings set settings = '{"loopGuardMessages": 99}'`;
+  await sql`update team_settings set settings = '{"loopGuardMessages": 99}'`;
   await sql`select nextval('task_number_seq')`;
 }
 
 async function state(sql: postgres.Sql) {
   const [h] = await sql`select count(*)::int as n from principals`;
-  const [f] = await sql`select settings from factory_settings where id = 1`;
+  const [f] = await sql`select settings from team_settings where id = 1`;
   const [q] = await sql`select nextval('task_number_seq')::int as next`;
   return { principals: h?.n, settings: f?.settings, nextTask: q?.next };
 }

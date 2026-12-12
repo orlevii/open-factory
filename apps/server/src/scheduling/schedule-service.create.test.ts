@@ -35,7 +35,7 @@ beforeEach(async () => {
     store: new EventStore(t.db),
     schedules: new ScheduleStore(),
     now: () => clock,
-    factoryZone: "Europe/Berlin",
+    teamZone: "Europe/Berlin",
     onChanged: () => {
       changed += 1;
     },
@@ -83,7 +83,7 @@ test("a note for an agent: recurring to itself, and an errored target", async ()
     store: new EventStore(t.db),
     schedules: new ScheduleStore(),
     now: () => clock,
-    factoryZone: "UTC",
+    teamZone: "UTC",
     onChanged: () => {},
     statusOf: (a) => (a.id === "ceo" ? "errored" : undefined),
   });

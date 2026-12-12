@@ -28,7 +28,7 @@ async function setup(o: { warmWindowMinutes?: number } = {}) {
   driver = new FakeDriver();
   h = await makeTestApp({
     harnesses: { claude: { driver } },
-    ...(o.warmWindowMinutes ? { factorySettings: { warmWindowMinutes: o.warmWindowMinutes } } : {}),
+    ...(o.warmWindowMinutes ? { teamSettings: { warmWindowMinutes: o.warmWindowMinutes } } : {}),
   });
   url = `http://127.0.0.1:${h.app.agentListener.port}`;
   or = await signUp(h.app, { handle: "or", name: "Or Levi" });

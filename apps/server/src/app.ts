@@ -131,7 +131,7 @@ import { ScheduleService } from "./scheduling/schedule-service.ts";
 import { ScheduleStore } from "./scheduling/schedule-store.ts";
 import { Scheduler } from "./scheduling/scheduler.ts";
 import { SecretService, secretValue } from "./secrets/secret-service.ts";
-import { FactorySettings } from "./settings/factory-settings.ts";
+import { TeamSettings } from "./settings/team-settings.ts";
 import { maySpawn } from "./spawning/may-spawn.ts";
 import { Reaper } from "./spawning/reaper.ts";
 import { SpawnService } from "./spawning/spawn-service.ts";
@@ -217,7 +217,7 @@ declare module "fastify" {
     userAdmin: UserAdminService;
     /** Publishes `principal_updated` for a principal; call after the change committed. */
     publishPrincipal: PublishPrincipal;
-    factorySettings: FactorySettings;
+    teamSettings: TeamSettings;
     reaper: Reaper;
     schedules: ScheduleService;
     scheduler: Scheduler;
@@ -316,8 +316,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // Who uses a credential, secret, project or skill: read from the agents' config files.
   const readModel = new ConfigReadModel({ db: deps.db, configs: configStore });
   // S10 §8.2: the settings row loads before anything that reads it (the runtimes, boot reconciliation).
-  const settings = await FactorySettings.load(deps.db, app.log, () => orgActions);
-  app.decorate("factorySettings", settings);
+  const settings = await TeamSettings.load(deps.db, app.log, () => orgActions);
+  app.decorate("teamSettings", settings);
 
   const store = new EventStore(deps.db);
   const bus = new EventBus();
@@ -630,7 +630,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     store,
     schedules: scheduleStore,
     now: clock,
-    factoryZone: config.teamTimezone,
+    teamZone: config.teamTimezone,
     onChanged: () => {
       scheduler.rearm();
       bus.publishAll({ type: "schedules_changed" });
@@ -1247,7 +1247,7 @@ async function listenForAgents(
               }),
               ...scheduleTools({
                 schedules: d.schedules,
-                factoryZone: config.teamTimezone,
+                teamZone: config.teamTimezone,
                 loadAgent: (id) => d.store.agentByIdSystem(id),
                 facing: (want) => d.store.facing(want, viewer),
                 actions: d.org.actions,

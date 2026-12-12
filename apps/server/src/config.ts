@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { factoryZoneDefault, type HarnessId, zoneSchema } from "@brownie/shared";
+import { teamZoneDefault, type HarnessId, zoneSchema } from "@brownie/shared";
 import { z } from "zod";
 import { expandHome } from "./host-path.ts";
 import { BROWNIE_IMAGE_TAG } from "./version.ts";
@@ -174,6 +174,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     ),
     agentPort,
     agentHosts: agentHosts?.length ? agentHosts : undefined,
-    teamTimezone: e.BROWNIE_TIMEZONE ?? factoryZoneDefault(),
+    teamTimezone: e.BROWNIE_TIMEZONE ?? teamZoneDefault(),
   };
 }

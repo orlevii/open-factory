@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createTestDb } from "../test/helpers.ts";
 import { A_HUMAN, seedTestUser } from "../test/principals.ts";
-import { FactorySettings } from "./factory-settings.ts";
+import { TeamSettings } from "./team-settings.ts";
 
 /** S10 §8.1, §8.2: the single settings row, loaded at boot and swapped on update. */
 let db: Awaited<ReturnType<typeof createTestDb>>;
@@ -19,7 +19,7 @@ const BASE = {
 };
 
 test("load reads the seeded row", async () => {
-  const s = await FactorySettings.load(db.db);
+  const s = await TeamSettings.load(db.db);
   expect(s.get()).toEqual({ ...BASE, updatedAt: null, updatedBy: null });
   expect(s.warmWindowMinutes()).toBe(70);
   expect(s.loopGuardMessages()).toBe(10);
@@ -27,7 +27,7 @@ test("load reads the seeded row", async () => {
 });
 
 test("update persists, swaps the copy and tells the listeners", async () => {
-  const s = await FactorySettings.load(db.db);
+  const s = await TeamSettings.load(db.db);
   const seen: unknown[] = [];
   s.onChange((prev, next) => seen.push({ prev, next }));
   await s.update({ warmWindowMinutes: 90 }, userId, A_HUMAN);
@@ -35,13 +35,13 @@ test("update persists, swaps the copy and tells the listeners", async () => {
   expect(s.get()).toMatchObject({ updatedBy: userId });
   expect(s.get().updatedAt).toBeInstanceOf(Date);
   expect(seen).toEqual([{ prev: BASE, next: { ...BASE, warmWindowMinutes: 90 } }]);
-  const reloaded = await FactorySettings.load(db.db);
+  const reloaded = await TeamSettings.load(db.db);
   expect(reloaded.get()).toMatchObject({ warmWindowMinutes: 90, updatedBy: userId });
 });
 
 test("a listener that throws is logged; the update still completes and later listeners still run", async () => {
   const errors: unknown[] = [];
-  const s = await FactorySettings.load(db.db, { error: (obj) => errors.push(obj) });
+  const s = await TeamSettings.load(db.db, { error: (obj) => errors.push(obj) });
   const boom = new Error("boom");
   const seen: number[] = [];
   s.onChange(() => {
@@ -55,7 +55,7 @@ test("a listener that throws is logged; the update still completes and later lis
 });
 
 test("update returns the keys whose value changed, with the values before and after", async () => {
-  const s = await FactorySettings.load(db.db);
+  const s = await TeamSettings.load(db.db);
   expect(await s.update({ warmWindowMinutes: 70, loopGuardMessages: 4 }, userId, A_HUMAN)).toEqual({
     changed: ["loopGuardMessages"],
     before: BASE,

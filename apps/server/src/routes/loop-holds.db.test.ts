@@ -11,7 +11,7 @@ beforeEach(async () => {
   h = await makeTestApp();
   const me = await signUp(h.app, { handle: "or" });
   cookie = me.cookie;
-  await h.app.factorySettings.update({ loopGuardMessages: N }, me.user.id, A_HUMAN);
+  await h.app.teamSettings.update({ loopGuardMessages: N }, me.user.id, A_HUMAN);
   await h.seedAgent({ handle: "ada" });
   await h.seedAgent({ handle: "bob" });
 });

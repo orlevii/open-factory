@@ -1,6 +1,6 @@
 import type {
   AgentSummary,
-  FactorySettingsDto,
+  TeamSettingsDto,
   ProfileConfig,
   SecretSummary,
 } from "@brownie/shared";
@@ -132,12 +132,12 @@ export interface World {
   users?: unknown[];
   /** Deleted branches the principals cache still names (B4 Q117): the stored name as handle, flagged `deleted`. */
   deleted?: { ref: string; name: string }[];
-  /** Factory settings over `factorySettings()`: local refused. */
-  factory?: Partial<FactorySettingsDto>;
+  /** Factory settings over `teamSettings()`: local refused. */
+  team?: Partial<TeamSettingsDto>;
   extra?: Record<string, Handler>;
 }
 
-export const factorySettings = (o: Partial<FactorySettingsDto> = {}): FactorySettingsDto => ({
+export const teamSettings = (o: Partial<TeamSettingsDto> = {}): TeamSettingsDto => ({
   warmWindowMinutes: 60,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,
@@ -160,7 +160,7 @@ export function mockWorld(w: World = {}): MockApi {
     "GET /api/projects": () => json({ projects: w.projects ?? [project("app"), project("docs")] }),
     "GET /api/secrets": () => json({ secrets: w.secrets ?? [] }),
     "GET /api/users": () => json({ users: w.users ?? [] }),
-    "GET /api/settings/factory": () => json(factorySettings(w.factory)),
+    "GET /api/settings/team": () => json(teamSettings(w.team)),
     // The principals cache names everyone the lists do.
     "GET /api/principals": () =>
       json({

@@ -46,7 +46,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { profileConfigQueryOptions } from "@/features/config/api";
 import { CONFIG_PAGE_COPY, PROFILE_TAB_COPY } from "@/features/config/messages";
-import { factorySettingsQueryOptions } from "@/features/settings/api";
+import { teamSettingsQueryOptions } from "@/features/settings/api";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 import {
@@ -162,7 +162,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
   const del = useDeleteProfile();
   const [jumpN, setJumpN] = useState(0);
   // The live factory default, for the warm_window_minutes hint (Settings → Factory changes it).
-  const warmDefault = useQuery(factorySettingsQueryOptions).data?.warmWindowMinutes;
+  const warmDefault = useQuery(teamSettingsQueryOptions).data?.warmWindowMinutes;
   const refs = useRef<Partial<Record<ProfileFile, HTMLTextAreaElement | null>>>({});
   const editors = useRef<Partial<Record<ProfileFile, CodeEditorHandle | null>>>({});
   // Each file's EditorState (doc, selection, undo history), so a remounted tab gets it back.

@@ -17,14 +17,14 @@ let userId: string;
 const timers = { setTimer: () => ({}) as never, clearTimer: () => {} };
 const weekday = { cron: "0 9 * * 1-5", timezone: "Europe/Berlin" };
 
-async function boot(factorySettings: TestAppOptions["factorySettings"] = {}) {
+async function boot(teamSettings: TestAppOptions["teamSettings"] = {}) {
   clock = new Date("2026-11-20T10:00:00Z");
   driver = new FakeDriver();
   h = await makeTestApp({
     harnesses: { claude: { driver } },
     clock: () => clock,
     schedulerTimers: timers,
-    factorySettings,
+    teamSettings,
   });
   userId = (await signUp(h.app, { handle: "or" })).user.id;
 }

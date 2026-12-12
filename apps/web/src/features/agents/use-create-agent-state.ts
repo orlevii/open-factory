@@ -45,7 +45,7 @@ import { useHandleTaken } from "@/features/principals/use-handle-taken";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
-  factorySettingsQueryOptions,
+  teamSettingsQueryOptions,
   harnessesQueryOptions,
   secretsQueryOptions,
   usersQueryOptions,
@@ -175,7 +175,7 @@ export function useCreateAgentState({
     };
   }, []);
 
-  const factory = useQuery(factorySettingsQueryOptions).data;
+  const factory = useQuery(teamSettingsQueryOptions).data;
   const credentials = useQuery(credentialsQueryOptions).data;
   const agents = useQuery(agentsListQueryOptions("exclude"));
   const users = useQuery(usersQueryOptions);

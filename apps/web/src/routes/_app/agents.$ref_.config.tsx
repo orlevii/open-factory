@@ -10,7 +10,7 @@ import { profilesQueryOptions } from "@/features/profiles/api";
 import { agentDetailQueryOptions, summaryFromAgentsList } from "@/features/session/api";
 import {
   credentialsQueryOptions,
-  factorySettingsQueryOptions,
+  teamSettingsQueryOptions,
   secretsQueryOptions,
 } from "@/features/settings/api";
 import { libraryQueryOptions } from "@/lib/library";
@@ -39,7 +39,7 @@ export const Route = createFileRoute("/_app/agents/$ref_/config")({
         known?.kind === "branch"
           ? undefined
           : qc.prefetchQuery(agentConfigQueryOptions(params.ref));
-      await Promise.all([detail, config, qc.prefetchQuery(factorySettingsQueryOptions)]);
+      await Promise.all([detail, config, qc.prefetchQuery(teamSettingsQueryOptions)]);
     } catch (e) {
       if (e instanceof ApiError && e.code === "agent_not_found") throw notFound();
       // Anything else: the page shows the error line.

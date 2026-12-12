@@ -89,7 +89,7 @@ beforeEach(() => {
     [`PUT /api/agents/${ANA}/configure`]: (b, u) => put(b, u),
     "GET /api/agents?ended=exclude": () =>
       json({ agents: [agentSummary(agent), ...others], running: { count: 1 } }),
-    "GET /api/settings/factory": () =>
+    "GET /api/settings/team": () =>
       json({
         warmWindowMinutes: 70,
         loopGuardMessages: 10,

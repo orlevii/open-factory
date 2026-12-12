@@ -22,7 +22,7 @@ import { StaticValue } from "@/features/agents/identity";
 import { LocalFullAccessBadge, LocalRiskBlock, localRiskCopy } from "@/features/agents/local-risk";
 import {
   credentialsQueryOptions,
-  factorySettingsQueryOptions,
+  teamSettingsQueryOptions,
   harnessesQueryOptions,
   harnessModelsQueryOptions,
 } from "@/features/settings/api";
@@ -143,7 +143,7 @@ function RunSettings({
   fixYaml: string;
 }) {
   const s = useConfigScope();
-  const factory = useQuery(factorySettingsQueryOptions).data;
+  const factory = useQuery(teamSettingsQueryOptions).data;
   // Override of the warm window: the editor shows with nothing written until a number is typed.
   const [warmOpened, setWarmOpened] = useState(false);
   const { yaml } = s.state.doc;
@@ -165,7 +165,7 @@ function RunSettings({
   // The factory's warm window follows the draft; `effective` stands in while the settings haven't loaded.
   const inheritedWarm = factory
     ? factory.warmWindowMinutes
-    : effective?.sources.warmWindowMinutes === "factory"
+    : effective?.sources.warmWindowMinutes === "default"
       ? effective.values.warmWindowMinutes
       : undefined;
   const warmSet = readable && (yaml[WARM_KEY] !== undefined || warmOpened);
@@ -381,7 +381,7 @@ function InheritedWarmRow({
         <p className="flex flex-wrap items-baseline gap-x-3 text-sm leading-5 [overflow-wrap:anywhere]">
           <span>{value === undefined ? "" : `${value} ${RUN_SETTINGS_COPY.minutes}`}</span>
           <Link
-            to="/settings/factory"
+            to="/settings/team"
             className="text-[0.8125rem] text-muted-foreground underline-offset-4 hover:underline"
           >
             {RUN_SETTINGS_COPY.factorySetting}

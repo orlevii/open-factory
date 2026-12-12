@@ -151,7 +151,7 @@ describe("vis row 10: reply", () => {
   );
 
   test("a held reply's note names the Chief of Staff by its owner label only", async () => {
-    await t.app.factorySettings.update({ loopGuardMessages: 2 }, ownerId, A_HUMAN);
+    await t.app.teamSettings.update({ loopGuardMessages: 2 }, ownerId, A_HUMAN);
     await sentBy("c", "or-dev");
     await sentBy("c", "or-dev");
     let held: { to: string; note: string; status: string } | undefined;

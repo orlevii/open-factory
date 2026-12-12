@@ -225,7 +225,7 @@ test("six owner actions in one turn make one toast that reads 'Chief of Staff ma
     frame("agent_created", refFor("b")),
     frame("profile_created", "dev", "profile"),
     frame("task_created", "T-12", "task"),
-    frame("settings_changed", "factory", "settings"),
+    frame("settings_changed", "team", "settings"),
     frame("browser_on", refFor("dev")),
   ])
     t.onOrgAction(f);
@@ -407,9 +407,9 @@ test.each([
     `/agents/${refFor("dev")}/chat`,
   ],
   [
-    frame("settings_changed", "factory", "settings"),
+    frame("settings_changed", "team", "settings"),
     "Chief of Staff changed factory settings",
-    "/settings/factory",
+    "/settings/team",
   ],
 ] as const)("one owner change toasts as itself and Open goes to its subject: %#", (f, text, to) => {
   const t = chiefToasts();

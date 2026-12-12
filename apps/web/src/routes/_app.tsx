@@ -175,7 +175,7 @@ function AppLayout() {
         }
         // S10: admin screens and usage views (only mounted ones fetch).
         if (m.type === "settings_changed") {
-          void qc.invalidateQueries({ queryKey: ["factory-settings"] });
+          void qc.invalidateQueries({ queryKey: ["team-settings"] });
         }
         // A rename, a new agent or person, or a state change: patch the cache and refetch what shows handles.
         if (m.type === "principal_updated") applyPrincipalUpdated(qc, m.principal);

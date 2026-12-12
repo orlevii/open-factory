@@ -85,7 +85,7 @@ describe("prepareCodexWorkspace", () => {
     expect(lstatSync(home()).mode & 0o777).toBe(0o700);
     const toml = readFileSync(path.join(home(), "config.toml"), "utf8");
     expect(toml).toContain('web_search = "disabled"');
-    expect(toml).toContain("[mcp_servers.factory]");
+    expect(toml).toContain("[mcp_servers.brownie]");
     expect(readFileSync(path.join(home(), "rules", "factory.rules"), "utf8")).toBe(
       'prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")\n',
     );

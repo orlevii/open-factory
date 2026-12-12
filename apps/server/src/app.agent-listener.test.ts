@@ -12,7 +12,7 @@ afterEach(async () => {
 
 const mcpUrlOf = (cwd: string) => {
   const mcpJson = JSON.parse(readFileSync(path.join(cwd, ".mcp.json"), "utf8"));
-  return new URL(mcpJson.mcpServers.factory.url);
+  return new URL(mcpJson.mcpServers.brownie.url);
 };
 
 test("spec §5.3: a boot wake starts the agent with .mcp.json pointing at an agent listener that is already listening", async () => {

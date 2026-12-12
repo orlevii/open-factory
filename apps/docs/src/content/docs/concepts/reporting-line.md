@@ -15,11 +15,11 @@ you
 
 ## What a manager hears
 
-An agent's text goes to its manager as it works: its progress notes and its final answers. Tool calls and their output stay in the agent's own session. Updates are batched for about 30 seconds, so a busy report doesn't interrupt its manager on every line.
+The factory forwards no text up the line. What a report writes while it works stays in its own session, as its work log. When something is worth knowing, such as a milestone, something done, a block or a decision it needs, the agent tells its manager with `send_message`.
 
-The factory also tells the manager when a report hits an error, is denied a permission, or crashes and recovers, so stuck agents get noticed.
+A manager can read the session of any of its reports whenever it wants to look closer. A person can open an agent's session in the app.
 
-When the manager is a person, the updates stay in the agent's session, where you can read them. Only an errored report sends you an inbox notice.
+The factory still tells the manager when a report hits an error, is denied a permission, or crashes and recovers, so stuck agents get noticed. When the manager is a person, only an errored report sends you an inbox notice.
 
 ## Neighbourhood
 

@@ -61,6 +61,7 @@ export default defineConfig({
             "sessions-and-messages",
             "form-requests",
             "spawning",
+            "branches",
             "profiles",
             "kits",
             "tasks",
